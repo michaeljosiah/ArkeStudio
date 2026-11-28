@@ -69,6 +69,12 @@ mention is the only cast list there is. Do not describe a character's appearance
 description: their sheet carries it, and repeating it there competes with the reference image
 that will travel.
 
+**The pictures lead.** This family copies what it sees in the reference pictures more than what it
+reads. A person's picture brings back its expression, pose and hair, and a place's picture its light
+and lens, whatever the shot says. When a shot must play against its picture, smiling where the
+picture is stern or standing where it sits, say so plainly in the action and expect the picture to
+pull; if it keeps winning, it is the picture that has to change, not the words.
+
 **Audio.** Put dialogue in the shot's audio direction, not in the description. Ambient and action
 sound is worth naming when it matters. Do not ask for music or subtitles — those are decided
 elsewhere and asking here fights that decision.
