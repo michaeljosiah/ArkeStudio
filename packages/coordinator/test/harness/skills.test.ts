@@ -17,7 +17,7 @@ it("captures shipped guidance at preparation with the same narrowed identity and
   assert.match(skill.body,/thirty seconds/);
   const prompt = agentPromptFor({brief:"A user brief",needsProposal:true,skill,postscript:"Fixed result shape"});
   assert.ok(prompt.indexOf("Edit only files") < prompt.indexOf("<AUTHORING_SKILL"));
-  assert.match(prompt,/<AUTHORING_SKILL id="seedance-2.5-scene-drafting" version="1">/);
+  assert.match(prompt,/<AUTHORING_SKILL id="seedance-2.5-scene-drafting" version="2">/);
   assert.match(prompt,/<\/AUTHORING_SKILL>\s+Fixed result shape$/);
   assert.throws(() => sessionSkillForAgent("scene-writer", input),/was not loaded/);
 });
@@ -25,7 +25,7 @@ it("captures shipped guidance at preparation with the same narrowed identity and
 it("fails missing or empty registered files, reloads only for the next construction, and leaves unknown families alone", async () => {
   const dir=await tempDir("arke-skill-files-"), directory=pathToFileURL(dir+sep);
   const input={skillFamily:"seedance"};
-  await assert.rejects(loadSkillBodies(input,directory),/seedance-scene-drafting@v3/);
+  await assert.rejects(loadSkillBodies(input,directory),/seedance-scene-drafting@v4/);
   await writeFile(join(dir,"seedance-scene-drafting.md")," \n");
   await assert.rejects(loadSkillBodies(input,directory),/file is empty/);
   await copyFile(new URL("../../src/harness/skills/seedance-storyboard.md",import.meta.url),join(dir,"seedance-storyboard.md"));
@@ -225,11 +225,44 @@ it("the skills say whose scene it is, and how long a reply waits (a cut watched 
 it("the craft skills hold general craft only, nothing of any one story (the owner, 2026-11-26)", async () => {
   // A skill is read for every production. The owner found one production's characters, lines and shots in them:
   // "The Arke skill should not have anything specific to" the story it was learned on.
-  for (const id of ["continuity-across-cuts", "local-h3-video", "sound-and-pace", "board-seams"]) {
+  for (const id of ["continuity-across-cuts", "local-h3-video", "sound-and-pace", "board-seams", "takes-and-revisions", "reference-plates"]) {
     const body = (await loadCraftSkill(id))!.body;
     assert.doesNotMatch(body, /\bon the film\b|\bthe film's\b/i, id);
     assert.doesNotMatch(body, /\bthe owner\b/i, id);
     assert.doesNotMatch(body, /\bshots? \d+ (to|and) \d+\b/i, id);
+  }
+});
+
+it("a take is judged before the next, and the same words are made again before they change (2026-11-28)", async () => {
+  // A cheat sheet on directing AI actors, passed on by the owner, agreed with what the film's takes showed:
+  // a fault the words caused came back every time, a stray passer-by came once, and long lists of changes
+  // moved what had been working.
+  const takes = (await loadCraftSkill("takes-and-revisions"))!.body;
+  assert.match(takes, /Watch and listen to each take before you ask for another/);
+  assert.match(takes, /A fault the words caused comes back every time/);
+  assert.match(takes, /make the same prompt again before you change\s+it/);
+  assert.match(takes, /Lock what is right/);
+  assert.match(takes, /Fix one or two things a round/);
+  assert.match(takes, /Carry a good movement to where it belongs/);
+  assert.match(takes, /compare the new prompt with the last one that worked/);
+  assert.match(takes, /Plan on about five takes for each usable clip/);
+  assert.match(takes, /Past seven, stop asking for takes/);
+});
+
+it("reference pictures carry the lens, the light and the face, and a look line rides every shot (2026-11-28)", async () => {
+  // A lens-and-light workflow, passed on by the owner: a video model copies its references more than its words.
+  // The film had already seen a person picture's pose, expression and hair come back over the words.
+  const plates = (await loadCraftSkill("reference-plates"))!.body;
+  assert.match(plates, /copies what it sees in a reference more than what it reads/);
+  assert.match(plates, /Send a person as they should play/);
+  assert.match(plates, /For an anamorphic look, draw what that lens does/);
+  assert.match(plates, /Video models pull every shot towards the same even exposure/);
+  assert.match(plates, /Get each person's sheet in one or two generations/);
+  assert.match(plates, /Put the same block, word for word, into every shot of the scene/);
+  for (const family of [{ skillFamily: "seedance" }, { skillFamily: "seedance", skillModelId: "seedance-2.5" }]) {
+    const bodies = await loadSkillBodies(family);
+    const drafting = Object.entries(bodies).find(([id]) => id.endsWith("scene-drafting"))!;
+    assert.match(drafting[1], /The pictures lead/, drafting[0]);
   }
 });
 

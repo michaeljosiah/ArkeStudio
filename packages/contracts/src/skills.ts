@@ -70,14 +70,17 @@ export const SKILLS: readonly Skill[] = [
     id: "seedance-scene-drafting",
     // v3: framing, keep-outs and cuts-on-a-shared-shape, once those fields began reaching the
     // model. Bumped because two scenes drafted either side of this were drafted differently.
-    version: 3,
+    // v4: the pictures lead (a lens-and-light workflow the owner passed on, 2026-11-28, and the film's own
+    // takes agree): a reference's expression, pose, hair, light and lens come back over the shot's words.
+    version: 4,
     family: "seedance",
     purpose: "scene-drafting",
     bodyPath: "seedance-scene-drafting.md",
   },
   {
     id: "seedance-2.5-scene-drafting",
-    version: 1,
+    // v2: the pictures lead, as v4 of the family's skill (2026-11-28).
+    version: 2,
     family: "seedance",
     models: ["seedance-2.5"],
     purpose: "scene-drafting",

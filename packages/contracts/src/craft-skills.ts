@@ -134,6 +134,33 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     when: "before you set a scene's board target, split or merge its boards, or plan its video",
     bodyPath: "board-seams.md",
   },
+  {
+    // From a cheat sheet on directing AI actors that the owner passed on (2026-11-28), checked against what
+    // the film's takes had already shown: judge each take before the next; make the same words again before
+    // changing them when nothing in them asked for the fault; lock what landed; one or two fixes a round;
+    // keep the exact prompt of every take used; about five takes a clip, and past seven build it in the edit.
+    // What the film added: the faults its words caused (a mood acted out, a loud room shouted, a keep-out that
+    // drew the thing) came back in every take, while a stray dancer or a glance back came once; a good
+    // movement on the wrong person is carried by describing it exactly.
+    id: "takes-and-revisions",
+    version: 1,
+    title: "Takes and revisions",
+    when: "before you ask for a new take of a shot or a board, or change its prompt after a take, and whenever you judge a take",
+    bodyPath: "takes-and-revisions.md",
+  },
+  {
+    // From a lens-and-light workflow for reference plates that the owner passed on (2026-11-28): a video model
+    // copies what it sees in a reference more than what it reads, so the lens and the light are drawn into the
+    // place plates (an anamorphic lens's oval bokeh, bent edges, soft corners, restrained flare), hard light
+    // plates hold off the even exposure models drift to, a person's sheet is got in one or two generations
+    // because each edit softens it, and a short look line rides every shot. What the film had shown already
+    // agrees: a person picture's pose, expression and hair came back over the words until the picture changed.
+    id: "reference-plates",
+    version: 1,
+    title: "Reference plates: lens, light and faces",
+    when: "before you draw a place, light or person picture that a clip will take as a reference, or write a scene's look into its prompts",
+    bodyPath: "reference-plates.md",
+  },
 ];
 
 export function craftSkill(id: string): CraftSkill | null {

@@ -11,7 +11,7 @@ it("v2 skill configuration requires prepared guidance and injects the selected v
   assert.throws(() => buildSessionConfigV2(input),/was not loaded/);
   const config=buildSessionConfigV2({...input,skillBodies:shippedSkillBodies});
   const agents=config.agents as Record<string,{system:string}>;
-  assert.match(agents["scene-writer"]!.system,/<AUTHORING_SKILL id="seedance-2.5-scene-drafting" version="1">/);
+  assert.match(agents["scene-writer"]!.system,/<AUTHORING_SKILL id="seedance-2.5-scene-drafting" version="2">/);
   assert.match(agents["scene-writer"]!.system,/thirty seconds/);
   assert.doesNotMatch(agents["world-builder"]!.system,/<AUTHORING_SKILL/);
 });
@@ -164,13 +164,14 @@ describe("SPEC-019 authoring skills (R-14..R-20)", () => {
     assert.match(storyboard.body, /at or under the cap/);
   });
 
-  it("ships Seedance scene-drafting guidance v3", () => {
+  it("ships Seedance scene-drafting guidance v4", () => {
     const drafting = skillFor("scene-drafting", "seedance")!;
     assert.equal(drafting.id, "seedance-scene-drafting");
     // v3 (2026-08-23): framing, keep-outs and cuts on a shared shape, once those fields began
     // reaching the model at all. A body change is a version, because two scenes drafted either
     // side of it were drafted under different guidance and nothing else records which.
-    assert.equal(drafting.version, 3, "the body changed, and a body change is a version");
+    // v4 (2026-11-28): the pictures lead, because the model copies its references over the words.
+    assert.equal(drafting.version, 4, "the body changed, and a body change is a version");
   });
 
   it("hands Seedance 2.5 its own document, and everything else the family's", () => {
