@@ -114,6 +114,10 @@ Words that match prove nothing about the pictures. When shots have takes, look a
 - **When there is a film to look at**, look at every cut in it: `cut_contact_sheet` with `seams` true, on the
   latest export of the production (`list_exports`) or on a film that was cut elsewhere and filed on the
   shelf. A page is one image however many cuts it holds, so a whole scene's cuts cost a page or two.
+- **Scan a stretch for who is where.** `cut_contact_sheet` with `stepSec` gives a frame every so many seconds,
+  each stamped with its shot and time: 1.5 for a stretch, 0.25 to 0.5 round a join. Read the scan for people
+  who left and are still there, a hand or a prop that changes, a glass that empties and fills again. A take's
+  scan shows each of its shots, and its checks name a dissolve inside it as they name a cut.
 - **When the takes are not cut yet**, call `sample_video` on the accepted take of each shot: the last
   0.2 s of one and the first 0.2 s of the next, a count of 1 each.
 - **Spend frames where they decide something.** A turn can see about 24 images in all, and a page of cuts

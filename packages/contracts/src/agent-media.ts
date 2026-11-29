@@ -5,8 +5,8 @@ import { AgentSpeechTranscriptSchema, AgentTranscriptTextSchema, type AgentSpeec
 
 import { AgentAudioListeningSchema, AgentListeningFocusesSchema, type AgentAudioListening } from "./agent-listening.js";
 import { AGENT_MEDIA_LIMITS, AgentMediaRangeSchema, AgentMediaSourceSchema, agentMediaTime as time, type AgentMediaSource } from "./agent-media-source.js";
-import { AgentClipQualitySchema, AgentContactSheetSchema, AgentExportReviewSchema, AgentMediaRegionSchema, AgentSongMapSchema, AgentSyncMeasurementSchema,
-  type AgentClipQuality, type AgentContactSheet, type AgentExportReview, type AgentMediaRegion, type AgentSongMap, type AgentSyncMeasurement } from "./agent-measure.js";
+import { AgentClipQualitySchema, AgentContactSheetSchema, AgentExportReviewSchema, AgentFrameScanSchema, AgentMediaRegionSchema, AgentSongMapSchema, AgentSyncMeasurementSchema,
+  type AgentClipQuality, type AgentContactSheet, type AgentExportReview, type AgentFrameScan, type AgentMediaRegion, type AgentSongMap, type AgentSyncMeasurement } from "./agent-measure.js";
 
 export * from "./agent-media-source.js";
 
@@ -52,9 +52,9 @@ export type AgentMediaObservation = { profile: typeof AGENT_MEDIA_PROFILE; sourc
   sourceHash: string; byteLength: number; sourceStartSec: number; sourceEndSec: number | null; inventory: AgentMediaInventory;
   range?: { startSec: number; endSec: number }; frames?: Array<z.infer<typeof AgentMediaFrameSchema>>; audio?: AudioSignal;
   transcript?: AgentSpeechTranscript; listening?: AgentAudioListening; sync?: AgentSyncMeasurement; song?: AgentSongMap; quality?: AgentClipQuality;
-  sheet?: AgentContactSheet; region?: AgentMediaRegion; review?: AgentExportReview;
+  sheet?: AgentContactSheet; scan?: AgentFrameScan; region?: AgentMediaRegion; review?: AgentExportReview;
   coverage: "metadata-only" | "sampled-frames-only" | "decoded-audio-samples" | "recognized-speech" | "model-audio-listening" | "measured-sync" | "measured-song"
-    | "measured-quality" | "contact-sheet" | "export-review"; limitations: string[] };
+    | "measured-quality" | "contact-sheet" | "frame-scan" | "export-review"; limitations: string[] };
 export const AgentMediaObservationSchema: z.ZodType<AgentMediaObservation> = z.object({ profile: z.literal(AGENT_MEDIA_PROFILE), source: AgentMediaSourceSchema,
   decoderVersion: z.string().min(1).max(200),
   probeVersion: z.string().min(1).max(200),
@@ -63,11 +63,11 @@ export const AgentMediaObservationSchema: z.ZodType<AgentMediaObservation> = z.o
   range: AgentMediaRangeSchema.optional(), frames: z.array(AgentMediaFrameSchema).min(1).max(AGENT_MEDIA_LIMITS.frames).optional(),
   listening: AgentAudioListeningSchema.optional(), audio: AudioSignalSchema.optional(), transcript: AgentSpeechTranscriptSchema.optional(),
   sync: AgentSyncMeasurementSchema.optional(), song: AgentSongMapSchema.optional(), quality: AgentClipQualitySchema.optional(),
-  sheet: AgentContactSheetSchema.optional(), review: AgentExportReviewSchema.optional(),
+  sheet: AgentContactSheetSchema.optional(), scan: AgentFrameScanSchema.optional(), review: AgentExportReviewSchema.optional(),
   /** Sampled frames of a box in the picture, when one was asked for. */
   region: AgentMediaRegionSchema.optional(),
   coverage: z.enum(["metadata-only", "sampled-frames-only", "decoded-audio-samples", "recognized-speech", "model-audio-listening", "measured-sync", "measured-song",
-    "measured-quality", "contact-sheet", "export-review"]),
+    "measured-quality", "contact-sheet", "frame-scan", "export-review"]),
   limitations: z.array(z.string().min(1).max(500)).min(1).max(8) }).strict().superRefine((value, context) => {
     if (value.sourceEndSec !== null && value.sourceEndSec < value.sourceStartSec) context.addIssue({ code: z.ZodIssueCode.custom, message: "Invalid source interval" });
     if (value.coverage === "sampled-frames-only" && (!value.range || !value.frames || value.audio) ||
@@ -87,6 +87,8 @@ export const AgentMediaObservationSchema: z.ZodType<AgentMediaObservation> = z.o
       // A sheet runs past the 60 s inspection interval, so like a song map it carries its own window.
       value.coverage === "contact-sheet" && (value.range || !value.sheet || value.frames || value.audio) ||
       value.coverage !== "contact-sheet" && value.sheet ||
+      value.coverage === "frame-scan" && (value.range || !value.scan || value.frames || value.audio) ||
+      value.coverage !== "frame-scan" && value.scan ||
       value.coverage === "export-review" && (value.range || !value.review || value.frames || value.audio) ||
       value.coverage !== "export-review" && value.review ||
       value.region && value.coverage !== "sampled-frames-only") {
@@ -103,6 +105,11 @@ export const AgentMediaObservationSchema: z.ZodType<AgentMediaObservation> = z.o
       !value.inventory.streams.some(stream => stream.kind === "video" && stream.index === value.sheet!.streamIndex) ||
       value.sheet.pages.some(page => page.image.sourceHash !== value.sourceHash || !page.image.posterOnly))) {
       context.addIssue({ code: z.ZodIssueCode.custom, message: "A contact sheet must retain its video stream, lie inside its source and show only that source" });
+    }
+    if (value.scan && (value.sourceEndSec === null || value.sourceStartSec + value.scan.endSec > value.sourceEndSec + .001 ||
+      !value.inventory.streams.some(stream => stream.kind === "video" && stream.index === value.scan!.streamIndex) ||
+      value.scan.pages.some(page => page.image.sourceHash !== value.sourceHash || !page.image.posterOnly))) {
+      context.addIssue({ code: z.ZodIssueCode.custom, message: "A frame scan must retain its video stream, lie inside its source and show only that source" });
     }
     if (value.sync) {
       const sync = value.sync, kind = sync.method === "mouth" ? "video" : "audio";

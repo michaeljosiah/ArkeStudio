@@ -1651,7 +1651,11 @@ a finished film checked before it is shared, schema 144);
 `src/media/measure-sync.ts`, `src/media/song-map.ts` (beat tracker, voice map), `src/media/clip-quality.ts`
 and `src/media/contact-sheet.ts` (cut finder, tile font, page layout) are the arithmetic;
 `src/world-chat/media-measure.ts` opens a second source (a sync reference, a vocal stem, a compared
-clip), feeds a song to `findSongSections` and reads an export's cut from its timeline.
+clip), feeds a song to `findSongSections` and reads an export's cut from its timeline. A frame scan
+(`cut_contact_sheet` with `stepSec`) and a review's `sound` (levels at every join and over time,
+`src/world-chat/review-sound.ts`) share schema 160. `src/media/dissolves.ts` finds a dissolve inside a
+take for the take checks (`src/takes/checks.ts`). The Cut's own frame scan is client
+`screens/editor-frame-scan.tsx` over `lib/frame-scan.ts`, decoded by `lib/filmstrip.ts`.
 See [media measurement](media-measurement.md).
 Contracts `src/agent-listening.ts` owns subjective listening evidence (schema 81). Coordinator
 `media/agent-listening.ts` validates canonical audio and deadlines; `local-audio-listener.ts`

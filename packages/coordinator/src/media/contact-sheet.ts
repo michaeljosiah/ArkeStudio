@@ -36,10 +36,18 @@ const GLYPHS: Record<string, string[]> = {
   " ": ["00000", "00000", "00000", "00000", "00000", "00000", "00000"],
 };
 
-/** "12  2:56.6": the shot's number and its start, minutes and tenths. */
-export function tileLabel(number: number, startSec: number): string {
-  const tenths = Math.round(startSec * 10), minutes = Math.floor(tenths / 600), seconds = (tenths % 600) / 10;
-  return `${number}  ${minutes}:${seconds < 10 ? "0" : ""}${seconds.toFixed(1)}`;
+/**
+ * "12  2:56.6": the shot's number and its start, minutes and tenths. A frame scan's tile gives its
+ * own time in hundredths (#3356): at four frames a second, tenths would label two frames alike.
+ */
+export function tileLabel(number: number, startSec: number, places: 1 | 2 = 1): string {
+  return `${number}  ${clockLabel(startSec, places)}`;
+}
+
+/** "2:56.6", or "2:56.63" in hundredths. */
+export function clockLabel(sec: number, places: 1 | 2 = 1): string {
+  const scale = 10 ** places, ticks = Math.round(sec * scale), minutes = Math.floor(ticks / (60 * scale)), seconds = (ticks % (60 * scale)) / scale;
+  return `${minutes}:${seconds < 10 ? "0" : ""}${seconds.toFixed(places)}`;
 }
 
 function drawText(image: RgbaImage, x: number, y: number, text: string, scale: number) {

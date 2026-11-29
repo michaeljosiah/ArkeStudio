@@ -227,6 +227,17 @@ export const AGENT_SHEET_SCHEMA_VERSION = 143;
  */
 export const AGENT_SEAM_SCHEMA_VERSION = 151;
 export const AGENT_SHEET_LIMITS = Object.freeze({ maxSeconds: 900, maxShots: 240, perPage: 30, columns: 5, maxPages: 8, tileWidth: 288, tileHeight: 162, seamsPerPage: 12 });
+/**
+ * A frame scan (#3356): a stretch of a film at a fixed step, every frame stamped with its time.
+ * The checks that found chapter 1's faults (a man still seated behind the lead after he had
+ * left, a raised wrist with the watch on it, both napkins taken) were tiles of a whole stretch at
+ * one frame every 1.5 s, or two to four a second around a join, made outside the Studio. A sheet
+ * of middle frames shows one frame a shot, and `sample_video` eight a call. A scan's pages are the
+ * sheet's: thirty tiles a page, eight pages at most, each page one image of the run's budget.
+ * Frames are taken from a tenth of a second apart: closer than that, the page of cuts shows a
+ * join frame by frame.
+ */
+export const AGENT_SCAN_LIMITS = Object.freeze({ minStepSec: .1, maxStepSec: 60, maxFrames: AGENT_SHEET_LIMITS.perPage * AGENT_SHEET_LIMITS.maxPages });
 export const CutContactSheetArgsSchema = z.object({
   source: AgentMediaSourceSchema,
   /** Defaults to the whole source when it is at most 15 minutes. */
@@ -234,7 +245,11 @@ export const CutContactSheetArgsSchema = z.object({
   streamIndex: AgentMediaStreamIndexSchema.optional(),
   /** The cuts instead of the shots: the frame either side of each. */
   seams: z.boolean().optional(),
-}).strict();
+  /** A frame every this many seconds over the window instead of one a shot: a frame scan. */
+  stepSec: z.number().finite().min(AGENT_SCAN_LIMITS.minStepSec).max(AGENT_SCAN_LIMITS.maxStepSec).optional(),
+}).strict().superRefine((args, context) => {
+  if (args.seams === true && args.stepSec !== undefined) context.addIssue({ code: z.ZodIssueCode.custom, message: "A sheet shows its cuts or a scan at a step, not both" });
+});
 export type CutContactSheetArgs = z.infer<typeof CutContactSheetArgsSchema>;
 export const AgentSheetShotSchema = z.object({
   number: z.number().int().min(1), startSec: agentMediaTime, endSec: agentMediaTime, frameSec: agentMediaTime,
@@ -269,6 +284,41 @@ export const AgentContactSheetSchema = z.object({
 export type AgentContactSheet = z.infer<typeof AgentContactSheetSchema>;
 
 /**
+ * Frame scans (#3356) and a review's levels (#3357): one boundary for the two, since they arrive
+ * together and the boundary list takes each number once. A scan is its own receipt beside the
+ * sheet's; a review that carries its joins or levels is the review's receipt with them.
+ */
+export const AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION = 160;
+export const AgentFrameScanSchema = z.object({
+  streamIndex: AgentMediaStreamIndexSchema, startSec: agentMediaTime, endSec: agentMediaTime,
+  stepSec: z.number().finite().min(AGENT_SCAN_LIMITS.minStepSec).max(AGENT_SCAN_LIMITS.maxStepSec),
+  /** Where the shots come from, as a sheet's do: the production's picture clips, or cuts found in the frames. */
+  shotsFrom: z.enum(["timeline", "picture"]),
+  productionId: SlugSchema.nullable(),
+  shots: z.array(z.object({ number: z.number().int().min(1), startSec: agentMediaTime, endSec: agentMediaTime,
+    label: z.string().min(1).max(160).nullable(), clipId: z.string().min(1).max(200).nullable() }).strict()).min(1).max(AGENT_SHEET_LIMITS.maxShots),
+  /** Each tile: its number on the pages, the time of the frame on screen then, and the shot it is in (none in a hole between clips). */
+  frames: z.array(z.object({ number: z.number().int().min(1), atSec: agentMediaTime, shot: z.number().int().min(1).nullable() }).strict()).min(1).max(AGENT_SCAN_LIMITS.maxFrames),
+  pages: z.array(z.object({ image: ImageObservationSchema, firstFrame: z.number().int().min(1), lastFrame: z.number().int().min(1) }).strict())
+    .min(1).max(AGENT_SHEET_LIMITS.maxPages),
+}).strict().superRefine((scan, context) => {
+  const issue = (message: string) => context.addIssue({ code: z.ZodIssueCode.custom, message });
+  if (scan.endSec <= scan.startSec) issue("A scan covers a positive window");
+  if ((scan.shotsFrom === "timeline") !== (scan.productionId !== null)) issue("Only shots from a timeline name its production");
+  if (scan.shots.some((shot, i) => shot.number !== i + 1 || shot.endSec <= shot.startSec || shot.startSec < scan.startSec - .001 || shot.endSec > scan.endSec + .001 ||
+    (scan.shotsFrom === "picture") !== (shot.label === null))) issue("Shots are numbered in order, each inside the window");
+  if (scan.frames.some((frame, i) => {
+    const shot = frame.shot === null ? null : scan.shots[frame.shot - 1];
+    return frame.number !== i + 1 || Math.abs(frame.atSec - (scan.startSec + i * scan.stepSec)) > .001 || frame.atSec >= scan.endSec ||
+      shot === undefined || shot !== null && (frame.atSec < shot.startSec - .001 || frame.atSec >= shot.endSec + .001);
+  })) issue("Frames are a step apart from the window's start, each inside the shot it names");
+  if (scan.pages[0]!.firstFrame !== 1 || scan.pages[scan.pages.length - 1]!.lastFrame !== scan.frames.length ||
+    scan.pages.some((page, i) => page.lastFrame < page.firstFrame || page.lastFrame - page.firstFrame >= AGENT_SHEET_LIMITS.perPage ||
+      i > 0 && page.firstFrame !== scan.pages[i - 1]!.lastFrame + 1)) issue("Pages lay out every frame once, in order");
+});
+export type AgentFrameScan = z.infer<typeof AgentFrameScanSchema>;
+
+/**
  * A finished film checked before it is shared (#3073). Every round of the music video was checked
  * by hand: the length against the cut, the sound's format and loudness, the shots that stutter
  * (30 fps takes played at 24 dropped a frame in five) and the singing shots off their song. This
@@ -277,7 +327,18 @@ export type AgentContactSheet = z.infer<typeof AgentContactSheetSchema>;
 export const AGENT_REVIEW_SCHEMA_VERSION = 144;
 export const AGENT_REVIEW_LIMITS = Object.freeze({ maxSeconds: 900, maxShots: 240, maxFindings: 60,
   /** EBU R128 / ITU-R BS.1770: a true peak over -1 dBTP can clip once the film is encoded for delivery. */
-  truePeakCeilingDbtp: -1 });
+  truePeakCeilingDbtp: -1,
+  /** How much sound either side of a join is measured: chapter 1's join check read 0.4 s each side. */
+  joinSideSec: .4,
+  /** A level over time is a row a step; 400 is 100 s at a quarter second, about what one reading can take in. */
+  maxLevelSteps: 400, minLevelStepSec: .05, maxLevelStepSec: 60 });
+/**
+ * The kinds of sound a film's own cut is measured as apart (#3357), by the role each clip plays
+ * in the mix: its Voice and Dialogue tracks, its picture clips' own sound (a take's voice), its
+ * Ambience (the room), its Music, and sound on a track with no role.
+ */
+export const AGENT_REVIEW_SOUND_KINDS = ["dialogue", "picture", "ambience", "music", "unspecified"] as const;
+export type AgentReviewSoundKind = typeof AGENT_REVIEW_SOUND_KINDS[number];
 /**
  * The film heard (2026-11-26): its words set beside the lines it was cut to say. Gold on Gold's
  * scene was shown with three lines playing over other shots while their own shots' mouths moved
@@ -294,9 +355,18 @@ export const ReviewExportArgsSchema = z.object({
   streamIndex: AgentMediaStreamIndexSchema.optional(), audioStreamIndex: AgentMediaStreamIndexSchema.optional(),
   /** The scene whose script the film's words are held to, for a film with no cut of the production behind it. */
   script: z.object({ productionId: SlugSchema, sceneId: SceneIdSchema }).strict().optional(),
+  /** The level over time across the window, a row every `stepSec`. */
+  levels: z.object({ stepSec: z.number().finite().min(AGENT_REVIEW_LIMITS.minLevelStepSec).max(AGENT_REVIEW_LIMITS.maxLevelStepSec) }).strict().optional(),
 }).strict();
 export type ReviewExportArgs = z.infer<typeof ReviewExportArgsSchema>;
 const dbOrNull = z.number().finite().nullable();
+/**
+ * Levels, RMS dBFS over both channels, of the film's whole mix and of each kind of sound its own
+ * cut holds in the window: a kind it does not hold there is left out, and null is silence.
+ */
+const soundLevels = z.object({ mix: dbOrNull, dialogue: dbOrNull.optional(), picture: dbOrNull.optional(), ambience: dbOrNull.optional(),
+  music: dbOrNull.optional(), unspecified: dbOrNull.optional() }).strict();
+export type AgentReviewSoundLevels = z.infer<typeof soundLevels>;
 export const AgentExportReviewSchema = z.object({
   startSec: agentMediaTime, endSec: agentMediaTime,
   shotsFrom: z.enum(["timeline", "picture"]), productionId: SlugSchema.nullable(),
@@ -329,9 +399,31 @@ export const AgentExportReviewSchema = z.object({
     /** How much of the window was read for words: all of it, or its first five minutes. */
     readSec: agentMediaTime,
   }).strict().optional(),
+  /**
+   * The film's sound either side of every join and, when asked for, over time (#3357). `cut`: the
+   * export's own cut is known, so its kinds of sound are measured apart as they were laid. `mix`:
+   * a film with no cut record holds one mixed sound, and only the mix is measured. `unread` names
+   * kinds whose clips could not all be read; they have no figures.
+   */
+  sound: z.object({
+    from: z.enum(["cut", "mix"]),
+    unread: z.array(z.enum(AGENT_REVIEW_SOUND_KINDS)).max(AGENT_REVIEW_SOUND_KINDS.length),
+    /** For each join, the shot it leads into, its time, and the level over the 0.4 s before it and the 0.4 s after. */
+    joins: z.array(z.object({ shot: z.number().int().min(2), atSec: agentMediaTime, before: soundLevels, after: soundLevels }).strict()).max(AGENT_REVIEW_LIMITS.maxShots),
+    /** A row each step from the window's start, over the step that follows it. */
+    levels: z.object({ stepSec: z.number().finite().min(AGENT_REVIEW_LIMITS.minLevelStepSec).max(AGENT_REVIEW_LIMITS.maxLevelStepSec),
+      rows: z.array(soundLevels.extend({ atSec: agentMediaTime }).strict()).min(1).max(AGENT_REVIEW_LIMITS.maxLevelSteps) }).strict().optional(),
+  }).strict().optional(),
 }).strict().superRefine((review, context) => {
   if (review.endSec <= review.startSec || review.shots.some((shot, i) => shot.number !== i + 1 || shot.endSec <= shot.startSec)) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: "A review covers a positive window with its shots numbered in order" });
+  }
+  const sound = review.sound;
+  if (sound && (sound.from === "mix" && (sound.unread.length > 0 ||
+    [...sound.joins.flatMap(join => [join.before, join.after]), ...sound.levels?.rows ?? []].some(row => Object.keys(row).some(key => key !== "mix" && key !== "atSec"))) ||
+    sound.joins.some(join => join.atSec <= review.startSec || join.atSec >= review.endSec || join.shot > review.shots.length) ||
+    sound.levels?.rows.some((row, i) => Math.abs(row.atSec - (review.startSec + i * sound.levels!.stepSec)) > .001 || row.atSec >= review.endSec))) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "Sound is measured apart only from a known cut, at joins inside the window and a step apart from its start" });
   }
   if ((review.shotsFrom === "timeline") !== (review.productionId !== null) || review.shotsFrom === "picture" && review.shots.some(shot => shot.sync !== null)) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: "Only a film whose cut is known names its production or measures its clips' sync" });

@@ -51,6 +51,8 @@ export class ConversationImages {
   release(runId: string): void { this.sessions.delete(runId); this.counts.delete(runId); this.bytesByRun.delete(runId); }
   /** Images a run may still look at, so video sampling can ask for no more than are left. */
   remaining(runId: string): number { return Math.max(0, IMAGES_PER_RUN - (this.counts.get(runId) ?? 0)); }
+  /** Encoded image bytes a run may still send, so a frame scan can ask for no more pages than fit. */
+  remainingBytes(runId: string): number { return Math.max(0, IMAGE_RUN_ENCODED_BYTES - (this.bytesByRun.get(runId) ?? 0)); }
   async validate(lease: QueryLease): Promise<void> { await this.access(lease); }
   private async access(lease: QueryLease) {
     this.leases.verify(lease.token, "view_image");

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AGENT_SHEET_LIMITS, AgentContactSheetSchema } from "@arke-studio/contracts";
 import { setTimeout as delay } from "node:timers/promises";
-import { composeSeamPage, composeSheetPage, findCuts, tileLabel } from "../../src/media/contact-sheet.js";
+import { clockLabel, composeSeamPage, composeSheetPage, findCuts, tileLabel } from "../../src/media/contact-sheet.js";
 import { inParallel } from "../../src/world-chat/media-measure.js";
 
 test("the decode pool stops at the first failure, tells the decodes in flight to stop, and answers only once they have", async () => {
@@ -35,6 +35,11 @@ test("cuts are the steps that jump far above the steps around them; a busy shot 
 
 test("a tile's label is its number and start, minutes and tenths", () => {
   assert.equal(tileLabel(1, 0), "1  0:00.0"); assert.equal(tileLabel(12, 176.63), "12  2:56.6"); assert.equal(tileLabel(40, 61.04), "40  1:01.0");
+});
+
+test("a scan's tile gives its time in hundredths, so four frames a second are four times (issue 3356)", () => {
+  assert.equal(tileLabel(9, 273.25, 2), "9  4:33.25"); assert.equal(tileLabel(1, 59.995, 2), "1  1:00.00");
+  assert.equal(clockLabel(4.3, 2), "0:04.30"); assert.equal(clockLabel(176.63), "2:56.6");
 });
 
 test("a page lays tiles five to a row with their labels drawn beneath", () => {

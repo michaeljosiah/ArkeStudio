@@ -450,7 +450,9 @@ export const WorldChatCheckReceiptSchema = z
       "transcribe-audio": "recognized-speech", "review-audio-content": "recognized-speech", "listen-audio": "model-audio-listening",
       "measure-sync": "measured-sync", "song-map": "measured-song", "clip-quality": "measured-quality", "cut-contact-sheet": "contact-sheet", "review-export": "export-review" } as const;
     const expected = coverage[receipt.tool as keyof typeof coverage];
-    if (receipt.media && (!expected || receipt.media.coverage !== expected || receipt.status !== "complete") || expected && receipt.status === "complete" && !receipt.media) {
+    // A contact sheet asked for a step is a frame scan (#3356): the same tool, its own evidence.
+    const matches = receipt.media?.coverage === expected || receipt.tool === "cut-contact-sheet" && receipt.media?.coverage === "frame-scan";
+    if (receipt.media && (!expected || !matches || receipt.status !== "complete") || expected && receipt.status === "complete" && !receipt.media) {
       context.addIssue({ code: z.ZodIssueCode.custom, message: "Media receipt evidence must match the completed tool's coverage" });
     }
     if (receipt.media?.transcript && (receipt.tool === "review-audio-content") !== !!receipt.media.transcript.contentReview) {

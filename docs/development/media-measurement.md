@@ -159,6 +159,122 @@ names the region.
 
 Both raise the world to schema 143.
 
+## A frame scan: `cut_contact_sheet` with `stepSec` (#3356)
+
+Chapter 1 of the owner's film was checked on tiles of a whole stretch at one frame every 1.5 s, or
+two to four a second round a join, each stamped with its time. That is how a man still seated
+behind the lead after he had left was found. A sheet of middle frames shows one frame a shot, and
+`sample_video` eight frames a call.
+
+**Input:** a film (any immutable video, a take included), a `window`, and `stepSec` (0.1 to 60 s).
+A step is never asked with `seams`.
+
+**Output:**
+- **Pages:** a tile every step from the window's start, thirty to a page, five to a row, at most 240.
+  Each tile is the frame on screen at its time: asked for a time, the decoder gives the first frame at
+  or after it, so each is asked for one frame's length earlier, less a millisecond. Each tile is
+  labelled with its shot and its time in hundredths (`9  4:33.25`).
+- **Frames:** each tile's number, time and shot (none in a hole between clips), and the shots, found
+  as the sheet's are.
+
+**The picture budget.** A run sees 24 images in all (`view_image`, sampled frames and sheet and scan
+pages count together). Each image is at most 1568 px on its longer side and is re-encoded until it is
+at most 3 MB of PNG, which is 4 MB as it is sent, and a run sends at most 20 MB. A page of thirty film
+frames came to 2.5 to 2.8 MB of PNG on chapter 1's cut, so the bytes, not the count, bound a run: about
+five pages. A scan is refused before a frame is decoded when it needs more pages than are left either
+way, counted at 4 MB a page, and the refusal says how long a window fits the step. A named window is
+refused before a media call is spent.
+
+**On chapter 1's cut** (450.7 s, cut outside the Studio):
+- 240 to 285 s at 1.5 s: 30 frames, one page of 2.8 MB, 14 shots found in the picture, in 9.2 s.
+- 273 to 281 s at 0.25 s, round the join into the car: 32 frames on two pages, in 6.1 s.
+
+Receipts raise the world to schema 160.
+
+## The sound at every join, and over time: `review_export`'s `sound` (#3357)
+
+Chapter 1's joins were checked by a script that measured the mix, the takes' own sound and the room
+0.4 s either side of each join, and another that gave a level every quarter second. They found a
+room that dropped under a line and a song that faded out before the table's end.
+
+**Levels** are RMS dBFS over both channels of a 16 kHz derivative, in 10 ms blocks. A sound in one
+channel counts as the film plays it, whole in both.
+
+**At every join** inside the window, the level over the 0.4 s before it and the 0.4 s after:
+- **the mix**, read from the film itself;
+- for an export whose production still holds the cut it was made from, **each kind of sound apart**,
+  by the role it plays in the mix: `dialogue`, `picture` (the picture clips' own sound, a take's
+  voice), `ambience`, `music` and `unspecified`. Each is rebuilt from its clips' own sources, each read
+  from its own contained snapshot, at the clip's gain, its track's level, its fades and its gate. Speech's
+  dip is left out, so a drop is the sound's own and not the duck under a line, and it is before the
+  limiter and the encode. A kind is the sum of its clips' power: right where they do not overlap, and
+  where they do, right for two sounds that are not the same sound. A kind any of whose clips cannot be
+  read, or whose file is not the one its identity names, is `unread` and has no figures.
+
+A finding names ambience or music that drops 6 dB or more, or stops, at a join.
+
+**Over time,** asked for with `levels: { stepSec }` (0.05 to 60 s, at most 400 rows): a row each step
+from the window's start, the same kinds over the step that follows it.
+
+**A film with no cut record** (cut outside the Studio, or an export whose cut has changed since) holds
+one mixed sound. Only its mix is measured, at the cuts found in its picture, which miss a dissolve: its
+dialogue, room and music cannot be told apart in it.
+
+A window with no join and no levels asked for carries no `sound`, and stays the review it was.
+
+A film whose sound is one channel is measured the way it was folded: an export made before films
+were mixed in two channels took its first sound's one channel, and its stereo music, folded into it,
+read 2 dB above the same music measured over two channels.
+
+**On a Studio export with its cut** (an acceptance copy of the Ife trailer, 108.0 s, its plan and its
+file the same length): 23 sounds, dialogue and music, all read, in 6.4 s once the files are warm (80 s
+cold). Where the music plays alone the music measured apart and the film's mix agree to a tenth of a
+dB: −45.8 and −45.8 at 0 s, −22.4 and −22.4 at 2 s, and at the cut at 5 s −23.4 to −26.3 against the mix's
+−23.3 to −26.3. Two findings: the music stops at 94.4 s, and at 107.7 s, where the bed ends a third of
+a second before the picture.
+
+**On chapter 1's cut** (outside the Studio, so the mix alone):
+- The whole 450.7 s reviews in 63 s: 143 shots found, 142 joins. Its loudness, −18.9 LUFS and −2.8 dBTP,
+  is the figure the cut's own script printed. The mix jumps 8 dB or more at 19 joins, as at 5.8 s
+  (−30.7 to −20.0 dB), each a line starting or a room changing that the mix alone cannot tell apart.
+- Its level over 255 to 290 s at 0.25 s (140 rows) shows the cut into the car at 277.5 s: −30.3 dB,
+  then −17.2 and −14.3.
+
+Receipts with `sound` raise the world to schema 160.
+
+## Dissolves inside a take (#3358)
+
+Wan's walk retake joined its first two shots with a dissolve the model made, 4.30 to 4.63 s, and the
+take check, which finds a cut as one large step between frames, passed it: no step of the dissolve was
+larger than the people moving in the room. Design turn 287 had asked for cuts or dissolves.
+
+`src/media/dissolves.ts` reads the check's own frames (ten a second, 256 px):
+- **The picture becomes another** within half a second: the structure of a 64 px copy correlates under
+  0.6 with the frame half a second on.
+- **The frames between are two pictures laid over each other.** Each frame's fine detail (the frame less
+  its 5×5 average) is fitted as a share of the two ends' detail. In a dissolve the second's share rises
+  from at most 0.35 to at least 0.65, never falling back. Motion moves one picture's detail, which
+  matches neither end and reads as an even share all the way through.
+- **Their middle holds at most 0.7 of the ends' fine detail.** Two unrelated pictures' detail at half
+  strength holds about half the energy of either; motion keeps it.
+
+A hard cut has no frame between its two pictures, so it is never a dissolve; a step of a dissolve between
+two still, sharp pictures can read as a cut, and a cut inside a dissolve is the dissolve's. The dissolve
+is then placed on the take's own frames: the largest one-frame fall in fine detail before its lowest
+is where the second picture comes in, and the largest rise after is where the first is gone. Where the
+decoder gives no frame times, the tenths stand.
+
+The item says it to the hundredth (`dissolve 4.30 to 4.63 s · cut at 8.0 s`), and a late dissolve,
+alone, says where the take could end before it. The camera's path leaves its steps out, as a cut's.
+
+**On chapter 1's boards** (28 takes): the walk retake reads `dissolve 4.30 to 4.63 s · cut at 8.0 s`,
+where the dissolve was seen by eye. The other 27, which hold the people standing, leaning in, walking
+past the lens and a camera swinging round a fridge, report no dissolve and the same hard cuts as before,
+in 1 to 3 s a take. An FFmpeg `xfade` of 0.4 s between two pictures is placed within a frame of 2.033 and
+2.4 s.
+
+The take check's record keeps its shape: the dissolve is in the item's words.
+
 ## `review_export`: a finished film checked before it is shared (#3073)
 
 **Input:** a finished film by its export id, with a `window` when it is over 15 minutes.
