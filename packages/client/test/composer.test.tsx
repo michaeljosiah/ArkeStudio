@@ -43,6 +43,15 @@ describe("the composer", () => {
     assert.match(html, /contenteditable="false"/i, "and it cannot be typed into");
   });
 
+  it("locks a thread someone else writes, saying so in its title and nowhere beneath (SPEC-067)", () => {
+    const html = renderToString(<Composer value="typed" onChange={noop} onSubmit={noop} placeholder="…" lockedTitle="Your agent writes here" />);
+    assert.ok(html.includes("fy-cx--off"));
+    assert.match(html, /title="Your agent writes here"/);
+    assert.match(html, /contenteditable="false"/i);
+    assert.match(html, /class="fy-cx__send"[^>]*disabled/, "nothing typed there can be sent");
+    assert.ok(!html.includes("fy-cx__reason"), "no caption under the box");
+  });
+
   it("names who is answering, and what it is doing while it is busy", () => {
     const html = renderToString(
       <Composer
