@@ -125,3 +125,28 @@ test("each kind of sound is measured as it was laid, at its gain and fade, witho
   const changed = await laidKinds({ worldDir: dir, bundle, productionId: "saltlight", plan, fromSec: 0, toSec: 4 }, tools as never, decode, resolve as never, new AbortController().signal);
   assert.deepEqual([...changed.unread].sort(), ["dialogue", "music"]); assert.deepEqual([...changed.kinds.keys()], ["ambience"]);
 });
+
+/*
+ * A source whose sound stream gives no length, in a file that does: its clip runs past it, and the
+ * export pads the rest with silence. Asked for the whole clip, the decoder refused the short read
+ * and the whole kind went unread (codex on PR 3370).
+ */
+test("a source whose stream gives no length is read to the file's end, and the rest of its clip is silence", async () => {
+  const plan = { audio: [{ path: "artifacts/room.wav", startSec: 0, endSec: 4, gainDb: 0, role: "ambience", sourceInSec: 2 }],
+    mix: { speechFirst: false, duckingDb: -12, lookAheadMs: 0, releaseMs: 0, limiterCeilingDb: -1 }, speech: [] } as unknown as RenderPlan;
+  const bytes = Buffer.from("ROOM"), dir = await tempDir("arke-review-sound-");
+  await mkdir(join(dir, "artifacts"), { recursive: true }); await writeFile(join(dir, "artifacts/room.wav"), bytes);
+  const resolve = async () => ({ id: "ar_room", path: "artifacts/room.wav", expectedHash: `sha256:${createHash("sha256").update(bytes).digest("hex")}`, startSec: 0, endSec: null });
+  // Three seconds of sound in all; the decoder refuses a read past them, as FFmpeg's coverage check does.
+  const reads: Array<[number, number]> = [];
+  const decode: LongDecode = async (_path, _stream, startSec, endSec, format, _signal, each) => {
+    if (endSec > 3.05) throw new Error("Decoded audio does not cover the requested interval");
+    reads.push([startSec, endSec]); each(constant(.5, endSec - startSec, format.channels));
+  };
+  const tools = { probe: async () => ({ durationSec: 3, streams: [{ ...stream(2), durationSec: null }] }) };
+  const laid = await laidKinds({ worldDir: dir, bundle: { artifacts: [{ id: "ar_room", file: "room.wav" }] } as never, productionId: "saltlight", plan, fromSec: 0, toSec: 4 },
+    tools as never, decode, resolve as never, new AbortController().signal);
+  assert.deepEqual([...laid.unread], []); assert.deepEqual(reads, [[2, 3]]);
+  const room = laid.kinds.get("ambience")!;
+  assert.equal(levelOver(room, 0, .9), -6); assert.equal(levelOver(room, 1.1, 4), null, "past the source's end, the clip is silence");
+});

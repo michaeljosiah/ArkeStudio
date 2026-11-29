@@ -396,9 +396,10 @@ test("cut_contact_sheet with a step scans a stretch: a frame every step, each th
   assert.equal(scan.stepSec, 1.5); assert.equal(scan.shotsFrom, "picture");
   assert.deepEqual(scan.shots.map(shot => [shot.number, shot.startSec, shot.endSec]), [[1, 2, 3.2], [2, 3.2, 7.5], [3, 7.5, 12.1], [4, 12.1, 14]]);
   assert.deepEqual(scan.frames.map(frame => [frame.atSec, frame.shot]), [[2, 1], [3.5, 2], [5, 2], [6.5, 2], [8, 3], [9.5, 3], [11, 3], [12.5, 4]]);
-  // Each tile is asked for a frame's length before its time, less a hair: the decoder gives the next frame from there, the one on screen then.
-  assert.deepEqual(h.calls.filter(call => call.what === "tile").map(call => Math.round(call.startSec * 1000) / 1000).sort((a, b) => a - b),
-    [2, 3.468, 4.968, 6.468, 7.968, 9.468, 10.968, 12.468]);
+  // Each tile is asked half a millisecond before the time of the frame on screen then, read off the film's own frames from a second before the window.
+  assert.deepEqual(h.calls.filter(call => call.what === "tile").map(call => Math.round(call.startSec * 10000) / 10000).sort((a, b) => a - b),
+    [1.9995, 3.4995, 4.9995, 6.4995, 7.9995, 9.4995, 10.9995, 12.4995]);
+  assert.deepEqual(h.calls.filter(call => call.what === "film@16x10").map(call => [call.startSec, call.endSec]), [[1, 14]]);
   assert.deepEqual(scan.pages.map(page => [page.firstFrame, page.lastFrame]), [[1, 8]]); assert.equal(outcome.imageContent!.length, 1);
   assert.equal(WorldChatCheckReceiptSchema.safeParse(outcome.receipt).success, true);
   assert.equal(h.store.getBundle().meta.schemaVersion, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION);
@@ -413,6 +414,18 @@ test("a scan of an export whose production holds its cut names each frame's clip
   assert.equal(scan.shotsFrom, "timeline"); assert.equal(scan.productionId, "saltlight");
   assert.deepEqual(scan.frames.map(frame => [frame.atSec, scan.shots[frame.shot! - 1]!.label]), [[0, "The opening"], [1, "The opening"], [2, "The opening"], [3, "The opening"], [4, "The close"], [5, "The close"]]);
   await assert.rejects(h.retrieval.call(h.lease.token, "cut_contact_sheet", { source: h.film, seams: true, stepSec: 1 }), /stepSec is 0\.1 to 60 seconds, and not asked with seams/);
+});
+
+/*
+ * A second Picture track over the base: the export shows the upper clip where the two run
+ * together. By start time alone the scan named the base clip under it (codex on PR 3370).
+ */
+test("a scan names the clip the export shows: an upper track's clip over the base one where both run", async () => {
+  const h = await harness(); await cutAndExport(h, "ex_scan_over", { over: true });
+  const scan = (await h.retrieval.call(h.lease.token, "cut_contact_sheet", { source: { kind: "export", exportId: "ex_scan_over" }, stepSec: 1 })).receipt.media!.scan!;
+  assert.deepEqual(scan.shots.map(shot => [shot.clipId, shot.startSec, shot.endSec]), [["cl_over", 0, 2], ["cl_open", 0, 4], ["cl_close", 4, 6]]);
+  assert.deepEqual(scan.frames.map(frame => [frame.atSec, scan.shots[frame.shot! - 1]!.label]),
+    [[0, "Over the opening"], [1, "Over the opening"], [2, "The opening"], [3, "The opening"], [4, "The close"], [5, "The close"]]);
 });
 
 test("a scan that needs more pages than the run's pictures have room for is refused before the film is read", async () => {

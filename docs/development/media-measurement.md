@@ -171,11 +171,14 @@ A step is never asked with `seams`.
 
 **Output:**
 - **Pages:** a tile every step from the window's start, thirty to a page, five to a row, at most 240.
-  Each tile is the frame on screen at its time: asked for a time, the decoder gives the first frame at
-  or after it, so each is asked for one frame's length earlier, less a millisecond. Each tile is
-  labelled with its shot and its time in hundredths (`9  4:33.25`).
+  Each tile is the frame on screen at its time, the last to start at or before it. Every frame's own
+  time is read, small, over the window and the second before it, and each tile is asked for half a
+  millisecond before its frame's time, since the decoder gives the first frame at or after the time it
+  is asked. So a variable-rate film, and a window that opens between two frames, show the frame on
+  screen then. Each tile is labelled with its shot and its time in hundredths (`9  4:33.25`).
 - **Frames:** each tile's number, time and shot (none in a hole between clips), and the shots, found
-  as the sheet's are.
+  as the sheet's are. Where two Picture tracks run together, a frame is in the clip the export shows:
+  the one on the higher track.
 
 **The picture budget.** A run sees 24 images in all (`view_image`, sampled frames and sheet and scan
 pages count together). Each image is at most 1568 px on its longer side and is re-encoded until it is
@@ -208,8 +211,10 @@ channel counts as the film plays it, whole in both.
   from its own contained snapshot, at the clip's gain, its track's level, its fades and its gate. Speech's
   dip is left out, so a drop is the sound's own and not the duck under a line, and it is before the
   limiter and the encode. A kind is the sum of its clips' power: right where they do not overlap, and
-  where they do, right for two sounds that are not the same sound. A kind any of whose clips cannot be
-  read, or whose file is not the one its identity names, is `unread` and has no figures.
+  where they do, right for two sounds that are not the same sound. A source is read as far as its sound
+  runs, by its stream's length or else its file's, and the rest of its clip is silence, as the export
+  pads it. A kind any of whose clips cannot be read, or whose file is not the one its identity names, is
+  `unread` and has no figures.
 
 A finding names ambience or music that drops 6 dB or more, or stops, at a join.
 

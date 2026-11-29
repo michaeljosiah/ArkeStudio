@@ -1,5 +1,5 @@
 import { AGENT_QUALITY_LIMITS, AGENT_REVIEW_LIMITS, AGENT_SCAN_LIMITS, AGENT_SHEET_LIMITS, AGENT_SYNC_LIMITS, AgentClipQualitySchema, AgentExportReviewSchema, AgentSongMapSchema, AgentSyncMeasurementSchema, EFFECT_ANALYSIS_PROFILE, SONG_SECTION_PROFILE,
-  buildRenderPlan, createEffectPcmAnalyzer, defaultExportPreset, findSongSections, productionExportFingerprint, type AgentClipQuality, type AgentContactSheet, type AgentExportReview, type AgentFrameScan, type AgentMediaInventory, type AgentMediaSource, type TimelineClip,
+  basePictureTrack, buildRenderPlan, createEffectPcmAnalyzer, defaultExportPreset, findSongSections, productionExportFingerprint, type AgentClipQuality, type AgentContactSheet, type AgentExportReview, type AgentFrameScan, type AgentMediaInventory, type AgentMediaSource, type TimelineClip,
   type AgentSongMap, type AgentSyncMeasurement, type ClipQualityArgs, type MeasureSyncArgs, type RenderPlan, type SongMapArgs } from "@arke-studio/contracts";
 import { hashContainedProductionMedia, withContainedProductionMedia } from "../world/reference-files.js";
 import { parseStreamRate, regionGeometry, type AgentMediaTools } from "../media/agent-media-tools.js";
@@ -138,7 +138,8 @@ export const SHEET_LIMITATIONS = [
   "Shots are the production's picture clips when its cut is unchanged since this export; otherwise cuts found where the picture jumps, which misses dissolves and slow fades.",
   "Each tile is labelled with its shot number and start time; clip names are in the shot table.",
 ];
-type SheetShot = { startSec: number; endSec: number; label: string | null; clipId: string | null };
+/** `layer` is where the export composes a timeline clip: 0 its base track, higher over it. A shot found in the picture has none. */
+type SheetShot = { startSec: number; endSec: number; label: string | null; clipId: string | null; layer?: number };
 
 /**
  * Run `work` over `items` three at a time, results in order. A sheet of a 4-minute film is about
@@ -165,11 +166,15 @@ export async function inParallel<T, R>(items: readonly T[], signal: AbortSignal,
   return results;
 }
 
-type CutClip = TimelineClip & { startSec: number; endSec: number };
+type CutClip = TimelineClip & { startSec: number; endSec: number; layer: number };
 /**
  * The cut an export was made from, when its production still holds it: its picture clips in time
  * order, its frame rate, and its length as the export's own render plan sets it (sound trimmed to
  * the picture, a base track's remembered end kept as black), null when that plan refuses.
+ *
+ * Each clip keeps its layer, as the plan composes them: the base track under everything, then the
+ * other Picture tracks in their order, each over the last. Sorted by time, a scan once named an
+ * insert on an upper track as the base clip that had started under it (codex on PR 3370).
  */
 async function exportCut(store: WorldStore, source: AgentMediaSource): Promise<{ productionId: string; rate: number; endSec: number | null; clips: CutClip[]; plan: RenderPlan | null } | null> {
   if (source.kind !== "export") return null;
@@ -181,8 +186,12 @@ async function exportCut(store: WorldStore, source: AgentMediaSource): Promise<{
   const timeline = production.timeline.timeline, rate = timeline.frameRate;
   const planned = buildRenderPlan({ production, artifacts: bundle.artifacts, timeline: production.timeline, scope: { kind: "production" }, preset: defaultExportPreset(production.meta) });
   // A muted Picture track puts nothing in the export (render-plan's overlaysFromTimeline): above the base it is left out, and a muted base is black.
-  const clips = timeline.tracks.filter(track => track.kind === "picture" && !track.muted).sort((a, b) => a.order - b.order)
-    .flatMap(track => track.clips.map(clip => ({ ...clip, startSec: clip.startFrame / rate, endSec: (clip.startFrame + clip.durationFrames) / rate })))
+  const base = basePictureTrack(timeline), shown = timeline.tracks.filter(track => track.kind === "picture" && !track.muted)
+    .sort((a, b) => (a.id === base?.id ? -1 : b.id === base?.id ? 1 : a.order - b.order));
+  // A muted base is still layer 0, black under the rest.
+  const above = shown[0] !== undefined && shown[0].id === base?.id ? 0 : 1;
+  const clips = shown.flatMap((track, index) => track.clips.map(clip => ({ ...clip, startSec: clip.startFrame / rate, endSec: (clip.startFrame + clip.durationFrames) / rate,
+    layer: index + above })))
     .sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
   // The plan rides along: it is what says which clip plays on which track, and how loud (#3357).
   return { productionId: production.meta.id, rate, endSec: planned.ok ? planned.plan.totalSec : null, clips, plan: planned.ok ? planned.plan : null };
@@ -192,7 +201,7 @@ async function exportCut(store: WorldStore, source: AgentMediaSource): Promise<{
 async function timelineShots(store: WorldStore, source: AgentMediaSource, from: number, to: number): Promise<{ productionId: string; shots: Array<SheetShot & { clip: CutClip }> } | null> {
   const cut = await exportCut(store, source);
   const shots = (cut?.clips ?? []).filter(clip => clip.endSec > from && clip.startSec < to)
-    .map(clip => ({ startSec: Math.max(from, clip.startSec), endSec: Math.min(to, clip.endSec), label: clip.source.label.slice(0, 160), clipId: clip.id, clip }));
+    .map(clip => ({ startSec: Math.max(from, clip.startSec), endSec: Math.min(to, clip.endSec), label: clip.source.label.slice(0, 160), clipId: clip.id, layer: clip.layer, clip }));
   return cut && shots.length ? { productionId: cut.productionId, shots } : null;
 }
 
@@ -361,20 +370,46 @@ export async function frameScanInSnapshot(store: WorldStore, tools: AgentMediaTo
   const shots = timeline?.shots ?? await pictureShots(tools, film, from, to, signal);
   if (shots.length > AGENT_SHEET_LIMITS.maxShots) throw new RetrievalError("bad-argument", `This window holds ${shots.length} shots, more than a scan names (${AGENT_SHEET_LIMITS.maxShots}); name a shorter window.`);
   const numbered = shots.map((shot, i) => ({ number: i + 1, startSec: round(shot.startSec), endSec: round(shot.endSec), label: shot.label, clipId: shot.clipId }));
-  // A frame is in the last shot to start at or before it that still runs: a clip on an upper track is over the base.
+  // A frame is in the shot the export shows then: of the shots that run at its time, the one on the highest layer, and on one layer the latest to start.
+  const shotAt = (atSec: number) => {
+    let best = -1;
+    for (const [i, shot] of numbered.entries()) {
+      if (!(shot.startSec <= atSec + 1e-6 && atSec < shot.endSec - 1e-6)) continue;
+      const layer = shots[i]!.layer ?? 0, over = best < 0 ? -Infinity : shots[best]!.layer ?? 0;
+      if (layer > over || layer === over && shot.startSec >= numbered[best]!.startSec) best = i;
+    }
+    return best < 0 ? null : best + 1;
+  };
   // A last step a hair short of the end is no frame: to the millisecond the receipt keeps, it would be the end.
-  const frames = Array.from({ length: count }, (_, i) => round(from + i * stepSec)).filter(atSec => atSec < round(to)).map((atSec, i) => ({ number: i + 1, atSec,
-    shot: numbered.filter(shot => shot.startSec <= atSec + 1e-6 && atSec < shot.endSec - 1e-6).pop()?.number ?? null }));
+  const frames = Array.from({ length: count }, (_, i) => round(from + i * stepSec)).filter(atSec => atSec < round(to)).map((atSec, i) => ({ number: i + 1, atSec, shot: shotAt(atSec) }));
   if (!frames.length) throw new RetrievalError("bad-argument", "This window is too short to scan.");
   /*
-   * The frame on screen at each time, which began at or before it. Asked for a time, the decoder
-   * gives the first frame at or after it: one frame's length earlier, less a hair, is that frame.
+   * The frame on screen at each time is the last to start at or before it. Asked for a time, the
+   * decoder gives the first frame at or after it, so each tile is asked for its frame's own time,
+   * less half a millisecond, read off every frame of the window and the second before it, small.
+   * A frame's length taken off by the stream's average rate missed in a variable-rate film, and a
+   * window opening between two frames began on the next one: from 2.01 s at 30 fps, the frame of
+   * 2.033 s rather than the one on screen since 2 s (codex on PR 3370).
    */
-  const frameLength = 1 / (parseStreamRate(film.stream.frameRate) ?? 30), size = { width: AGENT_SHEET_LIMITS.tileWidth, height: AGENT_SHEET_LIMITS.tileHeight };
-  const decodeAt = (view: number) => Math.max(film.startSec, film.startSec + (view - from) - frameLength + .001), pages = [];
+  const sourceStart = film.startSec - film.viewStartSec, readFrom = Math.max(sourceStart, film.startSec - 1), starts: number[] = [];
+  for (let at = readFrom; at < film.endSec - 1e-6; at += 60) starts.push(at);
+  const times = (await inParallel(starts, signal, (at, each) => grayFrames(film.path, film.stream, at, Math.min(film.endSec, at + 60), { fps: null, edge: 16, times: true }, each)
+    .then(read => {
+      if (!read.times || read.times.length !== read.frames.length) throw new RetrievalError("unavailable", "The film's frames carry no times to scan it by.");
+      return read.times.map(time => at + time);
+    }))).flat();
+  if (!times.length) throw new RetrievalError("unavailable", "The film has no frames in this window to scan.");
+  const frameAt = (view: number) => {
+    const at = film.startSec + (view - from);
+    let low = 0, high = times.length - 1;
+    // The last frame time at or before `at`: the first frame when none starts that early.
+    while (low < high) { const middle = (low + high + 1) >> 1; if (times[middle]! <= at + 1e-6) low = middle; else high = middle - 1; }
+    return Math.max(0, times[low]! - .0005);
+  };
+  const size = { width: AGENT_SHEET_LIMITS.tileWidth, height: AGENT_SHEET_LIMITS.tileHeight }, pages = [];
   for (let first = 0; first < frames.length; first += perPage) {
     const group = frames.slice(first, first + perPage);
-    const tiles = await inParallel(group, signal, async (frame, each) => ({ rgba: await tile(film.path, film.stream, decodeAt(frame.atSec), size, each),
+    const tiles = await inParallel(group, signal, async (frame, each) => ({ rgba: await tile(film.path, film.stream, frameAt(frame.atSec), size, each),
       label: frame.shot === null ? clockLabel(frame.atSec, 2) : tileLabel(frame.shot, frame.atSec, 2) }));
     pages.push({ bytes: await encodePngAsync(composeSheetPage(tiles), {}, signal), firstFrame: group[0]!.number, lastFrame: group[group.length - 1]!.number });
   }

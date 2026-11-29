@@ -117,10 +117,16 @@ export async function laidKinds(input: { worldDir: string; bundle: Pick<WorldBun
     // A source the plan plays that is not the one its identity names now cannot be vouched for.
     if (!resolved || resolved.path !== path) { for (const item of group) unread.add(soundKindOf(item)); continue; }
     await withContainedProductionMedia(input.worldDir, resolved.path, resolved.expectedHash, signal, async snapshot => {
-      const stream = (await tools.probe(snapshot.path, signal)).streams.find(candidate => candidate.kind === "audio");
+      const inventory = await tools.probe(snapshot.path, signal), stream = inventory.streams.find(candidate => candidate.kind === "audio");
       // A source with no sound adds none: the plan lays its window as silence.
       if (!stream) return;
-      const channels: 1 | 2 = stream.channels === 1 || input.filmChannels === 1 ? 1 : 2, streamEnd = stream.durationSec === null ? Infinity : (stream.startTimeSec ?? 0) + stream.durationSec;
+      /*
+       * Where the sound ends: its stream's own length, else the file's. A stream that gave none was
+       * read for the whole of its clip's time, the decoder refused the short read, and the whole
+       * kind went unread; the export plays such a source and pads its slot with silence (codex on PR 3370).
+       */
+      const streamEnd = stream.durationSec !== null ? (stream.startTimeSec ?? 0) + stream.durationSec : inventory.durationSec ?? Infinity;
+      const channels: 1 | 2 = stream.channels === 1 || input.filmChannels === 1 ? 1 : 2;
       for (const item of group) {
         const spanStart = Math.max(fromSec, item.startSec), spanEnd = Math.min(toSec, item.endSec);
         const sourceStart = resolved.startSec + item.sourceInSec + (spanStart - item.startSec), sourceEnd = Math.min(streamEnd, sourceStart + (spanEnd - spanStart));
