@@ -92,6 +92,53 @@ describe("the read-only world-query tool (R-11, D2, D3)", () => {
     assert.equal(refs.tiles, 3);
   });
 
+  /**
+   * SPEC-067 R-59: the ambient surface was a bare `/mcp`, and every other path fell through to it,
+   * so any local process that found the port could read the open world. Loopback is an address,
+   * not authorization.
+   */
+  it("refuses the ambient world without its credential", async () => {
+    const origin = new URL(url).origin;
+    assert.match(new URL(url).pathname, /^\/mcp\/[0-9a-f]{64}$/, "the URL handed to runs carries 32 random bytes");
+    const post = (path: string) => fetch(`${origin}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_sheet", arguments: { id: "maren-kest" } } }),
+    });
+
+    const bare = await post("/mcp");
+    assert.equal(bare.status, 401);
+    assert.equal(await bare.text(), "", "a refusal says nothing about the world");
+    for (const path of ["/", "/mcp/", `/mcp/${"0".repeat(64)}`, `/mcp/${new URL(url).pathname.slice(5).toUpperCase()}`, "/other"]) {
+      const res = await post(path);
+      assert.equal(res.status, 404, `${path} is not the ambient surface`);
+      assert.equal(await res.text(), "");
+    }
+    const malformed = await fetch(`${origin}/mcp`, { method: "POST", body: "not json" });
+    assert.equal(malformed.status, 401, "refused before the body is read");
+  });
+
+  it("mints a new credential for each start, and the old one stops working", async () => {
+    const other = new WorldQueryServer(() => store);
+    const first = await other.start();
+    assert.notEqual(first, url, "two servers never share a credential");
+    await other.stop();
+    assert.equal(other.url(), null);
+    const second = await other.start();
+    try {
+      assert.notEqual(new URL(second).pathname, new URL(first).pathname);
+      const stale = await fetch(`${new URL(second).origin}${new URL(first).pathname}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      assert.equal(stale.status, 404, "a URL handed out before a restart does not reach the world after it");
+      assert.ok(((await rpc(second, "tools/list")) as { tools: unknown[] }).tools.length > 0);
+    } finally {
+      await other.stop();
+    }
+  });
+
   it("returns tool errors as content, not crashes", async () => {
     const result = (await rpc(url, "tools/call", { name: "get_sheet", arguments: { id: "nobody" } })) as {
       isError?: boolean;
