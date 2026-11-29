@@ -366,6 +366,46 @@ describe("the shot page (design turn 145)", () => {
     assert.deepEqual(commands(sent).at(-1), { kind: "edit-shot", shotId: "sh_12", change: {}, clear: ["looks"] }, "back to the scene's look clears the field");
   });
 
+  it("a place's chip picks which of its views the shot is seen from (issue 3367)", async () => {
+    const state = structuredClone(FIXTURE_STATE) as ClientState;
+    const view = (id: string, name: string, at: string, status: "active" | "superseded" = "active") => ({
+      id, name, file: `takes/${id}/view.png`, sourceTakeId: "tk_01J8F3K2QW9VZX4N7M0RTYB6HC", sheetVersion: 2, artDirectionVersion: 1, acceptedAt: at, status,
+    });
+    state.world!.referenceKits.push({
+      sheetId: "the-vigil",
+      tiles: [],
+      compilations: [],
+      locationViews: [
+        view("lv_stair", "From the stair", "2026-07-01T09:00:00Z"),
+        view("lv_rail", "From the rail", "2026-07-02T09:00:00Z"),
+        view("lv_old", "Old rail", "2026-06-01T09:00:00Z", "superseded"),
+      ],
+      establishingViewId: "lv_stair",
+    });
+    const sent: ClientMessage[] = [];
+    __setBridgeForTest(capture(sent));
+    const mounted = await mountState(state);
+    const picker = q(mounted, 'select[aria-label="The Vigil\'s view"]')!;
+    assert.ok(picker, "the cited place's chip carries a picker beside it");
+    assert.deepEqual([...picker.querySelectorAll("option")].map((option) => option.textContent), ["From the stair · establishing", "From the stair", "From the rail"],
+      "what the shot is sent with without a choice comes first; then the place's views in panel order");
+    await chooseOption(picker, "lv_rail");
+    assert.deepEqual(commands(sent).at(-1), { kind: "edit-shot", shotId: "sh_12", change: { view: { location: "the-vigil", viewId: "lv_rail" } } });
+
+    await act(async () => mounted.root.unmount());
+    mounted.container.remove();
+    open.splice(open.indexOf(mounted), 1);
+    // Shot 13 cites no place, so it is set in the scene's; its choice has since been replaced.
+    const chosen = structuredClone(state);
+    (sceneOf(chosen).shots[1] as { view?: unknown }).view = { location: "the-vigil", viewId: "lv_old" };
+    const again = await mountState(chosen, `${SCENE_PATH}/shots/sh_13`);
+    const held = q(again, 'select[aria-label="The Vigil\'s view"]') as HTMLSelectElement;
+    assert.ok(held, "the scene's place, for a shot that cites none, has its own chip and picker");
+    assert.equal(held.querySelector('option[value="lv_old"]')?.textContent, "View: Old rail · replaced");
+    await chooseOption(held, "");
+    assert.deepEqual(commands(sent).at(-1), { kind: "edit-shot", shotId: "sh_13", change: {}, clear: ["view"] }, "back to the place's own view clears the field");
+  });
+
   it("every editor writes one named scene command where it stands", async () => {
     const cases: Array<[string, (m: Mounted) => Promise<void>, unknown]> = [
       ["the script on blur", async (m) => {

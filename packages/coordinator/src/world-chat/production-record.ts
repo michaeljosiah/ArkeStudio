@@ -1,5 +1,5 @@
 import type { ProductionBundle, WorldBundle } from "@arke-studio/contracts";
-import { DEFAULT_COMIC_SETTINGS, chapterLooksOf, comicBook, comicPanelStates, orderedShots, panelTakeClears, productionShape, resolveCast, unplacedLines, type ComicBookPage, type ComicSettings } from "@arke-studio/contracts";
+import { DEFAULT_COMIC_SETTINGS, chapterLooksOf, comicBook, comicPanelStates, orderedLocationViews, orderedShots, panelTakeClears, productionShape, resolveCast, unplacedLines, type ComicBookPage, type ComicSettings } from "@arke-studio/contracts";
 import { musicRecordFence } from "../productions/music.js";
 
 /**
@@ -95,8 +95,45 @@ export function productionRecord(bundle: WorldBundle, productionId: string): Rec
       ...(s.synopsis !== undefined ? { synopsis: s.synopsis } : {}),
       shots: orderedShots(s).length,
     })) }),
-    ...(shape.hasScenes ? { cast: castLooks(bundle, production) } : {}),
+    ...(shape.hasScenes ? { cast: castLooks(bundle, production), places: placeViews(bundle, production) } : {}),
   };
+}
+
+/**
+ * Where the film's scenes are set, with each place's views (issue 3367). A shot names the side of
+ * a room it faces by a view's id, and Arke can only write "the reverse, from the hob" into a shot
+ * if the read lists the views by name: each active view's id and name, the establishing one
+ * marked, and the scenes that took one as their plate, since that is what a shot naming no view
+ * is sent with.
+ */
+function placeViews(bundle: WorldBundle, production: ProductionBundle) {
+  const ids: string[] = [];
+  for (const scene of production.scenes) {
+    const own = scene.inherits?.location;
+    if (own !== undefined && !ids.includes(own)) ids.push(own);
+    let shots: ReturnType<typeof orderedShots> = [];
+    try { shots = orderedShots(scene); } catch { /* another scene's broken flow is its own refusal */ }
+    for (const shot of shots) for (const entry of resolveCast(shot.description, bundle.sheets).cast) {
+      if (entry.sheet.type === "location" && !ids.includes(entry.sheet.id)) ids.push(entry.sheet.id);
+    }
+  }
+  return ids.flatMap((id) => {
+    const sheet = bundle.sheets.find((candidate) => candidate.id === id && candidate.type === "location");
+    if (sheet === undefined) return [];
+    const kit = bundle.referenceKits.find((candidate) => candidate.sheetId === id);
+    const plates = (viewId: string) => (kit?.looks ?? []).flatMap((look) =>
+      look.id === viewId && look.attachedTo?.kind === "scene" && look.attachedTo.productionId === production.meta.id ? [look.attachedTo.sceneId] : []);
+    return [{
+      sheetId: id,
+      name: sheet.name,
+      views: (kit === undefined ? [] : orderedLocationViews(kit)).map((view) => ({
+        id: view.id,
+        name: view.name,
+        ...(view.id === kit?.establishingViewId ? { establishing: true } : {}),
+        ...(plates(view.id).length > 0 ? { plateOf: plates(view.id) } : {}),
+      })),
+    }];
+  });
 }
 
 /**

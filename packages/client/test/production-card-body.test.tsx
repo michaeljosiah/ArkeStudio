@@ -58,6 +58,24 @@ it("shows the look a shot card puts each person in beside their name (issue 3178
   assert.deepEqual(cast, ["Maren Kest · Storm oilskin", "Maren Kest · look missing", "Maren Kest"]);
 });
 
+it("shows the view of its place a shot card sends it with, or that the choice is stale (issue 3367)", () => {
+  const copy = structuredClone(state);
+  const view = (id: string, name: string, status: "active" | "superseded") => ({
+    id, name, file: `takes/${id}/view.png`, sourceTakeId: "tk_01J8F3K2QW9VZX4N7M0RTYB6HC", sheetVersion: 2, artDirectionVersion: 1, acceptedAt: "2026-07-01T09:00:00Z", status,
+  });
+  copy.world!.referenceKits.push({ sheetId: "the-vigil", tiles: [], compilations: [], establishingViewId: "lv_stair",
+    locationViews: [view("lv_stair", "From the stair", "active"), view("lv_rail", "From the rail", "active"), view("lv_old", "Old rail", "superseded")] });
+  __setStateForTest(copy);
+  const after = migrateLegacyScene({ ...scene, shots: [
+    { id: "sh_1", number: 1, title: "Reverse", description: "@maren-kest at the rail of @the-vigil.", durationSec: 4, view: { location: "the-vigil", viewId: "lv_rail" } },
+    { id: "sh_2", number: 2, title: "Stale", description: "@maren-kest at @the-vigil.", durationSec: 4, view: { location: "the-vigil", viewId: "lv_old" } },
+    { id: "sh_3", number: 3, title: "Plain", description: "@maren-kest at @the-vigil.", durationSec: 4 },
+  ] });
+  const { document } = parseHTML(renderToString(<MemoryRouter><ProductionCardBody action={card()} preview={{ kind: "scene", before: null, after }} /></MemoryRouter>));
+  const views = [...document.querySelectorAll('[aria-label="Resulting shot list"] > li')].map((li) => li.querySelector("[data-view]")?.textContent ?? null);
+  assert.deepEqual(views, ["View: From the rail", "View: Old rail · replaced", null]);
+});
+
 const few = (ids: number[]) => migrateLegacyScene({ id: "sc_review", slug: "review", number: 1, order: 1, title: "Review", status: "draft", version: 1,
   shots: ids.map((id, i) => ({ id: `sh_${id}`, number: i + 1, title: `Picture ${id}`, description: "Maren waits by the gate.", durationSec: 4 })) });
 const rows = (document: Document, label: string) => [...document.querySelectorAll(`[aria-label="${label}"] > li`)].map(li => [li.getAttribute("value"), li.textContent]);

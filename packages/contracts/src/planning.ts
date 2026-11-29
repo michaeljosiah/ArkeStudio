@@ -662,6 +662,12 @@ export function assembleBoardPrompt(input: {
    * the clip's own clock, which Wan cut close to every time.
    */
   cuts?: "boundaries" | "hard-cut-times";
+  /**
+   * What a clip's beat says of its place ahead of its action (issue 3367): which picture of the
+   * place that shot is sent with, where the board carries more than one or the shot named one
+   * (`viewBeatClause`). It names the place itself, so it stands where `At <place>.` would.
+   */
+  where?: (shot: Shot) => string;
 }): string {
   const video = input.capability === "video";
   // Each panel's own place (issue 3152). One shared place heads the sheet as before; panels in
@@ -704,10 +710,13 @@ export function assembleBoardPrompt(input: {
       const label = timed
         ? `Shot ${index + 1}, ${at(index === 0 ? 0 : ends[index - 1]!)} to ${at(ends[index]!)} seconds:`
         : `[shot ${shot.number} · ${seconds[index]}s]`;
+      // The picture of its place the beat is sent with, said as it is cited (issue 3367); the
+      // override keeps every word of its own beside it, since this directs nothing.
+      const viewed = input.where?.(shot) ?? "";
       // An override written for the clip, or for no medium in particular, owns the beat's words.
-      if (shot.promptOverride && shot.promptOverride.capability !== "image") return `${label} ${shot.promptOverride.text}`;
+      if (shot.promptOverride && shot.promptOverride.capability !== "image") return `${label} ${viewed}${shot.promptOverride.text}`;
       const blocks = contexts[index]!;
-      const where = shared || places[index] === undefined ? "" : `At ${places[index]!.name}. `;
+      const where = viewed.length > 0 ? viewed : shared || places[index] === undefined ? "" : `At ${places[index]!.name}. `;
       const beat = [blocks.body, blocks.direction].filter((part) => part.length > 0).join(" ");
       return `${label} ${blocks.cameraAnchor.length > 0 ? `${blocks.cameraAnchor}\n` : ""}${where}${beat}`;
     });
@@ -823,6 +832,12 @@ export function assemblePassBlocks(input: {
   artDirection?: string;
   carriedSheetIds?: ReadonlySet<string>;
   capability?: string;
+  /**
+   * What a beat says of its place ahead of its action (issue 3367): which picture of the place
+   * it is sent with, where the pass carries more than one. Written for authored beats too: it
+   * cites what is sent, as the preamble does, and directs nothing.
+   */
+  where?: (shot: Shot) => string;
 }): {
   summary: string;
   standing: string;
@@ -853,11 +868,12 @@ export function assemblePassBlocks(input: {
     }
   }
   const beats = input.entries.map((entry) => {
-    if (entry.prompt.overridden) return { shot: entry.shot, text: entry.prompt.text };
+    const where = input.where?.(entry.shot) ?? "";
+    if (entry.prompt.overridden) return { shot: entry.shot, text: `${where}${entry.prompt.text}` };
     const blocks = blocksFor(entry.shot);
     // The room is stated once for the pass; the camera is stated per beat, because that is what
     // changes between them.
-    const beatBody = [blocks.body, blocks.direction].filter((b) => b.length > 0).join(" ");
+    const beatBody = `${where}${[blocks.body, blocks.direction].filter((b) => b.length > 0).join(" ")}`;
     return {
       shot: entry.shot,
       text: blocks.cameraAnchor.length > 0 ? `${blocks.cameraAnchor}\n${beatBody}` : beatBody,
@@ -1055,6 +1071,13 @@ export interface AttachmentDecision {
    * angles, and a model given no map treats the stack as a collage to blend.
    */
   panels?: readonly string[];
+  /**
+   * For a location: the one view of it this picture is, where that has to be said (issue 3367).
+   * Set when a shot named the view, or when the place sends more than one picture: two pictures
+   * of one room under the same words read as one room twice, and nothing says which shot faces
+   * which wall. Absent everywhere else, so a request with no view named reads as it always did.
+   */
+  view?: { id: string; name: string };
 }
 
 // ---------------------------------------------------------------------------
@@ -1117,6 +1140,9 @@ function rolePhraseFor(sheet: Sheet, decision: AttachmentDecision): string {
     // The map replaces the generic phrase rather than joining it: a sheet *is* the environment
     // reference, and saying so twice buys nothing the panel names do not already say.
     if (decision.panels && decision.panels.length > 0) return panelMapPhrase(decision.panels);
+    // One side of the room, named as the place's kit names it (issue 3367), so the shot that
+    // faces it can cite this picture and no other.
+    if (decision.view !== undefined) return `location view "${decision.view.name}"`;
     return "location reference — environment and composition";
   }
   if (sheet.type === "faction") return "faction reference — insignia, dress and materials";
@@ -1700,6 +1726,240 @@ function locationSheetPanels(kit: ReferenceKit, designated: Compilation): string
 }
 
 // ---------------------------------------------------------------------------
+// A shot's view of its place (issue 3367)
+// ---------------------------------------------------------------------------
+
+/**
+ * Every place a shot is at: the place it is set in (`shotPlaceId`) and each place it cites. A
+ * shot may name a view of any of them, and of nothing else.
+ */
+export function shotPlaces(
+  scene: Pick<SceneRecord, "inherits">,
+  shot: Pick<Shot, "description">,
+  sheets: readonly Sheet[],
+): string[] {
+  const own = shotPlaceId(scene, shot, sheets);
+  return [...new Set([...(own !== undefined ? [own] : []), ...citedPlaceIds(shot, sheets)])];
+}
+
+/**
+ * The view of a place a shot names, read against the place's kit (issue 3367).
+ *
+ * `view` is the active view the choice rides as. Without it the choice is stale and `stale` says
+ * how: `replaced` where the kit still holds the view, superseded by a newer one, and `gone` where
+ * it holds no view by that id. Undefined when the shot names no view, or names one of a place it
+ * is neither set in nor cites: that choice names nothing the shot sends.
+ */
+export interface ShotViewChoice {
+  location: Sheet;
+  viewId: string;
+  /** The view's name, where the kit still holds the view at all. */
+  name: string | null;
+  view?: LocationView;
+  stale?: "replaced" | "gone";
+}
+
+export function shotViewChoice(
+  scene: Pick<SceneRecord, "inherits">,
+  shot: Pick<Shot, "description" | "view">,
+  sheets: readonly Sheet[],
+  kits: readonly ReferenceKit[],
+): ShotViewChoice | undefined {
+  const chosen = shot.view;
+  if (chosen === undefined) return undefined;
+  const location = sheets.find((sheet) => sheet.id === chosen.location && sheet.type === "location");
+  if (location === undefined || !shotPlaces(scene, shot, sheets).includes(location.id)) return undefined;
+  const held = (kits.find((kit) => kit.sheetId === location.id)?.locationViews ?? []).find((view) => view.id === chosen.viewId);
+  if (held?.status === "active") return { location, viewId: chosen.viewId, name: held.name, view: held };
+  return { location, viewId: chosen.viewId, name: held?.name ?? null, stale: held === undefined ? "gone" : "replaced" };
+}
+
+/** What a shot's view says on a card (issue 3367): `View: From the hob`, `View: From the hob · replaced`, `View missing`. */
+export function shotViewLabel(choice: ShotViewChoice): string {
+  if (choice.stale === undefined) return `View: ${choice.name ?? choice.viewId}`;
+  return choice.name === null ? "View missing" : `View: ${choice.name} · replaced`;
+}
+
+/**
+ * A shot's view that cannot ride (issue 3367): replaced or gone from its place's kit, more
+ * pictures than the route takes, or taken off the request by hand. Named before money moves and
+ * refused at dispatch, never answered with the establishing view, which is the wrong wall the
+ * choice was made to avoid.
+ */
+export type ShotViewProblem =
+  | { shotId: string; number: number; place: string; view: string | null; problem: "replaced" | "gone" | "unreadable" | "detached" }
+  | { shotId: string; number: number; place: string; view: string | null; problem: "no-room"; model: string; limit: number; needed: number };
+
+/** The refusal's words: the shot by number, the view by name and its place, and what to do. */
+export function shotViewRefusal(entry: ShotViewProblem): string {
+  const named = entry.view === null ? `its view of ${entry.place}` : `its view "${entry.view}" of ${entry.place}`;
+  if (entry.problem !== "no-room") {
+    if (entry.problem === "replaced") return `shot ${entry.number}'s view "${entry.view}" of ${entry.place} was replaced · choose its view again`;
+    if (entry.problem === "gone") return `shot ${entry.number} names a view ${entry.place} no longer has · choose its view again`;
+    // Taken off a Bench request that had room for it: no route left it behind, a person did.
+    if (entry.problem === "detached") return `shot ${entry.number} cannot send ${named}: it is not attached · attach it again`;
+    return `shot ${entry.number}'s view "${entry.view}" of ${entry.place} cannot be read · choose its view again`;
+  }
+  return `shot ${entry.number} cannot send ${named}: ${entry.model} takes ${entry.limit} picture${entry.limit === 1 ? "" : "s"} and this clip needs ${entry.needed} · take a picture out or choose another model`;
+}
+
+/** The stale views these shots name, in shot order (issue 3367). */
+export function staleShotViews(
+  scene: Pick<SceneRecord, "inherits">,
+  shots: readonly Shot[],
+  sheets: readonly Sheet[],
+  kits: readonly ReferenceKit[],
+): ShotViewProblem[] {
+  return shots.flatMap((shot) => {
+    const choice = shotViewChoice(scene, shot, sheets, kits);
+    return choice?.stale === undefined
+      ? []
+      : [{ shotId: shot.id, number: shot.number, place: choice.location.name, view: choice.name, problem: choice.stale }];
+  });
+}
+
+/**
+ * Which views a board's clip is sent with, as its card says it (issue 3367): a line a picture,
+ * `View: From the hob · shot 13`, and a line for each stale choice, `View: From the hob ·
+ * replaced · shot 13`. Read for the clip, as `Render board` and `Plan video` send it. Empty when
+ * no shot on the board names a view, so a card with none reads as it did.
+ */
+export function boardViewLines(input: {
+  scene: SceneRecord;
+  shots: readonly Shot[];
+  sheets: readonly Sheet[];
+  kits: readonly ReferenceKit[];
+  productionId?: string;
+}): Array<{ text: string; stale: boolean }> {
+  const named = [...new Set(input.shots.flatMap((shot) => {
+    const choice = shotViewChoice(input.scene, shot, input.sheets, input.kits);
+    return choice?.view === undefined ? [] : [choice.location.id];
+  }))];
+  const stale = staleShotViews(input.scene, input.shots, input.sheets, input.kits);
+  const shotsSaid = (ids: readonly string[]) => {
+    const numbers = ids.flatMap((id) => input.shots.filter((shot) => shot.id === id).map((shot) => shot.number));
+    return `${numbers.length === 1 ? "shot" : "shots"} ${numbers.join(", ")}`;
+  };
+  const lines = named.flatMap((sheetId) => {
+    const sheet = input.sheets.find((candidate) => candidate.id === sheetId)!;
+    // The place is named only where the board has views of two: one place is the board's.
+    const place = named.length > 1 ? `${sheet.name} · ` : "";
+    return viewPicturesOf({
+      sheet,
+      kit: input.kits.find((kit) => kit.sheetId === sheetId) ?? null,
+      scene: input.scene,
+      shots: input.shots,
+      sheets: input.sheets,
+      kits: input.kits,
+      scope: { ...(input.productionId !== undefined ? { productionId: input.productionId } : {}), sceneId: input.scene.id },
+      capability: "video",
+    }).flatMap((picture) => {
+      // A shot whose choice is stale is sent with nothing until it chooses again: its own line says so.
+      const sent = picture.shotIds.filter((id) => !stale.some((entry) => entry.shotId === id));
+      return picture.decision.file === null || sent.length === 0 ? [] : [{
+        text: `View: ${place}${picture.decision.view?.name ?? sheet.name} · ${shotsSaid(sent)}`,
+        stale: false,
+      }];
+    });
+  });
+  return [
+    ...lines,
+    ...stale.map((entry) => ({ text: `${entry.view === null ? "View missing" : `View: ${entry.view} · replaced`} · shot ${entry.number}`, stale: true })),
+  ];
+}
+
+/** One picture of a place as a clip's beats cite it (issue 3367). */
+export interface PassView {
+  sheetId: string;
+  place: string;
+  /** The view this picture is; null for a place's labelled sheet, which names its own panels. */
+  view: string | null;
+  file: string;
+  shotIds: string[];
+}
+
+/**
+ * What a beat says of its place when its clip carries more than one picture of it, or one its
+ * shot named (issue 3367): the place, the picture, and the view's name — `At Kitchen, as in
+ * @Image 3 (From the hob). ` Empty when the picture did not ride: a beat cites only what is sent.
+ */
+export function viewBeatClause(place: string, view: string | null, cite: string | null): string {
+  if (cite === null) return "";
+  return `At ${place}, as in ${cite}${view === null ? "" : ` (${view})`}. `;
+}
+
+/** One picture of a place that a group of shots sends — a board, a pass, or one shot (issue 3367). */
+export interface PlacePicture {
+  decision: AttachmentDecision;
+  /** Whether a shot in the group named this view. A named view must ride, or the plan refuses. */
+  named: boolean;
+  /** The group's shots that are sent with this picture, in order. */
+  shotIds: string[];
+}
+
+/**
+ * The pictures of one place a group of shots sends (issue 3367).
+ *
+ * A shot that names an active view of the place is sent with that view. Every other shot at the
+ * place (set in it, or citing it) is sent with the place's own picture, the same decision
+ * `attachmentFor` has always made: the scene's plate, the establishing view, or on a still route
+ * the labelled sheet. One picture for each distinct file, in the order the shots first use it, so
+ * a shot and its reverse in one board send both sides of the room, and two shots facing the same
+ * way send one. A shot beside a reverse that names no view keeps its own side in the request:
+ * left out, the model would see only the reverse's wall and draw both shots facing it.
+ *
+ * A group in which no shot names a view gets the one picture it always got, unchanged, which is
+ * what keeps every plan made without views byte for byte what it was. Where a view is named, each
+ * picture that is one of the place's views says so (`AttachmentDecision.view`), so the binding
+ * line and the beat that cites it name the same side of the room.
+ */
+export function viewPicturesOf(input: {
+  sheet: Sheet;
+  kit: ReferenceKit | null;
+  scene: Pick<SceneRecord, "inherits">;
+  shots: readonly Shot[];
+  sheets: readonly Sheet[];
+  kits: readonly ReferenceKit[];
+  scope: { productionId?: string; sceneId?: string };
+  capability?: ManifestModel["capability"];
+}): PlacePicture[] {
+  const { sheet, kit } = input;
+  const own = attachmentFor(kit, sheet, "primary", input.scope, input.capability);
+  const pictures: PlacePicture[] = [];
+  for (const shot of input.shots) {
+    if (!shotPlaces(input.scene, shot, input.sheets).includes(sheet.id)) continue;
+    const choice = shotViewChoice(input.scene, shot, input.sheets, input.kits);
+    const view = choice?.location.id === sheet.id ? choice.view : undefined;
+    const decision: AttachmentDecision = view === undefined
+      ? own
+      : { sheetId: sheet.id, file: `references/${sheet.id}/${view.file}`, mode: "scoped-look", role: "primary", staleGap: null, view: { id: view.id, name: view.name } };
+    const same = pictures.find((picture) => picture.decision.file === decision.file);
+    if (same === undefined) {
+      pictures.push({ decision, named: view !== undefined, shotIds: [shot.id] });
+      continue;
+    }
+    same.shotIds.push(shot.id);
+    // The place's own picture, named by a shot as well: it is that view, and says so.
+    if (view !== undefined && !same.named) {
+      same.named = true;
+      same.decision = decision;
+    }
+  }
+  if (!pictures.some((picture) => picture.named)) {
+    return pictures.length === 0 ? [] : [{ decision: own, named: false, shotIds: pictures.flatMap((picture) => picture.shotIds) }];
+  }
+  // The place's own picture beside a named one says which view it is too, where it is one: the
+  // scene's plate is a view's look and the establishing view is a view; the labelled sheet of a
+  // still route keeps its panel map, which already names every side.
+  const views = kit === null ? [] : orderedLocationViews(kit);
+  return pictures.map((picture) => {
+    if (picture.decision.view !== undefined || picture.decision.panels !== undefined) return picture;
+    const view = views.find((candidate) => picture.decision.file === `references/${sheet.id}/${candidate.file}`);
+    return view === undefined ? picture : { ...picture, decision: { ...picture.decision, view: { id: view.id, name: view.name } } };
+  });
+}
+
+// ---------------------------------------------------------------------------
 // The dispatch dialog (R-17, R-20, D12): seven warnings, every one named
 // ---------------------------------------------------------------------------
 
@@ -1766,6 +2026,12 @@ export interface DispatchWarnings {
    * scope's look or the main photo instead, and is said so before money moves.
    */
   missingLooks?: ReturnType<typeof missingShotLooks>;
+  /**
+   * Views shots name that cannot ride (issue 3367): replaced or gone from the place's kit, or
+   * left behind by the budget of the request this plan dispatches. Named here and refused at
+   * dispatch: the picture that would go instead is the wall the choice was made to turn away from.
+   */
+  shotViews?: ShotViewProblem[];
   /**
    * Cast owned by a *different* production (SPEC-020 R-6).
    *
@@ -2010,6 +2276,12 @@ export interface ScenePlan {
      * nothing: the compiler does not chain it behind the previous pass's last frame.
      */
     fromReferences?: true;
+    /**
+     * Each picture of a place whose shots name views (issue 3367): the file, the view it is and
+     * the shots it is sent with, so each beat cites its own side of the room. Absent when no shot
+     * in the pass names a view.
+     */
+    views?: PassView[];
   }>;
   pack: PackResult;
   /**
@@ -2063,16 +2335,53 @@ function budgetFor(
   shots: readonly Shot[],
   productionId?: string,
   propStates: readonly ShotPropResolution[] = [],
-) {
+  /**
+   * Whether these shots are one request, which sends each view of a place its shots name (issue
+   * 3367). Off for the scene-wide budget that only names drops: there every shot's view would
+   * count against one request's pictures, and no request carries them all.
+   */
+  oneRequest = true,
+): { budget: BudgetResult; places: ReadonlyMap<string, PlacePicture[]> } {
   const withLocation: Array<{ sheet: Sheet; retired: boolean }> = [...cast];
   const locationId = scene.inherits?.location;
   if (locationId !== undefined && scenePlaceApplies(scene, shots, sheets) && !withLocation.some((c) => c.sheet.id === locationId)) {
     const location = sheets.find((s) => s.id === locationId);
     if (location) withLocation.push({ sheet: location, retired: location.retired === true });
   }
-  const candidates: BudgetCandidate[] = withLocation.map((entry, i) => {
+  // A place's pictures (issue 3367): one per view its shots name, beside its own for the rest.
+  const places = new Map<string, PlacePicture[]>();
+  if (oneRequest) {
+    for (const { sheet } of withLocation) {
+      if (sheet.type !== "location") continue;
+      const pictures = viewPicturesOf({
+        sheet,
+        kit: kits.find((k) => k.sheetId === sheet.id) ?? null,
+        scene,
+        shots,
+        sheets,
+        kits,
+        scope: { ...(productionId ? { productionId } : {}), sceneId: scene.id },
+        capability: model.capability,
+      });
+      if (pictures.some((picture) => picture.named)) places.set(sheet.id, pictures);
+    }
+  }
+  const candidates: BudgetCandidate[] = withLocation.flatMap((entry, i): BudgetCandidate[] => {
+    const pictures = places.get(entry.sheet.id);
+    if (pictures !== undefined) {
+      // Each picture its own candidate, right behind the first: a place's second side ranks with
+      // the place, ahead of the next place and of any character's second picture.
+      return pictures.map((picture, k) => ({
+        sheetId: entry.sheet.id,
+        kind: entry.sheet.type,
+        appearanceOrder: i + k / 100,
+        hasReference: picture.decision.file !== null,
+        label: picture.decision.view === undefined ? entry.sheet.name : `${entry.sheet.name} · ${picture.decision.view.name}`,
+        ...(picture.decision.file !== null ? { variant: picture.decision.file } : {}),
+      }));
+    }
     const lookId = groupLookId(shots, entry.sheet.id);
-    return {
+    return [{
       sheetId: entry.sheet.id,
       kind: entry.sheet.type,
       ...(entry.sheet.billing !== undefined ? { billing: entry.sheet.billing } : {}),
@@ -2087,7 +2396,7 @@ function budgetFor(
         entry.sheet.type === "character" &&
         attachmentFor(kits.find((k) => k.sheetId === entry.sheet.id) ?? null, entry.sheet, "secondary").file !==
           null,
-    };
+    }];
   });
   // Prop states ride after the cast and the location (turn 105's rank), and only when a state
   // has an accepted reference: an unresolved or reference-less state never spends a slot.
@@ -2100,7 +2409,33 @@ function budgetFor(
       hasReference: true,
       label: `${entry.propName} · ${entry.stateName ?? "unresolved"}`,
     }));
-  return referenceBudget([...candidates, ...propCandidates], model);
+  return { budget: referenceBudget([...candidates, ...propCandidates], model), places };
+}
+
+/**
+ * The named views a request's budget could not carry (issue 3367), each by its shot: the plan
+ * names them and dispatch refuses, because a named view left behind sends the shot with no
+ * picture of its side of the room, or another side's.
+ */
+function viewsLeftBehind(
+  planned: { budget: BudgetResult; places: ReadonlyMap<string, PlacePicture[]> },
+  shots: readonly Shot[],
+  sheets: readonly Sheet[],
+  model: ManifestModel,
+): ShotViewProblem[] {
+  const needed = planned.budget.carried.filter((c) => c.referenceRole !== "secondary").length
+    + planned.budget.dropped.filter((c) => c.referenceRole !== "secondary").length;
+  return [...planned.places].flatMap(([sheetId, pictures]) => pictures.flatMap((picture) => {
+    const left = picture.named && planned.budget.dropped.some((c) => c.sheetId === sheetId && c.variant === picture.decision.file);
+    if (!left) return [];
+    const place = sheets.find((sheet) => sheet.id === sheetId)?.name ?? sheetId;
+    return picture.shotIds.flatMap((shotId): ShotViewProblem[] => {
+      const shot = shots.find((candidate) => candidate.id === shotId);
+      // Only the shots that named it: a shot sent with this picture as its place's own did not ask.
+      if (shot === undefined || shot.view?.location !== sheetId || shot.view.viewId !== picture.decision.view?.id) return [];
+      return [{ shotId, number: shot.number, place, view: picture.decision.view?.name ?? null, problem: "no-room", model: model.displayName, limit: model.accepts.referenceImages, needed }];
+    });
+  }));
 }
 
 /**
@@ -2423,6 +2758,7 @@ export function planScene(input: ScenePlanInput, mode: "per-shot" | "whole-scene
     carried: readonly BudgetCandidate[],
     propStates: readonly ShotPropResolution[],
     shots: readonly Shot[],
+    places: ReadonlyMap<string, PlacePicture[]> = new Map(),
   ): AttachmentDecision[] =>
     carried.map((c) => {
       if (c.kind === "prop") {
@@ -2436,6 +2772,9 @@ export function planScene(input: ScenePlanInput, mode: "per-shot" | "whole-scene
           prop: { name: entry.propName, state: entry.stateName ?? "unresolved" },
         };
       }
+      // One of the views a place's shots name, or the place's own picture beside them (issue 3367).
+      const picture = c.variant === undefined ? undefined : places.get(c.sheetId)?.find((candidate) => candidate.decision.file === c.variant);
+      if (picture !== undefined) return picture.decision;
       const lookId = groupLookId(shots, c.sheetId);
       // The route decides which picture a place sends (issue 3194).
       return attachmentFor(
@@ -2518,11 +2857,16 @@ export function planScene(input: ScenePlanInput, mode: "per-shot" | "whole-scene
   // the world forbids.
   const constraints = standingConstraints(input.artDirection, input.production);
 
+  // Named views the budget could not carry, per request (issue 3367): each shot's own, and each
+  // pass's. Which list is the plan's depends on what it dispatches, read below.
+  const shotViewsLeft: ShotViewProblem[] = [];
   const shots: ShotDispatchPlan[] = ordered.map((shot) => {
     const cast = perShot.get(shot.id)!;
     const propStates = resolvePropStates(shot, props, input.propStateOverrides?.[shot.id]);
-    const budget = budgetFor(cast.cast, kits, scene, sheets, model, [shot], input.productionId, propStates);
-    const references = attachmentsFor(budget.carried, propStates, [shot]);
+    const planned = budgetFor(cast.cast, kits, scene, sheets, model, [shot], input.productionId, propStates);
+    const budget = planned.budget;
+    const references = attachmentsFor(budget.carried, propStates, [shot], planned.places);
+    shotViewsLeft.push(...viewsLeftBehind(planned, [shot], sheets, model));
     // A strict start frame displaces the sheet references (issue 154): the first-frame route
     // takes exactly one image, so nothing else may ride, and the budget's carried set is named
     // in the warnings as what stepped aside rather than silently thinned.
@@ -2687,6 +3031,7 @@ export function planScene(input: ScenePlanInput, mode: "per-shot" | "whole-scene
     forceBreakBefore: new Set([...boardBoundaries,...timingBreaks, ...songBreaks]),
   });
 
+  const passViewsLeft: ShotViewProblem[] = [];
   const passReferences: ScenePlan["passReferences"] = pack.ok
     ? pack.passes.map((pass) => {
         const seen = new Map<string, ResolvedCast["cast"][number]>();
@@ -2709,8 +3054,19 @@ export function planScene(input: ScenePlanInput, mode: "per-shot" | "whole-scene
         const passShots = pass.plan
           .map((entry) => ordered.find((s) => s.id === entry.shotId))
           .filter((s): s is Shot => s !== undefined);
-        const budget = budgetFor([...seen.values()], kits, scene, sheets, model, passShots, input.productionId, propStates);
-        const references = attachmentsFor(budget.carried, propStates, passShots);
+        const planned = budgetFor([...seen.values()], kits, scene, sheets, model, passShots, input.productionId, propStates);
+        const budget = planned.budget;
+        const references = attachmentsFor(budget.carried, propStates, passShots, planned.places);
+        passViewsLeft.push(...viewsLeftBehind(planned, passShots, sheets, model));
+        // Which picture of a place each beat is sent with (issue 3367), for the beat to cite it.
+        const views = [...planned.places].flatMap(([sheetId, pictures]) => pictures.flatMap((picture) =>
+          picture.decision.file === null ? [] : [{
+            sheetId,
+            place: sheets.find((sheet) => sheet.id === sheetId)?.name ?? sheetId,
+            view: picture.decision.view?.name ?? null,
+            file: picture.decision.file,
+            shotIds: picture.shotIds,
+          }]));
         // The pass opens where its first shot opens, so that shot decides whether it may open on
         // the previous pass's last frame (issue 3185).
         const opening = ordered.find((s) => s.id === pass.plan[0]?.shotId);
@@ -2720,6 +3076,7 @@ export function planScene(input: ScenePlanInput, mode: "per-shot" | "whole-scene
           budget,
           bound: bindReferences(references, sheets),
           propStates,
+          ...(views.length > 0 ? { views } : {}),
           ...(opening !== undefined && fromReferences(opening) ? { fromReferences: true as const } : {}),
           // A pass is one clip, so its negatives are the clip's. Silence is still stated, but
           // only when the whole clip is silent — one spoken beat among four is not a silent pass.
@@ -2755,7 +3112,7 @@ export function planScene(input: ScenePlanInput, mode: "per-shot" | "whole-scene
         )
       : perShotTotal;
 
-  const sceneBudget = budgetFor(resolved.cast, kits, scene, sheets, model, ordered, input.productionId);
+  const sceneBudget = budgetFor(resolved.cast, kits, scene, sheets, model, ordered, input.productionId, [], false).budget;
   const droppedReferences =
     mode === "whole-scene"
       ? passReferences
@@ -2764,7 +3121,7 @@ export function planScene(input: ScenePlanInput, mode: "per-shot" | "whole-scene
             (candidate, index, all) =>
               all.findIndex(
                 (other) =>
-                  other.sheetId === candidate.sheetId && other.referenceRole === candidate.referenceRole,
+                  other.sheetId === candidate.sheetId && other.referenceRole === candidate.referenceRole && other.variant === candidate.variant,
               ) === index,
           )
       : sceneBudget.dropped;
@@ -2986,6 +3343,9 @@ export function planScene(input: ScenePlanInput, mode: "per-shot" | "whole-scene
       masterReferences: songFor(ids, reference.bound.length, 0, "generate", mode === "whole-scene") });
   }
   if (songNotSent.length > 0) warnings.songNotSent = songNotSent;
+  // Absent when every view rides, so a plan with no view in it reads exactly as it did.
+  const viewProblems = [...staleShotViews(scene, ordered, sheets, kits), ...(mode === "whole-scene" ? passViewsLeft : shotViewsLeft)];
+  if (viewProblems.length > 0) warnings.shotViews = viewProblems;
 
   return {
     mode,

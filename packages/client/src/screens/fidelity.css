@@ -7302,6 +7302,9 @@ p.fy-ab__menu-eb { margin: 0; }
 .fy-swnode__figures::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 9px; background-image: linear-gradient(90deg, color-mix(in srgb, var(--neutral-950) 12%, transparent) 1px, transparent 1px); background-size: 13px 9px; }
 /* A shot with a filed playblast says so beside its chip; the word is the prototype's. */
 .fy-swrow__playblast { color: var(--neutral-400); font: 400 9.5px var(--font-mono, ui-monospace, monospace); white-space: nowrap; }
+/* The view of its place the shot is sent with (issue 3367), in the same voice; a stale one warns. */
+.fy-swrow__view { color: var(--neutral-400); font: 400 9.5px var(--font-mono, ui-monospace, monospace); white-space: nowrap; }
+.fy-swrow__view[data-tone="warning"] { color: var(--warning); }
 /* Shot: an 80px frame strip beside the words. No frame yet shows as a hatch — a blank frame
    rather than a missing one. */
 .fy-swnode[data-kind="shot"] { flex-direction: row; gap: 0; padding: 0; }

@@ -98,8 +98,10 @@ export const SKILLS: readonly Skill[] = [
     // and the lessons its takes taught (the pictures lead, where everyone is, one set-up a shot
     // with its sides, never naming an object nobody should handle). The family's document: it says
     // where Wan 2.7 on fal differs (four pictures, no voices) rather than leaving it with none.
+    // v2 (issue 3367): a shot names the view of its place it faces, so a reverse in the same room
+    // is sent with its own side. Chapter 2's kitchen is one place seen from the doorway and the hob.
     id: "wan-scene-drafting",
-    version: 1,
+    version: 2,
     family: "wan",
     purpose: "scene-drafting",
     bodyPath: "wan-scene-drafting.md",

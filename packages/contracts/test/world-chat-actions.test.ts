@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   ModelWorldChatActionSchema,
   SceneCommandSchema,
+  WORLD_ACTION_DESCRIPTIONS,
   WorldChatProductionSceneCommandActionSchema,
   WorldAuthoredFieldChangesSchema,
   WorldAuthoredFieldsSchema,
@@ -305,6 +306,19 @@ describe("World Chat authored action contracts", () => {
     assert.doesNotThrow(() => ModelWorldChatActionSchema.parse(action({ kind: "edit-shot", shotId: "sh_12", change: { looks } })));
     assert.doesNotThrow(() => ModelWorldChatActionSchema.parse(action({ kind: "edit-shot", shotId: "sh_12", change: {}, clear: ["looks"] })));
     assert.throws(() => ModelWorldChatActionSchema.parse(action({ kind: "edit-shot", shotId: "sh_12", change: { looks: [...looks, { sheetId: "maren-kest", lookId: "council-coat" }] } })), /one look per character/);
+  });
+
+  it("lets Arke write which view of its place a shot is seen from, and clear it (issue 3367)", () => {
+    const view = { location: "the-vigil", viewId: "lv_rail" };
+    const action = (command: unknown) => ({ kind: "production-scene-command", productionId: "saltlight", sceneId: "sc_04", command, checkReceiptIds: [CHECK] });
+    assert.doesNotThrow(() => ModelWorldChatActionSchema.parse(action({ kind: "insert-shot", at: { after: "sh_12" }, shot: { title: "The reverse", description: "@maren-kest at @the-vigil.", view } })));
+    assert.doesNotThrow(() => ModelWorldChatActionSchema.parse(action({ kind: "edit-shot", shotId: "sh_12", change: { view } })));
+    assert.doesNotThrow(() => ModelWorldChatActionSchema.parse(action({ kind: "edit-shot", shotId: "sh_12", change: {}, clear: ["view"] })));
+    // One view, of one place, by id: a name or a list is not a view.
+    for (const wrong of [{ location: "the-vigil" }, { location: "the-vigil", viewId: "lv_rail", name: "From the rail" }, [view]]) {
+      assert.throws(() => ModelWorldChatActionSchema.parse(action({ kind: "edit-shot", shotId: "sh_12", change: { view: wrong } })));
+    }
+    assert.match(WORLD_ACTION_DESCRIPTIONS["production-scene-command"], /A shot's view says which side of its place the camera faces/);
   });
 
   it("lets a scene edit clear its location with null, and still refuses an empty one (issue 3153)", () => {

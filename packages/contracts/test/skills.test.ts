@@ -110,6 +110,8 @@ describe("what the wan document teaches", () => {
     assert.match(body, /Never name what you do not want handled/, "the watch nobody should have looked at");
     assert.match(body, /Spell out how a thing is handled/, "the napkin taken from under a glass that never moved");
     assert.match(body, /Keep a board to six shots/);
+    // Issue 3367: a reverse in one room is sent with its own side of it.
+    assert.match(body, /give each shot the view its camera faces/);
   });
 
   it("does not tell an author to write a reference number it cannot know", () => {

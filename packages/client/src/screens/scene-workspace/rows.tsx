@@ -6,11 +6,14 @@ import {
   assembleBoardPrompt,
   beatPlayback,
   boardPromptFor,
+  boardViewLines,
   DEFAULT_SHOT_SEC,
   stageLineCrossings,
   orderedShots,
   shotCardState,
   shotCoverage,
+  shotViewChoice,
+  shotViewLabel,
   UNTITLED_SHOT,
   type ArtifactSidecar,
   type BenchSessionSummary,
@@ -152,7 +155,7 @@ export function StoryboardRows({
   beats?: BeatsView;
   reviewMarks?: ReadonlyMap<string, string>;
   /** `unseen`: who the shot names in plain words with no picture going (issue 3155). */
-  reviewShots?: ReadonlyMap<string, { framing: string; cast: readonly string[]; unseen: readonly string[] }>;
+  reviewShots?: ReadonlyMap<string, { framing: string; cast: readonly string[]; unseen: readonly string[]; view?: string }>;
 }) {
   const shots = orderedShots(scene);
   const lineFindings = useMemo(() => stageLineCrossings(scene, aspect), [scene, aspect]);
@@ -281,12 +284,13 @@ export function StoryboardRows({
           return (
             <li key={shot.id} className="fy-swrow" data-testid={`workspace-row-${shot.id}`} data-review-change={newShotIds.has(shot.id) ? "inserted" : reviewMarks?.get(shot.id) ? "changed" : undefined}>
               {reviewMarks?.get(shot.id) && <div className="fy-production-preview__mark">{reviewMarks.get(shot.id)}</div>}
-              {reviewShots && <div className="fy-production-preview__shotmeta"><span>{reviewShots.get(shot.id)?.framing}</span>{reviewShots.get(shot.id)?.cast.map(name => <span className="fy-swchip" key={name}>{name}</span>)}{reviewShots.get(shot.id)?.unseen.map(name => <span className="fy-production-preview__unseen" key={`unseen:${name}`}>Names {name} · no picture</span>)}</div>}
+              {reviewShots && <div className="fy-production-preview__shotmeta"><span>{reviewShots.get(shot.id)?.framing}</span>{reviewShots.get(shot.id)?.cast.map(name => <span className="fy-swchip" key={name}>{name}</span>)}{reviewShots.get(shot.id)?.view === undefined ? null : <span className="fy-swchip" key="view">{reviewShots.get(shot.id)!.view}</span>}{reviewShots.get(shot.id)?.unseen.map(name => <span className="fy-production-preview__unseen" key={`unseen:${name}`}>Names {name} · no picture</span>)}</div>}
               {showBoards && board !== undefined ? (
                 <BoardBand
                   board={board}
                   scene={scene}
                   world={world}
+                  productionId={production.meta.id}
                   shots={shots}
                   capSec={capSec}
                   aspect={aspect}
@@ -507,6 +511,7 @@ function BoardBand({
   board,
   scene,
   world,
+  productionId,
   shots,
   capSec,
   aspect,
@@ -527,6 +532,7 @@ function BoardBand({
   board: PackedBoard;
   scene: SceneRecord;
   world: WorldBundle;
+  productionId: string;
   shots: readonly Shot[];
   capSec: number;
   aspect: string;
@@ -554,6 +560,9 @@ function BoardBand({
     refusalVersion: number;
   } | null>(null);
   const members = board.memberShotIds.map((id) => shots.find((shot) => shot.id === id)!).filter(Boolean);
+  // Which views of its place the board's clip is sent with (issue 3367): a shot and its reverse
+  // name two, and the card says both, and says a stale choice before Render board refuses it.
+  const views = boardViewLines({ scene, shots: members, sheets: world.sheets, kits: world.referenceKits, productionId });
   const stored = boardPromptFor(scene, board.memberShotIds);
   const assembled = assembleBoardPrompt({
     world: world.meta,
@@ -708,9 +717,10 @@ function BoardBand({
           </button>
         )}
       </div>
-      {board.notes.length === 0 ? null : (
+      {board.notes.length === 0 && views.length === 0 ? null : (
         <div className="fy-swboard__notes">
           {board.notes.map((note, index) => <span key={`${note.text}:${index}`} data-kind={note.kind}>{note.text}</span>)}
+          {views.map((view) => <span key={`view:${view.text}`} data-kind={view.stale ? "warning" : "accent"}>{view.text}</span>)}
         </div>
       )}
       {promptOpen ? (
@@ -884,6 +894,8 @@ function Row({
     hasFrame,
     coverage,
   });
+  // The view of its place the shot is sent with (issue 3367), or that its choice went stale.
+  const view = shotViewChoice(scene, shot, sheets, world.referenceKits);
   const waitingSessions = waitingTakeSessions(world.benchSessions, production.meta.id, scene.id, shot.id);
   const waitingTakeCount = waitingSessions.reduce((total, summary) => total + summary.waitingCount, 0);
   const src = slug === undefined || frame.path === null ? null : mediaUrl(slug, frame.path);
@@ -1321,6 +1333,11 @@ function Row({
             {stateChip}
             {lineWarning ? <span className="fy-swrow__playblast" title={lineWarning}>180° line</span> : null}
             {shot.staging?.playblast === undefined ? null : <span className="fy-swrow__playblast" title="Staged · a playblast is filed">staged</span>}
+            {view === undefined ? null : (
+              <span className="fy-swrow__view" data-tone={view.stale === undefined ? undefined : "warning"} title={view.stale === undefined ? `${view.location.name} · sent with this view` : "Choose this shot's view again"}>
+                {shotViewLabel(view)}
+              </span>
+            )}
           </div>
           <div className="fy-swrow__timing" onClick={(event) => event.stopPropagation()}>
             {durationControl}

@@ -32,6 +32,9 @@ board joins them with hard cuts at the seconds it is given, and Wan cuts close t
 reverse angle its sides: "seen from just behind Ife's left shoulder, her shoulder soft at the right
 edge; Ade at frame left of centre, looking towards frame right at her." A reverse that does not say
 where the other person is puts them on the wrong side, and the two shots will not cut together.
+When a place has views of more than one side, give each shot the view its camera faces: a
+reverse sent with the picture of the other side draws the wall behind the camera. A shot and its
+reverse in one board name their two views, and the board sends both.
 Keep a board to six shots: past that, Wan stops cutting where it is told.
 
 **Lines.** Put each line in the shot's dialogue with its speaker, word for word as the script has
