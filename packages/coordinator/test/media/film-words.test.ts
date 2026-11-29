@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { filmWordFindings, filmWordsAgainstScript, type FilmLine } from "../../src/media/film-words.js";
+import { filmWordFindings, filmWordsAgainstScript, scriptLines, type FilmLine } from "../../src/media/film-words.js";
 
 /*
  * A finished film's words against its script (2026-11-26). Gold on Gold's scene was shown with
@@ -174,5 +174,82 @@ describe("a film's words against its script", () => {
     assert.deepEqual(filmWordsAgainstScript(LINES, heard, NAMES)!.unwritten, []);
     const long = Array.from({ length: 5000 }, (_, i) => ({ number: i + 1, shot: null, text: "one two three four five" }));
     assert.equal(filmWordsAgainstScript(long, say(Array.from({ length: 5000 }, () => "word").join(" "), 0), NAMES), null);
+  });
+});
+
+/*
+ * The lines of a scene's script (issue 3355). Gold on Gold's script keeps twenty-four of its lines
+ * inside action paragraphs, and a check of a chapter of the film that read its dialogue blocks
+ * alone called every one of them words nobody wrote. The blocks here are the scene's own.
+ */
+const ADE = "adeyemi-ade-akinola";
+// The film's cast as its sheets name them: Ade by the nickname his name quotes.
+const CAST = [
+  { id: ADE, type: "character", name: "Adeyemi \"Ade\" Akinola" }, { id: "ife", type: "character", name: "Ife" }, { id: "tunde", type: "character", name: "Tunde" },
+  { id: "mrs-abosede-akinola", type: "character", name: "Mrs. Abosede Akinola" }, { id: "musa", type: "character", name: "Musa" }, { id: "the-club", type: "location", name: "The Club" },
+];
+const SHE_LOOKS = `She looks at him: straight at him, no smile, long enough to be a decision. Her glass lifts a fraction. She turns back. Ade stands. Behind him Tunde: "Oya! Go, go, go," and then, louder, "Don't say 'Good evening, madam'!" He crosses the full floor with nothing in his mouth. The man beside her looks at Ade's watch and finds a reason to go to the bar.`;
+const HER_GOOD_EVENING = `Ife: "Good evening." Her eyes go over him once, the way he reads a balance sheet. Ife: "Your friend is going to fall off his chair." He glances back: Tunde is half out of the booth, delighted. Ade: "He has very little going on in his own life." The corner of a smile.`;
+const SPELLING = `She turns her glass slowly on the table. He laughs; she watches him laugh. Ade: "And you are?" "Ife." Ade repeats it: "Ife." Ife: "You say it like you're checking the spelling." Ade: "I am committing it to memory." Ife, a fair imitation: "'Committing it to memory.'" This time she smiles fully.`;
+const NUMBER_NAPKIN = `Her friends stand. "May I have your number?" She types into his phone: a number, no name. "You did not save it." "You'll remember who it is." Rising, she picks up the paper napkin from under his glass, damp, the club logo, a wet ring in the middle, folds it once and puts it in her bag. "Goodnight, Ade." Ade: "Goodnight." The gold moves as she turns her head.`;
+const action = (text: string) => scriptLines([{ kind: "action", text }], CAST).map((line) => [line.speaker, line.text]);
+
+describe("a scene's script read for its lines", () => {
+  it("reads the lines its action quotes, each with the name that introduces it, carried on through \"and then\"", () => {
+    assert.deepEqual(action(SHE_LOOKS), [["tunde", "Oya! Go, go, go,"], ["tunde", "Don't say 'Good evening, madam'!"]]);
+    assert.deepEqual(action(HER_GOOD_EVENING), [["ife", "Good evening."], ["ife", "Your friend is going to fall off his chair."], [ADE, "He has very little going on in his own life."]]);
+    // The answer between two of Ade's lines is a line too, and the script does not say whose.
+    assert.deepEqual(action(SPELLING), [[ADE, "And you are?"], [null, "Ife."], [ADE, "Ife."], ["ife", "You say it like you're checking the spelling."],
+      [ADE, "I am committing it to memory."], ["ife", "'Committing it to memory.'"]]);
+    // Four lines with no name, two people's: none is given to whoever spoke last.
+    assert.deepEqual(action(NUMBER_NAPKIN), [[null, "May I have your number?"], [null, "You did not save it."], [null, "You'll remember who it is."], [null, "Goodnight, Ade."], [ADE, "Goodnight."]]);
+  });
+
+  it("merges them with the dialogue blocks in the script's order; a script with none in its action is its dialogue, as before", () => {
+    const arrival = scriptLines([{ kind: "dialogue", speaker: ADE, text: "I am not going to walk across a club to —" }, { kind: "action", text: SHE_LOOKS },
+      { kind: "dialogue", speaker: ADE, text: "Good evening." }, { kind: "action", text: HER_GOOD_EVENING }], CAST);
+    assert.deepEqual(arrival.map((line) => line.text), ["I am not going to walk across a club to —", "Oya! Go, go, go,", "Don't say 'Good evening, madam'!", "Good evening.", "Good evening.",
+      "Your friend is going to fall off his chair.", "He has very little going on in his own life."]);
+    assert.deepEqual(arrival.map((line) => line.speaker), [ADE, "tunde", "tunde", ADE, "ife", "ife", ADE]);
+    const plain = scriptLines([{ kind: "action", text: "A lull between songs; the DJ shouts somebody's birthday. Close behind Ade's left shoulder, metallic and soft at once: gold on gold, bangles knocking on a wrist." },
+      { kind: "dialogue", speaker: "tunde", text: "Ehen." }, { kind: "dialogue", speaker: ADE, text: "What?" }, { kind: "dialogue", text: "  " }], CAST);
+    assert.deepEqual(plain, [{ text: "Ehen.", speaker: "tunde" }, { text: "What?", speaker: ADE }]);
+  });
+
+  it("does not make a line of a quote nobody says: a title in a sentence, a sign, a text, words typed; a word after a speech verb is one", () => {
+    assert.deepEqual(action("They dance to \"Juju\" until the lights come up."), []);
+    assert.deepEqual(action("A sign over the door: \"NO CREDIT.\""), []);
+    assert.deepEqual(action(`His phone buzzes. Text: "Oga your mama is at gate. With Madam Bimpe. And Oga Tunde. And Madam Nkechi." He types: "Do not open the gate." Two blue ticks.`), []);
+    assert.deepEqual(action(`Tunde's office at the yard, night. On his phone: "This is Tunde. I need to talk to you. About Segun Adekoya." Two ticks go blue in under a minute.`), []);
+    // Texts the script sets in italics have no quotation marks to read.
+    assert.deepEqual(action("On the edge of the bed in his shoes, he types *It was a pleasure to meet you tonight.* and deletes it. He types *Did you get home safely?* and deletes that too."), []);
+    assert.deepEqual(action(`Ade says "Tunde" in the voice he uses for the twins. Ife laughs, low, too long, her hand going to her collarbone, and does not look at Ade at all. Tunde notices that.`), [[ADE, "Tunde"]]);
+  });
+
+  it("never guesses who speaks: a name spoken to or looked at is not the speaker, and a name two characters share names neither", () => {
+    // Ife is spoken to, and "Mama" is no character's name: the line carried on keeps the first's unknown speaker.
+    assert.deepEqual(action(`Mama lowers the plate to her lap. "Mo gbọ́." Then, quietly, to Ife: "Ọmọ mi. Ohun tí o ń wá, kí Ọlọ́run jẹ́ kí o rí i."`),
+      [[null, "Mo gbọ́."], [null, "Ọmọ mi. Ohun tí o ń wá, kí Ọlọ́run jẹ́ kí o rí i."]]);
+    assert.deepEqual(action(`Ade: "Come." Then, to Ife: "Now."`), [[ADE, "Come."], [ADE, "Now."]]);
+    assert.deepEqual(action(`A young man with a drawn-on beard looks Ade up and down, the watch, the shirt, the age, and grins: "Ahhh. So this is your man."`), [[null, "Ahhh. So this is your man."]]);
+    assert.deepEqual(action(`Musa crosses the compound himself and knocks: "Oga. The madam's mother."`), [["musa", "Oga. The madam's mother."]]);
+    const kemis = [{ id: "kemi-adeola", type: "character", name: "Kemi Adeola" }, { id: "kemi-bello", type: "character", name: "Kemi Bello" }];
+    assert.deepEqual(scriptLines([{ kind: "action", text: `Kemi: "Sit."` }], kemis), [{ text: "Sit.", speaker: null }]);
+    assert.deepEqual(scriptLines([{ kind: "action", text: `Kemi Bello: "Sit."` }], kemis), [{ text: "Sit.", speaker: "kemi-bello" }]);
+  });
+
+  it("held to the lines its action quotes, a film of the arrival hears every line as written; held to its dialogue alone, a greeting inside Tunde's line took Ade's", () => {
+    const blocks = [{ kind: "dialogue", speaker: ADE, text: "I am not going to walk across a club to —" }, { kind: "action", text: SHE_LOOKS },
+      { kind: "dialogue", speaker: ADE, text: "Good evening." }, { kind: "action", text: HER_GOOD_EVENING }];
+    const held = (from: typeof blocks): FilmLine[] => scriptLines(from, CAST).map((line, i) => ({ number: i + 1, shot: null, text: line.text, speaker: line.speaker }));
+    const heard = film(say("I am not going to walk across a club to", .5, .25), say("Oya go go go", 3.5, .25), say("Don't say good evening madam", 5, .25), say("Good evening", 7.25, .25),
+      say("Good evening", 8.75, .25), say("Your friend is going to fall off his chair", 10.25, .25), say("He has very little going on in his own life", 13.25, .25));
+    const all = filmWordsAgainstScript(held(blocks), heard, NAMES)!;
+    assert.deepEqual(all.lines.map((line) => [line.said, line.startSec]), [["as-written", .5], ["as-written", 3.5], ["as-written", 5], ["as-written", 7.25], ["as-written", 8.75], ["as-written", 10.25], ["as-written", 13.25]]);
+    assert.deepEqual([all.unwritten, all.misplaced, filmWordFindings(held(blocks), all)], [[], [], []]);
+    // Read as the review read it before (issue 3355): Ade's greeting at Tunde's time, and both greetings said after it left over.
+    const before = filmWordsAgainstScript(held(blocks.filter((block) => block.kind === "dialogue")), heard, NAMES)!;
+    assert.deepEqual(before.lines.map((line) => [line.said, line.startSec]), [["as-written", .5], ["as-written", 5.5]]);
+    assert.deepEqual(before.unwritten.map((run) => run.atSec), [3.5, 6]);
   });
 });
