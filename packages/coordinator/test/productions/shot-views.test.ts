@@ -16,7 +16,7 @@ import {
   type WorldBundle,
 } from "@arke-studio/contracts";
 import { planBenchDispatch } from "../../src/bench/service.js";
-import { prepareBenchSubject } from "../../src/bench/subject.js";
+import { prepareBenchSubject, subjectSessionReferenceRouting } from "../../src/bench/subject.js";
 import { applySceneCommand, sceneCommandFrom } from "../../src/productions/scene-commands.js";
 import { SHOT_VIEW_SCHEMA_VERSION } from "../../src/productions/scene-record.js";
 import { productionRecord } from "../../src/world-chat/production-record.js";
@@ -155,6 +155,29 @@ function dispatchBoard(world: WorldBundle, prefill: Extract<Awaited<ReturnType<t
     updatedAt: CLOCK(),
   } as BenchSession;
   return planBenchDispatch(session, world, { manifestVersion: 1, generated: "2026-11-29", models: [model] }, { worldId: world.meta.worldId, requestId: "board", at: CLOCK() });
+}
+
+/**
+ * A prefill opened as a Bench session, its route then switched to `model` the way the Bench's
+ * picker reroutes a subject's pictures, and planned for dispatch. `active` stands for a person
+ * taking pictures off the request by hand.
+ */
+function dispatchOn(world: WorldBundle, prefill: Extract<Awaited<ReturnType<typeof board>>, { ok: true }>["prefill"], model: ManifestModel, models: ManifestModel[], active?: string[]) {
+  const session = {
+    schemaVersion: 1,
+    id: "sess_01J8F3K2QW9VZX4N7M0RTYB6HC",
+    ...prefill,
+    tokenRegistry: prefill.references,
+    subjectTokens: prefill.references.map((reference) => reference.token),
+    nextToken: { image: 9, audio: 1, video: 1 },
+    nextTake: 1,
+    takes: [],
+    createdAt: CLOCK(),
+    updatedAt: CLOCK(),
+  } as BenchSession;
+  const routed = subjectSessionReferenceRouting(session, model)!;
+  const switched = { ...session, composer: { ...session.composer, provider: model.provider, model: model.id, ...routed, ...(active !== undefined ? { activeTokens: active } : {}) } };
+  return planBenchDispatch(switched, world, { manifestVersion: 1, generated: "2026-11-29", models }, { worldId: world.meta.worldId, requestId: "rerouted", at: CLOCK() });
 }
 
 const STAIR = "references/the-vigil/takes/tk_stair/view.png";
@@ -355,6 +378,61 @@ describe("a shot names the view of its place it is seen from (issue 3367)", () =
     assert.deepEqual(await board(world, small), { ok: false, reason: `S${refusal.slice(1)}.` });
     // Each shot on its own fits: Maren and one side of the place.
     assert.equal(compiled(world, scene, "per-shot", small).length, 2);
+  });
+
+  /*
+   * Codex on PR 3371: the prefill refuses what its own route cannot carry, but a Bench session
+   * outlives its prefill. Switched to a smaller route, the reroute dropped the view, and a single
+   * shot's brief cites no picture for the mention check to miss: the paid clip went out without
+   * the side of the room its shot named. The dispatch gate asks again, of the files going.
+   */
+  it("refuses at dispatch a view a rerouted session leaves out, in the prefill's own words", async () => {
+    const { world } = worldWith(await fixture(), shots(view("lv_rail")));
+    const one: ManifestModel = { ...WAN, id: "wan-one", displayName: "Wan One", accepts: { ...WAN.accepts, referenceImages: 1 } };
+    const opened = await prepareBenchSubject(world, {
+      productionId: PRODUCTION, sceneId: "sc_04", subject: { kind: "shot", shotId: "sh_12" }, mode: "video", settings: null,
+      manifest: { manifestVersion: 1, generated: "2026-11-29", models: [WAN, one] }, sources: reader,
+    });
+    assert.ok(opened.ok, opened.ok ? "" : opened.reason);
+    if (!opened.ok) return;
+    assert.deepEqual(opened.prefill.composer.activeTokens, ["Image 1", "Image 2"], "Maren and the rail ride on the roomy route");
+    assert.equal(/@Image/.test(opened.prefill.composer.brief), false, "a single shot's brief cites no picture");
+    assert.deepEqual(dispatchOn(world, opened.prefill, one, [WAN, one]), {
+      ok: false,
+      reason: 'Shot 12 cannot send its view "From the rail" of The Vigil: Wan One takes 1 picture and this clip needs 2 · take a picture out or choose another model.',
+    });
+    // Back on the roomy route, it rides.
+    const back = dispatchOn(world, opened.prefill, WAN, [WAN, one]);
+    assert.ok(back.ok, back.ok ? "" : back.reason);
+    if (back.ok) assert.ok((back.inputs[0]!.params.references as string[]).includes(RAIL));
+    // Taken off by hand where the route had room for it, it is said so.
+    assert.deepEqual(dispatchOn(world, opened.prefill, WAN, [WAN, one], ["Image 1"]), {
+      ok: false,
+      reason: 'Shot 12 cannot send its view "From the rail" of The Vigil: it is not attached · attach it again.',
+    });
+  });
+
+  it("refuses the same at dispatch for a board opened with no model chosen", async () => {
+    const { world } = worldWith(await fixture(), shots(view("lv_stair"), view("lv_rail")));
+    const two: ManifestModel = { ...WAN, id: "wan-two", displayName: "Wan Two", accepts: { ...WAN.accepts, referenceImages: 2 } };
+    // The production's own route is not in this manifest, so the board opens with nothing riding yet.
+    const opened = await prepareBenchSubject(world, {
+      productionId: PRODUCTION, sceneId: "sc_04", subject: { kind: "board", memberShotIds: ["sh_12", "sh_13"] }, settings: null,
+      manifest: { manifestVersion: 1, generated: "2026-11-29", models: [two] }, sources: reader,
+    });
+    assert.ok(opened.ok, opened.ok ? "" : opened.reason);
+    if (!opened.ok) return;
+    assert.equal(opened.prefill.composer.model, "");
+    assert.deepEqual(opened.prefill.composer.activeTokens, []);
+    // Chosen now, two pictures: the reroute keeps Maren and the stair and drops the rail. The
+    // board's brief cites the rail as well, and what the refusal names is the view, not the mention.
+    assert.deepEqual(dispatchOn(world, opened.prefill, two, [two]), {
+      ok: false,
+      reason: 'Shot 13 cannot send its view "From the rail" of The Vigil: Wan Two takes 2 pictures and this clip needs 3 · take a picture out or choose another model.',
+    });
+    const roomy = dispatchOn(world, opened.prefill, WAN, [WAN, two]);
+    assert.ok(roomy.ok, roomy.ok ? "" : roomy.reason);
+    if (roomy.ok) assert.deepEqual((roomy.inputs[0]!.params.references as string[]).filter((file) => file.includes("the-vigil")), [STAIR, RAIL]);
   });
 
   it("names nothing it sends for a place the shot is no longer at", async () => {

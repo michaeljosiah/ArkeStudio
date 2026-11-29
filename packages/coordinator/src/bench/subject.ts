@@ -297,6 +297,42 @@ function subjectViewRefusal(
   })));
 }
 
+/**
+ * The views a subject's shots name that a request leaves out of the pictures it sends (issue
+ * 3367; codex on PR 3371). The prefill refuses what its own route cannot carry, but a session
+ * outlives its prefill: one opened on a roomy model, or on none, is rerouted when the model
+ * changes, and the view the new route drops went unsent while the gate stayed quiet, since a
+ * single shot's brief cites no picture for the mention check to miss. So the dispatch gate asks
+ * again, of the exact files going. A view the route had room for was taken off by hand, and is
+ * said so; a request sent as frames carries no picture of any place, so the gate skips it.
+ */
+export function subjectViewsLeftOut(
+  world: WorldBundle,
+  subject: Exclude<BenchSubject, { kind: "production" }>,
+  sent: readonly string[],
+  model: Pick<ManifestModel, "displayName" | "accepts">,
+): ShotViewProblem[] {
+  const scene = world.productions.find((candidate) => candidate.meta.id === subject.productionId)?.scenes.find((candidate) => candidate.id === subject.sceneId);
+  if (scene === undefined) return [];
+  const shots = orderedShots(scene);
+  const members = subject.kind === "shot"
+    ? shots.filter((shot) => shot.id === subject.shotId)
+    : subject.members.flatMap((member) => shots.filter((shot) => shot.id === member.shotId));
+  const missing = members.flatMap((shot) => {
+    const choice = shotViewChoice(scene, shot, world.sheets, world.referenceKits);
+    if (choice?.view === undefined) return [];
+    const file = `references/${choice.location.id}/${choice.view.file}`;
+    return sent.includes(file) ? [] : [{ shot, choice, file }];
+  });
+  // Every picture going, and each view that should be going with them.
+  const needed = new Set([...sent, ...missing.map((entry) => entry.file)]).size;
+  const limit = model.accepts.referenceImages;
+  return missing.map(({ shot, choice }): ShotViewProblem => {
+    const at = { shotId: shot.id, number: shot.number, place: choice.location.name, view: choice.name };
+    return needed > limit ? { ...at, problem: "no-room", model: model.displayName, limit, needed } : { ...at, problem: "detached" };
+  });
+}
+
 /** A refusal reads as a sentence where a person meets it, as the dispatch gate's own do. */
 function capitalised(text: string): string {
   return text.length === 0 ? text : `${text[0]!.toUpperCase()}${text.slice(1)}.`;

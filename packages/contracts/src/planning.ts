@@ -1781,22 +1781,25 @@ export function shotViewLabel(choice: ShotViewChoice): string {
 }
 
 /**
- * A shot's view that cannot ride (issue 3367): replaced or gone from its place's kit, or more
- * pictures than the route takes. Named before money moves and refused at dispatch, never
- * answered with the establishing view, which is the wrong wall the choice was made to avoid.
+ * A shot's view that cannot ride (issue 3367): replaced or gone from its place's kit, more
+ * pictures than the route takes, or taken off the request by hand. Named before money moves and
+ * refused at dispatch, never answered with the establishing view, which is the wrong wall the
+ * choice was made to avoid.
  */
 export type ShotViewProblem =
-  | { shotId: string; number: number; place: string; view: string | null; problem: "replaced" | "gone" | "unreadable" }
+  | { shotId: string; number: number; place: string; view: string | null; problem: "replaced" | "gone" | "unreadable" | "detached" }
   | { shotId: string; number: number; place: string; view: string | null; problem: "no-room"; model: string; limit: number; needed: number };
 
 /** The refusal's words: the shot by number, the view by name and its place, and what to do. */
 export function shotViewRefusal(entry: ShotViewProblem): string {
+  const named = entry.view === null ? `its view of ${entry.place}` : `its view "${entry.view}" of ${entry.place}`;
   if (entry.problem !== "no-room") {
     if (entry.problem === "replaced") return `shot ${entry.number}'s view "${entry.view}" of ${entry.place} was replaced · choose its view again`;
     if (entry.problem === "gone") return `shot ${entry.number} names a view ${entry.place} no longer has · choose its view again`;
+    // Taken off a Bench request that had room for it: no route left it behind, a person did.
+    if (entry.problem === "detached") return `shot ${entry.number} cannot send ${named}: it is not attached · attach it again`;
     return `shot ${entry.number}'s view "${entry.view}" of ${entry.place} cannot be read · choose its view again`;
   }
-  const named = entry.view === null ? `its view of ${entry.place}` : `its view "${entry.view}" of ${entry.place}`;
   return `shot ${entry.number} cannot send ${named}: ${entry.model} takes ${entry.limit} picture${entry.limit === 1 ? "" : "s"} and this clip needs ${entry.needed} · take a picture out or choose another model`;
 }
 

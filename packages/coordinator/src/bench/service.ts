@@ -67,7 +67,7 @@ import {
 } from "@arke-studio/contracts";
 import { toExtendedLength } from "../world/paths.js";
 import { BenchStore, sessionDir, sessionMediaDir, sessionsDir } from "./store.js";
-import { boardSubjectIsCurrent } from "./subject.js";
+import { boardSubjectIsCurrent, subjectViewsLeftOut } from "./subject.js";
 
 /**
  * The bench's commands (issue 305 §6): everything between a client message and the session log.
@@ -890,6 +890,23 @@ export function planBenchDispatch(
     };
   }
   const taskMode = frame?.mode ?? "generate";
+
+  // A view a subject's shot names goes in the pictures this request sends, or the request is
+  // refused by name (issue 3367; codex on PR 3371): asked of the files going, after any reroute,
+  // and before the mention check, so a board whose route dropped one names the view, not a stray
+  // mention. A request sent as frames carries no picture of any place.
+  if (frame === null && session.subject !== undefined && session.subject.kind !== "production") {
+    const left = subjectViewsLeftOut(bundle, session.subject, referencePaths, laneModel);
+    if (left.length > 0) {
+      // A re-run sends its take's own pictures: the shot has chosen since, and only a new take can follow it.
+      if (options.fromTake !== undefined) {
+        const first = left[0]!;
+        return { ok: false, reason: `This take was made without shot ${first.number}'s view${first.view === null ? "" : ` "${first.view}"`} of ${first.place}. Generate a current take instead.` };
+      }
+      const said = left.map(shotViewRefusal).join(" · ");
+      return { ok: false, reason: `${said[0]!.toUpperCase()}${said.slice(1)}.` };
+    }
+  }
 
   // Mentions (issue 476): a brief may cite an attached reference by name — "@Image 1". What it
   // cites has to still be riding. A stale mention is refused with the name in it rather than
