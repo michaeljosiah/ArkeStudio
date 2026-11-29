@@ -1,7 +1,7 @@
 import { pictureAtSec, type ExportPlan } from "@arke-studio/contracts";
 
 /*
- * A frame scan in the editor (issue 3356): the cut's picture at a fixed step over a stretch,
+ * A frame scan in the editor (issue 3356, SPEC-039 R-47): the cut's picture at a fixed step over a stretch,
  * each frame stamped with its time. Chapter 1's continuity faults (a man still seated behind the
  * lead after he had left, a raised wrist with the watch, both napkins taken) were found on tiles
  * like these, a frame every 1.5 s across a stretch or two to four a second round a join, made by

@@ -328,7 +328,7 @@ export const SCAN_LIMITATIONS = [
  */
 const PAGE_BYTES_AT_MOST = 4 * Math.ceil(IMAGE_MAX_BYTES / 3);
 
-/** Why a scan of this long a window at this step does not fit the scan's frames or the run's pictures, or null when it does. */
+/** Why a scan of this long a window at this step does not fit the scan's frames or the run's pictures, or null when it does (SPEC-041 R-123). */
 export function scanRoomRefusal(lengthSec: number, stepSec: number, room: { images: number; bytes: number }): string | null {
   const { perPage } = AGENT_SHEET_LIMITS, count = Math.max(1, Math.ceil(lengthSec / stepSec - 1e-6));
   const pagesFit = Math.min(room.images, Math.floor(room.bytes / PAGE_BYTES_AT_MOST)), most = Math.min(AGENT_SCAN_LIMITS.maxFrames, pagesFit * perPage);
@@ -340,7 +340,7 @@ export function scanRoomRefusal(lengthSec: number, stepSec: number, room: { imag
 }
 
 /**
- * A stretch of a film at a fixed step (#3356): a tile every `stepSec` from the window's start,
+ * A stretch of a film at a fixed step (#3356, SPEC-041 R-122): a tile every `stepSec` from the window's start,
  * each stamped with its shot and its time. Chapter 1's continuity faults were found this way,
  * from tiles made outside the Studio: one frame every 1.5 s across a stretch, or two to four a
  * second round a join. The scan is refused before anything is decoded when it would run past the
@@ -482,10 +482,10 @@ export async function reviewInSnapshot(store: WorldStore, tools: AgentMediaTools
     }
   }
   /*
-   * The sound either side of every join, and over time when asked (#3357): the film's own mix,
-   * and, where the production still holds the cut this export was made from, each kind of sound
-   * apart as it was laid. A film with no cut record holds one mixed sound, and only its mix is
-   * measured: its dialogue, room and music cannot be told apart in it.
+   * The sound either side of every join, and over time when asked (#3357, SPEC-041 R-124, R-125):
+   * the film's own mix, and, where the production still holds the cut this export was made from,
+   * each kind of sound apart as it was laid. A film with no cut record holds one mixed sound, and
+   * only its mix is measured (R-126): its dialogue, room and music cannot be told apart in it.
    */
   let sound: AgentExportReview["sound"];
   const joins = reviewed.slice(1).filter(shot => shot.startSec > round(from) && shot.startSec < round(to)).map(shot => ({ shot: shot.number, atSec: shot.startSec, name: name(shot, shot.number) }));

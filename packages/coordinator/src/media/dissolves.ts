@@ -1,5 +1,5 @@
 /*
- * Dissolves inside a clip (#3358). Wan's walk retake joined its first two shots with a dissolve
+ * Dissolves inside a clip (#3358, SPEC-041 R-127). Wan's walk retake joined its first two shots with a dissolve
  * the model made, 4.30 to 4.63 s, and the take check, which finds a cut as one large step between
  * two frames, passed it: a dissolve spreads the same change over a third of a second, no step of
  * it larger than the people moving in the room. It was found by eye.

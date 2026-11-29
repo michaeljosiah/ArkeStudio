@@ -228,7 +228,7 @@ export const AGENT_SHEET_SCHEMA_VERSION = 143;
 export const AGENT_SEAM_SCHEMA_VERSION = 151;
 export const AGENT_SHEET_LIMITS = Object.freeze({ maxSeconds: 900, maxShots: 240, perPage: 30, columns: 5, maxPages: 8, tileWidth: 288, tileHeight: 162, seamsPerPage: 12 });
 /**
- * A frame scan (#3356): a stretch of a film at a fixed step, every frame stamped with its time.
+ * A frame scan (#3356, SPEC-041 R-122): a stretch of a film at a fixed step, every frame stamped with its time.
  * The checks that found chapter 1's faults (a man still seated behind the lead after he had
  * left, a raised wrist with the watch on it, both napkins taken) were tiles of a whole stretch at
  * one frame every 1.5 s, or two to four a second around a join, made outside the Studio. A sheet
@@ -284,7 +284,7 @@ export const AgentContactSheetSchema = z.object({
 export type AgentContactSheet = z.infer<typeof AgentContactSheetSchema>;
 
 /**
- * Frame scans (#3356) and a review's levels (#3357): one boundary for the two, since they arrive
+ * Frame scans (#3356) and a review's levels (#3357), SPEC-041 R-128: one boundary for the two, since they arrive
  * together and the boundary list takes each number once. A scan is its own receipt beside the
  * sheet's; a review that carries its joins or levels is the review's receipt with them.
  */
@@ -328,12 +328,12 @@ export const AGENT_REVIEW_SCHEMA_VERSION = 144;
 export const AGENT_REVIEW_LIMITS = Object.freeze({ maxSeconds: 900, maxShots: 240, maxFindings: 60,
   /** EBU R128 / ITU-R BS.1770: a true peak over -1 dBTP can clip once the film is encoded for delivery. */
   truePeakCeilingDbtp: -1,
-  /** How much sound either side of a join is measured: chapter 1's join check read 0.4 s each side. */
+  /** How much sound either side of a join is measured (SPEC-041 R-124): chapter 1's join check read 0.4 s each side. */
   joinSideSec: .4,
-  /** A level over time is a row a step; 400 is 100 s at a quarter second, about what one reading can take in. */
+  /** A level over time is a row a step (R-125); 400 is 100 s at a quarter second, about what one reading can take in. */
   maxLevelSteps: 400, minLevelStepSec: .05, maxLevelStepSec: 60 });
 /**
- * The kinds of sound a film's own cut is measured as apart (#3357), by the role each clip plays
+ * The kinds of sound a film's own cut is measured as apart (#3357, SPEC-041 R-124), by the role each clip plays
  * in the mix: its Voice and Dialogue tracks, its picture clips' own sound (a take's voice), its
  * Ambience (the room), its Music, and sound on a track with no role.
  */
@@ -400,10 +400,10 @@ export const AgentExportReviewSchema = z.object({
     readSec: agentMediaTime,
   }).strict().optional(),
   /**
-   * The film's sound either side of every join and, when asked for, over time (#3357). `cut`: the
-   * export's own cut is known, so its kinds of sound are measured apart as they were laid. `mix`:
-   * a film with no cut record holds one mixed sound, and only the mix is measured. `unread` names
-   * kinds whose clips could not all be read; they have no figures.
+   * The film's sound either side of every join and, when asked for, over time (#3357, SPEC-041
+   * R-124 to R-126). `cut`: the export's own cut is known, so its kinds of sound are measured apart
+   * as they were laid. `mix`: a film with no cut record holds one mixed sound, and only the mix is
+   * measured. `unread` names kinds whose clips could not all be read; they have no figures.
    */
   sound: z.object({
     from: z.enum(["cut", "mix"]),

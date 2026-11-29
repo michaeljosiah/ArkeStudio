@@ -223,7 +223,7 @@ export function judgeWords(line: string | null, heard: readonly HeardWord[], nam
 // ---------- Cuts inside ----------
 
 /**
- * A cut inside the take, or a dissolve (#3358) with where it starts and ends; one change late in
+ * A cut inside the take, or a dissolve (#3358, SPEC-041 R-127) with where it starts and ends; one change late in
  * the take says where it could end before it. A dissolve is given to the hundredth: it is placed
  * on the take's own frames, and a third of a second long, so tenths would say little of it.
  */

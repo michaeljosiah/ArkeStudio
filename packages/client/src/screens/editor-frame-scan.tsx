@@ -11,7 +11,7 @@ const TILE_HEIGHT_PX = 108;
 const OPENING_SEC = 15;
 
 /**
- * The Cut's frame scan (issue 3356): from and to, a step, and the cut's picture at every step as
+ * The Cut's frame scan (issue 3356, SPEC-039 R-47): from and to, a step, and the cut's picture at every step as
  * a tile stamped with its time. A tile shows the playhead there. Fields and tiles only: what a
  * scan is for is in the issue and the comments, not on the screen.
  */

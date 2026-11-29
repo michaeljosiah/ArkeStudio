@@ -5,7 +5,7 @@ import { withContainedProductionMedia } from "../world/reference-files.js";
 import type { InspectionSource } from "./media-inspection.js";
 
 /*
- * A film's sound either side of every join, and over time (#3357). Chapter 1's joins were checked
+ * A film's sound either side of every join, and over time (#3357, SPEC-041 R-124 to R-126). Chapter 1's joins were checked
  * with a script that measured the mix, the takes' own sound and the room 0.4 s either side of
  * each join, and another that gave a level every quarter second: that is how a room that dropped
  * under "Goodnight, Tunde" and a song that faded out before the table's end were found. Here the

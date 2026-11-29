@@ -181,7 +181,7 @@ export class ConversationMediaInspection {
     if (speechRead && this.deps.speechReady && !await this.deps.speechReady(signal)) throw new RetrievalError("unavailable", "Local Voxa measured speech recognition is not ready; no media was decoded or speech budget consumed.");
     // With no image left there is nothing these could show: said before the call is counted or anything is decoded.
     if ((name === "sample_video" || sheetRead) && !this.deps.images.remaining(lease.runId)) throw new RetrievalError("unavailable", `${name}: this run has reached its 24-image inspection limit.`);
-    // A scan of a named window that the run's pictures cannot hold is refused before a media call is spent; a whole film's length waits for its probe.
+    // A scan of a named window that the run's pictures cannot hold is refused before a media call is spent (SPEC-041 R-123); a whole film's length waits for its probe.
     const scanArgs = sheetRead ? parsed.data as CutContactSheetArgs : null;
     if (scanArgs?.stepSec !== undefined && scanArgs.window) {
       const tooMany = scanRoomRefusal(scanArgs.window.endSec - scanArgs.window.startSec, scanArgs.stepSec, { images: this.deps.images.remaining(lease.runId), bytes: this.deps.images.remainingBytes(lease.runId) });
@@ -416,7 +416,7 @@ export class ConversationMediaInspection {
     this.access(lease, name);
     // A measurement is newer than every source kind it can name, so its own boundary covers them; so is a sampled frame's box,
     // and a transcript's stretches, which come first: an export's or a performance's own boundary would raise a speech read too little.
-    // A review's sound (its joins and levels) is newer than its speech, so it raises past both.
+    // A scan, or a review's sound (its joins and levels), raises 160 (SPEC-041 R-128): newer than a review's speech, it raises past both.
     await this.store.raiseSchemaBoundary(speechRead ? AGENT_SPEECH_STRETCHES_SCHEMA_VERSION : syncRead ? AGENT_SYNC_SCHEMA_VERSION : songRead ? AGENT_SONG_SCHEMA_VERSION : qualityRead ? AGENT_QUALITY_SCHEMA_VERSION
       : scanPrepared || observation.review?.sound ? AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION
       : sheetPrepared?.sheet.seams !== undefined ? AGENT_SEAM_SCHEMA_VERSION
