@@ -93,12 +93,27 @@ const INTERNAL_PARAMS = new Set([
   "aspect",
 ]);
 
-/** Seconds × the row's rate at this size, in Higgsfield's credits: what the estimate was made of. */
-function pricedCredits(model: string, seconds: number, resolution: string | undefined): number | null {
-  const row = SHIPPED_MANIFEST.models.find((entry) => entry.provider === "higgsfield" && entry.id === model);
-  if (row?.pricing.kind !== "perSecond") return null;
-  const rate = (resolution !== undefined ? row.pricing.byResolution?.[resolution] : undefined) ?? row.pricing.microUsdPerSecond;
-  return (seconds * rate) / HIGGSFIELD_MICRO_USD_PER_CREDIT;
+/**
+ * What the estimate was made of, in Higgsfield's credits: seconds × the row's rate at this size
+ * for a video, the row's rate at this size for one picture. Null where the row prices neither way,
+ * or a video job names no length.
+ */
+function pricedCredits(request: SubmitRequest): number | null {
+  const row = SHIPPED_MANIFEST.models.find((entry) => entry.provider === "higgsfield" && entry.id === request.model);
+  const pricing = row?.pricing;
+  if (pricing?.kind === "perSecond") {
+    const seconds = request.params["durationSec"];
+    if (typeof seconds !== "number") return null;
+    const resolution = typeof request.params["resolution"] === "string" ? request.params["resolution"] : undefined;
+    const rate = (resolution !== undefined ? pricing.byResolution?.[resolution] : undefined) ?? pricing.microUsdPerSecond;
+    return (seconds * rate) / HIGGSFIELD_MICRO_USD_PER_CREDIT;
+  }
+  if (pricing?.kind === "perImage") {
+    const resolution = (request.params["output"] as { resolution?: unknown } | undefined)?.resolution;
+    const rate = (typeof resolution === "string" ? pricing.byResolution?.[resolution] : undefined) ?? pricing.microUsdPerImage;
+    return rate / HIGGSFIELD_MICRO_USD_PER_CREDIT;
+  }
+  return null;
 }
 
 /**
@@ -253,16 +268,13 @@ export class HiggsfieldClient implements ProviderClient {
       "generate",
       "create",
       request.model,
-      // A video job carries many fields of the coordinator's own, and the CLI refuses a flag its
-      // route does not declare, so a video job sends only the two words Wan's route reads as they
-      // stand (issue 3348). Images keep the open pass-through Soul has always had.
-      ...(video
-        ? (["prompt", "resolution"] as const).flatMap((key) =>
-            typeof request.params[key] === "string" ? [`--${key}`, request.params[key] as string] : [],
-          )
-        : Object.entries(request.params)
-            .filter(([key]) => !INTERNAL_PARAMS.has(key))
-            .flatMap(([key, value]) => (value === undefined || value === null ? [] : [`--${key}`, String(value)]))),
+      // A job carries many fields of the coordinator's own (an image job its `count`, a video job
+      // its plan and pass), and the CLI refuses a flag its route does not declare, so only the
+      // words a route reads as they stand pass through: the prompt, and a video's resolution
+      // (issues 3348, 3349). Everything else is translated below or travels as a file.
+      ...(video ? (["prompt", "resolution"] as const) : (["prompt"] as const)).flatMap((key) =>
+        typeof request.params[key] === "string" && !INTERNAL_PARAMS.has(key) ? [`--${key}`, request.params[key] as string] : [],
+      ),
       ...this.durationArgs(request.model, request.params),
       ...(request.capability === "image" && typeof size?.aspect === "string"
         ? ["--aspect_ratio", size.aspect]
@@ -274,7 +286,7 @@ export class HiggsfieldClient implements ProviderClient {
       ...(video && typeof request.params["aspect"] === "string" ? ["--aspect_ratio", request.params["aspect"]] : []),
       ...(video && typeof request.params["sound"] === "boolean" ? ["--generate_audio", String(request.params["sound"])] : []),
     ];
-    if (video) await this.checkPrice(request, args);
+    await this.checkPrice(request, args);
 
     // The CLI takes media as a UUID or a local path and uploads paths itself, so references
     // reach it as files. They are ephemeral verified bytes (never journalled), so the directory
@@ -343,17 +355,15 @@ export class HiggsfieldClient implements ProviderClient {
   }
 
   /**
-   * Higgsfield's own price for this job, asked before it is made (issue 3348, R-14). The row's
-   * figure is what the person accepted; a quote above it means Higgsfield's price has moved, and
-   * the job is refused rather than charged at a rate nobody saw. `generate cost` is free, and is
-   * asked without the media, which the price does not depend on: the film's boards were quoted
-   * 1.5 credits a second at 720p carrying nine pictures and two voices, and so was a bare prompt.
+   * Higgsfield's own price for this job, asked before it is made (issues 3348, 3349; R-14), for a
+   * picture as for a clip. The row's figure is what the person accepted; a quote above it means
+   * Higgsfield's price has moved, and the job is refused rather than charged at a rate nobody saw.
+   * `generate cost` is free, and is asked without the media, which the price does not depend on:
+   * the film's boards were quoted 1.5 credits a second at 720p carrying nine pictures and two
+   * voices, and so was a bare prompt.
    */
   private async checkPrice(request: SubmitRequest, createArgs: readonly string[]): Promise<void> {
-    const seconds = request.params["durationSec"];
-    if (typeof seconds !== "number") return;
-    const resolution = typeof request.params["resolution"] === "string" ? request.params["resolution"] : undefined;
-    const priced = pricedCredits(request.model, seconds, resolution);
+    const priced = pricedCredits(request);
     if (priced === null) return;
     const body = await this.json("price check", ["generate", "cost", ...createArgs.slice(2)]);
     const credits = (body as { credits?: unknown } | null)?.credits;

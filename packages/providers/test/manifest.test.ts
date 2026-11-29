@@ -1043,6 +1043,23 @@ describe("Wan 3.0 on Higgsfield (issue 3348)", () => {
   });
 });
 
+describe("Seedream 5.5 on Higgsfield (issue 3349)", () => {
+  it("draws plates from ten references at 1k, 2k or 4k, each priced from Higgsfield's quote", () => {
+    const seedream = SHIPPED_MANIFEST.models.find((m) => m.provider === "higgsfield" && m.id === "seedream_5_5");
+    assert.ok(seedream, "the row ships");
+    assert.equal(seedream!.capability, "image");
+    assert.equal(seedream!.accepts.referenceImages, 10, "the route's own rule");
+    assert.deepEqual(seedream!.limits.tiers, { "1K": "1k", "2K": "2k", "4K": "4k" });
+    assert.ok(seedream!.limits.aspects?.includes("16:9"));
+    assert.equal(seedream!.pricing.kind, "perImage");
+    if (seedream!.pricing.kind !== "perImage") return;
+    // `generate cost seedream_5_5`, 2026-11-29: 1, 1.5 and 2.5 credits a picture.
+    assert.deepEqual(seedream!.pricing.byResolution, { "1k": HIGGSFIELD_MICRO_USD_PER_CREDIT, "2k": 1.5 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+      "4k": 2.5 * HIGGSFIELD_MICRO_USD_PER_CREDIT });
+    assert.equal(seedream!.pricing.microUsdPerImage, 1.5 * HIGGSFIELD_MICRO_USD_PER_CREDIT, "the route's own default, 2k");
+  });
+});
+
 describe("the new video families carry the routes' own numbers (fal catalogue sync)", () => {
   const byId = (id: string) => {
     const model = FAL_MODELS.find((m) => m.id === id);

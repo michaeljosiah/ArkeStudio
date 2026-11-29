@@ -134,6 +134,33 @@ export const SHIPPED_MANIFEST: ModelManifest = ModelManifestSchema.parse({
       },
       pricing: { kind: "perImage", microUsdPerImage: 60000 },
     },
+    // Seedream 5.5 (issue 3349): the model the plates of Gold on Gold's table were drawn on,
+    // outside the Studio — each set dressed and empty in the film's own light, drawn from another
+    // plate as its reference ("the same club, seen from beside the booth"), and every board after
+    // started from them. Ten reference pictures is the route's own rule (`model get`). Priced from
+    // Higgsfield's quote on 2026-11-29: 1 credit a picture at 1k and 1.5k, 1.5 at 2k, 2.5 at 4k,
+    // at HIGGSFIELD_MICRO_USD_PER_CREDIT; 2k first, the size the plates were drawn at.
+    {
+      id: "seedream_5_5",
+      provider: "higgsfield",
+      capability: "image",
+      displayName: "Seedream 5.5",
+      accepts: { referenceImages: 10, referenceRoles: false, startFrame: false, endFrame: false },
+      limits: {
+        resolutions: ["2k", "1k", "4k"],
+        tiers: { "1K": "1k", "2K": "2k", "4K": "4k" },
+        aspects: ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9"],
+      },
+      pricing: {
+        kind: "perImage",
+        microUsdPerImage: 1.5 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+        byResolution: {
+          "1k": 1 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+          "2k": 1.5 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+          "4k": 2.5 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+        },
+      },
+    },
     // ---- video ------------------------------------------------------------
     // Wan 3.0's reference mode (issue 3348): the route Gold on Gold's table and the rest of its
     // first chapter were made on, outside the Studio, as boards of the dressed plate, every

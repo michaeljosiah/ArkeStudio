@@ -595,7 +595,10 @@ function flagValue(argv: string[], flag: string): string | undefined {
 
 describe("higgsfield drives the CLI (issue #137)", () => {
   it("dispatches to the job_type and translates neutral output intent", async () => {
-    const { run, calls } = fakeExec([{ match: /generate create/, stdout: JSON.stringify({ id: "job-1" }) }]);
+    const { run, calls } = fakeExec([
+      { match: /generate cost/, stdout: JSON.stringify({ credits: 0.12 }) },
+      { match: /generate create/, stdout: JSON.stringify({ id: "job-1" }) },
+    ]);
     const accepted = await new HiggsfieldClient(run, unreachableFetch).submit("", {
       model: "text2image_soul_v2",
       capability: "image",
@@ -608,7 +611,8 @@ describe("higgsfield drives the CLI (issue #137)", () => {
       },
     });
     assert.equal(accepted.remoteId, "job-1");
-    const argv = calls[0]!;
+    assert.deepEqual(calls[0]!.slice(0, 3), ["generate", "cost", "text2image_soul_v2"], "the price is asked first");
+    const argv = calls[1]!;
     assert.deepEqual(argv.slice(0, 3), ["generate", "create", "text2image_soul_v2"]);
     assert.equal(flagValue(argv, "--prompt"), "x");
     assert.equal(flagValue(argv, "--aspect_ratio"), "1:1");
@@ -625,14 +629,18 @@ describe("higgsfield drives the CLI (issue #137)", () => {
   });
 
   it("passes references as files the CLI uploads, then removes them", async () => {
-    const { run, calls } = fakeExec([{ match: /generate create/, stdout: JSON.stringify({ id: "job-2" }) }]);
+    const { run, calls } = fakeExec([
+      { match: /generate cost/, stdout: JSON.stringify({ credits: 0.12 }) },
+      { match: /generate create/, stdout: JSON.stringify({ id: "job-2" }) },
+    ]);
     await new HiggsfieldClient(run, unreachableFetch).submit("", {
       model: "text2image_soul_v2",
       capability: "image",
       params: { prompt: "x", references: ["references/maren-kest/main.png"] },
       imageReferences: [{ name: "main.png", contentType: "image/png", data: new Uint8Array([1, 2, 3]) }],
     });
-    const file = flagValue(calls[0]!, "--image-references");
+    assert.ok(!calls[0]!.includes("--image-references"), "the price is asked without the pictures");
+    const file = flagValue(calls[1]!, "--image-references");
     assert.ok(file !== undefined, "the reference went as a path");
     assert.match(file, /reference-1\.png$/);
     // Ephemeral verified bytes: the temp copy does not outlive the submission.
@@ -651,6 +659,32 @@ describe("higgsfield drives the CLI (issue #137)", () => {
       /not every image reference was prepared/,
     );
     assert.equal(calls.length, 0, "nothing was spent proving it");
+  });
+
+  it("draws a Seedream 5.5 plate from its reference pictures at the size and shape asked, priced first (issue 3349)", async () => {
+    const { run, calls } = fakeExec([
+      { match: /generate cost seedream_5_5/, stdout: JSON.stringify({ credits: 1.5 }) },
+      { match: /generate create seedream_5_5/, stdout: JSON.stringify(["job-s"]) },
+    ]);
+    const plate = { name: "wide.png", contentType: "image/png" as const, data: new Uint8Array([4]) };
+    const accepted = await new HiggsfieldClient(run, unreachableFetch).submit("", {
+      model: "seedream_5_5",
+      capability: "image",
+      params: { prompt: "The same club as the reference, seen from beside the booth.", count: 1, references: ["a.png", "b.png", "c.png"],
+        output: { width: 2752, height: 1536, aspect: "16:9", resolution: "2k" } },
+      imageReferences: [plate, plate, plate],
+    });
+    assert.equal(accepted.remoteId, "job-s");
+    const create = calls[1]!;
+    assert.equal(flagValue(create, "--aspect_ratio"), "16:9");
+    assert.equal(flagValue(create, "--resolution"), "2k");
+    assert.equal(create.filter((arg) => arg === "--image-references").length, 3);
+    assert.ok(!create.includes("--count"), "an image job's own count is not a flag the route declares");
+    // A quote above the row's 1.5 credits at 2k refuses the picture before it is drawn.
+    const dear = fakeExec([{ match: /generate cost/, stdout: JSON.stringify({ credits: 3 }) }]);
+    await assert.rejects(new HiggsfieldClient(dear.run, unreachableFetch).submit("", {
+      model: "seedream_5_5", capability: "image", params: { prompt: "x", output: { aspect: "16:9", resolution: "2k" } },
+    }), /now asks 3 credits for this job, above the 1\.5/);
   });
 
   /*
