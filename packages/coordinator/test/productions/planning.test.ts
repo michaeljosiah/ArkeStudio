@@ -1421,6 +1421,15 @@ describe("SPEC-019 prompt structure (R-5..R-8, D5..D7)", () => {
     assert.match(boardOf(written("video")), /\[shot 2 · 3s\] Bray, written by hand\.$/);
     assert.match(boardOf(written()), /\[shot 2 · 3s\] Bray, written by hand\.$/, "an override for no medium in particular owns the clip's beat too");
     assert.ok(!boardOf(written("image")).includes("written by hand"));
+
+    // Wan's own wording (issue 3350): each shot on the clip's clock, each cut at its second, as the
+    // film Na Love or Juju's boards were written and cut to.
+    const wan = assembleBoardPrompt({ world: bundle.meta, sheets: bundle.sheets, scene: both, shots: [one, two], aspect: "16:9", capability: "video", cuts: "hard-cut-times" });
+    assert.equal(wan.split("\n\n")[0], "An 8-second scene from a feature film, 16:9: 2 shots joined by 1 hard cut, each at the second given below.");
+    assert.match(wan, /\n\nShot 1, 0\.0 to 5\.0 seconds: /);
+    assert.match(wan, /\n\nHard cut at 5\.0 seconds\.\n\nShot 2, 5\.0 to 8\.0 seconds: /);
+    assert.ok(!wan.includes("[shot "), "one wording, not both");
+    assert.ok(wan.includes(`${maren.name}, dialogue: "You came back."`), "the lines and their speakers are the same");
     await store.close();
   });
 

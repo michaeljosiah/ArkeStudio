@@ -253,8 +253,11 @@ export const ModelLimitsSchema = z
      * `minimax-h3` is H3's own tag grammar. `picture-labels` is the Qwen-Image-Edit convention
      * the Krea 2 rebalance node reuses: each picture is handed to the encoder behind a
      * `Picture N:` label ahead of the prompt, so the prose has to call it that (issue 1083).
+     * `wan3` is Wan 3.0's reference mode on Higgsfield (issue 3348): pictures and voices are cited
+     * `@Image1`, `@Audio1` by their order within each kind, as Seedance cites them, but its budget is
+     * its own, so it is not dressed as Seedance and caught by checks written for Seedance's clips.
      */
-    referenceSyntax: z.enum(["minimax-h3", "picture-labels", "seedance", "qwen-image21"]).optional(),
+    referenceSyntax: z.enum(["minimax-h3", "picture-labels", "seedance", "qwen-image21", "wan3"]).optional(),
     /**
      * The longest output the *reference* route will make, where it is shorter than the text
      * route's (probed 2026-08-16).

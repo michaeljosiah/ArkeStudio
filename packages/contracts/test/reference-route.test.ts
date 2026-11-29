@@ -7,6 +7,7 @@ import {
   admitReference,
   castNameFor,
   cleanWho,
+  referenceInputProblem,
   referencePrompt,
   referenceRouteModel,
   referenceRouteRefusal,
@@ -38,6 +39,17 @@ describe("the reference route's view of a row", () => {
     assert.equal(referenceRouteModel(h3768), h3768);
     assert.equal(admitReference({ kind: "image", durationSec: 0 }, [{ kind: "image", durationSec: 0 }], view).ok, false);
     assert.equal(referencePrompt("The woman is @Image 1.", view), "The woman is <Picture 1>.");
+  });
+
+  it("Wan 3.0 cites pictures and voices by their order in each kind, and keeps a voice beside its pictures (issue 3348)", () => {
+    const wan = ManifestModelSchema.parse({ id: "wan3_0", provider: "higgsfield", capability: "video", displayName: "Wan 3.0",
+      accepts: { referenceImages: 9, referenceAudio: 2, startFrame: false, endFrame: false },
+      limits: { referenceSyntax: "wan3", maxCombinedReferences: 11, maxReferenceAudioSec: 15 }, pricing: { kind: "perSecond", microUsdPerSecond: 75_000 } });
+    assert.equal(referencePrompt("Ade is the man in @image2; he speaks as @Audio 1.", wan), "Ade is the man in @Image2; he speaks as @Audio1.");
+    const voice = [{ kind: "audio", file: "voice/ade.wav", hash: `sha256:${"a".repeat(64)}`, durationSec: 4 }];
+    assert.equal(referenceInputProblem(wan, { references: [], referenceMedia: voice }), "Wan 3.0 voice references need the speakers' pictures beside them.");
+    assert.equal(referenceInputProblem(wan, { references: ["a.png"], referenceMedia: voice }), null);
+    assert.equal(referenceInputProblem(wan, { references: ["a.png"], videoReferences: ["c.mp4"] }), "Wan 3.0 on Higgsfield takes no video references.");
   });
 
   it("a local video row without the route refuses pictures in exactly one clause", () => {

@@ -92,8 +92,10 @@ export function compileProductionTimelineRequest(store: WorldStore, action: Acti
       const audio = audioTrack?.clips.find(c => c.id === request.audioClipId);
       if (!audioTrack || !AUDIO_TRACK_KINDS.has(audioTrack.kind) || audioTrack.muted || audioTrack.solo || audio?.source.kind !== "artifact" || audio.source.artifactId !== clip.source.artifactId ||
         audio.startFrame !== clip.startFrame || audio.durationFrames !== clip.durationFrames || audio.sourceInFrames !== clip.sourceInFrames ||
-        // A faded twin is edited sound: kept picture sound has no fade to carry it (SPEC-038 R-39), so rejoining would drop it.
-        (audio.gainDb ?? 0) !== (clip.gainDb ?? 0) || audio.soundFade !== undefined || audio.soundGate !== undefined || (audio.role ?? "unspecified") !== (clip.role ?? "unspecified") || audio.audio === "mute" || clip.audio !== "mute") throw new Error("Rejoin requires the unchanged audio twin of this muted overlay. Independently edited audio must be kept.");
+        // A faded twin is edited sound: kept picture sound has no fade to carry it (SPEC-038 R-39), so rejoining would drop it. A tamed one the same (R-85).
+        (audio.gainDb ?? 0) !== (clip.gainDb ?? 0) || audio.soundFade !== undefined || audio.soundGate !== undefined || audio.soundTame !== undefined || (audio.role ?? "unspecified") !== (clip.role ?? "unspecified") || audio.audio === "mute" || clip.audio !== "mute" ||
+        // And a twin under a ride on its track: a picture's own sound has no level to ride (R-83), so rejoining would drop the ride over it.
+        (audioTrack.rides ?? []).some(ride => ride.startFrame < audio.startFrame + audio.durationFrames && ride.startFrame + ride.durationFrames > audio.startFrame)) throw new Error("Rejoin requires the unchanged audio twin of this muted overlay. Independently edited audio must be kept.");
       commands.push({ kind: "set-clip-audio", clipId: clip.id, audio: "keep" }, { kind: "delete", clipId: audio.id });
       if (audioTrack.clips.length === 1 && !(audioTrack.cues?.length)) commands.push({ kind: "remove-track", trackId: audioTrack.id });
     }

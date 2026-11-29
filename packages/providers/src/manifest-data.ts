@@ -1,4 +1,4 @@
-import { ModelManifestSchema, type ModelManifest } from "@arke-studio/contracts";
+import { HIGGSFIELD_MICRO_USD_PER_CREDIT, ModelManifestSchema, type ModelManifest } from "@arke-studio/contracts";
 import { BREEZE_DELIVERY, BREEZE_SOUNDS, ELEVEN_V3_SOUNDS, ELEVEN_V4_SOUNDS, FISH_DELIVERY, FISH_SOUNDS } from "./voice-direction.js";
 import { COMFYUI_MANIFEST_MODELS } from "./comfyui/recipes.js";
 import { geminiSpeechModel } from "./gemini-tts-models.js";
@@ -50,10 +50,13 @@ function withLettering<T extends { id: string; limits?: object }>(models: T[]): 
   return models.map((model) => (LETTERING_MODELS.has(model.id) ? { ...model, limits: { ...model.limits, lettering: true } } : model));
 }
 
+// The credit's price lives with the money type, where the card that shows credits can read it.
+export { HIGGSFIELD_MICRO_USD_PER_CREDIT };
+
 export const SHIPPED_MANIFEST: ModelManifest = ModelManifestSchema.parse({
-  manifestVersion: 32,
+  manifestVersion: 33,
   dialogueGuidance: [],
-  generated: "2026-10-30",
+  generated: "2026-11-29",
   /**
    * Which local model to reach for first, per capability (SPEC-033 R-33). Authored, and about
    * the models rather than about any machine: the gate filters this order by what was measured
@@ -131,12 +134,75 @@ export const SHIPPED_MANIFEST: ModelManifest = ModelManifestSchema.parse({
       },
       pricing: { kind: "perImage", microUsdPerImage: 60000 },
     },
+    // Seedream 5.5 (issue 3349): the model the plates of Gold on Gold's table were drawn on,
+    // outside the Studio — each set dressed and empty in the film's own light, drawn from another
+    // plate as its reference ("the same club, seen from beside the booth"), and every board after
+    // started from them. Ten reference pictures is the route's own rule (`model get`). Priced from
+    // Higgsfield's quote on 2026-11-29: 1 credit a picture at 1k and 1.5k, 1.5 at 2k, 2.5 at 4k,
+    // at HIGGSFIELD_MICRO_USD_PER_CREDIT; 2k first, the size the plates were drawn at.
+    {
+      id: "seedream_5_5",
+      provider: "higgsfield",
+      capability: "image",
+      displayName: "Seedream 5.5",
+      accepts: { referenceImages: 10, referenceRoles: false, startFrame: false, endFrame: false },
+      limits: {
+        resolutions: ["2k", "1k", "4k"],
+        tiers: { "1K": "1k", "2K": "2k", "4K": "4k" },
+        aspects: ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9"],
+      },
+      pricing: {
+        kind: "perImage",
+        microUsdPerImage: 1.5 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+        byResolution: {
+          "1k": 1 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+          "2k": 1.5 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+          "4k": 2.5 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+        },
+      },
+    },
     // ---- video ------------------------------------------------------------
-    // Deliberately none. The catalogue has 22 video job types, and Higgsfield publishes no
-    // price list we can read — the removed row's per-second figure belonged to a model that
-    // does not exist, so it cannot be carried to a real one. A video row lands when its price
-    // does; offering one at a guessed rate would put a wrong number in front of a user before
-    // they spend (R-14).
+    // Wan 3.0's reference mode (issue 3348): the route Gold on Gold's table and the rest of its
+    // first chapter were made on, outside the Studio, as boards of the dressed plate, every
+    // person's pictures and each speaker's voice sample. Priced from Higgsfield's own quote,
+    // `generate cost`, which on 2026-11-29 asked 0.75 credits a second at 480p, 1.5 at 720p and 3
+    // at 1080p, at every length tried and whatever rode with it, each credit at
+    // HIGGSFIELD_MICRO_USD_PER_CREDIT. The client asks for that quote again before every job and
+    // refuses one above this row (R-14): a price rise at Higgsfield stops the work rather than
+    // spending past an estimate somebody accepted. Nine pictures and two voices are what one job
+    // carried; Alibaba's own ceiling is ten and five. Higgsfield's other 21 video job types still
+    // wait for a price of their own.
+    {
+      id: "wan3_0",
+      provider: "higgsfield",
+      capability: "video",
+      displayName: "Wan 3.0",
+      accepts: { referenceImages: 9, referenceAudio: 2, referenceRoles: false, startFrame: false, endFrame: false },
+      limits: {
+        maxDurationSec: 30,
+        durations: Object.fromEntries(Array.from({ length: 29 }, (_, i) => [String(i + 2), String(i + 2)])),
+        soundChoice: true,
+        // 720p first: an estimate made before a size is chosen reads the first, and 720p is what
+        // the film was made at.
+        resolutions: ["720p", "1080p", "480p"],
+        aspects: ["16:9", "9:16", "1:1", "4:3", "3:4"],
+        maxReferenceAudioSec: 15,
+        maxReferenceAudioFileSec: 15,
+        maxCombinedReferences: 11,
+        referenceSyntax: "wan3",
+      },
+      pricing: {
+        kind: "perSecond",
+        microUsdPerSecond: 1.5 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+        byResolution: {
+          "480p": 0.75 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+          "720p": 1.5 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+          "1080p": 3 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+        },
+      },
+      family: "wan",
+      speechVideo: "verified",
+    },
     {
       id: "gpt-image-2",
       provider: "openai",

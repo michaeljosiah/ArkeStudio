@@ -793,7 +793,8 @@ describe("a track's level, a track that holds under speech, and even-power fades
   it("Arke's request may carry them, and the guide says what each is for", () => {
     const asked = (command: unknown) => ModelEditorRequestSchema.safeParse({ summary: "Bring the room down", commands: [command] }).success;
     assert.match(TIMELINE_EDITOR_COMMAND_GUIDE, /sound-gate \(clipId, on, gate\)/);
-    assert.match(TIMELINE_EDITOR_COMMAND_GUIDE, /match-loudness \(clipId, lufs\)/);
+    // A clip, or every clip of a track, which carries its measured gains (R-89).
+    assert.match(TIMELINE_EDITOR_COMMAND_GUIDE, /match-loudness \(clipId, trackId, lufs, gains\)/);
     assert.match(TIMELINE_EDITOR_COMMAND_GUIDE, /sound-gate's on true keeps a take's or a file's sound where it stands over its own floor/);
     assert.match(TIMELINE_EDITOR_COMMAND_GUIDE, /leave gate out, it is measured from the clip's sound when the request is made/);
     assert.match(TIMELINE_EDITOR_COMMAND_GUIDE, /match-loudness's lufs, -50 to -5, sets a clip's gain so the stretch it plays measures that loudness in the film's mix, its track's level counted/);
@@ -1073,7 +1074,8 @@ describe("a room laid from pieces (SPEC-038 R-61..R-64)", () => {
     const bare = { kind: "lay-room", clipId: "cl_room", trackIds: ["tr_room1", "tr_room2"], sources: [{ artifactId: BELLS, label: "Bells" }], startFrame: 0, durationFrames: 750, lufs: -33 };
     assert.deepEqual([asked(bare), asked({ ...bare, trackIds: ["tr_room1", "tr_room2", "tr_room3"] }), asked({ ...bare, sources: [] }), asked({ ...bare, lufs: -3 }), asked({ ...bare, sources: [{ artifactId: BELLS }] })],
       [true, false, false, false, false]);
-    assert.match(TIMELINE_EDITOR_COMMAND_GUIDE, /lay-room \(clipId, trackIds, sources, startFrame, durationFrames, lufs, seed\)/);
+    // Laid tamed where it asks (R-87).
+    assert.match(TIMELINE_EDITOR_COMMAND_GUIDE, /lay-room \(clipId, trackIds, sources, startFrame, durationFrames, lufs, seed, tame\)/);
     assert.match(TIMELINE_EDITOR_COMMAND_GUIDE, /lay-room lays one room under a scene from pieces of several beds, so nothing in it comes round again/);
     assert.match(TIMELINE_EDITOR_COMMAND_GUIDE, /leave measuredLufs and seed out, the beds are measured when the request is made/);
 

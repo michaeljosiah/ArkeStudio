@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { effectsForPicture, pictureMotionAt, pictureMotionProgress, pictureSourceSec, pictureStackAtFrame, pictureTransitionWeight, type EffectRenderProjection, type TimelinePictureLook } from "@arke-studio/contracts";
+import { effectsForPicture, pictureMotionAt, pictureMotionProgress, pictureSourceSec, pictureStackAtFrame, pictureTransitionWeight, type EffectRenderProjection, type TimelineLetterbox, type TimelinePictureLook } from "@arke-studio/contracts";
 import { cx } from "../components/ui.js";
-import { LookGrain, lookPictureClass } from "./editor-look.js";
+import { LetterboxBars, LookGrain, lookPictureClass } from "./editor-look.js";
 import { PreviewMediaPool } from "../lib/editor-preview-media.js";
 import { PreviewFrameQueue, previewReactionMappingKey, type PreviewAnalysisInstall, type PreviewAnalysisResult, type PreviewFrameRequest, type PreviewFrameResult, type PreviewReactionSources } from "../lib/editor-preview-frame.js";
 import type { Transport } from "./editor-transport.js";
@@ -13,7 +13,7 @@ export function previewProductionFrame(projection: Pick<EffectRenderProjection, 
 
 const EMPTY_REACTIONS: PreviewReactionSources = { manifestsByKey: {}, manifestKeyByEffectId: {} };
 
-export function EditorPicturePreview({ projection, transport, urlFor, resolution = 1, reactions = EMPTY_REACTIONS, look, children }: {
+export function EditorPicturePreview({ projection, transport, urlFor, resolution = 1, reactions = EMPTY_REACTIONS, look, letterbox, children }: {
   projection: EffectRenderProjection;
   transport: Transport;
   urlFor: (path: string) => string | null;
@@ -24,6 +24,8 @@ export function EditorPicturePreview({ projection, transport, urlFor, resolution
    * frames the worker draws: those are the shared renderer's, and stay the pixels they were.
    */
   look?: TimelinePictureLook | undefined;
+  /** The film's bars, over the stage, which is the frame (SPEC-038 R-73); outside the worker's frames for the same reason. */
+  letterbox?: TimelineLetterbox | undefined;
   children?: ReactNode;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -145,6 +147,7 @@ export function EditorPicturePreview({ projection, transport, urlFor, resolution
               ...(layer.sourceOutSec === undefined ? {} : { sourceOutSec: layer.sourceOutSec }),
               ...(layer.speed === undefined ? {} : { speed: layer.speed }), ...(layer.reverse ? { reverse: true as const } : {}),
               ...(layer.motion ? { motion: pictureMotionAt(layer.motion, pictureMotionProgress(layer, at)) } : {}),
+              ...(layer.reframe ? { reframe: layer.reframe } : {}), ...(layer.mirror ? { mirror: true as const } : {}),
             }, width, height, live.current.playing, nowMs, projection.frameRate);
             if (!captured) { waiting = true; continue; }
             pictures.push({ id: layer.clipId, ...captured, effects: effectsForPicture(projection, layer, at, true).map(row => row.effect), trackId: layer.trackId, weight: pictureTransitionWeight(layer, at), blendMode: layer.blendMode, opacity: layer.opacity });
@@ -207,6 +210,7 @@ export function EditorPicturePreview({ projection, transport, urlFor, resolution
     <div ref={stage} className="fy-effectpreview__stage">
       <canvas ref={canvas} className={cx("fy-effectpreview__picture", lookPictureClass(look))} aria-label="Picture and effects preview" />
       <LookGrain look={look} />
+      <LetterboxBars letterbox={letterbox} frameHeight={projection.height} />
       {children}
     </div>
     {error && <span className="fy-effectpreview__error" role="alert">Preview unavailable · {error}</span>}

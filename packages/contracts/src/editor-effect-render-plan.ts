@@ -1,6 +1,7 @@
 import type { EffectClip, PictureBlendMode } from "./editor-effects.js";
 import type { ProductionTimeline } from "./timeline.js";
 import type { PictureFade, PictureMotion } from "./editor-picture-motion.js";
+import type { PictureReframe } from "./editor-picture-reframe.js";
 import { crossfadeWindow, transitionInactiveReason, transitionJoin, crossfadeWeight } from "./editor-transitions.js";
 
 /** Normal layers share an intermediate; other modes need their actual backdrop. */
@@ -46,6 +47,13 @@ export interface RenderPictureLayer {
    */
   speed?: number;
   reverse?: true;
+  /**
+   * The part of the picture the layer shows, and its turn left to right (SPEC-038 R-69). The layer
+   * still fills its contained place in the frame; these choose what fills it, and
+   * `pictureSourceWindow` is the one reading of them.
+   */
+  reframe?: PictureReframe;
+  mirror?: true;
 }
 
 /** How far through its time on screen a layer is at `frame`: what a moving still's window is read at. */

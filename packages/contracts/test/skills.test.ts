@@ -92,6 +92,32 @@ describe("what the seedance document teaches", () => {
   });
 });
 
+/*
+ * Wan's document (issue 3350): what the film Na Love or Juju's first chapter taught on Wan 3.0,
+ * handed to both Wan routes, each told what it differs in.
+ */
+describe("what the wan document teaches", () => {
+  it("is Wan's own, for 3.0 and 2.7 alike", () => {
+    assert.equal(skillFor("scene-drafting", "wan", "wan3_0")?.id, "wan-scene-drafting");
+    assert.equal(skillFor("scene-drafting", "wan", "wan-2.7")?.id, "wan-scene-drafting");
+    assert.equal(skillForAgent("scene-writer", "wan", "wan3_0")?.id, "wan-scene-drafting");
+  });
+
+  it("carries the chapter's lessons", () => {
+    const body = skillFor("scene-drafting", "wan")!.body;
+    assert.match(body, /\*\*The pictures lead\.\*\*/);
+    assert.match(body, /\*\*Where everyone is\.\*\*/);
+    assert.match(body, /Never name what you do not want handled/, "the watch nobody should have looked at");
+    assert.match(body, /Spell out how a thing is handled/, "the napkin taken from under a glass that never moved");
+    assert.match(body, /Keep a board to six shots/);
+  });
+
+  it("does not tell an author to write a reference number it cannot know", () => {
+    const body = skillFor("scene-drafting", "wan")!.body;
+    assert.match(body, /Never write a picture or\s+voice number into a shot/);
+  });
+});
+
 /**
  * Findings from the first review round (codex, 2026-08-23), each a way the new narrowing could
  * have been true on paper and false in the app.
