@@ -30,6 +30,12 @@ export interface BudgetCandidate {
   referenceRole?: "primary" | "secondary";
   /** How a notice names it when it is not a sheet: a prop reads `Polaroid · on-fridge`, not its id. */
   label?: string;
+  /**
+   * Which of a sheet's pictures this is, where one sheet sends several as primaries (issue 3367):
+   * the file of one view of a place, beside another view of it for another shot in the same clip.
+   * Absent for every sheet that sends one picture, which is every candidate made before it.
+   */
+  variant?: string;
 }
 
 export interface BudgetResult {
@@ -112,10 +118,10 @@ export function referenceBudget(candidates: BudgetCandidate[], model: ManifestMo
     carriedPrimaries.some((primary) => primary.sheetId === secondary.sheetId),
   );
   const carried = [...carriedPrimaries, ...eligibleSecondaries.slice(0, remaining)];
-  const carriedKeys = new Set(carried.map((candidate) => `${candidate.sheetId}:${candidate.referenceRole}`));
-  const dropped = carriable.filter(
-    (candidate) => !carriedKeys.has(`${candidate.sheetId}:${candidate.referenceRole}`),
-  );
+  // Keyed by picture, not only by sheet: two views of one place are two candidates (issue 3367).
+  const key = (candidate: BudgetCandidate) => `${candidate.sheetId}:${candidate.referenceRole}:${candidate.variant ?? ""}`;
+  const carriedKeys = new Set(carried.map(key));
+  const dropped = carriable.filter((candidate) => !carriedKeys.has(key(candidate)));
   const subjects = new Set(carried.map((candidate) => candidate.sheetId)).size;
   // Subjects warn; they never truncate (R-42, D35). The range describes degradation, not a
   // limit, and dropping a character the user wrote into the shot produces a stable take of the

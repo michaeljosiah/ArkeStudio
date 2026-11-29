@@ -573,6 +573,20 @@ export const ShotSchema = z
       .optional()
       .describe("Per cited character, the costume look they wear in this shot: sheetId and a lookId from get_production's cast looks. Leave a character out to use the scene's or the production's look, else the main photo."),
     /**
+     * Which view of a place this shot is seen from (issue 3367): one active view of a place the
+     * shot is set in or cites, by the place's sheet and the view's id. A kitchen seen from its
+     * doorway and the reverse from the hob are one place with two views, and every board sent the
+     * place's establishing view, or the one view the scene chose as its plate, for both: the
+     * reverse drew the wall behind the camera. Absent, a shot sends what it always sent. A view
+     * the place's kit has since replaced, or no longer holds, leaves the choice stale; the cards
+     * say so and dispatch refuses, rather than sending another picture in its place.
+     */
+    view: z
+      .object({ location: SlugSchema, viewId: z.string().min(1).max(200) })
+      .strict()
+      .optional()
+      .describe("Which view of a place this shot is seen from: location is the place's sheet id (the shot's own place, or one it cites) and viewId one of that place's view ids from get_production's places. Leave it out to send the scene's plate or the place's establishing view."),
+    /**
      * Turn 97 (14d): continuity said plainly. `openOnPrevious` is issue 154's boundary frame as
      * an authored decision, and since issue 851 it is the decision: accepting a take still cuts
      * the still and files it onto the next shot, but the dispatch opens on it only where the

@@ -56,7 +56,8 @@ import { castLines, readVoices, setVoicePins } from "../../src/productions/voice
 import { addMusicTrack, editMusicTrack, ensureMusicSession, musicRecordFence, readMusicRecord } from "../../src/productions/music.js";
 import { bookAuthoringRefusal } from "../../src/world-chat/production-authoring.js";
 import { SceneCommandRefused, applySceneCommand } from "../../src/productions/scene-commands.js";
-import { acceptCharacterLook } from "../../src/references/kit.js";
+import { acceptCharacterLook, commitReferenceRecord } from "../../src/references/kit.js";
+import { SHOT_VIEW_SCHEMA_VERSION } from "../../src/productions/scene-record.js";
 import { productionRecord } from "../../src/world-chat/production-record.js";
 import { applyProductionSpineCommand } from "../../src/productions/spine.js";
 import { recordTakesFromJob } from "../../src/takes/arrival.js";
@@ -2303,6 +2304,46 @@ describe("World Chat authority adapters", () => {
     assert.equal((await decide(w.lifecycle, w.log, card)).status, "completed");
     const after = w.store.getBundle().productions.find((production) => production.meta.id === PRODUCTION)!.scenes.find((scene) => scene.id === context.sceneId)!;
     assert.deepEqual(orderedShots(after).find((shot) => shot.id === "sh_12")!.looks, [{ sheetId: "maren-kest", lookId: "storm-oilskin" }]);
+  });
+
+  it("turns a reverse shot to its own view from its card, read off get_production's places (issue 3367)", async () => {
+    const context = { kind: "scene" as const, productionId: PRODUCTION, sceneId: "sc_04" };
+    const w = await setup(context);
+    const view = (id: string, name: string, at: string) => ({
+      id, name, file: `takes/${id}/view.png`, sourceTakeId: "tk_01J8F3K2QW9VZX4N7M0RTYB6HC", sheetVersion: 2, artDirectionVersion: 1, acceptedAt: at, status: "active",
+    });
+    // The Vigil with two sides, as accepting its views leaves its kit.
+    await commitReferenceRecord(w.store, [{ path: "references/the-vigil/kit.json", action: "create", baseHash: null, content: `${JSON.stringify({
+      sheetId: "the-vigil", tiles: [], establishingViewId: "lv_stair",
+      locationViews: [view("lv_stair", "From the stair", "2026-08-01T09:00:00.000Z"), view("lv_rail", "From the rail", "2026-08-02T09:00:00.000Z")],
+      compilations: [{ file: "location-sheet.png", format: "location-sheet", sheetVersion: 2, tiles: ["takes/lv_stair/view.png", "takes/lv_rail/view.png"], compiledAt: "2026-08-02T09:00:00.000Z", source: "local", accepted: true }],
+    }, null, 2)}\n` }]);
+    const read = productionRecord(w.store.getBundle(), PRODUCTION) as { places?: Array<{ sheetId: string; views: Array<{ id: string; name: string }> }> };
+    const rail = read.places?.find((place) => place.sheetId === "the-vigil")?.views.find((entry) => entry.name === "From the rail");
+    assert.equal(rail?.id, "lv_rail", "Arke finds the reverse by its name");
+    const face = (viewId: string) => {
+      const receipt = currentReceipt(w.store, "scenes", `${PRODUCTION}:${context.sceneId}`);
+      return turn(w.conversationId, context, { receipts: [receipt], actions: [{
+        kind: "production-scene-command", productionId: PRODUCTION, sceneId: context.sceneId,
+        command: { kind: "edit-shot", shotId: "sh_13", change: { view: { location: "the-vigil", viewId } } }, checkReceiptIds: [receipt.id],
+      }] });
+    };
+    // A view the place does not have is refused while the turn is read, in words Arke can act on.
+    assert.throws(() => prepareWorldChatActions(w.store, w.lifecycle, face("lv_nowhere")), /that view is not one of The Vigil's/);
+
+    assert.ok(w.store.getBundle().meta.schemaVersion < SHOT_VIEW_SCHEMA_VERSION);
+    const oneTurn = face("lv_rail");
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, oneTurn);
+    await appendTurn(w.log, oneTurn, prepared);
+    await bindAll(w.lifecycle, prepared);
+    // The card keeps the scene it would write, which is the view's first write.
+    assert.equal(w.store.getBundle().meta.schemaVersion, SHOT_VIEW_SCHEMA_VERSION, "a build before views refuses the world rather than its conversation");
+    const card = (await loaded(w.log)).actions.find((action) => action.actionId === prepared[0]!.intent.actionId)!;
+    if (card.shown.productionPreview?.kind !== "scene") assert.fail("expected the resulting shot list");
+    assert.deepEqual(orderedShots(card.shown.productionPreview.after).find((shot) => shot.id === "sh_13")!.view, { location: "the-vigil", viewId: "lv_rail" });
+    assert.equal((await decide(w.lifecycle, w.log, card)).status, "completed");
+    const after = w.store.getBundle().productions.find((production) => production.meta.id === PRODUCTION)!.scenes.find((scene) => scene.id === context.sceneId)!;
+    assert.deepEqual(orderedShots(after).find((shot) => shot.id === "sh_13")!.view, { location: "the-vigil", viewId: "lv_rail" });
   });
 
   it("refuses an old pending visual-facts card at approval without changing the scene", async () => {

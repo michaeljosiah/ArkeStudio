@@ -16,7 +16,9 @@ import {
   DEFAULT_SHOT_SEC,
   passStructure,
   REFERENCES_NOT_FRAMES_LINE,
+  shotViewRefusal,
   START_FRAME_PREAMBLE,
+  viewBeatClause,
   type BoundaryFramePlan,
   type BoundReference,
   type ContinuationPlan,
@@ -341,6 +343,10 @@ export function compilePasses(input: CompilePassesInput): CompiledPass[] {
     const bad = plan.warnings.aspectUnsupported;
     throw new Error(`${bad.model} cannot deliver ${bad.aspect} — it offers ${bad.supported.join(", ")}`);
   }
+  // A view a shot names that cannot ride refuses the whole dispatch, in either mode (issue 3367):
+  // the plan sent in its place would carry the side of the room the shot was turned away from.
+  const viewProblems = plan.warnings.shotViews ?? [];
+  if (viewProblems.length > 0) throw new Error(viewProblems.map(shotViewRefusal).join(" · "));
 
   if (plan.mode === "per-shot") {
     // A stale frame selection cannot compile (issue 154): the plan named it, and composing the
@@ -507,6 +513,17 @@ export function compilePasses(input: CompilePassesInput): CompiledPass[] {
     // One clip, composed once (SPEC-019 R-5, R-6). Joining each shot's whole prompt restated the
     // world's art direction twice per shot; the summary, the standing description and the
     // persistent constraint now belong to the pass, and a shot contributes only its beat.
+    // Each beat cites the picture of its place it is sent with, where the pass sends a view its
+    // shots named (issue 3367): the number is the bound one, said as this model reads a number,
+    // and a chained pass sends no picture to cite.
+    const citeImage = (index: number) => (model.limits.referenceSyntax === undefined ? `image ${index}` : `@Image ${index}`);
+    const where = (shot: import("./scene.js").Shot) => chained ? "" : (passReferencePlan.views ?? [])
+      .filter((view) => view.shotIds.includes(shot.id))
+      .map((view) => {
+        const bound = passReferencePlan.bound.find((reference) => reference.file === view.file);
+        return viewBeatClause(view.place, view.view, bound === undefined ? null : citeImage(bound.index));
+      })
+      .join("");
     const passBlocks = assemblePassBlocks({
       world: world.meta,
       sheets: world.sheets as Sheet[],
@@ -515,6 +532,7 @@ export function compilePasses(input: CompilePassesInput): CompiledPass[] {
       artDirection: plan.effectiveStyle,
       carriedSheetIds: new Set(passReferencePlan.bound.map((reference) => reference.sheetId)),
       capability: model.capability,
+      where,
     });
     const passBody = [
       passBlocks.summary,

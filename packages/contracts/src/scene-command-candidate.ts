@@ -1,6 +1,6 @@
 import { clearBoardOverride, clearBoardPrompt, deleteShot, duplicateShot, editScene, editShot, insertShot, moveShot, moveBoardBoundary, nextShotIdIn, setBoardTarget, SceneOperationRefused, setBoardOverride, setBoardPrompt, type SceneDefaultsPatch, type ShotAnchor } from "./scene-operations.js";
 import { orderedShots, type GraphScene, type SceneRecord } from "./scene-flow.js";
-import { parseMentions, shotLookIn, shotPlaceId } from "./planning.js";
+import { parseMentions, shotLookIn, shotPlaceId, shotPlaces } from "./planning.js";
 import { stageProblems, resolvedShotStaging, stagingRetimed } from "./staging.js";
 import { stageReframed } from "./stage-framing.js";
 import { effectiveFraming, ScriptBlockSchema } from "./scene.js";
@@ -49,6 +49,21 @@ function refuseUnwearableLooks(bundle: WorldBundle, description: string, looks: 
     const kit = bundle.referenceKits.find((candidate) => candidate.sheetId === sheet.id) ?? null;
     if (shotLookIn(kit, entry.lookId) === undefined) throw new SceneOperationRefused([`that look is not one of ${sheet.name}'s costumes`]);
   }
+}
+
+/**
+ * A view a shot names must be one of its place's (issue 3367): an active view in the kit of a
+ * place the shot is set in or cites. Checked where a command sets a view, preview and authority
+ * alike: the shot page's picker offers nothing else, and a view id guessed wrong would otherwise
+ * read as stale on every card and refuse every dispatch of the shot.
+ */
+function refuseUnseenView(bundle: WorldBundle, record: SceneRecord, description: string, view: Shot["view"], where: string): void {
+  if (view === undefined) return;
+  const location = bundle.sheets.find((candidate) => candidate.id === view.location && candidate.type === "location");
+  if (location === undefined) throw new SceneOperationRefused([`${view.location} is not a place in this world`]);
+  if (!shotPlaces(record, { description }, bundle.sheets).includes(location.id)) throw new SceneOperationRefused([`${where} is not set at ${location.name}`]);
+  const held = bundle.referenceKits.find((candidate) => candidate.sheetId === location.id)?.locationViews?.find((candidate) => candidate.id === view.viewId);
+  if (held?.status !== "active") throw new SceneOperationRefused([`that view is not one of ${location.name}'s`]);
 }
 
 /**
@@ -185,6 +200,7 @@ export function sceneCommandCandidate(bundle: WorldBundle, productionId: string,
       // shot id, so a per-scene number would collide with another scene's shot 3.
       const taken = production.scenes.flatMap((scene) => orderedShots(scene).map((shot) => shot.id));
       refuseUnwearableLooks(bundle, command.shot.description, command.shot.looks, "this shot");
+      refuseUnseenView(bundle, record, command.shot.description, command.shot.view, "this shot");
       return insertShot(record, {
         shot: { ...command.shot, id: newShotId(taken) } as Omit<Shot, "number">,
         at: command.at,
@@ -208,6 +224,7 @@ export function sceneCommandCandidate(bundle: WorldBundle, productionId: string,
       // is what marks a playblast recorded at the old length stale.
       const current = orderedShots(record).find((candidate) => candidate.id === command.shotId);
       if (current !== undefined) refuseUnwearableLooks(bundle, command.change.description ?? current.description, command.change.looks, `shot ${current.number}`);
+      if (current !== undefined) refuseUnseenView(bundle, record, command.change.description ?? current.description, command.change.view, `shot ${current.number}`);
       const retimed = command.change.durationSec !== undefined && current?.staging !== undefined
         ? stagingRetimed(current.staging, command.change.durationSec, current.durationSec ?? 4)
         : undefined;

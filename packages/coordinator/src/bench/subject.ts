@@ -18,12 +18,17 @@ import {
   orderedShots,
   packBoards,
   packShotsFor,
+  viewPicturesOf,
   productionAspect,
   productionStyleFor,
   promptFor,
   groupLookId,
   resolveCast,
   scenePlaceApplies,
+  shotViewChoice,
+  shotViewRefusal,
+  staleShotViews,
+  viewBeatClause,
   stagingMoveWord,
   stagePlayblastIsStale,
   stagingPromptClause,
@@ -44,11 +49,13 @@ import {
   type BenchSubject,
   type ManifestModel,
   type ModelManifest,
+  type PlacePicture,
   type ProductionBundle,
   type ReferenceKind,
   type SceneRecord,
   type Shot,
   type ShotStaging,
+  type ShotViewProblem,
   type WorldBundle,
   sceneUnderLook,
 } from "@arke-studio/contracts";
@@ -157,6 +164,33 @@ async function sourceToken(
   };
 }
 
+/** One picture of a place a subject sends where its shots name views, by the token it rides as (issue 3367). */
+interface SubjectView {
+  /** Absent when the file could not be read, so no token carries it. */
+  token?: string;
+  sheetId: string;
+  place: string;
+  viewId?: string;
+  view: string | null;
+  /** Whether a shot named it: a named view that does not ride refuses the subject. */
+  named: boolean;
+  shotIds: string[];
+}
+
+/**
+ * The sheets a subject's shots send, in order: everyone and everywhere they cite, then any place
+ * a shot names a view of without citing it (issue 3367) — the scene's own, which a shot citing
+ * no place is set in. A subject sends no uncited place otherwise, and that is unchanged.
+ */
+function subjectSheets(shots: readonly Shot[], world: WorldBundle, scene: SceneRecord) {
+  const ordered = sheetOrder(shots, world).map((entry) => entry.sheet);
+  for (const shot of shots) {
+    const choice = shotViewChoice(scene, shot, world.sheets, world.referenceKits);
+    if (choice?.view !== undefined && !ordered.some((sheet) => sheet.id === choice.location.id)) ordered.push(choice.location);
+  }
+  return ordered;
+}
+
 async function sheetTokens(
   shots: readonly Shot[],
   world: WorldBundle,
@@ -165,32 +199,39 @@ async function sheetTokens(
   reader: SubjectSourceReader,
   mode: "image" | "video",
   startAt = 1,
-): Promise<BenchReferenceToken[]> {
+): Promise<{ references: BenchReferenceToken[]; views: SubjectView[] }> {
   const references: BenchReferenceToken[] = [];
   let image = startAt;
-  const ordered = sheetOrder(shots, world);
+  const scope = { productionId: production.meta.id, sceneId: scene.id };
+  // A place whose shots name views sends each of them (issue 3367), labelled; any other sheet
+  // sends the one picture it always sent.
+  const viewed = new Map<string, PlacePicture[]>();
   // The composer's mode, as dispatch planning passes the model's: a place handed to a clip is
   // its view, never its labelled sheet (issue 3194).
-  const decisions = ordered.map(({ sheet }) => {
+  const decisions = subjectSheets(shots, world, scene).flatMap((sheet) => {
+    const kit = world.referenceKits.find((candidate) => candidate.sheetId === sheet.id) ?? null;
+    if (sheet.type === "location") {
+      const pictures = viewPicturesOf({ sheet, kit, scene, shots, sheets: world.sheets, kits: world.referenceKits, scope, capability: mode });
+      if (pictures.some((picture) => picture.named)) {
+        viewed.set(sheet.id, pictures);
+        return pictures.map((picture) => picture.decision);
+      }
+    }
     // The look the shot names comes first (issue 3178); a board wears its first shot's choice.
     const lookId = groupLookId(shots, sheet.id);
-    return attachmentFor(
-      world.referenceKits.find((candidate) => candidate.sheetId === sheet.id) ?? null,
-      sheet,
-      "primary",
-      { productionId: production.meta.id, sceneId: scene.id, ...(lookId !== undefined ? { lookId } : {}) },
-      mode,
-    );
+    return [attachmentFor(kit, sheet, "primary", { ...scope, ...(lookId !== undefined ? { lookId } : {}) }, mode)];
   });
+  const tokenOf = new Map<string, string>();
   for (const bound of bindReferences(decisions, world.sheets)) {
     const sheet = world.sheets.find((candidate) => candidate.id === bound.sheetId)!;
+    const view = decisions.find((decision) => decision.sheetId === bound.sheetId && decision.file === bound.file)?.view;
     const entry = await sourceToken(
       bound.file,
       "image",
       benchTokenFor("image", image),
       reader,
       {
-        label: `${sheet.name} · v${sheet.version}`,
+        label: view === undefined ? `${sheet.name} · v${sheet.version}` : `${sheet.name} · ${view.name}`,
         detail: `@${sheet.id} · ${bound.rolePhrase}`,
         sheetId: sheet.id,
         sheetVersion: sheet.version,
@@ -205,10 +246,60 @@ async function sheetTokens(
     );
     if (entry !== null) {
       references.push(entry);
+      tokenOf.set(bound.file, entry.token);
       image += 1;
     }
   }
-  return references;
+  const views = [...viewed].flatMap(([sheetId, pictures]) => pictures.map((picture): SubjectView => {
+    const token = picture.decision.file === null ? undefined : tokenOf.get(picture.decision.file);
+    return {
+      ...(token !== undefined ? { token } : {}),
+      sheetId,
+      place: world.sheets.find((sheet) => sheet.id === sheetId)?.name ?? sheetId,
+      ...(picture.decision.view !== undefined ? { viewId: picture.decision.view.id } : {}),
+      view: picture.decision.view?.name ?? null,
+      named: picture.named,
+      shotIds: picture.shotIds,
+    };
+  }));
+  return { references, views };
+}
+
+/**
+ * Why a subject cannot send the views its shots name, or null (issue 3367): a view replaced or
+ * gone from its place's kit, or one the route leaves behind. Refused here, before a Bench opens
+ * or a card is priced, rather than sent with another side of the room. A route that takes the
+ * members' frames instead sends no picture of any place, and leaves nothing to refuse.
+ */
+function subjectViewRefusal(
+  shots: readonly Shot[],
+  scene: SceneRecord,
+  world: WorldBundle,
+  views: readonly SubjectView[],
+  references: readonly BenchReferenceToken[],
+  routing: Pick<BenchComposer, "activeTokens" | "keyframeTokens">,
+  model: ManifestModel | null,
+): string | null {
+  const said = (problems: ShotViewProblem[]) => problems.length === 0 ? null : capitalised(problems.map(shotViewRefusal).join(" · "));
+  const stale = said(staleShotViews(scene, shots, world.sheets, world.referenceKits));
+  if (stale !== null || model === null || routing.keyframeTokens.length > 0) return stale;
+  const riding = new Set(routing.activeTokens);
+  // What the subject asks to send as pictures: every place and person, its frames aside.
+  const needed = references.filter((reference) => reference.kind === "image" && reference.subjectRole !== "board-frame").length;
+  return said(views.flatMap((view) => !view.named || (view.token !== undefined && riding.has(view.token)) ? [] : view.shotIds.flatMap((shotId): ShotViewProblem[] => {
+    const shot = shots.find((candidate) => candidate.id === shotId);
+    // Only the shots that named it: a shot sent with this picture as its place's own did not ask.
+    if (shot === undefined || shot.view?.location !== view.sheetId || shot.view.viewId !== view.viewId) return [];
+    const at = { shotId, number: shot.number, place: view.place, view: view.view };
+    return [view.token === undefined
+      ? { ...at, problem: "unreadable" }
+      : { ...at, problem: "no-room", model: model.displayName, limit: model.accepts.referenceImages, needed }];
+  })));
+}
+
+/** A refusal reads as a sentence where a person meets it, as the dispatch gate's own do. */
+function capitalised(text: string): string {
+  return text.length === 0 ? text : `${text[0]!.toUpperCase()}${text.slice(1)}.`;
 }
 
 async function voiceTokens(
@@ -497,7 +588,8 @@ export async function prepareBenchSubject(
     // A staged clip's location plate rides first (issue 1818, design turn 229h): the picture the
     // set was built from, so the generator sees the place the blockout moves through.
     const plate = mode === "video" && shot.staging !== undefined ? plateToken(scene, world) : null;
-    const references = [...(plate === null ? [] : [plate]), ...await sheetTokens([shot], world, production, scene, input.sources, mode, plate === null ? 1 : 2)];
+    const placed = await sheetTokens([shot], world, production, scene, input.sources, mode, plate === null ? 1 : 2);
+    const references = [...(plate === null ? [] : [plate]), ...placed.references];
     const staging = mode === "video" ? shot.staging : undefined;
     const shown = {
       durationSec: shot.durationSec ?? DEFAULT_SHOT_SEC,
@@ -573,6 +665,8 @@ export async function prepareBenchSubject(
       aspect,
     };
     const routing = subjectReferenceRouting(references, subject, model);
+    const viewRefusal = subjectViewRefusal([shot], scene, world, placed.views, references, routing, model);
+    if (viewRefusal !== null) return { ok: false, reason: viewRefusal };
     return {
       ok: true,
       prefill: {
@@ -615,7 +709,8 @@ export async function prepareBenchSubject(
   // staged shot does with its playblast (issue 1824, design turn 229h).
   const animatic = animaticToken(scene, world, board.memberShotIds, aspect, board.letter);
   const plate = animatic === null ? null : plateToken(scene, world);
-  const sheets = [...(plate === null ? [] : [plate]), ...await sheetTokens(members, world, production, scene, input.sources, "video", plate === null ? 1 : 2)];
+  const placed = await sheetTokens(members, world, production, scene, input.sources, "video", plate === null ? 1 : 2);
+  const sheets = [...(plate === null ? [] : [plate]), ...placed.references];
   const frames: BenchReferenceToken[] = [];
   let nextImage = sheets.length + 1;
   for (const shot of members) {
@@ -677,6 +772,16 @@ export async function prepareBenchSubject(
   };
   const references = [...ordinary, ...frames, ...(animatic === null ? [] : [animatic])];
   const routing = subjectReferenceRouting(references, subject, model);
+  const viewRefusal = subjectViewRefusal(members, scene, world, placed.views, references, routing, model);
+  if (viewRefusal !== null) return { ok: false, reason: viewRefusal };
+  const riding = new Set(routing.activeTokens);
+  // Each beat cites the picture of its place it is sent with, where the board sends a view a
+  // shot named (issue 3367). With no model chosen nothing rides yet, and the beat cites the view
+  // it asks for, which dispatch refuses by name if the route then leaves it behind.
+  const where = (shot: Shot) => placed.views
+    .filter((view) => view.shotIds.includes(shot.id))
+    .map((view) => viewBeatClause(view.place, view.view, view.token !== undefined && (model === null || riding.has(view.token)) ? `@${view.token}` : null))
+    .join("");
   // A board opens here to be made as one clip, so its brief is the clip's: shots with their seconds,
   // moves, beats and lines. The still's words stay with the sheet of frames (frame-run).
   const written = authoredPrompt ??
@@ -690,11 +795,11 @@ export async function prepareBenchSubject(
       // Wan cuts close to the seconds it is told, in the wording the film's boards used (issue 3350).
       ...(model?.family === "wan" ? { cuts: "hard-cut-times" as const } : {}),
       ...(style !== undefined ? { artDirection: style } : {}),
+      ...(placed.views.length > 0 ? { where } : {}),
     });
   // A staged board reads out as one timed cut list on the board's clock (issue 1824), with the
   // same opening citation and follow line a staged shot has, and nothing cited that is not riding.
   const follow = input.follow ?? "camera-action";
-  const riding = new Set(routing.activeTokens);
   const videoRides = animatic !== null && riding.has(animatic.token);
   const nameOf = (sheetId: string) => world.sheets.find((sheet) => sheet.id === sheetId)?.name ?? sheetId;
   const staged = stageBoardStagings(scene, board.memberShotIds) !== null;

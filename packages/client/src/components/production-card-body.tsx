@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { effectiveFraming, namedWithoutCitation, resolveCast, orderedShots, shotChanges, shotLookId, shotLookIn, type ProductionCardPreview, type ConversationActionCard } from "@arke-studio/contracts";
+import { effectiveFraming, namedWithoutCitation, resolveCast, orderedShots, shotChanges, shotLookId, shotLookIn, shotViewChoice, shotViewLabel, type ProductionCardPreview, type ConversationActionCard } from "@arke-studio/contracts";
 import { lookTileLabel } from "../screens/character-reference.js";
 import { useWorld } from "../lib/store.js";
 import { mediaUrl } from "../lib/media.js";
@@ -17,7 +17,8 @@ export type ProductionCardContext = Pick<ConversationActionCard, "worldId" | "pr
 const EMPTY = new Set<string>();
 const NO_NAMES: ReadonlyMap<string, string> = new Map();
 const nothing = () => {};
-type ShotFacts = { framing: string; cast: readonly string[]; unseen: readonly string[] };
+type ShotFacts = { framing: string; cast: readonly string[]; unseen: readonly string[]; view?: string };
+const viewFacts = (view: ReturnType<typeof shotViewChoice>): Pick<ShotFacts, "view"> => (view === undefined ? {} : { view: shotViewLabel(view) });
 
 /**
  * A review reads each shot as a line of a storyboard: its number, title, length, framing, cast and
@@ -38,6 +39,8 @@ function ReviewShotList({ rows, marks, facts, names, framePath }: {
       {src && <img src={src} alt="" draggable={false} />}
       <p><strong>{shot.title}</strong> · {shot.durationSec ?? 4}s{framing ? ` · ${framing}` : ""}{mark ? <> · <small>{mark}</small></> : null}</p>
       {cast.length > 0 && <p data-cast>{cast.join(", ")}</p>}
+      {/* The side of its place the shot is sent with (issue 3367), on the row it is approved from. */}
+      {facts?.get(shot.id)?.view !== undefined && <p data-view>{facts.get(shot.id)!.view}</p>}
       {/* Who the shot names with no picture going (issue 3155), said on the row the card is approved from. */}
       {facts?.get(shot.id)?.unseen.map(name => <p className="fy-production-preview__unseen" key={name}>Names {name} · no picture</p>)}
       {/* Read as the workspace reads an unfocused script: a mention is the thing's name, never its id. */}
@@ -74,6 +77,8 @@ export function ProductionCardBody({ preview, action, onSelectShot, live = false
       return `${entry.sheet.name} · ${look === undefined ? "look missing" : look.name ?? lookTileLabel(look.prompt, look.kind)}`;
     }) : [],
     unseen: home ? namedWithoutCitation(shot.description, home.sheets, new Set(preview.after.inherits?.location === undefined ? [] : [preview.after.inherits.location])).map(entry => entry.name) : [],
+    // The view of its place the card puts the shot in (issue 3367), or that its choice is stale.
+    ...viewFacts(home ? shotViewChoice(preview.after, shot, home.sheets, home.referenceKits) : undefined),
   } satisfies ShotFacts])) : undefined, [preview, home]);
   const names = useMemo(() => home ? mentionNames(home.sheets, home.props) : NO_NAMES, [home]);
   if (preview.kind === "production") return <div className="fy-production-preview" aria-label="Resulting production">

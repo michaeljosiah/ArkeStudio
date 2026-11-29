@@ -1178,6 +1178,57 @@ describe("scene detail owns the workspace", () => {
     assert.ok(q(mounted, '[data-testid="stage-draft"]'), "and it is a move to keep");
   });
 
+  it("the shot card and the board card say which view of the place rides (issue 3367)", async () => {
+    const state = structuredClone(FIXTURE_STATE) as ClientState;
+    const view = (id: string, name: string, at: string, status: "active" | "superseded" = "active") => ({
+      id, name, file: `takes/${id}/view.png`, sourceTakeId: "tk_01J8F3K2QW9VZX4N7M0RTYB6HC", sheetVersion: 2, artDirectionVersion: 1, acceptedAt: at, status,
+    });
+    state.world!.referenceKits.push({
+      sheetId: "the-vigil",
+      tiles: [],
+      // As accepting a view leaves a kit: the labelled sheet built from its views.
+      compilations: [{ file: "location-sheet.png", format: "location-sheet", sheetVersion: 2, tiles: ["takes/lv_stair/view.png", "takes/lv_rail/view.png"], compiledAt: "2026-07-02T09:00:00Z", source: "local", accepted: true }],
+      locationViews: [view("lv_stair", "From the stair", "2026-07-01T09:00:00Z"), view("lv_rail", "From the rail", "2026-07-02T09:00:00Z")],
+      establishingViewId: "lv_stair",
+    });
+    const scene = state.world!.productions.find((candidate) => candidate.meta.id === "saltlight")!.scenes.find((candidate) => candidate.id === "sc_04")!;
+    // Shot 13 is the reverse: the same place, from the rail.
+    (orderedShots(scene).find((candidate) => candidate.id === "sh_13") as { view?: unknown }).view = { location: "the-vigil", viewId: "lv_rail" };
+    const mounted = await mountState(state);
+    assert.equal(q(mounted, '[data-testid="workspace-row-sh_13"] .fy-swrow__view')?.textContent, "View: From the rail");
+    assert.equal(q(mounted, '[data-testid="workspace-row-sh_12"] .fy-swrow__view'), null, "a shot with no view says nothing new");
+    await click(q(mounted, ".fy-sw__boards-toggle")!);
+    const board = q(mounted, "[data-testid=workspace-board-A]")!;
+    // After the board's own notes (the fixture's shot 12 was rendered on its own).
+    assert.deepEqual([...board.querySelectorAll(".fy-swboard__notes span")].map((line) => line.textContent).filter((text) => text?.startsWith("View")), [
+      "View: From the stair · shot 12",
+      "View: From the rail · shot 13",
+    ], "both sides of the room ride with the board, each with its shot");
+  });
+
+  it("a shot whose view was replaced says so on its card and its board's (issue 3367)", async () => {
+    const state = structuredClone(FIXTURE_STATE) as ClientState;
+    state.world!.referenceKits.push({
+      sheetId: "the-vigil",
+      tiles: [],
+      compilations: [],
+      locationViews: [
+        { id: "lv_stair", name: "From the stair", file: "takes/lv_stair/view.png", sourceTakeId: "tk_01J8F3K2QW9VZX4N7M0RTYB6HC", sheetVersion: 2, artDirectionVersion: 1, acceptedAt: "2026-07-01T09:00:00Z", status: "active" },
+        { id: "lv_rail", name: "From the rail", file: "takes/lv_rail/view.png", sourceTakeId: "tk_01J8F3K2QW9VZX4N7M0RTYB6HC", sheetVersion: 2, artDirectionVersion: 1, acceptedAt: "2026-07-02T09:00:00Z", status: "superseded" },
+      ],
+      establishingViewId: "lv_stair",
+    });
+    const scene = state.world!.productions.find((candidate) => candidate.meta.id === "saltlight")!.scenes.find((candidate) => candidate.id === "sc_04")!;
+    (orderedShots(scene).find((candidate) => candidate.id === "sh_13") as { view?: unknown }).view = { location: "the-vigil", viewId: "lv_rail" };
+    const mounted = await mountState(state);
+    const chip = q(mounted, '[data-testid="workspace-row-sh_13"] .fy-swrow__view')!;
+    assert.equal(chip.textContent, "View: From the rail · replaced");
+    assert.equal(chip.getAttribute("data-tone"), "warning");
+    await click(q(mounted, ".fy-sw__boards-toggle")!);
+    const stale = [...q(mounted, "[data-testid=workspace-board-A]")!.querySelectorAll(".fy-swboard__notes span")].find((line) => line.textContent === "View: From the rail · replaced · shot 13");
+    assert.equal(stale?.getAttribute("data-kind"), "warning");
+  });
+
   it("reaches the Stage through the shot's page and draws a staged shot's blocking on the canvas", async () => {
     const state = structuredClone(FIXTURE_STATE) as ClientState;
     const scene = state.world!.productions.find((candidate) => candidate.meta.id === "saltlight")!

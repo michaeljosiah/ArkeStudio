@@ -1,4 +1,4 @@
-import { orderedShots, PLACE_PLAN_SCHEMA_VERSION, VISUAL_NOVEL_KIND, type StageConstructionDraft } from "@arke-studio/contracts";
+import { orderedShots, PLACE_PLAN_SCHEMA_VERSION, VISUAL_NOVEL_KIND, type ProductionCardPreview, type StageConstructionDraft } from "@arke-studio/contracts";
 import {
   isGraphScene,
   linearizeSceneFlow,
@@ -491,6 +491,32 @@ export const BOARD_TARGET_SCHEMA_VERSION = 149;
 export function carriesBoardTarget(raw: string): boolean {
   try { return parseSceneRecord(raw).boards?.targetSec !== undefined; }
   catch { return false; }
+}
+
+/**
+ * A shot's view of its place (issue 3367) is a strict shot field: a build before it fails to
+ * parse the scene and drops it on scan, so the world is raised with the first scene written
+ * carrying one. A shot whose view is cleared leaves the world where it is. (162 follows 156, the
+ * clip storyboard: 157 to 161 are held by open branches; renumber at merge if they land later.)
+ */
+export const SHOT_VIEW_SCHEMA_VERSION = 162;
+export function carriesShotView(raw: string): boolean {
+  try { return orderedShots(parseSceneRecord(raw)).some(shot => shot.view !== undefined); }
+  catch { return false; }
+}
+
+/**
+ * A card's preview holds the scene it would write, read back as strictly as the scene itself, so
+ * one whose shots name a view is the field's first write when Arke proposes it: the world is
+ * raised before the card is kept, or a build before views fails to read the conversation.
+ */
+export function previewCarriesShotView(preview: ProductionCardPreview | undefined): boolean {
+  if (preview?.kind !== "scene") return false;
+  return [preview.before, preview.after].some((scene) => {
+    if (scene === null || scene === undefined) return false;
+    try { return orderedShots(scene).some((shot) => shot.view !== undefined); }
+    catch { return false; }
+  });
 }
 
 /**

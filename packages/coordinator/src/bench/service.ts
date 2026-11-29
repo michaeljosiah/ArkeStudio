@@ -5,6 +5,7 @@ import { compileLine, type CompiledLine } from "../voice/direction.js";
 import { stageArtifactProblem } from "../productions/stage-playblast.js";
 import { planCastCharacterAudio, planSubjectCharacterAudio, characterAudioInstructions, referencePrompt, referenceInputProblem, stageBriefFollows, type FrozenPerformanceAudio } from "@arke-studio/contracts";
 import { castNameFor, referenceRouteModel, referenceSheetId, referenceRouteRefusal, referenceSubjectLines, whoFor, REFERENCE_ROUTE } from "@arke-studio/contracts";
+import { shotViewRefusal, staleShotViews, type Shot } from "@arke-studio/contracts";
 import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -540,11 +541,25 @@ function productionFilingFor(
     return { ok: false, reason: "The production subject is no longer available." };
   }
   const shots = orderedShots(scene);
+  /*
+   * A view a member names that its place's kit has since replaced or lost (issue 3367). The
+   * session froze the view's picture when it opened, and that file outlives a replacement, so
+   * without this the take would go out with the old side of the room while the shot's card says
+   * the choice is stale.
+   */
+  const staleViews = (members: readonly Shot[]) => {
+    const stale = staleShotViews(scene, members, bundle.sheets, bundle.referenceKits);
+    if (stale.length === 0) return null;
+    const said = stale.map(shotViewRefusal).join(" · ");
+    return { ok: false as const, reason: `${said[0]!.toUpperCase()}${said.slice(1)}.` };
+  };
   if (subject.kind === "shot") {
     const shot = shots.find((candidate) => candidate.id === subject.shotId);
     if (shot === undefined) {
       return { ok: false, reason: "The subject shot is no longer in this scene." };
     }
+    const stale = staleViews([shot]);
+    if (stale !== null) return stale;
     if (mode === "image") {
       return {
         ok: true,
@@ -599,6 +614,8 @@ function productionFilingFor(
   if (!boardSubjectIsCurrent(bundle, subject)) {
     return { ok: false, reason: "The board boundaries changed in this scene. Rebuild the session." };
   }
+  const stale = staleViews(current);
+  if (stale !== null) return stale;
   return {
     ok: true,
     make: (coveredDurationSec) => {

@@ -9,6 +9,7 @@ import {
   chapterLooksOf,
   deriveRehearsalLines,
   lookHoldingScope,
+  orderedLocationViews,
   sceneBeats,
   overrideStaleAgainst,
   promptFor,
@@ -19,8 +20,11 @@ import {
   resolvePropStates,
   shotCoverage,
   shotLookId,
+  shotPlaces,
   shotSingsToSong,
   shotSpeakers,
+  shotViewChoice,
+  shotViewLabel,
   withoutMention,
   type ClientMessage,
   type ProductionBundle,
@@ -225,6 +229,49 @@ export function ShotFields({
       </Select>
     );
   };
+  /*
+   * Which side of a place this shot is seen from (issue 3367): one of the place's views, or what
+   * the shot is sent with without a choice — the scene's plate, else the establishing view. A
+   * place with one view has nothing to choose, so no picker. A shot names one view, so choosing
+   * one here replaces a choice made for another place the shot cites.
+   */
+  const viewPicker = (sheetId: string, name: string): ReactNode => {
+    const kit = world.referenceKits.find((candidate) => candidate.sheetId === sheetId) ?? null;
+    const views = kit === null ? [] : orderedLocationViews(kit);
+    const chosen = shot.view?.location === sheetId ? shot.view.viewId : undefined;
+    if (views.length < 2 && chosen === undefined) return null;
+    const plate = lookHoldingScope(kit, { kind: "scene", productionId: production.meta.id, sceneId: scene.id });
+    const plated = plate === undefined ? undefined : views.find((view) => view.id === plate.id);
+    const establishing = views.find((view) => view.id === kit?.establishingViewId) ?? views[0];
+    const fallback = plated !== undefined ? `${plated.name} · scene` : establishing !== undefined ? `${establishing.name} · establishing` : "Establishing view";
+    const choice = shotViewChoice(scene, shot, sheets, world.referenceKits);
+    const replaced = chosen !== undefined && !views.some((view) => view.id === chosen);
+    return (
+      <Select
+        label={`${name}'s view`}
+        className="fy-shot__select"
+        wrapClassName="fy-shot__view"
+        value={chosen ?? ""}
+        disabled={locked}
+        onChange={(event) => {
+          const viewId = event.target.value;
+          if (viewId === "") edit({}, ["view"]);
+          else edit({ view: { location: sheetId, viewId } });
+        }}
+      >
+        <option value="">{fallback}</option>
+        {replaced ? <option value={chosen} disabled>{choice === undefined ? "View missing" : shotViewLabel(choice)}</option> : null}
+        {views.map((view) => <option key={view.id} value={view.id}>{view.name}</option>)}
+      </Select>
+    );
+  };
+  // The scene's place, for a shot set there that does not cite it: it has no chip of its own to
+  // sit beside, and its views are as much the shot's to choose as a cited place's.
+  const inherited = scene.inherits?.location;
+  const ownPlace = inherited !== undefined && !refs.some((entry) => entry.sheet.id === inherited) && shotPlaces(scene, shot, sheets).includes(inherited)
+    ? sheets.find((sheet) => sheet.id === inherited && sheet.type === "location")
+    : undefined;
+  const ownPlacePicker = ownPlace === undefined ? null : viewPicker(ownPlace.id, ownPlace.name);
 
   // ---- Notes ---------------------------------------------------------------------------------
   const [notesDraft, setNotesDraft] = useState(shot.notes ?? "");
@@ -390,7 +437,7 @@ export function ShotFields({
             The world moved under this prompt: {stale.map((entry) => `${entry.sheetId} v${entry.from} → v${entry.to}`).join(" · ")}
           </p>
         )}
-        {refs.length === 0 ? null : (
+        {refs.length === 0 && ownPlacePicker === null ? null : (
           <div className="fy-shot__refs">
             {refs.map((entry) => {
               const title = `${entry.sheet.type} · v${entry.sheet.version}`;
@@ -410,7 +457,11 @@ export function ShotFields({
                   ) : null}
                 </>
               );
-              if (entry.sheet.type !== "character") return <span key={entry.sheet.id} className="fy-shot__ref" title={title}>{inner}</span>;
+              if (entry.sheet.type !== "character") {
+                const place = <span key={entry.sheet.id} className="fy-shot__ref" title={title}>{inner}</span>;
+                const viewSelect = entry.sheet.type === "location" ? viewPicker(entry.sheet.id, entry.sheet.name) : null;
+                return viewSelect === null ? place : <span key={entry.sheet.id} className="fy-shot__refpick">{place}{viewSelect}</span>;
+              }
               const chip = (
                 <button key={entry.sheet.id} type="button" className="fy-shot__ref fy-shot__ref--door" title={title} aria-haspopup="dialog" onClick={(event) => onOpenCharacter(entry.sheet.id, event.currentTarget)}>
                   {inner}
@@ -419,6 +470,17 @@ export function ShotFields({
               const picker = lookPicker(entry.sheet.id, entry.sheet.name);
               return picker === null ? chip : <span key={entry.sheet.id} className="fy-shot__refpick">{chip}{picker}</span>;
             })}
+            {ownPlace === undefined || ownPlacePicker === null ? null : (
+              <span className="fy-shot__refpick">
+                <span className="fy-shot__ref" title={`location · v${ownPlace.version} · the scene's place`}>
+                  <span className="fy-shot__refthumb">
+                    <Portrait worldSlug={slug} path={locationPortraitPath(world, ownPlace.id)} label="" radius={99} />
+                  </span>
+                  {ownPlace.name}
+                </span>
+                {ownPlacePicker}
+              </span>
+            )}
           </div>
         )}
       </Section>
