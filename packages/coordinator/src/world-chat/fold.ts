@@ -52,6 +52,7 @@ export interface FoldResult {
 
 const MAX_MESSAGES = 50;
 const MAX_IMAGE_RECEIPTS = 256;
+export const MAX_AGENT_RECEIPTS = 256;
 
 const ACTION_STATUS_TRANSITIONS: Record<ConversationActionStatus, readonly ConversationActionStatus[]> = {
   // Recovery may discover that the bound authority was decided through its original surface.
@@ -104,6 +105,7 @@ export function foldConversation(
   let notCarried: WorldChatLoaded["notCarried"] = [];
   let entryContext: WorldChatLoaded["entryContext"];
   let initiative: WorldChatLoaded["initiative"];
+  let agent: WorldChatLoaded["agent"];
   let updatedAt = createdAt;
   let summary: string | undefined;
   let reopened = false;
@@ -118,6 +120,9 @@ export function foldConversation(
   const imageDisclosures = new Map<string, NonNullable<WorldChatLoaded["imageDisclosures"]>[number]>();
   const imageReceipts = new Map<string, NonNullable<WorldChatLoaded["imageReceipts"]>[number]>();
   const mediaReceipts = new Map<string, NonNullable<WorldChatLoaded["mediaReceipts"]>[number]>();
+  // A paired agent reads far more often than Arke turns, so only its latest reads are kept in view;
+  // the log still holds every one.
+  const agentReceipts = new Map<string, NonNullable<WorldChatLoaded["agentReceipts"]>[number]>();
   /** Landed Bible edits, by the studio message that reported them (master §4.5). */
   const bibleEdits = new Map<string, BibleEditRecord>();
   /** Tools each turn was refused, by the studio message written despite them (#506). */
@@ -256,6 +261,10 @@ export function foldConversation(
         mediaReceipts.set(e.receipt.id, e.receipt);
         if (mediaReceipts.size > 256) mediaReceipts.delete(mediaReceipts.keys().next().value!);
         break;
+      case "agent.receipt":
+        agentReceipts.set(e.receipt.id, { client: e.client, runId: e.runId, receipt: e.receipt });
+        if (agentReceipts.size > MAX_AGENT_RECEIPTS) agentReceipts.delete(agentReceipts.keys().next().value!);
+        break;
       case "input.promoted":
         // Only a promotion replay accepted becomes a turn; a rejected one is a named problem.
         if (inputFold.acceptedSequences.has(envelope.seq)) {
@@ -288,6 +297,7 @@ export function foldConversation(
       case "conversation.created":
         title = e.title;
         entryContext = e.entryContext;
+        if (e.agent) agent = e.agent;
         break;
       case "conversation.metadata-updated":
         if (e.title !== undefined) title = e.title;
@@ -677,6 +687,7 @@ export function foldConversation(
     updatedAt,
     ...(entryContext ? { entryContext } : {}),
     ...(initiative ? { initiative } : {}),
+    ...(agent ? { agent } : {}),
     seq,
     ...(reopened ? { reopened: true } : {}),
     messages: shown,
@@ -748,6 +759,7 @@ export function foldConversation(
     ...(imageDisclosures.size ? { imageDisclosures: [...imageDisclosures.values()] } : {}),
     ...(imageReceipts.size ? { imageReceipts: [...imageReceipts.values()] } : {}),
     ...(mediaReceipts.size ? { mediaReceipts: [...mediaReceipts.values()] } : {}),
+    ...(agentReceipts.size ? { agentReceipts: [...agentReceipts.values()] } : {}),
     ...(voiceOperations.size ? { voiceOperations: [...voiceOperations.values()].slice(-200) } : {}),
     // Only a start without a terminal event is active. Cleanup owed by a finished interruption
     // must not keep setup Review locked or hide a newer live turn (#1030).
@@ -853,6 +865,7 @@ export function summarise(view: WorldChatLoaded): WorldChatSummary {
     status: view.status,
     updatedAt: view.updatedAt,
     ...(view.entryContext ? { entryContext: view.entryContext } : {}),
+    ...(view.agent ? { agent: view.agent } : {}),
     pointCount: view.candidates.filter((c) => c.status === "live").length,
     openProposalCount: view.proposalIds.length,
     pendingActionCount: view.actions.filter((action) =>

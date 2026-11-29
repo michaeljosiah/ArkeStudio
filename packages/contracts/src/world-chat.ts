@@ -5,6 +5,7 @@ import { ImageDisclosureSchema, ImageObservationSchema } from "./world-chat-imag
 import { COMIC_ADAPTATION_CRAFT } from "./graphic-novel.js";
 import { AgentMediaObservationSchema } from "./agent-media.js";
 import { HumanDecisionCardSchema } from "./human-decision.js";
+import { AgentClientKindSchema } from "./agent-access.js";
 
 /** A browser upload stays below the authenticated websocket frame budget, including base64. */
 export const BROWSER_ATTACHMENT_MAX_BYTES = 16 * 1024 * 1024;
@@ -491,6 +492,34 @@ export const WorldChatCheckReceiptSchema = z
     }
   });
 export type WorldChatCheckReceipt = z.infer<typeof WorldChatCheckReceiptSchema>;
+
+/**
+ * The paired agent client a thread belongs to (SPEC-067 R-7). An outside agent's reads are
+ * recorded on a World Chat conversation of its own per world, never on one of Arke's, so what it
+ * looked at stays beside the name the person paired. The id is the client's pairing id; the name
+ * is as it was when the thread was made, which is also the thread's title.
+ */
+export const AgentThreadOriginSchema = z
+  .object({ clientId: z.string().uuid(), name: z.string().min(1).max(60), kind: AgentClientKindSchema })
+  .strict();
+export type AgentThreadOrigin = z.infer<typeof AgentThreadOriginSchema>;
+
+/**
+ * The first agent thread raises the world here. A build from before it refuses the `agent`
+ * field and the `agent.receipt` events such a conversation carries, and a build that cannot read
+ * a conversation must not be the one to fold and checkpoint it.
+ */
+export const AGENT_THREAD_SCHEMA_VERSION = 163;
+
+/** One read a paired agent made, as its thread keeps it: which client, under which session's run. */
+export const AgentThreadReceiptSchema = z
+  .object({
+    client: z.object({ id: z.string().uuid(), name: z.string().min(1).max(60) }).strict(),
+    runId: RunIdSchema,
+    receipt: WorldChatCheckReceiptSchema,
+  })
+  .strict();
+export type AgentThreadReceipt = z.infer<typeof AgentThreadReceiptSchema>;
 
 export const CheckCategorySchema = z.enum(["canon-search", "sheet-search", "target-read", "related-read"]);
 
@@ -1185,8 +1214,13 @@ export const WorldChatStoredEventSchema = valueSchema(z.discriminatedUnion("type
       type: z.literal("conversation.created"),
       title: z.string().min(1).max(200),
       entryContext: WorldChatContextSchema,
+      /** Present on a paired agent's own thread (SPEC-067), which only that agent writes. */
+      agent: AgentThreadOriginSchema.optional(),
     })
     .strict(),
+  // A paired agent's read, on its own thread (SPEC-067 R-7). Never a runner's receipt: nothing an
+  // outside agent looked at can stand behind a proposition Arke prepares.
+  AgentThreadReceiptSchema.extend({ type: z.literal("agent.receipt") }).strict(),
   z
     .object({
       type: z.literal("conversation.metadata-updated"),
@@ -1483,6 +1517,8 @@ export const WorldChatSummarySchema = z
     updatedAt: IsoDateTimeSchema,
     entryContext: WorldChatContextSchema.optional(),
     initiative: WorldChatInitiativeSchema.optional(),
+    /** A paired agent's own thread (SPEC-067): the row says so, and nobody types into it. */
+    agent: AgentThreadOriginSchema.optional(),
     /** Live propositions. Zero for a conversation that produced nothing. */
     pointCount: z.number().int().min(0),
     /** Proposals from its wrap-up that are still awaiting a decision. */
@@ -1540,6 +1576,9 @@ export const WorldChatLoadedSchema = z
     updatedAt: IsoDateTimeSchema,
     entryContext: WorldChatContextSchema.optional(),
     initiative: WorldChatInitiativeSchema.optional(),
+    agent: AgentThreadOriginSchema.optional(),
+    /** A paired agent's latest reads, oldest first; bounded like the media receipts. */
+    agentReceipts: z.array(AgentThreadReceiptSchema).max(256).optional(),
     seq: z.number().int().min(0),
     /** Set when a sent-back proposal reopened this conversation. Survives checkpointing. */
     reopened: z.boolean().optional(),

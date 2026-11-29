@@ -104,6 +104,35 @@ describe("world chat fold", () => {
     assert.equal(receipts.length, 256); assert.equal(receipts[0]!.image!.id, "image-44");
     assert.equal(receipts.at(-1)!.image!.id, "image-299");
   });
+  it("carries a paired agent's thread onto its row, and keeps only its latest reads in view (SPEC-067)", async () => {
+    const s = await store();
+    const agent = { clientId: "6f1f7c39-0b7e-4b6a-9a59-6a1c0c7e3a51", name: "Claude Code", kind: "claude-code" as const };
+    await s.append({ type: "conversation.created", title: "Claude Code", entryContext: { kind: "world" }, agent }, { at: AT });
+    const runId = newId("run");
+    for (let i = 0; i < 300; i++) {
+      await s.append({ type: "agent.receipt", client: { id: agent.clientId, name: agent.name }, runId,
+        receipt: { id: newId("check"), runId, tool: "get-entry", status: "complete", consulted: [], at: AT, querySummary: `CANON-${i}` } }, { at: AT });
+    }
+    const { events } = await s.read();
+    const { view, problems } = foldConversation(CV, AT, events);
+    assert.deepEqual(problems, []);
+    assert.deepEqual(view.agent, agent);
+    assert.deepEqual(view.entryContext, { kind: "world" });
+    assert.equal(view.agentReceipts!.length, 256);
+    assert.equal(view.agentReceipts![0]!.receipt.querySummary, "CANON-44");
+    assert.deepEqual(view.agentReceipts!.at(-1)!.client, { id: agent.clientId, name: "Claude Code" });
+    assert.deepEqual(summarise(view).agent, agent);
+    // Nothing an agent read is a reply's receipt, or a reason the thread cannot be deleted.
+    assert.deepEqual(view.messages, []);
+    assert.equal(view.deletionBlock, null);
+    // A thread that is not an agent's says nothing about agents.
+    const plain = await store();
+    await plain.append({ type: "conversation.created", title: "The bells", entryContext: { kind: "world" } }, { at: AT });
+    const folded = foldConversation(CV, AT, (await plain.read()).events).view;
+    assert.equal("agent" in folded, false);
+    assert.equal("agent" in summarise(folded), false);
+  });
+
   it("keeps a durable media handoff without removing the candidate", async () => {
     const s = await store();
     const candidateId = newId("cand");
