@@ -14,11 +14,12 @@ import { BenchModeSchema, BenchParamsSchema } from "./bench.js";
 import { MusicSequenceSchema, MusicTrackEditSchema } from "./music.js";
 import { BibleEditSchema } from "./bible.js";
 import { DialogueTimingIntentSchema, ExportPresetSchema } from "./cut.js";
+import { FitsInMbSchema } from "./send-copy.js";
 import { CadencePlanObjectSchema } from "./cadence.js";
 import { PerformanceIdSchema } from "./performance.js";
 import { DeliverySchema } from "./voice.js";
 import { VoiceSampleSourceSchema } from "./voice-sample.js";
-import { ModelEditorRequestSchema, ModelSceneEditSchema } from "./editor-request.js";
+import { ModelEditorRequestSchema, ModelSceneEditSchema, type ModelEditorRequest, type ModelEditorRequestInput } from "./editor-request.js";
 import { ModelEffectProposalSchema, EffectArrangementScopeSchema, EffectVersionRefSchema } from "./editor-effect-proposal.js";
 import { ModelTransitionProposalSchema } from "./editor-transition-proposal.js";
 import { ModelPictureProposalSchema } from "./editor-picture-proposal.js";
@@ -1355,6 +1356,8 @@ export const ProductionCutExportModelActionSchema = z
       })
       .strict()
       .optional(),
+    /** A copy that fits this many megabytes, as the export sheet's Fits in makes one (SPEC-038 R-76). */
+    fitsInMb: FitsInMbSchema.optional(),
     checkReceiptIds: CompleteReadIdsSchema,
   })
   .strict();
@@ -1873,12 +1876,21 @@ export const WorldChatSceneActionSchema = z
   .strict();
 export type WorldChatSceneAction = z.infer<typeof WorldChatSceneActionSchema>;
 
+/**
+ * Arke's request, typed by its name where the prepared actions carry it. Written out in full, the
+ * command union it holds made `WorldChatPreparedActionSchema`'s declaration pass the 1,000,000
+ * characters the engine's declaration build writes for one type (TS7056) once a picture's reframe
+ * and mirror and the film's letterbox joined it (SPEC-038 R-71, R-74). It is the same schema; only
+ * the declaration names it.
+ */
+const EditorRequestPayloadSchema: z.ZodType<ModelEditorRequest, z.ZodTypeDef, ModelEditorRequestInput> = ModelEditorRequestSchema;
+
 export const WorldChatEditorRequestActionSchema = z
   .object({
     kind: z.literal("world-chat-editor-request"),
     worldId: UlidSchema,
     productionId: SlugSchema,
-    request: ModelEditorRequestSchema,
+    request: EditorRequestPayloadSchema,
   })
   .strict();
 export type WorldChatEditorRequestAction = z.infer<typeof WorldChatEditorRequestActionSchema>;

@@ -5,11 +5,16 @@ import { EffectCommandSchema, isEffectCommand, patchEffect, moveEffect, trimEffe
 import { PictureAppearanceSchema, PictureAppearanceCommandSchema, isPictureAppearanceCommand, applyPictureAppearanceCommand, duplicatePictureAppearance, pictureAppearanceStructureProblem, pictureAppearanceProtectionProblem, type PictureAppearanceCommand } from "./editor-picture-appearance.js";
 import { PictureMotionSchema, PictureFadeSchema, PictureMotionCommandSchema, isPictureMotionCommand, applyPictureMotionCommand, splitPictureFade, pictureMotionStructureProblem, type PictureMotionCommand } from "./editor-picture-motion.js";
 import { SoundFadeSchema, SoundFadeCommandSchema, isSoundFadeCommand, applySoundFadeCommand, splitSoundFade } from "./editor-sound-fade.js";
-import { SoundGateSchema, SoundGateCommandSchema, MatchLoudnessCommandSchema, isSoundGateCommand, isMatchLoudnessCommand, applySoundGateCommand, soundGateProblem } from "./editor-sound-gate.js";
+import { SoundGateSchema, SoundGateCommandSchema, MatchLoudnessCommandSchema, isSoundGateCommand, isMatchLoudnessCommand, applySoundGateCommand, matchLoudnessSteps,
+  soundGateProblem } from "./editor-sound-gate.js";
+import { SoundRidesSchema, SoundRideCommandSchema, isSoundRideCommand, applySoundRideCommand, describeSoundRideCommand, soundRideStructureProblem } from "./editor-sound-ride.js";
+import { SoundTameSchema, SoundTameCommandSchema, isSoundTameCommand, applySoundTameCommand, soundTameProblem } from "./editor-sound-tame.js";
 import { LayRoomCommandSchema, isLayRoomCommand, layRoomSteps } from "./editor-room.js";
 import { ClipSpeedSchema, ClipSpeedCommandSchema, isClipSpeedCommand, clipRetimed, clipSourceInSec, clipSpeedProblem, clipSpeedStructureProblem,
   retimedClip, retimedSourceFrames, reversedClip, splitSourceIns, trimmedSourceIn } from "./editor-clip-speed.js";
 import { TimelinePictureLookSchema, TimelinePictureLookCommandSchema, timelinePictureLookWritten, type TimelinePictureLook, type TimelinePictureLookCommand } from "./editor-picture-look.js";
+import { PictureReframeSchema, PictureReframeCommandSchema, isPictureReframeCommand, applyPictureReframeCommand, describePictureReframeCommand, pictureReframeStructureProblem } from "./editor-picture-reframe.js";
+import { TimelineLetterboxSchema, TimelineLetterboxCommandSchema, describeLetterboxCommand, timelineLetterboxWritten, type TimelineLetterbox } from "./editor-letterbox.js";
 import { TextSourceSchema, textSourceWritten } from "./editor-text.js";
 import { TextSetCommandSchema, isTextSetCommand, applyTextSetCommand, textClipProblem, type TextSetCommand } from "./editor-text-set.js";
 import { EffectProtectionRuleSchema, captureEffectProtectionRule, refreshEffectProtectionRules, checkEffectProtection, duplicateEffectProtectionRules, type EffectProtectionRule } from "./editor-effect-protection.js";
@@ -139,6 +144,8 @@ const TimelineClipObjectSchema = z
     soundFade: SoundFadeSchema.optional(),
     /** Audio clips: where the clip's sound stands over its own floor, kept; the rest plays 15 dB down (SPEC-038 R-57). */
     soundGate: SoundGateSchema.optional(),
+    /** Audio clips: where the sound's own loud events are pulled down to its median and 4 dB, measured (SPEC-038 R-85). */
+    soundTame: SoundTameSchema.optional(),
     /**
      * A video's speed and direction on a Picture track (SPEC-037 R-35). Absent is its own speed,
      * forwards. At another speed `sourceInFrames` and `durationFrames` count frames of the
@@ -146,6 +153,12 @@ const TimelineClipObjectSchema = z
      */
     speed: ClipSpeedSchema.optional(),
     reverse: z.literal(true).optional(),
+    /**
+     * A picture clip's fixed enlargement from an anchor, and its turn left to right (SPEC-038 R-67).
+     * Absent is the picture whole and as it was shot.
+     */
+    reframe: PictureReframeSchema.optional(),
+    mirror: z.literal(true).optional(),
   })
   .strict();
 /**
@@ -178,6 +191,12 @@ export const TimelineTrackSchema = z
     levelDb: z.number().min(-60).max(12).optional(),
     ducks: z.literal(false).optional(),
     /**
+     * Audio tracks only (SPEC-038 R-80): stretches of the timeline where the track rises or dips by
+     * a set number of decibels, each with its own ramp in and out. Absent is none: a track with no
+     * ride writes as it did.
+     */
+    rides: SoundRidesSchema.optional(),
+    /**
      * Where the track's used range ends when that is past its last clip. Deleting the final clip
      * leaves a hole (R-21), and a hole with nothing after it has no clip to mark its far side, so
      * the track remembers it here. Absent means the last clip's end.
@@ -209,6 +228,8 @@ export const TimelineTrackPropsSchema = z
     defaultRole: AudioRoleSchema.optional(),
     levelDb: z.number().min(-60).max(12).optional(),
     ducks: z.literal(false).optional(),
+    // A track's rides are its properties, so a ride set and undone is the track's before and after (SPEC-038 R-83).
+    rides: SoundRidesSchema.optional(),
     endFrame: WholeFrameSchema.optional(),
     language: LanguageTagSchema.optional(),
     style: SubtitleStyleSchema.optional(),
@@ -225,6 +246,7 @@ export function trackProps(track: TimelineTrack): TimelineTrackProps {
     ...(track.defaultRole !== undefined ? { defaultRole: track.defaultRole } : {}),
     ...(track.levelDb !== undefined ? { levelDb: track.levelDb } : {}),
     ...(track.ducks !== undefined ? { ducks: track.ducks } : {}),
+    ...(track.rides !== undefined ? { rides: track.rides } : {}),
     ...(track.endFrame !== undefined ? { endFrame: track.endFrame } : {}),
     ...(track.language !== undefined ? { language: track.language } : {}),
     ...(track.style !== undefined ? { style: track.style } : {}),
@@ -362,6 +384,8 @@ export const TimelineChangeHistoryEntrySchema = z
     mix: z.object({ before: MixSettingsSchema, after: MixSettingsSchema }).strict().optional(),
     /** The picture look before and after, when the action changed it; null on a side that had none (SPEC-038 R-45..R-50). */
     pictureLook: z.object({ before: TimelinePictureLookSchema.nullable(), after: TimelinePictureLookSchema.nullable() }).strict().optional(),
+    /** The letterbox before and after, when the action changed it; null on a side that had none (SPEC-038 R-72). */
+    letterbox: z.object({ before: TimelineLetterboxSchema.nullable(), after: TimelineLetterboxSchema.nullable() }).strict().optional(),
     /** The Library before and after, when the action changed it. */
     library: z
       .object({ before: z.array(TimelineLibraryItemSchema).max(MAX_LIBRARY_ITEMS), after: z.array(TimelineLibraryItemSchema).max(MAX_LIBRARY_ITEMS) })
@@ -384,6 +408,7 @@ export const TimelineChangeHistoryEntrySchema = z
       entry.transitions !== undefined ||
       entry.mix !== undefined ||
       entry.pictureLook !== undefined ||
+      entry.letterbox !== undefined ||
       entry.library !== undefined,
     "a history entry must change something",
   );
@@ -416,6 +441,8 @@ export const ProductionTimelineSchema = z
     mix: MixSettingsSchema.default(DEFAULT_MIX),
     /** A grade and grain over the whole picture (SPEC-038 R-45..R-50). Absent means none: no record holds an empty one. */
     pictureLook: TimelinePictureLookSchema.optional(),
+    /** Black bars at the top and bottom of every frame (SPEC-038 R-72). Absent means none. */
+    letterbox: TimelineLetterboxSchema.optional(),
     /** The Library (SPEC-039 R-8). Defaulted, so a record from before it existed opens empty. */
     library: z.array(TimelineLibraryItemSchema).max(MAX_LIBRARY_ITEMS).default([]),
     /**
@@ -432,6 +459,10 @@ export const ProductionTimelineSchema = z
     if (motionProblem) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["tracks"], message: motionProblem });
     const speedProblem = clipSpeedStructureProblem(timeline.tracks);
     if (speedProblem) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["tracks"], message: speedProblem });
+    const reframeProblem = pictureReframeStructureProblem(timeline.tracks);
+    if (reframeProblem) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["tracks"], message: reframeProblem });
+    const rideProblem = soundRideStructureProblem(timeline.tracks);
+    if (rideProblem) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["tracks"], message: rideProblem });
     const trackIds = new Set<TimelineTrackId>();
     if (new Set((timeline.transitions ?? []).map(transitionKey)).size !== (timeline.transitions?.length ?? 0)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["transitions"], message: "Each clip pair has at most one transition" });
     const trackOrders = new Set<number>();
@@ -563,7 +594,10 @@ export const TimelineCommandSchema = z.discriminatedUnion("kind", [
   SoundGateCommandSchema,
   MatchLoudnessCommandSchema,
   LayRoomCommandSchema,
+  SoundRideCommandSchema,
+  SoundTameCommandSchema,
   ...ClipSpeedCommandSchema.options,
+  ...PictureReframeCommandSchema.options,
   TextSetCommandSchema,
   z.object({ kind: z.literal("set-performance-source"), clipId: TimelineClipIdSchema, sourceClipId: TimelineClipIdSchema.nullable() }).strict(),
   z.object({ kind: z.literal("move-adjacent"), clipId: TimelineClipIdSchema, direction: TimelineMoveDirectionSchema }).strict(),
@@ -616,6 +650,7 @@ export const TimelineCommandSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("remove-from-library"), items: z.array(TimelineLibraryItemSchema).min(1).max(200) }).strict(),
   z.object({ kind: z.literal("set-mix"), mix: MixSettingsSchema.partial().strict() }).strict(),
   TimelinePictureLookCommandSchema,
+  TimelineLetterboxCommandSchema,
   /** Subtitles (SPEC-038 R-21..R-26): a language track, and the cues on it. */
   z
     .object({
@@ -660,15 +695,19 @@ export type TimelineClipCommand = Exclude<TimelineCommand, { kind: "switch-take"
 
 /** Why a clip cannot sit on a track of this kind, or null when it can (R-22). */
 export function sourceProblem(kind: TimelineTrackKind,
-  clip: Pick<TimelineClip, "source" | "audio" | "performanceSourceClipId" | "role"> & Partial<Pick<TimelineClip, "gainDb" | "linkedClipId" | "sourceInFrames" | "soundFade" | "soundGate" | "speed" | "reverse">>): string | null {
+  clip: Pick<TimelineClip, "source" | "audio" | "performanceSourceClipId" | "role"> & Partial<Pick<TimelineClip, "gainDb" | "linkedClipId" | "sourceInFrames" | "soundFade" | "soundGate" | "soundTame" | "speed" | "reverse" | "reframe" | "mirror">>): string | null {
   // A placed or pasted clip can arrive with one; a video's kept sound has no fade, as it has no gain (SPEC-038 R-39).
   if (clip.soundFade !== undefined && !AUDIO_TRACK_KINDS.has(kind)) return "A sound fade belongs only to a clip on an audio track";
   // A gate is a sound clip's too, and only of a take's or a file's own sound (R-57).
   if (clip.soundGate !== undefined && soundGateProblem(kind, clip) !== null) return "A gate belongs only to a take's or a file's sound on an audio track";
+  // So is a tame, for the same reason: it is measured from that sound's own file (R-85).
+  if (clip.soundTame !== undefined && soundTameProblem(kind, clip) !== null) return "Taming belongs only to a take's or a file's sound on an audio track";
   // Text first, so it is named on whatever track it was put: it is picture, with no sound, gain, link or in-point (SPEC-065 R-2).
   if (clip.source.kind === "text") return kind === "picture" ? textClipProblem(clip) : "Text belongs on a Picture track";
   if (kind === "effect") return "an effect track holds procedural effects, not media clips";
   if ((clip.speed !== undefined || clip.reverse !== undefined) && kind !== "picture") return "Speed and direction belong to a video on a Picture track";
+  // A placed or pasted clip can arrive with either; sound has no frame to enlarge or turn over (SPEC-038 R-67).
+  if ((clip.reframe !== undefined || clip.mirror !== undefined) && kind !== "picture") return "Reframe and mirror belong to a picture on a Picture track";
   if (clip.role !== undefined && !AUDIO_TRACK_KINDS.has(kind)) return "Only audio clips have an audio role";
   if (clip.performanceSourceClipId && (kind !== "picture" || clip.source.kind !== "shot")) return "master playback belongs to a shot on a Picture track";
   if (kind === "subtitle") return "a Subtitle track holds cues, not clips";
@@ -694,9 +733,12 @@ export function describeTimelineCommand(command: TimelineCommand): string {
   if (isPictureMotionCommand(command)) return command.kind === "picture-fade" ? "Set picture fade" : command.motion ? "Set picture motion" : "Remove picture motion";
   if (isSoundFadeCommand(command)) return "Set sound fade";
   if (isSoundGateCommand(command)) return command.on ? "Gate sound" : "Remove gate";
-  if (isMatchLoudnessCommand(command)) return `Set ${command.clipId} to ${command.lufs} LUFS`;
-  if (isLayRoomCommand(command)) return "Lay a room";
+  if (isMatchLoudnessCommand(command)) return command.trackId !== undefined ? `Set every clip on ${command.trackId} to ${command.lufs} LUFS` : `Set ${command.clipId} to ${command.lufs} LUFS`;
+  if (isLayRoomCommand(command)) return command.tame ? "Lay a tamed room" : "Lay a room";
+  if (isSoundRideCommand(command)) return describeSoundRideCommand(command);
+  if (isSoundTameCommand(command)) return command.on ? "Tame sound" : "Remove tame";
   if (isClipSpeedCommand(command)) return command.kind === "set-clip-speed" ? `Set speed to ${command.speed}x` : command.reverse ? "Play backwards" : "Play forwards";
+  if (isPictureReframeCommand(command)) return describePictureReframeCommand(command);
   if (isTextSetCommand(command)) return command.clipIds.length === 1 ? "Change text" : `Change text on ${command.clipIds.length} clips`;
   switch (command.kind) {
     case "move-adjacent":
@@ -743,6 +785,8 @@ export function describeTimelineCommand(command: TimelineCommand): string {
       return "Change the mix";
     case "set-picture-look":
       return command.look === null ? "Clear the look" : "Change the look";
+    case "set-letterbox":
+      return describeLetterboxCommand(command);
     case "add-subtitle-track":
       return `Add ${command.language} subtitles`;
     case "add-cue":
@@ -1294,6 +1338,8 @@ interface Working {
   mix: MixSettings;
   /** Undefined while the film has none, as the record's absent field is. */
   pictureLook: TimelinePictureLook | undefined;
+  /** Undefined while the film has no bars, the same way. */
+  letterbox: TimelineLetterbox | undefined;
   library: TimelineLibraryItem[];
   sourceLength: SourceLengthFrames;
   /** Every clip touched so far, keyed by id, with the state it had before the first touch. */
@@ -1580,6 +1626,17 @@ function applyClipCommand(working: Working, command: TimelineClipCommand): void 
     } catch (error) { throw new TimelineOperationRefused(error instanceof Error ? error.message : String(error)); }
     return;
   }
+  if (isPictureReframeCommand(command)) {
+    try {
+      // A window or a mirror the clip already has comes back as the same clip and writes no revision (SPEC-038 R-70).
+      const next = applyPictureReframeCommand(working.tracks, command);
+      for (const track of working.tracks) for (const clip of track.clips) {
+        if (next.find(row => row.id === track.id)?.clips.find(row => row.id === clip.id) !== clip) touch(working, track.id, clip.id, clip);
+      }
+      working.tracks = next;
+    } catch (error) { throw new TimelineOperationRefused(error instanceof Error ? error.message : String(error)); }
+    return;
+  }
   if (isSoundFadeCommand(command)) {
     try {
       // A value already held comes back as the same clip, touches nothing and writes no revision (SPEC-038 R-40).
@@ -1602,8 +1659,36 @@ function applyClipCommand(working: Working, command: TimelineClipCommand): void 
     } catch (error) { throw new TimelineOperationRefused(error instanceof Error ? error.message : String(error)); }
     return;
   }
-  // Never applied as it is: the coordinator measures the clip and applies the gain that reaches the figure (R-59).
-  if (isMatchLoudnessCommand(command)) throw new TimelineOperationRefused("A clip is set to a loudness by measuring it first; this host did not");
+  if (isSoundTameCommand(command)) {
+    try {
+      // A tame already held comes back as the same clip, touches nothing and writes no revision (SPEC-038 R-86).
+      const next = applySoundTameCommand(working.tracks, command);
+      for (const track of working.tracks) for (const clip of track.clips) {
+        if (next.find(row => row.id === track.id)?.clips.find(row => row.id === clip.id) !== clip) touch(working, track.id, clip.id, clip);
+      }
+      working.tracks = next;
+    } catch (error) { throw new TimelineOperationRefused(error instanceof Error ? error.message : String(error)); }
+    return;
+  }
+  if (isSoundRideCommand(command)) {
+    // A ride is the track's, so its before and after are the track's properties, and Undo puts them back (SPEC-038 R-83).
+    const track = working.tracks.find((candidate) => candidate.id === command.trackId);
+    let next: TimelineTrack[];
+    try { next = applySoundRideCommand(working.tracks, command); }
+    catch (error) { throw new TimelineOperationRefused(error instanceof Error ? error.message : String(error)); }
+    if (track !== undefined) touchTrack(working, track, trackProps(track));
+    working.tracks = next;
+    return;
+  }
+  // Never applied as it is asked: the coordinator measures the clip, or every clip on the track, and applies the gain that
+  // reaches the figure (R-59, R-89). A track measured carries its gains, set one after another as a person's gains are.
+  if (isMatchLoudnessCommand(command)) {
+    let steps: TimelineClipCommand[];
+    try { steps = matchLoudnessSteps(working.tracks, command); }
+    catch (error) { throw new TimelineOperationRefused(error instanceof Error ? error.message : String(error)); }
+    for (const step of steps) applyClipCommand(working, step);
+    return;
+  }
   if (isLayRoomCommand(command)) {
     // A room is its tracks and its pieces, laid one step after another by the rules a hand-made batch is (SPEC-038 R-61): any step refused refuses the room.
     let steps: TimelineClipCommand[];
@@ -1947,6 +2032,11 @@ function applyClipCommand(working: Working, command: TimelineClipCommand): void 
       working.pictureLook = timelinePictureLookWritten(command.look);
       return;
     }
+    case "set-letterbox": {
+      // The same for the bars (SPEC-038 R-74): the height already held, or none where there are none, is no edit.
+      working.letterbox = timelineLetterboxWritten(command.letterbox);
+      return;
+    }
     case "add-to-library": {
       const present = new Set(working.library.map(libraryItemKey));
       // The same item twice in one command is one item: the set is kept while accepting, not only before.
@@ -2086,14 +2176,17 @@ function authoredTimelineMaterial(timeline: ProductionTimeline): string {
   return canonical({ ...timeline, history: undefined });
 }
 
-/** The record with `look` as its picture look, and no key at all where there is none: a cleared look leaves nothing behind. */
-function withPictureLook(timeline: ProductionTimeline, look: TimelinePictureLook | undefined): ProductionTimeline {
-  const { pictureLook: _was, ...record } = timeline;
-  return look === undefined ? record : { ...record, pictureLook: look };
+/**
+ * The record with `look` as its picture look and `letterbox` as its bars, and no key at all for
+ * either where there is none: a cleared look or letterbox leaves nothing behind.
+ */
+function withPictureFinish(timeline: ProductionTimeline, look: TimelinePictureLook | undefined, letterbox: TimelineLetterbox | undefined): ProductionTimeline {
+  const { pictureLook: _look, letterbox: _bars, ...record } = timeline;
+  return { ...record, ...(look === undefined ? {} : { pictureLook: look }), ...(letterbox === undefined ? {} : { letterbox }) };
 }
 
 function workingTimeline(working: Working): ProductionTimeline {
-  return withPictureLook({
+  return withPictureFinish({
     ...working.timeline,
     tracks: working.tracks,
     mix: working.mix,
@@ -2101,7 +2194,7 @@ function workingTimeline(working: Working): ProductionTimeline {
     ...(working.timeline.transitions !== undefined || working.transitions.length ? { transitions: working.transitions } : {}),
     ...(working.timeline.effectProtection !== undefined || working.effectProtection.length ? { effectProtection: working.effectProtection } : {}),
     history: { undo: [], redo: [] },
-  }, working.pictureLook);
+  }, working.pictureLook, working.letterbox);
 }
 
 /** Check the coherent segment, so an intermediate split or restored value grants no authority. */
@@ -2170,6 +2263,8 @@ function timelineNetChanges(timeline: ProductionTimeline, working: Working): Tim
   const mix = canonical(working.mix) === canonical(timeline.mix) ? undefined : { before: timeline.mix, after: working.mix };
   const pictureLook = canonical(working.pictureLook ?? null) === canonical(timeline.pictureLook ?? null) ? undefined
     : { before: timeline.pictureLook ?? null, after: working.pictureLook ?? null };
+  const letterbox = canonical(working.letterbox ?? null) === canonical(timeline.letterbox ?? null) ? undefined
+    : { before: timeline.letterbox ?? null, after: working.letterbox ?? null };
   const library = canonical(working.library) === canonical(timeline.library) ? undefined : { before: timeline.library, after: working.library };
   return {
     clips, tracks, cues,
@@ -2178,6 +2273,7 @@ function timelineNetChanges(timeline: ProductionTimeline, working: Working): Tim
     ...(effectProtection ? { effectProtection } : {}),
     ...(mix !== undefined ? { mix } : {}),
     ...(pictureLook !== undefined ? { pictureLook } : {}),
+    ...(letterbox !== undefined ? { letterbox } : {}),
     ...(library !== undefined ? { library } : {}),
   };
 }
@@ -2199,6 +2295,7 @@ export function compileTrustedTimelineSteps(
     tracks: timeline.tracks,
     mix: timeline.mix,
     pictureLook: timeline.pictureLook,
+    letterbox: timeline.letterbox,
     library: timeline.library,
     sourceLength: options.sourceLength ?? (() => undefined),
     touched: new Map(),
@@ -2246,7 +2343,7 @@ export function finishTrustedTimelineSteps(
   if (proof.baseMaterial !== authoredTimelineMaterial(timeline)) throw new TimelineOperationRefused("timeline reduction was compiled against a different authored base");
   const changes = structuredClone(proof.changes);
   const selections = [...(options.selections ?? [])].filter((change) => canonical(change.before) !== canonical(change.after));
-  if (changes.clips.length === 0 && selections.length === 0 && changes.tracks.length === 0 && changes.cues.length === 0 && changes.mix === undefined && changes.pictureLook === undefined && changes.library === undefined && changes.effectClips === undefined && changes.effectProtection === undefined && changes.transitions === undefined) {
+  if (changes.clips.length === 0 && selections.length === 0 && changes.tracks.length === 0 && changes.cues.length === 0 && changes.mix === undefined && changes.pictureLook === undefined && changes.letterbox === undefined && changes.library === undefined && changes.effectClips === undefined && changes.effectProtection === undefined && changes.transitions === undefined) {
     return { kind: "unchanged", timeline };
   }
   const entry: TimelineChangeHistoryEntry = {
@@ -2421,6 +2518,13 @@ function replayPictureLook(look: TimelinePictureLook | undefined, entry: Timelin
   return (phase === "undo" ? entry.pictureLook.before : entry.pictureLook.after) ?? undefined;
 }
 
+function replayLetterbox(letterbox: TimelineLetterbox | undefined, entry: TimelineHistoryEntry, phase: "undo" | "redo"): TimelineLetterbox | undefined {
+  if (entry.kind !== "change" || entry.letterbox === undefined) return letterbox;
+  const expected = phase === "undo" ? entry.letterbox.after : entry.letterbox.before;
+  if (canonical(letterbox ?? null) !== canonical(expected)) throw new TimelineOperationRefused(`saved history is not in its ${phase} position for the letterbox`);
+  return (phase === "undo" ? entry.letterbox.before : entry.letterbox.after) ?? undefined;
+}
+
 function replayLibrary(library: readonly TimelineLibraryItem[], entry: TimelineHistoryEntry, phase: "undo" | "redo"): TimelineLibraryItem[] {
   if (entry.kind !== "change" || entry.library === undefined) return [...library];
   const expected = phase === "undo" ? entry.library.after : entry.library.before;
@@ -2451,6 +2555,7 @@ function replayProblem(timeline: ProductionTimeline, stack: "undo" | "redo"): { 
   let tracks: readonly TimelineTrack[] = timeline.tracks;
   let mix = timeline.mix;
   let pictureLook = timeline.pictureLook;
+  let letterbox = timeline.letterbox;
   let library: readonly TimelineLibraryItem[] = timeline.library;
   let protection = timeline.effectProtection;
   let transitions = timeline.transitions;
@@ -2460,6 +2565,7 @@ function replayProblem(timeline: ProductionTimeline, stack: "undo" | "redo"): { 
       tracks = replayEntry(tracks, entry, stack);
       mix = replayMix(mix, entry, stack);
       pictureLook = replayPictureLook(pictureLook, entry, stack);
+      letterbox = replayLetterbox(letterbox, entry, stack);
       library = replayLibrary(library, entry, stack);
       protection = replayEffectProtection(protection, entry, stack);
       transitions = replayTransitions(transitions, entry, stack);
@@ -2487,7 +2593,7 @@ export function historySelectionChanges(entry: TimelineHistoryEntry, phase: "und
 export function undoTimelineHistory(timeline: ProductionTimeline): ProductionTimeline {
   const entry = timeline.history.undo.at(-1);
   if (entry === undefined) throw new TimelineOperationRefused("timeline has nothing to undo");
-  return withPictureLook({
+  return withPictureFinish({
     ...timeline,
     revision: nextRevision(timeline),
     tracks: replayEntry(timeline.tracks, entry, "undo"),
@@ -2496,13 +2602,13 @@ export function undoTimelineHistory(timeline: ProductionTimeline): ProductionTim
     library: replayLibrary(timeline.library, entry, "undo"),
     ...(timeline.effectProtection !== undefined || (entry.kind === "change" && entry.effectProtection) ? { effectProtection: replayEffectProtection(timeline.effectProtection, entry, "undo") } : {}),
     history: { undo: timeline.history.undo.slice(0, -1), redo: bounded([...timeline.history.redo, entry]) },
-  }, replayPictureLook(timeline.pictureLook, entry, "undo"));
+  }, replayPictureLook(timeline.pictureLook, entry, "undo"), replayLetterbox(timeline.letterbox, entry, "undo"));
 }
 
 export function redoTimelineHistory(timeline: ProductionTimeline): ProductionTimeline {
   const entry = timeline.history.redo.at(-1);
   if (entry === undefined) throw new TimelineOperationRefused("timeline has nothing to redo");
-  return withPictureLook({
+  return withPictureFinish({
     ...timeline,
     revision: nextRevision(timeline),
     tracks: replayEntry(timeline.tracks, entry, "redo"),
@@ -2511,7 +2617,7 @@ export function redoTimelineHistory(timeline: ProductionTimeline): ProductionTim
     library: replayLibrary(timeline.library, entry, "redo"),
     ...(timeline.effectProtection !== undefined || (entry.kind === "change" && entry.effectProtection) ? { effectProtection: replayEffectProtection(timeline.effectProtection, entry, "redo") } : {}),
     history: { undo: bounded([...timeline.history.undo, entry]), redo: timeline.history.redo.slice(0, -1) },
-  }, replayPictureLook(timeline.pictureLook, entry, "redo"));
+  }, replayPictureLook(timeline.pictureLook, entry, "redo"), replayLetterbox(timeline.letterbox, entry, "redo"));
 }
 
 /** The first slice's names, kept for its callers. */

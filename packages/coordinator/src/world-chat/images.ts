@@ -51,6 +51,8 @@ export class ConversationImages {
   release(runId: string): void { this.sessions.delete(runId); this.counts.delete(runId); this.bytesByRun.delete(runId); }
   /** Images a run may still look at, so video sampling can ask for no more than are left. */
   remaining(runId: string): number { return Math.max(0, IMAGES_PER_RUN - (this.counts.get(runId) ?? 0)); }
+  /** Encoded image bytes a run may still send, so a frame scan can ask for no more pages than fit. */
+  remainingBytes(runId: string): number { return Math.max(0, IMAGE_RUN_ENCODED_BYTES - (this.bytesByRun.get(runId) ?? 0)); }
   async validate(lease: QueryLease): Promise<void> { await this.access(lease); }
   private async access(lease: QueryLease) {
     this.leases.verify(lease.token, "view_image");
@@ -94,7 +96,7 @@ export class ConversationImages {
           return owner ? [`references/${owner}/takes/${take.id}/${take.media}`] : [];
         }),
         ...imageFiles(bundle.artDirection)];
-      if (!files.includes(args.file)) throw new RetrievalError("unavailable", "view_image: that reference or candidate is unavailable. Use a file returned by list_references or get_art_direction.");
+      if (!files.includes(args.file)) throw new RetrievalError("unavailable", "view_image: that reference or candidate is unavailable. Use a viewImage from list_references with the kit's sheetId, or a file returned by list_references or get_art_direction.");
       path = args.file; id = `reference:${path}`; label = path;
     }
     if (args.kind === "production-take" && video && this.deps.maker?.renderFile && expected) {

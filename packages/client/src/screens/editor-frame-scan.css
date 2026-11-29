@@ -1,0 +1,11 @@
+/* The Cut's frame scan (issue 3356): the cut's picture a step apart, each tile with its time. */
+.fy-scan { max-height: calc(90vh - 80px); }
+.fy-scan__sec { width: 76px; padding: 0 6px; }
+.fy-scan__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; padding-bottom: 10px; }
+.fy-scan__tile { display: flex; flex-direction: column; gap: 4px; padding: 0 0 4px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--foreground); cursor: pointer; overflow: hidden; text-align: left; }
+.fy-scan__tile:hover, .fy-scan__tile:focus-visible { border-color: var(--foreground); }
+/* A picture well, dark in either theme: a frame still decoding, black, or a slate. */
+.fy-scan__frame { position: relative; display: block; aspect-ratio: 16 / 9; background: var(--neutral-950); }
+.fy-scan__frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+.fy-scan__slate { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 6px; font: 500 9.5px var(--font-sans); color: var(--neutral-400); text-align: center; }
+.fy-scan__time { padding: 0 6px; font-size: 10px; color: var(--muted-foreground); }

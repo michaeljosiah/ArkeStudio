@@ -148,6 +148,15 @@ describe("the checks after a take: cuts, camera, light, sync", () => {
     assert.deepEqual(judgeCuts([1.2, 5], 8), { id: "cuts-inside", result: "fix", says: "2 · first at 1.2 s" });
   });
 
+  /* The walk retake's dissolve, 4.30 to 4.63 s, passed this check as "none" beside the cut at 8 s (issue 3358). */
+  it("names a dissolve inside the take by where it starts and ends, beside any cut, and where to end before a late one", () => {
+    const walk = { startSec: 4.3, endSec: 4.633 };
+    assert.deepEqual(judgeCuts([8], 12, [walk]), { id: "cuts-inside", result: "fix", says: "dissolve 4.30 to 4.63 s · cut at 8.0 s" });
+    assert.deepEqual(judgeCuts([], 12, [walk]), { id: "cuts-inside", result: "fix", says: "dissolve 4.30 to 4.63 s" });
+    assert.deepEqual(judgeCuts([], 8, [walk]), { id: "cuts-inside", result: "fix", says: "dissolve 4.30 to 4.63 s", endAtSec: 4.2 });
+    assert.deepEqual(judgeCuts([2, 8], 12, [walk, { startSec: 9.5, endSec: 10 }]), { id: "cuts-inside", result: "fix", says: "2 dissolves · first 4.30 to 4.63 s · 2 cuts, first at 2.0 s" });
+  });
+
   it("reads what the shot asked of the camera from its words", () => {
     assert.equal(askedCamera("handheld, gently breathing and drifting; eases closer on the word"), "handheld");
     assert.equal(askedCamera("the camera is locked off and does not move"), "still");
@@ -207,14 +216,18 @@ describe("the checks after a take: cuts, camera, light, sync", () => {
 
 const sha = (bytes: Uint8Array) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 const W = 256, H = 144, CUT_AT = 3;
-/** The take: a textured room the camera sways across as a hand holds it, cut at 3 s to another. */
-const swayFrame = (i: number) => {
-  const t = i / 10, sway = 3 * Math.sin(2 * Math.PI * t / 1.1), lift = 2 * Math.sin(2 * Math.PI * t / 1.7), other = t >= CUT_AT;
+/**
+ * The take: a textured room the camera sways across as a hand holds it, cut at 3 s to another,
+ * or dissolving into it over the 0.4 s from 3 s, as the walk retake's model did (issue 3358).
+ */
+const swayFrame = (i: number, dissolve = false) => {
+  const t = i / 10, sway = 3 * Math.sin(2 * Math.PI * t / 1.1), lift = 2 * Math.sin(2 * Math.PI * t / 1.7);
+  const share = dissolve ? Math.max(0, Math.min(1, (t - CUT_AT) / .4)) : t >= CUT_AT ? 1 : 0;
   const frame = new Uint8Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const u = x + sway, v = y + lift;
-    frame[y * W + x] = Math.max(0, Math.min(255, Math.round(other ? 128 + 60 * Math.sin(u * .19 + v * .05) * Math.sin(v * .33)
-      : 128 + 50 * Math.sin(u * .31) * Math.cos(v * .27) + 25 * Math.sin(u * .11 + v * .07))));
+    const first = 128 + 50 * Math.sin(u * .31) * Math.cos(v * .27) + 25 * Math.sin(u * .11 + v * .07), second = 128 + 60 * Math.sin(u * .19 + v * .05) * Math.sin(v * .33);
+    frame[y * W + x] = Math.max(0, Math.min(255, Math.round((1 - share) * first + share * second)));
   }
   return frame;
 };
@@ -224,7 +237,7 @@ const swayFrame = (i: number) => {
  * with a chosen take that opens dark. The clip's sound stops at 5.5 s of its 6 s picture, and a
  * read of it past there is refused, as the native decoder refuses one (codex on PR 3306).
  */
-async function landed(options: { soundKind?: string } = {}) {
+async function landed(options: { soundKind?: string; dissolve?: boolean } = {}) {
   const dir = await makeTempWorld();
   const store = await WorldStore.open(dir); closeOnCleanup(() => store.close());
   const scenePath = "productions/saltlight/scenes/04-the-verse-rises.json", sceneRaw = await readFile(join(dir, scenePath));
@@ -252,7 +265,7 @@ async function landed(options: { soundKind?: string } = {}) {
       { index: 0, kind: "video", codec: "fixture", width: 1280, height: 720, frameRate: "24/1", durationSec: 6, startTimeSec: 0 },
       { index: 1, kind: "audio", codec: "fixture", sampleRate: 32000, channels: 2, durationSec: SOUND_SEC, startTimeSec: 0 },
     ] };
-    const isNext = async (path: string) => (await readFile(path)).equals(next);
+    const isNext = async (path: string) => (await readFile(path)).equals(next), dissolve = options.dissolve === true;
     const tools: AgentMediaTools = {
       version: async () => "fixture", probeVersion: async () => "fixture", probe: async () => inventory,
       frame: async () => { throw new Error("no stills in this fixture"); },
@@ -265,7 +278,7 @@ async function landed(options: { soundKind?: string } = {}) {
         const count = Math.max(1, Math.round((endSec - startSec) * (options.fps ?? 10)));
         // The next shot opens dark: a level the take's last frame is well above.
         if (await isNext(path)) return { frames: Array.from({ length: count }, () => new Uint8Array(64 * 36).fill(40)), width: 64, height: 36, fps: options.fps };
-        return { frames: Array.from({ length: count }, (_, i) => swayFrame(Math.round(startSec * 10) + i)), width: W, height: H, fps: options.fps };
+        return { frames: Array.from({ length: count }, (_, i) => swayFrame(Math.round(startSec * 10) + i, dissolve)), width: W, height: H, fps: options.fps };
       },
     };
     const heard = ["the", "verse", "under", "the", "water"].map((w, i) => word(w, .5 + i * .3)).concat([word("listen", 4.8), word("here", 5.1)]);
@@ -297,6 +310,16 @@ describe("a take checked when it lands", () => {
     assert.deepEqual(record.skipped, [{ id: "lip-sync", reason: "no-voice-sent" }]);
     // A clip that is not a take of one shot is passed over.
     assert.equal(await checkTake(store, "saltlight", "tk_01J8A0000000000000000000A1", { tools, now: () => "2026-11-25T12:00:00.000Z" }, new AbortController().signal), "not-checkable");
+  });
+
+  it("names a dissolve the take's model made where a cut would be, from its start to its end, and keeps the camera's path off it (issue 3358)", async () => {
+    const { store, take, ports, takeId } = await landed({ dissolve: true });
+    assert.equal(await checkTake(store, "saltlight", takeId, ports, new AbortController().signal), "checked");
+    const record = currentTakeChecks(store.getBundle().productions.find(p => p.meta.id === "saltlight")!, take)!;
+    const by = Object.fromEntries(record.items.map(item => [item.id, item]));
+    // This decoder gives no frame times to place it by, so it stands where the tenths bracket it, the sway's tenth either side of 3 to 3.4 s.
+    assert.deepEqual(by["cuts-inside"], { id: "cuts-inside", result: "fix", says: "dissolve 2.80 to 3.50 s" });
+    assert.match(by["camera"]!.says, /^handheld · \d+ px$/, "the dissolve's frames are no move of the camera's");
   });
 
   it("does not hold a song's words against a shot whose sound is the song", async () => {

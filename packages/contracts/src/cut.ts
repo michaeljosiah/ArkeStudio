@@ -14,8 +14,12 @@ import type { PictureBlendMode } from "./editor-effects.js";
 import { pictureMotionAt } from "./editor-picture-motion.js";
 import type { SoundFadeWindow } from "./editor-sound-fade.js";
 import { SOUND_GATE, type SoundGateWindow } from "./editor-sound-gate.js";
+import { soundRideExpression, type SoundRideWindow } from "./editor-sound-ride.js";
 import { pictureSourceSec, PICTURE_SAMPLE_TOLERANCE_SEC } from "./editor-clip-speed.js";
 import { timelinePictureLookFilters, type TimelinePictureLook } from "./editor-picture-look.js";
+import { sendCopyOutput, sendCopyScale, type SendCopyPass } from "./send-copy.js";
+import { pictureReframeFilters } from "./editor-picture-reframe.js";
+import { letterboxFilters, type TimelineLetterbox } from "./editor-letterbox.js";
 
 /**
  * The cut (SPEC-013 §2.8, D9): derived from selections and scene order, never stored — a
@@ -451,6 +455,8 @@ export interface ExportPlan {
    * none, which leaves the video chain exactly as it was.
    */
   pictureLook?: TimelinePictureLook;
+  /** Black bars at the top and bottom of every frame (SPEC-038 R-72). Absent, the video chain is as it was. */
+  letterbox?: TimelineLetterbox;
 }
 
 // ---------------------------------------------------------------------------
@@ -521,6 +527,8 @@ export interface ExportAudioClip {
   fadeOut?: SoundFadeWindow;
   /** A gated clip's kept stretches, as windows in film seconds (SPEC-038 R-57). The clip's, like its fades: a part keeps the whole's. */
   gate?: SoundGateWindow[];
+  /** Its track's rides and its own tamed dips, as windows in film seconds (SPEC-038 R-82, R-85). A part keeps the whole's, as a fade's. */
+  rides?: SoundRideWindow[];
 }
 
 /**
@@ -774,12 +782,17 @@ function effectPictureGraph(plan: ExportPlan, worldDir: string, slateFont: strin
         if (picture.sourceOutSec !== undefined) args.push("-to", String(picture.sourceOutSec));
       }
       args.push("-i", `${worldDir}/${picture.path}`);
+      // A reframed or mirrored picture is cut and turned on its own frames, in planar RGB where
+      // every column is its own, before anything scales it: the window then fills the place the
+      // whole picture had, as the Viewer draws it (SPEC-038 R-69). Nothing for a clip with neither.
+      const framed = pictureReframeFilters(picture);
       if (picture.still && picture.motion) {
         // zoompan places its window on whole source pixels, so it reads the picture at twice the
         // size: the move then steps by half a delivered pixel, where a same-size source shakes.
+        // It moves across the picture as the crop and the mirror left it, which is the Viewer's reading.
         const a = pictureMotionAt(picture.motion, 0), b = pictureMotionAt(picture.motion, 1);
         const progress = `(on+${from - picture.startFrame})/${Math.max(1, picture.endFrame - picture.startFrame)}`, along = (start: number, end: number) => `(${start})+(${end - start})*${progress}`;
-        filters.push(`[${inputIndex++}:v]format=gbrap,scale=${rect.width * 2}:${rect.height * 2}:flags=bicubic,setsar=1,zoompan=z='${along(a.zoom, b.zoom)}':x='(iw-iw/zoom)*(${along(a.x, b.x)})':y='(ih-ih/zoom)*(${along(a.y, b.y)})':d=${count}:s=${rect.width}x${rect.height}:fps=${fps},trim=end_frame=${count},settb=expr=1/${fps},setpts=N+${shiftFrames}[${source}]`);
+        filters.push(`[${inputIndex++}:v]format=gbrap,${framed}scale=${rect.width * 2}:${rect.height * 2}:flags=bicubic,setsar=1,zoompan=z='${along(a.zoom, b.zoom)}':x='(iw-iw/zoom)*(${along(a.x, b.x)})':y='(ih-ih/zoom)*(${along(a.y, b.y)})':d=${count}:s=${rect.width}x${rect.height}:fps=${fps},trim=end_frame=${count},settb=expr=1/${fps},setpts=N+${shiftFrames}[${source}]`);
       } else {
         // Keep the last source frame at or before the production sample, including a non-aligned
         // in-point. Input seeking would discard that predecessor and pick the following frame.
@@ -796,7 +809,7 @@ function effectPictureGraph(plan: ExportPlan, worldDir: string, slateFont: strin
         const retime = speed === 1 && !reverse ? `setpts=PTS-STARTPTS-${sourceAt}/TB`
           : `settb=expr=1/1000000,setpts=(PTS-STARTPTS-${sourceAt + PICTURE_SAMPLE_TOLERANCE_SEC}/TB)/${speed},tpad=stop_mode=clone:stop_duration=${seconds + 1}`;
         const conform = `${retime},fps=fps=${fps}:round=up:start_time=0,tpad=stop_mode=clone:stop_duration=${seconds},trim=end_frame=${count}`;
-        const sized = `format=gbrap,scale=${rect.width}:${rect.height}:flags=bilinear,setsar=1`;
+        const sized = `format=gbrap,${framed}scale=${rect.width}:${rect.height}:flags=bilinear,setsar=1`;
         // `reverse` holds every frame it turns round, so it takes them as the source made them,
         // before they are scaled to the frame and given an alpha plane.
         filters.push(`[${inputIndex++}:v]${reverse ? `${conform},reverse,${sized}` : `${sized},${conform}`},settb=expr=1/${fps},setpts=N+${shiftFrames}[${source}]`);
@@ -954,7 +967,8 @@ export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" 
      * came out 3.54 seconds long. One regroup per chain keeps the length, mixed or alone.
      */
     // A gate shares the fade's stage (R-57): it too moves faster than a decoder's frame, and one regroup a chain is the rule above.
-    const fade = [fadeExpression(clip), gateExpression(clip)].filter((part): part is string => part !== null).join("*") || null;
+    // So does a ride (R-82): a 10 dB rise over half a second at the decoder's frame is a staircase of half-decibel steps.
+    const fade = [fadeExpression(clip), gateExpression(clip), soundRideExpression(clip.rides, clip)].filter((part): part is string => part !== null).join("*") || null;
     const faded = fade === null ? "" : `,asetnsamples=n=64:p=0,volume=eval=frame:volume='${fade}'`;
     /*
      * Every sound is brought to the film's format before anything else is done to it (SPEC-038
@@ -1004,7 +1018,7 @@ export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" 
   return { args, filters, hasAudio: audioLabels.length > 0, preLimiter, limiter };
 }
 
-export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: string, slateFont: string, effectAlpha?: readonly EffectAlphaInput[]): string[] {
+export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: string, slateFont: string, effectAlpha?: readonly EffectAlphaInput[], copy?: SendCopyPass): string[] {
   const p = PRESETS[plan.preset];
   const fps = plan.frameRate;
   const args: string[] = ["-y"];
@@ -1099,6 +1113,17 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
   }
 
   /*
+   * The letterbox (SPEC-038 R-72..R-75), over the look so its bars stay black and no grain crawls
+   * on them, and under the subtitles, which may sit on the lower bar. It is drawn on the whole
+   * frame, so every picture shares its edges whatever the picture was or how it was reframed.
+   */
+  if (plan.letterbox !== undefined) {
+    const frame = plan.effectRender ?? { width: p.width, height: p.height };
+    filters.push(letterboxFilters(plan.letterbox, frame.width, frame.height, last, "letterbox"));
+    last = "letterbox";
+  }
+
+  /*
    * Burned-in subtitles (SPEC-038 R-27, §2.3). Each cue is one drawtext confined to its window,
    * chained after the overlays so it sits over everything the film shows. The face is the one
    * bundled slate font, verified glyph by glyph before the encode rather than substituted; a cue
@@ -1134,6 +1159,20 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
   }
 
   /*
+   * A copy that fits a size (issue 3354, SPEC-038 R-78) ends its picture at the copy's frame: after
+   * the subtitles, so they shrink with the picture they were drawn on. The compositor's frame is its
+   * own size, as it is for the look.
+   */
+  if (copy !== undefined) {
+    const frame = plan.effectRender ?? p;
+    const scaled = sendCopyScale(frame.width, frame.height, last, "copy");
+    if (scaled !== null) {
+      filters.push(scaled);
+      last = "copy";
+    }
+  }
+
+  /*
    * Sound (lanes). Every clip that carries any is delayed to where it was placed and mixed under
    * the whole film; nothing else on the story clock makes a sound, so a cut with no placed audio
    * adds none of these arguments — the same promise trim makes about an export that does not use
@@ -1150,8 +1189,10 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
   const audioGraph = buildCanonicalAudioGraph(plan, plan.audio.map(clip => `${worldDir}/${clip.path}`), inputIndex);
   args.push(...audioGraph.args); filters.push(...audioGraph.filters);
   args.push("-filter_complex", filters.join(";"), "-map", `[${last}]`);
-  if (audioGraph.hasAudio) args.push("-map", "[aout]", "-c:a", "aac", "-b:a", "192k");
+  if (audioGraph.hasAudio) args.push("-map", "[aout]", ...(copy === undefined ? ["-c:a", "aac", "-b:a", "192k"] : []));
   if (plan.effectRender) args.push("-frames:v", String(plan.effectRender.endFrame - plan.effectRender.startFrame), "-pix_fmt", "yuv420p");
-  args.push("-crf", String(PRESETS[plan.preset].crf), outFile);
+  // A copy is encoded to a rate in two passes, not to the preset's quality (R-79).
+  if (copy === undefined) args.push("-crf", String(PRESETS[plan.preset].crf), outFile);
+  else args.push(...sendCopyOutput(copy, audioGraph.hasAudio, outFile, plan.effectRender === undefined));
   return args;
 }

@@ -121,6 +121,27 @@ export function carriesLaidRoom(raw: string): boolean {
 }
 
 /**
+ * SPEC-038 R-91: a track's rides, a clip's tame, a room laid tamed, and every clip of a track set
+ * to one loudness. On the record, in Undo or Redo (a track's before and after carry its rides, a
+ * clip's its tame), or in a request's commands. Each is a strict field or a field of a command an
+ * older Cut refuses to read, and one that read past them would play the song flat through the
+ * montage and every clunk in the kitchen. No other key of a timeline or a request is `rides`,
+ * `soundTame` or `tame`, and typed words are values, never keys. A loudness set on one clip
+ * stays at R-60's floor: only one that names a track is new.
+ */
+export function carriesSoundRides(raw: string): boolean {
+  const carries = (value: unknown): boolean => {
+    if (Array.isArray(value)) return value.some(carries);
+    if (!value || typeof value !== "object") return false;
+    const row = value as Record<string, unknown>;
+    if (row.kind === "sound-ride" || row.kind === "sound-tame" || row.kind === "match-loudness" && Object.hasOwn(row, "trackId")) return true;
+    if (Object.hasOwn(row, "rides") || Object.hasOwn(row, "soundTame") || Object.hasOwn(row, "tame")) return true;
+    return Object.values(row).some(carries);
+  };
+  try { return carries(JSON.parse(raw)); } catch { return false; }
+}
+
+/**
  * SPEC-038 R-45..R-50: a picture look, on the record or in Undo or Redo, where it is the entry's
  * before and after. Both are strict fields an older Cut refuses to read. Its own field name is
  * what lets this be read from the raw record: a title's source has a `look` of its own, which
@@ -133,6 +154,23 @@ export function carriesPictureLook(raw: string): boolean {
     if (!value || typeof value !== "object") return false;
     const row = value as Record<string, unknown>;
     return row.kind === "set-picture-look" || Object.hasOwn(row, "pictureLook") || Object.values(row).some(carries);
+  };
+  try { return carries(JSON.parse(raw)); } catch { return false; }
+}
+
+/**
+ * SPEC-038 R-75: a clip's reframe or mirror, or the film's letterbox, on the record, in Undo or
+ * Redo, or in a request's commands. All three are strict fields an older Cut refuses to read, and
+ * one that read past them would export the whole picture, unturned, with no bars. No other record
+ * of a timeline or a request has a key of these names, and typed words are values, never keys.
+ */
+export function carriesPictureFraming(raw: string): boolean {
+  const carries = (value: unknown): boolean => {
+    if (Array.isArray(value)) return value.some(carries);
+    if (!value || typeof value !== "object") return false;
+    const row = value as Record<string, unknown>;
+    return row.kind === "set-clip-reframe" || row.kind === "set-clip-mirror" || row.kind === "set-letterbox" ||
+      Object.hasOwn(row, "reframe") || Object.hasOwn(row, "mirror") || Object.hasOwn(row, "letterbox") || Object.values(row).some(carries);
   };
   try { return carries(JSON.parse(raw)); } catch { return false; }
 }

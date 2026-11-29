@@ -265,6 +265,8 @@ export function exportCut(
   timelineRevision: number | null,
   episodeId?: string,
   subtitles?: { trackId: `tr_${string}`; mode: "none" | "burn-in" | "sidecar" | "burn-in+sidecar"; sidecar?: "srt" | "vtt" },
+  /** A copy that fits this many megabytes (issue 3354); absent exports at the preset's quality. */
+  fitsInMb?: number,
 ): void {
   send({
     kind: "export-cut",
@@ -274,6 +276,7 @@ export function exportCut(
     timelineRevision,
     ...(episodeId !== undefined ? { episodeId } : {}),
     ...(subtitles !== undefined && subtitles.mode !== "none" ? { subtitles } : {}),
+    ...(fitsInMb !== undefined ? { fitsInMb } : {}),
   });
 }
 
@@ -318,6 +321,8 @@ export interface ExportState {
   output: string | null;
   /** The subtitle sidecar delivered beside the video, when one was (SPEC-038 R-27). */
   sidecar?: string;
+  /** How big the film it made is, once it is made (issue 3354). */
+  bytes?: number;
   deliveryKind?: "video" | "manuscript" | "interactive" | "audiobook-video";
   /** An audiobook video's place while it renders (design turn 197d). */
   video?: import("@arke-studio/contracts").AudiobookVideoProgress;
@@ -394,6 +399,7 @@ export function foldExportEvent(slices: FrameSlices, event: DomainEvent): void {
         percent: event.percent,
         output: event.output,
         ...(event.sidecar !== undefined ? { sidecar: event.sidecar } : {}),
+        ...(event.bytes !== undefined ? { bytes: event.bytes } : {}),
         ...(event.deliveryKind !== undefined ? { deliveryKind: event.deliveryKind } : {}),
         ...(event.video !== undefined ? { video: event.video } : {}),
         ...(event.label !== undefined ? { label: event.label } : {}),

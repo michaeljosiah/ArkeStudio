@@ -1,5 +1,6 @@
 import { PictureAppearanceInspector } from "./editor-picture-appearance.js";
 import { PictureMotionInspector } from "./editor-picture-motion.js";
+import { PictureReframeInspector } from "./editor-picture-reframe.js";
 import { ClipSpeedInspector } from "./editor-clip-speed.js";
 import {
   clipRetimed, resolvedAuthoredDuration, transitionStill,
@@ -31,8 +32,9 @@ import {
   DetachAudio,
   TakePicker,
 } from "./editor-timeline.js";
-import { ClipGain, ClipSoundFade, ClipSoundMeasure, MixPanel, AudioClipSettings } from "./editor-audio.js";
+import { ClipGain, ClipSoundFade, ClipSoundMeasure, MixPanel, AudioClipSettings, PictureOwnSound } from "./editor-audio.js";
 import { LookPanel } from "./editor-look.js";
+import { LayRoomPanel } from "./editor-room-panel.js";
 import { CueInspector, SubtitleSources } from "./editor-subtitles.js";
 import { TrimStrip } from "./editor-preview.js";
 import { SourceMeasurement, measurementSubject } from "./editor-media-measurement.js";
@@ -192,7 +194,7 @@ export function CutInspector({
         {AUDIO_TRACK_KINDS.has(selectedTrack.kind) && <ClipSoundMeasure key={`measure-${selectedClip.id}`} clip={selectedClip} disabled={commandsDisabled} onCommands={onCommands} />}
         {AUDIO_TRACK_KINDS.has(selectedTrack.kind) && <ClipSoundFade key={`fade-${selectedClip.id}`} clip={selectedClip} frameRate={frameRate} disabled={commandsDisabled} onCommands={onCommands} resetToken={timeline?.revision} />}
         {AUDIO_TRACK_KINDS.has(selectedTrack.kind) && timeline !== null && (
-          <AudioClipSettings clip={selectedClip} track={selectedTrack} disabled={commandsDisabled} onCommands={onCommands} />
+          <AudioClipSettings clip={selectedClip} track={selectedTrack} disabled={commandsDisabled} onCommands={onCommands} timeline={timeline} frameRate={frameRate} playheadFrame={playheadFrame} />
         )}
         <p className="fy-cutinspect__note">
           {selectedTrack.kind === "dialogue"
@@ -213,18 +215,14 @@ export function CutInspector({
           <InspectorRow label="Track">{selectedTrack.name}</InspectorRow>
           <InspectorRow label="Source">{artifact?.file ?? selectedClip.source.artifactId}</InspectorRow>
           <InspectorRow label="Type">{artifact?.kind ?? "missing"}</InspectorRow>
-          {artifact?.kind === "video" && (
-            <div className="fy-cutinspect__row">
-              <span>Own sound</span>
-              {/* Said only while it is true: a clip at another speed or backwards brings no sound (SPEC-037 R-41). */}
-              <strong>{selectedClip.audio === "mute" ? "muted" : clipRetimed(selectedClip) ? (selectedClip.reverse ? "off backwards" : "off at this speed") : "kept where measured"}</strong>
-            </div>
-          )}
+          {/* A switch, not a statement (SPEC-038 R-90): muted without detaching it; a clip at another speed plays none either way (SPEC-037 R-41). */}
+          {artifact?.kind === "video" && artifact.mediaInfo?.hasAudio !== false && <PictureOwnSound clip={selectedClip} disabled={commandsDisabled} onCommands={onCommands} />}
         </div>
         <PictureClipTiming clip={selectedClip} clips={selectedTrack?.clips ?? [selectedClip]} frameRate={frameRate} disabled={commandsDisabled} onCommands={onCommands} onScrub={onScrub} sourceLength={sourceLength} timeline={timeline} sourceTimes={pictureSourceTimes} />
         {measurement}
         {artifact?.kind === "video" && <ClipSpeedInspector key={`speed-${selectedClip.id}`} clip={selectedClip} disabled={commandsDisabled} onCommands={onCommands} resetToken={timeline?.revision} />}
         <PictureMotionInspector key={`motion-${selectedClip.id}`} clip={selectedClip} still={transitionStill(selectedClip, artifacts)} frameRate={frameRate} disabled={commandsDisabled} onCommands={onCommands} resetToken={timeline?.revision} />
+        {(artifact?.kind === "video" || artifact?.kind === "image" || artifact?.kind === "board") && <PictureReframeInspector key={`reframe-${selectedClip.id}`} clip={selectedClip} disabled={commandsDisabled} onCommands={onCommands} resetToken={timeline?.revision} />}
         {selectedClip && selectedTrack?.kind === "picture" && <PictureAppearanceInspector key={selectedClip.id} clip={selectedClip} frameRate={frameRate} disabled={appearanceDisabled ?? commandsDisabled} onCommands={onCommands} resetToken={appearanceRevision ?? timeline?.revision} scopeLabel={appearanceScopeLabel} />}
         {timeline && selectedTrack?.kind === "picture" && <DetachAudio production={production} timeline={timeline} artifacts={artifacts} clip={selectedClip} disabled={commandsDisabled} onCommands={onCommands} mintClipId={mintClipId} />}
       </div>
@@ -262,12 +260,17 @@ export function CutInspector({
           <InspectorRow label="Take"><span title={selectedTakeId ?? undefined}>{takeLabel}</span></InspectorRow>
           <InspectorRow label={selectedSpine ? "Window" : "Shot length"}>{duration.toFixed(1)}s</InspectorRow>
           {takeSec !== undefined && <InspectorRow label="Take length">{takeSec.toFixed(1)}s</InspectorRow>}
+          {/* A shot's take or a placed take plays its own sound unless it is muted here (SPEC-038 R-90): a clip take not known to be
+              silent, so neither a still's nor a gap's clip offers a sound it has not got. */}
+          {selectedClip && selectedTrack?.kind === "picture" && timeline !== null && takeSubject !== null && takeSubject.info?.hasAudio !== false &&
+            <PictureOwnSound clip={selectedClip} disabled={commandsDisabled} onCommands={onCommands} />}
         </div>
         {measurement}
         {selectedClip && (<>
           <PictureClipTiming clip={selectedClip} clips={selectedTrack?.clips ?? [selectedClip]} frameRate={frameRate} disabled={commandsDisabled} onCommands={onCommands} onScrub={onScrub} sourceLength={sourceLength} timeline={timeline} sourceTimes={pictureSourceTimes} />
         {selectedTrack?.kind === "picture" && <ClipSpeedInspector key={`speed-${selectedClip.id}`} clip={selectedClip} disabled={commandsDisabled} onCommands={onCommands} resetToken={timeline?.revision} />}
         {selectedTrack?.kind === "picture" && <PictureMotionInspector key={`motion-${selectedClip.id}`} clip={selectedClip} still={false} frameRate={frameRate} disabled={commandsDisabled} onCommands={onCommands} resetToken={timeline?.revision} />}
+        {selectedTrack?.kind === "picture" && <PictureReframeInspector key={`reframe-${selectedClip.id}`} clip={selectedClip} disabled={commandsDisabled} onCommands={onCommands} resetToken={timeline?.revision} />}
         {selectedClip && selectedTrack?.kind === "picture" && <PictureAppearanceInspector key={selectedClip.id} clip={selectedClip} frameRate={frameRate} disabled={appearanceDisabled ?? commandsDisabled} onCommands={onCommands} resetToken={appearanceRevision ?? timeline?.revision} scopeLabel={appearanceScopeLabel} />}
         {timeline && selectedTrack?.kind === "picture" && <DetachAudio production={production} timeline={timeline} artifacts={artifacts} clip={selectedClip} disabled={commandsDisabled} onCommands={onCommands} mintClipId={mintClipId} />}
         </>)}
@@ -348,7 +351,9 @@ export function CutInspector({
         );
       })()}
       {timeline !== null && <MixPanel mix={timeline.mix} disabled={commandsDisabled} onCommands={onCommands} />}
-      {timeline !== null && <LookPanel look={timeline.pictureLook} disabled={commandsDisabled} onCommands={onCommands} />}
+      {timeline !== null && <LookPanel look={timeline.pictureLook} letterbox={timeline.letterbox} disabled={commandsDisabled} onCommands={onCommands} resetToken={timeline.revision} />}
+      {timeline !== null && <LayRoomPanel timeline={timeline} artifacts={artifacts} frameRate={frameRate} playheadFrame={playheadFrame}
+        disabled={commandsDisabled} nameOf={nameOf} onCommands={onCommands} mintClipId={mintClipId} />}
       {timeline !== null && (
         <SubtitleSources
           timeline={timeline}

@@ -30,6 +30,33 @@ it("the export review says a shot with no motion figures is not proof of a still
 });
 
 /*
+ * Chapter 1's continuity faults were found on tiles of a stretch at one frame every 1.5 s, or two
+ * to four a second round a join, made by a script outside the Studio (issue 3356).
+ */
+it("the contact sheet offers a scan at a fixed step, stamped with times, within the run's images", () => {
+  const sheet = describe("cut_contact_sheet");
+  assert.match(sheet, /To scan a stretch, ask for stepSec \(0\.1 to 60\) instead: a frame every stepSec seconds from the window's start/);
+  assert.match(sheet, /labelled with its shot and its time to the hundredth/);
+  assert.match(sheet, /a run's pictures hold about five such pages, and a scan that needs more than are left is refused before anything is read/);
+  const inputs = AGENT_MEDIA_TOOL_CATALOG.find((tool) => tool.name === "cut_contact_sheet")!.inputSchema.properties as Record<string, unknown>;
+  assert.deepEqual(inputs["stepSec"], { type: "number", minimum: .1, maximum: 60 });
+});
+
+/* A room that dropped under a line and a song that faded out early were found by a join check and a level profile (issue 3357). */
+it("the export review gives the levels either side of every join, apart where the cut is known, and over time when asked", () => {
+  const review = describe("review_export");
+  assert.match(review, /for every join, the level \(RMS dBFS\) over the 0\.4 s before it and the 0\.4 s after/);
+  assert.match(review, /each kind of sound as it was laid \(dialogue, the picture clips' own sound, ambience, music\)/);
+  assert.match(review, /A film with no cut record is measured as its one mix: its dialogue, room and music cannot be told apart in it/);
+  const inputs = AGENT_MEDIA_TOOL_CATALOG.find((tool) => tool.name === "review_export")!.inputSchema.properties as Record<string, unknown>;
+  assert.deepEqual(inputs["levels"], { type: "object", properties: { stepSec: { type: "number", minimum: .05, maximum: 60 } }, required: ["stepSec"], additionalProperties: false });
+});
+
+it("the export review says an outside cut is held to its script's dialogue and the speech its action quotes (issue 3355)", () => {
+  assert.match(describe("review_export"), /its script's dialogue and the speech quoted inside its action \(a quoted sign, text or title is not a line\); a script whose action quotes none is held to its shots' lines where they hold more/);
+});
+
+/*
  * What the speech tools say of how they read and what a read costs. On film sound they refused
  * almost every window, each refusal took one of the turn's four speech calls, and nothing told
  * Arke how many it had: it reviewed a scene deaf.

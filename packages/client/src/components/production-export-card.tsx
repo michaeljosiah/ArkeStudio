@@ -17,7 +17,10 @@ export function ProductionExportCard({ preview, action }: { preview: Extract<Pro
   const record = useCardExport(action);
   return <div className="fy-production-preview" aria-label="Export preview"><dl>{[
     ["Preset", preview.preset.replaceAll("-", " ")], ["Duration", preview.durationSec === null ? "Unavailable" : clock(preview.durationSec)],
-    ["Picture", `${preview.dimensions} · ${preview.frameRate} fps`], ["Subtitles", preview.subtitles], ["Scope", preview.scope],
+    ["Picture", `${preview.dimensions} · ${preview.frameRate} fps`],
+    // A copy that fits a size (issue 3354), named as the export sheet names it.
+    ...(preview.fitsInMb !== undefined ? [["Fits in", `${preview.fitsInMb} MB`]] : []),
+    ["Subtitles", preview.subtitles], ["Scope", preview.scope],
   ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     {record && <div role="status"><p>{record.status === "running" ? `Rendering · ${Math.round(record.percent)}%` : record.status}</p>
       {record.status === "running" && <><progress value={record.percent} max={100} /><Button variant="ghost" onClick={() => cancelExport(action.worldId, action.authority.id)}>Cancel export</Button></>}

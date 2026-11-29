@@ -372,7 +372,8 @@ export function wordReceipt(receipt: WorldChatCheckReceipt): string {
       return `reviewed a film: ${review.shots.length} shot${review.shots.length === 1 ? "" : "s"}, ${review.findings.length ? `${review.findings.length} finding${review.findings.length === 1 ? "" : "s"}` : "nothing found"}`;
     }
     case "cut-contact-sheet": {
-      const sheet = receipt.media?.sheet;
+      const sheet = receipt.media?.sheet, scan = receipt.media?.scan;
+      if (scan) return `made a frame scan: ${scan.frames.length} frame${scan.frames.length === 1 ? "" : "s"}, ${scan.stepSec} s apart, on ${scan.pages.length} page${scan.pages.length === 1 ? "" : "s"}`;
       if (!sheet) return "made a contact sheet";
       return `made a contact sheet: ${sheet.shots.length} shot${sheet.shots.length === 1 ? "" : "s"} on ${sheet.pages.length} page${sheet.pages.length === 1 ? "" : "s"}${sheet.shotsFrom === "picture" ? ", cuts found in the picture" : ""}`;
     }

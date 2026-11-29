@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdir, readFile, readdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { defaultEffectClip, type ExportPlan } from "@arke-studio/contracts";
+import { defaultEffectClip, sendCopyRate, type ExportPlan } from "@arke-studio/contracts";
 import { runEffectExport } from "../../src/productions/editor-effect-export.js";
 import { WorldStore } from "../../src/world/store.js";
 import type { EffectRasterHost } from "../../src/media/node-effect-renderer.js";
@@ -122,6 +122,27 @@ test("ready reaction freezes its manifest and fences muted descriptor sources om
   assert.equal(refused.status, "failed"); if (refused.status === "failed") assert.match(refused.error, /source changed/);
   const stale = await runEffectExport(store, authored, "stale-audio.mp4", runner, host, () => {}, undefined, undefined, new Map([[effect.id, ready]])).done;
   assert.equal(stale.status, "failed"); if (stale.status === "failed") assert.match(stale.error, /source changed before export/);
+  assert.deepEqual(await readdir(join(store.dir, ".cache/exports")), []);
+});
+
+// A copy that fits a size (issue 3354): both passes read the one graph the compositor wrote, the
+// second makes the film, and the pass log the encoder named itself goes with the rest.
+test("a composited copy's two passes share one graph and leave no pass log", async () => {
+  const store = await world(), seen: Array<{ pass: string; graph: string; text: string }> = [];
+  const fit = sendCopyRate(1, 1, false);
+  assert.ok(fit.ok);
+  const twoPass: FfmpegRunner = { ...runner, run: async args => {
+    const graph = args[args.indexOf("-/filter_complex") + 1]!, log = args[args.indexOf("-passlogfile") + 1]!, pass = args[args.indexOf("-pass") + 1]!;
+    seen.push({ pass, graph, text: await readFile(graph, "utf8") });
+    if (pass === "1") { await writeFile(`${log}-0.log`, "stats"); await writeFile(`${log}-0.log.mbtree`, "tree"); return; }
+    await writeFile(args.at(-1)!, "video");
+  } };
+  const result = await runEffectExport(store, plan(), "copy.mp4", twoPass, host, () => {}, undefined, undefined, undefined, fit.copy).done;
+  assert.deepEqual(result, { status: "done", output: "exports/copy.mp4", bytes: 5 });
+  assert.deepEqual(seen.map(entry => entry.pass), ["1", "2"]);
+  assert.equal(seen[0]!.graph, seen[1]!.graph, "written once, named by both");
+  assert.match(seen[0]!.text, /overlay=/);
+  assert.equal(await readFile(join(store.dir, "exports/copy.mp4"), "utf8"), "video");
   assert.deepEqual(await readdir(join(store.dir, ".cache/exports")), []);
 });
 

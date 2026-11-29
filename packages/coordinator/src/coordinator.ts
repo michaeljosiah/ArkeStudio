@@ -157,6 +157,9 @@ import {
   buildSpineFfmpegArgs,
   deriveSpineCut,
   spineExportRefusals,
+  megabytesLabel,
+  sendCopyRate,
+  type SendCopyPass,
   ulid,
   chapterMix,
   CutFileSchema,
@@ -352,7 +355,7 @@ import {
   type FrameRunDriverDeps,
 } from "./productions/frame-run.js";
 import { recordFrameRunOutcome } from "./productions/frame-run-outcome.js";
-import { recordCompletedExport, readCompletedExports } from "./productions/export-receipts.js";
+import { completedExportBytes, recordCompletedExport, readCompletedExports } from "./productions/export-receipts.js";
 import { serveTextPicture, sweepTextPictures, textPicturesForExport } from "./productions/editor-text-cache.js";
 import { TextDrafts } from "./productions/editor-text-drafts.js";
 import { WorldCleanup } from "./cleanup/service.js";
@@ -804,6 +807,9 @@ function safeExportOutput(output: string | null): string | null {
 }
 
 function exportReadRecord(event: ExportProgressEvent, previous?: ArkeExportReadRecord): ArkeExportReadRecord {
+  // A finished film keeps the size it was announced with (issue 3354): a later word about the same
+  // export that does not say it, a replay among them, does not take it away.
+  const bytes = event.bytes ?? (event.status === "done" ? previous?.bytes : undefined);
   return {
     id: event.exportId,
     worldId: event.worldId,
@@ -815,6 +821,7 @@ function exportReadRecord(event: ExportProgressEvent, previous?: ArkeExportReadR
     ...(event.deliveryKind ? { deliveryKind: event.deliveryKind } : {}),
     percent: event.percent,
     output: safeExportOutput(event.output),
+    ...(bytes !== undefined ? { bytes } : {}),
     error: event.error === null ? null : "export failed",
   };
 }
@@ -4663,7 +4670,8 @@ export class Coordinator {
           replayed.push({ at: new Date().toISOString(), type: "audiobook.started", worldId: run.worldId, productionId: run.productionId, chapterId: run.chapterId, requestId: this.audiobookRequests.get(key) ?? ulid(), toMake: run.toMake ?? 0, blocks: run.blocks ?? 0, made: run.made ?? 0, replayed: true, ...(run.requests !== undefined ? { requests: run.requests, groups: run.groups ?? [], request: run.request ?? 0 } : {}) });
         }
         // The browser's download controls must survive reload and process restart, and Publish's
-        // Made lists a manuscript or a film by its kind (turn 276), so the replay says what each is.
+        // Made lists a manuscript or a film by its kind (turn 276), so the replay says what each is,
+        // and how big a film came to (issue 3354).
         const worldId = this.readModel.getState().world?.meta.worldId;
         for (const record of this.exportReads.values()) {
           if (record.worldId !== worldId || !restoredExport(record.id) || record.status !== "done" ||
@@ -4671,7 +4679,8 @@ export class Coordinator {
           replayed.push({ at: new Date().toISOString(), type: "export.progress", worldId: record.worldId,
             productionId: record.productionId, exportId: record.id, status: "done", percent: 100,
             output: record.output, error: null, deliveryKind: record.deliveryKind,
-            sourceFingerprint: record.sourceFingerprint, episodeId: record.episodeId });
+            sourceFingerprint: record.sourceFingerprint, episodeId: record.episodeId,
+            ...(record.bytes !== undefined ? { bytes: record.bytes } : {}) });
         }
         return replayed;
       },
@@ -5568,7 +5577,13 @@ export class Coordinator {
     for (const [id, projection] of records) {
       if (projection.status === "done") records.set(id, { ...projection, sourceFingerprint: verified.get(id)?.sourceFingerprint });
     }
-    for (const projection of completed) records.set(projection.id, { ...projection, percent: 100, error: null });
+    for (const projection of completed) {
+      // A film's size is read from its file (issue 3354), so a restart that has lost the log, or a
+      // film exported before sizes were said, still says what it came to.
+      const bytes = (store && projection.deliveryKind === "video" && projection.output
+        ? await completedExportBytes(store, projection.output) : undefined) ?? records.get(projection.id)?.bytes;
+      records.set(projection.id, { ...projection, ...(bytes !== undefined ? { bytes } : {}), percent: 100, error: null });
+    }
     for (const projection of records.values()) {
       const previous = this.exportReads.get(projection.id);
       this.exportReads.set(projection.id, projection);
@@ -5579,7 +5594,8 @@ export class Coordinator {
         this.emit({ at: this.nowIso(), type: "export.progress", worldId: projection.worldId,
           productionId: projection.productionId, exportId: projection.id, status: "done", percent: 100,
           output: projection.output, error: null, deliveryKind: projection.deliveryKind,
-          sourceFingerprint: projection.sourceFingerprint, episodeId: projection.episodeId });
+          sourceFingerprint: projection.sourceFingerprint, episodeId: projection.episodeId,
+          ...(projection.bytes !== undefined ? { bytes: projection.bytes } : {}) });
       }
     }
     this.exportReadsRecovered.add(worldId);
@@ -10923,6 +10939,10 @@ export class Coordinator {
         const store = this.opts.provider.openStore?.();
         if (!store || store.worldId !== msg.worldId) return;
         try {
+          // A gate, a tame, a loudness or a room is measured from the sound first, outside the write (SPEC-038 R-58, R-59, R-86, R-89);
+          // what a track's loudness left as it was is said on the entry that records the edit.
+          const notes: string[] = [];
+          const measured = msg.kind === "timeline-command" ? await measureTimelineSound(store, msg.productionId, msg.commands, this.opts.agentMediaTools, store.closingSignal, notes) : [];
           const { dropped } = await applyHumanTimelineCommand(
             store,
             msg.productionId,
@@ -10936,11 +10956,11 @@ export class Coordinator {
               : msg.kind === "timeline-command"
                 ? {
                     kind: "commands",
-                    // A gate or a loudness is measured from the clip's sound first, outside the write (SPEC-038 R-58, R-59).
-                    commands: await measureTimelineSound(store, msg.productionId, msg.commands, this.opts.agentMediaTools, store.closingSignal),
+                    commands: measured,
                     baseRevision: msg.baseRevision,
                     sourceFingerprint: msg.sourceFingerprint,
                     ...(msg.label !== undefined ? { label: msg.label } : {}),
+                    ...(notes.length > 0 ? { notes } : {}),
                   }
                 : { kind: msg.action, baseRevision: msg.baseRevision },
           );
@@ -11048,6 +11068,14 @@ export class Coordinator {
         if (!production) return;
         const sourceFingerprint = productionExportFingerprint(store.getBundle(),production);
         /*
+         * A copy that fits a size (issue 3354, SPEC-038 R-76, R-77). Its rate is worked out from the
+         * plan's own length before anything renders, so a film too long to fit is refused by every
+         * delivery path below rather than made over its size. Its name carries the size: the copy
+         * and the preset's own export of the same cut are otherwise told apart only by the time.
+         */
+        const sized = msg.fitsInMb === undefined ? "" : `-${msg.fitsInMb}mb`;
+        const copyFor = (totalSec: number, hasAudio: boolean) => msg.fitsInMb === undefined ? null : sendCopyRate(totalSec, msg.fitsInMb, hasAudio);
+        /*
          * One export per production at a time (Codex round 3).
          *
          * Measuring the master happens before runExport hands back an id, and ffprobe waits up
@@ -11151,6 +11179,10 @@ export class Coordinator {
               emitProgress(attemptId, "failed", 0, null, "nothing to export: the timeline holds no picture in this range");
               return;
             }
+            // Refused before the text pictures below are drawn: nothing is painted for a copy that cannot fit.
+            const fit = copyFor(plan.totalSec, plan.audio.length > 0);
+            if (fit?.ok === false) { emitProgress(attemptId, "failed", 0, null, fit.reason); return; }
+            const copy = fit?.ok ? fit.copy : undefined;
             // Every text picture the plan names is kept before anything renders, so a clip that
             // cannot be drawn refuses by name here and the effect probe finds its file (SPEC-065 R-21).
             const undrawn = await textPicturesForExport(store, timeline.timeline, plan);
@@ -11166,18 +11198,20 @@ export class Coordinator {
               .slice(0, 14);
             const attemptSuffix = requestedExportId ?? stamp;
             const episodeStem = msg.episodeId !== undefined ? (production.episodeFiles[msg.episodeId] ?? msg.episodeId) : null;
-            const stem = episodeStem === null ? `${msg.productionId}-${msg.preset}-${attemptSuffix}` : `${msg.productionId}-${episodeStem}-${msg.preset}-${attemptSuffix}`;
+            const stem = episodeStem === null ? `${msg.productionId}-${msg.preset}${sized}-${attemptSuffix}` : `${msg.productionId}-${episodeStem}-${msg.preset}${sized}-${attemptSuffix}`;
             const effectAnalysis = plan.effectRender ? await this.effectAnalysis.readyForExport(store, msg.productionId, plan.effectRender, plan.revision) : undefined;
             const handle = plan.effectRender ? runEffectExport(store, plan, `${stem}.mp4`, runner, this.opts.effectRasterHost,
               (percent) => emitProgress(handle.id, "running", percent, null, null),
-              sidecar === null ? undefined : sidecar(stem), requestedExportId, effectAnalysis) : runExport(
+              sidecar === null ? undefined : sidecar(stem), requestedExportId, effectAnalysis, copy) : runExport(
               store.dir,
-              (stage) => buildFfmpegArgs(plan, store.dir, stage, slateFont),
+              (stage, pass) => buildFfmpegArgs(plan, store.dir, stage, slateFont, undefined, pass),
               `${stem}.mp4`,
               runner,
               (percent) => emitProgress(handle.id, "running", percent, null, null),
               sidecar === null ? undefined : sidecar(stem),
               requestedExportId,
+              undefined,
+              copy,
             );
             this.exports.set(handle.id, handle);
             emitProgress(handle.id, "running", 0, null, null);
@@ -11202,6 +11236,7 @@ export class Coordinator {
                     ...(result.sidecar !== undefined && safeExportOutput(result.sidecar) !== null
                       ? { sidecar: safeExportOutput(result.sidecar)! }
                       : {}),
+                    ...(result.bytes !== undefined ? { bytes: result.bytes } : {}),
                     error: null,
                   });
                 } else if (result.status === "cancelled") emitProgress(handle.id, "cancelled", 0, null, null);
@@ -11297,6 +11332,8 @@ export class Coordinator {
               [],
               productionFrameRate(production.meta),
             );
+            const fit = copyFor(plan.totalSec, plan.audio.length > 0);
+            if (fit?.ok === false) { emitProgress(attemptId, "failed", 0, null, fit.reason); return; }
             const stamp = new Date()
               .toISOString()
               .replace(/[-:TZ.]/g, "")
@@ -11305,14 +11342,16 @@ export class Coordinator {
             const attemptSuffix = requestedExportId ?? stamp;
             const handle = runExport(
               store.dir,
-              (stage) => buildFfmpegArgs(plan, store.dir, stage, slateFont),
+              (stage, pass) => buildFfmpegArgs(plan, store.dir, stage, slateFont, undefined, pass),
               // The episode stem keeps filenames collision-free across episodes; the stamp keeps
               // retries from overwriting what a person may already have sent on.
-              `${msg.productionId}-${stem}-${msg.preset}-${attemptSuffix}.mp4`,
+              `${msg.productionId}-${stem}-${msg.preset}${sized}-${attemptSuffix}.mp4`,
               runner,
               (percent) => emitProgress(handle.id, "running", percent, null, null),
               undefined,
               requestedExportId,
+              undefined,
+              fit?.ok ? fit.copy : undefined,
             );
             this.exports.set(handle.id, handle);
             emitProgress(handle.id, "running", 0, null, null);
@@ -11324,7 +11363,8 @@ export class Coordinator {
                 if (result.status === "done") await this.publishExportProgress(store, {
                   at: this.nowIso(), type: "export.progress", worldId: msg.worldId, productionId: msg.productionId,
                   episodeId: msg.episodeId, exportId: handle.id, sourceFingerprint, deliveryKind: "video",
-                  status: "done", percent: 100, output: safeExportOutput(result.output), error: null,
+                  status: "done", percent: 100, output: safeExportOutput(result.output),
+                  ...(result.bytes !== undefined ? { bytes: result.bytes } : {}), error: null,
                 });
                 else if (result.status === "cancelled") emitProgress(handle.id, "cancelled", 0, null, null);
                 else emitProgress(handle.id, "failed", 0, null, result.error);
@@ -11333,8 +11373,9 @@ export class Coordinator {
             return;
           }
 
-          let buildArgs: (stage: string) => string[];
+          let buildArgs: (stage: string, pass?: SendCopyPass) => string[];
           let sidecarFor: ((stem: string) => { name: string; text: string }) | null = null;
+          let fit: ReturnType<typeof copyFor> = null;
           if (spine && trackFile !== undefined && trackDurationSec !== null) {
             const spineCut = deriveSpineCut(production, spine, trackDurationSec);
             const refusal = spineExportRefusals(spineCut, msg.preset);
@@ -11355,7 +11396,9 @@ export class Coordinator {
               `artifacts/${trackFile}`,
               productionFrameRate(production.meta),
             );
-            buildArgs = (stage) => buildSpineFfmpegArgs(spinePlan, store.dir, stage, slateFont);
+            // The song is the film's sound, so a spine copy always carries some.
+            fit = copyFor(spinePlan.totalSec, true);
+            buildArgs = (stage, pass) => buildSpineFfmpegArgs(spinePlan, store.dir, stage, slateFont, pass);
           } else {
             if (spine && trackDurationSec === null) {
               // Falling through silently would export a spine production as though it had none.
@@ -11421,13 +11464,18 @@ export class Coordinator {
               );
               return;
             }
-            buildArgs = (stage) => buildFfmpegArgs(plan, store.dir, stage, slateFont);
+            fit = copyFor(plan.totalSec, plan.audio.length > 0);
+            buildArgs = (stage, pass) => buildFfmpegArgs(plan, store.dir, stage, slateFont, undefined, pass);
+          }
+          if (fit?.ok === false) {
+            emitProgress(attemptId, "failed", 0, null, fit.reason);
+            return;
           }
           const stamp = new Date()
             .toISOString()
             .replace(/[-:TZ.]/g, "")
             .slice(0, 14);
-          const stem = `${msg.productionId}-${msg.preset}-${requestedExportId ?? stamp}`;
+          const stem = `${msg.productionId}-${msg.preset}${sized}-${requestedExportId ?? stamp}`;
           const handle = runExport(
             store.dir,
             buildArgs,
@@ -11436,6 +11484,8 @@ export class Coordinator {
             (percent) => emitProgress(handle.id, "running", percent, null, null),
             sidecarFor === null ? undefined : sidecarFor(stem),
             requestedExportId,
+            undefined,
+            fit?.ok ? fit.copy : undefined,
           );
           this.exports.set(handle.id, handle);
           emitProgress(handle.id, "running", 0, null, null);
@@ -11461,6 +11511,7 @@ export class Coordinator {
                   ...(result.sidecar !== undefined && safeExportOutput(result.sidecar) !== null
                     ? { sidecar: safeExportOutput(result.sidecar)! }
                     : {}),
+                  ...(result.bytes !== undefined ? { bytes: result.bytes } : {}),
                   error: null,
                 });
               } else if (result.status === "cancelled") emitProgress(handle.id, "cancelled", 0, null, null);
@@ -20824,6 +20875,7 @@ export class Coordinator {
         timelineRevision: production.timeline?.status === "ready" ? production.timeline.timeline.revision : null,
         preset: action.preset,
         ...(action.subtitles !== undefined ? { subtitles: action.subtitles } : {}),
+        ...(action.fitsInMb !== undefined ? { fitsInMb: action.fitsInMb } : {}),
       });
     } finally {
       this.requestedExportIds.delete(key);
@@ -20842,10 +20894,13 @@ export class Coordinator {
         adapters: [],
         now: () => this.nowIso(),
       });
+      // A copy made to fit a size says what it came to, so Arke can tell the person it fits.
+      const made = result.status === "done" && action.fitsInMb !== undefined && result.bytes !== undefined
+        ? ` It came to ${megabytesLabel(result.bytes)} of ${action.fitsInMb} MB.` : "";
       const outcome = result.status === "done"
         ? {
             status: "completed" as const,
-            receipt: { kind: "production-export", id: handle.id, summary: "The local production export completed." },
+            receipt: { kind: "production-export", id: handle.id, summary: `The local production export completed.${made}` },
           }
         : result.status === "cancelled"
           ? { status: "cancelled" as const, detail: "The local production export was cancelled." }

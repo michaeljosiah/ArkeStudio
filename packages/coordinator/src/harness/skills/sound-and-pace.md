@@ -17,6 +17,11 @@ mix or effects, or where a clip starts and ends, and before you show anyone a cu
   place itself (the shot that opens the scene, a look across the floor, a look held between two people), the
   room's music may rise by 3 to 6 dB and settle back over about a second before the next word. Keep it
   small and keep it off the lines: a rise between every pair of lines is the breathing that ducking makes.
+  A rise is a ride on the music's track (`sound-ride`): its level, where it starts and how long it lasts, and
+  its ramp up and down. Start it under the last half second of the line before, so it is up by the cut.
+- **Dip it under a line its words would cover.** Music with sung words fights a line laid over them. A ride
+  of 3 to 5 dB down under just that line, ramped over a quarter to half a second, lets the line through
+  without the rest of the scene breathing.
 - **Cross one piece into the next at even power.** Where one piece of the room's music ends and the next
   begins, overlap them by about a second and give both fades the even-power shape (`sound-fade` with
   `power` true). Two straight fades dip in the middle of the join; these hold one level through it.
@@ -75,9 +80,10 @@ Splitting the cuts and trimming the waits can take a sixth out of a scene withou
   beneath: detach the take's audio, then `sound-gate` on that sound clip. The gate is measured from the
   clip's own sound, and its card says how many stretches it keeps. Check the words after it, as section 7
   says: a take that talks from its first frame to its last leaves a gate little room to find.
-- **Set every line to one loudness.** `match-loudness` on each voice clip, about -20 LUFS. It measures the
-  stretch the clip plays as the cut's mix plays it, so a recording in one channel and a take's own sound
-  in two land at the same level, where their files' own figures sit 3 LU apart.
+- **Set every line to one loudness.** `match-loudness` on each voice clip, about -20 LUFS, or once with the
+  voice track's `trackId` for every line on it. It measures the stretch each clip plays as the cut's mix
+  plays it, so a recording in one channel and a take's own sound in two land at the same level, where their
+  files' own figures sit 3 LU apart. A clip too short or too quiet to measure is left as it was.
 - **Lay an effect where the take's own sound is faint or off its action.** Place it by its peak on the
   frame where the thing happens. Find that frame in the pictures, not in the sound.
 - **A sound the page names is not owed to the screen.** A book makes a thing felt by naming its sound. On
@@ -93,6 +99,11 @@ Splitting the cuts and trimming the waits can take a sixth out of a scene withou
   each piece used once in the scene while another is unused. Four tracks lay a second row under the
   first, a few seconds apart and a little quieter, for a fuller room. Give it about as many seconds of
   bed as the scene is long for each row; with less, pieces come round again.
+- **Tame a room's own events.** A made room carries events of its own: a clunk well over a kitchen's hum, a
+  clatter at a gate. One that lands on a line takes the line away, and one that belongs to nothing in the
+  picture is a cue nobody wrote. Lay the room with `tame` true: each bed's quarter seconds that stand more
+  than 4 dB over its median are pulled down to that, and its loudness is measured as it then plays. A room
+  already laid is tamed a piece at a time (`sound-tame`).
 
 ## 6 · A laid line sits on the take's voice
 
@@ -126,6 +137,10 @@ A cut is not ready because it was built. Play it through and check it before any
 - **Measure the room shot by shot.** The quiet between lines should stay within about 3 dB from shot to shot.
   `review_export` names a shot whose room drops. A song that reaches its own ending, or a bed that stops,
   drops the room under the talk. Bring the next piece of the room's music in under the ending.
+- **Read the sound at every join.** `review_export` gives the level before and after each cut: the whole mix,
+  and for a Studio export the dialogue, the takes' own sound, the ambience and the music apart. A jump in
+  the mix with the ambience steady is a line starting; the ambience or the music dropping is the room or the
+  song going. Ask it for `levels` (a step of 0.25 s) over a stretch to see a song fade out before its time.
 - **Make each version from the last one that was shown and accepted.** Every note already given then stays
   done. Before you show a new version, check the notes that earlier versions answered.
 - **Fix what you find in the edit first**: trim, move a cut, cut to the listener, or use another take's part

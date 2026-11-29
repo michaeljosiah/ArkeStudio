@@ -16,6 +16,7 @@ import {
   type ArkeTargetReadPage,
   type ArtifactSidecar,
   type Sheet,
+  type Take,
   type WorldBundle,
   chapterCalled,
   CRAFT_SKILLS,
@@ -29,7 +30,7 @@ import { RetrievalError, WorldChatRetrieval, type RetrievalDeps } from "../../sr
 import { WorldChatService } from "../../src/world-chat/service.js";
 import { assembleContext } from "../../src/world-chat/context.js";
 import { conversationDir, WorldChatStore } from "../../src/world-chat/store.js";
-import { buildItemsFence, exportsFence, timelineFence, TARGET_READ_PAGE_CHARS, type ArkeBuildItemRead, type ArkeExportReadRecord } from "../../src/world-chat/target-reads.js";
+import { buildItemsFence, exportsFence, referenceKitFence, timelineFence, TARGET_READ_PAGE_CHARS, type ArkeBuildItemRead, type ArkeExportReadRecord } from "../../src/world-chat/target-reads.js";
 import { fixtureBundle } from "../index-db/helpers.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { tempDir } from "../tmp.js";
@@ -301,6 +302,68 @@ describe("bounded inventory reads", () => {
     assert.equal(read.receipt.complete, true);
     const absent = await h.retrieval.call(token, "list_artifacts", { artifactId: newId("ar") });
     assert.equal(absent.receipt.status, "empty"); assert.equal(absent.receipt.complete, true);
+  });
+
+  // The owner's library had passed 1,300 rows twenty at a time, and a look or a place picture needs
+  // one kit (issue 3295, SPEC-041 R-117, R-119, R-120). The read is that kit's every record, its
+  // pictures ready for view_image.
+  it("reads one sheet's kit alone, its pictures ready for view_image, and fences that kit alone", async () => {
+    const h = await harness({ withIndex: false }), token = h.mint().token;
+    const take = (sheetId: string, n: number): Take => ({ id: newId("tk") as Take["id"], coversShots: [], kind: "look", reference: { sheetId },
+      provider: "fal", model: "test-image", provenance: { canonRevision: 1, sheets: { [sheetId]: 1 } }, references: [], params: {},
+      cost: { estimatedMicroUsd: 0, actualMicroUsd: 0 }, dispatchedAt: NOW(), media: `look-${n}.png` });
+    const mine = [take("maren-kest", 1), take("maren-kest", 2)], theirs = Array.from({ length: 1_100 }, (_, n) => take("the-chorister", n));
+    h.bundle.referenceTakes = [...theirs, ...mine];
+    h.bundle.referenceReviews = [{ ts: NOW(), takeId: theirs[0]!.id, decision: "reject", by: "author" }, { ts: NOW(), takeId: mine[1]!.id, decision: "reject", by: "author" }];
+    h.bundle.referenceCandidates = { "maren-kest": ["references/maren-kest/candidates/preview-1.png"], "the-chorister": ["references/the-chorister/candidates/preview-1.png"] };
+    h.bundle.stagedReferences = { "look--maren-kest": "artifacts/silk.png", "look--the-chorister": "artifacts/wool.png", "master-look": "incoming/master-look/look.png" };
+    const kit = h.bundle.referenceKits.find(entry => entry.sheetId === "maren-kest")!;
+    kit.looks = [{ id: "lk_gold", file: "looks/gold.png", closeFile: "looks/gold-close.png", kind: "costume", name: "Gold on gold", prompt: "Gold silk to the floor.", acceptedAt: NOW() }];
+    assert.ok(((await h.retrieval.call(token, "list_references", { limit: 20 })).result as ArkeTargetReadPage).total > 1_000, "the whole library runs past a thousand rows");
+
+    const items: Array<Record<string, unknown>> = [];
+    const kitPage = async (cursor?: string) => {
+      const read = await h.retrieval.call(token, "list_references", { sheetId: "maren-kest", limit: 20, ...(cursor ? { cursor } : {}) });
+      items.push(...((read.result as ArkeTargetReadPage).items as Array<Record<string, unknown>>));
+      return read;
+    };
+    let last = await kitPage();
+    while (last.receipt.nextCursor) last = await kitPage(last.receipt.nextCursor);
+    assert.deepEqual(last.receipt.target, { requirement: "references", id: "sheet:maren-kest" });
+    assert.equal(last.receipt.complete, true);
+    assert.equal(last.receipt.observedRevisionOrDigest, referenceKitFence(h.bundle, "maren-kest"));
+    const pictures = items.filter(item => item.kind === "picture") as Array<{ label: string; viewImage: { kind: string; file: string } }>;
+    assert.ok(items.findIndex(item => item.kind === "kit") > items.findIndex(item => item.kind === "picture"), "pictures come before the kit's long record");
+    assert.deepEqual(pictures.find(picture => picture.label === 'Look "Gold on gold" (costume, lk_gold)')?.viewImage, { kind: "reference", file: "references/maren-kest/looks/gold.png" });
+    assert.ok(pictures.some(picture => picture.viewImage.file === "references/maren-kest/looks/gold-close.png" && /close view/.test(picture.label)));
+    assert.deepEqual(pictures.find(picture => picture.label === "Main photo")?.viewImage.file, "references/maren-kest/head-front.png");
+    assert.equal(new Set(pictures.map(picture => picture.viewImage.file)).size, pictures.length, "each picture once");
+    assert.deepEqual(items.filter(item => item.kind === "take").map(item => (item.take as Take).id), mine.map(one => one.id).sort());
+    assert.deepEqual(items.filter(item => item.kind === "take").map(item => (item.viewImage as { file: string }).file).sort(),
+      mine.map(one => `references/maren-kest/takes/${one.id}/${one.media}`).sort());
+    assert.deepEqual(items.filter(item => item.kind === "review").map(item => (item.review as { takeId: string }).takeId), [mine[1]!.id]);
+    assert.deepEqual(items.filter(item => item.kind === "reference-candidate").map(item => item.viewImage), [{ kind: "reference", file: "references/maren-kest/candidates/preview-1.png" }]);
+    assert.deepEqual(items.filter(item => item.kind === "staged-reference").map(item => item.key), ["look--maren-kest"]);
+
+    // Fenced on that kit alone: another kit, a prop or a world picture can change while it is read.
+    const first = await h.retrieval.call(token, "list_references", { sheetId: "maren-kest", limit: 1 });
+    const next = (first.result as ArkeTargetReadPage).nextCursor!;
+    await assert.rejects(h.retrieval.call(token, "list_references", { sheetId: "the-chorister", limit: 1, cursor: next }), /different target/);
+    await assert.rejects(h.retrieval.call(token, "list_references", { limit: 1, cursor: next }), /different target/);
+    h.bundle.referenceTakes.push(take("the-chorister", 9_999));
+    h.bundle.stagedReferences["master-look"] = "incoming/master-look/other.png";
+    h.bundle.props = [{ id: newId("prop"), name: "Ladle", states: [] }];
+    assert.equal((await h.retrieval.call(token, "list_references", { sheetId: "maren-kest", limit: 1, cursor: next })).receipt.observedRevisionOrDigest,
+      first.receipt.observedRevisionOrDigest);
+    kit.styleOverride = "Ink and wash";
+    await assert.rejects(h.retrieval.call(token, "list_references", { sheetId: "maren-kest", limit: 1, cursor: next }), /changed while it was being read/);
+    h.bundle.referenceTakes.push(take("maren-kest", 3));
+    assert.notEqual(referenceKitFence(h.bundle, "maren-kest"), last.receipt.observedRevisionOrDigest, "a new take of the kit stales its read");
+
+    const none = await h.retrieval.call(token, "list_references", { sheetId: "the-weigh-house" });
+    assert.equal(none.receipt.status, "empty"); assert.equal(none.receipt.complete, true);
+    await assert.rejects(h.retrieval.call(token, "list_references", { sheetId: "maren-kest", propId: h.bundle.props[0]!.id }), /propId or sheetId, not both/);
+    await assert.rejects(h.retrieval.call(token, "list_references", { sheetId: "../maren-kest" }), /sheetId must be/);
   });
 });
 

@@ -60,6 +60,7 @@ import "./screens/scene-workspace/plan.css";
 import "./screens/generate-responsive.css";
 import "./screens/editor-responsive.css";
 import "./screens/editor-media-measurement.css";
+import "./screens/editor-frame-scan.css";
 import "./screens/editor-effect-fields.css";
 import "./screens/editor-effect-inspector.css";
 import "./screens/editor-effect-area.css";

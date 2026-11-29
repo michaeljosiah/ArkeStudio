@@ -450,7 +450,9 @@ export const WorldChatCheckReceiptSchema = z
       "transcribe-audio": "recognized-speech", "review-audio-content": "recognized-speech", "listen-audio": "model-audio-listening",
       "measure-sync": "measured-sync", "song-map": "measured-song", "clip-quality": "measured-quality", "cut-contact-sheet": "contact-sheet", "review-export": "export-review" } as const;
     const expected = coverage[receipt.tool as keyof typeof coverage];
-    if (receipt.media && (!expected || receipt.media.coverage !== expected || receipt.status !== "complete") || expected && receipt.status === "complete" && !receipt.media) {
+    // A contact sheet asked for a step is a frame scan (#3356): the same tool, its own evidence.
+    const matches = receipt.media?.coverage === expected || receipt.tool === "cut-contact-sheet" && receipt.media?.coverage === "frame-scan";
+    if (receipt.media && (!expected || !matches || receipt.status !== "complete") || expected && receipt.status === "complete" && !receipt.media) {
       context.addIssue({ code: z.ZodIssueCode.custom, message: "Media receipt evidence must match the completed tool's coverage" });
     }
     if (receipt.media?.transcript && (receipt.tool === "review-audio-content") !== !!receipt.media.transcript.contentReview) {
@@ -2989,7 +2991,7 @@ export const WORLD_ACTION_DESCRIPTIONS = {
   "production-routing-traversal": "Record a walk through one choice of the branch map.",
   "production-branch-canon": "Propose Canon that holds only on one route through the branch map.",
   "production-interactive-export": "Export the interactive production as a playable file.",
-  "production-cut-export": "Export the cut of the production or one episode with a preset and subtitles.",
+  "production-cut-export": "Export the cut of the production or one episode with a preset and subtitles. For a copy to send, fitsInMb makes one that fits that many megabytes: 720p at most, refused when the film is too long to fit.",
   "production-comic-make": "Make a Panel by panel graphic novel's chapter, page or one panel again: the card prices it and the author approves. It draws the panels, redraws faults and places the words. It never accepts a panel at fault or a page.",
   "production-comic-mode": "Set how a graphic novel's pages are made: overlay is Panel by panel, baked is Whole page. Pages already made stay as they are.",
   "production-comic-export": "Export a graphic novel, or one chapter of it, as CBZ, PDF or EPUB. Only accepted pages can go.",
