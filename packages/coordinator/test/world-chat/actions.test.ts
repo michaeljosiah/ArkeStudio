@@ -218,10 +218,11 @@ describe("conversational props", () => {
 });
 
 /**
- * A look or a place picture from one kit's read (issue 3295). In the owner's world the reference
- * library had passed 1,300 rows twenty at a time; every look and location view needed a complete
- * read of all of it in one turn, and Arke could put up none of the five looks and nine place
- * pictures it had prepared for the film's next chapter. Here a third character holds the bulk.
+ * A look or a place picture from one kit's read (issue 3295, SPEC-041 R-117..R-119). In the owner's
+ * world the reference library had passed 1,300 rows twenty at a time; every look and location view
+ * needed a complete read of all of it in one turn, and Arke could put up none of the five looks and
+ * nine place pictures it had prepared for the film's next chapter. Here a third character holds
+ * the bulk.
  */
 describe("a look or a place picture from one kit's read (issue 3295)", () => {
   const look = (prompt: string, count = 1) => ({ kind: "reference-generation", modelId: "test-image",

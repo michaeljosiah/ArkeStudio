@@ -189,10 +189,10 @@ function fullEntry(entry: ActionGuideEntry): string {
 const PROP_REFERENCE_READS = "Read list_references with this propId and list_artifacts with this artifactId; follow every page and cite only their final complete receipts. These exact-target reads avoid loading unrelated inventory.";
 
 /**
- * The actions a read of one kit covers (issue 3295), told so where each is described, so the narrow
- * read is the one Arke reaches for first. Told only list_references, it began the whole library,
- * which had passed 1,300 rows, stopped at the first page rather than cite a partial read, and put
- * up none of the five looks and nine place pictures it had prepared.
+ * The actions a read of one kit covers (issue 3295, SPEC-041 R-121), told so where each is
+ * described, so the narrow read is the one Arke reaches for first. Told only list_references, it
+ * began the whole library, which had passed 1,300 rows, stopped at the first page rather than cite
+ * a partial read, and put up none of the five looks and nine place pictures it had prepared.
  */
 const KIT_REFERENCE_KINDS: ReadonlySet<ModelActionKind> = new Set<ModelActionKind>([
   "reference-generation", "reference-import", "reference-result-use", "reference-review",

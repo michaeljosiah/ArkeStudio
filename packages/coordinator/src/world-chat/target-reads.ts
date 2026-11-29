@@ -234,10 +234,10 @@ function stagedReferenceSheet(key: string): string | undefined {
 }
 
 /**
- * One sheet's share of the reference library (issue 3295): its kit, the takes made for it, the
- * reviews of those takes, its previews and the pictures staged for its surfaces. These are the
- * records the whole library's read and fence cover, kept to the one sheet, so a read of the kit
- * misses nothing about that kit the whole read would have shown.
+ * One sheet's share of the reference library (issue 3295, SPEC-041 R-117): its kit, the takes made
+ * for it, the reviews of those takes, its previews and the pictures staged for its surfaces. These
+ * are the records the whole library's read and fence cover, kept to the one sheet, so a read of the
+ * kit misses nothing about that kit the whole read would have shown.
  */
 function referenceKitRecords(bundle: WorldBundle, sheetId: string) {
   const takes = bundle.referenceTakes.filter((take) => take.reference?.sheetId === sheetId).sort((a, b) => a.id.localeCompare(b.id));
@@ -255,9 +255,9 @@ function referenceKitRecords(bundle: WorldBundle, sheetId: string) {
 }
 
 /**
- * The fence of one kit's read: a change to that kit stales it, and a change to any other kit, a
- * prop or a world picture does not. Shared with the check of a cited read, so "current" means
- * exactly what retrieval signed.
+ * The fence of one kit's read (SPEC-041 R-119): a change to that kit stales it, and a change to any
+ * other kit, a prop or a world picture does not. Shared with the check of a cited read, so "current"
+ * means exactly what retrieval signed.
  */
 export function referenceKitFence(bundle: WorldBundle, sheetId: string): string {
   const { kit, takes, reviews, candidates, staged } = referenceKitRecords(bundle, sheetId);
@@ -268,11 +268,11 @@ export function referenceKitFence(bundle: WorldBundle, sheetId: string): string 
 const viewImageOf = (file: string) => isWorldImagePath(file) ? { viewImage: { kind: "reference" as const, file } } : {};
 
 /**
- * Every picture a kit records, ready for view_image, each saying what it is (issue 3295). A kit
- * names its files inside its own folder, so a read that handed over the record alone left the path
- * to be worked out, and asked to set Ife's "Gold on gold" look beside her sheet, Arke could not open
- * the look. Given first, so a page shows them before the kit's long record; they are worked out from
- * the records the fence covers, so they need no fence of their own.
+ * Every picture a kit records, ready for view_image, each saying what it is (issue 3295, SPEC-041
+ * R-120). A kit names its files inside its own folder, so a read that handed over the record alone
+ * left the path to be worked out, and asked to set Ife's "Gold on gold" look beside her sheet, Arke
+ * could not open the look. Given first, so a page shows them before the kit's long record; they are
+ * worked out from the records the fence covers, so they need no fence of their own.
  */
 function kitPictureRows(kit: ReferenceKit): Row[] {
   const rows: Row[] = [];
@@ -1017,8 +1017,8 @@ export class WorldChatTargetReads {
       case "list_references": {
         assertArgs(args, ["propId", "sheetId"]);
         if (args["propId"] !== undefined && args["sheetId"] !== undefined) throw new TargetReadError("Give propId or sheetId, not both.");
-        // One character's or location's kit (issue 3295): the whole library had grown past 1,300
-        // rows, twenty at a time, and a look or a location view needs only its own kit.
+        // One character's or location's kit (issue 3295, SPEC-041 R-117): the whole library had
+        // grown past 1,300 rows, twenty at a time, and a look or a location view needs only its kit.
         if (args["sheetId"] !== undefined) {
           const sheetId = SlugSchema.safeParse(args["sheetId"]);
           if (!sheetId.success) throw new TargetReadError("sheetId must be a character's or location's sheet id");

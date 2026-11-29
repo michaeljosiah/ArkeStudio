@@ -178,7 +178,8 @@ describe("the action guide", () => {
   });
 
   // Told only "list_references", Arke began a library of 1,315 rows and put up none of its five
-  // looks and nine place pictures (issue 3295). The narrow read is named where each kit action is.
+  // looks and nine place pictures (issue 3295, SPEC-041 R-121). The narrow read is named where each
+  // kit action is.
   it("names one kit's read for every action on that kit alone, and for no other", () => {
     const kitKinds = ["reference-generation", "reference-import", "reference-result-use", "reference-review",
       "reference-change", "reference-tile-lock", "reference-compile", "reference-style"];

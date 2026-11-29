@@ -305,7 +305,8 @@ describe("bounded inventory reads", () => {
   });
 
   // The owner's library had passed 1,300 rows twenty at a time, and a look or a place picture needs
-  // one kit (issue 3295). The read is that kit's every record, its pictures ready for view_image.
+  // one kit (issue 3295, SPEC-041 R-117, R-119, R-120). The read is that kit's every record, its
+  // pictures ready for view_image.
   it("reads one sheet's kit alone, its pictures ready for view_image, and fences that kit alone", async () => {
     const h = await harness({ withIndex: false }), token = h.mint().token;
     const take = (sheetId: string, n: number): Take => ({ id: newId("tk") as Take["id"], coversShots: [], kind: "look", reference: { sheetId },

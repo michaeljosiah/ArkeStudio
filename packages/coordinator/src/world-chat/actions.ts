@@ -646,14 +646,14 @@ function actionRequirements(action: ModelWorldChatAction): readonly ArkeReadRequ
 }
 
 /**
- * The one kit an action reads and writes in the reference library, when there is one (issue 3295),
- * so a complete read of that kit alone stands for the whole library's. A look, a location view, a
- * main photo, a character sheet, tiles, an import, a result, a review or a style each lands in its
- * own sheet's kit and reads nothing of another's: generation lands in that kit's folders and draws on
- * its photo, views and staged pictures, and the authorities refuse a take or preview of another
- * sheet. A main photo drawn from another sheet's takes reads that kit too, so it keeps the whole
- * read, as do actions on world pictures, props and staged slots. The owner's library had passed
- * 1,300 rows twenty at a time, and no look or location view card could be put up at all.
+ * The one kit an action reads and writes in the reference library, when there is one (issue 3295,
+ * SPEC-041 R-118), so a complete read of that kit alone stands for the whole library's. A look, a
+ * location view, a main photo, a character sheet, tiles, an import, a result, a review or a style
+ * each lands in its own sheet's kit and reads nothing of another's: generation lands in that kit's
+ * folders and draws on its photo, views and staged pictures, and the authorities refuse a take or
+ * preview of another sheet. A main photo drawn from another sheet's takes reads that kit too, so it
+ * keeps the whole read, as do actions on world pictures, props and staged slots. The owner's library
+ * had passed 1,300 rows twenty at a time, and no look or location view card could be put up at all.
  */
 function referenceKitOf(store: WorldStore, action: ModelWorldChatAction): string | null {
   switch (action.kind) {
@@ -1063,7 +1063,7 @@ function worldActionObservations(
   const observed = new Set(observations.map((observation) => observation.requirement));
   // A narrow read is sufficient only for what it names, never a substitute for another action's
   // complete inventory: one prop and its image for a prop binding, one kit for an action on that
-  // kit alone (issue 3295). Whole-inventory receipts remain supported.
+  // kit alone (issue 3295, SPEC-041 R-118). Whole-inventory receipts remain supported.
   const kit = referenceKitOf(store, action);
   for (const observation of observations) {
     if (observation.requirement === "chapters" && observation.target.endsWith("::plan") &&

@@ -119,7 +119,8 @@ describe("conversation image inspection — SPEC-050 R-31..R-34", () => {
     assert.ok(artifact.imageContent); assert.equal(artifact.receipt.image!.sourceHash, digest(bytes));
   });
   // Asked to set Ife's "Gold on gold" look beside her sheet, Arke could not open the look: only the
-  // whole reference library gave its file, and that was 1,301 entries, too many for one turn (issue 3295).
+  // whole reference library gave its file, and that was 1,301 entries, too many for one turn
+  // (issue 3295, SPEC-041 R-120).
   it("opens every picture one kit's list_references read lists, by the viewImage it gives", async () => {
     const h = await harness(), bytes = encodePng(solidImage(3, 3, [200, 150, 40, 255]));
     const files = ["references/seeing-kit/photo.png", "references/seeing-kit/looks/gold.png", "references/seeing-kit/looks/gold-close.png",
