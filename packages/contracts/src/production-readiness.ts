@@ -77,8 +77,9 @@ export function productionExportFingerprint(world: ReadinessWorld, production: P
     chapters:production.chapters.filter(c=>!c.retired),scenes:production.scenes,
     selections:production.selections,performanceSelections:production.performanceReview.selections,spine:production.spine,cut:production.cut,routing:production.routing,
     // The look changes every frame of the export; named only when set, so a film without one keeps the fingerprint its exports carry.
+    // The letterbox the same (SPEC-038 R-73). A clip's reframe and mirror ride on its track's clips.
     timeline:timeline ? {frameRate:timeline.frameRate,tracks:timeline.tracks,mix:timeline.mix,migratedCut:timeline.migratedCut,
-      ...(timeline.pictureLook ? {pictureLook:timeline.pictureLook} : {})} : production.timeline};
+      ...(timeline.pictureLook ? {pictureLook:timeline.pictureLook} : {}), ...(timeline.letterbox ? {letterbox:timeline.letterbox} : {})} : production.timeline};
   const refs = JSON.stringify(content), takeIds = new Set(production.takes.filter(t=>refs.includes(t.id)).map(t=>t.id));
   for (const take of production.takes) if (takeIds.has(take.id) && take.segment) takeIds.add(take.segment.passTakeId);
   const takes = production.takes.filter(t=>takeIds.has(t.id));

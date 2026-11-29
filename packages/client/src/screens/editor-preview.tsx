@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   trimCeilingSec,
   cueAtSec,
+  PRESETS,
   type SubtitleStyle,
   type RenderPlan,
+  type TimelineLetterbox,
   type TimelinePictureLook,
 } from "@arke-studio/contracts";
 import { cx } from "../components/ui.js";
@@ -20,7 +22,7 @@ import {
 } from "../lib/store.js";
 import { type Transport } from "./editor-transport.js";
 import { EffectCutPreview } from "./editor-effect-preview.js";
-import { LookGrain, lookPictureClass } from "./editor-look.js";
+import { LetterboxBars, LookGrain, lookPictureClass } from "./editor-look.js";
 import type { EffectAnalysisContext } from "./editor-effect-analysis.js";
 import type { EffectAuthoringProps } from "../lib/editor-effect-authoring.js";
 
@@ -63,10 +65,11 @@ export function CutPreview(props: CutPreviewProps) {
     seek(0);
     setPlaying(true);
   }, [restartToken, seek, setPlaying]);
-  // The look goes to whichever of the two draws the film: it belongs to the plan, not to a renderer (SPEC-038 R-45..R-50).
+  // The look and the bars go to whichever of the two draws the film: they belong to the plan, not to a renderer (SPEC-038 R-45..R-50, R-73).
   return preview.plan?.effectRender
     ? <EffectCutPreview {...preview} plan={preview.plan} projection={preview.plan.effectRender} />
-    : <LegacyCutPreview {...preview} look={preview.plan?.pictureLook} />;
+    : <LegacyCutPreview {...preview} look={preview.plan?.pictureLook} letterbox={preview.plan?.letterbox}
+      frameHeight={PRESETS[preview.plan?.preset ?? "review-cut"].height} />;
 }
 
 function LegacyCutPreview({
@@ -79,6 +82,8 @@ function LegacyCutPreview({
   compact = false,
   hidePlay = false,
   look,
+  letterbox,
+  frameHeight = PRESETS["review-cut"].height,
 }: {
   slug: string | undefined;
   spans: PlaybackSpan[];
@@ -87,6 +92,9 @@ function LegacyCutPreview({
   hidePlay?: boolean;
   /** The film's look, approximated: a filter on the picture elements, grain over them and under the cue. */
   look?: TimelinePictureLook | undefined;
+  /** The film's bars, over the grain and under the cue, sized in rows of a frame `frameHeight` high (SPEC-038 R-73). */
+  letterbox?: TimelineLetterbox | undefined;
+  frameHeight?: number;
   /** The saved subtitle style, worn in full so the preview and the burn-in agree (SPEC-038 R-26). */
   cueStyle?: SubtitleStyle | null;
   /** The cue at a film second, read on the frame clock like the picture (round three). */
@@ -260,6 +268,7 @@ function LegacyCutPreview({
         */}
       <span ref={stillLayer} />
       <LookGrain look={look} />
+      <LetterboxBars letterbox={letterbox} frameHeight={frameHeight} />
       {showing === null && (
         <span className="fy-cutviewer__empty">
           {current ? current.label : "nothing here yet"}

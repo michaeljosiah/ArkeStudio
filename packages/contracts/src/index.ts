@@ -239,6 +239,8 @@ export * from "./editor-sound-gate.js";
 export * from "./editor-room.js";
 export * from "./editor-clip-speed.js";
 export * from "./editor-picture-look.js";
+export * from "./editor-picture-reframe.js";
+export * from "./editor-letterbox.js";
 export * from "./editor-text-typefaces.js";
 export * from "./world-cleanup.js";
 export * from "./editor-text.js";

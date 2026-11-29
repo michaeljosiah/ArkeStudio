@@ -5,6 +5,8 @@ import { ConversationActionIdSchema, ConversationIdSchema, SceneIdSchema, ShotId
 import { EDITOR_REQUEST_BOUNDS, EditorRequestIdSchema } from "./editor-request-vocabulary.js";
 import { PICTURE_MOTION_KINDS } from "./editor-picture-motion.js";
 import { CLIP_SPEED_MAX, CLIP_SPEED_MIN } from "./editor-clip-speed.js";
+import { PICTURE_REFRAME_MAX, pictureReframeAnchor } from "./editor-picture-reframe.js";
+import { LETTERBOX_MAX, LETTERBOX_MIN, letterboxPercent, type TimelineLetterbox } from "./editor-letterbox.js";
 import { EFFECT_PROPOSAL_BOUNDS, EffectProposalFamilySchema, EffectArrangementScopeSchema, EffectVersionRefSchema } from "./editor-effect-proposal.js";
 import { describeEditorTextChange, editorTextChanges, TEXT_REQUEST_GUIDE, type EditorTextChange } from "./editor-text-card.js";
 export { EDITOR_REQUEST_BOUNDS, EditorRequestIdSchema, type EditorRequestId } from "./editor-request-vocabulary.js";
@@ -87,6 +89,10 @@ const GENERIC_EDITOR_COMMANDS = [
   // A video's speed and direction are the same kind of change (SPEC-037 R-38): one clip's own
   // playback, no protection, and Undo takes them back.
   "set-clip-speed", "set-clip-reverse",
+  // So are a picture's reframe and mirror (SPEC-038 R-71): one clip's own picture, nothing
+  // protected, Undo takes them back. The letterbox is the film's, as the mix is, and set the
+  // same way; the look stays the person's choice.
+  "set-clip-reframe", "set-clip-mirror", "set-letterbox",
   // A title's words and look sit beside them (SPEC-065 R-35): one text clip's own picture, no
   // protection of their own, and Undo takes them back. Staging asks the painter as Accept does.
   "text-set",
@@ -102,7 +108,7 @@ const EditorRequestCommandSchema = z.discriminatedUnion("kind", TimelineCommandS
 export const TIMELINE_EDITOR_COMMAND_GUIDE = EditorRequestCommandSchema.options.map(option => {
   const kind = option.shape.kind.value;
   return `${kind} (${Object.keys(option.shape).filter(field => field !== "kind").join(", ")})`;
-}).join(" | ") + ` | picture-motion's motion is {kind: ${PICTURE_MOTION_KINDS.join(" | ")}, amount: 0.01 to 0.5, where 0.08 ends a push 8% closer} or null to remove; only a still image moves | picture-fade's inFrames and outFrames fade from and to black at an edge with no crossfade; 0 removes | sound-fade's inFrames and outFrames fade a clip on an audio track up from silence and back down, in frames from its own edges; 0 removes; power true draws both fades as even-power curves, the shape for two sounds that cross under one another, and false draws them straight again; a video's own sound has none until its audio is detached | set-track's levelDb is added to the gain of every clip on an audio track, -60 to 12, so a room laid from many pieces comes down with one number; its ducks false holds that track's level under speech, where Music and Ambience are otherwise lowered, which is for a room's tone and the music a place plays, and true lowers it again | sound-gate's on true keeps a take's or a file's sound where it stands over its own floor, its voice and its clear hits, and plays the rest 15 dB down, so one laid room can run under takes that each made a room of their own; leave gate out, it is measured from the clip's sound when the request is made; on false removes it; a video's own sound has none until its audio is detached | match-loudness's lufs, -50 to -5, sets a clip's gain so the stretch it plays measures that loudness in the film's mix, its track's level counted: about -20 for a spoken line, 8 to 10 under that for music a place plays, lower for a room's tone; it is measured when the request is made, the card shows the gain, and a sound too quiet to measure or a gain past -60 to +12 is refused with the figure | lay-room lays one room under a scene from pieces of several beds, so nothing in it comes round again: sources name the beds, sound artifacts of this world, each with a label and, where only part of a file is the room, inSec and outSec; trackIds is two tracks for one layer or four for a second layer 4 dB under the first, new ids make Ambience tracks that hold under speech and existing audio tracks are used as they are, so later rooms go on the same tracks; pieces are 4.5 to 8.5 s, never one twice while another is unused, and each crosses into the next over 1.2 s at even power; lufs, -50 to -5, is the room as a whole, about -33 under dialogue; clipId names the pieces clipId-1, clipId-2 and on; leave measuredLufs and seed out, the beds are measured when the request is made; give it about as many seconds of bed as the room is long for each layer, and set sound-fade on its first or last piece for a hard edge | set-clip-speed's speed is ${CLIP_SPEED_MIN} to ${CLIP_SPEED_MAX} in hundredths, where 0.5 is half speed and 1 is the clip's own; the clip keeps the same stretch of source and its start, so it gets longer or shorter, and stops at the next clip; only a video on a Picture track | set-clip-reverse's reverse true plays the same frames last first, so the clip ends on the frame it began on | a clip at another speed or backwards plays no sound of its own; its sourceInFrames and durationFrames count frames at its speed | ${TEXT_REQUEST_GUIDE} | detach-audio is excluded from editorRequests; the direct editor resolves live selected media before detaching | procedural effects and protection require their dedicated reviewed-version flow; generic editorRequests cannot change effect tracks`;
+}).join(" | ") + ` | picture-motion's motion is {kind: ${PICTURE_MOTION_KINDS.join(" | ")}, amount: 0.01 to 0.5, where 0.08 ends a push 8% closer} or null to remove; only a still image moves | picture-fade's inFrames and outFrames fade from and to black at an edge with no crossfade; 0 removes | sound-fade's inFrames and outFrames fade a clip on an audio track up from silence and back down, in frames from its own edges; 0 removes; power true draws both fades as even-power curves, the shape for two sounds that cross under one another, and false draws them straight again; a video's own sound has none until its audio is detached | set-track's levelDb is added to the gain of every clip on an audio track, -60 to 12, so a room laid from many pieces comes down with one number; its ducks false holds that track's level under speech, where Music and Ambience are otherwise lowered, which is for a room's tone and the music a place plays, and true lowers it again | sound-gate's on true keeps a take's or a file's sound where it stands over its own floor, its voice and its clear hits, and plays the rest 15 dB down, so one laid room can run under takes that each made a room of their own; leave gate out, it is measured from the clip's sound when the request is made; on false removes it; a video's own sound has none until its audio is detached | match-loudness's lufs, -50 to -5, sets a clip's gain so the stretch it plays measures that loudness in the film's mix, its track's level counted: about -20 for a spoken line, 8 to 10 under that for music a place plays, lower for a room's tone; it is measured when the request is made, the card shows the gain, and a sound too quiet to measure or a gain past -60 to +12 is refused with the figure | lay-room lays one room under a scene from pieces of several beds, so nothing in it comes round again: sources name the beds, sound artifacts of this world, each with a label and, where only part of a file is the room, inSec and outSec; trackIds is two tracks for one layer or four for a second layer 4 dB under the first, new ids make Ambience tracks that hold under speech and existing audio tracks are used as they are, so later rooms go on the same tracks; pieces are 4.5 to 8.5 s, never one twice while another is unused, and each crosses into the next over 1.2 s at even power; lufs, -50 to -5, is the room as a whole, about -33 under dialogue; clipId names the pieces clipId-1, clipId-2 and on; leave measuredLufs and seed out, the beds are measured when the request is made; give it about as many seconds of bed as the room is long for each layer, and set sound-fade on its first or last piece for a hard edge | set-clip-speed's speed is ${CLIP_SPEED_MIN} to ${CLIP_SPEED_MAX} in hundredths, where 0.5 is half speed and 1 is the clip's own; the clip keeps the same stretch of source and its start, so it gets longer or shorter, and stops at the next clip; only a video on a Picture track | set-clip-reverse's reverse true plays the same frames last first, so the clip ends on the frame it began on | a clip at another speed or backwards plays no sound of its own; its sourceInFrames and durationFrames count frames at its speed | set-clip-reframe's reframe is {zoom: 1 to ${PICTURE_REFRAME_MAX} in hundredths, how many times closer the picture is held, x: 0 to 1, y: 0 to 1}, the window kept x and y of the way across the picture as it was shot: x 0 keeps the left edge and 1 the right, y 0 the top and 1 the bottom, 0.5 centres; {zoom: 1.33, x: 1, y: 0} enlarges a third from the top right; null or zoom 1 shows the whole picture again; it frames out a fault at an edge or tightens a shot to match its neighbours, on any picture clip but text | set-clip-mirror's mirror true turns the picture over left to right, after its reframe, to keep screen direction or an eyeline; never on a shot with writing in it; false turns it back | set-letterbox's letterbox is {height: ${LETTERBOX_MIN} to ${LETTERBOX_MAX}}, each black bar's share of the frame's height, drawn at the top and bottom of every picture of the whole film, over any reframe and under the subtitles: 0.0556 is 40 lines of 720 and 60 of 1080; null takes the bars away | ${TEXT_REQUEST_GUIDE} | detach-audio is excluded from editorRequests; the direct editor resolves live selected media before detaching | procedural effects and protection require their dedicated reviewed-version flow; generic editorRequests cannot change effect tracks`;
 /** The shared result shape stays compact; the turn's action guide supplies command fields. */
 export const TIMELINE_EDITOR_COMMAND_NAMES = EditorRequestCommandSchema.options.map(option => option.shape.kind.value).join(" | ");
 
@@ -114,6 +120,8 @@ export const ModelEditorRequestSchema = z
   })
   .strict();
 export type ModelEditorRequest = z.infer<typeof ModelEditorRequestSchema>;
+/** What a request's parse accepts before its defaults: the input half of a schema typed by name. */
+export type ModelEditorRequestInput = z.input<typeof ModelEditorRequestSchema>;
 
 /** Checked again at acceptance: a persisted generic card cannot inherit later effect authority. */
 export function genericEditorRequestRefusal(base: ProductionTimeline, commands: readonly TimelineCommand[]): string | null {
@@ -232,6 +240,8 @@ export interface EditorRequestDigest {
   tracks: string[];
   cues: number;
   mix: boolean;
+  /** Whether it sets, changes or clears the film's letterbox (SPEC-038 R-74). */
+  letterbox: boolean;
   /** The frames the request touches, over every clip before and after. */
   range: { startFrame: number; endFrame: number } | null;
   storyOrderChanges: boolean;
@@ -316,6 +326,7 @@ export function previewEditorRequest(
     tracks: [],
     cues: 0,
     mix: false,
+    letterbox: false,
     range: null,
     storyOrderChanges: pictureShotOrder(base) !== pictureShotOrder(next),
     effects: [],
@@ -338,7 +349,7 @@ export function previewEditorRequest(
       const clip = after ?? before!;
       const state = (value: TimelineClip | null) => value === null
         ? "not present"
-        : `${change.trackId}, frames ${value.startFrame}-${value.startFrame + value.durationFrames}, source ${value.sourceInFrames}-${value.sourceInFrames + value.durationFrames}${value.gainDb === undefined ? "" : `, ${value.gainDb} dB`}${value.audio === undefined ? "" : `, audio ${value.audio}`}${value.motion === undefined ? "" : `, ${value.motion.kind} ${value.motion.amount}`}${value.fade === undefined ? "" : `, fade in ${value.fade.inFrames ?? 0} out ${value.fade.outFrames ?? 0}`}${value.soundFade === undefined ? "" : `, sound fade in ${value.soundFade.inFrames ?? 0} out ${value.soundFade.outFrames ?? 0}${value.soundFade.power ? " even-power" : ""}`}${value.soundGate === undefined ? "" : `, gate keeps ${value.soundGate.open.length} stretch${value.soundGate.open.length === 1 ? "" : "es"}`}${value.speed === undefined ? "" : `, speed ${value.speed}x`}${value.reverse ? ", backwards" : ""}`;
+        : `${change.trackId}, frames ${value.startFrame}-${value.startFrame + value.durationFrames}, source ${value.sourceInFrames}-${value.sourceInFrames + value.durationFrames}${value.gainDb === undefined ? "" : `, ${value.gainDb} dB`}${value.audio === undefined ? "" : `, audio ${value.audio}`}${value.motion === undefined ? "" : `, ${value.motion.kind} ${value.motion.amount}`}${value.fade === undefined ? "" : `, fade in ${value.fade.inFrames ?? 0} out ${value.fade.outFrames ?? 0}`}${value.soundFade === undefined ? "" : `, sound fade in ${value.soundFade.inFrames ?? 0} out ${value.soundFade.outFrames ?? 0}${value.soundFade.power ? " even-power" : ""}`}${value.soundGate === undefined ? "" : `, gate keeps ${value.soundGate.open.length} stretch${value.soundGate.open.length === 1 ? "" : "es"}`}${value.speed === undefined ? "" : `, speed ${value.speed}x`}${value.reverse ? ", backwards" : ""}${value.reframe === undefined ? "" : `, reframed ${value.reframe.zoom}x from ${pictureReframeAnchor(value.reframe)}`}${value.mirror ? ", mirrored" : ""}`;
       digest.effects.push({
         label: `${before === null ? "Add" : after === null ? "Remove" : "Change"} ${clipLabel(clip)} (${clip.id})`,
         detail: `${state(before)} -> ${state(after)}`,
@@ -370,6 +381,12 @@ export function previewEditorRequest(
     digest.mix = entry.mix !== undefined;
     if (entry.mix !== undefined) {
       digest.effects.push({ label: "Change the production mix", detail: `${JSON.stringify(entry.mix.before)} -> ${JSON.stringify(entry.mix.after)}` });
+    }
+    // Every frame of the film changes with it, so the card says it in figures, as it says a track's level.
+    digest.letterbox = entry.letterbox !== undefined;
+    if (entry.letterbox !== undefined) {
+      const bars = (value: TimelineLetterbox | null) => value === null ? "none" : `${letterboxPercent(value)}% bars`;
+      digest.effects.push({ label: entry.letterbox.after === null ? "Clear the letterbox" : "Set the letterbox", detail: `${bars(entry.letterbox.before)} -> ${bars(entry.letterbox.after)}` });
     }
     if (entry.library !== undefined) {
       const key = (item: (typeof entry.library.before)[number]) => item.kind === "shot" ? `shot ${item.shotId}` : `artifact ${item.artifactId}`;
@@ -409,6 +426,7 @@ export function describeEditorRequestDigest(digest: EditorRequestDigest, frameRa
   list("Tracks", digest.tracks);
   if (digest.cues > 0) lines.push(`Subtitles ${digest.cues}`);
   if (digest.mix) lines.push("Changes the mix");
+  if (digest.letterbox) lines.push("Changes the letterbox");
   lines.push(...digest.text.map(describeEditorTextChange));
   if (digest.range !== null) lines.push(`Range ${seconds(digest.range.startFrame, frameRate)} – ${seconds(digest.range.endFrame, frameRate)}`);
   lines.push(digest.storyOrderChanges ? "Story order changes" : "Story order unchanged");

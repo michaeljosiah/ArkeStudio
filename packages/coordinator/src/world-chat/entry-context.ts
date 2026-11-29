@@ -3,9 +3,11 @@ import {
   COMIC_ADAPTATION_CRAFT,
   CRAFT_SKILLS_LINE,
   FILM_DIRECTION_CRAFT,
+  letterboxPercent,
   lookBrief,
   orderedShots,
   orderedTrackClips,
+  pictureReframeAnchor,
   productionAspect,
   productionShape,
   seedFirstPictureTimeline,
@@ -275,9 +277,11 @@ function describeTimeline(production: ProductionBundle | undefined): string | nu
     .slice(0, 12)
     .map((track) => {
       const clips = orderedTrackClips(track);
+      // A reframe and a mirror change what the clip shows, so the summary says them where Arke reads the clip (SPEC-038 R-71).
+      const framing = (clip: TimelineClip) => `${clip.reframe ? ` reframed ${clip.reframe.zoom}x from ${pictureReframeAnchor(clip.reframe)}` : ""}${clip.mirror ? " mirrored" : ""}`;
       const items = clips
         .slice(0, 40)
-        .map((clip) => `${clip.id} ${clipLabel(clip)} ${clip.startFrame}–${clip.startFrame + clip.durationFrames}f`)
+        .map((clip) => `${clip.id} ${clipLabel(clip)} ${clip.startFrame}–${clip.startFrame + clip.durationFrames}f${framing(clip)}`)
         .join(", ");
       // A track's level and its hold under speech change every clip on it, so the summary says them with Mute (SPEC-038 R-52, R-53).
       const sound = `${track.levelDb ? `, ${track.levelDb > 0 ? "+" : ""}${track.levelDb} dB` : ""}${track.ducks === false ? ", holds under speech" : ""}`;
@@ -297,7 +301,7 @@ function describeTimeline(production: ProductionBundle | undefined): string | nu
         ? "has not been saved yet and starts empty: nothing is placed until a scene is assembled or a person places shots. A first request may add shots with place commands on tr_picture (source kind shot), in story order or any other; it does not find clips already there"
         : "has not been saved yet; a first request materialises the story order below"
       : `is revision ${revision}`
-  }, ${base.frameRate} fps, frames counted from zero. Tracks — ${tracks.join("; ")}. An editor request names these clip ids exactly; the person accepts or rejects it on its card.${waiting}`;
+  }, ${base.frameRate} fps, frames counted from zero.${base.letterbox ? ` It plays in a letterbox, bars ${letterboxPercent(base.letterbox)}% of the frame's height.` : ""} Tracks — ${tracks.join("; ")}. An editor request names these clip ids exactly; the person accepts or rejects it on its card.${waiting}`;
 }
 
 /**

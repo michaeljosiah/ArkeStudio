@@ -369,7 +369,9 @@ function pictureLayer(clip: TimelineClip, track: TimelineTrack, path: string, st
     ...(size?.width && size.height ? { sourceSize: { width: size.width, height: size.height } } : {}),
     fit: "contain", matte: "source-alpha", ...(clip.visual ? { blendMode: clip.visual.blendMode, opacity: clip.visual.opacity } : {}),
     ...(still && clip.motion ? { motion: clip.motion } : {}),
-    ...(!still && clip.speed !== undefined && clip.speed !== 1 ? { speed: clip.speed } : {}), ...(!still && clip.reverse ? { reverse: true as const } : {}) };
+    ...(!still && clip.speed !== undefined && clip.speed !== 1 ? { speed: clip.speed } : {}), ...(!still && clip.reverse ? { reverse: true as const } : {}),
+    // A still and a video alike (SPEC-038 R-69); a text clip never holds either, and a slate is not drawn from here.
+    ...(clip.reframe ? { reframe: clip.reframe } : {}), ...(clip.mirror ? { mirror: true as const } : {}) };
 }
 
 /**
@@ -391,12 +393,13 @@ function textPicture(clip: TimelineClip, track: TimelineTrack, frame: TextFrame)
 }
 
 /** A timeline the software compositor must draw: an effect, a crossfade, an appearance, a move, a fade,
- *  text, or a video at another speed or backwards. The Viewer's preset and the export's projection ask this
- *  one question, so the two cannot drift: a text clip is a picture only the compositor places (SPEC-065
- *  R-18), and a re-timed clip's frames are chosen by the one rule the compositor reads (SPEC-037 R-40). */
+ *  text, a video at another speed or backwards, or a picture reframed or mirrored. The Viewer's preset and
+ *  the export's projection ask this one question, so the two cannot drift: a text clip is a picture only the
+ *  compositor places (SPEC-065 R-18), a re-timed clip's frames are chosen by the one rule the compositor
+ *  reads (SPEC-037 R-40), and so is the part of a reframed picture that is shown (SPEC-038 R-69). */
 export function timelineUsesCompositor(timeline: Pick<ProductionTimeline, "tracks" | "transitions">): boolean {
   return Boolean(timeline.transitions?.length) || timeline.tracks.some(track => Boolean(track.effects?.length)
-    || track.clips.some(clip => Boolean(clip.visual || clip.motion || clip.fade) || clip.source.kind === "text" || clipRetimed(clip)));
+    || track.clips.some(clip => Boolean(clip.visual || clip.motion || clip.fade || clip.reframe || clip.mirror) || clip.source.kind === "text" || clipRetimed(clip)));
 }
 
 /** The effect clock and bindings remain authored; a delivery window never restarts their phase. */
@@ -846,6 +849,8 @@ export function buildRenderPlan(input: RenderPlanInput): RenderPlanResult {
     // The look is laid over whatever picture the plan makes (SPEC-038 R-45..R-50), so it changes neither
     // the items nor which of the two renderers draws them: a film with none plans as it always did.
     ...(record.pictureLook !== undefined ? { pictureLook: record.pictureLook } : {}),
+    // So are the letterbox's bars (R-73), over the look: a film without them plans as it did.
+    ...(record.letterbox !== undefined ? { letterbox: record.letterbox } : {}),
   };
   return { ok: true, plan };
 }
