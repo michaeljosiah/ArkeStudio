@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
 import { AgentListenerDiscoverySchema, AgentPairReplySchema } from "@arke-studio/contracts";
+import { AGENT_READ_TOOLS, AgentThreadReads } from "@arke-studio/coordinator";
 import { DesktopAgentAccess } from "../src/agent-access.js";
 
 async function host() {
@@ -103,6 +104,59 @@ it("copies the connect line itself, and only a known one", async () => {
     assert.deepEqual(written, ["arke connect codex"]);
     await assert.rejects(access.command({ kind: "copy", connect: "rm -rf" }), "the renderer never chooses the text");
     assert.deepEqual(written, ["arke connect codex"]);
+  } finally { await access.stop(); await rm(root, { recursive: true, force: true }); }
+});
+
+/**
+ * `/v1/mcp` (SPEC-067): World Chat's reads behind the listener's checks, as MCP sessions. These
+ * reads have no world open, which is the path that needs nothing but the session itself; the
+ * reads themselves are the coordinator's test (agent-reads.test.ts).
+ */
+it("serves MCP sessions on /v1/mcp to a paired client, and ends them on revoke", async () => {
+  const root = await mkdtemp(join(tmpdir(), "arke-agents-"));
+  const discoveryPath = join(root, "agent-listener.json");
+  const reads = new AgentThreadReads({ activeStore: () => null, reads: () => { throw new Error("no world"); }, worlds: () => [] });
+  const released: string[] = [];
+  const releaseClient = reads.releaseClient.bind(reads), releaseAll = reads.releaseAll.bind(reads);
+  reads.releaseClient = id => { released.push(id); releaseClient(id); };
+  reads.releaseAll = () => { released.push("all"); releaseAll(); };
+  const access = new DesktopAgentAccess({ root, discoveryPath, studioVersion: "9.9.9", reads: () => reads });
+  try {
+    await access.initialize();
+    const { port } = await discovered(discoveryPath);
+    const asked = AgentPairReplySchema.parse(await (await post(port, "/v1/pair", { name: "Claude Code", kind: "claude-code", user: "" })).json());
+    const id = (await access.command({ kind: "status" })).status.pending[0]!.id;
+    assert.equal((await post(port, "/v1/mcp", { jsonrpc: "2.0", id: 1, method: "initialize" }, asked.proof)).status, 401, "a request is not a pairing");
+    await access.command({ kind: "approve", id });
+
+    const mcp = (body: unknown, session?: string, method = "POST") => fetch(`http://127.0.0.1:${port}/v1/mcp`, { method,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${asked.proof}`, ...(session ? { "Mcp-Session-Id": session } : {}) },
+      ...(method === "POST" ? { body: JSON.stringify(body) } : {}) });
+    const init = await mcp({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
+    assert.equal(init.status, 200);
+    const session = init.headers.get("mcp-session-id")!;
+    assert.match(session, /^[0-9a-f]{32}$/);
+    assert.equal(((await init.json()) as { result: { serverInfo: { name: string } } }).result.serverInfo.name, "arke-world");
+    assert.equal((await mcp({ jsonrpc: "2.0", id: 2, method: "tools/list" })).status, 400, "only initialize comes without a session");
+    const listed = (await (await mcp({ jsonrpc: "2.0", id: 2, method: "tools/list" }, session)).json()) as { result: { tools: Array<{ name: string }> } };
+    assert.deepEqual(listed.result.tools.map(tool => tool.name), AGENT_READ_TOOLS.map(tool => tool.name));
+    const worlds = (await (await mcp({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "list_worlds", arguments: {} } }, session)).json()) as { result: { content: Array<{ text: string }> } };
+    assert.deepEqual(JSON.parse(worlds.result.content[0]!.text), { worlds: [] });
+    assert.equal((await mcp(undefined, session, "GET")).status, 405, "no stream is offered");
+    const notJson = await fetch(`http://127.0.0.1:${port}/v1/mcp`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${asked.proof}` }, body: "[1," });
+    assert.equal(notJson.status, 400);
+
+    const second = (await mcp({ jsonrpc: "2.0", id: 1, method: "initialize" })).headers.get("mcp-session-id")!;
+    assert.equal((await mcp(undefined, second, "DELETE")).status, 204);
+    assert.equal((await mcp({ jsonrpc: "2.0", id: 4, method: "tools/list" }, second)).status, 404, "a closed session asks for initialize");
+
+    await access.command({ kind: "revoke", id });
+    assert.deepEqual(released, [id]);
+    // Revoking drops the client's open connections (R-6), so a pooled one may be reset rather than refused.
+    const after = await mcp({ jsonrpc: "2.0", id: 5, method: "tools/list" }, session).then(res => res.status, () => "reset");
+    assert.ok(after === 401 || after === "reset", String(after));
+    await access.stop();
+    assert.deepEqual(released, [id, "all"], "stopping the listener ends every session");
   } finally { await access.stop(); await rm(root, { recursive: true, force: true }); }
 });
 

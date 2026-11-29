@@ -1,0 +1,191 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { it } from "node:test";
+import { newId, AGENT_THREAD_SCHEMA_VERSION, type AgentClientInfo, type ConversationId, type RunId } from "@arke-studio/contracts";
+import { AgentThreadReads, AGENT_READ_TOOLS, type AgentRpcAnswer } from "../../src/application/agent-reads.js";
+import { conversationReads, conversationRunDependencies, type ConversationRunDependencies } from "../../src/application/conversation-runs.js";
+import { ConversationActionLifecycle } from "../../src/arke-actions/lifecycle.js";
+import { discoverConversations } from "../../src/world-chat/discover.js";
+import { WorldChatService } from "../../src/world-chat/service.js";
+import { TARGET_READ_TOOL_NAMES } from "../../src/world-chat/target-tool-catalog.js";
+import { WorldStore } from "../../src/world/store.js";
+import { makeTempWorld } from "../world/helpers.js";
+import { closeOnCleanup, tempDir } from "../tmp.js";
+
+const client = (name = "Claude Code"): AgentClientInfo => ({ id: randomUUID(), name, kind: "claude-code", user: "",
+  createdAt: Date.now(), expiresAt: null, lastUsedAt: null });
+
+async function openWorld(worldId?: string) {
+  const dir = await makeTempWorld();
+  if (worldId) {
+    const meta = JSON.parse(await readFile(join(dir, "world.json"), "utf8")) as Record<string, unknown>;
+    await writeFile(join(dir, "world.json"), JSON.stringify({ ...meta, worldId }, null, 2));
+  }
+  const store = await WorldStore.open(dir);
+  closeOnCleanup(() => store.close());
+  return store;
+}
+
+async function fixture() {
+  const store = await openWorld();
+  const scratchRoot = await tempDir("arke-agent-reads-");
+  let active: WorldStore | null = store;
+  const created: WorldStore[] = [], recorded: ConversationId[] = [];
+  const runDeps = (world: WorldStore): ConversationRunDependencies => ({
+    adapter: null, sessionInput: input => input ?? {}, scratchRoot,
+    summaryDir: join(scratchRoot, "summary"), activeStore: () => active,
+    query: { start: async () => "http://127.0.0.1:1/mcp", attachLease: () => {}, detachLease: () => {}, leasedUrl: () => null },
+    actions: new ConversationActionLifecycle({ worldId: world.worldId, worldPath: world.dir }),
+    jobs: () => [], exports: async () => [], actionExports: () => [],
+    researchAllowed: () => false, resolveLanguageModel: async () => ({}),
+    onTurnFailed: () => {}, onProgress: () => {},
+  });
+  const reads = new AgentThreadReads({
+    activeStore: () => active,
+    reads: (world, isRunActive) => conversationReads(world, runDeps(world), { isRunActive }),
+    worlds: () => [],
+    threadCreated: async world => { created.push(world); },
+    receiptRecorded: async (_world, id) => { recorded.push(id); },
+  });
+  return { store, reads, runDeps, created, recorded, select: (world: WorldStore | null) => { active = world; } };
+}
+
+type Reads = AgentThreadReads;
+async function initialize(reads: Reads, who: AgentClientInfo): Promise<string> {
+  const answer = await reads.rpc(who, undefined, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
+  assert.equal(answer.status, 200);
+  assert.ok(answer.sessionId);
+  return answer.sessionId;
+}
+const call = (reads: Reads, who: AgentClientInfo, session: string, name: string, args: Record<string, unknown> = {}) =>
+  reads.rpc(who, session, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } });
+const result = (answer: AgentRpcAnswer) => (answer.body as { result: { content: Array<{ text: string }>; isError?: boolean } }).result;
+const agentThreads = async (store: WorldStore, who: AgentClientInfo) =>
+  (await discoverConversations(store.dir)).summaries.filter(row => row.agent?.clientId === who.id);
+
+it("offers exactly the agent allow-list, and refuses anything off it", async () => {
+  const h = await fixture();
+  const who = client();
+  const session = await initialize(h.reads, who);
+  const listed = await h.reads.rpc(who, session, { jsonrpc: "2.0", id: 3, method: "tools/list" });
+  const names = (listed.body as { result: { tools: Array<{ name: string }> } }).result.tools.map(tool => tool.name).sort();
+  assert.deepEqual(names, [
+    "search_canon", "get_entry", "get_sheet", "list_entities", "related", "get_production", "search_sheets",
+    "describe_action", "read_skill", "inspect_media", "analyze_audio_signal", "measure_sync", "song_map", "clip_quality",
+    "list_worlds", ...TARGET_READ_TOOL_NAMES,
+  ].sort());
+  assert.deepEqual(names, AGENT_READ_TOOLS.map(tool => tool.name).sort());
+  for (const name of ["view_image", "sample_video", "transcribe_audio", "listen_audio", "review_export", "cut_contact_sheet",
+    "review_audio_content", "get_attachment_text", "fetch_url", "no_such_tool"]) {
+    const refused = await call(h.reads, who, session, name, { kind: "attachment", id: "x" });
+    assert.equal((refused.body as { error?: { code: number } }).error?.code, -32602, name);
+  }
+  assert.deepEqual(await agentThreads(h.store, who), [], "a refused call makes no thread");
+});
+
+it("two racing first reads make one thread, titled with the client and raised past its boundary", async () => {
+  const h = await fixture();
+  const who = client("Claude Code on maren");
+  const [a, b] = [await initialize(h.reads, who), await initialize(h.reads, who)];
+  const answers = await Promise.all([call(h.reads, who, a, "list_entities", { kind: "character" }), call(h.reads, who, b, "list_entities", { kind: "canon" })]);
+  for (const answer of answers) assert.equal(result(answer).isError, undefined, result(answer).content[0]?.text);
+  const threads = await agentThreads(h.store, who);
+  assert.equal(threads.length, 1);
+  assert.equal(threads[0]!.title, "Claude Code on maren");
+  assert.deepEqual(threads[0]!.agent, { clientId: who.id, name: "Claude Code on maren", kind: "claude-code" });
+  assert.deepEqual(threads[0]!.entryContext, { kind: "world" });
+  assert.ok(h.store.schemaVersion >= AGENT_THREAD_SCHEMA_VERSION);
+  assert.equal(h.created.length, 1, "the new row is announced once");
+  // A later session of the same client keeps writing there.
+  const c = await initialize(h.reads, who);
+  await call(h.reads, who, c, "get_entry", { id: "CANON-001" });
+  assert.equal((await agentThreads(h.store, who)).length, 1);
+});
+
+it("records every read with the client's pairing id and name, and the citation the result carries", async () => {
+  const h = await fixture();
+  const who = client("Codex");
+  const session = await initialize(h.reads, who);
+  const answer = result(await call(h.reads, who, session, "list_entities", { kind: "character" }));
+  const cited = JSON.parse(answer.content[1]!.text) as { checkReceiptId: string };
+  const [thread] = await agentThreads(h.store, who);
+  const loaded = await new WorldChatService(h.store.dir).load(thread!.id);
+  assert.equal(loaded?.problems.length, 0);
+  assert.equal(loaded?.agentReceipts?.length, 1);
+  const kept = loaded!.agentReceipts![0]!;
+  assert.deepEqual(kept.client, { id: who.id, name: "Codex" });
+  assert.equal(kept.receipt.id, cited.checkReceiptId);
+  assert.equal(kept.receipt.runId, kept.runId);
+  assert.deepEqual(h.reads.receiptsFor(kept.runId).map(receipt => receipt.id), [cited.checkReceiptId]);
+  assert.deepEqual(h.recorded, [thread!.id]);
+});
+
+it("never puts an agent's receipts where a World Chat run can cite them", async () => {
+  const h = await fixture();
+  const who = client();
+  const session = await initialize(h.reads, who);
+  await call(h.reads, who, session, "list_entities", { kind: "character" });
+  const [thread] = await agentThreads(h.store, who);
+  const kept = (await new WorldChatService(h.store.dir).load(thread!.id))!.agentReceipts![0]!;
+  // A runner on the same world, and a turn on the agent's own thread under the agent's run id.
+  const runner = conversationRunDependencies(h.store, h.runDeps(h.store));
+  assert.deepEqual(runner.receiptsFor(kept.runId), []);
+  const prepared = await runner.prepare({ conversationId: thread!.id, runId: newId("run") as RunId, attachmentIds: [] });
+  assert.notEqual(prepared.leaseToken.length, 0);
+  assert.deepEqual(runner.receiptsFor(kept.runId), [], "the runner's map never learns the agent's run");
+  await runner.release({ conversationId: thread!.id, runId: kept.runId });
+  // Releasing that id in the runner leaves the agent's session reading: they are different registries.
+  assert.equal(result(await call(h.reads, who, session, "get_entry", { id: "CANON-001" })).isError, undefined);
+});
+
+it("refuses an old session when its world closes, and the next session reads the world now open", async () => {
+  const h = await fixture();
+  const who = client();
+  const old = await initialize(h.reads, who);
+  assert.equal(result(await call(h.reads, who, old, "list_entities", { kind: "character" })).isError, undefined);
+  const next = await openWorld("01J8F3K2QW9VZX4N7M0RTYB6HD");
+  h.select(next);
+  // Not yet closed: the lease is for the other world, so the read is refused, not answered from this one.
+  const refused = result(await call(h.reads, who, old, "list_entities", { kind: "character" }));
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0]!.text, /no longer the open world/);
+  assert.equal((await call(h.reads, who, old, "list_entities", { kind: "character" })).status, 404, "an ended session asks for initialize");
+  const fresh = await initialize(h.reads, who);
+  assert.equal(result(await call(h.reads, who, fresh, "list_entities", { kind: "character" })).isError, undefined);
+  assert.equal((await agentThreads(next, who)).length, 1, "a thread of its own in the world now open");
+  // Closing a world ends its sessions at once.
+  await next.close();
+  assert.equal((await call(h.reads, who, fresh, "get_entry", { id: "CANON-001" })).status, 404);
+});
+
+it("releases a revoked client's sessions, and only that client's", async () => {
+  const h = await fixture();
+  const [gone, kept] = [client("Revoked"), client("Kept")];
+  const [a, b] = [await initialize(h.reads, gone), await initialize(h.reads, kept)];
+  await call(h.reads, gone, a, "list_entities", { kind: "character" });
+  h.reads.releaseClient(gone.id);
+  assert.equal((await call(h.reads, gone, a, "list_entities", { kind: "character" })).status, 404);
+  assert.equal(result(await call(h.reads, kept, b, "list_entities", { kind: "character" })).isError, undefined);
+  // Another client's session id is not this client's to use.
+  assert.equal((await call(h.reads, gone, b, "list_entities", { kind: "character" })).status, 404);
+  h.reads.releaseAll();
+  assert.equal((await call(h.reads, kept, b, "list_entities", { kind: "character" })).status, 404);
+});
+
+it("needs a session for everything but initialize, and lists worlds with none open", async () => {
+  const h = await fixture();
+  const who = client();
+  assert.equal((await h.reads.rpc(who, undefined, { jsonrpc: "2.0", id: 1, method: "tools/list" })).status, 400);
+  const session = await initialize(h.reads, who);
+  assert.equal((await h.reads.rpc(who, session, { jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
+  h.select(null);
+  const listed = result(await call(h.reads, who, session, "list_worlds"));
+  assert.deepEqual(JSON.parse(listed.content[0]!.text), { worlds: [] });
+  const closed = result(await call(h.reads, who, session, "list_entities", { kind: "character" }));
+  assert.equal(closed.isError, true);
+  assert.match(closed.content[0]!.text, /No world is open/);
+  h.select(h.store);
+  assert.equal(result(await call(h.reads, who, session, "list_entities", { kind: "character" })).isError, undefined, "the session binds once one is");
+});

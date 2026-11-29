@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { createServer, type IncomingMessage, type OutgoingHttpHeaders, type Server, type ServerResponse } from "node:http";
+import { createServer, type IncomingHttpHeaders, type IncomingMessage, type OutgoingHttpHeaders, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import { AgentPairRequestSchema, type AgentClientInfo, type AgentHello } from "@arke-studio/contracts";
 import type { AgentClients } from "./clients.js";
@@ -25,7 +25,8 @@ import type { AgentClients } from "./clients.js";
 export const AGENT_BODY_LIMIT = 64 * 1024;
 export const AGENT_CONCURRENCY_LIMIT = 8;
 
-export interface AgentRequest { method: string; path: string; body: Buffer; client: AgentClientInfo }
+/** `headers` are the request's own, for a route that keys on one (MCP's `Mcp-Session-Id`). */
+export interface AgentRequest { method: string; path: string; headers: IncomingHttpHeaders; body: Buffer; client: AgentClientInfo }
 /** A route a later slice serves to paired clients (the MCP endpoint), behind every check here. */
 export type AgentRoute = (request: AgentRequest, res: ServerResponse) => void | Promise<void>;
 export interface AgentListenerOptions { studioVersion: string; routes?: Readonly<Record<string, AgentRoute>> }
@@ -115,7 +116,7 @@ export class AgentListener {
         client: { id: client.id, name: client.name, kind: client.kind, expiresAt: client.expiresAt } };
       return this.bounded(client.id, req, res, () => this.reply(res, 200, hello));
     }
-    this.bounded(client.id, req, res, body => route({ method, path, body, client }, res));
+    this.bounded(client.id, req, res, body => route({ method, path, headers: req.headers, body, client }, res));
   }
   /** At most eight in flight per key, counted until the response closes; the body is read under the same count. */
   private bounded(key: string, req: IncomingMessage, res: ServerResponse, work: (body: Buffer) => void | Promise<void>): void {

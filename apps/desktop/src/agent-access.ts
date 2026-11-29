@@ -5,7 +5,7 @@ import {
   AgentAccessCommandSchema, RemotePairingDurationSchema, type AgentAccessReply, type AgentAccessStatus,
   type AgentListenerDiscovery,
 } from "@arke-studio/contracts";
-import { AgentClients, AgentListener, writeRemotePrivate } from "@arke-studio/coordinator";
+import { AgentClients, AgentListener, agentMcpRoute, writeRemotePrivate, type AgentThreadReads } from "@arke-studio/coordinator";
 
 const Config = z.object({ pairingDuration: RemotePairingDurationSchema.default(90) });
 type Settings = z.infer<typeof Config>;
@@ -33,6 +33,8 @@ export class DesktopAgentAccess {
   constructor(private readonly options: {
     root: string; discoveryPath: string; studioVersion: string; pid?: number; writeClipboard?: (text: string) => void;
     trace?: (kind: string, detail?: Record<string, unknown>) => void;
+    /** World Chat's reads for paired clients (SPEC-067), from whichever coordinator is running now. */
+    reads?: () => AgentThreadReads | null;
   }) {
     this.settingsPath = join(options.root, "agents", "settings.json");
     this.clients = new AgentClients(join(options.root, "agents", "clients.json"));
@@ -51,7 +53,9 @@ export class DesktopAgentAccess {
         return;
       }
       try {
-        const listener = new AgentListener(this.clients, { studioVersion: this.options.studioVersion });
+        const reads = this.options.reads;
+        const listener = new AgentListener(this.clients, { studioVersion: this.options.studioVersion,
+          ...(reads ? { routes: { "/v1/mcp": agentMcpRoute(reads) } } : {}) });
         const port = await listener.start();
         this.listener = listener;
         // R-45: where the Studio is, and nothing that would let a reader in. A stale file from a
@@ -105,12 +109,14 @@ export class DesktopAgentAccess {
             const name = this.clients.list().find(row => row.id === command.id)?.name;
             await this.clients.revoke(command.id);
             this.listener?.recheck();
+            this.options.reads?.()?.releaseClient(command.id);
             this.options.trace?.("agents.revoked", { client: name });
             break;
           }
           case "revoke-all":
             await this.clients.revokeAll();
             this.listener?.recheck();
+            this.options.reads?.()?.releaseAll();
             this.options.trace?.("agents.revoked-all", {});
             break;
         }
@@ -132,6 +138,8 @@ export class DesktopAgentAccess {
     await rm(this.options.discoveryPath, { force: true }).catch(() => {});
     await this.listener?.stop();
     this.listener = null;
+    // Nothing can reach a session once the listener is gone; its leases go now rather than lapse.
+    this.options.reads?.()?.releaseAll();
     await this.clients.stop();
   }
 }
