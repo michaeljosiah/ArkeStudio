@@ -32,12 +32,12 @@ test("the Look panel is two rows of chips that send the whole look, and none whe
   const view = (look: TimelinePictureLook | undefined, disabled = false) => <LookPanel look={look} disabled={disabled} onCommands={(commands, label) => sent.push([commands, label])} />;
   const host = await mount(view(undefined));
   const panel = host.querySelector('[aria-label="Look"]')!;
-  // Labels and chips, and nothing under them.
-  assert.equal(panel.textContent, "LOOKGradeOffFilmGrainOffLightMedium");
+  // Labels and chips, and nothing under them. The letterbox's row is the editor-picture-frame test's.
+  assert.equal(panel.textContent, "LOOKGradeOffFilmGrainOffLightMediumLetterboxOffOn");
   assert.deepEqual([...panel.querySelectorAll('[role="group"]')].map(row => [row.getAttribute("aria-label"), [...row.querySelectorAll("button")].map(button => button.textContent)]),
-    [["Grade", ["Off", "Film"]], ["Grain", ["Off", "Light", "Medium"]]]);
+    [["Grade", ["Off", "Film"]], ["Grain", ["Off", "Light", "Medium"]], ["Letterbox", ["Off", "On"]]]);
   assert.ok([...panel.querySelectorAll("button")].every(button => button.className === "fy-takepick__use"), "the mix panel's own chips");
-  assert.deepEqual(pressed(), ["Grade off", "Grain off"]);
+  assert.deepEqual(pressed(), ["Grade off", "Grain off", "Letterbox off"]);
 
   await act(async () => chip("Grade film").click());
   assert.deepEqual(sent.pop(), [[{ kind: "set-picture-look", look: { grade: "film" } }], "Change the look"]);
@@ -46,14 +46,14 @@ test("the Look panel is two rows of chips that send the whole look, and none whe
 
   // What the coordinator would send back, each time: the part not touched travels with the one that was.
   await act(async () => root!.render(view({ grade: "film" })));
-  assert.deepEqual(pressed(), ["Grade film", "Grain off"]);
+  assert.deepEqual(pressed(), ["Grade film", "Grain off", "Letterbox off"]);
   await act(async () => chip("Grain medium").click());
   assert.deepEqual(sent.pop(), [[{ kind: "set-picture-look", look: { grade: "film", grain: "medium" } }], "Change the look"]);
   await act(async () => chip("Grade off").click());
   assert.deepEqual(sent.pop(), [[{ kind: "set-picture-look", look: null }], "Clear the look"], "the last part off clears it");
 
   await act(async () => root!.render(view({ grade: "film", grain: "medium" })));
-  assert.deepEqual(pressed(), ["Grade film", "Grain medium"]);
+  assert.deepEqual(pressed(), ["Grade film", "Grain medium", "Letterbox off"]);
   await act(async () => chip("Grain light").click());
   assert.deepEqual(sent.pop(), [[{ kind: "set-picture-look", look: { grade: "film", grain: "light" } }], "Change the look"]);
   await act(async () => chip("Grade off").click());

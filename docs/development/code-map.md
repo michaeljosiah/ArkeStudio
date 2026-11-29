@@ -598,6 +598,23 @@ do not carry the command. Start with contracts `test/editor-picture-look.test.ts
 `test/productions/timeline-picture-look.test.ts` and `test/media/picture-look-native.test.ts`
 (real FFmpeg, skipped without it), and client `test/editor-look.test.tsx`.
 
+A picture clip's reframe and mirror, and the film's letterbox (SPEC-038 R-67..R-75), sit beside the
+look. Contracts `editor-picture-reframe.ts` holds a clip's `reframe` (a fixed enlargement and where
+it is held from) and `mirror`, their two commands, `pictureReframeWindow` (the window on whole
+pixels), `pictureSourceWindow` (with a still's move inside it) and `pictureReframeFilters` (the same
+crop, then `hflip`, for FFmpeg). `editor-letterbox.ts` holds the timeline's `letterbox`, its command,
+`letterboxBarRows` and the `drawbox` pair. Either clip field sends a film through the compositor:
+`cut.ts` cuts and turns each picture's own frames before it scales them, and client
+`lib/editor-preview-media.ts` draws the same window. The letterbox sends nothing through it; `cut.ts`
+draws it after the look and before burned-in subtitles, and both Viewers draw `LetterboxBars` from
+`screens/editor-look.tsx`, whose Look panel holds its row. The Inspector's Reframe section is
+`screens/editor-picture-reframe.tsx`. Arke's editor requests carry all three commands, which is why
+`world-chat-actions.ts` names the request's type where prepared actions embed it (TS7056). Floor
+157 is read from the raw record by coordinator `productions/timeline-record.ts`. Start with contracts
+`test/editor-picture-reframe.test.ts` and `test/editor-letterbox.test.ts`, coordinator
+`test/productions/timeline-picture-frame.test.ts` and `test/media/picture-frame-native.test.ts`
+(real FFmpeg, skipped without it), and client `test/editor-picture-frame.test.tsx`.
+
 A sound clip's level beyond its own gain (SPEC-038 R-52..R-66) is in four places. A track's
 `levelDb` and `ducks: false` are fields of contracts `timeline.ts`, and a fade's even-power shape
 is `power` in `editor-sound-fade.ts`; `render-plan.ts` sums the level into each item

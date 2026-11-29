@@ -1,4 +1,4 @@
-import { containedPictureRect, EFFECT_SLATE_STYLE, PICTURE_SAMPLE_TOLERANCE_SEC, pictureMotionWindow, type PictureMotionPosition } from "@arke-studio/contracts";
+import { containedPictureRect, EFFECT_SLATE_STYLE, PICTURE_SAMPLE_TOLERANCE_SEC, pictureSourceWindow, type PictureMotionPosition, type PictureReframe } from "@arke-studio/contracts";
 
 /** Browser decoding only. Effect simulation, fitting and blending never use a second clock. */
 export interface PreviewMediaSource {
@@ -14,6 +14,9 @@ export interface PreviewMediaSource {
   speed?: number;
   /** A video last frame first: `sourceSec` falls as the film runs. */
   reverse?: true;
+  /** The part of the picture shown, and its turn left to right, as the plan's layer carries them. */
+  reframe?: PictureReframe;
+  mirror?: true;
 }
 
 /**
@@ -160,10 +163,15 @@ export class PreviewMediaPool {
     const context = this.canvas.getContext("2d", { willReadFrequently: true });
     if (!context) throw new Error("This device cannot capture picture frames for effects.");
     context.clearRect(0, 0, rect.width, rect.height);
-    // A moving still keeps its place in the frame; the move chooses which part of the picture fills it.
-    const part = source.still && source.motion ? pictureMotionWindow(source.motion, intrinsicWidth, intrinsicHeight) : null;
+    // A moving or reframed picture keeps its place in the frame; the move and the reframe choose
+    // which part of it fills that place, by the reading the export's crop and zoompan make (SPEC-038 R-69).
+    const motion = source.still ? source.motion : undefined;
+    const part = source.reframe || motion ? pictureSourceWindow(source, motion, intrinsicWidth, intrinsicHeight) : null;
+    // Turned over by the canvas as it draws, so the part read is the part the export's crop keeps.
+    if (source.mirror) context.setTransform(-1, 0, 0, 1, rect.width, 0);
     if (part) context.drawImage(decoder.element, part.x, part.y, part.width, part.height, 0, 0, rect.width, rect.height);
     else context.drawImage(decoder.element, 0, 0, rect.width, rect.height);
+    if (source.mirror) context.setTransform(1, 0, 0, 1, 0, 0);
     return { rect, pixels: context.getImageData(0, 0, rect.width, rect.height).data };
   }
 
