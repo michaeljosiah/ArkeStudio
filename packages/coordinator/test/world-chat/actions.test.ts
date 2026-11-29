@@ -35,14 +35,17 @@ import {
   orderedTrackClips,
   stageShot,
   ulid,
+  WORLD_CHAT_SHAPE_EXAMPLES,
   type CandidateGroup,
   type CandidateId,
   type ArkeReadRequirement,
+  type ArkeTargetReadPage,
   type ConversationActionCard,
   type ConversationId,
   type Job,
   type HarnessAdapter,
   type MessageId,
+  type Take,
   type WorldChangeCandidate,
   type WorldChatContext,
   type WorldChatCheckReceipt,
@@ -56,7 +59,7 @@ import { castLines, readVoices, setVoicePins } from "../../src/productions/voice
 import { addMusicTrack, editMusicTrack, ensureMusicSession, musicRecordFence, readMusicRecord } from "../../src/productions/music.js";
 import { bookAuthoringRefusal } from "../../src/world-chat/production-authoring.js";
 import { SceneCommandRefused, applySceneCommand } from "../../src/productions/scene-commands.js";
-import { acceptCharacterLook } from "../../src/references/kit.js";
+import { acceptCharacterLook, setStyleOverride } from "../../src/references/kit.js";
 import { productionRecord } from "../../src/world-chat/production-record.js";
 import { applyProductionSpineCommand } from "../../src/productions/spine.js";
 import { recordTakesFromJob } from "../../src/takes/arrival.js";
@@ -79,7 +82,7 @@ import {
 import { chapterDraftingBrief } from "../../src/world-chat/chapter-brief.js";
 import { projectHumanDecisions } from "../../src/world-chat/human-decisions.js";
 import { sequenceTurnActions } from "../../src/world-chat/action-sequencing.js";
-import { describeAction } from "../../src/world-chat/action-guide.js";
+import { ACTION_GUIDE_ENTRIES, describeAction } from "../../src/world-chat/action-guide.js";
 import { preparationProblem } from "../../src/world-chat/turn-result.js";
 import { WorldChatRetrieval } from "../../src/world-chat/retrieval.js";
 import { ConversationImages } from "../../src/world-chat/images.js";
@@ -214,6 +217,165 @@ describe("conversational props", () => {
   });
 });
 
+/**
+ * A look or a place picture from one kit's read (issue 3295). In the owner's world the reference
+ * library had passed 1,300 rows twenty at a time; every look and location view needed a complete
+ * read of all of it in one turn, and Arke could put up none of the five looks and nine place
+ * pictures it had prepared for the film's next chapter. Here a third character holds the bulk.
+ */
+describe("a look or a place picture from one kit's read (issue 3295)", () => {
+  const look = (prompt: string, count = 1) => ({ kind: "reference-generation", modelId: "test-image",
+    request: { operation: "character-looks", sheetId: "maren-kest", lookKind: "costume", mode: "stay-close", prompt, count } });
+
+  /** The fixture world, with `previews` waiting on a third character's kit to make the library long. */
+  async function library(previews = 0) {
+    let queued = 0;
+    const deps: WorldChatActionAdapterDeps = {};
+    const png = encodePng(solidImage(2, 2, [90, 60, 30, 255]));
+    const w = await setup({ kind: "world" }, deps, previews === 0 ? undefined : async dir => {
+      const folder = join(dir, "references", "bray-half-hitch", "candidates");
+      await mkdir(folder, { recursive: true });
+      for (let n = 0; n < previews; n += 100) {
+        await Promise.all(Array.from({ length: Math.min(100, previews - n) }, (_, k) => writeFile(join(folder, `preview-${String(n + k).padStart(4, "0")}.png`), png)));
+      }
+    });
+    Object.assign(deps, { generationQuotes: new GenerationQuotes(w.store, imageGenerationSource(w.store, {
+      manifest: { manifestVersion: 1, generated: "2026-09-04", models: [{ id: "test-image", provider: "fal", capability: "image", displayName: "Test Image",
+        accepts: { referenceImages: 4, startFrame: false, endFrame: false }, limits: {}, pricing: { kind: "perImage", microUsdPerImage: 40_000 } }] },
+      settings: async () => null, freeze: input => input,
+    }), { enqueue: async () => { queued++; }, jobs: () => [] }) });
+    const leases = new QueryLeaseRegistry(() => w.store.worldId);
+    const lease = leases.mint({ worldId: w.store.worldId, conversationId: w.conversationId, runId: newId("run"), allowedAttachmentIds: [] });
+    const retrieval = new WorldChatRetrieval({ leases, getBundle: () => w.store.getBundle(), getIndex: () => null,
+      attachments: new WorldChatAttachmentStore(w.store.dir), findAttachment: async () => null });
+    /** Every page of a read, as Arke follows it: the final receipt and how many pages it took. */
+    const read = async (tool: string, args: Record<string, unknown> = {}) => {
+      let outcome = await retrieval.call(lease.token, tool, args), pages = 1;
+      while (outcome.receipt.nextCursor) {
+        outcome = await retrieval.call(lease.token, tool, { ...args, cursor: outcome.receipt.nextCursor });
+        pages++;
+      }
+      return { receipt: outcome.receipt, pages };
+    };
+    const firstPage = async (tool: string, args: Record<string, unknown> = {}) => (await retrieval.call(lease.token, tool, args)).result as ArkeTargetReadPage;
+    const intents = (action: Record<string, unknown>, receipts: WorldChatCheckReceipt[]) => prepareWorldChatActions(w.store, w.lifecycle,
+      turn(w.conversationId, w.entryContext, { receipts, actions: [ModelWorldChatActionSchema.parse({ ...action, checkReceiptIds: receipts.map(receipt => receipt.id) })] }), deps);
+    const prepare = async (action: Record<string, unknown>, receipts: WorldChatCheckReceipt[]) => {
+      const one = turn(w.conversationId, w.entryContext, { receipts, actions: [ModelWorldChatActionSchema.parse({ ...action, checkReceiptIds: receipts.map(receipt => receipt.id) })] });
+      const prepared = prepareWorldChatActions(w.store, w.lifecycle, one, deps);
+      await appendTurn(w.log, one, prepared);
+      await bindAll(w.lifecycle, prepared);
+      return (await loaded(w.log)).actions.find(card => card.actionId === prepared[0]!.intent.actionId)!;
+    };
+    return { ...w, read, firstPage, intents, prepare, queued: () => queued };
+  }
+
+  it("puts up a look and a location view citing only that kit's read, in a library of more than a thousand rows", async () => {
+    const w = await library(1_100);
+    assert.ok((await w.firstPage("list_references", { limit: 20 })).total > 1_000, "the whole library runs past a thousand rows");
+    const [sheets, art] = [(await w.read("list_sheets")).receipt, (await w.read("get_art_direction")).receipt];
+
+    const kit = await w.read("list_references", { sheetId: "maren-kest", limit: 20 });
+    assert.deepEqual(kit.receipt.target, { requirement: "references", id: "sheet:maren-kest" });
+    assert.equal(kit.pages, 1, "one kit is one page here, where the library is more than fifty");
+    const card = await w.prepare(look("A cream-gold evening dress for the kitchen.", 2), [kit.receipt, sheets, art]);
+    assert.equal(card.shown.body.family, "generation");
+    assert.deepEqual(card.baseObservations.find(observation => observation.requirement === "references")?.target, "sheet:maren-kest");
+    assert.equal((await decide(w.lifecycle, w.log, card)).status, "queued");
+    assert.equal(w.queued(), 2);
+
+    // A place with no kit yet reads as empty, and that complete read covers its first view.
+    const place = await w.read("list_references", { sheetId: "the-saltmarket" });
+    assert.equal(place.receipt.status, "empty");
+    assert.equal(place.receipt.complete, true);
+    const view = await w.prepare({ kind: "reference-generation", modelId: "test-image",
+      request: { operation: "location-view", sheetId: "the-saltmarket", name: "Establishing view", count: 1, establishing: true } }, [place.receipt, sheets, art]);
+    assert.equal((await decide(w.lifecycle, w.log, view)).status, "queued");
+    assert.equal(w.queued(), 3);
+  });
+
+  it("lets one kit's read stand for that kit alone", async () => {
+    const w = await library();
+    const [sheets, art] = [(await w.read("list_sheets")).receipt, (await w.read("get_art_direction")).receipt];
+    const [maren, chorister] = [(await w.read("list_references", { sheetId: "maren-kest" })).receipt, (await w.read("list_references", { sheetId: "the-chorister" })).receipt];
+    assert.throws(() => w.intents(look("A dark wrapper."), [chorister, sheets, art]),
+      /does not cover the kit this action changes\. Read list_references with sheetId maren-kest, or the complete inventory/);
+    assert.throws(() => w.intents({ kind: "reference-style", sheetId: "the-chorister", style: "Ink and wash" }, [maren, sheets, art]),
+      /Read list_references with sheetId the-chorister/);
+    // A world picture and a prop are no kit's, so a kit's read never stands for the library there.
+    assert.throws(() => w.intents({ kind: "image-generation", modelId: "test-image", request: { operation: "world-image", count: 1 } },
+      [currentReceipt(w.store, "world-metadata"), sheets, art, maren]), /covers one kit, prop or image, not this action\. Read the complete inventory/);
+    assert.throws(() => w.intents({ kind: "prop-authoring", change: { operation: "create", name: "Kitchen knife", states: [] } }, [maren, sheets]),
+      /covers one kit, prop or image, not this action/);
+    // A review's kit is its take's sheet's.
+    const take: Take = { id: newId("tk") as Take["id"], coversShots: [], kind: "main-photo", reference: { sheetId: "the-chorister" }, provider: "user", model: "upload",
+      provenance: { canonRevision: 104, sheets: { "the-chorister": 1 } }, references: [], params: {}, cost: { estimatedMicroUsd: 0, actualMicroUsd: 0 },
+      dispatchedAt: AT, completedAt: AT, media: "photo.png" };
+    w.store.getBundle().referenceTakes.push(take);
+    const choristerNow = (await w.read("list_references", { sheetId: "the-chorister" })).receipt;
+    const review = { kind: "reference-review", takeId: take.id, decision: "reject", field: "Look" };
+    assert.throws(() => w.intents(review, [maren, sheets]), /Read list_references with sheetId the-chorister/);
+    assert.equal(w.intents(review, [choristerNow, sheets]).length, 1);
+    // A main photo drawn from another sheet's take reads that kit too: the whole library, then.
+    const photo = { kind: "reference-generation", modelId: "test-image",
+      request: { operation: "main-photo", sheetId: "maren-kest", prompt: "Salt-lit portrait", count: 1, identityReferenceIds: [take.id] } };
+    assert.throws(() => w.intents(photo, [maren, sheets, art]), /covers one kit, prop or image, not this action\. Read the complete inventory/);
+    assert.equal(w.intents(photo, [currentReceipt(w.store, "references"), sheets, art]).length, 1);
+  });
+
+  it("goes stale when its own kit changes, never when another kit does, and still takes the whole library's read", async () => {
+    const w = await library();
+    const [sheets, art] = [(await w.read("list_sheets")).receipt, (await w.read("get_art_direction")).receipt];
+    const kit = async () => (await w.read("list_references", { sheetId: "maren-kest" })).receipt;
+
+    const first = await w.prepare(look("A cream-gold evening dress."), [await kit(), sheets, art]);
+    await setStyleOverride(w.store, "the-chorister", "Ink and wash");
+    assert.equal((await decide(w.lifecycle, w.log, first)).status, "queued", "another kit's change leaves this card current");
+
+    const second = await w.prepare(look("A dark wrapper."), [await kit(), sheets, art]);
+    await setStyleOverride(w.store, "maren-kest", "Ink and wash");
+    const stale = await decide(w.lifecycle, w.log, second);
+    assert.equal(stale.status, "stale", "a change to the kit it read refuses it");
+    assert.equal(w.queued(), 1);
+
+    const whole = await w.prepare(look("A linen apron."), [currentReceipt(w.store, "references"), sheets, art]);
+    assert.equal(whole.baseObservations.find(observation => observation.requirement === "references")?.target, w.store.worldId);
+    assert.equal((await decide(w.lifecycle, w.log, whole)).status, "queued", "the whole library's read is still accepted");
+    assert.equal(w.queued(), 2);
+  });
+
+  // The guide and the check are two lists; a kind told to read one kit must be one that accepts it.
+  it("accepts one kit's read for every action the guide names it for", async () => {
+    const w = await library();
+    const [sheets, art] = [(await w.read("list_sheets")).receipt, (await w.read("get_art_direction")).receipt];
+    const examples = WORLD_CHAT_SHAPE_EXAMPLES.worldActions as Record<string, Record<string, unknown>>;
+    const reviewed = examples["reference-review"]!["takeId"] as Take["id"];
+    w.store.getBundle().referenceTakes.push({ id: reviewed, coversShots: [], kind: "look", reference: { sheetId: "maren-kest" }, provider: "fal", model: "test-image",
+      provenance: { canonRevision: 104, sheets: { "maren-kest": 4 } }, references: [], params: {}, cost: { estimatedMicroUsd: 0, actualMicroUsd: 0 }, dispatchedAt: AT, media: "look.png" });
+    const kinds = ACTION_GUIDE_ENTRIES.map(entry => entry.kind).filter(kind => /with sheetId set to/.test(describeAction(kind)?.readInstructions ?? ""));
+    assert.equal(kinds.length, 8);
+    for (const kind of kinds) {
+      const example = examples[kind]!;
+      const sheetId = kind === "reference-review" ? "maren-kest" : ((example["request"] ?? example["change"] ?? example) as { sheetId: string }).sheetId;
+      const kit = (await w.read("list_references", { sheetId })).receipt;
+      assert.equal(w.intents(example, [kit, sheets, art]).length, 1, `${kind} takes the ${sheetId} kit's read`);
+    }
+  });
+
+  it("covers a kit's other cards: its style and a tile it locks", async () => {
+    const w = await library();
+    const [sheets, art] = [(await w.read("list_sheets")).receipt, (await w.read("get_art_direction")).receipt];
+    const kit = async () => (await w.read("list_references", { sheetId: "maren-kest" })).receipt;
+    const style = await w.prepare({ kind: "reference-style", sheetId: "maren-kest", style: "Ink and wash" }, [await kit(), sheets, art]);
+    assert.equal((await decide(w.lifecycle, w.log, style)).status, "completed");
+    const lock = await w.prepare({ kind: "reference-tile-lock", sheetId: "maren-kest", angle: "body-full" }, [await kit(), sheets]);
+    assert.equal((await decide(w.lifecycle, w.log, lock)).status, "completed");
+    const tiles = w.store.getBundle().referenceKits.find(entry => entry.sheetId === "maren-kest")!;
+    assert.equal(tiles.styleOverride, "Ink and wash");
+    assert.equal(tiles.tiles.find(tile => tile.angle === "body-full")?.status, "locked");
+  });
+});
+
 function quotedProduction(store: WorldStore, admitted: () => void) {
   return new GenerationQuotes(store, { compile: async action => {
     assert.equal(action.kind, "production-take-generation");
@@ -230,8 +392,11 @@ function quotedProduction(store: WorldStore, admitted: () => void) {
 async function setup(
   entryContext: WorldChatContext = { kind: "world" },
   actionDeps: WorldChatActionAdapterDeps | ((store: WorldStore) => WorldChatActionAdapterDeps) = {},
+  /** Files put in the world's folder before the store first scans it, so they are the world as found. */
+  beforeOpen?: (dir: string) => Promise<void>,
 ) {
   const dir = await makeTempWorld();
+  await beforeOpen?.(dir);
   const store = await WorldStore.open(dir, { clock: NOW });
   closeOnCleanup(() => store.close());
   const gate = new ProposalManager(store);

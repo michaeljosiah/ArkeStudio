@@ -476,6 +476,14 @@ dropping fields, and serves exact `propId` / `artifactId` reads. Only the matchi
 `test/world-chat/retrieval.test.ts`, `test/references/prop-state.test.ts` and client
 `test/props-screen.test.tsx`; design master turns 69 and 105f.
 
+Kit-scoped reference reads (#3295): `list_references` with a `sheetId` reads one character's or
+location's kit, its takes, reviews, previews and staged pictures, with a copyable `viewImage` on
+each picture, under target `sheet:<id>` and `referenceKitFence`. `referenceKitOf` in
+`world-chat/actions.ts` names the one kit a `reference-*` action reads and writes; only that kit's
+receipt may stand for the whole library's, and a main photo drawn from another sheet's takes keeps
+the whole read. `action-guide.ts` says so on each of those entries. Checks: coordinator
+`test/world-chat/actions.test.ts`, `test/world-chat/retrieval.test.ts`, `test/world-chat/images.test.ts`.
+
 ### Review founding document imports
 
 Contracts `genesis-imports.ts` defines evidence, candidate review and merge choices.
