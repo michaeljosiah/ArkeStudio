@@ -1,0 +1,137 @@
+import { readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { z } from "zod";
+import {
+  AgentAccessCommandSchema, RemotePairingDurationSchema, type AgentAccessReply, type AgentAccessStatus,
+  type AgentListenerDiscovery,
+} from "@arke-studio/contracts";
+import { AgentClients, AgentListener, writeRemotePrivate } from "@arke-studio/coordinator";
+
+const Config = z.object({ pairingDuration: RemotePairingDurationSchema.default(90) });
+type Settings = z.infer<typeof Config>;
+
+/**
+ * Your agents, on the desktop side (SPEC-067 R-1 – R-8, R-45). Desktop main owns the agent listener
+ * beside the remote-device gateway, as it owns that gateway: the coordinator is the one already
+ * running, never a second writer over the app root (R-1). Owner commands arrive only over private
+ * IPC from the window, never from the listener (R-35: pairing is never an agent's).
+ *
+ * Unlike remote access there is no switch: the listener is loopback only, holds no credential an
+ * agent did not earn by an approval here, and an agent that cannot find it is told to start the
+ * Studio. A listener that fails to start is a reason on the page, never a failed launch.
+ */
+export class DesktopAgentAccess {
+  private config: Settings = { pairingDuration: 90 };
+  private clients: AgentClients;
+  private listener: AgentListener | null = null;
+  private reason: string | null = null;
+  private tail: Promise<unknown> = Promise.resolve();
+  private closing = false;
+  private loaded = false;
+  private readonly settingsPath: string;
+
+  constructor(private readonly options: {
+    root: string; discoveryPath: string; studioVersion: string; pid?: number; writeClipboard?: (text: string) => void;
+    trace?: (kind: string, detail?: Record<string, unknown>) => void;
+  }) {
+    this.settingsPath = join(options.root, "agents", "settings.json");
+    this.clients = new AgentClients(join(options.root, "agents", "clients.json"));
+  }
+
+  initialize(): Promise<void> {
+    const work = this.tail.then(async () => {
+      if (this.closing) return;
+      try {
+        try { this.config = Config.parse(JSON.parse(await readFile(this.settingsPath, "utf8"))); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+        await this.clients.load();
+        this.loaded = true;
+      } catch {
+        this.reason = "Your agents' records could not be read. Restore them from a backup before pairing again.";
+        return;
+      }
+      try {
+        const listener = new AgentListener(this.clients, { studioVersion: this.options.studioVersion });
+        const port = await listener.start();
+        this.listener = listener;
+        // R-45: where the Studio is, and nothing that would let a reader in. A stale file from a
+        // crash is replaced here; `arke` also checks the pid before trusting one.
+        const discovery: AgentListenerDiscovery = { version: 1, port, pid: this.options.pid ?? process.pid, studioVersion: this.options.studioVersion };
+        await writeRemotePrivate(this.options.discoveryPath, discovery);
+        this.options.trace?.("agents.listening", { port, clients: this.clients.list().map(row => row.name) });
+      } catch (error) {
+        this.reason = `${error instanceof Error ? error.message : "The agent listener could not start."} Restart Arke Studio to try again.`;
+        await this.listener?.stop().catch(() => {});
+        this.listener = null;
+      }
+    });
+    this.tail = work.catch(() => {});
+    return work;
+  }
+
+  status(): AgentAccessStatus {
+    return {
+      running: this.listener !== null, reason: this.reason, pairingDuration: this.config.pairingDuration,
+      clients: this.loaded ? this.clients.list() : [], pending: this.loaded ? this.clients.pending() : [],
+      connected: this.listener?.connected() ?? [],
+    };
+  }
+
+  command(input: unknown): Promise<AgentAccessReply> {
+    const work = this.tail.then(async () => {
+      if (this.closing) throw new Error("Studio is shutting down.");
+      const command = AgentAccessCommandSchema.parse(input);
+      if (!this.loaded && command.kind !== "status") throw new Error("Your agents' records could not be read. Restore them before changing access.");
+      if (command.kind !== "status" && command.kind !== "copy" && this.listener) this.reason = null;
+      let copied = false;
+      try {
+        switch (command.kind) {
+          case "status": break;
+          case "copy":
+            if (!this.options.writeClipboard) throw new Error("Clipboard is unavailable. Select the line and copy it.");
+            this.options.writeClipboard(`arke connect ${command.connect}`); copied = true; break;
+          case "duration":
+            await writeRemotePrivate(this.settingsPath, { ...this.config, pairingDuration: command.duration });
+            this.config = { ...this.config, pairingDuration: command.duration };
+            break;
+          case "approve": {
+            const pending = this.clients.pending().find(row => row.id === command.id);
+            await this.clients.approve(command.id, this.config.pairingDuration);
+            this.options.trace?.("agents.paired", { client: pending?.name, kind: pending?.kind, days: this.config.pairingDuration });
+            break;
+          }
+          case "reject": this.clients.reject(command.id); break;
+          case "revoke": {
+            const name = this.clients.list().find(row => row.id === command.id)?.name;
+            await this.clients.revoke(command.id);
+            this.listener?.recheck();
+            this.options.trace?.("agents.revoked", { client: name });
+            break;
+          }
+          case "revoke-all":
+            await this.clients.revokeAll();
+            this.listener?.recheck();
+            this.options.trace?.("agents.revoked-all", {});
+            break;
+        }
+      } catch (error) {
+        this.reason = error instanceof Error ? error.message : "Your agents could not complete that action.";
+        this.options.trace?.("agents.failed", { command: command.kind, reason: this.reason });
+      }
+      return { status: this.status(), ...(copied ? { copied } : {}) };
+    });
+    this.tail = work.catch(() => {});
+    return work;
+  }
+
+  async stop(): Promise<void> {
+    this.closing = true;
+    await this.tail;
+    // The file goes first: an `arke` started during shutdown should find no Studio, not a port
+    // that is about to close under it.
+    await rm(this.options.discoveryPath, { force: true }).catch(() => {});
+    await this.listener?.stop();
+    this.listener = null;
+    await this.clients.stop();
+  }
+}
