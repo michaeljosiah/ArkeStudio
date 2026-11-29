@@ -40,6 +40,7 @@ import { DialogueFailureTagSchema } from "./take-feedback.js";
 import { ShotVisualFactsSchema } from "./shot-visual-facts.js";
 import { MasterAudioBindingSchema, MasterAudioRequestSchema, PerformanceAudioRequestSchema } from "./audio-reference.js";
 import { DialogueTimingIntentSchema, ExportPresetSchema } from "./cut.js";
+import { FitsInMbSchema } from "./send-copy.js";
 import { AudioAttestationSchema, AudioRangeSchema, FullSha256Schema } from "./audio.js";
 import { RehearsalIdSchema } from "./rehearsal.js";
 import { PerformanceReferenceRoleSchema } from "./performance-bible.js";
@@ -3506,6 +3507,11 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
         })
         .strict()
         .optional(),
+      /**
+       * A copy that fits this many megabytes, in place of the preset's quality (SPEC-038 R-67, issue
+       * 3354): 720p at most, in two passes, refused before it renders when the film is too long.
+       */
+      fitsInMb: FitsInMbSchema.optional(),
     })
     .strict(),
   /**

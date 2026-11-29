@@ -1,6 +1,6 @@
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ulid } from "@arke-studio/contracts";
+import { BYTES_PER_MB, sendCopyRetryKbps, ulid, type SendCopyPass, type SendCopyRate } from "@arke-studio/contracts";
 import { toExtendedLength } from "../world/paths.js";
 export { exportWorld, WORLD_EXPORT_EXCLUDED } from "./export-world.js";
 
@@ -53,8 +53,69 @@ export interface ExportHandle {
   id: string;
   cancel(): void;
   done: Promise<
-    { status: "done"; output: string; sidecar?: string } | { status: "cancelled" } | { status: "failed"; error: string }
+    /** `bytes` is how big the film it made is (issue 3354), where the export measured it. */
+    { status: "done"; output: string; sidecar?: string; bytes?: number } | { status: "cancelled" } | { status: "failed"; error: string }
   >;
+}
+
+/**
+ * What the encoder leaves at a copy's pass log: the first pass's log and macroblock tree, named for
+ * the video's stream, and the same two as `.temp` while that pass is still writing them, which is
+ * what a cancelled first pass leaves behind. The export removes all four, whatever the encode did.
+ */
+export const SEND_COPY_PASS_FILES = ["-0.log", "-0.log.mbtree", "-0.log.temp", "-0.log.mbtree.temp"] as const;
+
+/** A pass's progress as the runner gives it: its capped percent, and its clock where it has one. */
+export interface PassProgress {
+  percent(percent: number): void;
+  seconds(seconds: number): void;
+}
+
+/** One pass of a copy, run by whichever export is making it. */
+export type SendCopyEncode = (pass: SendCopyPass["pass"], videoKbps: number, progress: PassProgress) => Promise<void>;
+
+/**
+ * A copy that fits a size, in two passes (issue 3354, SPEC-038 R-70), measured before it is published.
+ *
+ * The rate was worked out from the film's length, aimed short of the size, but an encoder lands near
+ * its aim and not on it: eight seconds of film came out 3.5% over its aim, and three seconds of pure
+ * noise nine times over. So the file is weighed. One over its size is made again from the first pass's log at a
+ * rate cut by the share it overspent, and one still over is refused: a copy said to fit a size never
+ * reaches the exports bigger than it.
+ */
+export async function encodeSendCopy(copy: SendCopyRate, stage: string, encode: SendCopyEncode, onProgress: (percent: number) => void): Promise<void> {
+  await encode(1, copy.videoKbps, passProgress(0, copy.durationSec, onProgress));
+  await encode(2, copy.videoKbps, passProgress(50, copy.durationSec, onProgress));
+  let made = (await stat(toExtendedLength(stage))).size;
+  if (made <= copy.limitBytes) return;
+  const lower = sendCopyRetryKbps(copy, made);
+  if (lower !== null) {
+    // The bar holds where the second pass left it: a third half would run it backwards.
+    await encode(2, lower, { percent() {}, seconds() {} });
+    made = (await stat(toExtendedLength(stage))).size;
+    if (made <= copy.limitBytes) return;
+  }
+  // Rounded up, so the figure it names is over the size however little the file is.
+  throw new Error(`the copy came out at ${(Math.ceil(made / BYTES_PER_MB * 100) / 100).toFixed(2)} MB, over ${copy.megabytes} MB`);
+}
+
+/**
+ * A pass's share of the bar, counted against the film's length: the first pass is its first half and
+ * the second the rest. A runner's percent has only ever been its clock capped at 99 (`FfmpegRunner`),
+ * so it is read as seconds too, and only from a runner that never gives the clock itself.
+ */
+function passProgress(from: 0 | 50, durationSec: number, onProgress: (percent: number) => void): PassProgress {
+  let timed = false;
+  const at = (seconds: number) => onProgress(from + Math.min(49, Math.floor(49 * seconds / durationSec)));
+  return {
+    percent: (percent) => {
+      if (!timed) at(percent);
+    },
+    seconds: (seconds) => {
+      timed = true;
+      at(seconds);
+    },
+  };
 }
 
 /** A subtitle sidecar delivered beside the video (SPEC-038 R-27): its name and its whole text. */
@@ -85,9 +146,10 @@ export function runExport(
    *
    * Taking a builder instead of a plan is what lets a spine production render through its own
    * assembly: the staging discipline here -- whole or not at all -- has nothing to do with which
-   * timeline produced the arguments, and there is no reason for it to know.
+   * timeline produced the arguments, and there is no reason for it to know. A copy that fits a size
+   * asks it for each of its two passes.
    */
-  buildArgs: (stage: string) => string[],
+  buildArgs: (stage: string, pass?: SendCopyPass) => string[],
   outName: string,
   runner: FfmpegRunner,
   onProgress: (percent: number) => void,
@@ -98,6 +160,8 @@ export function runExport(
   sidecar?: ExportSidecar,
   exportId?: string,
   lifecycle?: ExportLifecycle,
+  /** A copy that fits a size (issue 3354), its rate worked out before this was called. A lifecycle encodes its own. */
+  copy?: SendCopyRate,
 ): ExportHandle {
   const id = exportId ?? `ex_${ulid()}`;
   if (!/^ex_[0-9A-HJKMNP-TV-Z]{26}$/.test(id)) throw new Error("invalid export id");
@@ -111,6 +175,8 @@ export function runExport(
   const sidecarOutput = sidecar === undefined ? null : join(worldDir, "exports", sidecar.name);
   // Where a long graph waits while the encoder reads it; gone with the stage, whatever the encode did.
   const graphStage = join(worldDir, ".cache", "exports", `${id}.ffgraph`);
+  // Where a copy's first pass leaves what it measured for the second; gone the same way.
+  const passLog = join(worldDir, ".cache", "exports", `${id}-pass`);
   const done = (async () => {
     try {
       await lifecycle?.prepare?.();
@@ -121,8 +187,16 @@ export function runExport(
       if (controller.signal.aborted) throw new Error("cancelled before start");
       if (sidecar !== undefined && sidecarStage !== null) await writeFile(toExtendedLength(sidecarStage), sidecar.text, "utf8");
       if (lifecycle) await lifecycle.render(stage, controller.signal);
-      else await runner.run(await graphInFile(buildArgs(stage), runner, graphStage, controller.signal), onProgress, controller.signal);
+      else if (copy === undefined) await runner.run(await graphInFile(buildArgs(stage), runner, graphStage, controller.signal), onProgress, controller.signal);
+      else {
+        await encodeSendCopy(copy, stage, async (pass, videoKbps, progress) => runner.run(
+          await graphInFile(buildArgs(stage, { pass, videoKbps, passLog }), runner, graphStage, controller.signal),
+          progress.percent, controller.signal, progress.seconds,
+        ), onProgress);
+      }
       if (controller.signal.aborted) throw new Error("cancelled");
+      // What it made, said with it: a film's size was otherwise found only by opening its folder.
+      const bytes = (await stat(toExtendedLength(stage))).size;
       const publish = async () => {
       await rename(toExtendedLength(stage), toExtendedLength(output));
       if (sidecar !== undefined && sidecarStage !== null && sidecarOutput !== null) {
@@ -138,8 +212,8 @@ export function runExport(
       }
       };
       if (lifecycle) await lifecycle.publish(publish, controller.signal); else await publish();
-      if (sidecar) return { status: "done" as const, output: `exports/${outName}`, sidecar: `exports/${sidecar.name}` };
-      return { status: "done" as const, output: `exports/${outName}` };
+      if (sidecar) return { status: "done" as const, output: `exports/${outName}`, sidecar: `exports/${sidecar.name}`, bytes };
+      return { status: "done" as const, output: `exports/${outName}`, bytes };
     } catch (err) {
       if (lifecycle) await lifecycle.cleanupStaging().catch(() => {});
       else {
@@ -151,6 +225,9 @@ export function runExport(
     } finally {
       lifecycle?.signal.removeEventListener("abort", close);
       if (!lifecycle) await rm(toExtendedLength(graphStage), { force: true }).catch(() => {});
+      if (!lifecycle && copy !== undefined) {
+        for (const file of SEND_COPY_PASS_FILES) await rm(toExtendedLength(passLog + file), { force: true }).catch(() => {});
+      }
       await lifecycle?.cleanup().catch(() => {});
     }
   })();

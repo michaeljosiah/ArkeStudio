@@ -3,6 +3,7 @@ import { beforeShotNotes } from "./before-shot.js";
 import { DEFAULT_AUDIO_DRAMA_PLAN, WorldChatChapterReviewActionSchema } from "@arke-studio/contracts";
 import { productionCardPreview } from "./production-card-preview.js";
 import { PRODUCTION_CARD_PREVIEW_SCHEMA_VERSION, PRODUCTION_TIMELINE_CARD_SCHEMA_VERSION, SHEET_CREATION_CARD_REVIEW_SCHEMA_VERSION } from "@arke-studio/contracts";
+import { SEND_COPY_SCHEMA_VERSION, sendCopyRate } from "@arke-studio/contracts";
 import { WorldChatProductionTimelineActionSchema, WorldChatProductionTimelineTranscribeActionSchema, PRODUCTION_TIMELINE_CHAT_SCHEMA_VERSION } from "@arke-studio/contracts";
 import { compileProductionTimelineRequest, historyDigestFromCommitSource, discardProductionTranscriptionQuote, productionHistoryDigest, freezeProductionTimeline, productionTimelineBody, executeProductionTimeline } from "./production-timeline.js";
 import type { TranscriptionPorts } from "../productions/transcription.js";
@@ -1983,6 +1984,8 @@ async function writePreparation(store: WorldStore, authority: "bible" | "scene" 
   // A music track's cards, and takes asked for a track, carry fields a build before the composer cannot read (codex on PR 2191).
   if (["world-chat-music-track-choose", "world-chat-music-track-edit", "world-chat-music-sequence-set"].includes(payload.kind)
     || (payload.kind === "world-chat-bench-generation" && payload.action.musicTrack !== undefined)) await store.ensureSchemaVersion(MUSIC_COMPOSER_SCHEMA_VERSION, "music-takes");
+  // A copy that fits a size (issue 3354): a build before the field cannot read the card that asks for one.
+  if (payload.kind === "world-chat-production-cut-export" && payload.action.fitsInMb !== undefined) await store.ensureSchemaVersion(SEND_COPY_SCHEMA_VERSION, "send-copy");
   if ((payload.kind === "world-chat-production-scene-command" && payload.scenePlan) || ("dependencyPreview" in payload && payload.dependencyPreview)) {
     await store.ensureSchemaVersion(CHAT_SEQUENCING_SCHEMA_VERSION, "world-chat-sequencing");
     // A prepared payload under .history: ownership and order, never a world rescan (issue 2780).
@@ -4029,6 +4032,16 @@ async function sharedResourceProjection(
       if (projected?.ok === false) approvalBlockedReason = projected.reason;
       if (projected === null) approvalBlockedReason ??= legacyArtifactScopeRefusal(production, bundle.artifacts, timeline, payload.action.scope) ?? undefined;
       if (!deps.startProductionExport) approvalBlockedReason ??= "Local video export is unavailable in this host.";
+      // A copy that fits a size is refused on the card as the export refuses it (SPEC-038 R-68): from
+      // the plan's length, or the song's where the song is the clock and there is no plan yet.
+      const fitsInMb = payload.action.fitsInMb;
+      if (fitsInMb !== undefined) {
+        const songSec = production.spine ? bundle.artifacts.find((artifact) => artifact.id === production.spine?.trackArtifactId)?.mediaInfo?.durationSec : undefined;
+        const seconds = projected?.ok ? projected.plan.totalSec : songSec;
+        const fit = seconds === undefined ? null : sendCopyRate(seconds, fitsInMb, projected?.ok ? projected.plan.audio.length > 0 : true);
+        if (fit?.ok === false) approvalBlockedReason ??= fit.reason;
+      }
+      const sized = fitsInMb === undefined ? "" : ` to fit ${fitsInMb} MB`;
       const sidecar = payload.action.subtitles && (payload.action.subtitles.mode === "sidecar" || payload.action.subtitles.mode === "burn-in+sidecar")
         ? payload.action.subtitles.sidecar ?? "srt"
         : null;
@@ -4036,12 +4049,13 @@ async function sharedResourceProjection(
       authorityRevision = timeline?.status === "ready" ? timeline.timeline.revision : 0;
       const scope = payload.action.scope.kind === "episode" ? `episode ${payload.action.scope.episodeId}` : "complete production";
       shown = {
-        title: `Export ${scope} as ${payload.action.preset}`,
+        title: `Export ${scope} as ${payload.action.preset}${sized}`,
         consequence: "Renders the shown delivery scope into a new staged MP4 and publishes it atomically inside this world's exports.",
         affectedTargets: [...intent.targets],
         ripples: [
           `Scope: ${scope}.`,
           `Preset: ${payload.action.preset}.`,
+          ...(fitsInMb === undefined ? [] : [`Size: a copy that fits ${fitsInMb} MB, at most 720p, encoded in two passes.`]),
           `Outputs: MP4${sidecar ? ` and ${sidecar.toUpperCase()} subtitle sidecar` : ""}.`,
           "Overwrite/destructive effects: none; each attempt receives a new export identity.",
           "Privacy/network: local media is read by the local encoder; no provider or release target is contacted.",
@@ -4050,7 +4064,7 @@ async function sharedResourceProjection(
         permissionReason: "export",
         body: {
           family: "host-action",
-          action: `Render ${scope} with the ${payload.action.preset} preset`,
+          action: `Render ${scope} with the ${payload.action.preset} preset${sized}`,
           effect: approvalBlockedReason ?? "Creates only the listed local outputs and returns a path-free export receipt.",
         },
       };

@@ -14,6 +14,7 @@ import { BenchModeSchema, BenchParamsSchema } from "./bench.js";
 import { MusicSequenceSchema, MusicTrackEditSchema } from "./music.js";
 import { BibleEditSchema } from "./bible.js";
 import { DialogueTimingIntentSchema, ExportPresetSchema } from "./cut.js";
+import { FitsInMbSchema } from "./send-copy.js";
 import { CadencePlanObjectSchema } from "./cadence.js";
 import { PerformanceIdSchema } from "./performance.js";
 import { DeliverySchema } from "./voice.js";
@@ -1355,6 +1356,8 @@ export const ProductionCutExportModelActionSchema = z
       })
       .strict()
       .optional(),
+    /** A copy that fits this many megabytes, as the export sheet's Fits in makes one (SPEC-038 R-67). */
+    fitsInMb: FitsInMbSchema.optional(),
     checkReceiptIds: CompleteReadIdsSchema,
   })
   .strict();

@@ -11,6 +11,7 @@ import { wav } from "../audio/helpers.js";
 import { benchReadRows } from "../../src/bench/chat-reads.js";
 import { productionReadFence } from "../../src/world-chat/production-reads.js";
 import { stageReferenceFrames } from "@arke-studio/contracts";
+import { SEND_COPY_SCHEMA_VERSION } from "@arke-studio/contracts";
 import { GenerationQuotes } from "../../src/world-chat/generation-quotes.js";
 import { productionGenerationSource } from "../../src/world-chat/production-generation.js";
 import type { EnqueueInput } from "../../src/queue/dispatcher.js";
@@ -3003,6 +3004,42 @@ describe("World Chat authority adapters", () => {
     assert.equal((await service.project([settled]))[0]!.exportState?.output, null);
     exportRecords[0] = { ...exportRecords[0]!, worldId: ulid() };
     assert.equal((await service.project([settled]))[0]!.exportState, undefined);
+  });
+
+  it("asks for a copy that fits a size on its card, raises the world before holding one, and refuses one too long to fit (issue 3354)", async () => {
+    const context = { kind: "production" as const, productionId: PRODUCTION };
+    const exportRecords: ArkeExportReadRecord[] = [];
+    const w = await setup(context, {
+      getExports: () => exportRecords,
+      startProductionExport: async (_action, card) => ({ status: "completed", receipt: { kind: "production-export", id: card.authority.id, summary: "The local production export completed." } }),
+    });
+    const timeline = currentReceipt(w.store, "timeline", PRODUCTION);
+    const episodes = currentReceipt(w.store, "episodes", PRODUCTION);
+    const exports = currentReceipt(w.store, "exports", PRODUCTION, exportRecords);
+    const oneTurn = turn(w.conversationId, context, {
+      receipts: [timeline, episodes, exports],
+      actions: [30, 1].map((fitsInMb) => ({
+        kind: "production-cut-export" as const,
+        productionId: PRODUCTION,
+        scope: { kind: "production" as const },
+        preset: "master" as const,
+        fitsInMb,
+        checkReceiptIds: [timeline.id, episodes.id, exports.id],
+      })),
+    });
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, oneTurn, w.actionDeps);
+    await appendTurn(w.log, oneTurn, prepared);
+    await bindAll(w.lifecycle, prepared);
+    const [fits, tooSmall] = (await loaded(w.log)).actions;
+    if (fits?.shown.productionPreview?.kind !== "export") assert.fail("Expected frozen export preview");
+    assert.equal(fits.shown.productionPreview.fitsInMb, 30);
+    assert.equal(fits.shown.productionPreview.dimensions, "1280 × 720", "a 1080p master's copy is 720p");
+    assert.match(fits.shown.title, /as master to fit 30 MB$/);
+    assert.ok(fits.shown.ripples.includes("Size: a copy that fits 30 MB, at most 720p, encoded in two passes."));
+    assert.equal(fits.approvalBlockedReason, undefined);
+    assert.equal(w.store.getBundle().meta.schemaVersion, SEND_COPY_SCHEMA_VERSION, "a build before the field would refuse the conversation");
+    // The story's shots run over a minute; 1 MB of that would leave the picture under its floor.
+    assert.match(tooSmall?.approvalBlockedReason ?? "", /^Too long for 1 MB · needs \d+ MB$/);
   });
 
   it("keeps partial multi-card delivery outcomes independent without claiming rollback", async () => {

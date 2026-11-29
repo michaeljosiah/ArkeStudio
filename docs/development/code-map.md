@@ -586,6 +586,19 @@ Contracts `cut.ts` owns export presets and aspect-based `defaultExportPreset`; c
 shows the delivered dimensions and production clock (issue #1252). Coverage includes client
 `test/publications.test.tsx` and coordinator `test/publications/video.test.ts` with real media tools.
 
+A copy that fits a size (SPEC-038 R-67..R-70, issue #3354) is the export sheet's Size row: Any, or
+Fits in with a size in MB. Contracts `send-copy.ts` owns the rule (`sendCopyRate`: the rate from the
+film's length, its floor and ceiling, and the refusal that names the size needed), the retry rate,
+the copy's frame and each pass's output options; `cut.ts` `buildFfmpegArgs` and `spine-export.ts`
+take a `SendCopyPass` to end their graph at 720p and encode to that rate. Coordinator
+`takes/export.ts` `encodeSendCopy` runs the two passes, keeps the pass log beside the stage and
+weighs the file before it is published; `runExport` and the effects export's `render` both use it,
+and every finished film reports its `bytes`, which Made shows. The `export-cut` case refuses a film
+too long to fit on every delivery path before anything renders. Arke's `production-cut-export`
+carries `fitsInMb`, and a card with it raises the world to schema 157. Start with contracts
+`test/send-copy.test.ts`, coordinator `test/takes/export-send-copy.test.ts` and client
+`test/exports.test.tsx`.
+
 A cut's picture look (SPEC-038 R-45..R-50) is one optional timeline field, `pictureLook`: a film
 grade, film grain, or both, over the whole picture. Contracts `editor-picture-look.ts` holds the
 record, the `set-picture-look` command and the FFmpeg chain; `timeline.ts` owns the command and its

@@ -7678,6 +7678,9 @@ p.fy-ab__menu-eb { margin: 0; }
 .fy-exsheet__chip:disabled { opacity: .5; cursor: default; }
 .fy-exsheet__none { font-size: 9.5px; color: var(--muted-foreground); }
 .fy-exsheet__select { height: 22px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--foreground); font: 400 10px var(--font-mono); }
+.fy-exsheet__size { width: 52px; height: 22px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--foreground); font: 400 10px var(--font-mono); }
+.fy-exsheet__size:disabled { opacity: .5; }
+.fy-exsheet__data { align-self: center; font-size: 9.5px; color: var(--muted-foreground); }
 .fy-exsheet__warn { padding: 8px 10px; border-radius: 6px; background: color-mix(in oklab, var(--warning) 12%, transparent); color: var(--foreground); font-size: 10.5px; line-height: 1.4; }
 .fy-exsheet__episodes, .fy-exsheet__delivered { display: flex; flex-direction: column; gap: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
 .fy-exsheet__episode, .fy-exsheet__export { display: flex; align-items: center; gap: 8px; font-size: 10.5px; }

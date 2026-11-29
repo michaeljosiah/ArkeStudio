@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { lstat, open, stat, unlink, writeFile } from "node:fs/promises";
-import { buildFfmpegArgs, containedPictureRect, effectCapabilityProblem, effectRenderCapabilityProblem, ulid, EFFECT_ANALYSIS_PROFILE, EffectFeatureManifestSchema, effectAudioSourceFingerprintMaterial, effectManifestFingerprintMaterial, prepareEffectReactions, type EffectFeatureManifest, type EffectAlphaInput, type EffectClip, type ExportPlan } from "@arke-studio/contracts";
-import { runExport, type ExportHandle, type ExportSidecar, type FfmpegRunner } from "../takes/export.js";
+import { dirname, join } from "node:path";
+import { buildFfmpegArgs, containedPictureRect, effectCapabilityProblem, effectRenderCapabilityProblem, ulid, EFFECT_ANALYSIS_PROFILE, EffectFeatureManifestSchema, effectAudioSourceFingerprintMaterial, effectManifestFingerprintMaterial, prepareEffectReactions, type EffectFeatureManifest, type EffectAlphaInput, type EffectClip, type ExportPlan, type SendCopyRate } from "@arke-studio/contracts";
+import { encodeSendCopy, runExport, SEND_COPY_PASS_FILES, type ExportHandle, type ExportSidecar, type FfmpegRunner } from "../takes/export.js";
 import type { EffectRasterHost } from "../media/node-effect-renderer.js";
 import { partitionEffectBlendLayers, type PictureBlendMode } from "@arke-studio/contracts";
 import { hashMediaFile } from "../media/node-media-host.js";
@@ -15,7 +16,8 @@ const MAX_GROUPS = 128;
  * The caller captures matching authored settings and ready analyses together. Subsequent edits
  * do not change that export snapshot; source bytes remain mutable and are fenced at publication. */
 export function runEffectExport(store: WorldStore, authored: ExportPlan, outName: string, runner: FfmpegRunner,
-  host: EffectRasterHost | undefined, onProgress: (percent: number) => void, sidecar?: ExportSidecar, exportId?: string, analysis?: ReadonlyMap<string, EffectFeatureManifest>): ExportHandle {
+  host: EffectRasterHost | undefined, onProgress: (percent: number) => void, sidecar?: ExportSidecar, exportId?: string, analysis?: ReadonlyMap<string, EffectFeatureManifest>,
+  copy?: SendCopyRate): ExportHandle {
   const plan = structuredClone(authored), id = exportId ?? `ex_${ulid()}`;
   const manifests: Record<string, EffectFeatureManifest> = {}, manifestKeys: Record<string, string> = {};
   let analysisError: Error | undefined, manifestBytes = 0;
@@ -136,16 +138,31 @@ export function runEffectExport(store: WorldStore, authored: ExportPlan, outName
         completedFrames += group.endFrame - group.startFrame;
         alpha.push({ path, startFrame: group.startFrame, endFrame: group.endFrame, blendMode: group.blendMode, ...(group.pictureClipId ? { pictureClipId: group.pictureClipId } : {}) });
       }
-      const args = buildFfmpegArgs(plan, store.dir, stage, runner.slateFont, alpha);
-      // Windows command lines are bounded. The graph is local job data, never shell code.
-      const graphIndex = args.indexOf("-filter_complex");
-      if (graphIndex >= 0) {
-        const graph = await ownedPath(`.cache/exports/${id}-effects.ffgraph`, true);
-        await writeFile(graph, args[graphIndex + 1]!, { flag: "wx" }); derivedPaths.push(graph); await remember(graph);
+      // Windows command lines are bounded. The graph is local job data, never shell code. A copy's
+      // two passes build the same graph, so it is written once and named by both.
+      let graph: string | undefined;
+      const withGraph = async (args: string[]) => {
+        const graphIndex = args.indexOf("-filter_complex");
+        if (graphIndex < 0) return args;
+        if (graph === undefined) {
+          const path = await ownedPath(`.cache/exports/${id}-effects.ffgraph`, true);
+          await writeFile(path, args[graphIndex + 1]!, { flag: "wx" }); derivedPaths.push(path); await remember(path);
+          graph = path;
+        }
         args.splice(graphIndex, 2, graphOption, graph);
+        return args;
+      };
+      if (copy === undefined) {
+        await runner.run(await withGraph(buildFfmpegArgs(plan, store.dir, stage, runner.slateFont, alpha)), percent => onProgress(60 + Math.floor(percent * 0.39)), signal,
+          seconds => onProgress(Math.min(99, 60 + Math.floor(39 * seconds / plan.totalSec))));
+        return;
       }
-      await runner.run(args, percent => onProgress(60 + Math.floor(percent * 0.39)), signal,
-        seconds => onProgress(Math.min(99, 60 + Math.floor(39 * seconds / plan.totalSec))));
+      // A copy that fits a size (issue 3354): its pass log beside the stage this export already owns.
+      const passLog = join(dirname(await ownedPath(`.cache/exports/${id}.mp4`)), `${id}-pass`);
+      await encodeSendCopy(copy, stage, async (pass, videoKbps, progress) => runner.run(
+        await withGraph(buildFfmpegArgs(plan, store.dir, stage, runner.slateFont, alpha, { pass, videoKbps, passLog })),
+        progress.percent, signal, progress.seconds,
+      ), percent => onProgress(60 + Math.floor(percent * 0.39)));
     },
     async publish(write, signal) {
       await store.ownedWrite(async () => {
@@ -164,6 +181,14 @@ export function runEffectExport(store: WorldStore, authored: ExportPlan, outName
       const source = stages[0] && ownedFiles.get(stages[0]);
       if (source) { ownedFiles.set(path, { ...source, portable: `exports/${outName}` }); await discard(path); }
     },
-    async cleanup() { for (const path of derivedPaths) await discard(path); },
+    async cleanup() {
+      for (const path of derivedPaths) await discard(path);
+      // The encoder names a copy's pass log itself, so it is found by name and removed only once the
+      // world's own check says it is a file inside this export's staging.
+      if (copy !== undefined) for (const suffix of SEND_COPY_PASS_FILES) {
+        const path = await ownedPath(`.cache/exports/${id}-pass${suffix}`).catch(() => null);
+        if (path !== null) { await remember(path).catch(() => {}); await discard(path); }
+      }
+    },
   });
 }

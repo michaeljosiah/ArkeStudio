@@ -23,7 +23,9 @@ export type ProductionCardPreview =
       beforeSelections: Record<string, ShotSelection>; afterSelections: Record<string, ShotSelection>;
       range: { startFrame: number; endFrame: number } | null }
   | { kind: "export"; preset: string; durationSec: number | null; subtitles: string;
-      dimensions: string; frameRate: number; scope: string };
+      dimensions: string; frameRate: number; scope: string;
+      /** A copy that fits this many megabytes (SPEC-038 R-67); `dimensions` are then the copy's. */
+      fitsInMb?: number };
 export const ProductionCardPreviewSchema: z.ZodType<ProductionCardPreview, z.ZodTypeDef, unknown> = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("production"), title: z.string(), medium: z.string(), productionKind: z.string(),
@@ -37,7 +39,7 @@ export const ProductionCardPreviewSchema: z.ZodType<ProductionCardPreview, z.Zod
     range: z.object({ startFrame: z.number().int().nonnegative(), endFrame: z.number().int().nonnegative() }).strict().nullable(),
   }).strict(),
   z.object({ kind: z.literal("export"), preset: z.string(), durationSec: z.number().nonnegative().nullable(), subtitles: z.string(),
-    dimensions: z.string(), frameRate: z.number().positive(), scope: z.string() }).strict(),
+    dimensions: z.string(), frameRate: z.number().positive(), scope: z.string(), fitsInMb: z.number().int().positive().optional() }).strict(),
 ]);
 
 export function shotChanges(before: SceneRecord | null, after: SceneRecord) {

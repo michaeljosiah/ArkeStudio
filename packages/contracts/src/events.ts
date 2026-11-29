@@ -2360,6 +2360,8 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
       output: z.string().nullable(),
       /** The subtitle sidecar delivered beside the video, when one was (SPEC-038 R-27). */
       sidecar: z.string().optional(),
+      /** How big the film it made is, once it is made (issue 3354): a copy made to fit a size says what it came to. */
+      bytes: z.number().int().min(0).optional(),
       error: z.string().nullable(),
     })
     .strict(),
