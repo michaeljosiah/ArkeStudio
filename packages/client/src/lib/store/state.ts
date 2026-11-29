@@ -527,9 +527,9 @@ export interface StoreState {
   /**
    * Last hand-carried location view result by sheet; null status means the picker is open (issue 243).
    * "landed" and not "accepted": the upload leaves an unreviewed candidate, and naming it is a
-   * separate press.
+   * separate press. `from` marks a picture taken from the world rather than a file (issue 3372).
    */
-  locationViewUpload: Record<string, { status: "landed" | "failed" | null; reason?: string }>;
+  locationViewUpload: Record<string, { status: "landed" | "failed" | null; reason?: string; from?: "world" }>;
   /** SPEC-013: export lifecycle by exportId. */
   exportsState: Record<string, ExportState>;
   /** SPEC-015: the last import report and filing notices — transient. */

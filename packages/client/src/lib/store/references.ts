@@ -270,6 +270,22 @@ export function importLocationViewCandidate(worldId: string, sheetId: string): v
   }
 }
 
+/**
+ * A picture already filed in this world as one more candidate view (issue 3372). No dialog opens
+ * anywhere, so a paired phone can send it. In flight in Upload's slot, because it answers in the
+ * same report and lands in the same place; `from` only says which button is waiting.
+ */
+export function importLocationViewFromArtifact(worldId: string, sheetId: string, artifactId: string): void {
+  if (current.locationViewUpload[sheetId]?.status === null) return;
+  emitChange({
+    ...current,
+    locationViewUpload: { ...current.locationViewUpload, [sheetId]: { status: null, from: "world" } },
+  });
+  if (!send({ kind: "import-location-view-from-artifact", worldId, sheetId, artifactId })) {
+    clearLocationViewUpload(sheetId);
+  }
+}
+
 export function useLocationViewUpload() {
   return useStoreSelector(store => store.locationViewUpload);
 }

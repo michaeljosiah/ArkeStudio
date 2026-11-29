@@ -13,6 +13,7 @@ import type { harnessCommands } from "./harnesses.js";
 import type { inboxCommands } from "./inbox.js";
 import type { jobCommands } from "./jobs.js";
 import type { localEngineCommands } from "./local-engines.js";
+import type { locationViewCommands } from "./location-views.js";
 import type { musicCommands } from "./music.js";
 import type { placePlanCommands } from "./place-plan.js";
 import type { planCommands } from "./plans.js";
@@ -52,5 +53,5 @@ export type RoutedMessage = Extract<ClientMessage, {
     | keyof ReturnType<typeof worldLifecycleCommands> | keyof ReturnType<typeof productionCommands>
     | keyof ReturnType<typeof answeredElsewhereCommands> | keyof ReturnType<typeof genesisCommands>
     | keyof ReturnType<typeof benchCommands> | keyof ReturnType<typeof worldChatCommands>
-    | keyof ReturnType<typeof placePlanCommands>;
+    | keyof ReturnType<typeof placePlanCommands> | keyof ReturnType<typeof locationViewCommands>;
 }>;

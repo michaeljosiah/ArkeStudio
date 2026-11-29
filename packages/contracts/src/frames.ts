@@ -1694,6 +1694,21 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
     })
     .strict(),
   /**
+   * A picture already filed in the world, landed as a candidate view the way the host picker's
+   * file is (issue 3372). Its own command rather than an option on the one above, because that
+   * one opens a dialog on the computer and stays there: this names its picture by artifact id,
+   * so a paired device can send it with nobody at the computer. Naming and accepting stay with
+   * `accept-location-view`, establishing or not.
+   */
+  z
+    .object({
+      kind: z.literal("import-location-view-from-artifact"),
+      worldId: UlidSchema,
+      sheetId: SlugSchema,
+      artifactId: ArtifactIdSchema,
+    })
+    .strict(),
+  /**
    * Accept a candidate as an active view and rebuild the sheet.
    *
    * `replaceExistingName` is the confirmation the design turn requires: without it a colliding

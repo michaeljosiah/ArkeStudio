@@ -37,6 +37,8 @@ it("host installers, deletion, native folders and chooser payloads stay on the P
     { kind: "adapter-command", command: { action: "remove", releaseId: "sample", deleteOwnedFile: true } },
     { kind: "stage-voice-clip", worldId: "01ARZ3NDEKTSV4RRFFQ69G5FAV", requestId: "clip", source: { from: "chosen" } },
     { kind: "pick-staged-reference", worldId: "01ARZ3NDEKTSV4RRFFQ69G5FAV", requestId: "01ARZ3NDEKTSV4RRFFQ69G5FAV", key: "world-image" },
+    // A location view's Upload opens the computer's dialog (issue 3372).
+    { kind: "import-location-view-candidate", worldId: "01ARZ3NDEKTSV4RRFFQ69G5FAV", sheetId: "the-vigil" },
   ];
   for (const command of cases) assert.equal(isRemoteHostCommand(ClientMessageSchema.parse(command)), true, command.kind);
 });
@@ -51,6 +53,15 @@ it("world content, browser recordings, existing references and Content & safety 
     { kind: "adapter-command", command: { action: "remove", releaseId: "sample", deleteOwnedFile: false } },
     { kind: "stage-voice-clip", worldId: "01ARZ3NDEKTSV4RRFFQ69G5FAV", requestId: "clip", source: { from: "recorded", audioBase64: "UklGRg==", contentType: "audio/wav" } },
     { kind: "pick-staged-reference", worldId: "01ARZ3NDEKTSV4RRFFQ69G5FAV", requestId: "01ARZ3NDEKTSV4RRFFQ69G5FAV", key: "world-image", worldFile: "world.png" },
+    // A picture the world already holds, by id, becomes a location view from a phone (issue 3372).
+    { kind: "import-location-view-from-artifact", worldId: "01ARZ3NDEKTSV4RRFFQ69G5FAV", sheetId: "the-vigil", artifactId: "ar_01ARZ3NDEKTSV4RRFFQ69G5FAV" },
   ];
   for (const command of cases) assert.equal(isRemoteHostCommand(ClientMessageSchema.parse(command)), false, command.kind);
+});
+it("a view taken from the world names its picture by id and carries no host path (issue 3372)", () => {
+  const command = { kind: "import-location-view-from-artifact", worldId: "01ARZ3NDEKTSV4RRFFQ69G5FAV", sheetId: "the-vigil", artifactId: "ar_01ARZ3NDEKTSV4RRFFQ69G5FAV" };
+  assert.doesNotThrow(() => ClientMessageSchema.parse(command));
+  for (const change of [{ sourcePath: "C:/private.png" }, { artifactId: "artifacts/house.png" }, { artifactId: undefined }]) {
+    assert.throws(() => ClientMessageSchema.parse({ ...command, ...change }), JSON.stringify(change));
+  }
 });
