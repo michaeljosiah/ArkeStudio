@@ -176,6 +176,32 @@ describe("the action guide", () => {
     }
     assert.deepEqual(describeAction("prop-authoring")?.reads, ["list_references", "list_sheets"]);
   });
+
+  // Told only "list_references", Arke began a library of 1,315 rows and put up none of its five
+  // looks and nine place pictures (issue 3295, SPEC-041 R-121). The narrow read is named where each
+  // kit action is.
+  it("names one kit's read for every action on that kit alone, and for no other", () => {
+    const kitKinds = ["reference-generation", "reference-import", "reference-result-use", "reference-review",
+      "reference-change", "reference-tile-lock", "reference-compile", "reference-style"];
+    for (const kind of kitKinds) {
+      assert.match(describeAction(kind)?.readInstructions ?? "", /Read list_references with sheetId set to .+ the whole library is not needed/, kind);
+    }
+    assert.match(describeAction("reference-review")!.readInstructions!, /the take's sheet/);
+    assert.match(describeAction("reference-generation")!.readInstructions!, /identityReferenceIds name another sheet's takes needs the whole list_references/);
+    for (const kind of ["image-generation", "reference-image-import", "reference-image-discard", "build-item-run", "prop-authoring"]) {
+      assert.doesNotMatch(describeAction(kind)?.readInstructions ?? "", /sheetId/, kind);
+    }
+    const full = renderActionGuide(["world"], HUGE).text;
+    const entry = full.slice(full.indexOf("- reference-generation ·")).split(/\n(?=- )/)[0]!;
+    assert.match(entry, /Read list_references with sheetId set to this action's sheetId/);
+    for (const budget of [HUGE, 1_000]) {
+      assert.match(renderActionGuide(["world", "production"], budget).text,
+        /An action on one character's or location's kit \(a look, a location view, .+\) reads list_references with that sheetId, not the whole library/);
+    }
+    const tool = TARGET_READ_TOOLS.find(one => one.name === "list_references")!;
+    assert.ok("sheetId" in tool.inputSchema.properties);
+    assert.match(tool.description, /sheetId reads only that character's or location's kit.+copyable view_image source \(viewImage\)/);
+  });
   it("names every model action kind, and only those, in the full production-scope guide", () => {
     const named = namedKinds(renderActionGuide(["world", "production"], HUGE).text);
     assert.deepEqual([...named].sort(), [...SCHEMA_KINDS].sort());
