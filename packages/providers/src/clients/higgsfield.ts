@@ -94,6 +94,22 @@ const INTERNAL_PARAMS = new Set([
 ]);
 
 /**
+ * A video job's length in seconds, however it was filed. A plan files `durationSec`; the Bench
+ * files the route's own word for the length it was asked, as `duration` (`choice.wire`), which is
+ * read back through the row's list so a word the row never offered is not a length at all (Codex
+ * on PR 3362: a Bench job went out with no length and skipped the price check).
+ */
+function jobSeconds(model: string, params: Record<string, unknown>): number | null {
+  const seconds = params["durationSec"];
+  if (typeof seconds === "number") return seconds;
+  const wire = params["duration"];
+  if (typeof wire !== "string" && typeof wire !== "number") return null;
+  const declared = DURATIONS.get(model);
+  const match = declared === undefined ? undefined : Object.entries(declared).find(([, word]) => word === String(wire));
+  return match === undefined ? null : Number(match[0]);
+}
+
+/**
  * What the estimate was made of, in Higgsfield's credits: seconds × the row's rate at this size
  * for a video, the row's rate at this size for one picture. Null where the row prices neither way,
  * or a video job names no length.
@@ -102,8 +118,8 @@ function pricedCredits(request: SubmitRequest): number | null {
   const row = SHIPPED_MANIFEST.models.find((entry) => entry.provider === "higgsfield" && entry.id === request.model);
   const pricing = row?.pricing;
   if (pricing?.kind === "perSecond") {
-    const seconds = request.params["durationSec"];
-    if (typeof seconds !== "number") return null;
+    const seconds = jobSeconds(request.model, request.params);
+    if (seconds === null) return null;
     const resolution = typeof request.params["resolution"] === "string" ? request.params["resolution"] : undefined;
     const rate = (resolution !== undefined ? pricing.byResolution?.[resolution] : undefined) ?? pricing.microUsdPerSecond;
     return (seconds * rate) / HIGGSFIELD_MICRO_USD_PER_CREDIT;
@@ -230,8 +246,8 @@ export class HiggsfieldClient implements ProviderClient {
    * provider's default is the honest answer there, and the estimate was computed the same way.
    */
   private durationArgs(model: string, params: Record<string, unknown>): string[] {
-    const seconds = params["durationSec"];
-    if (typeof seconds !== "number") return [];
+    const seconds = jobSeconds(model, params);
+    if (seconds === null) return [];
     const declared = DURATIONS.get(model);
     if (declared === undefined) return [];
     const wire = declared[String(seconds)];

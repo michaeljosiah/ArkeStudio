@@ -753,6 +753,26 @@ describe("higgsfield drives the CLI (issue #137)", () => {
       }
     });
 
+    it("reads the length as the Bench files it, the route's own word, for the job and its price (Codex on PR 3362)", async () => {
+      const { run, calls } = fakeExec([
+        { match: /generate cost wan3_0/, stdout: JSON.stringify({ credits: 18 }) },
+        { match: /generate create wan3_0/, stdout: JSON.stringify(["job-b"]) },
+      ]);
+      // A Bench take: `duration` is `choice.wire`, and there is no `durationSec` at all.
+      const bench = board();
+      const { durationSec: _seconds, ...rest } = bench.params;
+      bench.params = { ...rest, duration: "12" };
+      await new HiggsfieldClient(run, unreachableFetch).submit("", bench);
+      assert.equal(flagValue(calls[0]!, "--duration"), "12", "the price is asked for the length chosen");
+      assert.equal(flagValue(calls[1]!, "--duration"), "12");
+      // A word the row never offered is no length at all: nothing is priced or sent for it.
+      const odd = fakeExec([{ match: /generate create/, stdout: JSON.stringify(["job-c"]) }]);
+      const strange = board();
+      strange.params = { ...rest, duration: "45" };
+      await new HiggsfieldClient(odd.run, unreachableFetch).submit("", strange);
+      assert.equal(flagValue(odd.calls[0]!, "--duration"), undefined);
+    });
+
     it("refuses a job Higgsfield now prices above the estimate, before anything is made", async () => {
       const { run, calls } = fakeExec([
         { match: /generate cost wan3_0/, stdout: JSON.stringify({ credits: 30 }) },
