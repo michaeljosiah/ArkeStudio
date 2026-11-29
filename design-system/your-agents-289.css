@@ -1,0 +1,37 @@
+/* Turn 289 · Your agents. What the turn adds to a Settings dialog that is otherwise the app's own,
+   which your-agents-289.app.css styles (the client's rules, scoped to .app289). The page is Remote
+   access's grammar (fy-set--general, FactRow, fy-default, its sections and rows), so these rules
+   only seat the connect line in the 300px control column and set the decisions' lines; 289d's
+   terminal is drawn here whole. Type through the tokens only (check-master's rule from turn 139). */
+
+/* ---------- A connect line: the command and Copy, together the 300px control ---------- */
+.app289 .ya289-connect{display:flex;align-items:center;gap:8px}
+/* The providers' key field (fy-fact__input) at the select's 32 px, so the row's controls share a height. */
+.app289 .ya289-connect .fy-fact__input{box-sizing:border-box;height:32px;padding-block:0}
+.app289 .ya289-connect .ui-btn{flex:none}
+
+/* ---------- A request: the code sits before the presses, in Remote access's code style ---------- */
+.app289 .your-agents .remote-access__row > .remote-access__code{flex:none;margin-right:6px}
+
+/* Revoke all stands at its own width after the rows, as Remote access's top-level press does
+   (.remote-access > button); inside a section the grid would stretch it across the column. */
+.app289 .your-agents section > .ui-btn{justify-self:start}
+
+/* ---------- Recent decisions: data lines, the dot leading ---------- */
+.app289 .ya289-log{display:grid;gap:6px}
+.app289 .ya289-log__line{display:flex;align-items:center;gap:8px}
+.app289 .ya289-log__line--warn .fy-fact__mono{color:var(--warning)}
+
+/* ---------- 289d · a terminal, drawn with tokens ---------- */
+.app289.ya289f-d{display:flex;align-items:center;justify-content:center;background:var(--neutral-200)}
+.app289.ya289f-d .ya289-term{box-sizing:border-box;width:980px;border-radius:10px;overflow:hidden;background:var(--neutral-950);color:var(--neutral-100);box-shadow:var(--shadow-lg, 0 20px 50px rgba(0,0,0,.35))}
+.app289.ya289f-d .ya289-term__bar{display:flex;align-items:center;justify-content:space-between;height:40px;padding:0 16px;background:var(--neutral-900);font:var(--type-label);color:var(--neutral-300)}
+.app289.ya289f-d .ya289-term__tab{padding:6px 12px;border-radius:6px;background:var(--neutral-950);color:var(--neutral-100)}
+.app289.ya289f-d .ya289-term__ctl{letter-spacing:0.1em;color:var(--neutral-500)}
+.app289.ya289f-d .ya289-term__body{padding:22px 26px 30px;font:var(--weight-regular) var(--text-md)/1.75 var(--font-mono);white-space:pre}
+.app289.ya289f-d .ya289-t--prompt{color:var(--neutral-400)}
+.app289.ya289f-d .ya289-t--cmd{color:var(--neutral-50)}
+.app289.ya289f-d .ya289-t--dim{color:var(--neutral-400)}
+.app289.ya289f-d .ya289-t--code{font-weight:var(--weight-bold);letter-spacing:0.15em;color:var(--neutral-50)}
+.app289.ya289f-d .ya289-t--ok{color:var(--success)}
+.app289.ya289f-d .ya289-term__caret{display:inline-block;width:0.6em;height:1.1em;vertical-align:text-bottom;background:var(--neutral-300)}
