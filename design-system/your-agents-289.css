@@ -4,11 +4,21 @@
    only seat the connect line in the 300px control column and set the decisions' lines; 289d's
    terminal is drawn here whole. Type through the tokens only (check-master's rule from turn 139). */
 
+/* ---------- What connecting does: one plain sentence, then three points side by side ---------- */
+/* Side by side rather than stacked so the page keeps its rows above the fold with a request open. */
+.app289 .ya289-intro{max-width:700px;margin:2px 0 14px}
+.app289 .ya289-intro__lead{margin:0 0 12px;font:var(--type-body);color:var(--foreground)}
+.app289 .ya289-intro__points{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.app289 .ya289-intro__point{display:grid;gap:2px;font:var(--type-body);font-size:var(--text-sm);color:var(--muted-foreground)}
+.app289 .ya289-intro__point strong{font:var(--type-ui);color:var(--foreground)}
+
 /* ---------- A connect line: the command and Copy, together the 300px control ---------- */
 .app289 .ya289-connect{display:flex;align-items:center;gap:8px}
 /* The providers' key field (fy-fact__input) at the select's 32 px, so the row's controls share a height. */
 .app289 .ya289-connect .fy-fact__input{box-sizing:border-box;height:32px;padding-block:0}
 .app289 .ya289-connect .ui-btn{flex:none}
+/* The Guide row's two links, the folded explanation first. */
+.app289 .your-agents .fy-fact__link + .fy-fact__link{margin-left:18px}
 
 /* ---------- A request: the code sits before the presses, in Remote access's code style ---------- */
 .app289 .your-agents .remote-access__row > .remote-access__code{flex:none;margin-right:6px}

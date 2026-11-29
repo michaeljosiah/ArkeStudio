@@ -23,10 +23,10 @@ const button = (label, { variant = 'secondary', size = 'default', title } = {}) 
 const connect = (client, id) => `<div class="fy-default ya289-connect"><input class="fy-fact__input" readonly aria-label="${esc(client)} connect line" value="arke connect ${esc(id)}">${button('Copy', { size: 'sm', title: `Copies arke connect ${id}` })}</div>`;
 const remember = `<span class="ui-select fy-default"><select class="ui-select__control" aria-label="Remember approved agents for" style="width: 300px; flex: 0 0 auto;"><option value="90" data-s-on="">90 days</option></select>${CHEVRON}</span>`;
 const CLIENTS = [['Claude Code', 'claude-code'], ['Claude Desktop', null], ['Codex', 'codex'], ['OpenCode', 'opencode']];
-const rows = states => CLIENTS.map(([client, id]) => fact(client,
+const rows = (states, folded) => CLIENTS.map(([client, id]) => fact(client,
   id ? connect(client, id) : `<div class="fy-default">${button('Get the bundle', { title: 'Opens Claude Desktop’s extension installer' })}</div>`,
   states[client] ?? 'not connected')).join('')
-  + fact('Guide', '<a class="fy-fact__link" target="_blank" rel="noreferrer">Agent guide ↗</a>')
+  + fact('Guide', `${folded ? '<button type="button" class="fy-fact__link" aria-expanded="false">What connecting does</button>' : ''}<a class="fy-fact__link" target="_blank" rel="noreferrer">Agent guide ↗</a>`)
   + fact('Remember agents', remember, 'new approvals');
 
 const section = (heading, body) => `<section><h2>${esc(heading)}</h2>${body}</section>`;
@@ -46,7 +46,21 @@ export const DECISIONS = [
 const RECENT = section('Recent decisions', `<div class="ya289-log">${DECISIONS.map(([line, tone]) =>
   `<div class="ya289-log__line${tone ? ' ya289-log__line--' + tone : ''}"${tone ? ' title="Answered in under 300 ms"' : ''}><span class="fy-set__dot${tone ? ' fy-set__dot--' + tone : ''}"></span><span class="fy-fact__mono">${esc(line)}</span></div>`).join('')}</div>`);
 
-const pane = (states, ...sections) => `<div class="fy-set fy-set--general remote-access your-agents" data-screen="settings-your-agents"><h1 class="fy-pane__name">Your agents</h1>${rows(states)}${sections.join('')}</div>`;
+// What the page is for, in plain words (the owner, 2026-11-29: make clear what it allows and why
+// connect, say MCP). Open until an agent is paired; then folded, as Remote access folds its
+// Tailscale setup, so the page a paired person returns to is the list.
+export const LEAD = 'Use Arke from your own AI agent. MCP is the standard way AI apps use other apps.';
+export const POINTS = [
+  ['Read', 'Your characters, canon, scenes and productions.'],
+  ['Make', 'Writing, shots, pictures, voices and video.'],
+  ['You decide', 'Every change and every cost asks you first.'],
+];
+const INTRO = `<div class="ya289-intro"><p class="ya289-intro__lead">${esc(LEAD)}</p><div class="ya289-intro__points">${POINTS.map(([head, line]) =>
+  `<div class="ya289-intro__point"><strong>${esc(head)}</strong><span>${esc(line)}</span></div>`).join('')}</div></div>`;
+// Folded into the Guide row rather than a line of its own: a paired person's page keeps its height.
+const FOLDED = '';
+
+const pane = (states, intro, ...sections) => `<div class="fy-set fy-set--general remote-access your-agents" data-screen="settings-your-agents"><h1 class="fy-pane__name">Your agents</h1>${intro}${rows(states, intro === FOLDED)}${sections.join('')}</div>`;
 
 // The captured dialog with the rail's one new item chosen and the pane replaced.
 function inDialog(paneMarkup) {
@@ -75,11 +89,11 @@ export const TERMINAL = [
 const terminal = `<div class="app289 ya289f-d"><div class="ya289-term" role="img" aria-label="A terminal running arke connect claude-code"><div class="ya289-term__bar"><span class="ya289-term__tab">Windows PowerShell</span><span class="ya289-term__ctl">—&#8195;☐&#8195;✕</span></div><div class="ya289-term__body">${TERMINAL.map(line => `<div class="ya289-term__line">${line}</div>`).join('')}<div class="ya289-term__line">${T('prompt', 'PS C:\\Users\\maren> ')}<span class="ya289-term__caret"></span></div></div></div></div>`;
 
 export const FRAMES = [
-  ['a', 'Nothing connected yet. Settings gains Your agents after Remote access: a row a client, its connect line and Copy, or Claude Desktop’s bundle; the guide; how long approvals last.', 1360, 850,
-    `<div class="app289 ya289f-a">${inDialog(pane({}, NONE))}</div>`],
+  ['a', 'Nothing connected yet. Settings gains Your agents after Remote access: what connecting with MCP lets an agent do, in plain words; a row a client, its connect line and Copy, or Claude Desktop’s bundle; the guide; how long approvals last.', 1360, 850,
+    `<div class="app289 ya289f-a">${inDialog(pane({}, INTRO, NONE))}</div>`],
   ['b', 'A request arrives. Claude Code is waiting: its request with the code the terminal shows, Approve Claude Code and Reject.', 1360, 850,
-    `<div class="app289 ya289f-b">${inDialog(pane({ 'Claude Code': 'waiting' }, WAITING, NONE))}</div>`],
-  ['c', 'Connected. Claude Code and Codex paired, each with Revoke, then Revoke all; the last decisions, newest first, one answered too fast to have been read.', 1360, 850,
-    `<div class="app289 ya289f-c">${inDialog(pane({ 'Claude Code': 'connected', Codex: 'connected' }, PAIRED, RECENT))}</div>`],
+    `<div class="app289 ya289f-b">${inDialog(pane({ 'Claude Code': 'waiting' }, INTRO, WAITING, NONE))}</div>`],
+  ['c', 'Connected. The explanation folds to one line; Claude Code and Codex paired, each with Revoke, then Revoke all; the last decisions, newest first, one answered too fast to have been read.', 1360, 850,
+    `<div class="app289 ya289f-c">${inDialog(pane({ 'Claude Code': 'connected', Codex: 'connected' }, FOLDED, PAIRED, RECENT))}</div>`],
   ['d', 'The terminal. One run of arke connect claude-code: the same code as the page, approved, then written into Claude Code’s config.', 1360, 850, terminal],
 ];
