@@ -29,6 +29,10 @@ it("the export review says a shot with no motion figures is not proof of a still
   assert.match(describe("review_export"), /not proof of a still: look before saying a shot does not move/);
 });
 
+it("the export review says an outside cut is held to its script's dialogue and the speech its action quotes (issue 3355)", () => {
+  assert.match(describe("review_export"), /its script's dialogue and the speech quoted inside its action \(a quoted sign, text or title is not a line\); a script whose action quotes none is held to its shots' lines where they hold more/);
+});
+
 /*
  * What the speech tools say of how they read and what a read costs. On film sound they refused
  * almost every window, each refusal took one of the turn's four speech calls, and nothing told

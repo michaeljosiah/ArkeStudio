@@ -1,4 +1,5 @@
-import { alike, heardBySound, spokenWords, type HeardWord } from "../takes/checks.js";
+import { quotedNickname, quoteSpans } from "@arke-studio/contracts";
+import { alike, heardBySound, NOT_A_NAME, spokenWords, type HeardWord } from "../takes/checks.js";
 
 /*
  * A finished film's words against the lines it was cut to say (2026-11-26).
@@ -32,6 +33,12 @@ export interface FilmLine {
    */
   shots?: number[];
   text: string;
+  /**
+   * Who says the line, by sheet, where the script or its shot names them; null where neither does.
+   * A line a script quotes with no name (an answer: `Ade: "And you are?" "Ife."`) is still heard
+   * like any other, and no finding is made on a guess at whose it is.
+   */
+  speaker?: string | null;
 }
 
 export interface FilmLineHeard {
@@ -261,4 +268,125 @@ export function filmWordFindings(lines: readonly FilmLine[], words: FilmWords, s
   }
   for (const run of words.unwritten) findings.push(`Words nobody wrote${at(run.atSec)}: ${quoted(run.text)}.`);
   return findings.map((finding) => (finding.length > FINDING_MOST ? `${finding.slice(0, FINDING_MOST - 1)}…` : finding));
+}
+
+/*
+ * The lines of a scene's script (issue 3355, SPEC-041). A film script written as prose keeps lines
+ * inside its action blocks: `Ife: "Good evening." Her eyes go over him once.` Gold on Gold's holds
+ * twenty-four of them beside its forty-six dialogue blocks. Held to its dialogue alone, as a script
+ * check outside the Studio held the film's third chapter, every one of them read as words nobody
+ * wrote, and Ade's "Good evening." took the greeting inside Tunde's "Don't say 'Good evening,
+ * madam'!", which was no line of the script's. So a script's lines are its dialogue blocks and the
+ * lines its action blocks quote, in the script's order.
+ *
+ * A quote is a line when it reads as said: straight after a speech verb (`says "Tunde"`), carried
+ * on from a line (`"Oya! Go, go, go," and then, louder, "Don't…"`), or a sentence of its own, one
+ * that opens where a sentence does (the block's start, a stop, a colon, a dash, or straight after
+ * a line) and closes on its own mark. A quote inside a sentence is a name or a title (`they dance
+ * to "Juju"`), and one whose sentence names writing (a text, a message, something typed, a sign,
+ * a screen) is read, not heard: neither is a line.
+ *
+ * Who says a line is the name that introduces it, as a script writes one: `Ife:`, `Ife, a fair
+ * imitation:`, `Ade repeats it:`, `Behind him Tunde:`; else the speaker of the line it carries on
+ * from. Otherwise the script names nobody, and nobody is guessed: of the four lines Gold on Gold
+ * quotes without a name when her friends stand, its shots give two to Ade and two to Ife.
+ */
+
+/** A line of a scene's script, and who says it by sheet, where the script names them. */
+export interface ScriptLine { text: string; speaker: string | null }
+type ScriptBlockLike = { kind: string; text: string; speaker?: string | undefined };
+type CastSheet = { id: string; type: string; name: string; shortName?: string | undefined; aliases?: readonly string[] | undefined };
+type CastName = { name: string; sheet: string };
+
+/** A sentence's end: its stop, but not an abbreviation's (`Mrs. Adebanjo, kind:`). */
+const SENTENCE_END = /(?<!\b(?:Mr|Mrs|Ms|Dr|St))[.!?…]+(?=\s|$)/gu;
+/** What a sentence opens after, as a quote does that follows a stop, a colon or a dash. */
+const OPENS_AFTER = /[.!?…:—–-]$/u;
+/** What a quote that is a sentence of its own closes on: a stop, or a line that runs on or breaks off. */
+const CLOSES_ON = /[.,!?…—–-]$/u;
+/**
+ * Writing named in a quote's sentence: what it quotes is read on a phone, a page or a wall, and not
+ * heard. What is `on his phone` is a text; someone `on the phone` is a call, and speaks.
+ */
+const WRITING = /\b(?:texts?|texted|messages?|typ(?:es|ed|ing)|writ(?:es|ing|ten)|wrote|comment|captions?|signs?|screens?|on\s+(?:his|her|their|my|your)\s+phone)\b/iu;
+/** A verb a line comes straight after. Not "calls", which names more often than it speaks, nor "sings": a song's words are no line. */
+const SAYS = /\b(?:say|says|said|ask|asks|asked|repl(?:y|ies|ied)|answer(?:s|ed)?|whisper(?:s|ed)?|shout(?:s|ed)?|yell(?:s|ed)?|cr(?:y|ies|ied)|mutter(?:s|ed)?|murmur(?:s|ed)?)[\s,]*$/iu;
+/** What carries one line on into the next quote, with no stop between: `, and then, louder,`. */
+const CARRIES = /^(?:,\s*)?(?:and(?:\s+then)?|then)\b[^.!?…]*$/iu;
+/** A name after one of these is spoken to or of, not speaking: `Then, quietly, to Ife:`. */
+const NOT_THE_SPEAKER = new Set(["about", "after", "against", "along", "among", "around", "as", "at", "before", "behind", "beside", "between", "by",
+  "for", "from", "into", "like", "near", "of", "on", "onto", "over", "past", "round", "than", "through", "to", "toward", "towards", "under", "with"]);
+
+/**
+ * The names a script calls the cast by, longest first, each with its capitals: a character's name,
+ * short name, the nickname its name quotes (`Ade` of `Adeyemi "Ade" Akinola`), its aliases, and the
+ * first word of its name where that word is a name (`Bray` of `Bray Half-Hitch`, never `The` or
+ * `Mrs.`), since that is how a script writes a speaker. A name two characters share names neither.
+ */
+function castNamesBySheet(sheets: readonly CastSheet[]): CastName[] {
+  const owners = new Map<string, Set<string>>();
+  for (const sheet of sheets) {
+    if (sheet.type !== "character") continue;
+    const first = sheet.name.trim().split(/\s+/)[0] ?? "";
+    for (const form of [sheet.name, sheet.shortName ?? "", quotedNickname(sheet.name) ?? "", ...(sheet.aliases ?? []), spokenWords(first).some((word) => NOT_A_NAME.has(word)) ? "" : first]) {
+      const name = form.trim().replace(/\s+/g, " ");
+      if (/^\p{Lu}/u.test(name)) owners.set(name, (owners.get(name) ?? new Set<string>()).add(sheet.id));
+    }
+  }
+  return [...owners].flatMap(([name, ids]) => (ids.size === 1 ? [{ name, sheet: [...ids][0]! }] : [])).sort((a, b) => b.name.length - a.name.length);
+}
+
+/**
+ * The character an introduction names as speaking: the name it opens with (`Ife, a fair
+ * imitation`, `Ade repeats it`), or before a colon the name it ends on (`Behind him Tunde`), unless
+ * a word like "to" puts that name at the other end of the line.
+ */
+function speakerIn(introduction: string, cast: readonly CastName[], endsOnName: boolean): string | null {
+  for (const { name, sheet } of cast) {
+    // `Ade's phone` is not Ade speaking, and `Adeyemi` is not `Ade`.
+    if (introduction.startsWith(name) && !/^(?:[\p{L}\p{N}]|['’]s\b)/u.test(introduction.slice(name.length))) return sheet;
+  }
+  if (!endsOnName) return null;
+  for (const { name, sheet } of cast) {
+    const before = introduction.slice(0, introduction.length - name.length);
+    if (!introduction.endsWith(name) || /[\p{L}\p{N}'’-]$/u.test(before)) continue;
+    const word = /(\p{L}+)\P{L}*$/u.exec(before)?.[1]?.toLowerCase();
+    if (word === undefined || !NOT_THE_SPEAKER.has(word)) return sheet;
+  }
+  return null;
+}
+
+/** The lines an action block quotes, in its order. */
+function actionLines(text: string, cast: readonly CastName[]): ScriptLine[] {
+  const lines: ScriptLine[] = [];
+  // Where the quote before ended, whether there was one, and whether it was a line.
+  let after = 0, quoted = false, followsLine = false;
+  for (const span of quoteSpans(text)) {
+    const gap = text.slice(after, span.start).trimEnd(), between = gap.trim();
+    // A quote left open runs to the block's end, with no closing mark to leave out.
+    const shut = span.end - 1 > span.start && /["”»’]/u.test(text[span.end - 1]!);
+    const words = text.slice(span.start + 1, shut ? span.end - 1 : span.end).trim();
+    // The quote's own sentence up to it, where its speaker is named or writing is.
+    let from = 0;
+    for (const stop of gap.matchAll(SENTENCE_END)) from = stop.index + stop[0].length;
+    const introduction = gap.slice(from).trim(), colon = introduction.endsWith(":"), says = SAYS.test(gap);
+    const previous = followsLine ? lines[lines.length - 1] ?? null : null;
+    // The line this quote carries on from, with nothing but a joining "and then" between them.
+    const carried = previous !== null && CARRIES.test(between) ? previous : null;
+    const opens = between === "" ? !quoted || previous !== null : OPENS_AFTER.test(gap);
+    const closes = CLOSES_ON.test(words.replace(/[\s'’‘"“”«»]+$/u, ""));
+    after = span.end; quoted = true; followsLine = false;
+    if (spokenWords(words).length === 0 || WRITING.test(introduction) || !(says || carried !== null || opens && closes)) continue;
+    const named = colon || says ? speakerIn(introduction.replace(/[\s:,]+$/u, ""), cast, colon) : null;
+    lines.push({ text: words, speaker: named ?? carried?.speaker ?? null });
+    followsLine = true;
+  }
+  return lines;
+}
+
+/** A scene's lines in its script's order: its dialogue blocks, and the lines its action blocks quote. */
+export function scriptLines(blocks: readonly ScriptBlockLike[], sheets: readonly CastSheet[]): ScriptLine[] {
+  const cast = castNamesBySheet(sheets);
+  return blocks.flatMap((block) => (!block.text.trim() ? [] : block.kind === "dialogue" ? [{ text: block.text, speaker: block.speaker ?? null }]
+    : block.kind === "action" ? actionLines(block.text, cast) : []));
 }

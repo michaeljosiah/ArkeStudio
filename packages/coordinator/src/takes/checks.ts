@@ -425,7 +425,7 @@ function placeOf(production: ProductionBundle, shotId: string): { scene: SceneRe
 }
 
 /** Words a sheet's name can hold that are not the name: "The Driver", "Old Tunde", "Mrs Akinola". */
-const NOT_A_NAME = new Set(["the", "a", "an", "of", "and", "mr", "mrs", "ms", "miss", "dr", "sir", "old", "young", "big", "little"]);
+export const NOT_A_NAME = new Set(["the", "a", "an", "of", "and", "mr", "mrs", "ms", "miss", "dr", "sir", "old", "young", "big", "little"]);
 
 /** The cast's names and aliases as the words a line would say them in. */
 export function castNames(sheets: ReadonlyArray<{ type: string; name: string; aliases?: readonly string[] }>): Set<string> {

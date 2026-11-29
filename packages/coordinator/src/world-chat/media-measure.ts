@@ -13,7 +13,7 @@ import { SONG_MAP_PROFILE, songBeats, stepLevels, voiceIntervals } from "../medi
 import { RetrievalError } from "./retrieval.js";
 import type { InspectionSource } from "./media-inspection.js";
 import { AGENT_REVIEW_SPEECH_LIMITS, orderedShots, type Shot } from "@arke-studio/contracts";
-import { filmWordFindings, filmWordsAgainstScript, type FilmLine } from "../media/film-words.js";
+import { filmWordFindings, filmWordsAgainstScript, scriptLines, type FilmLine, type ScriptLine } from "../media/film-words.js";
 import { castNames, lineOf, type HeardWord } from "../takes/checks.js";
 
 /*
@@ -317,6 +317,7 @@ export const REVIEW_LIMITATIONS = [
   "Shots and their clips come from the production's timeline only when its cut is unchanged since this export; otherwise cuts are found in the picture and no clip's sync can be measured.",
   "A muted clip's sound is set against the whole mix: a sung take that follows the song is in step; a clip whose sound is not meant to be heard (a film shot's own ambience) will show as not following, which is expected.",
   "Lines are set against recognised words: a recogniser can mishear, and how a line is said (its delivery, its accent, whether a name is said right) was not judged.",
+  "A named script's lines inside its action are read from its quotes: a quote taken for speech that is not (a text read off a phone) shows as a line not heard, and speech taken for a title as words nobody wrote.",
   "Captions, colour, faces, likeness, the mix's balance and the meaning of the film were not reviewed.",
 ];
 
@@ -498,21 +499,25 @@ function filmLines(store: WorldStore, productionId: string | null, shots: Readon
   if (script) {
     const scene = bundle.productions.find(row => row.meta.id === script.productionId)?.scenes.find(row => row.id === script.sceneId);
     if (!scene) throw new RetrievalError("bad-argument", "That scene is not in this world: name the production and the scene whose script the film is held to.");
-    const written = (scene.script?.blocks ?? []).filter(block => block.kind === "dialogue" && block.text.trim()).map(block => block.text);
     /*
      * A script written as prose keeps speech inside its action blocks (`Ife: "Good evening." Her
-     * eyes go over him once.`), and the scene's shots are where each of those lines is held by
-     * itself. Where the shots say more lines than the script's dialogue does, they are the scene's
-     * lines. A film scene's script had 46 lines of dialogue and its shots 60; a cut of it was held
-     * to the 46, the fourteen it never listed were set against other lines' words, and four lines
-     * the reader had heard word for word, "Good evening." among them, read "not heard" (2026-11-27).
+     * eyes go over him once.`), so its lines are its dialogue blocks and the lines its action
+     * quotes, in its order (issue 3355). The scene's shots stood in for those before they were
+     * read: a film scene's 46 dialogue blocks against its shots' 60, and a cut held to the 46 read
+     * four lines the reader had heard word for word, "Good evening." among them, as "not heard"
+     * (2026-11-27). They still do for a script whose action quotes no line, as prose that reports
+     * speech without quoting it does: where its shots say more lines than its dialogue, they are
+     * the scene's lines. A script that quotes its lines is the film's record of them, as the call
+     * that names it asks, and a shot split in two does not outnumber it.
      */
-    let planned: string[] = [];
-    try { planned = orderedShots(scene).flatMap(shot => { const line = lineOf(shot); return line?.trim() ? [line] : []; }); } catch { /* a scene whose flow will not order has its script alone */ }
+    const blocks = scene.script?.blocks ?? [], written = scriptLines(blocks, bundle.sheets);
+    const quotesAction = written.length > blocks.filter(block => block.kind === "dialogue" && block.text.trim()).length;
+    let planned: ScriptLine[] = [];
+    try { if (!quotesAction) planned = orderedShots(scene).flatMap(shot => { const line = lineOf(shot); return line?.trim() ? [{ text: line, speaker: shot.audio?.speaker ?? null }] : []; }); } catch { /* a scene whose flow will not order has its script alone */ }
     const spoken = planned.length > written.length ? planned : written;
     // More lines than a review sets beside a film. Cut short at the limit, the lines past it were read as words nobody wrote (codex on PR 3333).
     if (spoken.length > most) return { from: "script", lines: [], over: spoken.length };
-    const lines = spoken.map((text, i) => ({ number: i + 1, shot: null, text }));
+    const lines = spoken.map((line, i) => ({ number: i + 1, shot: null, text: line.text, speaker: line.speaker }));
     return lines.length ? { from: "script", lines } : null;
   }
   const production = bundle.productions.find(row => row.meta.id === productionId);
@@ -531,7 +536,7 @@ function filmLines(store: WorldStore, productionId: string | null, shots: Readon
     const before = said.get(shot.id);
     if (before) { before.shots = [...(before.shots ?? [before.shot!]), i + 1]; continue; }
     if (lines.length >= most) continue;
-    const held: FilmLine = { number: lines.length + 1, shot: i + 1, text: line };
+    const held: FilmLine = { number: lines.length + 1, shot: i + 1, text: line, speaker: shot.audio?.speaker ?? null };
     lines.push(held); said.set(shot.id, held);
   }
   return lines.length ? { from: "cut", lines } : null;

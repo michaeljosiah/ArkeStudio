@@ -654,21 +654,41 @@ test("review_export holds a cut made outside the Studio to the script of the sce
   await assert.rejects(h.retrieval.call(h.lease.token, "review_export", { source, script: { productionId: "saltlight", sceneId: "sc_99" } }), /not in this world/);
 });
 
-test("review_export holds an outside cut to the scene's shots where they say more lines than its script's dialogue", async () => {
-  // A script written as prose keeps speech inside an action block. The scene's shots hold both lines, each by itself.
-  const h = await harness({ said: () => [...say("the verse under the water", .5), ...say("tell you the rest after", 3, .2)] });
+/** An outside cut of scene 4 held to the script `blocks`, the film saying `said`. */
+async function outsideCutReview(said: () => Said[], blocks: unknown[]) {
+  const h = await harness({ said });
   const scenePath = "productions/saltlight/scenes/04-the-verse-rises.json", raw = await readFile(join(h.store.dir, scenePath));
   const scene = JSON.parse(raw.toString("utf8"));
-  scene.script = { blocks: [{ id: "blk_verse", kind: "dialogue", speaker: "maren-kest", text: "The verse, under the water." },
-    { id: "blk_stair", kind: "action", text: "Bray on the stair: \"Tell you the rest after.\" The water goes wrong." }] };
+  scene.script = { blocks };
   await h.store.commit({ kind: "media-fixture", source: "test", files: [{ path: scenePath, action: "replace", baseHash: hash(raw), content: JSON.stringify(scene, null, 2) }] });
   await mkdir(join(h.store.dir, "exports"), { recursive: true }); await writeFile(join(h.store.dir, "exports", "ex_outside.mp4"), EXPORT);
   await recordCompletedExport(h.store, { worldId: h.store.worldId, productionId: "saltlight", status: "done", createdAt: "2026-11-27T00:00:00Z", deliveryKind: "video",
     id: "ex_outside", output: "exports/ex_outside.mp4", sourceFingerprint: "production-export-v1:a-cut-made-elsewhere" });
-  const review = (await h.retrieval.call(h.lease.token, "review_export", { source: { kind: "export", exportId: "ex_outside" }, script: { productionId: "saltlight", sceneId: "sc_04" } })).receipt.media!.review!;
-  // Two lines from the shots, in shot order, against one in the script's dialogue: the second is a line, heard as written.
+  return (await h.retrieval.call(h.lease.token, "review_export", { source: { kind: "export", exportId: "ex_outside" }, script: { productionId: "saltlight", sceneId: "sc_04" } })).receipt.media!.review!;
+}
+
+test("review_export holds an outside cut to the lines its script quotes inside action, beside its dialogue (issue 3355)", async () => {
+  // A script written as prose keeps speech inside an action block: two lines there, and the scene's shots hold only the first of them.
+  const review = await outsideCutReview(() => [...say("the verse under the water", .5), ...say("tell you the rest after", 3, .2), ...say("bray", 5)], [
+    { id: "blk_verse", kind: "dialogue", speaker: "maren-kest", text: "The verse, under the water." },
+    { id: "blk_stair", kind: "action", text: "Bray on the stair: \"Tell you the rest after.\" The water goes wrong. Maren, very quiet: \"Bray.\"" }]);
+  // Three lines from the script, in its order, against the two its shots hold: each heard as written.
+  assert.deepEqual(review.speech!.lines.map(line => [line.number, line.shot, line.said]), [[1, null, "as-written"], [2, null, "as-written"], [3, null, "as-written"]], review.findings.join(" | "));
+  assert.equal(review.speech!.unwritten, 0, "the lines the script keeps in its action are not words nobody wrote");
+  assert.deepEqual(review.findings.filter(line => /^Line |^Words nobody/.test(line)), [], review.findings.join(" | "));
+  // A script that quotes its lines is the record of them: its shots holding one more do not outnumber it, and the film is not held to theirs.
+  const one = await outsideCutReview(() => say("the verse under the water", .5), [{ id: "blk_verse", kind: "action", text: "Maren, under the water: \"The verse, under the water.\"" }]);
+  assert.deepEqual(one.speech!.lines.map(line => [line.number, line.said]), [[1, "as-written"]], one.findings.join(" | "));
+  assert.deepEqual(one.findings.filter(line => /^Line |^Words nobody/.test(line)), [], one.findings.join(" | "));
+});
+
+test("review_export holds an outside cut to the scene's shots where they say more lines than its script, whose prose reports a line without quoting it", async () => {
+  const review = await outsideCutReview(() => [...say("the verse under the water", .5), ...say("tell you the rest after", 3, .2)], [
+    { id: "blk_verse", kind: "dialogue", speaker: "maren-kest", text: "The verse, under the water." },
+    { id: "blk_stair", kind: "action", text: "Bray calls down from the stair that he will tell her the rest after. The water goes wrong." }]);
+  // Two lines from the shots, in shot order, against the one the script holds: the second is a line, heard as written.
   assert.deepEqual(review.speech!.lines.map(line => [line.number, line.shot, line.said]), [[1, null, "as-written"], [2, null, "as-written"]], review.findings.join(" | "));
-  assert.equal(review.speech!.unwritten, 0, "the line the script keeps in its action is not words nobody wrote");
+  assert.equal(review.speech!.unwritten, 0, "the line the shots hold is not words nobody wrote");
   assert.deepEqual(review.findings.filter(line => /^Line |^Words nobody/.test(line)), [], review.findings.join(" | "));
 });
 
