@@ -11,6 +11,9 @@ import {
   CandidateIdSchema,
   PropIdSchema,
   ArtifactIdSchema,
+  SlugSchema,
+  STAGED_REFERENCE_KEY,
+  isWorldImagePath,
   orderedShots,
   packBoards,
   packShotsFor,
@@ -40,6 +43,8 @@ import {
   type ChapterSummary,
   type Job,
   type ProductionBundle,
+  type CharacterLook,
+  type ReferenceKit,
   type SceneRecord,
   type Sheet,
   type WorldBundle,
@@ -104,6 +109,11 @@ export interface ArkeExportReadRecord {
   readonly createdAt?: string;
   readonly sourceFingerprint?: string;
   readonly deliveryKind?: "video" | "manuscript" | "interactive" | "audiobook-video";
+  /**
+   * How big a finished film is (issue 3354), for the Made list a reload or a restart replays. It is
+   * not part of what Arke reads: `safeExportRecord` names its fields, so the signed reads are unchanged.
+   */
+  readonly bytes?: number;
 }
 
 export interface TargetReadDeps {
@@ -217,6 +227,102 @@ export function referencesFence(bundle: WorldBundle, propId?: string): string {
     masterLookCandidates: bundle.masterLookCandidates,
     staged: bundle.stagedReferences,
   });
+}
+
+/** The target of a read of one sheet's kit, beside a prop's `prop:<id>`; never a world id, which has no colon. */
+export const REFERENCE_KIT_TARGET_PREFIX = "sheet:";
+export const referenceKitTargetId = (sheetId: string): string => `${REFERENCE_KIT_TARGET_PREFIX}${sheetId}`;
+
+/** The sheet a staged picture's surface key is for (`look--ife`); none for a world surface or a key no surface makes. */
+function stagedReferenceSheet(key: string): string | undefined {
+  return STAGED_REFERENCE_KEY.exec(key)?.[2]?.slice(2);
+}
+
+/**
+ * One sheet's share of the reference library (issue 3295, SPEC-041 R-117): its kit, the takes made
+ * for it, the reviews of those takes, its previews and the pictures staged for its surfaces. These
+ * are the records the whole library's read and fence cover, kept to the one sheet, so a read of the
+ * kit misses nothing about that kit the whole read would have shown.
+ */
+function referenceKitRecords(bundle: WorldBundle, sheetId: string) {
+  const takes = bundle.referenceTakes.filter((take) => take.reference?.sheetId === sheetId).sort((a, b) => a.id.localeCompare(b.id));
+  const made = new Set(takes.map((take) => take.id));
+  return {
+    kit: bundle.referenceKits.find((kit) => kit.sheetId === sheetId) ?? null,
+    takes,
+    // Each keeps its place in the shared review log, which is what the whole read keys it by.
+    reviews: bundle.referenceReviews.flatMap((review, index) => made.has(review.takeId) ? [{ review, index }] : []),
+    candidates: bundle.referenceCandidates[sheetId] ?? [],
+    staged: Object.entries(bundle.stagedReferences)
+      .filter(([key]) => stagedReferenceSheet(key) === sheetId)
+      .sort(([a], [b]) => a.localeCompare(b)),
+  };
+}
+
+/**
+ * The fence of one kit's read (SPEC-041 R-119): a change to that kit stales it, and a change to any
+ * other kit, a prop or a world picture does not. Shared with the check of a cited read, so "current"
+ * means exactly what retrieval signed.
+ */
+export function referenceKitFence(bundle: WorldBundle, sheetId: string): string {
+  const { kit, takes, reviews, candidates, staged } = referenceKitRecords(bundle, sheetId);
+  return fence({ kit, takes, reviews: reviews.map((entry) => entry.review), candidates, staged });
+}
+
+/** What view_image takes for a picture, or nothing for a file that is not one (a voice sample). */
+const viewImageOf = (file: string) => isWorldImagePath(file) ? { viewImage: { kind: "reference" as const, file } } : {};
+
+/**
+ * Every picture a kit records, ready for view_image, each saying what it is (issue 3295, SPEC-041
+ * R-120). A kit names its files inside its own folder, so a read that handed over the record alone
+ * left the path to be worked out, and asked to set Ife's "Gold on gold" look beside her sheet, Arke
+ * could not open the look. Given first, so a page shows them before the kit's long record; they are
+ * worked out from the records the fence covers, so they need no fence of their own.
+ */
+function kitPictureRows(kit: ReferenceKit): Row[] {
+  const rows: Row[] = [];
+  const listed = new Set<string>();
+  const add = (file: string | undefined, label: string) => {
+    const path = file === undefined ? undefined : `references/${kit.sheetId}/${file}`;
+    if (path === undefined || !isWorldImagePath(path) || listed.has(path)) return;
+    listed.add(path);
+    rows.push({ key: `picture:${padded(rows.length)}`, value: { kind: "picture", label, viewImage: { kind: "reference", file: path } } });
+  };
+  const look = (entry: CharacterLook) => `Look ${entry.name ? `"${entry.name}" ` : ""}(${entry.kind}, ${entry.id})`;
+  add(kit.mainPhoto?.file, "Main photo");
+  add(kit.anchor, "Anchor");
+  for (const entry of kit.looks ?? []) {
+    add(entry.file, look(entry));
+    add(entry.closeFile, `${look(entry)}, close view`);
+  }
+  for (const view of kit.locationViews ?? []) {
+    add(view.file, `View "${view.name}" (${view.id}${view.id === kit.establishingViewId ? ", establishing" : ""}${view.status === "superseded" ? ", superseded" : ""})`);
+  }
+  for (const compilation of kit.compilations) {
+    add(compilation.file, `Sheet (${compilation.format}${compilation.file === kit.designatedCompilation ? ", designated" : ""}${compilation.accepted ? "" : ", not accepted"})`);
+  }
+  add(kit.designatedCompilation, "Sheet (designated)");
+  for (const tile of kit.tiles) add(tile.file, `Tile ${tile.angle}${tile.name ? ` "${tile.name}"` : ""} (${tile.status})`);
+  // An earlier face a look or a sheet was made from, where it is not the main photo above.
+  for (const entry of kit.looks ?? []) add(entry.mainFile, `${look(entry)}, the main photo it was made from`);
+  for (const compilation of kit.compilations) add(compilation.anchorFile, `Sheet (${compilation.format}), the main photo it was made from`);
+  return rows;
+}
+
+/** One kit's rows, shaped as the whole library's rows are, with a copyable view_image source on each picture. */
+function referenceKitRows(bundle: WorldBundle, sheetId: string): Row[] {
+  const { kit, takes, reviews, candidates, staged } = referenceKitRecords(bundle, sheetId);
+  return [
+    ...(kit ? [...kitPictureRows(kit), { key: `kit:${sheetId}`, value: { kind: "kit", kit } }] : []),
+    ...takes.map((take) => ({ key: `take:${take.id}`, value: { kind: "take", take,
+      ...(take.media ? viewImageOf(`references/${sheetId}/takes/${take.id}/${take.media}`) : {}) } })),
+    ...reviews.map(({ review, index }) => ({ key: `review:${review.ts}:${padded(index)}`, value: { kind: "review", review } })),
+    ...candidates.map((file, index) => ({
+      key: `candidate:${sheetId}:${padded(index)}`,
+      value: { kind: "reference-candidate", sheetId, candidateIndex: index + 1, file, ...viewImageOf(file) },
+    })),
+    ...staged.map(([key, file]) => ({ key: `staged-reference:${key}`, value: { kind: "staged-reference", key, file, ...viewImageOf(file) } })),
+  ];
 }
 
 export function artifactsFence(bundle: WorldBundle, artifactId?: string): string {
@@ -914,7 +1020,18 @@ export class WorldChatTargetReads {
         revisionOrDigest = artDirectionFence(bundle);
         break;
       case "list_references": {
-        assertArgs(args, ["propId"]);
+        assertArgs(args, ["propId", "sheetId"]);
+        if (args["propId"] !== undefined && args["sheetId"] !== undefined) throw new TargetReadError("Give propId or sheetId, not both.");
+        // One character's or location's kit (issue 3295, SPEC-041 R-117): the whole library had
+        // grown past 1,300 rows, twenty at a time, and a look or a location view needs only its kit.
+        if (args["sheetId"] !== undefined) {
+          const sheetId = SlugSchema.safeParse(args["sheetId"]);
+          if (!sheetId.success) throw new TargetReadError("sheetId must be a character's or location's sheet id");
+          readTarget = target("references", referenceKitTargetId(sheetId.data));
+          rows = referenceKitRows(bundle, sheetId.data);
+          revisionOrDigest = referenceKitFence(bundle, sheetId.data);
+          break;
+        }
         if (args["propId"] !== undefined) {
           const propId = PropIdSchema.parse(args["propId"]), prop = bundle.props.find(prop => prop.id === propId);
           readTarget = target("references", `prop:${propId}`);

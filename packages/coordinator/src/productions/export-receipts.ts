@@ -1,4 +1,4 @@
-import { readFile, readdir } from "node:fs/promises";
+import { readFile, readdir, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { z } from "zod";
 import { ReadinessExportSchema, SlugSchema, UlidSchema, IsoDateTimeSchema, type ReadinessExport } from "@arke-studio/contracts";
@@ -68,4 +68,20 @@ export async function readCompletedExports(store: WorldStore): Promise<Readiness
     } catch { /* A malformed receipt or missing delivery cannot prove a completed export. */ }
   }
   return records;
+}
+
+/**
+ * How big a completed export's file is, read from the file itself (issue 3354), so a reload or a
+ * restart still says what a film came to. The size is not kept on the receipt: the receipt is strict,
+ * a build from before the field would skip every receipt that carried it, and a receipt never raises
+ * the world's schema floor. The file is its own record of its size. Undefined for anything that is
+ * not one file inside the world.
+ */
+export async function completedExportBytes(store: WorldStore, output: string): Promise<number | undefined> {
+  try {
+    const info = await stat(toExtendedLength(await containedWorldFilePath(store.dir, output, false, "export-receipt")));
+    return info.isFile() ? info.size : undefined;
+  } catch {
+    return undefined;
+  }
 }

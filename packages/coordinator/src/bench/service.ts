@@ -827,6 +827,13 @@ export function planBenchDispatch(
     kind: resolved.kind, file: resolved.path, hash: resolved.source.hash, durationSec: resolved.durationSec,
   })) : [];
   const standaloneAudioCount = mediaReferences.filter(ref => ref.kind === "audio").length;
+  // Wan 3.0 carries voices only as the scene's cast, each a character's own reviewed sample
+  // (issue 3348): it has no path for a loose audio file, so one attached here is refused rather
+  // than dropped on the way out while the take records it as sent (Codex on PR 3362).
+  const strandedAudio = model.limits.referenceSyntax === "wan3" ? resolvedRefs.find(({ resolved }) => resolved.kind === "audio") : undefined;
+  if (strandedAudio !== undefined) {
+    return { ok: false, reason: `${strandedAudio.entry.token}: ${model.displayName} hears voices from the scene's cast, not attached audio` };
+  }
 
   const filingPlan = session.subject === undefined || session.subject.kind === "production" ? null : productionFilingFor(session, bundle, composer.mode);
   if (filingPlan !== null && !filingPlan.ok) return filingPlan;

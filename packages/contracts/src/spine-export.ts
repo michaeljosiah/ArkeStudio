@@ -1,5 +1,6 @@
 import { PRESETS, type ExportPreset } from "./cut.js";
 import { assertSlateLabelSupported, ffmpegFilterPath } from "./ffmpeg-filter.js";
+import { sendCopyOutput, sendCopyScale, type SendCopyPass } from "./send-copy.js";
 import type { DerivedSpineCut, SpineCutSegment } from "./spine-cut.js";
 import type { FrameRate } from "./world.js";
 
@@ -148,7 +149,7 @@ function itemFor(segment: SpineCutSegment, startSec: number, durationSec: number
  * default divides every input by the number of inputs, so a shot that keeps its audio would
  * quietly pull the song down for exactly its duration — the automatic duck this design refuses.
  */
-export function buildSpineFfmpegArgs(plan: SpineExportPlan, worldDir: string, outFile: string, slateFont: string): string[] {
+export function buildSpineFfmpegArgs(plan: SpineExportPlan, worldDir: string, outFile: string, slateFont: string, copy?: SendCopyPass): string[] {
   const p = PRESETS[plan.preset];
   const fps = plan.frameRate;
   const args: string[] = ["-y"];
@@ -214,19 +215,28 @@ export function buildSpineFfmpegArgs(plan: SpineExportPlan, worldDir: string, ou
     filters.push(`[${trackIndex}:a]anull[aout]`);
   }
 
+  // A copy that fits a size ends its picture at the copy's frame and is encoded to a rate in two
+  // passes rather than to the preset's quality (issue 3354, SPEC-038 R-78, R-79). The song is always
+  // sound, so it always carries some.
+  let picture = "out";
+  const scaled = copy === undefined ? null : sendCopyScale(p.width, p.height, "out", "copy");
+  if (scaled !== null) {
+    filters.push(scaled);
+    picture = "copy";
+  }
+
   args.push(
     "-filter_complex",
     filters.join(";"),
     "-map",
-    "[out]",
+    `[${picture}]`,
     "-map",
     "[aout]",
-    "-crf",
-    String(p.crf),
+    ...(copy === undefined ? ["-crf", String(p.crf)] : []),
     // The song is the clock, so the encode ends when the song does.
     "-t",
     String(plan.totalSec),
-    outFile,
+    ...(copy === undefined ? [outFile] : sendCopyOutput(copy, true, outFile, true)),
   );
   return args;
 }

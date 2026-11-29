@@ -476,6 +476,15 @@ dropping fields, and serves exact `propId` / `artifactId` reads. Only the matchi
 `test/world-chat/retrieval.test.ts`, `test/references/prop-state.test.ts` and client
 `test/props-screen.test.tsx`; design master turns 69 and 105f.
 
+Kit-scoped reference reads (#3295, SPEC-041 R-117..R-121): `list_references` with a `sheetId`
+reads one character's or location's kit, its takes, reviews, previews and staged pictures, with a
+copyable `viewImage` on each picture, under target `sheet:<id>` and `referenceKitFence`.
+`referenceKitOf` in `world-chat/actions.ts` names the one kit a `reference-*` action reads and
+writes; only that kit's receipt may stand for the whole library's, and a main photo drawn from
+another sheet's takes keeps the whole read. `action-guide.ts` says so on each of those entries.
+Checks: coordinator `test/world-chat/actions.test.ts`, `test/world-chat/retrieval.test.ts`,
+`test/world-chat/images.test.ts`.
+
 ### Review founding document imports
 
 Contracts `genesis-imports.ts` defines evidence, candidate review and merge choices.
@@ -586,6 +595,19 @@ Contracts `cut.ts` owns export presets and aspect-based `defaultExportPreset`; c
 shows the delivered dimensions and production clock (issue #1252). Coverage includes client
 `test/publications.test.tsx` and coordinator `test/publications/video.test.ts` with real media tools.
 
+A copy that fits a size (SPEC-038 R-76..R-79, issue #3354) is the export sheet's Size row: Any, or
+Fits in with a size in MB. Contracts `send-copy.ts` owns the rule (`sendCopyRate`: the rate from the
+film's length, its floor and ceiling, and the refusal that names the size needed), the retry rate,
+the copy's frame and each pass's output options; `cut.ts` `buildFfmpegArgs` and `spine-export.ts`
+take a `SendCopyPass` to end their graph at 720p and encode to that rate. Coordinator
+`takes/export.ts` `encodeSendCopy` runs the two passes, keeps the pass log beside the stage and
+weighs the file before it is published; `runExport` and the effects export's `render` both use it,
+and every finished film reports its `bytes`, which Made shows. The `export-cut` case refuses a film
+too long to fit on every delivery path before anything renders. Arke's `production-cut-export`
+carries `fitsInMb`, and a card with it raises the world to schema 158. Start with contracts
+`test/send-copy.test.ts`, coordinator `test/takes/export-send-copy.test.ts` and client
+`test/exports.test.tsx`.
+
 A cut's picture look (SPEC-038 R-45..R-50) is one optional timeline field, `pictureLook`: a film
 grade, film grain, or both, over the whole picture. Contracts `editor-picture-look.ts` holds the
 record, the `set-picture-look` command and the FFmpeg chain; `timeline.ts` owns the command and its
@@ -597,6 +619,23 @@ the same file holds the Inspector's Look panel, shown with no clip selected. Ark
 do not carry the command. Start with contracts `test/editor-picture-look.test.ts`, coordinator
 `test/productions/timeline-picture-look.test.ts` and `test/media/picture-look-native.test.ts`
 (real FFmpeg, skipped without it), and client `test/editor-look.test.tsx`.
+
+A picture clip's reframe and mirror, and the film's letterbox (SPEC-038 R-67..R-75), sit beside the
+look. Contracts `editor-picture-reframe.ts` holds a clip's `reframe` (a fixed enlargement and where
+it is held from) and `mirror`, their two commands, `pictureReframeWindow` (the window on whole
+pixels), `pictureSourceWindow` (with a still's move inside it) and `pictureReframeFilters` (the same
+crop, then `hflip`, for FFmpeg). `editor-letterbox.ts` holds the timeline's `letterbox`, its command,
+`letterboxBarRows` and the `drawbox` pair. Either clip field sends a film through the compositor:
+`cut.ts` cuts and turns each picture's own frames before it scales them, and client
+`lib/editor-preview-media.ts` draws the same window. The letterbox sends nothing through it; `cut.ts`
+draws it after the look and before burned-in subtitles, and both Viewers draw `LetterboxBars` from
+`screens/editor-look.tsx`, whose Look panel holds its row. The Inspector's Reframe section is
+`screens/editor-picture-reframe.tsx`. Arke's editor requests carry all three commands, which is why
+`world-chat-actions.ts` names the request's type where prepared actions embed it (TS7056). Floor
+157 is read from the raw record by coordinator `productions/timeline-record.ts`. Start with contracts
+`test/editor-picture-reframe.test.ts` and `test/editor-letterbox.test.ts`, coordinator
+`test/productions/timeline-picture-frame.test.ts` and `test/media/picture-frame-native.test.ts`
+(real FFmpeg, skipped without it), and client `test/editor-picture-frame.test.tsx`.
 
 A sound clip's level beyond its own gain (SPEC-038 R-52..R-66) is in four places. A track's
 `levelDb` and `ducks: false` are fields of contracts `timeline.ts`, and a fade's even-power shape
@@ -621,6 +660,28 @@ FFmpeg in a file, since a scene's cut outruns Windows' process arguments. Start 
 the real-FFmpeg `test/media/sound-levels-native.test.ts`, `sound-gate-native.test.ts`,
 `sound-room-native.test.ts` and `sound-placement-native.test.ts` (skipped without it); and client
 `test/timeline-audio.test.tsx`.
+
+A track's rides, a clip's tame and every clip of a track at one loudness (SPEC-038 R-80..R-91)
+build on that. Contracts `editor-sound-ride.ts` holds a track's `rides` (`{id, startFrame,
+durationFrames, db, inFrames, outFrames}`), the `sound-ride` command, `soundRideDbAt` and
+`soundRideAt` (decibels summed and held, the one level function) and `soundRideExpression` (the
+same lines for FFmpeg, summed as a balanced tree). `editor-sound-tame.ts` holds a clip's
+`soundTame` (dips under the sound's own median, from `soundTameFromLevels`), the `sound-tame`
+command, and `soundTameWindows`, which turns dips into rides on the film's clock. `render-plan.ts`
+`soundRideWindows` gives each sound item its track's rides and its clip's dips as one `rides` list,
+read by `audioLevelAt` and spelled into `cut.ts`'s fade stage. `lay-room` takes `tame` (contracts
+`editor-room.ts`), and `match-loudness` takes a `trackId`; measured, it carries each clip's gain,
+which `matchLoudnessSteps` turns into gains, so a scene's lines stay one of a request's fifty
+commands. Coordinator `productions/timeline-sound.ts` measures a tame at 48 kHz a quarter second
+at a time, a tamed room's loudness through its dips (`AgentMediaTools.loudness`'s `gain`), and a
+track's clips a file at a time, naming in the entry's notes what it left. Floor 159 is
+`carriesSoundRides` in `productions/timeline-record.ts`. The Inspector's rows are client
+`screens/editor-sound-rides.tsx` (Rides, Every clip, and the lane's `RideMarks`),
+`editor-room-panel.tsx` (Room, with nothing selected) and `editor-audio.tsx` (Tame, and
+`PictureOwnSound` for a picture clip's own sound); `editor-timeline.tsx` marks a muted clip on the
+base lane. Start with contracts `test/timeline-rides.test.ts`, coordinator
+`test/productions/timeline-sound-rides.test.ts` and the real-FFmpeg
+`test/media/sound-rides-native.test.ts`, and client `test/timeline-rides.test.tsx`.
 
 Inspect `TimelineCommandRefused` and existing migration/history handling when changing edits. A client drag preview is not a successful persisted edit. Start with coordinator `test/productions/timeline.test.ts`, `timeline-migration.test.ts` and client `test/timeline-editing-guards.test.tsx`, `plan-playback.test.ts`.
 

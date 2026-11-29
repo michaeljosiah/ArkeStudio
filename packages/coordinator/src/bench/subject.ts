@@ -687,6 +687,8 @@ export async function prepareBenchSubject(
       shots: members,
       aspect,
       capability: "video",
+      // Wan cuts close to the seconds it is told, in the wording the film's boards used (issue 3350).
+      ...(model?.family === "wan" ? { cuts: "hard-cut-times" as const } : {}),
       ...(style !== undefined ? { artDirection: style } : {}),
     });
   // A staged board reads out as one timed cut list on the board's clock (issue 1824), with the

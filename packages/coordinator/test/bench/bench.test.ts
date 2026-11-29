@@ -230,6 +230,47 @@ it("Seedance bench carries legacy artifact hashes and cites its motion reference
   assert.equal(plan.reserved[0]!.request.brief, "Use @Image 1 for color, @Video 1 for motion and @Audio 1 for sound.");
 });
 
+/*
+ * Wan 3.0 on Higgsfield (issue 3348; Codex on PR 3362): a voice rides only as the scene's cast, so a
+ * loose audio file is refused before anything is queued rather than dropped on the way out, and the
+ * length goes as the route's own word, which the client reads back for the job and its price.
+ */
+it("Wan 3.0 refuses attached audio, and files its length as the route's word", async () => {
+  const { dir, store } = await open();
+  const model = SHIPPED_MANIFEST.models.find(row => row.provider === "higgsfield" && row.id === "wan3_0")!;
+  await store.ownedWrite(async () => {
+    await mkdir(join(dir, "artifacts"), { recursive: true });
+    for (const [file, kind] of [["picture.png", "image"], ["tone.wav", "audio"]] as const) {
+      const bytes = Buffer.from(`fixture ${file}`);
+      await writeFile(join(dir, "artifacts", file), bytes);
+      await writeFile(join(dir, "artifacts", `${file}.json`), JSON.stringify({ id: newId("ar"), kind, file,
+        hash: `sha256:${createHash("sha256").update(bytes).digest("hex")}`, origin: { by: "user" }, links: [], created: CLOCK(),
+        ...(kind === "image" ? {} : { mediaInfo: { durationSec: 4, hasAudio: true } }) }));
+    }
+  });
+  const opened = await openBenchSession(dir, CLOCK, { fresh: true, defaultModel: { provider: "higgsfield", model: model.id } });
+  assert.ok(opened);
+  const compose = () => opened.store.append({ type: "composer-set", mode: "video", provider: "higgsfield", model: model.id,
+    params: { kind: "video", durationSec: 12, aspect: "16:9", resolution: "720p" }, brief: "Ade crosses the club to her table." }, { at: CLOCK() });
+  await compose();
+  const picture = store.getBundle().artifacts.find(row => row.file === "picture.png")!;
+  const attached = await addBenchReference((await refolded(opened))!, store.getBundle(), model,
+    { source: { source: "artifact", artifactId: picture.id }, requestId: "attach-picture", at: CLOCK() });
+  assert.notEqual(attached.outcome, "refused", JSON.stringify(attached));
+  const plan = planBenchDispatch((await opened.store.fold())!, store.getBundle(), SHIPPED_MANIFEST, { worldId: store.worldId, requestId: "picture-only", at: CLOCK() });
+  assert.ok(plan.ok, plan.ok ? undefined : plan.reason);
+  if (plan.ok) assert.equal(plan.inputs[0]!.params.duration, "12", "the length goes as the route's own word");
+
+  const tone = store.getBundle().artifacts.find(row => row.file === "tone.wav")!;
+  const loose = await addBenchReference((await refolded(opened))!, store.getBundle(), model,
+    { source: { source: "artifact", artifactId: tone.id }, requestId: "attach-tone", at: CLOCK() });
+  if (loose.outcome === "refused") return;
+  await compose();
+  const refused = planBenchDispatch((await opened.store.fold())!, store.getBundle(), SHIPPED_MANIFEST, { worldId: store.worldId, requestId: "with-tone", at: CLOCK() });
+  assert.equal(refused.ok, false);
+  if (!refused.ok) assert.match(refused.reason, /hears voices from the scene's cast, not attached audio/);
+});
+
 /** A world holding two pictures and a Krea 2 bench over both, built the way the H3 test builds its own. */
 async function kreaBench() {
   const { dir, store } = await open();

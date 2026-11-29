@@ -11,6 +11,10 @@ import {
   type RenderPlan,
   buildRenderPlan,
   legacyArtifactScopeRefusal,
+  FitsInMbSchema,
+  SEND_COPY,
+  sendCopyFrame,
+  sendCopyRate,
   type WorldBundle,
 } from "@arke-studio/contracts";
 import { CutDialog as EditorDialog, cutTime, useCutLayout } from "./editor-responsive.js";
@@ -75,6 +79,8 @@ export function ExportSheet({
   const [subtitleTrack, setSubtitleTrack] = useState<string>("");
   const [subtitleMode, setSubtitleMode] = useState<"none" | "burn-in" | "sidecar" | "burn-in+sidecar">("none");
   const [sidecarFormat, setSidecarFormat] = useState<"srt" | "vtt">("srt");
+  // A copy that fits a size (issue 3354): off until chosen, its size kept as typed.
+  const [fitsIn, setFitsIn] = useState<{ on: boolean; text: string }>({ on: false, text: String(SEND_COPY.defaultMb) });
   if (!open) return null;
   const ready = timelineState.status === "ready";
   let cut: ReturnType<typeof resolvePictureTimeline> | null = null;
@@ -110,6 +116,17 @@ export function ExportSheet({
   if (nothingPlaced && blockedBy === null) blockedBy = plan?.ok && plan.plan.unmeasuredAudio?.length
     ? "Video audio has not been measured. Import the source video to measure it before exporting."
     : nothingOnTimeline;
+  /*
+   * A copy that fits a size (SPEC-038 R-76, R-77): worked out from each delivery's own length by the
+   * rule the coordinator encodes with, so a film too long to fit is refused here, with the size it
+   * needs, and an episode short enough still goes.
+   */
+  const fitsInMb = fitsIn.on ? Number(fitsIn.text) : undefined;
+  const sizeTyped = fitsInMb === undefined || FitsInMbSchema.safeParse(fitsInMb).success;
+  const copyOf = (delivery: RenderPlan) => fitsInMb === undefined || !sizeTyped ? null : sendCopyRate(delivery.totalSec, fitsInMb, delivery.audio.length > 0);
+  const productionCopy = plan?.ok && blockedBy === null ? copyOf(plan.plan) : null;
+  const sizeRefusal = !sizeTyped ? `Fits in takes ${SEND_COPY.minMb} to ${SEND_COPY.maxMb} MB` : productionCopy?.ok === false ? productionCopy.reason : null;
+  const copyFrame = sendCopyFrame(PRESETS[preset].width, PRESETS[preset].height);
   const runtimeSec = plan?.ok === true ? plan.plan.totalSec : null;
   const gaps = cut?.gaps ?? 0;
   const covered = cut === null ? 0 : cut.covered;
@@ -150,6 +167,29 @@ export function ExportSheet({
           <span className="fy-exsheet__name">Resolution</span>
           <span className="fy-exsheet__opts" role="group" aria-label="Resolution">
             {presetChips.map(([key, label]) => chip(preset === key, label, () => setPreset(key)))}
+          </span>
+        </div>
+        <div className="fy-exsheet__row">
+          <span className="fy-exsheet__name">Size</span>
+          <span className="fy-exsheet__opts" role="group" aria-label="Size">
+            {chip(!fitsIn.on, "Any", () => setFitsIn({ ...fitsIn, on: false }))}
+            {chip(fitsIn.on, "Fits in", () => setFitsIn({ ...fitsIn, on: true }))}
+            <input
+              className="fy-exsheet__size"
+              type="number"
+              inputMode="numeric"
+              min={SEND_COPY.minMb}
+              max={SEND_COPY.maxMb}
+              step={1}
+              aria-label="Fits in, MB"
+              value={fitsIn.text}
+              disabled={!fitsIn.on}
+              onChange={(event) => setFitsIn({ on: true, text: event.target.value })}
+            />
+            <span className="fy-mono fy-exsheet__data">MB</span>
+            {productionCopy?.ok && (
+              <span className="fy-mono fy-exsheet__data">{copyFrame.width} × {copyFrame.height} · {productionCopy.copy.videoKbps} kbit/s</span>
+            )}
           </span>
         </div>
         <div className="fy-exsheet__row">
@@ -206,6 +246,11 @@ export function ExportSheet({
             {blockedBy ?? productionReactionRefusal}
           </div>
         )}
+        {sizeRefusal !== null && (
+          <div className="fy-exsheet__warn" role="status">
+            {sizeRefusal}
+          </div>
+        )}
         {blockedBy === null && gaps > 0 && (
           <div className="fy-exsheet__warn" role="status">
             {gaps} shot{gaps === 1 ? " has" : "s have"} no accepted take. Exporting now writes a black slate where {gaps === 1 ? "it sits" : "they sit"}.
@@ -218,7 +263,9 @@ export function ExportSheet({
               const range = episodeTimelineRange(production, timelineState.timeline, episode.id);
               const episodePlan = range.ok ? buildRenderPlan({ production, artifacts: world?.artifacts ?? [], timeline: timelineState,
                 scope: { kind: "episode", episodeId: episode.id }, preset }) : null;
-              const refused = !range.ok ? range.reason : episodePlan && !episodePlan.ok ? episodePlan.reason : episodePlan?.ok ? reactionRefusal(episodePlan.plan) : null;
+              const episodeCopy = episodePlan?.ok ? copyOf(episodePlan.plan) : null;
+              const refused = !range.ok ? range.reason : episodePlan && !episodePlan.ok ? episodePlan.reason
+                : episodePlan?.ok ? reactionRefusal(episodePlan.plan) ?? (episodeCopy?.ok === false ? episodeCopy.reason : null) : null;
               const episodeAudio = episodePlan?.ok ? exportAudioStatus(episodePlan.plan) : null;
               // A duplicate order should never be minted (issue 947), but a person reading this
               // list still needs to tell two same-numbered rows apart at a glance.
@@ -238,7 +285,7 @@ export function ExportSheet({
                   {refused !== null ? (
                     <span className="fy-mono fy-exsheet__refused">{refused}</span>
                   ) : (
-                    <button type="button" className="fy-exsheet__chip" disabled={commandsDisabled} onClick={() => worldId && prodId && exportCut(worldId, prodId, preset, revision, episode.id, subtitleChoice)}>
+                    <button type="button" className="fy-exsheet__chip" disabled={commandsDisabled || !sizeTyped} onClick={() => worldId && prodId && sizeTyped && exportCut(worldId, prodId, preset, revision, episode.id, subtitleChoice, fitsInMb)}>
                       Export episode
                     </button>
                   )}
@@ -260,10 +307,10 @@ export function ExportSheet({
           type="button"
           className="fy-libpick__confirm"
           data-primary="true"
-          disabled={blockedBy !== null || productionReactionRefusal !== null || !worldId || !prodId || commandsDisabled}
+          disabled={blockedBy !== null || productionReactionRefusal !== null || sizeRefusal !== null || !worldId || !prodId || commandsDisabled}
           onClick={() => {
-            if (blockedBy !== null || productionReactionRefusal !== null || !worldId || !prodId || commandsDisabled) return;
-            exportCut(worldId, prodId, preset, revision, undefined, subtitleChoice);
+            if (blockedBy !== null || productionReactionRefusal !== null || sizeRefusal !== null || !worldId || !prodId || commandsDisabled) return;
+            exportCut(worldId, prodId, preset, revision, undefined, subtitleChoice, fitsInMb);
             onClose();
           }}
         >

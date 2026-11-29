@@ -3,6 +3,7 @@ import { beforeShotNotes } from "./before-shot.js";
 import { DEFAULT_AUDIO_DRAMA_PLAN, WorldChatChapterReviewActionSchema } from "@arke-studio/contracts";
 import { productionCardPreview } from "./production-card-preview.js";
 import { PRODUCTION_CARD_PREVIEW_SCHEMA_VERSION, PRODUCTION_TIMELINE_CARD_SCHEMA_VERSION, SHEET_CREATION_CARD_REVIEW_SCHEMA_VERSION } from "@arke-studio/contracts";
+import { SEND_COPY_SCHEMA_VERSION, sendCopyRate } from "@arke-studio/contracts";
 import { WorldChatProductionTimelineActionSchema, WorldChatProductionTimelineTranscribeActionSchema, PRODUCTION_TIMELINE_CHAT_SCHEMA_VERSION } from "@arke-studio/contracts";
 import { compileProductionTimelineRequest, historyDigestFromCommitSource, discardProductionTranscriptionQuote, productionHistoryDigest, freezeProductionTimeline, productionTimelineBody, executeProductionTimeline } from "./production-timeline.js";
 import type { TranscriptionPorts } from "../productions/transcription.js";
@@ -308,6 +309,9 @@ import {
   productionMetadataFence,
   productionsFence,
   referencesFence,
+  referenceKitFence,
+  referenceKitTargetId,
+  REFERENCE_KIT_TARGET_PREFIX,
   routingFence,
   sceneFence,
   shotsFence,
@@ -642,6 +646,37 @@ function actionRequirements(action: ModelWorldChatAction): readonly ArkeReadRequ
   return WORLD_ACTION_REQUIREMENTS[action.kind];
 }
 
+/**
+ * The one kit an action reads and writes in the reference library, when there is one (issue 3295,
+ * SPEC-041 R-118), so a complete read of that kit alone stands for the whole library's. A look, a
+ * location view, a main photo, a character sheet, tiles, an import, a result, a review or a style
+ * each lands in its own sheet's kit and reads nothing of another's: generation lands in that kit's
+ * folders and draws on its photo, views and staged pictures, and the authorities refuse a take or
+ * preview of another sheet. A main photo drawn from another sheet's takes reads that kit too, so it
+ * keeps the whole read, as do actions on world pictures, props and staged slots. The owner's library
+ * had passed 1,300 rows twenty at a time, and no look or location view card could be put up at all.
+ */
+function referenceKitOf(store: WorldStore, action: ModelWorldChatAction): string | null {
+  switch (action.kind) {
+    case "reference-generation": {
+      const request = action.request;
+      if (request.operation !== "main-photo") return request.sheetId;
+      const takes = store.getBundle().referenceTakes;
+      return request.identityReferenceIds.every((id) => takes.find((take) => take.id === id)?.reference?.sheetId === request.sheetId)
+        ? request.sheetId : null;
+    }
+    case "reference-import":
+    case "reference-result-use":
+    case "reference-change": return action.change.sheetId;
+    case "reference-tile-lock":
+    case "reference-compile":
+    case "reference-style": return action.sheetId;
+    // A review names its take, and the take its sheet.
+    case "reference-review": return store.getBundle().referenceTakes.find((take) => take.id === action.takeId)?.reference?.sheetId ?? null;
+    default: return null;
+  }
+}
+
 export function currentWorldObservation(
   store: WorldStore,
   requirement: ArkeReadRequirement,
@@ -661,7 +696,10 @@ export function currentWorldObservation(
     case "bible": return { target: "bible", fence: bibleFence(bundle) };
     case "art-direction": return { target: "art-direction", fence: artDirectionFence(bundle) };
     case "references": return target?.startsWith("prop:")
-      ? { target, fence: referencesFence(bundle, target.slice(5)) } : { target: store.worldId, fence: referencesFence(bundle) };
+      ? { target, fence: referencesFence(bundle, target.slice(5)) }
+      : target?.startsWith(REFERENCE_KIT_TARGET_PREFIX)
+        ? { target, fence: referenceKitFence(bundle, target.slice(REFERENCE_KIT_TARGET_PREFIX.length)) }
+        : { target: store.worldId, fence: referencesFence(bundle) };
     case "artifacts": return target?.startsWith("artifact:")
       ? { target, fence: artifactsFence(bundle, target.slice(9)) } : { target: store.worldId, fence: artifactsFence(bundle) };
     case "voices": return { target: store.worldId, fence: voicesFence(bundle) };
@@ -1024,16 +1062,26 @@ function worldActionObservations(
     }];
   });
   const observed = new Set(observations.map((observation) => observation.requirement));
-  // A narrow prop/image read is sufficient only for the named binding, never a substitute for
-  // another action's complete inventory. Whole-inventory receipts remain supported.
+  // A narrow read is sufficient only for what it names, never a substitute for another action's
+  // complete inventory: one prop and its image for a prop binding, one kit for an action on that
+  // kit alone (issue 3295, SPEC-041 R-118). Whole-inventory receipts remain supported.
+  const kit = referenceKitOf(store, action);
   for (const observation of observations) {
     if (observation.requirement === "chapters" && observation.target.endsWith("::plan") &&
         action.kind !== "production-chapter" && action.kind !== "production-chapter-order") {
       receiptProblems.push("This chapter-plan inventory covers chapter authoring and ordering only. Read the full chapter inventory for this action.");
     }
     if ((observation.requirement === "references" || observation.requirement === "artifacts") && observation.target !== store.worldId) {
-      const expected = action.kind === "prop-reference" ? observation.requirement === "references" ? `prop:${action.propId}` : `artifact:${action.artifactId}` : null;
-      if (observation.target !== expected) receiptProblems.push("This scoped inventory read does not cover the action's exact prop and image. Read its target or the complete inventory.");
+      const expected = action.kind === "prop-reference" ? observation.requirement === "references" ? `prop:${action.propId}` : `artifact:${action.artifactId}`
+        : observation.requirement === "references" && kit !== null ? referenceKitTargetId(kit) : null;
+      // Which read would do, by name, because the one corrective turn can only fix what it is told.
+      if (observation.target !== expected) {
+        receiptProblems.push(action.kind === "prop-reference"
+          ? "This scoped inventory read does not cover the action's exact prop and image. Read its target or the complete inventory."
+          : kit !== null && observation.requirement === "references"
+            ? `This scoped inventory read does not cover the kit this action changes. Read list_references with sheetId ${kit}, or the complete inventory.`
+            : "This scoped inventory read covers one kit, prop or image, not this action. Read the complete inventory.");
+      }
     }
   }
   const missing = actionRequirements(action).filter((requirement) => !observed.has(requirement));
@@ -1983,6 +2031,8 @@ async function writePreparation(store: WorldStore, authority: "bible" | "scene" 
   // A music track's cards, and takes asked for a track, carry fields a build before the composer cannot read (codex on PR 2191).
   if (["world-chat-music-track-choose", "world-chat-music-track-edit", "world-chat-music-sequence-set"].includes(payload.kind)
     || (payload.kind === "world-chat-bench-generation" && payload.action.musicTrack !== undefined)) await store.ensureSchemaVersion(MUSIC_COMPOSER_SCHEMA_VERSION, "music-takes");
+  // A copy that fits a size (issue 3354): a build before the field cannot read the card that asks for one.
+  if (payload.kind === "world-chat-production-cut-export" && payload.action.fitsInMb !== undefined) await store.ensureSchemaVersion(SEND_COPY_SCHEMA_VERSION, "send-copy");
   if ((payload.kind === "world-chat-production-scene-command" && payload.scenePlan) || ("dependencyPreview" in payload && payload.dependencyPreview)) {
     await store.ensureSchemaVersion(CHAT_SEQUENCING_SCHEMA_VERSION, "world-chat-sequencing");
     // A prepared payload under .history: ownership and order, never a world rescan (issue 2780).
@@ -4029,6 +4079,16 @@ async function sharedResourceProjection(
       if (projected?.ok === false) approvalBlockedReason = projected.reason;
       if (projected === null) approvalBlockedReason ??= legacyArtifactScopeRefusal(production, bundle.artifacts, timeline, payload.action.scope) ?? undefined;
       if (!deps.startProductionExport) approvalBlockedReason ??= "Local video export is unavailable in this host.";
+      // A copy that fits a size is refused on the card as the export refuses it (SPEC-038 R-77): from
+      // the plan's length, or the song's where the song is the clock and there is no plan yet.
+      const fitsInMb = payload.action.fitsInMb;
+      if (fitsInMb !== undefined) {
+        const songSec = production.spine ? bundle.artifacts.find((artifact) => artifact.id === production.spine?.trackArtifactId)?.mediaInfo?.durationSec : undefined;
+        const seconds = projected?.ok ? projected.plan.totalSec : songSec;
+        const fit = seconds === undefined ? null : sendCopyRate(seconds, fitsInMb, projected?.ok ? projected.plan.audio.length > 0 : true);
+        if (fit?.ok === false) approvalBlockedReason ??= fit.reason;
+      }
+      const sized = fitsInMb === undefined ? "" : ` to fit ${fitsInMb} MB`;
       const sidecar = payload.action.subtitles && (payload.action.subtitles.mode === "sidecar" || payload.action.subtitles.mode === "burn-in+sidecar")
         ? payload.action.subtitles.sidecar ?? "srt"
         : null;
@@ -4036,12 +4096,13 @@ async function sharedResourceProjection(
       authorityRevision = timeline?.status === "ready" ? timeline.timeline.revision : 0;
       const scope = payload.action.scope.kind === "episode" ? `episode ${payload.action.scope.episodeId}` : "complete production";
       shown = {
-        title: `Export ${scope} as ${payload.action.preset}`,
+        title: `Export ${scope} as ${payload.action.preset}${sized}`,
         consequence: "Renders the shown delivery scope into a new staged MP4 and publishes it atomically inside this world's exports.",
         affectedTargets: [...intent.targets],
         ripples: [
           `Scope: ${scope}.`,
           `Preset: ${payload.action.preset}.`,
+          ...(fitsInMb === undefined ? [] : [`Size: a copy that fits ${fitsInMb} MB, at most 720p, encoded in two passes.`]),
           `Outputs: MP4${sidecar ? ` and ${sidecar.toUpperCase()} subtitle sidecar` : ""}.`,
           "Overwrite/destructive effects: none; each attempt receives a new export identity.",
           "Privacy/network: local media is read by the local encoder; no provider or release target is contacted.",
@@ -4050,7 +4111,7 @@ async function sharedResourceProjection(
         permissionReason: "export",
         body: {
           family: "host-action",
-          action: `Render ${scope} with the ${payload.action.preset} preset`,
+          action: `Render ${scope} with the ${payload.action.preset} preset${sized}`,
           effect: approvalBlockedReason ?? "Creates only the listed local outputs and returns a path-free export receipt.",
         },
       };

@@ -4,7 +4,7 @@ import { mkdir, open, readFile, stat, writeFile } from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import { join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
-import { newId, type HarnessAdapter, type Take, type WorldChatAttachment } from "@arke-studio/contracts";
+import { newId, type ArkeTargetReadPage, type HarnessAdapter, type Take, type WorldChatAttachment } from "@arke-studio/contracts";
 import { ConversationImages } from "../../src/world-chat/images.js";
 import { QueryLeaseRegistry, LeaseDeniedError } from "../../src/world-chat/lease.js";
 import { WorldChatStore, conversationDir } from "../../src/world-chat/store.js";
@@ -117,6 +117,36 @@ describe("conversation image inspection — SPEC-050 R-31..R-34", () => {
     }
     const artifact = await h.retrieval.call(h.lease.token, "view_image", { kind: "artifact", id: artifactId });
     assert.ok(artifact.imageContent); assert.equal(artifact.receipt.image!.sourceHash, digest(bytes));
+  });
+  // Asked to set Ife's "Gold on gold" look beside her sheet, Arke could not open the look: only the
+  // whole reference library gave its file, and that was 1,301 entries, too many for one turn
+  // (issue 3295, SPEC-041 R-120).
+  it("opens every picture one kit's list_references read lists, by the viewImage it gives", async () => {
+    const h = await harness(), bytes = encodePng(solidImage(3, 3, [200, 150, 40, 255]));
+    const files = ["references/seeing-kit/photo.png", "references/seeing-kit/looks/gold.png", "references/seeing-kit/looks/gold-close.png",
+      "references/seeing-kit/candidates/preview-1.png"];
+    await h.store.commit({ kind: "image-test", source: "test", files: [
+      ...files.map(path => ({ path, action: "create" as const, encoding: "base64" as const, content: Buffer.from(bytes).toString("base64"), baseHash: null })),
+      { path: "references/seeing-kit/kit.json", action: "create", baseHash: null,
+        content: JSON.stringify({ sheetId: "seeing-kit", mainPhoto: { file: "photo.png", source: "upload" }, tiles: [], compilations: [],
+          looks: [{ id: "lk_gold", file: "looks/gold.png", closeFile: "looks/gold-close.png", kind: "costume", name: "Gold on gold", prompt: "Gold silk.", acceptedAt: "2026-10-04T04:00:00Z" }] }) },
+    ] });
+    const sources: Array<{ label?: string; viewImage: { kind: "reference"; file: string } }> = [];
+    let cursor: string | null = null;
+    do {
+      const page = (await h.retrieval.call(h.lease.token, "list_references", { sheetId: "seeing-kit", ...(cursor ? { cursor } : {}) })).result as ArkeTargetReadPage;
+      for (const item of page.items as Array<{ label?: string; viewImage?: { kind: "reference"; file: string } }>) {
+        if (item.viewImage) sources.push({ ...(item.label ? { label: item.label } : {}), viewImage: item.viewImage });
+      }
+      cursor = page.nextCursor;
+    } while (cursor);
+    assert.deepEqual(sources.map(source => source.viewImage.file).sort(), [...files].sort(), "the kit's pictures and its preview, each once");
+    assert.equal(sources.find(source => source.label === 'Look "Gold on gold" (costume, lk_gold)')?.viewImage.file, "references/seeing-kit/looks/gold.png");
+    for (const source of sources) {
+      const read = await h.retrieval.call(h.lease.token, "view_image", source.viewImage);
+      assert.ok(read.imageContent, `${source.viewImage.file} opens from the read's own viewImage`);
+      assert.equal(read.receipt.image!.sourceHash, digest(bytes));
+    }
   });
   it("reads an immutable Bench take independently of the live composer", async () => {
     const h = await harness(), sessionId = newId("sess"), takeId = newId("tk");

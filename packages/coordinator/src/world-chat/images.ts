@@ -96,7 +96,7 @@ export class ConversationImages {
           return owner ? [`references/${owner}/takes/${take.id}/${take.media}`] : [];
         }),
         ...imageFiles(bundle.artDirection)];
-      if (!files.includes(args.file)) throw new RetrievalError("unavailable", "view_image: that reference or candidate is unavailable. Use a file returned by list_references or get_art_direction.");
+      if (!files.includes(args.file)) throw new RetrievalError("unavailable", "view_image: that reference or candidate is unavailable. Use a viewImage from list_references with the kit's sheetId, or a file returned by list_references or get_art_direction.");
       path = args.file; id = `reference:${path}`; label = path;
     }
     if (args.kind === "production-take" && video && this.deps.maker?.renderFile && expected) {

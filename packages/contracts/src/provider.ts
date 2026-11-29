@@ -126,7 +126,15 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     // mapping the kind here admits nothing a row has not declared.
     mapsReferenceKinds: ["image", "video", "audio"],
   },
-  higgsfield: { displayName: "Higgsfield", capabilities: ["image", "video"], local: false, credential: "external" },
+  higgsfield: {
+    displayName: "Higgsfield",
+    capabilities: ["image", "video"],
+    local: false,
+    credential: "external",
+    // Voice samples ride with Wan 3.0's pictures (issue 3348): the client hands each to the CLI as
+    // `--audio-references <file>`, which uploads it. Motion clips have no mapped path yet.
+    mapsReferenceKinds: ["image", "audio"],
+  },
   /**
    * Images made by the user's own Codex sign-in, through the Codex app-server we already drive.
    * Like Higgsfield there is no credential of ours: Codex holds the login and sign-in state is a
