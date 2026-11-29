@@ -1,3 +1,4 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { once } from "node:events";
 import type { WorldChatCheckReceipt } from "@arke-studio/contracts";
@@ -27,6 +28,12 @@ import { AGENT_MEDIA_TOOL_CATALOG } from "../world-chat/media-tool-catalog.js";
  *
  * A path under `/mcp/` that is not a well-formed lease is rejected rather than falling back to
  * the ambient surface, because falling back is precisely the bypass the lease exists to prevent.
+ *
+ * The ambient surface carries a credential too (SPEC-067 R-59, amending SPEC-005 R-11). It was
+ * served at a bare `/mcp`, so any local process that found the port could read whichever world
+ * was open; loopback is an address, not authorization. It now lives at `/mcp/<capability>`, 32
+ * random bytes minted each time the server starts, and the URL `start()` returns is the only
+ * place that capability appears. A bare `/mcp` answers 401.
  */
 
 interface JsonRpcRequest {
@@ -243,9 +250,17 @@ export interface LeasedSurface {
 /** A minted lease token: 32 random bytes as hex. */
 const LEASE_PATH = /^\/mcp\/([0-9a-f]{64})$/;
 
+/** Compared in constant time, so a caller cannot learn the capability a byte at a time. */
+function sameCapability(candidate: string, capability: string): boolean {
+  const a = Buffer.from(candidate, "utf8"), b = Buffer.from(capability, "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 export class WorldQueryServer {
   private server: Server | null = null;
   private port = 0;
+  /** The ambient surface's credential for this start; empty while stopped (R-59). */
+  private ambientCapability = "";
 
   /**
    * Which run's reads each live lease belongs to (#70 §8.2).
@@ -284,8 +299,9 @@ export class WorldQueryServer {
     this.toolsByToken.delete(token);
   }
 
+  /** The ambient surface, credential included. Hand it only to a run that may read the open world. */
   url(): string | null {
-    return this.server ? `http://127.0.0.1:${this.port}/mcp` : null;
+    return this.server ? `http://127.0.0.1:${this.port}/mcp/${this.ambientCapability}` : null;
   }
 
   /** The URL a leased run's session configuration points at (§8.2). */
@@ -295,9 +311,21 @@ export class WorldQueryServer {
 
   async start(): Promise<string> {
     if (this.server) return this.url()!;
+    this.ambientCapability = randomBytes(32).toString("hex");
     const server = createServer((req, res) => {
       if (req.method !== "POST") {
         res.writeHead(405).end();
+        return;
+      }
+      // Refused before the body is read. Every path that is not `/mcp/<capability>` used to fall
+      // through to the ambient surface, `/` included.
+      const path = (req.url ?? "/mcp").split("?")[0] ?? "/mcp";
+      if (path === "/mcp") {
+        res.writeHead(401).end();
+        return;
+      }
+      if (!path.startsWith("/mcp/")) {
+        res.writeHead(404).end();
         return;
       }
       let body = "";
@@ -314,12 +342,13 @@ export class WorldQueryServer {
           return;
         }
 
-        const path = (req.url ?? "/mcp").split("?")[0] ?? "/mcp";
         let token: string | null = null;
         let surface: LeasedSurface | undefined;
         let tools: LeasedTools | undefined;
-        if (path.startsWith("/mcp/")) {
-          const match = LEASE_PATH.exec(path);
+        const match = LEASE_PATH.exec(path);
+        if (match && sameCapability(match[1]!, this.ambientCapability)) {
+          // The ambient surface: whichever world is open, with the original tool set.
+        } else {
           tools = match ? this.toolsByToken.get(match[1]!) : undefined;
           // The run's own surface first; the constructor's is the fallback tests are built on.
           surface = match && tools === undefined ? (this.leasedByToken.get(match[1]!) ?? this.leased) : undefined;
@@ -495,6 +524,8 @@ export class WorldQueryServer {
   async stop(): Promise<void> {
     const server = this.server;
     this.server = null;
+    // A URL handed out before the stop must not work against a later start.
+    this.ambientCapability = "";
     if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 }

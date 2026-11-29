@@ -965,7 +965,7 @@ describe("the served surface", () => {
 
   it("rejects a malformed lease path instead of quietly serving the ambient world", async () => {
     const { h, server } = await serve(true);
-    const res = await rpc(`${server.url()}/not-a-real-token`, "tools/list");
+    const res = await rpc(`${new URL(server.url()!).origin}/mcp/not-a-real-token`, "tools/list");
     assert.equal(res.status, 404, "falling back to ambient here would be the bypass the lease prevents");
     await server.stop();
     h.index?.close();
@@ -986,7 +986,7 @@ describe("the served surface", () => {
 
   it("serves no leased path at all when no lease surface is configured", async () => {
     const { h, server } = await serve(false);
-    const res = await rpc(`${server.url()}/${"a".repeat(64)}`, "tools/list");
+    const res = await rpc(server.leasedUrl("a".repeat(64))!, "tools/list");
     assert.equal(res.status, 404);
     await server.stop();
     h.index?.close();
