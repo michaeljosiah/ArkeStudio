@@ -355,7 +355,7 @@ import {
   type FrameRunDriverDeps,
 } from "./productions/frame-run.js";
 import { recordFrameRunOutcome } from "./productions/frame-run-outcome.js";
-import { recordCompletedExport, readCompletedExports } from "./productions/export-receipts.js";
+import { completedExportBytes, recordCompletedExport, readCompletedExports } from "./productions/export-receipts.js";
 import { serveTextPicture, sweepTextPictures, textPicturesForExport } from "./productions/editor-text-cache.js";
 import { TextDrafts } from "./productions/editor-text-drafts.js";
 import { WorldCleanup } from "./cleanup/service.js";
@@ -807,6 +807,9 @@ function safeExportOutput(output: string | null): string | null {
 }
 
 function exportReadRecord(event: ExportProgressEvent, previous?: ArkeExportReadRecord): ArkeExportReadRecord {
+  // A finished film keeps the size it was announced with (issue 3354): a later word about the same
+  // export that does not say it, a replay among them, does not take it away.
+  const bytes = event.bytes ?? (event.status === "done" ? previous?.bytes : undefined);
   return {
     id: event.exportId,
     worldId: event.worldId,
@@ -818,6 +821,7 @@ function exportReadRecord(event: ExportProgressEvent, previous?: ArkeExportReadR
     ...(event.deliveryKind ? { deliveryKind: event.deliveryKind } : {}),
     percent: event.percent,
     output: safeExportOutput(event.output),
+    ...(bytes !== undefined ? { bytes } : {}),
     error: event.error === null ? null : "export failed",
   };
 }
@@ -4664,7 +4668,8 @@ export class Coordinator {
           replayed.push({ at: new Date().toISOString(), type: "audiobook.started", worldId: run.worldId, productionId: run.productionId, chapterId: run.chapterId, requestId: this.audiobookRequests.get(key) ?? ulid(), toMake: run.toMake ?? 0, blocks: run.blocks ?? 0, made: run.made ?? 0, replayed: true, ...(run.requests !== undefined ? { requests: run.requests, groups: run.groups ?? [], request: run.request ?? 0 } : {}) });
         }
         // The browser's download controls must survive reload and process restart, and Publish's
-        // Made lists a manuscript or a film by its kind (turn 276), so the replay says what each is.
+        // Made lists a manuscript or a film by its kind (turn 276), so the replay says what each is,
+        // and how big a film came to (issue 3354).
         const worldId = this.readModel.getState().world?.meta.worldId;
         for (const record of this.exportReads.values()) {
           if (record.worldId !== worldId || !restoredExport(record.id) || record.status !== "done" ||
@@ -4672,7 +4677,8 @@ export class Coordinator {
           replayed.push({ at: new Date().toISOString(), type: "export.progress", worldId: record.worldId,
             productionId: record.productionId, exportId: record.id, status: "done", percent: 100,
             output: record.output, error: null, deliveryKind: record.deliveryKind,
-            sourceFingerprint: record.sourceFingerprint, episodeId: record.episodeId });
+            sourceFingerprint: record.sourceFingerprint, episodeId: record.episodeId,
+            ...(record.bytes !== undefined ? { bytes: record.bytes } : {}) });
         }
         return replayed;
       },
@@ -5569,7 +5575,13 @@ export class Coordinator {
     for (const [id, projection] of records) {
       if (projection.status === "done") records.set(id, { ...projection, sourceFingerprint: verified.get(id)?.sourceFingerprint });
     }
-    for (const projection of completed) records.set(projection.id, { ...projection, percent: 100, error: null });
+    for (const projection of completed) {
+      // A film's size is read from its file (issue 3354), so a restart that has lost the log, or a
+      // film exported before sizes were said, still says what it came to.
+      const bytes = (store && projection.deliveryKind === "video" && projection.output
+        ? await completedExportBytes(store, projection.output) : undefined) ?? records.get(projection.id)?.bytes;
+      records.set(projection.id, { ...projection, ...(bytes !== undefined ? { bytes } : {}), percent: 100, error: null });
+    }
     for (const projection of records.values()) {
       const previous = this.exportReads.get(projection.id);
       this.exportReads.set(projection.id, projection);
@@ -5580,7 +5592,8 @@ export class Coordinator {
         this.emit({ at: this.nowIso(), type: "export.progress", worldId: projection.worldId,
           productionId: projection.productionId, exportId: projection.id, status: "done", percent: 100,
           output: projection.output, error: null, deliveryKind: projection.deliveryKind,
-          sourceFingerprint: projection.sourceFingerprint, episodeId: projection.episodeId });
+          sourceFingerprint: projection.sourceFingerprint, episodeId: projection.episodeId,
+          ...(projection.bytes !== undefined ? { bytes: projection.bytes } : {}) });
       }
     }
     this.exportReadsRecovered.add(worldId);

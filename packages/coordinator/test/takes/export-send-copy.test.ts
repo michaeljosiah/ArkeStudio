@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buildFfmpegArgs, sendCopyRate, sendCopyRetryKbps, type DomainEvent, type ExportPlan, type SendCopyPass, type SendCopyRate } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
@@ -139,5 +139,39 @@ describe("a copy asked for through export-cut", () => {
     assert.equal(await readFile(join(dir, done.output!), "utf8"), "\0".repeat(2048));
     assert.deepEqual((await readdir(join(dir, ".cache", "exports"))).filter((name) => name.includes("-pass")), []);
     await coordinator["changeLog"].drain();
+  });
+});
+
+describe("a film's size after a reload or a restart", () => {
+  it("is replayed to a window that rejoins and read from the film after a restart, while the receipt keeps the shape older builds read", async () => {
+    const dir = await makeTempWorld(), store = await WorldStore.open(dir), log = join(dir, ".cache/test-events.jsonl");
+    closeOnCleanup(() => store.close());
+    const host = (events: DomainEvent[]) => new Coordinator({ provider: { listWorlds: async () => [], loadWorld: async () => store.getBundle(), openStore: () => store }, adapter: null, appVersion: "test",
+      changeLogPath: log, observeEvent: (event) => { events.push(event); }, ffmpeg: encoder([2048], []) });
+    const sizes = (events: readonly DomainEvent[], exportId: string) => events.flatMap((event) => event.type === "export.progress" && event.exportId === exportId ? [event.bytes] : []);
+    const events: DomainEvent[] = [];
+    const coordinator = host(events);
+    const timeline = await assembleStory(store, "saltlight");
+    await coordinator.dispatch({ kind: "export-cut", worldId: WORLD_ID, productionId: "saltlight", preset: "master", timelineRevision: timeline.revision, fitsInMb: 30 });
+    await Promise.all(coordinator["backgroundWork"]);
+    const done = events.find((event): event is Extract<DomainEvent, { type: "export.progress" }> => event.type === "export.progress" && event.status === "done");
+    assert.ok(done, "the copy was made");
+    // A window that reloads or reconnects is told the film again, with what it came to.
+    await coordinator["refreshWorldSnapshot"](WORLD_ID);
+    assert.deepEqual(sizes(coordinator.serverApplication.getInitialEvents!(), done.exportId), [2048]);
+    // The receipt keeps the shape a build from before the size reads: it is strict, and that build would skip it.
+    const receipt = JSON.parse(await readFile(join(dir, "exports/.completed", `${done.exportId}.json`), "utf8")) as Record<string, unknown>;
+    assert.equal("bytes" in receipt, false);
+    await coordinator["changeLog"].drain();
+
+    // A restart that has lost the log reads the size from the film itself, and says it on both replays.
+    await rm(log, { force: true });
+    const restoredEvents: DomainEvent[] = [];
+    const restarted = host(restoredEvents);
+    await restarted["durableExportReads"](WORLD_ID);
+    assert.deepEqual(sizes(restoredEvents, done.exportId), [2048], "announced as the world opens");
+    await restarted["refreshWorldSnapshot"](WORLD_ID);
+    assert.deepEqual(sizes(restarted.serverApplication.getInitialEvents!(), done.exportId), [2048], "and replayed to a window that joins after");
+    await restarted["changeLog"].drain();
   });
 });

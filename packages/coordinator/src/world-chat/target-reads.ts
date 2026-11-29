@@ -104,6 +104,11 @@ export interface ArkeExportReadRecord {
   readonly createdAt?: string;
   readonly sourceFingerprint?: string;
   readonly deliveryKind?: "video" | "manuscript" | "interactive" | "audiobook-video";
+  /**
+   * How big a finished film is (issue 3354), for the Made list a reload or a restart replays. It is
+   * not part of what Arke reads: `safeExportRecord` names its fields, so the signed reads are unchanged.
+   */
+  readonly bytes?: number;
 }
 
 export interface TargetReadDeps {
