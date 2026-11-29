@@ -4,6 +4,7 @@ import { ClipMenu, ClipMenuLabel, ExtractAudioMenuItem } from "./editor-clip-men
 import {
   artifactPicturePath,
   AUDIO_TRACK_KINDS,
+  clipRetimed,
   effectiveAudioRole,
   placementAudioRole,
   type AudioRole,
@@ -33,6 +34,7 @@ import { pointerIsTouch, startClipGesture, type GestureUpdate } from "./editor-g
 import { useCutLayout, useCutTouch } from "./editor-responsive.js";
 import { DropTarget, GestureChip, chipSeconds } from "./editor-marks.js";
 import { EffectTimeField } from "./editor-effect-fields.js";
+import { RideMarks, TrackLoudness, TrackRides } from "./editor-sound-rides.js";
 
 /**
  * The typed tracks beside the story's Picture (SPEC-038 R-12, R-13; SPEC-039 R-13, R-19c, R-23;
@@ -358,8 +360,8 @@ export function TypedTrackRows({
             <span className="fy-track__label fy-track__label--typed">
               {phone && <button type="button" className="fy-cut-lane-open" aria-label={`${track.name} lane`} onClick={() => openLane(track.id)}>{laneIcon(track.kind)}</button>}
               <span className="fy-track__icon" aria-hidden="true">{laneIcon(track.kind)}</span>
-              {/* A track's level and its hold under speech change every clip on it, so its name says them where it is read (R-52, R-53). */}
-              <span className="fy-track__name" title={`${track.name} · ${kindLabel}${track.levelDb ? ` · ${track.levelDb > 0 ? "+" : ""}${track.levelDb} dB` : ""}${track.ducks === false ? " · held under speech" : ""}`}>{track.name}</span>
+              {/* A track's level, its hold under speech and its rides change every clip on it, so its name says them where it is read (R-52, R-53, R-84). */}
+              <span className="fy-track__name" title={`${track.name} · ${kindLabel}${track.levelDb ? ` · ${track.levelDb > 0 ? "+" : ""}${track.levelDb} dB` : ""}${track.ducks === false ? " · held under speech" : ""}${track.rides?.length ? ` · ${track.rides.length} ride${track.rides.length === 1 ? "" : "s"}` : ""}`}>{track.name}</span>
               <span className="fy-trackbtns" role="group" aria-label={`${track.name} controls`}>
                 {removable && (
                   <IconButton
@@ -483,7 +485,7 @@ export function TypedTrackRows({
                 const selected = clip.id === selectedClipId || selectedClipIds?.has(clip.id) === true;
                 const name = shownName(clip);
                 // A text chip shows its first line; its name aloud is all its words (SPEC-065 R-33).
-                const label = `${clipSpokenName(clip, name)}, ${formatFrames(clip.startFrame, frameRate)} to ${formatFrames(clip.startFrame + clip.durationFrames, frameRate)}${silenced ? ", silent" : ""}${clip.gainDb !== undefined && clip.gainDb !== 0 ? `, ${clip.gainDb} dB` : ""}${clip.soundFade?.inFrames ? ", fades in" : ""}${clip.soundFade?.outFrames ? ", fades out" : ""}${clip.soundFade?.power ? ", even power" : ""}${clip.soundGate !== undefined ? ", gated" : ""}`;
+                const label = `${clipSpokenName(clip, name)}, ${formatFrames(clip.startFrame, frameRate)} to ${formatFrames(clip.startFrame + clip.durationFrames, frameRate)}${silenced ? ", silent" : ""}${clip.gainDb !== undefined && clip.gainDb !== 0 ? `, ${clip.gainDb} dB` : ""}${clip.soundFade?.inFrames ? ", fades in" : ""}${clip.soundFade?.outFrames ? ", fades out" : ""}${clip.soundFade?.power ? ", even power" : ""}${clip.soundGate !== undefined ? ", gated" : ""}${clip.soundTame !== undefined ? ", tamed" : ""}${clip.audio === "mute" ? ", own sound muted" : ""}`;
                 const isGhost = moving && clip.id === laneDrag.clipId;
                 const artifact = artifactOf(clip);
                 const picture = !audio && artifact !== null ? artifactPicturePath(artifact) : null;
@@ -524,11 +526,13 @@ export function TypedTrackRows({
                     {clip.gainDb !== undefined && clip.gainDb !== 0 && <span className="fy-typedclip__gain">{clip.gainDb > 0 ? `+${clip.gainDb}` : clip.gainDb} dB</span>}
                     {clip.soundFade !== undefined && <span className="fy-typedclip__gain">FADE</span>}
                     {clip.soundGate !== undefined && <span className="fy-typedclip__gain">GATE</span>}
+                    {clip.soundTame !== undefined && <span className="fy-typedclip__gain">TAME</span>}
                     {clip.audio === "mute" && <span className="fy-typedclip__gain">MUTE</span>}
                     <span className="fy-pictclip__grip fy-pictclip__grip--end" onPointerDown={begin(track, clip.id, "trim-end")} aria-hidden="true"><i /></span>
                   </button>
                 );
               })}
+              {audio && <RideMarks track={track} span={span} />}
               {laneDrag !== null && dragged !== null && (
                 laneDrag.gesture === "move"
                   ? <GestureChip x={laneDrag.pointerX} frame={ghostStart ?? dragged.startFrame} frameRate={frameRate} refused={laneDrag.refused} detail={laneDrag.refused ? "in the way" : undefined} />
@@ -561,9 +565,11 @@ export function TypedTrackRows({
 }
 
 /** A role describes the clip, without changing its identity, track or source references. */
-export function AudioClipSettings({ clip, track, disabled, onCommands }: {
+export function AudioClipSettings({ clip, track, disabled, onCommands, timeline, frameRate, playheadFrame = 0 }: {
   clip: TimelineClip; track: TimelineTrack; disabled: boolean;
   onCommands: (commands: TimelineClipCommand[], label?: string) => void;
+  /** For the track's rides and its loudness: the frame clock, where a new ride goes, and what the last press left. */
+  timeline?: ProductionTimeline | null; frameRate?: FrameRate; playheadFrame?: number;
 }) {
   const roles: Array<[AudioRole, string]> = [["unspecified", "Unspecified"], ["dialogue", "Voice"], ["music", "Music"], ["ambience", "Ambience"]];
   return <div className="fy-cutinspect__rows fy-audiosettings">
@@ -584,7 +590,32 @@ export function AudioClipSettings({ clip, track, disabled, onCommands }: {
       </select>
     </label>
     <TrackLevel track={track} disabled={disabled} onCommands={onCommands} />
+    <TrackLoudness track={track} timeline={timeline ?? null} disabled={disabled} onCommands={onCommands} />
+    {frameRate !== undefined && <TrackRides key={`rides-${track.id}`} track={track} frameRate={frameRate} playheadFrame={playheadFrame} disabled={disabled} onCommands={onCommands} resetToken={timeline?.revision} />}
   </div>;
+}
+
+/**
+ * A picture clip's own sound, on or muted, without detaching it (SPEC-038 R-90). The clip keeps
+ * its sound in its file and plays none of it; switched on again it plays it as it was. A clip at
+ * another speed or backwards plays none whatever this says (SPEC-037 R-41), so the row says that.
+ */
+export function PictureOwnSound({ clip, disabled, onCommands }: {
+  clip: TimelineClip; disabled: boolean;
+  onCommands: (commands: TimelineClipCommand[], label?: string) => void;
+}) {
+  const muted = clip.audio === "mute", retimed = clipRetimed(clip);
+  return (
+    <div className="fy-cutinspect__row">
+      <span>Own sound</span>
+      <strong>
+        <button type="button" className="fy-takepick__use" aria-pressed={muted} aria-label={muted ? "Turn own sound on" : "Mute own sound"} disabled={disabled || retimed}
+          onClick={() => onCommands([{ kind: "set-clip-audio", clipId: clip.id, audio: muted ? "keep" : "mute" }], muted ? "Keep picture sound" : "Mute picture sound")}>
+          {retimed ? (clip.reverse ? "Off backwards" : "Off at this speed") : muted ? "Muted" : "On"}
+        </button>
+      </strong>
+    </div>
+  );
 }
 
 /**
@@ -663,7 +694,7 @@ export function ClipSoundMeasure({ clip, disabled, onCommands }: {
   const [lufs, setLufs] = useState(-20);
   // A reviewed performance is one clean voice placed by its own timing: it has no room to gate, and its level is its recording's.
   if (clip.source.kind !== "artifact" && clip.source.kind !== "take") return null;
-  const gated = clip.soundGate !== undefined;
+  const gated = clip.soundGate !== undefined, tamed = clip.soundTame !== undefined;
   return <>
     <div className="fy-cutinspect__row">
       <span>Gate</span>
@@ -671,6 +702,16 @@ export function ClipSoundMeasure({ clip, disabled, onCommands }: {
         <button type="button" className="fy-takepick__use" aria-label={gated ? "Remove gate" : "Gate sound"} aria-pressed={gated} disabled={disabled}
           onClick={() => onCommands([{ kind: "sound-gate", clipId: clip.id, on: !gated }], gated ? "Remove gate" : "Gate sound")}>
           {gated ? "On" : "Off"}
+        </button>
+      </strong>
+    </div>
+    {/* A sound's own loud events pulled down to its median and 4 dB (SPEC-038 R-85, R-86): measured as a gate is, one press. */}
+    <div className="fy-cutinspect__row">
+      <span>Tame</span>
+      <strong>
+        <button type="button" className="fy-takepick__use" aria-label={tamed ? "Remove tame" : "Tame sound"} aria-pressed={tamed} disabled={disabled}
+          onClick={() => onCommands([{ kind: "sound-tame", clipId: clip.id, on: !tamed }], tamed ? "Remove tame" : "Tame sound")}>
+          {tamed ? "On" : "Off"}
         </button>
       </strong>
     </div>

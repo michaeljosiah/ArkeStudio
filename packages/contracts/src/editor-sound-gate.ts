@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { isLayRoomCommand, roomNeedsMeasure } from "./editor-room.js";
-import type { TimelineClip, TimelineClipId, TimelineTrack } from "./timeline.js";
+import { isSoundTameCommand } from "./editor-sound-tame.js";
+import type { TimelineClip, TimelineClipId, TimelineTrack, TimelineTrackId } from "./timeline.js";
 
 const clipId = z.string().regex(/^cl_[A-Za-z0-9][A-Za-z0-9_-]*$/) as z.ZodType<TimelineClipId>;
+const trackId = z.string().regex(/^tr_[A-Za-z0-9][A-Za-z0-9_-]*$/) as z.ZodType<TimelineTrackId>;
 /** The tracks whose clips are sound. Spelled here rather than read from the timeline, which reads this module. */
 const SOUND_TRACK_KINDS: ReadonlySet<string> = new Set(["audio", "dialogue", "ambience", "music"]);
 
@@ -73,16 +75,48 @@ export type SoundGateCommand = z.infer<typeof SoundGateCommandSchema>;
 export const isSoundGateCommand = (value: { kind: string }): value is SoundGateCommand => value.kind === "sound-gate";
 
 /**
- * A clip set to a loudness (R-59). It is never stored: the coordinator measures the clip's sound
- * over the stretch the clip plays, and what is applied is the gain that brings it to this figure.
+ * A clip set to a loudness (R-59), or every clip on a track (R-89). The figure is never stored:
+ * the coordinator measures each clip's sound over the stretch the clip plays, and what is applied
+ * is the gain that brings it to this figure. It names a clip or a track, never both: a scene of
+ * sixty lines is one command and one Undo, where it was sixty.
+ *
+ * One clip measured becomes the plain `set-clip-gain` it always did. A track measured stays this
+ * command, carrying each clip's gain, as a room carries its beds' figures: a request holds fifty
+ * commands, and a scene's sixty lines as sixty gains would not fit. What the record keeps is the gains.
  */
-export const MatchLoudnessCommandSchema = z.object({ kind: z.literal("match-loudness"), clipId, lufs: z.number().finite().min(-50).max(-5) }).strict();
+export const MatchLoudnessCommandSchema = z.object({ kind: z.literal("match-loudness"), clipId: clipId.optional(), trackId: trackId.optional(),
+  lufs: z.number().finite().min(-50).max(-5),
+  /** Each clip's gain as the coordinator measured it, in the order the track plays; a command without them has not been measured. */
+  gains: z.array(z.object({ clipId, gainDb: z.number().min(-60).max(12) }).strict()).min(1).max(4000).optional() }).strict();
 export type MatchLoudnessCommand = z.infer<typeof MatchLoudnessCommandSchema>;
 export const isMatchLoudnessCommand = (value: { kind: string }): value is MatchLoudnessCommand => value.kind === "match-loudness";
+/** Why a loudness names nothing it can set, or null: a clip or a track, one of them. A plain object cannot say it, as a union member must be one. */
+export const matchLoudnessTargetProblem = (command: MatchLoudnessCommand): string | null =>
+  (command.clipId === undefined) === (command.trackId === undefined) ? "A loudness is set on a clip or on every clip of a track: name one of them" : null;
+
+/**
+ * A measured track loudness as the gains it sets (R-89): one `set-clip-gain` for each clip it
+ * measured, each a clip on that track. Pure; the reducer applies what this returns one step after
+ * another, so the gains are set by the rules a person's own gains are, and refused whole where any is.
+ */
+export function matchLoudnessSteps(tracks: readonly Pick<TimelineTrack, "id" | "name" | "clips">[], command: MatchLoudnessCommand):
+  Array<{ kind: "set-clip-gain"; clipId: TimelineClipId; gainDb: number }> {
+  const target = matchLoudnessTargetProblem(command);
+  if (target !== null) throw new Error(target);
+  if (command.trackId === undefined || command.gains === undefined) throw new Error("A clip is set to a loudness by measuring it first; this host did not");
+  const track = tracks.find(row => row.id === command.trackId);
+  if (track === undefined) throw new Error(`track ${command.trackId} is not on the timeline`);
+  if (new Set(command.gains.map(gain => gain.clipId)).size !== command.gains.length) throw new Error("A loudness sets each clip's gain once");
+  return command.gains.map(({ clipId: id, gainDb }) => {
+    if (!track.clips.some(clip => clip.id === id)) throw new Error(`${id} is not on ${track.name}`);
+    return { kind: "set-clip-gain" as const, clipId: id, gainDb };
+  });
+}
 
 /** A command the coordinator has to measure sound for before anything pure can apply it. */
 export const needsSoundMeasure = (command: { kind: string }): boolean =>
-  isMatchLoudnessCommand(command) || isSoundGateCommand(command) && command.on && command.gate === undefined || isLayRoomCommand(command) && roomNeedsMeasure(command);
+  isMatchLoudnessCommand(command) || isSoundGateCommand(command) && command.on && command.gate === undefined || isLayRoomCommand(command) && roomNeedsMeasure(command)
+  || isSoundTameCommand(command) && command.on && command.tame === undefined;
 
 /** Why a clip cannot be gated, or null when it can: a sound clip, of a file a gate can be measured from. */
 export function soundGateProblem(trackKind: string, clip: Pick<TimelineClip, "source">): string | null {

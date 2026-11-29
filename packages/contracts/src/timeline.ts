@@ -5,7 +5,10 @@ import { EffectCommandSchema, isEffectCommand, patchEffect, moveEffect, trimEffe
 import { PictureAppearanceSchema, PictureAppearanceCommandSchema, isPictureAppearanceCommand, applyPictureAppearanceCommand, duplicatePictureAppearance, pictureAppearanceStructureProblem, pictureAppearanceProtectionProblem, type PictureAppearanceCommand } from "./editor-picture-appearance.js";
 import { PictureMotionSchema, PictureFadeSchema, PictureMotionCommandSchema, isPictureMotionCommand, applyPictureMotionCommand, splitPictureFade, pictureMotionStructureProblem, type PictureMotionCommand } from "./editor-picture-motion.js";
 import { SoundFadeSchema, SoundFadeCommandSchema, isSoundFadeCommand, applySoundFadeCommand, splitSoundFade } from "./editor-sound-fade.js";
-import { SoundGateSchema, SoundGateCommandSchema, MatchLoudnessCommandSchema, isSoundGateCommand, isMatchLoudnessCommand, applySoundGateCommand, soundGateProblem } from "./editor-sound-gate.js";
+import { SoundGateSchema, SoundGateCommandSchema, MatchLoudnessCommandSchema, isSoundGateCommand, isMatchLoudnessCommand, applySoundGateCommand, matchLoudnessSteps,
+  soundGateProblem } from "./editor-sound-gate.js";
+import { SoundRidesSchema, SoundRideCommandSchema, isSoundRideCommand, applySoundRideCommand, describeSoundRideCommand, soundRideStructureProblem } from "./editor-sound-ride.js";
+import { SoundTameSchema, SoundTameCommandSchema, isSoundTameCommand, applySoundTameCommand, soundTameProblem } from "./editor-sound-tame.js";
 import { LayRoomCommandSchema, isLayRoomCommand, layRoomSteps } from "./editor-room.js";
 import { ClipSpeedSchema, ClipSpeedCommandSchema, isClipSpeedCommand, clipRetimed, clipSourceInSec, clipSpeedProblem, clipSpeedStructureProblem,
   retimedClip, retimedSourceFrames, reversedClip, splitSourceIns, trimmedSourceIn } from "./editor-clip-speed.js";
@@ -141,6 +144,8 @@ const TimelineClipObjectSchema = z
     soundFade: SoundFadeSchema.optional(),
     /** Audio clips: where the clip's sound stands over its own floor, kept; the rest plays 15 dB down (SPEC-038 R-57). */
     soundGate: SoundGateSchema.optional(),
+    /** Audio clips: where the sound's own loud events are pulled down to its median and 4 dB, measured (SPEC-038 R-85). */
+    soundTame: SoundTameSchema.optional(),
     /**
      * A video's speed and direction on a Picture track (SPEC-037 R-35). Absent is its own speed,
      * forwards. At another speed `sourceInFrames` and `durationFrames` count frames of the
@@ -186,6 +191,12 @@ export const TimelineTrackSchema = z
     levelDb: z.number().min(-60).max(12).optional(),
     ducks: z.literal(false).optional(),
     /**
+     * Audio tracks only (SPEC-038 R-80): stretches of the timeline where the track rises or dips by
+     * a set number of decibels, each with its own ramp in and out. Absent is none: a track with no
+     * ride writes as it did.
+     */
+    rides: SoundRidesSchema.optional(),
+    /**
      * Where the track's used range ends when that is past its last clip. Deleting the final clip
      * leaves a hole (R-21), and a hole with nothing after it has no clip to mark its far side, so
      * the track remembers it here. Absent means the last clip's end.
@@ -217,6 +228,8 @@ export const TimelineTrackPropsSchema = z
     defaultRole: AudioRoleSchema.optional(),
     levelDb: z.number().min(-60).max(12).optional(),
     ducks: z.literal(false).optional(),
+    // A track's rides are its properties, so a ride set and undone is the track's before and after (SPEC-038 R-83).
+    rides: SoundRidesSchema.optional(),
     endFrame: WholeFrameSchema.optional(),
     language: LanguageTagSchema.optional(),
     style: SubtitleStyleSchema.optional(),
@@ -233,6 +246,7 @@ export function trackProps(track: TimelineTrack): TimelineTrackProps {
     ...(track.defaultRole !== undefined ? { defaultRole: track.defaultRole } : {}),
     ...(track.levelDb !== undefined ? { levelDb: track.levelDb } : {}),
     ...(track.ducks !== undefined ? { ducks: track.ducks } : {}),
+    ...(track.rides !== undefined ? { rides: track.rides } : {}),
     ...(track.endFrame !== undefined ? { endFrame: track.endFrame } : {}),
     ...(track.language !== undefined ? { language: track.language } : {}),
     ...(track.style !== undefined ? { style: track.style } : {}),
@@ -447,6 +461,8 @@ export const ProductionTimelineSchema = z
     if (speedProblem) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["tracks"], message: speedProblem });
     const reframeProblem = pictureReframeStructureProblem(timeline.tracks);
     if (reframeProblem) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["tracks"], message: reframeProblem });
+    const rideProblem = soundRideStructureProblem(timeline.tracks);
+    if (rideProblem) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["tracks"], message: rideProblem });
     const trackIds = new Set<TimelineTrackId>();
     if (new Set((timeline.transitions ?? []).map(transitionKey)).size !== (timeline.transitions?.length ?? 0)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["transitions"], message: "Each clip pair has at most one transition" });
     const trackOrders = new Set<number>();
@@ -578,6 +594,8 @@ export const TimelineCommandSchema = z.discriminatedUnion("kind", [
   SoundGateCommandSchema,
   MatchLoudnessCommandSchema,
   LayRoomCommandSchema,
+  SoundRideCommandSchema,
+  SoundTameCommandSchema,
   ...ClipSpeedCommandSchema.options,
   ...PictureReframeCommandSchema.options,
   TextSetCommandSchema,
@@ -677,11 +695,13 @@ export type TimelineClipCommand = Exclude<TimelineCommand, { kind: "switch-take"
 
 /** Why a clip cannot sit on a track of this kind, or null when it can (R-22). */
 export function sourceProblem(kind: TimelineTrackKind,
-  clip: Pick<TimelineClip, "source" | "audio" | "performanceSourceClipId" | "role"> & Partial<Pick<TimelineClip, "gainDb" | "linkedClipId" | "sourceInFrames" | "soundFade" | "soundGate" | "speed" | "reverse" | "reframe" | "mirror">>): string | null {
+  clip: Pick<TimelineClip, "source" | "audio" | "performanceSourceClipId" | "role"> & Partial<Pick<TimelineClip, "gainDb" | "linkedClipId" | "sourceInFrames" | "soundFade" | "soundGate" | "soundTame" | "speed" | "reverse" | "reframe" | "mirror">>): string | null {
   // A placed or pasted clip can arrive with one; a video's kept sound has no fade, as it has no gain (SPEC-038 R-39).
   if (clip.soundFade !== undefined && !AUDIO_TRACK_KINDS.has(kind)) return "A sound fade belongs only to a clip on an audio track";
   // A gate is a sound clip's too, and only of a take's or a file's own sound (R-57).
   if (clip.soundGate !== undefined && soundGateProblem(kind, clip) !== null) return "A gate belongs only to a take's or a file's sound on an audio track";
+  // So is a tame, for the same reason: it is measured from that sound's own file (R-85).
+  if (clip.soundTame !== undefined && soundTameProblem(kind, clip) !== null) return "Taming belongs only to a take's or a file's sound on an audio track";
   // Text first, so it is named on whatever track it was put: it is picture, with no sound, gain, link or in-point (SPEC-065 R-2).
   if (clip.source.kind === "text") return kind === "picture" ? textClipProblem(clip) : "Text belongs on a Picture track";
   if (kind === "effect") return "an effect track holds procedural effects, not media clips";
@@ -713,8 +733,10 @@ export function describeTimelineCommand(command: TimelineCommand): string {
   if (isPictureMotionCommand(command)) return command.kind === "picture-fade" ? "Set picture fade" : command.motion ? "Set picture motion" : "Remove picture motion";
   if (isSoundFadeCommand(command)) return "Set sound fade";
   if (isSoundGateCommand(command)) return command.on ? "Gate sound" : "Remove gate";
-  if (isMatchLoudnessCommand(command)) return `Set ${command.clipId} to ${command.lufs} LUFS`;
-  if (isLayRoomCommand(command)) return "Lay a room";
+  if (isMatchLoudnessCommand(command)) return command.trackId !== undefined ? `Set every clip on ${command.trackId} to ${command.lufs} LUFS` : `Set ${command.clipId} to ${command.lufs} LUFS`;
+  if (isLayRoomCommand(command)) return command.tame ? "Lay a tamed room" : "Lay a room";
+  if (isSoundRideCommand(command)) return describeSoundRideCommand(command);
+  if (isSoundTameCommand(command)) return command.on ? "Tame sound" : "Remove tame";
   if (isClipSpeedCommand(command)) return command.kind === "set-clip-speed" ? `Set speed to ${command.speed}x` : command.reverse ? "Play backwards" : "Play forwards";
   if (isPictureReframeCommand(command)) return describePictureReframeCommand(command);
   if (isTextSetCommand(command)) return command.clipIds.length === 1 ? "Change text" : `Change text on ${command.clipIds.length} clips`;
@@ -1637,8 +1659,36 @@ function applyClipCommand(working: Working, command: TimelineClipCommand): void 
     } catch (error) { throw new TimelineOperationRefused(error instanceof Error ? error.message : String(error)); }
     return;
   }
-  // Never applied as it is: the coordinator measures the clip and applies the gain that reaches the figure (R-59).
-  if (isMatchLoudnessCommand(command)) throw new TimelineOperationRefused("A clip is set to a loudness by measuring it first; this host did not");
+  if (isSoundTameCommand(command)) {
+    try {
+      // A tame already held comes back as the same clip, touches nothing and writes no revision (SPEC-038 R-86).
+      const next = applySoundTameCommand(working.tracks, command);
+      for (const track of working.tracks) for (const clip of track.clips) {
+        if (next.find(row => row.id === track.id)?.clips.find(row => row.id === clip.id) !== clip) touch(working, track.id, clip.id, clip);
+      }
+      working.tracks = next;
+    } catch (error) { throw new TimelineOperationRefused(error instanceof Error ? error.message : String(error)); }
+    return;
+  }
+  if (isSoundRideCommand(command)) {
+    // A ride is the track's, so its before and after are the track's properties, and Undo puts them back (SPEC-038 R-83).
+    const track = working.tracks.find((candidate) => candidate.id === command.trackId);
+    let next: TimelineTrack[];
+    try { next = applySoundRideCommand(working.tracks, command); }
+    catch (error) { throw new TimelineOperationRefused(error instanceof Error ? error.message : String(error)); }
+    if (track !== undefined) touchTrack(working, track, trackProps(track));
+    working.tracks = next;
+    return;
+  }
+  // Never applied as it is asked: the coordinator measures the clip, or every clip on the track, and applies the gain that
+  // reaches the figure (R-59, R-89). A track measured carries its gains, set one after another as a person's gains are.
+  if (isMatchLoudnessCommand(command)) {
+    let steps: TimelineClipCommand[];
+    try { steps = matchLoudnessSteps(working.tracks, command); }
+    catch (error) { throw new TimelineOperationRefused(error instanceof Error ? error.message : String(error)); }
+    for (const step of steps) applyClipCommand(working, step);
+    return;
+  }
   if (isLayRoomCommand(command)) {
     // A room is its tracks and its pieces, laid one step after another by the rules a hand-made batch is (SPEC-038 R-61): any step refused refuses the room.
     let steps: TimelineClipCommand[];

@@ -14,6 +14,7 @@ import type { PictureBlendMode } from "./editor-effects.js";
 import { pictureMotionAt } from "./editor-picture-motion.js";
 import type { SoundFadeWindow } from "./editor-sound-fade.js";
 import { SOUND_GATE, type SoundGateWindow } from "./editor-sound-gate.js";
+import { soundRideExpression, type SoundRideWindow } from "./editor-sound-ride.js";
 import { pictureSourceSec, PICTURE_SAMPLE_TOLERANCE_SEC } from "./editor-clip-speed.js";
 import { timelinePictureLookFilters, type TimelinePictureLook } from "./editor-picture-look.js";
 import { pictureReframeFilters } from "./editor-picture-reframe.js";
@@ -525,6 +526,8 @@ export interface ExportAudioClip {
   fadeOut?: SoundFadeWindow;
   /** A gated clip's kept stretches, as windows in film seconds (SPEC-038 R-57). The clip's, like its fades: a part keeps the whole's. */
   gate?: SoundGateWindow[];
+  /** Its track's rides and its own tamed dips, as windows in film seconds (SPEC-038 R-82, R-85). A part keeps the whole's, as a fade's. */
+  rides?: SoundRideWindow[];
 }
 
 /**
@@ -963,7 +966,8 @@ export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" 
      * came out 3.54 seconds long. One regroup per chain keeps the length, mixed or alone.
      */
     // A gate shares the fade's stage (R-57): it too moves faster than a decoder's frame, and one regroup a chain is the rule above.
-    const fade = [fadeExpression(clip), gateExpression(clip)].filter((part): part is string => part !== null).join("*") || null;
+    // So does a ride (R-82): a 10 dB rise over half a second at the decoder's frame is a staircase of half-decibel steps.
+    const fade = [fadeExpression(clip), gateExpression(clip), soundRideExpression(clip.rides, clip)].filter((part): part is string => part !== null).join("*") || null;
     const faded = fade === null ? "" : `,asetnsamples=n=64:p=0,volume=eval=frame:volume='${fade}'`;
     /*
      * Every sound is brought to the film's format before anything else is done to it (SPEC-038

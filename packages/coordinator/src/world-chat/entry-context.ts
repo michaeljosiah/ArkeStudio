@@ -278,13 +278,15 @@ function describeTimeline(production: ProductionBundle | undefined): string | nu
     .map((track) => {
       const clips = orderedTrackClips(track);
       // A reframe and a mirror change what the clip shows, so the summary says them where Arke reads the clip (SPEC-038 R-71).
-      const framing = (clip: TimelineClip) => `${clip.reframe ? ` reframed ${clip.reframe.zoom}x from ${pictureReframeAnchor(clip.reframe)}` : ""}${clip.mirror ? " mirrored" : ""}`;
+      // A picture's own sound muted, and a sound tamed, change what it plays (R-85, R-90).
+      const framing = (clip: TimelineClip) => `${clip.reframe ? ` reframed ${clip.reframe.zoom}x from ${pictureReframeAnchor(clip.reframe)}` : ""}${clip.mirror ? " mirrored" : ""}${clip.audio === "mute" ? " own sound muted" : ""}${clip.soundTame ? " tamed" : ""}`;
       const items = clips
         .slice(0, 40)
         .map((clip) => `${clip.id} ${clipLabel(clip)} ${clip.startFrame}–${clip.startFrame + clip.durationFrames}f${framing(clip)}`)
         .join(", ");
-      // A track's level and its hold under speech change every clip on it, so the summary says them with Mute (SPEC-038 R-52, R-53).
-      const sound = `${track.levelDb ? `, ${track.levelDb > 0 ? "+" : ""}${track.levelDb} dB` : ""}${track.ducks === false ? ", holds under speech" : ""}`;
+      // A track's level, its hold under speech and its rides change every clip on it, so the summary says them with Mute (SPEC-038 R-52, R-53, R-84).
+      const rides = (track.rides ?? []).slice(0, 12).map((ride) => `${ride.id} ${ride.db > 0 ? "+" : ""}${ride.db} dB ${ride.startFrame}–${ride.startFrame + ride.durationFrames}f in ${ride.inFrames}f out ${ride.outFrames}f`);
+      const sound = `${track.levelDb ? `, ${track.levelDb > 0 ? "+" : ""}${track.levelDb} dB` : ""}${track.ducks === false ? ", holds under speech" : ""}${rides.length ? `, rides ${rides.join("; ")}${(track.rides?.length ?? 0) > 12 ? "; …" : ""}` : ""}`;
       return `${track.id} (${track.kind}${track.muted ? ", muted" : ""}${sound}): ${items || "empty"}${clips.length > 40 ? ", …" : ""}`;
     });
   const pending = production.editorRequests.filter((request) => request.status === "pending");

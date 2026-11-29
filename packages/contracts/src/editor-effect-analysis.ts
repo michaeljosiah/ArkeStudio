@@ -44,6 +44,9 @@ export const EffectAudioContributionSchema = z.object({ path, clipId: z.string()
   fadeIn: fadeWindow.optional(), fadeOut: fadeWindow.optional(),
   // A gate's kept stretches shape what is heard as a fade does (R-57). A start may be negative for the reason a fade's may.
   gate: z.array(z.object({ startSec: z.number().finite(), endSec: z.number().finite() }).strict()).max(400).optional(),
+  // So do its track's rides and its own tamed dips (R-82, R-85): a track's hundred, and a piece's dips beside them.
+  rides: z.array(z.object({ startSec: z.number().finite(), endSec: z.number().finite(), db: z.number().finite().min(-60).max(12),
+    inSec: z.number().finite().positive(), outSec: z.number().finite().positive() }).strict()).max(500).optional(),
 }).strict().refine(value => value.endSec > value.startSec, "audio contributions must have positive duration");
 export const EffectAudioSourceDescriptorSchema = z.object({
   profileId: z.literal("audible-pcm-v1"), binding: EffectAudioInputSchema,

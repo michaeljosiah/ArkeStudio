@@ -16,8 +16,10 @@ export interface AgentMediaTools {
    * EBU R128 over a window of a sound stream (#3073): integrated loudness, range, true peak and the loudest short-term second.
    * `as: "film"` measures it as the Cut's mix plays it, at the film's rate in its two channels (SPEC-038 R-51, R-59): a
    * one-channel take lands whole in both, so it plays 3 LU louder in a film than its own file measures.
+   * `gain`, an FFmpeg expression in seconds of the file, is applied to the sound before it is measured, as the export's
+   * graph applies it: a tamed room is measured as it will play (SPEC-038 R-87).
    */
-  loudness?(path: string, stream: AgentMediaInventory["streams"][number], startSec: number, endSec: number, signal: AbortSignal, as?: "film"): Promise<{
+  loudness?(path: string, stream: AgentMediaInventory["streams"][number], startSec: number, endSec: number, signal: AbortSignal, as?: "film", gain?: string): Promise<{
     integratedLufs: number | null; rangeLu: number | null; truePeakDbtp: number | null; shortTermMaxLufs: number | null }>;
   /** One frame fitted, letterboxed, into exactly width x height of RGBA, for a contact sheet's tile. */
   tile?(path: string, stream: AgentMediaInventory["streams"][number], atSec: number, size: { width: number; height: number }, signal: AbortSignal): Promise<Uint8Array>;
@@ -193,18 +195,22 @@ export function createAgentMediaTools(runner: MediaProcessRunner): AgentMediaToo
     // A plain function, not a method: callers take it off the object.
     monoAudio: (path, stream, startSec, endSec, rate, signal) => pcmAudio(path, stream, startSec, endSec, { rate, channels: 1 }, signal),
     pcmAudio,
-    async loudness(path, stream, startSec, endSec, signal, as) {
+    async loudness(path, stream, startSec, endSec, signal, as, gain) {
       const duration = endSec - startSec;
       if (stream.kind !== "audio" || !Number.isFinite(startSec) || startSec < 0 || !Number.isFinite(duration) || duration <= 0 || duration > 900 + WINDOW_EPSILON) throw new Error("Audio exceeds the loudness profile");
+      // An expression is arithmetic on `t` and figures, and goes into the graph between quotes: anything else is refused, not passed on.
+      if (gain !== undefined && !/^[0-9a-z+\-*/().,]+$/i.test(gain)) throw new Error("A loudness gain is an expression of figures and t");
       /*
        * The window is cut in the filter chain, ahead of the meter. FFmpeg applies an output's
        * `-ss` and `-t` after the filters, so with those the meter heard the stream from its first
        * sample to the window's end, and a window that did not start at zero came back as the
        * loudness of everything before it as well: a quiet line after a loud one read 6 LU high.
        * ebur128 logs a line each 100 ms (about 1.8 KB a second of sound) and a summary; nothing goes to stdout.
+       * `atrim` keeps the file's own clock, so a gain's `t` is seconds of the file, which is what a tame's dips are in.
        */
+      const shaped = gain === undefined ? "" : `asetnsamples=n=64:p=0,volume=eval=frame:volume='${gain}',`;
       const result = await run("ffmpeg", ["-hide_banner", "-nostats", "-loglevel", "info", "-threads", "1", "-protocol_whitelist", "file,pipe", "-format_whitelist", FORMATS,
-        "-i", path, "-map", `0:${stream.index}`, "-vn", "-sn", "-af", `atrim=start=${startSec}:duration=${duration},${as === "film" ? `${MIX_FORMAT},` : ""}ebur128=peak=true`, "-f", "null", "-"],
+        "-i", path, "-map", `0:${stream.index}`, "-vn", "-sn", "-af", `atrim=start=${startSec}:duration=${duration},${as === "film" ? `${MIX_FORMAT},` : ""}${shaped}ebur128=peak=true`, "-f", "null", "-"],
         signal, 4096, MEASURE_TIMEOUT_MS, Math.ceil(duration * 2400) + 65_536);
       return parseLoudness(result.stderr);
     },

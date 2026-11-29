@@ -4231,6 +4231,13 @@ describe("production whole cut from chat (SPEC-051 T-7)", () => {
     const splitDecision = await decide(w.lifecycle,w.log,splitAgain);
     assert.equal(splitDecision.status,"completed");
     const editedTwin = timeline().tracks.filter(t=>t.kind!=="picture").flatMap(t=>t.clips).find(c=>c.source.kind==="artifact" && c.source.artifactId===filed.artifact.id)!;
+    // A twin under a ride on its track is edited sound too: a picture's own sound has no level to ride (SPEC-038 R-83).
+    const twinTrack = timeline().tracks.find(t=>t.clips.some(c=>c.id===editedTwin.id))!.id;
+    const ride = (value: { startFrame: number; durationFrames: number; db: number; inFrames: number; outFrames: number } | null) => applyTimelineCommand(w.store,PRODUCTION,{kind:"commands",
+      commands:[{kind:"sound-ride",trackId:twinTrack,rideId:"rd_over",ride:value}],baseRevision:timeline().revision,sourceFingerprint:storyTimelineFingerprint(production(w))});
+    await ride({startFrame:editedTwin.startFrame,durationFrames:editedTwin.durationFrames,db:-3,inFrames:1,outFrames:1});
+    await assert.rejects(prepare(w,{operation:"overlay-rejoin-audio",clipId:clip.id,audioClipId:editedTwin.id}),/unchanged audio twin/);
+    await ride(null);
     await applyTimelineCommand(w.store,PRODUCTION,{kind:"commands",commands:[{kind:"set-clip-gain",clipId:editedTwin.id,gainDb:-6}],baseRevision:timeline().revision,sourceFingerprint:storyTimelineFingerprint(production(w))});
     await assert.rejects(prepare(w,{operation:"overlay-rejoin-audio",clipId:clip.id,audioClipId:editedTwin.id}),/unchanged audio twin/);
     const remove = await prepare(w,{operation:"overlay-remove",clipId:clip.id});
