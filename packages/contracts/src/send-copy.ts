@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /*
- * A copy of a film that fits a size (issue 3354; SPEC-038 R-67 – R-70).
+ * A copy of a film that fits a size (issue 3354; SPEC-038 R-76 – R-79).
  *
  * Every cut sent to the owner's phone had to be under 30 MB, and no preset can promise a size: each
  * encodes to a quality (CRF), so a film comes out as big as its pictures make it. Each cut was
@@ -55,9 +55,10 @@ export const FitsInMbSchema = z.number().int().min(SEND_COPY.minMb).max(SEND_COP
 /**
  * A world is raised to this boundary before it holds an Arke card that asks for a copy that fits a
  * size. The card's action is strict, so a build from before the field would not read the card: it
- * would refuse the conversation the card is in.
+ * would refuse the conversation the card is in. 157 is the framing fields' (PR 3364), which merge
+ * first; if that order changes, renumber at merge so the later of the two takes the higher number.
  */
-export const SEND_COPY_SCHEMA_VERSION = 157;
+export const SEND_COPY_SCHEMA_VERSION = 158;
 
 /** A copy's encode, worked out before it starts. */
 export interface SendCopyRate {
@@ -74,7 +75,7 @@ export interface SendCopyRate {
 export type SendCopyPlan = { ok: true; copy: SendCopyRate } | { ok: false; reason: string };
 
 /**
- * The rate a film this long is given to fit a size (R-68): the size in bits over the film's
+ * The rate a film this long is given to fit a size (R-77): the size in bits over the film's
  * seconds, aimed short of the size, less the container's tables and the sound, held at the ceiling.
  * Refused, with the least whole size that would do, when it leaves the picture under its floor.
  */
@@ -108,7 +109,7 @@ export function sendCopyRetryKbps(copy: SendCopyRate, madeBytes: number): number
   return lower >= SEND_COPY.floorKbps && lower < copy.videoKbps ? lower : null;
 }
 
-/** The copy's frame (R-69): the film's, brought down to a 720-pixel short side, both sides even as 4:2:0 needs. */
+/** The copy's frame (R-78): the film's, brought down to a 720-pixel short side, both sides even as 4:2:0 needs. */
 export function sendCopyFrame(width: number, height: number): { width: number; height: number } {
   const short = Math.min(width, height);
   if (short <= SEND_COPY.shortSide) return { width, height };
@@ -139,7 +140,7 @@ export function sendCopyScale(width: number, height: number, from: string, to: s
 }
 
 /**
- * Everything after a copy's maps (R-70). The first pass writes no file: it reads the whole film so the
+ * Everything after a copy's maps (R-79). The first pass writes no file: it reads the whole film so the
  * second can spend the size where the picture needs it. It still has to take the mix, since a graph
  * output that nothing reads stops FFmpeg before it starts, and `-an` does not reach a filter's output;
  * raw samples are the cheapest way to throw it away. The second pass writes the copy, its index at the

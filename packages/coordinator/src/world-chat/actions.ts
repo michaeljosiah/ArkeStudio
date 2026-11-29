@@ -4032,7 +4032,7 @@ async function sharedResourceProjection(
       if (projected?.ok === false) approvalBlockedReason = projected.reason;
       if (projected === null) approvalBlockedReason ??= legacyArtifactScopeRefusal(production, bundle.artifacts, timeline, payload.action.scope) ?? undefined;
       if (!deps.startProductionExport) approvalBlockedReason ??= "Local video export is unavailable in this host.";
-      // A copy that fits a size is refused on the card as the export refuses it (SPEC-038 R-68): from
+      // A copy that fits a size is refused on the card as the export refuses it (SPEC-038 R-77): from
       // the plan's length, or the song's where the song is the clock and there is no plan yet.
       const fitsInMb = payload.action.fitsInMb;
       if (fitsInMb !== undefined) {

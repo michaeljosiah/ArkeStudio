@@ -216,7 +216,7 @@ export function buildSpineFfmpegArgs(plan: SpineExportPlan, worldDir: string, ou
   }
 
   // A copy that fits a size ends its picture at the copy's frame and is encoded to a rate in two
-  // passes rather than to the preset's quality (issue 3354, SPEC-038 R-69, R-70). The song is always
+  // passes rather than to the preset's quality (issue 3354, SPEC-038 R-78, R-79). The song is always
   // sound, so it always carries some.
   let picture = "out";
   const scaled = copy === undefined ? null : sendCopyScale(p.width, p.height, "out", "copy");

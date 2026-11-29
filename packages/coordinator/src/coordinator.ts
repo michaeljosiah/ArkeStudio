@@ -11049,7 +11049,7 @@ export class Coordinator {
         if (!production) return;
         const sourceFingerprint = productionExportFingerprint(store.getBundle(),production);
         /*
-         * A copy that fits a size (issue 3354, SPEC-038 R-67, R-68). Its rate is worked out from the
+         * A copy that fits a size (issue 3354, SPEC-038 R-76, R-77). Its rate is worked out from the
          * plan's own length before anything renders, so a film too long to fit is refused by every
          * delivery path below rather than made over its size. Its name carries the size: the copy
          * and the preset's own export of the same cut are otherwise told apart only by the time.

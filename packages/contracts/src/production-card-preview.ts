@@ -24,7 +24,7 @@ export type ProductionCardPreview =
       range: { startFrame: number; endFrame: number } | null }
   | { kind: "export"; preset: string; durationSec: number | null; subtitles: string;
       dimensions: string; frameRate: number; scope: string;
-      /** A copy that fits this many megabytes (SPEC-038 R-67); `dimensions` are then the copy's. */
+      /** A copy that fits this many megabytes (SPEC-038 R-76); `dimensions` are then the copy's. */
       fitsInMb?: number };
 export const ProductionCardPreviewSchema: z.ZodType<ProductionCardPreview, z.ZodTypeDef, unknown> = z.discriminatedUnion("kind", [
   z.object({

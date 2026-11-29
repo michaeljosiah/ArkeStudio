@@ -1356,7 +1356,7 @@ export const ProductionCutExportModelActionSchema = z
       })
       .strict()
       .optional(),
-    /** A copy that fits this many megabytes, as the export sheet's Fits in makes one (SPEC-038 R-67). */
+    /** A copy that fits this many megabytes, as the export sheet's Fits in makes one (SPEC-038 R-76). */
     fitsInMb: FitsInMbSchema.optional(),
     checkReceiptIds: CompleteReadIdsSchema,
   })

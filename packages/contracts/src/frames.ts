@@ -3508,7 +3508,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
         .strict()
         .optional(),
       /**
-       * A copy that fits this many megabytes, in place of the preset's quality (SPEC-038 R-67, issue
+       * A copy that fits this many megabytes, in place of the preset's quality (SPEC-038 R-76, issue
        * 3354): 720p at most, in two passes, refused before it renders when the film is too long.
        */
       fitsInMb: FitsInMbSchema.optional(),

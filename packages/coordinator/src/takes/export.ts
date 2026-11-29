@@ -75,7 +75,7 @@ export interface PassProgress {
 export type SendCopyEncode = (pass: SendCopyPass["pass"], videoKbps: number, progress: PassProgress) => Promise<void>;
 
 /**
- * A copy that fits a size, in two passes (issue 3354, SPEC-038 R-70), measured before it is published.
+ * A copy that fits a size, in two passes (issue 3354, SPEC-038 R-79), measured before it is published.
  *
  * The rate was worked out from the film's length, aimed short of the size, but an encoder lands near
  * its aim and not on it: eight seconds of film came out 3.5% over its aim, and three seconds of pure

@@ -11,7 +11,7 @@ import { makeTempWorld, WORLD_ID } from "../world/helpers.js";
 import { closeOnCleanup, tempDir } from "../tmp.js";
 
 /**
- * A copy that fits a size (issue 3354, SPEC-038 R-67 – R-70): two passes over the film, the first
+ * A copy that fits a size (issue 3354, SPEC-038 R-76 – R-79): two passes over the film, the first
  * measuring it into a pass log in the export's own staging and the second making the file at the
  * rate worked out from its length. The file is weighed before it is published; the pass log goes
  * with the stage whatever the encode did; and a film too long to fit is refused before anything runs.

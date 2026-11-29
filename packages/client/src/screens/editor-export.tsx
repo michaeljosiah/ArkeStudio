@@ -117,7 +117,7 @@ export function ExportSheet({
     ? "Video audio has not been measured. Import the source video to measure it before exporting."
     : nothingOnTimeline;
   /*
-   * A copy that fits a size (SPEC-038 R-67, R-68): worked out from each delivery's own length by the
+   * A copy that fits a size (SPEC-038 R-76, R-77): worked out from each delivery's own length by the
    * rule the coordinator encodes with, so a film too long to fit is refused here, with the size it
    * needs, and an episode short enough still goes.
    */

@@ -1135,7 +1135,7 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
   }
 
   /*
-   * A copy that fits a size (issue 3354, SPEC-038 R-69) ends its picture at the copy's frame: after
+   * A copy that fits a size (issue 3354, SPEC-038 R-78) ends its picture at the copy's frame: after
    * the subtitles, so they shrink with the picture they were drawn on. The compositor's frame is its
    * own size, as it is for the look.
    */
@@ -1167,7 +1167,7 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
   args.push("-filter_complex", filters.join(";"), "-map", `[${last}]`);
   if (audioGraph.hasAudio) args.push("-map", "[aout]", ...(copy === undefined ? ["-c:a", "aac", "-b:a", "192k"] : []));
   if (plan.effectRender) args.push("-frames:v", String(plan.effectRender.endFrame - plan.effectRender.startFrame), "-pix_fmt", "yuv420p");
-  // A copy is encoded to a rate in two passes, not to the preset's quality (R-70).
+  // A copy is encoded to a rate in two passes, not to the preset's quality (R-79).
   if (copy === undefined) args.push("-crf", String(PRESETS[plan.preset].crf), outFile);
   else args.push(...sendCopyOutput(copy, audioGraph.hasAudio, outFile, plan.effectRender === undefined));
   return args;

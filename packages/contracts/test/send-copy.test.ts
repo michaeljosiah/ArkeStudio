@@ -5,7 +5,7 @@ import { buildSpineFfmpegArgs, type SpineExportPlan } from "../src/spine-export.
 import { BYTES_PER_MB, SEND_COPY, megabytesLabel, sendCopyFrame, sendCopyRate, sendCopyRetryKbps, type SendCopyPass, type SendCopyRate } from "../src/send-copy.js";
 
 /**
- * A copy that fits a size (issue 3354, SPEC-038 R-67 – R-70). Every cut sent to the owner's phone
+ * A copy that fits a size (issue 3354, SPEC-038 R-76 – R-79). Every cut sent to the owner's phone
  * was encoded again by hand to come in under 30 MB: 720p, two passes at a rate worked out from the
  * film's length, its sound at 96 kbit/s. A 7:30 film came out at 28.8 MB with its picture at 430
  * kbit/s. What is pinned here is that arithmetic, the refusal of a film too long to fit, and the
