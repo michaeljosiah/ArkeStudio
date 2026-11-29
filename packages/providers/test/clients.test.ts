@@ -778,8 +778,31 @@ describe("higgsfield drives the CLI (issue #137)", () => {
         { match: /generate cost wan3_0/, stdout: JSON.stringify({ credits: 30 }) },
         { match: /generate create/, stdout: JSON.stringify(["job-x"]) },
       ]);
-      await assert.rejects(new HiggsfieldClient(run, unreachableFetch).submit("", board()), /now asks 30 credits for this job, above the 18/);
+      const refused = await new HiggsfieldClient(run, unreachableFetch).submit("", board()).then(() => null, (err: unknown) => err as Error & { submissionRejected?: boolean });
+      assert.match(refused!.message, /now asks 30 credits for this job, above the 18/);
       assert.equal(calls.filter((argv) => argv[1] === "create").length, 0, "nothing was made");
+      // Witnessed as not made (Codex on PR 3362): Higgsfield takes no idempotency key, so a plain
+      // error was an uncertain submit, and the queue asked whether a clip existed over the reason.
+      assert.equal(refused!.submissionRejected, true);
+      // A price check that could not be asked made nothing either, so the queue reads its class.
+      const down = fakeExec([{ match: /generate cost/, code: 1, stderr: "connect ETIMEDOUT" }]);
+      const failed = await new HiggsfieldClient(down.run, unreachableFetch).submit("", board()).then(() => null, (err: unknown) => err as Error & { submissionRejected?: boolean });
+      assert.match(failed!.message, /price check failed/);
+      assert.equal(failed!.submissionRejected, true);
+      assert.equal(down.calls.length, 1, "only the price was asked");
+    });
+
+    it("makes nothing when the job is cancelled while its price is asked (Codex on PR 3362)", async () => {
+      const cancel = new AbortController();
+      const calls: string[][] = [];
+      const run: CommandRunner = async (args) => {
+        calls.push([...args]);
+        // The person cancels while Higgsfield is quoting: the queue aborts the submit's signal.
+        if (args[1] === "cost") { cancel.abort(); return { code: 0, stdout: JSON.stringify({ credits: 18 }), stderr: "" }; }
+        return { code: 0, stdout: JSON.stringify(["job-z"]), stderr: "" };
+      };
+      await assert.rejects(new HiggsfieldClient(run, unreachableFetch).submit("", board({ signal: cancel.signal })), { name: "AbortError" });
+      assert.equal(calls.filter((argv) => argv[1] === "create").length, 0, "the clip was never asked for");
     });
 
     it("prices each size at its own rate", async () => {
@@ -802,7 +825,8 @@ describe("higgsfield drives the CLI (issue #137)", () => {
       await assert.rejects(client.submit("", board({ imageReferences: [], params: { ...board().params, references: [] } })), /unsupported audio reference route or budget/,
         "a voice rides only beside the speakers' pictures");
       await assert.rejects(client.submit("", board({ videoReferences: [{ contentType: "video/mp4", data: new Uint8Array([1]) }] })),
-        /pictures and voice samples only/);
+        (err: Error & { submissionRejected?: boolean }) => /pictures and voice samples only/.test(err.message) && err.submissionRejected === true,
+        "refused before anything was sent, and said so");
       assert.equal(calls.length, 0, "nothing was asked of Higgsfield for any of them");
     });
   });

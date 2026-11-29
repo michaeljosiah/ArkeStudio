@@ -16,6 +16,7 @@ import { withArtifactTransfer } from "./artifact-transfer.js";
 import { HIGGSFIELD_MICRO_USD_PER_CREDIT, SHIPPED_MANIFEST } from "../manifest-data.js";
 import {
   ProviderAuthError,
+  ProviderRequestRejectedError,
   type ArtifactFetchOptions,
   type ProviderCallContext,
   type CommandRunner,
@@ -254,13 +255,17 @@ export class HiggsfieldClient implements ProviderClient {
     if (wire === undefined) {
       // Refused, not dropped: sending nothing runs the provider's default length while the
       // estimate was computed from the seconds the job carries.
-      throw new Error(
+      throw new ProviderRequestRejectedError(
         `higgsfield: ${model} cannot be asked for ${seconds}s — it offers ${Object.keys(declared).join(", ")}s`,
       );
     }
     return ["--duration", wire];
   }
 
+  // Every refusal before `generate create` is a ProviderRequestRejectedError, as the other
+  // clients' local refusals are: nothing was made, so nothing was charged. A plain error here
+  // read as an uncertain submit — Higgsfield takes no idempotency key — and the queue held the
+  // job for the person to say whether it had been made, over the reason it had not (issue 3348).
   async submit(_key: string, request: SubmitRequest): Promise<SubmitResult> {
     const durable = request.params["references"];
     const withReferences = Array.isArray(durable) && durable.length > 0;
@@ -268,12 +273,12 @@ export class HiggsfieldClient implements ProviderClient {
     // The durable list is what the job promised; the prepared list is what resolved to bytes.
     // Submitting the remainder would quietly generate against a smaller set than was priced.
     if (withReferences && prepared.length !== durable.length) {
-      throw new Error("higgsfield: not every image reference was prepared");
+      throw new ProviderRequestRejectedError("higgsfield: not every image reference was prepared");
     }
     // Pictures and voice samples are the only media with a path to the wire here (issue 3348). A
     // clip or a loose audio file the plan carried would be dropped while the estimate counted it.
     if ((request.videoReferences?.length ?? 0) > 0 || (request.mediaAudioReferences?.length ?? 0) > 0 || request.videoSource) {
-      throw new Error("higgsfield: this route carries pictures and voice samples only");
+      throw new ProviderRequestRejectedError("higgsfield: this route carries pictures and voice samples only");
     }
     const taskMode = typeof request.params["taskMode"] === "string" ? request.params["taskMode"] : "generate";
     const voices = this.voiceReferences(request, taskMode, prepared.length);
@@ -322,6 +327,9 @@ export class HiggsfieldClient implements ProviderClient {
           args.push("--audio-references", file);
         }
       }
+      // A cancel that landed while the price was asked or the files written aborts this signal
+      // and nothing else: the CLI runs take none. Unchecked, the clip was made after it.
+      request.signal?.throwIfAborted();
       const body = await this.json("submit", args);
       // A single create returns one job; the CLI wraps batches in an array. Its current answer is
       // an array of bare job ids (`["<id>"]`, every create of 2026-11-28 and 29, issue 3348), where
@@ -347,24 +355,24 @@ export class HiggsfieldClient implements ProviderClient {
     const plan = request.params["audioReferences"] === undefined ? null : CharacterAudioPlanSchema.parse(request.params["audioReferences"]);
     const audio = request.audioReferences ?? [];
     if (plan?.problems.length || (plan?.disabled && (audio.length || plan.references.length)) || audio.length !== (plan?.references.length ?? 0)) {
-      throw new Error("higgsfield: incomplete audio reference plan");
+      throw new ProviderRequestRejectedError("higgsfield: incomplete audio reference plan");
     }
     if (plan === null || audio.length === 0) return [];
     const route = characterAudioRoute({ provider: "higgsfield", id: request.model }, taskMode);
     if (!route || plan.route !== route.endpoint || images === 0 || images > route.maxImages || audio.length > route.maxFiles ||
         images + audio.length > route.maxCombinedReferences) {
-      throw new Error("higgsfield: unsupported audio reference route or budget");
+      throw new ProviderRequestRejectedError("higgsfield: unsupported audio reference route or budget");
     }
     if (!route.supportsPerformanceSync && plan.references.some((ref) => ref.intent === "performance-sync")) {
-      throw new Error("higgsfield: this route takes voice samples, not recorded performances");
+      throw new ProviderRequestRejectedError("higgsfield: this route takes voice samples, not recorded performances");
     }
     const seconds = plan.references.reduce((sum, ref) => sum + (referenceAudioAsset(ref).provenance.outputTechnical.durationSec ?? Infinity), 0);
-    if (seconds > route.maxTotalDurationSec) throw new Error("higgsfield: audio duration exceeds route limit");
+    if (seconds > route.maxTotalDurationSec) throw new ProviderRequestRejectedError("higgsfield: audio duration exceeds route limit");
     for (const [index, clip] of audio.entries()) {
       const frozen = plan.references[index]!;
       if (!route.formats.includes(clip.contentType) || clip.data.byteLength > route.maxBytesPerFile || frozen.label !== `@Audio${index + 1}` ||
           `sha256:${createHash("sha256").update(clip.data).digest("hex")}` !== referenceAudioAsset(frozen).provenance.outputHash) {
-        throw new Error("higgsfield: audio bytes do not match the reviewed binding");
+        throw new ProviderRequestRejectedError("higgsfield: audio bytes do not match the reviewed binding");
       }
     }
     return audio;
@@ -381,12 +389,21 @@ export class HiggsfieldClient implements ProviderClient {
   private async checkPrice(request: SubmitRequest, createArgs: readonly string[]): Promise<void> {
     const priced = pricedCredits(request);
     if (priced === null) return;
-    const body = await this.json("price check", ["generate", "cost", ...createArgs.slice(2)]);
+    let body: unknown;
+    try {
+      body = await this.json("price check", ["generate", "cost", ...createArgs.slice(2)]);
+    } catch (err) {
+      // A price check that failed made nothing, so the queue may read its class (offline,
+      // transient, refused) and act on it, instead of asking whether a clip was made. A signed-out
+      // CLI already says so, as a provider fault.
+      if (err instanceof ProviderAuthError || !(err instanceof Error)) throw err;
+      throw Object.assign(err, { submissionRejected: true as const });
+    }
     const credits = (body as { credits?: unknown } | null)?.credits;
-    if (typeof credits !== "number") throw new Error("higgsfield: the price check returned no credits");
+    if (typeof credits !== "number") throw new ProviderRequestRejectedError("higgsfield: the price check returned no credits");
     // A hundredth of a credit of slack for floating point in a quote made of halves and quarters.
     if (credits > priced + 0.01) {
-      throw new Error(
+      throw new ProviderRequestRejectedError(
         `higgsfield: ${request.model} now asks ${credits} credits for this job, above the ${priced} it was priced at — update the Studio before making it`,
       );
     }
