@@ -1,9 +1,10 @@
 import { randomInt } from "node:crypto";
-import { clipSoundFile, clipSourceInSec, compileTrustedTimelineSteps, finishTrustedTimelineSteps, framesToSeconds, isLayRoomCommand, isMatchLoudnessCommand, isSoundGateCommand,
-  migrateLegacyCut, needsSoundMeasure, resolveProductionArtifact, roomNeedsMeasure, roomSourceWindow, seedFirstPictureTimeline, soundGateFromLevels, soundGateProblem,
-  sourceLengthFramesFor, SOUND_GATE, TimelineOperationRefused,
-  type ModelEditorRequest, type ProductionBundle, type ProductionTimeline, type RoomSource, type SoundGate, type TimelineClip, type TimelineClipCommand,
-  type TimelineCommand, type TimelineTrack } from "@arke-studio/contracts";
+import { AUDIO_TRACK_KINDS, clipSoundFile, clipSourceInSec, compileTrustedTimelineSteps, finishTrustedTimelineSteps, framesToSeconds, isLayRoomCommand, isMatchLoudnessCommand,
+  isSoundGateCommand, isSoundTameCommand, matchLoudnessTargetProblem, migrateLegacyCut, needsSoundMeasure, orderedTrackClips, resolveProductionArtifact, roomNeedsMeasure,
+  roomSourceWindow, seedFirstPictureTimeline, soundGateFromLevels, soundGateProblem, soundRideExpression, soundTameFileWindows, soundTameFromLevels, soundTameProblem,
+  sourceLengthFramesFor, SOUND_GATE, SOUND_TAME, TimelineOperationRefused,
+  type AgentMediaInventory, type ModelEditorRequest, type ProductionBundle, type ProductionTimeline, type RoomSource, type SoundGate, type SoundTame, type TimelineClip,
+  type TimelineClipCommand, type TimelineCommand, type TimelineTrack } from "@arke-studio/contracts";
 import type { AgentMediaTools } from "../media/agent-media-tools.js";
 import { stepLevels } from "../media/song-map.js";
 import { agentMediaSource } from "../world-chat/media-inspection.js";
@@ -71,12 +72,36 @@ async function soundOf<T>(store: WorldStore, production: ProductionBundle, clip:
 }
 
 /**
+ * Where a sound's own loud events are pulled down, measured from `fromSec` to `toSec` of its file
+ * (R-86): its level a quarter second at a time, at the film's rate, a minute at a time. A read that
+ * comes back a sample short would lose a step and move every later step a quarter second early,
+ * so each read is held to the steps its stretch holds.
+ */
+async function measureSoundTame(tools: SoundTools, path: string, audio: AgentMediaInventory["streams"][number], fromSec: number, toSec: number, label: string,
+  signal: AbortSignal): Promise<SoundTame> {
+  if (!tools.monoAudio) return refuse("This sound cannot be measured on this host");
+  const { rate, stepSec } = SOUND_TAME, levels: number[] = [];
+  for (let at = fromSec; at < toSec - .001; at += READ_SEC) {
+    const end = Math.min(toSec, at + READ_SEC), want = Math.floor((end - at) / stepSec + 1e-6);
+    const read = Array.from(stepLevels(await tools.monoAudio(path, audio, at, end, rate, signal), rate, stepSec)).slice(0, want);
+    while (read.length < want) read.push(read.at(-1) ?? -120);
+    levels.push(...read);
+  }
+  try { return soundTameFromLevels(levels, { startSec: fromSec, endSec: toSec }); }
+  catch (error) { return refuse(`${label}: ${error instanceof Error ? error.message : String(error)}`); }
+}
+
+/**
  * One of a room's beds, measured (R-63): where the stretch it is cut from ends, held to the file's
  * own length, and how loud that stretch plays in a film. The laying is arithmetic on these two.
+ * A tamed room measures the bed's loud events first and its loudness through them (R-87): a bed's
+ * clunks are what set its figure, and its hum, measured with them, was laid far under the room.
  */
-async function measureRoomBed(store: WorldStore, production: ProductionBundle, bed: RoomSource, tools: SoundTools, signal: AbortSignal): Promise<RoomSource> {
+async function measureRoomBed(store: WorldStore, production: ProductionBundle, bed: RoomSource, tame: boolean, tools: SoundTools, signal: AbortSignal): Promise<RoomSource> {
   const resolved = resolveProductionArtifact(store.getBundle().artifacts, bed.artifactId, production.meta.id);
   if (!resolved.ok) return refuse(`${bed.label} cites ${resolved.reason}`);
+  // Whatever the command came with is measured again, a tame included, or left out where the room is not tamed.
+  const { tame: _handed, ...plain } = bed;
   try {
     const file = await agentMediaSource(store, { kind: "artifact", id: bed.artifactId });
     return await withContainedProductionMedia(store.dir, file.path, file.expectedHash, signal, async snapshot => {
@@ -84,15 +109,26 @@ async function measureRoomBed(store: WorldStore, production: ProductionBundle, b
       if (!audio || inventory.durationSec === null || !tools.loudness) return refuse(`${bed.label} has no sound a room can be cut from`);
       const window = roomSourceWindow(bed, inventory.durationSec);
       if (!window.ok) return refuse(window.reason);
-      const measured = (await tools.loudness(snapshot.path, audio, window.inSec, window.outSec, signal, "film")).integratedLufs;
+      const tamed = tame ? await measureSoundTame(tools, snapshot.path, audio, window.inSec, window.outSec, bed.label, signal) : undefined;
+      const through = tamed === undefined ? null : soundRideExpression(soundTameFileWindows(tamed), { startSec: window.inSec, endSec: window.outSec });
+      const measured = (await tools.loudness(snapshot.path, audio, window.inSec, window.outSec, signal, "film", through ?? undefined)).integratedLufs;
       if (measured === null) return refuse(`${bed.label} is too quiet to measure a loudness from`);
       // Down to the millisecond and never up: a piece cut to the bed's last frame is still inside the file.
-      return { ...bed, outSec: Math.floor(window.outSec * 1000) / 1000, measuredLufs: measured };
+      return { ...plain, outSec: Math.floor(window.outSec * 1000) / 1000, measuredLufs: measured, ...(tamed === undefined ? {} : { tame: tamed }) };
     });
   } catch (error) {
     if (error instanceof RetrievalError || error instanceof WorldReferenceError) return refuse(`${bed.label} cannot be measured: its sound file is missing or has changed`);
     throw error;
   }
+}
+
+/** A sound's loud events across its whole file, as a gate is measured, so a clip trimmed wider later is still tamed by what was measured. */
+export async function measureClipTame(tools: SoundTools, path: string, label: string, signal: AbortSignal): Promise<SoundTame> {
+  const inventory = await tools.probe(path, signal), audio = inventory.streams.find(stream => stream.kind === "audio"), seconds = inventory.durationSec;
+  if (!audio || !tools.monoAudio) return refuse("This sound cannot be measured on this host");
+  if (seconds === null || !(seconds > 0)) return refuse("This sound has no known length to measure");
+  if (seconds > SOUND_TAME.maxSourceSec) return refuse(`A sound is tamed from up to ${SOUND_TAME.maxSourceSec / 60} minutes of it; this is ${Math.round(seconds / 60)}`);
+  return measureSoundTame(tools, path, audio, 0, seconds, label, signal);
 }
 
 /** Where a sound stands over its own floor, across its whole file, so a clip trimmed wider later is still gated by what was measured. */
@@ -116,13 +152,14 @@ export async function measureSoundGate(tools: SoundTools, path: string, signal: 
  * one channel lands whole in both of the film's, 3 LU louder than its file measures, and a line
  * set from the file's own figure would sit that far over every stereo sound set to the same one.
  */
-async function loudnessGain(tools: SoundTools, path: string, fromSec: number, toSec: number, lufs: number, track: TimelineTrack, label: string, signal: AbortSignal): Promise<number> {
+async function loudnessGain(tools: SoundTools, path: string, fromSec: number, toSec: number, lufs: number, track: TimelineTrack, label: string, signal: AbortSignal):
+  Promise<{ kind: "gain"; gainDb: number } | { kind: "unmeasured"; reason: string }> {
   const inventory = await tools.probe(path, signal), audio = inventory.streams.find(stream => stream.kind === "audio");
   if (!audio || !tools.loudness) return refuse("This sound cannot be measured on this host");
   const end = Math.min(toSec, inventory.durationSec ?? toSec);
-  if (!(end - fromSec >= .4)) return refuse(`${label} plays too little sound to measure a loudness from`);
+  if (!(end - fromSec >= .4)) return { kind: "unmeasured", reason: `${label} plays too little sound to measure a loudness from` };
   const measured = (await tools.loudness(path, audio, fromSec, end, signal, "film")).integratedLufs;
-  if (measured === null) return refuse(`${label} is too quiet to measure a loudness from`);
+  if (measured === null) return { kind: "unmeasured", reason: `${label} is too quiet to measure a loudness from` };
   const level = track.levelDb ?? 0, played = Math.round((lufs - measured) * 10) / 10, gain = Math.round((lufs - measured - level) * 10) / 10;
   const signed = (value: number) => `${value > 0 ? "+" : ""}${value}`;
   // Said, not clamped: a clip quietly left 9 dB short of what was asked would be found by ear in the mix.
@@ -130,20 +167,62 @@ async function loudnessGain(tools: SoundTools, path: string, fromSec: number, to
   // What plays is the clip's gain and its track's level together, held to the same range (R-52). A gain that fits
   // on a track turned up can still ask for more than plays, and the clip would sit short of its figure unsaid.
   if (played > 12 || played < -60) return refuse(`${label} measures ${measured} LUFS: ${lufs} LUFS would take ${signed(played)} dB with its track's level of ${signed(level)} dB, and a clip plays at -60 to +12`);
-  return gain;
+  return { kind: "gain", gainDb: gain };
+}
+
+/**
+ * Every clip on a track brought to one loudness (R-89): each measured over the stretch it plays,
+ * as the film plays it, exactly as one clip is, and set with the gain that reaches the figure. The
+ * clips are read a file at a time, so twenty lines cut from one take copy it once. A clip that
+ * cannot be measured (it plays too little, or too quietly, to have a loudness) holds no line to
+ * bring up and is left as it was, and so is a reviewed performance, whose level is its recording's;
+ * each is named in `notes`. A gain a clip cannot take refuses the whole, with its figures, as it
+ * refuses one clip: sixty lines set but one left 9 dB short would be found by ear.
+ */
+async function trackLoudnessGains(store: WorldStore, production: ProductionBundle, track: TimelineTrack, rate: ProductionTimeline["frameRate"], lufs: number,
+  tools: SoundTools, signal: AbortSignal, notes: string[]): Promise<TimelineCommand[]> {
+  const artifacts = store.getBundle().artifacts, left: string[] = [], gains = new Map<string, number>();
+  const groups = new Map<string, TimelineClip[]>();
+  for (const clip of orderedTrackClips(track)) {
+    const file = soundGateProblem(track.kind, clip) === null ? clipSoundFile(clip, production, artifacts) : null;
+    if (file === null) { left.push(`${clip.source.label} (${clip.id}) is a reviewed performance, at its recording's level`); continue; }
+    if (!file.ok) return refuse(file.reason);
+    groups.set(file.path, [...(groups.get(file.path) ?? []), clip]);
+  }
+  for (const group of groups.values()) {
+    await soundOf(store, production, group[0]!, signal, async snapshot => {
+      for (const clip of group) {
+        const own = clipSoundFile(clip, production, artifacts);
+        if (!own.ok) return refuse(own.reason);
+        const from = own.segmentInSec + clipSourceInSec(clip, rate), to = Math.min(from + framesToSeconds(clip.durationFrames, rate), own.sourceOutSec ?? Infinity);
+        const measured = await loudnessGain(tools, snapshot.path, from, to, lufs, track, clip.source.label, signal);
+        if (measured.kind === "unmeasured") left.push(`${measured.reason} (${clip.id})`);
+        else gains.set(clip.id, measured.gainDb);
+      }
+    });
+  }
+  if (gains.size === 0) return refuse(`Nothing on ${track.name} can be set to a loudness${left.length ? `: ${left[0]}` : ": it has no clips"}`);
+  // Each said where a person reads what the edit did: one line a clip, the last of eight saying how many more.
+  if (left.length > 0) notes.push(...(left.length > 8 ? [...left.slice(0, 7), `and ${left.length - 7} more left as they were`] : left).map(line => `Left as it was: ${line}`.slice(0, 200)));
+  // One command, carrying each gain in the order the track plays, the order the card lists them in: a request holds fifty
+  // commands, and a scene's sixty lines would not fit as sixty gains. What the record keeps is the gains.
+  return [{ kind: "match-loudness", trackId: track.id, lufs, gains: orderedTrackClips(track).filter(clip => gains.has(clip.id)).map(clip => ({ clipId: clip.id, gainDb: gains.get(clip.id)! })) }];
 }
 
 /**
  * The commands with every measurement made: each `sound-gate` that asked for a gate carrying its
- * stretches, and each `match-loudness` as the `set-clip-gain` that reaches its figure. Commands
- * that need nothing measured come back as they went in, and a batch with none is not looked at.
+ * stretches, each `sound-tame` its dips, each `match-loudness` on a clip as the `set-clip-gain`
+ * that reaches its figure and on a track as itself carrying each clip's gain, and each room its
+ * beds' figures. Commands that need nothing measured come back as they went in, and a batch with
+ * none is not looked at.
+ * What a measurement left as it was is said in `notes`, for the entry that records the edit.
  */
 export async function measureTimelineSound(store: WorldStore, productionId: string, commands: readonly TimelineCommand[],
-  tools: SoundTools | undefined, signal: AbortSignal): Promise<TimelineCommand[]> {
+  tools: SoundTools | undefined, signal: AbortSignal, notes: string[] = []): Promise<TimelineCommand[]> {
   if (!commands.some(needsSoundMeasure)) return [...commands];
   const production = store.getBundle().productions.find(candidate => candidate.meta.id === productionId);
   if (!production) return refuse(`production ${productionId} is not in this world`);
-  if (!tools?.monoAudio || !tools.loudness) return refuse("Sound cannot be measured on this host, so a gate, a loudness or a room cannot be set here");
+  if (!tools?.monoAudio || !tools.loudness) return refuse("Sound cannot be measured on this host, so a gate, a tame, a loudness or a room cannot be set here");
   const artifacts = store.getBundle().artifacts, base = currentTimeline(store, production), measured: TimelineCommand[] = [];
   // A clip placed earlier in the same batch is found by applying what comes before it, on a copy nothing keeps.
   const before = (): ProductionTimeline => {
@@ -157,11 +236,11 @@ export async function measureTimelineSound(store: WorldStore, productionId: stri
       return finishTrustedTimelineSteps(base, compileTrustedTimelineSteps(base, [{ id: "measure", authority: "human", commands: pure }], options), options).timeline;
     } catch (error) { return error instanceof TimelineOperationRefused ? refuse(error.reason) : (() => { throw error; })(); }
   };
-  const clipFor = (clipId: string, what: "gate" | "loudness") => {
+  const clipFor = (clipId: string, what: "gate" | "loudness" | "tame") => {
     const timeline = before(), found = findClip(timeline, clipId);
     if (!found) return refuse(`${clipId} is not on the timeline`);
-    const problem = soundGateProblem(found.track.kind, found.clip);
-    if (problem !== null) return refuse(what === "gate" ? problem : problem.replace("A gate is", "A loudness is set"));
+    const problem = what === "tame" ? soundTameProblem(found.track.kind, found.clip) : soundGateProblem(found.track.kind, found.clip);
+    if (problem !== null) return refuse(what === "loudness" ? problem.replace("A gate is", "A loudness is set") : problem);
     return { ...found, rate: timeline.frameRate };
   };
   for (const command of commands) {
@@ -169,17 +248,31 @@ export async function measureTimelineSound(store: WorldStore, productionId: stri
       const { clip } = clipFor(command.clipId, "gate");
       const gate = await soundOf(store, production, clip, signal, file => measureSoundGate(tools, file.path, signal));
       measured.push({ kind: "sound-gate", clipId: command.clipId, on: true, gate });
+    } else if (isSoundTameCommand(command) && command.on && command.tame === undefined) {
+      const { clip } = clipFor(command.clipId, "tame");
+      const tame = await soundOf(store, production, clip, signal, file => measureClipTame(tools, file.path, clip.source.label, signal));
+      measured.push({ kind: "sound-tame", clipId: command.clipId, on: true, tame });
     } else if (isMatchLoudnessCommand(command)) {
-      const { clip, track, rate } = clipFor(command.clipId, "loudness"), playsSec = framesToSeconds(clip.durationFrames, rate);
-      const gainDb = await soundOf(store, production, clip, signal, file => {
+      const target = matchLoudnessTargetProblem(command);
+      if (target !== null) return refuse(target);
+      if (command.trackId !== undefined) {
+        const timeline = before(), track = timeline.tracks.find(row => row.id === command.trackId);
+        if (!track) return refuse(`track ${command.trackId} is not on the timeline`);
+        if (!AUDIO_TRACK_KINDS.has(track.kind)) return refuse(`${track.name} is not an audio track, and only sound has a loudness`);
+        measured.push(...await trackLoudnessGains(store, production, track, timeline.frameRate, command.lufs, tools, signal, notes));
+        continue;
+      }
+      const { clip, track, rate } = clipFor(command.clipId!, "loudness"), playsSec = framesToSeconds(clip.durationFrames, rate);
+      const gain = await soundOf(store, production, clip, signal, file => {
         const from = file.inSec + clipSourceInSec(clip, rate), to = Math.min(from + playsSec, file.outSec ?? Infinity);
         return loudnessGain(tools, file.path, from, to, command.lufs, track, clip.source.label, signal);
       });
-      measured.push({ kind: "set-clip-gain", clipId: command.clipId, gainDb });
+      if (gain.kind === "unmeasured") return refuse(gain.reason);
+      measured.push({ kind: "set-clip-gain", clipId: command.clipId!, gainDb: gain.gainDb });
     } else if (isLayRoomCommand(command) && roomNeedsMeasure(command)) {
       // Every bed again, whatever the command came with: a room is laid from what this host heard, not from figures it was handed.
       const sources: RoomSource[] = [];
-      for (const bed of command.sources) sources.push(await measureRoomBed(store, production, bed, tools, signal));
+      for (const bed of command.sources) sources.push(await measureRoomBed(store, production, bed, command.tame === true, tools, signal));
       // The seed is settled here and kept, so the card, Accept and a replay all lay the same room.
       measured.push({ ...command, sources, seed: command.seed ?? randomInt(0x7fffffff) });
     } else measured.push(command);

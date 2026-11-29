@@ -45,6 +45,8 @@ import { clipRetimed, clipSourceInSec } from "./editor-clip-speed.js";
 import type { TextFrame } from "./editor-text.js";
 import { soundFadeAt } from "./editor-sound-fade.js";
 import { soundGateAt, soundGateWindows } from "./editor-sound-gate.js";
+import { soundRideAt, type SoundRideWindow } from "./editor-sound-ride.js";
+import { soundTameWindows } from "./editor-sound-tame.js";
 
 /**
  * One render plan, two executors (SPEC-038 R-1..R-11, D1; issue #680).
@@ -441,6 +443,24 @@ export function trackedGainDb(clip: Pick<TimelineClip, "gainDb">, track: Pick<Ti
 }
 
 /**
+ * A track's rides and a clip's tamed dips, as rides on the production clock (SPEC-038 R-82, R-85):
+ * those the item can hear, whole, never cut to it, as a fade's windows are. A track's rides are in
+ * frames of the timeline and a clip's dips in seconds of its file, so they come here by two roads
+ * and leave as one list, which the browser's level function and the export's graph both read. A
+ * clip with neither carries none, and its plan is the plan it was.
+ */
+export function soundRideWindows(track: Pick<TimelineTrack, "rides">, clip: Pick<TimelineClip, "soundTame">,
+  item: { startSec: number; endSec: number; sourceInSec: number }, frameRate: FrameRate): { rides?: SoundRideWindow[] } {
+  const seconds = (frames: number) => framesToSeconds(frames, frameRate);
+  const rides = [
+    ...(track.rides ?? []).map((ride) => ({ startSec: seconds(ride.startFrame), endSec: seconds(ride.startFrame + ride.durationFrames), db: ride.db, inSec: seconds(ride.inFrames), outSec: seconds(ride.outFrames) }))
+      .filter((window) => window.endSec > item.startSec && window.startSec < item.endSec),
+    ...soundTameWindows(clip, item),
+  ];
+  return rides.length > 0 ? { rides } : {};
+}
+
+/**
  * The file a sound clip plays, for a clip of an artifact or a take: its path in the world, the
  * seconds into it the clip's own in-point is counted from, and where a filed segment's sound has
  * to stop. One answer for the plan and for whoever measures the clip's sound (SPEC-038 R-58,
@@ -516,6 +536,8 @@ function audioFromTimeline(
         ...soundFadeWindows(clip, frameRate),
         // A gate's kept stretches, moved from the file's seconds to the film's (R-57); a clip with no gate carries none.
         ...soundGateWindows(clip, { startSec, endSec, sourceInSec }),
+        // The track's rides over the item, and the clip's own tamed dips (R-82, R-85); a clip under neither carries none.
+        ...soundRideWindows(track, clip, { startSec, endSec, sourceInSec }, frameRate),
       }, sourceOutSec);
       audio.push(...sound);
       if (effectiveAudioRole(track, clip) === "dialogue") speech.push(...sound.map(item => ({ startSec: item.startSec, endSec: item.endSec })));
@@ -905,6 +927,8 @@ export function windowPlan(plan: RenderPlan, startSec: number, endSec: number, s
       ...(clip.fadeOut ? { fadeOut: { ...clip.fadeOut, startSec: clip.fadeOut.startSec - startSec } } : {}),
       // A gate's kept stretches move with them, whole: a window that opens inside one starts open, as the whole film is there (R-57).
       ...(clip.gate ? { gate: clip.gate.map((window) => ({ startSec: window.startSec - startSec, endSec: window.endSec - startSec })) } : {}),
+      // And a ride's, whole: a part that opens halfway up a rise starts there, as the whole film does (R-82).
+      ...(clip.rides ? { rides: clip.rides.map((ride) => ({ ...ride, startSec: ride.startSec - startSec, endSec: ride.endSec - startSec })) } : {}),
     };
     return [{ ...cut, ...fades, ...(head === 0 ? {} : { sourceInSec: clip.sourceInSec + head }) }];
   });
@@ -1043,9 +1067,10 @@ export function audioGainDbAt(plan: Pick<RenderPlan, "mix" | "speech">, item: Pi
  * (R-38). Linear because a fade reaches silence, which no figure in dB states. The browser sets
  * its gain node to this, and the export's two volume stages multiply to the same number.
  */
-export function audioLevelAt(plan: Pick<RenderPlan, "mix" | "speech">, item: Pick<RenderAudioItem, "gainDb" | "role" | "ducks" | "fadeIn" | "fadeOut" | "gate">, sec: number): number {
+export function audioLevelAt(plan: Pick<RenderPlan, "mix" | "speech">, item: Pick<RenderAudioItem, "gainDb" | "role" | "ducks" | "fadeIn" | "fadeOut" | "gate" | "rides">, sec: number): number {
   // A gate is one more share of the level, as a fade is (R-57): whole where the sound is kept, 15 dB down where it is not.
-  return Math.pow(10, audioGainDbAt(plan, item, sec) / 20) * soundFadeAt(item, sec) * soundGateAt(item, sec);
+  // A ride, and a tamed dip, is one more again (R-81): what the track's rides add at this moment, on top of its gain and its duck.
+  return Math.pow(10, audioGainDbAt(plan, item, sec) / 20) * soundFadeAt(item, sec) * soundGateAt(item, sec) * soundRideAt(item, sec);
 }
 
 /** The sound mixed under one moment, each at the gain it plays at and how far through a fade it is (R-12..R-19, R-37). */

@@ -118,7 +118,7 @@ test("a room that cannot be laid says why, and is never laid from what nobody me
   await refused([room({ sources: [{ artifactId: "ar_01J8G0000000000000000000ZZ", label: "Gone" }] })], tools(), "Gone cites a file which this world does not have");
   await refused([room()], tools({ lufs: null }), "Crowd is too quiet to measure a loudness from");
   await refused([room({ sources: [{ artifactId: still.id, label: "Still" }] })], tools({ silent: true }), /^Still (cannot be measured: its sound file is missing or has changed|has no sound a room can be cut from)$/);
-  await refused([room()], null, "Sound cannot be measured on this host, so a gate, a loudness or a room cannot be set here");
+  await refused([room()], null, "Sound cannot be measured on this host, so a gate, a tame, a loudness or a room cannot be set here");
   // The unmeasured command straight to the reducer, a bed that is a picture, and a gain no clip may have.
   await assert.rejects(send([room()]), /A room is laid from its beds as they were measured; this host did not measure them/);
   const loud = await measure([room({ lufs: -6 })], tools({ lufs: -40 }));

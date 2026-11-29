@@ -10921,6 +10921,10 @@ export class Coordinator {
         const store = this.opts.provider.openStore?.();
         if (!store || store.worldId !== msg.worldId) return;
         try {
+          // A gate, a tame, a loudness or a room is measured from the sound first, outside the write (SPEC-038 R-58, R-59, R-86, R-89);
+          // what a track's loudness left as it was is said on the entry that records the edit.
+          const notes: string[] = [];
+          const measured = msg.kind === "timeline-command" ? await measureTimelineSound(store, msg.productionId, msg.commands, this.opts.agentMediaTools, store.closingSignal, notes) : [];
           const { dropped } = await applyHumanTimelineCommand(
             store,
             msg.productionId,
@@ -10934,11 +10938,11 @@ export class Coordinator {
               : msg.kind === "timeline-command"
                 ? {
                     kind: "commands",
-                    // A gate or a loudness is measured from the clip's sound first, outside the write (SPEC-038 R-58, R-59).
-                    commands: await measureTimelineSound(store, msg.productionId, msg.commands, this.opts.agentMediaTools, store.closingSignal),
+                    commands: measured,
                     baseRevision: msg.baseRevision,
                     sourceFingerprint: msg.sourceFingerprint,
                     ...(msg.label !== undefined ? { label: msg.label } : {}),
+                    ...(notes.length > 0 ? { notes } : {}),
                   }
                 : { kind: msg.action, baseRevision: msg.baseRevision },
           );

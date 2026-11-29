@@ -1942,6 +1942,8 @@ button.fy-titlebar__context:hover { color: var(--foreground); }
   padding: 2px 6px;
   white-space: nowrap;
 }
+/* A picture clip whose own sound is muted says so on its lane (SPEC-038 R-90), as a typed clip's MUTE does. */
+.fy-cutseg__mute { position: absolute; right: 5px; bottom: 4px; font: 500 7.5px var(--font-mono); letter-spacing: .06em; background: color-mix(in srgb, var(--media-overlay-bg) 65%, transparent); color: var(--media-overlay-fg); border-radius: 4px; padding: 2px 5px; white-space: nowrap; }
 .fy-cutseg--gap {
   border: 1.5px dashed var(--neutral-300);
   display: flex;
@@ -5940,6 +5942,15 @@ span.fy-bench__who { border-bottom: 0; }
 .fy-typedclip__gain { flex: none; font: 500 7.5px var(--font-mono); letter-spacing: .06em; color: var(--neutral-400); border: 1px solid var(--border); border-radius: 3px; padding: 1px 3px; }
 .fy-mixpanel { margin-top: 14px; }
 .fy-mixpanel > .fy-takepick__use { margin-top: 8px; }
+/* A track's rides on its lane (SPEC-038 R-84): a band over the frames each covers, its slopes the ramps, up for a rise and hanging down for a dip.
+   It takes no pointer, so the clip under it is still what a press moves. */
+.fy-ride { position: absolute; top: 0; height: 11px; box-sizing: border-box; pointer-events: none; z-index: 3; display: flex; align-items: flex-start; justify-content: center; }
+.fy-ride::before { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--primary) 30%, transparent); clip-path: polygon(0 100%, var(--ride-in) 0, calc(100% - var(--ride-out)) 0, 100% 100%); }
+.fy-ride--dip::before { clip-path: polygon(0 0, var(--ride-in) 100%, calc(100% - var(--ride-out)) 100%, 100% 0); }
+.fy-ride b { position: relative; font: 500 7.5px var(--font-mono); letter-spacing: .04em; color: var(--foreground); white-space: nowrap; line-height: 11px; }
+.fy-rides__ride { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.fy-rides__ride > .fy-takepick__use { justify-self: start; align-self: end; }
+.fx-inspector[aria-label="Rides"] > .fy-takepick__use { margin-top: 8px; }
 /* ---- Subtitles: cues on the lane, words in the Inspector (SPEC-038 R-21..R-26, issue 683) ---- */
 .fy-track[data-track="subtitles"] .fy-cuelane { height: 26px; }
 .fy-cue { background: var(--secondary); font: 400 8px var(--font-mono); }

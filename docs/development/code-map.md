@@ -639,6 +639,28 @@ the real-FFmpeg `test/media/sound-levels-native.test.ts`, `sound-gate-native.tes
 `sound-room-native.test.ts` and `sound-placement-native.test.ts` (skipped without it); and client
 `test/timeline-audio.test.tsx`.
 
+A track's rides, a clip's tame and every clip of a track at one loudness (SPEC-038 R-80..R-91)
+build on that. Contracts `editor-sound-ride.ts` holds a track's `rides` (`{id, startFrame,
+durationFrames, db, inFrames, outFrames}`), the `sound-ride` command, `soundRideDbAt` and
+`soundRideAt` (decibels summed and held, the one level function) and `soundRideExpression` (the
+same lines for FFmpeg, summed as a balanced tree). `editor-sound-tame.ts` holds a clip's
+`soundTame` (dips under the sound's own median, from `soundTameFromLevels`), the `sound-tame`
+command, and `soundTameWindows`, which turns dips into rides on the film's clock. `render-plan.ts`
+`soundRideWindows` gives each sound item its track's rides and its clip's dips as one `rides` list,
+read by `audioLevelAt` and spelled into `cut.ts`'s fade stage. `lay-room` takes `tame` (contracts
+`editor-room.ts`), and `match-loudness` takes a `trackId`; measured, it carries each clip's gain,
+which `matchLoudnessSteps` turns into gains, so a scene's lines stay one of a request's fifty
+commands. Coordinator `productions/timeline-sound.ts` measures a tame at 48 kHz a quarter second
+at a time, a tamed room's loudness through its dips (`AgentMediaTools.loudness`'s `gain`), and a
+track's clips a file at a time, naming in the entry's notes what it left. Floor 159 is
+`carriesSoundRides` in `productions/timeline-record.ts`. The Inspector's rows are client
+`screens/editor-sound-rides.tsx` (Rides, Every clip, and the lane's `RideMarks`),
+`editor-room-panel.tsx` (Room, with nothing selected) and `editor-audio.tsx` (Tame, and
+`PictureOwnSound` for a picture clip's own sound); `editor-timeline.tsx` marks a muted clip on the
+base lane. Start with contracts `test/timeline-rides.test.ts`, coordinator
+`test/productions/timeline-sound-rides.test.ts` and the real-FFmpeg
+`test/media/sound-rides-native.test.ts`, and client `test/timeline-rides.test.tsx`.
+
 Inspect `TimelineCommandRefused` and existing migration/history handling when changing edits. A client drag preview is not a successful persisted edit. Start with coordinator `test/productions/timeline.test.ts`, `timeline-migration.test.ts` and client `test/timeline-editing-guards.test.tsx`, `plan-playback.test.ts`.
 
 Render planning, migration and inspector validation receive the whole world's artifact catalog. Contracts `artifact-access.ts` (`resolveProductionArtifact`) distinguishes missing media from another production's scoped material; the same decision guards timeline/Library placement, editor-request preparation and legacy writes. Render planning's `legacyArtifactScopeRefusal` checks unmigrated audio and song masters before preview or export; `legacyCutArtifactReferences` normalizes both legacy audio encodings for the planner and bulk-save validation. New picker offers remain scoped to the current production, while existing unavailable Library memberships stay visible for removal (SPEC-020 R-13).

@@ -115,7 +115,8 @@ export function pictureClipViews(
 
 function describeClip(view: PictureClipView, frameRate: FrameRate): string {
   const { clip } = view;
-  return `${clipSpokenName(clip, view.label)}, ${formatFrames(clip.startFrame, frameRate)} to ${formatFrames(clip.startFrame + clip.durationFrames, frameRate)}${view.gap ? ", gap" : ""}`;
+  // A picture whose own sound is muted says so aloud, as it says so on the chip (SPEC-038 R-90).
+  return `${clipSpokenName(clip, view.label)}, ${formatFrames(clip.startFrame, frameRate)} to ${formatFrames(clip.startFrame + clip.durationFrames, frameRate)}${view.gap ? ", gap" : ""}${clip.audio === "mute" ? ", own sound muted" : ""}`;
 }
 
 /**
@@ -198,6 +199,8 @@ function PictureClip({ view, slug, frameRate, style, className, children, ...res
             : <Portrait worldSlug={slug} path={view.poster} label="" radius={0} onAvailabilityChange={(available) => setMissingFor(available ? null : pictureKey)} />}
           <Filmstrip slug={slug} footage={view.footage} durationSec={view.clip.durationFrames * clipSpeed(view.clip) / frameRate} widthPx={width} reverse={view.clip.reverse === true} />
           <span className="fy-cutseg__tag">{compact && view.clip.source.kind === "shot" ? view.clip.source.shotNumber : view.label.replace(/^shot /, "")}</span>
+          {/* Many of a chapter's pieces play under the room with their own sound off: the lane says which (SPEC-038 R-90). */}
+          {view.clip.audio === "mute" && <span className="fy-cutseg__mute">MUTE</span>}
         </>
       )}
     </button>

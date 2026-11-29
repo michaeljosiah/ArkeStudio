@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ArtifactIdSchema } from "./ids.js";
+import { SOUND_TAME, SoundTameSchema, soundTameWithin } from "./editor-sound-tame.js";
 import type { TimelineClipCommand, TimelineClipId, TimelineTrackId } from "./timeline.js";
 
 // Spelled here rather than read from the timeline, which reads this module.
@@ -48,6 +49,12 @@ const RoomSourceSchema = z.object({
   outSec: second.optional(),
   /** The stretch's loudness as the film plays it, measured by the coordinator; a command without it has not been measured (R-63). */
   measuredLufs: z.number().finite().min(-120).max(10).optional(),
+  /**
+   * Where the stretch's own loud events are pulled down, measured over the stretch alone, when the
+   * room is laid tamed (R-87). The loudness above is then the tamed stretch's: a kitchen's clunks
+   * set its figure, and a hum measured with them in it was laid far under the room asked for.
+   */
+  tame: SoundTameSchema.optional(),
 }).strict();
 export type RoomSource = z.infer<typeof RoomSourceSchema>;
 
@@ -72,13 +79,15 @@ export const LayRoomCommandSchema = z.object({
   durationFrames: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
   lufs: z.number().finite().min(-50).max(-5),
   seed: z.number().int().min(0).max(0x7fffffff).optional(),
+  /** Each bed's own loud events pulled down where its pieces play them (R-87); every bed is measured for it, as for its loudness. */
+  tame: z.literal(true).optional(),
 }).strict();
 export type LayRoomCommand = z.infer<typeof LayRoomCommandSchema>;
 export const isLayRoomCommand = (value: { kind: string }): value is LayRoomCommand => value.kind === "lay-room";
 
 /** Whether the coordinator has still to measure a room's beds and settle its seed. */
 export const roomNeedsMeasure = (command: LayRoomCommand): boolean =>
-  command.seed === undefined || command.sources.some(source => source.outSec === undefined || source.measuredLufs === undefined);
+  command.seed === undefined || command.sources.some(source => source.outSec === undefined || source.measuredLufs === undefined || command.tame === true && source.tame === undefined);
 
 /** The stretch of a bed a room is cut from, in seconds, or why it has none. */
 export function roomSourceWindow(source: Pick<RoomSource, "inSec" | "outSec" | "label">, fileSec: number): { ok: true; inSec: number; outSec: number } | { ok: false; reason: string } {
@@ -223,9 +232,14 @@ export function layRoomSteps(tracks: ReadonlyArray<{ id: string; kind: string; n
     if (gainDb > 12 || gainDb < -60) throw new Error(`${source.label} measures ${source.measuredLufs} LUFS: a room at ${command.lufs} LUFS would take a gain of ${signed(gainDb)} dB, and a clip's gain is -60 to +12`);
     // What plays is the piece's gain and its track's level together, held to the same range (R-52): a gain that fits on a track turned up can still ask for more than plays.
     if (played > 12 || played < -60) throw new Error(`${source.label} measures ${source.measuredLufs} LUFS: a room at ${command.lufs} LUFS would take ${signed(played)} dB with its track's level of ${signed(level.get(track)!)} dB, and a clip plays at -60 to +12`);
+    // A tamed piece carries the dips of the stretch it plays and a step either side, in seconds of its bed, as a gate holds its
+    // stretches: a piece is moved, swapped or deleted like any clip, and its dips go with it (R-87). Every bed of the room was
+    // measured once, so two pieces of one bed dip at the same events. Trimmed wider, it is tamed again from the Inspector.
+    const from = piece.sourceInFrames / frameRate, tame = command.tame && source.tame
+      ? { soundTame: soundTameWithin(source.tame, from - SOUND_TAME.stepSec, from + piece.durationFrames / frameRate + SOUND_TAME.stepSec) } : {};
     steps.push({ kind: "place", trackId: track, clip: { id: `${command.clipId}-${index + 1}` as TimelineClipId, startFrame: command.startFrame + piece.startFrame, durationFrames: piece.durationFrames,
       sourceInFrames: piece.sourceInFrames, source: { kind: "artifact", artifactId: source.artifactId, label: source.label }, gainDb, role: "ambience",
-      soundFade: { inFrames: cross, outFrames: cross, power: true } } });
+      soundFade: { inFrames: cross, outFrames: cross, power: true }, ...tame } });
   });
   return steps;
 }
