@@ -32,7 +32,7 @@ import type {
   WorldChatSubject,
   WorldChatWorkspace,
 } from "@arke-studio/contracts";
-import { CODEX_IMAGE_PLAN_LABEL, formatMicroUsd, usesCodexImagePlan, findHarnessModel, harnessModelManifestEntry, harnessModelReference, PROVIDERS, proposalDecisionOf, isRemoteHostConversationAction } from "@arke-studio/contracts";
+import { CODEX_IMAGE_PLAN_LABEL, formatMicroUsd, providerCreditsLabel, usesCodexImagePlan, findHarnessModel, harnessModelManifestEntry, harnessModelReference, PROVIDERS, proposalDecisionOf, isRemoteHostConversationAction } from "@arke-studio/contracts";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { OnYourPC } from "./on-your-pc.js";
 import { Composer } from "./composer.js";
@@ -595,8 +595,11 @@ function FreshRecord({ fields }: { fields: readonly { label: string; after?: str
 
 /** What will be made, on what and for how much. The rest of the sealed quote is one press away. */
 function GenerationBody({ action, body, terminal }: { action: ConversationActionCard; body: Extract<ConversationActionCard["shown"]["body"], { family: "generation" }>; terminal: boolean }) {
-  const model = useStore().state?.app.manifest?.models.find(entry => entry.id === body.model)?.displayName ?? body.model;
+  const row = useStore().state?.app.manifest?.models.find(entry => entry.id === body.model);
+  const model = row?.displayName ?? body.model;
   const facts = [model, body.quantity > 1 ? `${body.quantity} results` : null, body.dimensions, body.durationSec ? `${body.durationSec}s` : null].filter(Boolean).join(" · ");
+  // A Higgsfield balance is read in credits (issue 3348), so the price says them beside the dollars.
+  const credits = row && body.estimatedMicroUsd !== undefined ? providerCreditsLabel(row.provider, body.estimatedMicroUsd) : null;
   const details = <>
     <p>{body.purpose} · {body.output}</p>
     {(body.exclusions ?? []).length > 0 && <p>Exclusions · {(body.exclusions ?? []).join(" · ")}</p>}
@@ -615,7 +618,7 @@ function GenerationBody({ action, body, terminal }: { action: ConversationAction
     {/* The words as they are sent, with their own lines: a clip's prompt is a beat a line, and run together it could not be read. */}
     <p className="fy-generation-card__prompt">{body.prompt}</p>
     <GenerationReferences action={action} />
-    <div className="fy-actioncard__line"><strong>{facts}</strong><span>{usesCodexImagePlan(body) ? CODEX_IMAGE_PLAN_LABEL : body.estimatedMicroUsd !== undefined ? formatMicroUsd(body.estimatedMicroUsd) : body.cost}</span></div>
+    <div className="fy-actioncard__line"><strong>{facts}</strong><span>{usesCodexImagePlan(body) ? CODEX_IMAGE_PLAN_LABEL : body.estimatedMicroUsd !== undefined ? `${formatMicroUsd(body.estimatedMicroUsd)}${credits ? ` · ${credits}` : ""}` : body.cost}</span></div>
     {body.estimateMayVary && <p className="fy-actioncard__notice">Estimate only. Actual provider cost may differ.</p>}
     {/* A settled card already folds its whole body under Review details. */}
     {terminal ? details : <details className="fy-actioncard__details"><summary>Details</summary>{details}</details>}

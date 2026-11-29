@@ -37,7 +37,7 @@ import {
   tiersFor,
   type ClientDeclarations,
 } from "@arke-studio/contracts";
-import { requireModel, SHIPPED_MANIFEST } from "../src/manifest-data.js";
+import { HIGGSFIELD_MICRO_USD_PER_CREDIT, requireModel, SHIPPED_MANIFEST } from "../src/manifest-data.js";
 import { FAL_EDIT_ENDPOINTS, FAL_ENDPOINTS } from "../src/fal-catalogue.generated.js";
 
 const model = (id: string) => {
@@ -1013,6 +1013,50 @@ describe("how long a prompt each model takes", () => {
       if (cap === undefined) continue;
       assert.ok(Number.isInteger(cap) && cap > 0, `${m.id} cap is a positive integer`);
     }
+  });
+});
+
+describe("Wan 3.0 on Higgsfield (issue 3348)", () => {
+  const wan = SHIPPED_MANIFEST.models.find((m) => m.provider === "higgsfield" && m.id === "wan3_0");
+
+  it("is offered at the limits one of the film's boards carried", () => {
+    assert.ok(wan, "the row ships");
+    assert.equal(wan!.capability, "video");
+    assert.deepEqual([wan!.accepts.referenceImages, wan!.accepts.referenceAudio], [9, 2]);
+    assert.equal(wan!.accepts.startFrame, false, "references only: Wan refuses a start frame beside reference media");
+    assert.deepEqual(Object.keys(wan!.limits.durations ?? {}).map(Number), Array.from({ length: 29 }, (_, i) => i + 2), "2 to 30 seconds");
+    assert.equal(wan!.limits.resolutions?.[0], "720p", "an estimate before a size is chosen reads the size the film was made at");
+    assert.equal(wan!.limits.referenceSyntax, "wan3");
+  });
+
+  it("prices each size from Higgsfield's own quote, a credit at the stated rate", () => {
+    assert.equal(wan!.pricing.kind, "perSecond");
+    if (wan!.pricing.kind !== "perSecond") return;
+    // `generate cost wan3_0`, 2026-11-29: 0.75, 1.5 and 3 credits a second.
+    assert.deepEqual(wan!.pricing.byResolution, {
+      "480p": 0.75 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+      "720p": 1.5 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+      "1080p": 3 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+    });
+    assert.equal(wan!.pricing.microUsdPerSecond, 1.5 * HIGGSFIELD_MICRO_USD_PER_CREDIT, "the route's own default, 720p");
+    for (const key of Object.keys(wan!.pricing.byResolution ?? {})) assert.ok(wan!.limits.resolutions?.includes(key), `the rate for ${key} names a size the row offers`);
+  });
+});
+
+describe("Seedream 5.5 on Higgsfield (issue 3349)", () => {
+  it("draws plates from ten references at 1k, 2k or 4k, each priced from Higgsfield's quote", () => {
+    const seedream = SHIPPED_MANIFEST.models.find((m) => m.provider === "higgsfield" && m.id === "seedream_5_5");
+    assert.ok(seedream, "the row ships");
+    assert.equal(seedream!.capability, "image");
+    assert.equal(seedream!.accepts.referenceImages, 10, "the route's own rule");
+    assert.deepEqual(seedream!.limits.tiers, { "1K": "1k", "2K": "2k", "4K": "4k" });
+    assert.ok(seedream!.limits.aspects?.includes("16:9"));
+    assert.equal(seedream!.pricing.kind, "perImage");
+    if (seedream!.pricing.kind !== "perImage") return;
+    // `generate cost seedream_5_5`, 2026-11-29: 1, 1.5 and 2.5 credits a picture.
+    assert.deepEqual(seedream!.pricing.byResolution, { "1k": HIGGSFIELD_MICRO_USD_PER_CREDIT, "2k": 1.5 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+      "4k": 2.5 * HIGGSFIELD_MICRO_USD_PER_CREDIT });
+    assert.equal(seedream!.pricing.microUsdPerImage, 1.5 * HIGGSFIELD_MICRO_USD_PER_CREDIT, "the route's own default, 2k");
   });
 });
 

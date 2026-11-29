@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { Sheet } from "../src/world.js";
 import { AudioUseRequestSchema, castVoiceRequests, shotCast, characterAudioRoute, planCastCharacterAudio, planCharacterAudio, type FrozenPerformanceAudio } from "../src/audio-reference.js";
-import type { ManifestModel, ProductionBundle, SceneRecord, Shot } from "../src/index.js";
+import { providerCreditsLabel, type ManifestModel, type ProductionBundle, type SceneRecord, type Shot } from "../src/index.js";
 
 it("voice guidance and performance sync enforce distinct source authorities", () => {
   const hash = `sha256:${"a".repeat(64)}`;
@@ -27,6 +27,23 @@ it("verified voice guidance routes retain truthful limits and effects", () => {
     assert.equal(characterAudioRoute({ provider: "fal", id }, "continue"), null);
   }
   assert.equal(characterAudioRoute({ provider: "fal", id: "seedance-2.5" }), null);
+});
+it("a Higgsfield price is also said in its credits, and nobody else's is (issue 3348)", () => {
+  assert.equal(providerCreditsLabel("higgsfield", 900_000), "18 credits");
+  assert.equal(providerCreditsLabel("higgsfield", 75_000), "1.5 credits");
+  assert.equal(providerCreditsLabel("higgsfield", 50_000), "1 credit");
+  assert.equal(providerCreditsLabel("fal", 900_000), null);
+});
+it("Wan 3.0 on Higgsfield carries two voice samples beside nine pictures, as the film's boards did (issue 3348)", () => {
+  const route = characterAudioRoute({ provider: "higgsfield", id: "wan3_0" })!;
+  assert.equal(route.endpoint, "wan3_0"); assert.equal(route.field, "audio_references");
+  assert.equal(route.maxFiles, 2); assert.equal(route.maxImages, 9); assert.equal(route.maxVideos, 0);
+  assert.equal(route.maxCombinedReferences, 11); assert.equal(route.maxTotalDurationSec, 15);
+  assert.equal(route.requiresImages, true);
+  assert.equal(route.supportsPerformanceSync, false, "playback was measured on topview's Wan, never on Higgsfield's");
+  assert.equal(route.effects.generatedAudio, true);
+  assert.equal(characterAudioRoute({ provider: "higgsfield", id: "wan3_0" }, "first-frame"), null);
+  assert.equal(characterAudioRoute({ provider: "higgsfield", id: "text2image_soul_v2" }), null);
 });
 
 /* A read chosen on the scene's cast rides in every pass where its character speaks and in none

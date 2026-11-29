@@ -12,7 +12,7 @@ export type ReferenceMediaBindings = z.infer<typeof ReferenceMediaBindingsSchema
 
 /** Bench review and queue admission budget all audio together before a job becomes durable. */
 export function referenceInputProblem(model: ManifestModel, params: Record<string, unknown>): string | null {
-  if (model.limits.referenceSyntax !== "minimax-h3" && model.limits.referenceSyntax !== "seedance") return null;
+  if (model.limits.referenceSyntax !== "minimax-h3" && model.limits.referenceSyntax !== "seedance" && model.limits.referenceSyntax !== "wan3") return null;
   const media = ReferenceMediaBindingsSchema.safeParse(params.referenceMedia ?? []);
   const voices = CharacterAudioPlanSchema.safeParse(params.audioReferences ?? { version: 1, route: null, disabled: true, references: [], problems: [] });
   if (!media.success) return "Invalid reviewed media references.";
@@ -33,6 +33,13 @@ export function referenceInputProblem(model: ManifestModel, params: Record<strin
       return "Video references exceed the route's combined duration limits.";
   }
   if (model.limits.referenceSyntax === "minimax-h3" && images + videos + audio.length === 0) return "H3 Reference Video needs at least one image, video or audio reference.";
+  // Wan 3.0 carries no clips from the Studio yet (issue 3348), and its voices are heard only beside
+  // the pictures they belong to.
+  if (model.limits.referenceSyntax === "wan3") {
+    if (videos > 0) return "Wan 3.0 on Higgsfield takes no video references.";
+    if (audio.length && images === 0) return "Wan 3.0 voice references need the speakers' pictures beside them.";
+    if (images + audio.length > (model.limits.maxCombinedReferences ?? Infinity)) return "Too many combined references.";
+  }
   if (audio.length > (model.accepts.referenceAudio ?? 0)) return "Standalone audio and character voices exceed the route's audio reference budget.";
   if (audio.reduce((sum, duration) => sum + duration, 0) > (model.limits.maxReferenceAudioSec ?? 0)) return "Standalone audio and character voices together exceed the route duration limit. Trim a reference before dispatch.";
   return null;

@@ -1,12 +1,22 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { artifactResultReadLimit, artifactTransferLimits, type CapabilityProbe, type ClientDeclarations } from "@arke-studio/contracts";
+import {
+  artifactResultReadLimit,
+  artifactTransferLimits,
+  CharacterAudioPlanSchema,
+  characterAudioRoute,
+  referenceAudioAsset,
+  type CapabilityProbe,
+  type ClientDeclarations,
+} from "@arke-studio/contracts";
 import { readArtifactBody } from "./artifact-body.js";
 import { withArtifactTransfer } from "./artifact-transfer.js";
-import { SHIPPED_MANIFEST } from "../manifest-data.js";
+import { HIGGSFIELD_MICRO_USD_PER_CREDIT, SHIPPED_MANIFEST } from "../manifest-data.js";
 import {
   ProviderAuthError,
+  ProviderRequestRejectedError,
   type ArtifactFetchOptions,
   type ProviderCallContext,
   type CommandRunner,
@@ -65,7 +75,63 @@ const INTERNAL_PARAMS = new Set([
   "videoReferences",
   "durationSec",
   "output",
+  // A video job's own bookkeeping (issue 3348), the set fal's client already drops: the reviewed
+  // voice plan and media bindings (their bytes travel as files below), the dispatch's authority and
+  // task mode, a boundary frame's identity, and the two settings this route spells differently —
+  // `aspect` goes as `--aspect_ratio` and `sound` as `--generate_audio`.
+  "referenceMedia",
+  "audioReferences",
+  "referenceScript",
+  "characterName",
+  "taskMode",
+  "route",
+  "framesField",
+  "startFrame",
+  "frameArtifact",
+  "planId",
+  "passIndex",
+  "sound",
+  "aspect",
 ]);
+
+/**
+ * A video job's length in seconds, however it was filed. A plan files `durationSec`; the Bench
+ * files the route's own word for the length it was asked, as `duration` (`choice.wire`), which is
+ * read back through the row's list so a word the row never offered is not a length at all (Codex
+ * on PR 3362: a Bench job went out with no length and skipped the price check).
+ */
+function jobSeconds(model: string, params: Record<string, unknown>): number | null {
+  const seconds = params["durationSec"];
+  if (typeof seconds === "number") return seconds;
+  const wire = params["duration"];
+  if (typeof wire !== "string" && typeof wire !== "number") return null;
+  const declared = DURATIONS.get(model);
+  const match = declared === undefined ? undefined : Object.entries(declared).find(([, word]) => word === String(wire));
+  return match === undefined ? null : Number(match[0]);
+}
+
+/**
+ * What the estimate was made of, in Higgsfield's credits: seconds × the row's rate at this size
+ * for a video, the row's rate at this size for one picture. Null where the row prices neither way,
+ * or a video job names no length.
+ */
+function pricedCredits(request: SubmitRequest): number | null {
+  const row = SHIPPED_MANIFEST.models.find((entry) => entry.provider === "higgsfield" && entry.id === request.model);
+  const pricing = row?.pricing;
+  if (pricing?.kind === "perSecond") {
+    const seconds = jobSeconds(request.model, request.params);
+    if (seconds === null) return null;
+    const resolution = typeof request.params["resolution"] === "string" ? request.params["resolution"] : undefined;
+    const rate = (resolution !== undefined ? pricing.byResolution?.[resolution] : undefined) ?? pricing.microUsdPerSecond;
+    return (seconds * rate) / HIGGSFIELD_MICRO_USD_PER_CREDIT;
+  }
+  if (pricing?.kind === "perImage") {
+    const resolution = (request.params["output"] as { resolution?: unknown } | undefined)?.resolution;
+    const rate = (typeof resolution === "string" ? pricing.byResolution?.[resolution] : undefined) ?? pricing.microUsdPerImage;
+    return rate / HIGGSFIELD_MICRO_USD_PER_CREDIT;
+  }
+  return null;
+}
 
 /**
  * Which flag carries the size tier, per route. Most take `--resolution`; Soul takes
@@ -181,21 +247,25 @@ export class HiggsfieldClient implements ProviderClient {
    * provider's default is the honest answer there, and the estimate was computed the same way.
    */
   private durationArgs(model: string, params: Record<string, unknown>): string[] {
-    const seconds = params["durationSec"];
-    if (typeof seconds !== "number") return [];
+    const seconds = jobSeconds(model, params);
+    if (seconds === null) return [];
     const declared = DURATIONS.get(model);
     if (declared === undefined) return [];
     const wire = declared[String(seconds)];
     if (wire === undefined) {
       // Refused, not dropped: sending nothing runs the provider's default length while the
       // estimate was computed from the seconds the job carries.
-      throw new Error(
+      throw new ProviderRequestRejectedError(
         `higgsfield: ${model} cannot be asked for ${seconds}s — it offers ${Object.keys(declared).join(", ")}s`,
       );
     }
     return ["--duration", wire];
   }
 
+  // Every refusal before `generate create` is a ProviderRequestRejectedError, as the other
+  // clients' local refusals are: nothing was made, so nothing was charged. A plain error here
+  // read as an uncertain submit — Higgsfield takes no idempotency key — and the queue held the
+  // job for the person to say whether it had been made, over the reason it had not (issue 3348).
   async submit(_key: string, request: SubmitRequest): Promise<SubmitResult> {
     const durable = request.params["references"];
     const withReferences = Array.isArray(durable) && durable.length > 0;
@@ -203,17 +273,29 @@ export class HiggsfieldClient implements ProviderClient {
     // The durable list is what the job promised; the prepared list is what resolved to bytes.
     // Submitting the remainder would quietly generate against a smaller set than was priced.
     if (withReferences && prepared.length !== durable.length) {
-      throw new Error("higgsfield: not every image reference was prepared");
+      throw new ProviderRequestRejectedError("higgsfield: not every image reference was prepared");
     }
+    // Pictures and voice samples are the only media with a path to the wire here (issue 3348). A
+    // clip or a loose audio file the plan carried would be dropped while the estimate counted it.
+    if ((request.videoReferences?.length ?? 0) > 0 || (request.mediaAudioReferences?.length ?? 0) > 0 || request.videoSource) {
+      throw new ProviderRequestRejectedError("higgsfield: this route carries pictures and voice samples only");
+    }
+    const taskMode = typeof request.params["taskMode"] === "string" ? request.params["taskMode"] : "generate";
+    const voices = this.voiceReferences(request, taskMode, prepared.length);
 
     const size = request.params["output"] as { aspect?: unknown; resolution?: unknown } | undefined;
+    const video = request.capability === "video";
     const args = [
       "generate",
       "create",
       request.model,
-      ...Object.entries(request.params)
-        .filter(([key]) => !INTERNAL_PARAMS.has(key))
-        .flatMap(([key, value]) => (value === undefined || value === null ? [] : [`--${key}`, String(value)])),
+      // A job carries many fields of the coordinator's own (an image job its `count`, a video job
+      // its plan and pass), and the CLI refuses a flag its route does not declare, so only the
+      // words a route reads as they stand pass through: the prompt, and a video's resolution
+      // (issues 3348, 3349). Everything else is translated below or travels as a file.
+      ...(video ? (["prompt", "resolution"] as const) : (["prompt"] as const)).flatMap((key) =>
+        typeof request.params[key] === "string" && !INTERNAL_PARAMS.has(key) ? [`--${key}`, request.params[key] as string] : [],
+      ),
       ...this.durationArgs(request.model, request.params),
       ...(request.capability === "image" && typeof size?.aspect === "string"
         ? ["--aspect_ratio", size.aspect]
@@ -221,12 +303,16 @@ export class HiggsfieldClient implements ProviderClient {
       ...(request.capability === "image" && typeof size?.resolution === "string"
         ? [`--${SIZE_FLAG.get(request.model) ?? "resolution"}`, size.resolution]
         : []),
+      // The video routes' own spellings of the shape and the sound switch.
+      ...(video && typeof request.params["aspect"] === "string" ? ["--aspect_ratio", request.params["aspect"]] : []),
+      ...(video && typeof request.params["sound"] === "boolean" ? ["--generate_audio", String(request.params["sound"])] : []),
     ];
+    await this.checkPrice(request, args);
 
     // The CLI takes media as a UUID or a local path and uploads paths itself, so references
     // reach it as files. They are ephemeral verified bytes (never journalled), so the directory
     // is temporary and removed on every exit from here, submitted or not.
-    const dir = withReferences ? await mkdtemp(join(tmpdir(), "arke-higgsfield-")) : null;
+    const dir = withReferences || voices.length > 0 ? await mkdtemp(join(tmpdir(), "arke-higgsfield-")) : null;
     try {
       if (dir !== null) {
         for (const [index, reference] of prepared.entries()) {
@@ -234,17 +320,92 @@ export class HiggsfieldClient implements ProviderClient {
           await writeFile(file, reference.data);
           args.push("--image-references", file);
         }
+        // In the order the plan labelled them, so the prompt's @Audio1 is the first file sent.
+        for (const [index, voice] of voices.entries()) {
+          const file = join(dir, `voice-${index + 1}.${voice.contentType === "audio/mpeg" ? "mp3" : "wav"}`);
+          await writeFile(file, voice.data);
+          args.push("--audio-references", file);
+        }
       }
+      // A cancel that landed while the price was asked or the files written aborts this signal
+      // and nothing else: the CLI runs take none. Unchecked, the clip was made after it.
+      request.signal?.throwIfAborted();
       const body = await this.json("submit", args);
-      // A single create returns one job; the CLI wraps batches in an array.
-      const job = (Array.isArray(body) ? body[0] : body) as HiggsfieldJob | null;
-      const jobId = job?.id;
+      // A single create returns one job; the CLI wraps batches in an array. Its current answer is
+      // an array of bare job ids (`["<id>"]`, every create of 2026-11-28 and 29, issue 3348), where
+      // older releases sent job objects; both are read, or every job dies here unsubmitted.
+      const first = Array.isArray(body) ? body[0] : body;
+      const jobId = typeof first === "string" ? first : (first as HiggsfieldJob | null)?.id;
       if (typeof jobId !== "string" || jobId.length === 0) {
         throw new Error("higgsfield: submit returned no job id");
       }
       return { remoteId: jobId, acceptedAt: new Date().toISOString() };
     } finally {
       if (dir !== null) await rm(dir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  /**
+   * The voice samples, checked against the plan the person reviewed before any is written out
+   * (issue 3348), as fal's client checks its own: the same count, the labels in order, the same
+   * bytes, inside the route's budget. Wan takes a sample's timbre for lines written in the prompt;
+   * a recorded performance to play back is not what this route was proven on, so it is refused.
+   */
+  private voiceReferences(request: SubmitRequest, taskMode: string, images: number): NonNullable<SubmitRequest["audioReferences"]> {
+    const plan = request.params["audioReferences"] === undefined ? null : CharacterAudioPlanSchema.parse(request.params["audioReferences"]);
+    const audio = request.audioReferences ?? [];
+    if (plan?.problems.length || (plan?.disabled && (audio.length || plan.references.length)) || audio.length !== (plan?.references.length ?? 0)) {
+      throw new ProviderRequestRejectedError("higgsfield: incomplete audio reference plan");
+    }
+    if (plan === null || audio.length === 0) return [];
+    const route = characterAudioRoute({ provider: "higgsfield", id: request.model }, taskMode);
+    if (!route || plan.route !== route.endpoint || images === 0 || images > route.maxImages || audio.length > route.maxFiles ||
+        images + audio.length > route.maxCombinedReferences) {
+      throw new ProviderRequestRejectedError("higgsfield: unsupported audio reference route or budget");
+    }
+    if (!route.supportsPerformanceSync && plan.references.some((ref) => ref.intent === "performance-sync")) {
+      throw new ProviderRequestRejectedError("higgsfield: this route takes voice samples, not recorded performances");
+    }
+    const seconds = plan.references.reduce((sum, ref) => sum + (referenceAudioAsset(ref).provenance.outputTechnical.durationSec ?? Infinity), 0);
+    if (seconds > route.maxTotalDurationSec) throw new ProviderRequestRejectedError("higgsfield: audio duration exceeds route limit");
+    for (const [index, clip] of audio.entries()) {
+      const frozen = plan.references[index]!;
+      if (!route.formats.includes(clip.contentType) || clip.data.byteLength > route.maxBytesPerFile || frozen.label !== `@Audio${index + 1}` ||
+          `sha256:${createHash("sha256").update(clip.data).digest("hex")}` !== referenceAudioAsset(frozen).provenance.outputHash) {
+        throw new ProviderRequestRejectedError("higgsfield: audio bytes do not match the reviewed binding");
+      }
+    }
+    return audio;
+  }
+
+  /**
+   * Higgsfield's own price for this job, asked before it is made (issues 3348, 3349; R-14), for a
+   * picture as for a clip. The row's figure is what the person accepted; a quote above it means
+   * Higgsfield's price has moved, and the job is refused rather than charged at a rate nobody saw.
+   * `generate cost` is free, and is asked without the media, which the price does not depend on:
+   * the film's boards were quoted 1.5 credits a second at 720p carrying nine pictures and two
+   * voices, and so was a bare prompt.
+   */
+  private async checkPrice(request: SubmitRequest, createArgs: readonly string[]): Promise<void> {
+    const priced = pricedCredits(request);
+    if (priced === null) return;
+    let body: unknown;
+    try {
+      body = await this.json("price check", ["generate", "cost", ...createArgs.slice(2)]);
+    } catch (err) {
+      // A price check that failed made nothing, so the queue may read its class (offline,
+      // transient, refused) and act on it, instead of asking whether a clip was made. A signed-out
+      // CLI already says so, as a provider fault.
+      if (err instanceof ProviderAuthError || !(err instanceof Error)) throw err;
+      throw Object.assign(err, { submissionRejected: true as const });
+    }
+    const credits = (body as { credits?: unknown } | null)?.credits;
+    if (typeof credits !== "number") throw new ProviderRequestRejectedError("higgsfield: the price check returned no credits");
+    // A hundredth of a credit of slack for floating point in a quote made of halves and quarters.
+    if (credits > priced + 0.01) {
+      throw new ProviderRequestRejectedError(
+        `higgsfield: ${request.model} now asks ${credits} credits for this job, above the ${priced} it was priced at — update the Studio before making it`,
+      );
     }
   }
 

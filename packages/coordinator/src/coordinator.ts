@@ -4536,8 +4536,10 @@ export class Coordinator {
               if (!result.ok) return result;
               return { ok: true, artifact: { ...artifact, data: result.data } };
             },
-            // One GPU process, one execution lane unless measured evidence supports more.
-            providerConcurrency: { comfyui: 1, ollama: 1, kokoro: 1 },
+            // One GPU process, one execution lane unless measured evidence supports more. Higgsfield
+            // runs four video jobs at once on the plan the film was made on, and refuses a fifth
+            // create (issue 3348); the default of two left half of that idle.
+            providerConcurrency: { comfyui: 1, ollama: 1, kokoro: 1, higgsfield: 4 },
             acquireLocalGpu: (job, signal, waiting) => {
               if (job.provider === "ollama") return this.localGpu.acquire("Ollama", signal, waiting);
               if (job.provider === "comfyui" && this.opts.comfyui?.service.engineIdentity()?.locality === "local") {
