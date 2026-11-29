@@ -216,3 +216,44 @@ test("every line on a track set to one loudness in one command plays at that fig
     assert.ok(Math.abs(loud + 16.7) <= 0.3, `${item.clipId} plays at ${loud} LUFS in the export, asked for -16.7`);
   }
 });
+
+test("a tamed line set to a loudness plays at its figure, measured through its own dips: beside the same line untamed on one track, and alone", { skip: !available }, async () => {
+  const dir = await tempDir("arke-sound-tamed-lines-");
+  // A voice for seven seconds with a thump far over it from 3 s to 3.5 s of the file, which the tame pulls down.
+  const w = await world(dir, [{ name: "line", make: ["-f", "lavfi", "-i", `anoisesrc=color=pink:amplitude=0.3:seed=7:r=${RATE}:d=7`,
+    "-f", "lavfi", "-i", `aevalsrc=0.6*sin(2*PI*180*t)*between(t\\,3\\,3.5):s=${RATE}:d=7`,
+    "-filter_complex", "[0:a]volume='0.6+0.4*sin(2*PI*3*t)':eval=frame[voice];[voice][1:a]amix=inputs=2:normalize=0[a]", "-map", "[a]", "-ac", "2", "-c:a", "pcm_s16le"] }]);
+  const [line] = w.sounds, rate = w.rate;
+  // The same six seconds of it twice on one track, the thump in both, and one of the two tamed.
+  const place = (id: `cl_${string}`, startSec: number): TimelineCommand => ({ kind: "place", trackId: "tr_voice", clip: { id, startFrame: Math.round(startSec * rate),
+    durationFrames: Math.round(6 * rate), sourceInFrames: Math.round(0.5 * rate), source: { kind: "artifact", artifactId: line!.id, label: id.slice(3) } } });
+  await w.send([{ kind: "add-track", trackId: "tr_voice", trackKind: "dialogue", name: "Voice" }, place("cl_kept", 1), place("cl_tamed", 9)]);
+  await w.send(await measureTimelineSound(w.store, PRODUCTION, [{ kind: "sound-tame", clipId: "cl_tamed", on: true }], tools, signal()));
+
+  const notes: string[] = [];
+  const [every] = await measureTimelineSound(w.store, PRODUCTION, [{ kind: "match-loudness", trackId: "tr_voice", lufs: -22 }], tools, signal(), notes);
+  if (every?.kind !== "match-loudness" || every.gains === undefined) assert.fail("one command, carrying each line's gain");
+  const gain = (clipId: string) => every.gains!.find(value => value.clipId === clipId)!.gainDb;
+  // Through its dips the tamed line is quieter than the same stretch with its thump, so it takes more to reach the figure.
+  // Measured without them, both took -6.2 dB, and the tamed one played at -34.9 LUFS for -22.
+  assert.ok(gain("cl_tamed") > gain("cl_kept") + 3, `the tamed line takes ${gain("cl_tamed")} dB, the line as it was ${gain("cl_kept")} dB`);
+  assert.deepEqual(notes, []);
+  await w.send([every]);
+
+  const plays = async (lufs: number, clipIds: string[]) => {
+    const plan = await w.plan(), audio = plan.audio.filter(item => clipIds.includes(item.clipId ?? "")), out = join(dir, `lines${lufs}.wav`);
+    assert.equal(audio.length, clipIds.length);
+    await mixed({ audio, totalSec: plan.totalSec, mix: plan.mix, speech: [] }, audio.map(w.at), out);
+    const stream = (await tools.probe(out, signal())).streams.find(value => value.kind === "audio")!;
+    for (const item of audio) {
+      const loud = (await tools.loudness!(out, stream, item.startSec, item.endSec, signal())).integratedLufs!;
+      assert.ok(Math.abs(loud - lufs) <= 0.3, `${item.clipId} plays at ${loud} LUFS in the export, asked for ${lufs}`);
+    }
+  };
+  await plays(-22, ["cl_kept", "cl_tamed"]);
+  // One clip set alone is measured the same way, through its dips.
+  const [alone] = await measureTimelineSound(w.store, PRODUCTION, [{ kind: "match-loudness", clipId: "cl_tamed", lufs: -25 }], tools, signal());
+  assert.equal(alone!.kind, "set-clip-gain");
+  await w.send([alone!]);
+  await plays(-25, ["cl_tamed"]);
+});

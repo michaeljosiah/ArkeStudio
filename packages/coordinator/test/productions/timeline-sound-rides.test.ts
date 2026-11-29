@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { newId, ProductionTimelineSchema, SOUND_TAME, storyTimelineFingerprint, type AgentMediaInventory, type ConversationId, type ModelEditorRequest,
-  type TimelineCommand } from "@arke-studio/contracts";
+import { newId, ProductionTimelineSchema, SOUND_TAME, soundRideExpression, soundTameFileWindows, storyTimelineFingerprint, type AgentMediaInventory, type ConversationId,
+  type ModelEditorRequest, type TimelineCommand } from "@arke-studio/contracts";
 import { writeSpeechWav } from "../../src/audio/speech-wav.js";
 import type { AgentMediaTools } from "../../src/media/agent-media-tools.js";
 import { decideEditorRequest, previewProductionEditorRequest, stageEditorRequests } from "../../src/productions/editor-requests.js";
@@ -120,6 +120,20 @@ test("every clip on a track is set to one loudness in one command, a file at a t
   assert.equal(await version(), before, "a loudness is plain gains: an older build reads them, and the world is not raised");
   await applyHumanTimelineCommand(store, PRODUCTION, { kind: "undo", baseRevision: (await read()).revision });
   assert.deepEqual(await Promise.all(["cl_one", "cl_four"].map(async id => (await clip(id)).gainDb)), [undefined, undefined]);
+});
+
+test("a tamed clip is set to a loudness through its own dips, on its track and alone, and the clips beside it as they are", async () => {
+  const { files, send, measure } = await placed(), d = decoder(files);
+  // The second line plays 3 s to 5 s of its file; its tame, as one is measured, is in seconds of the file.
+  const tame = { thresholdDb: -34, dips: [[3.625, 4.625, -12]] as Array<[number, number, number]> };
+  await send([{ kind: "sound-tame", clipId: "cl_two", on: true, tame }]);
+  // What the meter hears is what the export's graph plays: the same lines, written as a ride is.
+  const through = soundRideExpression(soundTameFileWindows(tame), { startSec: 3, endSec: 5 });
+  await measure([{ kind: "match-loudness", trackId: "tr_voice", lufs: -16.7 }], d.tools, []);
+  assert.deepEqual(d.loud.map(row => [row.file, Math.round(row.from * 1000) / 1000, row.gain]),
+    [["lines", 0, undefined], ["lines", 3, through], ["lines", 8, undefined], ["other", 1, undefined]]);
+  await measure([{ kind: "match-loudness", clipId: "cl_two", lufs: -20 }], d.tools);
+  assert.equal(d.loud.at(-1)!.gain, through, "one clip set alone is measured the same way");
 });
 
 test("Arke's track loudness is measured before it is checked, stays one command however many lines, and Accept sets the gains without listening", async () => {
