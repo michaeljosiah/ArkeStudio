@@ -17,6 +17,7 @@ import { SOUND_GATE, type SoundGateWindow } from "./editor-sound-gate.js";
 import { soundRideExpression, type SoundRideWindow } from "./editor-sound-ride.js";
 import { pictureSourceSec, PICTURE_SAMPLE_TOLERANCE_SEC } from "./editor-clip-speed.js";
 import { timelinePictureLookFilters, type TimelinePictureLook } from "./editor-picture-look.js";
+import { sendCopyOutput, sendCopyScale, type SendCopyPass } from "./send-copy.js";
 import { pictureReframeFilters } from "./editor-picture-reframe.js";
 import { letterboxFilters, type TimelineLetterbox } from "./editor-letterbox.js";
 
@@ -1017,7 +1018,7 @@ export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" 
   return { args, filters, hasAudio: audioLabels.length > 0, preLimiter, limiter };
 }
 
-export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: string, slateFont: string, effectAlpha?: readonly EffectAlphaInput[]): string[] {
+export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: string, slateFont: string, effectAlpha?: readonly EffectAlphaInput[], copy?: SendCopyPass): string[] {
   const p = PRESETS[plan.preset];
   const fps = plan.frameRate;
   const args: string[] = ["-y"];
@@ -1158,6 +1159,20 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
   }
 
   /*
+   * A copy that fits a size (issue 3354, SPEC-038 R-78) ends its picture at the copy's frame: after
+   * the subtitles, so they shrink with the picture they were drawn on. The compositor's frame is its
+   * own size, as it is for the look.
+   */
+  if (copy !== undefined) {
+    const frame = plan.effectRender ?? p;
+    const scaled = sendCopyScale(frame.width, frame.height, last, "copy");
+    if (scaled !== null) {
+      filters.push(scaled);
+      last = "copy";
+    }
+  }
+
+  /*
    * Sound (lanes). Every clip that carries any is delayed to where it was placed and mixed under
    * the whole film; nothing else on the story clock makes a sound, so a cut with no placed audio
    * adds none of these arguments — the same promise trim makes about an export that does not use
@@ -1174,8 +1189,10 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
   const audioGraph = buildCanonicalAudioGraph(plan, plan.audio.map(clip => `${worldDir}/${clip.path}`), inputIndex);
   args.push(...audioGraph.args); filters.push(...audioGraph.filters);
   args.push("-filter_complex", filters.join(";"), "-map", `[${last}]`);
-  if (audioGraph.hasAudio) args.push("-map", "[aout]", "-c:a", "aac", "-b:a", "192k");
+  if (audioGraph.hasAudio) args.push("-map", "[aout]", ...(copy === undefined ? ["-c:a", "aac", "-b:a", "192k"] : []));
   if (plan.effectRender) args.push("-frames:v", String(plan.effectRender.endFrame - plan.effectRender.startFrame), "-pix_fmt", "yuv420p");
-  args.push("-crf", String(PRESETS[plan.preset].crf), outFile);
+  // A copy is encoded to a rate in two passes, not to the preset's quality (R-79).
+  if (copy === undefined) args.push("-crf", String(PRESETS[plan.preset].crf), outFile);
+  else args.push(...sendCopyOutput(copy, audioGraph.hasAudio, outFile, plan.effectRender === undefined));
   return args;
 }

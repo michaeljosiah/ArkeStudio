@@ -6,6 +6,7 @@ import {
 } from "@arke-studio/contracts";
 import type { AgentMediaTools } from "../media/agent-media-tools.js";
 import { findCuts } from "../media/contact-sheet.js";
+import { findDissolves, outsideDissolves, placeDissolve } from "../media/dissolves.js";
 import { frameMotion, measureSoundtrackSync } from "../media/measure-sync.js";
 import { recognizeAgentSpeech, type AgentSpeechReader } from "../media/agent-speech.js";
 import { audioWorldPath } from "../audio/storage.js";
@@ -221,12 +222,21 @@ export function judgeWords(line: string | null, heard: readonly HeardWord[], nam
 
 // ---------- Cuts inside ----------
 
-/** A cut inside the take; one late in it says where the take could end before it. */
-export function judgeCuts(cuts: readonly number[], durationSec: number): TakeCheck {
-  if (cuts.length === 0) return { id: "cuts-inside", result: "pass", says: "none" };
-  const first = cuts[0]!;
-  return { id: "cuts-inside", result: "fix", says: cuts.length === 1 ? `at ${sec(first)}` : `${cuts.length} · first at ${sec(first)}`,
-    ...(cuts.length === 1 && first >= durationSec / 2 && first - .1 >= .5 ? { endAtSec: round1(first - .1) } : {}) };
+/**
+ * A cut inside the take, or a dissolve (#3358, SPEC-041 R-127) with where it starts and ends; one change late in
+ * the take says where it could end before it. A dissolve is given to the hundredth: it is placed
+ * on the take's own frames, and a third of a second long, so tenths would say little of it.
+ */
+export function judgeCuts(cuts: readonly number[], durationSec: number, dissolves: ReadonlyArray<{ startSec: number; endSec: number }> = []): TakeCheck {
+  if (cuts.length === 0 && dissolves.length === 0) return { id: "cuts-inside", result: "pass", says: "none" };
+  const span = (dissolve: { startSec: number; endSec: number }) => `${dissolve.startSec.toFixed(2)} to ${dissolve.endSec.toFixed(2)} s`;
+  const parts = [
+    ...dissolves.length === 1 ? [`dissolve ${span(dissolves[0]!)}`] : dissolves.length > 1 ? [`${dissolves.length} dissolves · first ${span(dissolves[0]!)}`] : [],
+    ...cuts.length === 1 ? [dissolves.length ? `cut at ${sec(cuts[0]!)}` : `at ${sec(cuts[0]!)}`] : cuts.length > 1 ? [dissolves.length ? `${cuts.length} cuts, first at ${sec(cuts[0]!)}` : `${cuts.length} · first at ${sec(cuts[0]!)}`] : [],
+  ];
+  const says = parts.join(" · "), only = cuts.length + dissolves.length === 1 ? cuts[0] ?? dissolves[0]!.startSec : null;
+  return { id: "cuts-inside", result: "fix", says: says.length > 80 ? `${says.slice(0, 79)}…` : says,
+    ...(only !== null && only >= durationSec / 2 && only - .1 >= .5 ? { endAtSec: round1(only - .1) } : {}) };
 }
 
 // ---------- Camera ----------
@@ -504,12 +514,28 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
     const start = Math.min(source.startSec, durationSec), stop = Math.min(durationSec, source.endSec ?? durationSec, start + MAX_SEC);
     if (stop - start <= .2) throw new Error("The take's range of its clip is too short to measure.");
     const end = stop - start;
+    const quietly = <T,>(read: Promise<T>) => read.catch((error: unknown) => { if (signal.aborted) throw error; return null; });
     const picture = await tools.grayFrames!(snapshot.path, video, start, stop, { fps: FPS, edge: EDGE }, signal);
-    const cuts = findCuts([...frameMotion(picture.frames)], FPS);
-    items.push(judgeCuts(cuts, end));
+    /*
+     * A dissolve the model made between two of its shots (#3358), found on the same frames and then
+     * placed on the take's own: every frame from a fifth of a second before it to a fifth after.
+     * A read of those that fails leaves the dissolve where the tenths found it. A step of a dissolve
+     * between two still, sharp pictures can be as large as a cut's: a cut inside one is the dissolve.
+     */
+    const coarse = findDissolves(picture.frames, picture.width, picture.height, FPS);
+    const cuts = outsideDissolves(findCuts([...frameMotion(picture.frames)], FPS), coarse);
+    const dissolves: Array<{ startSec: number; endSec: number }> = [];
+    for (const found of coarse) {
+      const from = Math.max(0, found.startSec - .2), to = Math.min(end, found.endSec + .2);
+      const own = await quietly(tools.grayFrames!(snapshot.path, video, start + from, start + to, { fps: null, edge: EDGE, times: true }, signal));
+      const placed = own?.times ? placeDissolve(own.frames, own.times, own.width, own.height) : null;
+      dissolves.push(placed ? { startSec: from + placed.startSec, endSec: from + placed.endSec } : found);
+    }
+    items.push(judgeCuts(cuts, end, dissolves));
     const movement = place.shot.framing?.movement ?? sceneUnderLook(place.scene, production.meta.look).defaults?.movement;
-    // Across a cut there is no move to find, only another picture: that step is left out of the camera's path.
+    // Across a cut or a dissolve there is no move to find, only another picture: those steps are left out of the camera's path.
     const across = new Set(cuts.map(at => Math.round(at * FPS) - 1));
+    for (const dissolve of dissolves) for (let k = Math.floor(dissolve.startSec * FPS) - 1; k <= Math.ceil(dissolve.endSec * FPS); k++) across.add(k);
     const steps = cameraPath(picture.frames, picture.width, picture.height).map((step, i) => (across.has(i) ? { dx: 0, dy: 0 } : step));
     items.push(judgeCamera(steps, picture.width, askedCamera(movement)));
     const first = picture.frames[0], last = picture.frames[picture.frames.length - 1];
@@ -519,7 +545,6 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
     // PR 3306). A read of the sound that fails leaves those checks as they are, the sound's skipped.
     // Times from here are the take's own: from the segment's start, as the picture's are.
     const soundStop = audio ? Math.min(stop, audio.durationSec ?? stop) : start, soundEnd = soundStop - start;
-    const quietly = <T,>(read: Promise<T>) => read.catch((error: unknown) => { if (signal.aborted) throw error; return null; });
     if (singsTheSong(place.shot)) {
       skipped.push({ id: "words", reason: "sung" }, { id: "unwritten-voice", reason: "sung" });
     } else if (!audio || soundEnd < .5) {

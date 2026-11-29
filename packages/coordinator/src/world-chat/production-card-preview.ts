@@ -1,4 +1,4 @@
-import { DEFAULT_AUDIO_DRAMA_PLAN, buildRenderPlan, PRESETS, productionShape, productionFrameRate, sceneCommandBatchCandidate,
+import { DEFAULT_AUDIO_DRAMA_PLAN, buildRenderPlan, PRESETS, productionShape, productionFrameRate, sceneCommandBatchCandidate, sendCopyFrame,
   type Production, type ProductionCardPreview, type WorldBundle, type WorldChatPreparedAction } from "@arke-studio/contracts";
 import { sceneActionCommands } from "./action-sequencing.js";
 import { sceneCommandFrom } from "../productions/scene-commands.js";
@@ -43,10 +43,14 @@ export function productionCardPreview(world: WorldBundle, payload: WorldChatPrep
     const episodeId = action.scope.kind === "episode" ? action.scope.episodeId : null;
     const plan = buildRenderPlan({ production, artifacts: world.artifacts, timeline: production.timeline, scope: action.scope, preset: action.preset,
       ...(action.subtitles ? { subtitles: action.subtitles } : {}) });
+    // A copy that fits a size is the film's picture made smaller: the card names the frame it is made at.
+    const frame = PRESETS[action.preset];
+    const shown = action.fitsInMb === undefined ? frame : sendCopyFrame(frame.width, frame.height);
     return { kind: "export", preset: action.preset, durationSec: plan.ok ? plan.plan.totalSec : production.spine ? world.artifacts.find(a => a.id === production.spine?.trackArtifactId)?.mediaInfo?.durationSec ?? null : null,
       subtitles: action.subtitles ? `${action.subtitles.mode} · ${action.subtitles.trackId}${action.subtitles.sidecar ? ` · ${action.subtitles.sidecar}` : ""}` : "None",
-      dimensions: `${PRESETS[action.preset].width} × ${PRESETS[action.preset].height}`, frameRate: productionFrameRate(production.meta),
-      scope: episodeId ? `Episode ${production.episodes.find(e => e.id === episodeId)?.title ?? episodeId}` : "Complete production" };
+      dimensions: `${shown.width} × ${shown.height}`, frameRate: productionFrameRate(production.meta),
+      scope: episodeId ? `Episode ${production.episodes.find(e => e.id === episodeId)?.title ?? episodeId}` : "Complete production",
+      ...(action.fitsInMb !== undefined ? { fitsInMb: action.fitsInMb } : {}) };
   }
   return undefined;
 }

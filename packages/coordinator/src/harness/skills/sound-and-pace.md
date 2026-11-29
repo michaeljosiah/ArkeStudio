@@ -137,6 +137,10 @@ A cut is not ready because it was built. Play it through and check it before any
 - **Measure the room shot by shot.** The quiet between lines should stay within about 3 dB from shot to shot.
   `review_export` names a shot whose room drops. A song that reaches its own ending, or a bed that stops,
   drops the room under the talk. Bring the next piece of the room's music in under the ending.
+- **Read the sound at every join.** `review_export` gives the level before and after each cut: the whole mix,
+  and for a Studio export the dialogue, the takes' own sound, the ambience and the music apart. A jump in
+  the mix with the ambience steady is a line starting; the ambience or the music dropping is the room or the
+  song going. Ask it for `levels` (a step of 0.25 s) over a stretch to see a song fade out before its time.
 - **Make each version from the last one that was shown and accepted.** Every note already given then stays
   done. Before you show a new version, check the notes that earlier versions answered.
 - **Fix what you find in the edit first**: trim, move a cut, cut to the listener, or use another take's part

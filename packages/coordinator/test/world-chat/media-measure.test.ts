@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, MEASURED_WORD_TIMING_ENGINE, newId, productionExportFingerprint, storyTimelineFingerprint, WorldChatCheckReceiptSchema, type AgentMediaInventory, type AgentMediaRegion, type HarnessAdapter, type TimelineClipCommand } from "@arke-studio/contracts";
+import { AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, MEASURED_WORD_TIMING_ENGINE, newId, productionExportFingerprint, storyTimelineFingerprint, WorldChatCheckReceiptSchema, type AgentMediaInventory, type AgentMediaRegion, type HarnessAdapter, type TimelineClipCommand } from "@arke-studio/contracts";
 import { encodePng, solidImage } from "../../src/references/png.js";
 import { readSpeechWav, writeSpeechWav } from "../../src/audio/speech-wav.js";
 import { recordCompletedExport } from "../../src/productions/export-receipts.js";
@@ -19,6 +19,7 @@ import { WorldChatRetrieval } from "../../src/world-chat/retrieval.js";
 import { WorldChatAttachmentStore } from "../../src/world-chat/attachments.js";
 import { WorldQueryServer } from "../../src/harness/world-query.js";
 import { regionGeometry, type AgentMediaTools } from "../../src/media/agent-media-tools.js";
+import { frameScanInSnapshot } from "../../src/world-chat/media-measure.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { closeOnCleanup } from "../tmp.js";
 
@@ -382,19 +383,85 @@ test("a contact sheet with no image left for its pages is refused before the fil
   assert.deepEqual(h.calls.filter(call => call.what === "tile" || call.what === "film@10"), []);
 });
 
+/*
+ * A frame scan (issue 3356): a stretch at a fixed step, each frame the one on screen at its time,
+ * stamped with its shot and time. Chapter 1's continuity faults were found on tiles like these.
+ */
+test("cut_contact_sheet with a step scans a stretch: a frame every step, each the one on screen then, in its shot; schema 160", async () => {
+  const h = await harness();
+  const outcome = await h.retrieval.call(h.lease.token, "cut_contact_sheet", { source: h.film, window: { startSec: 2, endSec: 14 }, stepSec: 1.5 });
+  const media = outcome.receipt.media!, scan = media.scan!;
+  assert.equal(outcome.receipt.tool, "cut-contact-sheet"); assert.equal(media.coverage, "frame-scan"); assert.equal(media.sheet, undefined);
+  assert.match(outcome.receipt.querySummary!, /^Frame scan/); assert.match(media.limitations.join(" "), /each the frame on screen at its time/);
+  assert.equal(scan.stepSec, 1.5); assert.equal(scan.shotsFrom, "picture");
+  assert.deepEqual(scan.shots.map(shot => [shot.number, shot.startSec, shot.endSec]), [[1, 2, 3.2], [2, 3.2, 7.5], [3, 7.5, 12.1], [4, 12.1, 14]]);
+  assert.deepEqual(scan.frames.map(frame => [frame.atSec, frame.shot]), [[2, 1], [3.5, 2], [5, 2], [6.5, 2], [8, 3], [9.5, 3], [11, 3], [12.5, 4]]);
+  // Each tile is asked half a millisecond before the time of the frame on screen then, read off the film's own frames from a second before the window.
+  assert.deepEqual(h.calls.filter(call => call.what === "tile").map(call => Math.round(call.startSec * 10000) / 10000).sort((a, b) => a - b),
+    [1.9995, 3.4995, 4.9995, 6.4995, 7.9995, 9.4995, 10.9995, 12.4995]);
+  assert.deepEqual(h.calls.filter(call => call.what === "film@16x10").map(call => [call.startSec, call.endSec]), [[1, 14]]);
+  assert.deepEqual(scan.pages.map(page => [page.firstFrame, page.lastFrame]), [[1, 8]]); assert.equal(outcome.imageContent!.length, 1);
+  assert.equal(WorldChatCheckReceiptSchema.safeParse(outcome.receipt).success, true);
+  assert.equal(h.store.getBundle().meta.schemaVersion, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION);
+  // Thirty frames to a page: a quarter second over the same twelve seconds is 48 frames, two pages, two images.
+  const fine = await h.retrieval.call(h.lease.token, "cut_contact_sheet", { source: h.film, window: { startSec: 2, endSec: 14 }, stepSec: .25 });
+  assert.deepEqual(fine.receipt.media!.scan!.pages.map(page => [page.firstFrame, page.lastFrame]), [[1, 30], [31, 48]]); assert.equal(fine.imageContent!.length, 2);
+});
+
+test("a scan of an export whose production holds its cut names each frame's clip; one is never asked with the cuts", async () => {
+  const h = await harness(); await cutAndExport(h, "ex_scan");
+  const scan = (await h.retrieval.call(h.lease.token, "cut_contact_sheet", { source: { kind: "export", exportId: "ex_scan" }, stepSec: 1 })).receipt.media!.scan!;
+  assert.equal(scan.shotsFrom, "timeline"); assert.equal(scan.productionId, "saltlight");
+  assert.deepEqual(scan.frames.map(frame => [frame.atSec, scan.shots[frame.shot! - 1]!.label]), [[0, "The opening"], [1, "The opening"], [2, "The opening"], [3, "The opening"], [4, "The close"], [5, "The close"]]);
+  await assert.rejects(h.retrieval.call(h.lease.token, "cut_contact_sheet", { source: h.film, seams: true, stepSec: 1 }), /stepSec is 0\.1 to 60 seconds, and not asked with seams/);
+});
+
+/*
+ * A second Picture track over the base: the export shows the upper clip where the two run
+ * together. By start time alone the scan named the base clip under it (codex on PR 3370).
+ */
+test("a scan names the clip the export shows: an upper track's clip over the base one where both run", async () => {
+  const h = await harness(); await cutAndExport(h, "ex_scan_over", { over: true });
+  const scan = (await h.retrieval.call(h.lease.token, "cut_contact_sheet", { source: { kind: "export", exportId: "ex_scan_over" }, stepSec: 1 })).receipt.media!.scan!;
+  assert.deepEqual(scan.shots.map(shot => [shot.clipId, shot.startSec, shot.endSec]), [["cl_over", 0, 2], ["cl_open", 0, 4], ["cl_close", 4, 6]]);
+  assert.deepEqual(scan.frames.map(frame => [frame.atSec, scan.shots[frame.shot! - 1]!.label]),
+    [[0, "Over the opening"], [1, "Over the opening"], [2, "The opening"], [3, "The opening"], [4, "The close"], [5, "The close"]]);
+});
+
+test("a scan that needs more pages than the run's pictures have room for is refused before the film is read", async () => {
+  const h = await harness();
+  // Twenty-two of the run's twenty-four images seen: room for two pages, sixty frames.
+  for (const count of [8, 8, 6]) await h.retrieval.call(h.lease.token, "sample_video", { source: h.take, range: { startSec: 0, endSec: 1 }, count });
+  const before = h.calls.length;
+  // A named window is refused before a media call is spent; the whole film once its length is read, still before a frame is.
+  await assert.rejects(h.retrieval.call(h.lease.token, "cut_contact_sheet", { source: h.film, window: { startSec: 0, endSec: 20 }, stepSec: .25 }),
+    /At 0\.25 s apart this window takes 3 pages, and this run's pictures have room for 2: name a window of at most 15 s, or a longer step\. Left in this run: 4 speech, 13 media/);
+  await assert.rejects(h.retrieval.call(h.lease.token, "cut_contact_sheet", { source: h.film, stepSec: .25 }),
+    /At 0\.25 s apart this window takes 3 pages, and this run's pictures have room for 2: name a window of at most 15 s, or a longer step\. Left in this run: 4 speech, 12 media/);
+  assert.deepEqual(h.calls.slice(before), [], "nothing was decoded");
+  // A run's encoded pictures count as well: 7 MB left holds one page of the most a page can be, 4 MB as it is sent.
+  const unread = async () => { throw new Error("nothing is read before the refusal"); };
+  await assert.rejects(frameScanInSnapshot(h.store, { tile: unread, grayFrames: unread } as never, new AbortController().signal,
+    { path: "unread", stream: filmInventory(20).streams[0]!, startSec: 0, endSec: 20, viewStartSec: 0 }, h.film, .5, { images: 24, bytes: 7_000_000 }),
+    /^RetrievalError: At 0\.5 s apart this window takes 2 pages, and this run's pictures have room for 1: name a window of at most 15 s, or a longer step\.$/);
+});
+
 /** A two-clip cut of the fixture's production, both clips' own sound muted under the mix, and an export stamped with that cut. */
-async function cutAndExport(h: Awaited<ReturnType<typeof harness>>, id: string, options: { label?: string; bed?: boolean; over?: boolean; hole?: boolean } = {}) {
+async function cutAndExport(h: Awaited<ReturnType<typeof harness>>, id: string, options: { label?: string; bed?: boolean; over?: boolean; hole?: boolean; room?: boolean } = {}) {
   const production = h.store.getBundle().productions.find(row => row.meta.id === "saltlight")!;
   // A bed that runs on past the picture: the export trims sound to the picture's end.
   const bed: TimelineClipCommand[] = options.bed ? [{ kind: "add-track", trackId: "tr_bed", trackKind: "audio", name: "Bed" },
     { kind: "place", trackId: "tr_bed", clip: { id: "cl_bed", startFrame: 0, durationFrames: 400, sourceInFrames: 0, source: { kind: "artifact", artifactId: h.song.id, label: "Bed" } } }] : [];
+  // A room laid under the opening alone, which stops at the cut into the close.
+  const room: TimelineClipCommand[] = options.room ? [{ kind: "add-track", trackId: "tr_room", trackKind: "ambience", name: "Room", defaultRole: "ambience" },
+    { kind: "place", trackId: "tr_room", clip: { id: "cl_room", startFrame: 0, durationFrames: 96, sourceInFrames: 0, source: { kind: "artifact", artifactId: h.song.id, label: "Room" } } }] : [];
   // A second Picture track that is shown: its clip starts with the opening and lies over it.
   const over: TimelineClipCommand[] = options.over ? [{ kind: "add-track", trackId: "tr_over", trackKind: "picture", name: "Over" },
     { kind: "place", trackId: "tr_over", clip: { id: "cl_over", startFrame: 0, durationFrames: 48, sourceInFrames: 0, audio: "mute", source: { kind: "artifact", artifactId: h.take2Id, label: "Over the opening" } } }] : [];
   await applyHumanTimelineCommand(h.store, "saltlight", { kind: "commands", baseRevision: null, sourceFingerprint: storyTimelineFingerprint(production), commands: [
     // With a hole, the opening stops a second short of the close, and the export shows black between them.
     { kind: "place", trackId: "tr_picture", clip: { id: "cl_open", startFrame: 0, durationFrames: options.hole ? 72 : 96, sourceInFrames: 0, audio: "mute", source: { kind: "artifact", artifactId: h.takeId, label: options.label ?? "The opening" } } },
-    ...bed,
+    ...bed, ...room,
     { kind: "place", trackId: "tr_picture", clip: { id: "cl_close", startFrame: 96, durationFrames: 48, sourceInFrames: 0, audio: "mute", source: { kind: "artifact", artifactId: h.take2Id, label: "The close" } } },
     // A muted upper track puts nothing in the export, so its clip is no shot of the sheet or the review.
     { kind: "add-track", trackId: "tr_hidden", trackKind: "picture", name: "Hidden" },
@@ -454,7 +521,7 @@ test("a page of cuts of an export with a hole between two clips finds its cuts i
   assert.equal(sheet.shotsFrom, "picture"); assert.equal(sheet.productionId, null);
 });
 
-test("review_export: length against the cut, format, loudness, the shots that repeat frames and the clip 120 ms late, in findings; schema 144", async () => {
+test("review_export: length against the cut, format, loudness, the shots that repeat frames and the clip 120 ms late, in findings; its join's levels raise schema 160", async () => {
   const h = await harness(), { rate } = await cutAndExport(h, "ex_review");
   const outcome = await h.retrieval.call(h.lease.token, "review_export", { source: { kind: "export", exportId: "ex_review" } });
   const review = outcome.receipt.media!.review!;
@@ -472,7 +539,14 @@ test("review_export: length against the cut, format, loudness, the shots that re
   assert.ok(review.findings.some(line => /true peak is -0\.4 dBTP/.test(line)));
   assert.match(outcome.receipt.querySummary!, /^Film reviewed/);
   assert.equal(WorldChatCheckReceiptSchema.safeParse(outcome.receipt).success, true);
-  assert.equal(h.store.getBundle().meta.schemaVersion, 144);
+  // Its one join's levels (#3357): the cut is known, and holds no sound but its muted pictures'.
+  assert.equal(review.sound!.from, "cut"); assert.deepEqual(review.sound!.joins.map(join => [join.shot, join.atSec, Object.keys(join.before)]), [[2, 4, ["mix"]]]);
+  assert.equal(h.store.getBundle().meta.schemaVersion, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION);
+  await assert.rejects(readWorldMeta(h.store.dir, { supports: AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION - 1 }), /newer|version|schema/i);
+  // A window of one shot has no join, and with no levels asked for its review is the review it was.
+  const one = await harness(); await cutAndExport(one, "ex_one");
+  const single = (await one.retrieval.call(one.lease.token, "review_export", { source: { kind: "export", exportId: "ex_one" }, window: { startSec: .5, endSec: 3.5 } })).receipt.media!.review!;
+  assert.equal(single.sound, undefined); assert.equal(one.store.getBundle().meta.schemaVersion, 144);
 });
 
 test("review_export holds the film to its render plan's length, reads a clip's sound from where the window opens in it, and names a long label short", async () => {
@@ -488,6 +562,39 @@ test("review_export holds the film to its render plan's length, reads a clip's s
   // A window opening a second into the opening shot: its own sound is read from a second in, and is still 120 ms late.
   const part = (await h.retrieval.call(h.lease.token, "review_export", { source: { kind: "export", exportId: "ex_window" }, window: { startSec: 1, endSec: 3.5 } })).receipt.media!.review!;
   assert.equal(part.shots[0]!.startSec, 1); assert.equal(part.shots[0]!.sync!.lagSec, .12); assert.equal(part.shots[0]!.sync!.follows, true);
+});
+
+/*
+ * The sound either side of every join, and over time (issue 3357): how a room that dropped under
+ * a line and a song that faded out early were found on chapter 1, by scripts outside the Studio.
+ */
+test("review_export of a film with no cut record measures its one mix either side of every join it finds, and over time when asked", async () => {
+  const h = await harness({ filmSoundSec: 20 });
+  const review = (await h.retrieval.call(h.lease.token, "review_export", { source: h.film, levels: { stepSec: 2 } })).receipt.media!.review!;
+  const sound = review.sound!;
+  assert.equal(sound.from, "mix"); assert.deepEqual(sound.unread, []);
+  assert.deepEqual(sound.joins.map(join => [join.shot, join.atSec, Object.keys(join.before), Object.keys(join.after)]),
+    [[2, 3.2, ["mix"], ["mix"]], [3, 7.5, ["mix"], ["mix"]], [4, 12.1, ["mix"], ["mix"]]]);
+  // The film's sound is kicks a beat apart: the 0.4 s before 7.5 s falls between two of them, and is silence.
+  assert.deepEqual(sound.joins.map(join => [join.before.mix === null, join.after.mix === null]), [[false, false], [true, false], [false, false]], JSON.stringify(sound.joins));
+  assert.deepEqual(sound.levels!.rows.map(row => row.atSec), [0, 2, 4, 6, 8, 10, 12, 14, 16, 18]);
+  assert.ok(sound.levels!.rows.every(row => Object.keys(row).sort().join() === "atSec,mix"), "a mixed sound is not told apart");
+  // The mix read for its levels is the film's two channels at 16 kHz.
+  assert.ok(h.calls.some(call => call.what === "film@16000x2"), h.calls.map(call => call.what).join());
+});
+
+test("review_export measures an export's own kinds of sound as laid, and names a room that stops at a cut", async () => {
+  const h = await harness(); await cutAndExport(h, "ex_room", { room: true });
+  const review = (await h.retrieval.call(h.lease.token, "review_export", { source: { kind: "export", exportId: "ex_room" }, levels: { stepSec: 1 } })).receipt.media!.review!;
+  const sound = review.sound!, [join] = sound.joins;
+  assert.equal(sound.from, "cut"); assert.deepEqual(sound.unread, []);
+  assert.equal(join!.shot, 2); assert.equal(join!.atSec, 4);
+  assert.equal(typeof join!.before.ambience, "number", JSON.stringify(sound)); assert.equal(join!.after.ambience, null, "the room stops at the cut");
+  assert.ok(review.findings.includes("Shot 2 (The close): the ambience stops at the cut into it, at 4 s."), review.findings.join(" | "));
+  assert.deepEqual(sound.levels!.rows.map(row => [row.atSec, row.ambience === null]), [[0, false], [1, false], [2, false], [3, false], [4, true], [5, true]]);
+  // The room is read from its own source, the song on the shelf, from the clip's in-point.
+  assert.ok(h.calls.some(call => call.what === "song@16000x1" && call.startSec === 0 && call.endSec === 4), h.calls.map(call => `${call.what} ${call.startSec}-${call.endSec}`).join(", "));
+  assert.equal(WorldChatCheckReceiptSchema.safeParse((await h.loaded())!.mediaReceipts!.at(-1)).success, true);
 });
 
 test("review_export of a film with no cut behind it finds its shots in the picture and measures no sync", async () => {
@@ -527,7 +634,9 @@ test("review_export hears the film: every line of the cut's shots heard under it
   assert.deepEqual(review.findings.filter(line => /^Line |^Words nobody|words could not/.test(line)), [], review.findings.join(" | "));
   assert.deepEqual(h.calls.filter(call => call.what === "speech").map(call => [call.startSec, call.endSec]), [[0, 6]], "read once, a minute at a time");
   assert.equal(WorldChatCheckReceiptSchema.safeParse(outcome.receipt).success, true);
-  assert.equal(h.store.getBundle().meta.schemaVersion, AGENT_REVIEW_SPEECH_SCHEMA_VERSION);
+  // Past speech's boundary, since the review carries its join's levels as well.
+  assert.ok(AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION > AGENT_REVIEW_SPEECH_SCHEMA_VERSION);
+  assert.equal(h.store.getBundle().meta.schemaVersion, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION);
 });
 
 test("review_export reads a film whose sound stops before its picture as far as the sound runs, and says when the rest is silent", async () => {
@@ -567,7 +676,7 @@ test("review_export finds a line the mix moved under another shot, words nobody 
   const unheard = (await deaf.retrieval.call(deaf.lease.token, "review_export", { source: { kind: "export", exportId: "ex_deaf" } })).receipt.media!.review!;
   assert.equal(unheard.speech, undefined);
   assert.ok(unheard.findings.includes("The film's words could not be read on this host, so its lines were not checked."));
-  assert.equal(deaf.store.getBundle().meta.schemaVersion, 144, "a review with no words in it is the review it was");
+  assert.equal(deaf.store.getBundle().meta.schemaVersion, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, "a review with no words in it is raised by its join's levels alone");
 });
 
 test("review_export holds a shot shown in two clips of the cut to its line once", async () => {

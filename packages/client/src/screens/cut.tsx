@@ -132,6 +132,7 @@ import { CutPreview } from "./editor-preview.js";
 import { SpineCutTrack, EmptyEditorTrack, NewLaneStrip, SceneBands } from "./editor-tracks.js";
 import { type CutSelection, CutInspector } from "./editor-inspector.js";
 import { ExportSheet, exportViewFor } from "./editor-export.js";
+import { FrameScanSheet } from "./editor-frame-scan.js";
 import { ABSENT_TIMELINE, useRenderPlan } from "./editor-plan.js";
 import { CutTouchContext, EditorSheetSlot, LaneSheet, cutTime, useCutLayout, useTouchLanes } from "./editor-responsive.js";
 import { PageSheet } from "../components/page-sheet.js";
@@ -427,6 +428,8 @@ function CutEditorScreen() {
   const [pickerOpen, setPickerOpen] = useState(false);
   /** The Exports route lands here with the sheet up (R-1, T-5); the query is spent on arrival. */
   const [exportOpen, setExportOpen] = useState(() => searchParams.get("export") !== null);
+  /** Where a frame scan opens, the playhead when it was asked for; null while none is open. */
+  const [scanFrom, setScanFrom] = useState<number | null>(null);
   // Publish's Create edition asks for the playable edition itself, not the film's options above it.
   const [exportPlayable, setExportPlayable] = useState(() => searchParams.get("export") === "playable");
   const [noticeHidden, setNoticeHidden] = useState<string | null>(null);
@@ -1626,6 +1629,7 @@ function CutEditorScreen() {
             <Play size={12} />
             Watch from top
           </Button>
+          <Button size="sm" disabled={!renderPlan?.ok} onClick={() => setScanFrom(transport.time)}>Frame scan</Button>
           <CutChecks items={cutCheckItems} onShow={showCheckedClip} />
           <Button
             size="sm"
@@ -2103,6 +2107,9 @@ function CutEditorScreen() {
           onMix={(speechFirst) => sendCommands([{ kind: "set-mix", mix: { speechFirst } }], speechFirst ? "Duck under speech" : "Flat mix")}
           commandsDisabled={commandsDisabled}
         />
+        {/* The cut's picture a step apart from the playhead, read off the plan the export renders (issue 3356). */}
+        <FrameScanSheet open={scanFrom !== null} onClose={() => setScanFrom(null)} plan={renderPlan?.ok ? renderPlan.plan : null} slug={slug}
+          fromSec={scanFrom ?? 0} filmSec={renderPlan?.ok ? renderPlan.plan.totalSec : 0} onShow={transport.seek} />
         <AddToLibraryDialog
           open={pickerOpen}
           production={production ?? null}

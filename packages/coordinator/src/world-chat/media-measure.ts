@@ -1,11 +1,12 @@
-import { AGENT_QUALITY_LIMITS, AGENT_REVIEW_LIMITS, AGENT_SHEET_LIMITS, AGENT_SYNC_LIMITS, AgentClipQualitySchema, AgentExportReviewSchema, AgentSongMapSchema, AgentSyncMeasurementSchema, EFFECT_ANALYSIS_PROFILE, SONG_SECTION_PROFILE,
-  buildRenderPlan, createEffectPcmAnalyzer, defaultExportPreset, findSongSections, productionExportFingerprint, type AgentClipQuality, type AgentContactSheet, type AgentExportReview, type AgentMediaInventory, type AgentMediaSource, type TimelineClip,
-  type AgentSongMap, type AgentSyncMeasurement, type ClipQualityArgs, type MeasureSyncArgs, type SongMapArgs } from "@arke-studio/contracts";
+import { AGENT_QUALITY_LIMITS, AGENT_REVIEW_LIMITS, AGENT_SCAN_LIMITS, AGENT_SHEET_LIMITS, AGENT_SYNC_LIMITS, AgentClipQualitySchema, AgentExportReviewSchema, AgentSongMapSchema, AgentSyncMeasurementSchema, EFFECT_ANALYSIS_PROFILE, SONG_SECTION_PROFILE,
+  basePictureTrack, buildRenderPlan, createEffectPcmAnalyzer, defaultExportPreset, findSongSections, productionExportFingerprint, type AgentClipQuality, type AgentContactSheet, type AgentExportReview, type AgentFrameScan, type AgentMediaInventory, type AgentMediaSource, type TimelineClip,
+  type AgentSongMap, type AgentSyncMeasurement, type ClipQualityArgs, type MeasureSyncArgs, type RenderPlan, type SongMapArgs } from "@arke-studio/contracts";
 import { hashContainedProductionMedia, withContainedProductionMedia } from "../world/reference-files.js";
 import { parseStreamRate, regionGeometry, type AgentMediaTools } from "../media/agent-media-tools.js";
 import { cadenceFromSteps, droppedFromSteps, measureCadence, measureDetail } from "../media/clip-quality.js";
-import { composeSeamPage, composeSheetPage, findCuts, tileLabel } from "../media/contact-sheet.js";
+import { clockLabel, composeSeamPage, composeSheetPage, findCuts, tileLabel } from "../media/contact-sheet.js";
 import { encodePngAsync } from "../references/png-runner.js";
+import { IMAGE_MAX_BYTES } from "./image-rendition.js";
 import { readCompletedExports } from "../productions/export-receipts.js";
 import type { WorldStore } from "../world/store.js";
 import { frameMotion, measureMouthSync, measureSoundtrackSync } from "../media/measure-sync.js";
@@ -15,6 +16,7 @@ import type { InspectionSource } from "./media-inspection.js";
 import { AGENT_REVIEW_SPEECH_LIMITS, orderedShots, type Shot } from "@arke-studio/contracts";
 import { filmWordFindings, filmWordsAgainstScript, scriptLines, type FilmLine, type ScriptLine } from "../media/film-words.js";
 import { castNames, lineOf, type HeardWord } from "../takes/checks.js";
+import { laidKinds, levelProfileRefusal, mixBlocks, reviewSound, type LongDecode } from "./review-sound.js";
 
 /*
  * The measurements of epic #3070 that read a second source. The take is already open as a
@@ -58,7 +60,7 @@ export const SONG_LIMITATIONS = [
 ];
 
 /** Decode a window longer than one bounded read in 60 s pieces, joined end to end at exact sample counts. */
-async function decodeLong(pcm: NonNullable<AgentMediaTools["pcmAudio"]>, path: string, stream: Stream, startSec: number, endSec: number,
+export async function decodeLong(pcm: NonNullable<AgentMediaTools["pcmAudio"]>, path: string, stream: Stream, startSec: number, endSec: number,
   format: { rate: number; channels: 1 | 2 }, signal: AbortSignal, each?: (chunk: Float32Array) => void): Promise<Float32Array | null> {
   const total = Math.round((endSec - startSec) * format.rate) * format.channels, out = each ? null : new Float32Array(total);
   let filled = 0;
@@ -136,7 +138,8 @@ export const SHEET_LIMITATIONS = [
   "Shots are the production's picture clips when its cut is unchanged since this export; otherwise cuts found where the picture jumps, which misses dissolves and slow fades.",
   "Each tile is labelled with its shot number and start time; clip names are in the shot table.",
 ];
-type SheetShot = { startSec: number; endSec: number; label: string | null; clipId: string | null };
+/** `layer` is where the export composes a timeline clip: 0 its base track, higher over it. A shot found in the picture has none. */
+type SheetShot = { startSec: number; endSec: number; label: string | null; clipId: string | null; layer?: number };
 
 /**
  * Run `work` over `items` three at a time, results in order. A sheet of a 4-minute film is about
@@ -163,13 +166,17 @@ export async function inParallel<T, R>(items: readonly T[], signal: AbortSignal,
   return results;
 }
 
-type CutClip = TimelineClip & { startSec: number; endSec: number };
+type CutClip = TimelineClip & { startSec: number; endSec: number; layer: number };
 /**
  * The cut an export was made from, when its production still holds it: its picture clips in time
  * order, its frame rate, and its length as the export's own render plan sets it (sound trimmed to
  * the picture, a base track's remembered end kept as black), null when that plan refuses.
+ *
+ * Each clip keeps its layer, as the plan composes them: the base track under everything, then the
+ * other Picture tracks in their order, each over the last. Sorted by time, a scan once named an
+ * insert on an upper track as the base clip that had started under it (codex on PR 3370).
  */
-async function exportCut(store: WorldStore, source: AgentMediaSource): Promise<{ productionId: string; rate: number; endSec: number | null; clips: CutClip[] } | null> {
+async function exportCut(store: WorldStore, source: AgentMediaSource): Promise<{ productionId: string; rate: number; endSec: number | null; clips: CutClip[]; plan: RenderPlan | null } | null> {
   if (source.kind !== "export") return null;
   const record = (await readCompletedExports(store)).find(row => row.id === source.exportId), bundle = store.getBundle();
   const production = bundle.productions.find(row => row.meta.id === record?.productionId);
@@ -179,17 +186,22 @@ async function exportCut(store: WorldStore, source: AgentMediaSource): Promise<{
   const timeline = production.timeline.timeline, rate = timeline.frameRate;
   const planned = buildRenderPlan({ production, artifacts: bundle.artifacts, timeline: production.timeline, scope: { kind: "production" }, preset: defaultExportPreset(production.meta) });
   // A muted Picture track puts nothing in the export (render-plan's overlaysFromTimeline): above the base it is left out, and a muted base is black.
-  const clips = timeline.tracks.filter(track => track.kind === "picture" && !track.muted).sort((a, b) => a.order - b.order)
-    .flatMap(track => track.clips.map(clip => ({ ...clip, startSec: clip.startFrame / rate, endSec: (clip.startFrame + clip.durationFrames) / rate })))
+  const base = basePictureTrack(timeline), shown = timeline.tracks.filter(track => track.kind === "picture" && !track.muted)
+    .sort((a, b) => (a.id === base?.id ? -1 : b.id === base?.id ? 1 : a.order - b.order));
+  // A muted base is still layer 0, black under the rest.
+  const above = shown[0] !== undefined && shown[0].id === base?.id ? 0 : 1;
+  const clips = shown.flatMap((track, index) => track.clips.map(clip => ({ ...clip, startSec: clip.startFrame / rate, endSec: (clip.startFrame + clip.durationFrames) / rate,
+    layer: index + above })))
     .sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
-  return { productionId: production.meta.id, rate, endSec: planned.ok ? planned.plan.totalSec : null, clips };
+  // The plan rides along: it is what says which clip plays on which track, and how loud (#3357).
+  return { productionId: production.meta.id, rate, endSec: planned.ok ? planned.plan.totalSec : null, clips, plan: planned.ok ? planned.plan : null };
 }
 
 /** The export's own picture clips over a window, when its production still holds the cut it was made from; else null. */
 async function timelineShots(store: WorldStore, source: AgentMediaSource, from: number, to: number): Promise<{ productionId: string; shots: Array<SheetShot & { clip: CutClip }> } | null> {
   const cut = await exportCut(store, source);
   const shots = (cut?.clips ?? []).filter(clip => clip.endSec > from && clip.startSec < to)
-    .map(clip => ({ startSec: Math.max(from, clip.startSec), endSec: Math.min(to, clip.endSec), label: clip.source.label.slice(0, 160), clipId: clip.id, clip }));
+    .map(clip => ({ startSec: Math.max(from, clip.startSec), endSec: Math.min(to, clip.endSec), label: clip.source.label.slice(0, 160), clipId: clip.id, layer: clip.layer, clip }));
   return cut && shots.length ? { productionId: cut.productionId, shots } : null;
 }
 
@@ -312,12 +324,106 @@ export const SEAM_LIMITATIONS = [
   "Each pair is labelled with the number of the shot the cut leads into and the cut's time; clip names are in the shot table.",
 ];
 
+export const SCAN_LIMITATIONS = [
+  "Still frames a fixed step apart, each the frame on screen at its time: what happens between two of them, sound and sync were not reviewed.",
+  "Each tile is labelled with the shot it is in and its time in hundredths of a second; clip names are in the shot table.",
+  "Shots are the production's picture clips when its cut is unchanged since this export; otherwise cuts found where the picture jumps, which misses dissolves and slow fades.",
+];
+
+/**
+ * The most a page of the sheet can cost a run's encoded pictures: an image is re-encoded until it
+ * is at most 3 MB of PNG, which is 4 MB as it is sent. A page of thirty film frames came to 2.5 to
+ * 2.8 MB of PNG on chapter 1's cut, so a run's 20 MB holds about five of them, not its 24 images.
+ */
+const PAGE_BYTES_AT_MOST = 4 * Math.ceil(IMAGE_MAX_BYTES / 3);
+
+/** Why a scan of this long a window at this step does not fit the scan's frames or the run's pictures, or null when it does (SPEC-041 R-123). */
+export function scanRoomRefusal(lengthSec: number, stepSec: number, room: { images: number; bytes: number }): string | null {
+  const { perPage } = AGENT_SHEET_LIMITS, count = Math.max(1, Math.ceil(lengthSec / stepSec - 1e-6));
+  const pagesFit = Math.min(room.images, Math.floor(room.bytes / PAGE_BYTES_AT_MOST)), most = Math.min(AGENT_SCAN_LIMITS.maxFrames, pagesFit * perPage);
+  const longest = Math.round(most * stepSec * 1000) / 1000;
+  if (count > AGENT_SCAN_LIMITS.maxFrames) return `At ${stepSec} s apart this window holds ${count} frames, more than a scan shows (${AGENT_SCAN_LIMITS.maxFrames}): name a window of at most ${longest} s, or a longer step.`;
+  if (count <= most) return null;
+  return most === 0 ? "This run's pictures have no room left for a page of a scan."
+    : `At ${stepSec} s apart this window takes ${Math.ceil(count / perPage)} pages, and this run's pictures have room for ${pagesFit}: name a window of at most ${longest} s, or a longer step.`;
+}
+
+/**
+ * A stretch of a film at a fixed step (#3356, SPEC-041 R-122): a tile every `stepSec` from the window's start,
+ * each stamped with its shot and its time. Chapter 1's continuity faults were found this way,
+ * from tiles made outside the Studio: one frame every 1.5 s across a stretch, or two to four a
+ * second round a join. The scan is refused before anything is decoded when it would run past the
+ * scan's frames or what the run's pictures have room for, counted both ways, its images and its
+ * encoded bytes: a scan cut short, or one refused once its pages were drawn, would leave the
+ * stretch unseen after the work was done.
+ */
+export async function frameScanInSnapshot(store: WorldStore, tools: AgentMediaTools, signal: AbortSignal,
+  film: { path: string; stream: Stream; startSec: number; endSec: number; viewStartSec: number }, source: AgentMediaSource, stepSec: number,
+  room: { images: number; bytes: number }):
+  Promise<{ scan: Omit<AgentFrameScan, "pages">; pages: Array<{ bytes: Uint8Array; firstFrame: number; lastFrame: number }> }> {
+  const { tile, grayFrames } = tools;
+  if (!tile || !grayFrames) throw new RetrievalError("unavailable", "Local contact sheets are unavailable on this host.");
+  const from = film.viewStartSec, to = from + (film.endSec - film.startSec), round = (value: number) => Math.round(value * 1000) / 1000;
+  const { perPage } = AGENT_SHEET_LIMITS, count = Math.max(1, Math.ceil((to - from) / stepSec - 1e-6)), tooMany = scanRoomRefusal(to - from, stepSec, room);
+  if (tooMany) throw new RetrievalError("bad-argument", tooMany);
+  const timeline = await timelineShots(store, source, from, to);
+  const shots = timeline?.shots ?? await pictureShots(tools, film, from, to, signal);
+  if (shots.length > AGENT_SHEET_LIMITS.maxShots) throw new RetrievalError("bad-argument", `This window holds ${shots.length} shots, more than a scan names (${AGENT_SHEET_LIMITS.maxShots}); name a shorter window.`);
+  const numbered = shots.map((shot, i) => ({ number: i + 1, startSec: round(shot.startSec), endSec: round(shot.endSec), label: shot.label, clipId: shot.clipId }));
+  // A frame is in the shot the export shows then: of the shots that run at its time, the one on the highest layer, and on one layer the latest to start.
+  const shotAt = (atSec: number) => {
+    let best = -1;
+    for (const [i, shot] of numbered.entries()) {
+      if (!(shot.startSec <= atSec + 1e-6 && atSec < shot.endSec - 1e-6)) continue;
+      const layer = shots[i]!.layer ?? 0, over = best < 0 ? -Infinity : shots[best]!.layer ?? 0;
+      if (layer > over || layer === over && shot.startSec >= numbered[best]!.startSec) best = i;
+    }
+    return best < 0 ? null : best + 1;
+  };
+  // A last step a hair short of the end is no frame: to the millisecond the receipt keeps, it would be the end.
+  const frames = Array.from({ length: count }, (_, i) => round(from + i * stepSec)).filter(atSec => atSec < round(to)).map((atSec, i) => ({ number: i + 1, atSec, shot: shotAt(atSec) }));
+  if (!frames.length) throw new RetrievalError("bad-argument", "This window is too short to scan.");
+  /*
+   * The frame on screen at each time is the last to start at or before it. Asked for a time, the
+   * decoder gives the first frame at or after it, so each tile is asked for its frame's own time,
+   * less half a millisecond, read off every frame of the window and the second before it, small.
+   * A frame's length taken off by the stream's average rate missed in a variable-rate film, and a
+   * window opening between two frames began on the next one: from 2.01 s at 30 fps, the frame of
+   * 2.033 s rather than the one on screen since 2 s (codex on PR 3370).
+   */
+  const sourceStart = film.startSec - film.viewStartSec, readFrom = Math.max(sourceStart, film.startSec - 1), starts: number[] = [];
+  for (let at = readFrom; at < film.endSec - 1e-6; at += 60) starts.push(at);
+  const times = (await inParallel(starts, signal, (at, each) => grayFrames(film.path, film.stream, at, Math.min(film.endSec, at + 60), { fps: null, edge: 16, times: true }, each)
+    .then(read => {
+      if (!read.times || read.times.length !== read.frames.length) throw new RetrievalError("unavailable", "The film's frames carry no times to scan it by.");
+      return read.times.map(time => at + time);
+    }))).flat();
+  if (!times.length) throw new RetrievalError("unavailable", "The film has no frames in this window to scan.");
+  const frameAt = (view: number) => {
+    const at = film.startSec + (view - from);
+    let low = 0, high = times.length - 1;
+    // The last frame time at or before `at`: the first frame when none starts that early.
+    while (low < high) { const middle = (low + high + 1) >> 1; if (times[middle]! <= at + 1e-6) low = middle; else high = middle - 1; }
+    return Math.max(0, times[low]! - .0005);
+  };
+  const size = { width: AGENT_SHEET_LIMITS.tileWidth, height: AGENT_SHEET_LIMITS.tileHeight }, pages = [];
+  for (let first = 0; first < frames.length; first += perPage) {
+    const group = frames.slice(first, first + perPage);
+    const tiles = await inParallel(group, signal, async (frame, each) => ({ rgba: await tile(film.path, film.stream, frameAt(frame.atSec), size, each),
+      label: frame.shot === null ? clockLabel(frame.atSec, 2) : tileLabel(frame.shot, frame.atSec, 2) }));
+    pages.push({ bytes: await encodePngAsync(composeSheetPage(tiles), {}, signal), firstFrame: group[0]!.number, lastFrame: group[group.length - 1]!.number });
+  }
+  return { scan: { streamIndex: film.stream.index, startSec: round(from), endSec: round(to), stepSec, shotsFrom: timeline ? "timeline" : "picture",
+    productionId: timeline?.productionId ?? null, shots: numbered, frames }, pages };
+}
+
 export const REVIEW_LIMITATIONS = [
   "Signal measurement: length, stream format, EBU R128 loudness, repeated frames per shot, and for each clip whose own sound is muted in the cut, that sound against the film's mix.",
   "Shots and their clips come from the production's timeline only when its cut is unchanged since this export; otherwise cuts are found in the picture and no clip's sync can be measured.",
   "A muted clip's sound is set against the whole mix: a sung take that follows the song is in step; a clip whose sound is not meant to be heard (a film shot's own ambience) will show as not following, which is expected.",
   "Lines are set against recognised words: a recogniser can mishear, and how a line is said (its delivery, its accent, whether a name is said right) was not judged.",
   "A named script's lines inside its action are read from its quotes: a quote taken for speech that is not (a text read off a phone) shows as a line not heard, and speech taken for a title as words nobody wrote.",
+  "Sound levels are RMS over both channels, 0.4 s either side of a join. A film with no cut record is measured as its one mix, with its joins found in the picture: its dialogue, room and music cannot be told apart in it. A cut's own kinds of sound are measured as laid, from their sources: gain, level, fades and gate, without speech's dip and before the limiter.",
   "Captions, colour, faces, likeness, the mix's balance and the meaning of the film were not reviewed.",
 ];
 
@@ -328,10 +434,13 @@ export const REVIEW_LIMITATIONS = [
  */
 export async function reviewInSnapshot(store: WorldStore, tools: AgentMediaTools, signal: AbortSignal,
   film: { path: string; video: Stream; audio: Stream | null; startSec: number; endSec: number; viewStartSec: number; whole: boolean }, source: AgentMediaSource,
-  resolve: (source: AgentMediaSource) => Promise<InspectionSource>, hearing?: FilmHearing): Promise<AgentExportReview> {
+  resolve: (source: AgentMediaSource) => Promise<InspectionSource>, hearing?: FilmHearing, options: { levelStepSec?: number | undefined } = {}): Promise<AgentExportReview> {
   const { grayFrames, monoAudio, loudness } = tools;
   if (!grayFrames || !monoAudio || !loudness) throw new RetrievalError("unavailable", "Local film review is unavailable on this host.");
   const from = film.viewStartSec, length = film.endSec - film.startSec, to = from + length, rate = parseStreamRate(film.video.frameRate);
+  // Said before anything is decoded: a profile cut short would leave its window's end unread without saying so.
+  const tooMany = options.levelStepSec === undefined ? null : levelProfileRefusal(length, options.levelStepSec);
+  if (tooMany) throw new RetrievalError("bad-argument", tooMany);
   const round = (value: number, places = 3) => Math.round(value * 10 ** places) / 10 ** places;
   const cut = await exportCut(store, source), fromTimeline = await timelineShots(store, source, from, to);
   const shots = fromTimeline?.shots ?? (await pictureShots(tools, { path: film.path, stream: film.video, startSec: film.startSec, endSec: film.endSec }, from, to, signal))
@@ -407,6 +516,23 @@ export async function reviewInSnapshot(store: WorldStore, tools: AgentMediaTools
       findings.push(`${name(shots[i]!, i + 1)}: the room drops ${Math.round(middle - floor)} dB under it against the rest of the film, as a bed or a song that stops does.`);
     }
   }
+  /*
+   * The sound either side of every join, and over time when asked (#3357, SPEC-041 R-124, R-125):
+   * the film's own mix, and, where the production still holds the cut this export was made from,
+   * each kind of sound apart as it was laid. A film with no cut record holds one mixed sound, and
+   * only its mix is measured (R-126): its dialogue, room and music cannot be told apart in it.
+   */
+  let sound: AgentExportReview["sound"];
+  const joins = reviewed.slice(1).filter(shot => shot.startSec > round(from) && shot.startSec < round(to)).map(shot => ({ shot: shot.number, atSec: shot.startSec, name: name(shot, shot.number) }));
+  // A window of one shot with no profile asked for has nothing to measure here, and its receipt stays the review it was.
+  if (film.audio && tools.pcmAudio && (joins.length || options.levelStepSec !== undefined)) {
+    const pcm = tools.pcmAudio, decode: LongDecode = (path, stream, startSec, endSec, format, readSignal, each) => decodeLong(pcm, path, stream, startSec, endSec, format, readSignal, each);
+    const mixed = await mixBlocks(decode, { path: film.path, audio: film.audio, startSec: film.startSec }, sounding, length, signal);
+    const laid = cut?.plan ? await laidKinds({ worldDir: store.dir, bundle: store.getBundle(), productionId: cut.productionId, plan: cut.plan, fromSec: from, toSec: to,
+      filmChannels: film.audio.channels }, tools, decode, resolve, signal) : null;
+    const measured = reviewSound(mixed, laid, joins, { fromSec: from, toSec: to }, options.levelStepSec);
+    sound = measured.sound; findings.push(...measured.findings);
+  }
   // The film's words against the lines it is held to, when it has lines and this host can hear.
   const held = hearing ? filmLines(store, fromTimeline?.productionId ?? null, shots, hearing.script) : null;
   let speech: AgentExportReview["speech"];
@@ -470,7 +596,7 @@ export async function reviewInSnapshot(store: WorldStore, tools: AgentMediaTools
     length: { durationSec: round(length), expectedSec, differenceSec },
     format: { videoStreamIndex: film.video.index, width: film.video.width!, height: film.video.height!, frameRate: rate && round(rate, 3), videoCodec: film.video.codec,
       audioStreamIndex: film.audio?.index ?? null, sampleRate: film.audio?.sampleRate ?? null, channels: film.audio?.channels ?? null, audioCodec: film.audio?.codec ?? null },
-    loudness: loud, shots: reviewed, findings: shown, ...(speech ? { speech } : {}) });
+    loudness: loud, shots: reviewed, findings: shown, ...(speech ? { speech } : {}), ...(sound ? { sound } : {}) });
 }
 
 /** A shot shorter than this has too little quiet between its words to say what its room is. */

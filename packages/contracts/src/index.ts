@@ -92,6 +92,7 @@ export * from "./narrator-availability.js";
 export * from "./designed-voice.js";
 export * from "./planning.js";
 export * from "./cut.js";
+export * from "./send-copy.js";
 export * from "./timeline.js";
 export * from "./editor-media.js";
 export * from "./editor-request.js";

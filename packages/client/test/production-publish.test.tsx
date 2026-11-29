@@ -314,6 +314,16 @@ describe("Made (turn 276 rule 7, 276a)", () => {
     assert.match(film ?? "", /^FilmVertical master/, "a film says its preset (issue 3027)");
     assert.doesNotMatch(film ?? "", /\.mp4/, "and not its file name");
   });
+
+  it("names a copy that fits a size by that size, and says what it came to (issue 3354)", async () => {
+    await mount(productionsLayoutFixture(), "ledger");
+    await act(async () => __applyEventForTest({ at: "2026-11-29T12:00:00.000Z", type: "web-packages.listed", requestId: "01J8F3K2QW9VZX4N7M0RTYB6HF", worldId: FIXTURE_WORLD_ID, packages: [] }));
+    await act(async () => __applyEventForTest({ at: "2026-11-29T12:00:00.000Z", type: "export.progress", worldId: FIXTURE_WORLD_ID, productionId: "ledger", exportId: "ex_01J8F3K2QW9VZX4N7M0RTYB6HG", status: "done", percent: 100,
+      output: "exports/ledger-vertical-master-30mb-20261129010255.mp4", error: null, deliveryKind: "video", bytes: 29_987_123 }));
+    const film = [...dom.document.querySelectorAll('[data-testid="made-row"]')].map((row) => row.textContent ?? "").find((row) => row.startsWith("Film"));
+    assert.match(film ?? "", /^FilmVertical master · fits in 30 MB/, "the copy, told from the full film by its size");
+    assert.ok((film ?? "").includes("29 MB"), film);
+  });
 });
 
 function ulidMs(time: string): number {

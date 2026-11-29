@@ -64,7 +64,16 @@ export function ulidTime(id: string): string | null {
 
 /** A film's file is its production, its preset and the time: the preset is the one word it adds, as Export film words it. */
 const FILM_PRESETS: Array<[string, string]> = [["vertical-master", "Vertical master"], ["social-excerpt", "Vertical"], ["review-cut", "Review"], ["master", "Master"]];
-const filmPreset = (file: string) => FILM_PRESETS.find(([slug]) => file.includes(`-${slug}-`))?.[1] ?? "MP4";
+/**
+ * A copy that fits a size has the size after its preset (issue 3354), and says it as Export film's
+ * Fits in does: the name is all a film made before this session leaves to tell it from the full one.
+ */
+const filmPreset = (file: string) => {
+  const found = FILM_PRESETS.find(([slug]) => file.includes(`-${slug}-`));
+  if (found === undefined) return "MP4";
+  const sized = new RegExp(`-${found[0]}-(\\d+)mb-`).exec(file);
+  return sized === null ? found[1] : `${found[1]} · fits in ${sized[1]} MB`;
+};
 
 const PACKAGE_KIND: Record<Listed["kind"], [string, string]> = {
   "arke-player": ["Arke Player", "Package"],
@@ -131,7 +140,8 @@ export function useProductionMade(worldId: string, production: ProductionBundle,
     const file = entry.output.split("/").pop() ?? entry.output;
     // A manuscript's or a film's file name repeats the production and the time, which the row's
     // kind, format and date already say (276a draws "Manuscript · Word"); Show still finds the file.
-    rows.push({ key: id, kind, what: entry.deliveryKind === "manuscript" ? (file.endsWith(".epub") ? "EPUB" : "Word") : entry.label ?? filmPreset(file), data: "", at: ulidTime(id) ?? "", inExports: true, file: entry.output });
+    rows.push({ key: id, kind, what: entry.deliveryKind === "manuscript" ? (file.endsWith(".epub") ? "EPUB" : "Word") : entry.label ?? filmPreset(file), data: "", at: ulidTime(id) ?? "", inExports: true, file: entry.output,
+      ...(entry.bytes !== undefined ? { bytes: entry.bytes } : {}) });
   }
   for (const edition of stories.filter((candidate) => candidate.worldId === worldId && candidate.productionId === productionId && candidate.status === "ready")) {
     rows.push({ key: edition.id, kind: "Edition", what: edition.settings.label, data: edition.files.map((file) => file.format.toUpperCase()).join(" · "), at: edition.createdAt, bytes: edition.files.reduce((sum, file) => sum + file.bytes, 0), inExports: false, story: edition });

@@ -221,6 +221,25 @@ async function chooseResolution(mounted: Mounted, label: string): Promise<void> 
   assert.equal(resolutionChip(mounted, label).getAttribute("aria-pressed"), "true", `${label} is selected`);
 }
 
+function sizeChip(mounted: Mounted, label: string): HTMLButtonElement {
+  const chip = [...sheet(mounted).querySelectorAll<HTMLButtonElement>('[aria-label="Size"] .fy-exsheet__chip')].find((node) => node.textContent === label);
+  assert.ok(chip, `${label} is offered`);
+  return chip;
+}
+
+function sizeField(mounted: Mounted): HTMLInputElement {
+  const field = sheet(mounted).querySelector<HTMLInputElement>('[aria-label="Size"] input');
+  assert.ok(field, "the size is a field");
+  return field;
+}
+
+/** Typed as a person types it: linkedom's input events never reach React, so its own handler is called. */
+async function typeSize(mounted: Mounted, text: string): Promise<void> {
+  const field = sizeField(mounted);
+  const key = Object.keys(field).find((candidate) => candidate.startsWith("__reactProps$"))!;
+  await act(async () => (field as unknown as Record<string, { onChange(event: unknown): void }>)[key]!.onChange({ target: { value: text } }));
+}
+
 function exportsSent(mounted: Mounted): Extract<ClientMessage, { kind: "export-cut" }>[] {
   return mounted.sent.filter((message): message is Extract<ClientMessage, { kind: "export-cut" }> => message.kind === "export-cut");
 }
@@ -393,6 +412,61 @@ describe("the export sheet's refusals (SPEC-039 T-5; issue 405)", () => {
       assert.deepEqual(warnings(mounted), ["Nothing on the timeline yet. Add to the Library and place, or ask Arke."]);
       assert.deepEqual(action(mounted), { text: "Export film", disabled: true });
       assert.equal(meta(mounted), "Nothing on the timeline yet. Add to the Library and place, or ask Arke.", "a film of nothing has no runtime to claim");
+    } finally {
+      await unmount(mounted);
+    }
+  });
+});
+
+describe("a copy that fits a size (issue 3354)", () => {
+  it("is off until chosen, names the copy's frame and rate, and sends its size with the export", async () => {
+    const saved = structuredClone(FIXTURE_STATE) as ClientState;
+    const production = saved.world!.productions[0]!;
+    production.timeline = { status: "ready", timeline: seedStoryPictureTimeline(production) };
+    const mounted = await mountSheet(ClientStateSchema.parse(saved));
+    try {
+      assert.equal(sizeChip(mounted, "Any").getAttribute("aria-pressed"), "true");
+      assert.equal(sizeField(mounted).disabled, true, "the size waits until a copy is asked for");
+      assert.equal(sizeField(mounted).value, "30");
+      await chooseResolution(mounted, "master");
+      await act(async () => sizeChip(mounted, "Fits in").click());
+      assert.equal(sizeChip(mounted, "Fits in").getAttribute("aria-pressed"), "true");
+      assert.equal(sizeField(mounted).disabled, false);
+      // Ten seconds in 30 MB is held at the ceiling, and a 1080p master's copy is 720p.
+      const size = sheet(mounted).querySelector('[aria-label="Size"]')?.textContent ?? "";
+      assert.ok(size.includes("1280 × 720 · 5000 kbit/s"), size);
+      await act(async () => primary(mounted).click());
+      const [request] = exportsSent(mounted);
+      assert.ok(request, "the export was sent");
+      assert.equal(request.preset, "master");
+      assert.equal(request.fitsInMb, 30);
+    } finally {
+      await unmount(mounted);
+    }
+  });
+
+  it("refuses a size it cannot take and a film too long to fit, with the size it needs", async () => {
+    const long = structuredClone(FIXTURE_STATE) as ClientState;
+    const production = long.world!.productions[0]!;
+    const scene = production.scenes[0]!;
+    assert.ok("shots" in scene);
+    for (const shot of scene.shots) shot.durationSec = 900;
+    production.timeline = { status: "ready", timeline: seedStoryPictureTimeline(production) };
+    const mounted = await mountSheet(ClientStateSchema.parse(long));
+    try {
+      assert.equal(primary(mounted).disabled, false, "the film exports at its preset's quality");
+      await act(async () => sizeChip(mounted, "Fits in").click());
+      // Half an hour with no sound in 30 MB would leave the picture 126 kbit/s.
+      assert.ok(warnings(mounted).includes("Too long for 30 MB · needs 36 MB"), warnings(mounted).join(" | "));
+      assert.equal(primary(mounted).disabled, true);
+      await typeSize(mounted, "36");
+      assert.equal(warnings(mounted).some((warning) => warning.startsWith("Too long")), false);
+      assert.equal(primary(mounted).disabled, false);
+      await typeSize(mounted, "0");
+      assert.ok(warnings(mounted).includes("Fits in takes 1 to 2000 MB"));
+      assert.equal(primary(mounted).disabled, true);
+      await act(async () => sizeChip(mounted, "Any").click());
+      assert.equal(primary(mounted).disabled, false, "Any exports the film as it always was");
     } finally {
       await unmount(mounted);
     }
