@@ -148,14 +148,28 @@ export function referenceAudioMediaPath(ref: CharacterAudioPlan["references"][nu
 }
 
 
-/** Verified fal reference-to-video contract; neither frame nor continuation routes declare audio. */
+/**
+ * Verified reference-to-video contracts: fal's Seedance 2.0 pair, the local H3 recipe, and Wan 3.0
+ * on Higgsfield. Neither frame nor continuation routes declare audio.
+ *
+ * Wan 3.0 (issue 3348) is the route the whole of Gold on Gold's table and the rest of its first
+ * chapter were made on, outside the Studio: each board one job with the dressed plate and every
+ * person's pictures, and each speaker's voice sample, the lines written in the prompt (the model
+ * speaks them in the sample's timbre; the owner chose that over playing recorded lines). Higgsfield
+ * took nine pictures and two voices in one job, so those are the counts declared, under Alibaba's
+ * own ceiling of ten and five; the fifteen seconds of voice in all is Alibaba's. Performance sync
+ * (playing a recorded line) was only ever measured on topview's Wan, never on Higgsfield's, so it
+ * is not claimed here.
+ */
 export function characterAudioRoute(model: { provider: string; id: string }, taskMode = "generate") {
+  if (!(["generate", "keyframe-sequence"].includes(taskMode))) return null;
   const local = model.provider === "comfyui" && model.id === "comfyui-h3-reference-video";
-  if (!(["generate", "keyframe-sequence"].includes(taskMode)) || (!local && (model.provider !== "fal" ||
-    !["seedance-2.0", "seedance-2.0-fast"].includes(model.id)))) return null;
-  return { endpoint: local ? model.id : model.id === "seedance-2.0-fast" ? "bytedance/seedance-2.0/fast/reference-to-video" : "bytedance/seedance-2.0/reference-to-video", field: local ? "ref_audios" : "audio_urls", maxFiles: 3,
-    local, requiresImages: !local, supportsPerformanceSync: !local, maxFileDurationSec: 15,
-    maxBytesPerFile: 15_000_000, maxTotalDurationSec: 15, maxImages: 9, maxVideos: 3, maxCombinedReferences: local ? 15 : 12,
+  const wan = model.provider === "higgsfield" && model.id === "wan3_0";
+  if (!local && !wan && (model.provider !== "fal" || !["seedance-2.0", "seedance-2.0-fast"].includes(model.id))) return null;
+  return { endpoint: local || wan ? model.id : model.id === "seedance-2.0-fast" ? "bytedance/seedance-2.0/fast/reference-to-video" : "bytedance/seedance-2.0/reference-to-video",
+    field: local ? "ref_audios" : wan ? "audio_references" : "audio_urls", maxFiles: wan ? 2 : 3,
+    local, requiresImages: !local, supportsPerformanceSync: !local && !wan, maxFileDurationSec: 15,
+    maxBytesPerFile: 15_000_000, maxTotalDurationSec: 15, maxImages: 9, maxVideos: wan ? 0 : 3, maxCombinedReferences: local ? 15 : wan ? 11 : 12,
     formats: ["audio/wav", "audio/mpeg"], incrementalInputMicroUsd: 0, providerDurationMode: "requested",
     effects: { wording: "prompt-guided", timing: "not-preserved", identity: "guidance", cadence: "guidance",
       lipSync: "generated", generatedAudio: true, suppliedAudioPreserved: false, separateAudioArtifact: false } } as const;

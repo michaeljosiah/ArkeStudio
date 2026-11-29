@@ -33,3 +33,23 @@ export function formatMicroUsd(micro: number): string {
   const text = (tenThousandths / 10_000).toFixed(4).replace(/0+$/, "").replace(/\.$/, ".00");
   return `${sign}$${text}`;
 }
+
+/**
+ * What one Higgsfield credit is taken to cost, in micro-dollars (issue 3348). Higgsfield bills in
+ * credits and its CLI reports nothing in money. Its own pricing page put its Plus plan at $49 for
+ * 1,000 credits ($0.049 each) on 2026-11-29, and other plans and regions land between about $0.04
+ * and $0.05, so an estimate takes $0.05: a figure that can come in under is honest where one that
+ * can come in over is not. The credits themselves are Higgsfield's quote, checked before each job.
+ */
+export const HIGGSFIELD_MICRO_USD_PER_CREDIT = 50_000;
+
+/**
+ * A price in the provider's own currency where it bills in one, for showing beside the dollars:
+ * a Higgsfield account holder reads their balance in credits, and "$0.90" alone does not say
+ * whether a board fits in what is left. Null for a provider that bills in money.
+ */
+export function providerCreditsLabel(provider: string, micro: number): string | null {
+  if (provider !== "higgsfield") return null;
+  const credits = Math.round((micro / HIGGSFIELD_MICRO_USD_PER_CREDIT) * 100) / 100;
+  return `${credits} credit${credits === 1 ? "" : "s"}`;
+}

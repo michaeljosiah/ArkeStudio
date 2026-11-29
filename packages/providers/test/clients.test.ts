@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { describe, it } from "node:test";
 import { frameDispatchFor, providerFaultCategory, PROVIDERS, type ProviderId } from "@arke-studio/contracts";
@@ -650,6 +651,106 @@ describe("higgsfield drives the CLI (issue #137)", () => {
       /not every image reference was prepared/,
     );
     assert.equal(calls.length, 0, "nothing was spent proving it");
+  });
+
+  /*
+   * Wan 3.0 (issue 3348): a board of the film, as chapter 1's table was made outside the Studio —
+   * the dressed plate and each person's pictures, each speaker's voice sample, the lines in the
+   * prompt — priced from Higgsfield's own quote before anything is spent.
+   */
+  describe("a Wan 3.0 board", () => {
+    const AT = "2026-11-29T09:00:00.000Z";
+    const voiceBytes = new Uint8Array([7, 7, 7, 7]);
+    const voiceSample = (bytes: Uint8Array) => {
+      const hash = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+      const technical = { container: "wav", codec: "pcm_s16le", sampleFormat: "s16", sampleRateHz: 48_000, channels: 1, bitDepth: 16, durationSec: 4.2, sizeBytes: bytes.byteLength };
+      const checks = Object.fromEntries(["decode", "duration", "technicalFormat", "clipping", "silence", "dcOffset", "truePeak", "lufs", "noiseFloor", "snr",
+        "speechPresence", "musicLikelihood", "multipleSpeakers", "transcriptMatch"].map((check) => [check, { outcome: "pass", code: "ok" }]));
+      return { schemaVersion: 1, file: `voice/sha256-${hash.slice(7)}.wav`, operationId: "00000000-0000-4000-8000-000000000001", designatedAt: AT,
+        warningCodes: [], attestations: [], acknowledgementId: "ack-ade",
+        provenance: { schemaVersion: 1, source: { kind: "legacy-character-sample", sheetId: "ade", sourceFile: "voice/clone.wav", legacySource: "cloning-recording",
+          legacyDesignatedAt: AT, sourceMediaHash: hash }, sourceTechnical: technical, outputHash: hash, outputTechnical: technical, preparation: [],
+          qualityReport: { schemaVersion: 1, sourceHash: hash, analyzer: { id: "arke-pcm-qc", version: 1, policyVersion: 1 }, analyzedAt: AT, technical,
+            measurements: { samplePeakDbfs: -3, rmsDbfs: -20, fullScaleSampleCount: 0, leadingSilenceSec: 0, trailingSilenceSec: 0, longestInternalSilenceSec: 0, dcOffset: 0 },
+            checks }, createdAt: AT } };
+    };
+    const plan = { version: 1, disabled: false, route: "wan3_0", problems: [],
+      references: [{ intent: "voice-reference", sheetId: "ade", characterName: "Ade", label: "@Audio1", sample: voiceSample(voiceBytes) }] };
+    const board = (overrides: Partial<Parameters<HiggsfieldClient["submit"]>[1]> = {}): Parameters<HiggsfieldClient["submit"]>[1] => ({
+      model: "wan3_0",
+      capability: "video",
+      params: {
+        prompt: "A 12-second scene: Ade, the man in @Image2, says \"Good evening.\" in the timbre of @Audio1.",
+        durationSec: 12, resolution: "720p", aspect: "16:9", sound: true, references: ["plates/wide.png", "references/ade/smile.png"],
+        audioReferences: plan, kind: "video", taskMode: "generate", planId: "pl_1", passIndex: 0, provenance: { canonRevision: 3 },
+      },
+      imageReferences: [
+        { name: "wide.png", contentType: "image/png", data: new Uint8Array([1]) },
+        { name: "smile.png", contentType: "image/png", data: new Uint8Array([2]) },
+      ],
+      audioReferences: [{ name: "audio-1.wav", contentType: "audio/wav", data: voiceBytes }],
+      ...overrides,
+    });
+
+    it("asks Higgsfield's price, then sends the pictures, the voice, the length, the shape and the sound", async () => {
+      const { run, calls } = fakeExec([
+        { match: /generate cost wan3_0/, stdout: JSON.stringify({ credits: 18 }) },
+        { match: /generate create wan3_0/, stdout: JSON.stringify(["job-w"]) },
+      ]);
+      const accepted = await new HiggsfieldClient(run, unreachableFetch).submit("", board());
+      assert.equal(accepted.remoteId, "job-w");
+      const [cost, create] = calls;
+      assert.deepEqual(cost!.slice(0, 3), ["generate", "cost", "wan3_0"]);
+      assert.ok(!cost!.includes("--image-references") && !cost!.includes("--audio-references"), "the price is asked without the media");
+      assert.deepEqual(create!.slice(0, 3), ["generate", "create", "wan3_0"]);
+      assert.match(flagValue(create!, "--prompt")!, /@Image2.*@Audio1/);
+      assert.equal(flagValue(create!, "--duration"), "12");
+      assert.equal(flagValue(create!, "--resolution"), "720p");
+      assert.equal(flagValue(create!, "--aspect_ratio"), "16:9");
+      assert.equal(flagValue(create!, "--generate_audio"), "true");
+      const pictures = create!.flatMap((arg, at) => (arg === "--image-references" ? [create![at + 1]!] : []));
+      assert.deepEqual(pictures.map((file) => file.replace(/^.*[\\/]/, "")), ["reference-1.png", "reference-2.png"], "in the order @Image1, @Image2");
+      const voice = flagValue(create!, "--audio-references");
+      assert.match(voice!, /voice-1\.wav$/);
+      assert.equal(existsSync(voice!), false, "the voice's temporary copy does not outlive the submission");
+      // The coordinator's own fields are not Wan's, and the CLI refuses an undeclared flag.
+      for (const flag of ["--kind", "--taskMode", "--planId", "--passIndex", "--provenance", "--audioReferences", "--references", "--aspect", "--sound", "--durationSec"]) {
+        assert.ok(!create!.includes(flag), `${flag} stayed home`);
+      }
+    });
+
+    it("refuses a job Higgsfield now prices above the estimate, before anything is made", async () => {
+      const { run, calls } = fakeExec([
+        { match: /generate cost wan3_0/, stdout: JSON.stringify({ credits: 30 }) },
+        { match: /generate create/, stdout: JSON.stringify(["job-x"]) },
+      ]);
+      await assert.rejects(new HiggsfieldClient(run, unreachableFetch).submit("", board()), /now asks 30 credits for this job, above the 18/);
+      assert.equal(calls.filter((argv) => argv[1] === "create").length, 0, "nothing was made");
+    });
+
+    it("prices each size at its own rate", async () => {
+      const { run, calls } = fakeExec([
+        { match: /generate cost wan3_0/, stdout: JSON.stringify({ credits: 36 }) },
+        { match: /generate create/, stdout: JSON.stringify(["job-y"]) },
+      ]);
+      const hd = board();
+      hd.params = { ...hd.params, resolution: "1080p" };
+      await new HiggsfieldClient(run, unreachableFetch).submit("", hd);
+      assert.equal(calls.filter((argv) => argv[1] === "create").length, 1, "12 s at 1080p is 36 credits, as priced");
+    });
+
+    it("refuses voice bytes that are not the ones reviewed, and media it has no path for", async () => {
+      const { run, calls } = fakeExec([{ match: /generate/, stdout: JSON.stringify({ credits: 18 }) }]);
+      const client = new HiggsfieldClient(run, unreachableFetch);
+      await assert.rejects(client.submit("", board({ audioReferences: [{ name: "a.wav", contentType: "audio/wav", data: new Uint8Array([9]) }] })),
+        /do not match the reviewed binding/);
+      await assert.rejects(client.submit("", board({ audioReferences: [] })), /incomplete audio reference plan/);
+      await assert.rejects(client.submit("", board({ imageReferences: [], params: { ...board().params, references: [] } })), /unsupported audio reference route or budget/,
+        "a voice rides only beside the speakers' pictures");
+      await assert.rejects(client.submit("", board({ videoReferences: [{ contentType: "video/mp4", data: new Uint8Array([1]) }] })),
+        /pictures and voice samples only/);
+      assert.equal(calls.length, 0, "nothing was asked of Higgsfield for any of them");
+    });
   });
 
   it("maps job status onto the queue's states, and names one it does not know", async () => {
