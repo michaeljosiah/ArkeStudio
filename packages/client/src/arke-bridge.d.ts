@@ -1,6 +1,8 @@
 /** The typed preload bridge (SPEC-001 R-9). Mirrors apps/desktop/src/preload.ts. */
 export interface ArkeBridge {
   remoteAccess?(input: import("@arke-studio/contracts").RemoteAccessCommand): Promise<import("@arke-studio/contracts").RemoteAccessReply>;
+  /** Owner controls for the person's own agents (SPEC-067 R-8), over private IPC only (R-35). */
+  agentAccess?(input: import("@arke-studio/contracts").AgentAccessCommand): Promise<import("@arke-studio/contracts").AgentAccessReply>;
   publications?: import("@arke-studio/contracts").PublicationBridge;
   stagePerformanceAudio?(input: { name: string; contentType: string; bytes: Uint8Array }): Promise<{ ok: true; spoolId: string } | { ok: false; reason: string }>;
   discardPerformanceAudio?(spoolId: string): Promise<void>;

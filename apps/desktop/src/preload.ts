@@ -182,6 +182,10 @@ const bridge = {
   remoteAccess(input: import("@arke-studio/contracts").RemoteAccessCommand): Promise<import("@arke-studio/contracts").RemoteAccessReply> {
     return ipcRenderer.invoke("arke:remote-access", input);
   },
+  /** Your agents (SPEC-067 R-8): owner commands only; a status never carries a proof or a hash. */
+  agentAccess(input: import("@arke-studio/contracts").AgentAccessCommand): Promise<import("@arke-studio/contracts").AgentAccessReply> {
+    return ipcRenderer.invoke("arke:agent-access", input);
+  },
 
   /** (Re)establish the socket to the embedded coordinator. Loopback only. */
   connect(): void {

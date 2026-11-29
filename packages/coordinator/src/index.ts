@@ -5,6 +5,8 @@ export { OllamaEngineService } from "./local-ai/ollama.js";
 export { MingProcess, type MingBatchCommand } from "./local-ai/ming.js";
 export { RemoteDevices, writeRemotePrivate } from "./remote-access/devices.js";
 export { RemoteGateway, type RemoteTrace } from "./remote-access/gateway.js";
+export { AgentClients, type AgentClientsChange } from "./agent-access/clients.js";
+export { AgentListener, AGENT_BODY_LIMIT, AGENT_CONCURRENCY_LIMIT, type AgentListenerOptions, type AgentRequest, type AgentRoute } from "./agent-access/listener.js";
 export { AppSettingsFile, routingFaults } from "./app-settings.js";
 export { ChangeLog, WriteQueue, type LogRecord } from "./change-log.js";
 export { Coordinator, type CoordinatorOptions } from "./coordinator.js";

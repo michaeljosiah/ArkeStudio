@@ -1,7 +1,7 @@
 // Settings: its layout and the screens the shell held (issue 2816).
 import {
   Key, Sparkle, Shield, Sliders, Wifi, Cpu, Palette, Bell, User, Book, ChartLine, Info,
-  ChevronRight, X, ChevronDown, Pencil, RotateCcw,
+  ChevronRight, X, ChevronDown, Pencil, RotateCcw, LinkMark,
 } from "../components/icons.js";
 import { useCompact, usePhone } from "../lib/media-query.js";
 import { Navigate, useNavigate, useLocation, Outlet, NavLink, useSearchParams } from "react-router";
@@ -29,7 +29,7 @@ import {
   type VendorIntegration, type VendorSignIn, type VendorAuthMethod, OPENCODE_AVAILABILITY,
   type HarnessAvailability, type HarnessEngine, type ComponentHealth, type Capability,
   supportsVoiceUse, narratorAppliesTo, DEFAULT_NARRATOR, legacyVoiceModel,
-  PROVIDERS as PROVIDER_TABLE, readerName, readerPriceLabel, modelEligible,
+  PROVIDERS as PROVIDER_TABLE, readerName, readerPriceLabel, modelEligible, AGENT_CONNECT_READY,
 } from "@arke-studio/contracts";
 import { DeviceNotifications } from "../components/device-notifications.js";
 import { AgentsPanel } from "./agents.js";
@@ -45,9 +45,13 @@ import { VoicePickerDialog } from "../components/voice-picker.js";
 
 // ---- Settings --------------------------------------------------------------
 
-const SETTINGS_SECTIONS = [
+export const SETTINGS_SECTIONS = [
   ["providers", "Providers", Key], ["models", "AI models", Sparkle], ["adapters", "Content & safety", Shield],
-  ["general", "General", Sliders], ["remote-access", "Remote access", Wifi], ["harness", "Harness", Cpu],
+  ["general", "General", Sliders], ["remote-access", "Remote access", Wifi],
+  // Your agents (turn 289) joins the rail with the arke command its connect lines name; until
+  // then its route answers by address only, so nobody is shown a line their machine cannot run.
+  ...(AGENT_CONNECT_READY ? [["your-agents", "Your agents", LinkMark] as const] : []),
+  ["harness", "Harness", Cpu],
   ["appearance", "Appearance", Palette], ["notifications", "Notifications", Bell], ["sign-in", "Sign-in", User],
   ["sample-world", "Sample world", Book], ["diagnostics", "Diagnostics", ChartLine], ["about", "About", Info],
 ] as const;
@@ -74,6 +78,7 @@ export function SettingsLayout() {
     if (id === "adapters") return state?.app.adapters?.adultContent.enabled ? "enabled" : "standard";
     if (id === "general") return "defaults for new work";
     if (id === "remote-access") return isRemoteSession() ? "this device is paired" : "pairing and devices";
+    if (id === "your-agents") return "pair your own agents";
     if (id === "harness") return state?.app.health.harness.status === "healthy" ? "running" : "unavailable";
     if (id === "appearance") return theme;
     if (id === "notifications") return isRemoteSession() ? "on this device" : "background notifications";

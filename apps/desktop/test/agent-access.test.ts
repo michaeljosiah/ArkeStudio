@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { it } from "node:test";
+import { AgentListenerDiscoverySchema, AgentPairReplySchema } from "@arke-studio/contracts";
+import { DesktopAgentAccess } from "../src/agent-access.js";
+
+async function host() {
+  const root = await mkdtemp(join(tmpdir(), "arke-agents-"));
+  const discoveryPath = join(root, "userData", "agent-listener.json");
+  const traces: Array<[string, Record<string, unknown> | undefined]> = [];
+  const access = new DesktopAgentAccess({ root, discoveryPath, studioVersion: "9.9.9", pid: process.pid, trace: (kind, detail) => traces.push([kind, detail]) });
+  return { root, discoveryPath, access, traces, cleanup: async () => { await access.stop().catch(() => {}); await rm(root, { recursive: true, force: true }); } };
+}
+async function discovered(path: string) {
+  return AgentListenerDiscoverySchema.parse(JSON.parse(await readFile(path, "utf8")));
+}
+async function post(port: number, path: string, body: unknown, proof?: string) {
+  return fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", headers: { "Content-Type": "application/json", ...(proof ? { Authorization: `Bearer ${proof}` } : {}) }, body: JSON.stringify(body) });
+}
+
+it("writes where the Studio is, with no credential, and takes it away on stop (R-45)", async () => {
+  const h = await host();
+  try {
+    await h.access.initialize();
+    const file = await discovered(h.discoveryPath);
+    assert.equal(file.studioVersion, "9.9.9");
+    assert.equal(file.pid, process.pid);
+    assert.doesNotMatch(await readFile(h.discoveryPath, "utf8"), /[a-f0-9]{64}/, "nothing in it opens the door");
+    assert.equal(h.access.status().running, true);
+    await h.access.stop();
+    await assert.rejects(stat(h.discoveryPath), { code: "ENOENT" });
+  } finally { await h.cleanup(); }
+});
+
+it("pairs only on the owner's approval, with the expiry Remember agents sets (R-2, R-3)", async () => {
+  const h = await host();
+  try {
+    await h.access.initialize();
+    const { port } = await discovered(h.discoveryPath);
+    let reply = await h.access.command({ kind: "duration", duration: 30 });
+    assert.equal(reply.status.pairingDuration, 30);
+
+    const asked = AgentPairReplySchema.parse(await (await post(port, "/v1/pair", { name: "Claude Code", kind: "claude-code", user: "maren" })).json());
+    reply = await h.access.command({ kind: "status" });
+    const [pending] = reply.status.pending;
+    assert.equal(pending?.code, asked.code, "the page shows the code the terminal printed");
+    assert.equal(pending?.user, "maren");
+    assert.equal(JSON.stringify(reply.status).includes(asked.proof), false, "a status never carries the proof");
+
+    const hello = await fetch(`http://127.0.0.1:${port}/v1/hello`, { headers: { Authorization: `Bearer ${asked.proof}` } });
+    assert.equal(hello.status, 401, "a request is not a pairing");
+
+    reply = await h.access.command({ kind: "approve", id: pending!.id });
+    const [client] = reply.status.clients;
+    assert.equal(client?.name, "Claude Code");
+    assert.ok(client?.expiresAt !== null && Math.abs(client!.expiresAt! - client!.createdAt - 30 * 86400_000) < 1000);
+    assert.deepEqual(reply.status.pending, []);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/v1/hello`, { headers: { Authorization: `Bearer ${asked.proof}` } })).status, 200);
+    assert.ok(h.traces.some(([kind]) => kind === "agents.paired"));
+
+    const settings = await readFile(join(h.root, "agents", "settings.json"), "utf8");
+    assert.match(settings, /"pairingDuration":30/);
+  } finally { await h.cleanup(); }
+});
+
+it("revoking shuts the agent out at once (R-6)", async () => {
+  const h = await host();
+  try {
+    await h.access.initialize();
+    const { port } = await discovered(h.discoveryPath);
+    const asked = AgentPairReplySchema.parse(await (await post(port, "/v1/pair", { name: "Codex", kind: "codex", user: "" })).json());
+    const id = (await h.access.command({ kind: "status" })).status.pending[0]!.id;
+    await h.access.command({ kind: "approve", id });
+    await h.access.command({ kind: "revoke", id });
+    assert.equal((await fetch(`http://127.0.0.1:${port}/v1/hello`, { headers: { Authorization: `Bearer ${asked.proof}` } })).status, 401);
+    assert.deepEqual((await h.access.command({ kind: "status" })).status.clients, []);
+  } finally { await h.cleanup(); }
+});
+
+it("unreadable records are a reason on the page, never a pairing (R-3)", async () => {
+  const h = await host();
+  try {
+    await mkdir(join(h.root, "agents"), { recursive: true });
+    await writeFile(join(h.root, "agents", "clients.json"), "{ not json");
+    await h.access.initialize();
+    const reply = await h.access.command({ kind: "status" });
+    assert.match(reply.status.reason ?? "", /could not be read/);
+    assert.equal(reply.status.running, false, "no listener over records it cannot read");
+    await assert.rejects(h.access.command({ kind: "revoke-all" }), /could not be read/);
+    await assert.rejects(stat(h.discoveryPath), { code: "ENOENT" });
+  } finally { await h.cleanup(); }
+});
+
+it("copies the connect line itself, and only a known one", async () => {
+  const root = await mkdtemp(join(tmpdir(), "arke-agents-"));
+  const written: string[] = [];
+  const access = new DesktopAgentAccess({ root, discoveryPath: join(root, "agent-listener.json"), studioVersion: "9.9.9", writeClipboard: text => written.push(text) });
+  try {
+    await access.initialize();
+    assert.equal((await access.command({ kind: "copy", connect: "codex" })).copied, true);
+    assert.deepEqual(written, ["arke connect codex"]);
+    await assert.rejects(access.command({ kind: "copy", connect: "rm -rf" }), "the renderer never chooses the text");
+    assert.deepEqual(written, ["arke connect codex"]);
+  } finally { await access.stop(); await rm(root, { recursive: true, force: true }); }
+});
+
+it("refuses a command that is not the owner's shape", async () => {
+  const h = await host();
+  try {
+    await h.access.initialize();
+    await assert.rejects(h.access.command({ kind: "pair" }));
+    await assert.rejects(h.access.command({ kind: "approve", id: "not-a-uuid" }));
+  } finally { await h.cleanup(); }
+});

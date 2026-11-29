@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { webWindowOpenHandler } from "./external-links.js";
 import { storyPublicationFileFilter } from "./story-publication-file.js";
 import { DesktopRemoteAccess, remoteGatewayPort } from "./remote-access.js";
+import { DesktopAgentAccess } from "./agent-access.js";
 import { createPerformanceSpool } from "./performance-spool.js";
 import { fullscreenAllowed, microphoneAllowed } from "./microphone-permission.js";
 import { LEAVE_PAGE_FULL_SCREEN } from "./focus-escape.js";
@@ -227,6 +228,7 @@ function fetchedHiggsfieldPath(appRoot: string): string | null {
 let coordinator: Coordinator | null = null;
 let studioServer: StudioServer | null = null;
 let remoteAccess: DesktopRemoteAccess | null = null;
+let agentAccess: DesktopAgentAccess | null = null;
 let remoteTray: Tray | null = null;
 let window: BrowserWindow | null = null;
 let shuttingDown = false;
@@ -370,6 +372,14 @@ function registerHostIpc(): void {
     const result = await remoteAccess.command(input);
     updateRemoteTray();
     return result;
+  });
+  // Your agents (SPEC-067 R-8): the same gate as remote access. Pairing, approval and revocation
+  // are the owner's, from this window's main frame, never from the listener an agent talks to.
+  ipcMain.handle("arke:agent-access", async (event, input: unknown) => {
+    if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || shuttingDown || !agentAccess) {
+      throw new Error("Your agents is available only in the ready desktop app.");
+    }
+    return agentAccess.command(input);
   });
   const media = () => {
     const ffmpeg = ffmpegPath(); const ffprobe = ffprobeResolution().path;
@@ -1641,6 +1651,12 @@ async function initialize(): Promise<{ port: number }> {
     updateRemoteTray();
     if (backgroundLogin && !access.status().running) revealWindow();
   }).catch(() => traceDesktop("remote-access.startup-settle-failed"));
+  // Not awaited either: an agent listener that cannot start is a reason on Your agents, and the
+  // Studio is ready without it (SPEC-067 R-45). The discovery file sits in this build's own app
+  // data, so `arke` and `arke-dev` each find their own Studio (R-44).
+  agentAccess = new DesktopAgentAccess({ root: appRoot, discoveryPath: join(app.getPath("userData"), "agent-listener.json"),
+    studioVersion: __APP_VERSION__, trace: traceDesktop, writeClipboard: text => clipboard.writeText(text) });
+  void agentAccess.initialize().catch(() => traceDesktop("agent-access.startup-settle-failed"));
   void updateController.initialize();
   backgroundNotifications.arm(coordinator.getState());
   applyHostTheme(coordinator.getState().app.appearance.theme, false);
@@ -1662,6 +1678,8 @@ async function shutdownConfirmed(): Promise<void> {
     await drainDesktop(async () => {
       waitingForShutdown("remote access");
       await remoteAccess?.stop();
+      waitingForShutdown("your agents");
+      await agentAccess?.stop();
     }, async () => {
       try {
         waitingForShutdown("publication playback");
@@ -1751,6 +1769,8 @@ if (!gotLock) {
       cleanup: async () => {
         await remoteAccess?.stop();
         remoteAccess = null;
+        await agentAccess?.stop();
+        agentAccess = null;
         updateRemoteTray();
         const started = studioServer;
         const provider = startupProvider;

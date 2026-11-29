@@ -11,6 +11,26 @@
 /* The SVG paints its own white quiet zone and dark modules in either application theme. */
 .remote-access__share > svg { flex: 0 0 auto; max-width: 100%; height: auto; }
 .remote-access__share-details { flex: 1 1 260px; min-width: 0; display: grid; gap: var(--space-3); }
+/* Your agents (design turn 289): Remote access's grammar, plus what seats its connect lines. */
+/* What connecting does: one plain sentence, then three points side by side, so the rows stay above
+   the fold with a request open. */
+.your-agents__intro { max-width: 700px; margin: 2px 0 14px; }
+.your-agents__lead { margin: 0 0 12px; font: var(--type-body); color: var(--foreground); }
+.your-agents__points { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.your-agents__point { display: grid; gap: 2px; font: var(--type-body); font-size: var(--text-sm); color: var(--muted-foreground); }
+.your-agents__point strong { font: var(--type-ui); color: var(--foreground); }
+@media (max-width: 640px) { .your-agents__points { grid-template-columns: 1fr; } }
+/* A connect line: the command and Copy, together the 300px control. The providers' key field at
+   the select's 32px, so the row's controls share a height. */
+.your-agents__connect { display: flex; align-items: center; gap: 8px; }
+.your-agents__connect .fy-fact__input { box-sizing: border-box; height: 32px; padding-block: 0; }
+.your-agents__connect .ui-btn { flex: none; }
+/* The Guide row's two links, the folded explanation first. */
+.your-agents .fy-fact__link + .fy-fact__link { margin-left: 18px; }
+/* A request: the code sits before the presses. */
+.your-agents .remote-access__row > .remote-access__code { flex: none; margin-right: 6px; }
+/* Revoke all at its own width after the rows; inside a section the grid would stretch it. */
+.your-agents section > .ui-btn { justify-self: start; }
 /* A phone asking to pair, asked on the PC over whatever it shows (design turn 158j). */
 .fy-pairask__phone { width: 56px; height: 56px; border-radius: 14px; display: grid; place-items: center; background: var(--muted); color: var(--foreground); }
 .fy-pairask .fy-upd__title { margin-top: 18px; }
