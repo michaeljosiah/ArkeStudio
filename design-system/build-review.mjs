@@ -28,6 +28,13 @@ const TOKENS = "_ds/specone-design-system-b87656f3-7e74-4657-8cc8-d1409352969e/t
  * (drawn, not built). `checked` dates the notes — a note is as good as its date.
  */
 const SCREENS = [
+  // BEGIN YOUR AGENTS 289
+  { group: "Your agents · turn 289", screen: "Nothing connected yet. Settings gains Your agents after Remote access: what connecting with MCP lets an agent do, in plain words; a row a client, its connect line and Copy, or Claude Desktop’s bundle; the guide; how long approvals last.", frame: "289a", route: "Settings / Your agents", status: "drawn", checked: "2026-11-29", controls: [], notes: ["Drawn 29 November 2026. Approved by the owner 29 November 2026. Not built."] },
+  { group: "Your agents · turn 289", screen: "A request arrives. Claude Code is waiting: its request with the code the terminal shows, Approve Claude Code and Reject.", frame: "289b", route: "Settings / Your agents / a request", status: "drawn", checked: "2026-11-29", controls: [], notes: ["Drawn 29 November 2026. Approved by the owner 29 November 2026. Not built."] },
+  { group: "Your agents · turn 289", screen: "Connected. The explanation folds to one line; Claude Code and Codex paired, each with Revoke, then Revoke all; the last decisions, newest first, one answered too fast to have been read.", frame: "289c", route: "Settings / Your agents / paired", status: "drawn", checked: "2026-11-29", controls: [], notes: ["Drawn 29 November 2026. Approved by the owner 29 November 2026. Not built."] },
+  { group: "Your agents · turn 289", screen: "The terminal. One run of arke connect claude-code: the same code as the page, approved, then written into Claude Code’s config.", frame: "289d", route: "Terminal (outside the app) / arke connect", status: "drawn", checked: "2026-11-29", controls: [], notes: ["Drawn 29 November 2026. Approved by the owner 29 November 2026. Not built."] },
+  // END YOUR AGENTS 289
+
   // BEGIN DIRECTOR CHECKS 288
   { group: "Director’s checks · turn 288", screen: "The look, on the production. Production settings gains a Look between Clips and Models: a preset, each field a choice and its words, and the production’s own checks.", frame: "288a", route: "Production / Dashboard / Production settings", status: "drawn", checked: "2026-11-25", controls: [], notes: ["Drawn 25 November 2026 from turn 287. Approved by the owner. Not built."] },
   { group: "Director’s checks · turn 288", screen: "Before a shot. Shot 13 on Generate: its count beside its press, the list open, two to fix, and the press held until they are.", frame: "288b", route: "Production / Generate (bench) / a shot", status: "drawn", checked: "2026-11-25", controls: [], notes: ["Drawn 25 November 2026 from turn 287. Approved by the owner. Not built."] },
@@ -1212,6 +1219,7 @@ const SCREENS = [
 
 /** Standalone pages in this folder and where they stand. Listed here so it is findable at all. */
 const PAGES = [
+  { file: "your-agents-289.review.html", what: "Turn 289: Your agents. A Settings page after Remote access where a person connects their own agent client (Claude Code, Claude Desktop, Codex, OpenCode) with one arke connect line, approves its pairing against the code in the terminal, revokes it, and reads the last decisions; and the terminal run that pairs it.", state: "awaiting the owner; not built" },
   { file: "director-checks-288.review.html", what: "Turn 288: Director’s checks, drawn. The production’s look as a card in Production settings, and the three lists of turn 287, each opened at a count beside the control it answers to: before a shot beside its press, which a hard failure holds; after a take beside its verdicts, with Trim and Remake; on the cut beside Export film.", state: "approved 25 November 2026; not built" },
   { file: "location-plan-285.review.html", what: "Turn 285: the Plan. A place owns its set, its numbered camera positions and each position’s picture; a scene set there sees them from above with its cast on their marks, and each pair’s cameras held to one side of the line between them, a crossing flagged and never refused. On the scene page, on a location’s sheet, on the Stage’s Start from, and on a phone.", state: "approved 20 November 2026; not built (issue 2302)" },
   { file: "world-cleanup-278.review.html", what: "Turn 278: Clean up. Studio Storage gains Held and Clean up world; the sheet shows a plan of eight classes with their sizes now and after hold, problems apart with Put back on shelf, the confirm, the run with Stop, the result measured on the drive, held plans with Restore and Empty now, the refusals, and a paired phone that shows and does not run.", state: "proposed; owner design review pending (SPEC-066, issue 3044)" },
@@ -1455,6 +1463,8 @@ const page = `<!doctype html>
 <link rel="stylesheet" href="location-plan-285.css">
 <link rel="stylesheet" href="director-checks-288.app.css">
 <link rel="stylesheet" href="director-checks-288.css">
+<link rel="stylesheet" href="your-agents-289.app.css">
+<link rel="stylesheet" href="your-agents-289.css">
 <link rel="stylesheet" href="${TOKENS}/fonts.css">
 <link rel="stylesheet" href="${TOKENS}/colors.css">
 <link rel="stylesheet" href="${TOKENS}/typography.css">
