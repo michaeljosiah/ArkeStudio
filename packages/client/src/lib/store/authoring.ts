@@ -424,12 +424,16 @@ export function foldAuthoringEvent(slices: FrameSlices, event: DomainEvent): Fol
 /** handleFrame's arms for authoring.status … permission.settled, in their order (issue 2800). */
 export function foldAuthoringStatusEvent(slices: FrameSlices, event: DomainEvent): Folded {
   if (event.type === "authoring.status") {
-    const existing = slices.authoring[event.proposalId] ?? { status: event.status, lines: [] };
+    const existing = slices.authoring[event.proposalId];
+    // A status's detail is that status's own, and a run that starts after another ended starts
+    // with nothing on it. Folded over the last entry, a redraft read "drafting completed" above
+    // the failure that had stopped the run before it, and kept that run's lines (issue 3376).
+    const lines = event.status === "running" && existing?.status !== "running" ? [] : existing?.lines ?? [];
     slices.authoring = {
       ...slices.authoring,
       [event.proposalId]: {
-        ...existing,
         status: event.status,
+        lines,
         ...(event.detail !== undefined ? { detail: event.detail } : {}),
       },
     };
