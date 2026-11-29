@@ -566,6 +566,7 @@ import { benchCommands } from "./commands/bench.js";
 import { worldChatCommands } from "./commands/world-chat.js";
 import { inboxCommands } from "./commands/inbox.js";
 import { placePlanCommands } from "./commands/place-plan.js";
+import { locationViewCommands } from "./commands/location-views.js";
 import { jobCommands } from "./commands/jobs.js";
 import { localEngineCommands } from "./commands/local-engines.js";
 import { musicCommands } from "./commands/music.js";
@@ -1960,6 +1961,7 @@ export class Coordinator {
       }),
       inboxCommands(ctx, { appSettings: () => this.appSettings }),
       placePlanCommands(ctx),
+      locationViewCommands(ctx),
       vendorAuthCommands({ vendorAuth: this.vendorAuth }),
       answeredElsewhereCommands(),
       productionCommands(ctx, {

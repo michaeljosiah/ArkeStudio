@@ -367,13 +367,16 @@ export async function recordUploadedLookTake(
  * uploaded character sheet, and deliberately a take rather than a loose candidate: acceptance
  * reads a pending take, so an upload that landed anywhere else would need a second accept path
  * that could disagree with the first about what a view is.
+ *
+ * A picture already filed in the world takes the same take (issue 3372), with `source.params`
+ * saying which artifact it was copied from while that is still known.
  */
 export async function recordUploadedLocationViewTake(
   store: WorldStore,
   sheetId: string,
   media: string,
   data: Uint8Array,
-  options: { requestId?: string; precondition?: WorldStatePrecondition } = {},
+  options: UploadedImageTakeOptions = {},
 ): Promise<Take> {
   return recordUploadedImageTake(store, sheetId, "location-view", media, data, options);
 }

@@ -291,6 +291,11 @@ it("real gateway pairs a browser, protects media and closes only revoked device 
     ClientMessageSchema.parse(upload);
     const uploaded = once(phone, "message"); phone.send(JSON.stringify(upload));
     assert.deepEqual(JSON.parse((await uploaded)[0].toString()), upload, "paired device uploads use bytes rather than host paths");
+    // A picture the world already holds, named by id, reaches the session as a location view (issue 3372).
+    const view = { kind: "import-location-view-from-artifact", worldId, sheetId: "the-vigil", artifactId: "ar_" + worldId };
+    ClientMessageSchema.parse(view);
+    const viewed = once(phone, "message"); phone.send(JSON.stringify(view));
+    assert.deepEqual(JSON.parse((await viewed)[0].toString()), view, "a view from the world needs nobody at the PC");
     const commands = hostOnlyCommandFixtures(join(root, "private.txt"));
     for (const command of commands) {
       ClientMessageSchema.parse(command);
@@ -299,7 +304,7 @@ it("real gateway pairs a browser, protects media and closes only revoked device 
       assert.deepEqual(refused, { kind: "command-refused", refused: "host-only", command: command.kind });
       assert.equal(phone.readyState, WebSocket.OPEN, command.kind + " keeps the session alive");
     }
-    assert.deepEqual(received.filter((message: any) => message.kind !== "hello"), [JSON.parse(dictation), upload],
+    assert.deepEqual(received.filter((message: any) => message.kind !== "hello"), [JSON.parse(dictation), upload, view],
       "no host command or secret reaches the upstream session");
     const decision = ClientMessageSchema.parse({ kind: "conversation-action-decide", worldId, conversationId,
       actionId: "act_" + worldId, expectedConversationSeq: 2, expectedStatus: "pending", decision: "approve", requestId: worldId });

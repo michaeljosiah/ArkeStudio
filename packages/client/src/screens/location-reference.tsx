@@ -5,20 +5,25 @@ import {
   MAX_ACTIVE_LOCATION_VIEWS,
   designatedCompilation,
   normalizeViewName,
+  pickableArtifacts,
   stagedReferenceKey,
   orderedLocationViews,
   panelMapPhrase,
+  worldImageReferences,
   type Job,
   type LocationView,
   type ReferenceKit,
   type ReviewDecision,
   type SizeTier,
   type Take,
+  type WorldBundle,
 } from "@arke-studio/contracts";
 import { GenerationDialog } from "../components/generation-dialog.js";
 import { ImageDialog } from "../components/image-dialog.js";
+import { PageSheet } from "../components/page-sheet.js";
+import { ReferencePickerBody, type PickerSource } from "../components/reference-picker.js";
 import { Button, Callout, cx } from "../components/ui.js";
-import { Upload } from "../components/icons.js";
+import { ImageMark, Upload } from "../components/icons.js";
 import { Loading } from "../components/loading.js";
 import { useOpenWorldGuard, useSheet } from "../lib/selectors.js";
 import { shortDate } from "../lib/format.js";
@@ -29,6 +34,7 @@ import {
   generateLocationView,
   clearStagedReference,
   importLocationViewCandidate,
+  importLocationViewFromArtifact,
   pickStagedReference,
   rejectReferenceTake,
   useLocationViewUpload,
@@ -142,6 +148,23 @@ function canPickFiles(): boolean {
 }
 
 /**
+ * The pictures a view can be taken from the world by (issue 3372): the rows the generation
+ * dialog's own picker draws from the open world, under the same names and groups, kept to those
+ * filed as artifacts. A view from the world is named by its artifact id and checked against the
+ * bytes that were filed, so a kit file or a take, which has no such record, is not offered.
+ */
+export function filedPictureSources(world: WorldBundle): PickerSource[] {
+  const filed = new Map(pickableArtifacts(world.artifacts).map((artifact) => [`artifacts/${artifact.file}`, artifact.id]));
+  return worldImageReferences(world).flatMap((source): PickerSource[] => {
+    const artifactId = filed.get(source.file);
+    return artifactId === undefined ? [] : [{
+      key: `artifact:${artifactId}`, kind: "image", name: source.name, imagePath: source.file,
+      meta: source.group, group: source.group, durationSec: 0, pick: { source: "artifact", artifactId },
+    }];
+  });
+}
+
+/**
  * The head a location's Reference and Plan tabs share: the place's name, one line under it that
  * the tab writes, and the tabs with the one being read drawn as where you are.
  */
@@ -196,6 +219,7 @@ export function LocationReferenceScreen() {
     asEstablishing: boolean;
   } | null>(null);
   const [adding, setAdding] = useState(false);
+  const [choosingPicture, setChoosingPicture] = useState(false);
   const [replacingEstablishing, setReplacingEstablishing] = useState(false);
   const [angle, setAngle] = useState("");
   const [typedAngleName, setAngleName] = useState<string | null>(null);
@@ -224,8 +248,12 @@ export function LocationReferenceScreen() {
   const compilation = kit ? designatedCompilation(kit) : null;
   const sheetFile = compilation?.format === "location-sheet" ? compilation.file : null;
   const full = views.length >= MAX_ACTIVE_LOCATION_VIEWS;
+  // One slot for both ways in, since both answer in the same report: either in flight holds both
+  // buttons, and only the one pressed says so.
   const uploading = upload?.status === null;
+  const takingFromWorld = uploading && upload?.from === "world";
   const canUpload = canPickFiles();
+  const pictures = choosingPicture ? filedPictureSources(world) : [];
 
   const pending = pendingLocationViews(world, state?.app.jobs ?? [], worldId, sheetId);
 
@@ -464,11 +492,39 @@ export function LocationReferenceScreen() {
               disabled={!canUpload || uploading || full}
               onClick={() => importLocationViewCandidate(worldId, sheetId)}
             >
-              {uploading ? <Loading inline size={13} /> : <Upload />}
-              {uploading ? "Uploading…" : "Upload"}
+              {uploading && !takingFromWorld ? <Loading inline size={13} /> : <Upload />}
+              {uploading && !takingFromWorld ? "Uploading…" : "Upload"}
+            </Button>
+            {/* A picture the world already holds (issue 3372). Nothing opens on the computer, so
+                unlike Upload this works from a paired phone. */}
+            <Button variant="outline" disabled={uploading || full} onClick={() => setChoosingPicture(true)}>
+              {takingFromWorld ? <Loading inline size={13} /> : <ImageMark />}
+              {takingFromWorld ? "Adding…" : "From the world"}
             </Button>
             {!establishing && <span className="fy-locref__note">anchored to the establishing view</span>}
           </div>
+          {choosingPicture && (
+            <PageSheet open headless title="Choose a picture" onClose={() => setChoosingPicture(false)} className="fy-picture-sheet">
+              <ReferencePickerBody
+                mode="slot"
+                only="image"
+                budget="none"
+                model={null}
+                worldSlug={world.meta.slug}
+                title="Choose a picture"
+                confirm={{ label: "Add as a view" }}
+                carried={[]}
+                session={[]}
+                world={pictures}
+                {...(pictures.length === 0 ? { note: "No pictures in this world" } : {})}
+                onChoose={(pick) => {
+                  if (pick.source === "artifact") importLocationViewFromArtifact(worldId, sheetId, pick.artifactId);
+                  setChoosingPicture(false);
+                }}
+                onClose={() => setChoosingPicture(false)}
+              />
+            </PageSheet>
+          )}
           <GenerationDialog
             open={adding}
             onClose={() => {

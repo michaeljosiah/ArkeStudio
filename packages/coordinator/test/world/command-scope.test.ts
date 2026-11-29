@@ -54,6 +54,8 @@ const staleCommands: ClientMessage[] = [
   { kind: "bench-set-title", worldId: WORLD_ID, sessionId: `sess_${ulid()}`, requestId: ulid(), title: "Wrong world" },
   { kind: "world-chat-archive", worldId: WORLD_ID, conversationId: `cv_${ulid()}` },
   { kind: "world-chat-set-initiative", worldId: WORLD_ID, conversationId: `cv_${ulid()}`, initiative: "assist" },
+  // Location views, the first of them routed from the start (issue 3372).
+  { kind: "import-location-view-from-artifact", worldId: WORLD_ID, sheetId: "the-vigil", artifactId: "ar_01J8G0000000000000000000R3" },
 ];
 for (const message of staleCommands) it(`refuses ${message.kind} for another world before mutation or selection`, async t => {
   const h = await setup(t), opened = h.events.filter(event => event.type === "world.opened").length;
