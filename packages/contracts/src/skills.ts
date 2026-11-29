@@ -93,6 +93,17 @@ export const SKILLS: readonly Skill[] = [
     purpose: "storyboard",
     bodyPath: "seedance-storyboard.md",
   },
+  {
+    // Issue 3350: the board shape the film Na Love or Juju's first chapter was made in on Wan 3.0,
+    // and the lessons its takes taught (the pictures lead, where everyone is, one set-up a shot
+    // with its sides, never naming an object nobody should handle). The family's document: it says
+    // where Wan 2.7 on fal differs (four pictures, no voices) rather than leaving it with none.
+    id: "wan-scene-drafting",
+    version: 1,
+    family: "wan",
+    purpose: "scene-drafting",
+    bodyPath: "wan-scene-drafting.md",
+  },
 ];
 
 /**

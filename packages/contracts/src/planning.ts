@@ -655,6 +655,13 @@ export function assembleBoardPrompt(input: {
   aspect: string;
   artDirection?: string;
   capability?: "image" | "video";
+  /**
+   * How a clip's cuts are said (issue 3350). `boundaries` is a pass's wording, `[shot N · Ns]`.
+   * `hard-cut-times` is the wording the film Na Love or Juju's first chapter was made in on Wan
+   * 3.0: "Shot 2, 4.0 to 6.0 seconds:" with "Hard cut at 4.0 seconds." between shots, each shot on
+   * the clip's own clock, which Wan cut close to every time.
+   */
+  cuts?: "boundaries" | "hard-cut-times";
 }): string {
   const video = input.capability === "video";
   // Each panel's own place (issue 3152). One shared place heads the sheet as before; panels in
@@ -680,8 +687,13 @@ export function assembleBoardPrompt(input: {
     .filter((part, index, all) => part.length > 0 && all.indexOf(part) === index);
   if (video) {
     const seconds = input.shots.map((shot) => shot.durationSec ?? DEFAULT_SHOT_SEC);
+    const timed = input.cuts === "hard-cut-times";
+    // Each shot's start and end on the clip's clock, for the wording that says them.
+    const ends = seconds.map((_, index) => seconds.slice(0, index + 1).reduce((sum, sec) => sum + sec, 0));
+    const at = (value: number) => value.toFixed(1);
     // The clip's shape, said as a pass says it. One shot has no cut to place and says its frame below.
-    const structure = passStructure({ shotCount: input.shots.length, askedSec: seconds.reduce((sum, sec) => sum + sec, 0), aspect: input.aspect });
+    const structure = passStructure({ shotCount: input.shots.length, askedSec: seconds.reduce((sum, sec) => sum + sec, 0), aspect: input.aspect,
+      ...(timed ? { wording: "hard-cut-times" as const } : {}) });
     const setting = unique([location?.name, input.scene.inherits?.timeOfDay, input.scene.defaults?.lighting, structure === null ? input.aspect : undefined]);
     const standing = unique(contexts.flatMap((blocks) => blocks.standing.split(/(?<=\.)\s+/)));
     const head = [setting.length > 0 ? `${setting.join(", ")}.` : "", ...standing, input.shots.length > 1 ? "Continuous cast, light and grade across every shot." : ""]
@@ -689,7 +701,9 @@ export function assembleBoardPrompt(input: {
     // Each room once, in its own paragraph: a clip is told where the camera can stand.
     const rooms = unique(contexts.map((blocks) => blocks.spatial));
     const beats = input.shots.map((shot, index) => {
-      const label = `[shot ${shot.number} · ${seconds[index]}s]`;
+      const label = timed
+        ? `Shot ${index + 1}, ${at(index === 0 ? 0 : ends[index - 1]!)} to ${at(ends[index]!)} seconds:`
+        : `[shot ${shot.number} · ${seconds[index]}s]`;
       // An override written for the clip, or for no medium in particular, owns the beat's words.
       if (shot.promptOverride && shot.promptOverride.capability !== "image") return `${label} ${shot.promptOverride.text}`;
       const blocks = contexts[index]!;
@@ -697,7 +711,9 @@ export function assembleBoardPrompt(input: {
       const beat = [blocks.body, blocks.direction].filter((part) => part.length > 0).join(" ");
       return `${label} ${blocks.cameraAnchor.length > 0 ? `${blocks.cameraAnchor}\n` : ""}${where}${beat}`;
     });
-    return [structure ?? "", head, ...rooms, beats.join("\n")].filter((part) => part.length > 0).join("\n\n");
+    // Wan's wording puts each cut between the shots it divides, at its own second.
+    const body = timed ? beats.map((beat, index) => (index === 0 ? beat : `Hard cut at ${at(ends[index - 1]!)} seconds.\n\n${beat}`)).join("\n\n") : beats.join("\n");
+    return [structure ?? "", head, ...rooms, body].filter((part) => part.length > 0).join("\n\n");
   }
   const setting = unique([location?.name, input.scene.inherits?.timeOfDay, input.scene.defaults?.lighting, input.aspect]);
   /*
@@ -1455,9 +1471,16 @@ export function passStructure(input: {
   shotCount: number;
   askedSec: number;
   aspect?: string | undefined;
+  /** Wan's wording (issue 3350): the cuts named at their seconds, as the shots below give them. */
+  wording?: "boundaries" | "hard-cut-times";
 }): string | null {
   if (input.shotCount < 2) return null;
   const frame = input.aspect ? `, ${input.aspect}` : "";
+  if (input.wording === "hard-cut-times") {
+    // "An 8-second", "an 11-second", "an 18-second": the article goes by the number as it is said.
+    const article = input.askedSec === 11 || input.askedSec === 18 || String(input.askedSec).startsWith("8") ? "An" : "A";
+    return `${article} ${input.askedSec}-second scene from a feature film${frame}: ${input.shotCount} shots joined by ${input.shotCount - 1} hard cut${input.shotCount > 2 ? "s" : ""}, each at the second given below.`;
+  }
   return `One continuous clip: ${input.askedSec}s${frame}, ${input.shotCount} shots. Cut between shots only at the boundaries given below, in that order.`;
 }
 
