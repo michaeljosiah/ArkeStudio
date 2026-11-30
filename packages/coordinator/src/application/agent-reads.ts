@@ -13,6 +13,7 @@ import { conversationDir, WorldChatStore } from "../world-chat/store.js";
 import { MAX_AGENT_RECEIPTS } from "../world-chat/fold.js";
 import type { WorldStore } from "../world/store.js";
 import type { ConversationReads } from "./conversation-runs.js";
+import { AGENT_CARD_TOOLS, AGENT_CARD_TOOL_NAMES, AgentDecideBodySchema, type AgentCards } from "./agent-cards.js";
 
 /**
  * World Chat's reads, for a paired outside agent (SPEC-067): Claude Code and the like, talking to
@@ -76,6 +77,8 @@ export interface AgentThreadReadsDeps {
   receiptRecorded?(store: WorldStore, conversationId: ConversationId): Promise<void>;
   /** A thread's row is stale: its updatedAt moved. Called at most every SUMMARY_EVERY_MS a thread. */
   summaryStale?(store: WorldStore): Promise<void>;
+  /** The agent's cards (agent-cards.ts). Absent, it reads and prepares nothing. */
+  cards?: AgentCards;
   now?: () => number;
 }
 
@@ -137,11 +140,12 @@ export class AgentThreadReads {
     if (rpc.method.startsWith("notifications/") || rpc.method === "initialized") return { status: 202 };
     switch (rpc.method) {
       case "ping": return { status: 200, body: rpcResult(rpc, {}) };
-      case "tools/list": return { status: 200, body: rpcResult(rpc, { tools: AGENT_READ_TOOLS }) };
+      case "tools/list": return { status: 200, body: rpcResult(rpc, { tools: this.deps.cards ? [...AGENT_READ_TOOLS, ...AGENT_CARD_TOOLS] : AGENT_READ_TOOLS }) };
       case "tools/call": {
         const name = typeof rpc.params?.["name"] === "string" ? rpc.params["name"] : "";
         const raw = rpc.params?.["arguments"];
         const args = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+        if (this.deps.cards && AGENT_CARD_TOOL_NAMES.has(name)) return { status: 200, body: rpcResult(rpc, await this.cardCall(session, name, args)) };
         if (!AGENT_READ_TOOL_NAMES.has(name)) return { status: 200, body: rpcError(rpc, -32602, `Unknown tool: ${name}`) };
         return { status: 200, body: rpcResult(rpc, await this.call(session, name, args)) };
       }
@@ -167,6 +171,53 @@ export class AgentThreadReads {
     for (const session of this.sessions.values()) this.end(session);
     for (const timer of this.summaryTimers.values()) clearTimeout(timer);
     this.summaryTimers.clear();
+  }
+
+  /**
+   * The bridge's `/v1/decide` (R-16): a person's submitted Approve or Deny in the client, for a card
+   * on this client's thread in the world open now. Not a tool: the model is offered no way to it.
+   */
+  async decideCard(client: AgentClientInfo, body: unknown): Promise<{ status: number; body: unknown }> {
+    const cards = this.deps.cards;
+    if (!cards) return { status: 404, body: {} };
+    const parsed = AgentDecideBodySchema.safeParse(body);
+    if (!parsed.success) return { status: 400, body: { refused: "invalid" } };
+    const store = this.deps.activeStore();
+    if (!store || store.closingSignal.aborted) return { status: 409, body: { refused: "no-world", detail: "No world is open." } };
+    /*
+     * Every thread of this client's, archived ones too, newest first (Codex on PR 3395). A session
+     * stays bound to the thread it began on, so after the person archives that thread it goes on
+     * preparing cards there; looking only at the newest live thread answered unknown-card for
+     * cards the same client had just been handed. Another client's threads are never looked at.
+     */
+    let conversationId: ConversationId | undefined;
+    for (const id of this.threadsOf(store, client.id)) if (await cards.holds(store, id, parsed.data.cardId)) { conversationId = id; break; }
+    if (!conversationId) return { status: 404, body: { refused: "unknown-card", detail: "No card by that id on your thread." } };
+    try {
+      return await cards.decide({ store, conversationId, client: { id: client.id, name: client.name }, receipts: [] }, parsed.data);
+    } catch (error) {
+      return { status: 404, body: { refused: "unknown-card", detail: error instanceof Error ? error.message : "No card by that id on your thread." } };
+    }
+  }
+
+  private async cardCall(session: Session, name: string, args: Record<string, unknown>): Promise<ToolResult> {
+    const cards = this.deps.cards!;
+    try {
+      const bound = await this.bind(session);
+      const thread = { store: bound.store, conversationId: bound.conversationId, client: { id: session.client.id, name: session.client.name },
+        receipts: this.receipts.get(bound.runId) ?? [], signal: session.controller.signal };
+      const cardId = typeof args["cardId"] === "string" ? args["cardId"] : "";
+      const answer = name === "prepare_action" ? await cards.prepare(thread, args)
+        : name === "get_action" ? await cards.get(thread, cardId) : await cards.wait(thread, cardId);
+      return { content: [{ type: "text", text: JSON.stringify(answer, null, 2) }] };
+    } catch (error) { return toolErrorContent(error); }
+  }
+
+  /** The client's threads in a world, newest first; never made here. */
+  private threadsOf(store: WorldStore, clientId: string): ConversationId[] {
+    return store.getBundle().conversations
+      .filter(row => row.agent?.clientId === clientId)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(row => row.id);
   }
 
   /** For tests and diagnostics: this owner's receipts for a session's run. */

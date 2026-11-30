@@ -40,6 +40,7 @@ import {
   SlugSchema,
   TakeIdSchema,
   TurnIdSchema,
+  UlidSchema,
   WorldFilePathSchema,
 } from "./ids.js";
 import { BIBLE_EDIT_BOUNDS, BibleEditRecordSchema, BibleEditSchema, type BibleEdit } from "./bible.js";
@@ -520,6 +521,33 @@ export const AgentThreadReceiptSchema = z
   })
   .strict();
 export type AgentThreadReceipt = z.infer<typeof AgentThreadReceiptSchema>;
+
+/**
+ * A card on an agent thread decided in the person's own client (SPEC-067 R-16, R-20, R-28). The
+ * card's own `action.decision-recorded` stays the decision; this says where it was made and how
+ * fast. A card decided in Arke has none, which is how a result tells the two apart. The first
+ * such event raises the world here: a build from before it refuses the event.
+ */
+export const AGENT_DECISION_SCHEMA_VERSION = 164;
+export const AgentDecisionSurfaceSchema = z.enum(["client-form", "client-panel", "client-page"]);
+export type AgentDecisionSurface = z.infer<typeof AgentDecisionSurfaceSchema>;
+/** Under this, the answer came faster than a person reads a card: flagged, never refused (R-28). */
+export const AGENT_FAST_ANSWER_MS = 300;
+export const AgentDecisionSchema = z
+  .object({
+    client: z.object({ id: z.string().uuid(), name: z.string().min(1).max(60) }).strict(),
+    actionId: ConversationActionIdSchema,
+    /** The decision request this answer made. It is where the card was decided only if that request is the card's decision. */
+    requestId: UlidSchema,
+    decision: z.enum(["approve", "deny"]),
+    surface: AgentDecisionSurfaceSchema,
+    shownAt: IsoDateTimeSchema,
+    answeredAt: IsoDateTimeSchema,
+    answeredInMs: z.number().int().min(0),
+    fast: z.boolean(),
+  })
+  .strict();
+export type AgentDecision = z.infer<typeof AgentDecisionSchema>;
 
 export const CheckCategorySchema = z.enum(["canon-search", "sheet-search", "target-read", "related-read"]);
 
@@ -1221,6 +1249,8 @@ export const WorldChatStoredEventSchema = valueSchema(z.discriminatedUnion("type
   // A paired agent's read, on its own thread (SPEC-067 R-7). Never a runner's receipt: nothing an
   // outside agent looked at can stand behind a proposition Arke prepares.
   AgentThreadReceiptSchema.extend({ type: z.literal("agent.receipt") }).strict(),
+  // Where a card on an agent thread was decided, and how fast (SPEC-067 R-20, R-28).
+  AgentDecisionSchema.extend({ type: z.literal("agent.decision") }).strict(),
   z
     .object({
       type: z.literal("conversation.metadata-updated"),
@@ -1579,6 +1609,8 @@ export const WorldChatLoadedSchema = z
     agent: AgentThreadOriginSchema.optional(),
     /** A paired agent's latest reads, oldest first; bounded like the media receipts. */
     agentReceipts: z.array(AgentThreadReceiptSchema).max(256).optional(),
+    /** Where each card decided in the client was decided, newest last; a card decided in Arke has none. */
+    agentDecisions: z.array(AgentDecisionSchema).max(256).optional(),
     seq: z.number().int().min(0),
     /** Set when a sent-back proposal reopened this conversation. Survives checkpointing. */
     reopened: z.boolean().optional(),
@@ -2002,6 +2034,8 @@ export const WorldChatWorkspaceSchema = z
     imageDisclosures: z.array(ImageDisclosureSchema).optional(),
     imageReceipts: z.array(WorldChatCheckReceiptSchema).optional(),
     mediaReceipts: z.array(WorldChatCheckReceiptSchema).max(256).optional(),
+    /** On an agent thread: where each card decided in the client was decided (SPEC-067 R-20, R-28). */
+    agentDecisions: z.array(AgentDecisionSchema).max(256).optional(),
     productionSetup: ProductionSetupStateSchema.optional(),
     conversationId: ConversationIdSchema,
     status: WorldChatStatusSchema,

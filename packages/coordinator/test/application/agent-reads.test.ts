@@ -43,6 +43,11 @@ async function fixture() {
     onTurnFailed: () => {}, onProgress: () => {},
   });
   const clock = { at: Date.now() };
+  // The card owner, stubbed: which thread holds a card, and what a decision was asked of.
+  const decided: Array<{ conversationId: ConversationId; cardId: string }> = [];
+  const cardStub = { held: new Map<string, ConversationId>(),
+    holds: async (_world: WorldStore, id: ConversationId, cardId: string) => cardStub.held.get(cardId) === id,
+    decide: async (thread: { conversationId: ConversationId }, input: { cardId: string }) => { decided.push({ conversationId: thread.conversationId, cardId: input.cardId }); return { status: 200, body: {} }; } };
   const stale: WorldStore[] = [];
   const reads = new AgentThreadReads({
     activeStore: () => active,
@@ -51,9 +56,10 @@ async function fixture() {
     threadCreated: async world => { created.push(world); },
     receiptRecorded: async (_world, id) => { recorded.push(id); },
     summaryStale: async world => { stale.push(world); },
+    cards: cardStub as never,
     now: () => clock.at,
   });
-  return { store, reads, runDeps, created, recorded, stale, clock, select: (world: WorldStore | null) => { active = world; } };
+  return { store, reads, runDeps, created, recorded, stale, clock, cardStub, decided, select: (world: WorldStore | null) => { active = world; } };
 }
 
 type Reads = AgentThreadReads;
@@ -74,7 +80,11 @@ it("offers exactly the agent allow-list, and refuses anything off it", async () 
   const who = client();
   const session = await initialize(h.reads, who);
   const listed = await h.reads.rpc(who, session, { jsonrpc: "2.0", id: 3, method: "tools/list" });
-  const names = (listed.body as { result: { tools: Array<{ name: string }> } }).result.tools.map(tool => tool.name).sort();
+  const offered = (listed.body as { result: { tools: Array<{ name: string }> } }).result.tools.map(tool => tool.name).sort();
+  // With a card owner the three card tools are offered too (agent-cards.test.ts); the reads are these.
+  const cardTools = ["get_action", "prepare_action", "wait_for_action"];
+  assert.deepEqual(offered.filter(name => cardTools.includes(name)), cardTools);
+  const names = offered.filter(name => !cardTools.includes(name));
   assert.deepEqual(names, [
     "search_canon", "get_entry", "get_sheet", "list_entities", "related", "get_production", "search_sheets",
     "describe_action", "read_skill", "inspect_media", "analyze_audio_signal", "measure_sync", "song_map", "clip_quality",
@@ -215,4 +225,29 @@ it("needs a session for everything but initialize, and lists worlds with none op
   assert.match(closed.content[0]!.text, /No world is open/);
   h.select(h.store);
   assert.equal(result(await call(h.reads, who, session, "list_entities", { kind: "character" })).isError, undefined, "the session binds once one is");
+});
+
+/**
+ * Codex on PR 3395: a session stays bound to the thread it began on, so after the person archives
+ * that thread it goes on preparing cards there, and a decision that looked only at the newest live
+ * thread answered unknown-card for them.
+ */
+it("decides a card on whichever of the client's threads holds it, archived or not, and on nobody else's", async () => {
+  const h = await fixture();
+  const who = client("Codex"), other = client("Claude Code");
+  try {
+    await call(h.reads, who, await initialize(h.reads, who), "list_entities", { kind: "character" });
+    const [first] = await agentThreads(h.store, who);
+    await h.store.operationalWrite(() => new WorldChatService(h.store.dir).archive(first!.id));
+    await call(h.reads, who, await initialize(h.reads, who), "list_entities", { kind: "canon" });
+    const threads = await agentThreads(h.store, who);
+    assert.equal(threads.length, 2, "an archived thread is not reused, so the client now has two");
+    h.cardStub.held.set("act_old", first!.id);
+    const body = { cardId: "act_old", decision: "approve", surface: "client-form", shownAt: "2026-11-30T12:00:00.000Z", answeredAt: "2026-11-30T12:00:02.000Z" };
+    assert.equal((await h.reads.decideCard(who, body)).status, 200);
+    assert.deepEqual(h.decided, [{ conversationId: first!.id, cardId: "act_old" }]);
+    assert.equal((await h.reads.decideCard(other, body)).status, 404, "another client's card is unknown, not forbidden");
+    assert.equal((await h.reads.decideCard(who, { ...body, cardId: "act_none" })).status, 404);
+    assert.equal(h.decided.length, 1);
+  } finally { h.reads.releaseAll(); }
 });

@@ -333,7 +333,16 @@ export class ConversationActionLifecycle {
 
   /** Prepare outside a model turn. Turn completion should use `createIntent` and `bindIntent`. */
   async prepare(input: PrepareConversationActionInput): Promise<ConversationActionCard> {
-    const intent = this.createIntent(input);
+    return this.prepareIntent(this.createIntent(input), input.payload);
+  }
+
+  /**
+   * Make an intent `createIntent` built durable on its own, then bind it. A paired agent's
+   * proposals (SPEC-067 R-14) come through World Chat's own preparation, which hands back intents
+   * rather than inputs, and have no `turn.completed` to carry them.
+   */
+  async prepareIntent(intent: ConversationActionPrepareIntent, payload: unknown): Promise<ConversationActionCard> {
+    const input = { payload };
     return serialise(preparations, this.operationKey(intent.actionId), async () => {
       const store = this.store(intent.conversationId);
       if (!(await store.readMeta())) throw new ConversationActionPreparationError("That conversation does not exist.");

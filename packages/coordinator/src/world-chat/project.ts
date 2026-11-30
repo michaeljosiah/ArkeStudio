@@ -510,6 +510,7 @@ export function projectWorkspace(
     ...(loaded.imageDisclosures ? { imageDisclosures: loaded.imageDisclosures } : {}),
     ...(loaded.imageReceipts ? { imageReceipts: loaded.imageReceipts } : {}),
     ...(loaded.mediaReceipts ? { mediaReceipts: loaded.mediaReceipts } : {}),
+    ...(loaded.agentDecisions ? { agentDecisions: loaded.agentDecisions } : {}),
     attachments: loaded.attachments.map((a) => ({
       ...(loaded.imageReceipts?.some(receipt => receipt.image?.id === a.id && receipt.image.sourceHash.startsWith(a.contentHash))
         ? { imageInspection: "prepared" as const } : {}),

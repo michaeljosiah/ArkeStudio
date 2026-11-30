@@ -39,7 +39,7 @@ import { LeaseDeniedError } from "../world-chat/lease.js";
 import { WorldChatAttachmentStore, MAX_TEXT_PER_RUN_CHARS } from "../world-chat/attachments.js";
 import { planFor } from "../world-chat/check-plan.js";
 import { createRunScratch, removeRunScratch } from "../world-chat/run-scratch.js";
-import { prepareWorldChatActions } from "../world-chat/actions.js";
+import { prepareWorldChatActions, type PreparedWorldChatAction, type WorldChatActionTurn } from "../world-chat/actions.js";
 import { readComicDrafts } from "../productions/graphic-novel.js";
 import type { ScriptReader } from "../productions/graphic-novel-script-reader.js";
 import { makeConversationSummariser } from "../world-chat/summarisation.js";
@@ -189,6 +189,29 @@ export function conversationReads(store: WorldStore, deps: ConversationRunDepend
 }
 
 /**
+ * A turn's proposed actions, checked and made into intents and payloads exactly as a World Chat
+ * run makes them, with the schema boundaries their payloads need raised first. Shared with a
+ * paired agent's `prepare_action` (SPEC-067 R-14), so an outside client's card is the card Arke
+ * would have prepared from the same proposal, and refused by the same checks.
+ */
+export async function prepareTurnActions(
+  store: WorldStore, actionLifecycle: ConversationActionLifecycle, deps: ConversationRunDependencies, turn: WorldChatActionTurn,
+): Promise<PreparedWorldChatAction[]> {
+  // Arke's comic drafts are read cold before they are prepared, so the author sees the reader's
+  // questions beside the draft (SPEC-064 R-64, R-65).
+  await readComicDrafts(store, turn, deps.comicScriptReader?.() ?? null, store.closingSignal, () => new Date().toISOString());
+  const prepared = await prepareWorldChatActions(store, actionLifecycle, turn, { getGenerationRouteRows: deps.generationRoutes, getExports: () => deps.actionExports(), getJobs: () => deps.jobs(), getBuildItems: () => deps.buildItems?.() ?? [] });
+  if (turn.actions.some(action => action.kind === "production-timeline-operation") || prepared.some(item => item.payload.kind === "world-chat-editor-request")) await store.ensureSchemaVersion(PRODUCTION_TIMELINE_CHAT_SCHEMA_VERSION, "production-chat-timeline");
+  if (turn.actions.some(action => action.kind.startsWith("production-audio-") || action.kind === "production-performance-command") || prepared.some(item => item.payload.kind === "world-chat-bench-generation" && item.payload.action.productionId)) await store.ensureSchemaVersion(PRODUCTION_AUDIO_CHAT_SCHEMA_VERSION, "world-chat");
+  if (prepared.some(item => item.intent.dependencies.length > 0 || (item.payload.kind === "world-chat-production-scene-command" && item.payload.scenePlan))) {
+    await store.ensureSchemaVersion(CHAT_SEQUENCING_SCHEMA_VERSION, "world-chat");
+  }
+  if (prepared.some(item => item.payload.kind.startsWith("world-chat-bench-"))) await store.ensureSchemaVersion(BENCH_CHAT_SCHEMA_VERSION, "world-chat");
+  if (turn.actions.some(action => action.kind === "prop-authoring" || action.kind === "prop-reference")) await store.ensureSchemaVersion(CONVERSATIONAL_PROPS_SCHEMA_VERSION, "world-chat");
+  return prepared;
+}
+
+/**
  * Assemble the existing writing state machine without Coordinator or UI events.
  * This first extraction still uses a local WorldStore; it is not a cloud authoring API.
  * The caller owns runner caching and shutdown, and supplies host policy and tool delivery.
@@ -264,20 +287,7 @@ export function conversationRunDependencies(store: WorldStore, deps: Conversatio
     sceneVersion: (context) => sceneVersionFor(store, context),
     validateSceneEdits: ({ entryContext, edits, baseVersion }) =>
       applySceneEdits(store, { entryContext, edits, baseVersion, dryRun: true }),
-    prepareActions: async (turn) => {
-      // Arke's comic drafts are read cold before they are prepared, so the author sees the reader's
-      // questions beside the draft (SPEC-064 R-64, R-65).
-      await readComicDrafts(store, turn, deps.comicScriptReader?.() ?? null, store.closingSignal, () => new Date().toISOString());
-      const prepared = await prepareWorldChatActions(store, actionLifecycle, turn, { getGenerationRouteRows: deps.generationRoutes, getExports: () => deps.actionExports(), getJobs: () => deps.jobs(), getBuildItems: () => deps.buildItems?.() ?? [] });
-      if (turn.actions.some(action => action.kind === "production-timeline-operation") || prepared.some(item => item.payload.kind === "world-chat-editor-request")) await store.ensureSchemaVersion(PRODUCTION_TIMELINE_CHAT_SCHEMA_VERSION, "production-chat-timeline");
-      if (turn.actions.some(action => action.kind.startsWith("production-audio-") || action.kind === "production-performance-command") || prepared.some(item => item.payload.kind === "world-chat-bench-generation" && item.payload.action.productionId)) await store.ensureSchemaVersion(PRODUCTION_AUDIO_CHAT_SCHEMA_VERSION, "world-chat");
-      if (prepared.some(item => item.intent.dependencies.length > 0 || (item.payload.kind === "world-chat-production-scene-command" && item.payload.scenePlan))) {
-        await store.ensureSchemaVersion(CHAT_SEQUENCING_SCHEMA_VERSION, "world-chat");
-      }
-      if (prepared.some(item => item.payload.kind.startsWith("world-chat-bench-"))) await store.ensureSchemaVersion(BENCH_CHAT_SCHEMA_VERSION, "world-chat");
-      if (turn.actions.some(action => action.kind === "prop-authoring" || action.kind === "prop-reference")) await store.ensureSchemaVersion(CONVERSATIONAL_PROPS_SCHEMA_VERSION, "world-chat");
-      return prepared;
-    },
+    prepareActions: turn => prepareTurnActions(store, actionLifecycle, deps, turn),
     bindActions: async (actions) => {
       // Every binding appends to the same conversation, and proposal staging is also guarded per
       // conversation. Run them in turn; any failed intent remains durable for startup recovery.

@@ -67,8 +67,9 @@ import { ConversationAuthoringService } from "./application/conversation-authori
 import { ConversationInputs } from "./application/conversation-inputs.js";
 import { inputCommandDigest } from "./world-chat/input-journal.js";
 import { type WorldChatInputRequest, type WorldChatInputRouting, type WorldChatLoaded } from "@arke-studio/contracts";
-import { conversationReads, conversationRunDependencies, type ConversationRunDependencies } from "./application/conversation-runs.js";
+import { conversationReads, conversationRunDependencies, prepareTurnActions, type ConversationRunDependencies } from "./application/conversation-runs.js";
 import { AgentThreadReads } from "./application/agent-reads.js";
+import { AgentCards } from "./application/agent-cards.js";
 import { createEngine } from "./application/engine.js";
 import { createLocalWorldRepository } from "./application/local-worlds.js";
 import { createLocalEnginePolicy, LOCAL_ENGINE_CONTEXT } from "./application/local-policy.js";
@@ -21035,6 +21036,13 @@ export class Coordinator {
         if (!this.stopping && this.stillOpen(store) && this.getState().worldChat?.conversationId === id) await this.openWorldChat(store, id, id);
       },
       summaryStale: async store => { if (this.stopping || !this.stillOpen(store)) return; await this.refreshConversations(store); this.transport.broadcastSnapshot(); },
+      // Arke's own preparation, lifecycle and decision path: an agent's card is the card Arke makes.
+      cards: new AgentCards({
+        prepareActions: (store, turn) => prepareTurnActions(store, this.conversationActionLifecycle(store), this.conversationRunDeps(store), turn),
+        lifecycle: store => this.conversationActionLifecycle(store),
+        decide: (store, decision) => this.conversationActions(store).decide(decision),
+        cardChanged: async (store, id) => { if (!this.stopping && this.stillOpen(store)) await this.refreshConversationOutcome(store, id); },
+      }),
     });
   }
 

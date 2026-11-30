@@ -5,7 +5,7 @@ import {
   AgentAccessCommandSchema, RemotePairingDurationSchema, type AgentAccessReply, type AgentAccessStatus,
   type AgentListenerDiscovery,
 } from "@arke-studio/contracts";
-import { AgentClients, AgentListener, agentMcpRoute, writeRemotePrivate, type AgentThreadReads } from "@arke-studio/coordinator";
+import { AgentClients, AgentListener, agentDecideRoute, agentMcpRoute, writeRemotePrivate, type AgentThreadReads } from "@arke-studio/coordinator";
 
 const Config = z.object({ pairingDuration: RemotePairingDurationSchema.default(90) });
 type Settings = z.infer<typeof Config>;
@@ -55,7 +55,7 @@ export class DesktopAgentAccess {
       try {
         const reads = this.options.reads;
         const listener = new AgentListener(this.clients, { studioVersion: this.options.studioVersion,
-          ...(reads ? { routes: { "/v1/mcp": agentMcpRoute(reads) } } : {}) });
+          ...(reads ? { routes: { "/v1/mcp": agentMcpRoute(reads), "/v1/decide": agentDecideRoute(reads) } } : {}) });
         const port = await listener.start();
         this.listener = listener;
         // R-45: where the Studio is, and nothing that would let a reader in. A stale file from a

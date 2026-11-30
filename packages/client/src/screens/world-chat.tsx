@@ -7,7 +7,7 @@ import { useClientRender } from "../components/production-studio-context.js";
 import { useConversationPresentation, useConversationState, useGlobalChat, useConversationNavigationGuard } from "../components/global-chat-context.js";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
-import type { WorldBundle, WorldChatDeletionBlock, WorldChatSummary } from "@arke-studio/contracts";
+import type { WorldBundle, WorldChatDeletionBlock, WorldChatLoaded, WorldChatSummary } from "@arke-studio/contracts";
 import { HeldBar } from "../components/held-bar.js";
 import { PageSheet } from "../components/page-sheet.js";
 import { FOLD_QUERY, useCompact, useMediaQuery, usePhone } from "../lib/media-query.js";
@@ -925,6 +925,7 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
         />}
 
         <div className="fy-gate__main">
+          {agentThread && loaded?.agentDecisions?.length ? <AgentDecisionLines decisions={loaded.agentDecisions} actions={loaded.actions} /> : null}
           {phone ? <>
             <div className="fy-chat__phonehead">
               <IconButton label="Conversations" onClick={() => navigate(`/w/${worldId}/chat`)}><ChevronLeft size={22} /></IconButton>
@@ -1138,6 +1139,25 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
       {rowMenu}
     </div>
   );
+}
+
+/**
+ * Where each card on an agent thread was decided in the client, and how fast (SPEC-067 R-20,
+ * R-28). Data lines only: a card decided in Arke has none, and one answered faster than a person
+ * reads a card carries the warning dot, so a client answering its own questions is seen here.
+ */
+export function AgentDecisionLines({ decisions, actions }: {
+  decisions: NonNullable<WorldChatLoaded["agentDecisions"]>; actions: WorldChatLoaded["actions"];
+}) {
+  const title = (id: string) => actions.find(action => action.actionId === id)?.shown.title ?? "A card";
+  const surface = { "client-form": "", "client-panel": " panel", "client-page": " page" } as const;
+  return <div className="fy-agent-decisions" aria-label="Decided in your agent">
+    {[...decisions].reverse().slice(0, 10).map(row => <div key={row.actionId} className={cx("fy-agent-decisions__line", row.fast && "is-fast")}
+      title={row.fast ? "Answered in under 300 ms" : undefined}>
+      <span className={cx("fy-set__dot", row.fast && "fy-set__dot--warn")} aria-hidden="true" />
+      <span>{`${title(row.actionId)} · ${row.decision === "approve" ? "approved" : "denied"} in ${row.client.name}${surface[row.surface]} · ${row.answeredInMs < 1_000 ? `${row.answeredInMs} ms` : `${(row.answeredInMs / 1_000).toFixed(1)} s`}`}</span>
+    </div>)}
+  </div>;
 }
 
 function aboutLabel(context: NonNullable<WorldChatSummary["entryContext"]>, world?: WorldBundle): string {
