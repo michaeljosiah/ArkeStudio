@@ -366,7 +366,8 @@ export function ConversationPermissionCard({
   const [busy, setBusy] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   // The card's own status follows a few seconds later, while the quote is rechecked and queued.
-  const [recorded, setRecorded] = useState(false);
+  // Which decision was recorded: a Deny that said "Starting…" until its status followed read as approved.
+  const [recorded, setRecorded] = useState<"approve" | "deny" | null>(null);
   const [proposalReviewOpen, setProposalReviewOpen] = useState(false);
   const [proposalReviewNeeded, setProposalReviewNeeded] = useState(false);
   const needsProductionPreview = ["world-chat-production-create", "world-chat-production-metadata", "world-chat-production-scene-command", "world-chat-production-scene"].includes(action.actionKind);
@@ -412,7 +413,7 @@ export function ConversationPermissionCard({
         return;
       }
       setBusy(false);
-      setRecorded(answer.disposition === "recorded");
+      setRecorded(answer.disposition === "recorded" ? answer.decision ?? pressed.current?.decision ?? "approve" : null);
       setProposalReviewNeeded(answer.disposition === "refused" && answer.reason === "validation-refused");
       setAnnouncement(
         answer.disposition === "recorded"
@@ -489,7 +490,7 @@ export function ConversationPermissionCard({
         <div>
           <h3>{action.shown.title}</h3>
         </div>
-        <span className="fy-actioncard__status">{recorded && action.status === "pending" ? "Starting…" : comicDraft && action.status === "pending" ? "Waiting in Pages" : expired ? "Expired" : ACTION_STATUS[action.status]}</span>
+        <span className="fy-actioncard__status">{recorded && action.status === "pending" ? (recorded === "deny" ? ACTION_STATUS.denied : "Starting…") : comicDraft && action.status === "pending" ? "Waiting in Pages" : expired ? "Expired" : ACTION_STATUS[action.status]}</span>
       </div>
       {/* A comic draft is read in Pages: its card names it and goes there (issue 2459). A song card
           has no picture: Show opened the production overview beside it (issue 3092). */}
