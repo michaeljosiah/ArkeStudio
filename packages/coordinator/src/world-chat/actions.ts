@@ -277,7 +277,7 @@ import {
 } from "../references/takes.js";
 import { stagedReferenceDir } from "../references/master-look.js";
 import { applyVoiceAssignment } from "../sheets/authoring.js";
-import { acceptTake, rejectTake, setTrim } from "../takes/review.js";
+import { acceptPass, acceptTake, isBackingPass, passSegments, rejectTake, setTrim } from "../takes/review.js";
 import { acceptStill } from "../takes/drawn-frame.js";
 import { posterNameFor } from "../takes/poster.js";
 import type { BoundaryFrameMaker } from "../takes/boundary.js";
@@ -3987,9 +3987,25 @@ async function sharedResourceProjection(
       const history = production.reviews
         .filter((review) => review.takeId === take.id)
         .map((review) => `${review.ts} · ${review.decision}${review.shotId ? ` for ${review.shotId}` : ""} · ${review.by}`);
+      // A board's pass is accepted across its shots, each taking its own segment (issue 3405):
+      // the card says so, and a pass that cannot be is refused here rather than on Approve.
+      const board = payload.action.review.decision === "accept" && isBackingPass(take)
+        ? (() => {
+            let members: ReturnType<typeof passSegments>;
+            try { members = passSegments(production, take.id); }
+            catch (error) {
+              throw new ConversationActionPreparationError(`That board take can't be accepted whole: ${error instanceof Error ? error.message : String(error)}. Accept each shot's own take instead.`);
+            }
+            return members.map(({ shotId }) => located?.scene ? orderedShots(located.scene).find((shot) => shot.id === shotId) : undefined);
+          })()
+        : null;
+      if (board !== null && board.some((shot) => shot === undefined)) throw new ConversationActionPreparationError("That board take's shots are no longer all in one scene.");
+      const boardShots = board === null ? "" : `shots ${board[0]!.number}–${board.at(-1)!.number}`;
       shown = {
         title: `${payload.action.review.decision === "accept" ? "Accept" : "Reject"} ${take.id}`,
-        consequence: payload.action.review.decision === "accept"
+        consequence: board !== null
+          ? `Records acceptance of this board take and selects each of its ${board.length} shots' own segments, in one change through the take authority.`
+          : payload.action.review.decision === "accept"
           ? "Records acceptance and changes the destination selection atomically through the take authority."
           : "Appends a cited rejection without changing the take or current selection.",
         affectedTargets: [...intent.targets],
@@ -4000,13 +4016,13 @@ async function sharedResourceProjection(
           mediaKind,
           mediaId: take.id,
           reason: await takeReviewInspectionReason(store, intent, production, take),
-          destination: located ? `${located.scene.title} · ${located.shot.title}` : production.meta.title,
+          destination: board !== null && located ? `${located.scene.title} · ${boardShots}` : located ? `${located.scene.title} · ${located.shot.title}` : production.meta.title,
           currentSelection,
           ...(mediaPath ? { mediaPath } : {}),
           ...(mediaKind === "video" && sourceTake?.media
             ? { posterPath: `productions/${production.meta.id}/takes/${sourceTake.id}/${posterNameFor(sourceTake.media)}` }
             : {}),
-          ...(located ? { scene: `${located.scene.number} · ${located.scene.title}`, shot: `${located.shot.number} · ${located.shot.title}` } : {}),
+          ...(located ? { scene: `${located.scene.number} · ${located.scene.title}`, shot: board !== null ? boardShots : `${located.shot.number} · ${located.shot.title}` } : {}),
           reviewHistory: history,
           ...(payload.action.review.decision === "reject" ? { rejectionCitation: payload.action.review.citation } : {}),
         },
@@ -5113,6 +5129,10 @@ async function executeSharedResource(
           });
           if (!accepted.outcome.ok) throw new Error(accepted.outcome.reason);
           if ("superseded" in accepted.outcome) return { status: "stale", detail: accepted.outcome.reason };
+        } else if (isBackingPass(take)) {
+          const decisions = await acceptPass(store, production, { takeId: take.id, by: `world-chat:${action.conversationId}` }, options);
+          return { status: "completed", receipt: { kind: "take-review", id: take.id,
+            summary: `The board take was accepted, and each of its ${decisions.length - 1} shots selected its own segment.` } };
         } else {
           await acceptTake(store, production, {
             takeId: take.id,

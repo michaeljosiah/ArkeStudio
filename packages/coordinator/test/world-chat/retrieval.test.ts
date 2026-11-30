@@ -428,6 +428,38 @@ describe("bounded inventory reads", () => {
     await assert.rejects(h.retrieval.call(token, "list_takes", { productionId: "saltlight", shotId: "sc_04" }), /shotId must be a shot id/);
   });
 
+  // Every row carried its take's whole compiled prompt and request, and each board segment its
+  // pass's: one scene of seventeen boards read as some seventy pages, and Arke stopped before it
+  // reached a single segment's id to accept (issue 3406).
+  it("reads a scene's takes brief, without prompts or requests, fenced exactly as the whole read", async () => {
+    const h = await harness({ withIndex: false }), token = h.mint().token;
+    const production = h.bundle.productions.find(candidate => candidate.meta.id === "saltlight")!;
+    const long = "The tide comes in over the slack water, and the bell rings under it. ".repeat(60);
+    production.takes = production.takes.map(take => ({ ...take, prompt: long, params: { ...take.params, note: long } }));
+    const read = async (detail?: "brief") => {
+      const items: Array<Record<string, unknown>> = [];
+      let cursor: string | undefined, pages = 0, last;
+      do {
+        last = await h.retrieval.call(token, "list_takes", { productionId: "saltlight", sceneId: "sc_04", limit: 20, ...(detail ? { detail } : {}), ...(cursor ? { cursor } : {}) });
+        items.push(...((last.result as ArkeTargetReadPage).items as Array<Record<string, unknown>>));
+        cursor = last.receipt.nextCursor ?? undefined;
+        pages++;
+      } while (cursor);
+      return { items, pages, receipt: last.receipt, takes: items.filter(item => item.kind === "take") };
+    };
+    const whole = await read(), brief = await read("brief");
+    assert.equal(brief.receipt.complete, true);
+    assert.equal(brief.receipt.observedRevisionOrDigest, whole.receipt.observedRevisionOrDigest, "a card may cite either");
+    assert.equal(brief.receipt.observedRevisionOrDigest, takesReadFence(h.bundle, "saltlight:sc_04"));
+    assert.deepEqual(brief.takes.map(item => (item.take as Take).id), whole.takes.map(item => (item.take as Take).id), "the same takes, less of each");
+    assert.ok(brief.takes.every(item => { const take = item.take as Record<string, unknown>;
+      return !("prompt" in take) && !("params" in take) && "coversShots" in take && "checks" in item && "imageSources" in item; }));
+    assert.ok(brief.takes.every(item => JSON.stringify(item.omitted) === JSON.stringify(["prompt", "params"])), "each row says what it left out");
+    assert.deepEqual(brief.items.filter(item => item.kind !== "take"), whole.items.filter(item => item.kind !== "take"), "reviews and choices unchanged");
+    assert.ok(JSON.stringify(brief.items).length * 2 < JSON.stringify(whole.items).length && brief.pages <= whole.pages);
+    await assert.rejects(h.retrieval.call(token, "list_takes", { productionId: "saltlight", sceneId: "sc_04", detail: "full" }), /detail/);
+  });
+
   // Takes and choices key by bare shot id, and two scenes drafted before ids were minted
   // production-wide can share one (issue 3380). An accept clears every choice that continued the
   // take it replaces, wherever it is, so the share follows the take graph past the scene's shots.

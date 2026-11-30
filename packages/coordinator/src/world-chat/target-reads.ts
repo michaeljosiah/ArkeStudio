@@ -514,6 +514,20 @@ function takeRows(production: ProductionBundle | undefined, share?: TakeShare): 
   ].sort((a, b) => a.key.localeCompare(b.key));
 }
 
+/**
+ * A take row without the take's prompt and request (issue 3406). A board's pass and every segment
+ * cut from it each carried the whole compiled prompt and every voice sample's record, so one scene
+ * of seventeen boards read as some seventy pages and Arke stopped before reaching a segment's id.
+ */
+function briefTakeRow(row: Row): Row {
+  const value = row.value as { kind?: unknown; take?: Record<string, unknown> };
+  if (value.kind !== "take" || value.take === undefined) return row;
+  const take = { ...value.take };
+  delete take["prompt"];
+  delete take["params"];
+  return { key: row.key, value: { ...value, take, omitted: ["prompt", "params"] } };
+}
+
 export function takesFence(production: ProductionBundle | undefined): string {
   return fence(takeRows(production).map((row) => row.value));
 }
@@ -1066,6 +1080,7 @@ export class WorldChatTargetReads {
     let revisionOrDigest: string;
     let cursorFence: string | undefined;
     let rows: Row[];
+    let briefTakes = false;
 
     switch (tool) {
       case "list_versions": {
@@ -1487,10 +1502,12 @@ export class WorldChatTargetReads {
         break;
       }
       case "list_takes": {
-        assertArgs(args, ["productionId", "sceneId", "shotId"]);
+        assertArgs(args, ["productionId", "sceneId", "shotId", "detail"]);
         const productionId = requireString(args, "productionId");
         const production = productionOf(bundle, productionId);
         if (args["sceneId"] !== undefined && args["shotId"] !== undefined) throw new TargetReadError("Give sceneId or shotId, not both.");
+        if (args["detail"] !== undefined && args["detail"] !== "brief") throw new TargetReadError("detail may only be brief.");
+        briefTakes = args["detail"] === "brief";
         /*
          * One scene's takes (issue 3380, SPEC-041 R-129). The owner's film had 805 rows. Past the
          * reviews and choices each row is a take with its whole prompt and request, a page of them
@@ -1659,6 +1676,9 @@ export class WorldChatTargetReads {
       }
     }
 
+    // A brief takes read shows less of each take, never fewer takes, and keeps the whole read's
+    // fence: what a card cites is the takes, not how much of them was shown (issue 3406).
+    if (briefTakes) rows = rows.map(briefTakeRow);
     const inventory = tool === "list_references" || tool === "list_artifacts";
     return this.page(lease, args, readTarget, revisionOrDigest, inventory ? inventoryRows(rows) : pageableRows(rows), cursorFence, inventory);
   }

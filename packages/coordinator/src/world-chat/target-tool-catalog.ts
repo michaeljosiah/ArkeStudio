@@ -83,6 +83,7 @@ export const TARGET_READ_TOOLS: readonly TargetReadToolDefinition[] = [
     ...PRODUCTION,
     sceneId: { type: "string", description: "Only this scene's takes, their reviews and its shots' selections" },
     shotId: { type: "string", description: "Only this shot's takes, reviews and selection" },
+    detail: { type: "string", enum: ["brief"], description: "brief leaves out each take's prompt and request (params), which a review, an accept or a trim never needs; it is fenced exactly as the whole read, so a card may cite it. Read without it before a retake." },
   }, ["productionId"]),
   tool("list_generation_routes", "Read enabled image, video, speech and music models, route capabilities, reference limits, locality and pricing; no account secrets.", {}),
   tool("list_bench_sessions", "List durable Bench sessions. Read a session before reusing its composer or takes.", {}),
