@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { BenchSessionSchema, newId, type WorldChatProductionTakeFileAction, type BenchRequestSnapshot } from "@arke-studio/contracts";
+import { BenchSessionSchema, newId, orderedShots, type WorldChatProductionTakeFileAction, type BenchRequestSnapshot } from "@arke-studio/contracts";
 import { ProductionTakeFiling } from "../../src/world-chat/production-take-filing.js";
 import { BenchStore, sessionDir, sessionMediaDir } from "../../src/bench/store.js";
 import { WorldStore } from "../../src/world/store.js";
@@ -92,7 +92,7 @@ describe("Production Chat Bench take filing (SPEC-051 R-7, R-13)", () => {
     closeOnCleanup(() => world.close());
     const production = world.getBundle().productions.find(p => p.meta.id === "saltlight")!;
     const scene = production.scenes.find(s => s.id === "sc_04")!;
-    const shot = (id: string) => scene.shots.find(s => s.id === id)!;
+    const shot = (id: string) => orderedShots(scene).find(s => s.id === id)!;
     const sessionId = newId("sess"), takeId = newId("tk"), wholeId = newId("tk"), firstId = newId("tk"), secondId = newId("tk");
     const subject = { kind: "board" as const, productionId: "saltlight", productionTitle: production.meta.title, sceneId: scene.id,
       sceneNumber: scene.number, sceneTitle: scene.title, letter: "A", durationSec: 5, aspect: "16:9", packing: { maxDurationSec: 30 },
