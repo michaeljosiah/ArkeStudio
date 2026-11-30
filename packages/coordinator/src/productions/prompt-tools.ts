@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
   BenchSessionMetaSchema, BenchEventEnvelopeSchema, JobSchema, foldBenchSession, editShot, orderedShots, productionShape, promptFor, assemblePrompt, sceneUnderLook,
-  PromptOverrideSnapshotSchema, ShotPromptHistorySchema, PromptInspectionSchema, referenceAudioMediaPath, referenceAudioAsset,
+  PromptOverrideSnapshotSchema, ShotPromptHistorySchema, PromptInspectionSchema, referenceAudioMediaPath, referenceAudioAsset, castSampleRiding,
   type PromptTarget, type ShotPromptHistory, type PromptInspection, type BenchSession, type BenchTake,
   type BenchRequestSnapshot, type WorldBundle, type Job,
 } from "@arke-studio/contracts";
@@ -123,6 +123,14 @@ export async function readRetainedPromptJob(root: string, path: string, jobId: s
   return found;
 }
 
+/** The plan card's reasons a speaker's sample stayed home (SPEC-044 R-24), as this panel's sentences. */
+const CAST_SAMPLE_NOT_SENT = {
+  "audio off": "Voice references are off for this request.",
+  "takes no audio": "This route takes no cast voices.",
+  "read rides": "The read chosen on the scene's cast rides in its place.",
+  "not speaking": "This character has no line in this request.",
+} as const;
+
 function fileAddress(value: unknown): value is string {
   return typeof value === "string" && value.length <= 2000 && !value.startsWith("/") && !/[\\:]/.test(value) && !value.includes(String.fromCharCode(0)) && !value.split("/").some(p => p === ".." || p === "." || p === "");
 }
@@ -161,6 +169,15 @@ export function promptInspection(input: Pick<BenchEnqueueInput, "params" | "mode
       role: ref.intent, file, hash: referenceAudioAsset(ref).provenance.outputHash, sent: true });
   }
   if (source !== "frozen-request") for (const entry of session.tokenRegistry) if (!tokens.some(t => t.token === entry.token)) {
+    // A speaker's voice tile is never a pick of its own (issue 3381): its sample rides inside the
+    // plan, listed above, or is said not to with the plan's reason.
+    if (entry.subjectRole === "audio") {
+      const riding = input.capability === "video" ? castSampleRiding(audio, entry.sheetId) : null;
+      if (riding?.rides === true) continue;
+      refs.push({ field: "Audio", subject: entry.label ?? entry.token, role: "Cast voice", sent: false,
+        reason: riding === null ? "A still carries no voice." : CAST_SAMPLE_NOT_SENT[riding.reason] });
+      continue;
+    }
     refs.push({ field: entry.kind, subject: entry.label ?? entry.token, role: entry.subjectRole ?? entry.kind, sent: false,
       reason: "Not selected for this compiled request. No more specific omission reason was recorded." });
   }

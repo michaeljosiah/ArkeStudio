@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { Sheet } from "../src/world.js";
-import { AudioUseRequestSchema, castVoiceRequests, shotCast, characterAudioRoute, planCastCharacterAudio, planCharacterAudio, type FrozenPerformanceAudio } from "../src/audio-reference.js";
+import { AudioUseRequestSchema, castSampleRiding, castVoiceRequests, shotCast, characterAudioRoute, planCastCharacterAudio, planCharacterAudio, type FrozenPerformanceAudio } from "../src/audio-reference.js";
 import { providerCreditsLabel, type ManifestModel, type ProductionBundle, type SceneRecord, type Shot } from "../src/index.js";
 
 it("voice guidance and performance sync enforce distinct source authorities", () => {
@@ -132,6 +132,22 @@ it("a Cast picture's On screen voice rides a world Bench take, and stays home wh
   }
   assert.equal(plan(model("seedance-2.0"), sample({ acknowledgementId: "ack" })).references.length, 1, "cleared for cloud reuse, it rides Seedance");
   assert.match(plan(local, sample({}, 16)).problems.join(" "), /15 second file limit/, "what rides is held to the route's limits");
+});
+/* A Bench subject's voice tile is the sample the cast plan sends (issue 3381): it rides exactly when
+   the plan carries that sample, and otherwise says why in the plan card's words. */
+it("a speaker's voice tile rides when its plan sends the sample, and says why when it does not", () => {
+  const kits = [{ sheetId: "maren-kest", designatedVoiceSample: { schemaVersion: 1, file: "voice/maren.wav", acknowledgementId: "ack",
+    provenance: { outputTechnical: { sizeBytes: 1_000_000, durationSec: 9 } } } }] as never;
+  const plan = (input: { shot?: unknown; id?: string; disabled?: boolean; reads?: FrozenPerformanceAudio[] } = {}) =>
+    planCharacterAudio({ scene: SCENE, shots: [(input.shot ?? SPEAKING) as never], sheets: SHEETS, kits, model: model(input.id ?? "seedance-2.0"),
+      imageCount: 1, ...(input.disabled ? { disabled: true } : {}), ...(input.reads ? { performanceReferences: input.reads } : {}) });
+  assert.deepEqual(castSampleRiding(plan(), "maren-kest"), { rides: true });
+  assert.deepEqual(castSampleRiding(plan(), "bray-half-hitch"), { rides: false, reason: "not speaking" });
+  assert.deepEqual(castSampleRiding(plan({ disabled: true }), "maren-kest"), { rides: false, reason: "audio off" });
+  assert.deepEqual(castSampleRiding(plan({ id: "seedance-2.5" }), "maren-kest"), { rides: false, reason: "takes no audio" });
+  assert.deepEqual(castSampleRiding(plan({ reads: [READ] }), "maren-kest"), { rides: false, reason: "read rides" });
+  assert.deepEqual(castSampleRiding(plan({ shot: SILENT }), "maren-kest"), { rides: false, reason: "not speaking" });
+  assert.deepEqual(castSampleRiding(undefined, "maren-kest"), { rides: false, reason: "not speaking" });
 });
 it("a shot's cast is the characters it mentions, then those who speak, each once", () => {
   const sheets = [{ id: "maren-kest", type: "character" }, { id: "bray-half-hitch", type: "character" }, { id: "the-vigil", type: "location" }] as unknown as Sheet[];

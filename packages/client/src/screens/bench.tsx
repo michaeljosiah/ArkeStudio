@@ -1,7 +1,7 @@
 import { BenchCharacterKit } from "../components/bench-character-kit.js";
 import { useGlobalChat } from "../components/global-chat-context.js";
 import { estimateSpeechMicroUsd, freeCreditLeft, SAMPLING_CHOICE_NAMES, samplingSummary, speechPriceCopy } from "@arke-studio/contracts";
-import { castVoiceSummary, planCastCharacterAudio, planSubjectCharacterAudio } from "@arke-studio/contracts";
+import { castSampleRiding, castVoiceSummary, planCastCharacterAudio, planSubjectCharacterAudio } from "@arke-studio/contracts";
 import { PromptTools } from "../components/prompt-tools.js";
 import { benchLineLanguage, castNameFor, DEFAULT_REFERENCE_WHO, referenceRouteModel, referenceRouteRefusal, referenceSheetId } from "@arke-studio/contracts";
 import { STAGE_FOLLOWS, STAGE_FOLLOW_LABELS, stageBriefForRouting, stageBriefWithFollow, stageRoutingCitations } from "@arke-studio/contracts";
@@ -1760,7 +1760,13 @@ function BenchWorkspace({
               {referenceTokens.map((token) => {
                 const source = tokenSources.find((s) => s.existingToken === token);
                 const entry = registryEntry(token);
-                const riding = session.composer.activeTokens.includes(token);
+                // A speaker's voice tile rides inside the cast plan, never in a lane (SPEC-036 R-44):
+                // it rides when the plan the voice chip previews sends its sample, and has no remove
+                // of its own, because that chip is the one control over voices (SPEC-044 R-29).
+                const castVoice = entry?.subjectRole === "audio";
+                const riding = castVoice
+                  ? castSampleRiding(characterAudio, entry?.sheetId).rides
+                  : session.composer.activeTokens.includes(token);
                 const tile = (
                   <div key={token} className="fy-bench__reftile" data-riding={riding ? "true" : "false"}>
                     {source?.imagePath ? (
@@ -1790,7 +1796,7 @@ function BenchWorkspace({
                       <span className="fy-bench__takestate">{source?.kind ?? "missing"}</span>
                     )}
                     {refChip(entry)}
-                    {riding && (
+                    {riding && !castVoice && (
                       <button
                         type="button"
                         className="fy-bench__tokenremove"

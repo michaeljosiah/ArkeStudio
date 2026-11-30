@@ -16,6 +16,8 @@ import { FakeProvider, pngBytes } from "../queue/fake-provider.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { closeOnCleanup } from "../tmp.js";
 import { until } from "../wait.js";
+import { acceptVoiceSample } from "../audio/voice-sample.js";
+import { SHIPPED_MANIFEST } from "@arke-studio/providers";
 
 const AT = "2026-10-03T12:00:00.000Z";
 const IMAGE: ManifestModel = { id: "test-image", provider: "fal", capability: "image", displayName: "Test Image",
@@ -212,6 +214,23 @@ describe("quoted production take generation (SPEC-051 R-4..7, R-11..12)", () => 
     await until(() => h.queue.listJobs().find(j => j.id === job.id)?.status === "failed", "changed video reference refusal", 30_000);
     assert.equal(h.fake.submitCount, 0);
     assert.match(h.queue.listJobs().find(j => j.id === job.id)!.error!, /Video references changed after generation approval/);
+  });
+  /*
+   * Arke's card for a board on Wan 3.0 (issue 3381): the speaker's sample rides inside the cast
+   * plan, never as a loose file, so the card offers it as what the clip carries rather than listing
+   * it with the references the route leaves behind.
+   */
+  it("offers a board speaker's sample on Wan 3.0 as the plan carries it", async () => {
+    const h = await setup();
+    await acceptVoiceSample(h.store, "maren-kest", true);
+    h.manifest.models.push(structuredClone(SHIPPED_MANIFEST.models.find(row => row.provider === "higgsfield" && row.id === "wan3_0")!));
+    const action = { ...videoAction(), modelId: "wan3_0", target: { kind: "board" as const, memberShotIds: ["sh_12", "sh_13", "sh_14", "sh_15"] } };
+    const id = newId("act");
+    const body = await h.quotes().prepare(action, id, AT);
+    assert.ok(body.references.some(ref => ref.role === "voice sample · @maren-kest"), JSON.stringify(body.references));
+    assert.equal(body.exclusions?.some(line => line.startsWith("voice sample")), false, JSON.stringify(body.exclusions));
+    const plan = (await h.quotes().validate(action, id)).inputs[0]!.params.audioReferences as { references: Array<{ characterName: string; label: string }> };
+    assert.deepEqual(plan.references.map(ref => [ref.characterName, ref.label]), [["Maren Kest", "@Audio1"]]);
   });
   it("omits cast audio clearance and acknowledgement on a first-frame route", async () => {
     const h = await setup();

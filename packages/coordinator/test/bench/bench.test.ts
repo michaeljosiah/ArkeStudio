@@ -5,9 +5,13 @@ import { access, appendFile, mkdir, readFile, writeFile } from "node:fs/promises
 import { join, resolve, sep } from "node:path";
 import {
   benchSourceKey,
+  estimateMicroUsd,
   MUSIC_DURATION_SEC,
   newId,
+  orderedShots,
+  pricedDuration,
   quoteSpeech,
+  type BenchSession,
   type BenchTake,
   type JobSampling,
   type ManifestModel,
@@ -19,11 +23,18 @@ import { WorldStore } from "../../src/world/store.js";
 import { fileGeneratedArtifact } from "../../src/artifacts/filing.js";
 import { BenchStore, sessionDir, sessionMediaDir } from "../../src/bench/store.js";
 import { lyricistBrief } from "../../src/bench/lyricist.js";
+import { prepareBenchSubject } from "../../src/bench/subject.js";
+import { benchReadRows } from "../../src/bench/chat-reads.js";
+import { worldFileReader } from "../../src/bench/world-file-reader.js";
+import { audioHash } from "../../src/audio/qc.js";
+import { readCharacterAudioInputs } from "../../src/audio/reference-inputs.js";
+import { compilePromptInspection } from "../../src/productions/prompt-tools.js";
 import { localTakeFreeze } from "../../src/queue/local-sampling.js";
 import {
   addBenchReference,
   discoverBenchSessions,
   openBenchSession,
+  openSubjectBenchSession,
   planBenchDispatch,
   recoverBenchSession,
   benchTakeFiles,
@@ -33,7 +44,8 @@ import {
 } from "../../src/bench/service.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { closeOnCleanup } from "../tmp.js";
-import { comfyUiRecipeById, SHIPPED_MANIFEST } from "@arke-studio/providers";
+import { acceptVoiceSample } from "../audio/voice-sample.js";
+import { comfyUiRecipeById, HiggsfieldClient, SHIPPED_MANIFEST, type CommandRunner } from "@arke-studio/providers";
 
 const CLOCK = () => "2026-08-16T12:00:00.000Z";
 
@@ -269,6 +281,139 @@ it("Wan 3.0 refuses attached audio, and files its length as the route's word", a
   const refused = planBenchDispatch((await opened.store.fold())!, store.getBundle(), SHIPPED_MANIFEST, { worldId: store.worldId, requestId: "with-tone", at: CLOCK() });
   assert.equal(refused.ok, false);
   if (!refused.ok) assert.match(refused.reason, /hears voices from the scene's cast, not attached audio/);
+});
+
+/*
+ * Render board on Wan 3.0 (issue 3381). A board where someone speaks opened with that speaker's
+ * sample as a loose Audio tile, which the route above refuses, so no such board could be made from
+ * the Bench. The tile is the voice the scene's cast plan sends: shown, never sent on its own, and
+ * the sample goes as the plan the production path builds, checked, priced, cleared and recorded.
+ */
+describe("a board's speakers ride as the scene's cast plan (issue 3381)", () => {
+  const WAN = SHIPPED_MANIFEST.models.find((row) => row.provider === "higgsfield" && row.id === "wan3_0")!;
+
+  /** The fixture world with Maren's designated sample accepted, with or without the cloud right. */
+  async function voicedWorld(cloud: boolean) {
+    const { dir, store } = await open();
+    return { dir, store, ...(await acceptVoiceSample(store, "maren-kest", cloud)) };
+  }
+
+  /** The world with the production's video route set to `model`, and its first current board on that route, in a Bench session. */
+  async function boardOn(dir: string, store: WorldStore, model: ManifestModel) {
+    const world = structuredClone(store.getBundle());
+    const production = world.productions.find((candidate) => candidate.meta.id === "saltlight")!;
+    production.meta.models = { ...production.meta.models, video: model.id };
+    const shots = orderedShots(production.scenes.find((candidate) => candidate.id === "sc_04")!);
+    for (let count = 1; count <= shots.length; count += 1) {
+      const prepared = await prepareBenchSubject(world, { productionId: "saltlight", sceneId: "sc_04",
+        subject: { kind: "board", memberShotIds: shots.slice(0, count).map((shot) => shot.id) }, settings: null, manifest: SHIPPED_MANIFEST,
+        sources: { read: worldFileReader(dir).read, durationSec: async () => 1 } });
+      if (!prepared.ok) continue;
+      const opened = await openSubjectBenchSession(dir, newId("sess") as SessionId, CLOCK(), prepared.prefill);
+      return { world, prefill: prepared.prefill, opened, session: (await opened.store.fold())! };
+    }
+    assert.fail("the scene's first board is current");
+  }
+
+  it("goes to Wan 3.0 with the sample as the plan: inspected, priced, cleared, sent and recorded; a loose file stays refused", async () => {
+    const { dir, store, sample, artifactId } = await voicedWorld(true);
+    const { world, prefill, opened, session } = await boardOn(dir, store, WAN);
+    const tile = prefill.references.find((reference) => reference.subjectRole === "audio");
+    assert.equal(tile?.label, "voice sample · @maren-kest");
+    assert.equal(prefill.composer.activeTokens.includes(tile!.token), false, "the tile is shown, never sent on its own");
+    assert.ok(prefill.composer.activeTokens.length > 0, "the board's pictures ride");
+
+    const options = { worldId: store.worldId, requestId: "board-a", at: CLOCK() };
+    const plan = planBenchDispatch(session, world, SHIPPED_MANIFEST, options);
+    assert.ok(plan.ok, plan.ok ? undefined : plan.reason);
+    if (!plan.ok) return;
+    const request = plan.reserved[0]!.request, input = plan.inputs[0]!;
+    // The take records the voice once, as the plan, with the reviewed sample's own bytes.
+    assert.deepEqual(request.audioReferences?.references.map((ref) => [ref.characterName, ref.label, "sample" in ref ? ref.sample.provenance.outputHash : null]),
+      [["Maren Kest", "@Audio1", sample.provenance.outputHash]]);
+    assert.equal(request.references.some((reference) => reference.kind === "audio"), false);
+    assert.deepEqual(input.params.audioReferences, request.audioReferences);
+    assert.equal(input.params.referenceMedia, undefined, "no loose copy beside it");
+    assert.match(String(input.params.prompt), /Maren Kest uses @Audio1 as voice guidance\./);
+    // Priced as the route prices it: by the second, whatever rides with the pictures.
+    const seconds = pricedDuration(WAN, prefill.subject.kind === "board" ? prefill.subject.durationSec : 0, { taskMode: "generate", withReferences: true });
+    assert.equal(input.estimatedMicroUsd, estimateMicroUsd(WAN, { durationSec: seconds }));
+    // Arke reads the reserved take with the voice it carries.
+    await opened.store.append({ type: "takes-reserved", takes: plan.reserved }, { at: CLOCK(), requestId: options.requestId });
+    const read = benchReadRows(dir, session.id).find((row) => (row.value as { kind: string }).kind === "bench-take")?.value as
+      { request: { audioReferences?: { references: Array<{ characterName: string }> } } } | undefined;
+    assert.deepEqual(read?.request.audioReferences?.references.map((ref) => ref.characterName), ["Maren Kest"]);
+
+    // Inspect request shows the voice as sent, and never the tile as a pick left behind.
+    const inspected = compilePromptInspection(session, world, SHIPPED_MANIFEST, options, "generator-draft", session.id);
+    assert.deepEqual(inspected.references.filter((ref) => ref.field === "Audio").map((ref) => [ref.subject, ref.sent]), [["Maren Kest", true]]);
+    assert.equal(inspected.references.some((ref) => ref.subject === tile!.label), false);
+
+    // Enqueue's clearance reads the frozen sample under its cloud right, and Higgsfield is handed exactly those bytes.
+    const audio = await readCharacterAudioInputs(store, input, true);
+    const calls: string[][] = [];
+    let voice: Buffer | undefined;
+    const run: CommandRunner = async (args) => {
+      calls.push([...args]);
+      if (args[1] === "cost") return { code: 0, stdout: JSON.stringify({ credits: Number(input.params.duration) * 1.5 }), stderr: "" };
+      const at = args.indexOf("--audio-references");
+      if (at >= 0) voice = await readFile(args[at + 1]!);
+      return { code: 0, stdout: JSON.stringify(["job-board-a"]), stderr: "" };
+    };
+    const pictures = (input.params.references as string[]).map((path) => ({ name: path, contentType: "image/png" as const, data: Buffer.from(path) }));
+    await new HiggsfieldClient(run, async () => { throw new Error("no HTTP call expected"); }).submit("",
+      { model: input.model, capability: "video", params: input.params, imageReferences: pictures, audioReferences: audio });
+    const create = calls.find((args) => args[1] === "create")!;
+    assert.equal(create.filter((arg) => arg === "--audio-references").length, 1);
+    assert.equal(audioHash(voice!), sample.provenance.outputHash);
+
+    // A file attached by hand is still refused (PR 3362), even the same recording the sample came from.
+    const loose = await addBenchReference((await refolded(opened))!, world, WAN,
+      { source: { source: "artifact", artifactId }, requestId: "attach-loose", at: CLOCK() });
+    assert.notEqual(loose.outcome, "refused", JSON.stringify(loose));
+    const refused = planBenchDispatch((await opened.store.fold())!, world, SHIPPED_MANIFEST, { ...options, requestId: "with-loose" });
+    assert.equal(refused.ok, false);
+    if (!refused.ok) assert.match(refused.reason, /hears voices from the scene's cast, not attached audio/);
+  });
+
+  it("never sends a sample kept for local use to Wan 3.0, and sends no voice at all with voice refs off", async () => {
+    const { dir, store } = await voicedWorld(false);
+    const { world, session } = await boardOn(dir, store, WAN);
+    const options = { worldId: store.worldId, requestId: "local-only", at: CLOCK() };
+    const refused = planBenchDispatch(session, world, SHIPPED_MANIFEST, options);
+    assert.equal(refused.ok, false);
+    if (!refused.ok) assert.match(refused.reason, /Maren Kest: the sample is local-only; authorize cloud reference reuse before dispatch\./);
+    const off = { ...session, composer: { ...session.composer, params: { ...session.composer.params, audioReferencesDisabled: true } } } as BenchSession;
+    const plan = planBenchDispatch(off, world, SHIPPED_MANIFEST, options);
+    assert.ok(plan.ok, plan.ok ? undefined : plan.reason);
+    if (!plan.ok) return;
+    assert.deepEqual(plan.inputs[0]!.params.audioReferences, { version: 1, disabled: true, route: "wan3_0", references: [], problems: [] });
+    assert.equal(plan.inputs[0]!.params.referenceMedia, undefined);
+    assert.equal(plan.reserved[0]!.request.references.some((reference) => reference.kind === "audio"), false, "and no loose copy slips past the switch");
+    const inspected = compilePromptInspection(off, world, SHIPPED_MANIFEST, options, "generator-draft", off.id);
+    assert.deepEqual(inspected.references.filter((ref) => ref.field === "Audio").map((ref) => [ref.subject, ref.sent, ref.reason]),
+      [["voice sample · @maren-kest", false, "Voice references are off for this request."]]);
+  });
+
+  // The other cast-voice families keep the plan they always built (#856), now without the second,
+  // loose copy of the same sample that rode beside it as standalone audio.
+  for (const [id, cited] of [["seedance-2.0", "@Audio1"], ["comfyui-h3-reference-video", "<Audio 1>"]] as const) {
+    it(`sends the sample once, as the plan, on ${id}`, async () => {
+      const { dir, store, sample } = await voicedWorld(true);
+      const model = SHIPPED_MANIFEST.models.find((row) => row.id === id)!;
+      const { world, prefill, session } = await boardOn(dir, store, model);
+      const tile = prefill.references.find((reference) => reference.subjectRole === "audio")!;
+      assert.equal(prefill.composer.activeTokens.includes(tile.token), false);
+      const plan = planBenchDispatch(session, world, SHIPPED_MANIFEST, { worldId: store.worldId, requestId: `once-${id}`, at: CLOCK() });
+      assert.ok(plan.ok, plan.ok ? undefined : plan.reason);
+      if (!plan.ok) return;
+      const params = plan.inputs[0]!.params;
+      assert.deepEqual((params.audioReferences as { references: Array<{ sample?: { provenance: { outputHash: string } } }> }).references
+        .map((ref) => ref.sample?.provenance.outputHash), [sample.provenance.outputHash]);
+      assert.equal(params.referenceMedia, undefined, "no standalone copy of the same voice");
+      assert.ok(String(params.prompt).includes(`Maren Kest uses ${cited} as voice guidance.`));
+    });
+  }
 });
 
 /** A world holding two pictures and a Krea 2 bench over both, built the way the H3 test builds its own. */

@@ -459,6 +459,37 @@ describe("voice references (design 142: an option chip, not a disclosure)", () =
     const composed = bench.sent.findLast((message) => message.kind === "bench-compose") as unknown as { params: { audioReferencesDisabled?: boolean } } | undefined;
     assert.equal((composed ?? sent)?.params.audioReferencesDisabled, false, "the press switches it back on");
   });
+
+  /*
+   * A board speaker's voice tile is the sample the cast plan sends (issue 3381): it rides in no lane,
+   * so it reads as riding exactly when the plan the chip previews carries it, and the chip, not a
+   * remove on the tile, is what turns it off.
+   */
+  for (const off of [false, true]) it(`names a board speaker's sample as ${off ? "not riding with voice refs off" : "riding as the cast's voice"}`, async () => {
+    const session = boardSession();
+    session.composer = { ...session.composer, provider: "fal", model: "seedance-2.0",
+      params: { kind: "video", aspect: "16:9", durationSec: 10, sound: true, ...(off ? { audioReferencesDisabled: true } : {}) } } as BenchSession["composer"];
+    const bench = await openBench(session, SESSION_ID, state => {
+      const seedance = state.app.manifest!.models.find(m => m.id === "seedance-2.0")!;
+      seedance.accepts = { ...seedance.accepts, referenceAudio: 3 };
+      seedance.limits = { ...seedance.limits, durations: { "10": "10" } };
+      const kit = state.world!.referenceKits.find(k => k.sheetId === "maren-kest");
+      assert.ok(kit);
+      kit.designatedVoiceSample = { schemaVersion: 1, file: "voice/maren.wav", acknowledgementId: "ack",
+        provenance: { outputTechnical: { sizeBytes: 1_000_000, durationSec: 9 } } } as never;
+      const scene = state.world!.productions.find(p => p.meta.id === "saltlight")!.scenes.find(s => s.id === "sc_04")!;
+      const shot = orderedShots(scene).find(s => s.id === "sh_12")!;
+      shot.covers = undefined;
+      shot.audio = { kind: "dialogue", speaker: "maren-kest", line: "Hello" };
+    });
+    assert.equal(q(bench, '[data-testid="bench-voice-refs"]').textContent, off ? "voice refs · off" : "voice refs · on");
+    const tile = all(bench, ".fy-bench__ref").find(ref => ref.querySelector(".fy-bench__wave") !== null);
+    assert.ok(tile);
+    assert.equal(tile.getAttribute("data-riding"), off ? "false" : "true");
+    assert.equal(tile.querySelector(".fy-bench__refname")?.textContent, `voice sample · @maren-kest · v4 · Maren Kest · 9.0s${off ? " · not riding" : ""}`);
+    assert.equal(bench.container.querySelector('[aria-label="Remove Audio 1"]'), null, "the chip is the one switch over voices");
+    assert.equal(bench.container.querySelector('[data-testid="bench-voice-problem"]'), null);
+  });
 });
 
 describe("the generation session's chrome and frame (design 142a)", () => {

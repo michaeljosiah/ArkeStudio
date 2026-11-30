@@ -393,7 +393,7 @@ describe("production subject preparation (SPEC-036 R-23, R-25)", () => {
     assert.equal(
       prepared.prefill.composer.activeTokens.includes(voice!.token),
       false,
-      "the tile remains in the registry but fal's image-only transport does not claim it rides",
+      "the tile remains in the registry, and rides only inside the cast plan (issue 3381)",
     );
 
     const authored = "AUTHORED BOARD PROMPT — hold on Maren, then cross the lamps.";
@@ -857,6 +857,47 @@ describe("production subject preparation (SPEC-036 R-23, R-25)", () => {
       activeTokens: ["Image 3"],
       keyframeTokens: ["Image 4"],
     });
+  });
+
+  /*
+   * A speaker's voice tile is the sample the cast plan sends (issue 3381), so no route takes it as a
+   * loose reference, even one with room for audio: Wan 3.0 refused it, and Seedance and H3 heard it
+   * twice. A session that let it ride before loses it from the lane on the next reroute, while a
+   * file the person attached keeps its place.
+   */
+  it("routes a speaker's voice tile into neither lane, on any route", () => {
+    const subject = {
+      kind: "board" as const, productionId: "saltlight", productionTitle: "Saltlight", sceneId: "sc_04", sceneNumber: 4,
+      sceneTitle: "The verse rises", letter: "A", durationSec: 10, aspect: "16:9", packing: { maxDurationSec: 20 },
+      members: [
+        { shotId: "sh_12", number: 12, title: "Maren at the rail", durationSec: 4 },
+        { shotId: "sh_13", number: 13, title: "The lamps answer", durationSec: 6 },
+      ],
+    };
+    const maren = {
+      token: "Image 1", kind: "image" as const, sheetId: "maren-kest", sheetVersion: 4, subjectRole: "reference" as const,
+      source: { source: "world-file" as const, path: "references/maren-kest/model-sheet-v4.png", hash: "sha256:deadbeefdeadbeef" as const },
+    };
+    const voice = {
+      token: "Audio 1", kind: "audio" as const, sheetId: "maren-kest", sheetVersion: 4, durationSec: 9, subjectRole: "audio" as const,
+      source: { source: "world-file" as const, path: "references/maren-kest/voice/sample.wav", hash: "sha256:feedfacefeedface" as const },
+    };
+    const hears = { ...VIDEO_MODEL, accepts: { ...VIDEO_MODEL.accepts, referenceAudio: 2 } } satisfies ManifestModel;
+    for (const model of [hears, { ...hears, provider: "higgsfield" as const, id: "wan3_0" }, { ...hears, id: "seedance-2.0" }]) {
+      assert.deepEqual(subjectReferenceRouting([maren, voice], subject, model), { activeTokens: ["Image 1"], keyframeTokens: [] }, model.id);
+    }
+    const loose = {
+      token: "Audio 2", kind: "audio" as const, durationSec: 4,
+      source: { source: "artifact" as const, artifactId: newId("ar"), hash: "sha256:0123456789abcdef" as const },
+    };
+    const session = {
+      schemaVersion: 1, id: newId("sess"), subject, title: "Board A",
+      composer: { mode: "video", provider: hears.provider, model: hears.id, params: { kind: "video", durationSec: 10, aspect: "16:9", sound: true },
+        brief: "One pass.", activeTokens: ["Image 1", "Audio 1", "Audio 2"], keyframeTokens: [] },
+      tokenRegistry: [maren, voice, loose], subjectTokens: ["Image 1", "Audio 1"], nextToken: { image: 2, audio: 3, video: 1 },
+      nextTake: 1, takes: [], createdAt: CLOCK(), updatedAt: CLOCK(),
+    } as BenchSession;
+    assert.deepEqual(subjectSessionReferenceRouting(session, hears), { activeTokens: ["Image 1", "Audio 2"], keyframeTokens: [] });
   });
 });
 
