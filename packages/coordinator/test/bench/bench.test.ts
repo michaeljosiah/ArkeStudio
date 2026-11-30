@@ -356,14 +356,17 @@ describe("a board's speakers ride as the scene's cast plan (issue 3381)", () => 
     const run: CommandRunner = async (args) => {
       calls.push([...args]);
       if (args[1] === "cost") return { code: 0, stdout: JSON.stringify({ credits: Number(input.params.duration) * 1.5 }), stderr: "" };
-      const at = args.indexOf("--audio-references");
-      if (at >= 0) voice = await readFile(args[at + 1]!);
+      // Each file goes up on its own before the create, which carries the media ids (issue 3388).
+      if (args[0] === "upload") {
+        if (/voice-\d+\.(wav|mp3)$/.test(args[2]!)) voice = await readFile(args[2]!);
+        return { code: 0, stdout: JSON.stringify({ id: `up-${calls.length}` }), stderr: "" };
+      }
       return { code: 0, stdout: JSON.stringify(["job-board-a"]), stderr: "" };
     };
     const pictures = (input.params.references as string[]).map((path) => ({ name: path, contentType: "image/png" as const, data: Buffer.from(path) }));
     await new HiggsfieldClient(run, async () => { throw new Error("no HTTP call expected"); }).submit("",
       { model: input.model, capability: "video", params: input.params, imageReferences: pictures, audioReferences: audio });
-    const create = calls.find((args) => args[1] === "create")!;
+    const create = calls.find((args) => args[0] === "generate" && args[1] === "create")!;
     assert.equal(create.filter((arg) => arg === "--audio-references").length, 1);
     assert.equal(audioHash(voice!), sample.provenance.outputHash);
 
