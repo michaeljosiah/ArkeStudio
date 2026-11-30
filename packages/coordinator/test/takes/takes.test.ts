@@ -18,7 +18,7 @@ import { readChanges } from "../../src/world/change-writer.js";
 import { applySceneCommand } from "../../src/productions/scene-commands.js";
 import { recordTakesFromJob } from "../../src/takes/arrival.js";
 import { exportWorld, runExport, type FfmpegRunner } from "../../src/takes/export.js";
-import { acceptTake, applyTakeAcceptance, rejectTake, setTrim } from "../../src/takes/review.js";
+import { acceptTake, applyTakeAcceptance, passSegments, rejectTake, setTrim } from "../../src/takes/review.js";
 import { WorldStore } from "../../src/world/store.js";
 import { readWorldMeta } from "../../src/world/scan.js";
 import { makeTempWorld } from "../world/helpers.js";
@@ -261,6 +261,18 @@ describe("immutability and review (R-1, R-2, R-6..R-11, D1, D5, D6, §3.2)", () 
       /no accepted take/,
     );
     assert.equal(store.getBundle().productions.find((p) => p.meta.id === "saltlight")!.selections["sh_13"], undefined);
+    await store.close();
+  });
+
+  it("a board is accepted whole only while its shots stay together and in order (codex on PR 3407)", async () => {
+    // Each member's start frame is restored by the pass's order; a board whose shots changed
+    // places would leave one seeded and overwrite another's.
+    const { dir, store } = await open();
+    const [pass] = await recordTakesFromJob(store, passJob(await landPass(dir)), null);
+    const production = structuredClone(store.getBundle().productions.find((p) => p.meta.id === "saltlight")!);
+    assert.deepEqual(passSegments(production, pass!.id).map((member) => member.shotId), ["sh_12", "sh_13", "sh_14"]);
+    production.takes.find((take) => take.id === pass!.id)!.coversShots = ["sh_13", "sh_12", "sh_14"];
+    assert.throws(() => passSegments(production, pass!.id), /no longer together and in order/);
     await store.close();
   });
 

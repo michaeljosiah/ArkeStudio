@@ -218,8 +218,8 @@ const SHOT_TAKES_KINDS: ReadonlySet<ModelActionKind> = new Set<ModelActionKind>(
  * film the whole read cannot finish.
  */
 const SHOT_SCENE_TAKES_READS: Partial<Record<ModelActionKind, string>> = {
-  "production-take-review": "Read list_takes with sceneId set to the scene that holds the review's shot and follow every page: its final complete receipt stands for the takes read of that scene alone, so the production's whole take list is not needed. A rejection, or a still's acceptance, may read list_takes with that shotId instead; accepting a clip needs the scene's. A review for a shot the take was not made for needs the whole list_takes, as does accepting a clip for a shot whose id two scenes share.",
-  "production-take-trim": "Read list_takes with this action's shotId, or with sceneId set to the scene that holds the shot, and follow every page: its final complete receipt stands for the takes read, so the production's whole take list is not needed.",
+  "production-take-review": "Read list_takes with sceneId set to the scene that holds the review's shot, with detail brief, and follow every page: its final complete receipt stands for the takes read of that scene alone, so the production's whole take list is not needed. A rejection, or a still's acceptance, may read list_takes with that shotId instead; accepting a clip needs the scene's. A review for a shot the take was not made for needs the whole list_takes, as does accepting a clip for a shot whose id two scenes share. To accept a whole board, accept its backing pass (the clip take covering all the board's shots, which each have a segment of it) for any one of its shots: one card selects every shot's own segment.",
+  "production-take-trim": "Read list_takes with this action's shotId, or with sceneId set to the scene that holds the shot, with detail brief, and follow every page: its final complete receipt stands for the takes read, so the production's whole take list is not needed.",
 };
 
 function readInstructions(kind: ModelActionKind): string | undefined {
