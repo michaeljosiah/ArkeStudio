@@ -3214,6 +3214,61 @@ describe("World Chat authority adapters", () => {
     assert.match(await prepare([poster]), /Metadata-only/);
   });
 
+  it("accepts a board's pass across its shots in one card, each shot taking its own segment (issue 3405)", async () => {
+    // A board made from a generation card lands as a pass and a segment per shot, none accepted,
+    // and a pass cannot be accepted for one shot: chapter 2's 75 shots took a card each.
+    const context = { kind: "scene" as const, productionId: PRODUCTION, sceneId: "sc_04" };
+    const w = await setup(context);
+    const landing = `productions/${PRODUCTION}/incoming/sc_04-board`;
+    await mkdir(join(w.store.dir, landing), { recursive: true });
+    await writeFile(join(w.store.dir, landing, "output-1.mp4"), Buffer.from("fake-mp4-bytes-fake-mp4-bytes"));
+    const job: Job = {
+      id: "jb_01J8E0000000000000000000B1", idempotencyKey: "01J8E1000000000000000000B1", worldId: w.store.worldId, productionId: PRODUCTION,
+      target: { kind: "scene-pass", id: "sc_04", coversShots: ["sh_12", "sh_13", "sh_14"] }, capability: "video", provider: "fal", model: "seedance-2.0",
+      params: { prompt: "the board prompt", shotPlan: [{ shotId: "sh_12", number: 12, startSec: 0, endSec: 6 }, { shotId: "sh_13", number: 13, startSec: 6, endSec: 12 },
+        { shotId: "sh_14", number: 14, startSec: 12, endSec: 19.5 }], provenance: { canonRevision: 42, sheets: {} } },
+      estimatedMicroUsd: 400000, status: "succeeded", providerJobId: "fal_b1", attempt: 1, landing: { dir: landing },
+      landedFiles: [`${landing}/output-1.mp4`], error: null, createdAt: AT, updatedAt: AT,
+    };
+    const [pass, ...segments] = await recordTakesFromJob(w.store, job, null);
+    const before = w.store.getBundle().productions.find((production) => production.meta.id === PRODUCTION)!.selections;
+    const read = currentReceipt(w.store, "takes", PRODUCTION);
+    const one = turn(w.conversationId, context, { receipts: [read], actions: [{ kind: "production-take-review", productionId: PRODUCTION,
+      takeId: pass!.id, review: { decision: "accept", shotId: "sh_12" }, checkReceiptIds: [read.id] }] });
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, one);
+    await appendTurn(w.log, one, prepared);
+    await bindAll(w.lifecycle, prepared);
+    const card = (await loaded(w.log)).actions.at(-1)!;
+    assert.match(card.shown.consequence, /each of its 3 shots' own segments/);
+    assert.equal(card.shown.body.family === "take-review" ? card.shown.body.shot : undefined, "shots 12–14");
+    assert.equal((await decide(w.lifecycle, w.log, card)).status, "completed");
+    const after = w.store.getBundle().productions.find((production) => production.meta.id === PRODUCTION)!;
+    assert.deepEqual(["sh_12", "sh_13", "sh_14"].map((shotId) => after.selections[shotId]?.acceptedTakeId), segments.map((segment) => segment.id));
+    assert.deepEqual(after.reviews.slice(-4).map((review) => [review.takeId, review.shotId ?? null]),
+      [[pass!.id, null], ...segments.map((segment, index) => [segment.id, ["sh_12", "sh_13", "sh_14"][index]])], "the pass's own decision, then each member's");
+    // Inside the board a member's start frame stays what it was; only the last seeds the next shot.
+    assert.equal(after.selections["sh_12"]?.startFrameTakeId, before["sh_12"]?.startFrameTakeId);
+    assert.equal(after.selections["sh_13"]?.startFrameTakeId ?? null, before["sh_13"]?.startFrameTakeId ?? null);
+    assert.equal(after.selections["sh_14"]?.startFrameTakeId ?? null, before["sh_14"]?.startFrameTakeId ?? null);
+    assert.equal(after.selections["sh_15"]?.startFrameTakeId, pass!.id);
+  });
+
+  it("refuses to put up a board accept whose pass is missing a shot's segment (issue 3405)", async () => {
+    const context = { kind: "scene" as const, productionId: PRODUCTION, sceneId: "sc_04" };
+    const w = await setup(context);
+    const production = w.store.getBundle().productions.find((candidate) => candidate.meta.id === PRODUCTION)!;
+    const pass = { ...production.takes.find((take) => take.kind === "clip")!, id: newId("tk"), coversShots: ["sh_12", "sh_13"] } as Take;
+    delete (pass as { segment?: unknown }).segment;
+    await w.store.commit({ kind: "board-pass-test", source: "test", files: [
+      { path: `productions/${PRODUCTION}/takes/${pass.id}/take.json`, action: "create", baseHash: null, content: JSON.stringify(pass) }] });
+    const read = currentReceipt(w.store, "takes", PRODUCTION);
+    const one = turn(w.conversationId, context, { receipts: [read], actions: [{ kind: "production-take-review", productionId: PRODUCTION,
+      takeId: pass.id, review: { decision: "accept", shotId: "sh_12" }, checkReceiptIds: [read.id] }] });
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, one);
+    await appendTurn(w.log, one, prepared);
+    await assert.rejects(bindAll(w.lifecycle, prepared), /no segment for shot sh_12/);
+  });
+
   it("shows rich take evidence, records cited rejection, and trims only the selected take", async () => {
     const context = { kind: "scene" as const, productionId: PRODUCTION, sceneId: "sc_04" };
     const w = await setup(context);

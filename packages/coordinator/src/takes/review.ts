@@ -163,6 +163,93 @@ export async function acceptTake(
   }, undefined, { finalWrite: "commit" });
 }
 
+/** Whether a take is a board's backing pass: one clip of several shots, cut into a segment per shot. */
+export function isBackingPass(take: ProductionBundle["takes"][number]): boolean {
+  return take.kind === "clip" && take.segment === undefined && take.coversShots.length > 1;
+}
+
+/**
+ * A backing pass's segments, one per shot it covers and in its order, or why the board cannot be
+ * accepted whole: a shot with no segment of it, or with more than one, has no single answer.
+ */
+export function passSegments(production: ProductionBundle, passTakeId: string): Array<{ shotId: string; takeId: string }> {
+  const pass = production.takes.find((candidate) => candidate.id === passTakeId);
+  if (!pass) throw new Error(`take ${passTakeId} is not in this production`);
+  if (!isBackingPass(pass)) throw new Error(`take ${passTakeId} is not a board's backing pass`);
+  return pass.coversShots.map((shotId) => {
+    const segments = production.takes.filter((candidate) => candidate.segment?.passTakeId === pass.id &&
+      candidate.coversShots.length === 1 && candidate.coversShots[0] === shotId);
+    if (segments.length !== 1) {
+      throw new Error(`the board take has ${segments.length === 0 ? "no segment" : `${segments.length} segments`} for shot ${shotId}`);
+    }
+    return { shotId, takeId: segments[0]!.id };
+  });
+}
+
+/**
+ * Accept a board's backing pass: each of its segments for that segment's own shot, in one commit
+ * (issue 3405). A board made from a generation card lands as a pass and a segment per shot, none
+ * accepted, and a pass can never be accepted for one shot, so a board took a card a shot. As the
+ * Bench's board accept does (`bench/filing.ts`), the pass's own decision is recorded beside its
+ * members', and only the last member may seed a start frame outside the board.
+ */
+export async function acceptPass(
+  store: WorldStore,
+  production: ProductionBundle,
+  input: { takeId: string; by: string },
+  options: { source?: string; requestId?: string; precondition?: WorldStatePrecondition } = {},
+): Promise<ReviewDecision[]> {
+  const reviewsPath = `productions/${production.meta.id}/reviews.jsonl`;
+  const selectionsPath = `productions/${production.meta.id}/selections.json`;
+  return store.gateOp(async () => {
+    const stale = options.precondition?.();
+    if (stale) throw new WorldStateStaleError(stale);
+    const current = store
+      .getBundle()
+      .productions.find((candidate) => candidate.meta.id === production.meta.id);
+    if (current === undefined) throw new Error(`production ${production.meta.id} is no longer available`);
+    const members = passSegments(current, input.takeId);
+    const reviews = await readOr(store, reviewsPath, "");
+    const selectionFile = await readOr(store, selectionsPath, "{}");
+    const before = JSON.parse(selectionFile.raw) as Selections;
+    const at = store.now();
+    const decisions: ReviewDecision[] = [
+      { ts: at, takeId: input.takeId as ReviewDecision["takeId"], decision: "accept", by: input.by },
+    ];
+    let selections = before;
+    for (const [index, member] of members.entries()) {
+      const applied = applyTakeAcceptance(current, store.getBundle().artifacts, selections, { ...member, by: input.by, at });
+      decisions.push(applied.decision);
+      selections = applied.selections;
+      const next = members[index + 1];
+      if (next !== undefined) {
+        // Every member is selected in this commit; a member's start frame stays what it was.
+        selections[next.shotId] = { trimInSec: 0, ...selections[next.shotId], startFrameTakeId: before[next.shotId]?.startFrameTakeId ?? null };
+      }
+    }
+    await store.commitUnserialised({
+      kind: "take-review",
+      source: options.source ?? `review:${input.by}`,
+      files: [
+        {
+          path: reviewsPath,
+          action: reviews.existed ? "replace" : "create",
+          content: reviews.raw + decisions.map((decision) => JSON.stringify(decision)).join("\n") + "\n",
+          baseHash: reviews.existed ? sha256(reviews.raw) : null,
+        },
+        {
+          path: selectionsPath,
+          action: selectionFile.existed ? "replace" : "create",
+          content: JSON.stringify(selections, null, 2) + "\n",
+          baseHash: selectionFile.existed ? sha256(selectionFile.raw) : null,
+        },
+      ],
+      ...(options.requestId !== undefined ? { requestId: options.requestId } : {}),
+    });
+    return decisions;
+  }, undefined, { finalWrite: "commit" });
+}
+
 /**
  * Set where a shot starts inside its selected media (R-8, #253) — the one authored edit the cut
  * offers, and the only writer of `trimInSec` there is.
