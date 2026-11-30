@@ -85,10 +85,14 @@ export function benchReadRows(worldDir: string, sessionId?: string): ProductionR
   }
   return rows.sort((a, b) => a.key.localeCompare(b.key));
 }
-/** Only public model capabilities and prices: never credentials or the account's speech plan. */
+/**
+ * Only public model capabilities and prices: never credentials or the account's speech plan. A
+ * sound-effect route is listed beside the Bench's own (issue 3409): a film's sound is quoted from
+ * this read, its price and the prompt length it takes among them, though the Bench never makes one.
+ */
 export function generationRouteReadRows(manifest: ModelManifest | null, disabled: readonly string[], eligible: (model: ManifestModel) => boolean = () => true): ProductionReadRow[] {
   return (manifest?.models ?? []).filter(model => !disabled.includes(model.id) && !model.upscale && eligible(model))
-    .filter(model => ["image", "video", "voice-tts", "music"].includes(model.capability))
+    .filter(model => ["image", "video", "voice-tts", "music", "sound-effect"].includes(model.capability))
     .sort((a, b) => `${a.provider}:${a.id}`.localeCompare(`${b.provider}:${b.id}`))
     .map(model => ({ key: `${model.provider}:${model.id}`, value: { id: model.id, provider: model.provider,
       name: model.displayName, capability: model.capability, locality: PROVIDERS[model.provider]?.local ? "local" : "cloud",

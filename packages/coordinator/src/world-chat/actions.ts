@@ -646,6 +646,9 @@ function actionRequirements(action: ModelWorldChatAction): readonly ArkeReadRequ
   if (action.kind === "production-metadata" && action.changes.frameRate !== undefined) {
     return [...WORLD_ACTION_REQUIREMENTS[action.kind], "timeline"];
   }
+  // A film's sound is made from its words alone, by the route that prices it (issue 3409): it reads
+  // that route, and none of the scenes, sheets and voices a line is spoken from.
+  if (action.kind === "production-audio-generation" && action.request.operation === "sound") return ["generation-routes"];
   return WORLD_ACTION_REQUIREMENTS[action.kind];
 }
 
@@ -1020,7 +1023,7 @@ function productionActionTargets(
       ...(action.command.kind === "add-track" || (action.command.kind === "set-cover" && action.command.artifactId !== null) ? [{ requirement: "artifacts" as const, target: worldId }] : [])];
     case "production-performance-command": return [{ requirement: "performances", target: action.productionId },
       { requirement: "scenes", target: action.productionId }, ...(action.command.operation === "place-selected" ? [{ requirement: "timeline" as const, target: action.productionId }] : [])];
-    case "production-audio-generation": return [{ requirement: "scenes", target: action.productionId },
+    case "production-audio-generation": return action.request.operation === "sound" ? [{ requirement: "generation-routes", target: worldId }] : [{ requirement: "scenes", target: action.productionId },
       { requirement: "sheets", target: worldId }, { requirement: "voices", target: worldId },
       ...(action.request.operation === "prepare-voice-sample" ? [{ requirement: "voice-samples" as const, target: worldId }] : []),
       ...(action.request.operation === "table-read" ? [{ requirement: "performances" as const, target: action.productionId }] : [])];
@@ -1884,7 +1887,8 @@ export function prepareWorldChatActions(
       const parentIndex = groups.findIndex(parent => parent.members.some(member => member.ref === ref));
       if (parentIndex < 0 || parentIndex >= index || !group.dependencies.includes(parentIndex)) throw new Error("A cue source must name an earlier generation action in after.");
       const parent = groups[parentIndex]!.action;
-      if ((parent.kind !== "bench-generation" || parent.composer.mode !== "music") && (parent.kind !== "production-audio-generation" || parent.request.operation !== "voice-line")) throw new Error("A cue dependency must generate music or a shot voice line.");
+      // A made sound is placed from the shelf by its artifact id (issue 3409), which only its completed card names.
+      if ((parent.kind !== "bench-generation" || parent.composer.mode !== "music") && (parent.kind !== "production-audio-generation" || parent.request.operation !== "voice-line")) throw new Error("A cue dependency must generate music or a shot voice line. Place a made sound by its artifact id once its card has completed.");
       if (actionProduction(parent, contextProductionId) !== payload.action.productionId) throw new Error("The cue generation belongs to another production.");
       const role = parent.kind === "bench-generation" ? parent.cueRole ?? "music" : "dialogue";
       if (payload.action.role !== role) throw new Error("Keep the generated cue's audio role.");

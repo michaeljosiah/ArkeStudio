@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  directionSchemaVersion, needsExpressiveDirection, PRODUCTION_AUDIO_CHAT_SCHEMA_VERSION, estimateMicroUsd, legacyVoiceModel, normalizeSpeechText, orderedShots, voiceSourceFor,
+  directionSchemaVersion, needsExpressiveDirection, PRODUCTION_AUDIO_CHAT_SCHEMA_VERSION, estimateMicroUsd, formatMicroUsd, legacyVoiceModel, normalizeSpeechText, orderedShots, productionShape, voiceSourceFor,
   PerformanceGenerationQuoteSchema, VoiceSampleReviewSchema,
-  type AppSettings, type ArkeGenerationBody, type ManifestModel, type ModelManifest, type ProviderStatus,
+  type AppSettings, type ArkeGenerationBody, type Job, type ManifestModel, type ModelManifest, type ModelWorldChatAction, type ProviderStatus,
 } from "@arke-studio/contracts";
 import { characterSpeakingRequest, prepareCharacterSample, resumeCharacterSample } from "../audio/character-sample.js";
 import { compilePerformanceGeneration, performanceGenerationJob, retainPerformanceGenerationQuote } from "../audio/performance-generation.js";
@@ -14,9 +14,12 @@ import { resolveAudioSource } from "../audio/storage.js";
 import { planTableRead, type TableReadNarrator } from "../audio/table-read.js";
 import type { AudioMediaTools } from "../audio/media-tools.js";
 import { inspectBenchVoiceInputs } from "../bench/chat-voice.js";
+import type { MediaProbe } from "../media/probe.js";
+import { fileSound, filedSound, planSound, soundJob, soundName, AMBIENCE_LOOPS } from "../productions/audio-drama-sound.js";
 import type { EnqueueInput } from "../queue/dispatcher.js";
 import { voiceLineRequest } from "../voice/service.js";
 import { atomicWriteFile } from "../world/atomic.js";
+import { fromPortable, toExtendedLength } from "../world/paths.js";
 import type { WorldStore } from "../world/store.js";
 import type { GenerationQuoteSource } from "./generation-quotes.js";
 
@@ -34,6 +37,35 @@ function jobKey(actionId: string, index: number): string {
   return actionId.slice(4, 14) + encoded;
 }
 
+type SoundOperation = Extract<Extract<ModelWorldChatAction, { kind: "production-audio-generation" }>["request"], { operation: "sound" }>;
+
+/**
+ * A film's sounds are filed as their jobs land (issue 3409), in the order they were asked for, so
+ * an ambience's second loop names its first as a drama's does. A loop still being made holds the
+ * ones after it until it ends; one that failed, or whose job is gone, leaves the other unpaired.
+ * Each is filed once: a job already filed is found by its id, and its landed file is gone.
+ */
+async function fileQuotedSounds(store: WorldStore, productionId: string, request: SoundOperation, inputs: readonly EnqueueInput[],
+  jobs: readonly Job[], mediaProbe: MediaProbe | null): Promise<void> {
+  let first: string | undefined;
+  for (const [index, input] of inputs.entries()) {
+    const job = jobs.find(candidate => candidate.worldId === store.worldId && candidate.idempotencyKey === input.idempotencyKey);
+    if (job && !["succeeded", "failed", "cancelled"].includes(job.status)) return;
+    if (job?.status !== "succeeded" || job.landedFiles?.[0] === undefined) continue;
+    let artifact = filedSound(store.getBundle(), job.id);
+    const landed = join(store.dir, fromPortable(job.landedFiles[0]));
+    if (!artifact && await access(toExtendedLength(landed)).then(() => true, () => false)) {
+      const durationSec = Number(input.params.durationSec);
+      // What was priced and approved is what is filed: the sealed quote's request, not today's catalogue.
+      artifact = await fileSound(store, productionId,
+        { cue: request.cue, heard: request.heard, prompt: request.prompt, name: soundName(request.name, durationSec, inputs.length) },
+        { model: input.model, durationSec, loop: input.params.loop === true, estimatedMicroUsd: input.estimatedMicroUsd }, job,
+        { ...(index > 0 && first !== undefined ? { pair: first } : {}), mediaProbe });
+    }
+    if (index === 0) first = artifact?.id;
+  }
+}
+
 export function productionAudioGenerationSource(store: WorldStore, ports: {
   manifest: ModelManifest | null;
   settings(): Promise<AppSettings | null>;
@@ -44,6 +76,8 @@ export function productionAudioGenerationSource(store: WorldStore, ports: {
   freeze(input: EnqueueInput): EnqueueInput;
   tools: AudioMediaTools | null;
   confirmUploads(inputs: readonly EnqueueInput[], actionId: string): Promise<void>;
+  /** Measures a filed sound, so a cue can place it by its length at once. */
+  mediaProbe?: MediaProbe | null;
 }): GenerationQuoteSource {
   const deliveryPath = (id: string) => join(store.dir, ".history", "world", "prepared", `${id}.audio-delivery.json`);
   const readDelivery = async (id: string) => {
@@ -74,6 +108,8 @@ export function productionAudioGenerationSource(store: WorldStore, ports: {
       let output = "Unselected audio candidates; review and placement require separate decisions";
       let medium: ArkeGenerationBody["medium"] = "audio";
       let prompt = "";
+      let options: NonNullable<ArkeGenerationBody["options"]> | undefined;
+      let durationSec: number | undefined;
       const exclusions: string[] = [];
       const references: ArkeGenerationBody["references"] = [];
       if (request.operation === "voice-line") {
@@ -140,6 +176,42 @@ export function productionAudioGenerationSource(store: WorldStore, ports: {
         purpose = "Generate a character speaking sample";
         medium = "video";
         output = "Unassigned speaking video; sample preparation, audition and rights are separate human decisions";
+      } else if (request.operation === "sound") {
+        // A film's own sounds (issue 3409). A drama's are made on its cues, where the cue keeps the
+        // sound it placed; a book or an album has no Cut to lay one in.
+        const shape = productionShape(production.meta);
+        if (shape.isAudioDrama) throw new Error("An audio drama's sounds are made on its cues: Add a sound in its script.");
+        if (!shape.hasScenes) throw new Error(`${production.meta.title} has no Cut to lay a sound in.`);
+        // An ambience is its two loops (SPEC-057 R-42): a length or a loop asked of one is a sound it never makes.
+        if (request.cue === "ambience" && (request.durationSec != null || request.loop !== undefined)) {
+          throw new Error(`An ambience is two seamless loops of ${AMBIENCE_LOOPS.join(" s and ")} s; leave out durationSec and loop.`);
+        }
+        const requests = planSound({ cue: request.cue, prompt: request.prompt, durationSec: request.durationSec ?? null, loop: request.loop }, ports.manifest?.models ?? []);
+        const model = requests[0]!.model;
+        if (settings?.models.disabled.includes(model.id)) throw new Error(`${model.displayName} is turned off in Settings.`);
+        const runtime = ports.providers().find(provider => provider.id === model.provider);
+        if (!runtime?.configured || runtime.fault !== null || runtime.validation !== "valid" || !runtime.probes.some(probe => probe.capability === "sound-effect" && probe.available)) {
+          throw new Error("Validate ElevenLabs in Settings before making a sound.");
+        }
+        // Landed under the card's own id rather than a fresh one, so checking the quote again at
+        // approval compiles the very request it sealed.
+        inputs = requests.map((made, index) => soundJob(store.worldId, action.productionId, request.prompt, made, {
+          target: { kind: "production-sound", id: request.name },
+          landing: { dir: `.staging/production-sound/${action.productionId}`, name: `${actionId.slice(4)}-${index}.mp3` },
+        }));
+        authority = { model };
+        // Each request's seconds are on the card before anything is sent: a sound's in its line of
+        // facts, an ambience's two loops in its title, and each with its price under Details.
+        purpose = request.cue === "ambience" ? `Ambience: ${request.name} · two seamless loops, ${AMBIENCE_LOOPS.join(" s and ")} s`
+          : `Sound: ${request.name}${request.loop ? " · seamless loop" : ""}`;
+        prompt = request.prompt;
+        output = "On the production's shelf; placing it is a separate card";
+        if (request.cue === "sound") durationSec = requests[0]!.durationSec;
+        options = [{ label: "Heard", value: request.heard }, ...requests.map((made, index) => ({
+          label: request.cue === "ambience" ? `Loop ${index + 1}` : "Length",
+          value: [`${made.durationSec} s${request.cue === "sound" && request.durationSec == null ? " (automatic)" : ""}`,
+            ...(request.cue === "sound" && made.loop ? ["seamless loop"] : []), formatMicroUsd(made.estimatedMicroUsd)].join(" · "),
+        }))];
       } else {
         if (!ports.tools) throw new Error("Local audio preparation is unavailable.");
         const resolved = await resolveAudioSource(store, request.source);
@@ -156,12 +228,13 @@ export function productionAudioGenerationSource(store: WorldStore, ports: {
       for (const consent of voice.consents) if (consent.token) inputs[consent.index]!.voiceUploadConfirmedFor = consent.token;
       prompt ||= inputs.map((input, index) => `${inputs.length > 1 ? `${index + 1}. ` : ""}${[input.params.prompt ?? input.params.text, input.params.instructions].filter(Boolean).join("\n")}`).join("\n\n");
       const body: ArkeGenerationBody = { family: "generation", medium, purpose, prompt, references: [...references, ...voice.references], exclusions,
-        options: [{ label: "Production", value: action.productionId }, ...inputs.map(input => ({ label: `Voice and route: ${input.target.id}`,
+        options: [{ label: "Production", value: action.productionId }, ...(options ?? inputs.map(input => ({ label: `Voice and route: ${input.target.id}`,
           value: JSON.stringify({ provider: input.provider, model: input.model, voice: input.params.voiceId ?? null,
             settings: input.params.voiceSettings ?? null, script: input.params.referenceScript ?? null,
-            duration: input.params.durationSec ?? null, estimatedMicroUsd: input.estimatedMicroUsd }) }))],
+            duration: input.params.durationSec ?? null, estimatedMicroUsd: input.estimatedMicroUsd }) })))],
         provider: [...new Set(inputs.map(input => input.provider))].join(", ") || "Local media tools",
         model: [...new Set(inputs.map(input => input.model))].join(", ") || "PCM preparation", quantity: Math.max(1, inputs.length), output, cost: "Pending quote",
+        ...(durationSec !== undefined ? { durationSec } : {}),
         privacy: [...(inputs.length ? ["The shown text and referenced media go to the configured provider runtimes."] : ["Source preparation runs on this device."]), ...voice.privacy],
         cancellationSupported: inputs.length > 0 };
       return { inputs, body, authority: { source: authority, voicePins: voice.pins, voicePrivacy: voice.privacy }, materialization };
@@ -178,8 +251,17 @@ export function productionAudioGenerationSource(store: WorldStore, ports: {
         await store.ownedWrite(() => atomicWriteFile(deliveryPath(id), JSON.stringify(review)));
       }
     },
-    reconcile: async (card, action) => {
-      if (action.kind !== "production-audio-generation" || action.request.operation !== "prepare-voice-sample") return undefined;
+    reconcile: async (card, action, inputs) => {
+      if (action.kind !== "production-audio-generation") return undefined;
+      if (action.request.operation === "sound") {
+        // Nothing in the queue files a film's sound, so it is filed here as each job lands; the shared
+        // fold then reports the card, each sound's result its artifact id, which a cue or a room places.
+        try { await fileQuotedSounds(store, action.productionId, action.request, inputs, ports.jobs(), ports.mediaProbe ?? null); }
+        // The landed file stays where it is, so nothing paid for is lost: the next check files it.
+        catch { return { status: "running", detail: "A made sound is not filed yet. It is filed when the world next opens." }; }
+        return undefined;
+      }
+      if (action.request.operation !== "prepare-voice-sample") return undefined;
       let review = await readDelivery(card.actionId);
       if (!review) {
         review = await resumeCharacterSample(store, action.request.sheetId, productionAudioOperationId(card.actionId)).catch(() => null);

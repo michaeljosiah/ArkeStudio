@@ -3,7 +3,7 @@ import { it, afterEach } from "node:test";
 import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { parseHTML } from "linkedom";
-import { newId, ulid, type ConversationActionCard, type Job } from "@arke-studio/contracts";
+import { newId, ulid, type ConversationActionCard, type Job, type ManifestModel } from "@arke-studio/contracts";
 import { generationCardView } from "../src/lib/generation-card-view.js";
 import { generationResultUses } from "../src/lib/generation-result-use.js";
 import { GenerationReferences, GenerationResults } from "../src/components/generation-card-body.js";
@@ -203,4 +203,38 @@ it("keeps non-shot Bench use in its existing approval workflow, including retain
   }
   assert.deepEqual(generationResultUses({ ...action, status: "pending" }, result, world), []);
   assert.deepEqual(generationResultUses({ ...action, worldId: ulid() }, result, world), []);
+});
+
+// A film's sound (issue 3409) needs no card of its own: the generation card says what is made, by
+// which engine, for how long and for how much, then plays what was filed, with no use it cannot honour.
+it("draws a film's sound card from its quote and plays what was filed under its name (issue 3409)", () => {
+  const action = card(); action.actionKind = "world-chat-production-audio-generation"; action.status = "pending"; action.availableDecisions = ["approve", "deny"];
+  delete action.generationWork;
+  action.shown.title = "Ambience: Kitchen at night · two seamless loops, 30 s and 23 s";
+  action.shown.body = { family: "generation", medium: "audio", purpose: action.shown.title, prompt: "A small restaurant kitchen at night, fridge hum.", references: [],
+    provider: "elevenlabs", model: "eleven_text_to_sound_v2", quantity: 2, output: "On the production's shelf; placing it is a separate card",
+    cost: "$0.1060 estimated; actual cost may differ", estimatedMicroUsd: 106_000, estimateMayVary: true, cancellationSupported: true,
+    options: [{ label: "Production", value: production.meta.id }, { label: "Heard", value: "The kitchen after service." },
+      { label: "Loop 1", value: "30 s · $0.06" }, { label: "Loop 2", value: "23 s · $0.05" }] };
+  const sound: ManifestModel = { id: "eleven_text_to_sound_v2", provider: "elevenlabs", capability: "sound-effect", displayName: "ElevenLabs Sound Effects v2",
+    accepts: { referenceImages: 0, startFrame: false, endFrame: false }, limits: { maxDurationSec: 30, maxPromptChars: 450 }, pricing: { kind: "perSecond", microUsdPerSecond: 2000 } };
+  const copy = structuredClone(state); copy.app.manifest!.models.push(sound);
+  __setStateForTest(copy);
+  const pending = parseHTML(renderToString(<MemoryRouter><ConversationPermissionCard action={action} conversationSeq={1} /></MemoryRouter>)).document;
+  assert.equal(pending.querySelector("h3")?.textContent, action.shown.title);
+  const line = pending.querySelector(".fy-actioncard__line")!;
+  assert.equal(line.querySelector("strong")?.textContent, "ElevenLabs Sound Effects v2 · 2 results");
+  assert.match(line.textContent ?? "", /\$0\.11/);
+  const details = pending.querySelector(".fy-actioncard__body details")?.textContent ?? "";
+  for (const said of ["Heard · The kitchen after service.", "Loop 1 · 30 s · $0.06", "Loop 2 · 23 s · $0.05"]) assert.ok(details.includes(said), said);
+  // Made: each loop plays under its name, and nothing offers to select it or use it as a line.
+  action.status = "completed"; action.availableDecisions = [];
+  action.receipt = { kind: "generation", id: action.actionId, summary: "Ready to use.", generation: { authorized: 2, completed: 2, failed: 0, cancelled: 0, unattempted: 0,
+    actualMicroUsd: null, results: [
+      { id: newId("ar"), medium: "audio", status: "completed", description: "Kitchen at night 30 s", mediaPath: "artifacts/kitchen-at-night-30-s-abc123.mp3" },
+      { id: newId("ar"), medium: "audio", status: "completed", description: "Kitchen at night 23 s", mediaPath: "artifacts/kitchen-at-night-23-s-def456.mp3" }] } };
+  const made = parseHTML(renderToString(<MemoryRouter><GenerationResults action={action} /></MemoryRouter>)).document;
+  assert.equal(made.querySelectorAll("audio[controls]").length, 2);
+  assert.deepEqual([...made.querySelectorAll("figcaption")].map(caption => caption.textContent), ["Kitchen at night 30 s", "Kitchen at night 23 s"]);
+  assert.equal([...made.querySelectorAll("button")].some(button => /Use as|Select/.test(button.textContent ?? "")), false);
 });

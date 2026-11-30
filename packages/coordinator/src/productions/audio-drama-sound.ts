@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { access, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { estimateMicroUsd, productionShape, ulid, type Job, type ManifestModel } from "@arke-studio/contracts";
+import { estimateMicroUsd, productionShape, ulid, type ArtifactSidecar, type Job, type ManifestModel, type WorldBundle } from "@arke-studio/contracts";
 import { fileGeneratedArtifact } from "../artifacts/filing.js";
+import type { MediaProbe } from "../media/probe.js";
 import type { EnqueueInput } from "../queue/dispatcher.js";
 import { fromPortable, toExtendedLength } from "../world/paths.js";
 import type { WorldStore } from "../world/store.js";
@@ -12,6 +13,10 @@ import type { WorldStore } from "../world/store.js";
  * sent, made by ElevenLabs, and saved as a production artifact every cue that wants it can place.
  * A sound is one request of up to 30 seconds; an ambience is two seamless loops of different
  * lengths, so a long scene never audibly repeats; music is Eleven Music.
+ *
+ * A film's sounds are made the same way from Arke's card (issue 3409): the plan, the job each
+ * request is sent as and the filing below are shared, and only the drama's own press is held to
+ * an audio drama here.
  */
 export const SOUND_MODEL = "eleven_text_to_sound_v2";
 export const MUSIC_MODEL = "music_v1";
@@ -42,14 +47,17 @@ export interface DramaSoundDeps {
   /** The queue's jobs that match, in any state: a sound paid for and landed but never filed. */
   jobs?: (match: (job: Job) => boolean) => Job[];
 }
-type Request = { model: ManifestModel; durationSec: number; loop: boolean; estimatedMicroUsd: number };
+/** One request as it is priced and sent. */
+export type SoundRequest = { model: ManifestModel; durationSec: number; loop: boolean; estimatedMicroUsd: number };
+/** What a made sound is filed under: the words it was made for, what was sent, and its name. */
+export type MadeSound = Pick<DramaSoundInput, "cue" | "heard" | "prompt" | "name">;
 
 export type DramaSoundResult =
   | { disposition: "quoted"; quote: { token: string; estimatedMicroUsd: number;
       requests: Array<{ engine: string; prompt: string; durationSec?: number; loop?: boolean; estimatedMicroUsd: number }> } }
   | { disposition: "made"; artifactIds: string[]; reason?: string };
 
-function plan(input: DramaSoundInput, models: readonly ManifestModel[]): Request[] {
+export function planSound(input: Pick<DramaSoundInput, "cue" | "prompt" | "durationSec" | "loop">, models: readonly ManifestModel[]): SoundRequest[] {
   const find = (id: string) => {
     const model = models.find((candidate) => candidate.provider === "elevenlabs" && candidate.id === id);
     if (!model) throw new Error(`${id} is not available on this host`);
@@ -74,12 +82,67 @@ function plan(input: DramaSoundInput, models: readonly ManifestModel[]): Request
   return [{ model, durationSec, loop: input.loop === true, estimatedMicroUsd: estimateMicroUsd(model, { durationSec }) }];
 }
 
+/** The job one request is sent as. Where it is filed under and lands is the caller's: a drama's cue, or a film's card. */
+export function soundJob(worldId: string, productionId: string, prompt: string, request: SoundRequest,
+  place: { target: EnqueueInput["target"]; landing: NonNullable<EnqueueInput["landing"]> }): EnqueueInput {
+  const music = request.model.capability === "music";
+  return {
+    worldId,
+    productionId,
+    target: place.target,
+    capability: music ? "music" : "sound-effect",
+    provider: "elevenlabs",
+    model: request.model.id,
+    params: music
+      ? { prompt, durationSec: request.durationSec }
+      : { text: prompt, durationSec: request.durationSec, ...(request.loop ? { loop: true } : {}) },
+    estimatedMicroUsd: request.estimatedMicroUsd,
+    landing: place.landing,
+  };
+}
+
+/** The name one request is saved as: an ambience's loops each carry their seconds, so the two are told apart on the shelf. */
+export function soundName(name: string, durationSec: number, requests: number): string {
+  return requests > 1 ? `${name} ${durationSec} s` : name;
+}
+
+/** The artifact a sound's job was filed as, if it has been. */
+export function filedSound(bundle: Pick<WorldBundle, "artifacts">, jobId: string): ArtifactSidecar | undefined {
+  return bundle.artifacts.find((artifact) => artifact.generation?.source === "sound" && artifact.generation.jobId === jobId);
+}
+
+/**
+ * One landed sound filed as the production's artifact, and its landed file let go. Filing the same
+ * job again returns the artifact it already made, so a press or a card that stopped between the
+ * two files it once. `request` is what was priced and sent; `pair` is an ambience's first loop.
+ */
+export async function fileSound(store: WorldStore, productionId: string, made: MadeSound,
+  request: { model: string; durationSec: number; loop: boolean; estimatedMicroUsd: number }, job: Job,
+  options: { pair?: string; mediaProbe?: MediaProbe | null } = {}): Promise<ArtifactSidecar> {
+  const landed = join(store.dir, fromPortable(job.landedFiles![0]!));
+  const artifact = await fileGeneratedArtifact(store, {
+    sourcePath: landed,
+    production: productionId,
+    generation: {
+      source: "sound", jobId: job.id as never, productionId, name: made.name,
+      cue: made.cue, heard: made.heard, prompt: made.prompt, provider: "elevenlabs", model: request.model,
+      durationSec: request.durationSec, ...(request.loop ? { loop: true } : {}),
+      outputFormat: "mp3_44100_128", estimatedMicroUsd: request.estimatedMicroUsd, costMicroUsd: null,
+      // The ambience's second loop names the first: the cue places the first, and the mix finds both.
+      ...(options.pair !== undefined ? { pair: options.pair as never } : {}),
+    },
+    ...(options.mediaProbe ? { mediaProbe: options.mediaProbe } : {}),
+  });
+  await unlink(toExtendedLength(landed)).catch(() => {});
+  return artifact;
+}
+
 export async function generateDramaSound(store: WorldStore, productionId: string, input: DramaSoundInput, deps: DramaSoundDeps): Promise<DramaSoundResult> {
   const production = store.getBundle().productions.find((candidate) => candidate.meta.id === productionId);
   if (!production) throw new Error("that production is no longer in this world");
   // A drama's sounds are a drama's (codex on PR 1872): nothing is priced or bought for another kind.
   if (!productionShape(production.meta).isAudioDrama) throw new Error(`${production.meta.title} is not an audio drama.`);
-  const requests = plan(input, deps.models);
+  const requests = planSound(input, deps.models);
   const shown = requests.map((request) => ({
     engine: request.model.displayName, prompt: input.prompt,
     durationSec: request.durationSec,
@@ -91,25 +154,15 @@ export async function generateDramaSound(store: WorldStore, productionId: string
 
   const artifactIds: string[] = [];
   for (const [index, request] of requests.entries()) {
-    const music = request.model.capability === "music";
-    const params = music
-      ? { prompt: input.prompt, durationSec: request.durationSec }
-      : { text: input.prompt, durationSec: request.durationSec, ...(request.loop ? { loop: true } : {}) };
-    // A sound paid for and landed but never filed — the process stopped between — is filed now
-    // rather than bought again (codex on PR 1872).
-    const recovered = await landedUnfiled(store, productionId, request, params, deps);
-    const jobId = recovered?.id ?? await deps.enqueue({
-      worldId: deps.worldId,
-      productionId,
+    const sent = soundJob(deps.worldId, productionId, input.prompt, request, {
       target: { kind: "drama-sound", id: `${input.cue}/${input.name}` },
-      capability: music ? "music" : "sound-effect",
-      provider: "elevenlabs",
-      model: request.model.id,
-      params,
-      estimatedMicroUsd: request.estimatedMicroUsd,
       // Unique per request (codex on PR 1872): two presses in one millisecond never share a file.
       landing: { dir: `.staging/drama-sound/${productionId}`, name: `${ulid()}-${index}.mp3` },
     });
+    // A sound paid for and landed but never filed — the process stopped between — is filed now
+    // rather than bought again (codex on PR 1872).
+    const recovered = await landedUnfiled(store, productionId, request, sent.params, deps);
+    const jobId = recovered?.id ?? await deps.enqueue(sent);
     const job = recovered ?? await deps.waitForJob(jobId);
     if (job.status !== "succeeded" || job.landedFiles?.[0] === undefined) {
       const why = job.status === "cancelled" ? "stopped" : "the sound job failed · open Activity for details";
@@ -117,27 +170,17 @@ export async function generateDramaSound(store: WorldStore, productionId: string
       if (artifactIds.length > 0) return { disposition: "made", artifactIds, reason: `The second loop was not made (${why}). The first is kept.` };
       throw new Error(why);
     }
-    const landed = join(store.dir, fromPortable(job.landedFiles[0]));
-    const artifact = await fileGeneratedArtifact(store, {
-      sourcePath: landed,
-      production: productionId,
-      generation: {
-        source: "sound", jobId: job.id as never, productionId, name: requests.length > 1 ? `${input.name} ${request.durationSec} s` : input.name,
-        cue: input.cue, heard: input.heard, prompt: input.prompt, provider: "elevenlabs", model: request.model.id,
-        durationSec: request.durationSec, ...(request.loop ? { loop: true } : {}),
-        outputFormat: "mp3_44100_128", estimatedMicroUsd: request.estimatedMicroUsd, costMicroUsd: null,
-        // The ambience's second loop names the first: the cue places the first, and the mix finds both.
-        ...(index > 0 && artifactIds[0] !== undefined ? { pair: artifactIds[0] as never } : {}),
-      },
-    });
-    await unlink(toExtendedLength(landed)).catch(() => {});
+    const artifact = await fileSound(store, productionId,
+      { cue: input.cue, heard: input.heard, prompt: input.prompt, name: soundName(input.name, request.durationSec, requests.length) },
+      { model: request.model.id, durationSec: request.durationSec, loop: request.loop, estimatedMicroUsd: request.estimatedMicroUsd }, job,
+      index > 0 && artifactIds[0] !== undefined ? { pair: artifactIds[0] } : {});
     artifactIds.push(artifact.id);
   }
   return { disposition: "made", artifactIds };
 }
 
 /** A succeeded job for exactly this request whose landed file is still there and filed by no artifact. */
-async function landedUnfiled(store: WorldStore, productionId: string, request: Request, params: Record<string, unknown>, deps: DramaSoundDeps): Promise<Job | null> {
+async function landedUnfiled(store: WorldStore, productionId: string, request: SoundRequest, params: Record<string, unknown>, deps: DramaSoundDeps): Promise<Job | null> {
   const filed = new Set(store.getBundle().artifacts.flatMap((artifact) => artifact.generation?.source === "sound" && artifact.generation.jobId ? [artifact.generation.jobId] : []));
   const same = (job: Job) => job.status === "succeeded" && job.target.kind === "drama-sound" && job.worldId === deps.worldId &&
     job.productionId === productionId && job.provider === "elevenlabs" && job.model === request.model.id && !filed.has(job.id) &&

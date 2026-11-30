@@ -24,6 +24,24 @@ it("accepts typed production audio operations but refuses invented consent, pric
   assert.equal(ModelWorldChatActionSchema.safeParse({ ...generation, request: { operation: "review-performance", decision: "accept" } }).success, false);
 });
 
+it("takes a film's sound or ambience with its words and a length a request can be, and nothing priced or attested (issue 3409)", () => {
+  const sound = (request: Record<string, unknown>) => ModelWorldChatActionSchema.safeParse({ kind: "production-audio-generation", productionId: "saltlight",
+    request: { operation: "sound", cue: "sound", name: "Pan on the hob", heard: "A pan set down on the hob.", prompt: "A heavy pan on a gas hob.", ...request }, checkReceiptIds: [CHECK] });
+  assert.ok(sound({}).success);
+  assert.ok(sound({ durationSec: 0.5, loop: true }).success);
+  assert.ok(sound({ durationSec: null }).success, "null is the length it is priced at");
+  assert.ok(sound({ cue: "ambience" }).success);
+  assert.equal(sound({ durationSec: 30.5 }).success, false, "no request is over 30 seconds");
+  assert.equal(sound({ durationSec: 0.4 }).success, false);
+  assert.equal(sound({ cue: "music" }).success, false, "music is the Bench's");
+  assert.equal(sound({ name: "n".repeat(101) }).success, false, "a loop's name and its seconds fit a sound's record");
+  assert.equal(sound({ heard: " " }).success, false, "what is heard is said");
+  assert.equal(sound({ prompt: "p".repeat(2_001) }).success, false);
+  for (const extra of [{ estimatedMicroUsd: 1 }, { quoteToken: "token" }, { model: "eleven_text_to_sound_v2" }]) {
+    assert.equal(sound(extra).success, false, `${Object.keys(extra)[0]} is the coordinator's`);
+  }
+});
+
 describe("the craft loop's actions (design turn 128, issue 896)", () => {
   const edit = (changes: Record<string, unknown>) =>
     ModelWorldChatActionSchema.safeParse({

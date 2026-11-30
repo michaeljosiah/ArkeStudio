@@ -1167,6 +1167,17 @@ export const ProductionAudioGenerationRequestSchema = z.discriminatedUnion("oper
   z.object({ operation: z.literal("voice-sample"), sheetId: SlugSchema, modelId: z.string().min(1), script: z.string().trim().min(1).max(2000),
     durationSec: z.number().int().min(5).max(10) }).strict(),
   z.object({ operation: z.literal("prepare-voice-sample"), sheetId: SlugSchema, source: VoiceSampleSourceSchema }).strict(),
+  /**
+   * A film's own sound (issue 3409): an effect of 0.5 to 30 seconds, or a place's ambience made as
+   * two seamless loops of 30 s and 23 s, filed on the production's shelf. `heard` is what the
+   * audience hears in plain words and `prompt` is what is sent, held to the model's own limit when
+   * it is quoted. An ambience is its two loops, so it takes no length and no loop of its own; a
+   * sound left at null is made at the length it is priced at. Each loop's saved name is the name
+   * and its seconds, so the name stops short of the 120 characters a sound's record keeps.
+   */
+  z.object({ operation: z.literal("sound"), cue: z.enum(["sound", "ambience"]), name: z.string().trim().min(1).max(100),
+    heard: z.string().trim().min(1).max(600), prompt: z.string().trim().min(1).max(2_000),
+    durationSec: z.number().min(0.5).max(30).nullable().optional(), loop: z.boolean().optional() }).strict(),
 ]);
 export const ProductionAudioGenerationModelActionSchema = z.object({ kind: z.literal("production-audio-generation"),
   productionId: SlugSchema, request: ProductionAudioGenerationRequestSchema, checkReceiptIds: CompleteReadIdsSchema }).strict();

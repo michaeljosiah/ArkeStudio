@@ -20652,6 +20652,7 @@ export class Coordinator {
           await this.requireEnabledSpeechReader(model, voiceId);
         }, narrator: productionId => this.tableReadNarrator(store, productionId),
         freeze: input => this.freezeLocalIdentity(input), tools: this.opts.audioMediaTools ?? null,
+        mediaProbe: this.opts.mediaProbe ?? null,
         confirmUploads: async (inputs, actionId) => {
           const voices = await inspectBenchVoiceInputs(store, inputs);
           for (const consent of voices.consents) {

@@ -1462,8 +1462,11 @@ const WORLD_CHAT_ACTION_REGISTRY = {
     ...action("production", "generation", "timeline", "privacy-sensitive", ["timeline", "scenes", "takes", "artifacts"]) },
   "world-chat-production-timeline-operation": { kind: "world-chat-production-timeline-operation", schema: WorldChatProductionTimelineActionSchema,
     ...action("production", "command", "timeline", "authored-change", ["timeline", "scenes", "takes", "artifacts"]) },
+  // Its operations read nothing in common (issue 3409): a line reads the scenes, sheets and voices it
+  // is spoken from, a film's sound only the route that makes it. Each operation's reads are required
+  // where the turn's action is checked, and the guide names them; this is what every one must have.
   "world-chat-production-audio-generation": { kind: "world-chat-production-audio-generation", schema: WorldChatProductionAudioGenerationActionSchema,
-    ...action("production", "generation", "job-queue", "spend-and-compute", ["scenes", "sheets", "voices"]) },
+    ...action("production", "generation", "job-queue", "spend-and-compute", []) },
   "world-chat-production-performance-command": { kind: "world-chat-production-performance-command", schema: WorldChatProductionPerformanceActionSchema,
     ...action("production", "command", "production-store", "authored-change", ["performances", "scenes"]) },
   "world-chat-production-audio-cue": { kind: "world-chat-production-audio-cue", schema: WorldChatProductionAudioCueActionSchema,
@@ -1550,8 +1553,9 @@ export const ARKE_AUTHORITY_ACTION_REGISTRY = {
     ...action("production", "command", "timeline", "authored-change", ["timeline", "editor-requests"]) },
   "production-timeline-operation": { kind: "production-timeline-operation", schema: ProductionTimelineModelActionSchema,
     ...action("production", "command", "timeline", "authored-change", ["timeline", "scenes", "takes", "artifacts"]) },
+  // By operation, as its prepared action's entry says (issue 3409).
   "production-audio-generation": { kind: "production-audio-generation", schema: ProductionAudioGenerationModelActionSchema,
-    ...action("production", "generation", "job-queue", "spend-and-compute", ["scenes", "sheets", "voices"]) },
+    ...action("production", "generation", "job-queue", "spend-and-compute", []) },
   "production-performance-command": { kind: "production-performance-command", schema: ProductionPerformanceModelActionSchema,
     ...action("production", "command", "production-store", "authored-change", ["performances", "scenes"]) },
   "production-audio-edit": { kind: "production-audio-edit", schema: ProductionAudioEditModelActionSchema,

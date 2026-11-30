@@ -1,6 +1,7 @@
 import { ArkeGenerationResultSchema, SessionIdSchema, TakeIdSchema, type Job, type WorldBundle, type BenchSession } from "@arke-studio/contracts";
 import { sessionMediaDir } from "../bench/store.js";
 import { readBenchSession } from "../bench/chat-reads.js";
+import { filedSound } from "../productions/audio-drama-sound.js";
 import type { WorldStore } from "../world/store.js";
 
 /** Only the sealed purchase's finalized jobs may expose their owning domain's immutable output. */
@@ -26,6 +27,12 @@ export function generationCardResults(store: Pick<WorldStore, "dir" | "getBundle
       if (!session || session.id !== sessionId || !take?.media) return [];
       result = { id: take.id, medium: take.request.mode === "image" ? "image" : take.request.mode === "video" ? "video" : "audio",
         status: "completed", description: `${take.request.mode} · Take ${take.n}`, mediaPath: `${sessionMediaDir(session.id, take.id)}/${take.media.file}` };
+    } else if (job.target.kind === "production-sound") {
+      // A film's sound once it is on the production's shelf (issue 3409): an ambience's first loop
+      // plays here while its second is still being made.
+      const sound = filedSound(world, job.id);
+      if (sound?.generation?.source !== "sound") return [];
+      result = { id: sound.id, medium: "audio", status: "completed", description: sound.generation.name, mediaPath: `artifacts/${sound.file}` };
     } else return [];
     const parsed = ArkeGenerationResultSchema.safeParse(result);
     return parsed.success ? [parsed.data] : [];
