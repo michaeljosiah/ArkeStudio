@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import {
   AGENT_THREAD_SCHEMA_VERSION, WORLD_RESULT_USE_SCHEMA_VERSION, newId,
-  type AgentClientInfo, type ConversationId, type RunId, type WorldChatCheckReceipt, type WorldSummary,
+  type AgentClientInfo, type AgentGrantEndReason, type ConversationId, type RunId, type WorldChatCheckReceipt, type WorldSummary,
 } from "@arke-studio/contracts";
 import { WORLD_CHAT_TOOLS } from "../harness/world-query.js";
 import {
@@ -174,6 +174,24 @@ export class AgentThreadReads {
   }
 
   /**
+   * The owner ends "Approve all like this" (R-25): one client's grants, or every client's. A
+   * revoke says so before it releases the client, so the thread records why they ended.
+   */
+  async endGrants(clientId?: string, reason: AgentGrantEndReason = "ended-in-arke"): Promise<void> {
+    await this.deps.cards?.endGrantsFor(clientId, reason);
+  }
+
+  /** One grant, from its line on the agent's thread. */
+  async endGrant(grantId: string): Promise<boolean> {
+    return await this.deps.cards?.endGrant(grantId) ?? false;
+  }
+
+  /** Whether a grant on a thread is alive, for the workspace: only the card owner's memory knows. */
+  grantLive(grantId: string): boolean {
+    return this.deps.cards?.grantLive(grantId) ?? false;
+  }
+
+  /**
    * The bridge's `/v1/decide` (R-16): a person's submitted Approve or Deny in the client, for a card
    * on this client's thread in the world open now. Not a tool: the model is offered no way to it.
    */
@@ -194,7 +212,8 @@ export class AgentThreadReads {
     for (const id of this.threadsOf(store, client.id)) if (await cards.holds(store, id, parsed.data.cardId)) { conversationId = id; break; }
     if (!conversationId) return { status: 404, body: { refused: "unknown-card", detail: "No card by that id on your thread." } };
     try {
-      return await cards.decide({ store, conversationId, client: { id: client.id, name: client.name }, receipts: [] }, parsed.data);
+      return await cards.decide({ store, conversationId, client: { id: client.id, name: client.name }, receipts: [],
+        connected: () => this.connected(client.id) }, parsed.data);
     } catch (error) {
       return { status: 404, body: { refused: "unknown-card", detail: error instanceof Error ? error.message : "No card by that id on your thread." } };
     }
@@ -251,7 +270,14 @@ export class AgentThreadReads {
       bound.reads.retrieval.forgetRun(bound.runId);
       this.receipts.delete(bound.runId);
     }
+    // Its last session: the client has disconnected, which is when its grants end (R-25).
+    if (!this.connected(session.client.id)) void this.deps.cards?.endGrantsFor(session.client.id, "client-disconnected");
     if (this.sessions.size === 0 && this.sweeper) { clearInterval(this.sweeper); this.sweeper = null; }
+  }
+
+  private connected(clientId: string): boolean {
+    for (const session of this.sessions.values()) if (session.client.id === clientId) return true;
+    return false;
   }
 
   /** Idle sessions, and those whose client's pairing ran out, which nobody announces. */
@@ -318,6 +344,8 @@ export class AgentThreadReads {
     this.readsByStore.set(store, reads);
     store.closingSignal.addEventListener("abort", () => {
       this.readsByStore.delete(store);
+      // Before the sessions go, or every grant here would be recorded as a client disconnecting.
+      void this.deps.cards?.worldClosed(store);
       for (const session of this.sessions.values()) if (session.bound?.store === store) this.end(session);
       reads.leases.revokeAll();
     }, { once: true });

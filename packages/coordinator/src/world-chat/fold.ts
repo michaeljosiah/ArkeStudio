@@ -21,7 +21,7 @@ import type {
 import { chaptersReadWhole } from "./source-reads.js";
 import { voiceBackgroundTerminal, voiceBackgroundTransition, type VoiceBackgroundOperation } from "@arke-studio/contracts";
 import { refusedChangeReason } from "./turn-result.js";
-import { CARD_WAITS_ON_EARLIER_CARD, projectWorldChatInputQueue, unresolvedWorldChatInputs } from "@arke-studio/contracts";
+import { CARD_WAITS_ON_EARLIER_CARD, MAX_AGENT_GRANTS, projectWorldChatInputQueue, unresolvedWorldChatInputs } from "@arke-studio/contracts";
 import { conversationActionDigest, stableJson } from "../arke-actions/digest.js";
 import { foldWorldChatInputs } from "./input-fold.js";
 import { sheetCreationProseFields } from "./sheet-card.js";
@@ -130,6 +130,12 @@ export function foldConversation(
    * lost to Arke's answer, names nothing.
    */
   const agentDecisions = new Map<string, NonNullable<WorldChatLoaded["agentDecisions"]>[number]>();
+  /**
+   * Grants with no ending on record, by id. Not the live ones: a grant is kept in memory and a
+   * Studio that restarted has none, so only the card owner can say which of these still approves.
+   * A thread is one client's in one world, so a newer grant for a kind replaces the older.
+   */
+  const agentGrants = new Map<string, NonNullable<WorldChatLoaded["agentGrants"]>[number]>();
   /** Landed Bible edits, by the studio message that reported them (master §4.5). */
   const bibleEdits = new Map<string, BibleEditRecord>();
   /** Tools each turn was refused, by the studio message written despite them (#506). */
@@ -278,6 +284,16 @@ export function foldConversation(
         if (agentDecisions.size > MAX_AGENT_RECEIPTS) agentDecisions.delete(agentDecisions.keys().next().value!);
         break;
       }
+      case "agent.grant": {
+        const { type: _type, ...grant } = e;
+        for (const [id, older] of agentGrants) if (older.actionKind === grant.actionKind) agentGrants.delete(id);
+        agentGrants.set(grant.grantId, grant);
+        if (agentGrants.size > MAX_AGENT_GRANTS) agentGrants.delete(agentGrants.keys().next().value!);
+        break;
+      }
+      case "agent.grant-ended":
+        agentGrants.delete(e.grantId);
+        break;
       case "input.promoted":
         // Only a promotion replay accepted becomes a turn; a rejected one is a named problem.
         if (inputFold.acceptedSequences.has(envelope.seq)) {
@@ -777,6 +793,7 @@ export function foldConversation(
       const stood = [...agentDecisions.values()].filter(one => actions.get(one.actionId)?.decision?.requestId === one.requestId);
       return stood.length ? { agentDecisions: stood } : {};
     })(),
+    ...(agentGrants.size ? { agentGrants: [...agentGrants.values()] } : {}),
     ...(voiceOperations.size ? { voiceOperations: [...voiceOperations.values()].slice(-200) } : {}),
     // Only a start without a terminal event is active. Cleanup owed by a finished interruption
     // must not keep setup Review locked or hide a newer live turn (#1030).

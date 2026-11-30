@@ -120,6 +120,9 @@ it("serves MCP sessions on /v1/mcp to a paired client, and ends them on revoke",
   const releaseClient = reads.releaseClient.bind(reads), releaseAll = reads.releaseAll.bind(reads);
   reads.releaseClient = id => { released.push(id); releaseClient(id); };
   reads.releaseAll = () => { released.push("all"); releaseAll(); };
+  // "Approve all like this" (R-25) is the card owner's; here, only that the owner's commands reach it.
+  reads.endGrants = async (clientId, reason) => { released.push(`grants of ${clientId ?? "all"}: ${reason}`); };
+  reads.endGrant = async grantId => { released.push(`grant ${grantId}`); return true; };
   const access = new DesktopAgentAccess({ root, discoveryPath, studioVersion: "9.9.9", reads: () => reads });
   try {
     await access.initialize();
@@ -150,13 +153,17 @@ it("serves MCP sessions on /v1/mcp to a paired client, and ends them on revoke",
     assert.equal((await mcp(undefined, second, "DELETE")).status, 204);
     assert.equal((await mcp({ jsonrpc: "2.0", id: 4, method: "tools/list" }, second)).status, 404, "a closed session asks for initialize");
 
+    await access.command({ kind: "end-grant", grantId: "01J8F3K2QW9VZX4N7M0RTYB6HC" });
+    assert.deepEqual(released.splice(0), ["grant 01J8F3K2QW9VZX4N7M0RTYB6HC"], "the owner ends one grant from its line");
     await access.command({ kind: "revoke", id });
-    assert.deepEqual(released, [id]);
+    assert.deepEqual(released, [`grants of ${id}: revoked`, id], "its grants end as revoked, before its sessions go");
     // Revoking drops the client's open connections (R-6), so a pooled one may be reset rather than refused.
     const after = await mcp({ jsonrpc: "2.0", id: 5, method: "tools/list" }, session).then(res => res.status, () => "reset");
     assert.ok(after === 401 || after === "reset", String(after));
+    await access.command({ kind: "revoke-all" });
+    assert.deepEqual(released.splice(0).slice(2), ["grants of all: revoked", "all"]);
     await access.stop();
-    assert.deepEqual(released, [id, "all"], "stopping the listener ends every session");
+    assert.deepEqual(released, ["all"], "stopping the listener ends every session");
   } finally { await access.stop(); await rm(root, { recursive: true, force: true }); }
 });
 
@@ -166,6 +173,7 @@ it("refuses a command that is not the owner's shape", async () => {
     await h.access.initialize();
     await assert.rejects(h.access.command({ kind: "pair" }));
     await assert.rejects(h.access.command({ kind: "approve", id: "not-a-uuid" }));
+    await assert.rejects(h.access.command({ kind: "end-grant", grantId: "every-grant" }));
   } finally { await h.cleanup(); }
 });
 

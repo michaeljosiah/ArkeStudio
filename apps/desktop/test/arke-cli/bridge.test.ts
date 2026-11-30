@@ -3,7 +3,7 @@ import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
 import { it } from "node:test";
 import type { AgentListenerDiscovery } from "@arke-studio/contracts";
-import { DECIDE_IN_ARKE, NO_ANSWER, QUESTION_LIMIT, questionText, runBridge } from "../../src/arke-cli/bridge.js";
+import { DECIDE_IN_ARKE, GRANT_REACH, GRANT_REFUSED, NO_ANSWER, QUESTION_LIMIT, questionText, runBridge } from "../../src/arke-cli/bridge.js";
 import { ARKE_INSTRUCTIONS, ARKE_INSTRUCTIONS_HEAD } from "../../src/arke-cli/instructions.js";
 import { PROOF, card, fakeListener, type FakeListener } from "./fake-listener.js";
 
@@ -330,6 +330,79 @@ it("says so when an answer could not be recorded, and gives the card as the Stud
     const [now] = cardsOf(await pending);
     assert.equal(now.asked, "answered, but not recorded: That card is applied.");
     assert.deepEqual([now.state, now.decision.where], ["applied", "arke"]);
+    await c.finish();
+  } finally { await listener.close(); }
+});
+
+// SPEC-067 R-25: "Approve all like this" is the person's answer, offered where the Studio says a card can carry it.
+it("offers Approve all like this only on a card that can carry a grant, and posts it as an Approve with one", async () => {
+  const listener = await fakeListener();
+  const c = client(listener);
+  try {
+    await c.connect({});
+    prepared(listener, card("act_1", { grantable: true }));
+    const pending = c.request("tools/call", prepare);
+    const question = await c.asked();
+    const field = question.params.requestedSchema.properties.decision;
+    assert.deepEqual(field.oneOf, [{ const: "approve", title: "Approve" }, { const: "approve-all", title: "Approve all like this" }, { const: "deny", title: "Deny" }]);
+    assert.equal(field.description, GRANT_REACH, "what the grant reaches is beside the choice");
+    c.answer(question.id, { action: "accept", content: { decision: "approve-all" } });
+    const [decided] = cardsOf(await pending);
+    assert.deepEqual({ ...listener.to("/v1/decide")[0]!.body, shownAt: "", answeredAt: "" },
+      { cardId: "act_1", decision: "approve", surface: "client-form", shownAt: "", answeredAt: "", grant: true });
+    assert.equal(decided.state, "applied");
+
+    prepared(listener, card("act_2", { grantable: true }));
+    const second = c.request("tools/call", prepare);
+    c.answer((await c.asked()).id, { action: "accept", content: { decision: "approve" } });
+    await second;
+    assert.equal("grant" in listener.to("/v1/decide")[1]!.body, false, "a plain Approve grants nothing");
+
+    // Not offered, so not an answer: a word the form never showed is nobody's choice.
+    prepared(listener, card("act_3"));
+    const third = c.request("tools/call", prepare);
+    const plain = await c.asked();
+    assert.deepEqual(plain.params.requestedSchema.properties.decision.oneOf.map((one: any) => one.const), ["approve", "deny"]);
+    assert.equal(plain.params.requestedSchema.properties.decision.description, undefined);
+    c.answer(plain.id, { action: "accept", content: { decision: "approve-all" } });
+    const [left] = cardsOf(await third);
+    assert.deepEqual([left.state, left.asked], ["pending", NO_ANSWER]);
+    assert.equal(listener.to("/v1/decide").length, 2);
+    await c.finish();
+  } finally { await listener.close(); }
+});
+
+it("leaves the card pending when the Studio refuses the grant, and sends no plain Approve in its place (R-27)", async () => {
+  const listener = await fakeListener();
+  const c = client(listener);
+  try {
+    await c.connect({});
+    prepared(listener, card("act_1", { grantable: true }));
+    listener.state.decide = () => ({ status: 409, body: { refused: "grant-not-eligible", detail: "This card is approved one at a time.", card: card("act_1") } });
+    const pending = c.request("tools/call", prepare);
+    c.answer((await c.asked()).id, { action: "accept", content: { decision: "approve-all" } });
+    const [left] = cardsOf(await pending);
+    assert.deepEqual([left.state, left.asked, left.decision], ["pending", GRANT_REFUSED, undefined]);
+    assert.equal(listener.to("/v1/decide").length, 1, "the person's answer was sent once, as given");
+    await c.finish();
+  } finally { await listener.close(); }
+});
+
+it("never asks about a card a grant already approved", async () => {
+  const listener = await fakeListener();
+  const c = client(listener);
+  try {
+    await c.connect({});
+    const granted = card("act_1", { state: "completed", decision: { outcome: "approved", where: "session-grant", by: "Claude Code", grantId: "01J8F3K2QW9VZX4N7M0RTYB6HC" } });
+    prepared(listener, granted, card("act_2", { grantable: true }));
+    const pending = c.request("tools/call", prepare);
+    // One question, and it is the second card's: the first arrived decided.
+    c.answer((await c.asked()).id, { action: "decline" });
+    const cards = cardsOf(await pending);
+    assert.deepEqual(cards[0], granted, "handed on exactly as the Studio gave it");
+    assert.deepEqual([cards[1].cardId, cards[1].asked], ["act_2", NO_ANSWER]);
+    assert.equal(c.fromServer.length, 0);
+    assert.equal(listener.to("/v1/decide").length, 0);
     await c.finish();
   } finally { await listener.close(); }
 });

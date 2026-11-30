@@ -14,10 +14,15 @@ import {
   worldChatResultShapeGuide,
   ProductionPlanRequestSchema,
   AGENT_THREAD_SCHEMA_VERSION,
+  AGENT_DECISION_SCHEMA_VERSION,
+  AGENT_GRANT_SCHEMA_VERSION,
+  MAX_AGENT_GRANTS,
+  AgentAccessCommandSchema,
   AgentThreadOriginSchema,
   WorldChatLoadedSchema,
   WorldChatStoredEventSchema,
   WorldChatSummarySchema,
+  WorldChatWorkspaceSchema,
 } from "../src/index.js";
 
 /**
@@ -333,5 +338,30 @@ describe("a paired agent's thread", () => {
     assert.ok(shape.agent.safeParse(agent).success);
     assert.ok(shape.agentReceipts.safeParse([{ client: { id: agent.clientId, name: agent.name }, runId, receipt }]).success);
     assert.ok(AGENT_THREAD_SCHEMA_VERSION > 0);
+  });
+
+  // SPEC-067 R-25: a grant and each card it approves are on the record, and a boundary of their own.
+  it("records a grant, its ending and the cards it approved, and nothing looser", () => {
+    const client = { id: agent.clientId, name: agent.name };
+    const grantId = "01J8F3K2QW9VZX4N7M0RTYB6HC", at = receipt.at;
+    const grant = { type: "agent.grant", client, grantId, actionKind: "world-chat-bible-edit", fromActionId: "act_01J8F3K2QW9VZX4N7M0RTYB6HC", grantedAt: at };
+    assert.ok(WorldChatStoredEventSchema.safeParse(grant).success);
+    assert.equal(WorldChatStoredEventSchema.safeParse({ ...grant, grantId: "the-grant" }).success, false);
+    assert.equal(WorldChatStoredEventSchema.safeParse({ ...grant, until: at }).success, false, "eight hours is the Studio's rule, not a field a record could stretch");
+    const ended = { type: "agent.grant-ended", grantId, endedAt: at, reason: "ended-in-arke" };
+    assert.ok(WorldChatStoredEventSchema.safeParse(ended).success);
+    for (const reason of ["client-disconnected", "world-closed", "expired", "revoked"]) assert.ok(WorldChatStoredEventSchema.safeParse({ ...ended, reason }).success, reason);
+    assert.equal(WorldChatStoredEventSchema.safeParse({ ...ended, reason: "restarted" }).success, false);
+    const decision = { type: "agent.decision", client, actionId: grant.fromActionId, requestId: grantId, decision: "approve", surface: "session-grant",
+      shownAt: at, answeredAt: at, answeredInMs: 0, fast: false, grantId };
+    assert.ok(WorldChatStoredEventSchema.safeParse(decision).success);
+    assert.equal(WorldChatStoredEventSchema.safeParse({ ...decision, surface: "a-grant" }).success, false);
+    const { type: _type, ...view } = grant;
+    assert.ok(WorldChatLoadedSchema.shape.agentGrants.safeParse([view]).success);
+    assert.ok(WorldChatWorkspaceSchema.shape.agentGrants.safeParse([view]).success);
+    assert.equal(WorldChatLoadedSchema.shape.agentGrants.safeParse(Array.from({ length: MAX_AGENT_GRANTS + 1 }, () => view)).success, false);
+    assert.ok(AGENT_GRANT_SCHEMA_VERSION > AGENT_DECISION_SCHEMA_VERSION);
+    assert.ok(AgentAccessCommandSchema.safeParse({ kind: "end-grant", grantId }).success);
+    assert.equal(AgentAccessCommandSchema.safeParse({ kind: "end-grant", grantId: "all" }).success, false);
   });
 });
