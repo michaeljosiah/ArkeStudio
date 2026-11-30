@@ -16,6 +16,7 @@ import { withArtifactTransfer } from "./artifact-transfer.js";
 import { HIGGSFIELD_MICRO_USD_PER_CREDIT, SHIPPED_MANIFEST } from "../manifest-data.js";
 import {
   ProviderAuthError,
+  ProviderBusyError,
   ProviderRequestRejectedError,
   type ArtifactFetchOptions,
   type ProviderCallContext,
@@ -344,7 +345,20 @@ export class HiggsfieldClient implements ProviderClient {
       // A cancel that landed while the price was asked or the files written aborts this signal
       // and nothing else: the CLI runs take none. Unchecked, the clip was made after it.
       request.signal?.throwIfAborted();
-      const body = await this.json("submit", args);
+      let body: unknown;
+      try {
+        body = await this.json("submit", args);
+      } catch (err) {
+        // Higgsfield refuses a job past the plan's concurrent limit with rate_limit_reached before
+        // making anything. From inside the create it read as an uncertain submit, and Board 10 was
+        // held for the person to reconcile though no job existed (issue 3401): a busy account is
+        // waited out, as any witnessed refusal of a full lane is.
+        if (err instanceof Error && /"error_type"\s*:\s*"rate_limit_reached"/.test(err.message)) {
+          const limit = /"concurrent_jobs_limit"\s*:\s*(\d+)/.exec(err.message)?.[1];
+          throw new ProviderBusyError(`higgsfield: the account is already running ${limit ?? "its limit of"} jobs; this one waits`, { witnessed: true });
+        }
+        throw err;
+      }
       // A single create returns one job; the CLI wraps batches in an array. Its current answer is
       // an array of bare job ids (`["<id>"]`, every create of 2026-11-28 and 29, issue 3348), where
       // older releases sent job objects; both are read, or every job dies here unsubmitted.

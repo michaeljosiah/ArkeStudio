@@ -9,6 +9,7 @@ import {
 import { conversationActionDigest } from "../arke-actions/lifecycle.js";
 import { chainBenchSubjectBoundary, existingBenchSubjectFiling, fileBenchSubjectTake, type SubjectFilingOutcome } from "../bench/filing.js";
 import { BenchStore, sessionMediaDir } from "../bench/store.js";
+import { boardSubjectIsCurrent } from "../bench/subject.js";
 import { atomicWriteFile } from "../world/atomic.js";
 import { readContainedImageReferences, readContainedVideoReferences } from "../world/reference-files.js";
 import type { WorldStore, WorldStatePrecondition } from "../world/store.js";
@@ -60,21 +61,42 @@ export class ProductionTakeFiling {
     if (source.take.filedTakeIds?.length) throw new Error("That Bench take is already filed. Review its production takes instead.");
     if (!plan) {
       const { production, scene, shot } = destination;
-      const productionTakeId = newId("tk");
-      const subject: BenchSession["subject"] = { kind: "shot", productionId: action.productionId, productionTitle: production.meta.title,
-        sceneId: scene.id, sceneNumber: scene.number, sceneTitle: scene.title, shotId: shot.id, shotNumber: shot.number, shotTitle: shot.title,
-        durationSec: shot.durationSec ?? 4, aspect: source.take.request.params.kind === "image" || source.take.request.params.kind === "video" ? source.take.request.params.aspect ?? "16:9" : "16:9",
-        promptSheetVersions: source.take.request.productionProvenance?.sheets ?? {} };
-      const duration = source.take.media!.info?.durationSec ?? (source.take.request.params.kind === "video" ? source.take.request.params.durationSec : undefined);
-      if (source.take.request.mode === "video" && (!duration || duration <= 0)) throw new Error("This video needs a measured or requested duration before filing.");
-      const request = BenchRequestSnapshotSchema.parse({ ...source.take.request,
-        // A subjectless Bench did not record production provenance. Unknown remains unknown;
-        // the current Canon revision cannot stand in for what the provider saw at generation.
-        productionProvenance: source.take.request.productionProvenance ?? { canonRevision: 0, sheets: {} },
-        filing: source.take.request.mode === "image" ? { kind: "shot", productionId: action.productionId, sceneId: scene.id,
-          shotId: shot.id, productionTakeId, frameArtifactId: newId("ar") }
-          : { kind: "board", productionId: action.productionId, sceneId: scene.id, productionTakeId,
-            members: [{ shotId: shot.id, number: shot.number, startSec: 0, endSec: duration, takeId: newId("tk") }] } });
+      const own = source.take.request.filing, ownSubject = source.bench.session.subject;
+      let subject: Plan["subject"], request: Plan["request"];
+      if (own && ownSubject && ownSubject.kind !== "production") {
+        // A take dispatched with its own filing plan, a board rendered from its scene, is filed by
+        // that plan across all its shots, as the Bench's own Accept files it (issue 3399). Planned
+        // again onto the one shot the card names, a 19-second board landed on its first shot, and
+        // the session then recorded filed ids its own plan contradicted: every snapshot carrying
+        // that session failed its schema, and the Studio froze behind the error.
+        const members = own.kind === "board" ? own.members.map(member => member.shotId) : [own.shotId];
+        if (own.productionId !== action.productionId || own.sceneId !== scene.id || !members.includes(shot.id)) {
+          throw new Error("That Bench take was made for other shots. File it on the shots it was made for.");
+        }
+        // Said on the card, not only when it is approved: a board whose shots moved since it was
+        // made would otherwise be refused at filing in words the card never showed.
+        if (ownSubject.kind === "board" && !boardSubjectIsCurrent(this.world.getBundle(), ownSubject)) {
+          throw new Error("That board changed after this take was made. Make a current take for it.");
+        }
+        subject = ownSubject;
+        request = source.take.request;
+      } else {
+        const productionTakeId = newId("tk");
+        subject = { kind: "shot", productionId: action.productionId, productionTitle: production.meta.title,
+          sceneId: scene.id, sceneNumber: scene.number, sceneTitle: scene.title, shotId: shot.id, shotNumber: shot.number, shotTitle: shot.title,
+          durationSec: shot.durationSec ?? 4, aspect: source.take.request.params.kind === "image" || source.take.request.params.kind === "video" ? source.take.request.params.aspect ?? "16:9" : "16:9",
+          promptSheetVersions: source.take.request.productionProvenance?.sheets ?? {} };
+        const duration = source.take.media!.info?.durationSec ?? (source.take.request.params.kind === "video" ? source.take.request.params.durationSec : undefined);
+        if (source.take.request.mode === "video" && (!duration || duration <= 0)) throw new Error("This video needs a measured or requested duration before filing.");
+        request = BenchRequestSnapshotSchema.parse({ ...source.take.request,
+          // A subjectless Bench did not record production provenance. Unknown remains unknown;
+          // the current Canon revision cannot stand in for what the provider saw at generation.
+          productionProvenance: source.take.request.productionProvenance ?? { canonRevision: 0, sheets: {} },
+          filing: source.take.request.mode === "image" ? { kind: "shot", productionId: action.productionId, sceneId: scene.id,
+            shotId: shot.id, productionTakeId, frameArtifactId: newId("ar") }
+            : { kind: "board", productionId: action.productionId, sceneId: scene.id, productionTakeId,
+              members: [{ shotId: shot.id, number: shot.number, startSec: 0, endSec: duration, takeId: newId("tk") }] } });
+      }
       plan = { action, actionDigest: conversationActionDigest(action), sourceDigest: source.sourceDigest, mediaHash: source.mediaHash,
         sceneVersion: scene.version, selectionDigest: destination.selectionDigest, subject, request, take: source.take, digest: "" };
       plan.digest = digest(plan);
@@ -86,7 +108,9 @@ export class ProductionTakeFiling {
       destination: `${destination.scene.title} · ${destination.shot.title}`,
       currentSelection: source.take.request.mode === "image" ? destination.production.selections[action.shotId]?.startFrameArtifactId ?? destination.production.selections[action.shotId]?.startFrameTakeId ?? null
         : destination.production.selections[action.shotId]?.acceptedTakeId ?? null,
-      reason: "Files this Bench result and accepts it for the shot. The original prompt, settings and media are retained.",
+      reason: plan.request.filing?.kind === "board" && plan.request.filing.members.length > 1
+        ? `Files this Bench result across its ${plan.request.filing.members.length} shots and accepts it. The original prompt, settings and media are retained.`
+        : "Files this Bench result and accepts it for the shot. The original prompt, settings and media are retained.",
       scene: `${destination.scene.number} · ${destination.scene.title}`, shot: `${destination.shot.number} · ${destination.shot.title}` };
   }
   private validate(action: Action, plan: Plan, source: Awaited<ReturnType<ProductionTakeFiling["source"]>>, destination: ReturnType<ProductionTakeFiling["destination"]>) {
@@ -113,7 +137,11 @@ export class ProductionTakeFiling {
     let filed = existingBenchSubjectFiling(this.world, session, take);
     if (!filed) {
       this.validate(action, plan, source, this.destination(action));
-      filed = await fileBenchSubjectTake(this.world, session, take, { toPng: this.ports.toPng, explicitDestination: true,
+      // A take filed by its own plan keeps every check the Bench's own Accept makes: its board's
+      // timing, contiguity and boundaries must still be the scene's. Only a plan this card made
+      // itself names an explicit destination.
+      const ownPlan = conversationActionDigest(plan.request) === conversationActionDigest(source.take.request);
+      filed = await fileBenchSubjectTake(this.world, session, take, { toPng: this.ports.toPng, explicitDestination: !ownPlan,
         expectedMediaHash: plan.mediaHash,
         precondition: () => { const moved = precondition(); if (moved) return moved; this.validate(action, plan, source, this.destination(action)); return null; } });
     }
