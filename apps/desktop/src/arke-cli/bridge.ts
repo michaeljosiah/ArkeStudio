@@ -65,18 +65,66 @@ const redact = (line: string) => line.replace(/[a-f0-9]{64}/gi, "[proof]");
  */
 export function questionText(question: unknown): string | null {
   if (!record(question) || typeof question["title"] !== "string" || typeof question["consequence"] !== "string") return null;
+  const shown = bodyLines(question["body"]);
+  if (shown === null) return null;
   const targets = Array.isArray(question["affectedTargets"]) ? question["affectedTargets"] : [];
   const labels = targets.flatMap(target => record(target) && typeof target["label"] === "string" ? [target["label"]] : []);
-  const body = question["body"];
-  const cost = record(body) && typeof body["cost"] === "string" ? body["cost"] : null;
   // The reason is a contract code (authored-change, spend-and-compute); it reads as words once the hyphens go.
   const reason = typeof question["permissionReason"] === "string" ? question["permissionReason"].replaceAll("-", " ") : null;
-  return [
-    question["title"], "", question["consequence"], "",
+  const text = [
+    question["title"], "", question["consequence"], "", ...shown, "",
     ...(labels.length > 0 ? [`Affects: ${labels.join(", ")}`] : []),
-    ...(cost ? [`Cost: ${cost}`] : []),
     ...(reason ? [`Needs approval: ${reason}`] : []),
   ].join("\n").trimEnd();
+  return text.length <= QUESTION_LIMIT ? text : null;
+}
+
+/** More than this and the question is no longer something a person reads before pressing Approve. */
+export const QUESTION_LIMIT = 6_000;
+
+/**
+ * What the card would do, in full, or null when a form cannot show it (Codex on PR 3398). The
+ * first question carried only the title and the consequence, and a consequence is generic: a
+ * rename asked "Updates the world's authored metadata" whatever the new name was, and Approve
+ * applied a value nobody had been shown. So the body is shown whole or the card is not asked here
+ * at all. Media, generation and settings cards, and anything too long to read, are Arke's.
+ */
+function bodyLines(body: unknown): string[] | null {
+  if (!record(body)) return null;
+  const strings = (value: unknown) => Array.isArray(value) ? value.filter((one): one is string => typeof one === "string") : [];
+  const list = (heading: string, values: string[]) => values.length > 0 ? [`${heading}:`, ...values.map(value => `  ${value}`)] : [];
+  const was = (value: unknown) => value === null || value === "" ? "(nothing)" : String(value);
+  switch (body["family"]) {
+    case "authored-diff": {
+      const fields = Array.isArray(body["fields"]) ? body["fields"].filter(record) : [];
+      if (fields.length === 0) return null;
+      return [
+        ...fields.flatMap(field => [`${String(field["label"])}:`, `  now: ${was(field["before"])}`, `  becomes: ${was(field["after"])}`]),
+        ...list("Conflicts", strings(body["conflicts"])), ...list("Still to choose", strings(body["openChoices"])),
+      ];
+    }
+    case "command": {
+      const commands = Array.isArray(body["commands"]) ? body["commands"].filter(record) : [];
+      // A picture strip is the card's content too, and a form cannot draw it.
+      if (commands.length === 0 || body["pictureStrip"] !== undefined) return null;
+      return [
+        ...commands.map(command => typeof command["detail"] === "string" && command["detail"] ? `${String(command["label"])}: ${command["detail"]}` : String(command["label"])),
+        ...(typeof body["expectedResult"] === "string" ? [`Result: ${body["expectedResult"]}`] : []),
+        `Undo: ${body["undoAvailable"] === true ? "available" : "not available"}`,
+      ];
+    }
+    case "destructive": {
+      const removed = strings(body["removed"]);
+      if (removed.length === 0) return null;
+      return [
+        ...list("Removes", removed), ...list("Keeps", strings(body["retained"])),
+        ...list("Also changes", strings(body["dependentChanges"])), ...list("Blocked by", strings(body["blockers"])),
+        `Undo: ${body["undoAvailable"] === true ? "available" : "not available"}`,
+      ];
+    }
+    default:
+      return null;
+  }
 }
 
 const DECISION_SCHEMA = {
@@ -249,7 +297,12 @@ export class Bridge {
     const message = questionText(card["question"]);
     const mine = this.elicits.form && card["state"] === "pending" && card["decidedIn"] === "client-or-arke" && typeof cardId === "string" && message !== null;
     // Arke-only cards, every card for a client that cannot ask, and anything this bridge cannot word.
-    if (!mine) return "decision" in card ? card : { ...card, decideIn: DECIDE_IN_ARKE };
+    if (!mine) {
+      if ("decision" in card) return card;
+      // Told apart, so the model can say why: the client could ask, but a form cannot show this card whole.
+      const unshown = this.elicits.form && card["state"] === "pending" && card["decidedIn"] === "client-or-arke" && message === null;
+      return { ...card, decideIn: DECIDE_IN_ARKE, ...(unshown ? { asked: "not asked here: this card has more than a question can show" } : {}) };
+    }
     const asked = await this.ask(message);
     if (!asked.decision) return { ...card, asked: NO_ANSWER };
     try {

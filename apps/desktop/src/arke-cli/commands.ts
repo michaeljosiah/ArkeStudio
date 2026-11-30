@@ -41,6 +41,14 @@ export interface CliDeps {
   readInput(): Promise<string>;
   /** `arke mcp`: serve stdio until the client closes it. */
   bridge(kind: AgentClientKind): Promise<void>;
+  /**
+   * The session `arke call` left open for this kind on this Studio, and where the next is kept.
+   * A session id opens nothing without the proof; it is kept so a read's receipt is still there
+   * for the `prepare_action` typed after it.
+   */
+  keptSession?: { read(kind: AgentClientKind, at: AgentListenerDiscovery): Promise<string | null>; write(kind: AgentClientKind, at: AgentListenerDiscovery, sessionId: string | null): Promise<void> };
+  /** The launcher beside this command in an installed Studio, as a full path, or null when run loose. */
+  launcher?: string | null;
 }
 
 const CONNECT_IDS: readonly AgentConnectId[] = ["claude-code", "codex", "opencode"];
@@ -266,7 +274,9 @@ async function connect(deps: CliDeps, id: AgentConnectId): Promise<number> {
     else if (!await pair(deps, studio, id, label)) return 1;
 
     // A client starts its MCP servers without a shell, and on Windows `arke` is a .cmd, which only a shell can start.
-    const serve = [...(deps.platform === "win32" ? ["cmd", "/c"] : []), deps.command, "mcp", "--client", id];
+    // The launcher by its full path when there is one (Codex on PR 3398): a client started before
+    // the Studio put `arke` on PATH, or one that keeps its own PATH, would not find the bare name.
+    const serve = [...(deps.platform === "win32" ? ["cmd", "/c"] : []), deps.launcher ?? deps.command, "mcp", "--client", id];
     if (id === "opencode") {
       deps.out("Add this to opencode.json (for every project: ~/.config/opencode/opencode.json):");
       JSON.stringify({ mcp: { [deps.command]: { type: "local", command: serve, enabled: true } } }, null, 2).split("\n").forEach(deps.out);
@@ -286,7 +296,8 @@ async function connect(deps: CliDeps, id: AgentConnectId): Promise<number> {
 
 /** Run the client's own command to add the server, or print the exact line when it cannot be run. */
 async function addTo(deps: CliDeps, label: string, binary: string, args: readonly string[]): Promise<number> {
-  const line = [binary, ...args].join(" ");
+  // As a person would type it: an argument with a space (the launcher's path) in quotes.
+  const line = [binary, ...args.map(arg => /\s/.test(arg) ? `"${arg}"` : arg)].join(" ");
   const path = await deps.which(binary);
   if (!path) {
     deps.out(`${label}'s command (${binary}) is not on PATH. Once it is, run:`);
@@ -342,7 +353,16 @@ async function call(deps: CliDeps, tool: string, json: string | undefined, clien
   if (text !== undefined) { try { args = JSON.parse(text); } catch { throw new UsageError(`The arguments are not JSON: ${text.trim().slice(0, 200)}`); } }
   if (!args || typeof args !== "object" || Array.isArray(args)) throw new UsageError("The arguments are a JSON object.");
   return paired(deps, client, async (studio, proof, kind) => {
-    const answer = await once(deps, studio, proof, "tools/call", { name: tool, arguments: args as Record<string, unknown> });
+    /*
+     * One session across calls, not one each (Codex on PR 3398). A read's receipt lives in its
+     * session, and `prepare_action` accepts only receipts from its own: with a session per call,
+     * `arke call get_world_metadata` then `arke call prepare_action` could never work. The session
+     * is left open and named for the next call; the Studio ends it after ten idle minutes.
+     */
+    const session = new StudioSession(studio, proof, deps.version, await deps.keptSession?.read(kind, studio.at).catch(() => null) ?? undefined);
+    const answer = await session.rpc("tools/call", { name: tool, arguments: args as Record<string, unknown> });
+    if (deps.keptSession) await deps.keptSession.write(kind, studio.at, await session.id()).catch(() => {});
+    else await session.end();
     if (!answer.body) { deps.err(studioRefusal(answer.status, deps.command, kind)); return 1; }
     if (answer.body.error) { deps.err(String(answer.body.error.message)); return 1; }
     const result = answer.body.result as { content?: Array<{ type?: unknown; text?: unknown }>; isError?: unknown } | undefined;

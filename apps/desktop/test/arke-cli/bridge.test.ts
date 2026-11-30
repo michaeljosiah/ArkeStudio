@@ -3,7 +3,7 @@ import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
 import { it } from "node:test";
 import type { AgentListenerDiscovery } from "@arke-studio/contracts";
-import { DECIDE_IN_ARKE, NO_ANSWER, questionText, runBridge } from "../../src/arke-cli/bridge.js";
+import { DECIDE_IN_ARKE, NO_ANSWER, QUESTION_LIMIT, questionText, runBridge } from "../../src/arke-cli/bridge.js";
 import { ARKE_INSTRUCTIONS, ARKE_INSTRUCTIONS_HEAD } from "../../src/arke-cli/instructions.js";
 import { PROOF, card, fakeListener, type FakeListener } from "./fake-listener.js";
 
@@ -182,7 +182,7 @@ it("asks in the client, and reports only a submitted Approve or Deny (R-16, R-19
     const question = await c.asked();
     assert.equal(question.method, "elicitation/create");
     assert.equal(question.params.mode, undefined, "a client that named no modes is not sent one");
-    assert.equal(question.params.message, "Rename scene 4\n\n\"The Ferry\" becomes \"The Last Ferry\" in episode 2.\n\nAffects: Scene 4\nNeeds approval: authored change");
+    assert.equal(question.params.message, "Rename scene 4\n\n\"The Ferry\" becomes \"The Last Ferry\" in episode 2.\n\nTitle:\n  now: The Ferry\n  becomes: The Last Ferry\n\nAffects: Scene 4\nNeeds approval: authored change");
     assert.equal(question.params.message.includes("MODEL WORDS"), false, "the question is the card's, never the model's account of it");
     assert.deepEqual(question.params.requestedSchema, {
       type: "object",
@@ -216,11 +216,11 @@ it("names the form mode to a client that named modes", async () => {
   const c = client(listener);
   try {
     await c.connect({ form: {}, url: {} });
-    prepared(listener, card("act_1", { question: { ...card("x").question, body: { family: "generation", cost: "about $0.08" } } }));
+    prepared(listener, card("act_1"));
     const pending = c.request("tools/call", prepare);
     const question = await c.asked();
     assert.equal(question.params.mode, "form");
-    assert.match(question.params.message, /\nCost: about \$0\.08\n/);
+    assert.match(question.params.message, /\nTitle:\n {2}now: The Ferry\n {2}becomes: The Last Ferry\n/, "the change itself is in the question");
     c.answer(question.id, { action: "decline" });
     await pending;
     await c.finish();
@@ -350,15 +350,49 @@ it("leaves other tools' answers, and a failed prepare, exactly as the Studio gav
   } finally { await listener.close(); }
 });
 
-it("words the question from the card's projection alone (R-21)", () => {
-  const text = questionText({
-    title: "Generate 2 pictures", consequence: "Two candidates for shot 3.",
-    affectedTargets: [{ kind: "shot", id: "s3", label: "Shot 3" }, { kind: "sheet", id: "ife", label: "Ife" }],
-    permissionReason: "spend-and-compute", body: { family: "generation", cost: "about $0.08", prompt: "never shown" },
-  });
-  assert.equal(text, "Generate 2 pictures\n\nTwo candidates for shot 3.\n\nAffects: Shot 3, Ife\nCost: about $0.08\nNeeds approval: spend and compute");
+/**
+ * Codex on PR 3398: the first question carried the title and the consequence, and a consequence is
+ * generic. A rename asked "Updates the world's authored metadata" whatever the new name was, and
+ * Approve applied a value nobody had been shown.
+ */
+it("words the question from the card's projection alone, with the change itself in it (R-21)", () => {
+  const base = { title: "Rename the world", consequence: "Updates the world's authored metadata.",
+    affectedTargets: [{ kind: "world", id: "w", label: "The Undersong" }, { kind: "sheet", id: "ife" }], permissionReason: "authored-change" };
+  assert.equal(questionText({ ...base, body: { family: "authored-diff", fields: [{ label: "Name", before: "The Undersong", after: "Saltlight" }, { label: "Logline", before: null, after: "A harbour." }],
+    conflicts: ["CANON-002 names the old one"], openChoices: [] } }),
+    "Rename the world\n\nUpdates the world's authored metadata.\n\nName:\n  now: The Undersong\n  becomes: Saltlight\nLogline:\n  now: (nothing)\n  becomes: A harbour.\nConflicts:\n  CANON-002 names the old one\n\nAffects: The Undersong\nNeeds approval: authored change");
+  assert.match(questionText({ ...base, body: { family: "command", commands: [{ label: "Move scene 4", detail: "after scene 6" }, { label: "Lock the scene" }], expectedResult: "Scene 4 follows scene 6.", undoAvailable: true } })!,
+    /\nMove scene 4: after scene 6\nLock the scene\nResult: Scene 4 follows scene 6\.\nUndo: available\n/);
+  assert.match(questionText({ ...base, body: { family: "destructive", removed: ["Sheet: Old Tam"], retained: ["His takes"], dependentChanges: [], blockers: [], undoAvailable: false } })!,
+    /\nRemoves:\n {2}Sheet: Old Tam\nKeeps:\n {2}His takes\nUndo: not available\n/);
+});
+
+it("does not word a question it cannot show whole: those cards are Arke's", () => {
+  const base = { title: "T", consequence: "C", affectedTargets: [], permissionReason: "authored-change" };
+  assert.equal(questionText({ ...base, body: { family: "generation", cost: "free", prompt: "a prompt a form would not show" } }), null);
+  assert.equal(questionText({ ...base, body: { family: "take-review", mediaKind: "image" } }), null, "a picture cannot be approved unseen");
+  assert.equal(questionText({ ...base, body: { family: "setting" } }), null);
+  assert.equal(questionText({ ...base, body: { family: "command", commands: [{ label: "Trim" }], expectedResult: "x", undoAvailable: true, pictureStrip: [] } }), null, "a picture strip is the card's content too");
+  assert.equal(questionText({ ...base, body: { family: "authored-diff", fields: [] } }), null);
+  assert.equal(questionText({ ...base, body: { family: "authored-diff", fields: [{ label: "Chapter", before: "", after: "x".repeat(QUESTION_LIMIT) }] } }), null, "too long to read before pressing Approve");
+  assert.equal(questionText({ ...base }), null);
   assert.equal(questionText({ consequence: "no title" }), null, "a card with no question is not asked about");
   assert.equal(questionText(undefined), null);
+});
+
+it("tells the agent when a card was not asked because a form cannot show it", async () => {
+  const listener = await fakeListener();
+  const c = client(listener);
+  try {
+    await c.connect({ form: {} });
+    prepared(listener, card("act_1", { question: { ...card("x").question, body: { family: "take-review", mediaKind: "image" } } }));
+    const [answered] = cardsOf(await c.request("tools/call", prepare));
+    assert.equal(answered.decideIn, DECIDE_IN_ARKE);
+    assert.match(answered.asked, /more than a question can show/);
+    assert.equal(c.fromServer.length, 0, "nothing was asked");
+    assert.equal(listener.to("/v1/decide").length, 0);
+    await c.finish();
+  } finally { await listener.close(); }
 });
 
 it("keeps the instructions inside both limits (R-38)", () => {

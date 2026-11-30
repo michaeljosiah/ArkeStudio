@@ -38,8 +38,8 @@ plain files on the person's PC. The Studio must be running for an agent to reach
    *what can you do in Arke?*
 
 `arke` is installed with the Studio, which adds it to your PATH the first time it starts. Open a
-new terminal after that first start. (Uninstalling the Studio leaves that one PATH entry behind; it
-points at a folder that no longer exists and can be removed by hand.) Other commands: `arke status`, `arke start`, `arke tools`,
+new terminal after that first start. Uninstalling the Studio takes the entry away again. Other
+commands: `arke status`, `arke start`, `arke tools`,
 `arke call <tool> [json]`, `arke unpair --client <kind>`. Revoke an agent at any time in
 Settings › Your agents; it is cut off within a second.
 

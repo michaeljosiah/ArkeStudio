@@ -304,3 +304,34 @@ it("hands `arke mcp` the client kind it was started for", async () => {
   assert.deepEqual(kinds, ["codex", "other"]);
   assert.deepEqual(c.out, [], "the bridge owns stdout: the command adds nothing to it");
 });
+
+/**
+ * Codex on PR 3398: a read's receipt lives in its session, and prepare_action takes only receipts
+ * from its own. With a session for each `arke call`, a read and then a prepare could never work.
+ */
+it("keeps one session across calls, so a read's receipt is there for the prepare typed after it", async () => {
+  const kept = new Map<string, string>();
+  const sessions: Array<string | undefined> = [];
+  const c = cli({ stored: ["claude-code"], keptSession: {
+    read: async kind => kept.get(kind) ?? null,
+    write: async (kind, _at, id) => { if (id === null) kept.delete(kind); else kept.set(kind, id); },
+  } });
+  const mcp = (c.deps.studio(AT) as unknown as { mcp: (...args: unknown[]) => Promise<unknown> }).mcp;
+  (c.deps.studio(AT) as unknown as { mcp: unknown }).mcp = async (proof: string, rpc: { method: string }, sessionId?: string) => {
+    if (rpc.method !== "initialize") sessions.push(sessionId);
+    return mcp(proof, rpc, sessionId);
+  };
+  assert.equal(await c.run("call", "list_worlds"), 0);
+  assert.equal(await c.run("call", "prepare_action", "{}"), 0);
+  assert.deepEqual(sessions, ["s1", "s1"], "the second call rides the first one's session");
+  assert.deepEqual(c.calls.filter(call => call === "initialize" || call === "end"), ["initialize"], "made once, and not ended between calls");
+  assert.equal(kept.get("claude-code"), "s1");
+});
+
+it("registers the launcher by its full path when it runs from an installed Studio", async () => {
+  const launcher = "C:\\Users\\maren\\AppData\\Local\\Programs\\Arke Studio\\resources\\bin\\arke.cmd";
+  const c = cli({ stored: ["claude-code"], launcher });
+  assert.equal(await c.run("connect", "claude-code"), 0);
+  assert.deepEqual(c.ran[0]!.args, ["mcp", "add", "--scope", "user", "arke", "--", "cmd", "/c", launcher, "mcp", "--client", "claude-code"]);
+  assert.ok(c.out.some(line => line.includes(`cmd /c "${launcher}" mcp --client claude-code`)), "the line it prints is one a person could paste");
+});

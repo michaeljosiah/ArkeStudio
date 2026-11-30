@@ -17,7 +17,8 @@ export const card = (cardId: string, over: Record<string, unknown> = {}) => ({
   question: {
     title: "Rename scene 4", consequence: "\"The Ferry\" becomes \"The Last Ferry\" in episode 2.",
     affectedTargets: [{ kind: "scene", id: "scene-4", label: "Scene 4" }, { kind: "production", id: "saltlight" }],
-    permissionReason: "authored-change", body: { family: "authored-diff" },
+    permissionReason: "authored-change",
+    body: { family: "authored-diff", fields: [{ label: "Title", before: "The Ferry", after: "The Last Ferry" }], conflicts: [], openChoices: [] },
   },
   decidedIn: "client-or-arke", ...over,
 });

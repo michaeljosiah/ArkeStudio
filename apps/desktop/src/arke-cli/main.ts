@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
-import { stat } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { agentHome, appDataDir } from "../agent-home.js";
 import { runBridge } from "./bridge.js";
 import { runCli, type CliDeps } from "./commands.js";
@@ -23,6 +24,8 @@ declare const __BUILD_CHANNEL__: string;
 const command = __BUILD_CHANNEL__ === "development" ? "arke-dev" : "arke";
 const home = agentHome(__BUILD_CHANNEL__, appDataDir(process.platform, process.env, homedir()));
 const credentials = new AgentCredentials(home);
+// In an installed Studio the launcher sits beside this file (`resources\bin`); run loose, there is none.
+const launcherPath = join(dirname(process.argv[1] ?? ""), `${command}.cmd`);
 const line = (stream: NodeJS.WriteStream) => (text: string) => { stream.write(`${text}\n`); };
 
 async function which(name: string): Promise<string | null> {
@@ -39,7 +42,10 @@ function run(path: string, args: readonly string[]): Promise<{ code: number; out
     // npm installs a client as a .cmd shim, which Windows starts only through a shell. Every
     // argument here is a fixed word of ours, never something a person or a page supplied.
     const batch = process.platform === "win32" && /\.(cmd|bat)$/i.test(path);
-    const child = batch ? spawn(`"${path}"`, [...args], { shell: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] })
+    // Through a shell the arguments are joined as they are, so one with a space (the launcher's
+    // path, under "Arke Studio") is quoted here. A Windows path holds no quote of its own.
+    const quoted = args.map(arg => /[\s&()^]/.test(arg) ? `"${arg}"` : arg);
+    const child = batch ? spawn(`"${path}"`, quoted, { shell: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] })
       : spawn(path, [...args], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     child.stdout?.on("data", (chunk: Buffer) => { output += chunk.toString("utf8"); });
@@ -70,6 +76,22 @@ const deps: CliDeps = {
   },
   which, run,
   readInput: async () => { const chunks: Buffer[] = []; for await (const chunk of process.stdin) chunks.push(chunk as Buffer); return Buffer.concat(chunks).toString("utf8"); },
+  launcher: existsSync(launcherPath) ? launcherPath : null,
+  keptSession: {
+    // Bound to the Studio it was made on: a restart ends every session, and the next call starts anew.
+    read: async (kind, at) => {
+      try {
+        const kept = JSON.parse(await readFile(join(home, "sessions", `${kind}.json`), "utf8")) as { sessionId?: unknown; port?: unknown; pid?: unknown };
+        return typeof kept.sessionId === "string" && kept.port === at.port && kept.pid === at.pid ? kept.sessionId : null;
+      } catch { return null; }
+    },
+    write: async (kind, at, sessionId) => {
+      const file = join(home, "sessions", `${kind}.json`);
+      if (sessionId === null) { await rm(file, { force: true }); return; }
+      await mkdir(join(home, "sessions"), { recursive: true });
+      await writeFile(file, `${JSON.stringify({ sessionId, port: at.port, pid: at.pid })}\n`, { mode: 0o600 });
+    },
+  },
   bridge: kind => runBridge({
     input: process.stdin, output: process.stdout, diagnostics: line(process.stderr), kind, command, version: __APP_VERSION__,
     discover: () => discoverStudio(home), proof: () => credentials.read(kind),

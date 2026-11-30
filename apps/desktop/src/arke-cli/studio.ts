@@ -140,7 +140,15 @@ export type SessionAnswer = { status: 200; body: RpcBody } | { status: number; b
 export class StudioSession {
   private minting: Promise<string | number> | null = null;
   private seq = 0;
-  constructor(private readonly studio: Studio, private readonly proof: string, private readonly version: string) {}
+  /** `resume`: a session an earlier `arke call` left open, tried first and replaced if the Studio has ended it. */
+  constructor(private readonly studio: Studio, private readonly proof: string, private readonly version: string, resume?: string) {
+    if (resume) this.minting = Promise.resolve(resume);
+  }
+  /** The session now in use, to hand to the next call; null when none was made. */
+  async id(): Promise<string | null> {
+    const session = await this.minting?.catch(() => null);
+    return typeof session === "string" ? session : null;
+  }
 
   async rpc(method: string, params?: Record<string, unknown>): Promise<SessionAnswer> {
     for (let attempt = 0; ; attempt++) {
