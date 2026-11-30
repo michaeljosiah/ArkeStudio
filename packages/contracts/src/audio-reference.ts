@@ -394,3 +394,20 @@ export function planSubjectCharacterAudio(input: { world: WorldBundle; subject: 
   const ids = new Set(input.subject.shotId ? [input.subject.shotId] : input.subject.members?.map(m => m.shotId) ?? []);
   return planCharacterAudio({ ...input, scene, shots: orderedShots(scene).filter(s => ids.has(s.id)), sheets: input.world.sheets, kits: input.world.referenceKits });
 }
+
+/**
+ * Whether a Bench subject's voice tile rides, read off the plan its request carries (issue 3381;
+ * SPEC-036 R-44), and if not, why, in the plan card's words (SPEC-044 R-24). The tile shows a
+ * speaker's designated sample, and that sample travels inside the cast plan or not at all. Riding
+ * beside the plan as a file of its own, it was refused by Wan 3.0, which hears voices only from the
+ * cast, and sent twice to Seedance and H3, the second copy past the rights the plan checks.
+ */
+export type CastSampleRiding = { rides: true } | { rides: false; reason: "audio off" | "takes no audio" | "read rides" | "not speaking" };
+export function castSampleRiding(plan: CharacterAudioPlan | null | undefined, sheetId: string | undefined): CastSampleRiding {
+  if (plan?.disabled) return { rides: false, reason: "audio off" };
+  if (plan && plan.route === null) return { rides: false, reason: "takes no audio" };
+  if (plan && sheetId !== undefined && plan.references.some(ref => "sample" in ref && ref.sheetId === sheetId)) return { rides: true };
+  // A read chosen on the scene's cast replaces the sample in every pass where its character speaks (R-27).
+  if (plan && sheetId !== undefined && plan.references.some(ref => ref.sheetId === sheetId)) return { rides: false, reason: "read rides" };
+  return { rides: false, reason: "not speaking" };
+}

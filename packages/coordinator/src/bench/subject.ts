@@ -25,6 +25,7 @@ import {
   groupLookId,
   resolveCast,
   scenePlaceApplies,
+  shotSpeakers,
   shotViewChoice,
   shotViewRefusal,
   staleShotViews,
@@ -338,18 +339,20 @@ function capitalised(text: string): string {
   return text.length === 0 ? text : `${text[0]!.toUpperCase()}${text.slice(1)}.`;
 }
 
+/**
+ * Each speaker's designated sample as a tile (SPEC-036 R-23), which is the voice the scene's cast
+ * plan sends for that character (issue 3381). Who speaks is the plan's own reading, so no tile
+ * names a voice the plan would not carry and none is missing for one it does. The tile is shown,
+ * never sent: `subjectReferenceRouting` keeps it out of both lanes.
+ */
 async function voiceTokens(
   shots: readonly Shot[],
+  scene: SceneRecord,
   world: WorldBundle,
   reader: SubjectSourceReader,
 ): Promise<BenchReferenceToken[]> {
-  const speakers: string[] = [];
-  for (const shot of shots) {
-    const speaker = shot.audio?.speaker;
-    if (speaker !== undefined && !speakers.includes(speaker)) speakers.push(speaker);
-  }
   const references: BenchReferenceToken[] = [];
-  for (const speaker of speakers) {
+  for (const speaker of shotSpeakers(scene, shots).speakers) {
     const sheet = world.sheets.find((candidate) => candidate.id === speaker);
     const kit = world.referenceKits.find((candidate) => candidate.sheetId === speaker) ?? null;
     const sample = designatedVoiceSample(kit);
@@ -469,11 +472,16 @@ export function subjectReferenceRouting(
 ): Pick<BenchComposer, "activeTokens" | "keyframeTokens"> {
   if (subject.kind === "production") return { activeTokens: [], keyframeTokens: [] };
   if (model === null) return { activeTokens: [], keyframeTokens: [] };
-  const frames = references.filter((reference) => reference.subjectRole === "board-frame");
-  const ordinary = references.filter((reference) => reference.subjectRole !== "board-frame");
+  // A speaker's voice tile rides in neither lane (issue 3381, SPEC-036 R-44): its sample goes
+  // inside the cast plan dispatch builds, where the route, the budget and the rights are checked.
+  // As a loose file beside the plan it was refused by Wan 3.0, which takes no other audio, and on
+  // Seedance and H3 it went twice, once without the cloud-upload right the plan asks for.
+  const routable = references.filter((reference) => reference.subjectRole !== "audio");
+  const frames = routable.filter((reference) => reference.subjectRole === "board-frame");
+  const ordinary = routable.filter((reference) => reference.subjectRole !== "board-frame");
   // Stage motion is the primary structural reference on routes that can receive it.
   const motion = ordinary.filter(reference=>reference.kind === "video");
-  const motionTokens = admittedTokens([...motion,...(subject.kind === "shot" ? references : [...ordinary,...frames]).filter(reference=>reference.kind!=="video")],model);
+  const motionTokens = admittedTokens([...motion,...(subject.kind === "shot" ? routable : [...ordinary,...frames]).filter(reference=>reference.kind!=="video")],model);
   // An admitted blockout video leads: a shot's playblast, or a board's cut animatic (issue 1824),
   // which carries the cuts and the camera that a sequence of stills cannot.
   if((subject.kind === "shot" || subject.kind === "board") && motion.some(reference=>motionTokens.includes(reference.token))) return {activeTokens:motionTokens,keyframeTokens:[]};
@@ -494,7 +502,7 @@ export function subjectReferenceRouting(
     return { activeTokens: [], keyframeTokens: frames.map((reference) => reference.token) };
   }
   return {
-    activeTokens: admittedTokens(subject.kind === "shot" ? references : [...ordinary, ...frames], model),
+    activeTokens: admittedTokens(subject.kind === "shot" ? routable : [...ordinary, ...frames], model),
     keyframeTokens: [],
   };
 }
@@ -788,7 +796,7 @@ export async function prepareBenchSubject(
       subjectRole: "board-frame",
     });
   }
-  const voices = await voiceTokens(members, world, input.sources);
+  const voices = await voiceTokens(members, scene, world, input.sources);
   const ordinary = [...sheets, ...voices];
   const authoredPrompt = boardPromptFor(scene, board.memberShotIds);
   const subject: BenchSubject = {

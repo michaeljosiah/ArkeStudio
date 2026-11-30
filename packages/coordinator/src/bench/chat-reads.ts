@@ -74,8 +74,11 @@ export function benchReadRows(worldDir: string, sessionId?: string): ProductionR
       rows.push({ key: `${id}:2:${entry.token}`, value: { kind: "bench-reference", reference: entry } }));
     session.takes.forEach(take => appendProjection(rows, `${id}:3:${String(take.n).padStart(10, "0")}`, {
       kind: "bench-take", takeId: take.id, number: take.n, status: take.status, decision: take.disposition,
+      // The voices a take carried are its plan (issue 3381): a speaker's sample rides there and in
+      // no reference list, so a read without the plan would say the clip went silent.
       request: { mode: take.request.mode, brief: take.request.brief, provider: take.request.provider, model: take.request.model,
         params: take.request.params, references: take.request.references, keyframes: take.request.keyframes,
+        audioReferences: take.request.audioReferences,
         recipeVersion: take.request.recipeVersion, requestedSeed: take.request.requestedSeed, sampling: take.request.sampling },
       jobId: take.jobId, media: take.media, cost: take.cost, artifactId: take.keptArtifactId,
     }));

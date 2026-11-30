@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  attachmentFor, characterAudioRoute, characterImageEstimateIsUsable, clipStoryboard, foldBenchSession, keyframePlan, orderedShots, resolveCast, scenePlaceApplies, sceneUnderLook,
+  attachmentFor, castSampleRiding, characterAudioRoute, characterImageEstimateIsUsable, clipStoryboard, foldBenchSession, keyframePlan, orderedShots, resolveCast, scenePlaceApplies, sceneUnderLook,
   type AppSettings, type ArkeGenerationBody, type ModelManifest,
 } from "@arke-studio/contracts";
 import { resolveSubjectCastVoices } from "../audio/reference-inputs.js";
@@ -90,10 +90,15 @@ export function productionGenerationSource(store: WorldStore, ports: {
             seed: createHash("sha256").update(`${actionId}/${inputs.length}`).digest().readUInt32BE(0) % 0x7fffffff }) : undefined });
         if (!plan.ok) throw new Error(plan.reason);
         const active = new Set([...routing.activeTokens, ...routing.keyframeTokens]);
+        // A speaker's voice tile rides in no lane, only inside the plan (issue 3381), so the card
+        // reads it off the plan this dispatch carries rather than calling it a reference left behind.
+        const voices = plan.reserved[0]?.request.audioReferences;
         for (const ref of prefill.references) {
           const key = `${target.kind === "shot" ? target.shotId : "board"}/${ref.token}`;
-          if (active.has(ref.token)) offered.set(key, { id: `ref_${createHash("sha256").update(key).digest("hex").slice(0, 24)}`, role: ref.label ?? ref.kind });
-          else exclusions.push(`${ref.label ?? ref.token}: this route does not carry this reference.`);
+          const voice = ref.subjectRole === "audio" ? castSampleRiding(voices, ref.sheetId) : null;
+          if (voice === null ? active.has(ref.token) : voice.rides) offered.set(key, { id: `ref_${createHash("sha256").update(key).digest("hex").slice(0, 24)}`, role: ref.label ?? ref.kind });
+          else exclusions.push(voice !== null && !voice.rides ? `${ref.label ?? ref.token}: voice not sent · ${voice.reason}`
+            : `${ref.label ?? ref.token}: this route does not carry this reference.`);
         }
         offered.set(`target/${target.kind === "shot" ? target.shotId : "board"}`, {
           id: target.kind === "shot" ? target.shotId : action.sceneId, role: prefill.title });
