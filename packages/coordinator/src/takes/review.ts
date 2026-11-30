@@ -176,6 +176,16 @@ export function passSegments(production: ProductionBundle, passTakeId: string): 
   const pass = production.takes.find((candidate) => candidate.id === passTakeId);
   if (!pass) throw new Error(`take ${passTakeId} is not in this production`);
   if (!isBackingPass(pass)) throw new Error(`take ${passTakeId} is not a board's backing pass`);
+  // Together and in order, as the Bench's own board accept requires (`bench/filing.ts`): each
+  // member's start frame is restored by the pass's order, so a board whose shots have since moved
+  // apart or changed places would seed the wrong one (codex on PR 3407).
+  const scene = sortScenes(production.scenes).find((candidate) => orderedShots(candidate).some((shot) => shot.id === pass.coversShots[0]));
+  const shots = scene === undefined ? [] : orderedShots(scene);
+  const first = shots.findIndex((shot) => shot.id === pass.coversShots[0]);
+  const run = first < 0 ? [] : shots.slice(first, first + pass.coversShots.length);
+  if (run.length !== pass.coversShots.length || run.some((shot, index) => shot.id !== pass.coversShots[index])) {
+    throw new Error("the board's shots are no longer together and in order in their scene");
+  }
   return pass.coversShots.map((shotId) => {
     const segments = production.takes.filter((candidate) => candidate.segment?.passTakeId === pass.id &&
       candidate.coversShots.length === 1 && candidate.coversShots[0] === shotId);
