@@ -123,6 +123,8 @@ export function foldConversation(
   // A paired agent reads far more often than Arke turns, so only its latest reads are kept in view;
   // the log still holds every one.
   const agentReceipts = new Map<string, NonNullable<WorldChatLoaded["agentReceipts"]>[number]>();
+  /** Where each card was decided in the client, by action; the first one stands (R-17). */
+  const agentDecisions = new Map<string, NonNullable<WorldChatLoaded["agentDecisions"]>[number]>();
   /** Landed Bible edits, by the studio message that reported them (master §4.5). */
   const bibleEdits = new Map<string, BibleEditRecord>();
   /** Tools each turn was refused, by the studio message written despite them (#506). */
@@ -265,6 +267,12 @@ export function foldConversation(
         agentReceipts.set(e.receipt.id, { client: e.client, runId: e.runId, receipt: e.receipt });
         if (agentReceipts.size > MAX_AGENT_RECEIPTS) agentReceipts.delete(agentReceipts.keys().next().value!);
         break;
+      case "agent.decision": {
+        const { type: _type, ...decision } = e;
+        if (!agentDecisions.has(decision.actionId)) agentDecisions.set(decision.actionId, decision);
+        if (agentDecisions.size > MAX_AGENT_RECEIPTS) agentDecisions.delete(agentDecisions.keys().next().value!);
+        break;
+      }
       case "input.promoted":
         // Only a promotion replay accepted becomes a turn; a rejected one is a named problem.
         if (inputFold.acceptedSequences.has(envelope.seq)) {
@@ -760,6 +768,7 @@ export function foldConversation(
     ...(imageReceipts.size ? { imageReceipts: [...imageReceipts.values()] } : {}),
     ...(mediaReceipts.size ? { mediaReceipts: [...mediaReceipts.values()] } : {}),
     ...(agentReceipts.size ? { agentReceipts: [...agentReceipts.values()] } : {}),
+    ...(agentDecisions.size ? { agentDecisions: [...agentDecisions.values()] } : {}),
     ...(voiceOperations.size ? { voiceOperations: [...voiceOperations.values()].slice(-200) } : {}),
     // Only a start without a terminal event is active. Cleanup owed by a finished interruption
     // must not keep setup Review locked or hide a newer live turn (#1030).

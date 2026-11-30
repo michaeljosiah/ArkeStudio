@@ -29,3 +29,21 @@ export function agentMcpRoute(reads: () => AgentThreadReads | null): AgentRoute 
     send(answer.status, answer.body, answer.sessionId ? { "Mcp-Session-Id": answer.sessionId } : {});
   };
 }
+
+/**
+ * `/v1/decide` (SPEC-067 R-16, R-20): the bridge reports an Approve or Deny the person submitted in
+ * the client. A route and not an MCP tool, so nothing the model is offered can reach it (R-19).
+ * Only a submitted answer ever arrives: a declined or dismissed question is no call at all.
+ */
+export function agentDecideRoute(reads: () => AgentThreadReads | null): AgentRoute {
+  return async (request, res) => {
+    const send = (status: number, body: unknown): void => { res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body)); };
+    const owner = reads();
+    if (!owner) return send(503, {});
+    if (request.method !== "POST") { res.writeHead(405, { Allow: "POST" }).end(); return; }
+    let body: unknown;
+    try { body = JSON.parse(request.body.toString("utf8")); } catch { return send(400, { refused: "invalid" }); }
+    const answer = await owner.decideCard(request.client, body);
+    send(answer.status, answer.body);
+  };
+}
