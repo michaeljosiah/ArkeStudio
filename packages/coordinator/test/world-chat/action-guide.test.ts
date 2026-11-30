@@ -63,7 +63,7 @@ it("tells Arke a film's sounds are production-audio-generation operation sound, 
     assert.match(guide, /no sound-effects\/SFX mode, and music never stands in for one: a film's sounds are production-audio-generation operation sound/);
     assert.match(guide, /a place's room tone \(cue ambience: two seamless loops, 30 s and 23 s, neither field\)/);
     assert.match(guide, /within the route's maxPromptChars/);
-    assert.match(guide, /results are artifact ids on the production's shelf: place one later with production-audio-cue source \{kind:"artifact"\} or lay a room/);
+    assert.match(guide, /its completed card's results are artifact ids for production-audio-cue source \{kind:"artifact"\} or lay-room/);
     assert.doesNotMatch(guide, /Refuse sound effects/);
   }
   // A world thread cannot prepare it, and is told where it is made.
@@ -71,7 +71,7 @@ it("tells Arke a film's sounds are production-audio-generation operation sound, 
   // Its operations share no read, so the kind names none and says each operation's.
   const entry = describeAction("production-audio-generation")!;
   assert.deepEqual(entry.reads, []);
-  assert.equal(entry.readInstructions, "By operation: sound reads only list_generation_routes; every other operation reads list_scenes, list_sheets and list_voices.");
+  assert.equal(entry.readInstructions, "By operation: sound reads only list_generation_routes; the others read list_scenes, list_sheets and list_voices.");
   assert.match(renderActionGuide(["world", "production"], HUGE).text, /- production-audio-generation · generation card · read first: by operation, below\n/);
   assert.ok("fields" in entry && entry.fields!.some(field => /sound \{operation: "sound", cue: "sound" \| "ambience"/.test(field)));
   assert.match(describeAction("bench-generation")!.description, /a film's sound is production-audio-generation operation sound/);
