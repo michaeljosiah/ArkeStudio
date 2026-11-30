@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { newId, type WorldChatProductionTakeFileAction, type BenchRequestSnapshot } from "@arke-studio/contracts";
+import { BenchSessionSchema, newId, type ManifestModel, type ModelManifest, type SessionId, type WorldChatProductionTakeFileAction, type BenchRequestSnapshot } from "@arke-studio/contracts";
 import { ProductionTakeFiling } from "../../src/world-chat/production-take-filing.js";
+import { openSubjectBenchSession, planBenchDispatch } from "../../src/bench/service.js";
+import { prepareBenchSubject } from "../../src/bench/subject.js";
 import { BenchStore, sessionDir, sessionMediaDir } from "../../src/bench/store.js";
 import { WorldStore } from "../../src/world/store.js";
 import { encodePng, solidImage } from "../../src/references/png.js";
@@ -12,6 +14,12 @@ import { closeOnCleanup } from "../tmp.js";
 import { makeTempWorld } from "../world/helpers.js";
 
 const AT = "2026-10-03T12:00:00.000Z";
+const VIDEO_MODEL: ManifestModel = { id: "test-video", provider: "fal", capability: "video", displayName: "Test Video",
+  accepts: { referenceImages: 4, startFrame: false, endFrame: false },
+  limits: { maxPromptChars: 20_000, maxDurationSec: 20, maxReferenceAudioSec: 20, aspects: ["16:9"], soundChoice: true,
+    durations: { "4": "4", "6": "6", "8": "8", "10": "10", "12": "12", "15": "15", "20": "20" } },
+  pricing: { kind: "perSecond", microUsdPerSecond: 100_000 } };
+const VIDEO_MANIFEST: ModelManifest = { manifestVersion: 1, generated: "2026-10-03", models: [VIDEO_MODEL] };
 async function setup(mode: "image" | "video" = "image") {
   const dir = await makeTempWorld();
   const world = await WorldStore.open(dir, { clock: () => AT });
@@ -72,6 +80,79 @@ describe("Production Chat Bench take filing (SPEC-051 R-7, R-13)", () => {
       assert.equal(after.takes.length, count);
     }
   });
+  it("leaves the Bench session valid after filing a loose take (issue 3399)", async () => {
+    // A loose take has no dispatch plan; its filed ids once failed the session's own schema, and
+    // every snapshot carrying that session failed with them.
+    const h = await setup("video");
+    const id = newId("act");
+    await h.service().prepare(h.action, id);
+    await h.service().file(h.action, id, () => null);
+    const session = (await h.bench.fold())!;
+    assert.ok(session.takes[0]!.filedTakeIds?.length);
+    assert.doesNotThrow(() => BenchSessionSchema.parse(session));
+  });
+
+  it("files a board take by its own plan across every shot it was made for, and keeps its session valid (issue 3399)", async () => {
+    // A 19-second board filed through a card named only its first shot: it landed there whole,
+    // and the session recorded filed ids its own plan contradicted, which froze the Studio.
+    // Made the way the scene's Render board makes one: its subject prepared from the scene, and
+    // its request, with the board's own filing plan, from the dispatch plan.
+    const dir = await makeTempWorld();
+    // A split before shot 14 makes two boards of the scene, so a card can name a shot of the scene
+    // this board was not made for.
+    const sceneFile = join(dir, "productions", "saltlight", "scenes", "04-the-verse-rises.json");
+    await writeFile(sceneFile, JSON.stringify({ ...JSON.parse(await readFile(sceneFile, "utf8")), boards: { splits: ["sh_14"], merges: [] } }, null, 2));
+    const world = await WorldStore.open(dir, { clock: () => AT });
+    closeOnCleanup(() => world.close());
+    const bundle = world.getBundle();
+    const scene = bundle.productions.find(p => p.meta.id === "saltlight")!.scenes.find(s => s.id === "sc_04")!;
+    assert.deepEqual(scene.boards?.splits, ["sh_14"]);
+    const members = ["sh_12", "sh_13"];
+    // Two sheets without readable pictures keep the board inside the route's four references.
+    const prepared = await prepareBenchSubject(bundle, { productionId: "saltlight", sceneId: "sc_04", subject: { kind: "board", memberShotIds: members },
+      settings: null, manifest: VIDEO_MANIFEST, sources: {
+        read: async (path: string) => ["bray-half-hitch", "the-saltmarket"].some(sheet => path.includes(sheet)) ? { refused: "no picture" } : { hash: "sha256:deadbeefdeadbeef" },
+        durationSec: async () => 9 } });
+    assert.ok(prepared.ok, prepared.ok ? "" : prepared.reason);
+    if (!prepared.ok) return;
+    const sessionId = newId("sess") as SessionId;
+    const opened = await openSubjectBenchSession(dir, sessionId, AT, prepared.prefill);
+    const plan = planBenchDispatch((await opened.store.fold())!, bundle, VIDEO_MANIFEST, { worldId: world.worldId, requestId: "board", at: AT });
+    assert.ok(plan.ok, plan.ok ? "" : plan.reason);
+    if (!plan.ok) return;
+    const reserved = plan.reserved[0]!, filing = reserved.request.filing;
+    assert.equal(filing?.kind, "board");
+    if (filing?.kind !== "board") return;
+    const takeId = reserved.id, wholeId = filing.productionTakeId, memberIds = filing.members.map(member => member.takeId);
+    await opened.store.append({ type: "takes-reserved", takes: plan.reserved }, { at: AT });
+    const box = (name: string) => [0, 0, 0, 8, ...new TextEncoder().encode(name)];
+    await mkdir(join(dir, sessionMediaDir(sessionId, takeId)), { recursive: true });
+    await writeFile(join(dir, sessionMediaDir(sessionId, takeId), "clip.mp4"), Uint8Array.from([...box("ftyp"), ...box("moov"), ...box("mdat")]));
+    const seconds = (reserved.request.params.kind === "video" ? reserved.request.params.durationSec : undefined) ?? 1;
+    await opened.store.append({ type: "take-completed", takeId, media: { file: "clip.mp4", hash: "sha256:deadbeefdeadbeef", info: { durationSec: seconds, hasAudio: true, hasVideo: true } }, completedAt: AT }, { at: AT });
+    const bench = opened.store;
+    const service = new ProductionTakeFiling(world, { bench: async () => ({ session: (await bench.fold())!, store: bench }) });
+    const action: WorldChatProductionTakeFileAction["action"] = { kind: "production-take-file", productionId: "saltlight", sceneId: "sc_04", shotId: "sh_12",
+      sessionId, takeId, checkReceiptIds: [newId("check")] };
+    // A card naming a shot the board was not made for is refused before anything is filed.
+    await assert.rejects(service.prepare({ ...action, shotId: "sh_14" }, newId("act")), /other shots/);
+    // Nor is a take filed by its own plan once the scene's boards no longer hold that board.
+    scene.boards = { splits: [], merges: [] };
+    await assert.rejects(service.prepare(action, newId("act")), /changed after this take was made/);
+    scene.boards = { splits: ["sh_14"], merges: [] };
+    const id = newId("act");
+    const card = await service.prepare(action, id);
+    assert.match(card.reason, /across its 2 shots/);
+    const filed = await service.file(action, id, () => null);
+    assert.deepEqual(filed.productionTakeIds, [wholeId, ...memberIds], "the ids its own plan named");
+    await world.reload();
+    const takes = world.getBundle().productions.find(p => p.meta.id === "saltlight")!.takes;
+    assert.deepEqual(takes.find(t => t.id === wholeId)?.coversShots, members);
+    assert.deepEqual(memberIds.map(id => takes.find(t => t.id === id)?.coversShots), members.map(shot => [shot]));
+    const after = (await bench.fold())!;
+    assert.doesNotThrow(() => BenchSessionSchema.parse(after));
+  });
+
   it("refuses changed media and source settings and honors a destination fence inside the write gate", async () => {
     const h = await setup();
     const id = newId("act");

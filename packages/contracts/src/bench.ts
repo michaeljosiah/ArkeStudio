@@ -826,7 +826,9 @@ export const BenchSessionSchema = z
             : take.request.filing?.kind === "board"
               ? [take.request.filing.productionTakeId, ...take.request.filing.members.map((member) => member.takeId)]
               : null;
-        if (expected === null || expected.join("\n") !== take.filedTakeIds.join("\n")) {
+        // A loose take had no dispatch plan, and is filed through a card's own (issue 3399): there
+        // is nothing for its ids to contradict. Refused, every snapshot carrying the session failed.
+        if (expected !== null && expected.join("\n") !== take.filedTakeIds.join("\n")) {
           ctx.addIssue({ code: "custom", message: `take ${take.n} filed ids do not match its dispatch plan` });
         }
       }

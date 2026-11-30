@@ -384,6 +384,27 @@ describe("Transport", () => {
     assert.equal(replays, 3);
   });
 
+  it("logs and skips a refresh that fails its own schema, stays up, and numbers the next one without a gap (issue 3399)", async t => {
+    // A Bench session whose filed ids contradicted its plan made every refresh throw from the flush
+    // timer: in the desktop that was an uncaught exception, and its error dialog froze the Studio.
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const logged: string[] = [];
+    let state = STATE;
+    const transport = new Transport({ auth: AUTH, getSnapshot: () => state, log: line => logged.push(line) });
+    t.after(() => transport.stop());
+    const window = stalledWindow(transport); window.hello(true); window.drain();
+    state = { ...STATE, app: { ...STATE.app, version: 42 } } as never;
+    transport.broadcastSnapshot();
+    assert.doesNotThrow(() => t.mock.timers.tick(250));
+    window.drain();
+    assert.equal(window.sent.length, 1, "the invalid refresh was not sent");
+    assert.match(logged.join("\n"), /frame not sent: snapshot failed its schema at state\.app\.version/);
+    state = emptyClientState({ version: "later" });
+    transport.broadcastSnapshot(); t.mock.timers.tick(250); window.drain();
+    assert.equal(window.sent.length, 2);
+    assert.equal(window.sent[1]!.seq, window.sent[0]!.seq + 1, "no gap in the numbering");
+  });
+
   it("discards a pending refresh when the transport stops", async t => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     let reads = 0;
