@@ -895,6 +895,43 @@ describe("leased retrieval", () => {
     h.index?.close();
   });
 
+  // The owner's film read as 3,500 rows: the library, every shot, every take with its whole prompt
+  // and the shelf, after the few hundred that are the cut. Arke stopped at the first of 175 pages.
+  it("reads the timeline's cut alone, fenced as the whole read (issue 3414)", async () => {
+    const h = await harness({ withIndex: false });
+    const production = h.bundle.productions.find((entry) => entry.meta.id === "saltlight")!;
+    const clip = (id: `cl_${string}`, startFrame: number, source: ProductionTimeline["tracks"][number]["clips"][number]["source"]) => ({ id, startFrame, durationFrames: 24, sourceInFrames: 0, source });
+    production.timeline = { status: "ready", timeline: {
+      schemaVersion: 1, revision: 4, frameRate: 24, history: { undo: [], redo: [] },
+      mix: { speechFirst: true, duckingDb: -9, lookAheadMs: 80, releaseMs: 400, limiterCeilingDb: -1 },
+      library: [{ kind: "shot", shotId: "sh_12" }, { kind: "shot", shotId: "sh_13" }],
+      tracks: [{ id: "tr_story", kind: "picture", name: "Picture", order: 0, muted: false, clips: [
+        clip("cl_shot", 0, { kind: "shot", shotId: "sh_12", sceneNumber: 4, shotNumber: 12, label: "Shot" }),
+        clip("cl_take", 24, { kind: "take", takeId: production.takes[0]!.id, label: "Take" }),
+      ] }],
+    } };
+    const read = async (section?: "cut") => {
+      const token = h.mint().token, items: Array<{ kind: string }> = [];
+      let cursor: string | null = null, revisionOrDigest = "";
+      do {
+        const { result } = await h.retrieval.call(token, "get_timeline", { productionId: "saltlight", limit: 20, ...(section ? { section } : {}), ...(cursor ? { cursor } : {}) });
+        const part = result as { items: Array<{ kind: string }>; observedRevisionOrDigest: string; nextCursor: string | null };
+        items.push(...part.items);
+        ({ nextCursor: cursor, observedRevisionOrDigest: revisionOrDigest } = part);
+      } while (cursor !== null);
+      return { items, revisionOrDigest };
+    };
+    const whole = await read(), cut = await read("cut");
+    const kinds = (items: Array<{ kind: string }>) => [...new Set(items.map((item) => item.kind))].sort();
+    assert.ok(["library-item", "available-shot", "available-take", "available-artifact"].every((kind) => kinds(whole.items).includes(kind)), "the whole read lists what may be placed");
+    assert.deepEqual(kinds(cut.items), kinds(whole.items).filter((kind) => !["library-item", "available-shot", "available-take", "available-artifact"].includes(kind)));
+    assert.deepEqual(cut.items, whole.items.filter((item) => !["library-item", "available-shot", "available-take", "available-artifact"].includes(item.kind)), "what is on the timeline, unchanged and in order");
+    assert.equal(cut.revisionOrDigest, whole.revisionOrDigest, "a card may cite either");
+    assert.equal(cut.revisionOrDigest, timelineFence(production, h.bundle.artifacts));
+    await assert.rejects(h.retrieval.call(h.mint().token, "get_timeline", { productionId: "saltlight", section: "everything" }), /section/);
+    h.index?.close();
+  });
+
   it("names the scene, cast and place of a clip cut from a story shot, outside the fence", async () => {
     const h = await harness({ withIndex: false });
     const production = h.bundle.productions.find((entry) => entry.meta.id === "saltlight")!;
