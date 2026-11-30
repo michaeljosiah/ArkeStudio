@@ -13,7 +13,7 @@ import { FishAudioClient } from "./clients/fishaudio.js";
 import { ElevenLabsClient } from "./clients/elevenlabs.js";
 import { FalClient } from "./clients/fal.js";
 import { CodexClient, type CodexImageRunner } from "./clients/codex.js";
-import { HiggsfieldClient } from "./clients/higgsfield.js";
+import { HiggsfieldClient, type HiggsfieldVoiceEncoder } from "./clients/higgsfield.js";
 import { KokoroClient, type KokoroSynthesize, type SidecarBaseUrl } from "./clients/kokoro.js";
 import { MistralClient } from "./clients/mistral.js";
 import { MingClient, type MingSynthesis } from "./clients/ming.js";
@@ -36,6 +36,11 @@ export interface ProviderClientDeps {
    * as "Higgsfield is not installed" instead of as the shot having failed (R-4).
    */
   higgsfield?: CommandRunner;
+  /**
+   * The host's MP3 encoder for voice samples, which Higgsfield takes only as MP3 (issue 3394).
+   * Omitted, a board carrying a WAV voice is refused before anything is made.
+   */
+  higgsfieldVoiceToMp3?: HiggsfieldVoiceEncoder | undefined;
   /**
    * Codex's image path, bound to the host's private app-server. Omitted where Codex cannot run:
    * the client is then absent, so Codex reads as unavailable rather than failing every call.
@@ -105,7 +110,7 @@ export function createProviderClients(deps: ProviderClientDeps): Partial<Record<
     // artifact bytes still arrive over HTTP. Both halves are instrumented.
     higgsfield: captureProviderClient(
       "higgsfield",
-      (fetch, run) => new HiggsfieldClient(run, fetch),
+      (fetch, run) => new HiggsfieldClient(run, fetch, deps.higgsfieldVoiceToMp3),
       fetchImpl,
       capture,
       higgsfield,
