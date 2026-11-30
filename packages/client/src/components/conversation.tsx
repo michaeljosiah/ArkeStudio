@@ -315,6 +315,30 @@ const ACTION_STATUS: Record<ConversationActionCard["status"], string> = {
   superseded: "Replaced",
 };
 
+/** setTimeout's delay is a signed 32-bit count of milliseconds; a longer one fires at once. */
+const LONGEST_TIMEOUT = 2_147_483_647;
+
+/**
+ * Whether a pending generation card's quote has passed its expiry, turning true at that moment
+ * rather than on the next render (issue 3387). Fifteen cards whose quotes expired at 04:37 still
+ * said "Needs your decision" at 15:01 and offered an Approve that could only fail.
+ */
+function useQuoteExpired(action: ConversationActionCard): boolean {
+  const expiresAt = action.status === "pending" && action.shown.body.family === "generation" ? action.shown.body.quoteExpiresAt : undefined;
+  const at = expiresAt ? Date.parse(expiresAt) : Number.NaN;
+  const [expired, setExpired] = useState(() => Number.isFinite(at) && at <= Date.now());
+  const [wake, setWake] = useState(0);
+  useEffect(() => {
+    if (!Number.isFinite(at)) { setExpired(false); return; }
+    const left = at - Date.now();
+    setExpired(left <= 0);
+    if (left <= 0) return;
+    const timer = setTimeout(() => { if (Date.now() >= at) setExpired(true); else setWake((n) => n + 1); }, Math.min(left, LONGEST_TIMEOUT));
+    return () => clearTimeout(timer);
+  }, [at, wake]);
+  return expired;
+}
+
 const DECIDABLE_CARD_FAMILIES = new Set([
   "authored-diff",
   "command",
@@ -349,6 +373,7 @@ export function ConversationPermissionCard({
   const supported = DECIDABLE_CARD_FAMILIES.has(action.shown.body.family) && (!needsProductionPreview || !!action.shown.productionPreview);
   const onPC = isRemoteSession() && isRemoteHostConversationAction(action.actionKind);
   const terminal = ["completed", "failed", "cancelled", "denied", "stale", "superseded"].includes(action.status);
+  const expired = useQuoteExpired(action);
 
   /*
    * A press made as Arke's turn ends is refused for the conversation's position alone: the turn's
@@ -457,13 +482,14 @@ export function ConversationPermissionCard({
       className="fy-actioncard"
       data-action-id={action.actionId}
       data-status={action.status}
-      aria-label={`${action.shown.title}, ${ACTION_STATUS[action.status]}`}
+      data-expired={expired || undefined}
+      aria-label={`${action.shown.title}, ${expired ? "Expired" : ACTION_STATUS[action.status]}`}
     >
       <div className="fy-actioncard__head">
         <div>
           <h3>{action.shown.title}</h3>
         </div>
-        <span className="fy-actioncard__status">{recorded && action.status === "pending" ? "Starting…" : comicDraft && action.status === "pending" ? "Waiting in Pages" : ACTION_STATUS[action.status]}</span>
+        <span className="fy-actioncard__status">{recorded && action.status === "pending" ? "Starting…" : comicDraft && action.status === "pending" ? "Waiting in Pages" : expired ? "Expired" : ACTION_STATUS[action.status]}</span>
       </div>
       {/* A comic draft is read in Pages: its card names it and goes there (issue 2459). A song card
           has no picture: Show opened the production overview beside it (issue 3092). */}
@@ -478,6 +504,7 @@ export function ConversationPermissionCard({
         </details>
       ) : <>{body}{consequences}</>}
       {action.statusDetail && !(comicMake && action.status === "completed") && !(generation && action.receipt) && <p className="fy-actioncard__notice">{action.statusDetail}</p>}
+      {expired && !(recorded && action.status === "pending") && <p className="fy-actioncard__notice">Ask Arke for a fresh card.</p>}
       {!comicMake && !action.receipt?.generation && ["approved", "queued", "running", "completed", "failed", "cancelled"].includes(action.status) && action.shown.body.family === "generation" && <GenerationResults action={action} />}
       {action.actionKind === "world-chat-production-cut-export" && <ProductionExportReceipt action={action} />}
       <StagePlayblastReceipt action={action} />
@@ -520,7 +547,7 @@ export function ConversationPermissionCard({
       {supported && !comicDraft && !(recorded && action.status === "pending") && (action.status === "pending" || action.availableDecisions.includes("deny")) && (
         <div className="fy-actioncard__actions">
           {savedProposal && <Button variant={proposalReviewNeeded ? "primary" : "outline"} onClick={() => setProposalReviewOpen(true)}>{proposalReviewTitle}</Button>}
-          {!(savedProposal && proposalReviewNeeded) && action.status === "pending" && (!onPC || action.availableDecisions.includes("approve")) && (onPC ? <OnYourPC>choose files and approve</OnYourPC> : <Button
+          {!(savedProposal && proposalReviewNeeded) && action.status === "pending" && !expired && (!onPC || action.availableDecisions.includes("approve")) && (onPC ? <OnYourPC>choose files and approve</OnYourPC> : <Button
             variant="primary"
             disabled={busy || !action.availableDecisions.includes("approve")}
             onClick={() => decide("approve")}

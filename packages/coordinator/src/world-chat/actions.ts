@@ -3919,6 +3919,11 @@ async function sharedResourceProjection(
       const scope = dependency ? { conversationId: intent.conversationId,
         sceneDependencies: dependency.scenes.map(({ productionId, scene }) => ({ productionId, sceneId: scene.id })) } : undefined;
       const body = await deps.productionGenerationQuotes?.prepare(payload.action, intent.actionId, intent.createdAt, scope, dependency ? bundle : undefined);
+      // An expired quote blocks approval here, as it does on every other generation card, so the
+      // approval is refused in these words. Fifteen production cards prepared at 04:27 were
+      // approved at 15:01; the expiry was found only while executing, as a plain Error, and the
+      // card said "The authority failed while executing the approved action." (issue 3387).
+      if (body?.quoteExpiresAt && Date.parse(body.quoteExpiresAt) <= Date.parse(store.now())) approvalBlockedReason = "This generation quote expired. Prepare a fresh card.";
       // Design turn 287: what the shots still have to fix before they are made, on the card itself.
       const target = payload.action.target;
       const checked = beforeShotNotes(bundle, payload.action.productionId, payload.action.sceneId,
