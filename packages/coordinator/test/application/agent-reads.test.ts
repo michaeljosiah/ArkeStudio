@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { it } from "node:test";
 import { newId, AGENT_THREAD_SCHEMA_VERSION, type AgentClientInfo, type ConversationId, type RunId } from "@arke-studio/contracts";
 import { AgentThreadReads, AGENT_READ_TOOLS, AGENT_SESSION_IDLE_MS, SUMMARY_EVERY_MS, type AgentCardWaiting, type AgentRpcAnswer } from "../../src/application/agent-reads.js";
+import { studioStatus } from "../../src/application/agent-studio-status.js";
 import { conversationReads, conversationRunDependencies, type ConversationRunDependencies } from "../../src/application/conversation-runs.js";
 import { ConversationActionLifecycle } from "../../src/arke-actions/lifecycle.js";
 import { discoverConversations } from "../../src/world-chat/discover.js";
@@ -13,6 +14,7 @@ import { TARGET_READ_TOOL_NAMES } from "../../src/world-chat/target-tool-catalog
 import { WorldStore } from "../../src/world/store.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { closeOnCleanup, tempDir } from "../tmp.js";
+import { emptyClientState } from "../client-state.js";
 
 const client = (name = "Claude Code"): AgentClientInfo => ({ id: randomUUID(), name, kind: "claude-code", user: "",
   createdAt: Date.now(), expiresAt: null, lastUsedAt: null });
@@ -68,6 +70,7 @@ async function fixture() {
     activeStore: () => active,
     reads: (world, isRunActive) => conversationReads(world, runDeps(world), { isRunActive }),
     worlds: () => [],
+    studioStatus: () => studioStatus(emptyClientState({ version: "9.9.9" }).app),
     threadCreated: async world => { created.push(world); },
     receiptRecorded: async (_world, id) => { recorded.push(id); },
     summaryStale: async world => { stale.push(world); },
@@ -104,7 +107,7 @@ it("offers exactly the agent allow-list, and refuses anything off it", async () 
   assert.deepEqual(names, [
     "search_canon", "get_entry", "get_sheet", "list_entities", "related", "get_production", "search_sheets",
     "describe_action", "read_skill", "inspect_media", "analyze_audio_signal", "measure_sync", "song_map", "clip_quality",
-    "list_worlds", ...TARGET_READ_TOOL_NAMES,
+    "list_worlds", "get_studio_status", ...TARGET_READ_TOOL_NAMES,
   ].sort());
   assert.deepEqual(names, AGENT_READ_TOOLS.map(tool => tool.name).sort());
   for (const name of ["view_image", "sample_video", "transcribe_audio", "listen_audio", "review_export", "cut_contact_sheet",
@@ -241,6 +244,32 @@ it("needs a session for everything but initialize, and lists worlds with none op
   assert.match(closed.content[0]!.text, /No world is open/);
   h.select(h.store);
   assert.equal(result(await call(h.reads, who, session, "list_entities", { kind: "character" })).isError, undefined, "the session binds once one is");
+});
+
+it("says what the Studio has set up with no world open, taking no arguments and writing no thread (R-12)", async () => {
+  const h = await fixture();
+  const who = client();
+  const session = await initialize(h.reads, who);
+  const listed = await h.reads.rpc(who, session, { jsonrpc: "2.0", id: 3, method: "tools/list" });
+  const tool = (listed.body as { result: { tools: Array<{ name: string; inputSchema: unknown }> } }).result.tools.find(t => t.name === "get_studio_status");
+  assert.deepEqual(tool?.inputSchema, { type: "object", properties: {}, additionalProperties: false });
+  // With a world open it still binds nothing: the Studio's setup is not a world read, so it is nobody's receipt.
+  const open = result(await call(h.reads, who, session, "get_studio_status"));
+  assert.equal(open.isError, undefined);
+  assert.equal(open.content.length, 1, "no citation rides with it");
+  h.select(null);
+  const closed = result(await call(h.reads, who, session, "get_studio_status"));
+  assert.deepEqual(JSON.parse(closed.content[0]!.text), studioStatus(emptyClientState({ version: "9.9.9" }).app));
+  assert.equal((JSON.parse(closed.content[0]!.text) as { version: string }).version, "9.9.9");
+  assert.deepEqual(await agentThreads(h.store, who), []);
+  assert.deepEqual([h.created.length, h.recorded.length, h.stale.length], [0, 0, 0]);
+  // A host that wires no status says so rather than answering an empty Studio.
+  const bare = new AgentThreadReads({ activeStore: () => null, reads: () => { throw new Error("no world is read"); }, worlds: () => [] });
+  try {
+    const refused = result(await call(bare, who, await initialize(bare, who), "get_studio_status"));
+    assert.equal(refused.isError, true);
+    assert.match(refused.content[0]!.text, /does not report/);
+  } finally { bare.releaseAll(); }
 });
 
 /**

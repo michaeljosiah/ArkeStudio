@@ -55,9 +55,16 @@ const LIST_WORLDS = {
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
 } as const;
 
+/** Answered by this owner as `list_worlds` is: no world need be open, and nothing of one is read. */
+const GET_STUDIO_STATUS = {
+  name: "get_studio_status",
+  description: "What Arke Studio has set up: its version, each setup component (such as the ComfyUI runtime) with its state, sizes and blocker, whether the engines are up, which harnesses are installed and which one runs, which providers are configured, the routing defaults, and which vendor sign-ins are connected. It never gives a key, an account or a path. It reads no world's content and changes nothing.",
+  inputSchema: { type: "object", properties: {}, additionalProperties: false },
+} as const;
+
 const ALLOWED: ReadonlySet<string> = new Set([...AMBIENT, ...GUIDANCE, ...MEASUREMENTS, ...TARGET_READ_TOOL_NAMES]);
 /** Exactly what a paired agent is offered, and so exactly what it may call. */
-export const AGENT_READ_TOOLS = [...WORLD_CHAT_TOOLS.filter(tool => ALLOWED.has(tool.name)), LIST_WORLDS];
+export const AGENT_READ_TOOLS = [...WORLD_CHAT_TOOLS.filter(tool => ALLOWED.has(tool.name)), LIST_WORLDS, GET_STUDIO_STATUS];
 export const AGENT_READ_TOOL_NAMES: ReadonlySet<string> = new Set(AGENT_READ_TOOLS.map(tool => tool.name));
 
 export const AGENT_SESSION_IDLE_MS = 10 * 60_000;
@@ -85,6 +92,8 @@ export interface AgentThreadReadsDeps {
   reads(store: WorldStore, isRunActive: (runId: RunId) => boolean): ConversationReads;
   /** The picker's worlds, for `list_worlds`. */
   worlds(): readonly WorldSummary[];
+  /** What the Studio has set up, for `get_studio_status`: already projected, and safe to give whole (agent-studio-status.ts). */
+  studioStatus?(): unknown;
   /** A thread was made: its row has to reach the snapshot. */
   threadCreated?(store: WorldStore): Promise<void>;
   /** A read was recorded on a thread, which matters only if that thread is the one open. */
@@ -364,6 +373,12 @@ export class AgentThreadReads {
       const worlds = this.deps.worlds().map(({ worldId, slug, name: title, logline, counts }) =>
         ({ worldId, slug, name: title, ...(logline ? { logline } : {}), counts, open: worldId === open }));
       return { content: [{ type: "text", text: JSON.stringify({ worlds }, null, 2) }] };
+    }
+    // The Studio's own setup, not a world's content: no thread is made and no receipt, as for list_worlds.
+    if (name === "get_studio_status") {
+      const status = this.deps.studioStatus?.();
+      return status === undefined ? toolErrorContent(new Error("This host does not report what Arke Studio has set up."))
+        : { content: [{ type: "text", text: JSON.stringify(status, null, 2) }] };
     }
     let bound: Bound;
     try { bound = await this.bind(session); }
