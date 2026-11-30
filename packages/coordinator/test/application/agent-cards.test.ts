@@ -409,3 +409,37 @@ it("shows the owner only the grants alive now, whatever the thread still holds o
   assert.equal(projectWorkspace(loaded, new Map(), { liveGrant: () => false }).agentGrants, undefined);
   assert.equal(projectWorkspace(loaded, new Map()).agentGrants, undefined, "unasked, none is shown");
 });
+
+/**
+ * Codex on PR 3408. A grant's record and its End are on the thread it was given on. Reaching
+ * another thread of the same client, it approved cards there with nothing on screen to say why,
+ * and after its own thread was deleted nothing could end it.
+ */
+it("a grant reaches only the thread it was given on", async () => {
+  const h = await fixture();
+  await granted(h);
+  const second = await new WorldChatService(h.store.dir).create({ title: CLIENT.name, at: AT, agent: { clientId: CLIENT.id, name: CLIENT.name, kind: "claude-code" } });
+  const elsewhere = await h.prepare({ ...h.ref, conversationId: second.id });
+  assert.deepEqual([elsewhere.state, elsewhere.decision], ["pending", undefined], "the same client, the same kind, another thread: asked");
+  assert.equal((await h.prepare()).decision?.where, "session-grant", "its own thread is still covered");
+});
+
+// The owner can press End, or the client's last session can go, while the approval's record is
+// being written: the grant is checked again at the decision, and the card waits for an answer.
+it("a grant ended while its approval is being written approves nothing", async () => {
+  const h = await fixture();
+  await granted(h);
+  const write = h.store.operationalWrite.bind(h.store);
+  let armed = true;
+  (h.store as unknown as { operationalWrite: unknown }).operationalWrite = async (...args: unknown[]) => {
+    const result = await (write as (...inner: unknown[]) => Promise<unknown>)(...args);
+    if (armed) { armed = false; await h.cards.endGrantsFor(undefined, "ended-in-arke"); }
+    return result;
+  };
+  const executed = h.executed();
+  const card = await h.prepare();
+  assert.deepEqual([card.state, card.decision], ["pending", undefined]);
+  assert.equal(h.executed(), executed, "nothing ran");
+  const loaded = await new WorldChatService(h.store.dir).load(h.thread.id);
+  assert.equal(loaded?.agentDecisions?.some(one => one.actionId === card.cardId) ?? false, false, "and the record written for it names nothing");
+});

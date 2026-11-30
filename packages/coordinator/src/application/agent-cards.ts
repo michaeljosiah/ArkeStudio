@@ -171,13 +171,13 @@ export class AgentCards {
    * stale, the thread moved, a dependency has not completed) leaves the card pending, as asked.
    */
   private async approveByGrant(thread: AgentThreadRef, bound: ConversationActionCard): Promise<unknown> {
-    if (!this.grantFor(thread.client.id, thread.store, bound.actionKind)) return null;
+    if (!this.grantFor(thread.client.id, thread.store, thread.conversationId, bound.actionKind)) return null;
     try {
       // An agent reads while it prepares, and each read moves the thread: a person would be told
       // to answer again, and nobody is here to. So a moved thread is read again, a few times.
       for (let attempt = 0; ; attempt++) {
         const { card, loaded, decision } = await this.find(thread, bound.actionId);
-        const grant = this.grantFor(thread.client.id, thread.store, card.actionKind);
+        const grant = this.grantFor(thread.client.id, thread.store, thread.conversationId, card.actionKind);
         if (!grant || card.status !== "pending" || !grantEligible(card)) return attempt === 0 ? null : this.describe(card, decision);
         const at = this.now();
         const answer = await this.record(thread, card, loaded, { decision: "approve", surface: "session-grant", shownAt: at, answeredAt: at, grantId: grant.grantId });
@@ -267,6 +267,12 @@ export class AgentCards {
       // No record of where, no decision here: the card stays pending, for this client again or for Arke.
       return { status: 409, body: { refused: "sequence-mismatch", detail: "The thread changed. Read the card and answer again.", card: this.describe(card, undefined) } };
     }
+    // Checked again at the decision, not only before the write above (Codex on PR 3408): the owner
+    // can press End, or the client's last session can go, while that write is awaited. The
+    // provenance just written then names nothing, as any answer whose decision did not stand.
+    if (input.grantId && !this.grantLive(input.grantId)) {
+      return { status: 409, body: { refused: "grant-ended", detail: "The grant ended. This card waits for an answer.", card: this.describe(card, undefined) } };
+    }
     const result = await this.deps.decide(thread.store, {
       kind: "conversation-action-decide", worldId: thread.store.worldId, conversationId: thread.conversationId,
       actionId: card.actionId, expectedConversationSeq: seq, expectedStatus: card.status === "stale" ? "stale" : "pending",
@@ -293,8 +299,11 @@ export class AgentCards {
    * not be written, or when the world or the client went while it was.
    */
   private async give(thread: AgentThreadRef, card: ConversationActionCard): Promise<Grant | null> {
-    const existing = this.grantFor(thread.client.id, thread.store, card.actionKind);
+    const existing = this.grantFor(thread.client.id, thread.store, thread.conversationId, card.actionKind);
     if (existing) return existing;
+    // One grant a client, world and kind: a grant given on another thread ends as this one begins.
+    const elsewhere = this.grants.get(grantKey(thread.client.id, thread.store.worldId, card.actionKind));
+    if (elsewhere) await this.end(elsewhere, "ended-in-arke");
     const at = this.now(), grantId = ulid();
     try {
       await thread.store.ensureSchemaVersion(AGENT_GRANT_SCHEMA_VERSION, "agent-grant");
@@ -318,10 +327,13 @@ export class AgentCards {
   }
 
   /** The live grant covering a client's cards of one kind in one open world, or null. */
-  private grantFor(clientId: string, store: WorldStore, actionKind: string): Grant | null {
+  private grantFor(clientId: string, store: WorldStore, conversationId: ConversationId, actionKind: string): Grant | null {
     const grant = this.grants.get(grantKey(clientId, store.worldId, actionKind));
     // A world closed and opened again is another store: nothing given before the close reaches it.
-    if (!grant || grant.store !== store) return null;
+    // And a grant reaches only the thread it was given on (Codex on PR 3408): its record and its
+    // End live there, so on another thread, or after that thread is deleted, it would approve
+    // cards with nothing on screen to say why and nothing to stop it.
+    if (!grant || grant.store !== store || grant.conversationId !== conversationId) return null;
     if (this.now() - grant.grantedAt >= AGENT_GRANT_MS) { void this.end(grant, "expired"); return null; }
     return grant;
   }
@@ -329,7 +341,7 @@ export class AgentCards {
   /** Whether a grant is alive now. The thread's record cannot say: see the note at the top. */
   grantLive(grantId: string): boolean {
     const grant = [...this.grants.values()].find(one => one.grantId === grantId);
-    return grant !== undefined && this.grantFor(grant.client.id, grant.store, grant.actionKind) === grant;
+    return grant !== undefined && this.grantFor(grant.client.id, grant.store, grant.conversationId, grant.actionKind) === grant;
   }
 
   /** The owner ends one grant in Arke. True when it was alive. */
