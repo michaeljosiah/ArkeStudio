@@ -168,3 +168,25 @@ it("refuses a command that is not the owner's shape", async () => {
     await assert.rejects(h.access.command({ kind: "approve", id: "not-a-uuid" }));
   } finally { await h.cleanup(); }
 });
+
+/**
+ * `/v1/decide` (SPEC-067 R-16, R-19): the bridge's report of the person's answer, behind the same
+ * proof as everything else, and never an MCP tool. The decision itself is agent-cards.test.ts.
+ */
+it("takes a decision only from a paired client, on its own route and not as a tool", async () => {
+  const root = await mkdtemp(join(tmpdir(), "arke-agents-"));
+  const discoveryPath = join(root, "agent-listener.json");
+  const reads = new AgentThreadReads({ activeStore: () => null, reads: () => { throw new Error("no world"); }, worlds: () => [] });
+  const access = new DesktopAgentAccess({ root, discoveryPath, studioVersion: "9.9.9", reads: () => reads });
+  try {
+    await access.initialize();
+    const { port } = await discovered(discoveryPath);
+    const asked = AgentPairReplySchema.parse(await (await post(port, "/v1/pair", { name: "Codex", kind: "codex", user: "" })).json());
+    const decideBody = { cardId: "act_x", decision: "approve", surface: "client-form", shownAt: "2026-11-30T12:00:00.000Z", answeredAt: "2026-11-30T12:00:02.000Z" };
+    assert.equal((await post(port, "/v1/decide", decideBody, asked.proof)).status, 401, "a request is not a pairing");
+    await access.command({ kind: "approve", id: (await access.command({ kind: "status" })).status.pending[0]!.id });
+    // This owner has no cards: the route answers, the bearer was accepted, and nothing is decided.
+    assert.equal((await post(port, "/v1/decide", decideBody, asked.proof)).status, 404);
+    assert.equal((await post(port, "/v1/decide", { decision: "approve" }, asked.proof)).status, 404);
+  } finally { await access.stop(); await rm(root, { recursive: true, force: true }); }
+});

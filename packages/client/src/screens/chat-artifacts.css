@@ -289,3 +289,9 @@ a.fy-chat__retry { text-decoration: none; }
 @media (hover: none) and (pointer: coarse) {
   .fy-working__key { display: none; }
 }
+
+/* Where each card on an agent thread was decided in the client (SPEC-067 R-20, R-28): data lines,
+   the dot leading; one answered faster than a person reads a card takes the warning colour. */
+.fy-agent-decisions { display: grid; gap: 4px; padding: 8px 16px; border-bottom: 1px solid var(--border); }
+.fy-agent-decisions__line { display: flex; align-items: center; gap: 8px; font: var(--type-mono); color: var(--muted-foreground); }
+.fy-agent-decisions__line.is-fast { color: var(--warning); }

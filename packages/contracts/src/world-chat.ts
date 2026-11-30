@@ -2031,6 +2031,8 @@ export const WorldChatWorkspaceSchema = z
     imageDisclosures: z.array(ImageDisclosureSchema).optional(),
     imageReceipts: z.array(WorldChatCheckReceiptSchema).optional(),
     mediaReceipts: z.array(WorldChatCheckReceiptSchema).max(256).optional(),
+    /** On an agent thread: where each card decided in the client was decided (SPEC-067 R-20, R-28). */
+    agentDecisions: z.array(AgentDecisionSchema).max(256).optional(),
     productionSetup: ProductionSetupStateSchema.optional(),
     conversationId: ConversationIdSchema,
     status: WorldChatStatusSchema,
