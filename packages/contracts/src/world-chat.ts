@@ -40,6 +40,7 @@ import {
   SlugSchema,
   TakeIdSchema,
   TurnIdSchema,
+  UlidSchema,
   WorldFilePathSchema,
 } from "./ids.js";
 import { BIBLE_EDIT_BOUNDS, BibleEditRecordSchema, BibleEditSchema, type BibleEdit } from "./bible.js";
@@ -536,6 +537,8 @@ export const AgentDecisionSchema = z
   .object({
     client: z.object({ id: z.string().uuid(), name: z.string().min(1).max(60) }).strict(),
     actionId: ConversationActionIdSchema,
+    /** The decision request this answer made. It is where the card was decided only if that request is the card's decision. */
+    requestId: UlidSchema,
     decision: z.enum(["approve", "deny"]),
     surface: AgentDecisionSurfaceSchema,
     shownAt: IsoDateTimeSchema,

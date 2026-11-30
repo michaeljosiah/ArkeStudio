@@ -106,11 +106,23 @@ export class AgentCards {
     const prepared = await this.deps.prepareActions(thread.store, turn);
     const lifecycle = this.deps.lifecycle(thread.store);
     const cards: ConversationActionCard[] = [];
+    let failed: { index: number; detail: string } | undefined;
     // In order: a later action may name an earlier one as its dependency, and its intent is only
     // valid once that one is durable.
-    for (const item of prepared) cards.push(await lifecycle.prepareIntent(item.intent, item.payload));
-    try { await this.deps.cardChanged?.(thread.store, thread.conversationId); } catch { /* The cards are on disk. */ }
-    return { cards: cards.map(card => this.describe(card, undefined)) };
+    for (const [index, item] of prepared.entries()) {
+      try { cards.push(await lifecycle.prepareIntent(item.intent, item.payload)); }
+      catch (error) {
+        // The earlier cards are bound and waiting (Codex on PR 3395). Answering with the error alone
+        // hid them from the agent, whose retry then made a second set under new ids. They are
+        // returned, with which action stopped the rest and why.
+        failed = { index, detail: error instanceof Error ? error.message : "That action could not be prepared." };
+        break;
+      }
+    }
+    if (cards.length > 0) { try { await this.deps.cardChanged?.(thread.store, thread.conversationId); } catch { /* The cards are on disk. */ } }
+    if (failed && cards.length === 0) throw new Error(failed.detail);
+    return { cards: cards.map(card => this.describe(card, undefined)),
+      ...(failed ? { failed: { action: failed.index, detail: failed.detail, notPrepared: prepared.length - cards.length } } : {}) };
   }
 
   async get(thread: AgentThreadRef, cardId: string): Promise<unknown> {
@@ -140,10 +152,33 @@ export class AgentCards {
     }
     const shown = Date.parse(input.shownAt), answered = Date.parse(input.answeredAt);
     const answeredInMs = Math.max(0, Math.round(answered - shown));
+    const requestId = ulid();
+    /*
+     * Where it was decided is written before the decision, not after (Codex on PR 3395). Arke's
+     * decide records the decision and then runs the approved work before it returns, so a
+     * provenance written afterwards left a window, as long as the work, in which get_action and
+     * wait_for_action read the card as decided in Arke; a crash in it made that permanent and lost
+     * the fast-answer flag. The fold counts this event only if its request becomes the card's
+     * decision, so one whose decision is then refused names nothing.
+     */
+    const record: AgentDecision = { client: thread.client, actionId: card.actionId, requestId, decision: input.decision, surface: input.surface,
+      shownAt: new Date(shown).toISOString(), answeredAt: new Date(answered).toISOString(), answeredInMs, fast: answeredInMs < AGENT_FAST_ANSWER_MS };
+    let seq: number;
+    try {
+      await thread.store.ensureSchemaVersion(AGENT_DECISION_SCHEMA_VERSION, "agent-decision");
+      const chat = new WorldChatStore(conversationDir(thread.store.dir, thread.conversationId));
+      const appended = await thread.store.operationalWrite(
+        () => chat.append({ type: "agent.decision", ...record }, { at: new Date(this.now()).toISOString(), expectedSeq: loaded.seq }),
+        () => thread.store.getBundle().conversations);
+      seq = appended.envelope.seq;
+    } catch {
+      // No record of where, no decision here: the card stays pending, for this client again or for Arke.
+      return { status: 409, body: { refused: "sequence-mismatch", detail: "The thread changed. Read the card and answer again.", card: this.describe(card, undefined) } };
+    }
     const result = await this.deps.decide(thread.store, {
       kind: "conversation-action-decide", worldId: thread.store.worldId, conversationId: thread.conversationId,
-      actionId: card.actionId, expectedConversationSeq: loaded.seq, expectedStatus: card.status === "stale" ? "stale" : "pending",
-      decision: input.decision, requestId: ulid(),
+      actionId: card.actionId, expectedConversationSeq: seq, expectedStatus: card.status === "stale" ? "stale" : "pending",
+      decision: input.decision, requestId,
       // A client stands where a paired phone stands for host work: belt and braces beside the Arke-only rule.
       hostActions: "refuse",
     });
@@ -151,18 +186,15 @@ export class AgentCards {
       const now = await this.find(thread, input.cardId).catch(() => null);
       return { status: 409, body: { refused: result.reason ?? "refused", detail: result.detail ?? "That card could not be decided.", ...(now ? { card: this.describe(now.card, this.decisionOf(now.loaded, now.card)) } : {}) } };
     }
-    const record: AgentDecision = { client: thread.client, actionId: card.actionId, decision: input.decision, surface: input.surface,
-      shownAt: new Date(shown).toISOString(), answeredAt: new Date(answered).toISOString(), answeredInMs, fast: answeredInMs < AGENT_FAST_ANSWER_MS };
-    try {
-      await thread.store.ensureSchemaVersion(AGENT_DECISION_SCHEMA_VERSION, "agent-decision");
-      const chat = new WorldChatStore(conversationDir(thread.store.dir, thread.conversationId));
-      await thread.store.operationalWrite(() => chat.append({ type: "agent.decision", ...record }), () => thread.store.getBundle().conversations);
-    } catch {
-      // The decision stands; only where it was made is missing, and the card reads as decided in Arke.
-    }
     try { await this.deps.cardChanged?.(thread.store, thread.conversationId); } catch { /* The decision is on disk. */ }
     const after = await this.find(thread, input.cardId);
     return { status: 200, body: this.describe(after.card, this.decisionOf(after.loaded, after.card)) };
+  }
+
+  /** Whether a thread holds this card: the decision route looks through all of a client's threads. */
+  async holds(store: WorldStore, conversationId: ConversationId, cardId: string): Promise<boolean> {
+    const loaded = await new WorldChatService(store.dir).load(conversationId).catch(() => null);
+    return loaded?.actions.some(one => one.actionId === cardId) === true;
   }
 
   private async find(thread: AgentThreadRef, cardId: string): Promise<{ card: ConversationActionCard; loaded: WorldChatLoaded; decision: AgentDecision | undefined }> {

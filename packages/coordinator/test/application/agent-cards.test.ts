@@ -20,17 +20,18 @@ const CLIENT = { id: "11111111-1111-4111-8111-111111111111", name: "Claude Code"
 async function fixture() {
   const store = await WorldStore.open(await makeTempWorld());
   closeOnCleanup(() => store.close());
-  let executed = 0;
+  let executed = 0, preparations = 0, failAt = 0;
+  let hold: Promise<void> | null = null;
   const adapter: ConversationActionAuthorityAdapter = {
     actionKind: "world-chat-world-metadata",
-    prepare: async () => ({
+    prepare: async () => { if (++preparations === failAt) throw new Error("quote failed"); return {
       authority: { kind: "world-store", id: store.worldId }, authorityRevision: 1,
       shown: { title: "Rename", consequence: "Change the name", affectedTargets: [{ kind: "world", id: store.worldId }],
         ripples: [], permissionReason: "authored-change", body: { family: "authored-diff",
           fields: [{ label: "Name", before: "Old", after: "New" }], conflicts: [], openChoices: [] } },
-    }),
+    }; },
     validate: async () => ({ ok: true }),
-    execute: async () => { executed++; return { status: "completed", receipt: { kind: "world-version", id: store.worldId, summary: "Renamed" } }; },
+    execute: async () => { executed++; if (hold) await hold; return { status: "completed", receipt: { kind: "world-version", id: store.worldId, summary: "Renamed" } }; },
   };
   const service = new ConversationActionService(store, { gate: null, actions: {}, supplied: [adapter], now: () => AT, isWorldOpen: () => true });
   const thread = await new WorldChatService(store.dir).create({ title: CLIENT.name, at: AT, agent: { clientId: CLIENT.id, name: CLIENT.name, kind: "claude-code" } });
@@ -54,7 +55,8 @@ async function fixture() {
     const answer = await cards.prepare(ref, { actions: [{ kind: "world-metadata", changes: { name: "New" }, checkReceiptIds: [newId("check")] }] }) as { cards: Array<{ cardId: string; state: string; decidedIn: string; question: { title: string } }> };
     return answer.cards[0]!;
   };
-  return { store, service, thread, cards, ref, prepare, changed, executed: () => executed, tick: (ms: number) => { clock += ms; } };
+  return { store, service, thread, cards, ref, prepare, changed, executed: () => executed, tick: (ms: number) => { clock += ms; },
+    holdExecution: (until: Promise<void>) => { hold = until; }, failPreparation: (nth: number) => { failAt = preparations + nth; } };
 }
 const decide = (h: Awaited<ReturnType<typeof fixture>>, cardId: string, decision: "approve" | "deny", ms = 1_500) =>
   h.cards.decide(h.ref, { cardId, decision, surface: "client-form", shownAt: AT, answeredAt: new Date(Date.parse(AT) + ms).toISOString() });
@@ -147,4 +149,48 @@ it("choosers, voice cloning and anything that costs are decided only in Arke (R-
   assert.match(decidedOnlyInArke(card("world-chat-bench-generation", { cost: "$0.10", estimatedMicroUsd: 100_000, enforceableCapMicroUsd: 2_000_000 })) ?? "", /spends money/);
   assert.equal(decidedOnlyInArke(card("world-chat-bench-generation", { cost: "free", estimatedMicroUsd: 0 })), null, "a local or included-plan card is the client's to decide");
   assert.equal(decidedOnlyInArke(card("world-chat-world-metadata", { family: "authored-diff" })), null);
+});
+
+// Codex on PR 3395: Arke's decide runs the approved work before it returns, and where the card was
+// decided used to be written only after that.
+it("says the card was decided in the client while its approved work is still running", async () => {
+  const h = await fixture();
+  const card = await h.prepare();
+  let finish!: () => void;
+  h.holdExecution(new Promise<void>(resolve => { finish = resolve; }));
+  const deciding = decide(h, card.cardId, "approve");
+  let seen: { state: string; decision?: { where: string } } | undefined;
+  for (let i = 0; i < 100 && seen?.decision === undefined; i++) {
+    await new Promise(resolve => setTimeout(resolve, 20));
+    seen = await h.cards.get(h.ref, card.cardId) as typeof seen;
+  }
+  try { assert.equal(seen?.decision?.where, "client-form", "never read as decided in Arke in the meantime"); }
+  finally { finish(); }
+  assert.equal((await deciding).status, 200);
+});
+
+it("an answer whose decision did not stand names nothing", async () => {
+  const h = await fixture();
+  const card = await h.prepare();
+  const { WorldChatStore, conversationDir } = await import("../../src/world-chat/store.js");
+  await new WorldChatStore(conversationDir(h.store.dir, h.thread.id)).append({ type: "agent.decision", client: CLIENT, actionId: card.cardId as never,
+    requestId: "01JZZZZZZZZZZZZZZZZZZZZZZX", decision: "approve", surface: "client-form", shownAt: AT, answeredAt: AT, answeredInMs: 0, fast: true });
+  const loaded = (await new WorldChatService(h.store.dir).load(h.thread.id))!;
+  assert.equal(loaded.agentDecisions, undefined, "a report with no decision behind it is not provenance");
+  await h.service.decide({ kind: "conversation-action-decide", worldId: h.store.worldId, conversationId: h.thread.id, actionId: card.cardId as never,
+    requestId: "01JZZZZZZZZZZZZZZZZZZZZZZW" as never, decision: "approve", expectedConversationSeq: loaded.seq, expectedStatus: "pending" });
+  assert.equal(((await h.cards.get(h.ref, card.cardId)) as { decision: { where: string } }).decision.where, "arke");
+});
+
+it("hands back the cards already prepared when a later one fails", async () => {
+  const h = await fixture();
+  h.failPreparation(2);
+  const two = { kind: "world-metadata", changes: { name: "New" }, checkReceiptIds: [newId("check")] };
+  const answer = await h.cards.prepare(h.ref, { actions: [two, two, two] }) as { cards: Array<{ cardId: string; state: string }>; failed?: { action: number; notPrepared: number } };
+  assert.equal(answer.cards.length, 1);
+  assert.equal(answer.cards[0]!.state, "pending");
+  assert.deepEqual([answer.failed?.action, answer.failed?.notPrepared], [1, 2]);
+  assert.deepEqual(h.changed, [h.thread.id], "the thread is refreshed for the card that landed");
+  h.failPreparation(1);
+  await assert.rejects(h.cards.prepare(h.ref, { actions: [two] }), "nothing prepared is an error, not an empty success");
 });

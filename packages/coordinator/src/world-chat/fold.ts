@@ -123,7 +123,12 @@ export function foldConversation(
   // A paired agent reads far more often than Arke turns, so only its latest reads are kept in view;
   // the log still holds every one.
   const agentReceipts = new Map<string, NonNullable<WorldChatLoaded["agentReceipts"]>[number]>();
-  /** Where each card was decided in the client, by action; the first one stands (R-17). */
+  /**
+   * Answers a client reported, by decision request. One is where a card was decided only if its
+   * request is the card's own decision: it is written before the decision (so a card is never read
+   * as decided in Arke while its approved work runs), and one whose decision was then refused, or
+   * lost to Arke's answer, names nothing.
+   */
   const agentDecisions = new Map<string, NonNullable<WorldChatLoaded["agentDecisions"]>[number]>();
   /** Landed Bible edits, by the studio message that reported them (master §4.5). */
   const bibleEdits = new Map<string, BibleEditRecord>();
@@ -269,7 +274,7 @@ export function foldConversation(
         break;
       case "agent.decision": {
         const { type: _type, ...decision } = e;
-        if (!agentDecisions.has(decision.actionId)) agentDecisions.set(decision.actionId, decision);
+        agentDecisions.set(decision.requestId, decision);
         if (agentDecisions.size > MAX_AGENT_RECEIPTS) agentDecisions.delete(agentDecisions.keys().next().value!);
         break;
       }
@@ -768,7 +773,10 @@ export function foldConversation(
     ...(imageReceipts.size ? { imageReceipts: [...imageReceipts.values()] } : {}),
     ...(mediaReceipts.size ? { mediaReceipts: [...mediaReceipts.values()] } : {}),
     ...(agentReceipts.size ? { agentReceipts: [...agentReceipts.values()] } : {}),
-    ...(agentDecisions.size ? { agentDecisions: [...agentDecisions.values()] } : {}),
+    ...(() => {
+      const stood = [...agentDecisions.values()].filter(one => actions.get(one.actionId)?.decision?.requestId === one.requestId);
+      return stood.length ? { agentDecisions: stood } : {};
+    })(),
     ...(voiceOperations.size ? { voiceOperations: [...voiceOperations.values()].slice(-200) } : {}),
     // Only a start without a terminal event is active. Cleanup owed by a finished interruption
     // must not keep setup Review locked or hide a newer live turn (#1030).

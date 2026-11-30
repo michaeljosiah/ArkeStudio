@@ -184,7 +184,14 @@ export class AgentThreadReads {
     if (!parsed.success) return { status: 400, body: { refused: "invalid" } };
     const store = this.deps.activeStore();
     if (!store || store.closingSignal.aborted) return { status: 409, body: { refused: "no-world", detail: "No world is open." } };
-    const conversationId = this.existingThread(store, client.id);
+    /*
+     * Every thread of this client's, archived ones too, newest first (Codex on PR 3395). A session
+     * stays bound to the thread it began on, so after the person archives that thread it goes on
+     * preparing cards there; looking only at the newest live thread answered unknown-card for
+     * cards the same client had just been handed. Another client's threads are never looked at.
+     */
+    let conversationId: ConversationId | undefined;
+    for (const id of this.threadsOf(store, client.id)) if (await cards.holds(store, id, parsed.data.cardId)) { conversationId = id; break; }
     if (!conversationId) return { status: 404, body: { refused: "unknown-card", detail: "No card by that id on your thread." } };
     try {
       return await cards.decide({ store, conversationId, client: { id: client.id, name: client.name }, receipts: [] }, parsed.data);
@@ -206,11 +213,11 @@ export class AgentThreadReads {
     } catch (error) { return toolErrorContent(error); }
   }
 
-  /** The client's thread in a world, if it has one; never made here. */
-  private existingThread(store: WorldStore, clientId: string): ConversationId | undefined {
+  /** The client's threads in a world, newest first; never made here. */
+  private threadsOf(store: WorldStore, clientId: string): ConversationId[] {
     return store.getBundle().conversations
-      .filter(row => row.agent?.clientId === clientId && row.status !== "archived")
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]?.id;
+      .filter(row => row.agent?.clientId === clientId)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(row => row.id);
   }
 
   /** For tests and diagnostics: this owner's receipts for a session's run. */

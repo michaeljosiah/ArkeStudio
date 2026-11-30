@@ -6,7 +6,7 @@ import { AgentDecisionLines } from "../src/screens/world-chat.js";
 
 const client = { id: "11111111-1111-4111-8111-111111111111", name: "Codex" };
 const decision = (actionId: string, answeredInMs: number, decided: "approve" | "deny" = "approve") => ({
-  client, actionId, decision: decided, surface: "client-form" as const, shownAt: "2026-11-30T12:00:00.000Z",
+  client, actionId, requestId: "01JZZZZZZZZZZZZZZZZZZZZZZZ", decision: decided, surface: "client-form" as const, shownAt: "2026-11-30T12:00:00.000Z",
   answeredAt: "2026-11-30T12:00:01.000Z", answeredInMs, fast: answeredInMs < 300,
 });
 
