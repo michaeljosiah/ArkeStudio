@@ -243,3 +243,62 @@ describe("a drafting refusal outlives nothing (review of PR 371)", () => {
     assert.equal(__stateForTest().gateNotices[PROPOSAL]?.reason, "stale");
   });
 });
+
+/**
+ * A redraft says what this run did (issue 3376). A Draft sheet that failed for want of a model,
+ * pressed again once the model was fixed, ran and finished — and the panel read "drafting
+ * completed" over the first run's "could not create a session", because each status was folded
+ * over the entry before it and only replaced a detail it carried.
+ */
+describe("a new run starts clean (issue 3376)", () => {
+  const worldId = FIXTURE_STATE.world!.meta.worldId;
+  const failure = "could not create a session: github-copilot/old-model is unavailable through the running harness.";
+  const status = (seq: number, state: AuthoringActivity["status"], detail?: string) =>
+    __handleFrameForTest({
+      kind: "event",
+      seq,
+      event: {
+        at: "2026-11-29T21:00:00.000Z",
+        type: "authoring.status",
+        worldId,
+        proposalId: PROPOSAL,
+        status: state,
+        ...(detail !== undefined ? { detail } : {}),
+      },
+    });
+
+  it("drops the last run's failure and lines when the next one starts", () => {
+    __setStateForTest(worldWith([staged()]), {
+      authoring: { [PROPOSAL]: { status: "failed", detail: failure, lines: ["read a file"] } },
+    });
+    status(10, "running");
+    assert.deepEqual(__stateForTest().authoring[PROPOSAL], { status: "running", lines: [] });
+
+    __handleFrameForTest({
+      kind: "event",
+      seq: 11,
+      event: { at: "2026-11-29T21:00:05.000Z", type: "authoring.progress", worldId, proposalId: PROPOSAL, line: "edited a file" },
+    });
+    status(12, "completed");
+    assert.deepEqual(__stateForTest().authoring[PROPOSAL], { status: "completed", lines: ["edited a file"] });
+
+    const html = renderToString(<ConnectedProposalPanel staged={staged()} />);
+    assert.match(html, /drafting completed/);
+    assert.doesNotMatch(html, /could not create a session/);
+  });
+
+  it("still says why a run failed", () => {
+    __setStateForTest(worldWith([staged()]), { authoring: {} });
+    status(20, "running");
+    status(21, "failed", failure);
+    assert.deepEqual(__stateForTest().authoring[PROPOSAL], { status: "failed", lines: [], detail: failure });
+  });
+
+  it("keeps a live run's lines when its status is said again", () => {
+    __setStateForTest(worldWith([staged()]), {
+      authoring: { [PROPOSAL]: { status: "running", lines: ["checked canon"] } },
+    });
+    status(30, "running");
+    assert.deepEqual(__stateForTest().authoring[PROPOSAL]?.lines, ["checked canon"]);
+  });
+});
