@@ -364,7 +364,9 @@ describe("a board's speakers ride as the scene's cast plan (issue 3381)", () => 
       return { code: 0, stdout: JSON.stringify(["job-board-a"]), stderr: "" };
     };
     const pictures = (input.params.references as string[]).map((path) => ({ name: path, contentType: "image/png" as const, data: Buffer.from(path) }));
-    await new HiggsfieldClient(run, async () => { throw new Error("no HTTP call expected"); }).submit("",
+    // The host's MP3 encoder, as a copy: Higgsfield takes voice samples only as MP3 (issue 3394).
+    await new HiggsfieldClient(run, async () => { throw new Error("no HTTP call expected"); },
+      async (input, output) => { await writeFile(output, await readFile(input)); }).submit("",
       { model: input.model, capability: "video", params: input.params, imageReferences: pictures, audioReferences: audio });
     const create = calls.find((args) => args[0] === "generate" && args[1] === "create")!;
     assert.equal(create.filter((arg) => arg === "--audio-references").length, 1);

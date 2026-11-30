@@ -46,7 +46,7 @@ export { BreezeBlueClient, BREEZE_MODEL } from "./clients/breezeblue.js";
 export { FishAudioClient, FISH_MODEL, FISH_PROVIDER_MODEL } from "./clients/fishaudio.js";
 export { ElevenLabsClient } from "./clients/elevenlabs.js";
 export { FalClient } from "./clients/fal.js";
-export { HiggsfieldClient } from "./clients/higgsfield.js";
+export { HiggsfieldClient, type HiggsfieldVoiceEncoder } from "./clients/higgsfield.js";
 export { KokoroClient, type KokoroSynthesize, type SidecarBaseUrl } from "./clients/kokoro.js";
 export { MistralClient, VOXTRAL_MODEL, VOXTRAL_PRESETS } from "./clients/mistral.js";
 export { MingClient, type MingSynthesis } from "./clients/ming.js";

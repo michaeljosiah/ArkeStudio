@@ -164,6 +164,9 @@ function extensionForReference(reference: PreparedImageReference): string {
   return extensionFor(reference.contentType);
 }
 
+/** Writes `input` (a voice sample) to `output` as MP3, with the host's own encoder (issue 3394). */
+export type HiggsfieldVoiceEncoder = (input: string, output: string, signal?: AbortSignal) => Promise<void>;
+
 /** One job as `generate create|get|list` reports it. Only the fields we act on are named. */
 interface HiggsfieldJob {
   id?: string;
@@ -186,6 +189,8 @@ export class HiggsfieldClient implements ProviderClient {
     private readonly run: CommandRunner,
     /** Results are URLs; the bytes still come over HTTP. */
     private readonly fetchImpl: FetchLike,
+    /** The host's MP3 encoder for voice samples, which Higgsfield takes only as MP3 (issue 3394). */
+    private readonly voiceToMp3?: HiggsfieldVoiceEncoder,
   ) {}
 
   /**
@@ -282,6 +287,11 @@ export class HiggsfieldClient implements ProviderClient {
     }
     const taskMode = typeof request.params["taskMode"] === "string" ? request.params["taskMode"] : "generate";
     const voices = this.voiceReferences(request, taskMode, prepared.length);
+    // Said before the price is asked or a picture goes up: a WAV voice cannot reach Higgsfield
+    // without the host's encoder (issue 3394).
+    if (this.voiceToMp3 === undefined && voices.some((voice) => voice.contentType !== "audio/mpeg")) {
+      throw new ProviderRequestRejectedError("higgsfield: voice samples go up as MP3, and this host has no encoder for them");
+    }
 
     const size = request.params["output"] as { aspect?: unknown; resolution?: unknown } | undefined;
     const video = request.capability === "video";
@@ -328,7 +338,7 @@ export class HiggsfieldClient implements ProviderClient {
         for (const [index, voice] of voices.entries()) {
           const file = join(dir, `voice-${index + 1}.${voice.contentType === "audio/mpeg" ? "mp3" : "wav"}`);
           await writeFile(file, voice.data);
-          args.push("--audio-references", await this.upload(file, request.signal));
+          args.push("--audio-references", await this.upload(await this.asMp3(file, voice.contentType, request.signal), request.signal));
         }
       }
       // A cancel that landed while the price was asked or the files written aborts this signal
@@ -347,6 +357,29 @@ export class HiggsfieldClient implements ProviderClient {
     } finally {
       if (dir !== null) await rm(dir, { recursive: true, force: true }).catch(() => {});
     }
+  }
+
+  /**
+   * A voice sample as Higgsfield takes it: MP3 (issue 3394). For a WAV, its upload service signs a
+   * URL for a `.mp3` object, and the WAV bytes the CLI sends never match it: all thirteen voiced
+   * boards of 2026-11-30 were refused with SignatureDoesNotMatch, while the same sample converted
+   * to MP3 went up. The sample's bytes have already been checked against the reviewed binding
+   * (`voiceReferences`), so what is converted is the reviewed recording. A host with no encoder
+   * refuses the job here, before anything is made.
+   */
+  private async asMp3(file: string, contentType: string, signal?: AbortSignal): Promise<string> {
+    if (contentType === "audio/mpeg") return file;
+    if (this.voiceToMp3 === undefined) {
+      throw new ProviderRequestRejectedError("higgsfield: voice samples go up as MP3, and this host has no encoder for them");
+    }
+    const mp3 = file.replace(/\.[^.\\/]+$/, "") + ".mp3";
+    try {
+      await this.voiceToMp3(file, mp3, signal);
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      throw new ProviderRequestRejectedError(`higgsfield: the voice sample could not be converted to MP3 — ${err instanceof Error ? err.message : String(err)}`);
+    }
+    return mp3;
   }
 
   /**
@@ -442,6 +475,9 @@ export class HiggsfieldClient implements ProviderClient {
         return { state: "succeeded" };
       case "queued":
       case "pending":
+      // A charged Wan board's first poll answered "waiting" (2026-11-30), and the job was failed
+      // and left unwatched while Higgsfield went on making it (issue 3394).
+      case "waiting":
         return { state: "queued" };
       case "in_progress":
       case "processing":
