@@ -70,6 +70,7 @@ import { type WorldChatInputRequest, type WorldChatInputRouting, type WorldChatL
 import { conversationReads, conversationRunDependencies, prepareTurnActions, type ConversationRunDependencies } from "./application/conversation-runs.js";
 import { AgentThreadReads, type AgentCardWaiting } from "./application/agent-reads.js";
 import { AgentCards } from "./application/agent-cards.js";
+import { studioStatus } from "./application/agent-studio-status.js";
 import { createEngine } from "./application/engine.js";
 import { createLocalWorldRepository } from "./application/local-worlds.js";
 import { createLocalEnginePolicy, LOCAL_ENGINE_CONTEXT } from "./application/local-policy.js";
@@ -21033,6 +21034,7 @@ export class Coordinator {
       activeStore: () => this.opts.provider.openStore?.() ?? null,
       reads: (store, isRunActive) => conversationReads(store, this.conversationRunDeps(store), { isRunActive }),
       worlds: () => this.getState().worlds,
+      studioStatus: () => studioStatus(this.getState().app, text => this.secrets.scrub(text)),
       threadCreated: async store => { await this.refreshConversations(store); if (this.stillOpen(store)) this.transport.broadcastSnapshot(); },
       receiptRecorded: async (store, id) => {
         if (!this.stopping && this.stillOpen(store) && this.getState().worldChat?.conversationId === id) await this.openWorldChat(store, id, id);

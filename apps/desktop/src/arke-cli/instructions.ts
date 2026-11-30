@@ -23,6 +23,7 @@ export const ARKE_INSTRUCTIONS = [
   + "scene and shot: how a production's story is written for the screen; a shot names the sheets in it. board: the picture planned for a shot. "
   + "take: one generated result, one attempt at one shot; a take is never edited. cut: a production's edited timeline.",
   "Reading. list_worlds names the worlds and which one is open; every other tool reads the open one. To read another, ask the person to open it. "
+  + "get_studio_status says what the Studio has installed, running and configured; read it before proposing work that needs an engine or a provider. "
   + "Search before assuming: search_canon, search_sheets and list_entities find things; get_entry, get_sheet and get_production read one whole. "
   + "A read answers with a checkReceiptId. Keep it.",
   "Changing. First, describe_action with the kind of action, for its fields. "

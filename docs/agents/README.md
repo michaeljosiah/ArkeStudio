@@ -51,6 +51,10 @@ Windows profile, never in the client's configuration.
 **Read, freely.** Reading changes nothing and asks nothing.
 
 - `list_worlds`: the worlds in the picker, and which is open.
+- `get_studio_status`: what the Studio has set up: its components (such as the ComfyUI runtime)
+  with their state, sizes and blockers, whether the engines are up, which harness runs, which
+  providers are configured, the routing defaults and which sign-ins are connected. Never a key,
+  an account or a path. It needs no world open and is not recorded on a thread.
 - `search_canon`, `get_entry`, `get_sheet`, `search_sheets`, `list_entities`, `related`: the world.
 - `get_production` and the target reads (`get_scene_script`, `get_timeline`, `list_takes` and the
   rest): a production's records, complete, each with a receipt.
