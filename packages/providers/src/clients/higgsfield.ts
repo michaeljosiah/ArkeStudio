@@ -309,22 +309,26 @@ export class HiggsfieldClient implements ProviderClient {
     ];
     await this.checkPrice(request, args);
 
-    // The CLI takes media as a UUID or a local path and uploads paths itself, so references
-    // reach it as files. They are ephemeral verified bytes (never journalled), so the directory
-    // is temporary and removed on every exit from here, submitted or not.
+    // The CLI takes media as a media id or a local path, and uploads a path itself inside
+    // `generate create`. On Windows that upload sent an empty Content-Type to a URL signed for one:
+    // S3 answered SignatureDoesNotMatch for all fifteen boards of 2026-11-30, from inside the
+    // create, so each was held as an uncertain submit though nothing had been made (issue 3388).
+    // Each file is uploaded first with `upload create`, the path the film's chapter 1 boards were
+    // made through, and the create carries the media ids. The files are ephemeral verified bytes
+    // (never journalled), so the directory is temporary and removed on every exit from here.
     const dir = withReferences || voices.length > 0 ? await mkdtemp(join(tmpdir(), "arke-higgsfield-")) : null;
     try {
       if (dir !== null) {
         for (const [index, reference] of prepared.entries()) {
           const file = join(dir, `reference-${index + 1}.${extensionForReference(reference)}`);
           await writeFile(file, reference.data);
-          args.push("--image-references", file);
+          args.push("--image-references", await this.upload(file, request.signal));
         }
         // In the order the plan labelled them, so the prompt's @Audio1 is the first file sent.
         for (const [index, voice] of voices.entries()) {
           const file = join(dir, `voice-${index + 1}.${voice.contentType === "audio/mpeg" ? "mp3" : "wav"}`);
           await writeFile(file, voice.data);
-          args.push("--audio-references", file);
+          args.push("--audio-references", await this.upload(file, request.signal));
         }
       }
       // A cancel that landed while the price was asked or the files written aborts this signal
@@ -343,6 +347,26 @@ export class HiggsfieldClient implements ProviderClient {
     } finally {
       if (dir !== null) await rm(dir, { recursive: true, force: true }).catch(() => {});
     }
+  }
+
+  /**
+   * One reference file uploaded on its own, answered with the media id `generate create` takes in
+   * its place (issue 3388). An upload that failed made nothing, so it is marked as a submission
+   * that was not made, as a failed price check is: the queue reads its class (offline, transient,
+   * refused) instead of asking whether a clip was made.
+   */
+  private async upload(file: string, signal?: AbortSignal): Promise<string> {
+    signal?.throwIfAborted();
+    let body: unknown;
+    try {
+      body = await this.json("upload", ["upload", "create", file]);
+    } catch (err) {
+      if (err instanceof ProviderAuthError || !(err instanceof Error)) throw err;
+      throw Object.assign(err, { submissionRejected: true as const });
+    }
+    const id = (body as { id?: unknown } | null)?.id;
+    if (typeof id !== "string" || id.length === 0) throw new ProviderRequestRejectedError("higgsfield: an upload returned no media id");
+    return id;
   }
 
   /**
