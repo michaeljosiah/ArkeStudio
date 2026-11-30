@@ -36,11 +36,11 @@ it("does nothing while the window is in front: the thread list already shows the
   assert.deepEqual(h.flashes, [], "nothing was flashing, so nothing is stopped");
 });
 
-it("flashes the taskbar and names the client and the card in one notification", () => {
+it("flashes the taskbar and names the client in one notification, with no story words in it", () => {
   const h = harness();
   h.attention.cardWaiting(card("Rename scene 4"));
   assert.deepEqual(h.flashes, [true]);
-  assert.deepEqual(h.shown.map(({ title, body }) => ({ title, body })), [{ title: "Claude Code is waiting in Arke Studio", body: "Rename scene 4" }]);
+  assert.deepEqual(h.shown.map(({ title, body }) => ({ title, body })), [{ title: "Claude Code is waiting in Arke Studio", body: "A card needs your decision." }]);
 });
 
 it("with notifications off, the taskbar still flashes", () => {
@@ -50,14 +50,14 @@ it("with notifications off, the taskbar still flashes", () => {
   // The setting is read each time: turned back on, the next card is notified, with no burst owed from before.
   h.state.preference = "background-results-and-issues";
   h.attention.cardWaiting(card("Rename scene 5"));
-  assert.deepEqual(h.shown.map(one => one.body), ["Rename scene 5"]);
+  assert.equal(h.shown.length, 1);
 });
 
 it("collapses a burst into one notification a client, and flashes for every card", () => {
   const h = harness();
   for (const title of ["One", "Two", "Three"]) h.attention.cardWaiting(card(title));
   assert.deepEqual(h.flashes, [true, true, true]);
-  assert.deepEqual(h.shown.map(one => one.body), ["One"]);
+  assert.equal(h.shown.length, 1);
   h.attention.cardWaiting(card("Theirs", CODEX, "conv_codex"));
   assert.deepEqual(h.shown.map(one => one.title), ["Claude Code is waiting in Arke Studio", "Codex is waiting in Arke Studio"], "another client's card is its own news");
   h.state.at += AGENT_NOTICE_EVERY_MS - 1;
@@ -65,7 +65,7 @@ it("collapses a burst into one notification a client, and flashes for every card
   assert.equal(h.shown.length, 2);
   h.state.at += 1;
   h.attention.cardWaiting(card("Five"));
-  assert.deepEqual(h.shown.map(one => one.body), ["One", "Theirs", "Five"]);
+  assert.deepEqual(h.shown.map(one => one.title), ["Claude Code is waiting in Arke Studio", "Codex is waiting in Arke Studio", "Claude Code is waiting in Arke Studio"]);
 });
 
 it("a click opens that agent's thread", () => {

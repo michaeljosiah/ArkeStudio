@@ -39,6 +39,8 @@ export interface AgentAttentionDeps {
   now?: () => number;
 }
 
+export const AGENT_NOTICE_BODY = "A card needs your decision.";
+
 export class AgentAttention {
   private readonly now: () => number;
   private readonly noticedAt = new Map<string, number>();
@@ -61,7 +63,9 @@ export class AgentAttention {
     this.noticedAt.set(card.client.id, at);
     const { worldId, conversationId } = card;
     this.deps.notify(
-      { title: `${card.client.name} is waiting in Arke Studio`, body: card.title },
+      // Generic on purpose, as the Studio's other notices are: a toast can show on a lock screen, and a
+      // card's title can carry story words (a scene's name). The thread it opens shows the card.
+      { title: `${card.client.name} is waiting in Arke Studio`, body: AGENT_NOTICE_BODY },
       () => this.deps.openThread({ worldId, conversationId }),
     );
   }
