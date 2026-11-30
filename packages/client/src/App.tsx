@@ -259,6 +259,11 @@ function AppRoutes() {
   }, []);
   // A background notification's click opens the panel over whatever is showing (SPEC-014 R-20).
   useEffect(() => window.arke?.onActivateActivity?.(() => openActivityPanel("inbox")), []);
+  // And one about a paired agent's waiting card opens that agent's thread (SPEC-067 R-26).
+  const navigate = useNavigate();
+  useEffect(() => window.arke?.onOpenConversation?.(({ worldId, conversationId }) => {
+    navigate(`/w/${encodeURIComponent(worldId)}/chat/${encodeURIComponent(conversationId)}`);
+  }), [navigate]);
   // The dock survives navigation (design 25c). It clears on an explicit dismiss or on leaving
   // this world for another — a clip from the world you just closed has nothing to say here.
   const inSettings = isSettingsPath(location.pathname);

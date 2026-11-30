@@ -108,6 +108,13 @@ export function grantEligible(card: ConversationActionCard): boolean {
   return groupApprovalEligible(card) && decidedOnlyInArke(card) === null;
 }
 
+/**
+ * What the sessions' owner reads off a card just handed to an agent (R-26): enough to tell the
+ * person one waits in the Studio, in the coordinator's words. The agent is sent the whole card.
+ */
+export interface AgentCardView { cardId: string; state: string; decidedIn: "arke-only" | "client-or-arke"; question: { title: string } }
+export interface AgentPrepared { cards: AgentCardView[]; failed?: { action: number; detail: string; notPrepared: number } }
+
 interface Grant {
   key: string;
   grantId: string;
@@ -128,7 +135,7 @@ export class AgentCards {
   private readonly watched = new WeakSet<WorldStore>();
   constructor(private readonly deps: AgentCardsDeps) { this.now = deps.now ?? Date.now; }
 
-  async prepare(thread: AgentThreadRef, args: Record<string, unknown>): Promise<unknown> {
+  async prepare(thread: AgentThreadRef, args: Record<string, unknown>): Promise<AgentPrepared> {
     const parsed = z.object({ actions: z.array(ModelWorldChatActionSchema).min(1).max(8) }).strict().safeParse(args);
     if (!parsed.success) throw new Error(`Those actions do not match their kinds. Read describe_action for the fields. ${parsed.error.issues[0]?.message ?? ""}`.trim());
     const at = new Date(this.now()).toISOString();
@@ -158,7 +165,7 @@ export class AgentCards {
     if (failed && cards.length === 0) throw new Error(failed.detail);
     // In order again: a card a grant approves runs before the next is looked at, so one that
     // depends on it finds it completed.
-    const described: unknown[] = [];
+    const described: AgentCardView[] = [];
     for (const card of cards) described.push(await this.approveByGrant(thread, card) ?? this.describe(card, undefined));
     return { cards: described,
       ...(failed ? { failed: { action: failed.index, detail: failed.detail, notPrepared: prepared.length - cards.length } } : {}) };
@@ -170,7 +177,7 @@ export class AgentCards {
    * the grant. Null when no grant covers it; and a grant whose approval is refused (the card went
    * stale, the thread moved, a dependency has not completed) leaves the card pending, as asked.
    */
-  private async approveByGrant(thread: AgentThreadRef, bound: ConversationActionCard): Promise<unknown> {
+  private async approveByGrant(thread: AgentThreadRef, bound: ConversationActionCard): Promise<AgentCardView | null> {
     if (!this.grantFor(thread.client.id, thread.store, bound.actionKind)) return null;
     try {
       // An agent reads while it prepares, and each read moves the thread: a person would be told
@@ -181,7 +188,8 @@ export class AgentCards {
         if (!grant || card.status !== "pending" || !grantEligible(card)) return attempt === 0 ? null : this.describe(card, decision);
         const at = this.now();
         const answer = await this.record(thread, card, loaded, { decision: "approve", surface: "session-grant", shownAt: at, answeredAt: at, grantId: grant.grantId });
-        if (answer.status === 200) return answer.body;
+        // A recorded decision answers with the card as it then stands (`record`).
+        if (answer.status === 200) return answer.body as AgentCardView;
         if (attempt < 2 && (answer.body as { refused?: string }).refused === "sequence-mismatch") continue;
         const now = await this.find(thread, bound.actionId);
         return this.describe(now.card, now.decision);
@@ -201,6 +209,15 @@ export class AgentCards {
       if (!["pending", "stale"].includes(card.status) || this.now() >= until || thread.signal?.aborted) return this.describe(card, decision);
       await new Promise(resolve => setTimeout(resolve, 500));
     }
+  }
+
+  /**
+   * A card as attention needs it (R-26): whether it still waits for an answer, and its title in the
+   * coordinator's words. It changes nothing; a card decided since has nobody left to call over.
+   */
+  async waiting(thread: AgentThreadRef, cardId: string): Promise<{ pending: boolean; state: string; title: string }> {
+    const { card } = await this.find(thread, cardId);
+    return { pending: card.status === "pending", state: card.status, title: card.shown.title };
   }
 
   /**
@@ -403,7 +420,7 @@ export class AgentCards {
       cardId: card.actionId, state: card.status, actionKind: card.actionKind,
       question: { title: card.shown.title, consequence: card.shown.consequence, affectedTargets: card.shown.affectedTargets,
         permissionReason: card.shown.permissionReason, body: card.shown.body },
-      decidedIn: decidedOnlyInArke(card) ? "arke-only" : "client-or-arke",
+      decidedIn: decidedOnlyInArke(card) ? "arke-only" as const : "client-or-arke" as const,
       // The client may offer "Approve all like this" with this card's question (R-25).
       ...(card.status === "pending" && grantEligible(card) ? { grantable: true } : {}),
       ...(decided ? { decision: {
@@ -429,3 +446,13 @@ export const AgentDecideBodySchema = z.object({
   /** "Approve all like this" (R-25): only ever with an Approve. */
   grant: z.literal(true).optional(),
 }).strict().refine(body => !body.grant || body.decision === "approve");
+
+/**
+ * `/v1/attention` (R-26): the bridge found that a card will be decided in the Studio after all, and
+ * why. The client cannot ask anyone, a form cannot show this card, or it asked and got no answer.
+ * `arke-only` is not among them: the coordinator knows that of a card as it makes it.
+ */
+export const AgentAttentionBodySchema = z.object({
+  cardId: z.string().min(1).max(200),
+  reason: z.enum(["client-cannot-ask", "not-shown", "no-answer"]),
+}).strict();

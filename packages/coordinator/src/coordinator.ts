@@ -68,7 +68,7 @@ import { ConversationInputs } from "./application/conversation-inputs.js";
 import { inputCommandDigest } from "./world-chat/input-journal.js";
 import { type WorldChatInputRequest, type WorldChatInputRouting, type WorldChatLoaded } from "@arke-studio/contracts";
 import { conversationReads, conversationRunDependencies, prepareTurnActions, type ConversationRunDependencies } from "./application/conversation-runs.js";
-import { AgentThreadReads } from "./application/agent-reads.js";
+import { AgentThreadReads, type AgentCardWaiting } from "./application/agent-reads.js";
 import { AgentCards } from "./application/agent-cards.js";
 import { createEngine } from "./application/engine.js";
 import { createLocalWorldRepository } from "./application/local-worlds.js";
@@ -957,6 +957,8 @@ export interface CoordinatorOptions {
   transportAuth?: import("./transport.js").TransportAuth;
   provider: WorldProvider;
   observeEvent?: (event: DomainEvent) => void;
+  /** A paired agent's card waits in the Studio (SPEC-067 R-26): the host's to call the person over. */
+  agentCardWaiting?: (card: AgentCardWaiting & { worldId: string }) => void;
   /** Host-only shutdown diagnostics, available after the transport closes. */
   onShutdownWait?: (owner: string) => void;
   adapter: HarnessAdapter | null;
@@ -21036,6 +21038,7 @@ export class Coordinator {
         if (!this.stopping && this.stillOpen(store) && this.getState().worldChat?.conversationId === id) await this.openWorldChat(store, id, id);
       },
       summaryStale: async store => { if (this.stopping || !this.stillOpen(store)) return; await this.refreshConversations(store); this.transport.broadcastSnapshot(); },
+      cardWaiting: (store, card) => { if (!this.stopping && this.stillOpen(store)) this.opts.agentCardWaiting?.({ ...card, worldId: store.worldId }); },
       // Arke's own preparation, lifecycle and decision path: an agent's card is the card Arke makes.
       cards: new AgentCards({
         prepareActions: (store, turn) => prepareTurnActions(store, this.conversationActionLifecycle(store), this.conversationRunDeps(store), turn),

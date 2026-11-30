@@ -36,6 +36,8 @@ export async function fakeListener() {
     /** `/v1/decide` answers: the card as it then stands, or a refusal. */
     decide: (body: any): { status: number; body: unknown } =>
       ({ status: 200, body: { ...card(body.cardId), state: "applied", decision: { outcome: body.decision === "approve" ? "approved" : "denied", where: body.surface, by: "Claude Code", answeredInMs: 1500 } } }),
+    /** `/v1/attention` answers with this status; "drop" closes the connection unanswered, as a Studio that went away does. */
+    attention: 200 as number | "drop",
   };
   const server = createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -50,6 +52,7 @@ export async function fakeListener() {
       if (req.headers.authorization !== `Bearer ${PROOF}` || !state.paired) return send(401);
       if (path === "/v1/hello") return send(200, { studioVersion: "9.9.9", client: { id: "6f1c1c60-6f2f-4a0e-9d0c-0d4f5c1f6a10", name: "Claude Code", kind: "claude-code", expiresAt: null } });
       if (path === "/v1/decide") { const answer = state.decide(body); return send(answer.status, answer.body); }
+      if (path === "/v1/attention") { if (state.attention === "drop") { res.destroy(); return; } return send(state.attention, {}); }
       if (path !== "/v1/mcp") return send(404);
       if (req.method === "DELETE") { const known = req.headers["mcp-session-id"] === state.session; state.session = null; return send(known ? 204 : 404); }
       const result = (value: unknown) => send(200, { jsonrpc: "2.0", id: body.id, result: value });

@@ -234,6 +234,18 @@ const bridge = {
     return () => ipcRenderer.removeListener("arke:activate-activity", activate);
   },
 
+  /**
+   * A notification about one conversation was clicked: a paired agent's card waits on its thread
+   * (SPEC-067 R-26). Two ids and nothing else cross, and the page decides what showing it means.
+   */
+  onOpenConversation(listener: (target: { worldId: string; conversationId: string }) => void): () => void {
+    const open = (_event: Electron.IpcRendererEvent, target: { worldId?: unknown; conversationId?: unknown } | undefined) => {
+      if (typeof target?.worldId === "string" && typeof target.conversationId === "string") listener({ worldId: target.worldId, conversationId: target.conversationId });
+    };
+    ipcRenderer.on("arke:open-conversation", open);
+    return () => ipcRenderer.removeListener("arke:open-conversation", open);
+  },
+
   setHostTheme(preference: ThemePreference): void {
     ipcRenderer.send("arke:set-host-theme", preference);
   },

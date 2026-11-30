@@ -4,7 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "node:test";
 import { newId, AGENT_THREAD_SCHEMA_VERSION, type AgentClientInfo, type ConversationId, type RunId } from "@arke-studio/contracts";
-import { AgentThreadReads, AGENT_READ_TOOLS, AGENT_SESSION_IDLE_MS, SUMMARY_EVERY_MS, type AgentRpcAnswer } from "../../src/application/agent-reads.js";
+import { AgentThreadReads, AGENT_READ_TOOLS, AGENT_SESSION_IDLE_MS, SUMMARY_EVERY_MS, type AgentCardWaiting, type AgentRpcAnswer } from "../../src/application/agent-reads.js";
 import { conversationReads, conversationRunDependencies, type ConversationRunDependencies } from "../../src/application/conversation-runs.js";
 import { ConversationActionLifecycle } from "../../src/arke-actions/lifecycle.js";
 import { discoverConversations } from "../../src/world-chat/discover.js";
@@ -54,8 +54,16 @@ async function fixture() {
     endGrantsFor: async (clientId: string | undefined, reason: string) => { grantsEnded.push(`${clientId ?? "all"}:${reason}`); },
     endGrant: async (grantId: string) => { grantsEnded.push(`grant ${grantId}`); return true; },
     worldClosed: async (world: WorldStore) => { grantsEnded.push(`world ${world.worldId}`); },
-    grantLive: (grantId: string) => grantId === "live" };
+    grantLive: (grantId: string) => grantId === "live",
+    // What prepare_action hands back next, and how a held card stands when attention asks (R-26).
+    prepared: [] as Array<{ cardId: string; state: string; decidedIn: string; question: { title: string } }>, settled: new Set<string>(),
+    prepare: async () => ({ cards: cardStub.prepared }),
+    waiting: async (thread: { conversationId: ConversationId }, cardId: string) => {
+      if (cardStub.held.get(cardId) !== thread.conversationId) throw new Error("No card by that id on your thread.");
+      return { pending: !cardStub.settled.has(cardId), state: cardStub.settled.has(cardId) ? "completed" : "pending", title: `Title of ${cardId}` };
+    } };
   const stale: WorldStore[] = [];
+  const calledOver: Array<AgentCardWaiting & { worldId: string }> = [];
   const reads = new AgentThreadReads({
     activeStore: () => active,
     reads: (world, isRunActive) => conversationReads(world, runDeps(world), { isRunActive }),
@@ -64,9 +72,10 @@ async function fixture() {
     receiptRecorded: async (_world, id) => { recorded.push(id); },
     summaryStale: async world => { stale.push(world); },
     cards: cardStub as never,
+    cardWaiting: (world, card) => { calledOver.push({ ...card, worldId: world.worldId }); },
     now: () => clock.at,
   });
-  return { store, reads, runDeps, created, recorded, stale, clock, cardStub, decided, grantsEnded, select: (world: WorldStore | null) => { active = world; } };
+  return { store, reads, runDeps, created, recorded, stale, clock, cardStub, decided, grantsEnded, calledOver, select: (world: WorldStore | null) => { active = world; } };
 }
 
 type Reads = AgentThreadReads;
@@ -291,6 +300,66 @@ it("ends a client's grants with its last session, and passes the owner's endings
   assert.equal(await h.reads.endGrant("01JZZZZZZZZZZZZZZZZZZZZZZZ"), true);
   assert.deepEqual(h.grantsEnded.slice(2), [`${who.id}:revoked`, "all:ended-in-arke", "grant 01JZZZZZZZZZZZZZZZZZZZZZZZ"]);
   assert.deepEqual([h.reads.grantLive("live"), h.reads.grantLive("gone")], [true, false]);
+});
+
+/**
+ * SPEC-067 R-26: a card that has to be decided in the Studio is said to be waiting there, once, so
+ * the host can call the person over. The coordinator knows an Arke-only card as it makes it; the
+ * bridge reports the rest on `/v1/attention`. What a card is, is agent-cards.test.ts.
+ */
+const arkeOnly = (cardId: string, state = "pending") => ({ cardId, state, decidedIn: "arke-only", question: { title: `Title of ${cardId}` } });
+
+it("says an Arke-only card is waiting as it is prepared, once, and each later one once", async () => {
+  const h = await fixture();
+  const who = client("Codex");
+  const session = await initialize(h.reads, who);
+  try {
+    h.cardStub.prepared = [arkeOnly("act_spend"), { ...arkeOnly("act_form"), decidedIn: "client-or-arke" }, arkeOnly("act_done", "completed")];
+    const answer = result(await call(h.reads, who, session, "prepare_action", { actions: [] }));
+    assert.deepEqual((JSON.parse(answer.content[0]!.text) as { cards: unknown[] }).cards, h.cardStub.prepared, "the agent is handed its cards as before");
+    const [thread] = await agentThreads(h.store, who);
+    assert.deepEqual(h.calledOver, [{ worldId: h.store.worldId, conversationId: thread!.id, cardId: "act_spend", client: { id: who.id, name: "Codex" },
+      title: "Title of act_spend", reason: "arke-only" }], "not the card its client may decide, and not one already decided");
+
+    // A second prepare, by another session of the same client: the new cards, and never the old one again.
+    h.cardStub.prepared = [arkeOnly("act_spend"), arkeOnly("act_clone"), arkeOnly("act_import")];
+    await call(h.reads, who, await initialize(h.reads, who), "prepare_action", { actions: [] });
+    assert.deepEqual(h.calledOver.map(one => one.cardId), ["act_spend", "act_clone", "act_import"]);
+  } finally { h.reads.releaseAll(); }
+});
+
+it("takes the bridge's word that a card waits in the Studio: this client's, still pending, once", async () => {
+  const h = await fixture();
+  const who = client("Codex"), other = client("Claude Code");
+  try {
+    await call(h.reads, who, await initialize(h.reads, who), "list_entities", { kind: "character" });
+    const [thread] = await agentThreads(h.store, who);
+    for (const id of ["act_form", "act_decided", "act_spend"]) h.cardStub.held.set(id, thread!.id);
+    h.cardStub.settled.add("act_decided");
+
+    assert.deepEqual(await h.reads.attention(who, { cardId: "act_form", reason: "no-answer" }), { status: 200, body: {} });
+    assert.deepEqual(h.calledOver, [{ worldId: h.store.worldId, conversationId: thread!.id, cardId: "act_form", client: { id: who.id, name: "Codex" },
+      title: "Title of act_form", reason: "no-answer" }]);
+    assert.equal((await h.reads.attention(who, { cardId: "act_form", reason: "client-cannot-ask" })).status, 200, "said again, it is not an error");
+    assert.equal(h.calledOver.length, 1, "and the person is not called twice for one card");
+
+    assert.equal((await h.reads.attention(other, { cardId: "act_form", reason: "no-answer" })).status, 404, "another client's card is unknown, not forbidden");
+    const decided = await h.reads.attention(who, { cardId: "act_decided", reason: "not-shown" });
+    assert.deepEqual([decided.status, (decided.body as { refused: string }).refused], [409, "decided"]);
+    assert.equal((await h.reads.attention(who, { cardId: "act_none", reason: "no-answer" })).status, 404);
+    for (const body of [{ cardId: "act_spend", reason: "arke-only" }, { cardId: "act_spend" }, { cardId: "act_spend", reason: "no-answer", decision: "approve" }, "act_spend"])
+      assert.equal((await h.reads.attention(who, body)).status, 400, JSON.stringify(body));
+    assert.equal(h.calledOver.length, 1, "none of those called anyone");
+
+    // One set for both ways of learning it: a card the coordinator announced is not announced for the bridge.
+    h.cardStub.prepared = [arkeOnly("act_spend")];
+    await call(h.reads, who, await initialize(h.reads, who), "prepare_action", { actions: [] });
+    await h.reads.attention(who, { cardId: "act_spend", reason: "client-cannot-ask" });
+    assert.deepEqual(h.calledOver.map(one => [one.cardId, one.reason]), [["act_form", "no-answer"], ["act_spend", "arke-only"]]);
+
+    h.select(null);
+    assert.equal((await h.reads.attention(who, { cardId: "act_form", reason: "no-answer" })).status, 409, "no world, no card to wait in it");
+  } finally { h.reads.releaseAll(); }
 });
 
 it("a closing world ends its grants before its sessions, so their record says why", async () => {

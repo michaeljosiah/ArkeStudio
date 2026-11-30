@@ -24,6 +24,8 @@ export interface ArkeBridge {
     onStatus: (status: "connecting" | "open" | "closed" | "auth-refused") => void,
   ): void;
   onActivateActivity?(listener: () => void): () => void;
+  /** A notification about one conversation was clicked (a paired agent's waiting card, SPEC-067 R-26). */
+  onOpenConversation?(listener: (target: { worldId: string; conversationId: string }) => void): () => void;
   setHostTheme?(preference: ThemePreference): void;
   onThemeChange?(
     listener: (theme: { preference: ThemePreference; resolved: ResolvedTheme }) => void,

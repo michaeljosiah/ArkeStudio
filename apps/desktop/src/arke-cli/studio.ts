@@ -92,6 +92,8 @@ export interface AgentDecideBody {
   /** The person chose "Approve all like this" (R-25): approve this card, and later ones like it. */
   grant?: true;
 }
+/** Why a card this client might have decided will be decided in the Studio after all (R-26). */
+export interface AgentAttentionBody { cardId: string; reason: "client-cannot-ask" | "not-shown" | "no-answer" }
 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 
@@ -129,6 +131,14 @@ export class Studio {
   async decide(proof: string, body: AgentDecideBody): Promise<{ status: number; body: Record<string, unknown> }> {
     const reply = await this.send(this.at.port, "/v1/decide", { method: "POST", body, proof });
     return { status: reply.status, body: record(reply.json) ? reply.json : {} };
+  }
+  /**
+   * R-26: a card waits for the person in the Studio, which can then call them over. It decides
+   * nothing and its answer is not read: a Studio from before the route says 404, and the card is
+   * pending there either way. A short limit, since a tool result is waiting behind it.
+   */
+  async attention(proof: string, body: AgentAttentionBody): Promise<void> {
+    await this.send(this.at.port, "/v1/attention", { method: "POST", body, proof, timeoutMs: 3_000 });
   }
 }
 

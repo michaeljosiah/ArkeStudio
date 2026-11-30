@@ -9,6 +9,7 @@ import { webWindowOpenHandler } from "./external-links.js";
 import { storyPublicationFileFilter } from "./story-publication-file.js";
 import { DesktopRemoteAccess, remoteGatewayPort } from "./remote-access.js";
 import { DesktopAgentAccess } from "./agent-access.js";
+import { AgentAttention } from "./agent-attention.js";
 import { ensureArkeOnPath } from "./agent-path.js";
 import { agentDiscoveryPath, agentHome } from "./agent-home.js";
 import { createPerformanceSpool } from "./performance-spool.js";
@@ -361,6 +362,25 @@ const backgroundNotifications = new BackgroundNotificationController({
   },
 });
 
+/*
+ * A paired agent's card that waits in the Studio (SPEC-067 R-26; agent-attention.ts says what is
+ * and is not built). The notification is the background-notification helper's, so its conditions
+ * and its click are the ones every notice has; only where the click lands differs. Opening a
+ * conversation needed one message of its own beside "open Activity", `arke:open-conversation`.
+ * It is sent without Activity's wait-until-ready step: a card exists only in a world the window
+ * itself opened, so the page that listens is long since up when a click can happen.
+ */
+const agentAttention = new AgentAttention({
+  isFocused: () => !!window && !window.isDestroyed() && window.isFocused(),
+  flash: (on) => { if (window && !window.isDestroyed()) window.flashFrame(on); },
+  preference: () => backgroundNotifications.preferenceNow(),
+  notify: (copy, open) => backgroundNotifications.present(copy, open),
+  openThread: (thread) => {
+    if (shuttingDown || !window || window.isDestroyed()) return;
+    window.webContents.send("arke:open-conversation", thread);
+  },
+});
+
 function startupPayload(state: StartupState) {
   // Only the isolated preload receives this payload; its public startupState omits the token.
   return state.status === "ready" && transportSession?.port === state.port
@@ -682,6 +702,8 @@ async function createWindow(): Promise<void> {
    * and taking it here would close the `@` or `/` menu and Focus with one key (codex on PR 1835).
    */
   let pageFullScreen = false;
+  // The taskbar button flashes for an agent's waiting card until the person comes back (agent-attention.ts).
+  window.on("focus", () => agentAttention.focused());
   window.on("enter-html-full-screen", () => { pageFullScreen = true; });
   window.on("leave-html-full-screen", () => { pageFullScreen = false; });
   window.webContents.on("before-input-event", (_event, input) => {
@@ -1644,6 +1666,7 @@ async function initialize(): Promise<{ port: number }> {
       backgroundNotifications.observe(event);
       if (event.type === "appearance.changed") applyHostTheme(event.preference);
     },
+    agentCardWaiting: (card) => { if (!shuttingDown) agentAttention.cardWaiting(card); },
   });
   coordinator = studioHost.coordinator;
   studioServer = studioHost.server;

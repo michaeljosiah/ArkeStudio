@@ -199,6 +199,29 @@ it("takes a decision only from a paired client, on its own route and not as a to
   } finally { await access.stop(); await rm(root, { recursive: true, force: true }); }
 });
 
+// `/v1/attention` (SPEC-067 R-26): the bridge's word that a card waits in the Studio, behind the
+// same proof and on a route of its own. Who is then called over is agent-reads.test.ts.
+it("takes word that a card waits in the Studio only from a paired client, and only as a POST", async () => {
+  const root = await mkdtemp(join(tmpdir(), "arke-agents-"));
+  const discoveryPath = join(root, "agent-listener.json");
+  const waiting: string[] = [];
+  const reads = new AgentThreadReads({ activeStore: () => null, reads: () => { throw new Error("no world"); }, worlds: () => [], cardWaiting: (_store, card) => waiting.push(card.cardId) });
+  const access = new DesktopAgentAccess({ root, discoveryPath, studioVersion: "9.9.9", reads: () => reads });
+  try {
+    await access.initialize();
+    const { port } = await discovered(discoveryPath);
+    const asked = AgentPairReplySchema.parse(await (await post(port, "/v1/pair", { name: "Codex", kind: "codex", user: "" })).json());
+    const body = { cardId: "act_x", reason: "no-answer" };
+    assert.equal((await post(port, "/v1/attention", body, asked.proof)).status, 401, "a request is not a pairing");
+    assert.equal((await post(port, "/v1/attention", body)).status, 401);
+    await access.command({ kind: "approve", id: (await access.command({ kind: "status" })).status.pending[0]!.id });
+    // This owner has no cards: the route answers, the bearer was accepted, and nobody is called.
+    assert.equal((await post(port, "/v1/attention", body, asked.proof)).status, 404);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/v1/attention`, { headers: { Authorization: `Bearer ${asked.proof}` } })).status, 405);
+    assert.deepEqual(waiting, []);
+  } finally { await access.stop(); await rm(root, { recursive: true, force: true }); }
+});
+
 // Codex on PR 3398: the development build installs arke-dev, which pairs with its own Studio; a
 // page that showed and copied `arke connect` there sent the person to the other Studio, or nowhere.
 it("names and copies the connect line with this channel's command", async () => {
