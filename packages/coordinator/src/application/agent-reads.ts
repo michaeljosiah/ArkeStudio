@@ -13,7 +13,7 @@ import { conversationDir, WorldChatStore } from "../world-chat/store.js";
 import { MAX_AGENT_RECEIPTS } from "../world-chat/fold.js";
 import type { WorldStore } from "../world/store.js";
 import type { ConversationReads } from "./conversation-runs.js";
-import { AGENT_CARD_TOOLS, AGENT_CARD_TOOL_NAMES, AgentDecideBodySchema, type AgentCards } from "./agent-cards.js";
+import { AGENT_CARD_TOOLS, AGENT_CARD_TOOL_NAMES, AgentAttentionBodySchema, AgentDecideBodySchema, type AgentCards } from "./agent-cards.js";
 
 /**
  * World Chat's reads, for a paired outside agent (SPEC-067): Claude Code and the like, talking to
@@ -63,6 +63,20 @@ export const AGENT_READ_TOOL_NAMES: ReadonlySet<string> = new Set(AGENT_READ_TOO
 export const AGENT_SESSION_IDLE_MS = 10 * 60_000;
 /** One client running several agents at once is ordinary; one opening sessions without end is not. */
 export const AGENT_SESSIONS_PER_CLIENT = 8;
+/** Card ids remembered as announced (`cardWaiting`). Far more than wait at once; only so the set has an end. */
+const ANNOUNCED_KEPT = 512;
+
+/**
+ * A card that has to be decided in the Studio (R-26), and why: its own rule (`arke-only`), or what
+ * the bridge found in the client. The title is the coordinator's projection, never model text.
+ */
+export interface AgentCardWaiting {
+  conversationId: ConversationId;
+  cardId: string;
+  client: { id: string; name: string };
+  title: string;
+  reason: "arke-only" | "client-cannot-ask" | "not-shown" | "no-answer";
+}
 
 export interface AgentThreadReadsDeps {
   /** The world open now, or null. A session binds to it at its first read and to nothing after. */
@@ -79,6 +93,8 @@ export interface AgentThreadReadsDeps {
   summaryStale?(store: WorldStore): Promise<void>;
   /** The agent's cards (agent-cards.ts). Absent, it reads and prepares nothing. */
   cards?: AgentCards;
+  /** A card waits for the person in the Studio, for the host to call them over (R-26). At most once a card. */
+  cardWaiting?(store: WorldStore, card: AgentCardWaiting): void;
   now?: () => number;
 }
 
@@ -121,6 +137,8 @@ export class AgentThreadReads {
    */
   private readonly summaryAt = new Map<string, number>();
   private readonly summaryTimers = new Map<string, NodeJS.Timeout>();
+  /** Cards already said to be waiting in the Studio (`announce`). */
+  private readonly announced = new Set<string>();
 
   constructor(private readonly deps: AgentThreadReadsDeps) {
     this.now = deps.now ?? Date.now;
@@ -202,14 +220,7 @@ export class AgentThreadReads {
     if (!parsed.success) return { status: 400, body: { refused: "invalid" } };
     const store = this.deps.activeStore();
     if (!store || store.closingSignal.aborted) return { status: 409, body: { refused: "no-world", detail: "No world is open." } };
-    /*
-     * Every thread of this client's, archived ones too, newest first (Codex on PR 3395). A session
-     * stays bound to the thread it began on, so after the person archives that thread it goes on
-     * preparing cards there; looking only at the newest live thread answered unknown-card for
-     * cards the same client had just been handed. Another client's threads are never looked at.
-     */
-    let conversationId: ConversationId | undefined;
-    for (const id of this.threadsOf(store, client.id)) if (await cards.holds(store, id, parsed.data.cardId)) { conversationId = id; break; }
+    const conversationId = await this.threadHolding(store, client.id, cards, parsed.data.cardId);
     if (!conversationId) return { status: 404, body: { refused: "unknown-card", detail: "No card by that id on your thread." } };
     try {
       return await cards.decide({ store, conversationId, client: { id: client.id, name: client.name }, receipts: [],
@@ -219,6 +230,32 @@ export class AgentThreadReads {
     }
   }
 
+  /**
+   * The bridge's `/v1/attention` (R-26): a card of this client's will be decided in the Studio after
+   * all, because the client cannot ask anyone, a form cannot show the card, or it asked and nobody
+   * answered. A route for the reason `/v1/decide` is one, and found as it finds a card: on this
+   * client's threads in the world open now. It changes nothing about the card; a card decided
+   * since is refused, since nobody is left to call over.
+   */
+  async attention(client: AgentClientInfo, body: unknown): Promise<{ status: number; body: unknown }> {
+    const cards = this.deps.cards;
+    if (!cards) return { status: 404, body: {} };
+    const parsed = AgentAttentionBodySchema.safeParse(body);
+    if (!parsed.success) return { status: 400, body: { refused: "invalid" } };
+    const store = this.deps.activeStore();
+    if (!store || store.closingSignal.aborted) return { status: 409, body: { refused: "no-world", detail: "No world is open." } };
+    const unknown = { status: 404, body: { refused: "unknown-card", detail: "No card by that id on your thread." } };
+    const conversationId = await this.threadHolding(store, client.id, cards, parsed.data.cardId);
+    if (!conversationId) return unknown;
+    const who = { id: client.id, name: client.name };
+    let card: Awaited<ReturnType<AgentCards["waiting"]>>;
+    try { card = await cards.waiting({ store, conversationId, client: who, receipts: [] }, parsed.data.cardId); }
+    catch { return unknown; }
+    if (!card.pending) return { status: 409, body: { refused: "decided", detail: `That card is ${card.state}.` } };
+    this.announce(store, { conversationId, cardId: parsed.data.cardId, client: who, title: card.title, reason: parsed.data.reason });
+    return { status: 200, body: {} };
+  }
+
   private async cardCall(session: Session, name: string, args: Record<string, unknown>): Promise<ToolResult> {
     const cards = this.deps.cards!;
     try {
@@ -226,10 +263,31 @@ export class AgentThreadReads {
       const thread = { store: bound.store, conversationId: bound.conversationId, client: { id: session.client.id, name: session.client.name },
         receipts: this.receipts.get(bound.runId) ?? [], signal: session.controller.signal };
       const cardId = typeof args["cardId"] === "string" ? args["cardId"] : "";
-      const answer = name === "prepare_action" ? await cards.prepare(thread, args)
-        : name === "get_action" ? await cards.get(thread, cardId) : await cards.wait(thread, cardId);
+      let answer: unknown;
+      if (name === "prepare_action") {
+        const prepared = await cards.prepare(thread, args);
+        // An Arke-only card is known to wait in the Studio as it is made. For any other, only the
+        // bridge knows whether the client asked, and says so on `/v1/attention`.
+        for (const card of prepared.cards) {
+          if (card.state === "pending" && card.decidedIn === "arke-only")
+            this.announce(bound.store, { conversationId: bound.conversationId, cardId: card.cardId, client: thread.client, title: card.question.title, reason: "arke-only" });
+        }
+        answer = prepared;
+      } else answer = name === "get_action" ? await cards.get(thread, cardId) : await cards.wait(thread, cardId);
       return { content: [{ type: "text", text: JSON.stringify(answer, null, 2) }] };
     } catch (error) { return toolErrorContent(error); }
+  }
+
+  /**
+   * A card waits for the person in the Studio (R-26): said once a card, however it was learned. A
+   * bridge that asks again, or a second bridge of the same client, must not flash the taskbar a
+   * second time for a card the person has already been called to.
+   */
+  private announce(store: WorldStore, card: AgentCardWaiting): void {
+    if (this.announced.has(card.cardId)) return;
+    this.announced.add(card.cardId);
+    if (this.announced.size > ANNOUNCED_KEPT) this.announced.delete(this.announced.values().next().value!);
+    try { this.deps.cardWaiting?.(store, card); } catch { /* A courtesy: the card is on its thread whether or not anyone was called. */ }
   }
 
   /** The client's threads in a world, newest first; never made here. */
@@ -237,6 +295,17 @@ export class AgentThreadReads {
     return store.getBundle().conversations
       .filter(row => row.agent?.clientId === clientId)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(row => row.id);
+  }
+
+  /*
+   * Every thread of this client's, archived ones too, newest first (Codex on PR 3395). A session
+   * stays bound to the thread it began on, so after the person archives that thread it goes on
+   * preparing cards there; looking only at the newest live thread answered unknown-card for
+   * cards the same client had just been handed. Another client's threads are never looked at.
+   */
+  private async threadHolding(store: WorldStore, clientId: string, cards: AgentCards, cardId: string): Promise<ConversationId | undefined> {
+    for (const id of this.threadsOf(store, clientId)) if (await cards.holds(store, id, cardId)) return id;
+    return undefined;
   }
 
   /** For tests and diagnostics: this owner's receipts for a session's run. */

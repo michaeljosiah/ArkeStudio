@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { AGENT_DECISION_SCHEMA_VERSION, AGENT_GRANT_MS, AGENT_GRANT_SCHEMA_VERSION, newId, type ConversationActionCard, type ConversationId, type TurnId } from "@arke-studio/contracts";
-import { AgentCards, AgentDecideBodySchema, AGENT_CARD_TOOLS, decidedOnlyInArke, grantEligible, type AgentThreadRef } from "../../src/application/agent-cards.js";
+import { AgentAttentionBodySchema, AgentCards, AgentDecideBodySchema, AGENT_CARD_TOOLS, decidedOnlyInArke, grantEligible, type AgentThreadRef } from "../../src/application/agent-cards.js";
 import { ConversationActionService } from "../../src/application/conversation-actions.js";
 import type { ConversationActionAuthorityAdapter } from "../../src/arke-actions/lifecycle.js";
 import { WorldStore } from "../../src/world/store.js";
@@ -162,6 +162,25 @@ it("knows only its own thread's cards", async () => {
   const other = await new WorldChatService(h.store.dir).create({ title: "Codex", at: AT, agent: { clientId: "22222222-2222-4222-8222-222222222222", name: "Codex", kind: "codex" } });
   const card = await h.prepare();
   await assert.rejects(h.cards.get({ ...h.ref, conversationId: other.id }, card.cardId), /No card by that id/);
+});
+
+// SPEC-067 R-26: what the Studio needs to call the person over for a card. Who is told, and how
+// often, is agent-reads.test.ts.
+it("says whether a card still waits, with the title the coordinator wrote, and changes nothing", async () => {
+  const h = await fixture();
+  const card = await h.prepare();
+  const before = (await h.events()).length;
+  assert.deepEqual(await h.cards.waiting(h.ref, card.cardId), { pending: true, state: "pending", title: "Rename" });
+  assert.equal((await h.events()).length, before, "asking writes nothing to the thread");
+  await decide(h, card.cardId, "deny");
+  const after = await h.cards.waiting(h.ref, card.cardId);
+  assert.deepEqual([after.pending, after.title], [false, "Rename"], "a card decided since has nobody left to call over");
+  const other = await new WorldChatService(h.store.dir).create({ title: "Codex", at: AT, agent: { clientId: "22222222-2222-4222-8222-222222222222", name: "Codex", kind: "codex" } });
+  await assert.rejects(h.cards.waiting({ ...h.ref, conversationId: other.id }, card.cardId), /No card by that id/);
+  // The route's body: a card and one of the bridge's three reasons. Arke-only is the coordinator's own to know.
+  for (const reason of ["client-cannot-ask", "not-shown", "no-answer"]) assert.equal(AgentAttentionBodySchema.safeParse({ cardId: card.cardId, reason }).success, true, reason);
+  assert.equal(AgentAttentionBodySchema.safeParse({ cardId: card.cardId, reason: "arke-only" }).success, false);
+  assert.equal(AgentAttentionBodySchema.safeParse({ cardId: card.cardId, reason: "no-answer", decision: "approve" }).success, false, "it carries no decision");
 });
 
 it("choosers, voice cloning and anything that costs are decided only in Arke (R-24, R-29 at zero)", () => {

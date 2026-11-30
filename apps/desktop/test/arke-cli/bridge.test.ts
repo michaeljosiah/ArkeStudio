@@ -468,6 +468,79 @@ it("tells the agent when a card was not asked because a form cannot show it", as
   } finally { await listener.close(); }
 });
 
+/**
+ * SPEC-067 R-26: the Studio calls the person over for a card that will be decided there. It knows
+ * an Arke-only card as it makes it; only the bridge knows that a card this client might have
+ * decided was never asked, could not be shown, or drew no answer, and it says so on `/v1/attention`.
+ */
+const attentions = (listener: FakeListener) => listener.to("/v1/attention").map(one => one.body);
+const unshowable = (cardId: string) => card(cardId, { question: { ...card("x").question, body: { family: "take-review", mediaKind: "image" } } });
+
+it("tells the Studio of each card it leaves for Arke, and of none the Studio knew or the person answered", async () => {
+  const listener = await fakeListener();
+  try {
+    // A client that cannot ask: the card it might have decided, and not the Arke-only one.
+    const mute = client(listener);
+    await mute.connect();
+    prepared(listener, card("act_1"), card("act_spend", { decidedIn: "arke-only" }));
+    await mute.request("tools/call", prepare);
+    assert.deepEqual(attentions(listener), [{ cardId: "act_1", reason: "client-cannot-ask" }]);
+    const [sent] = listener.to("/v1/attention");
+    assert.equal(sent!.headers.authorization, `Bearer ${PROOF}`);
+    assert.equal(sent!.headers["mcp-session-id"], undefined, "a route of its own, as /v1/decide is");
+    await mute.finish();
+
+    // A client that can: a card a form cannot show, one nobody answers, one answered, one a grant approved.
+    const c = client(listener);
+    await c.connect({});
+    const granted = card("act_5", { state: "completed", decision: { outcome: "approved", where: "session-grant", by: "Claude Code", grantId: "01J8F3K2QW9VZX4N7M0RTYB6HC" } });
+    prepared(listener, unshowable("act_2"), card("act_3"), card("act_4"), granted, card("act_6", { decidedIn: "arke-only" }));
+    const pending = c.request("tools/call", prepare);
+    c.answer((await c.asked()).id, { action: "decline" });
+    c.answer((await c.asked()).id, { action: "accept", content: { decision: "approve" } });
+    const cards = cardsOf(await pending);
+    assert.deepEqual(attentions(listener).slice(1), [{ cardId: "act_2", reason: "not-shown" }, { cardId: "act_3", reason: "no-answer" }]);
+    assert.deepEqual(cards.map((one: any) => one.attention), [undefined, undefined, undefined, undefined, undefined], "the agent is told nothing new");
+    await c.finish();
+  } finally { await listener.close(); }
+});
+
+it("hands the agent the same cards whether or not the Studio could be told", async () => {
+  const listener = await fakeListener();
+  try {
+    const results: unknown[] = [];
+    for (const answer of [200, 404, 409, 500, "drop"] as const) {
+      listener.state.attention = answer;
+      const c = client(listener);
+      await c.connect({});
+      prepared(listener, unshowable("act_1"), card("act_2"));
+      const pending = c.request("tools/call", prepare);
+      c.answer((await c.asked()).id, { action: "cancel" });
+      results.push((await pending).result);
+      await c.finish();
+    }
+    assert.equal(listener.to("/v1/attention").length, 10, "asked each time, once a card");
+    for (const result of results) assert.deepEqual(result, results[0]);
+    assert.deepEqual(cardsOf({ result: results[0] }).map((one: any) => [one.state, one.decideIn, one.asked]),
+      [["pending", DECIDE_IN_ARKE, "not asked here: this card has more than a question can show"], ["pending", undefined, NO_ANSWER]]);
+  } finally { await listener.close(); }
+});
+
+it("calls nobody over for a client that has gone", async () => {
+  const listener = await fakeListener();
+  const c = client(listener);
+  try {
+    await c.connect({});
+    prepared(listener, card("act_1"));
+    const pending = c.request("tools/call", prepare);
+    await c.asked();
+    // The client closes with the question open: its agent is not waiting on the card any more.
+    await c.finish();
+    assert.equal(cardsOf(await pending)[0].asked, NO_ANSWER);
+    assert.deepEqual(attentions(listener), []);
+  } finally { await listener.close(); }
+});
+
 it("keeps the instructions inside both limits (R-38)", () => {
   assert.ok(ARKE_INSTRUCTIONS.length <= 4096, `${ARKE_INSTRUCTIONS.length} characters`);
   assert.ok(ARKE_INSTRUCTIONS_HEAD.length <= 512, `${ARKE_INSTRUCTIONS_HEAD.length} characters`);

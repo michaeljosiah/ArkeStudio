@@ -1,7 +1,7 @@
 import type { OutgoingHttpHeaders } from "node:http";
 import type { AgentThreadReads } from "../application/agent-reads.js";
 import { parseRpc } from "../harness/mcp-rpc.js";
-import type { AgentRoute } from "./listener.js";
+import type { AgentRequest, AgentRoute } from "./listener.js";
 
 /**
  * `/v1/mcp` (SPEC-067): MCP's streamable HTTP, JSON answers only, behind every check the listener
@@ -36,6 +36,21 @@ export function agentMcpRoute(reads: () => AgentThreadReads | null): AgentRoute 
  * Only a submitted answer ever arrives: a declined or dismissed question is no call at all.
  */
 export function agentDecideRoute(reads: () => AgentThreadReads | null): AgentRoute {
+  return bridgeRoute(reads, (owner, client, body) => owner.decideCard(client, body));
+}
+
+/**
+ * `/v1/attention` (SPEC-067 R-26): the bridge reports that a card will be decided in the Studio
+ * after all, so the Studio can call the person over. A route for the reason `/v1/decide` is one:
+ * a model that could reach it could flash the person's taskbar at will. It decides nothing.
+ */
+export function agentAttentionRoute(reads: () => AgentThreadReads | null): AgentRoute {
+  return bridgeRoute(reads, (owner, client, body) => owner.attention(client, body));
+}
+
+/** A POST of JSON from the bridge, answered in JSON by whichever coordinator is running now. */
+function bridgeRoute(reads: () => AgentThreadReads | null,
+  answer: (owner: AgentThreadReads, client: AgentRequest["client"], body: unknown) => Promise<{ status: number; body: unknown }>): AgentRoute {
   return async (request, res) => {
     const send = (status: number, body: unknown): void => { res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body)); };
     const owner = reads();
@@ -43,7 +58,7 @@ export function agentDecideRoute(reads: () => AgentThreadReads | null): AgentRou
     if (request.method !== "POST") { res.writeHead(405, { Allow: "POST" }).end(); return; }
     let body: unknown;
     try { body = JSON.parse(request.body.toString("utf8")); } catch { return send(400, { refused: "invalid" }); }
-    const answer = await owner.decideCard(request.client, body);
-    send(answer.status, answer.body);
+    const reply = await answer(owner, request.client, body);
+    send(reply.status, reply.body);
   };
 }

@@ -2,7 +2,7 @@ import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import type { AgentClientKind, AgentListenerDiscovery } from "@arke-studio/contracts";
 import { ARKE_INSTRUCTIONS } from "./instructions.js";
-import { NOT_PAIRED, NOT_RUNNING, Studio, StudioSession, StudioUnreachableError, studioRefusal } from "./studio.js";
+import { NOT_PAIRED, NOT_RUNNING, Studio, StudioSession, StudioUnreachableError, studioRefusal, type AgentAttentionBody } from "./studio.js";
 
 /**
  * `arke mcp` (SPEC-067 R-37 – R-45): the stdio MCP server a person's own agent client starts. It
@@ -312,12 +312,19 @@ export class Bridge {
     // Arke-only cards, every card for a client that cannot ask, and anything this bridge cannot word.
     if (!mine) {
       if ("decision" in card) return card;
+      // A card this client could have decided, had the bridge been able to put it to the person.
+      const waiting = card["state"] === "pending" && card["decidedIn"] === "client-or-arke";
       // Told apart, so the model can say why: the client could ask, but a form cannot show this card whole.
-      const unshown = this.elicits.form && card["state"] === "pending" && card["decidedIn"] === "client-or-arke" && message === null;
+      const unshown = this.elicits.form && waiting && message === null;
+      // For an Arke-only card the Studio called the person over as it made it. Of these it cannot know.
+      if (waiting && typeof cardId === "string") await this.attention(link, cardId, unshown ? "not-shown" : "client-cannot-ask");
       return { ...card, decideIn: DECIDE_IN_ARKE, ...(unshown ? { asked: "not asked here: this card has more than a question can show" } : {}) };
     }
     const asked = await this.ask(message, card["grantable"] === true);
-    if (!asked.decision) return { ...card, asked: NO_ANSWER };
+    if (!asked.decision) {
+      await this.attention(link, cardId, "no-answer");
+      return { ...card, asked: NO_ANSWER };
+    }
     try {
       const reply = await link.studio.decide(link.proof, { cardId, surface: "client-form",
         shownAt: new Date(asked.shownAt).toISOString(), answeredAt: new Date(asked.answeredAt).toISOString(),
@@ -333,6 +340,17 @@ export class Bridge {
     } catch {
       return { ...card, asked: "answered, but Arke Studio could not be reached; decide it in Arke Studio" };
     }
+  }
+
+  /**
+   * Tell the Studio a card will be decided there after all, so it can call the person over (R-26).
+   * Best effort and silent. The card is pending in Arke whether or not anyone was told, and the
+   * model needs nothing new from this, so the tool result never waits long on it or changes with it.
+   */
+  private async attention(link: Link, cardId: string, reason: AgentAttentionBody["reason"]): Promise<void> {
+    // The client has gone, and its agent with it: nobody is waiting on this card to call the person for.
+    if (this.closed) return;
+    try { await link.studio.attention(link.proof, { cardId, reason }); } catch { /* Arke holds the card all the same. */ }
   }
 
   /** One question at a time, across every call: two dialogs open at once is two cards to mix up. */
