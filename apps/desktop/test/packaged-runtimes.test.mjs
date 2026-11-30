@@ -53,6 +53,8 @@ it("requires the arke command loose, with a launcher that names this build's exe
     writeFileSync(join(bin, "arke.cmd"), launcher("Arke Studio.exe"));
     assert.throws(() => assertArkeCommand(dir, source), /one launcher, found 2/);
     rmSync(join(bin, "arke-dev.cmd"));
+    assert.throws(() => assertArkeCommand(dir, source), /lacks arke-path\.ps1/);
+    writeFileSync(join(bin, "arke-path.ps1"), "the PATH script");
     assert.doesNotThrow(() => assertArkeCommand(dir, source));
   } finally { rmSync(join(dir, ".."), { recursive: true, force: true }); }
 });

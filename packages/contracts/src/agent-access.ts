@@ -33,12 +33,13 @@ export const AGENT_CLIENT_LABEL: Record<AgentClientKind, string> = {
 };
 
 /**
- * Whether the rail lists Your agents. The page, the listener and pairing ship first (SPEC-067
- * §3.1 slice 1); the `arke` command its connect lines name ships in slice 7. Until then the page
- * is reachable by address for testing and kept out of the rail, so nobody is shown a line to
- * paste that their machine cannot run.
+ * Whether the rail lists Your agents. It waited for the `arke` command its connect lines name
+ * (SPEC-067 R-41 – R-45), so nobody was shown a line to paste that their machine could not run.
+ * The command now ships beside the app, and the installed Studio puts it on PATH.
  */
-export const AGENT_CONNECT_READY = false;
+export const AGENT_CONNECT_READY = true;
+/** Claude Desktop's bundle (R-53) is not built yet: its row says so rather than offering a dead button. */
+export const AGENT_BUNDLE_READY = false;
 
 /** R-3: at most 20 paired clients. R-2: a request lives five minutes; at most five wait at once. */
 export const AGENT_CLIENT_LIMIT = 20;

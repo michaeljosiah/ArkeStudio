@@ -3,7 +3,7 @@ import { it } from "node:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { parseHTML } from "linkedom";
-import { AGENT_CONNECT_READY, type AgentAccessCommand, type AgentAccessStatus } from "@arke-studio/contracts";
+import { AGENT_BUNDLE_READY, AGENT_CONNECT_READY, type AgentAccessCommand, type AgentAccessStatus } from "@arke-studio/contracts";
 import { SettingsYourAgentsScreen, AGENT_GUIDE_URL, lastUsed } from "../src/screens/settings-your-agents.js";
 import { SETTINGS_SECTIONS } from "../src/screens/settings.js";
 
@@ -57,9 +57,9 @@ it("nothing connected: the explanation is open, each client has its line, and no
     assert.deepEqual(page.buttons().filter(button => button.textContent === "Copy").map(button => button.title),
       ["Copies arke connect claude-code", "Copies arke connect codex", "Copies arke connect opencode"]);
     const bundle = page.buttons().find(button => button.textContent === "Get the bundle")!;
-    assert.equal(AGENT_CONNECT_READY, false);
+    assert.equal(AGENT_BUNDLE_READY, false);
     assert.equal(bundle.disabled, true);
-    assert.equal(bundle.title, "Arrives with the arke command");
+    assert.equal(bundle.title, "Not available yet");
     const guide = element.querySelector<HTMLAnchorElement>("a.fy-fact__link")!;
     assert.equal(guide.textContent, "Agent guide ↗");
     assert.equal(guide.getAttribute("href"), AGENT_GUIDE_URL);
@@ -186,11 +186,11 @@ it("a phone sees On your PC and nothing to press; a window with no agent bridge 
   } finally { await act(async () => hostRoot.unmount()); host.remove(); delete window.arke; }
 });
 
-it("the rail leaves Your agents out until the arke command ships", () => {
+it("the rail lists Your agents after Remote access, now the arke command ships", () => {
   const ids = SETTINGS_SECTIONS.map(([id]) => id as string);
-  assert.equal(AGENT_CONNECT_READY, false);
-  assert.equal(ids.includes("your-agents"), false);
-  assert.equal(ids[ids.indexOf("remote-access") + 1], "harness");
+  assert.equal(AGENT_CONNECT_READY, true);
+  assert.equal(ids[ids.indexOf("remote-access") + 1], "your-agents");
+  assert.equal(ids[ids.indexOf("your-agents") + 1], "harness");
 });
 
 it("last used reads as the turn draws it", () => {

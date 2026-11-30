@@ -1,0 +1,19 @@
+# Arke Studio
+
+> Arke Studio is a desktop app for building story worlds and making novels, audiobooks, graphic
+> novels, films and interactive stories from them. A person can connect their own AI agent to the
+> running Studio over MCP with the `arke` command. Reads are free; every change is a card the
+> person approves.
+
+## For agents
+
+- [Arke Studio for agents](docs/agents/README.md): what Arke is, its words, how to connect, the tools, and the rules an agent works under.
+
+## For people
+
+- [README](README.md): what the Studio is and how to install it.
+- [Remote access](docs/development/remote-access.md): using the Studio from a phone.
+
+## For contributors
+
+- [AGENTS.md](AGENTS.md) and the [code map](docs/development/code-map.md): where things are in this repository.

@@ -9,6 +9,7 @@ import { webWindowOpenHandler } from "./external-links.js";
 import { storyPublicationFileFilter } from "./story-publication-file.js";
 import { DesktopRemoteAccess, remoteGatewayPort } from "./remote-access.js";
 import { DesktopAgentAccess } from "./agent-access.js";
+import { ensureArkeOnPath } from "./agent-path.js";
 import { agentDiscoveryPath, agentHome } from "./agent-home.js";
 import { createPerformanceSpool } from "./performance-spool.js";
 import { fullscreenAllowed, microphoneAllowed } from "./microphone-permission.js";
@@ -1678,6 +1679,9 @@ async function initialize(): Promise<{ port: number }> {
     studioVersion: __APP_VERSION__, trace: traceDesktop, writeClipboard: text => clipboard.writeText(text),
     reads: () => coordinator?.agentReads() ?? null });
   void agentAccess.initialize().catch(() => traceDesktop("agent-access.startup-settle-failed"));
+  // The arke command on PATH (R-44): once, by the installed app, and never in the way of startup.
+  void ensureArkeOnPath({ platform: process.platform, packaged: app.isPackaged, binDir: join(process.resourcesPath, "bin"),
+    envPath: process.env.PATH ?? process.env.Path, systemRoot: process.env.SystemRoot, trace: traceDesktop });
   void updateController.initialize();
   backgroundNotifications.arm(coordinator.getState());
   applyHostTheme(coordinator.getState().app.appearance.theme, false);

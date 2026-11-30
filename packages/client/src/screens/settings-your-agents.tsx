@@ -3,7 +3,7 @@
 // same FactRow rows and sections.
 import { useEffect, useRef, useState } from "react";
 import {
-  AGENT_CLIENT_ROWS, AGENT_CONNECT_READY, RemotePairingDurationSchema,
+  AGENT_BUNDLE_READY, AGENT_CLIENT_ROWS, RemotePairingDurationSchema,
   type AgentAccessCommand, type AgentAccessReply, type AgentAccessStatus, type AgentClientKind, type AgentConnectId,
 } from "@arke-studio/contracts";
 import { FactRow } from "./settings-providers.js";
@@ -121,10 +121,10 @@ function HostYourAgents() {
     {status && <>
       {AGENT_CLIENT_ROWS.map(row => <FactRow key={row.kind} what={row.label}>
         {row.connect === null
-          // The .mcpb bundle ships with the arke command (SPEC-067 §3.1 slice 7); until then the
-          // press says when it arrives rather than opening nothing.
-          ? <div className="fy-default"><Button disabled={!AGENT_CONNECT_READY}
-            title={AGENT_CONNECT_READY ? "Opens Claude Desktop’s extension installer" : "Arrives with the arke command"}>Get the bundle</Button></div>
+          // The .mcpb bundle (SPEC-067 R-53) is not built yet; until it is, the press says so
+          // rather than opening nothing.
+          ? <div className="fy-default"><Button disabled={!AGENT_BUNDLE_READY}
+            title={AGENT_BUNDLE_READY ? "Opens Claude Desktop’s extension installer" : "Not available yet"}>Get the bundle</Button></div>
           : <ConnectLine client={row.label} id={row.connect} copied={copied === row.connect}
             field={element => { if (element) fields.current.set(row.connect!, element); else fields.current.delete(row.connect!); }}
             onCopy={() => void copy(row.connect!)} />}
