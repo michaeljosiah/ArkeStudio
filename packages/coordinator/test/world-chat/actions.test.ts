@@ -632,10 +632,12 @@ async function setup(
   actionDeps: WorldChatActionAdapterDeps | ((store: WorldStore) => WorldChatActionAdapterDeps) = {},
   /** Files put in the world's folder before the store first scans it, so they are the world as found. */
   beforeOpen?: (dir: string) => Promise<void>,
+  /** The store's, the adapters' and the lifecycle's clock, for a test that lets time pass. */
+  clock: () => string = NOW,
 ) {
   const dir = await makeTempWorld();
   await beforeOpen?.(dir);
-  const store = await WorldStore.open(dir, { clock: NOW });
+  const store = await WorldStore.open(dir, { clock });
   closeOnCleanup(() => store.close());
   const gate = new ProposalManager(store);
   const conversationId = newId("cv") as ConversationId;
@@ -643,12 +645,12 @@ async function setup(
   await log.create(conversationId, AT);
   await log.append({ type: "conversation.created", title: "Actions", entryContext }, { at: AT });
   const resolvedDeps = typeof actionDeps === "function" ? actionDeps(store) : actionDeps;
-  const adapters = worldChatActionAdapters(store, gate, NOW, resolvedDeps);
+  const adapters = worldChatActionAdapters(store, gate, clock, resolvedDeps);
   const lifecycle = new ConversationActionLifecycle({
     worldPath: dir,
     worldId: store.worldId,
     adapters,
-    now: NOW,
+    now: clock,
   });
   return { store, gate, conversationId, log, lifecycle, adapters, entryContext, actionDeps: resolvedDeps };
 }
@@ -3053,6 +3055,32 @@ describe("World Chat authority adapters", () => {
     assert.equal(dispatched, 1, "repeated approval does not dispatch again");
     assert.equal(w.store.getBundle().productions.find((production) => production.meta.id === PRODUCTION)!
       .selections["sh_12"]?.acceptedTakeId, selectedBefore);
+  });
+
+  it("refuses to approve a production-take card whose quote expired, in those words, and dispatches nothing (issue 3387)", async () => {
+    // Fifteen cards prepared at 04:27 were approved at 15:01. The expiry was found only while
+    // executing, and the card failed with "The authority failed while executing the approved action."
+    let now = AT;
+    let dispatched = 0;
+    const context = { kind: "scene" as const, productionId: PRODUCTION, sceneId: "sc_04" };
+    const w = await setup(context, store => ({ productionGenerationQuotes: quotedProduction(store, () => { dispatched++; }) }), undefined, () => now);
+    const receipts = [currentReceipt(w.store, "scenes", `${PRODUCTION}:sc_04`), currentReceipt(w.store, "takes", PRODUCTION)];
+    const one = turn(w.conversationId, context, { receipts, actions: [{ kind: "production-take-generation", productionId: PRODUCTION,
+      sceneId: "sc_04", target: { kind: "shot", shotId: "sh_12" }, mode: "video", checkReceiptIds: receipts.map(r => r.id) }] });
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, one);
+    await appendTurn(w.log, one, prepared); await bindAll(w.lifecycle, prepared);
+    const card = (await loaded(w.log)).actions.at(-1)!;
+    assert.equal(card.status, "pending");
+    assert.ok(card.availableDecisions.includes("approve"), "a fresh quote can be approved");
+    now = new Date(Date.parse(AT) + 16 * 60_000).toISOString();
+    const decided = await decide(w.lifecycle, w.log, card);
+    assert.equal(decided.disposition, "refused");
+    assert.equal(decided.reason, "validation-refused");
+    assert.equal(decided.detail, "This generation quote expired. Prepare a fresh card.");
+    const after = (await loaded(w.log)).actions.at(-1)!;
+    assert.equal(after.status, "pending", "nothing was approved");
+    assert.equal(after.decision, undefined);
+    assert.equal(dispatched, 0);
   });
 
   it("Select prepares one fenced review without accepting, refuses another purchase and remains stale after a selection change", async () => {
