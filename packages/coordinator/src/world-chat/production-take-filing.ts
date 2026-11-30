@@ -9,6 +9,7 @@ import {
 import { conversationActionDigest } from "../arke-actions/lifecycle.js";
 import { chainBenchSubjectBoundary, existingBenchSubjectFiling, fileBenchSubjectTake, type SubjectFilingOutcome } from "../bench/filing.js";
 import { BenchStore, sessionMediaDir } from "../bench/store.js";
+import { boardSubjectIsCurrent } from "../bench/subject.js";
 import { atomicWriteFile } from "../world/atomic.js";
 import { readContainedImageReferences, readContainedVideoReferences } from "../world/reference-files.js";
 import type { WorldStore, WorldStatePrecondition } from "../world/store.js";
@@ -72,6 +73,11 @@ export class ProductionTakeFiling {
         if (own.productionId !== action.productionId || own.sceneId !== scene.id || !members.includes(shot.id)) {
           throw new Error("That Bench take was made for other shots. File it on the shots it was made for.");
         }
+        // Said on the card, not only when it is approved: a board whose shots moved since it was
+        // made would otherwise be refused at filing in words the card never showed.
+        if (ownSubject.kind === "board" && !boardSubjectIsCurrent(this.world.getBundle(), ownSubject)) {
+          throw new Error("That board changed after this take was made. Make a current take for it.");
+        }
         subject = ownSubject;
         request = source.take.request;
       } else {
@@ -131,7 +137,11 @@ export class ProductionTakeFiling {
     let filed = existingBenchSubjectFiling(this.world, session, take);
     if (!filed) {
       this.validate(action, plan, source, this.destination(action));
-      filed = await fileBenchSubjectTake(this.world, session, take, { toPng: this.ports.toPng, explicitDestination: true,
+      // A take filed by its own plan keeps every check the Bench's own Accept makes: its board's
+      // timing, contiguity and boundaries must still be the scene's. Only a plan this card made
+      // itself names an explicit destination.
+      const ownPlan = conversationActionDigest(plan.request) === conversationActionDigest(source.take.request);
+      filed = await fileBenchSubjectTake(this.world, session, take, { toPng: this.ports.toPng, explicitDestination: !ownPlan,
         expectedMediaHash: plan.mediaHash,
         precondition: () => { const moved = precondition(); if (moved) return moved; this.validate(action, plan, source, this.destination(action)); return null; } });
     }

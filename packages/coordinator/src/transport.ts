@@ -444,6 +444,10 @@ export class Transport {
     } catch (error) {
       conn.seq = frame.seq - 1;
       conn.pages?.reset();
+      // The jobs and ledger history this frame carried were recorded as delivered before the check
+      // failed; forgetting them makes the next snapshot send them whole rather than mark them retained.
+      delete conn.jobs;
+      delete conn.ledger;
       const issues = (error as { issues?: unknown } | null)?.issues;
       const issue = Array.isArray(issues) ? issues[0] as { path: readonly PropertyKey[]; message: string } | undefined : undefined;
       this.opts.log?.(`frame not sent: ${frame.kind} failed its schema${issue ? ` at ${issue.path.join(".")}: ${issue.message}` : error instanceof Error ? ` (${error.name})` : ""}`.slice(0, 500));
