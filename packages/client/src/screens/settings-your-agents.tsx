@@ -3,7 +3,7 @@
 // same FactRow rows and sections.
 import { useEffect, useRef, useState } from "react";
 import {
-  AGENT_CLIENT_ROWS, AGENT_CONNECT_READY, RemotePairingDurationSchema,
+  AGENT_BUNDLE_READY, AGENT_CLIENT_ROWS, RemotePairingDurationSchema,
   type AgentAccessCommand, type AgentAccessReply, type AgentAccessStatus, type AgentClientKind, type AgentConnectId,
 } from "@arke-studio/contracts";
 import { FactRow } from "./settings-providers.js";
@@ -45,9 +45,10 @@ export function lastUsed(at: number | null, now = Date.now()): string {
 }
 const dayMonth = (at: number) => new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
+// Connected means paired, as frame 289c draws it: the bridge opens a connection for each request,
+// so an open socket lasts milliseconds and would leave a working agent reading "not connected".
 function rowState(status: AgentAccessStatus, kind: AgentClientKind): string {
-  const open = new Set(status.connected);
-  if (status.clients.some(client => client.kind === kind && open.has(client.id))) return "connected";
+  if (status.clients.some(client => client.kind === kind)) return "connected";
   if (status.pending.some(request => request.kind === kind)) return "waiting";
   return "not connected";
 }
@@ -120,11 +121,11 @@ function HostYourAgents() {
     {status && <>
       {AGENT_CLIENT_ROWS.map(row => <FactRow key={row.kind} what={row.label}>
         {row.connect === null
-          // The .mcpb bundle ships with the arke command (SPEC-067 §3.1 slice 7); until then the
-          // press says when it arrives rather than opening nothing.
-          ? <div className="fy-default"><Button disabled={!AGENT_CONNECT_READY}
-            title={AGENT_CONNECT_READY ? "Opens Claude Desktop’s extension installer" : "Arrives with the arke command"}>Get the bundle</Button></div>
-          : <ConnectLine client={row.label} id={row.connect} copied={copied === row.connect}
+          // The .mcpb bundle (SPEC-067 R-53) is not built yet; until it is, the press says so
+          // rather than opening nothing.
+          ? <div className="fy-default"><Button disabled={!AGENT_BUNDLE_READY}
+            title={AGENT_BUNDLE_READY ? "Opens Claude Desktop’s extension installer" : "Not available yet"}>Get the bundle</Button></div>
+          : <ConnectLine command={status.command} client={row.label} id={row.connect} copied={copied === row.connect}
             field={element => { if (element) fields.current.set(row.connect!, element); else fields.current.delete(row.connect!); }}
             onCopy={() => void copy(row.connect!)} />}
         <span className="fy-fact__state">{rowState(status, row.kind)}</span>
@@ -164,12 +165,13 @@ function HostYourAgents() {
 }
 
 /** The command as a read-only mono field and Copy, together the 300px control. No secret rides on it. */
-function ConnectLine({ client, id, copied, field, onCopy }: {
-  client: string; id: string; copied: boolean; field: (element: HTMLInputElement | null) => void; onCopy: () => void;
+function ConnectLine({ command, client, id, copied, field, onCopy }: {
+  /** `arke`, or `arke-dev` in the development build, whose command pairs with its own Studio. */
+  command: string; client: string; id: string; copied: boolean; field: (element: HTMLInputElement | null) => void; onCopy: () => void;
 }) {
   return <div className="fy-default your-agents__connect">
-    <input ref={field} className="fy-fact__input" readOnly aria-label={`${client} connect line`} value={`arke connect ${id}`} />
-    <Button size="sm" title={`Copies arke connect ${id}`} onClick={onCopy}>{copied ? "Copied" : "Copy"}</Button>
+    <input ref={field} className="fy-fact__input" readOnly aria-label={`${client} connect line`} value={`${command} connect ${id}`} />
+    <Button size="sm" title={`Copies ${command} connect ${id}`} onClick={onCopy}>{copied ? "Copied" : "Copy"}</Button>
     <span role="status" className="fy-sr-only">{copied ? "Copied" : ""}</span>
   </div>;
 }

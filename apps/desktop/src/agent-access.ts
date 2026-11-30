@@ -33,6 +33,8 @@ export class DesktopAgentAccess {
   constructor(private readonly options: {
     root: string; discoveryPath: string; studioVersion: string; pid?: number; writeClipboard?: (text: string) => void;
     trace?: (kind: string, detail?: Record<string, unknown>) => void;
+    /** The command this channel installs (`arke-dev` for the development build); the page shows and copies its lines with it. */
+    command?: string;
     /** World Chat's reads for paired clients (SPEC-067), from whichever coordinator is running now. */
     reads?: () => AgentThreadReads | null;
   }) {
@@ -75,7 +77,7 @@ export class DesktopAgentAccess {
 
   status(): AgentAccessStatus {
     return {
-      running: this.listener !== null, reason: this.reason, pairingDuration: this.config.pairingDuration,
+      running: this.listener !== null, command: this.options.command ?? "arke", reason: this.reason, pairingDuration: this.config.pairingDuration,
       clients: this.loaded ? this.clients.list() : [], pending: this.loaded ? this.clients.pending() : [],
       connected: this.listener?.connected() ?? [],
     };
@@ -93,7 +95,7 @@ export class DesktopAgentAccess {
           case "status": break;
           case "copy":
             if (!this.options.writeClipboard) throw new Error("Clipboard is unavailable. Select the line and copy it.");
-            this.options.writeClipboard(`arke connect ${command.connect}`); copied = true; break;
+            this.options.writeClipboard(`${this.options.command ?? "arke"} connect ${command.connect}`); copied = true; break;
           case "duration":
             await writeRemotePrivate(this.settingsPath, { ...this.config, pairingDuration: command.duration });
             this.config = { ...this.config, pairingDuration: command.duration };

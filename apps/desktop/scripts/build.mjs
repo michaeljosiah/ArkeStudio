@@ -3,7 +3,7 @@
 // happily claim the old number if it wasn't. It now comes from this package's package.json,
 // the same file electron-builder reads, so they cannot disagree.
 import { build } from "esbuild";
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -57,6 +57,42 @@ await build({
   define: { __APP_VERSION__: JSON.stringify(version) },
 });
 
+/*
+ * The `arke` command (SPEC-067 R-37 – R-45): one file a person's terminal and their agent client start,
+ * and the launcher that starts it. It is shipped beside the app rather than inside app.asar
+ * (electron-builder.yml copies dist/bin to resources/bin), because the launcher hands its path
+ * to the Studio's executable running as plain Node, which reads no asar.
+ *
+ * The launcher is the Studio's own executable with ELECTRON_RUN_AS_NODE set, so the command needs
+ * no Node on the machine. `setlocal` is load-bearing: without it the variable stays set in the
+ * person's shell after `arke` returns, and the next "Arke Studio.exe" started from that shell
+ * runs as Node and opens nothing. The dev channel's launcher has its own name, so both builds
+ * can sit on one PATH (R-44).
+ */
+const { outdir: _outdir, outExtension: _outExtension, ...single } = shared;
+await build({
+  ...single,
+  entryPoints: [join(root, "src/arke-cli/main.ts")],
+  outfile: join(root, "dist/bin/arke.cjs"),
+  define: { __APP_VERSION__: JSON.stringify(version), __BUILD_CHANNEL__: JSON.stringify(channel) },
+});
+// The executable is named for the product, and main.ts takes that name from the same function.
+// It is TypeScript and this script is not, so it is bundled in memory rather than copied here.
+const distribution = await build({ entryPoints: [join(root, "src/distribution.ts")], bundle: true, platform: "node", format: "esm", write: false });
+const { desktopDistribution } = await import(`data:text/javascript;base64,${Buffer.from(distribution.outputFiles[0].text).toString("base64")}`);
+const launcher = channel === "development" ? "arke-dev.cmd" : "arke.cmd";
+// A dist that was last built for the other channel still holds that channel's launcher.
+rmSync(join(root, "dist/bin", channel === "development" ? "arke.cmd" : "arke-dev.cmd"), { force: true });
+writeFileSync(join(root, "dist/bin", launcher), [
+  "@echo off",
+  "setlocal",
+  "set ELECTRON_RUN_AS_NODE=1",
+  `"%~dp0..\\..\\${desktopDistribution(channel, "", "").name}.exe" "%~dp0arke.cjs" %*`,
+  "",
+].join("\r\n"));
+// What puts that folder on the person's PATH (agent-path.ts), beside the launcher it is for.
+cpSync(join(root, "src/arke-cli/arke-path.ps1"), join(root, "dist/bin/arke-path.ps1"));
+
 // import.meta.url resolves beside main.cjs in the bundle, so session preparation reads here.
 await build({ ...shared, entryPoints: [join(root, "../../packages/coordinator/src/media/effect-raster-worker.ts")] });
 await build({ ...shared, format: "esm", outExtension: { ".js": ".mjs" },
@@ -75,4 +111,4 @@ cpSync(join(root, "../../packages/coordinator/src/media/local-audio-listener.py"
 cpSync(join(root, "../../packages/coordinator/src/local-ai/ming-worker.py"), join(root, "dist/ming-worker.py"));
 cpSync(join(root, "../../licenses/ming-audition-MIT.txt"), join(root, "dist/ming-MIT.txt"));
 writeFileSync(join(root, "dist/build-channel.json"), JSON.stringify({ channel, version }) + "\n");
-console.log(`[build] main.cjs + preload.cjs, story PDF worker/fonts and authoring skills at ${version} (${channel})`);
+console.log(`[build] main.cjs + preload.cjs, bin/${launcher}, story PDF worker/fonts and authoring skills at ${version} (${channel})`);

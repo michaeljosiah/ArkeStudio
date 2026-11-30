@@ -190,3 +190,17 @@ it("takes a decision only from a paired client, on its own route and not as a to
     assert.equal((await post(port, "/v1/decide", { decision: "approve" }, asked.proof)).status, 404);
   } finally { await access.stop(); await rm(root, { recursive: true, force: true }); }
 });
+
+// Codex on PR 3398: the development build installs arke-dev, which pairs with its own Studio; a
+// page that showed and copied `arke connect` there sent the person to the other Studio, or nowhere.
+it("names and copies the connect line with this channel's command", async () => {
+  const root = await mkdtemp(join(tmpdir(), "arke-agents-"));
+  const written: string[] = [];
+  const access = new DesktopAgentAccess({ root, discoveryPath: join(root, "agent-listener.json"), studioVersion: "9.9.9", command: "arke-dev", writeClipboard: text => written.push(text) });
+  try {
+    await access.initialize();
+    const reply = await access.command({ kind: "copy", connect: "claude-code" });
+    assert.equal(reply.status.command, "arke-dev");
+    assert.deepEqual(written, ["arke-dev connect claude-code"]);
+  } finally { await access.stop(); await rm(root, { recursive: true, force: true }); }
+});

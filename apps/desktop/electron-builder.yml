@@ -39,6 +39,9 @@ files:
   - "!dist/local-audio-listener.py"
   - "!dist/ming-worker.py"
   - "!dist/ming-MIT.txt"
+  # The arke command and its launcher are loose resources below: the launcher runs the Studio's
+  # executable as plain Node, which cannot read a script inside app.asar.
+  - "!dist/bin/**"
   - assets/**
   # This TTF is a loose resource below, not duplicated inside app.asar.
   - "!assets/Geist-Regular.ttf"
@@ -73,6 +76,10 @@ extraResources:
     to: audio-listener/requirements.txt
   - from: ../../packages/client/dist
     to: client
+  # SPEC-067 R-44: arke.cjs and arke.cmd (arke-dev.cmd on the dev channel), as build.mjs wrote
+  # them. The launcher finds the executable two folders up, so `to` and the launcher move together.
+  - from: dist/bin
+    to: bin
   # Runtime preparation is a hard package prerequisite. ${arch} is expanded independently for
   # each target, while the installed path stays stable for main.ts.
   #
