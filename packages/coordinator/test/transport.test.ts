@@ -771,6 +771,33 @@ it("coalesces unchanged paged refreshes without dropping the initial collection 
   assert(window.sent.every((frame, index) => !index || frame.seq > window.sent[index - 1]!.seq));
 });
 
+it("replaces a waiting paged refresh that changed rows, measured against what the window holds (issue 3393)", async t => {
+  // A refresh whose pages changed anything was always kept. The Juju world's barrier is about
+  // 21 MB, so two waiting passed the 32 MiB limit and the window was dropped as each board landed.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { JobSchema } = await import("@arke-studio/contracts");
+  const job = (id: string) => JobSchema.parse({ id, idempotencyKey: id.slice(3), worldId: "01J8F3K2QW9VZX4N7M0RTYB6HC", target: { kind: "voice-preview" },
+    capability: "voice-tts", provider: "test", model: "voice", params: { purpose: "audiobook" }, estimatedMicroUsd: 1, status: "running",
+    createdAt: "2026-11-30T19:00:00Z", updatedAt: "2026-11-30T19:00:00Z" });
+  const done = <T extends object>(running: T) => ({ ...running, status: "succeeded" as const, updatedAt: "2026-11-30T19:01:00Z" });
+  const a = job("jb_01J8F3K2QW9VZX4N7M0RTYB6HA"), b = job("jb_01J8F3K2QW9VZX4N7M0RTYB6HB");
+  let state = emptyClientState({ jobs: [a, b] });
+  const transport = new Transport({ auth: AUTH, getSnapshot: () => state });
+  const window = stalledWindow(transport);
+  window.hello(true, true);
+  // The hello's delivery is being written; the window reads nothing while two refreshes are asked.
+  state = emptyClientState({ jobs: [done(a), b] }); transport.broadcastSnapshot(); t.mock.timers.tick(250);
+  state = emptyClientState({ jobs: [done(a), done(b)] }); transport.broadcastSnapshot(); t.mock.timers.tick(250);
+  window.drain(); window.drain();
+  assert.equal(window.closed(), false);
+  const barriers = window.sent.filter(frame => frame.kind === "snapshot");
+  assert.equal(barriers.length, 2, "the hello's delivery and one refresh: the first refresh was replaced");
+  const refreshed = window.sent.slice(window.sent.indexOf(barriers[0]!) + 1).flatMap(frame => frame.kind === "snapshot-page" && frame.page.collection === "jobs"
+    ? frame.page.rows.map((row, index) => [frame.page.offset + index, (row as { status: string }).status]) : []);
+  assert.deepEqual(refreshed, [[0, "succeeded"], [1, "succeeded"]], "the replacement carries the dropped refresh's change as well as its own");
+  assert(window.sent.every((frame, index) => !index || frame.seq > window.sent[index - 1]!.seq));
+});
+
 it("delivers an initial snapshot with more than 256 pages without overflowing the waiting queue", () => {
   const ledger = Array.from({ length: 66_000 }, () => ({ ts: "2026-11-01T00:00:00Z", worldId: "0".repeat(26), jobId: "jb_" + "0".repeat(26),
     provider: "test", model: "voice", outcome: "succeeded" as const, estimatedMicroUsd: 1, actualMicroUsd: 1 }));

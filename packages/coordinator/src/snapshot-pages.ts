@@ -16,6 +16,8 @@ export class SnapshotPages {
   constructor(from?: SnapshotBaseline) { if (from) { this.previous = from.previous; this.worldId = from.worldId; } }
   reset(): void { this.previous = {}; this.worldId = null; }
   baseline(): SnapshotBaseline { return { previous: this.previous, worldId: this.worldId }; }
+  /** Measure the next delivery against `from` again: a waiting delivery measured from it is being replaced, unsent. */
+  restore(from: SnapshotBaseline): void { this.previous = from.previous; this.worldId = from.worldId; }
   *prepare(state: ClientState): Generator<SnapshotPage> {
     const worldId = state.world?.meta.worldId ?? null;
     const values: Collections = { artifacts: state.world?.artifacts ?? [], jobs: state.app.jobs, ledger: state.app.ledger };
