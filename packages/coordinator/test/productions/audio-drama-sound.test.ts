@@ -147,3 +147,13 @@ describe("codex round 3 on PR 1872", () => {
     await assert.rejects(generateDramaSound(store, "the-ledger-of-nights", { ...bell, quoteOnly: true }, deps), /not an audio drama/);
   });
 });
+
+describe("a film's sounds are Arke's card's, never the drama's press (issue 3409)", () => {
+  it("still prices and makes nothing for a film on a drama's own command, the same plan or not", async () => {
+    const { store, sent, deps } = await drama();
+    const room: DramaSoundInput = { cue: "ambience", heard: "The kitchen after service.", prompt: "A kitchen at night. Close and dry.", durationSec: null, name: "Kitchen" };
+    await assert.rejects(generateDramaSound(store, "saltlight", { ...room, quoteOnly: true }, deps), /Saltlight is not an audio drama/);
+    await assert.rejects(generateDramaSound(store, "saltlight", { ...room, quoteToken: "any" }, deps), /Saltlight is not an audio drama/);
+    assert.equal(sent.length, 0);
+  });
+});

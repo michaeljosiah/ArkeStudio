@@ -14,6 +14,8 @@ import { stageReferenceFrames } from "@arke-studio/contracts";
 import { SEND_COPY_SCHEMA_VERSION } from "@arke-studio/contracts";
 import { GenerationQuotes } from "../../src/world-chat/generation-quotes.js";
 import { productionGenerationSource } from "../../src/world-chat/production-generation.js";
+import { productionAudioGenerationSource } from "../../src/world-chat/production-audio-generation.js";
+import { SHIPPED_MANIFEST } from "../../../providers/src/manifest-data.js";
 import type { EnqueueInput } from "../../src/queue/dispatcher.js";
 import { imageGenerationSource } from "../../src/world-chat/image-generation.js";
 import { ProductionTakeFiling } from "../../src/world-chat/production-take-filing.js";
@@ -5429,5 +5431,56 @@ describe("Arke sets a production's song (issue 3081)", () => {
       baseVersion: scene.version, command: { kind: "edit-shot", shotId: shot.id, change: { title: "A different shot now" } } });
     assert.equal((await decide(w.lifecycle, w.log, pin!)).reason, "stale");
     assert.deepEqual(production().spine?.anchors, {}, "nothing is pinned");
+  });
+});
+
+/**
+ * A film's sound is made from its words alone, by the route that prices it (issue 3409): its card
+ * reads list_generation_routes, and the scenes, sheets and voices a line is spoken from are neither
+ * needed nor a stand-in for it.
+ */
+describe("a film's sound reads only the generation routes (issue 3409)", () => {
+  const context = { kind: "production" as const, productionId: PRODUCTION };
+  const sound = { kind: "production-audio-generation" as const, productionId: PRODUCTION, request: { operation: "sound" as const, cue: "ambience" as const,
+    name: "Kitchen at night", heard: "The kitchen after service.", prompt: "A small restaurant kitchen at night, fridge hum. Close and dry, no music." } };
+
+  it("prepares on the routes read alone, quotes the loops on the card and queues them only on approval", async () => {
+    const enqueued: EnqueueInput[] = [];
+    const w = await setup(context, store => ({ getGenerationRouteRows: () => [], productionAudioQuotes: new GenerationQuotes(store,
+      productionAudioGenerationSource(store, { manifest: SHIPPED_MANIFEST, settings: async () => null,
+        providers: () => [{ id: "elevenlabs", configured: true, validation: "valid", fault: null, probes: [{ capability: "sound-effect", available: true }] }],
+        jobs: () => [], reader: async () => {}, narrator: async () => null, freeze: input => input, tools: null, confirmUploads: async () => {} }),
+      { enqueue: async input => { enqueued.push(input); }, jobs: () => [] }) }));
+    const routes = currentReceipt(w.store, "generation-routes");
+    const one = turn(w.conversationId, context, { receipts: [routes], actions: [ModelWorldChatActionSchema.parse({ ...sound, checkReceiptIds: [routes.id] })] });
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, one, w.actionDeps);
+    await appendTurn(w.log, one, prepared); await bindAll(w.lifecycle, prepared);
+    const card = (await loaded(w.log)).actions.at(-1)!;
+    assert.equal(card.status, "pending");
+    assert.equal(card.shown.title, "Ambience: Kitchen at night · two seamless loops, 30 s and 23 s");
+    assert.ok(card.shown.body.family === "generation" && card.shown.body.estimatedMicroUsd === 106_000);
+    assert.deepEqual(card.baseObservations.map(observation => observation.requirement), ["generation-routes"]);
+    assert.equal(enqueued.length, 0, "nothing is sent before approval");
+    assert.equal((await decide(w.lifecycle, w.log, card)).status, "queued");
+    assert.deepEqual(enqueued.map(input => [input.target.kind, input.params.durationSec]), [["production-sound", 30], ["production-sound", 23]]);
+  });
+
+  it("refuses a sound without the routes read, naming it", async () => {
+    const w = await setup(context, { getGenerationRouteRows: () => [] });
+    const reads = [currentReceipt(w.store, "scenes", PRODUCTION), currentReceipt(w.store, "sheets"), currentReceipt(w.store, "voices")];
+    assert.throws(() => prepareWorldChatActions(w.store, w.lifecycle, turn(w.conversationId, context, { receipts: reads,
+      actions: [ModelWorldChatActionSchema.parse({ ...sound, checkReceiptIds: reads.map(read => read.id) })] }), w.actionDeps),
+      /A production-audio-generation action requires a complete current generation-routes read\./);
+  });
+
+  // The kind's registered reads are now only what every operation shares, which is nothing; a line's
+  // are held here, where the turn's action is checked.
+  it("still holds a line's operations to the scenes, sheets and voices it is spoken from", async () => {
+    const w = await setup(context, { getGenerationRouteRows: () => [] });
+    const routes = currentReceipt(w.store, "generation-routes");
+    assert.throws(() => prepareWorldChatActions(w.store, w.lifecycle, turn(w.conversationId, context, { receipts: [routes],
+      actions: [ModelWorldChatActionSchema.parse({ kind: "production-audio-generation", productionId: PRODUCTION, request: { operation: "voice-line", shotId: "sh_12" },
+        checkReceiptIds: [routes.id] })] }), w.actionDeps),
+      /requires a complete current scenes read\..*requires a complete current sheets read\..*requires a complete current voices read\./s);
   });
 });

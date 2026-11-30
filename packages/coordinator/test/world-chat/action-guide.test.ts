@@ -52,7 +52,29 @@ it("advertises available audio actions, dependent cues, spine verbs and the huma
   }
   const guide = renderActionGuide(["world", "production"], 1000, { kind: "cut", productionId: "saltlight" }).text;
   assert.match(guide, /source.actionRef/); assert.match(guide, /after containing it/);
-  assert.match(guide, /sample rights and purge remain human/); assert.match(guide, /attach\/detach/); assert.match(guide, /Refuse sound effects\/SFX/);
+  assert.match(guide, /sample rights and purge remain human/); assert.match(guide, /attach\/detach/);
+});
+
+// A film's room tones and effects were made by a script outside the Studio, because Arke was told
+// to refuse every sound-effect request (issue 3409). The Bench still has no such mode.
+it("tells Arke a film's sounds are production-audio-generation operation sound, and what it reads and leaves", () => {
+  for (const budget of [HUGE, 1000]) {
+    const guide = renderActionGuide(["world", "production"], budget, { kind: "cut", productionId: "saltlight" }).text;
+    assert.match(guide, /no sound-effects\/SFX mode, and music never stands in for one: a film's sounds are production-audio-generation operation sound/);
+    assert.match(guide, /a place's room tone \(cue ambience: two seamless loops, 30 s and 23 s, neither field\)/);
+    assert.match(guide, /within the route's maxPromptChars/);
+    assert.match(guide, /results are artifact ids on the production's shelf: place one later with production-audio-cue source \{kind:"artifact"\} or lay a room/);
+    assert.doesNotMatch(guide, /Refuse sound effects/);
+  }
+  // A world thread cannot prepare it, and is told where it is made.
+  assert.match(renderActionGuide(["world"], HUGE).text, /a film's sounds are production-audio-generation operation sound, from its production's chat/);
+  // Its operations share no read, so the kind names none and says each operation's.
+  const entry = describeAction("production-audio-generation")!;
+  assert.deepEqual(entry.reads, []);
+  assert.equal(entry.readInstructions, "By operation: sound reads only list_generation_routes; every other operation reads list_scenes, list_sheets and list_voices.");
+  assert.match(renderActionGuide(["world", "production"], HUGE).text, /- production-audio-generation · generation card · read first: by operation, below\n/);
+  assert.ok("fields" in entry && entry.fields!.some(field => /sound \{operation: "sound", cue: "sound" \| "ambience"/.test(field)));
+  assert.match(describeAction("bench-generation")!.description, /a film's sound is production-audio-generation operation sound/);
 });
 
 it("tells Arke how a spine is created, how markers are named and when they can follow (issue 3081)", () => {

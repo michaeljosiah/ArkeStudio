@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { it } from "node:test";
+import { describe, it } from "node:test";
 import { mkdir, readFile, readdir, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { JobSchema, newId, orderedShots, ulid, storyTimelineFingerprint, performanceLineKey, type ConversationActionCard, type ModelWorldChatAction, type ProviderStatus, type WorldChatPreparedAction } from "@arke-studio/contracts";
+import { JobSchema, newId, orderedShots, ulid, storyTimelineFingerprint, performanceLineKey, type ConversationActionCard, type Job, type ModelWorldChatAction, type ProviderStatus, type WorldChatPreparedAction } from "@arke-studio/contracts";
+import { createProduction } from "../../src/productions/ops.js";
+import { SOUND_ARTIFACT_SCHEMA_VERSION } from "../../src/world/commit.js";
 import { productionAudioGenerationSource, productionAudioOperationId } from "../../src/world-chat/production-audio-generation.js";
 import { GenerationQuotes } from "../../src/world-chat/generation-quotes.js";
 import { generationCardResults } from "../../src/world-chat/generation-card-results.js";
@@ -244,4 +246,152 @@ it("prepares a sample only after approval, recovers its exact candidate without 
   await quotes().dispatch(request, id); assert.equal(calls, count);
   assert.deepEqual(store.getBundle().referenceKits.find(kit => kit.sheetId === "maren-kest"), before);
   assert.deepEqual(await readFile(join(dir, "artifacts/sample.wav")), Buffer.from(bytes));
+});
+
+/**
+ * A film's own sounds from Arke's card (issue 3409). Chapter 1's rooms and effects were made by a
+ * script outside the Studio: the drama's quote and filing would not make a sound for a film, and
+ * Arke was told to refuse one. Quoted on the card, made only against the sealed quote, and filed on
+ * the production's shelf, where a cue and the Cut's room place them by artifact id.
+ */
+describe("a film's sound from Arke's card (issue 3409)", () => {
+  const ELEVENLABS: ProviderStatus = { id: "elevenlabs", configured: true, validation: "valid", fault: null, probes: [{ capability: "sound-effect", available: true }] };
+  const pan = { operation: "sound" as const, cue: "sound" as const, name: "Pan on the hob", heard: "A pan set down on the hob.",
+    prompt: "A heavy pan set down on a gas hob. Close and dry, no music.", durationSec: 4 };
+  const kitchen = { operation: "sound" as const, cue: "ambience" as const, name: "Kitchen at night", heard: "The kitchen after service: fridges and a fan.",
+    prompt: "A small restaurant kitchen at night, fridge hum and an extractor fan, no voices. Close and dry, no music." };
+  // A filed sound's seconds, read off its name as a host probe would read them off the file.
+  const seconds = (path: string) => Number(/-(\d+)-s-[0-9a-z]{6}\.mp3$/.exec(path)?.[1] ?? 4);
+
+  async function sounds(rows: ProviderStatus[] = [ELEVENLABS]) {
+    const store = await WorldStore.open(await makeTempWorld(), { clock: () => AT });
+    const jobs: Job[] = [], enqueued: EnqueueInput[] = [];
+    const source = productionAudioGenerationSource(store, { manifest: structuredClone(SHIPPED_MANIFEST), settings: async () => null,
+      providers: () => rows, jobs: () => jobs, reader: async () => {}, narrator: async () => null, freeze: input => input,
+      tools: null, confirmUploads: async () => {},
+      mediaProbe: { durationSec: async path => seconds(path), info: async path => ({ durationSec: seconds(path), hasAudio: true, hasVideo: false }) } });
+    const quotes = () => new GenerationQuotes(store, source, { enqueue: async input => { enqueued.push(input); }, jobs: () => jobs });
+    /** The queue's row for an admitted request, its file landed where the request asked once it succeeded. */
+    const settle = async (input: EnqueueInput, status: Job["status"]) => {
+      const file = `${input.landing!.dir}/${input.landing!.name!}`;
+      if (status === "succeeded") {
+        await mkdir(join(store.dir, input.landing!.dir), { recursive: true });
+        await writeFile(join(store.dir, file), Buffer.from(`mp3:${input.idempotencyKey}`));
+      }
+      const at = jobs.findIndex(job => job.idempotencyKey === input.idempotencyKey);
+      const job = JobSchema.parse({ ...input, id: jobs[at]?.id ?? newId("jb"), status, createdAt: AT, updatedAt: AT,
+        ...(status === "succeeded" ? { landedFiles: [file] } : {}), ...(status === "failed" ? { error: "ElevenLabs refused the request." } : {}) });
+      if (at < 0) jobs.push(job); else jobs[at] = job;
+    };
+    const reconcile = (actionId: string) => quotes().reconcile({ actionId } as ConversationActionCard);
+    return { store, source, quotes, jobs, enqueued, settle, reconcile };
+  }
+
+  it("quotes a sound on the card before anything is sent: the engine, the prompt, its seconds and the price", async t => {
+    const h = await sounds(); t.after(() => h.store.close());
+    const body = await h.quotes().prepare(action("saltlight", pan), newId("act"), AT);
+    assert.equal(body.purpose, "Sound: Pan on the hob");
+    assert.deepEqual([body.medium, body.provider, body.model, body.prompt, body.durationSec, body.quantity],
+      ["audio", "elevenlabs", "eleven_text_to_sound_v2", pan.prompt, 4, 1], "what is sent, by which engine, for how long");
+    assert.equal(body.estimatedMicroUsd, 8_000, "4 s at $0.12 a minute");
+    assert.deepEqual(body.options, [{ label: "Production", value: "saltlight" }, { label: "Heard", value: pan.heard }, { label: "Length", value: "4 s · $0.008" }]);
+    // Left to the model, a sound is priced and sent at 10 s, as a drama's is (codex on PR 1872).
+    const automatic = await h.quotes().prepare(action("saltlight", { ...pan, durationSec: null, loop: true }), newId("act"), AT);
+    assert.deepEqual([automatic.purpose, automatic.durationSec, automatic.estimatedMicroUsd], ["Sound: Pan on the hob · seamless loop", 10, 20_000]);
+    assert.equal(automatic.options?.at(-1)?.value, "10 s (automatic) · seamless loop · $0.02");
+    assert.equal(h.enqueued.length, 0, "nothing is sent before approval");
+  });
+
+  it("quotes an ambience as its two seamless loops, 30 s and 23 s, and refuses a length asked of one", async t => {
+    const h = await sounds(); t.after(() => h.store.close());
+    const body = await h.quotes().prepare(action("saltlight", kitchen), newId("act"), AT);
+    assert.equal(body.purpose, "Ambience: Kitchen at night · two seamless loops, 30 s and 23 s");
+    assert.deepEqual([body.quantity, body.durationSec, body.estimatedMicroUsd], [2, undefined, 106_000], "53 s at $0.12 a minute");
+    assert.deepEqual(body.options?.slice(2), [{ label: "Loop 1", value: "30 s · $0.06" }, { label: "Loop 2", value: "23 s · $0.05" }]);
+    const compiled = await h.source.compile(action("saltlight", kitchen), newId("act"), AT);
+    assert.deepEqual(compiled.inputs.map(input => [input.target.kind, input.capability, input.params.text, input.params.durationSec, input.params.loop]),
+      [["production-sound", "sound-effect", kitchen.prompt, 30, true], ["production-sound", "sound-effect", kitchen.prompt, 23, true]]);
+    await assert.rejects(h.source.compile(action("saltlight", { ...kitchen, durationSec: 20 }), newId("act"), AT), /two seamless loops of 30 s and 23 s; leave out durationSec and loop/);
+    assert.equal(h.enqueued.length, 0);
+  });
+
+  it("makes the quoted loops only on approval and files them on the film's shelf, the second naming the first, their ids the card's results", async t => {
+    const h = await sounds(); t.after(() => h.store.close());
+    const id = newId("act"), request = action("saltlight", kitchen);
+    await h.quotes().prepare(request, id, AT);
+    assert.equal(h.enqueued.length, 0);
+    await h.quotes().dispatch(request, id); await h.quotes().dispatch(request, id);
+    assert.deepEqual(h.enqueued.map(input => [input.provider, input.model, input.params.durationSec, input.estimatedMicroUsd]),
+      [["elevenlabs", "eleven_text_to_sound_v2", 30, 60_000], ["elevenlabs", "eleven_text_to_sound_v2", 23, 46_000]], "the quote, admitted once");
+    // The shorter loop lands first and waits for the first, so that it can name it.
+    await h.settle(h.enqueued[0]!, "running"); await h.settle(h.enqueued[1]!, "succeeded");
+    assert.equal((await h.reconcile(id))?.status, "running");
+    assert.equal(h.store.getBundle().artifacts.filter(artifact => artifact.generation?.source === "sound").length, 0);
+    await h.settle(h.enqueued[0]!, "succeeded");
+    const outcome = await h.reconcile(id);
+    assert.equal(outcome?.status, "completed");
+    const results = outcome!.receipt!.generation!.results;
+    const filed = results.map(result => h.store.getBundle().artifacts.find(artifact => artifact.id === result.id)!);
+    assert.deepEqual(results.map(result => [result.medium, result.status, result.mediaPath]), filed.map(artifact => ["audio", "completed", `artifacts/${artifact.file}`]),
+      "the receipt names each sound's artifact");
+    assert.deepEqual(filed.map(artifact => [artifact.production, artifact.kind, artifact.mediaInfo?.durationSec]), [["saltlight", "audio", 30], ["saltlight", "audio", 23]],
+      "production artifacts, measured as they are filed so a cue can place them at once");
+    const [first, second] = filed.map(artifact => artifact.generation?.source === "sound" ? artifact.generation : assert.fail("a sound's record"));
+    assert.deepEqual([first!.name, first!.cue, first!.heard, first!.prompt, first!.durationSec, first!.loop, first!.pair],
+      ["Kitchen at night 30 s", "ambience", kitchen.heard, kitchen.prompt, 30, true, undefined]);
+    assert.deepEqual([second!.name, second!.durationSec, second!.pair], ["Kitchen at night 23 s", 23, filed[0]!.id]);
+    assert.ok((await readWorldMeta(h.store.dir)).schemaVersion >= SOUND_ARTIFACT_SCHEMA_VERSION, "the world is fenced for sounds");
+    // The landed files are let go, and a second look files nothing twice.
+    assert.deepEqual(await readdir(join(h.store.dir, ".staging/production-sound/saltlight")), []);
+    assert.deepEqual((await h.reconcile(id))?.receipt?.generation?.results.map(result => result.id), results.map(result => result.id));
+    assert.equal(h.store.getBundle().artifacts.filter(artifact => artifact.generation?.source === "sound").length, 2);
+    assert.deepEqual(generationCardResults(h.store, h.jobs).map(result => result.id), results.map(result => result.id), "the running card shows them too");
+  });
+
+  it("keeps the loop that was made when the other failed, unpaired, and says which failed", async t => {
+    const h = await sounds(); t.after(() => h.store.close());
+    const id = newId("act"), request = action("saltlight", kitchen);
+    await h.quotes().prepare(request, id, AT); await h.quotes().dispatch(request, id);
+    await h.settle(h.enqueued[0]!, "failed"); await h.settle(h.enqueued[1]!, "succeeded");
+    const outcome = await h.reconcile(id);
+    assert.equal(outcome?.status, "completed");
+    const generation = outcome!.receipt!.generation!;
+    assert.deepEqual([generation.completed, generation.failed, generation.results.map(result => result.status)], [1, 1, ["failed", "completed"]]);
+    const kept = h.store.getBundle().artifacts.find(artifact => artifact.id === generation.results[1]!.id)!;
+    assert.ok(kept.generation?.source === "sound" && kept.generation.durationSec === 23 && kept.generation.pair === undefined);
+  });
+
+  it("places a made sound from the shelf by its artifact id", async t => {
+    const h = await sounds(); t.after(() => h.store.close());
+    const id = newId("act"), request = action("saltlight", pan);
+    await h.quotes().prepare(request, id, AT); await h.quotes().dispatch(request, id);
+    await h.settle(h.enqueued[0]!, "succeeded");
+    const artifactId = (await h.reconcile(id))!.receipt!.generation!.results[0]!.id;
+    const production = () => h.store.getBundle().productions.find(p => p.meta.id === "saltlight")!;
+    await applyTimelineCommand(h.store, "saltlight", { kind: "commands", baseRevision: null, sourceFingerprint: storyTimelineFingerprint(production()),
+      commands: [{ kind: "add-track", trackId: "tr_room", trackKind: "ambience", name: "Room", defaultRole: "ambience" }] });
+    const cue: Extract<WorldChatPreparedAction, { kind: "world-chat-production-audio-cue" }> = { kind: "world-chat-production-audio-cue", worldId: h.store.worldId,
+      ...freezeProductionAudioCue(h.store, "saltlight"), action: { kind: "production-audio-cue", productionId: "saltlight", source: { kind: "artifact", artifactId },
+        trackId: "tr_room", startFrame: 0, durationFrames: 48, sourceInFrames: 0, gainDb: -6, role: "ambience", checkReceiptIds: [] } };
+    const card = { actionId: newId("act"), conversationId: newId("cv"), dependencies: [] } as unknown as ConversationActionCard;
+    assert.equal((await executeProductionAudioCue(h.store, cue, card, undefined, () => null)).status, "completed");
+    const placed = production().editorRequests.find(staged => staged.actionId === card.actionId)!.commands[0];
+    assert.ok(placed?.kind === "place" && placed.clip.source.kind === "artifact" && placed.clip.source.artifactId === artifactId);
+  });
+
+  it("refuses a prompt past the model's own limit when it is quoted, before anything is priced or sent", async t => {
+    const h = await sounds(); t.after(() => h.store.close());
+    await assert.rejects(h.quotes().prepare(action("saltlight", { ...pan, prompt: "x".repeat(451) }), newId("act"), AT),
+      /What's sent is 451 characters; ElevenLabs Sound Effects v2 takes 450/);
+    assert.equal(h.enqueued.length, 0);
+  });
+
+  it("makes a film's sound only: a drama's are made on its cues, a book has no Cut, and ElevenLabs must be ready", async t => {
+    const h = await sounds(); t.after(() => h.store.close());
+    const drama = await createProduction(h.store, { title: "Low Water", medium: "story", productionKind: "audio-drama" });
+    await assert.rejects(h.source.compile(action(drama, pan), newId("act"), AT), /An audio drama's sounds are made on its cues/);
+    await assert.rejects(h.source.compile(action("the-ledger-of-nights", pan), newId("act"), AT), /has no Cut to lay a sound in/);
+    const offline = await sounds([]); t.after(() => offline.store.close());
+    await assert.rejects(offline.source.compile(action("saltlight", pan), newId("act"), AT), /Validate ElevenLabs in Settings/);
+  });
 });
