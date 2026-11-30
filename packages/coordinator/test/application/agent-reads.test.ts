@@ -4,7 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "node:test";
 import { newId, AGENT_THREAD_SCHEMA_VERSION, type AgentClientInfo, type ConversationId, type RunId } from "@arke-studio/contracts";
-import { AgentThreadReads, AGENT_READ_TOOLS, SUMMARY_EVERY_MS, type AgentRpcAnswer } from "../../src/application/agent-reads.js";
+import { AgentThreadReads, AGENT_READ_TOOLS, AGENT_SESSION_IDLE_MS, SUMMARY_EVERY_MS, type AgentRpcAnswer } from "../../src/application/agent-reads.js";
 import { conversationReads, conversationRunDependencies, type ConversationRunDependencies } from "../../src/application/conversation-runs.js";
 import { ConversationActionLifecycle } from "../../src/arke-actions/lifecycle.js";
 import { discoverConversations } from "../../src/world-chat/discover.js";
@@ -45,9 +45,16 @@ async function fixture() {
   const clock = { at: Date.now() };
   // The card owner, stubbed: which thread holds a card, and what a decision was asked of.
   const decided: Array<{ conversationId: ConversationId; cardId: string }> = [];
-  const cardStub = { held: new Map<string, ConversationId>(),
+  // And what it was told about grants (agent-cards.test.ts holds what a grant is): whose ended and why, in order.
+  const grantsEnded: string[] = [];
+  const cardStub = { held: new Map<string, ConversationId>(), connected: [] as boolean[],
     holds: async (_world: WorldStore, id: ConversationId, cardId: string) => cardStub.held.get(cardId) === id,
-    decide: async (thread: { conversationId: ConversationId }, input: { cardId: string }) => { decided.push({ conversationId: thread.conversationId, cardId: input.cardId }); return { status: 200, body: {} }; } };
+    decide: async (thread: { conversationId: ConversationId; connected?: () => boolean }, input: { cardId: string }) => {
+      decided.push({ conversationId: thread.conversationId, cardId: input.cardId }); cardStub.connected.push(thread.connected?.() ?? false); return { status: 200, body: {} }; },
+    endGrantsFor: async (clientId: string | undefined, reason: string) => { grantsEnded.push(`${clientId ?? "all"}:${reason}`); },
+    endGrant: async (grantId: string) => { grantsEnded.push(`grant ${grantId}`); return true; },
+    worldClosed: async (world: WorldStore) => { grantsEnded.push(`world ${world.worldId}`); },
+    grantLive: (grantId: string) => grantId === "live" };
   const stale: WorldStore[] = [];
   const reads = new AgentThreadReads({
     activeStore: () => active,
@@ -59,7 +66,7 @@ async function fixture() {
     cards: cardStub as never,
     now: () => clock.at,
   });
-  return { store, reads, runDeps, created, recorded, stale, clock, cardStub, decided, select: (world: WorldStore | null) => { active = world; } };
+  return { store, reads, runDeps, created, recorded, stale, clock, cardStub, decided, grantsEnded, select: (world: WorldStore | null) => { active = world; } };
 }
 
 type Reads = AgentThreadReads;
@@ -250,4 +257,46 @@ it("decides a card on whichever of the client's threads holds it, archived or no
     assert.equal((await h.reads.decideCard(who, { ...body, cardId: "act_none" })).status, 404);
     assert.equal(h.decided.length, 1);
   } finally { h.reads.releaseAll(); }
+});
+
+// SPEC-067 R-25: "Approve all like this" lasts until the client disconnects, and a client is
+// connected for as long as it holds a session here.
+it("ends a client's grants with its last session, and passes the owner's endings on", async () => {
+  const h = await fixture();
+  const who = client("Codex"), other = client("Claude Code");
+  const [a, b] = [await initialize(h.reads, who), await initialize(h.reads, who)];
+  const theirs = await initialize(h.reads, other);
+  await call(h.reads, who, a, "list_entities", { kind: "character" });
+  const [thread] = await agentThreads(h.store, who);
+  h.cardStub.held.set("act_g", thread!.id);
+  const body = { cardId: "act_g", decision: "approve", surface: "client-form", shownAt: "2026-11-30T12:00:00.000Z", answeredAt: "2026-11-30T12:00:02.000Z", grant: true };
+  assert.equal((await h.reads.decideCard(who, body)).status, 200);
+  assert.equal((await h.reads.decideCard(who, { ...body, decision: "deny" })).status, 400, "a grant rides only on an Approve");
+  assert.equal((await h.reads.decideCard(who, { ...body, surface: "session-grant" })).status, 400, "and no client names itself a grant");
+
+  assert.equal(h.reads.close(who, a), true);
+  assert.deepEqual(h.grantsEnded, [], "one session left: still connected");
+  assert.equal(h.reads.close(who, b), true);
+  assert.deepEqual(h.grantsEnded, [`${who.id}:client-disconnected`]);
+  await h.reads.decideCard(who, body);
+  assert.deepEqual(h.cardStub.connected, [true, false], "the card owner is told whether a grant has a session to last as long as");
+
+  // Ten idle minutes is a disconnection too.
+  h.clock.at += AGENT_SESSION_IDLE_MS;
+  assert.equal((await h.reads.rpc(other, theirs, { jsonrpc: "2.0", id: 9, method: "ping" })).status, 404);
+  assert.deepEqual(h.grantsEnded.slice(1), [`${other.id}:client-disconnected`]);
+
+  await h.reads.endGrants(who.id, "revoked");
+  await h.reads.endGrants();
+  assert.equal(await h.reads.endGrant("01JZZZZZZZZZZZZZZZZZZZZZZZ"), true);
+  assert.deepEqual(h.grantsEnded.slice(2), [`${who.id}:revoked`, "all:ended-in-arke", "grant 01JZZZZZZZZZZZZZZZZZZZZZZZ"]);
+  assert.deepEqual([h.reads.grantLive("live"), h.reads.grantLive("gone")], [true, false]);
+});
+
+it("a closing world ends its grants before its sessions, so their record says why", async () => {
+  const h = await fixture();
+  const who = client();
+  await call(h.reads, who, await initialize(h.reads, who), "list_entities", { kind: "character" });
+  await h.store.close();
+  assert.deepEqual(h.grantsEnded, [`world ${h.store.worldId}`, `${who.id}:client-disconnected`]);
 });

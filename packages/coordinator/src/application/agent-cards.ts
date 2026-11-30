@@ -1,8 +1,8 @@
 import { z } from "zod";
 import {
-  AGENT_DECISION_SCHEMA_VERSION, AGENT_FAST_ANSWER_MS, AgentDecisionSurfaceSchema, ModelWorldChatActionSchema,
-  isRemoteHostConversationAction, newId, ulid,
-  type AgentDecision, type ConversationActionCard, type ConversationActionDecisionResult, type ConversationId,
+  AGENT_DECISION_SCHEMA_VERSION, AGENT_FAST_ANSWER_MS, AGENT_GRANT_MS, AGENT_GRANT_SCHEMA_VERSION, AgentDecisionSurfaceSchema,
+  ModelWorldChatActionSchema, groupApprovalEligible, isRemoteHostConversationAction, newId, ulid,
+  type AgentDecision, type AgentGrantEndReason, type ConversationActionCard, type ConversationActionDecisionResult, type ConversationId,
   type DecideConversationAction, type TurnId, type WorldChatCheckReceipt, type WorldChatLoaded,
 } from "@arke-studio/contracts";
 import type { ConversationActionLifecycle } from "../arke-actions/lifecycle.js";
@@ -29,6 +29,14 @@ import type { WorldStore } from "../world/store.js";
  * start its own bridge and answer its own question, as it could drive Arke's window. So: an answer
  * faster than a person reads a card is flagged, never trusted quietly, and the cards where that
  * would matter most are decided only in Arke.
+ *
+ * "Approve all like this" (R-25) is the one thing here that approves a card nobody was just asked
+ * about, and it is still the person's answer: given once, with an approval, for later cards of the
+ * same client, world and action kind. Only the cards Arke's own group approval takes are eligible,
+ * never an Arke-only one, and each card a grant approves says so on the thread. A grant is kept in
+ * memory and nowhere else, on purpose. It ends when the client's sessions are gone, when the world
+ * closes, after eight hours, or when the owner ends it; and a Studio that restarts holds none,
+ * because a grant must never outlive the session of the person who gave it.
  */
 
 export const AGENT_CARD_TOOLS = [
@@ -73,6 +81,8 @@ export interface AgentThreadRef {
   client: { id: string; name: string };
   receipts: readonly WorldChatCheckReceipt[];
   signal?: AbortSignal;
+  /** Whether the client still holds a session. A grant lasts until it disconnects, so one that already has is given none. */
+  connected?: () => boolean;
 }
 
 /**
@@ -89,8 +99,33 @@ export function decidedOnlyInArke(card: ConversationActionCard): string | null {
   return paid ? "This card spends money. Decide it in Arke Studio." : null;
 }
 
+/**
+ * Whether a card may be approved by a grant, or carry one (R-25). Arke's own rule for approving
+ * cards as a group, which already leaves out spend, deletion, export, choosers and private
+ * material, and then this surface's own: nothing that is decided only in Arke.
+ */
+export function grantEligible(card: ConversationActionCard): boolean {
+  return groupApprovalEligible(card) && decidedOnlyInArke(card) === null;
+}
+
+interface Grant {
+  key: string;
+  grantId: string;
+  client: { id: string; name: string };
+  store: WorldStore;
+  /** The thread the grant was given on, where its ending is written. */
+  conversationId: ConversationId;
+  actionKind: string;
+  grantedAt: number;
+  timer: NodeJS.Timeout;
+}
+const grantKey = (clientId: string, worldId: string, actionKind: string) => `${clientId}\0${worldId}\0${actionKind}`;
+
 export class AgentCards {
   private readonly now: () => number;
+  /** Live grants, by client, world and action kind. Memory only: see the note at the top. */
+  private readonly grants = new Map<string, Grant>();
+  private readonly watched = new WeakSet<WorldStore>();
   constructor(private readonly deps: AgentCardsDeps) { this.now = deps.now ?? Date.now; }
 
   async prepare(thread: AgentThreadRef, args: Record<string, unknown>): Promise<unknown> {
@@ -121,8 +156,37 @@ export class AgentCards {
     }
     if (cards.length > 0) { try { await this.deps.cardChanged?.(thread.store, thread.conversationId); } catch { /* The cards are on disk. */ } }
     if (failed && cards.length === 0) throw new Error(failed.detail);
-    return { cards: cards.map(card => this.describe(card, undefined)),
+    // In order again: a card a grant approves runs before the next is looked at, so one that
+    // depends on it finds it completed.
+    const described: unknown[] = [];
+    for (const card of cards) described.push(await this.approveByGrant(thread, card) ?? this.describe(card, undefined));
+    return { cards: described,
       ...(failed ? { failed: { action: failed.index, detail: failed.detail, notPrepared: prepared.length - cards.length } } : {}) };
+  }
+
+  /**
+   * A card just bound, approved at once if a live grant of this client's covers its kind (R-25).
+   * It goes through the decision path a person's answer takes, provenance first, and says it was
+   * the grant. Null when no grant covers it; and a grant whose approval is refused (the card went
+   * stale, the thread moved, a dependency has not completed) leaves the card pending, as asked.
+   */
+  private async approveByGrant(thread: AgentThreadRef, bound: ConversationActionCard): Promise<unknown> {
+    if (!this.grantFor(thread.client.id, thread.store, bound.actionKind)) return null;
+    try {
+      // An agent reads while it prepares, and each read moves the thread: a person would be told
+      // to answer again, and nobody is here to. So a moved thread is read again, a few times.
+      for (let attempt = 0; ; attempt++) {
+        const { card, loaded, decision } = await this.find(thread, bound.actionId);
+        const grant = this.grantFor(thread.client.id, thread.store, card.actionKind);
+        if (!grant || card.status !== "pending" || !grantEligible(card)) return attempt === 0 ? null : this.describe(card, decision);
+        const at = this.now();
+        const answer = await this.record(thread, card, loaded, { decision: "approve", surface: "session-grant", shownAt: at, answeredAt: at, grantId: grant.grantId });
+        if (answer.status === 200) return answer.body;
+        if (attempt < 2 && (answer.body as { refused?: string }).refused === "sequence-mismatch") continue;
+        const now = await this.find(thread, bound.actionId);
+        return this.describe(now.card, now.decision);
+      }
+    } catch { return null; }
   }
 
   async get(thread: AgentThreadRef, cardId: string): Promise<unknown> {
@@ -142,16 +206,41 @@ export class AgentCards {
   /**
    * The bridge's answer for the person (R-16): an Approve or Deny they submitted in the client.
    * Anything else never reaches here, so a declined or dismissed question leaves the card pending.
+   *
+   * With `grant`, the Approve was "Approve all like this" (R-25). A card that cannot carry one is
+   * not approved without it: the person is told the grant was refused and answers again, because
+   * an answer is never turned into a different one.
    */
-  async decide(thread: AgentThreadRef, input: { cardId: string; decision: "approve" | "deny"; surface: AgentDecision["surface"]; shownAt: string; answeredAt: string }): Promise<{ status: number; body: unknown }> {
+  async decide(thread: AgentThreadRef, input: { cardId: string; decision: "approve" | "deny"; surface: Exclude<AgentDecision["surface"], "session-grant">; shownAt: string; answeredAt: string; grant?: boolean }): Promise<{ status: number; body: unknown }> {
     const { card, loaded } = await this.find(thread, input.cardId);
     const arkeOnly = decidedOnlyInArke(card);
     if (arkeOnly) return { status: 409, body: { refused: "arke-only", detail: arkeOnly, card: this.describe(card, undefined) } };
     if (card.status !== "pending" && !(card.status === "stale" && input.decision === "deny")) {
       return { status: 409, body: { refused: "decided", detail: `That card is ${card.status}.`, card: this.describe(card, this.decisionOf(loaded, card)) } };
     }
-    const shown = Date.parse(input.shownAt), answered = Date.parse(input.answeredAt);
-    const answeredInMs = Math.max(0, Math.round(answered - shown));
+    if (input.grant) {
+      const why = input.decision !== "approve" || !grantEligible(card) ? "This card is approved one at a time. Answer again without approving all."
+        : thread.connected?.() === false ? "Your agent has no open session with Arke Studio. Answer again without approving all." : null;
+      if (why) return { status: 409, body: { refused: "grant-not-eligible", detail: why, card: this.describe(card, undefined) } };
+    }
+    const answer = await this.record(thread, card, loaded, { decision: input.decision, surface: input.surface,
+      shownAt: Date.parse(input.shownAt), answeredAt: Date.parse(input.answeredAt), asGroup: input.grant === true });
+    if (answer.status !== 200 || !input.grant) return answer;
+    const grant = await this.give(thread, card);
+    return { status: 200, body: { ...(answer.body as object), ...(grant
+      ? { grant: { grantId: grant.grantId, actionKind: grant.actionKind, until: new Date(grant.grantedAt + AGENT_GRANT_MS).toISOString() } }
+      : { grantNotGiven: "The card was approved, but the grant could not be recorded. Later cards will be asked." }) } };
+  }
+
+  /** One decision, a person's or a grant's, through Arke's own path: where it was made first, then the decision. */
+  private async record(thread: AgentThreadRef, card: ConversationActionCard, loaded: WorldChatLoaded, input: {
+    decision: "approve" | "deny"; surface: AgentDecision["surface"]; shownAt: number; answeredAt: number;
+    /** The grant approving this card. Its approval is nobody's quick answer, so it is never flagged fast. */
+    grantId?: string;
+    /** The approval carries a grant, so the lifecycle holds the card to its group rule as it decides. */
+    asGroup?: boolean;
+  }): Promise<{ status: number; body: unknown }> {
+    const answeredInMs = Math.max(0, Math.round(input.answeredAt - input.shownAt));
     const requestId = ulid();
     /*
      * Where it was decided is written before the decision, not after (Codex on PR 3395). Arke's
@@ -162,10 +251,13 @@ export class AgentCards {
      * decision, so one whose decision is then refused names nothing.
      */
     const record: AgentDecision = { client: thread.client, actionId: card.actionId, requestId, decision: input.decision, surface: input.surface,
-      shownAt: new Date(shown).toISOString(), answeredAt: new Date(answered).toISOString(), answeredInMs, fast: answeredInMs < AGENT_FAST_ANSWER_MS };
+      shownAt: new Date(input.shownAt).toISOString(), answeredAt: new Date(input.answeredAt).toISOString(), answeredInMs,
+      fast: input.grantId === undefined && answeredInMs < AGENT_FAST_ANSWER_MS, ...(input.grantId ? { grantId: input.grantId } : {}) };
     let seq: number;
     try {
-      await thread.store.ensureSchemaVersion(AGENT_DECISION_SCHEMA_VERSION, "agent-decision");
+      await thread.store.ensureSchemaVersion(input.grantId ? AGENT_GRANT_SCHEMA_VERSION : AGENT_DECISION_SCHEMA_VERSION, "agent-decision");
+      // Ended while this card was being read: the grant approves nothing more.
+      if (input.grantId && !this.grantLive(input.grantId)) throw new Error("The grant ended.");
       const chat = new WorldChatStore(conversationDir(thread.store.dir, thread.conversationId));
       const appended = await thread.store.operationalWrite(
         () => chat.append({ type: "agent.decision", ...record }, { at: new Date(this.now()).toISOString(), expectedSeq: loaded.seq }),
@@ -179,16 +271,111 @@ export class AgentCards {
       kind: "conversation-action-decide", worldId: thread.store.worldId, conversationId: thread.conversationId,
       actionId: card.actionId, expectedConversationSeq: seq, expectedStatus: card.status === "stale" ? "stale" : "pending",
       decision: input.decision, requestId,
+      // A grant's reach is Arke's group rule, so the lifecycle checks it too, against the card it folds itself.
+      ...(input.grantId || input.asGroup ? { groupApprovalTurnId: card.turnId } : {}),
       // A client stands where a paired phone stands for host work: belt and braces beside the Arke-only rule.
       hostActions: "refuse",
     });
     if (result.disposition !== "recorded") {
-      const now = await this.find(thread, input.cardId).catch(() => null);
-      return { status: 409, body: { refused: result.reason ?? "refused", detail: result.detail ?? "That card could not be decided.", ...(now ? { card: this.describe(now.card, this.decisionOf(now.loaded, now.card)) } : {}) } };
+      const now = await this.find(thread, card.actionId).catch(() => null);
+      // The lifecycle's own word for a card its group rule will not take: for an answer that asked for a grant, that is the grant refused.
+      const refused = input.asGroup && result.reason === "validation-refused" ? "grant-not-eligible" : result.reason ?? "refused";
+      return { status: 409, body: { refused, detail: result.detail ?? "That card could not be decided.", ...(now ? { card: this.describe(now.card, this.decisionOf(now.loaded, now.card)) } : {}) } };
     }
     try { await this.deps.cardChanged?.(thread.store, thread.conversationId); } catch { /* The decision is on disk. */ }
-    const after = await this.find(thread, input.cardId);
+    const after = await this.find(thread, card.actionId);
     return { status: 200, body: this.describe(after.card, this.decisionOf(after.loaded, after.card)) };
+  }
+
+  /**
+   * The grant an approval carried, written to the thread and then held (R-25). Written first: a
+   * grant with no record would approve cards that name a grant nobody can find. Null when it could
+   * not be written, or when the world or the client went while it was.
+   */
+  private async give(thread: AgentThreadRef, card: ConversationActionCard): Promise<Grant | null> {
+    const existing = this.grantFor(thread.client.id, thread.store, card.actionKind);
+    if (existing) return existing;
+    const at = this.now(), grantId = ulid();
+    try {
+      await thread.store.ensureSchemaVersion(AGENT_GRANT_SCHEMA_VERSION, "agent-grant");
+      const chat = new WorldChatStore(conversationDir(thread.store.dir, thread.conversationId));
+      await thread.store.operationalWrite(
+        () => chat.append({ type: "agent.grant", client: thread.client, grantId, actionKind: card.actionKind, fromActionId: card.actionId,
+          grantedAt: new Date(at).toISOString() }, { at: new Date(at).toISOString() }),
+        () => thread.store.getBundle().conversations);
+    } catch { return null; }
+    const key = grantKey(thread.client.id, thread.store.worldId, card.actionKind);
+    // The clock is checked each time a grant is used; the timer only closes the record and the owner's line on time.
+    const timer = setTimeout(() => { void this.endGrant(grantId, "expired"); }, AGENT_GRANT_MS);
+    timer.unref?.();
+    const grant: Grant = { key, grantId, client: thread.client, store: thread.store, conversationId: thread.conversationId, actionKind: card.actionKind, grantedAt: at, timer };
+    this.grants.set(key, grant);
+    this.watch(thread.store);
+    if (thread.store.closingSignal.aborted) { await this.end(grant, "world-closed"); return null; }
+    if (thread.connected?.() === false) { await this.end(grant, "client-disconnected"); return null; }
+    try { await this.deps.cardChanged?.(thread.store, thread.conversationId); } catch { /* The grant is on disk. */ }
+    return grant;
+  }
+
+  /** The live grant covering a client's cards of one kind in one open world, or null. */
+  private grantFor(clientId: string, store: WorldStore, actionKind: string): Grant | null {
+    const grant = this.grants.get(grantKey(clientId, store.worldId, actionKind));
+    // A world closed and opened again is another store: nothing given before the close reaches it.
+    if (!grant || grant.store !== store) return null;
+    if (this.now() - grant.grantedAt >= AGENT_GRANT_MS) { void this.end(grant, "expired"); return null; }
+    return grant;
+  }
+
+  /** Whether a grant is alive now. The thread's record cannot say: see the note at the top. */
+  grantLive(grantId: string): boolean {
+    const grant = [...this.grants.values()].find(one => one.grantId === grantId);
+    return grant !== undefined && this.grantFor(grant.client.id, grant.store, grant.actionKind) === grant;
+  }
+
+  /** The owner ends one grant in Arke. True when it was alive. */
+  async endGrant(grantId: string, reason: AgentGrantEndReason = "ended-in-arke"): Promise<boolean> {
+    const grant = [...this.grants.values()].find(one => one.grantId === grantId);
+    if (!grant) return false;
+    await this.end(grant, reason);
+    return true;
+  }
+
+  /** Every grant of one client's, or of all: its sessions are gone, it was revoked, or the owner ended them. */
+  async endGrantsFor(clientId: string | undefined, reason: AgentGrantEndReason): Promise<void> {
+    await Promise.all([...this.grants.values()].filter(grant => clientId === undefined || grant.client.id === clientId).map(grant => this.end(grant, reason)));
+  }
+
+  /** A world is closing: its grants end with it, and before its sessions do, so the record says why. */
+  async worldClosed(store: WorldStore): Promise<void> {
+    await Promise.all([...this.grants.values()].filter(grant => grant.store === store).map(grant => this.end(grant, "world-closed")));
+  }
+
+  private watch(store: WorldStore): void {
+    if (this.watched.has(store)) return;
+    this.watched.add(store);
+    store.closingSignal.addEventListener("abort", () => { void this.worldClosed(store); }, { once: true });
+  }
+
+  /**
+   * Gone from memory at once, so it approves nothing from this line on; then written to its
+   * thread, best effort. A world that is closing may refuse the write, and a grant with no ending
+   * on record is ended all the same: the record is not what keeps one alive.
+   */
+  private end(grant: Grant, reason: AgentGrantEndReason): Promise<void> {
+    if (this.grants.get(grant.key) !== grant) return Promise.resolve();
+    this.grants.delete(grant.key);
+    clearTimeout(grant.timer);
+    const at = new Date(this.now()).toISOString();
+    return (async () => {
+      try {
+        const chat = new WorldChatStore(conversationDir(grant.store.dir, grant.conversationId));
+        await grant.store.operationalWrite(async () => {
+          // A thread deleted since is not written back into being.
+          if (await chat.readMeta()) await chat.append({ type: "agent.grant-ended", grantId: grant.grantId, endedAt: at, reason }, { at });
+        }, () => grant.store.getBundle().conversations);
+      } catch { /* Ended all the same. */ }
+      try { await this.deps.cardChanged?.(grant.store, grant.conversationId); } catch { /* The line goes at the next refresh. */ }
+    })();
   }
 
   /** Whether a thread holds this card: the decision route looks through all of a client's threads. */
@@ -217,10 +404,14 @@ export class AgentCards {
       question: { title: card.shown.title, consequence: card.shown.consequence, affectedTargets: card.shown.affectedTargets,
         permissionReason: card.shown.permissionReason, body: card.shown.body },
       decidedIn: decidedOnlyInArke(card) ? "arke-only" : "client-or-arke",
+      // The client may offer "Approve all like this" with this card's question (R-25).
+      ...(card.status === "pending" && grantEligible(card) ? { grantable: true } : {}),
       ...(decided ? { decision: {
         outcome: card.decision!.decision === "approve" ? "approved" : "denied",
         where: decision ? decision.surface : "arke",
-        ...(decision ? { by: decision.client.name, answeredInMs: decision.answeredInMs, ...(decision.fast ? { fast: true } : {}) } : { by: "the person, in Arke" }),
+        // A grant's approval was nobody's answer just now, so it has no speed to report (R-20).
+        ...(decision?.surface === "session-grant" ? { by: decision.client.name, grantId: decision.grantId }
+          : decision ? { by: decision.client.name, answeredInMs: decision.answeredInMs, ...(decision.fast ? { fast: true } : {}) } : { by: "the person, in Arke" }),
       } } : {}),
       ...(card.statusDetail ? { detail: card.statusDetail } : {}),
     };
@@ -230,7 +421,11 @@ export class AgentCards {
 export const AgentDecideBodySchema = z.object({
   cardId: z.string().min(1).max(200),
   decision: z.enum(["approve", "deny"]),
-  surface: AgentDecisionSurfaceSchema,
+  // Where a person answered. `session-grant` is the Studio's own word for a grant's approval, and
+  // a client that could send it would be writing its own provenance.
+  surface: AgentDecisionSurfaceSchema.exclude(["session-grant"]),
   shownAt: z.string().datetime(),
   answeredAt: z.string().datetime(),
-}).strict();
+  /** "Approve all like this" (R-25): only ever with an Approve. */
+  grant: z.literal(true).optional(),
+}).strict().refine(body => !body.grant || body.decision === "approve");

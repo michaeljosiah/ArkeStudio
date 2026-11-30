@@ -529,7 +529,8 @@ export type AgentThreadReceipt = z.infer<typeof AgentThreadReceiptSchema>;
  * such event raises the world here: a build from before it refuses the event.
  */
 export const AGENT_DECISION_SCHEMA_VERSION = 164;
-export const AgentDecisionSurfaceSchema = z.enum(["client-form", "client-panel", "client-page"]);
+/** `session-grant` is not somewhere a person answered: it is a grant they gave earlier, used (R-25). */
+export const AgentDecisionSurfaceSchema = z.enum(["client-form", "client-panel", "client-page", "session-grant"]);
 export type AgentDecisionSurface = z.infer<typeof AgentDecisionSurfaceSchema>;
 /** Under this, the answer came faster than a person reads a card: flagged, never refused (R-28). */
 export const AGENT_FAST_ANSWER_MS = 300;
@@ -545,9 +546,46 @@ export const AgentDecisionSchema = z
     answeredAt: IsoDateTimeSchema,
     answeredInMs: z.number().int().min(0),
     fast: z.boolean(),
+    /** The grant that approved this card, on a `session-grant` decision and no other. */
+    grantId: UlidSchema.optional(),
   })
   .strict();
 export type AgentDecision = z.infer<typeof AgentDecisionSchema>;
+
+/**
+ * "Approve all like this" (SPEC-067 R-25): a person approving a card in their client may grant the
+ * same for later cards of that client, world and action kind. The grant is the person's own answer,
+ * made once (R-27), so it is on the thread's record, and so is every card it then approves (an
+ * `agent.decision` whose surface is `session-grant`, naming it).
+ *
+ * The record is not what keeps a grant alive. A grant lives in the Studio's memory and ends with
+ * the client's sessions, the world, eight hours or the owner's word; a Studio that restarts has
+ * none, whatever the log says. So a grant with no ending on record is only one that was never
+ * closed in writing, and what a screen shows as live is asked of the card owner.
+ *
+ * The first grant raises the world here: a build from before it refuses both events and the
+ * `session-grant` surface.
+ */
+export const AGENT_GRANT_SCHEMA_VERSION = 165;
+export const AGENT_GRANT_MS = 8 * 60 * 60_000;
+export const AgentGrantSchema = z
+  .object({
+    client: z.object({ id: z.string().uuid(), name: z.string().min(1).max(60) }).strict(),
+    grantId: UlidSchema,
+    actionKind: z.string().min(1).max(120),
+    /** The card whose approval carried the grant. */
+    fromActionId: ConversationActionIdSchema,
+    grantedAt: IsoDateTimeSchema,
+  })
+  .strict();
+export type AgentGrant = z.infer<typeof AgentGrantSchema>;
+export const AgentGrantEndReasonSchema = z.enum(["client-disconnected", "world-closed", "expired", "ended-in-arke", "revoked"]);
+export type AgentGrantEndReason = z.infer<typeof AgentGrantEndReasonSchema>;
+export const AgentGrantEndedSchema = z
+  .object({ grantId: UlidSchema, endedAt: IsoDateTimeSchema, reason: AgentGrantEndReasonSchema })
+  .strict();
+/** One kind per client and world at a time, so a thread never holds more open grants than there are kinds to grant. */
+export const MAX_AGENT_GRANTS = 16;
 
 export const CheckCategorySchema = z.enum(["canon-search", "sheet-search", "target-read", "related-read"]);
 
@@ -1251,6 +1289,9 @@ export const WorldChatStoredEventSchema = valueSchema(z.discriminatedUnion("type
   AgentThreadReceiptSchema.extend({ type: z.literal("agent.receipt") }).strict(),
   // Where a card on an agent thread was decided, and how fast (SPEC-067 R-20, R-28).
   AgentDecisionSchema.extend({ type: z.literal("agent.decision") }).strict(),
+  // "Approve all like this", given and ended (SPEC-067 R-25). The record of a grant, never its life.
+  AgentGrantSchema.extend({ type: z.literal("agent.grant") }).strict(),
+  AgentGrantEndedSchema.extend({ type: z.literal("agent.grant-ended") }).strict(),
   z
     .object({
       type: z.literal("conversation.metadata-updated"),
@@ -1611,6 +1652,8 @@ export const WorldChatLoadedSchema = z
     agentReceipts: z.array(AgentThreadReceiptSchema).max(256).optional(),
     /** Where each card decided in the client was decided, newest last; a card decided in Arke has none. */
     agentDecisions: z.array(AgentDecisionSchema).max(256).optional(),
+    /** Grants given on this thread with no ending on record. Open in writing, not necessarily alive. */
+    agentGrants: z.array(AgentGrantSchema).max(MAX_AGENT_GRANTS).optional(),
     seq: z.number().int().min(0),
     /** Set when a sent-back proposal reopened this conversation. Survives checkpointing. */
     reopened: z.boolean().optional(),
@@ -2036,6 +2079,8 @@ export const WorldChatWorkspaceSchema = z
     mediaReceipts: z.array(WorldChatCheckReceiptSchema).max(256).optional(),
     /** On an agent thread: where each card decided in the client was decided (SPEC-067 R-20, R-28). */
     agentDecisions: z.array(AgentDecisionSchema).max(256).optional(),
+    /** On an agent thread: the grants alive now, as the card owner holds them (SPEC-067 R-25). */
+    agentGrants: z.array(AgentGrantSchema).max(MAX_AGENT_GRANTS).optional(),
     productionSetup: ProductionSetupStateSchema.optional(),
     conversationId: ConversationIdSchema,
     status: WorldChatStatusSchema,

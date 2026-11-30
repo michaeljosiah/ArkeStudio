@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { UlidSchema } from "./ids.js";
 import { RemotePairingDurationSchema } from "./remote-access.js";
 
 /**
@@ -90,6 +91,9 @@ export const AgentAccessCommandSchema = z.discriminatedUnion("kind", [
   // window's permission handler refuses the async clipboard, and the line copied is never text
   // the renderer supplied.
   z.object({ kind: z.literal("copy"), connect: z.enum(["claude-code", "codex", "opencode"]) }),
+  // The owner ends an "Approve all like this" (R-25) from the agent's thread. Here and not a
+  // coordinator command, so neither a paired agent nor a paired phone can reach it.
+  z.object({ kind: z.literal("end-grant"), grantId: UlidSchema }),
 ]);
 export type AgentAccessCommand = z.infer<typeof AgentAccessCommandSchema>;
 

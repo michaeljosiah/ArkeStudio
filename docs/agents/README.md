@@ -75,6 +75,12 @@ Nothing runs until the person approves the card.
   approve something by saying so in chat; the card is the question.
 - **Only a submitted answer counts.** If the person dismisses or ignores the question, the card
   stays pending. They can still decide it in the Studio.
+- **"Approve all like this" is the person's.** On a small authored change, the question offers it
+  beside Approve and Deny. It approves that card and later cards of the same kind from the same
+  agent in that world, until the agent disconnects, the world closes, eight hours pass, or the
+  person ends it on the agent's thread in the Studio. A card approved this way comes back
+  decided, saying `session-grant`; report it as approved by their grant. It never covers a card
+  that costs money, removes something, exports, or is decided only in Arke Studio.
 - **Some cards are decided only in Arke Studio:** anything that costs money, anything that opens a
   file chooser on the PC, and voice cloning. The result says so. Tell the person to look at Arke.
 - **Reads target the open world.** To work in another world, ask the person to open it.

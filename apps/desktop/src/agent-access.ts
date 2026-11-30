@@ -111,6 +111,8 @@ export class DesktopAgentAccess {
             const name = this.clients.list().find(row => row.id === command.id)?.name;
             await this.clients.revoke(command.id);
             this.listener?.recheck();
+            // Its grants first, so their thread records a revoke and not a client that wandered off.
+            await this.options.reads?.()?.endGrants(command.id, "revoked");
             this.options.reads?.()?.releaseClient(command.id);
             this.options.trace?.("agents.revoked", { client: name });
             break;
@@ -118,8 +120,13 @@ export class DesktopAgentAccess {
           case "revoke-all":
             await this.clients.revokeAll();
             this.listener?.recheck();
+            await this.options.reads?.()?.endGrants(undefined, "revoked");
             this.options.reads?.()?.releaseAll();
             this.options.trace?.("agents.revoked-all", {});
+            break;
+          case "end-grant":
+            // "Approve all like this" (R-25), ended from its line on the agent's thread.
+            if (await this.options.reads?.()?.endGrant(command.grantId)) this.options.trace?.("agents.grant-ended", {});
             break;
         }
       } catch (error) {

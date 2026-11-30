@@ -21,7 +21,9 @@ import { NOT_PAIRED, NOT_RUNNING, Studio, StudioSession, StudioUnreachableError,
  *   ends the client's session. Diagnostics go to stderr, and no proof goes anywhere.
  * - Nothing here answers for the person (R-27). Only a submitted form whose field says approve or
  *   deny is an answer. A client that declines by policy, a dismissed dialog, an error and the clock
- *   all leave the card pending, where Arke Studio can still decide it.
+ *   all leave the card pending, where Arke Studio can still decide it. "Approve all like this"
+ *   (R-25) is one more thing the person may submit, where the Studio offers it; the cards it then
+ *   approves are approved by the Studio, arrive here already decided, and are never asked about.
  */
 
 export const SUPPORTED_PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
@@ -127,11 +129,22 @@ function bodyLines(body: unknown): string[] | null {
   }
 }
 
-const DECISION_SCHEMA = {
+/**
+ * The form: one field. "Approve all like this" (R-25) is offered only when the Studio said this
+ * card can carry a grant, and it is the person's choice in the same field as Approve and Deny, so
+ * choosing it is as deliberate as either.
+ */
+export const GRANT_REACH = "Approve all like this also approves this agent's later cards of this kind in this world, until it disconnects, eight hours pass, or you end it in Arke Studio.";
+export const GRANT_REFUSED = "the grant was refused; answer again";
+type Answer = "approve" | "approve-all" | "deny";
+const decisionSchema = (grantable: boolean) => ({
   type: "object",
-  properties: { decision: { type: "string", title: "Decision", oneOf: [{ const: "approve", title: "Approve" }, { const: "deny", title: "Deny" }] } },
+  properties: { decision: { type: "string", title: "Decision",
+    // What the third choice reaches, beside it: a grant given without knowing its reach is not the person's answer.
+    ...(grantable ? { description: GRANT_REACH } : {}),
+    oneOf: [{ const: "approve", title: "Approve" }, ...(grantable ? [{ const: "approve-all", title: "Approve all like this" }] : []), { const: "deny", title: "Deny" }] } },
   required: ["decision"],
-} as const;
+});
 
 export class Bridge {
   private readonly now: () => number;
@@ -303,14 +316,18 @@ export class Bridge {
       const unshown = this.elicits.form && card["state"] === "pending" && card["decidedIn"] === "client-or-arke" && message === null;
       return { ...card, decideIn: DECIDE_IN_ARKE, ...(unshown ? { asked: "not asked here: this card has more than a question can show" } : {}) };
     }
-    const asked = await this.ask(message);
+    const asked = await this.ask(message, card["grantable"] === true);
     if (!asked.decision) return { ...card, asked: NO_ANSWER };
     try {
-      const reply = await link.studio.decide(link.proof, { cardId, decision: asked.decision, surface: "client-form",
-        shownAt: new Date(asked.shownAt).toISOString(), answeredAt: new Date(asked.answeredAt).toISOString() });
+      const reply = await link.studio.decide(link.proof, { cardId, surface: "client-form",
+        shownAt: new Date(asked.shownAt).toISOString(), answeredAt: new Date(asked.answeredAt).toISOString(),
+        ...(asked.decision === "approve-all" ? { decision: "approve", grant: true } : { decision: asked.decision }) });
       if (reply.status === 200 && typeof reply.body["cardId"] === "string") return reply.body;
       // Refused: decided in Arke meanwhile, or the thread moved. The Studio says how the card stands now.
       const now = record(reply.body["card"]) ? reply.body["card"] : card;
+      // Never sent again as a plain Approve: the person chose something else, and nothing here turns
+      // their answer into a different one (R-27). The card is pending, to be asked about again.
+      if (reply.body["refused"] === "grant-not-eligible") return { ...now, asked: GRANT_REFUSED };
       const detail = typeof reply.body["detail"] === "string" ? reply.body["detail"] : studioRefusal(reply.status, this.options.command, this.options.kind);
       return { ...now, asked: `answered, but not recorded: ${detail}` };
     } catch {
@@ -319,7 +336,7 @@ export class Bridge {
   }
 
   /** One question at a time, across every call: two dialogs open at once is two cards to mix up. */
-  private ask(message: string): Promise<{ decision?: "approve" | "deny"; shownAt: number; answeredAt: number }> {
+  private ask(message: string, grantable: boolean): Promise<{ decision?: Answer; shownAt: number; answeredAt: number }> {
     const run = async () => {
       const id = `arke-${++this.asked}`;
       // When it was sent is the nearest this side gets to when it was shown; the Studio flags an
@@ -335,7 +352,7 @@ export class Bridge {
         const settle = (answer: Rpc | null) => { clearTimeout(timer); this.awaiting.delete(id); resolve(answer); };
         this.awaiting.set(id, settle);
         this.send({ jsonrpc: "2.0", id, method: "elicitation/create",
-          params: { ...(this.elicits.modes ? { mode: "form" } : {}), message, requestedSchema: DECISION_SCHEMA } });
+          params: { ...(this.elicits.modes ? { mode: "form" } : {}), message, requestedSchema: decisionSchema(grantable) } });
       });
       const answeredAt = this.now();
       const result = reply?.result;
@@ -343,7 +360,10 @@ export class Bridge {
       const decision = record(content) ? content["decision"] : undefined;
       // Only this is an answer. A decline is not a Deny: a client that will not ask anyone declines
       // for the person, and reading that as "denied" would let a setting close a card nobody saw.
-      return { ...(decision === "approve" || decision === "deny" ? { decision } as const : {}), shownAt, answeredAt };
+      // And "approve-all" is an answer only where it was offered: sent back for a form that had no
+      // such choice, it is a word the person was never shown.
+      const answer: Answer | undefined = decision === "approve" || decision === "deny" || (decision === "approve-all" && grantable) ? decision : undefined;
+      return { ...(answer ? { decision: answer } : {}), shownAt, answeredAt };
     };
     const next = this.asks.then(run, run);
     this.asks = next.catch(() => {});

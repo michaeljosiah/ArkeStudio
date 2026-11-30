@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { AGENT_DECISION_SCHEMA_VERSION, newId, type ConversationActionCard, type ConversationId, type TurnId } from "@arke-studio/contracts";
-import { AgentCards, AGENT_CARD_TOOLS, decidedOnlyInArke, type AgentThreadRef } from "../../src/application/agent-cards.js";
+import { AGENT_DECISION_SCHEMA_VERSION, AGENT_GRANT_MS, AGENT_GRANT_SCHEMA_VERSION, newId, type ConversationActionCard, type ConversationId, type TurnId } from "@arke-studio/contracts";
+import { AgentCards, AgentDecideBodySchema, AGENT_CARD_TOOLS, decidedOnlyInArke, grantEligible, type AgentThreadRef } from "../../src/application/agent-cards.js";
 import { ConversationActionService } from "../../src/application/conversation-actions.js";
 import type { ConversationActionAuthorityAdapter } from "../../src/arke-actions/lifecycle.js";
 import { WorldStore } from "../../src/world/store.js";
+import { projectWorkspace } from "../../src/world-chat/project.js";
 import { WorldChatService } from "../../src/world-chat/service.js";
+import { conversationDir, WorldChatStore } from "../../src/world-chat/store.js";
 import { closeOnCleanup } from "../tmp.js";
 import { makeTempWorld } from "../world/helpers.js";
 
@@ -17,45 +19,67 @@ const CLIENT = { id: "11111111-1111-4111-8111-111111111111", name: "Claude Code"
  * the decision path and the thread are the real ones. World Chat's own preparation is replaced by
  * the one step it ends in, `createIntent`, since what it checks is tested where it lives.
  */
+/**
+ * The kinds a test card can be. World metadata is the one the first tests were written on, and
+ * Arke's group rule does not take it; a Bible edit and a world rename are two it does, which is
+ * what "Approve all like this" needs two of.
+ */
+const KINDS = {
+  "world-chat-world-metadata": { authority: "world-store", reads: ["world-metadata", "art-direction"],
+    payload: (worldId: string) => ({ kind: "world-chat-world-metadata", worldId, action: { kind: "world-metadata", changes: { name: "New" }, checkReceiptIds: [newId("check")] } }) },
+  "world-chat-bible-edit": { authority: "bible", reads: ["bible"],
+    payload: (worldId: string) => ({ kind: "world-chat-bible-edit", worldId, baseVersion: 1, edits: [{ op: "set-section", heading: "Tone", text: "Dry." }] }) },
+  "rename-world": { authority: "world-store", reads: ["world-metadata"], payload: (worldId: string) => ({ kind: "rename-world", worldId, name: "New" }) },
+} as const;
+type Kind = keyof typeof KINDS;
+interface Prepared { cardId: string; state: string; decidedIn: string; grantable?: boolean; question: { title: string };
+  decision?: { outcome: string; where: string; by: string; grantId?: string; answeredInMs?: number; fast?: boolean } }
+
 async function fixture() {
   const store = await WorldStore.open(await makeTempWorld());
   closeOnCleanup(() => store.close());
-  let executed = 0, preparations = 0, failAt = 0;
+  let executed = 0, preparations = 0, failAt = 0, refusals = 0, refusal = "stale";
   let hold: Promise<void> | null = null;
-  const adapter: ConversationActionAuthorityAdapter = {
-    actionKind: "world-chat-world-metadata",
+  let kind: Kind = "world-chat-world-metadata";
+  const adapters = (Object.keys(KINDS) as Kind[]).map((actionKind): ConversationActionAuthorityAdapter => ({
+    actionKind,
     prepare: async () => { if (++preparations === failAt) throw new Error("quote failed"); return {
-      authority: { kind: "world-store", id: store.worldId }, authorityRevision: 1,
+      authority: { kind: KINDS[actionKind].authority, id: store.worldId }, authorityRevision: 1,
       shown: { title: "Rename", consequence: "Change the name", affectedTargets: [{ kind: "world", id: store.worldId }],
         ripples: [], permissionReason: "authored-change", body: { family: "authored-diff",
           fields: [{ label: "Name", before: "Old", after: "New" }], conflicts: [], openChoices: [] } },
     }; },
     validate: async () => ({ ok: true }),
     execute: async () => { executed++; if (hold) await hold; return { status: "completed", receipt: { kind: "world-version", id: store.worldId, summary: "Renamed" } }; },
-  };
-  const service = new ConversationActionService(store, { gate: null, actions: {}, supplied: [adapter], now: () => AT, isWorldOpen: () => true });
+  }));
+  const service = new ConversationActionService(store, { gate: null, actions: {}, supplied: adapters, now: () => AT, isWorldOpen: () => true });
   const thread = await new WorldChatService(store.dir).create({ title: CLIENT.name, at: AT, agent: { clientId: CLIENT.id, name: CLIENT.name, kind: "claude-code" } });
   const changed: ConversationId[] = [];
   let clock = Date.parse(AT);
   const cards = new AgentCards({
     prepareActions: async (_store, turn) => turn.actions.map(() => {
-      const payload = { kind: "world-chat-world-metadata", worldId: store.worldId, action: { kind: "world-metadata", changes: { name: "New" }, checkReceiptIds: [newId("check")] } };
+      const payload = KINDS[kind].payload(store.worldId);
       return { payload, intent: service.lifecycle.createIntent({ conversationId: turn.conversationId, turnId: turn.turnId as TurnId, worldId: store.worldId,
-        actionKind: adapter.actionKind, targets: [{ kind: "world", id: store.worldId }], payload,
-        baseObservations: [{ requirement: "world-metadata", target: store.worldId, revisionOrDigest: "v1", complete: true },
-          { requirement: "art-direction", target: "art-direction", revisionOrDigest: "v1", complete: true }], createdAt: AT }) } as never;
+        actionKind: kind, targets: [{ kind: "world", id: store.worldId }], payload,
+        baseObservations: KINDS[kind].reads.map(requirement => ({ requirement, target: requirement === "world-metadata" ? store.worldId : requirement, revisionOrDigest: "v1", complete: true })),
+        createdAt: AT }) } as never;
     }),
     lifecycle: () => service.lifecycle,
-    decide: (_store, decision) => service.decide(decision),
+    decide: async (_store, decision) => refusals-- > 0
+      ? { disposition: "refused", reason: refusal, detail: "That card could not be decided.", conversationId: decision.conversationId, actionId: decision.actionId, requestId: decision.requestId, deduplicated: false } as never
+      : service.decide(decision),
     cardChanged: async (_store, id) => { changed.push(id); },
     now: () => clock,
   });
   const ref: AgentThreadRef = { store, conversationId: thread.id, client: CLIENT, receipts: [] };
-  const prepare = async () => {
-    const answer = await cards.prepare(ref, { actions: [{ kind: "world-metadata", changes: { name: "New" }, checkReceiptIds: [newId("check")] }] }) as { cards: Array<{ cardId: string; state: string; decidedIn: string; question: { title: string } }> };
-    return answer.cards[0]!;
-  };
-  return { store, service, thread, cards, ref, prepare, changed, executed: () => executed, tick: (ms: number) => { clock += ms; },
+  const action = { kind: "world-metadata", changes: { name: "New" }, checkReceiptIds: [newId("check")] };
+  const prepare = async (as: AgentThreadRef = ref) => ((await cards.prepare(as, { actions: [action] })) as { cards: Prepared[] }).cards[0]!;
+  const events = async (id: ConversationId = thread.id) => (await new WorldChatStore(conversationDir(store.dir, id)).read()).events;
+  return { store, service, thread, cards, ref, prepare, changed, events, executed: () => executed, tick: (ms: number) => { clock += ms; },
+    /** The kind the next prepared cards are. */
+    use: (next: Kind) => { kind = next; },
+    /** Arke's decide refuses the next decision, after its provenance was written. */
+    refuseNextDecision: (reason: "stale" | "sequence-mismatch" = "stale") => { refusals = 1; refusal = reason; },
     holdExecution: (until: Promise<void>) => { hold = until; }, failPreparation: (nth: number) => { failAt = preparations + nth; } };
 }
 const decide = (h: Awaited<ReturnType<typeof fixture>>, cardId: string, decision: "approve" | "deny", ms = 1_500) =>
@@ -172,7 +196,6 @@ it("says the card was decided in the client while its approved work is still run
 it("an answer whose decision did not stand names nothing", async () => {
   const h = await fixture();
   const card = await h.prepare();
-  const { WorldChatStore, conversationDir } = await import("../../src/world-chat/store.js");
   await new WorldChatStore(conversationDir(h.store.dir, h.thread.id)).append({ type: "agent.decision", client: CLIENT, actionId: card.cardId as never,
     requestId: "01JZZZZZZZZZZZZZZZZZZZZZZX", decision: "approve", surface: "client-form", shownAt: AT, answeredAt: AT, answeredInMs: 0, fast: true });
   const loaded = (await new WorldChatService(h.store.dir).load(h.thread.id))!;
@@ -193,4 +216,196 @@ it("hands back the cards already prepared when a later one fails", async () => {
   assert.deepEqual(h.changed, [h.thread.id], "the thread is refreshed for the card that landed");
   h.failPreparation(1);
   await assert.rejects(h.cards.prepare(h.ref, { actions: [two] }), "nothing prepared is an error, not an empty success");
+});
+
+/**
+ * "Approve all like this" (SPEC-067 R-25). The cards are Bible edits, which Arke's own group rule
+ * takes; the first tests' world-metadata card is one it does not.
+ */
+type H = Awaited<ReturnType<typeof fixture>>;
+interface Granted { state: string; decision: { where: string }; grant?: { grantId: string; actionKind: string; until: string }; grantNotGiven?: string }
+const approveAll = (h: H, cardId: string, as: AgentThreadRef = h.ref) =>
+  h.cards.decide(as, { cardId, decision: "approve", surface: "client-form", shownAt: AT, answeredAt: new Date(Date.parse(AT) + 1_500).toISOString(), grant: true });
+/** A grant given on a fresh Bible edit: the card that carried it, and the grant. */
+async function granted(h: H) {
+  h.use("world-chat-bible-edit");
+  const card = await h.prepare();
+  const answer = await approveAll(h, card.cardId);
+  assert.equal(answer.status, 200);
+  return { card, body: answer.body as Granted, grantId: (answer.body as Granted).grant!.grantId };
+}
+/** Why each grant on the thread ended, as written. The line follows the ending, so this waits for it. */
+async function endings(h: H, count: number): Promise<string[]> {
+  for (let i = 0; ; i++) {
+    const reasons = (await h.events()).flatMap(one => one.event.type === "agent.grant-ended" ? [one.event.reason] : []);
+    if (reasons.length >= count || i === 100) return reasons;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+}
+
+it("Approve all like this approves the card, and later cards of its kind as the grant's (R-25)", async () => {
+  const h = await fixture();
+  h.use("world-chat-bible-edit");
+  const first = await h.prepare();
+  assert.equal(first.grantable, true, "the client is told it may offer the grant");
+  const answer = await approveAll(h, first.cardId);
+  assert.equal(answer.status, 200);
+  const body = answer.body as Granted;
+  assert.equal(body.decision.where, "client-form", "the card that carried the grant was the person's own answer");
+  assert.equal(body.grant?.actionKind, "world-chat-bible-edit");
+  assert.equal(body.grant?.until, new Date(Date.parse(AT) + AGENT_GRANT_MS).toISOString());
+  assert.ok(h.store.schemaVersion >= AGENT_GRANT_SCHEMA_VERSION, "raised before the first grant was written");
+  assert.equal(h.executed(), 1);
+
+  const next = await h.prepare();
+  assert.deepEqual(next.decision, { outcome: "approved", where: "session-grant", by: "Claude Code", grantId: body.grant!.grantId });
+  assert.equal(next.grantable, undefined);
+  assert.equal(h.executed(), 2, "approved at once, through the decision path");
+  const loaded = (await new WorldChatService(h.store.dir).load(h.thread.id))!;
+  const provenance = loaded.agentDecisions!.find(one => one.actionId === next.cardId)!;
+  assert.deepEqual([provenance.surface, provenance.grantId, provenance.answeredInMs, provenance.fast], ["session-grant", body.grant!.grantId, 0, false], "a grant is not a fast answer");
+  assert.deepEqual(loaded.agentGrants!.map(one => [one.grantId, one.fromActionId, one.client.id, one.actionKind]),
+    [[body.grant!.grantId, first.cardId, CLIENT.id, "world-chat-bible-edit"]]);
+  // Provenance first, as for a person's answer: the card is never read as decided in Arke while its work runs.
+  const log = await h.events();
+  const said = log.findIndex(one => one.event.type === "agent.decision" && one.event.actionId === next.cardId);
+  const decided = log.findIndex(one => one.event.type === "action.decision-recorded" && one.event.actionId === next.cardId);
+  assert.ok(said >= 0 && said < decided);
+  assert.equal(((await h.cards.get(h.ref, next.cardId)) as Prepared).decision?.where, "session-grant");
+});
+
+it("a grant covers one kind and one client, and never a card the group rule leaves out", async () => {
+  const h = await fixture();
+  await granted(h);
+  h.use("rename-world");
+  const otherKind = await h.prepare();
+  assert.deepEqual([otherKind.state, otherKind.grantable], ["pending", true], "another kind is asked, and may carry a grant of its own");
+  h.use("world-chat-world-metadata");
+  const leftOut = await h.prepare();
+  assert.deepEqual([leftOut.state, leftOut.grantable], ["pending", undefined]);
+  const codex = { id: "22222222-2222-4222-8222-222222222222", name: "Codex" };
+  const theirs = await new WorldChatService(h.store.dir).create({ title: codex.name, at: AT, agent: { clientId: codex.id, name: codex.name, kind: "codex" } });
+  h.use("world-chat-bible-edit");
+  const another = await h.prepare({ ...h.ref, client: codex, conversationId: theirs.id });
+  assert.equal(another.state, "pending", "one client's grant is not another's");
+  assert.equal(h.executed(), 1, "nothing ran but the card that carried the grant");
+  assert.equal((await h.prepare()).decision?.where, "session-grant", "and the grant still approves its own");
+});
+
+it("takes Arke's group rule and the Arke-only rule together: no spend, deletion, chooser, setting or blocked card", () => {
+  const card = (over: Record<string, unknown> = {}) => ({ actionKind: "world-chat-bible-edit", cardFamily: "authored-diff", authority: { kind: "bible", id: "w" },
+    shown: { permissionReason: "authored-change", body: { family: "authored-diff" } }, ...over }) as unknown as ConversationActionCard;
+  const shown = (permissionReason: string, body: Record<string, unknown>) => ({ shown: { permissionReason, body } });
+  assert.equal(grantEligible(card()), true);
+  assert.equal(grantEligible(card({ actionKind: "world-chat-canon-retire", cardFamily: "destructive", ...shown("destructive-change", { family: "destructive" }) })), false);
+  assert.equal(grantEligible(card({ actionKind: "world-chat-bench-generation", cardFamily: "generation", ...shown("spend-and-compute", { family: "generation", cost: "$0.80", estimatedMicroUsd: 800_000 }) })), false);
+  assert.equal(grantEligible(card({ actionKind: "world-chat-artifact-import" })), false, "a chooser on the PC");
+  assert.equal(grantEligible(card({ actionKind: "set-world-model", cardFamily: "setting", ...shown("authored-change", { family: "setting" }) })), false);
+  assert.equal(grantEligible(card({ approvalBlockedReason: "Audio Studio is not open." })), false);
+  assert.equal(grantEligible(card(shown("authored-change", { family: "authored-diff", estimatedMicroUsd: 5 }))), false, "anything that could cost is Arke's, whatever its kind");
+});
+
+it("refuses a grant by name on a card that cannot carry one, and decides nothing", async () => {
+  const h = await fixture();
+  const card = await h.prepare();
+  const refused = await approveAll(h, card.cardId);
+  assert.deepEqual([refused.status, (refused.body as { refused: string }).refused], [409, "grant-not-eligible"]);
+  const still = await h.cards.get(h.ref, card.cardId) as Prepared;
+  assert.deepEqual([still.state, still.decision], ["pending", undefined], "the Approve was not taken without its grant");
+  assert.equal(h.executed(), 0);
+  assert.equal((await h.events()).some(one => one.event.type === "agent.decision" || one.event.type === "agent.grant"), false);
+
+  h.use("world-chat-bible-edit");
+  const eligible = await h.prepare();
+  const denied = await h.cards.decide(h.ref, { cardId: eligible.cardId, decision: "deny", surface: "client-form", shownAt: AT, answeredAt: AT, grant: true });
+  assert.equal((denied.body as { refused: string }).refused, "grant-not-eligible", "a Deny grants nothing, and is not taken as a Deny either");
+  const gone = await approveAll(h, eligible.cardId, { ...h.ref, connected: () => false });
+  assert.equal((gone.body as { refused: string }).refused, "grant-not-eligible", "a client with no session has nothing for a grant to last as long as");
+  assert.equal(((await h.cards.get(h.ref, eligible.cardId)) as Prepared).state, "pending");
+  // The route takes a grant only with an Approve, and never a client's claim to be one.
+  const body = { cardId: eligible.cardId, decision: "approve", surface: "client-form", shownAt: AT, answeredAt: AT };
+  assert.equal(AgentDecideBodySchema.safeParse({ ...body, grant: true }).success, true);
+  assert.equal(AgentDecideBodySchema.safeParse({ ...body, decision: "deny", grant: true }).success, false);
+  assert.equal(AgentDecideBodySchema.safeParse({ ...body, grant: false }).success, false);
+  assert.equal(AgentDecideBodySchema.safeParse({ ...body, surface: "session-grant" }).success, false);
+  // Answered again without it: approved, and nothing granted.
+  assert.equal((await decide(h, eligible.cardId, "approve")).status, 200);
+  assert.equal((await h.prepare()).state, "pending");
+});
+
+it("a grant lasts eight hours and no longer", async () => {
+  const h = await fixture();
+  await granted(h);
+  h.tick(AGENT_GRANT_MS - 1);
+  assert.equal((await h.prepare()).decision?.where, "session-grant");
+  h.tick(1);
+  const late = await h.prepare();
+  assert.deepEqual([late.state, late.decision], ["pending", undefined]);
+  assert.deepEqual(await endings(h, 1), ["expired"]);
+});
+
+it("a grant ends when the client disconnects, when the owner ends it, and when the world closes", async () => {
+  const h = await fixture();
+  const first = await granted(h);
+  await h.cards.endGrantsFor("22222222-2222-4222-8222-222222222222", "revoked");
+  assert.equal(h.cards.grantLive(first.grantId), true, "another client's revoke is not this one's");
+  await h.cards.endGrantsFor(CLIENT.id, "client-disconnected");
+  assert.equal(h.cards.grantLive(first.grantId), false);
+  const asked = await h.prepare();
+  assert.equal(asked.state, "pending", "asked again once the grant has gone");
+
+  const second = (await approveAll(h, asked.cardId)).body as Granted;
+  assert.notEqual(second.grant!.grantId, first.grantId, "a new answer is a new grant");
+  assert.equal(await h.cards.endGrant(second.grant!.grantId), true);
+  assert.equal(await h.cards.endGrant(second.grant!.grantId), false, "ended once");
+  const again = await h.prepare();
+  assert.equal(again.state, "pending");
+  assert.deepEqual(await endings(h, 2), ["client-disconnected", "ended-in-arke"]);
+  assert.equal((await new WorldChatService(h.store.dir).load(h.thread.id))!.agentGrants, undefined, "none left open in writing");
+
+  const third = (await approveAll(h, again.cardId)).body as Granted;
+  assert.equal(h.cards.grantLive(third.grant!.grantId), true);
+  await h.store.close();
+  assert.equal(h.cards.grantLive(third.grant!.grantId), false, "gone with the world, whether or not the closing store took the line");
+});
+
+it("a grant's approval that did not stand names nothing, and leaves the card pending", async () => {
+  const h = await fixture();
+  await granted(h);
+  h.refuseNextDecision();
+  const card = await h.prepare();
+  assert.deepEqual([card.state, card.decision], ["pending", undefined]);
+  assert.equal((await h.events()).some(one => one.event.type === "agent.decision" && one.event.actionId === card.cardId && one.event.surface === "session-grant"), true,
+    "its provenance was written first, as a person's is");
+  const loaded = (await new WorldChatService(h.store.dir).load(h.thread.id))!;
+  assert.equal(loaded.agentDecisions?.some(one => one.actionId === card.cardId), false, "and the fold counts none of it");
+  await h.service.decide({ kind: "conversation-action-decide", worldId: h.store.worldId, conversationId: h.thread.id, actionId: card.cardId as never,
+    requestId: "01JZZZZZZZZZZZZZZZZZZZZZZV" as never, decision: "approve", expectedConversationSeq: loaded.seq, expectedStatus: "pending" });
+  assert.equal(((await h.cards.get(h.ref, card.cardId)) as Prepared).decision?.where, "arke", "decided in Arke afterwards, it reads as Arke's");
+  assert.equal((await h.prepare()).decision?.where, "session-grant", "the grant itself is unharmed");
+});
+
+// An agent goes on reading while it prepares, and every read moves its thread. A person is told to
+// answer again; a grant has nobody to tell.
+it("reads a thread that moved again, rather than leave a granted card waiting for nobody", async () => {
+  const h = await fixture();
+  await granted(h);
+  h.refuseNextDecision("sequence-mismatch");
+  const card = await h.prepare();
+  assert.equal(card.decision?.where, "session-grant");
+  assert.equal(h.executed(), 2);
+  assert.equal((await h.events()).filter(one => one.event.type === "agent.decision" && one.event.actionId === card.cardId).length, 2, "the first try is on the log");
+  const loaded = (await new WorldChatService(h.store.dir).load(h.thread.id))!;
+  assert.equal(loaded.agentDecisions!.filter(one => one.actionId === card.cardId).length, 1, "and only the one that stood is counted");
+});
+
+it("shows the owner only the grants alive now, whatever the thread still holds open in writing", async () => {
+  const h = await fixture();
+  const { grantId } = await granted(h);
+  const loaded = (await new WorldChatService(h.store.dir).load(h.thread.id))!;
+  assert.equal(loaded.agentGrants?.length, 1);
+  assert.deepEqual(projectWorkspace(loaded, new Map(), { liveGrant: id => h.cards.grantLive(id) }).agentGrants?.map(one => one.grantId), [grantId]);
+  // A Studio that restarted holds no grant, and the log reads exactly as it did.
+  assert.equal(projectWorkspace(loaded, new Map(), { liveGrant: () => false }).agentGrants, undefined);
+  assert.equal(projectWorkspace(loaded, new Map()).agentGrants, undefined, "unasked, none is shown");
 });

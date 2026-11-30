@@ -87,7 +87,11 @@ export const studioRequest: StudioSend = (port, path, { method = "GET", body, pr
   });
 
 export interface RpcBody { result?: unknown; error?: { code: number; message: string } }
-export interface AgentDecideBody { cardId: string; decision: "approve" | "deny"; surface: "client-form" | "client-panel" | "client-page"; shownAt: string; answeredAt: string }
+export interface AgentDecideBody {
+  cardId: string; decision: "approve" | "deny"; surface: "client-form" | "client-panel" | "client-page"; shownAt: string; answeredAt: string;
+  /** The person chose "Approve all like this" (R-25): approve this card, and later ones like it. */
+  grant?: true;
+}
 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 

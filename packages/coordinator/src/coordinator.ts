@@ -21283,6 +21283,7 @@ export class Coordinator {
         // than having been abandoned by a crash. Read through the same accessor that made the
         // runner, so a conversation mid-turn reports running even on the first projection.
         liveRun: this.worldChatRunner(store, loaded.id).isRunning(loaded.id),
+        liveGrant: grantId => this.agentThreadReads?.grantLive(grantId) ?? false,
         // So the rail's count matches what wrap-up will actually carry — see ProjectOptions.
         lookAlreadyProposed: bundle.proposals.some((staged) => staged.proposal.kind === "art-direction"),
         look: { version: bundle.artDirection.version, description: bundle.artDirection.description },

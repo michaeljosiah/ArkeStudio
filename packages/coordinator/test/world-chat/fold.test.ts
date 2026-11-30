@@ -133,6 +133,30 @@ describe("world chat fold", () => {
     assert.equal("agent" in summarise(folded), false);
   });
 
+  // SPEC-067 R-25. The fold cannot say a grant is alive (that is memory's); it says which were
+  // never closed in writing, and a checkpoint of that view reads back whole.
+  it("keeps the grants with no ending on record, one a kind, and drops the ones that ended", async () => {
+    const s = await store();
+    const client = { id: "6f1f7c39-0b7e-4b6a-9a59-6a1c0c7e3a51", name: "Claude Code" };
+    await s.append({ type: "conversation.created", title: client.name, entryContext: { kind: "world" }, agent: { clientId: client.id, name: client.name, kind: "claude-code" } }, { at: AT });
+    const ids = ["01JZZZZZZZZZZZZZZZZZZZZZZA", "01JZZZZZZZZZZZZZZZZZZZZZZB", "01JZZZZZZZZZZZZZZZZZZZZZZC"];
+    const grant = (grantId: string, actionKind: string) => s.append({ type: "agent.grant", client, grantId, actionKind, fromActionId: newId("act"), grantedAt: AT }, { at: AT });
+    await grant(ids[0]!, "world-chat-bible-edit");
+    await grant(ids[1]!, "world-chat-scene-edit");
+    // After a restart the first was never closed in writing; a new one for its kind stands in its place.
+    await grant(ids[2]!, "world-chat-bible-edit");
+    const open = foldConversation(CV, AT, (await s.read()).events);
+    assert.deepEqual(open.problems, []);
+    assert.deepEqual(open.view.agentGrants!.map(one => [one.grantId, one.actionKind]), [[ids[1], "world-chat-scene-edit"], [ids[2], "world-chat-bible-edit"]]);
+    await writeCheckpoint(s.dir, open.view);
+    assert.deepEqual((await readCheckpoint(s.dir, open.view.seq)).checkpoint?.view.agentGrants, open.view.agentGrants);
+    await s.append({ type: "agent.grant-ended", grantId: ids[1]!, endedAt: AT, reason: "ended-in-arke" }, { at: AT });
+    await s.append({ type: "agent.grant-ended", grantId: ids[0]!, endedAt: AT, reason: "expired" }, { at: AT });
+    assert.deepEqual(foldConversation(CV, AT, (await s.read()).events).view.agentGrants!.map(one => one.grantId), [ids[2]]);
+    await s.append({ type: "agent.grant-ended", grantId: ids[2]!, endedAt: AT, reason: "client-disconnected" }, { at: AT });
+    assert.equal(foldConversation(CV, AT, (await s.read()).events).view.agentGrants, undefined);
+  });
+
   it("keeps a durable media handoff without removing the candidate", async () => {
     const s = await store();
     const candidateId = newId("cand");

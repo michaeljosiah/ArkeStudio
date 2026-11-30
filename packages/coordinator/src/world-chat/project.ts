@@ -252,6 +252,14 @@ export interface ProjectOptions {
    */
   liveRun?: boolean;
   /**
+   * Whether a grant on an agent thread is alive now (SPEC-067 R-25).
+   *
+   * Supplied for the same reason as `liveRun`: a grant lives in the card owner's memory, and on
+   * disk one that ended with a restart looks the same as one still approving. Unasked, none is
+   * shown: the owner's line says "Approving", and over a grant nobody holds that would be untrue.
+   */
+  liveGrant?: (grantId: string) => boolean;
+  /**
    * A change to the world look is already waiting to be decided.
    *
    * Supplied for the same reason as `liveRun`: the fold cannot see the world's staged proposals,
@@ -511,6 +519,10 @@ export function projectWorkspace(
     ...(loaded.imageReceipts ? { imageReceipts: loaded.imageReceipts } : {}),
     ...(loaded.mediaReceipts ? { mediaReceipts: loaded.mediaReceipts } : {}),
     ...(loaded.agentDecisions ? { agentDecisions: loaded.agentDecisions } : {}),
+    ...(() => {
+      const live = (loaded.agentGrants ?? []).filter(grant => options.liveGrant?.(grant.grantId) === true);
+      return live.length ? { agentGrants: live } : {};
+    })(),
     attachments: loaded.attachments.map((a) => ({
       ...(loaded.imageReceipts?.some(receipt => receipt.image?.id === a.id && receipt.image.sourceHash.startsWith(a.contentHash))
         ? { imageInspection: "prepared" as const } : {}),
