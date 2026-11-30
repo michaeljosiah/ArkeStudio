@@ -21034,6 +21034,7 @@ export class Coordinator {
       receiptRecorded: async (store, id) => {
         if (!this.stopping && this.stillOpen(store) && this.getState().worldChat?.conversationId === id) await this.openWorldChat(store, id, id);
       },
+      summaryStale: async store => { if (this.stopping || !this.stillOpen(store)) return; await this.refreshConversations(store); this.transport.broadcastSnapshot(); },
     });
   }
 

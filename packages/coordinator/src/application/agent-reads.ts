@@ -74,6 +74,8 @@ export interface AgentThreadReadsDeps {
   threadCreated?(store: WorldStore): Promise<void>;
   /** A read was recorded on a thread, which matters only if that thread is the one open. */
   receiptRecorded?(store: WorldStore, conversationId: ConversationId): Promise<void>;
+  /** A thread's row is stale: its updatedAt moved. Called at most every SUMMARY_EVERY_MS a thread. */
+  summaryStale?(store: WorldStore): Promise<void>;
   now?: () => number;
 }
 
@@ -107,6 +109,15 @@ export class AgentThreadReads {
   private readonly receipts = new Map<string, WorldChatCheckReceipt[]>();
   private sweeper: NodeJS.Timeout | null = null;
   private readonly now: () => number;
+  /**
+   * When each thread's row was last refreshed, and a trailing refresh still to come (Codex on PR
+   * 3379). A busy agent's thread kept its old age, and sorted under idle ones, until something else
+   * refreshed the list; refreshing on every read would rebuild every summary and broadcast the
+   * snapshot as often as an agent can call. So: the first read refreshes, later ones at most every
+   * SUMMARY_EVERY_MS, and the last of a burst is never dropped.
+   */
+  private readonly summaryAt = new Map<string, number>();
+  private readonly summaryTimers = new Map<string, NodeJS.Timeout>();
 
   constructor(private readonly deps: AgentThreadReadsDeps) {
     this.now = deps.now ?? Date.now;
@@ -154,6 +165,8 @@ export class AgentThreadReads {
 
   releaseAll(): void {
     for (const session of this.sessions.values()) this.end(session);
+    for (const timer of this.summaryTimers.values()) clearTimeout(timer);
+    this.summaryTimers.clear();
   }
 
   /** For tests and diagnostics: this owner's receipts for a session's run. */
@@ -289,5 +302,26 @@ export class AgentThreadReads {
       for (const receipt of receipts) await chat.append({ type: "agent.receipt", client, runId: bound.runId, receipt });
     }, () => bound.store.getBundle().conversations);
     try { await this.deps.receiptRecorded?.(bound.store, bound.conversationId); } catch { /* The record is written. */ }
+    this.summaryMoved(bound.store, bound.conversationId);
+  }
+
+  private summaryMoved(store: WorldStore, conversationId: ConversationId): void {
+    const refresh = this.deps.summaryStale;
+    if (!refresh) return;
+    const key = `${store.worldId}\0${conversationId}`;
+    const fire = () => {
+      clearTimeout(this.summaryTimers.get(key)); this.summaryTimers.delete(key);
+      this.summaryAt.set(key, this.now());
+      void refresh(store).catch(() => { /* The next read refreshes. */ });
+    };
+    const since = this.now() - (this.summaryAt.get(key) ?? -Infinity);
+    if (since >= SUMMARY_EVERY_MS) { fire(); return; }
+    if (this.summaryTimers.has(key)) return;
+    const timer = setTimeout(() => { if (!store.closingSignal.aborted) fire(); else this.summaryTimers.delete(key); }, SUMMARY_EVERY_MS - since);
+    timer.unref?.();
+    this.summaryTimers.set(key, timer);
   }
 }
+
+/** How often a busy agent thread's row is refreshed in the list. */
+export const SUMMARY_EVERY_MS = 5_000;

@@ -4,7 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "node:test";
 import { newId, AGENT_THREAD_SCHEMA_VERSION, type AgentClientInfo, type ConversationId, type RunId } from "@arke-studio/contracts";
-import { AgentThreadReads, AGENT_READ_TOOLS, type AgentRpcAnswer } from "../../src/application/agent-reads.js";
+import { AgentThreadReads, AGENT_READ_TOOLS, SUMMARY_EVERY_MS, type AgentRpcAnswer } from "../../src/application/agent-reads.js";
 import { conversationReads, conversationRunDependencies, type ConversationRunDependencies } from "../../src/application/conversation-runs.js";
 import { ConversationActionLifecycle } from "../../src/arke-actions/lifecycle.js";
 import { discoverConversations } from "../../src/world-chat/discover.js";
@@ -42,14 +42,18 @@ async function fixture() {
     researchAllowed: () => false, resolveLanguageModel: async () => ({}),
     onTurnFailed: () => {}, onProgress: () => {},
   });
+  const clock = { at: Date.now() };
+  const stale: WorldStore[] = [];
   const reads = new AgentThreadReads({
     activeStore: () => active,
     reads: (world, isRunActive) => conversationReads(world, runDeps(world), { isRunActive }),
     worlds: () => [],
     threadCreated: async world => { created.push(world); },
     receiptRecorded: async (_world, id) => { recorded.push(id); },
+    summaryStale: async world => { stale.push(world); },
+    now: () => clock.at,
   });
-  return { store, reads, runDeps, created, recorded, select: (world: WorldStore | null) => { active = world; } };
+  return { store, reads, runDeps, created, recorded, stale, clock, select: (world: WorldStore | null) => { active = world; } };
 }
 
 type Reads = AgentThreadReads;
@@ -120,6 +124,29 @@ it("records every read with the client's pairing id and name, and the citation t
   assert.equal(kept.receipt.runId, kept.runId);
   assert.deepEqual(h.reads.receiptsFor(kept.runId).map(receipt => receipt.id), [cited.checkReceiptId]);
   assert.deepEqual(h.recorded, [thread!.id]);
+});
+
+/**
+ * Codex on PR 3379: a busy agent's thread kept its old age in the list, and sorted under idle ones,
+ * until something else refreshed it. Every read refreshing would rebuild every summary and
+ * broadcast as often as an agent calls, so the row is refreshed at most every SUMMARY_EVERY_MS.
+ */
+it("moves a busy thread's row up the list without refreshing on every read", async () => {
+  const h = await fixture();
+  const who = client("Codex");
+  const session = await initialize(h.reads, who);
+  try {
+    await call(h.reads, who, session, "list_entities", { kind: "character" });
+    assert.equal(h.stale.length, 1, "the first read refreshes the row at once");
+    h.clock.at += 1_000;
+    await call(h.reads, who, session, "list_entities", { kind: "canon" });
+    assert.equal(h.stale.length, 1, "a read inside the window waits for the trailing refresh");
+    h.clock.at += SUMMARY_EVERY_MS;
+    await call(h.reads, who, session, "get_entry", { id: "CANON-001" });
+    assert.equal(h.stale.length, 2, "past the window it refreshes again, and takes the pending one with it");
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(h.stale.length, 2);
+  } finally { h.reads.releaseAll(); }
 });
 
 it("never puts an agent's receipts where a World Chat run can cite them", async () => {
