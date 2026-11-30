@@ -692,10 +692,21 @@ function referenceKitOf(store: WorldStore, action: ModelWorldChatAction): string
  * or a clip of one shot (its choice, the takes made for it, its line's recording), an import, a
  * cleared frame. A board packs the whole scene and an accept seeds the next shot, so those need
  * the scene's. The owner's film had 805 rows of takes, more than a turn could read, and no video
- * card could be put up at all. Every other card that reads takes keeps the production's read, as
- * it did.
+ * card could be put up at all.
+ *
+ * A review and a trim name a take and a shot but no scene, so theirs is the scene that holds the
+ * shot. An accepted clip reads what a filed one does (`applyTakeAcceptance`): the shot's choice,
+ * the one before it that a continuation must still follow, every choice that continued the take
+ * it replaces, and the next shot it seeds, so it needs the scene's. A still's acceptance files the
+ * shot's own frame and nothing else (`acceptStill`: no seed, no sweep), and a rejection appends a
+ * review: with the take and its pass, the shot's choice and the take's review history the card
+ * shows, those read only the shot's share. A trim reads the shot's choice, the take it names and
+ * that take's pass and measured length (`trimCeilingSec`). A review of a take for a shot it was
+ * not made for reads a take outside that shot's share, so it keeps the production's read, as does
+ * every other card that reads takes. A shot whose id two scenes share has no one scene: there only
+ * its own read stands, and only for what reads that shot alone.
  */
-function takesScopeOf(action: ModelWorldChatAction): { productionId: string; sceneId: string; shotId?: string } | null {
+function takesScopeOf(store: WorldStore, action: ModelWorldChatAction): { productionId: string; sceneId?: string; shotId?: string } | null {
   switch (action.kind) {
     case "production-take-generation": return { productionId: action.productionId, sceneId: action.sceneId,
       ...(action.target.kind === "shot" ? { shotId: action.target.shotId } : {}) };
@@ -704,8 +715,30 @@ function takesScopeOf(action: ModelWorldChatAction): { productionId: string; sce
     case "production-take-file":
     case "production-frame-run-start":
     case "production-scene-dispatch": return { productionId: action.productionId, sceneId: action.sceneId };
+    case "production-take-review": {
+      const production = store.getBundle().productions.find((candidate) => candidate.meta.id === action.productionId);
+      const take = production?.takes.find((candidate) => candidate.id === action.takeId);
+      const shotId = action.review.shotId ?? take?.coversShots[0];
+      if (!production || !take || shotId === undefined || !take.coversShots.includes(shotId)) return null;
+      const shotOnly = action.review.decision === "reject" || take.kind === "frame" || take.kind === "still";
+      const sceneId = sceneHolding(production, shotId);
+      return sceneId === undefined ? shotOnly ? { productionId: action.productionId, shotId } : null
+        : { productionId: action.productionId, sceneId, ...(shotOnly ? { shotId } : {}) };
+    }
+    case "production-take-trim": {
+      const production = store.getBundle().productions.find((candidate) => candidate.meta.id === action.productionId);
+      if (!production) return null;
+      const sceneId = sceneHolding(production, action.shotId);
+      return { productionId: action.productionId, shotId: action.shotId, ...(sceneId !== undefined ? { sceneId } : {}) };
+    }
     default: return null;
   }
+}
+
+/** The one scene that holds a shot, or none where no scene does or two scenes share its id. */
+function sceneHolding(production: WorldBundle["productions"][number], shotId: string): string | undefined {
+  const holding = production.scenes.filter((scene) => orderedShots(scene).some((shot) => shot.id === shotId));
+  return holding.length === 1 ? holding[0]!.id : undefined;
 }
 
 export function currentWorldObservation(
@@ -1096,9 +1129,9 @@ function worldActionObservations(
   // One scene's or one shot's takes is the takes read only on a card whose reads of them it covers
   // (issue 3380, SPEC-041 R-130). Cited elsewhere it is context, fenced on what it showed, and
   // never stands for the production's read a card needs.
-  const takesScope = takesScopeOf(action);
-  const takesReads = takesScope === null ? [] : [takesTargetId(takesScope.productionId, takesScope.sceneId),
-    ...(takesScope.shotId !== undefined ? [takesTargetId(takesScope.productionId, takesScope.shotId)] : [])];
+  const takesScope = takesScopeOf(store, action);
+  const takesReads = takesScope === null ? [] : [takesScope.sceneId, takesScope.shotId]
+    .flatMap((scope) => scope === undefined ? [] : [takesTargetId(takesScope.productionId, scope)]);
   const stands = (observation: ArkeReadObservation) =>
     observation.requirement !== "takes" || !observation.target.includes(":") || takesReads.includes(observation.target);
   const observed = new Set(observations.filter(stands).map((observation) => observation.requirement));
@@ -1141,8 +1174,9 @@ function worldActionObservations(
         (required.requirement === "takes" && takesReads.includes(observation.target)))));
   // Which takes read would do, by name: told only that it needed the production's, Arke began 805
   // rows it could not finish (issue 3380).
-  const takesWanted = takesScope === null ? null : `A ${action.kind} action requires a complete current takes read: list_takes for ${takesScope.productionId} with sceneId ${
-    takesScope.sceneId}${takesScope.shotId !== undefined ? ` or with shotId ${takesScope.shotId}` : ""}, or for the whole production.`;
+  const takesWanted = takesScope === null ? null : `A ${action.kind} action requires a complete current takes read: list_takes for ${takesScope.productionId} with ${
+    [takesScope.sceneId === undefined ? null : `sceneId ${takesScope.sceneId}`, takesScope.shotId === undefined ? null : `shotId ${takesScope.shotId}`]
+      .filter((scope) => scope !== null).join(" or with ")}, or for the whole production.`;
   // One corrective turn should discover every prerequisite, not spend a full draft learning
   // about sheets and then another learning about canon. Invalid receipts never count as reads.
   const problems = [

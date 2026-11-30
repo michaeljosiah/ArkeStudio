@@ -31,6 +31,7 @@ import {
   ConversationActionBindingSchema,
   ModelWorldChatActionSchema,
   WorldChatProductionSceneCommandActionSchema,
+  isGraphScene,
   orderedShots,
   sceneCommandCandidate,
   orderedTrackClips,
@@ -65,6 +66,7 @@ import { SHOT_VIEW_SCHEMA_VERSION } from "../../src/productions/scene-record.js"
 import { productionRecord } from "../../src/world-chat/production-record.js";
 import { applyProductionSpineCommand } from "../../src/productions/spine.js";
 import { recordTakesFromJob } from "../../src/takes/arrival.js";
+import { rejectTake } from "../../src/takes/review.js";
 import { recordUploadedShotFrameTake } from "../../src/takes/drawn-frame.js";
 import { applySceneEdits, sceneVersionFor } from "../../src/productions/scene-edits.js";
 import { encodePng, solidImage } from "../../src/references/png.js";
@@ -474,12 +476,82 @@ describe("a video card from one scene's takes (issue 3380)", () => {
     }
     // A card outside the group keeps the production's read, and a narrower one is only context there.
     const chosen = w.store.getBundle().productions.find(production => production.meta.id === PRODUCTION)!.selections["sh_12"]!.acceptedTakeId!;
-    const review = { kind: "production-take-review", productionId: PRODUCTION, takeId: chosen, review: { decision: "reject", shotId: "sh_12", citation: { sheet: "maren-kest", field: "Look" } } };
-    assert.throws(() => w.intents(review, [scene]), /A production-take-review action requires a complete current takes read\./);
-    assert.throws(() => w.intents(review, [shot]), /A production-take-review action requires a complete current takes read\./);
-    assert.equal(w.intents(review, [await w.takes(), shot]).length, 1);
+    const compile = { kind: "production-board-compile", productionId: PRODUCTION, sceneId: "sc_04" };
+    const artifacts = currentReceipt(w.store, "artifacts");
+    assert.throws(() => w.intents(compile, [w.scene(), scene, artifacts]), /A production-board-compile action requires a complete current takes read\./);
+    assert.throws(() => w.intents(compile, [w.scene(), shot, artifacts]), /A production-board-compile action requires a complete current takes read\./);
+    assert.equal(w.intents(compile, [w.scene(), await w.takes(), shot, artifacts]).length, 1);
     assert.throws(() => w.intents({ kind: "voice-clip-review", productionId: PRODUCTION, takeId: chosen, review: { decision: "reject", citation: { sheet: "maren-kest", field: "Voice" } } },
       [shot, currentReceipt(w.store, "sheets")]), /A voice-clip-review action requires a complete current takes read\./);
+  });
+
+  // A review and a trim are the first cards a film needs once its clips exist. They name a take and
+  // a shot, and stand on the scene that holds the shot, or on the shot alone where nothing beside it
+  // is read: a trim, a rejection, a still's acceptance. Accepting a clip seeds the next shot.
+  it("reviews and trims a take from the scene's read, and from the shot's where nothing beside the shot is read", async () => {
+    const w = await film();
+    const production = () => w.store.getBundle().productions.find(candidate => candidate.meta.id === PRODUCTION)!;
+    const shot = (shotId: string) => w.takes({ shotId }), scene = (sceneId: string) => w.takes({ sceneId });
+    const wanted = (shotId?: string) => new RegExp(`requires a complete current takes read: list_takes for ${PRODUCTION} with sceneId sc_04${shotId ? ` or with shotId ${shotId}` : ""}, or for the whole production`);
+    /** A card refused on one read, which is taken before the refusal is asked for. */
+    const refused = async (action: Record<string, unknown>, read: Promise<WorldChatCheckReceipt>, says: RegExp) => {
+      const receipt = await read;
+      assert.throws(() => w.intents(action, [receipt]), says);
+    };
+    const [still, rejected, chosen, neighbours] = ["tk_01J8A0000000000000000000A1", "tk_01J8C0000000000000000000C3", "tk_01J8F0000000000000000000B2", "tk_01J8D0000000000000000000D4"];
+    const citation = { sheet: "maren-kest", field: "Look" };
+
+    // A trim reads the shot's choice, the take it names and that take's length.
+    const trim = { kind: "production-take-trim", productionId: PRODUCTION, shotId: "sh_12", takeId: chosen, trimInSec: 0.5 };
+    await refused(trim, shot("sh_13"), wanted("sh_12"));
+    await refused(trim, scene("sc_06"), wanted("sh_12"));
+    assert.equal(w.intents(trim, [await scene("sc_04")]).length, 1);
+    assert.equal((await decide(w.lifecycle, w.log, await w.prepare(trim, [await shot("sh_12")]))).status, "completed");
+    assert.equal(production().selections["sh_12"]!.trimInSec, 0.5);
+
+    // A rejection appends a review, and its card shows the take's whole history: a review of that
+    // take naming no shot stales the shot's read too.
+    const reject = { kind: "production-take-review", productionId: PRODUCTION, takeId: neighbours, review: { decision: "reject", shotId: "sh_13", citation } };
+    await refused(reject, shot("sh_12"), wanted("sh_13"));
+    const stale = await w.prepare(reject, [await shot("sh_13")]);
+    await rejectTake(w.store, production(), { takeId: neighbours, by: "author", citation: { sheet: "maren-kest", field: "Light" } });
+    assert.equal((await decide(w.lifecycle, w.log, stale)).status, "stale");
+    assert.equal((await decide(w.lifecycle, w.log, await w.prepare(reject, [await shot("sh_13")]))).status, "completed");
+
+    // A still's acceptance files that shot's own frame and nothing else.
+    const frame = { kind: "production-take-review", productionId: PRODUCTION, takeId: still, review: { decision: "accept", shotId: "sh_12" } };
+    assert.equal((await decide(w.lifecycle, w.log, await w.prepare(frame, [await shot("sh_12")]))).status, "completed");
+    assert.ok(production().selections["sh_12"]!.startFrameArtifactId, "the still is the shot's frame");
+
+    // Accepting a clip seeds the scene's next shot and clears what continued the take it replaces.
+    const clipAccept = { kind: "production-take-review", productionId: PRODUCTION, takeId: rejected, review: { decision: "accept", shotId: "sh_12" } };
+    await refused(clipAccept, shot("sh_12"), wanted());
+    assert.equal((await decide(w.lifecycle, w.log, await w.prepare(clipAccept, [await scene("sc_04")]))).status, "completed");
+    assert.equal(production().selections["sh_12"]!.acceptedTakeId, rejected);
+    assert.equal(production().selections["sh_13"]?.startFrameTakeId, rejected, "the scene's next shot is seeded");
+
+    // A review for a shot the take was not made for reads a take outside that shot's share.
+    const elsewhere = { kind: "production-take-review", productionId: PRODUCTION, takeId: neighbours, review: { decision: "reject", shotId: "sh_12", citation } };
+    await refused(elsewhere, scene("sc_04"), /A production-take-review action requires a complete current takes read\./);
+    assert.equal(w.intents(elsewhere, [await w.takes()]).length, 1);
+  });
+
+  // Scenes drafted before shot ids were minted production-wide can share one, and with it that
+  // shot's takes and choice: such a shot is held by no one scene, so only its own read will do.
+  it("keeps a shot two scenes share off any one scene's read", async () => {
+    const w = await film();
+    const bundle = w.store.getBundle(), production = bundle.productions.find(candidate => candidate.meta.id === PRODUCTION)!;
+    const twin = production.scenes.find(candidate => candidate.id === "sc_06")!;
+    if (isGraphScene(twin)) throw new Error("the fixture's scenes keep their shots in order");
+    twin.shots = [...twin.shots, structuredClone(orderedShots(production.scenes.find(candidate => candidate.id === "sc_04")!)[0]!)];
+    const chosen = production.selections["sh_12"]!.acceptedTakeId!;
+    const [scene, shot, whole] = [await w.takes({ sceneId: "sc_04" }), await w.takes({ shotId: "sh_12" }), await w.takes()];
+    const trim = { kind: "production-take-trim", productionId: PRODUCTION, shotId: "sh_12", takeId: chosen, trimInSec: 0.5 };
+    assert.throws(() => w.intents(trim, [scene]), new RegExp(`list_takes for ${PRODUCTION} with shotId sh_12, or for the whole production`));
+    assert.equal(w.intents(trim, [shot]).length, 1);
+    const accept = { kind: "production-take-review", productionId: PRODUCTION, takeId: "tk_01J8C0000000000000000000C3", review: { decision: "accept", shotId: "sh_12" } };
+    assert.throws(() => w.intents(accept, [scene]), /A production-take-review action requires a complete current takes read\./);
+    assert.equal(w.intents(accept, [whole]).length, 1);
   });
 
   it("goes stale when its own scene's takes change, never when another scene's do, and still takes the production's read", async () => {

@@ -217,11 +217,19 @@ describe("the action guide", () => {
     for (const kind of ["production-take-file", "production-frame-run-start", "production-scene-dispatch"]) {
       assert.doesNotMatch(describeAction(kind)!.readInstructions!, /shotId/, kind);
     }
-    for (const kind of ["production-take-review", "production-take-trim", "production-board-compile", "production-timeline-operation", "production-interactive-export"]) {
+    // A review and a trim name no scene: they are told the scene that holds the shot.
+    const review = describeAction("production-take-review")!.readInstructions!;
+    assert.match(review, /Read list_takes with sceneId set to the scene that holds the review's shot/);
+    assert.match(review, /A rejection, or a still's acceptance, may read list_takes with that shotId instead; accepting a clip needs the scene's/);
+    assert.match(review, /A review for a shot the take was not made for needs the whole list_takes, as does accepting a clip for a shot whose id two scenes share/);
+    assert.match(describeAction("production-take-trim")!.readInstructions!, /Read list_takes with this action's shotId, or with sceneId set to the scene that holds the shot/);
+    for (const kind of ["production-board-compile", "production-board-export", "production-timeline-operation", "production-interactive-export", "production-audio-cue"]) {
       assert.doesNotMatch(describeAction(kind)?.readInstructions ?? "", /list_takes/, kind);
     }
     for (const budget of [HUGE, 1_000]) {
-      assert.match(renderActionGuide(["world", "production"], budget).text, /A card on one scene's shots \(.+\) reads list_takes with that sceneId, not the whole production/);
+      const text = renderActionGuide(["world", "production"], budget).text;
+      assert.match(text, /A card on one scene's shots \(.+\) reads list_takes with that sceneId, not the whole production/);
+      assert.match(text, /A take review reads list_takes with the sceneId of the scene that holds its shot, or with the shotId for a rejection or a still's acceptance; a trim reads it with its shotId/);
     }
     const tool = TARGET_READ_TOOLS.find(one => one.name === "list_takes")!;
     assert.ok("sceneId" in tool.inputSchema.properties && "shotId" in tool.inputSchema.properties);

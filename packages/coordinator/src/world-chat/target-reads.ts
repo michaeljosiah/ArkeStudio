@@ -518,12 +518,19 @@ export function takesFence(production: ProductionBundle | undefined): string {
   return fence(takeRows(production).map((row) => row.value));
 }
 
-/** One shot's takes, the reviews that name it and its choice: the read Arke was given for one shot on 0.5.137. */
-const shotTakeShare = (shotId: string): TakeShare => ({
-  take: (take) => take.coversShots.includes(shotId),
-  review: (review) => review.shotId === shotId,
-  selection: (id) => id === shotId,
-});
+/**
+ * One shot's takes, its choice, and the reviews that name it or any of its takes: the read Arke
+ * was given for one shot on 0.5.137, with the reviews of its takes that name no shot added (issue
+ * 3380), since a review card shows its take's whole history.
+ */
+function shotTakeShare(production: ProductionBundle | undefined, shotId: string): TakeShare {
+  const made = new Set((production?.takes ?? []).filter((take) => take.coversShots.includes(shotId)).map((take) => take.id));
+  return {
+    take: (take) => made.has(take.id),
+    review: (review) => review.shotId === shotId || made.has(review.takeId),
+    selection: (id) => id === shotId,
+  };
+}
 
 /**
  * One scene's share of the production's takes (issue 3380, SPEC-041 R-129): every take made for
@@ -608,7 +615,7 @@ export function takesReadFence(bundle: WorldBundle, targetId: string): string | 
   if (scope === undefined) return takesFence(production);
   if (rest.length > 0) return null;
   if (SceneIdSchema.safeParse(scope).success) return shareFence("scene", sceneTakeRows(production, scope));
-  if (ShotIdSchema.safeParse(scope).success) return shareFence("shot", takeRows(production, shotTakeShare(scope)));
+  if (ShotIdSchema.safeParse(scope).success) return shareFence("shot", takeRows(production, shotTakeShare(production, scope)));
   return null;
 }
 
@@ -1508,7 +1515,7 @@ export class WorldChatTargetReads {
         if (shotId !== undefined) {
           // A scene's read and a shot's are told apart by their ids, so neither may pass for the other.
           if (!ShotIdSchema.safeParse(shotId).success) throw new TargetReadError("shotId must be a shot id, such as sh_12");
-          rows = takeRows(production, shotTakeShare(shotId));
+          rows = takeRows(production, shotTakeShare(production, shotId));
           readTarget = target("takes", takesTargetId(productionId, shotId));
           revisionOrDigest = shareFence("shot", rows);
           break;
