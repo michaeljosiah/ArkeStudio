@@ -5,7 +5,7 @@ import { cutLookProblem } from "../world-chat/cut-look.js";
 import { createPreparedSession } from "../harness/session-files.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type WorldChatCheckReceipt, applyBibleEdits, BENCH_CHAT_SCHEMA_VERSION, CONVERSATIONAL_PROPS_SCHEMA_VERSION, CHAT_SEQUENCING_SCHEMA_VERSION, PRODUCTION_AUDIO_CHAT_SCHEMA_VERSION, PRODUCTION_TIMELINE_CHAT_SCHEMA_VERSION } from "@arke-studio/contracts";
+import { type RunId, type WorldChatCheckReceipt, applyBibleEdits, BENCH_CHAT_SCHEMA_VERSION, CONVERSATIONAL_PROPS_SCHEMA_VERSION, CHAT_SEQUENCING_SCHEMA_VERSION, PRODUCTION_AUDIO_CHAT_SCHEMA_VERSION, PRODUCTION_TIMELINE_CHAT_SCHEMA_VERSION } from "@arke-studio/contracts";
 import { benchReadRows } from "../bench/chat-reads.js";
 import { readVersionHistory } from "../world-chat/version-history.js";
 import { WORLD_RESULT_USE_SCHEMA_VERSION } from "@arke-studio/contracts";
@@ -94,20 +94,24 @@ export interface ConversationRunDependencies {
   onToolDiagnostic?: (detail: { runId: string; phase: "session" | "catalog"; sessionId?: string; configured?: boolean; tools?: readonly string[] }) => void;
 }
 
+/** One world's leased reads: the registry that mints its leases and the surface they reach. */
+export interface ConversationReads {
+  leases: QueryLeaseRegistry;
+  retrieval: WorldChatRetrieval;
+  images: ConversationImages;
+  media: ConversationMediaInspection;
+  attachments: WorldChatAttachmentStore;
+}
+
 /**
- * Assemble the existing writing state machine without Coordinator or UI events.
- * This first extraction still uses a local WorldStore; it is not a cloud authoring API.
- * The caller owns runner caching and shutdown, and supplies host policy and tool delivery.
+ * The read half of a runner, on its own, so a paired agent's thread reads through exactly the
+ * retrieval an Arke turn does (SPEC-067). Each caller gets its own registry: a lease belongs to the
+ * set that minted it, and one set shared between two owners would let either verify the other's.
  */
-export function conversationRunDependencies(store: WorldStore, deps: ConversationRunDependencies): RunDeps {
-  const toolDiagnostic: NonNullable<ConversationRunDependencies["onToolDiagnostic"]> = detail => {
-    try { deps.onToolDiagnostic?.(detail); } catch { /* A diagnostic sink cannot change a writing turn. */ }
-  };
-  const leases = new QueryLeaseRegistry(() => deps.activeStore()?.worldId ?? null);
+export function conversationReads(store: WorldStore, deps: ConversationRunDependencies,
+  options: { isRunActive?: (runId: RunId) => boolean } = {}): ConversationReads {
+  const leases = new QueryLeaseRegistry(() => deps.activeStore()?.worldId ?? null, undefined, options.isRunActive);
   const attachments = new WorldChatAttachmentStore(store.dir);
-  const receipts = new Map<string, WorldChatCheckReceipt[]>();
-  /** Which token each run is reading under, so releasing it stops resolving at the server too. */
-  const tokenByRun = new Map<string, string>();
   const images = new ConversationImages(store, leases, { adapter: deps.adapter,
     ...(deps.imageRenditionMaker ? { maker: deps.imageRenditionMaker } : {}),
     allowed: provider => deps.imageInspectionAllowed?.(provider) ?? Promise.resolve(false),
@@ -181,6 +185,22 @@ export function conversationRunDependencies(store: WorldStore, deps: Conversatio
     },
     researchAllowed: deps.researchAllowed,
   });
+  return { leases, retrieval, images, media, attachments };
+}
+
+/**
+ * Assemble the existing writing state machine without Coordinator or UI events.
+ * This first extraction still uses a local WorldStore; it is not a cloud authoring API.
+ * The caller owns runner caching and shutdown, and supplies host policy and tool delivery.
+ */
+export function conversationRunDependencies(store: WorldStore, deps: ConversationRunDependencies): RunDeps {
+  const toolDiagnostic: NonNullable<ConversationRunDependencies["onToolDiagnostic"]> = detail => {
+    try { deps.onToolDiagnostic?.(detail); } catch { /* A diagnostic sink cannot change a writing turn. */ }
+  };
+  const { leases, retrieval, images, media, attachments } = conversationReads(store, deps);
+  const receipts = new Map<string, WorldChatCheckReceipt[]>();
+  /** Which token each run is reading under, so releasing it stops resolving at the server too. */
+  const tokenByRun = new Map<string, string>();
 
   const actionLifecycle = deps.actions;
   const summarise = deps.adapter?.readiness().ready

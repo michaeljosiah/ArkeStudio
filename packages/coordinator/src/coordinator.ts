@@ -67,7 +67,8 @@ import { ConversationAuthoringService } from "./application/conversation-authori
 import { ConversationInputs } from "./application/conversation-inputs.js";
 import { inputCommandDigest } from "./world-chat/input-journal.js";
 import { type WorldChatInputRequest, type WorldChatInputRouting, type WorldChatLoaded } from "@arke-studio/contracts";
-import { conversationRunDependencies } from "./application/conversation-runs.js";
+import { conversationReads, conversationRunDependencies, type ConversationRunDependencies } from "./application/conversation-runs.js";
+import { AgentThreadReads } from "./application/agent-reads.js";
 import { createEngine } from "./application/engine.js";
 import { createLocalWorldRepository } from "./application/local-worlds.js";
 import { createLocalEnginePolicy, LOCAL_ENGINE_CONTEXT } from "./application/local-policy.js";
@@ -1277,6 +1278,7 @@ export class Coordinator {
   private readonly supervisors = new Map<HealthComponent, ChildSupervisor>();
   private readonly worldQuery: WorldQueryServer;
   private readonly worldChatRunners = new WorldChatRunnerCache<WorldChatRunner>();
+  private agentThreadReads: AgentThreadReads | null = null;
   private readonly conversationInputOwners = new WeakMap<WorldStore, ConversationInputs>();
   private readonly grants: GrantStore | null;
   private readonly authoring: AuthoringService | null;
@@ -21017,7 +21019,28 @@ export class Coordinator {
     const existing = this.worldChatRunners.runnerFor(store.worldId, store, conversationId);
     if (existing) return existing;
 
-    const runner = new WorldChatRunner(conversationRunDependencies(store, {
+    const runner = new WorldChatRunner(conversationRunDependencies(store, this.conversationRunDeps(store)));
+    this.worldChatRunners.remember(store.worldId, store, runner);
+    return runner;
+  }
+
+  /** A paired agent's reads, through the same retrieval a runner has (SPEC-067); made once. */
+  agentReads(): AgentThreadReads {
+    return this.agentThreadReads ??= new AgentThreadReads({
+      activeStore: () => this.opts.provider.openStore?.() ?? null,
+      reads: (store, isRunActive) => conversationReads(store, this.conversationRunDeps(store), { isRunActive }),
+      worlds: () => this.getState().worlds,
+      threadCreated: async store => { await this.refreshConversations(store); if (this.stillOpen(store)) this.transport.broadcastSnapshot(); },
+      receiptRecorded: async (store, id) => {
+        if (!this.stopping && this.stillOpen(store) && this.getState().worldChat?.conversationId === id) await this.openWorldChat(store, id, id);
+      },
+      summaryStale: async store => { if (this.stopping || !this.stillOpen(store)) return; await this.refreshConversations(store); this.transport.broadcastSnapshot(); },
+    });
+  }
+
+  /** What a world's conversation reads and runs are assembled from: host policy, tools and sinks. */
+  private conversationRunDeps(store: WorldStore): ConversationRunDependencies {
+    return {
       voiceTools: context => { const owner = this.backgroundVoice(); return owner ? voiceBackgroundTools(owner, context) : undefined; },
       shutdownSignal: this.runtimeStop.signal,
       audioStudio: (productionId, chapterFile) => audioStudioSnapshot(store, productionId, chapterFile, this.opts.ffmpeg ? { ffmpeg: this.opts.ffmpeg } : {}),
@@ -21088,10 +21111,7 @@ export class Coordinator {
           await this.openWorldChat(store, conversationId, conversationId);
         }
       },
-    }));
-
-    this.worldChatRunners.remember(store.worldId, store, runner);
-    return runner;
+    };
   }
 
   /**

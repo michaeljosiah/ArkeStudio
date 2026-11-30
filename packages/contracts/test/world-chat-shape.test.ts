@@ -13,6 +13,11 @@ import {
   WORLD_CHAT_SHAPE_EXAMPLES,
   worldChatResultShapeGuide,
   ProductionPlanRequestSchema,
+  AGENT_THREAD_SCHEMA_VERSION,
+  AgentThreadOriginSchema,
+  WorldChatLoadedSchema,
+  WorldChatStoredEventSchema,
+  WorldChatSummarySchema,
 } from "../src/index.js";
 
 /**
@@ -292,5 +297,41 @@ describe("nested shapes in the guide", () => {
 
   it("stays a guide rather than becoming a schema dump", () => {
     assert.ok(guide.length < 26_000, `the shape guide is ${guide.length} characters`);
+  });
+});
+
+/**
+ * A paired agent's own thread (SPEC-067 R-7). Its origin and its reads are durable, so their
+ * shapes are held as tightly as anything else in the log: a receipt that could drop the client's
+ * pairing id would be a read nobody could attribute.
+ */
+describe("a paired agent's thread", () => {
+  const agent = { clientId: "6f1f7c39-0b7e-4b6a-9a59-6a1c0c7e3a51", name: "Claude Code", kind: "claude-code" };
+  const runId = "run_01J8F3K2QW9VZX4N7M0RTYB6HC";
+  const receipt = { id: "check_01J8F3K2QW9VZX4N7M0RTYB6HC", runId, tool: "get-entry", status: "complete", consulted: [], at: "2026-11-29T09:00:00.000Z" };
+
+  it("is made by a conversation.created that names the client, on an ordinary world context", () => {
+    assert.ok(WorldChatStoredEventSchema.safeParse({ type: "conversation.created", title: "Claude Code", entryContext: { kind: "world" }, agent }).success);
+    assert.equal(WorldChatStoredEventSchema.safeParse({ type: "conversation.created", title: "Claude Code", entryContext: { kind: "world" },
+      agent: { ...agent, clientId: "not-a-pairing-id" } }).success, false);
+    assert.equal(AgentThreadOriginSchema.safeParse({ ...agent, extra: true }).success, false);
+  });
+
+  it("keeps each read with the client's pairing id and name, and nothing looser", () => {
+    const event = { type: "agent.receipt", client: { id: agent.clientId, name: agent.name }, runId, receipt };
+    assert.ok(WorldChatStoredEventSchema.safeParse(event).success);
+    assert.equal(WorldChatStoredEventSchema.safeParse({ ...event, client: { name: agent.name } }).success, false);
+    assert.equal(WorldChatStoredEventSchema.safeParse({ ...event, client: { ...event.client, kind: "codex" } }).success, false);
+    assert.equal(WorldChatStoredEventSchema.safeParse({ ...event, runId: "session-1" }).success, false);
+  });
+
+  it("carries the origin onto the row and the workspace, and is a schema boundary of its own", () => {
+    const row = { id: "cv_01J8F3K2QW9VZX4N7M0RTYB6HC", title: "Claude Code", status: "open", updatedAt: receipt.at, entryContext: { kind: "world" },
+      agent, pointCount: 0, openProposalCount: 0, notCarried: [] };
+    assert.deepEqual(WorldChatSummarySchema.parse(row).agent, agent);
+    const shape = WorldChatLoadedSchema.shape;
+    assert.ok(shape.agent.safeParse(agent).success);
+    assert.ok(shape.agentReceipts.safeParse([{ client: { id: agent.clientId, name: agent.name }, runId, receipt }]).success);
+    assert.ok(AGENT_THREAD_SCHEMA_VERSION > 0);
   });
 });

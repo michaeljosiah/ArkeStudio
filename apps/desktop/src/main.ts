@@ -1655,7 +1655,8 @@ async function initialize(): Promise<{ port: number }> {
   // Studio is ready without it (SPEC-067 R-45). The discovery file sits in this build's own app
   // data, so `arke` and `arke-dev` each find their own Studio (R-44).
   agentAccess = new DesktopAgentAccess({ root: appRoot, discoveryPath: join(app.getPath("userData"), "agent-listener.json"),
-    studioVersion: __APP_VERSION__, trace: traceDesktop, writeClipboard: text => clipboard.writeText(text) });
+    studioVersion: __APP_VERSION__, trace: traceDesktop, writeClipboard: text => clipboard.writeText(text),
+    reads: () => coordinator?.agentReads() ?? null });
   void agentAccess.initialize().catch(() => traceDesktop("agent-access.startup-settle-failed"));
   void updateController.initialize();
   backgroundNotifications.arm(coordinator.getState());

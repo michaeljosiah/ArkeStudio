@@ -19,7 +19,7 @@ import { ModelChip } from "../components/model-chip.js";
 import { FoundingProgressCard } from "../components/genesis-readiness.js";
 import { attachmentChipLabel, ConversationTranscript } from "../components/conversation.js";
 import { EmptyState } from "../components/layout.js";
-import { Button, IconButton, cx } from "../components/ui.js";
+import { Badge, Button, IconButton, cx } from "../components/ui.js";
 import { BodyLayer } from "../components/body-layer.js";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, More, PanelLeft, Plus } from "../components/icons.js";
 import { useOpenWorldGuard } from "../lib/selectors.js";
@@ -176,6 +176,7 @@ function ConversationRow({
         <span className={cx("fy-chatnav__title", row.status === "closed" && "fy-chatnav__title--closed")}>
           {row.title}
         </span>
+        {row.agent && <Badge tone="outline">Your agent</Badge>}
         {waiting && <span className="fy-chatnav__waiting">{waiting}</span>}
       </Link>
       <span className="fy-chatnav__age">{relativeDate(row.updatedAt)}</span>
@@ -551,6 +552,8 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
 
   const world = state?.world;
   const row = world?.conversations.find((c) => c.id === conversationId);
+  // A paired agent's own thread (SPEC-067): what it read, recorded. Nobody else writes in it.
+  const agentThread = row?.agent !== undefined;
   useEffect(() => {
     if (!embedded && row?.entryContext?.kind === "production-setup") {
       void navigate(`/w/${worldId}/productions/setup/${row.id}`, { replace: true });
@@ -926,6 +929,7 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
             <div className="fy-chat__phonehead">
               <IconButton label="Conversations" onClick={() => navigate(`/w/${worldId}/chat`)}><ChevronLeft size={22} /></IconButton>
               <h1>{row?.title ?? "New conversation"}</h1>
+              {agentThread && <Badge tone="outline">Your agent</Badge>}
               {row && <IconButton label="Conversation options" onClick={() => setMenu({ id: row.id, x: 0, y: 0, confirming: false })}><More size={20} /></IconButton>}
             </div>
             <div className="fy-chat__phonesub">
@@ -948,6 +952,7 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
               <div className="fy-eyebrow-sm">WORLD CHAT</div>
               <h1 className="fy-story__h1">{row?.title ?? "New conversation"}</h1>
             </div>
+            {agentThread && <Badge tone="outline">Your agent</Badge>}
             {!inPanel && <Button variant="ghost" size="sm" aria-controls={notesId} aria-expanded={notesVisible ?? points.length > 0}
               onClick={() => setNotesVisible(value => !(value ?? points.length > 0))}>
               {(notesVisible ?? points.length > 0) ? "Hide notes" : `Show notes${points.length ? ` (${points.length})` : ""}`}
@@ -1021,7 +1026,7 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
               onChange={setDraft}
               onSubmit={() => {
                 const text = draft.trim();
-                if (!text || !worldId || wrappingUp || starting) return;
+                if (!text || !worldId || wrappingUp || starting || agentThread) return;
                 if (inputs.queueing) { inputs.sendNext({ text, attachmentIds: chips.map(c => c.id) }, draft); return; }
                 if (running) return;
                 if (!checkText(text)) return;
@@ -1032,7 +1037,8 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
                 if (sendWorldChat(worldId, conversationId, text, chips.map((c) => c.id)) !== null) setDraft("");
               }}
               placeholder={conversationId ? "Keep going…" : "Say something about this world…"}
-              liveVoiceControl={worldId && conversationId ? <VoiceConversation
+              {...(agentThread ? { lockedTitle: "Your agent writes here" } : {})}
+              liveVoiceControl={worldId && conversationId && !agentThread ? <VoiceConversation
                 worldId={worldId} conversationId={conversationId} onActive={setVoiceActive} canStart={!running && !starting && !wrappingUp}
                 available={state?.app.voiceRuntime != null && "backend" in state.app.voiceRuntime && state.app.voiceRuntime.backend === "pipecat"}
                 model={state?.app.agents.find(agent => agent.name === "world-builder")?.model ?? "your selected conversation model"} /> : undefined}

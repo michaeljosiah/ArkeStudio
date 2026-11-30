@@ -34,6 +34,8 @@ export interface ComposerProps {
   queuePaused?: boolean;
   /** Unavailable, with the reason stated beneath rather than a dead box. */
   disabledReason?: string;
+  /** Unavailable for good on this thread, said in the box's title only: a thread someone else writes. */
+  lockedTitle?: string;
   autoFocus?: boolean;
   /** Each change asks for the caret here: a page handing the author a line to finish. */
   focusRequest?: number;
@@ -138,6 +140,7 @@ export function Composer(props: ComposerProps) {
     busy = false,
     busyLabel = "Working…",
     disabledReason,
+    lockedTitle,
     autoFocus = false,
     focusRequest,
     modelControl,
@@ -167,7 +170,7 @@ export function Composer(props: ComposerProps) {
   const coarse = useMediaQuery(COARSE_QUERY);
   const hover = useMediaQuery("(hover: hover)");
   const remote = isRemoteSession();
-  const off = disabledReason !== undefined;
+  const off = disabledReason !== undefined || lockedTitle !== undefined;
   const locked = off || (busy && !props.sendNext);
 
 
@@ -235,6 +238,7 @@ export function Composer(props: ComposerProps) {
   return (
     <div
       className={cx("fy-cx", off && "fy-cx--off", dragging && "fy-cx--drag")}
+      {...(lockedTitle !== undefined ? { title: lockedTitle } : {})}
       {...(takesFiles
         ? {
             onDragEnter: (e: DragEvent<HTMLDivElement>) => {
@@ -423,7 +427,7 @@ export function Composer(props: ComposerProps) {
         </button>
       </div>
 
-      {off && <div className="fy-cx__reason">{disabledReason}</div>}
+      {disabledReason !== undefined && <div className="fy-cx__reason">{disabledReason}</div>}
       {props.sendNext && <div className="fy-cx__reason">{props.queuePaused ? "Saved in the queue until you choose Continue." : "Sent after this reply finishes. It won’t change the reply in progress."}</div>}
     </div>
   );

@@ -13,6 +13,7 @@ import { useClientRender } from "./production-studio-context.js";
 import { ConversationPresentationContext, GlobalChatContext, useGlobalChat } from "./global-chat-context.js";
 import { PageSheet } from "./page-sheet.js";
 import { ChevronDown, More, X } from "./icons.js";
+import { Badge } from "./ui.js";
 import { ProductionStudioCanvas } from "./production-studio-canvas.js";
 import { RouteErrorBoundary } from "./route-error-boundary.js";
 import { setWorldChatInitiative, subscribeProductionSetupResults, subscribeWorldChatCreateResults } from "../lib/store.js";
@@ -249,7 +250,7 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
         </header>
         {history && <nav className="fy-global-chat-history" aria-label="Conversations">
           {selected && selected.kind !== "setup" && <button type="button" onClick={() => { owner.startNew(selected); setHistory(false); }}>New conversation</button>}
-          {world?.conversations.map(row => <div key={row.id} className="fy-global-chat-history-row"><button type="button" onClick={() => choose(row.id)}>{row.title}{row.status === "archived" ? " · archived" : ""}</button>
+          {world?.conversations.map(row => <div key={row.id} className="fy-global-chat-history-row"><button type="button" onClick={() => choose(row.id)}>{row.title}{row.status === "archived" ? " · archived" : ""}{row.agent && <> <Badge tone="outline">Your agent</Badge></>}</button>
             <button type="button" aria-label={`Options for ${row.title}`} onClick={event => { const box = event.currentTarget.getBoundingClientRect(); setRowMenu({ id: row.id, x: box.left, y: box.bottom, confirming: false }); }}><More size={16} /></button></div>)}
           <button type="button" onClick={() => { if (world) { owner.open({ key: chatKey(world.meta.worldId, { kind: "world" }), kind: "world", worldId: world.meta.worldId, worldName: world.meta.name, title: "World Chat", label: world.meta.name, entry: { kind: "world" }, path }); setHistory(false); } }}>World Chat</button>
           {selected?.kind === "world" && selected.conversationId && worldChatId === selected.conversationId && initiative !== undefined && <label>Initiative<select value={initiative} onChange={event => setWorldChatInitiative(selected.worldId, selected.conversationId!, event.target.value as "assist" | "collaborate" | "develop")}>

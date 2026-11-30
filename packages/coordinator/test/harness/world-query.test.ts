@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
+import type { WorldChatCheckReceipt } from "@arke-studio/contracts";
 import { WorldQueryServer } from "../../src/harness/world-query.js";
+import { LeaseDeniedError } from "../../src/world-chat/lease.js";
+import type { WorldChatRetrieval } from "../../src/world-chat/retrieval.js";
 import { WorldStore } from "../../src/world/store.js";
 import { makeTempWorld } from "../world/helpers.js";
 
@@ -136,6 +139,41 @@ describe("the read-only world-query tool (R-11, D2, D3)", () => {
       assert.ok(((await rpc(second, "tools/list")) as { tools: unknown[] }).tools.length > 0);
     } finally {
       await other.stop();
+    }
+  });
+
+  /**
+   * The leased answer, pinned block by block: the paired-agent route (SPEC-067) answers through the
+   * same helper, so a change here would change what both kinds of caller read and cite.
+   */
+  it("answers a leased read as result, citation and pixels, and keeps a failed call's receipt", async () => {
+    const receipt = { id: "check_01J8F3K2QW9VZX4N7M0RTYB6HC", runId: "run_01J8F3K2QW9VZX4N7M0RTYB6HC", tool: "get-sheet", status: "complete",
+      consulted: [{ ref: { kind: "sheet", sheetId: "maren-kest" }, observedVersion: 5, contentHash: "sha256:ab" }], at: CLOCK() } as unknown as WorldChatCheckReceipt;
+    const image = { type: "image" as const, mimeType: "image/png" as const, data: "AAAA" };
+    const seen: WorldChatCheckReceipt[] = [];
+    let fail: Error | null = null;
+    const retrieval = { call: async () => { if (fail) throw fail; return { result: { id: "maren-kest" }, receipt, imageContent: [image] }; } } as unknown as WorldChatRetrieval;
+    const leased = new WorldQueryServer(() => store);
+    const token = "ab".repeat(32);
+    leased.attachLease(token, { retrieval, onReceipt: r => seen.push(r) });
+    await leased.start();
+    try {
+      const at = leased.leasedUrl(token)!;
+      const ok = (await rpc(at, "tools/call", { name: "get_sheet", arguments: { id: "maren-kest" } })) as { content: unknown[] };
+      assert.deepEqual(ok, { content: [
+        { type: "text", text: JSON.stringify({ id: "maren-kest" }, null, 2) },
+        { type: "text", text: JSON.stringify({ checkReceiptId: receipt.id,
+          citable: [{ ref: { kind: "sheet", sheetId: "maren-kest" }, observedVersion: 5, contentHash: "sha256:ab" }] }, null, 2) },
+        image,
+      ] });
+      fail = Object.assign(new Error("broken"), { receipt });
+      const failed = (await rpc(at, "tools/call", { name: "get_sheet", arguments: {} })) as { isError?: boolean; content: Array<{ text: string }> };
+      assert.deepEqual(failed, { content: [{ type: "text", text: "error: broken" }], isError: true });
+      fail = new LeaseDeniedError("world-changed");
+      await rpc(at, "tools/call", { name: "get_sheet", arguments: {} });
+      assert.equal(seen.length, 2, "the answered and the failed read; a denied lease observed nothing");
+    } finally {
+      await leased.stop();
     }
   });
 

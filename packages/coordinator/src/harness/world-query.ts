@@ -3,12 +3,12 @@ import { createServer, type Server } from "node:http";
 import { once } from "node:events";
 import type { WorldChatCheckReceipt } from "@arke-studio/contracts";
 import { refsForCanon, refsForSheet, searchCanon } from "../index-db/queries.js";
-import { LeaseDeniedError } from "../world-chat/lease.js";
 import { productionRecord } from "../world-chat/production-record.js";
 import type { WorldChatRetrieval } from "../world-chat/retrieval.js";
 import type { WorldStore } from "../world/store.js";
 import { TARGET_READ_TOOLS } from "../world-chat/target-tool-catalog.js";
 import { AGENT_MEDIA_TOOL_CATALOG } from "../world-chat/media-tool-catalog.js";
+import { initializeResult, leasedToolCall, rpcError, rpcResult, toolErrorContent, type JsonRpcRequest } from "./mcp-rpc.js";
 
 /**
  * The read-only world-query tool, served over MCP streamable HTTP (SPEC-005 §2.5.1, D2, D3).
@@ -35,48 +35,6 @@ import { AGENT_MEDIA_TOOL_CATALOG } from "../world-chat/media-tool-catalog.js";
  * random bytes minted each time the server starts, and the URL `start()` returns is the only
  * place that capability appears. A bare `/mcp` answers 401.
  */
-
-interface JsonRpcRequest {
-  jsonrpc: "2.0";
-  id?: number | string | null;
-  method: string;
-  params?: Record<string, unknown>;
-}
-
-/**
- * What a leased read leaves behind that a proposition may cite (#70 §5.8, §8.3.1).
- *
- * Sent as a second content block beside the result, rather than merged into it: the result is
- * the entity as the model asked for it, and every caller — including the ambient surface and
- * its tests — reads it from the first block.
- *
- * It exists because world evidence requires an `observedVersion` and a `contentHash`, and
- * `checkReceiptIds` requires a `check_...` id, none of which appear in the entity itself. The
- * receipt has always carried all three, and used to go only to the coordinator: the model was
- * asked to cite values it was never shown, so every world citation was either omitted or
- * invented, and an invented one fails verification and takes the whole turn with it.
- */
-function citation(receipt: WorldChatCheckReceipt): Record<string, unknown> {
-  return {
-    checkReceiptId: receipt.id,
-    // Exactly the fields world evidence is made of, for anything this call actually read.
-    citable: receipt.consulted.map((c) => ({
-      ref: c.ref,
-      observedVersion: c.observedVersion,
-      contentHash: c.contentHash,
-    })),
-    ...(receipt.target !== undefined
-      ? {
-          targetRead: {
-            target: receipt.target,
-            observedRevisionOrDigest: receipt.observedRevisionOrDigest,
-            complete: receipt.complete,
-            nextCursor: receipt.nextCursor,
-          },
-        }
-      : {}),
-  };
-}
 
 const TOOLS = [
   {
@@ -151,7 +109,7 @@ const TOOLS = [
 ] as const;
 
 /** The World Chat surface (#70 §9.2): ambient reads plus leased complete-target tools. */
-const WORLD_CHAT_TOOLS = [
+export const WORLD_CHAT_TOOLS = [
   ...TOOLS,
   ...TARGET_READ_TOOLS,
   {
@@ -360,20 +318,16 @@ export class WorldQueryServer {
         }
         const reply = (result: unknown) => {
           res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id ?? null, result }));
+          res.end(JSON.stringify(rpcResult(rpc, result)));
         };
         const replyError = (code: number, message: string) => {
           res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id ?? null, error: { code, message } }));
+          res.end(JSON.stringify(rpcError(rpc, code, message)));
         };
 
         switch (rpc.method) {
           case "initialize":
-            reply({
-              protocolVersion: (rpc.params?.["protocolVersion"] as string) ?? "2025-03-26",
-              capabilities: { tools: {} },
-              serverInfo: { name: "arke-world", version: "1.0.0" },
-            });
+            reply(initializeResult(rpc));
             return;
           case "notifications/initialized":
           case "initialized":
@@ -391,11 +345,7 @@ export class WorldQueryServer {
           case "tools/call": {
             const name = rpc.params?.["name"] as string;
             const args = (rpc.params?.["arguments"] as Record<string, unknown>) ?? {};
-            const asError = (err: unknown) =>
-              reply({
-                content: [{ type: "text", text: `error: ${err instanceof Error ? err.message : String(err)}` }],
-                isError: true,
-              });
+            const asError = (err: unknown) => reply(toolErrorContent(err));
 
             if (tools !== undefined) {
               void tools.call(name, args).then(reply, asError);
@@ -404,27 +354,7 @@ export class WorldQueryServer {
 
             if (token !== null) {
               const leased = surface!;
-              void leased.retrieval
-                .call(token, name, args)
-                .then(({ result, receipt, imageContent }) => {
-                  leased.onReceipt(receipt);
-                  reply({
-                    content: [
-                      { type: "text", text: JSON.stringify(result, null, 2) },
-                      { type: "text", text: JSON.stringify(citation(receipt), null, 2) },
-                      ...(imageContent ?? []),
-                    ],
-                  });
-                })
-                .catch((err: unknown) => {
-                  // A denied lease is not a tool failure to be recorded against the run; it means
-                  // this caller may not read the world at all, so nothing was observed.
-                  if (!(err instanceof LeaseDeniedError)) {
-                    const receipt = (err as { receipt?: WorldChatCheckReceipt }).receipt;
-                    if (receipt) leased.onReceipt(receipt);
-                  }
-                  asError(err);
-                });
+              void leasedToolCall(leased.retrieval, token, name, args, receipt => leased.onReceipt(receipt)).then(reply);
               return;
             }
 

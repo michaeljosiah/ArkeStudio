@@ -7,6 +7,8 @@ export { RemoteDevices, writeRemotePrivate } from "./remote-access/devices.js";
 export { RemoteGateway, type RemoteTrace } from "./remote-access/gateway.js";
 export { AgentClients, type AgentClientsChange } from "./agent-access/clients.js";
 export { AgentListener, AGENT_BODY_LIMIT, AGENT_CONCURRENCY_LIMIT, type AgentListenerOptions, type AgentRequest, type AgentRoute } from "./agent-access/listener.js";
+export { AgentThreadReads, AGENT_READ_TOOLS, type AgentRpcAnswer } from "./application/agent-reads.js";
+export { agentMcpRoute } from "./agent-access/mcp-route.js";
 export { AppSettingsFile, routingFaults } from "./app-settings.js";
 export { ChangeLog, WriteQueue, type LogRecord } from "./change-log.js";
 export { Coordinator, type CoordinatorOptions } from "./coordinator.js";

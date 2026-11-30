@@ -119,6 +119,21 @@ describe("discovering conversations", () => {
     const { summaries } = await discoverConversations(world);
     assert.equal(summaries[0]!.title, "new title", "a stale accelerator must not win over the log");
   });
+
+  it("says which row is a paired agent's thread, from the log and from its checkpoint (SPEC-067)", async () => {
+    const world = await tempDir("arke-discover-");
+    const agent = { clientId: "6f1f7c39-0b7e-4b6a-9a59-6a1c0c7e3a51", name: "Codex", kind: "codex" as const };
+    const id = newId("cv");
+    const s = new WorldChatStore(conversationDir(world, id));
+    await s.create(id, AT);
+    await s.append({ type: "conversation.created", title: "Codex", entryContext: { kind: "world" }, agent }, { at: AT });
+    await conversation(world, "ordinary");
+    const rows = async () => (await discoverConversations(world)).summaries;
+    assert.deepEqual((await rows()).find(row => row.id === id)?.agent, agent);
+    assert.equal((await rows()).find(row => row.id !== id)?.agent, undefined);
+    await writeCheckpoint(s.dir, foldConversation(id, AT, (await s.read()).events).view);
+    assert.deepEqual((await rows()).find(row => row.id === id)?.agent, agent);
+  });
 });
 
 describe("the order of the conversation list", () => {

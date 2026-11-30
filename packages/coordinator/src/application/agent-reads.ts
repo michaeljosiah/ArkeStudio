@@ -1,0 +1,327 @@
+import { randomBytes } from "node:crypto";
+import {
+  AGENT_THREAD_SCHEMA_VERSION, WORLD_RESULT_USE_SCHEMA_VERSION, newId,
+  type AgentClientInfo, type ConversationId, type RunId, type WorldChatCheckReceipt, type WorldSummary,
+} from "@arke-studio/contracts";
+import { WORLD_CHAT_TOOLS } from "../harness/world-query.js";
+import {
+  initializeResult, leasedToolCall, rpcError, rpcResult, toolErrorContent, type JsonRpcRequest, type ToolResult,
+} from "../harness/mcp-rpc.js";
+import { TARGET_READ_TOOL_NAMES } from "../world-chat/target-tool-catalog.js";
+import { WorldChatService } from "../world-chat/service.js";
+import { conversationDir, WorldChatStore } from "../world-chat/store.js";
+import { MAX_AGENT_RECEIPTS } from "../world-chat/fold.js";
+import type { WorldStore } from "../world/store.js";
+import type { ConversationReads } from "./conversation-runs.js";
+
+/**
+ * World Chat's reads, for a paired outside agent (SPEC-067): Claude Code and the like, talking to
+ * the agent listener's `/v1/mcp` rather than to a run's leased URL.
+ *
+ * The reads are a runner's own — `conversationReads()`, the same retrieval, leases and receipts —
+ * but the owner is not. An agent is not taking a turn, so nothing here can reach a runner's
+ * receipts map: an Arke turn cites a receipt by id in `checkReceiptIds`, and a read an outside
+ * agent made must never be able to stand behind a proposition Arke prepares. Each open world gets
+ * its own read set, apart from every runner's, and each session its own run id under it.
+ *
+ * What it reads is recorded on the agent's thread, a World Chat conversation of its own per world
+ * and client, titled with the client's name. Every receipt carries the pairing id and that name
+ * (R-7), so a read is always somebody's.
+ *
+ * A session is an MCP session: minted by `initialize`, named by the `Mcp-Session-Id` header, and
+ * bound to the open world at its first read with one lease and one run. It ends on revoke, when
+ * its client's pairing expires, when its world closes or another is opened, after ten minutes
+ * idle, at its lease's own limit, or when the listener stops. An ended session answers 404, which
+ * is MCP's word for "initialize again" — so a world switch refuses the old session and the client
+ * starts a new one against the world now open. The old lease is never redirected (#70 §9.1).
+ */
+
+/** The reads a world was always going to show its author, by name. */
+const AMBIENT = ["search_canon", "get_entry", "get_sheet", "list_entities", "related", "get_production", "search_sheets"];
+/** Shipped guidance: an action's fields, a craft skill. Neither reads the world. */
+const GUIDANCE = ["describe_action", "read_skill"];
+/**
+ * Measurements that answer in numbers and name their media by id, never by path (R-13). The
+ * inspections that return pixels or heard words — view_image, sample_video, cut_contact_sheet,
+ * transcribe_audio, review_audio_content, listen_audio, review_export — wait for a disclosure an
+ * outside agent can be held to, as do attachments and fetching pages.
+ */
+const MEASUREMENTS = ["inspect_media", "analyze_audio_signal", "measure_sync", "song_map", "clip_quality"];
+
+const LIST_WORLDS = {
+  name: "list_worlds",
+  description: "List the worlds in Arke Studio's picker, and which one is open. Every other tool reads the open world; to read another, ask the person to open it in the Studio. It reads no world's content.",
+  inputSchema: { type: "object", properties: {}, additionalProperties: false },
+} as const;
+
+const ALLOWED: ReadonlySet<string> = new Set([...AMBIENT, ...GUIDANCE, ...MEASUREMENTS, ...TARGET_READ_TOOL_NAMES]);
+/** Exactly what a paired agent is offered, and so exactly what it may call. */
+export const AGENT_READ_TOOLS = [...WORLD_CHAT_TOOLS.filter(tool => ALLOWED.has(tool.name)), LIST_WORLDS];
+export const AGENT_READ_TOOL_NAMES: ReadonlySet<string> = new Set(AGENT_READ_TOOLS.map(tool => tool.name));
+
+export const AGENT_SESSION_IDLE_MS = 10 * 60_000;
+/** One client running several agents at once is ordinary; one opening sessions without end is not. */
+export const AGENT_SESSIONS_PER_CLIENT = 8;
+
+export interface AgentThreadReadsDeps {
+  /** The world open now, or null. A session binds to it at its first read and to nothing after. */
+  activeStore(): WorldStore | null;
+  /** A world's read set, apart from every runner's (`conversationReads`). */
+  reads(store: WorldStore, isRunActive: (runId: RunId) => boolean): ConversationReads;
+  /** The picker's worlds, for `list_worlds`. */
+  worlds(): readonly WorldSummary[];
+  /** A thread was made: its row has to reach the snapshot. */
+  threadCreated?(store: WorldStore): Promise<void>;
+  /** A read was recorded on a thread, which matters only if that thread is the one open. */
+  receiptRecorded?(store: WorldStore, conversationId: ConversationId): Promise<void>;
+  /** A thread's row is stale: its updatedAt moved. Called at most every SUMMARY_EVERY_MS a thread. */
+  summaryStale?(store: WorldStore): Promise<void>;
+  now?: () => number;
+}
+
+interface Bound {
+  store: WorldStore;
+  reads: ConversationReads;
+  conversationId: ConversationId;
+  runId: RunId;
+  token: string;
+}
+
+interface Session {
+  id: string;
+  client: Pick<AgentClientInfo, "id" | "name" | "kind" | "expiresAt">;
+  lastUsedAt: number;
+  controller: AbortController;
+  bound?: Bound;
+  binding?: Promise<Bound>;
+}
+
+/** What the route sends: a status, a JSON-RPC body when there is one, and a session to name. */
+export interface AgentRpcAnswer { status: number; body?: unknown; sessionId?: string }
+
+export class AgentThreadReads {
+  private readonly sessions = new Map<string, Session>();
+  private readonly liveRuns = new Set<string>();
+  private readonly readsByStore = new Map<WorldStore, ConversationReads>();
+  /** A thread is found or made one at a time per world and client, so two first reads make one. */
+  private readonly threadQueue = new Map<string, Promise<unknown>>();
+  /** This owner's own receipts, by session run: never a runner's map (see the class comment). */
+  private readonly receipts = new Map<string, WorldChatCheckReceipt[]>();
+  private sweeper: NodeJS.Timeout | null = null;
+  private readonly now: () => number;
+  /**
+   * When each thread's row was last refreshed, and a trailing refresh still to come (Codex on PR
+   * 3379). A busy agent's thread kept its old age, and sorted under idle ones, until something else
+   * refreshed the list; refreshing on every read would rebuild every summary and broadcast the
+   * snapshot as often as an agent can call. So: the first read refreshes, later ones at most every
+   * SUMMARY_EVERY_MS, and the last of a burst is never dropped.
+   */
+  private readonly summaryAt = new Map<string, number>();
+  private readonly summaryTimers = new Map<string, NodeJS.Timeout>();
+
+  constructor(private readonly deps: AgentThreadReadsDeps) {
+    this.now = deps.now ?? Date.now;
+  }
+
+  async rpc(client: AgentClientInfo, sessionId: string | undefined, rpc: JsonRpcRequest): Promise<AgentRpcAnswer> {
+    this.sweep();
+    if (rpc.method === "initialize") {
+      const session = this.mint(client);
+      return { status: 200, body: rpcResult(rpc, initializeResult(rpc)), sessionId: session.id };
+    }
+    if (sessionId === undefined) return { status: 400, body: rpcError(rpc, -32600, "Start a session with initialize.") };
+    const session = this.sessions.get(sessionId);
+    // Another client's session id is unknown to this one, not forbidden: nothing says it exists.
+    if (!session || session.client.id !== client.id) return { status: 404 };
+    session.lastUsedAt = this.now();
+    if (rpc.method.startsWith("notifications/") || rpc.method === "initialized") return { status: 202 };
+    switch (rpc.method) {
+      case "ping": return { status: 200, body: rpcResult(rpc, {}) };
+      case "tools/list": return { status: 200, body: rpcResult(rpc, { tools: AGENT_READ_TOOLS }) };
+      case "tools/call": {
+        const name = typeof rpc.params?.["name"] === "string" ? rpc.params["name"] : "";
+        const raw = rpc.params?.["arguments"];
+        const args = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+        if (!AGENT_READ_TOOL_NAMES.has(name)) return { status: 200, body: rpcError(rpc, -32602, `Unknown tool: ${name}`) };
+        return { status: 200, body: rpcResult(rpc, await this.call(session, name, args)) };
+      }
+      default:
+        return rpc.id === undefined ? { status: 202 } : { status: 200, body: rpcError(rpc, -32601, `method not found: ${rpc.method}`) };
+    }
+  }
+
+  /** MCP's DELETE: the client is done with this session. */
+  close(client: AgentClientInfo, sessionId: string | undefined): boolean {
+    const session = sessionId === undefined ? undefined : this.sessions.get(sessionId);
+    if (!session || session.client.id !== client.id) return false;
+    this.end(session);
+    return true;
+  }
+
+  /** A revoked client's sessions end now, not at their next request (R-6). */
+  releaseClient(clientId: string): void {
+    for (const session of this.sessions.values()) if (session.client.id === clientId) this.end(session);
+  }
+
+  releaseAll(): void {
+    for (const session of this.sessions.values()) this.end(session);
+    for (const timer of this.summaryTimers.values()) clearTimeout(timer);
+    this.summaryTimers.clear();
+  }
+
+  /** For tests and diagnostics: this owner's receipts for a session's run. */
+  receiptsFor(runId: string): readonly WorldChatCheckReceipt[] {
+    return this.receipts.get(runId) ?? [];
+  }
+
+  private mint(client: AgentClientInfo): Session {
+    const own = [...this.sessions.values()].filter(session => session.client.id === client.id)
+      .sort((a, b) => a.lastUsedAt - b.lastUsedAt);
+    for (const stale of own.slice(0, Math.max(0, own.length - AGENT_SESSIONS_PER_CLIENT + 1))) this.end(stale);
+    const session: Session = { id: randomBytes(16).toString("hex"), lastUsedAt: this.now(), controller: new AbortController(),
+      client: { id: client.id, name: client.name, kind: client.kind, expiresAt: client.expiresAt } };
+    this.sessions.set(session.id, session);
+    if (!this.sweeper) {
+      this.sweeper = setInterval(() => this.sweep(), 60_000);
+      this.sweeper.unref();
+    }
+    return session;
+  }
+
+  private end(session: Session): void {
+    if (this.sessions.get(session.id) !== session) return;
+    this.sessions.delete(session.id);
+    session.controller.abort();
+    const bound = session.bound;
+    if (bound) {
+      this.liveRuns.delete(bound.runId);
+      bound.reads.leases.revokeRun(bound.runId);
+      bound.reads.images.release(bound.runId); bound.reads.media.release(bound.runId);
+      bound.reads.retrieval.forgetRun(bound.runId);
+      this.receipts.delete(bound.runId);
+    }
+    if (this.sessions.size === 0 && this.sweeper) { clearInterval(this.sweeper); this.sweeper = null; }
+  }
+
+  /** Idle sessions, and those whose client's pairing ran out, which nobody announces. */
+  private sweep(): void {
+    const at = this.now();
+    for (const session of this.sessions.values()) {
+      const expired = session.client.expiresAt !== null && session.client.expiresAt <= at;
+      if (expired || at - session.lastUsedAt >= AGENT_SESSION_IDLE_MS) this.end(session);
+    }
+  }
+
+  private async call(session: Session, name: string, args: Record<string, unknown>): Promise<ToolResult> {
+    if (name === "list_worlds") {
+      const open = this.deps.activeStore()?.worldId ?? null;
+      const worlds = this.deps.worlds().map(({ worldId, slug, name: title, logline, counts }) =>
+        ({ worldId, slug, name: title, ...(logline ? { logline } : {}), counts, open: worldId === open }));
+      return { content: [{ type: "text", text: JSON.stringify({ worlds }, null, 2) }] };
+    }
+    let bound: Bound;
+    try { bound = await this.bind(session); }
+    catch (error) { return toolErrorContent(error); }
+    const seen: WorldChatCheckReceipt[] = [];
+    const answer = await leasedToolCall(bound.reads.retrieval, bound.token, name, args, receipt => seen.push(receipt),
+      // Refused, never redirected: whatever the lease was for is over, and so is this session.
+      () => this.end(session));
+    if (seen.length === 0) return answer;
+    const kept = [...(this.receipts.get(bound.runId) ?? []), ...seen].slice(-MAX_AGENT_RECEIPTS);
+    if (this.sessions.has(session.id)) this.receipts.set(bound.runId, kept);
+    try { await this.record(session, bound, seen); }
+    catch {
+      // A read nobody can see afterwards is not one this surface gives: the thread is the record.
+      return toolErrorContent(new Error("This read could not be recorded on your thread, so it was not given."));
+    }
+    return answer;
+  }
+
+  private bind(session: Session): Promise<Bound> {
+    if (session.bound) return Promise.resolve(session.bound);
+    session.binding ??= this.bindOnce(session).finally(() => { session.binding = undefined; });
+    return session.binding;
+  }
+
+  private async bindOnce(session: Session): Promise<Bound> {
+    const store = this.deps.activeStore();
+    if (!store || store.closingSignal.aborted) throw new Error("No world is open. Open one in Arke Studio; list_worlds names them.");
+    const reads = this.readsFor(store);
+    const conversationId = await this.thread(store, session.client);
+    // The same boundary a run raises before its first leased read (conversation-runs prepare).
+    await store.ensureSchemaVersion(WORLD_RESULT_USE_SCHEMA_VERSION, "agent-thread");
+    if (store.closingSignal.aborted || !this.sessions.has(session.id)) throw new Error("The world closed before this session could read it.");
+    const runId = newId("run") as RunId;
+    this.liveRuns.add(runId);
+    const lease = reads.leases.mint({ worldId: store.worldId, conversationId, runId, allowedAttachmentIds: [] });
+    reads.media.start(runId, session.controller.signal);
+    session.bound = { store, reads, conversationId, runId, token: lease.token };
+    return session.bound;
+  }
+
+  /** One read set per open world, dropped with it: its sessions end, their leases with them. */
+  private readsFor(store: WorldStore): ConversationReads {
+    const existing = this.readsByStore.get(store);
+    if (existing) return existing;
+    const reads = this.deps.reads(store, runId => this.liveRuns.has(runId));
+    this.readsByStore.set(store, reads);
+    store.closingSignal.addEventListener("abort", () => {
+      this.readsByStore.delete(store);
+      for (const session of this.sessions.values()) if (session.bound?.store === store) this.end(session);
+      reads.leases.revokeAll();
+    }, { once: true });
+    return reads;
+  }
+
+  /** The client's thread in this world: its newest one still on the shelf, or a new one. */
+  private thread(store: WorldStore, client: Session["client"]): Promise<ConversationId> {
+    const key = `${store.worldId}\0${client.id}`;
+    const next = (this.threadQueue.get(key) ?? Promise.resolve()).catch(() => {}).then(async () => {
+      const existing = store.getBundle().conversations
+        .filter(row => row.agent?.clientId === client.id && row.status !== "archived")
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+      if (existing) return existing.id;
+      await store.ensureSchemaVersion(AGENT_THREAD_SCHEMA_VERSION, "agent-thread");
+      const row = await store.operationalWrite(() => new WorldChatService(store.dir).create({
+        title: client.name, agent: { clientId: client.id, name: client.name, kind: client.kind } }));
+      try { await this.deps.threadCreated?.(store); } catch { /* The row is on disk; the next refresh shows it. */ }
+      return row.id;
+    });
+    this.threadQueue.set(key, next);
+    void next.finally(() => { if (this.threadQueue.get(key) === next) this.threadQueue.delete(key); }).catch(() => {});
+    return next;
+  }
+
+  private async record(session: Session, bound: Bound, receipts: readonly WorldChatCheckReceipt[]): Promise<void> {
+    const chat = new WorldChatStore(conversationDir(bound.store.dir, bound.conversationId));
+    const client = { id: session.client.id, name: session.client.name };
+    await bound.store.operationalWrite(async () => {
+      // A thread deleted under a live session is not written back into being: the session ends,
+      // and the client's next session makes a new thread.
+      if (!(await chat.readMeta())) { this.end(session); throw new Error("The agent thread is gone."); }
+      for (const receipt of receipts) await chat.append({ type: "agent.receipt", client, runId: bound.runId, receipt });
+    }, () => bound.store.getBundle().conversations);
+    try { await this.deps.receiptRecorded?.(bound.store, bound.conversationId); } catch { /* The record is written. */ }
+    this.summaryMoved(bound.store, bound.conversationId);
+  }
+
+  private summaryMoved(store: WorldStore, conversationId: ConversationId): void {
+    const refresh = this.deps.summaryStale;
+    if (!refresh) return;
+    const key = `${store.worldId}\0${conversationId}`;
+    const fire = () => {
+      clearTimeout(this.summaryTimers.get(key)); this.summaryTimers.delete(key);
+      this.summaryAt.set(key, this.now());
+      void refresh(store).catch(() => { /* The next read refreshes. */ });
+    };
+    const since = this.now() - (this.summaryAt.get(key) ?? -Infinity);
+    if (since >= SUMMARY_EVERY_MS) { fire(); return; }
+    if (this.summaryTimers.has(key)) return;
+    const timer = setTimeout(() => { if (!store.closingSignal.aborted) fire(); else this.summaryTimers.delete(key); }, SUMMARY_EVERY_MS - since);
+    timer.unref?.();
+    this.summaryTimers.set(key, timer);
+  }
+}
+
+/** How often a busy agent thread's row is refreshed in the list. */
+export const SUMMARY_EVERY_MS = 5_000;

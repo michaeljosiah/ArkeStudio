@@ -2,6 +2,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   newId,
+  type AgentThreadOrigin,
   type ConversationId,
   type WorldChatContext,
   type WorldChatInitiative,
@@ -53,6 +54,8 @@ const REASONS: Record<WorldChatDeletionBlock, string> = {
 export interface CreateOptions {
   title: string;
   entryContext?: WorldChatContext;
+  /** A paired agent's own thread (SPEC-067); the caller raises the world's schema first. */
+  agent?: AgentThreadOrigin;
   at?: string;
   requestId?: string;
 }
@@ -88,6 +91,7 @@ export class WorldChatService {
         type: "conversation.created",
         title: options.title,
         entryContext: options.entryContext ?? { kind: "world" },
+        ...(options.agent ? { agent: options.agent } : {}),
       },
       { at, ...(options.requestId ? { requestId: options.requestId } : {}) },
     );
