@@ -482,6 +482,8 @@ export class JobQueue {
   private readonly baseIntervalMs: number;
   private disposed = false;
   private accepting = false;
+  /** Set when `start()`'s recovery sweep ends, just before its closing pump (see `pollInLane`). */
+  private recoverySwept = false;
   private admissionClosed = false;
   private readonly resolvingHeld = new Set<string>();
   private readonly finalizing = new Set<string>();
@@ -2567,6 +2569,7 @@ export class JobQueue {
     // admission while recovery was in flight.
     if (!this.disposed && !this.admissionClosed) this.accepting = true;
     if (report.length > 0) this.opts.emit({ at: this.clock(), type: "queue.reconciled", report });
+    this.recoverySwept = true;
     for (const provider of this.lanes.keys()) this.pump(provider);
     return report;
   }
@@ -2585,7 +2588,10 @@ export class JobQueue {
     lane.inFlight.add(runKey);
     return poll().finally(() => {
       lane.inFlight.delete(runKey);
-      this.pump(job.provider);
+      // A poll that ends while `start()` is still reconciling later jobs leaves the lane to the
+      // sweep's closing pump: until then a later job may yet claim a place, or a fault pause its
+      // lane, and a pump here would pay for work recovery had not made room for (codex on PR 3404).
+      if (this.recoverySwept) this.pump(job.provider);
     });
   }
 

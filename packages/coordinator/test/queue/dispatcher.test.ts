@@ -1913,6 +1913,43 @@ describe("kill during download and after terminal (§3.2)", () => {
     h2.queue.dispose();
   });
 
+  it("a recovered poll that ends mid-recovery leaves the lane to the sweep's own pump (codex on PR 3404)", async () => {
+    // An older retry waits in a lane of one. A's poll ends while recovery is still looking for B,
+    // and B turns out to be running at the provider: the retry must not have been sent between.
+    const fake = new FakeProvider({ supportsIdempotencyKey: true, supportsLookupByKey: true });
+    fake.pollState = "running";
+    const h = await makeHarness({ fake }, { baseConcurrency: 2, backoffBaseMs: 60_000, backoffCapMs: 60_000 });
+    await h.queue.start();
+    fake.submitError = new Error("HTTP 503 Service Unavailable");
+    fake.submitErrorTimes = 1;
+    const retry = await h.queue.enqueue(INPUT);
+    await until(() => foldedJob(h, retry.id)?.status === "queued" && (foldedJob(h, retry.id)?.attempt ?? 0) >= 1, "the first job to wait out a backoff", FOLD_MS);
+    const a = await h.queue.enqueue(INPUT);
+    await until(() => foldedJob(h, a.id)?.status === "running", "A to be sent", FOLD_MS);
+    fake.onSubmitAccepted = () => h.queue.dispose();
+    const b = await h.queue.enqueue(INPUT);
+    await until(() => fake.remote.size === 2, "B to reach the provider", FOLD_MS);
+    await h.queue.drain();
+    fake.onSubmitAccepted = null;
+    assert.equal(foldedJob(h, b.id)?.status, "submitting", "B's answer never came back");
+
+    fake.remote.get("rm_1")!.state = "succeeded";
+    const lookup = fake.lookupByKey.bind(fake);
+    fake.lookupByKey = async (key, idempotencyKey) => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return lookup(key, idempotencyKey);
+    };
+    const submitted = fake.submitCount;
+    const h2 = build(h.journalPath, h.worldDir, { fake }, { baseConcurrency: 1 });
+    const report = await h2.queue.start();
+    assert.equal(report.find((r) => r.jobId === b.id)?.action, "adopted");
+    await until(() => foldedJob(h2, a.id)?.status === "succeeded", "A to land", FOLD_MS);
+    assert.equal(fake.submitCount, submitted, "the retry waits while B holds the lane's one place");
+    fake.remote.get("rm_2")!.state = "succeeded";
+    await until(() => fake.submitCount === submitted + 1, "the retry to go once B ends", FOLD_MS);
+    h2.queue.dispose();
+  });
+
   it("killed after the terminal row, before the ledger: recovery writes exactly one entry (R-16)", async () => {
     const fake = new FakeProvider({});
     const h = await makeHarness({ fake });
