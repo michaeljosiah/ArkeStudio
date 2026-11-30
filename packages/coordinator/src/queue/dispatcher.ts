@@ -2535,7 +2535,9 @@ export class JobQueue {
         }
         // R-5: a recorded remote id resumes by polling, never by resubmitting.
         report.push({ jobId: job.id, action: "resumed-polling" });
-        this.trackRun(this.runAfterRecoveryGate(job.provider, () => this.resumePolling(job)));
+        // The place is held through the recovery gate, and taken again by a poll the gate defers.
+        this.trackRun(this.pollInLane(job, () =>
+          this.runAfterRecoveryGate(job.provider, () => this.pollInLane(job, () => this.resumePolling(job)))));
         continue;
       }
       if (job.status === "submitting") {
@@ -2567,6 +2569,24 @@ export class JobQueue {
     if (report.length > 0) this.opts.emit({ at: this.clock(), type: "queue.reconciled", report });
     for (const provider of this.lanes.keys()) this.pump(provider);
     return report;
+  }
+
+  /**
+   * Poll a job recovery found already at its provider while it holds a place in its lane, as a
+   * job the pump sent holds one until its run ends. Recovery used to poll outside the lane (issue
+   * 3403): after a restart the Higgsfield lane polled the boards it had sent, counted none of
+   * them, and sent a fifth that the account's limit of four refused. The place is claimed before
+   * this returns, so the pump that ends recovery, or a recovery gate's, fills only what is left. A
+   * poll a blocked lane defers frees it while nothing can pump, so the deferred work claims it
+   * again, before `releaseRecovery` pumps.
+   */
+  private pollInLane(job: Job, poll: () => Promise<void>): Promise<void> {
+    const lane = this.lane(job.provider), runKey = this.engineRunKey(job);
+    lane.inFlight.add(runKey);
+    return poll().finally(() => {
+      lane.inFlight.delete(runKey);
+      this.pump(job.provider);
+    });
   }
 
   private async resumePolling(job: Job): Promise<void> {
@@ -2637,7 +2657,7 @@ export class JobQueue {
     if (job.providerJobId !== null) {
       const running: Job = { ...job, status: "running", updatedAt: this.clock() };
       await this.transition(running);
-      this.trackRun(this.pollToTerminal(running, client, key));
+      this.trackRun(this.pollInLane(running, () => this.pollToTerminal(running, client, key)));
       return { jobId: job.id, action: "adopted", detail: job.providerJobId };
     }
 
@@ -2652,7 +2672,7 @@ export class JobQueue {
       if (found) {
         const running: Job = { ...job, status: "running", providerJobId: found.remoteId, updatedAt: this.clock() };
         await this.transition(running);
-        this.trackRun(this.pollToTerminal(running, client, key));
+        this.trackRun(this.pollInLane(running, () => this.pollToTerminal(running, client, key)));
         return { jobId: job.id, action: "adopted", detail: found.remoteId };
       }
       await this.requeueSafely(job);
@@ -2667,7 +2687,7 @@ export class JobQueue {
         if (match) {
           const running: Job = { ...job, status: "running", providerJobId: match.remoteId, updatedAt: this.clock() };
           await this.transition(running);
-          this.trackRun(this.pollToTerminal(running, client, key));
+          this.trackRun(this.pollInLane(running, () => this.pollToTerminal(running, client, key)));
           return { jobId: job.id, action: "adopted", detail: match.remoteId };
         }
         // Absence only means anything if the listing would have shown our key at all.
