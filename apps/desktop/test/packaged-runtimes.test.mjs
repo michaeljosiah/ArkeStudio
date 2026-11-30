@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, cpSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assertNothingForbidden, assertAudioListenerWorker, assertMingWorker, assertStoryPdfAssets, assertPngWorker } from "../scripts/verify-packaged-runtimes.mjs";
+import { assertNothingForbidden, assertAudioListenerWorker, assertMingWorker, assertStoryPdfAssets, assertPngWorker, assertArkeCommand } from "../scripts/verify-packaged-runtimes.mjs";
 import { verifySpeechRuntime } from "../scripts/verify-speech-runtime.mjs";
 
 /**
@@ -32,6 +32,29 @@ it("requires the exact PNG worker outside the asar archive", () => {
     writeFileSync(installed, readFileSync(source));
     assert.doesNotThrow(() => assertPngWorker(dir, source));
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+it("requires the arke command loose, with a launcher that names this build's executable", () => {
+  const dir = resources(), source = join(dir, "built"), bin = join(dir, "bin");
+  const launcher = (exe) => `@echo off\r\nsetlocal\r\nset ELECTRON_RUN_AS_NODE=1\r\n"%~dp0..\\..\\${exe}" "%~dp0arke.cjs" %*\r\n`;
+  try {
+    mkdirSync(source);
+    writeFileSync(join(source, "arke.cjs"), "the command");
+    assert.throws(() => assertArkeCommand(dir, source), /missing or changed/);
+    mkdirSync(bin);
+    writeFileSync(join(bin, "arke.cjs"), "another build's command");
+    assert.throws(() => assertArkeCommand(dir, source), /missing or changed/);
+    writeFileSync(join(bin, "arke.cjs"), "the command");
+    assert.throws(() => assertArkeCommand(dir, source), /one launcher, found 0/);
+    // Built for the dev channel, packed as production: the launcher would start an executable that is not there.
+    writeFileSync(join(bin, "arke-dev.cmd"), launcher("Arke Studio Dev.exe"));
+    writeFileSync(join(dir, "..", "Arke Studio.exe"), "");
+    assert.throws(() => assertArkeCommand(dir, source), /does not hold: Arke Studio Dev\.exe/);
+    writeFileSync(join(bin, "arke.cmd"), launcher("Arke Studio.exe"));
+    assert.throws(() => assertArkeCommand(dir, source), /one launcher, found 2/);
+    rmSync(join(bin, "arke-dev.cmd"));
+    assert.doesNotThrow(() => assertArkeCommand(dir, source));
+  } finally { rmSync(join(dir, ".."), { recursive: true, force: true }); }
 });
 
 it("refuses an absent or unqualified speech runtime before packaging", () => {

@@ -14,6 +14,7 @@ export default async function verifyPackagedRuntimes(context) {
   assertMingWorker(resources);
   assertStoryPdfAssets(resources);
   assertPngWorker(resources);
+  assertArkeCommand(resources);
   const voxa = join(resources, "voxa");
   const espeak = join(resources, "espeak-ng");
   assertPeArchitecture(join(voxa, "voxa.exe"), arch);
@@ -126,6 +127,24 @@ export function assertMingWorker(resources) {
     if (!existsSync(installed) || digest(installed) !== digest(expected))
       throw new Error(`Packaged Ming asset is missing or differs from source: ${target}`);
   }
+}
+
+/**
+ * The arke command (SPEC-067 R-37 – R-45) runs the executable as plain Node, which reads no asar: the
+ * script and its launcher must be loose, and the launcher must name the executable this build
+ * actually holds. A dist built for one channel and packed as the other would otherwise ship a
+ * command that starts nothing.
+ */
+export function assertArkeCommand(resources, source = fileURLToPath(new URL("../dist/bin/", import.meta.url))) {
+  const digest = path => createHash("sha256").update(readFileSync(path)).digest("hex");
+  const built = join(source, "arke.cjs"), installed = join(resources, "bin", "arke.cjs");
+  if (!existsSync(built) || !existsSync(installed) || digest(installed) !== digest(built))
+    throw new Error("Packaged arke command is missing or changed; check electron-builder.yml extraResources");
+  const launchers = readdirSync(join(resources, "bin")).filter((name) => name.endsWith(".cmd"));
+  if (launchers.length !== 1) throw new Error(`Packaged arke command needs one launcher, found ${launchers.length}`);
+  const named = /^"%~dp0\.\.\\\.\.\\([^"\\]+\.exe)" "%~dp0arke\.cjs" %\*$/m.exec(readFileSync(join(resources, "bin", launchers[0]), "utf8"))?.[1];
+  if (!named || !existsSync(join(resources, "..", named)))
+    throw new Error(`Packaged arke launcher names an executable this build does not hold: ${named ?? "none"}`);
 }
 
 /** The worker loader needs a real file, not an entry inside Electron asar. */

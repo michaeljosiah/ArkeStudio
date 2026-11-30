@@ -1,0 +1,305 @@
+import { createInterface } from "node:readline";
+import type { Readable, Writable } from "node:stream";
+import type { AgentClientKind, AgentListenerDiscovery } from "@arke-studio/contracts";
+import { ARKE_INSTRUCTIONS } from "./instructions.js";
+import { NOT_PAIRED, NOT_RUNNING, Studio, StudioSession, StudioUnreachableError, studioRefusal } from "./studio.js";
+
+/**
+ * `arke mcp` (SPEC-067 R-37 – R-45): the stdio MCP server a person's own agent client starts. It
+ * holds no world and no tools of its own. Tools are the running Studio's, forwarded to its agent
+ * listener under this client's proof; what the bridge adds is the one thing the listener cannot
+ * do from there, which is ask the person, in the client they are already looking at, to approve
+ * or deny a card (R-16, R-19, R-21).
+ *
+ * Zero dependencies, as the world-query server is: one JSON object a line, in and out. It speaks
+ * the `initialize` handshake only. A client that probes the newer `server/discover` first is told
+ * the method is not found and falls back, which the approval test recorded real clients doing.
+ *
+ * Two rules everything below keeps:
+ *
+ * - stdout is the protocol. One JSON-RPC message a line and nothing else, ever; a stray line there
+ *   ends the client's session. Diagnostics go to stderr, and no proof goes anywhere.
+ * - Nothing here answers for the person (R-27). Only a submitted form whose field says approve or
+ *   deny is an answer. A client that declines by policy, a dismissed dialog, an error and the clock
+ *   all leave the card pending, where Arke Studio can still decide it.
+ */
+
+export const SUPPORTED_PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
+/** How long a question waits for the person. The client's own tool-call limit is usually near it. */
+export const ASK_TIMEOUT_MS = 120_000;
+export const NO_ANSWER = "no answer; decide it in Arke Studio or ask again";
+export const DECIDE_IN_ARKE = "Arke Studio";
+
+export interface BridgeOptions {
+  input: Readable;
+  output: Writable;
+  /** stderr, a line at a time. Never a proof: every line passes through `redact` first. */
+  diagnostics(line: string): void;
+  kind: AgentClientKind;
+  /** `arke` or `arke-dev`: the server's name, and the command its messages tell the person to run. */
+  command: string;
+  version: string;
+  discover(): Promise<AgentListenerDiscovery | null>;
+  /** This client kind's stored proof, or null when it is not paired. */
+  proof(): Promise<string | null>;
+  studio?(at: AgentListenerDiscovery): Studio;
+  askTimeoutMs?: number;
+  now?: () => number;
+}
+
+interface Rpc { jsonrpc?: string; id?: string | number | null; method?: unknown; params?: unknown; result?: unknown; error?: unknown }
+interface ToolResult { content: Array<Record<string, unknown>>; isError?: boolean; [key: string]: unknown }
+interface Link { at: AgentListenerDiscovery; proof: string; studio: Studio; session: StudioSession }
+/** The Studio's answer, its JSON-RPC refusal, or why it could not be asked, in words for the person. */
+type Forwarded = { kind: "result"; result: unknown; link: Link } | { kind: "error"; code: number; message: string } | { kind: "unavailable"; why: string };
+
+const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
+const toolError = (text: string): ToolResult => ({ content: [{ type: "text", text }], isError: true });
+/** Belt and braces: nothing here writes a proof, and nothing that looks like one leaves either. */
+const redact = (line: string) => line.replace(/[a-f0-9]{64}/gi, "[proof]");
+
+/**
+ * The question, from the card's own projection and nothing else (R-16, R-21). The coordinator wrote
+ * every word of `question`; the model's account of what it is doing is not on the card and so
+ * cannot be put in front of the person as the thing they are approving.
+ */
+export function questionText(question: unknown): string | null {
+  if (!record(question) || typeof question["title"] !== "string" || typeof question["consequence"] !== "string") return null;
+  const targets = Array.isArray(question["affectedTargets"]) ? question["affectedTargets"] : [];
+  const labels = targets.flatMap(target => record(target) && typeof target["label"] === "string" ? [target["label"]] : []);
+  const body = question["body"];
+  const cost = record(body) && typeof body["cost"] === "string" ? body["cost"] : null;
+  // The reason is a contract code (authored-change, spend-and-compute); it reads as words once the hyphens go.
+  const reason = typeof question["permissionReason"] === "string" ? question["permissionReason"].replaceAll("-", " ") : null;
+  return [
+    question["title"], "", question["consequence"], "",
+    ...(labels.length > 0 ? [`Affects: ${labels.join(", ")}`] : []),
+    ...(cost ? [`Cost: ${cost}`] : []),
+    ...(reason ? [`Needs approval: ${reason}`] : []),
+  ].join("\n").trimEnd();
+}
+
+const DECISION_SCHEMA = {
+  type: "object",
+  properties: { decision: { type: "string", title: "Decision", oneOf: [{ const: "approve", title: "Approve" }, { const: "deny", title: "Deny" }] } },
+  required: ["decision"],
+} as const;
+
+export class Bridge {
+  private readonly now: () => number;
+  private readonly askTimeoutMs: number;
+  private readonly awaiting = new Map<string, (reply: Rpc | null) => void>();
+  private readonly inflight = new Set<Promise<void>>();
+  /** Whether the client said it shows a form, and whether it named modes at all when it said so. */
+  private elicits = { form: false, modes: false };
+  private asks: Promise<unknown> = Promise.resolve();
+  private asked = 0;
+  private link: Link | null = null;
+  private proof: Promise<string | null> | null = null;
+  private closed = false;
+
+  constructor(private readonly options: BridgeOptions) {
+    this.now = options.now ?? Date.now;
+    this.askTimeoutMs = options.askTimeoutMs ?? ASK_TIMEOUT_MS;
+  }
+
+  /** Serve until the client closes stdin, then let what is in flight finish and end the listener session. */
+  run(): Promise<void> {
+    const lines = createInterface({ input: this.options.input, crlfDelay: Infinity });
+    lines.on("line", line => {
+      if (!line.trim()) return;
+      let message: unknown;
+      try { message = JSON.parse(line); }
+      catch { this.send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }); return; }
+      // Not awaited: a tool call waiting on the person must not stop the next line being read, or
+      // the answer it is waiting for never arrives.
+      const work = this.handle(message).catch(error => {
+        this.options.diagnostics(redact(`arke mcp: ${error instanceof Error ? error.message : "a request failed"}`));
+      }).finally(() => { this.inflight.delete(work); });
+      this.inflight.add(work);
+    });
+    return new Promise<void>(resolve => {
+      lines.once("close", () => {
+        this.closed = true;
+        // Nobody is left to answer: open questions end unanswered, which leaves their cards pending.
+        for (const settle of this.awaiting.values()) settle(null);
+        void Promise.allSettled(this.inflight).then(() => this.link?.session.end()).then(() => resolve(), () => resolve());
+      });
+    });
+  }
+
+  private send(message: Record<string, unknown>): void {
+    // Once the client has gone there is nobody to ask or to tell; an answer it is owed is still written.
+    if (this.closed && "method" in message) return;
+    this.options.output.write(`${JSON.stringify(message)}\n`);
+  }
+
+  private async handle(message: unknown): Promise<void> {
+    if (!record(message)) { this.send({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } }); return; }
+    const rpc = message as Rpc;
+    if (typeof rpc.method !== "string") {
+      // A reply to a question this bridge asked. One that arrives after its clock ran out finds nothing waiting.
+      const settle = this.awaiting.get(String(rpc.id));
+      settle?.(rpc);
+      return;
+    }
+    const { id, method } = rpc;
+    const params = record(rpc.params) ? rpc.params : {};
+    // No id is a notification: it gets no answer, whatever it is.
+    if (id === undefined) return;
+    const reply = (result: unknown) => this.send({ jsonrpc: "2.0", id, result });
+    const refuse = (code: number, text: string) => this.send({ jsonrpc: "2.0", id, error: { code, message: text } });
+    switch (method) {
+      case "initialize": {
+        const declared = record(params["capabilities"]) ? params["capabilities"]["elicitation"] : undefined;
+        // An empty object is how clients from before link questions say "form".
+        const modes = record(declared) && ("form" in declared || "url" in declared);
+        this.elicits = { form: record(declared) && (!modes || "form" in declared), modes };
+        const offered = params["protocolVersion"];
+        reply({
+          // Answered here, not by the Studio: a client must be able to connect while the Studio is closed.
+          protocolVersion: (SUPPORTED_PROTOCOLS as readonly unknown[]).includes(offered) ? offered : SUPPORTED_PROTOCOLS[0],
+          capabilities: { tools: {} },
+          serverInfo: { name: this.options.command, version: this.options.version },
+          instructions: ARKE_INSTRUCTIONS,
+        });
+        return;
+      }
+      case "ping": reply({}); return;
+      case "tools/list": {
+        const answer = await this.forward("tools/list", params);
+        if (answer.kind === "unavailable") {
+          // A list cannot carry a sentence, and an error here marks the server failed in every
+          // conversation the Studio happens to be closed for. So: no tools, and the instructions
+          // tell the model what an empty list means.
+          this.options.diagnostics(redact(`arke mcp: ${answer.why}`));
+          reply({ tools: [] });
+        } else if (answer.kind === "error") refuse(answer.code, answer.message);
+        else reply(answer.result);
+        return;
+      }
+      case "tools/call": {
+        const answer = await this.forward("tools/call", params);
+        // A tool result, not a protocol error: the model reads it and can tell the person what to run.
+        if (answer.kind === "unavailable") { reply(toolError(answer.why)); return; }
+        if (answer.kind === "error") { refuse(answer.code, answer.message); return; }
+        reply(params["name"] === "prepare_action" && isToolResult(answer.result) ? await this.decideInClient(answer.result, answer.link) : answer.result);
+        return;
+      }
+      default:
+        refuse(-32601, `Method not found: ${method}`);
+    }
+  }
+
+  /** The Studio now running, this client's proof and its session there; or why not, in words for the person. */
+  private async reach(): Promise<Link | string> {
+    const at = await this.options.discover();
+    if (!at) return NOT_RUNNING(this.options.command);
+    // Read once, and once for calls that arrive together: on Windows each read starts PowerShell.
+    // A 401 or a missing credential forgets it, so a client paired while this bridge stayed open
+    // finds its proof on the next call.
+    const reading = this.proof ??= this.options.proof();
+    const proof = await reading.catch(() => null);
+    if (!proof) { if (this.proof === reading) this.proof = null; return NOT_PAIRED(this.options.command, this.options.kind); }
+    // A Studio that restarted is another listener: the old session is gone with it.
+    if (!this.link || this.link.at.port !== at.port || this.link.at.pid !== at.pid || this.link.proof !== proof) {
+      const studio = this.options.studio?.(at) ?? new Studio(at);
+      this.link = { at, proof, studio, session: new StudioSession(studio, proof, this.options.version) };
+    }
+    return this.link;
+  }
+
+  private async forward(method: string, params: Record<string, unknown>): Promise<Forwarded> {
+    try {
+      const link = await this.reach();
+      if (typeof link === "string") return { kind: "unavailable", why: link };
+      const answer = await link.session.rpc(method, params);
+      if (answer.status !== 200 || !answer.body) {
+        if (answer.status === 401) this.proof = null;
+        return { kind: "unavailable", why: studioRefusal(answer.status, this.options.command, this.options.kind) };
+      }
+      const refused = answer.body.error;
+      if (refused) return { kind: "error", code: Number(refused.code) || -32603, message: String(refused.message ?? "Arke Studio refused the request.") };
+      return { kind: "result", result: answer.body.result, link };
+    } catch (error) {
+      if (error instanceof StudioUnreachableError) return { kind: "unavailable", why: error.timedOut ? "Arke Studio did not answer. Try again." : NOT_RUNNING(this.options.command) };
+      throw error;
+    }
+  }
+
+  /**
+   * After `prepare_action`: put each card this client may decide in front of the person, one at a
+   * time and in order, and hand the agent each card as it then stands. A card the bridge does not
+   * ask about says where it is decided instead.
+   */
+  private async decideInClient(result: ToolResult, link: Link): Promise<ToolResult> {
+    const [first, ...rest] = result.content;
+    if (result.isError || !first || typeof first["text"] !== "string") return result;
+    let answer: unknown;
+    try { answer = JSON.parse(first["text"]); } catch { return result; }
+    if (!record(answer) || !Array.isArray(answer["cards"])) return result;
+    const cards: unknown[] = [];
+    for (const card of answer["cards"]) cards.push(await this.settle(card, link));
+    return { ...result, content: [{ ...first, text: JSON.stringify({ ...answer, cards }, null, 2) }, ...rest] };
+  }
+
+  private async settle(card: unknown, link: Link): Promise<unknown> {
+    if (!record(card)) return card;
+    const cardId = card["cardId"];
+    const message = questionText(card["question"]);
+    const mine = this.elicits.form && card["state"] === "pending" && card["decidedIn"] === "client-or-arke" && typeof cardId === "string" && message !== null;
+    // Arke-only cards, every card for a client that cannot ask, and anything this bridge cannot word.
+    if (!mine) return "decision" in card ? card : { ...card, decideIn: DECIDE_IN_ARKE };
+    const asked = await this.ask(message);
+    if (!asked.decision) return { ...card, asked: NO_ANSWER };
+    try {
+      const reply = await link.studio.decide(link.proof, { cardId, decision: asked.decision, surface: "client-form",
+        shownAt: new Date(asked.shownAt).toISOString(), answeredAt: new Date(asked.answeredAt).toISOString() });
+      if (reply.status === 200 && typeof reply.body["cardId"] === "string") return reply.body;
+      // Refused: decided in Arke meanwhile, or the thread moved. The Studio says how the card stands now.
+      const now = record(reply.body["card"]) ? reply.body["card"] : card;
+      const detail = typeof reply.body["detail"] === "string" ? reply.body["detail"] : studioRefusal(reply.status, this.options.command, this.options.kind);
+      return { ...now, asked: `answered, but not recorded: ${detail}` };
+    } catch {
+      return { ...card, asked: "answered, but Arke Studio could not be reached; decide it in Arke Studio" };
+    }
+  }
+
+  /** One question at a time, across every call: two dialogs open at once is two cards to mix up. */
+  private ask(message: string): Promise<{ decision?: "approve" | "deny"; shownAt: number; answeredAt: number }> {
+    const run = async () => {
+      const id = `arke-${++this.asked}`;
+      // When it was sent is the nearest this side gets to when it was shown; the Studio flags an
+      // answer that came back faster than a person reads (R-28).
+      const shownAt = this.now();
+      const reply = this.closed ? null : await new Promise<Rpc | null>(resolve => {
+        const timer = setTimeout(() => {
+          // Withdrawn, so the client takes the dialog down: an Approve pressed on a question nobody
+          // is waiting for would look like an approval and be none.
+          this.send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "No answer in time." } });
+          settle(null);
+        }, this.askTimeoutMs);
+        const settle = (answer: Rpc | null) => { clearTimeout(timer); this.awaiting.delete(id); resolve(answer); };
+        this.awaiting.set(id, settle);
+        this.send({ jsonrpc: "2.0", id, method: "elicitation/create",
+          params: { ...(this.elicits.modes ? { mode: "form" } : {}), message, requestedSchema: DECISION_SCHEMA } });
+      });
+      const answeredAt = this.now();
+      const result = reply?.result;
+      const content = record(result) && result["action"] === "accept" ? result["content"] : undefined;
+      const decision = record(content) ? content["decision"] : undefined;
+      // Only this is an answer. A decline is not a Deny: a client that will not ask anyone declines
+      // for the person, and reading that as "denied" would let a setting close a card nobody saw.
+      return { ...(decision === "approve" || decision === "deny" ? { decision } as const : {}), shownAt, answeredAt };
+    };
+    const next = this.asks.then(run, run);
+    this.asks = next.catch(() => {});
+    return next;
+  }
+}
+
+function isToolResult(value: unknown): value is ToolResult {
+  return record(value) && Array.isArray(value["content"]) && value["content"].every(record);
+}
+
+export const runBridge = (options: BridgeOptions): Promise<void> => new Bridge(options).run();
