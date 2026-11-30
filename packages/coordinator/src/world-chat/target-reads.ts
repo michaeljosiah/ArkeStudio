@@ -63,6 +63,7 @@ import {
 import { conversationActionDigest } from "../arke-actions/digest.js";
 import type { QueryLease } from "./lease.js";
 import type { DispatchPlanReadRecord } from "../productions/plans.js";
+import { isBackingPass } from "../takes/review.js";
 
 import { audioCutReadRows, editorRequestReadRows, performanceReadRows, voiceSampleReadRows, productionReadFence, type ProductionReadRow } from "./production-reads.js";
 import { effectReadRows } from "./effect-proposal-reads.js";
@@ -692,15 +693,51 @@ function cutCheckRows(production: ProductionBundle, timeline: ProductionTimeline
 
 function timelineRows(production: ProductionBundle | undefined, artifacts: WorldBundle["artifacts"], sheets?: readonly Sheet[]): Row[] {
   const story = new Map<string, { scene: { id: string; number: number; title: string }; cast: string[]; place: string | null }>();
+  const shotNamed = new Map<string, { number: number; title: string }>();
   if (production !== undefined && sheets !== undefined) {
     for (const scene of sortScenes(production.scenes)) {
       for (const shot of orderedShots(scene)) {
         story.set(shot.id, { scene: { id: scene.id, number: scene.number, title: scene.title }, cast: shotCast(scene, shot, sheets), place: shotPlaceId(scene, shot, sheets) ?? null });
+        shotNamed.set(shot.id, { number: shot.number, title: shot.title });
       }
     }
   }
+  // A board's take placed whole is several shots in one clip, and it carried no story at all: the
+  // film's gate, hall and kitchen were mapped onto its boards by guesswork, and two boards went
+  // under the wrong room (issue 3422). Each shot is said where the board's segments cut it, which
+  // is the plan's cut until a board is cut at its picture's own (issue 3410).
+  const takesById = new Map((production?.takes ?? []).map((take) => [take.id as string, take]));
+  const segmentsOf = new Map<string, Map<string, { inSec: number; outSec: number }>>();
+  for (const take of production?.takes ?? []) {
+    if (take.segment === undefined || take.coversShots.length !== 1) continue;
+    const cuts = segmentsOf.get(take.segment.passTakeId) ?? new Map<string, { inSec: number; outSec: number }>();
+    // A board cut again files its new segments after the old: the last filed is how it is cut now.
+    cuts.set(take.coversShots[0]!, { inSec: take.segment.inSec, outSec: take.segment.outSec });
+    segmentsOf.set(take.segment.passTakeId, cuts);
+  }
   // A clip whose shot is gone carries no story: its sceneNumber is what the cut remembers, not what the story says now.
-  const storyOf = (source: { kind: string; shotId?: string }) => source.kind === "shot" || source.kind === "performance" ? story.get(source.shotId ?? "") : undefined;
+  const storyOf = (clip: ProductionTimeline["tracks"][number]["clips"][number], rate: number) => {
+    const source = clip.source;
+    if (source.kind === "shot" || source.kind === "performance") return story.get(source.shotId ?? "");
+    if (source.kind !== "take") return undefined;
+    const take = takesById.get(source.takeId);
+    if (take === undefined) return undefined;
+    if (take.coversShots.length === 1) return story.get(take.coversShots[0]!);
+    if (!isBackingPass(take) || !take.coversShots.every((shotId) => story.has(shotId))) return undefined;
+    // Retimed or reversed, the clip plays its board on another clock: its shots are named, not timed.
+    const cuts = clip.speed === undefined && clip.reverse !== true ? segmentsOf.get(take.id) : undefined;
+    const from = (source.offsetSec ?? 0) + clip.sourceInFrames / rate, end = clip.startFrame + clip.durationFrames;
+    const frameAt = (sec: number) => Math.min(end, Math.max(clip.startFrame, clip.startFrame + Math.round((sec - from) * rate)));
+    const shots = take.coversShots.flatMap((shotId) => {
+      const { scene: _scene, ...told } = story.get(shotId)!, cut = cuts?.get(shotId);
+      const named = { shotId, ...shotNamed.get(shotId)!, ...told };
+      if (cut === undefined) return [named];
+      const startFrame = frameAt(cut.inSec), endFrame = frameAt(cut.outSec);
+      // A shot the clip's trim leaves out is not in what it plays.
+      return endFrame > startFrame ? [{ ...named, startFrame, endFrame }] : [];
+    });
+    return { scene: story.get(take.coversShots[0]!)!.scene, shots };
+  };
   const state = production?.timeline ?? { status: "absent" as const };
   const timeline = editableTimeline(production, artifacts);
   const frameRate = timeline?.frameRate ?? (production ? productionFrameRate(production.meta) : null);
@@ -738,7 +775,10 @@ function timelineRows(production: ProductionBundle | undefined, artifacts: World
       ...timeline.library.map((item, index) => ({ key: `10:library:${padded(index)}:${item.kind}:${item.kind === "shot" ? item.shotId : item.artifactId}`, value: { kind: "library-item", item } })),
       ...tracks.flatMap((track, trackIndex) => [
         { key: `20:track:${padded(trackIndex)}:${track.id}`, value: { kind: "track", track: { ...track, clips: undefined, cues: undefined, effects: undefined } } },
-        ...[...track.clips].sort((a, b) => a.startFrame - b.startFrame || a.id.localeCompare(b.id)).map((clip, clipIndex) => ({ key: `30:clip:${padded(trackIndex)}:${padded(clipIndex)}:${clip.id}`, value: { kind: "clip", trackId: track.id, clip, ...(storyOf(clip.source) ? { story: storyOf(clip.source) } : {}) } })),
+        ...[...track.clips].sort((a, b) => a.startFrame - b.startFrame || a.id.localeCompare(b.id)).map((clip, clipIndex) => {
+          const told = storyOf(clip, timeline.frameRate);
+          return { key: `30:clip:${padded(trackIndex)}:${padded(clipIndex)}:${clip.id}`, value: { kind: "clip", trackId: track.id, clip, ...(told ? { story: told } : {}) } };
+        }),
         ...(track.cues ?? []).map((cue, cueIndex) => ({ key: `40:cue:${padded(trackIndex)}:${padded(cueIndex)}:${cue.id}`, value: { kind: "cue", trackId: track.id, cue } })),
         ...(track.effects ?? []).flatMap(effect => effectReadRows(`41:effect:${track.id}:${effect.id}`, effect)),
       ]),
