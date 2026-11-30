@@ -1677,6 +1677,7 @@ async function initialize(): Promise<{ port: number }> {
   // command runs as plain Node, where Electron's userData cannot be asked for (agent-home.ts).
   agentAccess = new DesktopAgentAccess({ root: appRoot, discoveryPath: agentDiscoveryPath(agentHome(__BUILD_CHANNEL__, app.getPath("appData"))),
     studioVersion: __APP_VERSION__, trace: traceDesktop, writeClipboard: text => clipboard.writeText(text),
+    command: distribution.development ? "arke-dev" : "arke",
     reads: () => coordinator?.agentReads() ?? null });
   void agentAccess.initialize().catch(() => traceDesktop("agent-access.startup-settle-failed"));
   // The arke command on PATH (R-44): once, by the installed app, and never in the way of startup.

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { win32 } from "node:path";
 
 /**
  * The arke command on the person's PATH (SPEC-067 R-44).
@@ -32,10 +32,11 @@ const same = (a: string, b: string) => a.replace(/\\+$/, "").toLowerCase() === b
 export async function ensureArkeOnPath(options: ArkePathOptions): Promise<"skipped" | "present" | "added" | "failed"> {
   if (options.platform !== "win32" || !options.packaged) return "skipped";
   if ((options.envPath ?? "").split(";").some(entry => entry !== "" && same(entry, options.binDir))) return "present";
-  const script = join(options.binDir, "arke-path.ps1");
+  // Windows paths whatever runs this: the tests run on Linux too, where `join` would write `/`.
+  const script = win32.join(options.binDir, "arke-path.ps1");
   if (!(options.exists ?? existsSync)(script)) return "skipped";
   // PowerShell by its full path: whatever `powershell` is first on PATH is not asked to edit PATH.
-  const powershell = join(options.systemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const powershell = win32.join(options.systemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   const run = options.run ?? ((file, args) => new Promise<string>((resolve, reject) =>
     execFile(file, [...args], { windowsHide: true, timeout: 30_000 }, (error, stdout) => error ? reject(error) : resolve(String(stdout)))));
   try {

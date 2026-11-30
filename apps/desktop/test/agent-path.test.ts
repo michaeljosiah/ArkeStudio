@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import { it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ensureArkeOnPath } from "../src/agent-path.js";
@@ -14,7 +14,7 @@ it("adds the launcher's folder once, by PowerShell's full path, and only in an i
   const run = async (file: string, args: readonly string[]) => { runs.push({ file, args }); return "added\r\n"; };
   assert.equal(await ensureArkeOnPath({ ...base, envPath: "C:\\Windows;C:\\Tools", run }), "added");
   assert.equal(runs[0]!.file, "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
-  assert.deepEqual(runs[0]!.args.slice(-4), ["-File", join(BIN, "arke-path.ps1"), "add", BIN]);
+  assert.deepEqual(runs[0]!.args.slice(-4), ["-File", win32.join(BIN, "arke-path.ps1"), "add", BIN]);
 
   assert.equal(await ensureArkeOnPath({ ...base, envPath: `C:\\Tools;${BIN.toUpperCase()}\\`, run }), "present", "already there, whatever its case or trailing slash");
   assert.equal(await ensureArkeOnPath({ ...base, packaged: false, envPath: "", run }), "skipped", "a development run has no launcher");

@@ -125,7 +125,7 @@ function HostYourAgents() {
           // rather than opening nothing.
           ? <div className="fy-default"><Button disabled={!AGENT_BUNDLE_READY}
             title={AGENT_BUNDLE_READY ? "Opens Claude Desktop’s extension installer" : "Not available yet"}>Get the bundle</Button></div>
-          : <ConnectLine client={row.label} id={row.connect} copied={copied === row.connect}
+          : <ConnectLine command={status.command} client={row.label} id={row.connect} copied={copied === row.connect}
             field={element => { if (element) fields.current.set(row.connect!, element); else fields.current.delete(row.connect!); }}
             onCopy={() => void copy(row.connect!)} />}
         <span className="fy-fact__state">{rowState(status, row.kind)}</span>
@@ -165,12 +165,13 @@ function HostYourAgents() {
 }
 
 /** The command as a read-only mono field and Copy, together the 300px control. No secret rides on it. */
-function ConnectLine({ client, id, copied, field, onCopy }: {
-  client: string; id: string; copied: boolean; field: (element: HTMLInputElement | null) => void; onCopy: () => void;
+function ConnectLine({ command, client, id, copied, field, onCopy }: {
+  /** `arke`, or `arke-dev` in the development build, whose command pairs with its own Studio. */
+  command: string; client: string; id: string; copied: boolean; field: (element: HTMLInputElement | null) => void; onCopy: () => void;
 }) {
   return <div className="fy-default your-agents__connect">
-    <input ref={field} className="fy-fact__input" readOnly aria-label={`${client} connect line`} value={`arke connect ${id}`} />
-    <Button size="sm" title={`Copies arke connect ${id}`} onClick={onCopy}>{copied ? "Copied" : "Copy"}</Button>
+    <input ref={field} className="fy-fact__input" readOnly aria-label={`${client} connect line`} value={`${command} connect ${id}`} />
+    <Button size="sm" title={`Copies ${command} connect ${id}`} onClick={onCopy}>{copied ? "Copied" : "Copy"}</Button>
     <span role="status" className="fy-sr-only">{copied ? "Copied" : ""}</span>
   </div>;
 }

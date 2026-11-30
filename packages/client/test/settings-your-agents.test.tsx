@@ -15,7 +15,7 @@ const flush = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
 const CODE = "11111111-1111-4111-8111-111111111111", CODEX = "22222222-2222-4222-8222-222222222222";
 const REQUEST = "33333333-3333-4333-8333-333333333333";
-const empty: AgentAccessStatus = { running: true, reason: null, pairingDuration: 90, clients: [], pending: [], connected: [] };
+const empty: AgentAccessStatus = { running: true, command: "arke", reason: null, pairingDuration: 90, clients: [], pending: [], connected: [] };
 
 let hostCopies = true;
 /** Mounts the page over a stubbed desktop bridge whose replies the test can change. */
