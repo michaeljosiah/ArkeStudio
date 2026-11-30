@@ -869,6 +869,25 @@ describe("higgsfield drives the CLI (issue #137)", () => {
       assert.equal(creates(calls).length, 1, "12 s at 1080p is 36 credits, as priced");
     });
 
+    it("waits out Higgsfield's concurrent-job refusal rather than holding the job as uncertain (issue 3401)", async () => {
+      // A fifth Wan job was refused before anything was made, and the queue held it for the person.
+      const { run, calls } = fakeExec([
+        { match: /generate cost wan3_0/, stdout: JSON.stringify({ credits: 18 }) },
+        ...UPLOADS,
+        { match: /generate create wan3_0/, code: 3, stderr: 'Error: {"actions":[{"type":"upgrade_plan"}],"billing_period":"annual","concurrent_jobs_limit":4,"error_type":"rate_limit_reached","job_set_type":"wan3_0","plan_type":"ultimate","use_unlim":false}' },
+      ]);
+      const refused = await new HiggsfieldClient(run, unreachableFetch, toMp3).submit("", board()).then(() => null, (err: unknown) => err);
+      assert.ok(refused instanceof ProviderBusyError, "a busy account, not an uncertain submit");
+      assert.match(refused.message, /already running 4 jobs/);
+      assert.equal(refused.submissionRejected, true, "witnessed: nothing was made");
+      assert.equal(creates(calls).length, 1);
+      // Any other create failure stays uncertain: Higgsfield takes no idempotency key.
+      const other = fakeExec([{ match: /generate cost wan3_0/, stdout: JSON.stringify({ credits: 18 }) }, ...UPLOADS,
+        { match: /generate create wan3_0/, code: 1, stderr: "Error: connection reset" }]);
+      const lost = await new HiggsfieldClient(other.run, unreachableFetch, toMp3).submit("", board()).then(() => null, (err: unknown) => err);
+      assert.ok(!(lost instanceof ProviderBusyError));
+    });
+
     it("refuses a WAV voice before anything is asked when the host has no MP3 encoder, and when it fails (issue 3394)", async () => {
       // Higgsfield signs a WAV's upload for a .mp3 object and refuses the bytes: thirteen voiced
       // boards of 2026-11-30 failed that way.
