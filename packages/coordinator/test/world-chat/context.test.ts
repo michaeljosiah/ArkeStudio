@@ -261,6 +261,19 @@ describe("context assembly", () => {
   });
 
   /**
+   * A clip attached and then filed in the world is a shelf item, and a take import names it by that
+   * id. Told only the attachment, Arke paged a shelf of 6,983 records twenty at a time, found no
+   * way to search it by name, and could only offer a card that opened a file picker (issue 3391).
+   */
+  it("names the shelf item an attachment was filed as, and nothing for one that was not", () => {
+    const clip = { ...attachment({ fileName: "board-17.mp4", kind: "video", readable: false }), artifactId: "ar_01M8PHBT25ZYY7C6SC0YHR2152" };
+    const loose = attachment({ fileName: "loose.mp4", kind: "video", readable: false });
+    const context = assembleContext({ ...baseInput(), attachments: [clip, loose] });
+    assert.match(context.attachments, /### board-17\.mp4 \(video\)\nattachmentId: \S+\ncontentHash: \S+\nshelf item: ar_01M8PHBT25ZYY7C6SC0YHR2152 \(filed in the world\)/);
+    assert.equal(context.attachments.match(/shelf item:/g)?.length, 1, "an attachment nobody filed has no shelf item");
+  });
+
+  /**
    * A PDF's words are the file's text and are not the file.
    *
    * Told only "here is treatment.pdf" above a body of prose, the model has a name that promises a

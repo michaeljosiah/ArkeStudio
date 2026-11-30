@@ -176,6 +176,14 @@ export interface ContextAttachment {
    * question about the chart on page four as confidently as one about the paragraph beside it.
    */
   extracted?: boolean;
+  /**
+   * The shelf item this attachment became once somebody filed it in the world (issue 3391).
+   *
+   * A card that takes an artifact names it by this id. Told only the attachment, Arke could not
+   * find it: the shelf held 6,983 records, read twenty at a time with no search by name, so the
+   * take import fell back to asking for a file picker.
+   */
+  artifactId?: string;
   text?: string;
 }
 
@@ -431,6 +439,7 @@ function renderAttachments(attachments: readonly ContextAttachment[], room?: num
         `### ${a.fileName} (${a.kind})`,
         `attachmentId: ${a.id}`,
         `contentHash: ${a.contentHash}`,
+        ...(a.artifactId !== undefined ? [`shelf item: ${a.artifactId} (filed in the world)`] : []),
       ].join("\n");
       if (!a.readable || a.text === undefined) {
         return `${head}\nAttached, and cannot be read as text here. Say so plainly if it is relevant; do not guess at what it contains.`;
