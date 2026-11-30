@@ -332,7 +332,9 @@ import {
   spineMediaFence,
   SPINE_MEDIA_TARGET_SUFFIX,
   timelineFence,
-  takesFence,
+  isSceneTakesTarget,
+  takesReadFence,
+  takesTargetId,
   voicesFence,
   worldMetadataFence,
   exportsFence,
@@ -678,6 +680,34 @@ function referenceKitOf(store: WorldStore, action: ModelWorldChatAction): string
   }
 }
 
+/**
+ * Where a card's reads of the takes end, when they end inside one scene (issue 3380, SPEC-041
+ * R-130), so a complete read of that scene's takes stands for the production's. Each of these
+ * reads only the scene's share (`sceneTakeShare`): a still or a clip reads its shots' choices and
+ * is held to its retake's shots, and a board is packed from the scene's own shots; a frame run and
+ * a dispatch plan read the scene's choices and the footage chosen before each of its shots, never
+ * a shot before the scene's first; a Bench take filed on a shot is accepted there, seeds the
+ * scene's next shot and clears what continued the take it replaces; an import reads only the take
+ * it makes. A card that reads no takes but its own shot's may stand on that shot's read: a still
+ * or a clip of one shot (its choice, the takes made for it, its line's recording), an import, a
+ * cleared frame. A board packs the whole scene and an accept seeds the next shot, so those need
+ * the scene's. The owner's film had 805 rows of takes, more than a turn could read, and no video
+ * card could be put up at all. Every other card that reads takes keeps the production's read, as
+ * it did.
+ */
+function takesScopeOf(action: ModelWorldChatAction): { productionId: string; sceneId: string; shotId?: string } | null {
+  switch (action.kind) {
+    case "production-take-generation": return { productionId: action.productionId, sceneId: action.sceneId,
+      ...(action.target.kind === "shot" ? { shotId: action.target.shotId } : {}) };
+    case "production-take-import":
+    case "production-shot-frame-clear": return { productionId: action.productionId, sceneId: action.sceneId, shotId: action.shotId };
+    case "production-take-file":
+    case "production-frame-run-start":
+    case "production-scene-dispatch": return { productionId: action.productionId, sceneId: action.sceneId };
+    default: return null;
+  }
+}
+
 export function currentWorldObservation(
   store: WorldStore,
   requirement: ArkeReadRequirement,
@@ -771,10 +801,11 @@ export function currentWorldObservation(
       }
       return { target: productionId, fence: spineFence(bundle.productions.find((candidate) => candidate.meta.id === productionId), bundle.artifacts) };
     }
+    // The production's takes, one scene's or one shot's (issue 3380), each on the fence its read signed.
     case "takes": {
-      const productionId = target ?? store.worldId;
-      const production = bundle.productions.find((candidate) => candidate.meta.id === productionId);
-      return { target: productionId, fence: takesFence(production) };
+      const targetId = target ?? store.worldId;
+      const fence = takesReadFence(bundle, targetId);
+      return fence === null ? null : { target: targetId, fence };
     }
     case "routing": {
       const productionId = target ?? store.worldId;
@@ -1062,7 +1093,15 @@ function worldActionObservations(
       receiptId: receipt.id,
     }];
   });
-  const observed = new Set(observations.map((observation) => observation.requirement));
+  // One scene's or one shot's takes is the takes read only on a card whose reads of them it covers
+  // (issue 3380, SPEC-041 R-130). Cited elsewhere it is context, fenced on what it showed, and
+  // never stands for the production's read a card needs.
+  const takesScope = takesScopeOf(action);
+  const takesReads = takesScope === null ? [] : [takesTargetId(takesScope.productionId, takesScope.sceneId),
+    ...(takesScope.shotId !== undefined ? [takesTargetId(takesScope.productionId, takesScope.shotId)] : [])];
+  const stands = (observation: ArkeReadObservation) =>
+    observation.requirement !== "takes" || !observation.target.includes(":") || takesReads.includes(observation.target);
+  const observed = new Set(observations.filter(stands).map((observation) => observation.requirement));
   // A narrow read is sufficient only for what it names, never a substitute for another action's
   // complete inventory: one prop and its image for a prop binding, one kit for an action on that
   // kit alone (issue 3295, SPEC-041 R-118). Whole-inventory receipts remain supported.
@@ -1098,12 +1137,18 @@ function worldActionObservations(
         // replacement; fenced on the whole scene, it is the stricter of the two. Arke reached for
         // it five turns running and the script-only target refused each (issue 3230).
         (action.kind === "production-scene" && required.requirement === "scenes" && required.target.endsWith(":script") &&
-          observation.target === required.target.slice(0, -":script".length)))));
+          observation.target === required.target.slice(0, -":script".length)) ||
+        (required.requirement === "takes" && takesReads.includes(observation.target)))));
+  // Which takes read would do, by name: told only that it needed the production's, Arke began 805
+  // rows it could not finish (issue 3380).
+  const takesWanted = takesScope === null ? null : `A ${action.kind} action requires a complete current takes read: list_takes for ${takesScope.productionId} with sceneId ${
+    takesScope.sceneId}${takesScope.shotId !== undefined ? ` or with shotId ${takesScope.shotId}` : ""}, or for the whole production.`;
   // One corrective turn should discover every prerequisite, not spend a full draft learning
   // about sheets and then another learning about canon. Invalid receipts never count as reads.
   const problems = [
-    ...missing.map(requirement => `A ${action.kind} action requires a complete current ${requirement} read.`),
-    ...wrongTargets.map(required => `A ${action.kind} action requires the complete current ${required.requirement} read for ${required.target}.`),
+    ...missing.map(requirement => requirement === "takes" && takesWanted !== null ? takesWanted : `A ${action.kind} action requires a complete current ${requirement} read.`),
+    ...wrongTargets.map(required => required.requirement === "takes" && takesWanted !== null ? takesWanted
+      : `A ${action.kind} action requires the complete current ${required.requirement} read for ${required.target}.`),
     ...receiptProblems,
   ];
   if (problems.length) {
@@ -1814,14 +1859,14 @@ export function prepareWorldChatActions(
     if (group.dependencyPreview && "action" in payload) {
       const projected = Object.create(store) as WorldStore;
       projected.getBundle = () => group.dependencyPreview!.beforeBundle;
-      const expectedObservations = baseObservations.map(observation => !SCENE_SCOPED_READS.has(observation.requirement) ? observation :
+      const expectedObservations = baseObservations.map(observation => !fencedOnScene(observation) ? observation :
         { ...observation, revisionOrDigest: currentWorldObservation(projected, observation.requirement, observation.target, deps)!.fence });
       payload = WorldChatPreparedActionSchema.parse({ ...payload, dependencyPreview: { scenes: group.dependencyPreview.scenes, expectedObservations } });
     }
     if (payload.kind === "world-chat-production-scene-command" && group.scene) {
       const projected = Object.create(store) as WorldStore;
       projected.getBundle = () => group.scene!.beforeBundle;
-      const expectedObservations = baseObservations.map(observation => !SCENE_SCOPED_READS.has(observation.requirement) ? observation :
+      const expectedObservations = baseObservations.map(observation => !fencedOnScene(observation) ? observation :
         { ...observation, revisionOrDigest: currentWorldObservation(projected, observation.requirement, observation.target, deps)!.fence });
       payload = WorldChatProductionSceneCommandActionSchema.parse({ ...payload,
         scenePlan: { before: group.scene.before, after: group.scene.after, expectedObservations } });
@@ -2263,11 +2308,20 @@ function observationsCurrent(
  */
 const SCENE_SCOPED_READS: ReadonlySet<string> = new Set(["scenes", "shots", "stage", "boards"]);
 
+/**
+ * Those, and one scene's takes (issue 3380, SPEC-041 R-131): its share is the takes of the shots
+ * the scene holds, so a shot that a card before it deletes takes its takes out of the read, and
+ * the card after it would go stale on the change it waited for.
+ */
+function fencedOnScene(observation: Pick<ArkeReadObservation, "requirement" | "target">): boolean {
+  return SCENE_SCOPED_READS.has(observation.requirement) || (observation.requirement === "takes" && isSceneTakesTarget(observation.target));
+}
+
 /** A dependent scene's future fence is validated at approval. Its original read was checked
  * before the turn completed; preparation must also survive partially completed dependencies. */
 function preparationObservations(payload: WorldChatPreparedAction, intent: ConversationActionPrepareIntent) {
   const dependent = (payload.kind === "world-chat-production-scene-command" && payload.scenePlan) || ("dependencyPreview" in payload && payload.dependencyPreview);
-  const observed = dependent ? { baseObservations: intent.baseObservations.filter(observation => !SCENE_SCOPED_READS.has(observation.requirement)) } : intent;
+  const observed = dependent ? { baseObservations: intent.baseObservations.filter(observation => !fencedOnScene(observation)) } : intent;
   // A media fence taken against the scenes the dependencies leave is checked at approval, as
   // their scene reads are.
   return withoutChainedSpineRead(payload, intent, observed, Boolean(dependent));

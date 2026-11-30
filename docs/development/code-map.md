@@ -486,6 +486,16 @@ another sheet's takes keeps the whole read. `action-guide.ts` says so on each of
 Checks: coordinator `test/world-chat/actions.test.ts`, `test/world-chat/retrieval.test.ts`,
 `test/world-chat/images.test.ts`.
 
+Scene-scoped takes reads (#3380, SPEC-041 R-129..R-132): `list_takes` with a `sceneId` reads one
+scene's share of the takes (`sceneTakeShare` in `world-chat/target-reads.ts`): the takes made for
+its shots, their reviews and the shots' choices, followed through the take graph. Its target is
+`<production>:<scene>`, beside a shot's `<production>:<shot>`, and `takesReadFence` recomputes
+either for a cited receipt. `takesScopeOf` in `world-chat/actions.ts` names the six cards a
+scene's read stands for (take generation, import, filing, a cleared frame, a frame run, a scene
+dispatch), and those a shot's read stands for; every other take card keeps the production read.
+Checks: coordinator `test/world-chat/actions.test.ts`, `test/world-chat/retrieval.test.ts`,
+`test/world-chat/action-guide.test.ts`.
+
 ### Review founding document imports
 
 Contracts `genesis-imports.ts` defines evidence, candidate review and merge choices.

@@ -202,6 +202,31 @@ describe("the action guide", () => {
     assert.ok("sheetId" in tool.inputSchema.properties);
     assert.match(tool.description, /sheetId reads only that character's or location's kit.+copyable view_image source \(viewImage\)/);
   });
+
+  // Told only "list_takes", Arke began the production's 805 rows, reached 380 and put up no video
+  // card (issue 3380, SPEC-041 R-132). The scene's read is named where each card on one scene is.
+  it("names one scene's takes read for every card on that scene, and one shot's where it covers the card", () => {
+    for (const kind of ["production-take-generation", "production-take-import", "production-take-file", "production-shot-frame-clear",
+      "production-frame-run-start", "production-scene-dispatch"]) {
+      assert.match(describeAction(kind)?.readInstructions ?? "", /Read list_takes with this action's sceneId .+ so the production's whole take list is not needed/, kind);
+    }
+    assert.match(describeAction("production-take-generation")!.readInstructions!, /A shot target may read list_takes with that shotId instead; a board needs its scene's/);
+    for (const kind of ["production-take-import", "production-shot-frame-clear"]) {
+      assert.match(describeAction(kind)!.readInstructions!, /So does list_takes with this action's shotId/, kind);
+    }
+    for (const kind of ["production-take-file", "production-frame-run-start", "production-scene-dispatch"]) {
+      assert.doesNotMatch(describeAction(kind)!.readInstructions!, /shotId/, kind);
+    }
+    for (const kind of ["production-take-review", "production-take-trim", "production-board-compile", "production-timeline-operation", "production-interactive-export"]) {
+      assert.doesNotMatch(describeAction(kind)?.readInstructions ?? "", /list_takes/, kind);
+    }
+    for (const budget of [HUGE, 1_000]) {
+      assert.match(renderActionGuide(["world", "production"], budget).text, /A card on one scene's shots \(.+\) reads list_takes with that sceneId, not the whole production/);
+    }
+    const tool = TARGET_READ_TOOLS.find(one => one.name === "list_takes")!;
+    assert.ok("sceneId" in tool.inputSchema.properties && "shotId" in tool.inputSchema.properties);
+    assert.match(tool.description, /Give sceneId for one scene's takes.+without the whole production/);
+  });
   it("names every model action kind, and only those, in the full production-scope guide", () => {
     const named = namedKinds(renderActionGuide(["world", "production"], HUGE).text);
     assert.deepEqual([...named].sort(), [...SCHEMA_KINDS].sort());
