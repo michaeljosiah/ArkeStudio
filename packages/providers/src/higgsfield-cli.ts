@@ -1,5 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { ProviderWorkspace } from "@arke-studio/contracts";
 import type { CommandResult, CommandRunner } from "./types.js";
 
@@ -40,14 +41,50 @@ const PROBE_TIMEOUT_MS = 10_000;
 
 type RawRunner = (command: string, args: readonly string[], timeoutMs: number) => Promise<CommandResult>;
 
+/** A batch file, which only cmd.exe can start. */
+function isBatchShim(command: string, platform: NodeJS.Platform = process.platform): boolean {
+  return platform === "win32" && /\.(cmd|bat)$/i.test(command);
+}
+
+/**
+ * The real binary behind npm's Windows shim (issue 3384). `npm i -g @higgsfield/cli` lands
+ * `higgsfield.cmd`, and that batch file runs `node …\bin\higgsfield.js %*` through cmd.exe, which
+ * ends the command line at an argument's first newline and re-reads quotes, `&` and `|`. Every
+ * board prompt has paragraphs, so the CLI got a one-line prompt and none of the flags after it,
+ * and refused the job for a missing duration. The package carries the CLI itself under
+ * `vendor\`, beside the shim's own `node_modules`, and that is spawned with no shell.
+ */
+export function npmPackageBinary(shim: string, platform: NodeJS.Platform = process.platform): string | null {
+  if (!isBatchShim(shim, platform)) return null;
+  const binary = join(dirname(shim), "node_modules", "@higgsfield", "cli", "vendor", "hf.exe");
+  return existsSync(binary) ? binary : null;
+}
+
+/**
+ * Why an argument cannot go through cmd.exe unchanged, or null when every one can. A shim with no
+ * binary beside it is still a working CLI for a short probe, but a prompt it would cut at a
+ * newline, or read as shell syntax, is refused here rather than sent half-written (issue 3384).
+ */
+export function batchShimRefusal(args: readonly string[]): string | null {
+  return args.some((arg) => /[\r\n"%^&|<>]/.test(arg))
+    ? "higgsfield: the CLI was found only as a batch shim, which cannot pass this request unchanged; install the Higgsfield CLI from Settings"
+    : null;
+}
+
 /**
  * Windows npm installs land a `.cmd` shim, which `execFile` cannot start directly — it is a
- * batch file, not an image. Route those through the command processor. Everything else is
- * spawned without a shell so no argument is ever re-parsed.
+ * batch file, not an image. Route those through the command processor, refusing an argument the
+ * processor would change. Everything else is spawned without a shell so no argument is ever
+ * re-parsed.
  */
 const runRaw: RawRunner = (command, args, timeoutMs) =>
   new Promise((resolve) => {
-    const shim = process.platform === "win32" && /\.(cmd|bat)$/i.test(command);
+    const shim = isBatchShim(command);
+    const refused = shim ? batchShimRefusal(args) : null;
+    if (refused !== null) {
+      resolve({ code: null, stdout: "", stderr: refused });
+      return;
+    }
     const executable = shim ? (process.env["ComSpec"] ?? "cmd.exe") : command;
     const executableArgs = shim ? ["/d", "/c", "call", command, ...args] : [...args];
     let settled = false;
@@ -119,6 +156,8 @@ export interface HiggsfieldDiscoveryOptions {
   bundledPath?: string;
   /** Process seam, so tests need no CLI on the machine. */
   runCommand?: RawRunner;
+  /** Platform seam, so the Windows shim's mapping is tested on every runner. */
+  platform?: NodeJS.Platform;
 }
 
 /**
@@ -136,7 +175,10 @@ export async function discoverHiggsfield(
   }
   for (const alias of COMMAND_ALIASES) {
     const fromPath = await resolveOnPath(alias, run);
-    if (fromPath) return { command: fromPath, source: "path", version: await versionOf(fromPath, run) };
+    if (!fromPath) continue;
+    // npm's shim stands for a binary its package carries; that binary takes a prompt whole.
+    const command = npmPackageBinary(fromPath, opts.platform) ?? fromPath;
+    return { command, source: "path", version: await versionOf(command, run) };
   }
   if (opts.bundledPath && existsSync(opts.bundledPath)) {
     return { command: opts.bundledPath, source: "bundled", version: await versionOf(opts.bundledPath, run) };
