@@ -11,6 +11,8 @@ import {
   CandidateIdSchema,
   PropIdSchema,
   ArtifactIdSchema,
+  SceneIdSchema,
+  ShotIdSchema,
   SlugSchema,
   STAGED_REFERENCE_KEY,
   isWorldImagePath,
@@ -45,8 +47,10 @@ import {
   type ProductionBundle,
   type CharacterLook,
   type ReferenceKit,
+  type ReviewDecision,
   type SceneRecord,
   type Sheet,
+  type Take,
   type WorldBundle,
   ArkeVersionTargetSchema,
   type ArkeVersionTarget,
@@ -487,19 +491,132 @@ export function sceneFence(production: ProductionBundle | undefined, sceneId: st
   return fence(scene ?? null, scene?.version ?? "absent");
 }
 
-function takeRows(production: ProductionBundle | undefined): Row[] {
+/**
+ * Which of a production's takes, reviews and choices a read keeps; the whole production's when no
+ * share is given. Each row kept is the row the whole read shows, so a read of a share misses
+ * nothing about what it covers that the whole read would have shown.
+ */
+interface TakeShare {
+  take(take: Take): boolean;
+  review(review: ReviewDecision): boolean;
+  selection(shotId: string): boolean;
+}
+
+function takeRows(production: ProductionBundle | undefined, share?: TakeShare): Row[] {
   return [
     // A take's checks (design turn 287) ride with it, when they are of the media it has now, so
     // Arke reads what was measured on arrival rather than measuring the take again.
-    ...(production?.takes ?? []).map((take) => ({ key: `take:${take.id}`, value: { kind: "take", take, mediaInfo: production?.takeMediaInfo[take.id] ?? null,
-      imageSources: productionTakeImageSources(production!, take), checks: currentTakeChecks(production!, take) } })),
-    ...(production?.reviews ?? []).map((review, index) => ({ key: `review:${review.ts}:${padded(index)}`, value: { kind: "review", review } })),
-    ...Object.entries(production?.selections ?? {}).map(([shotId, selection]) => ({ key: `selection:${shotId}`, value: { kind: "selection", shotId, selection } })),
+    ...(production?.takes ?? []).flatMap((take) => share && !share.take(take) ? [] : [{ key: `take:${take.id}`, value: { kind: "take", take,
+      mediaInfo: production?.takeMediaInfo[take.id] ?? null, imageSources: productionTakeImageSources(production!, take), checks: currentTakeChecks(production!, take) } }]),
+    // Each keeps its place in the shared review log, which is what the whole read keys it by.
+    ...(production?.reviews ?? []).flatMap((review, index) => share && !share.review(review) ? [] : [{ key: `review:${review.ts}:${padded(index)}`, value: { kind: "review", review } }]),
+    ...Object.entries(production?.selections ?? {}).flatMap(([shotId, selection]) => share && !share.selection(shotId) ? [] : [{ key: `selection:${shotId}`, value: { kind: "selection", shotId, selection } }]),
   ].sort((a, b) => a.key.localeCompare(b.key));
 }
 
 export function takesFence(production: ProductionBundle | undefined): string {
   return fence(takeRows(production).map((row) => row.value));
+}
+
+/**
+ * One shot's takes, its choice, and the reviews that name it or any of its takes: the read Arke
+ * was given for one shot on 0.5.137, with the reviews of its takes that name no shot added (issue
+ * 3380), since a review card shows its take's whole history.
+ */
+function shotTakeShare(production: ProductionBundle | undefined, shotId: string): TakeShare {
+  const made = new Set((production?.takes ?? []).filter((take) => take.coversShots.includes(shotId)).map((take) => take.id));
+  return {
+    take: (take) => made.has(take.id),
+    review: (review) => review.shotId === shotId || made.has(review.takeId),
+    selection: (id) => id === shotId,
+  };
+}
+
+/**
+ * One scene's share of the production's takes (issue 3380, SPEC-041 R-129): every take made for
+ * one of its shots, the shots' choices and the reviews of either, followed through the take graph
+ * to what a choice names, what a take was cut from or continues, what continues it, and the
+ * choices that name any of those. A card on the scene reads nothing of the takes outside it: a
+ * board packs the scene's own shots, a frame run and a dispatch plan read its choices and the
+ * footage chosen before each shot in it, and an accept seeds the scene's next shot and clears the
+ * choices that continued the take it replaces, which the production-wide scan in `supersededBy`
+ * finds. Where every shot is one scene's, following the graph adds nothing. It is there for scenes
+ * drafted before shot ids were minted production-wide, which can share an id, and with it that
+ * shot's takes and choice (`collidingShotIds` in gate/proposals.ts).
+ */
+function sceneTakeShare(production: ProductionBundle | undefined, sceneId: string): TakeShare | null {
+  const scene = sceneOf(production, sceneId);
+  if (production === undefined || scene === undefined) return null;
+  const shots = new Set(orderedShots(scene).map((shot) => shot.id));
+  const byId = new Map(production.takes.map((take) => [take.id, take]));
+  const takes = new Set(production.takes.filter((take) => take.coversShots.some((id) => shots.has(id))).map((take) => take.id));
+  const chosen = new Set(shots);
+  for (let grew = true; grew;) {
+    grew = false;
+    const add = (id: string | null | undefined) => {
+      if (id && byId.has(id) && !takes.has(id)) { takes.add(id); grew = true; }
+    };
+    for (const shotId of chosen) {
+      add(production.selections[shotId]?.acceptedTakeId);
+      add(production.selections[shotId]?.startFrameTakeId);
+    }
+    // A take added while the set is walked is walked too, so a chain of passes is followed in one sweep.
+    for (const id of takes) {
+      const take = byId.get(id)!;
+      add(take.segment?.passTakeId);
+      add(take.panel?.parentTakeId);
+      add(take.continuedFrom);
+    }
+    for (const take of production.takes) if (take.continuedFrom !== undefined && takes.has(take.continuedFrom)) add(take.id);
+    for (const [shotId, selection] of Object.entries(production.selections)) {
+      if (chosen.has(shotId) || ![selection.acceptedTakeId, selection.startFrameTakeId].some((id) => id && takes.has(id))) continue;
+      chosen.add(shotId);
+      grew = true;
+    }
+  }
+  return {
+    take: (take) => takes.has(take.id),
+    review: (review) => takes.has(review.takeId) || (review.shotId !== undefined && chosen.has(review.shotId)),
+    selection: (shotId) => chosen.has(shotId),
+  };
+}
+
+function sceneTakeRows(production: ProductionBundle | undefined, sceneId: string): Row[] {
+  const share = sceneTakeShare(production, sceneId);
+  return share === null ? [] : takeRows(production, share);
+}
+
+/**
+ * A share's fence, marked with what it is a share of. A build before these reads checks every
+ * takes target as a production's, against an empty list when no production has that id, and the
+ * bare digest of a share with nothing in it is that list's: such a build would keep a card on an
+ * empty scene current through any take that landed after it. Marked, it refuses the card as stale.
+ */
+const shareFence = (scope: "scene" | "shot", rows: readonly Row[]): string => fence(rows.map((row) => row.value), scope);
+
+/** The target of a read of one scene's or one shot's takes, `<production>:<scene or shot id>`, as a scene's own read is named. */
+export const takesTargetId = (productionId: string, scopeId: string): string => `${productionId}:${scopeId}`;
+
+/** Whether a takes read is one scene's, whose share follows the shots the scene holds. */
+export function isSceneTakesTarget(targetId: string): boolean {
+  const [, scope, ...rest] = targetId.split(":");
+  return scope !== undefined && rest.length === 0 && SceneIdSchema.safeParse(scope).success;
+}
+
+/**
+ * The fence of a takes read by its target: the production's, one scene's or one shot's (SPEC-041
+ * R-131). Shared with the check of a cited read, so "current" means exactly what retrieval signed.
+ * A shot's read was once checked as though its target were a production, against an empty list:
+ * a shot with takes read as changed the moment it was read. Null for a target no read makes.
+ */
+export function takesReadFence(bundle: WorldBundle, targetId: string): string | null {
+  const [productionId, scope, ...rest] = targetId.split(":");
+  const production = productionOf(bundle, productionId!);
+  if (scope === undefined) return takesFence(production);
+  if (rest.length > 0) return null;
+  if (SceneIdSchema.safeParse(scope).success) return shareFence("scene", sceneTakeRows(production, scope));
+  if (ShotIdSchema.safeParse(scope).success) return shareFence("shot", takeRows(production, shotTakeShare(production, scope)));
+  return null;
 }
 
 export function bibleFence(bundle: WorldBundle): string {
@@ -1370,24 +1487,37 @@ export class WorldChatTargetReads {
         break;
       }
       case "list_takes": {
-        assertArgs(args, ["productionId", "shotId"]);
+        assertArgs(args, ["productionId", "sceneId", "shotId"]);
         const productionId = requireString(args, "productionId");
         const production = productionOf(bundle, productionId);
+        if (args["sceneId"] !== undefined && args["shotId"] !== undefined) throw new TargetReadError("Give sceneId or shotId, not both.");
+        /*
+         * One scene's takes (issue 3380, SPEC-041 R-129). The owner's film had 805 rows. Past the
+         * reviews and choices each row is a take with its whole prompt and request, a page of them
+         * ten times a review page, and Arke reached 380 before its turn ran out: no video card
+         * could be put up at all. A card on one scene reads no take of another.
+         */
+        if (args["sceneId"] !== undefined) {
+          const sceneId = SceneIdSchema.safeParse(args["sceneId"]);
+          if (!sceneId.success) throw new TargetReadError("sceneId must be a scene id, such as sc_04");
+          readTarget = target("takes", takesTargetId(productionId, sceneId.data));
+          rows = sceneTakeRows(production, sceneId.data);
+          revisionOrDigest = shareFence("scene", rows);
+          break;
+        }
         const shotId = optionalString(args, "shotId");
         /*
          * One shot's takes, its reviews and its choice. Asked for shot 3's chosen take on 0.5.137,
          * Arke met 749 rows twenty at a time, reviews first, and gave up and transcribed an export
-         * instead. A shot's read is its own target, so it never stands in for the whole read that
-         * a take card is fenced on.
+         * instead. A shot's read is its own target: it stands for the production's only on a card
+         * that reads nothing of the takes but that shot's (issue 3380).
          */
         if (shotId !== undefined) {
-          const covers = (take: { coversShots: readonly string[] }) => take.coversShots.includes(shotId);
-          rows = takeRows(production).filter(({ value }) => {
-            const row = value as { kind: string; take?: { coversShots: readonly string[] }; review?: { shotId?: string }; shotId?: string };
-            return row.kind === "take" ? covers(row.take!) : row.kind === "review" ? row.review?.shotId === shotId : row.shotId === shotId;
-          });
-          readTarget = target("takes", `${productionId}:${shotId}`);
-          revisionOrDigest = fence(rows.map((row) => row.value));
+          // A scene's read and a shot's are told apart by their ids, so neither may pass for the other.
+          if (!ShotIdSchema.safeParse(shotId).success) throw new TargetReadError("shotId must be a shot id, such as sh_12");
+          rows = takeRows(production, shotTakeShare(production, shotId));
+          readTarget = target("takes", takesTargetId(productionId, shotId));
+          revisionOrDigest = shareFence("shot", rows);
           break;
         }
         readTarget = target("takes", productionId);

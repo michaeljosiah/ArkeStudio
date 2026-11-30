@@ -30,7 +30,7 @@ import { RetrievalError, WorldChatRetrieval, type RetrievalDeps } from "../../sr
 import { WorldChatService } from "../../src/world-chat/service.js";
 import { assembleContext } from "../../src/world-chat/context.js";
 import { conversationDir, WorldChatStore } from "../../src/world-chat/store.js";
-import { buildItemsFence, exportsFence, referenceKitFence, timelineFence, TARGET_READ_PAGE_CHARS, type ArkeBuildItemRead, type ArkeExportReadRecord } from "../../src/world-chat/target-reads.js";
+import { buildItemsFence, exportsFence, referenceKitFence, takesFence, takesReadFence, timelineFence, TARGET_READ_PAGE_CHARS, type ArkeBuildItemRead, type ArkeExportReadRecord } from "../../src/world-chat/target-reads.js";
 import { fixtureBundle } from "../index-db/helpers.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { tempDir } from "../tmp.js";
@@ -364,6 +364,93 @@ describe("bounded inventory reads", () => {
     assert.equal(none.receipt.status, "empty"); assert.equal(none.receipt.complete, true);
     await assert.rejects(h.retrieval.call(token, "list_references", { sheetId: "maren-kest", propId: h.bundle.props[0]!.id }), /propId or sheetId, not both/);
     await assert.rejects(h.retrieval.call(token, "list_references", { sheetId: "../maren-kest" }), /sheetId must be/);
+  });
+
+  // The owner's film had 805 rows of takes, and past the reviews and choices every row is a take
+  // with its whole prompt: no turn could finish the read (issue 3380, SPEC-041 R-129, R-131). A card
+  // on one scene reads that scene's share, here beside another scene's three hundred long takes.
+  it("reads one scene's takes alone, with their reviews and its shots' choices, and fences that scene alone", async () => {
+    const h = await harness({ withIndex: false }), token = h.mint().token;
+    const production = h.bundle.productions.find(candidate => candidate.meta.id === "saltlight")!;
+    const own = production.takes.map(take => take.id).sort();
+    assert.ok(production.takes.every(take => take.coversShots.every(shotId => ["sh_12", "sh_13"].includes(shotId))), "the fixture's takes are all scene sc_04's");
+    const take = (shotId: string, over: Partial<Take> = {}): Take => ({ id: newId("tk") as Take["id"], coversShots: [shotId], kind: "clip", provider: "fal", model: "test-video",
+      provenance: { canonRevision: 1, sheets: {} }, prompt: "The tide comes in over the slack water, and the bell rings under it. ".repeat(30), references: [], params: {},
+      cost: { estimatedMicroUsd: 0, actualMicroUsd: 0 }, dispatchedAt: NOW(), media: "clip.mp4", ...over });
+    const theirs = Array.from({ length: 300 }, (_, n) => take(n % 2 === 0 ? "sh_20" : "sh_21"));
+    production.takes = [...production.takes, ...theirs];
+    production.reviews = [...production.reviews, { ts: NOW(), takeId: theirs[1]!.id, shotId: "sh_21", decision: "reject", by: "author", citation: { sheet: "maren-kest", field: "Look" } }];
+    production.selections = { ...production.selections, sh_20: { acceptedTakeId: theirs[0]!.id, trimInSec: 0 } };
+    assert.ok(((await h.retrieval.call(token, "list_takes", { productionId: "saltlight", limit: 20 })).result as ArkeTargetReadPage).total > 300);
+
+    const items: Array<Record<string, unknown>> = [];
+    const scenePage = async (cursor?: string) => {
+      const read = await h.retrieval.call(token, "list_takes", { productionId: "saltlight", sceneId: "sc_04", limit: 20, ...(cursor ? { cursor } : {}) });
+      items.push(...((read.result as ArkeTargetReadPage).items as Array<Record<string, unknown>>));
+      return read;
+    };
+    let last = await scenePage(), pages = 1;
+    while (last.receipt.nextCursor) { last = await scenePage(last.receipt.nextCursor); pages++; }
+    assert.deepEqual(last.receipt.target, { requirement: "takes", id: "saltlight:sc_04" });
+    assert.equal(last.receipt.complete, true);
+    assert.ok(pages <= 2, `one scene's read took ${pages} pages`);
+    assert.equal(last.receipt.observedRevisionOrDigest, takesReadFence(h.bundle, "saltlight:sc_04"));
+    assert.deepEqual(items.filter(item => item.kind === "take").map(item => (item.take as Take).id), own, "every take made for its shots, and none of another scene's");
+    assert.ok(items.filter(item => item.kind === "take").every(item => "imageSources" in item && "checks" in item), "each take row is the whole read's");
+    assert.deepEqual(items.filter(item => item.kind === "review").map(item => (item.review as { takeId: string }).takeId).sort(),
+      production.reviews.filter(review => own.includes(review.takeId)).map(review => review.takeId).sort());
+    assert.deepEqual(items.filter(item => item.kind === "selection").map(item => item.shotId), ["sh_12"]);
+
+    // Fenced on that scene alone: another scene's take can land while it is read, and its own cannot.
+    const first = await h.retrieval.call(token, "list_takes", { productionId: "saltlight", sceneId: "sc_04", limit: 1 });
+    const next = (first.result as ArkeTargetReadPage).nextCursor!;
+    await assert.rejects(h.retrieval.call(token, "list_takes", { productionId: "saltlight", sceneId: "sc_06", limit: 1, cursor: next }), /different target/);
+    await assert.rejects(h.retrieval.call(token, "list_takes", { productionId: "saltlight", limit: 1, cursor: next }), /different target/);
+    production.takes.push(take("sh_20"));
+    production.selections = { ...production.selections, sh_21: { acceptedTakeId: theirs[1]!.id, trimInSec: 0 } };
+    assert.equal((await h.retrieval.call(token, "list_takes", { productionId: "saltlight", sceneId: "sc_04", limit: 1, cursor: next })).receipt.observedRevisionOrDigest,
+      first.receipt.observedRevisionOrDigest);
+    production.takes.push(take("sh_13"));
+    await assert.rejects(h.retrieval.call(token, "list_takes", { productionId: "saltlight", sceneId: "sc_04", limit: 1, cursor: next }), /changed while it was being read/);
+    assert.notEqual(takesReadFence(h.bundle, "saltlight:sc_04"), last.receipt.observedRevisionOrDigest, "a new take of the scene stales its read");
+
+    // A shot's read is checked on its own fence, not as though it were a production with no takes.
+    const shot = await h.retrieval.call(token, "list_takes", { productionId: "saltlight", shotId: "sh_12" });
+    assert.equal(shot.receipt.observedRevisionOrDigest, takesReadFence(h.bundle, "saltlight:sh_12"));
+    assert.notEqual(takesReadFence(h.bundle, "saltlight:sh_12"), takesReadFence(h.bundle, "no-such-production"));
+
+    const none = await h.retrieval.call(token, "list_takes", { productionId: "saltlight", sceneId: "sc_02" });
+    assert.equal(none.receipt.status, "empty"); assert.equal(none.receipt.complete, true);
+    // Marked with its scope: a build that checks it as a production with no takes finds it changed, never current.
+    assert.notEqual(none.receipt.observedRevisionOrDigest, takesFence(undefined));
+    await assert.rejects(h.retrieval.call(token, "list_takes", { productionId: "saltlight", sceneId: "sc_04", shotId: "sh_12" }), /sceneId or shotId, not both/);
+    await assert.rejects(h.retrieval.call(token, "list_takes", { productionId: "saltlight", sceneId: "sh_12" }), /sceneId must be a scene id/);
+    await assert.rejects(h.retrieval.call(token, "list_takes", { productionId: "saltlight", shotId: "sc_04" }), /shotId must be a shot id/);
+  });
+
+  // Takes and choices key by bare shot id, and two scenes drafted before ids were minted
+  // production-wide can share one (issue 3380). An accept clears every choice that continued the
+  // take it replaces, wherever it is, so the share follows the take graph past the scene's shots.
+  it("follows a scene's takes to what continues them and to the choices that name them", async () => {
+    const h = await harness({ withIndex: false }), token = h.mint().token;
+    const production = h.bundle.productions.find(candidate => candidate.meta.id === "saltlight")!;
+    const chosen = production.selections["sh_12"]!.acceptedTakeId!;
+    const continued: Take = { ...production.takes.find(take => take.id === chosen)!, id: newId("tk") as Take["id"], coversShots: ["sh_21"], continuedFrom: chosen as Take["id"] };
+    const unrelated: Take = { ...continued, id: newId("tk") as Take["id"], coversShots: ["sh_22"] };
+    delete unrelated.continuedFrom;
+    production.takes = [...production.takes, continued, unrelated];
+    production.selections = { ...production.selections, sh_21: { acceptedTakeId: continued.id, trimInSec: 0 }, sh_22: { acceptedTakeId: unrelated.id, trimInSec: 0 } };
+    let cursor: string | null = null;
+    const items: Array<Record<string, unknown>> = [];
+    do {
+      const read = await h.retrieval.call(token, "list_takes", { productionId: "saltlight", sceneId: "sc_04", ...(cursor ? { cursor } : {}) });
+      items.push(...((read.result as ArkeTargetReadPage).items as Array<Record<string, unknown>>));
+      cursor = read.receipt.nextCursor ?? null;
+    } while (cursor);
+    const takes = items.filter(item => item.kind === "take").map(item => (item.take as Take).id);
+    assert.ok(takes.includes(continued.id), "the take that continues the scene's chosen footage");
+    assert.ok(!takes.includes(unrelated.id), "and not a take that only another scene's shot holds");
+    assert.deepEqual(items.filter(item => item.kind === "selection").map(item => item.shotId).sort(), ["sh_12", "sh_21"]);
   });
 });
 
