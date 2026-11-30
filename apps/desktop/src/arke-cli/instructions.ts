@@ -19,9 +19,9 @@ export const ARKE_INSTRUCTIONS_HEAD =
 export const ARKE_INSTRUCTIONS = [
   ARKE_INSTRUCTIONS_HEAD,
   "Words. world: one story's folder; everything below lives in it. canon: what the world has decided, one statement per entry. "
-  + "sheet: a character, place or faction. production: something made from a world, such as a film, a novella or a vertical series. "
-  + "scene and shot: how a production's story is written for the screen; a shot names the sheets in it. board: a scene's storyboard. "
-  + "take: one generated result, one attempt at one shot; a take is never edited. cut: the takes in use, in order.",
+  + "sheet: a character, place or faction. production: something made from a world, such as a film, a novel, an audiobook or a graphic novel. "
+  + "scene and shot: how a production's story is written for the screen; a shot names the sheets in it. board: the picture planned for a shot. "
+  + "take: one generated result, one attempt at one shot; a take is never edited. cut: a production's edited timeline.",
   "Reading. list_worlds names the worlds and which one is open; every other tool reads the open one. To read another, ask the person to open it. "
   + "Search before assuming: search_canon, search_sheets and list_entities find things; get_entry, get_sheet and get_production read one whole. "
   + "A read answers with a checkReceiptId. Keep it.",

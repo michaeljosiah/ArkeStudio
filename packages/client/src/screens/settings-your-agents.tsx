@@ -45,9 +45,10 @@ export function lastUsed(at: number | null, now = Date.now()): string {
 }
 const dayMonth = (at: number) => new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
+// Connected means paired, as frame 289c draws it: the bridge opens a connection for each request,
+// so an open socket lasts milliseconds and would leave a working agent reading "not connected".
 function rowState(status: AgentAccessStatus, kind: AgentClientKind): string {
-  const open = new Set(status.connected);
-  if (status.clients.some(client => client.kind === kind && open.has(client.id))) return "connected";
+  if (status.clients.some(client => client.kind === kind)) return "connected";
   if (status.pending.some(request => request.kind === kind)) return "waiting";
   return "not connected";
 }
