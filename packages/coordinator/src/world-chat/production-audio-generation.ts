@@ -6,6 +6,10 @@ import {
   PerformanceGenerationQuoteSchema, VoiceSampleReviewSchema,
   type AppSettings, type ArkeGenerationBody, type Job, type ManifestModel, type ModelManifest, type ModelWorldChatAction, type ProviderStatus,
 } from "@arke-studio/contracts";
+// Every refusal here is written for the person and for Arke, so each is a preparation error: a
+// plain Error reaches the chat as "could not prepare this action", and three room-tone cards for
+// an ElevenLabs nobody had tested since the restart said nothing more (issue 3420).
+import { ConversationActionPreparationError } from "../arke-actions/lifecycle.js";
 import { characterSpeakingRequest, prepareCharacterSample, resumeCharacterSample } from "../audio/character-sample.js";
 import { compilePerformanceGeneration, performanceGenerationJob, retainPerformanceGenerationQuote } from "../audio/performance-generation.js";
 import { performanceTarget } from "../audio/performances.js";
@@ -89,16 +93,16 @@ export function productionAudioGenerationSource(store: WorldStore, ports: {
   };
   return {
     compile: async (action, actionId, at) => {
-      if (action.kind !== "production-audio-generation") throw new Error("The production audio request is unavailable.");
+      if (action.kind !== "production-audio-generation") throw new ConversationActionPreparationError("The production audio request is unavailable.");
       const production = store.getBundle().productions.find(p => p.meta.id === action.productionId);
-      if (!production) throw new Error("This production is no longer available.");
+      if (!production) throw new ConversationActionPreparationError("This production is no longer available.");
       const request = action.request;
       const settings = await ports.settings();
       const modelForVoice = (voice: NonNullable<import("@arke-studio/contracts").Sheet["voice"]>, named?: string) => {
         const id = voice.model ?? legacyVoiceModel(voice.provider, voice.voiceId, store.getBundle().clonedVoices);
-        if (!id || (named !== undefined && named !== id)) throw new Error("Choose the character's assigned speech model.");
+        if (!id || (named !== undefined && named !== id)) throw new ConversationActionPreparationError("Choose the character's assigned speech model.");
         const model = ports.manifest?.models.find(m => m.id === id && m.provider === voice.provider && m.capability === "voice-tts");
-        if (!model || settings?.models.disabled.includes(model.id)) throw new Error("The assigned speech model is unavailable or disabled.");
+        if (!model || settings?.models.disabled.includes(model.id)) throw new ConversationActionPreparationError("The assigned speech model is unavailable or disabled.");
         return model;
       };
       let inputs: EnqueueInput[] = [];
@@ -116,11 +120,11 @@ export function productionAudioGenerationSource(store: WorldStore, ports: {
         const scene = production.scenes.find(s => orderedShots(s).some(shot => shot.id === request.shotId));
         const shot = scene && orderedShots(scene).find(s => s.id === request.shotId);
         const sheet = store.getBundle().sheets.find(s => s.id === shot?.audio?.speaker && !s.retired);
-        if (!shot?.audio?.line || !sheet?.voice) throw new Error("This shot needs a spoken line and a character with an assigned voice.");
+        if (!shot?.audio?.line || !sheet?.voice) throw new ConversationActionPreparationError("This shot needs a spoken line and a character with an assigned voice.");
         const model = modelForVoice(sheet.voice, request.modelId ?? production.meta.models?.["voice-tts"]);
         await ports.reader(model, sheet.voice.voiceId);
         const source = voiceSourceFor(store.getBundle().clonedVoices, model.provider, model.id, sheet.voice.voiceId);
-        if (source.kind === "missing-clone") throw new Error("The assigned cloned voice is unavailable.");
+        if (source.kind === "missing-clone") throw new ConversationActionPreparationError("The assigned cloned voice is unavailable.");
         inputs = [voiceLineRequest({ at, confirmedSpeechMicroUsd: Number.MAX_SAFE_INTEGER, worldId: store.worldId,
           productionId: action.productionId, shotId: shot.id, sheet, text: shot.audio.line, model,
           ...(request.delivery ? { delivery: request.delivery } : {}),
@@ -130,11 +134,11 @@ export function productionAudioGenerationSource(store: WorldStore, ports: {
         purpose = `Voice line: ${shot.title}`;
       } else if (request.operation === "performance") {
         const line = performanceTarget(store, { productionId: action.productionId, ...request });
-        if (!line.sheet.voice) throw new Error("Assign the speaking character a voice first.");
+        if (!line.sheet.voice) throw new ConversationActionPreparationError("Assign the speaking character a voice first.");
         const model = modelForVoice(line.sheet.voice);
         await ports.reader(model, line.sheet.voice.voiceId);
         const source = voiceSourceFor(store.getBundle().clonedVoices, model.provider, model.id, line.sheet.voice.voiceId);
-        if (source.kind === "missing-clone") throw new Error("The assigned cloned voice is unavailable.");
+        if (source.kind === "missing-clone") throw new ConversationActionPreparationError("The assigned cloned voice is unavailable.");
         const quote = compilePerformanceGeneration(store, model, { kind: "prepare-performance-generation", requestId: actionId.slice(4),
           worldId: store.worldId, productionId: action.productionId, sceneId: request.sceneId, shotId: request.shotId,
           ...(request.blockId ? { blockId: request.blockId } : {}), expectedSceneVersion: line.target.sceneVersion,
@@ -149,13 +153,13 @@ export function productionAudioGenerationSource(store: WorldStore, ports: {
         materialization = quote;
         purpose = "Generate a performance";
       } else if (request.operation === "table-read") {
-        if (!ports.manifest) throw new Error("The voice catalogue is unavailable.");
+        if (!ports.manifest) throw new ConversationActionPreparationError("The voice catalogue is unavailable.");
         const planned = await planTableRead(store, action.productionId, request.sceneId, ports.manifest, ports.jobs(), ports.providers(),
           async (model, voiceId) => { try { if (settings?.models.disabled.includes(model.id)) return "The assigned speech model is disabled."; await ports.reader(model, voiceId); return null; } catch (error) { return error instanceof Error ? error.message : "This reader is unavailable."; } }, await ports.narrator(action.productionId));
         inputs = planned.queued;
         if (!inputs.length) {
           const unavailable = planned.plan.items.filter(item => item.route === "unavailable" || item.route === "generating");
-          throw new Error(unavailable.length ? `This table read has no available new preparation: ${unavailable.map(item => `${item.lineId}: ${item.reason ?? item.route}`).join("; ")}`
+          throw new ConversationActionPreparationError(unavailable.length ? `This table read has no available new preparation: ${unavailable.map(item => `${item.lineId}: ${item.reason ?? item.route}`).join("; ")}`
             : "This table read has no new lines to prepare. Existing audio is already available in Rehearsal.");
         }
         exclusions.push(...planned.plan.items.filter(item => item.route === "unavailable" || item.route === "generating").map(item => `${item.lineId}: ${item.reason ?? item.route}`));
@@ -164,9 +168,9 @@ export function productionAudioGenerationSource(store: WorldStore, ports: {
         output = "Derived rehearsal audio; performance selections remain unchanged";
       } else if (request.operation === "voice-sample") {
         const model = ports.manifest?.models.find(m => m.id === request.modelId && m.capability === "video");
-        if (!model || settings?.models.disabled.includes(model.id)) throw new Error("The speaking video model is unavailable or disabled.");
+        if (!model || settings?.models.disabled.includes(model.id)) throw new ConversationActionPreparationError("The speaking video model is unavailable or disabled.");
         const runtime = ports.providers().find(provider => provider.id === model.provider);
-        if (!runtime?.configured || runtime.fault !== null || runtime.validation !== "valid" || !runtime.probes.some(probe => probe.capability === "video" && probe.available)) throw new Error("Validate the speaking-video provider in Settings before preparation.");
+        if (!runtime?.configured || runtime.fault !== null || runtime.validation !== "valid" || !runtime.probes.some(probe => probe.capability === "video" && probe.available)) throw new ConversationActionPreparationError("Validate the speaking-video provider in Settings before preparation.");
         const resolution = model.limits.resolutions?.[0] ?? "720p";
         inputs = [characterSpeakingRequest(store, model, { kind: "generate-character-voice-sample", worldId: store.worldId,
           requestId: actionId.slice(4), ...request, confirmedMicroUsd: estimateMicroUsd(model, { durationSec: request.durationSec, resolution }) })];
@@ -180,18 +184,23 @@ export function productionAudioGenerationSource(store: WorldStore, ports: {
         // A film's own sounds (issue 3409). A drama's are made on its cues, where the cue keeps the
         // sound it placed; a book or an album has no Cut to lay one in.
         const shape = productionShape(production.meta);
-        if (shape.isAudioDrama) throw new Error("An audio drama's sounds are made on its cues: Add a sound in its script.");
-        if (!shape.hasScenes) throw new Error(`${production.meta.title} has no Cut to lay a sound in.`);
+        if (shape.isAudioDrama) throw new ConversationActionPreparationError("An audio drama's sounds are made on its cues: Add a sound in its script.");
+        if (!shape.hasScenes) throw new ConversationActionPreparationError(`${production.meta.title} has no Cut to lay a sound in.`);
         // An ambience is its two loops (SPEC-057 R-42): a length or a loop asked of one is a sound it never makes.
         if (request.cue === "ambience" && (request.durationSec != null || request.loop !== undefined)) {
-          throw new Error(`An ambience is two seamless loops of ${AMBIENCE_LOOPS.join(" s and ")} s; leave out durationSec and loop.`);
+          throw new ConversationActionPreparationError(`An ambience is two seamless loops of ${AMBIENCE_LOOPS.join(" s and ")} s; leave out durationSec and loop.`);
         }
-        const requests = planSound({ cue: request.cue, prompt: request.prompt, durationSec: request.durationSec ?? null, loop: request.loop }, ports.manifest?.models ?? []);
+        // The drama's planner refuses in plain Errors, each written for the person (a prompt past the
+        // model's limit, a length it never makes); here they are this card's refusals.
+        const requests = (() => {
+          try { return planSound({ cue: request.cue, prompt: request.prompt, durationSec: request.durationSec ?? null, loop: request.loop }, ports.manifest?.models ?? []); }
+          catch (error) { throw new ConversationActionPreparationError(error instanceof Error ? error.message : String(error)); }
+        })();
         const model = requests[0]!.model;
-        if (settings?.models.disabled.includes(model.id)) throw new Error(`${model.displayName} is turned off in Settings.`);
+        if (settings?.models.disabled.includes(model.id)) throw new ConversationActionPreparationError(`${model.displayName} is turned off in Settings.`);
         const runtime = ports.providers().find(provider => provider.id === model.provider);
         if (!runtime?.configured || runtime.fault !== null || runtime.validation !== "valid" || !runtime.probes.some(probe => probe.capability === "sound-effect" && probe.available)) {
-          throw new Error("Validate ElevenLabs in Settings before making a sound.");
+          throw new ConversationActionPreparationError("Validate ElevenLabs in Settings before making a sound.");
         }
         // Landed under the card's own id rather than a fresh one, so checking the quote again at
         // approval compiles the very request it sealed.
@@ -213,10 +222,10 @@ export function productionAudioGenerationSource(store: WorldStore, ports: {
             ...(request.cue === "sound" && made.loop ? ["seamless loop"] : []), formatMicroUsd(made.estimatedMicroUsd)].join(" · "),
         }))];
       } else {
-        if (!ports.tools) throw new Error("Local audio preparation is unavailable.");
+        if (!ports.tools) throw new ConversationActionPreparationError("Local audio preparation is unavailable.");
         const resolved = await resolveAudioSource(store, request.source);
         const sheet = store.getBundle().sheets.find(s => s.id === request.sheetId && s.type === "character" && !s.retired);
-        if (!sheet) throw new Error("The sample's character is unavailable.");
+        if (!sheet) throw new ConversationActionPreparationError("The sample's character is unavailable.");
         authority = { source: resolved.source, sheet, kit: store.getBundle().referenceKits.find(k => k.sheetId === sheet.id) ?? null };
         references.push({ id: request.sheetId, role: "Character sample source" });
         purpose = `Prepare ${sheet.name}'s voice sample`;
@@ -240,12 +249,12 @@ export function productionAudioGenerationSource(store: WorldStore, ports: {
       return { inputs, body, authority: { source: authority, voicePins: voice.pins, voicePrivacy: voice.privacy }, materialization };
     },
     beforeDispatch: async (action, id, inputs, materialization) => {
-      if (action.kind !== "production-audio-generation") throw new Error("The production audio request is unavailable.");
+      if (action.kind !== "production-audio-generation") throw new ConversationActionPreparationError("The production audio request is unavailable.");
       await store.ensureSchemaVersion(PRODUCTION_AUDIO_CHAT_SCHEMA_VERSION, "production-chat-audio");
       await ports.confirmUploads(inputs, id);
       if (action.request.operation === "performance") await retainPerformanceGenerationQuote(store, PerformanceGenerationQuoteSchema.parse(materialization));
       if (action.request.operation === "prepare-voice-sample" && !await readDelivery(id)) {
-        if (!ports.tools) throw new Error("Local audio preparation is unavailable.");
+        if (!ports.tools) throw new ConversationActionPreparationError("Local audio preparation is unavailable.");
         const review = await prepareCharacterSample(store, ports.tools, { kind: "prepare-character-voice-sample", worldId: store.worldId,
           requestId: id.slice(4), ...action.request }, { operationId: productionAudioOperationId(id) });
         await store.ownedWrite(() => atomicWriteFile(deliveryPath(id), JSON.stringify(review)));
