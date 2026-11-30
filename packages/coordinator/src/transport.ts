@@ -464,16 +464,26 @@ export class Transport {
     let outgoing = frame;
     let snapshot: { key: string; base: HistoryBase; keep?: true } | undefined;
     if (frame.kind === "snapshot" && conn.pages) {
+      const key = `world:${frame.state.world?.meta.worldId ?? ""}`;
+      /*
+       * A refresh replaces the one still waiting, as an unpaged one does (issue 3393). Its pages
+       * are measured against what that one was measured against, which is what the window will
+       * hold once everything before it lands, so they carry every change the dropped one did.
+       * Kept whenever its pages changed anything, a waiting refresh was never replaced: the Juju
+       * world's barrier is about 21 MB, two waiting passed the 32 MiB limit, and the window was
+       * dropped each time a board landed.
+       */
+      const waiting = options.supersede ? conn.writer.unsentSnapshot(key) : undefined;
+      if (waiting?.base !== undefined) conn.pages.restore(waiting.base as SnapshotBaseline);
+      const base = conn.pages.baseline();
       const snapshotId = frame.seq, texts: string[] = [];
       for (const page of conn.pages.prepare(frame.state)) texts.push(JSON.stringify(FrameSchema.parse({ kind: "snapshot-page", seq: ++conn.seq, snapshot: snapshotId, page })));
-      const changed = texts.length > 0;
       const state = { ...frame.state, app: { ...frame.state.app, jobs: [], ledger: [] },
         world: frame.state.world ? { ...frame.state.world, artifacts: [] } : null };
       // Every page belongs to this barrier; dropping just the barrier could apply its patches
       // to another world's snapshot. Pages are small and later refreshes contain only deltas.
       texts.push(JSON.stringify(FrameSchema.parse({ kind: "snapshot", seq: ++conn.seq, state, collectionSnapshot: snapshotId, ...(conn.resumable ? { resume: this.keepResume(conn, conn.pages.baseline()) } : {}) })));
-      conn.writer.sendBatch(texts,
-        { snapshot: { key: `world:${frame.state.world?.meta.worldId ?? ""}`, keep: changed || !options.supersede } });
+      conn.writer.sendBatch(texts, { snapshot: { key, base, ...(options.supersede ? {} : { keep: true }) } });
       return;
     }
     if (frame.kind === "snapshot") {
