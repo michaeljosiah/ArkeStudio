@@ -429,11 +429,33 @@ export class Transport {
   }
 
   /**
+   * A frame that fails its own schema is not sent, and must not end the app either (issue 3399).
+   *
+   * One Bench session whose filed take ids no longer matched its dispatch plan made every refresh
+   * throw from the flush timer: an uncaught exception in the desktop's main process, whose error
+   * dialog froze the Studio, its queue and every job behind it until someone closed it by hand.
+   * The window keeps the last state it was sent, the frame's number is given back so nothing
+   * reads as lost, and the page baseline is dropped so the next good snapshot sends every row
+   * again rather than a difference against rows the window never got.
+   */
+  private sendFrame(conn: Connection, frame: Frame, options: { supersede?: boolean } = {}): void {
+    try {
+      this.sendCheckedFrame(conn, frame, options);
+    } catch (error) {
+      conn.seq = frame.seq - 1;
+      conn.pages?.reset();
+      const issues = (error as { issues?: unknown } | null)?.issues;
+      const issue = Array.isArray(issues) ? issues[0] as { path: readonly PropertyKey[]; message: string } | undefined : undefined;
+      this.opts.log?.(`frame not sent: ${frame.kind} failed its schema${issue ? ` at ${issue.path.join(".")}: ${issue.message}` : error instanceof Error ? ` (${error.name})` : ""}`.slice(0, 500));
+    }
+  }
+
+  /**
    * `supersede`: a later snapshot of the same world may replace this one while it waits (see
    * SocketWriter). Only refreshes are sent so; the snapshot answering a hello never is, since
    * every event behind it would otherwise reach a window that has no state yet.
    */
-  private sendFrame(conn: Connection, frame: Frame, options: { supersede?: boolean } = {}): void {
+  private sendCheckedFrame(conn: Connection, frame: Frame, options: { supersede?: boolean } = {}): void {
     // Validate on the way out — a frame that fails its own schema must never reach a client.
     let outgoing = frame;
     let snapshot: { key: string; base: HistoryBase; keep?: true } | undefined;

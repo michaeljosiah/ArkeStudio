@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { newId, type WorldChatProductionTakeFileAction, type BenchRequestSnapshot } from "@arke-studio/contracts";
+import { BenchSessionSchema, newId, type WorldChatProductionTakeFileAction, type BenchRequestSnapshot } from "@arke-studio/contracts";
 import { ProductionTakeFiling } from "../../src/world-chat/production-take-filing.js";
 import { BenchStore, sessionDir, sessionMediaDir } from "../../src/bench/store.js";
 import { WorldStore } from "../../src/world/store.js";
@@ -72,6 +72,64 @@ describe("Production Chat Bench take filing (SPEC-051 R-7, R-13)", () => {
       assert.equal(after.takes.length, count);
     }
   });
+  it("leaves the Bench session valid after filing a loose take (issue 3399)", async () => {
+    // A loose take has no dispatch plan; its filed ids once failed the session's own schema, and
+    // every snapshot carrying that session failed with them.
+    const h = await setup("video");
+    const id = newId("act");
+    await h.service().prepare(h.action, id);
+    await h.service().file(h.action, id, () => null);
+    const session = (await h.bench.fold())!;
+    assert.ok(session.takes[0]!.filedTakeIds?.length);
+    assert.doesNotThrow(() => BenchSessionSchema.parse(session));
+  });
+
+  it("files a board take by its own plan across every shot it was made for, and keeps its session valid (issue 3399)", async () => {
+    // A 19-second board filed through a card named only its first shot: it landed there whole,
+    // and the session recorded filed ids its own plan contradicted, which froze the Studio.
+    const dir = await makeTempWorld();
+    const world = await WorldStore.open(dir, { clock: () => AT });
+    closeOnCleanup(() => world.close());
+    const production = world.getBundle().productions.find(p => p.meta.id === "saltlight")!;
+    const scene = production.scenes.find(s => s.id === "sc_04")!;
+    const shot = (id: string) => scene.shots.find(s => s.id === id)!;
+    const sessionId = newId("sess"), takeId = newId("tk"), wholeId = newId("tk"), firstId = newId("tk"), secondId = newId("tk");
+    const subject = { kind: "board" as const, productionId: "saltlight", productionTitle: production.meta.title, sceneId: scene.id,
+      sceneNumber: scene.number, sceneTitle: scene.title, letter: "A", durationSec: 5, aspect: "16:9", packing: { maxDurationSec: 30 },
+      members: ["sh_12", "sh_13"].map(id => ({ shotId: id, number: shot(id).number, title: shot(id).title, durationSec: 2.5 })) };
+    const bench = new BenchStore(sessionDir(dir, sessionId));
+    await bench.create(sessionId, AT, subject as never);
+    // A board session works in video, as its own schema requires.
+    await bench.append({ type: "composer-set", mode: "video", provider: "fal", model: "test-model",
+      params: { kind: "video", durationSec: 5, aspect: "16:9", sound: true }, brief: "Board A" } as never, { at: AT });
+    const request: BenchRequestSnapshot = { mode: "video", brief: "Board A", provider: "fal", model: "test-model", references: [], keyframes: [],
+      params: { kind: "video", durationSec: 5, aspect: "16:9", sound: true }, productionProvenance: { canonRevision: 1, sheets: {} },
+      filing: { kind: "board", productionId: "saltlight", sceneId: "sc_04", productionTakeId: wholeId,
+        members: [{ shotId: "sh_12", number: shot("sh_12").number, startSec: 0, endSec: 2.5, takeId: firstId },
+          { shotId: "sh_13", number: shot("sh_13").number, startSec: 2.5, endSec: 5, takeId: secondId }] } };
+    await bench.append({ type: "takes-reserved", takes: [{ id: takeId, n: 1, requestId: "board", request, createdAt: AT }] }, { at: AT });
+    const box = (name: string) => [0, 0, 0, 8, ...new TextEncoder().encode(name)];
+    await mkdir(join(dir, sessionMediaDir(sessionId, takeId)), { recursive: true });
+    await writeFile(join(dir, sessionMediaDir(sessionId, takeId), "clip.mp4"), Uint8Array.from([...box("ftyp"), ...box("moov"), ...box("mdat")]));
+    await bench.append({ type: "take-completed", takeId, media: { file: "clip.mp4", hash: "sha256:deadbeefdeadbeef", info: { durationSec: 5, hasAudio: true, hasVideo: true } }, completedAt: AT }, { at: AT });
+    const service = new ProductionTakeFiling(world, { bench: async () => ({ session: (await bench.fold())!, store: bench }) });
+    const action: WorldChatProductionTakeFileAction["action"] = { kind: "production-take-file", productionId: "saltlight", sceneId: "sc_04", shotId: "sh_12",
+      sessionId, takeId, checkReceiptIds: [newId("check")] };
+    // A card naming a shot the board was not made for is refused before anything is filed.
+    await assert.rejects(service.prepare({ ...action, shotId: "sh_14" }, newId("act")), /other shots|no longer available/);
+    const id = newId("act");
+    const card = await service.prepare(action, id);
+    assert.match(card.reason, /across its 2 shots/);
+    const filed = await service.file(action, id, () => null);
+    assert.deepEqual(filed.productionTakeIds, [wholeId, firstId, secondId], "the ids its own plan named");
+    await world.reload();
+    const takes = world.getBundle().productions.find(p => p.meta.id === "saltlight")!.takes;
+    assert.deepEqual(takes.find(t => t.id === wholeId)?.coversShots, ["sh_12", "sh_13"]);
+    assert.deepEqual([firstId, secondId].map(id => takes.find(t => t.id === id)?.coversShots), [["sh_12"], ["sh_13"]]);
+    const after = (await bench.fold())!;
+    assert.doesNotThrow(() => BenchSessionSchema.parse(after));
+  });
+
   it("refuses changed media and source settings and honors a destination fence inside the write gate", async () => {
     const h = await setup();
     const id = newId("act");
