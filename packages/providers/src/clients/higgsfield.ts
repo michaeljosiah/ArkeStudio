@@ -164,6 +164,9 @@ function extensionForReference(reference: PreparedImageReference): string {
   return extensionFor(reference.contentType);
 }
 
+/** Writes `input` (a voice sample) to `output` as MP3, with the host's own encoder (issue 3394). */
+export type HiggsfieldVoiceEncoder = (input: string, output: string, signal?: AbortSignal) => Promise<void>;
+
 /** One job as `generate create|get|list` reports it. Only the fields we act on are named. */
 interface HiggsfieldJob {
   id?: string;
@@ -186,6 +189,8 @@ export class HiggsfieldClient implements ProviderClient {
     private readonly run: CommandRunner,
     /** Results are URLs; the bytes still come over HTTP. */
     private readonly fetchImpl: FetchLike,
+    /** The host's MP3 encoder for voice samples, which Higgsfield takes only as MP3 (issue 3394). */
+    private readonly voiceToMp3?: HiggsfieldVoiceEncoder,
   ) {}
 
   /**
@@ -282,6 +287,11 @@ export class HiggsfieldClient implements ProviderClient {
     }
     const taskMode = typeof request.params["taskMode"] === "string" ? request.params["taskMode"] : "generate";
     const voices = this.voiceReferences(request, taskMode, prepared.length);
+    // Said before the price is asked or a picture goes up: a WAV voice cannot reach Higgsfield
+    // without the host's encoder (issue 3394).
+    if (this.voiceToMp3 === undefined && voices.some((voice) => voice.contentType !== "audio/mpeg")) {
+      throw new ProviderRequestRejectedError("higgsfield: voice samples go up as MP3, and this host has no encoder for them");
+    }
 
     const size = request.params["output"] as { aspect?: unknown; resolution?: unknown } | undefined;
     const video = request.capability === "video";
@@ -309,22 +319,26 @@ export class HiggsfieldClient implements ProviderClient {
     ];
     await this.checkPrice(request, args);
 
-    // The CLI takes media as a UUID or a local path and uploads paths itself, so references
-    // reach it as files. They are ephemeral verified bytes (never journalled), so the directory
-    // is temporary and removed on every exit from here, submitted or not.
+    // The CLI takes media as a media id or a local path, and uploads a path itself inside
+    // `generate create`. On Windows that upload sent an empty Content-Type to a URL signed for one:
+    // S3 answered SignatureDoesNotMatch for all fifteen boards of 2026-11-30, from inside the
+    // create, so each was held as an uncertain submit though nothing had been made (issue 3388).
+    // Each file is uploaded first with `upload create`, the path the film's chapter 1 boards were
+    // made through, and the create carries the media ids. The files are ephemeral verified bytes
+    // (never journalled), so the directory is temporary and removed on every exit from here.
     const dir = withReferences || voices.length > 0 ? await mkdtemp(join(tmpdir(), "arke-higgsfield-")) : null;
     try {
       if (dir !== null) {
         for (const [index, reference] of prepared.entries()) {
           const file = join(dir, `reference-${index + 1}.${extensionForReference(reference)}`);
           await writeFile(file, reference.data);
-          args.push("--image-references", file);
+          args.push("--image-references", await this.upload(file, request.signal));
         }
         // In the order the plan labelled them, so the prompt's @Audio1 is the first file sent.
         for (const [index, voice] of voices.entries()) {
           const file = join(dir, `voice-${index + 1}.${voice.contentType === "audio/mpeg" ? "mp3" : "wav"}`);
           await writeFile(file, voice.data);
-          args.push("--audio-references", file);
+          args.push("--audio-references", await this.upload(await this.asMp3(file, voice.contentType, request.signal), request.signal));
         }
       }
       // A cancel that landed while the price was asked or the files written aborts this signal
@@ -343,6 +357,49 @@ export class HiggsfieldClient implements ProviderClient {
     } finally {
       if (dir !== null) await rm(dir, { recursive: true, force: true }).catch(() => {});
     }
+  }
+
+  /**
+   * A voice sample as Higgsfield takes it: MP3 (issue 3394). For a WAV, its upload service signs a
+   * URL for a `.mp3` object, and the WAV bytes the CLI sends never match it: all thirteen voiced
+   * boards of 2026-11-30 were refused with SignatureDoesNotMatch, while the same sample converted
+   * to MP3 went up. The sample's bytes have already been checked against the reviewed binding
+   * (`voiceReferences`), so what is converted is the reviewed recording. A host with no encoder
+   * refuses the job here, before anything is made.
+   */
+  private async asMp3(file: string, contentType: string, signal?: AbortSignal): Promise<string> {
+    if (contentType === "audio/mpeg") return file;
+    if (this.voiceToMp3 === undefined) {
+      throw new ProviderRequestRejectedError("higgsfield: voice samples go up as MP3, and this host has no encoder for them");
+    }
+    const mp3 = file.replace(/\.[^.\\/]+$/, "") + ".mp3";
+    try {
+      await this.voiceToMp3(file, mp3, signal);
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      throw new ProviderRequestRejectedError(`higgsfield: the voice sample could not be converted to MP3 — ${err instanceof Error ? err.message : String(err)}`);
+    }
+    return mp3;
+  }
+
+  /**
+   * One reference file uploaded on its own, answered with the media id `generate create` takes in
+   * its place (issue 3388). An upload that failed made nothing, so it is marked as a submission
+   * that was not made, as a failed price check is: the queue reads its class (offline, transient,
+   * refused) instead of asking whether a clip was made.
+   */
+  private async upload(file: string, signal?: AbortSignal): Promise<string> {
+    signal?.throwIfAborted();
+    let body: unknown;
+    try {
+      body = await this.json("upload", ["upload", "create", file]);
+    } catch (err) {
+      if (err instanceof ProviderAuthError || !(err instanceof Error)) throw err;
+      throw Object.assign(err, { submissionRejected: true as const });
+    }
+    const id = (body as { id?: unknown } | null)?.id;
+    if (typeof id !== "string" || id.length === 0) throw new ProviderRequestRejectedError("higgsfield: an upload returned no media id");
+    return id;
   }
 
   /**
@@ -418,6 +475,9 @@ export class HiggsfieldClient implements ProviderClient {
         return { state: "succeeded" };
       case "queued":
       case "pending":
+      // A charged Wan board's first poll answered "waiting" (2026-11-30), and the job was failed
+      // and left unwatched while Higgsfield went on making it (issue 3394).
+      case "waiting":
         return { state: "queued" };
       case "in_progress":
       case "processing":

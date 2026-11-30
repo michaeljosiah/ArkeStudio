@@ -93,3 +93,17 @@ it("tries again once only", async () => {
   assert.equal(decisions(sent).length, 2);
   assert.match(container.textContent ?? "", /The conversation changed\./);
 });
+
+it("says Denied, not Starting, while a recorded Deny waits for its status", async () => {
+  // A declined import card read "Starting…" for a moment, as though it had been approved (issue 3387).
+  const action = card();
+  const { sent, container } = await setup(action);
+  const deny = [...dom.document.querySelectorAll("button")].find(b => b.textContent === "Deny");
+  assert.ok(deny, "Deny"); await act(async () => deny.dispatchEvent(new dom.window.Event("click", { bubbles: true })));
+  const decision = decisions(sent)[0]!;
+  assert.equal(decision.decision, "deny");
+  await act(async () => __applyEventForTest({
+    type: "conversation-action.decision-result", at: action.createdAt, worldId: action.worldId, conversationId: action.conversationId, actionId: action.actionId,
+    requestId: decision.requestId, decision: "deny", disposition: "recorded", status: "pending", deduplicated: false } as never));
+  assert.equal(container.querySelector(".fy-actioncard__status")?.textContent, "Denied");
+});

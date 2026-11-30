@@ -1478,6 +1478,8 @@ function contextAttachments(
         kind: a.kind,
         readable: a.readability !== "not-readable",
         ...(a.readability === "extracted-text-available" ? { extracted: true } : {}),
+        // Filed in the world, it is also a shelf item, and a card names it by that id (issue 3391).
+        ...(a.promotedArtifactId !== undefined ? { artifactId: a.promotedArtifactId } : {}),
         ...(body !== undefined ? { text: body } : {}),
       };
     });

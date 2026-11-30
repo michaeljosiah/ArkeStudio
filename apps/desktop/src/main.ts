@@ -84,6 +84,7 @@ import {
   BREEZE_MODEL,
   FISH_MODEL,
   VOXTRAL_MODEL,
+  type HiggsfieldVoiceEncoder,
   type VoiceSlotClient,
 } from "@arke-studio/providers";
 import {
@@ -184,6 +185,22 @@ function ffmpegPath(): string | null {
   if (process.env["ARKE_FFMPEG"]) return process.env["ARKE_FFMPEG"];
   const bundled = app.isPackaged ? join(process.resourcesPath, "ffmpeg", "ffmpeg.exe") : null;
   return bundled !== null && existsSync(bundled) ? bundled : null;
+}
+
+/**
+ * Voice samples as Higgsfield takes them, MP3 (issue 3394), encoded with the bundled ffmpeg through
+ * the bounded media runner. Absent without ffmpeg: the client then refuses a voiced board before
+ * anything is made, rather than uploading a WAV that Higgsfield's signed URL never matches.
+ */
+function higgsfieldVoiceEncoder(): HiggsfieldVoiceEncoder | undefined {
+  const ffmpeg = ffmpegPath();
+  if (ffmpeg === null) return undefined;
+  const runner = createMediaProcessRunner({ ffmpeg, ffprobe: ffprobeResolution().path ?? "" });
+  return async (input, output, signal) => {
+    const result = await runner.run("ffmpeg", ["-v", "error", "-y", "-i", input, "-codec:a", "libmp3lame", "-b:a", "192k", output],
+      { signal: signal ?? new AbortController().signal, timeoutMs: 60_000, maxStdoutBytes: 64 * 1024, maxStderrBytes: 64 * 1024 });
+    if (result.code !== 0) throw new Error(result.timedOut ? "ffmpeg timed out" : result.stderr.trim().split(/\r?\n/)[0] || `ffmpeg exited ${result.code}`);
+  };
 }
 
 /** The unmodified OFL font shipped for ffmpeg slates, beside the desktop assets in dev. */
@@ -959,6 +976,7 @@ async function initialize(): Promise<{ port: number }> {
     fetch: (url, init) => fetch(url, init),
     transport: providerTransport,
     higgsfield: lazyHiggsfieldRunner(findHiggsfield),
+    higgsfieldVoiceToMp3: higgsfieldVoiceEncoder(),
     // The user's own Codex login, found and started only when Settings or a dispatch asks.
     codexImage: lazyCodexImageRunner({
       deps: { ledger: childLedger }, onTrace: harnessTrace(appRoot),

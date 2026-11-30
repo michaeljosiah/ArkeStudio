@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 import { frameDispatchFor, providerFaultCategory, PROVIDERS, type ProviderId } from "@arke-studio/contracts";
 import { AnthropicClient } from "../src/clients/anthropic.js";
 import { ElevenLabsClient } from "../src/clients/elevenlabs.js";
 import { SHIPPED_MANIFEST } from "../src/manifest-data.js";
 import { FalClient } from "../src/clients/fal.js";
-import { HiggsfieldClient } from "../src/clients/higgsfield.js";
+import { HiggsfieldClient, type HiggsfieldVoiceEncoder } from "../src/clients/higgsfield.js";
 import { OllamaClient } from "../src/clients/ollama.js";
 import { OpenAiClient } from "../src/clients/openai.js";
 import { higgsfieldSelectWorkspace, higgsfieldWorkspaces, lazyHiggsfieldRunner } from "../src/higgsfield-cli.js";
@@ -593,6 +594,24 @@ function flagValue(argv: string[], flag: string): string | undefined {
   return at === -1 ? undefined : argv[at + 1];
 }
 
+/** `upload create` as the CLI answers it, an id for each file (issue 3388). */
+const UPLOADS = [
+  { match: /^upload create .*reference-1\.png /, stdout: JSON.stringify({ id: "up-1", type: "image" }) },
+  { match: /^upload create .*reference-2\.png /, stdout: JSON.stringify({ id: "up-2", type: "image" }) },
+  { match: /^upload create .*reference-3\.png /, stdout: JSON.stringify({ id: "up-3", type: "image" }) },
+  { match: /^upload create .*voice-1\.mp3 /, stdout: JSON.stringify({ id: "up-v1", type: "audio" }) },
+];
+
+/** The host's MP3 encoder, as a copy that records what it was asked (issue 3394). */
+const encodedVoices: string[][] = [];
+const toMp3: HiggsfieldVoiceEncoder = async (input, output) => {
+  encodedVoices.push([input, output]);
+  await writeFile(output, await readFile(input));
+};
+
+/** The `generate create` call, never an `upload create`. */
+const creates = (calls: string[][]) => calls.filter((argv) => argv[0] === "generate" && argv[1] === "create");
+
 describe("higgsfield drives the CLI (issue #137)", () => {
   it("dispatches to the job_type and translates neutral output intent", async () => {
     const { run, calls } = fakeExec([
@@ -628,9 +647,12 @@ describe("higgsfield drives the CLI (issue #137)", () => {
     assert.ok(argv.includes("--json") && argv.includes("--no-color"));
   });
 
-  it("passes references as files the CLI uploads, then removes them", async () => {
+  it("uploads each reference on its own and sends its media id, then removes the file (issue 3388)", async () => {
+    // Given a path, the CLI uploads it inside `generate create`; on Windows S3 refused that upload
+    // (SignatureDoesNotMatch), and from inside the create the refusal read as an uncertain submit.
     const { run, calls } = fakeExec([
       { match: /generate cost/, stdout: JSON.stringify({ credits: 0.12 }) },
+      ...UPLOADS,
       { match: /generate create/, stdout: JSON.stringify({ id: "job-2" }) },
     ]);
     await new HiggsfieldClient(run, unreachableFetch).submit("", {
@@ -640,11 +662,31 @@ describe("higgsfield drives the CLI (issue #137)", () => {
       imageReferences: [{ name: "main.png", contentType: "image/png", data: new Uint8Array([1, 2, 3]) }],
     });
     assert.ok(!calls[0]!.includes("--image-references"), "the price is asked without the pictures");
-    const file = flagValue(calls[1]!, "--image-references");
-    assert.ok(file !== undefined, "the reference went as a path");
+    const [, upload, create] = calls;
+    assert.deepEqual(upload!.slice(0, 2), ["upload", "create"]);
+    const file = upload![2]!;
     assert.match(file, /reference-1\.png$/);
+    assert.equal(flagValue(create!, "--image-references"), "up-1", "the create carries the media id, not the path");
     // Ephemeral verified bytes: the temp copy does not outlive the submission.
     assert.equal(existsSync(file), false);
+  });
+
+  it("makes nothing when an upload fails, and says nothing was submitted (issue 3388)", async () => {
+    const { run, calls } = fakeExec([
+      { match: /generate cost/, stdout: JSON.stringify({ credits: 0.12 }) },
+      { match: /^upload create /, code: 3, stderr: "Error: <Error><Code>SignatureDoesNotMatch</Code></Error>" },
+      { match: /generate create/, stdout: JSON.stringify({ id: "job-x" }) },
+    ]);
+    const refused = await new HiggsfieldClient(run, unreachableFetch).submit("", {
+      model: "text2image_soul_v2",
+      capability: "image",
+      params: { prompt: "x", references: ["references/maren-kest/main.png"] },
+      imageReferences: [{ name: "main.png", contentType: "image/png", data: new Uint8Array([1, 2, 3]) }],
+    }).then(() => null, (err: unknown) => err as Error & { submissionRejected?: boolean });
+    assert.match(refused!.message, /upload failed — Error: <Error><Code>SignatureDoesNotMatch/);
+    // Witnessed as not made, so the queue reads its class rather than holding it for reconciliation.
+    assert.equal(refused!.submissionRejected, true);
+    assert.equal(creates(calls).length, 0, "nothing was created");
   });
 
   it("refuses a submission whose references did not all resolve to bytes", async () => {
@@ -664,6 +706,7 @@ describe("higgsfield drives the CLI (issue #137)", () => {
   it("draws a Seedream 5.5 plate from its reference pictures at the size and shape asked, priced first (issue 3349)", async () => {
     const { run, calls } = fakeExec([
       { match: /generate cost seedream_5_5/, stdout: JSON.stringify({ credits: 1.5 }) },
+      ...UPLOADS,
       { match: /generate create seedream_5_5/, stdout: JSON.stringify(["job-s"]) },
     ]);
     const plate = { name: "wide.png", contentType: "image/png" as const, data: new Uint8Array([4]) };
@@ -675,10 +718,10 @@ describe("higgsfield drives the CLI (issue #137)", () => {
       imageReferences: [plate, plate, plate],
     });
     assert.equal(accepted.remoteId, "job-s");
-    const create = calls[1]!;
+    const create = creates(calls)[0]!;
     assert.equal(flagValue(create, "--aspect_ratio"), "16:9");
     assert.equal(flagValue(create, "--resolution"), "2k");
-    assert.equal(create.filter((arg) => arg === "--image-references").length, 3);
+    assert.deepEqual(create.flatMap((arg, at) => (arg === "--image-references" ? [create[at + 1]] : [])), ["up-1", "up-2", "up-3"]);
     assert.ok(!create.includes("--count"), "an image job's own count is not a flag the route declares");
     // A quote above the row's 1.5 credits at 2k refuses the picture before it is drawn.
     const dear = fakeExec([{ match: /generate cost/, stdout: JSON.stringify({ credits: 3 }) }]);
@@ -729,24 +772,31 @@ describe("higgsfield drives the CLI (issue #137)", () => {
     it("asks Higgsfield's price, then sends the pictures, the voice, the length, the shape and the sound", async () => {
       const { run, calls } = fakeExec([
         { match: /generate cost wan3_0/, stdout: JSON.stringify({ credits: 18 }) },
+        ...UPLOADS,
         { match: /generate create wan3_0/, stdout: JSON.stringify(["job-w"]) },
       ]);
-      const accepted = await new HiggsfieldClient(run, unreachableFetch).submit("", board());
+      encodedVoices.length = 0;
+      const accepted = await new HiggsfieldClient(run, unreachableFetch, toMp3).submit("", board());
       assert.equal(accepted.remoteId, "job-w");
-      const [cost, create] = calls;
-      assert.deepEqual(cost!.slice(0, 3), ["generate", "cost", "wan3_0"]);
-      assert.ok(!cost!.includes("--image-references") && !cost!.includes("--audio-references"), "the price is asked without the media");
-      assert.deepEqual(create!.slice(0, 3), ["generate", "create", "wan3_0"]);
-      assert.match(flagValue(create!, "--prompt")!, /@Image2.*@Audio1/);
-      assert.equal(flagValue(create!, "--duration"), "12");
-      assert.equal(flagValue(create!, "--resolution"), "720p");
-      assert.equal(flagValue(create!, "--aspect_ratio"), "16:9");
-      assert.equal(flagValue(create!, "--generate_audio"), "true");
-      const pictures = create!.flatMap((arg, at) => (arg === "--image-references" ? [create![at + 1]!] : []));
-      assert.deepEqual(pictures.map((file) => file.replace(/^.*[\\/]/, "")), ["reference-1.png", "reference-2.png"], "in the order @Image1, @Image2");
-      const voice = flagValue(create!, "--audio-references");
-      assert.match(voice!, /voice-1\.wav$/);
-      assert.equal(existsSync(voice!), false, "the voice's temporary copy does not outlive the submission");
+      const cost = calls[0]!, create = creates(calls)[0]!;
+      assert.deepEqual(cost.slice(0, 3), ["generate", "cost", "wan3_0"]);
+      assert.ok(!cost.includes("--image-references") && !cost.includes("--audio-references"), "the price is asked without the media");
+      // Each file goes up on its own before the create, which carries the ids (issue 3388); the
+      // WAV voice goes up as the MP3 the host encoded from it (issue 3394).
+      const uploaded = calls.filter((argv) => argv[0] === "upload").map((argv) => argv[2]!);
+      assert.deepEqual(uploaded.map((file) => file.replace(/^.*[\\/]/, "")), ["reference-1.png", "reference-2.png", "voice-1.mp3"]);
+      assert.deepEqual(encodedVoices.map((pair) => pair.map((file) => file.replace(/^.*[\\/]/, ""))), [["voice-1.wav", "voice-1.mp3"]]);
+      assert.equal(calls.at(-1), create, "the create comes last");
+      assert.deepEqual(create.slice(0, 3), ["generate", "create", "wan3_0"]);
+      assert.match(flagValue(create, "--prompt")!, /@Image2.*@Audio1/);
+      assert.equal(flagValue(create, "--duration"), "12");
+      assert.equal(flagValue(create, "--resolution"), "720p");
+      assert.equal(flagValue(create, "--aspect_ratio"), "16:9");
+      assert.equal(flagValue(create, "--generate_audio"), "true");
+      const pictures = create.flatMap((arg, at) => (arg === "--image-references" ? [create[at + 1]!] : []));
+      assert.deepEqual(pictures, ["up-1", "up-2"], "in the order @Image1, @Image2");
+      assert.equal(flagValue(create, "--audio-references"), "up-v1");
+      assert.equal(existsSync(uploaded[2]!), false, "the voice's temporary copy does not outlive the submission");
       // The coordinator's own fields are not Wan's, and the CLI refuses an undeclared flag.
       for (const flag of ["--kind", "--taskMode", "--planId", "--passIndex", "--provenance", "--audioReferences", "--references", "--aspect", "--sound", "--durationSec"]) {
         assert.ok(!create!.includes(flag), `${flag} stayed home`);
@@ -756,21 +806,23 @@ describe("higgsfield drives the CLI (issue #137)", () => {
     it("reads the length as the Bench files it, the route's own word, for the job and its price (Codex on PR 3362)", async () => {
       const { run, calls } = fakeExec([
         { match: /generate cost wan3_0/, stdout: JSON.stringify({ credits: 18 }) },
+        ...UPLOADS,
         { match: /generate create wan3_0/, stdout: JSON.stringify(["job-b"]) },
       ]);
       // A Bench take: `duration` is `choice.wire`, and there is no `durationSec` at all.
       const bench = board();
       const { durationSec: _seconds, ...rest } = bench.params;
       bench.params = { ...rest, duration: "12" };
-      await new HiggsfieldClient(run, unreachableFetch).submit("", bench);
+      await new HiggsfieldClient(run, unreachableFetch, toMp3).submit("", bench);
       assert.equal(flagValue(calls[0]!, "--duration"), "12", "the price is asked for the length chosen");
-      assert.equal(flagValue(calls[1]!, "--duration"), "12");
+      assert.equal(flagValue(creates(calls)[0]!, "--duration"), "12");
       // A word the row never offered is no length at all: nothing is priced or sent for it.
-      const odd = fakeExec([{ match: /generate create/, stdout: JSON.stringify(["job-c"]) }]);
+      const odd = fakeExec([...UPLOADS, { match: /generate create/, stdout: JSON.stringify(["job-c"]) }]);
       const strange = board();
       strange.params = { ...rest, duration: "45" };
-      await new HiggsfieldClient(odd.run, unreachableFetch).submit("", strange);
-      assert.equal(flagValue(odd.calls[0]!, "--duration"), undefined);
+      await new HiggsfieldClient(odd.run, unreachableFetch, toMp3).submit("", strange);
+      assert.ok(odd.calls.every((argv) => argv[0] === "upload" || argv[1] === "create"), "nothing was priced");
+      assert.equal(flagValue(creates(odd.calls)[0]!, "--duration"), undefined);
     });
 
     it("refuses a job Higgsfield now prices above the estimate, before anything is made", async () => {
@@ -778,15 +830,15 @@ describe("higgsfield drives the CLI (issue #137)", () => {
         { match: /generate cost wan3_0/, stdout: JSON.stringify({ credits: 30 }) },
         { match: /generate create/, stdout: JSON.stringify(["job-x"]) },
       ]);
-      const refused = await new HiggsfieldClient(run, unreachableFetch).submit("", board()).then(() => null, (err: unknown) => err as Error & { submissionRejected?: boolean });
+      const refused = await new HiggsfieldClient(run, unreachableFetch, toMp3).submit("", board()).then(() => null, (err: unknown) => err as Error & { submissionRejected?: boolean });
       assert.match(refused!.message, /now asks 30 credits for this job, above the 18/);
-      assert.equal(calls.filter((argv) => argv[1] === "create").length, 0, "nothing was made");
+      assert.equal(calls.length, 1, "nothing was uploaded or made");
       // Witnessed as not made (Codex on PR 3362): Higgsfield takes no idempotency key, so a plain
       // error was an uncertain submit, and the queue asked whether a clip existed over the reason.
       assert.equal(refused!.submissionRejected, true);
       // A price check that could not be asked made nothing either, so the queue reads its class.
       const down = fakeExec([{ match: /generate cost/, code: 1, stderr: "connect ETIMEDOUT" }]);
-      const failed = await new HiggsfieldClient(down.run, unreachableFetch).submit("", board()).then(() => null, (err: unknown) => err as Error & { submissionRejected?: boolean });
+      const failed = await new HiggsfieldClient(down.run, unreachableFetch, toMp3).submit("", board()).then(() => null, (err: unknown) => err as Error & { submissionRejected?: boolean });
       assert.match(failed!.message, /price check failed/);
       assert.equal(failed!.submissionRejected, true);
       assert.equal(down.calls.length, 1, "only the price was asked");
@@ -801,19 +853,43 @@ describe("higgsfield drives the CLI (issue #137)", () => {
         if (args[1] === "cost") { cancel.abort(); return { code: 0, stdout: JSON.stringify({ credits: 18 }), stderr: "" }; }
         return { code: 0, stdout: JSON.stringify(["job-z"]), stderr: "" };
       };
-      await assert.rejects(new HiggsfieldClient(run, unreachableFetch).submit("", board({ signal: cancel.signal })), { name: "AbortError" });
-      assert.equal(calls.filter((argv) => argv[1] === "create").length, 0, "the clip was never asked for");
+      await assert.rejects(new HiggsfieldClient(run, unreachableFetch, toMp3).submit("", board({ signal: cancel.signal })), { name: "AbortError" });
+      assert.equal(calls.length, 1, "nothing was uploaded, and the clip was never asked for");
     });
 
     it("prices each size at its own rate", async () => {
       const { run, calls } = fakeExec([
         { match: /generate cost wan3_0/, stdout: JSON.stringify({ credits: 36 }) },
+        ...UPLOADS,
         { match: /generate create/, stdout: JSON.stringify(["job-y"]) },
       ]);
       const hd = board();
       hd.params = { ...hd.params, resolution: "1080p" };
-      await new HiggsfieldClient(run, unreachableFetch).submit("", hd);
-      assert.equal(calls.filter((argv) => argv[1] === "create").length, 1, "12 s at 1080p is 36 credits, as priced");
+      await new HiggsfieldClient(run, unreachableFetch, toMp3).submit("", hd);
+      assert.equal(creates(calls).length, 1, "12 s at 1080p is 36 credits, as priced");
+    });
+
+    it("refuses a WAV voice before anything is asked when the host has no MP3 encoder, and when it fails (issue 3394)", async () => {
+      // Higgsfield signs a WAV's upload for a .mp3 object and refuses the bytes: thirteen voiced
+      // boards of 2026-11-30 failed that way.
+      const { run, calls } = fakeExec([{ match: /generate cost wan3_0/, stdout: JSON.stringify({ credits: 18 }) }, ...UPLOADS,
+        { match: /generate create wan3_0/, stdout: JSON.stringify(["job-n"]) }]);
+      const refused = await new HiggsfieldClient(run, unreachableFetch).submit("", board()).then(() => null, (err: unknown) => err as Error & { submissionRejected?: boolean });
+      assert.match(refused!.message, /voice samples go up as MP3, and this host has no encoder for them/);
+      assert.equal(refused!.submissionRejected, true);
+      assert.equal(calls.length, 0, "nothing was priced or uploaded");
+      // An encoder that fails makes nothing either, and says so.
+      const broken: HiggsfieldVoiceEncoder = async () => { throw new Error("Unknown encoder 'libmp3lame'"); };
+      const failed = await new HiggsfieldClient(run, unreachableFetch, broken).submit("", board()).then(() => null, (err: unknown) => err as Error & { submissionRejected?: boolean });
+      assert.match(failed!.message, /could not be converted to MP3 — Unknown encoder 'libmp3lame'/);
+      assert.equal(failed!.submissionRejected, true);
+      assert.equal(creates(calls).length, 0, "no clip was asked for");
+      // An MP3 sample goes up as it is, with no encoder at all.
+      const mp3 = fakeExec([{ match: /generate cost wan3_0/, stdout: JSON.stringify({ credits: 18 }) }, ...UPLOADS,
+        { match: /generate create wan3_0/, stdout: JSON.stringify(["job-m"]) }]);
+      const asMp3 = board({ audioReferences: [{ name: "audio-1.mp3", contentType: "audio/mpeg", data: voiceBytes }] });
+      assert.equal((await new HiggsfieldClient(mp3.run, unreachableFetch).submit("", asMp3)).remoteId, "job-m");
+      assert.equal(flagValue(creates(mp3.calls)[0]!, "--audio-references"), "up-v1");
     });
 
     it("refuses voice bytes that are not the ones reviewed, and media it has no path for", async () => {
@@ -838,6 +914,8 @@ describe("higgsfield drives the CLI (issue #137)", () => {
     };
     assert.deepEqual(await states("completed"), { state: "succeeded" });
     assert.deepEqual(await states("queued"), { state: "queued" });
+    // A charged board's first poll said "waiting", and the job was failed and left unwatched (issue 3394).
+    assert.deepEqual(await states("waiting"), { state: "queued" });
     assert.deepEqual(await states("in_progress"), { state: "running" });
     assert.deepEqual(await states("canceled"), { state: "cancelled" });
     assert.equal((await states("failed")).state, "failed");
