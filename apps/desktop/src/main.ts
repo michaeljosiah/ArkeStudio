@@ -9,6 +9,7 @@ import { webWindowOpenHandler } from "./external-links.js";
 import { storyPublicationFileFilter } from "./story-publication-file.js";
 import { DesktopRemoteAccess, remoteGatewayPort } from "./remote-access.js";
 import { DesktopAgentAccess } from "./agent-access.js";
+import { agentDiscoveryPath, agentHome } from "./agent-home.js";
 import { createPerformanceSpool } from "./performance-spool.js";
 import { fullscreenAllowed, microphoneAllowed } from "./microphone-permission.js";
 import { LEAVE_PAGE_FULL_SCREEN } from "./focus-escape.js";
@@ -1652,9 +1653,10 @@ async function initialize(): Promise<{ port: number }> {
     if (backgroundLogin && !access.status().running) revealWindow();
   }).catch(() => traceDesktop("remote-access.startup-settle-failed"));
   // Not awaited either: an agent listener that cannot start is a reason on Your agents, and the
-  // Studio is ready without it (SPEC-067 R-45). The discovery file sits in this build's own app
-  // data, so `arke` and `arke-dev` each find their own Studio (R-44).
-  agentAccess = new DesktopAgentAccess({ root: appRoot, discoveryPath: join(app.getPath("userData"), "agent-listener.json"),
+  // Studio is ready without it (SPEC-067 R-45). The discovery file sits in this channel's agent
+  // home, so `arke` and `arke-dev` each find their own Studio (R-44). Not under userData: the
+  // command runs as plain Node, where Electron's userData cannot be asked for (agent-home.ts).
+  agentAccess = new DesktopAgentAccess({ root: appRoot, discoveryPath: agentDiscoveryPath(agentHome(__BUILD_CHANNEL__, app.getPath("appData"))),
     studioVersion: __APP_VERSION__, trace: traceDesktop, writeClipboard: text => clipboard.writeText(text),
     reads: () => coordinator?.agentReads() ?? null });
   void agentAccess.initialize().catch(() => traceDesktop("agent-access.startup-settle-failed"));
