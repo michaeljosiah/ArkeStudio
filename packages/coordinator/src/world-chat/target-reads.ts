@@ -795,6 +795,9 @@ function timelineRows(production: ProductionBundle | undefined, artifacts: World
   return rows.sort((a, b) => a.key.localeCompare(b.key));
 }
 
+/** The rows of a timeline read that are what may be placed, not what is: the library, the story's shots, the takes and the shelf. */
+const PLACEABLE_TIMELINE_ROWS = /^(10:library|50:shot|60:take|70:artifact):/;
+
 export function timelineFence(production: ProductionBundle | undefined, artifacts: WorldBundle["artifacts"] = []): string {
   const state = production?.timeline ?? { status: "absent" as const };
   const version = state.status === "ready" ? state.timeline.revision : state.status;
@@ -1592,11 +1595,19 @@ export class WorldChatTargetReads {
         break;
       }
       case "get_timeline": {
-        assertArgs(args, ["productionId"]);
+        assertArgs(args, ["productionId", "section"]);
         const productionId = requireString(args, "productionId");
+        if (args["section"] !== undefined && args["section"] !== "cut") throw new TargetReadError("section may only be cut.");
         const production = productionOf(bundle, productionId);
         readTarget = target("timeline", productionId);
         rows = timelineRows(production, bundle.artifacts, bundle.sheets);
+        /*
+         * The cut alone (issue 3414): the owner's film read as 3,500 rows, most of them what could
+         * be placed rather than what is — the library, every shot of every scene, every take with
+         * its whole compiled prompt, the shelf — and Arke stopped at the first of 175 pages before
+         * it could put a board on the timeline. Fenced as the whole read, so it stands where that does.
+         */
+        if (args["section"] === "cut") rows = rows.filter((row) => !PLACEABLE_TIMELINE_ROWS.test(row.key));
         revisionOrDigest = timelineFence(production, bundle.artifacts);
         break;
       }
