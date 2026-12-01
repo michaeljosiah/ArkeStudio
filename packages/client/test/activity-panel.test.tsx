@@ -804,6 +804,55 @@ describe("a failed job's recovery route on the row (issue 226)", () => {
   });
 });
 
+describe("a failed job its provider accepted is asked about again (issue 3397)", () => {
+  // Board 4 on 2026-11-30: accepted and charged by Higgsfield, failed on a status word the client did
+  // not know, and made by Higgsfield with nothing in the Studio watching it.
+  const board = job({
+    provider: "higgsfield",
+    model: "wan3_0",
+    capability: "video",
+    productionId: "saltlight",
+    target: { kind: "scene-pass", id: "sc_04", coversShots: ["sh_12"] },
+    providerJobId: "90b708f8",
+    providerResultKind: "remote",
+    error: 'higgsfield: unexpected status "waiting"',
+  });
+
+  it("offers Check again before the way to run it again, and sends only the ask", async () => {
+    withState({ ...FIXTURE_STATE, app: { ...FIXTURE_STATE.app, jobs: [board] } });
+    const sent = capture();
+    openActivityPanel("inbox");
+    await mounted(
+      <MemoryRouter>
+        <ActivityPanel />
+      </MemoryRouter>,
+      async (container) => {
+        const check = [...container.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Check again");
+        assert.ok(check, "the failed board's row offers Check again");
+        const text = container.textContent!;
+        assert.ok(text.indexOf("Check again") < text.indexOf("run it again"), "the free read comes before the paid run again");
+        await act(async () => check.click());
+        assert.deepEqual(sent.filter((m) => m.kind === "recover-failed-job"), [{ kind: "recover-failed-job", jobId: board.id }]);
+        assert.ok(!sent.some((m) => m.kind === "resolve-held-job"), "nothing is sent again");
+      },
+    );
+  });
+
+  it("is not offered where nothing was accepted, or where the provider cannot answer for a job by its id", () => {
+    const failures: Job[] = [
+      { ...board, providerJobId: null },
+      { ...board, provider: "openai", model: "gpt-image-2" },
+      { ...board, providerResultKind: "inline" },
+    ];
+    for (const failed of failures) {
+      const html = render({ ...FIXTURE_STATE, app: { ...FIXTURE_STATE.app, jobs: [failed] } }, "inbox");
+      assert.ok(html.includes("run it again"), "the failed row is drawn");
+      assert.equal(html.includes("Check again"), false);
+    }
+    __setStateForTest(FIXTURE_STATE);
+  });
+});
+
 describe("spend obeys the panel's scope (issue 305 §8)", () => {
   const RECENT = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
   const OTHER_WORLD_ID = "01J8E9000000000000000000W2";

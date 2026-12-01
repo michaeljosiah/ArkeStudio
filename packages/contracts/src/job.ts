@@ -2,7 +2,7 @@ import { z } from "zod";
 import { SpeechAttemptSchema, SpeechQuoteSchema, SpeechUsageSchema } from "./speech-pricing.js";
 import { JobEngineIdentitySchema, RecipeIdentitySchema } from "./comfyui.js";
 import { GenesisIdSchema, IsoDateTimeSchema, JobIdSchema, ShotIdSchema, SlugSchema, UlidSchema } from "./ids.js";
-import { CapabilitySchema } from "./provider.js";
+import { CapabilitySchema, PROVIDERS, type ProviderInfo } from "./provider.js";
 import { ActualCostSourceSchema } from "./take.js";
 
 /**
@@ -206,6 +206,19 @@ export const JobSchema = z
   })
   .strict();
 export type Job = z.infer<typeof JobSchema>;
+
+/**
+ * Whether a failed job can be asked about again (issue 3397). On 2026-11-30 a Higgsfield board was
+ * accepted and charged, the queue failed it on a status word it did not know, and Higgsfield made
+ * the clip with nothing in the Studio watching. A job qualifies when its provider accepted it,
+ * gave it an id the provider still keeps (`answersById`), and owed its result to a later read
+ * rather than handing it back inline. Asking sends nothing again, so it charges nothing again.
+ */
+export function canRecoverFailedJob(job: Pick<Job, "status" | "provider" | "providerJobId" | "providerResultKind">): boolean {
+  return job.status === "failed" && typeof job.providerJobId === "string" && job.providerJobId.length > 0 &&
+    job.providerResultKind === "remote" &&
+    (PROVIDERS as Record<string, ProviderInfo | undefined>)[job.provider]?.answersById === true;
+}
 
 /** The output format frozen in a voice job, with legacy provider defaults for older journals. */
 export function voiceJobFormat(job: Pick<Job, "provider" | "params">): "wav" | "mp3" | "flac" {

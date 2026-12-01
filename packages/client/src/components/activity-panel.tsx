@@ -67,6 +67,7 @@ import {
   markInboxSeen,
   markWhatsNewSeen,
   openWorld,
+  recoverFailedJob,
   resolveHeldJob,
   retryJobFinalization,
   resumeQueue,
@@ -672,6 +673,7 @@ function HistoryRow({
     note.thumb && worldSlug && state.world?.meta.worldId === note.thumb.worldId ? mediaUrl(worldSlug, note.thumb.path) : null;
   const actions = jobActions(job);
   const retry = actions.includes("retry");
+  const recover = actions.includes("recover");
   const origin = retry ? jobOrigin(job) : null;
   const diagnostic = [job.id, job.target.id, `${job.provider}/${job.model}`].filter(Boolean).join(" · ");
   const sub = [note.meta, labels.place].filter((part) => part.length > 0).join(" · ");
@@ -690,7 +692,7 @@ function HistoryRow({
     </div>;
   }
   return (
-    <div className={cx("fy-ap__row", (note.reason || retry || confirming === job.id) && "fy-ap__row--top")}>
+    <div className={cx("fy-ap__row", (note.reason || retry || recover || confirming === job.id) && "fy-ap__row--top")}>
       {thumb ? <img className="fy-ap__thumb" src={thumb} alt="" /> : <span className={cx("fy-ap__dot", DOT[note.tone])} />}
       <div className="fy-ap__main">
         <div className="fy-ap__rowtitle" title={diagnostic}>
@@ -699,6 +701,15 @@ function HistoryRow({
         <div className="fy-ap__rowsub">{sub}</div>
         {compact && <div className="fy-ap__diagnostic">{diagnostic}</div>}
         {job.storageWait ? <JobStorageWaitNotice wait={job.storageWait} connected={connection === "open"} /> : note.reason && <div className="fy-ap__reason">{activityReason(note.reason)}</div>}
+        {/* Before the way to run it again (issue 3397): the provider may still hold what it made,
+            asking costs nothing, and a run again pays for it twice. */}
+        {recover && (
+          <div className="fy-ap__actions">
+            <Button size="sm" onClick={() => recoverFailedJob(job.id)}>
+              Check again
+            </Button>
+          </div>
+        )}
         {/* Where this one is re-run from, which is not one place (issue 226): a founding-build job
             retries through the build's own landing (SPEC-031 R-49), reference work from the
             screen that owns its dialog, and a kind nobody can place says so rather than naming

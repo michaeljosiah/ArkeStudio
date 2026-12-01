@@ -7,6 +7,7 @@ import {
   ArtifactTransferSettingsSchema,
   type ArtifactTransferSettings,
   canDeleteJob,
+  canRecoverFailedJob,
   freeLimitReason,
   GOOGLE_BILLED,
   nextPacificMidnight,
@@ -25,6 +26,7 @@ import {
   credentialKindOf,
   formatMicroUsd,
   PROVIDERS,
+  providerName,
   usesCodexImagePlan,
   REFERENCE_FINALIZATION_TARGETS,
   isReplayableFinalization,
@@ -159,6 +161,15 @@ export interface DispatchClient {
   /** Reconciliation strategy B: recent jobs, newest first, carrying the caller's key. */
   listRecent?(key: string, context?: { jobId?: string; attempt?: number; model?: string }): Promise<Array<{ remoteId: string; idempotencyKey?: string; createdAt: string }>>;
 }
+
+/** What asking a provider again about a failed job found (issue 3397). */
+export type RecoverFailedOutcome =
+  /** Not a job that can be asked about, or one being asked about already, or changed meanwhile. */
+  | { status: "ignored" }
+  /** The provider still has the work or has finished it, and the job is watched again. */
+  | { status: "watching"; state: "queued" | "running" | "succeeded" }
+  /** The job stays as it was, for the reason given. */
+  | { status: "unchanged"; reason: string };
 
 export interface EnqueueInput {
   worldId: string;
@@ -486,6 +497,14 @@ export class JobQueue {
   private recoverySwept = false;
   private admissionClosed = false;
   private readonly resolvingHeld = new Set<string>();
+  /** Failed jobs whose provider is being asked about them again (issue 3397). */
+  private readonly recovering = new Set<string>();
+  /**
+   * Jobs being settled, from their terminal row through their ledger entry and follow-on. A failed
+   * job is not asked about again until its failure has settled: a run brought back in that window
+   * would race the failure's own ledger read for the job's one entry (R-16).
+   */
+  private readonly settling = new Set<string>();
   private readonly finalizing = new Set<string>();
   private readonly activeRuns = new Set<Promise<void>>();
   private readonly artifactAborts = new Map<string, AbortController>();
@@ -2110,6 +2129,18 @@ export class JobQueue {
     failureClass?: FailureClass,
   ): Promise<void> {
     if (this.retiredEngineRuns.has(this.engineRunKey(job))) return;
+    this.settling.add(job.id);
+    try { await this.settleTerminal(job, outcome, error, costMicroUsd, failureClass); }
+    finally { this.settling.delete(job.id); }
+  }
+
+  private async settleTerminal(
+    job: Job,
+    outcome: "succeeded" | "failed" | "cancelled",
+    error: string | null,
+    costMicroUsd?: number,
+    failureClass?: FailureClass,
+  ): Promise<void> {
     this.busySince.delete(job.id);
     // Every failed row carries the decision the retry surfaces consume. Centralising it here
     // covers provider verdicts, local preparation, recovery, verification and exhausted retries;
@@ -2946,6 +2977,61 @@ export class JobQueue {
       this.emitQueueStatus(job.provider);
     } finally {
       this.resolvingHeld.delete(jobId);
+    }
+  }
+
+  /**
+   * Ask the provider again about a job it accepted and the queue then failed (issue 3397).
+   *
+   * On 2026-11-30 a Higgsfield board was accepted and charged, the queue failed it on a status word
+   * it did not know, and Higgsfield made the clip with nothing here watching it. Bringing it in
+   * took a CLI read, a download, a prompt copied out of the provider-call log and a take import.
+   * Now a failed job the provider still keeps under the id it gave (`canRecoverFailedJob`) is read
+   * by that id once, before anything is written. Only an answer that the work is waiting, running
+   * or done brings the job back: one appended `running` row, its id, attempt, target and params as
+   * they were, and from there it is watched in its lane as restart recovery watches one (R-5). So
+   * it lands where it would have, through its own follow-on, with its own prompt and provenance.
+   * Nothing is submitted, so nothing is charged again, and the job keeps the one ledger entry its
+   * failure wrote (R-16). A provider that says it failed, or does not answer, leaves the job as it
+   * was, with the reason in the outcome.
+   */
+  async recoverFailed(jobId: string): Promise<RecoverFailedOutcome> {
+    const job = this.jobs.get(jobId);
+    // Not before start-up's sweep has completed missing ledger entries from its snapshot, nor
+    // while this failure's own entry is being written: either would race the recovered run's
+    // ledger read for the job's one entry (R-16).
+    if (!job || !canRecoverFailedJob(job) || this.disposed || !this.recoverySwept || this.recovering.has(jobId) || this.settling.has(jobId)) {
+      return { status: "ignored" };
+    }
+    const provider = providerName(job.provider);
+    const client = this.opts.clients[job.provider];
+    if (!client) return { status: "unchanged", reason: `${provider} is not available here` };
+    this.recovering.add(jobId);
+    try {
+      const key = await this.keyFor(job);
+      if (key === null) return { status: "unchanged", reason: `No ${provider} key is stored` };
+      let poll: Awaited<ReturnType<DispatchClient["poll"]>>;
+      try {
+        poll = await client.poll(key, job.providerJobId!, { jobId: job.id, attempt: job.attempt, model: job.model });
+      } catch (error) {
+        return { status: "unchanged", reason: `${provider} did not answer · ${describeCoordinatorError(error)}` };
+      }
+      // The answer is about this row: one deleted or changed while the provider was asked is not it.
+      if (this.disposed || this.jobs.get(jobId) !== job) return { status: "ignored" };
+      if (poll.state === "failed") return { status: "unchanged", reason: `Still failed at ${provider}${poll.error ? ` · ${poll.error}` : ""}` };
+      if (poll.state === "cancelled") return { status: "unchanged", reason: `Cancelled at ${provider}` };
+      // A fresh result receipt: bytes the failed run saved under its own may not be the bytes a new
+      // download brings, and a receipt never takes different bytes (`ArtifactResultFiles.save`).
+      const running: Job = { ...job, status: "running", error: null, failureClass: null, resultReceiptId: ulid(), updatedAt: this.clock() };
+      // Its downloads run under a signal of their own: the key is the failed run's, and an abort
+      // left under it would end every fetch, each retried as an interrupted download, without end.
+      this.artifactAborts.delete(`${this.engineRunKey(job)}|${job.attempt}`);
+      if (!(await this.transition(running))) return { status: "ignored" };
+      // Killed mid-write leaves the journal to decide, and a running row resumes by polling.
+      if (!this.disposed) this.trackRun(this.pollInLane(running, () => this.pollToTerminal(running, client, key)));
+      return { status: "watching", state: poll.state };
+    } finally {
+      this.recovering.delete(jobId);
     }
   }
 

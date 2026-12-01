@@ -1629,6 +1629,12 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
       decision: z.enum(["resubmit", "discard"]),
     })
     .strict(),
+  /**
+   * Ask the provider again about a failed job it had accepted (issue 3397): read by its remote id,
+   * never sent again. Ignored for a job `canRecoverFailedJob` refuses; a provider that says it
+   * failed, or does not answer, is said on the toaster and leaves the job as it was.
+   */
+  z.object({ kind: z.literal("recover-failed-job"), jobId: z.string().min(1) }).strict(),
   /** SPEC-009 D7: resume a paused provider queue — the message IS the explicit confirmation. */
   z.object({ kind: z.literal("queue-resume"), provider: z.string().min(1) }).strict(),
   /** SPEC-010 R-5: generate first-look candidates from the sheet text and the world's style. */
