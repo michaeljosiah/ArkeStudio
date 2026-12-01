@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { currentPassSegments, segmentCutOf, segmentPlanEdges, type Job, type ProductionBundle, type Take } from "@arke-studio/contracts";
 import { closeOnCleanup } from "../tmp.js";
@@ -167,6 +167,26 @@ describe("a board landing (issue 3410)", () => {
     assert.deepEqual(takes.slice(1).map((take) => [take.segment!.inSec, take.segment!.outSec]), [[0, 6.9], [6.9, 12.8], [12.8, 19.5]]);
   });
 
+  it("replayed after a stop part-way, cuts the segments it still owes to meet those it kept, or none at all (codex on PR 3438)", async () => {
+    const { dir, store } = await open();
+    // Planned to cut at 6 and 7 s; the picture cut at 7.2 and 8.1.
+    const planned = boardJob(await land(dir));
+    const job = { ...planned, params: { ...planned.params, generationQuoteProduction: true, shotPlan: [
+      { shotId: "sh_12", number: 12, startSec: 0, endSec: 6 }, { shotId: "sh_13", number: 13, startSec: 6, endSec: 7 },
+      { shotId: "sh_14", number: 14, startSec: 7, endSec: 19.5 }] } };
+    const first = await recordTakesFromJob(store, job, null, { boardCuts: async () => ({ durationSec: 19.5, cuts: [7.2, 8.1] }) });
+    assert.deepEqual(first.slice(1).map((take) => [take.segment!.inSec, take.segment!.outSec]), [[0, 7.2], [7.2, 8.1], [8.1, 19.5]]);
+    // It stopped after filing shot 12's segment.
+    for (const owed of first.slice(2)) await store.ownedWrite(() => rm(join(dir, "productions/saltlight/takes", owed.id), { recursive: true, force: true }));
+    await assert.rejects(recordTakesFromJob(store, job, null, { boardCuts: async () => null }), /cannot be cut to meet those already filed/,
+      "the plan's 7 s would run shot 13 backwards from the 7.2 s shot 12 kept");
+    for (const owed of first.slice(2)) {
+      await assert.rejects(readFile(join(dir, "productions/saltlight/takes", owed.id, "take.json")), "nothing owed is filed backwards");
+    }
+    const again = await recordTakesFromJob(store, job, null, { boardCuts: async () => ({ durationSec: 19.5, cuts: [7.2, 8.1] }) });
+    assert.deepEqual(again.slice(1).map(edges), [["sh_12", 0, 7.2, null, "cut"], ["sh_13", 7.2, 8.1, "cut", "cut"], ["sh_14", 8.1, 19.5, "cut", null]]);
+  });
+
   it("replayed, a quoted board keeps the segments it already wrote and reads nothing again", async () => {
     const { dir, store } = await open();
     const job = { ...boardJob(await land(dir)), params: { ...boardJob("").params, generationQuoteProduction: true } };
@@ -215,6 +235,21 @@ describe("a landed board cut again (issue 3410)", () => {
     assert.equal(accepted.recut, null);
     assert.equal(production(store).selections["sh_12"]?.acceptedTakeId, recut.takes[0]!.id);
     assert.equal(production(store).selections["sh_14"]?.acceptedTakeId, recut.takes[2]!.id);
+  });
+
+  it("files a new segment for a cut found on the plan's own second, though nothing moves (codex on PR 3438)", async () => {
+    const { dir, store } = await open();
+    // Cut where no picture could be read: every edge on the plan, and the checks say so.
+    const [pass, ...planned] = await recordTakesFromJob(store, boardJob(await land(dir)), null);
+    // The model cut exactly where it was asked.
+    const recut = await recutPass(store, production(store), { takeId: pass!.id, measured: { durationSec: 19.5, cuts: [6, 12] } });
+    assert.deepEqual(recut.takes.map(edges), [["sh_12", 0, 6, null, "cut"], ["sh_13", 6, 12, "cut", "cut"], ["sh_14", 12, 19.5, "cut", null]]);
+    assert.deepEqual(recut.takes.map((take) => segmentCutOf(take)?.replaces), planned.map((take) => take.id));
+    const now = production(store);
+    for (const take of recut.takes) assert.deepEqual(segmentPlanEdges(now.takes, take), { start: false, end: false }, "no edge on the plan now");
+    // Cut again the same way, there is nothing left to say.
+    const again = await recutPass(store, now, { takeId: pass!.id, measured: { durationSec: 19.5, cuts: [6, 12] } });
+    assert.equal(again.takes.length, 0, "already cut where its picture cuts");
   });
 
   it("matches against the plan each segment keeps, and leaves a segment that would not move as it is", async () => {

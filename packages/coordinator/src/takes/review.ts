@@ -8,6 +8,7 @@ import {
   currentPassSegments,
   newId,
   segmentCutOf,
+  segmentPlanEdges,
   sortScenes,
   trimCeilingSec,
   ulid,
@@ -229,6 +230,11 @@ export interface BoardRecut {
  * take is immutable, so a segment that moves is a new take naming the one it replaces, which is
  * kept; a segment that would not move stays as it is. Read under the gate, from the world as it
  * is then, so the cuts read beforehand from the board's own bytes apply to its current segments.
+ *
+ * A segment whose seconds stand but whose edge is now found to sit on a cut moves too, onto a new
+ * take that says so: a board cut where no picture could be read, whose model cut exactly where it
+ * was asked, otherwise kept saying its edge was the plan's, and kept failing its check, for good
+ * (codex on PR 3438).
  */
 function recutBoardUnserialised(store: WorldStore, production: ProductionBundle, passTakeId: string, measured: BoardCuts): BoardRecut {
   const pass = production.takes.find((candidate) => candidate.id === passTakeId);
@@ -240,8 +246,10 @@ function recutBoardUnserialised(store: WorldStore, production: ProductionBundle,
   const at = store.now();
   const takes: Take[] = [];
   const shots = segments.map(({ shotId, take }, i) => {
-    const bound = bounds[i]!, was = take.segment!;
-    if (Math.abs(bound.inSec - was.inSec) < 1e-6 && Math.abs(bound.outSec - was.outSec) < 1e-6) return { shotId, before: take.id, now: take.id, cut: segmentCutOf(take) ?? bound.cut };
+    const bound = bounds[i]!, was = take.segment!, said = segmentPlanEdges(production.takes, take);
+    const stands = Math.abs(bound.inSec - was.inSec) < 1e-6 && Math.abs(bound.outSec - was.outSec) < 1e-6 &&
+      said.start === (bound.cut.in === "plan") && said.end === (bound.cut.out === "plan");
+    if (stands) return { shotId, before: take.id, now: take.id, cut: segmentCutOf(take) ?? bound.cut };
     // The shot's own segment in every other respect: its pass, its share of the charge, what it was made from.
     const { media: _media, mediaHash: _hash, ...made } = take;
     const recut: Take = {

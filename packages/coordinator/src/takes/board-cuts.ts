@@ -138,34 +138,55 @@ export interface PlannedShot { shotId: string; inSec: number; outSec: number }
 /** One shot's segment as cut, and the record it keeps of how. */
 export interface SegmentBounds { shotId: string; inSec: number; outSec: number; cut: SegmentCut }
 
+/** A boundary a segment already filed has fixed: where it is, and whether that is a cut or the plan's second. */
+export interface FixedBoundary { sec: number; edge: SegmentEdge }
+
+/** A board's boundaries that cannot be cut consistently with the segments of it already filed. */
+export class BoardBoundsError extends Error {}
+
 /**
  * A board's segments, shot by shot: each boundary at its own cut where it has one, at the plan's
  * second where it has not. A cut that would leave a segment shorter than a flash beside an edge
  * kept on the plan goes back to the plan too. With no cuts read, every boundary is the plan's.
+ *
+ * `fixed` holds boundaries a segment already filed has decided, one entry an inner boundary: a
+ * replayed finalization keeps its earlier segments, and the segments it still owes have to meet
+ * them. Those never move, so they are in place before the flash guard runs, and the result is
+ * checked whole afterwards: an owed segment that would run backwards against a fixed boundary,
+ * because the cut that made it cannot be read again, is refused rather than filed (codex on PR
+ * 3438).
  */
-export function boardSegmentBounds(plan: readonly PlannedShot[], measured: BoardCuts | null, reachSec = CUT_REACH_SEC): SegmentBounds[] {
+export function boardSegmentBounds(plan: readonly PlannedShot[], measured: BoardCuts | null, reachSec = CUT_REACH_SEC,
+  fixed: ReadonlyArray<FixedBoundary | undefined> = []): SegmentBounds[] {
   const inner = plan.slice(0, -1).map((shot) => shot.outSec);
-  const matched = measured === null ? inner.map(() => null) : matchBoundaries(inner, measured.cuts, reachSec);
+  const matched: Array<number | null> = measured === null ? inner.map(() => null) : matchBoundaries(inner, measured.cuts, reachSec);
+  for (const [i, at] of fixed.entries()) if (at !== undefined && i < matched.length) matched[i] = at.sec;
+  const isFixed = (i: number) => fixed[i] !== undefined;
   const edgeAt = (i: number) => matched[i] ?? null;
+  const span = (i: number) => {
+    const start = i === 0 ? plan[0]!.inSec : edgeAt(i - 1) ?? plan[i]!.inSec;
+    const end = i === plan.length - 1 ? plan[i]!.outSec : edgeAt(i) ?? plan[i]!.outSec;
+    return end - start;
+  };
   // Shorter than a flash, or out of order against an edge kept on the plan: put back on the plan, until nothing is.
   for (let changed = true; changed;) {
     changed = false;
     for (let i = 0; i < plan.length; i++) {
-      const start = i === 0 ? plan[0]!.inSec : edgeAt(i - 1) ?? plan[i]!.inSec;
-      const end = i === plan.length - 1 ? plan[i]!.outSec : edgeAt(i) ?? plan[i]!.outSec;
-      if (end - start >= SHORTEST_SEGMENT_SEC - 1e-9) continue;
-      if (i > 0 && matched[i - 1] !== null) { matched[i - 1] = null; changed = true; }
-      if (i < plan.length - 1 && matched[i] !== null) { matched[i] = null; changed = true; }
+      if (span(i) >= SHORTEST_SEGMENT_SEC - 1e-9) continue;
+      if (i > 0 && matched[i - 1] !== null && !isFixed(i - 1)) { matched[i - 1] = null; changed = true; }
+      if (i < plan.length - 1 && matched[i] !== null && !isFixed(i)) { matched[i] = null; changed = true; }
     }
   }
+  if (fixed.some((at) => at !== undefined) && plan.some((_, i) => span(i) < SHORTEST_SEGMENT_SEC - 1e-9)) {
+    throw new BoardBoundsError("The board's remaining segments cannot be cut to meet those already filed until its picture can be read again.");
+  }
+  const edgeOf = (i: number): SegmentEdge => fixed[i]?.edge ?? (matched[i] === null ? "plan" : "cut");
   return plan.map((shot, i) => {
-    const inCut = i === 0 ? undefined : matched[i - 1], outCut = i === plan.length - 1 ? undefined : matched[i];
-    const edge = (cut: number | null | undefined): SegmentEdge | undefined => cut === undefined ? undefined : cut === null ? "plan" : "cut";
-    const inEdge = edge(inCut), outEdge = edge(outCut);
+    const inEdge = i === 0 ? undefined : edgeOf(i - 1), outEdge = i === plan.length - 1 ? undefined : edgeOf(i);
     return {
       shotId: shot.shotId,
-      inSec: inCut ?? shot.inSec,
-      outSec: outCut ?? shot.outSec,
+      inSec: i === 0 ? shot.inSec : edgeAt(i - 1) ?? shot.inSec,
+      outSec: i === plan.length - 1 ? shot.outSec : edgeAt(i) ?? shot.outSec,
       cut: { planned: { inSec: shot.inSec, outSec: shot.outSec }, ...(inEdge ? { in: inEdge } : {}), ...(outEdge ? { out: outEdge } : {}) },
     };
   });

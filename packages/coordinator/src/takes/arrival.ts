@@ -25,7 +25,7 @@ import { POSTER_NAME, writePosterFor, type TakePosterMaker, type TakePosterUnava
 import { measureProductionMedia } from "../media/measurement.js";
 import type { MediaProbe } from "../media/probe.js";
 import type { MediaMeasurementResult } from "@arke-studio/contracts";
-import { boardSegmentBounds, type BoardCuts, type BoardCutsMeasure } from "./board-cuts.js";
+import { boardSegmentBounds, type BoardCuts, type BoardCutsMeasure, type FixedBoundary } from "./board-cuts.js";
 
 /**
  * Take arrival (SPEC-013 §2.2, §2.3): SPEC-009 landed verified media; this writes the
@@ -421,7 +421,15 @@ export async function recordTakesFromJob(
       const cuts = shotPlan.length < 2 || kept.every((existing) => existing !== null) ? null
         : ready !== null ? ready.cuts
         : await measureBoardArrival(finalMedia, job, options, store.closingSignal);
-      const bounds = boardSegmentBounds(shotPlan.map((entry) => ({ shotId: entry.shotId, inSec: entry.startSec, outSec: entry.endSec })), cuts);
+      // An edge a kept segment already cut stays where that segment has it, so no frame is in two
+      // segments or in none, and the segments still owed are cut to meet it or not at all.
+      const fixed = shotPlan.slice(0, -1).map((_, b): FixedBoundary | undefined => {
+        const before = kept[b], after = kept[b + 1];
+        if (before?.segment) return { sec: before.segment.outSec, edge: segmentCutOf(before)?.out ?? "plan" };
+        if (after?.segment) return { sec: after.segment.inSec, edge: segmentCutOf(after)?.in ?? "plan" };
+        return undefined;
+      });
+      const bounds = boardSegmentBounds(shotPlan.map((entry) => ({ shotId: entry.shotId, inSec: entry.startSec, outSec: entry.endSec })), cuts, undefined, fixed);
       let allocatedSoFar = 0;
       for (const [i, entry] of shotPlan.entries()) {
         const isLast = i === shotPlan.length - 1;
@@ -434,13 +442,7 @@ export async function recordTakesFromJob(
           written.push(existing);
           continue;
         }
-        // An edge a kept neighbour already cut stays where that neighbour has it, so no frame is in two segments or none.
-        const bound = bounds[i]!, before = i > 0 ? kept[i - 1] : null, after = i < shotPlan.length - 1 ? kept[i + 1] : null;
-        const cut: SegmentCut = {
-          ...bound.cut,
-          ...(before?.segment ? { in: segmentCutOf(before)?.out ?? "plan" } : {}),
-          ...(after?.segment ? { out: segmentCutOf(after)?.in ?? "plan" } : {}),
-        };
+        const bound = bounds[i]!, cut: SegmentCut = bound.cut;
         const segment: Take = {
           id: segmentIds[i]!,
           ...base,
@@ -459,11 +461,7 @@ export async function recordTakesFromJob(
             actualSource: primary.cost.actualSource ?? actualSource,
             allocated: true,
           },
-          segment: {
-            passTakeId: primaryId,
-            inSec: before?.segment ? before.segment.outSec : bound.inSec,
-            outSec: after?.segment ? after.segment.inSec : bound.outSec,
-          },
+          segment: { passTakeId: primaryId, inSec: bound.inSec, outSec: bound.outSec },
           // The same source-media measurement, not a per-segment one: the pass media was
           // analyzed once, and decoding each range separately would report numbers nobody took.
           ...(primary.qc ? { qc: primary.qc } : {}),
