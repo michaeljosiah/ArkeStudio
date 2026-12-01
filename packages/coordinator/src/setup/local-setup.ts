@@ -172,7 +172,7 @@ export interface SetupInstallPlan {
   name: string;
   state: SetupComponent["state"];
   /** Everything not yet here that the install fetches, dependencies first. */
-  adds: Array<{ id: string; name: string; state: SetupComponent["state"]; version?: string; downloadMb: number; installedMb: number; licence?: { name: string; source: string }; needs?: SetupNeeds }>;
+  adds: Array<{ id: string; name: string; state: SetupComponent["state"]; /** Its files have no mapped folder to land in. */ unmapped?: true; version?: string; downloadMb: number; installedMb: number; licence?: { name: string; source: string }; needs?: SetupNeeds }>;
   downloadMb: number;
   installedMb: number;
   /** `needMb` is what is still to be written there. `shortMb` is how far the volume falls short of that plus the guard's room to work; 0 when it holds. */
@@ -619,7 +619,9 @@ export class LocalSetupService {
       const installedMb = row.installedMb ?? row.sizeMb;
       adds.push({ id, name: entry.displayName, state: row.state, downloadMb: row.sizeMb, installedMb,
         ...(entry.spec.kind === "tree" && entry.spec.version ? { version: entry.spec.version } : {}),
-        ...(entry.licence ? { licence: entry.licence } : {}), ...(entry.needs ? { needs: entry.needs } : {}) });
+        ...(entry.licence ? { licence: entry.licence } : {}), ...(entry.needs ? { needs: entry.needs } : {}),
+        // Files with nowhere to land: the install blocks on this (`models-folder`) and downloads nothing.
+        ...(entry.spec.kind === "files" && this.filesRoot(entry.spec) === null ? { unmapped: true as const } : {}) });
       const dir = this.guardDestinationOf(entry);
       if (dir === null) continue;
       const key = process.platform === "win32" ? rootOf(dir) : resolve(dir);

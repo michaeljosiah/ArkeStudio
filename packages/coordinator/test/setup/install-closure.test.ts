@@ -338,6 +338,17 @@ describe("what an install would cost is measured before anything is queued (SPEC
     await svc.dispose();
   });
 
+  // Codex on PR 3434: an engine reached by address, with no models folder set for its weights.
+  it("says when a component's files have no mapped folder to land in", async () => {
+    const UNMAPPED: CatalogueEntry = { id: "mapped-weights", displayName: "Mapped weights", purpose: "Model files", sizeMb: 3, optional: true,
+      spec: { kind: "files", dir: "", externalRoot: "comfyui-models", files: [{ url: "https://example/m", file: "m.bin", sizeMb: 3 }] } };
+    const svc = planned(await tempDir("arke-setup-"), 1_000_000, [UNMAPPED, LICENSED_RUNTIME]);
+    const plan = (await svc.installPlan("mapped-weights"))!;
+    assert.deepEqual([plan.adds.map(one => one.unmapped), plan.volumes], [[true], []], "nowhere to land, so nothing to measure: the card must not be made");
+    assert.equal((await svc.installPlan("engine-runtime"))!.adds[0]!.unmapped, undefined);
+    await svc.dispose();
+  });
+
   it("falls short by the peak and the guard's room to work, and an unmeasurable volume blocks nothing", async () => {
     const tight = planned(await tempDir("arke-setup-"), 9_000, [LICENSED_RUNTIME, LICENSED_WEIGHTS]);
     assert.deepEqual((await tight.installPlan("engine-runtime"))!.volumes.map(volume => [volume.needMb, volume.freeMb, volume.shortMb]), [[8000, 9_000, 8000 + 2000 - 9_000]]);
