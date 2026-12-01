@@ -176,6 +176,31 @@ describe("v2 adapter against the scripted server (issue 327 §11)", () => {
     });
   }
 
+  it("ends a turn as unknown when the service takes its prompt and never answers, and keeps an answered refusal's words (issue 3374)", async () => {
+    const adapter = makeAdapter();
+    try {
+      const { sessionId } = await adapter.createSession({ purpose: "ask" });
+      const failed = (events: HarnessEvent[]) => events.some((event) => event.type === "session.error" && event.sessionId === sessionId);
+      const message = (events: HarnessEvent[]) => events.flatMap((event) => event.type === "session.error" ? [event.message] : [])[0] ?? "";
+      const prompts = () => stub.requests.filter((row) => row.path === `/api/session/${sessionId}/prompt`).length;
+
+      stub.dropNextPrompt = true;
+      const dropped = collect(adapter, failed);
+      await adapter.sendMessage({ sessionId, parts: [{ type: "text", text: "Taken, never answered" }] });
+      assert.match(message(await dropped), /outcome is unknown/);
+      assert.equal(prompts(), 1, "the prompt the service took was not sent again");
+
+      stub.failNextPrompt = "Refused for a stated reason";
+      const refused = collect(adapter, failed);
+      await adapter.sendMessage({ sessionId, parts: [{ type: "text", text: "Answered with a refusal" }] });
+      const words = message(await refused);
+      assert.match(words, /Refused for a stated reason/);
+      assert.doesNotMatch(words, /outcome is unknown/);
+    } finally {
+      await adapter.dispose();
+    }
+  });
+
   it("is unauthorized without the password — the auth path is exercised, not assumed", async () => {
     const adapter = makeAdapter("wrong-password");
     try {
