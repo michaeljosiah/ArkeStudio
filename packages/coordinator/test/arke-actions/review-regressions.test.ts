@@ -479,6 +479,40 @@ it("a chat line the coordinator will not take is answered for its request, so a 
   const answer = w.events.find((event) => event.type === "world-chat.send-result" && event.requestId === "req-nowhere");
   assert.ok(answer, "the send is answered");
   assert.equal((answer as { admitted?: boolean }).admitted, false, "a conversation that is not there takes nothing");
+  assert.equal((answer as { detail?: string }).detail, "conversation gone", "and says so, for the line it gives back (issue 3442)");
+});
+
+it("a line refused before it becomes a turn is answered with what refused it (issue 3442)", async () => {
+  const w = await setup();
+  await w.coordinator.openWorld(WORLD_ID);
+  // Each way a line is refused: by the admission gate, by the runner before it appends, by a throw.
+  const outcomes: Array<() => Promise<unknown>> = [
+    async () => ({ refused: "messages are queued" }),
+    async () => ({ completion: Promise.resolve({ status: "unavailable", reason: "Arke is already working on this conversation.", refusal: "a reply is running" }), naming: null }),
+    async () => ({ completion: Promise.resolve({ status: "failed", reason: "a model failure before admission" }), naming: null }),
+    async () => { throw new Error("the log could not be read"); },
+  ];
+  let next = 0;
+  Object.assign(w.coordinator, {
+    conversationAuthoring: () => ({ send: () => outcomes[next++]!() }),
+    refreshConversations: async () => {},
+    openWorldChat: async () => {},
+  });
+  const send = (requestId: string, worldId: string = WORLD_ID) => w.internal.dispatch({
+    kind: "world-chat-send", worldId: worldId as never, requestId, conversationId: newId("cv") as never, text: "Tighten this", attachmentIds: [],
+  }).catch(() => {});
+  for (const requestId of ["req-queued", "req-busy", "req-failed", "req-threw"]) await send(requestId);
+  await send("req-elsewhere", "01J8F3K2QW9VZX4N7M0RTYB6ZZ");
+  await w.internal.dispatch({ kind: "world-chat-send-status", worldId: WORLD_ID, requestId: "req-lost", conversationId: newId("cv") as never });
+  await new Promise((resolve) => setImmediate(resolve));
+  const answer = (requestId: string) => w.events.filter((event) => event.type === "world-chat.send-result" && event.requestId === requestId)
+    .map((event) => ({ admitted: (event as { admitted: boolean }).admitted, detail: (event as { detail?: string }).detail }));
+  assert.deepEqual(answer("req-queued"), [{ admitted: false, detail: "messages are queued" }]);
+  assert.deepEqual(answer("req-busy"), [{ admitted: false, detail: "a reply is running" }]);
+  assert.deepEqual(answer("req-failed"), [{ admitted: false, detail: "not taken" }], "an outcome with no label is still said");
+  assert.deepEqual(answer("req-threw"), [{ admitted: false, detail: "not taken" }]);
+  assert.deepEqual(answer("req-elsewhere"), [{ admitted: false, detail: "world closed" }]);
+  assert.deepEqual(answer("req-lost"), [{ admitted: false, detail: "not received" }], "a line this coordinator never had");
 });
 
 it("a chat line sent again under the same request is not a second turn (codex on PR 1232)", async () => {

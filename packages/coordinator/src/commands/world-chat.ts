@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { type ClientState, type ConversationId, modelForCapability, type ModelManifest, projectWorldChatInputQueue, type RippleItem, type SessionId, worldChatContextSchemaVersion } from "@arke-studio/contracts";
 import type { AppSettingsFile } from "../app-settings.js";
 import { type ConversationActionService, ConversationTakeReviewRefusal } from "../application/conversation-actions.js";
-import type { ConversationAuthoringService } from "../application/conversation-authoring.js";
+import { startedTurn, type ConversationAuthoringService } from "../application/conversation-authoring.js";
 import type { ConversationInputs } from "../application/conversation-inputs.js";
 import { fileArtifact } from "../artifacts/filing.js";
 import { readBenchSession } from "../bench/chat-reads.js";
@@ -148,8 +148,10 @@ export function worldChatCommands(ctx: CommandContext, deps: {
 
   const worldChatSend = async (msg: CommandOf<"world-chat-send">): Promise<void> => {
     // Every send is answered for its request (PR 1232): taken as a turn, or not. A decline
-    // appends nothing, so without this the sender can only guess from the transcript.
-    const answer = (admitted: boolean, turnId?: string) =>
+    // appends nothing, so without this the sender can only guess from the transcript. A decline
+    // says what refused it (issue 3442): the composer keeps the line until it is taken, and puts
+    // this label beneath it when it is not.
+    const answer = (admitted: boolean, turnId?: string, detail?: string) =>
       ctx.emit({
         at: new Date().toISOString(),
         type: "world-chat.send-result",
@@ -157,6 +159,7 @@ export function worldChatCommands(ctx: CommandContext, deps: {
         requestId: msg.requestId,
         admitted,
         ...(turnId !== undefined ? { turnId } : {}),
+        ...(detail !== undefined ? { detail } : {}),
       });
     // Before anything is remembered for the request: the open clears what the last world's
     // session remembered, and a line held for the open belongs to the session it opens.
@@ -169,13 +172,13 @@ export function worldChatCommands(ctx: CommandContext, deps: {
       answer(true, seen.turnId);
       return;
     }
-    const declined = () => {
+    const declined = (detail: string) => {
       deps.worldChatSends.delete(msg.requestId);
-      answer(false);
+      answer(false, undefined, detail);
     };
     const store = ctx.openStore();
     if (!store || store.worldId !== msg.worldId) {
-      answer(false);
+      answer(false, undefined, "world closed");
       return;
     }
     // Kept for the world's session, not by count (codex on PR 1232): a window holds an ask
@@ -190,16 +193,18 @@ export function worldChatCommands(ctx: CommandContext, deps: {
       deps.worldChatSends.set(msg.requestId, { turnId });
       answer(true, turnId);
     }).catch((error: unknown) => {
-      declined();
+      declined("not taken");
       throw error;
     });
-    if (!started) {
-      declined();
+    if (!startedTurn(started)) {
+      declined(started.refused);
       return;
     }
+    // The runner's own refusals come before the line is appended: a reply already running in this
+    // conversation, the harness gone, the world closing.
     void started.completion.then(
-      () => { if (!admitted) declined(); },
-      () => { if (!admitted) declined(); },
+      (outcome) => { if (!admitted) declined(outcome.status === "unavailable" && outcome.refusal !== undefined ? outcome.refusal : "not taken"); },
+      () => { if (!admitted) declined("not taken"); },
     );
     const { completion: inFlight, naming } = started;
     // The title may have just changed, and the screen shows the message immediately.
@@ -227,7 +232,8 @@ export function worldChatCommands(ctx: CommandContext, deps: {
       conversationId: msg.conversationId,
       requestId: msg.requestId,
       admitted: seen !== undefined,
-      ...(seen !== undefined ? { turnId: seen.turnId } : {}),
+      // Not known here is not received as far as this coordinator can tell (issue 3442).
+      ...(seen !== undefined ? { turnId: seen.turnId } : { detail: "not received" }),
     });
   };
 
@@ -236,7 +242,7 @@ export function worldChatCommands(ctx: CommandContext, deps: {
     const store = ctx.openStore();
     if (!store) return;
     const started = await deps.conversationAuthoring(store).retry(msg.conversationId, msg.turnId);
-    if (!started) return;
+    if (!startedTurn(started)) return;
     const inFlight = started.completion;
     // The spinner replaces the failure notice immediately, so pressing it looks like it worked.
     await deps.openWorldChat(store, msg.conversationId);

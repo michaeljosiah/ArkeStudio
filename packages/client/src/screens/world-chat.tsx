@@ -20,6 +20,7 @@ import { FoundingProgressCard } from "../components/genesis-readiness.js";
 import { attachmentChipLabel, ConversationTranscript } from "../components/conversation.js";
 import { omitAttachment, useOmittedAttachments } from "../lib/omitted-attachments.js";
 import { useWorldChatWait } from "../components/world-opening.js";
+import { useLineInFlight } from "../components/line-in-flight.js";
 import { EmptyState } from "../components/layout.js";
 import { Badge, Button, IconButton, cx } from "../components/ui.js";
 import { BodyLayer } from "../components/body-layer.js";
@@ -490,7 +491,7 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
   const worldId = embedded?.worldId ?? route.worldId, conversationId = embedded ? embedded.conversationId : route.conversationId;
 
   useOpenWorldGuard(worldId);
-  const { state, connection } = useStore();
+  const { state, connection, rejoins } = useStore();
   /**
    * The world is still opening, so nothing said here can be taken yet (issue 3386). Send waits,
    * and the composer says what for; the words stay in the box until it can go.
@@ -509,6 +510,10 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
   useEffect(() => { setUnderstoodOpen(false); }, [phone, conversationId]);
   const [voiceActive, setVoiceActive] = useState(false);
   const [draft, setDraft] = useConversationState("draft", "");
+  /** A line said here stays in the box until it is taken, and comes back if it is not (issue 3442). */
+  const line = useLineInFlight({ worldId, draft, setDraft, connection, rejoins });
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   /**
    * Chips taken off the composer, kept with this conversation on this device.
    *
@@ -640,8 +645,10 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
     if (act.kind === "say" && wait !== null) return;
     if (act.kind === "say") {
       if (!checkText(act.text)) { setOpening(null); return; }
-      if (sendWorldChat(worldId, opened, act.text) === null) return;
-      setDraft("");
+      const requestId = sendWorldChat(worldId, opened, act.text);
+      if (requestId === null) return;
+      // In the box until the coordinator takes it (issue 3442), as any line is.
+      line.went(requestId, draftRef.current, opened);
     } else if (act.kind === "pick") {
       worldChatAttachFiles(worldId, opened);
     } else if (act.kind === "files") {
@@ -1058,7 +1065,10 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
                   hold({ kind: "say", text });
                   return;
                 }
-                if (sendWorldChat(worldId, conversationId, text, chips.map((c) => c.id)) !== null) setDraft("");
+                if (line.sending) return;
+                const requestId = sendWorldChat(worldId, conversationId, text, chips.map((c) => c.id));
+                // The words leave the box only once the coordinator has taken them (issue 3442).
+                if (requestId !== null) line.went(requestId, draft, conversationId);
               }}
               placeholder={conversationId ? "Keep going…" : "Say something about this world…"}
               {...(agentThread ? { lockedTitle: "Your agent writes here" } : {})}
@@ -1066,11 +1076,12 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
                 worldId={worldId} conversationId={conversationId} onActive={setVoiceActive} canStart={!running && !starting && !wrappingUp && wait === null}
                 available={state?.app.voiceRuntime != null && "backend" in state.app.voiceRuntime && state.app.voiceRuntime.backend === "pipecat"}
                 model={state?.app.agents.find(agent => agent.name === "world-builder")?.model ?? "your selected conversation model"} /> : undefined}
-              busy={running || starting || voiceActive}
-              sendNext={inputs.queueing && !starting && !wrappingUp && wait === null}
+              busy={running || starting || voiceActive || line.sending}
+              sendNext={inputs.queueing && !starting && !wrappingUp && wait === null && !line.sending}
               queuePaused={inputs.paused}
-              busyLabel={starting ? "Starting…" : "Thinking…"}
+              busyLabel={starting ? "Starting…" : line.sending ? "Sending…" : "Thinking…"}
               {...(wait !== null ? { waiting: wait } : {})}
+              {...(line.notSent !== null ? { notSent: line.notSent } : {})}
               attachments={chips}
               refusals={[...refusals, ...deferredTrouble]}
               // Appended to whatever is already typed, never sent: speaking gets you to a draft,

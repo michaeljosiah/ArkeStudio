@@ -427,7 +427,16 @@ export function sendProposalBack(worldId: string, proposalId: string): void {
  * that was not listening when its answer came — the dock put away and brought back — still finds
  * it. A handful is plenty; nobody is waiting on an old send.
  */
-export let sendResults = new Map<string, WorldChatSendResult>();
+export let sendResults = new Map<string, WorldChatSendAnswer>();
+
+/**
+ * Record one answer and tell whoever is waiting. Most come from the coordinator; a send the
+ * transport could not read is answered here (issue 3442), since its answer will never come.
+ */
+export function answerWorldChatSend(answer: WorldChatSendAnswer): void {
+  sendResults = new Map([...sendResults, [answer.requestId, answer] as const].slice(-50));
+  for (const listener of sendResultListeners) listener(answer);
+}
 
 /** handleFrame's arms for world-chat.create-result … world.open-failed, in their order (issue 2800). */
 export function foldWorldChatEvent(slices: FrameSlices, event: DomainEvent): Folded {
@@ -441,8 +450,8 @@ export function foldWorldChatEvent(slices: FrameSlices, event: DomainEvent): Fol
     }
     for (const listener of inputResultListeners) listener(event);
   } else if (event.type === "world-chat.send-result") {
-    sendResults = new Map([...sendResults, [event.requestId, event] as const].slice(-50));
-    for (const listener of sendResultListeners) listener(event);
+    answerWorldChatSend({ requestId: event.requestId, admitted: event.admitted,
+      ...(event.turnId !== undefined ? { turnId: event.turnId } : {}), ...(event.detail !== undefined ? { detail: event.detail } : {}) });
   } else if (event.type === "world-chat.upload-result") {
     browserUploadResults.get(event.requestId)?.(event.reason);
   } else if (event.type === "world-chat.attachment-refused") {
@@ -484,6 +493,8 @@ export function foldWorldChatEvent(slices: FrameSlices, event: DomainEvent): Fol
 }
 
 export type WorldChatSendResult = Extract<DomainEvent, { type: "world-chat.send-result" }>;
+/** A send's answer as a screen reads it: taken or not, the turn it became, and what refused it. */
+export type WorldChatSendAnswer = Pick<WorldChatSendResult, "requestId" | "admitted" | "turnId" | "detail">;
 export type WorldChatInputResult = Extract<DomainEvent, { type: "world-chat.input-result" }>;
 export const inputResultListeners = new Set<(result: WorldChatInputResult) => void>();
 export function subscribeWorldChatInputResults(listener: (result: WorldChatInputResult) => void): () => void {
@@ -504,13 +515,17 @@ export function continueWorldChatInputs(worldId: string, conversationId: string,
   const requestId = crypto.randomUUID();
   return send({ kind: "world-chat-input-continue", worldId, conversationId: conversationId as never, requestId, revision, routing }) ? requestId : null;
 }
-export const sendResultListeners = new Set<(result: WorldChatSendResult) => void>();
+export const sendResultListeners = new Set<(result: WorldChatSendAnswer) => void>();
 /** Whether a line sent into a conversation was taken as a turn, answered for its request id. */
-export function subscribeWorldChatSendResults(listener: (result: WorldChatSendResult) => void): () => void {
+export function subscribeWorldChatSendResults(listener: (result: WorldChatSendAnswer) => void): () => void {
   sendResultListeners.add(listener);
   return () => sendResultListeners.delete(listener);
 }
 /** The answer already given for a request, if one has arrived. */
 export function worldChatSendResult(requestId: string): boolean | undefined {
   return sendResults.get(requestId)?.admitted;
+}
+/** The whole answer already given for a request, what refused it included, if one has arrived. */
+export function worldChatSendAnswer(requestId: string): WorldChatSendAnswer | undefined {
+  return sendResults.get(requestId);
 }

@@ -32,28 +32,48 @@ export interface StartedConversationTurn {
   naming: Promise<boolean> | null;
 }
 
+/**
+ * A line refused before it became a turn, and what refused it (issue 3442).
+ *
+ * `refused` is a label the composer puts after "Not sent ·" beneath the box the line goes back to:
+ * a few words, never a sentence. A bare null used to stand for every refusal, so the sender could
+ * only say that the line had not gone, and the box it came from had already been cleared.
+ */
+export interface ConversationRefusal {
+  refused: string;
+}
+
+export const refused = (label: string): ConversationRefusal => ({ refused: label });
+
+/** Whether a send or retry started a turn, rather than being refused. */
+export function startedTurn(result: StartedConversationTurn | ConversationRefusal): result is StartedConversationTurn {
+  return "completion" in result;
+}
+
 /** Local authoring orchestration; the caller supplies an already selected, authorized world. */
 export class ConversationAuthoringService {
   constructor(private readonly store: WorldStore, private readonly deps: ConversationAuthoringDependencies) {}
 
   /** `onAdmitted` is told once the runner has made the line durable as a turn, and only then. */
-  async send(input: ConversationSendInput, onAdmitted?: (turnId: TurnId) => void): Promise<StartedConversationTurn | null> {
+  async send(input: ConversationSendInput, onAdmitted?: (turnId: TurnId) => void): Promise<StartedConversationTurn | ConversationRefusal> {
     return this.deps.inputs ? this.deps.inputs.start(input.conversationId, () => this.sendNow(input, onAdmitted)) : this.sendNow(input, onAdmitted);
   }
-  private async sendNow(input: ConversationSendInput, onAdmitted?: (turnId: TurnId) => void): Promise<StartedConversationTurn | null> {
+  private async sendNow(input: ConversationSendInput, onAdmitted?: (turnId: TurnId) => void): Promise<StartedConversationTurn | ConversationRefusal> {
     const service = new WorldChatService(this.store.dir);
     const log = new WorldChatStore(conversationDir(this.store.dir, input.conversationId));
-    if (!(await log.readMeta())) return null;
+    if (!(await log.readMeta())) return refused("conversation gone");
     const conversation = await service.load(input.conversationId);
-    const entry = conversation?.entryContext ?? { kind: "world" as const };
+    if (!conversation) return refused("conversation gone");
+    const entry = conversation.entryContext ?? { kind: "world" as const };
     const exists = entry.kind === "attachment"
-      ? conversation?.attachments.some(attachment => attachment.id === entry.attachmentId) === true
+      ? conversation.attachments.some(attachment => attachment.id === entry.attachmentId)
       : entry.kind === "bench" ? readBenchSession(this.store.dir, entry.sessionId) !== null : worldChatContextExists(this.store.getBundle(), entry);
+    if (!exists) return refused("subject gone");
     const selected = input.subject;
     const subjectExists = selected === undefined || (entry.kind === "bench"
       ? selected.kind === "take" && readBenchSession(this.store.dir, entry.sessionId)?.takes.some(take => take.id === selected.takeId)
       : worldChatSubjectExists(this.store.getBundle(), entry, selected));
-    if (!conversation || !exists || !subjectExists) return null;
+    if (!subjectExists) return refused("selection gone");
 
     // Give the row a usable title before starting the model. Naming is an optional promotion
     // after the author's turn has first claim on the harness, never a prerequisite for a reply.
@@ -70,12 +90,12 @@ export class ConversationAuthoringService {
     return { completion, naming };
   }
 
-  async retry(conversationId: ConversationId, turnId: TurnId): Promise<StartedConversationTurn | null> {
+  async retry(conversationId: ConversationId, turnId: TurnId): Promise<StartedConversationTurn | ConversationRefusal> {
     return this.deps.inputs ? this.deps.inputs.start(conversationId, () => this.retryNow(conversationId, turnId), true) : this.retryNow(conversationId, turnId);
   }
-  private async retryNow(conversationId: ConversationId, turnId: TurnId): Promise<StartedConversationTurn | null> {
+  private async retryNow(conversationId: ConversationId, turnId: TurnId): Promise<StartedConversationTurn | ConversationRefusal> {
     const log = new WorldChatStore(conversationDir(this.store.dir, conversationId));
-    if (!(await log.readMeta())) return null;
+    if (!(await log.readMeta())) return refused("conversation gone");
     return { completion: this.deps.runner(conversationId).retry(log, conversationId, turnId), naming: null };
   }
 

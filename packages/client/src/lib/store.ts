@@ -59,7 +59,7 @@ export {
 } from "./store/manuscript.js";
 export {
   subscribeWorldChatInputResults, sendWorldChatInput, worldChatInputStatus, removeWorldChatInput,
-  continueWorldChatInputs, subscribeWorldChatSendResults, worldChatSendResult,
+  continueWorldChatInputs, subscribeWorldChatSendResults, worldChatSendResult, worldChatSendAnswer,
 } from "./store/world-chat.js";
 export type {
   QueueEnqueueResult, VoiceAssignmentResult, DialogueResult, RehearsalResult, PerformanceResult,
@@ -81,7 +81,7 @@ export type {
   InteractiveExportEvent,
 } from "./store/events.js";
 export type { ChapterReviewUpdate, ManuscriptReviewUpdate } from "./store/manuscript.js";
-export type { WorldChatSendResult, WorldChatInputResult } from "./store/world-chat.js";
+export type { WorldChatSendResult, WorldChatSendAnswer, WorldChatInputResult } from "./store/world-chat.js";
 export {
   openWorld, createWorld, attachFiles, hostCanAttach, canAttachConversationFiles, attachHostFiles,
   attachHostText, genesisAttachFiles, generateWorldImage, uploadWorldImage, keepWorldImage,

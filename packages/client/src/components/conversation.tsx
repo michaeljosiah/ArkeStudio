@@ -58,6 +58,7 @@ import {
   askWorldChatSendStatus,
   subscribeWorldChatSendResults,
   worldChatSendResult,
+  worldChatSendAnswer,
   setProductionModel,
   subscribeWorldChatMediaOpened,
   subscribeConversationActionDecision,
@@ -83,6 +84,7 @@ import { ConversationReply } from "./conversation-reply.js";
 import { ConversationAttachments } from "./conversation-attachments.js";
 import { omitAttachment, useOmittedAttachments } from "../lib/omitted-attachments.js";
 import { useWorldChatWait } from "./world-opening.js";
+import { useLineInFlight } from "./line-in-flight.js";
 
 /**
  * One conversation, drawn once (design turn 86).
@@ -844,6 +846,8 @@ export type DockAsk = {
   press?: string;
   /** Sent and not taken: shown to be tried again or dismissed. */
   declined?: boolean;
+  /** What refused it, when the coordinator said (issue 3442): shown after "Not sent". */
+  why?: string;
   /** What the author has typed to finish a `draft` line, kept by the page with the ask. */
   typed?: string;
 };
@@ -984,6 +988,8 @@ export function ProductionConversationBody({
   const historyPage = presentation?.historyPage;
   const mediaNavigation = useConversationNavigationGuard();
   const [message, setMessage] = useConversationState("draft", "");
+  /** A line said here stays in the box until it is taken, and comes back if it is not (issue 3442). */
+  const line = useLineInFlight({ worldId, draft: message, setDraft: setMessage, connection, rejoins });
   const [languageModelId, setLanguageModelId] = useConversationState<string | undefined>("languageModel", undefined);
   /** This chat's own effort per model, by the model's reference (design turn 195): chosen with the model, spent with it. */
   const [chatVariants, setChatVariants] = useConversationState<Readonly<Record<string, string>>>("variants", {});
@@ -1017,8 +1023,8 @@ export function ProductionConversationBody({
     /** This turn's effort for the model that answers (design turn 195). */
     variant?: string;
     replyOnly?: boolean;
-    /** Told the request id once the line is sent into the thread this opened. */
-    onSent?: (requestId: string) => void;
+    /** Told the request id, and the thread, once the line is sent into the thread this opened. */
+    onSent?: (requestId: string, conversationId: string) => void;
   } | null>("opening", null);
   useLayoutEffect(() => { presentation?.owner.holdOpening(presentation.key, opening !== null); }, [presentation?.owner, presentation?.key, opening]);
   const [busyMedia, setBusyMedia] = useState<string | null>(null);
@@ -1178,7 +1184,7 @@ export function ProductionConversationBody({
       if (!checkText(opening.text)) { setMessage(current => current || opening.text); setOpening(null); return; }
       const requestId = sendWorldChat(worldId, opened, opening.text, [], opening.subject, opening.modelId, opening.replyOnly ?? false, undefined, opening.variant);
       if (requestId === null) return;
-      opening.onSent?.(requestId);
+      opening.onSent?.(requestId, opened);
       if (languageModelId === opening.modelId && chatVariant === opening.variant) { setLanguageModelId(undefined); setChatVariants({}); }
     }
     setOpening(null);
@@ -1245,8 +1251,8 @@ export function ProductionConversationBody({
     text: string,
     replyOnly = false,
     about: WorldChatSubject | undefined = subject,
-    /** Told the request id once the line has gone — at once, or after the thread it opens. */
-    onSent?: (requestId: string) => void,
+    /** Told the request id, and the thread, once the line has gone — at once, or after the thread it opens. */
+    onSent?: (requestId: string, conversationId: string) => void,
     /** The request a line lost on the way goes again under — or, opening a thread, its create. */
     again?: string,
   ): boolean => {
@@ -1257,7 +1263,8 @@ export function ProductionConversationBody({
     // Nor over a line just sent that the thread has not shown yet (codex on PR 1232): the runner
     // would refuse it as already working, and nothing would say so.
     // Nor while the world is still opening (issue 3386): the line would wait out the open unseen.
-    if (opening || running || echo !== null || wait !== null) return false;
+    // Nor over a line of the box's own still out (issue 3442): it is in the box until answered.
+    if (opening || running || echo !== null || wait !== null || line.sending) return false;
     // Nor into a thread still loading (codex on PR 1232): with no sequence to watch, the line
     // could not be held as just sent, and the next would go out over it.
     if (conversationId && loaded === null) return false;
@@ -1290,7 +1297,7 @@ export function ProductionConversationBody({
     if (requestId === null) return false;
     setLanguageModelId(undefined);
     setChatVariants({});
-    onSent?.(requestId);
+    onSent?.(requestId, conversationId);
     return true;
   };
   // A screen that asks Arke sends its words at once (turn 256): Plan with Arke, Draft with Arke and
@@ -1299,7 +1306,7 @@ export function ProductionConversationBody({
   useEffect(() => {
     // Only once the box can take it: cleared while the thread was still loading, the words stayed in
     // the box unsent (installed 0.5.80).
-    if (!autoSend || !message.trim() || !worldId || !hasContext || opening || running || echo !== null || wait !== null || (conversationId && loaded === null)) return;
+    if (!autoSend || !message.trim() || !worldId || !hasContext || opening || running || echo !== null || wait !== null || line.sending || (conversationId && loaded === null)) return;
     setAutoSend(false);
     submit();
   }); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1333,11 +1340,12 @@ export function ProductionConversationBody({
       return;
     }
     const prefix = dock?.subjectPrefix;
-    // Creating the thread is not sending its first turn. Keep the persisted draft until
-    // sendWorldChat accepts it, so a refresh during creation cannot lose the author's words.
+    // Creating the thread is not sending its first turn, and sending is not being taken: the
+    // words stay in the box until the coordinator has made them a turn (issue 3442), and are
+    // there to send again, with what refused them, if it does not.
     const submitted = message;
     say(prefix === undefined ? text : `${prefix} ${text}`, false, subject,
-      () => setMessage(current => current === submitted ? "" : current));
+      (requestId, into) => line.went(requestId, submitted, into));
   };
 
   /*
@@ -1444,7 +1452,9 @@ export function ProductionConversationBody({
         onAsk?.(null);
       } else if (answer === false) {
         const { sent: _sent, ...refused } = ask;
-        onAsk?.({ ...refused, declined: true });
+        // The coordinator's own words for what refused it, while the store still holds the answer.
+        const why = ask.why ?? worldChatSendAnswer(ask.sent.requestId)?.detail;
+        onAsk?.({ ...refused, declined: true, ...(why !== undefined ? { why } : {}) });
       } else if (connection === "open" && rejoins !== ask.sent.rejoins && worldId) {
         askWorldChatSendStatus(worldId, ask.sent.conversationId, ask.sent.requestId);
         onAsk?.({ ...ask, sent: { ...ask.sent, rejoins } });
@@ -1718,11 +1728,12 @@ export function ProductionConversationBody({
           {dock.subjectLine !== undefined && <div className="fy-mono fy-arke__subject">{dock.subjectLine}</div>}
           {declinedAsk !== null && (
             <div className="fy-mono fy-arke__declined" role="status">
-              <span>Not sent · {declinedAsk.line}</span>
+              {/* What refused it first (issue 3442), as a line given back to the box says it. */}
+              <span>Not sent · {declinedAsk.why === undefined ? declinedAsk.line : `${declinedAsk.why} · ${declinedAsk.line}`}</span>
               <button type="button" onClick={() => {
                 // Only a line the coordinator says it did not take is shown here, so trying
                 // again is a new request.
-                const { sent: _sent, declined: _declined, ...again } = declinedAsk;
+                const { sent: _sent, declined: _declined, why: _why, ...again } = declinedAsk;
                 onAsk?.(again);
               }}>Try again</button>
               <button type="button" onClick={() => onAsk?.(null)}>Dismiss</button>
@@ -1738,11 +1749,12 @@ export function ProductionConversationBody({
             onSubmit={submit}
             placeholder={placeholder}
             {...(dock.conversationFirst ? {} : { agentLabel: "Arke" })}
-            busy={running || opening !== null || echo !== null}
-            sendNext={inputs.queueing && opening === null && echo === null && wait === null}
+            busy={running || opening !== null || echo !== null || line.sending}
+            sendNext={inputs.queueing && opening === null && echo === null && wait === null && !line.sending}
             queuePaused={inputs.paused}
             busyLabel={opening !== null ? openingNote ?? "opening…" : "reading the world…"}
             {...(wait !== null ? { waiting: wait } : {})}
+            {...(line.notSent !== null ? { notSent: line.notSent } : {})}
             focusRequest={focusRequest}
             disabledReason={presentation?.scopeMissing ? "Choose this page to restore the saved subject before sending." : languageUnavailableReason}
             onDictate={(text) => setMessage((prev) => (prev ? `${prev} ${text}` : text))}
@@ -1795,8 +1807,9 @@ export function ProductionConversationBody({
         {modelStatus}
         {inputs.panel}
         <Composer value={message} onChange={setMessage} onSubmit={submit} placeholder={responsive && compact && !historyPage ? "Keep shaping the story…" : placeholder}
-          sendNext={inputs.queueing && wait === null} queuePaused={inputs.paused} {...(wait !== null ? { waiting: wait } : {})}
-          agentLabel="Arke" busy={running} busyLabel="reading the world…" disabledReason={presentation?.scopeMissing ? "Choose this page to restore the saved subject before sending." : languageUnavailableReason}
+          sendNext={inputs.queueing && wait === null && !line.sending} queuePaused={inputs.paused} {...(wait !== null ? { waiting: wait } : {})}
+          {...(line.notSent !== null ? { notSent: line.notSent } : {})}
+          agentLabel="Arke" busy={running || line.sending} busyLabel={line.sending ? "Sending…" : "reading the world…"} disabledReason={presentation?.scopeMissing ? "Choose this page to restore the saved subject before sending." : languageUnavailableReason}
           onDictate={text => setMessage(prev => prev ? prev + " " + text : text)} readReplies={readReplies.composer}
           {...(modelChip !== null ? { modelControl: modelChip } : {})} {...attachProps} />
         {(!responsive || !compact) && footer}

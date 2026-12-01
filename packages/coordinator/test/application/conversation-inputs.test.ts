@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { it } from "node:test";
 import { newId, type WorldChatInputRequest, type WorldChatRun } from "@arke-studio/contracts";
 import { ConversationInputs } from "../../src/application/conversation-inputs.js";
+import { startedTurn } from "../../src/application/conversation-authoring.js";
 import { WorldChatService } from "../../src/world-chat/service.js";
 import { WorldChatInputJournal } from "../../src/world-chat/input-journal.js";
 import { recoverWorldChatInputs } from "../../src/world-chat/input-recovery.js";
@@ -65,7 +66,8 @@ async function fixture() {
       await journal.log.append({ type: "turn.started", run, message: { id: newId("msg"), turnId: run.turnId, role: "user", text: "Draft", attachmentIds: [], createdAt: store.now() } }, { at: store.now() });
       return { completion: finishRun(run, finish), naming: null };
     });
-    assert.ok(started); return { run, finish, completion: started.completion };
+    if (!startedTurn(started)) assert.fail(`the primary reply was refused: ${started.refused}`);
+    return { run, finish, completion: started.completion };
   };
   const request = (text: string, expectedRunId: string | null = null): WorldChatInputRequest => ({ submissionId: newId("msg"), text, attachmentIds: [], expectedRunId: expectedRunId as never, delivery: "next" });
   return { store, id, journal, owner, turns, primary, request, route: () => route,
@@ -80,7 +82,8 @@ it("queues duplicate submissions once and promotes FIFO only after the primary r
   await Promise.all([h.owner.record(h.id, first), h.owner.record(h.id, first)]);
   await h.owner.record(h.id, second);
   assert.equal(h.turns.length, 0); assert.equal((await h.journal.read()).inputs.length, 2);
-  assert.equal(await h.owner.start(h.id, async () => { assert.fail("ordinary Send cannot overtake queued words"); }), null);
+  // Refused, and said why (issue 3442): the composer puts it beneath the line it gives back.
+  assert.deepEqual(await h.owner.start(h.id, async () => { assert.fail("ordinary Send cannot overtake queued words"); }), { refused: "a reply is running" });
   primary.finish.resolve(DONE); await primary.completion;
   await until(() => h.turns[0]?.admitted === true);
   assert.equal(h.turns[0]!.text, "First");
@@ -102,6 +105,8 @@ it("Stop flushes a pause before interruption; late input and completion cannot r
   await assert.rejects(h.owner.resume(h.id, queue.revision, h.route(), "too-early"), /settle/);
   primary.finish.resolve({ status: "cancelled" }); await primary.completion;
   assert.equal(h.turns.length, 0); queue = await h.journal.read(); assert.equal(queue.pauseReason, "stopped");
+  // Nothing running now, and the stopped queue still holds words: a plain Send cannot jump them (issue 3442).
+  assert.deepEqual(await h.owner.start(h.id, async () => { assert.fail("a plain Send cannot jump a stopped queue"); }), { refused: "messages are queued" });
   await h.owner.remove(h.id, queue.inputs[1]!.input.messageId, queue.revision, "remove-second");
   await assert.rejects(h.owner.resume(h.id, queue.revision, h.route(), "stale-continue"), /changed|revision/i);
   queue = await h.journal.read(); await h.owner.resume(h.id, queue.revision, h.route(), "continue");
@@ -133,6 +138,18 @@ it("a failed Stop flush still interrupts and fences advancement until its pause 
   assert.equal((await h.journal.read()).pauseReason, "stopped");
 });
 
+it("refuses a plain Send by what holds it: a reply running, then a Stop that could not be saved (issue 3442)", async t => {
+  const h = await fixture(), primary = await h.primary();
+  const nothing = async (): Promise<never> => { assert.fail("a refused Send starts nothing"); };
+  assert.deepEqual(await h.owner.start(h.id, nothing), { refused: "a reply is running" });
+  t.mock.method(WorldChatInputJournal.prototype, "pause", async () => { throw Error("disk flush failed"); });
+  await assert.rejects(h.owner.stop(h.id), /disk flush/);
+  primary.finish.resolve({ status: "cancelled" });
+  // The reply ends, and the pause that would lift the fence still cannot be written.
+  await primary.completion.catch(() => {});
+  assert.deepEqual(await h.owner.start(h.id, nothing), { refused: "stop not saved" });
+});
+
 it("recovery pauses retained words and a new owner never starts them on construction", async () => {
   const h = await fixture();
   await h.journal.record(h.request("Saved before restart"), { routing: h.route(), constraints: { replyOnly: false } });
@@ -151,7 +168,7 @@ it("tracks every queued completion for shutdown and admits no successor after sh
   assert.equal(h.tracked.length, 2, "primary and queued completions enter the coordinator drain");
   h.beginShutdown();
   await assert.rejects(h.owner.record(h.id, h.request("Too late")), /shutting down/);
-  assert.equal(await h.owner.start(h.id, async () => { assert.fail("shutdown cannot start work"); }), null);
+  assert.deepEqual(await h.owner.start(h.id, async () => { assert.fail("shutdown cannot start work"); }), { refused: "Arke is closing" });
   let drained = false; const drain = Promise.allSettled(h.tracked).then(() => { drained = true; });
   await new Promise(resolve => setTimeout(resolve, 10)); assert.equal(drained, false);
   h.finishCurrent(); await drain;
