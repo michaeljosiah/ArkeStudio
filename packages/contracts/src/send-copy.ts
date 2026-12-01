@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ffmpegFilterPath } from "./ffmpeg-filter.js";
 
 /*
  * A copy of a film that fits a size (issue 3354; SPEC-038 R-76 – R-79).
@@ -47,6 +48,14 @@ export const SEND_COPY = {
   aim: 0.95,
   /** What the MP4's own tables cost: about 680 bytes a second at 24 frames, measured on FFmpeg 8.1.2. */
   containerKbps: 6,
+  /**
+   * The least a copy's sound plays at (issue 3430): EBU R128 integrated loudness, in LUFS. A film's
+   * lines are each matched to about −20 LUFS, and the quiet rooms between them bring the whole down:
+   * chapter 2 of the owner's film measured −23.9, and on a phone it played about 5 dB under what the
+   * owner had heard before. A copy quieter than this is raised to it; one at it or louder is left as
+   * mixed, and the master is never touched.
+   */
+  loudnessLufs: -20,
 } as const;
 
 /** How many megabytes a copy is made to fit, as the export command and Arke's card carry it. */
@@ -123,6 +132,57 @@ export interface SendCopyPass {
   videoKbps: number;
   /** Where the first pass leaves what it measured for the second: a path prefix in the export's own staging. */
   passLog: string;
+  /** The second pass's raise of the sound, in dB, ahead of the mix's limiter (issue 3430). Absent leaves it as mixed. */
+  gainDb?: number;
+}
+
+/*
+ * A copy's loudness (issue 3430; SPEC-038 R-79). The first pass already runs the whole graph and
+ * throws its sound away, so it measures that sound on the way: the mix as the master has it, after
+ * its limiter, metered by EBU R128. A copy measured under `SEND_COPY.loudnessLufs` is raised to it in
+ * the second pass by one gain ahead of the mix's limiter, which then holds only the peaks the gain
+ * lifts past the mix's ceiling. Nothing compresses the mix, and nothing ever turns a copy down.
+ *
+ * The runner hands back no output, so the meter writes to a file beside the pass log: its integrated
+ * loudness so far, each 100 ms, the last of which is the whole film's.
+ */
+
+/** Where a copy's first pass writes the loudness it measured, beside its pass log, and gone with it. */
+export const SEND_COPY_LOUDNESS_FILE = "-loudness.txt";
+
+/** The step that ends a copy's first pass's sound: the mix metered, its loudness written to the pass log's file. */
+export function sendCopyMeter(passLog: string): string {
+  return `ebur128=metadata=1:framelog=quiet,ametadata=mode=print:key=lavfi.r128.I:file=${ffmpegFilterPath(passLog + SEND_COPY_LOUDNESS_FILE)}`;
+}
+
+/**
+ * The integrated loudness a first pass wrote, to a tenth of a LU: the last value in its file. Null
+ * when it wrote none, or nothing above the meter's −70 LUFS floor, where there was no sound to meter.
+ */
+export function sendCopyMeasuredLufs(log: string): number | null {
+  const last = [...log.matchAll(/lavfi\.r128\.I=(-?\d+(?:\.\d+)?)/g)].at(-1)?.[1];
+  const lufs = last === undefined ? NaN : Number(last);
+  return Number.isFinite(lufs) && lufs > -70 ? Math.round(lufs * 10) / 10 : null;
+}
+
+/** The raise that brings a copy measured at `lufs` up to `SEND_COPY.loudnessLufs`, in tenths of a dB: none for one already there, or unmeasured. */
+export function sendCopyGainDb(lufs: number | null): number {
+  return lufs === null || lufs >= SEND_COPY.loudnessLufs ? 0 : Math.round((SEND_COPY.loudnessLufs - lufs) * 10) / 10;
+}
+
+/** What a copy's first pass measured of its sound and its second applied. */
+export interface SendCopyLoudness {
+  measuredLufs: number;
+  /** Zero for a copy left as mixed. */
+  gainDb: number;
+}
+
+/** A copy's loudness in a sentence, as Arke's receipt says it. */
+export function sendCopyLoudnessLabel(loudness: SendCopyLoudness): string {
+  const lufs = (value: number) => (value < 0 ? `−${Math.abs(value)}` : String(value));
+  return loudness.gainDb > 0
+    ? `Its sound was brought from ${lufs(loudness.measuredLufs)} to ${lufs(SEND_COPY.loudnessLufs)} LUFS.`
+    : `Its sound measured ${lufs(loudness.measuredLufs)} LUFS and was left as mixed.`;
 }
 
 /**

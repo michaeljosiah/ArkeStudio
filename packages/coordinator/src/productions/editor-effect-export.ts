@@ -138,16 +138,19 @@ export function runEffectExport(store: WorldStore, authored: ExportPlan, outName
         completedFrames += group.endFrame - group.startFrame;
         alpha.push({ path, startFrame: group.startFrame, endFrame: group.endFrame, blendMode: group.blendMode, ...(group.pictureClipId ? { pictureClipId: group.pictureClipId } : {}) });
       }
-      // Windows command lines are bounded. The graph is local job data, never shell code. A copy's
-      // two passes build the same graph, so it is written once and named by both.
-      let graph: string | undefined;
+      // Windows command lines are bounded. The graph is local job data, never shell code. Each graph
+      // is written once and named by every encode that runs it: a copy's first pass meters its sound
+      // and its second may raise it (issue 3430), so the two can differ, and a retry runs the second's.
+      const graphs = new Map<string, string>();
       const withGraph = async (args: string[]) => {
         const graphIndex = args.indexOf("-filter_complex");
         if (graphIndex < 0) return args;
+        const text = args[graphIndex + 1]!;
+        let graph = graphs.get(text);
         if (graph === undefined) {
-          const path = await ownedPath(`.cache/exports/${id}-effects.ffgraph`, true);
-          await writeFile(path, args[graphIndex + 1]!, { flag: "wx" }); derivedPaths.push(path); await remember(path);
-          graph = path;
+          const path = await ownedPath(`.cache/exports/${id}-effects${graphs.size === 0 ? "" : `-${graphs.size + 1}`}.ffgraph`, true);
+          await writeFile(path, text, { flag: "wx" }); derivedPaths.push(path); await remember(path);
+          graphs.set(text, graph = path);
         }
         args.splice(graphIndex, 2, graphOption, graph);
         return args;
@@ -155,12 +158,12 @@ export function runEffectExport(store: WorldStore, authored: ExportPlan, outName
       if (copy === undefined) {
         await runner.run(await withGraph(buildFfmpegArgs(plan, store.dir, stage, runner.slateFont, alpha)), percent => onProgress(60 + Math.floor(percent * 0.39)), signal,
           seconds => onProgress(Math.min(99, 60 + Math.floor(39 * seconds / plan.totalSec))));
-        return;
+        return undefined;
       }
       // A copy that fits a size (issue 3354): its pass log beside the stage this export already owns.
       const passLog = join(dirname(await ownedPath(`.cache/exports/${id}.mp4`)), `${id}-pass`);
-      await encodeSendCopy(copy, stage, async (pass, videoKbps, progress) => runner.run(
-        await withGraph(buildFfmpegArgs(plan, store.dir, stage, runner.slateFont, alpha, { pass, videoKbps, passLog })),
+      return encodeSendCopy(copy, stage, passLog, async (pass, progress) => runner.run(
+        await withGraph(buildFfmpegArgs(plan, store.dir, stage, runner.slateFont, alpha, pass)),
         progress.percent, signal, progress.seconds,
       ), percent => onProgress(60 + Math.floor(percent * 0.39)));
     },

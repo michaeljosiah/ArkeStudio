@@ -1,6 +1,7 @@
-import { PRESETS, type ExportPreset } from "./cut.js";
+import { limiterFilter, PRESETS, type ExportPreset } from "./cut.js";
 import { assertSlateLabelSupported, ffmpegFilterPath } from "./ffmpeg-filter.js";
-import { sendCopyOutput, sendCopyScale, type SendCopyPass } from "./send-copy.js";
+import { sendCopyMeter, sendCopyOutput, sendCopyScale, type SendCopyPass } from "./send-copy.js";
+import { DEFAULT_MIX } from "./timeline.js";
 import type { DerivedSpineCut, SpineCutSegment } from "./spine-cut.js";
 import type { FrameRate } from "./world.js";
 
@@ -208,11 +209,20 @@ export function buildSpineFfmpegArgs(plan: SpineExportPlan, worldDir: string, ou
   const concat = plan.items.map((_, i) => `[v${i}]`).join("");
   filters.push(`${concat}concat=n=${plan.items.length}:v=1:a=0[out]`);
 
+  // A copy's sound is the mix measured or raised on its way out (issue 3430); the master's is the mix.
+  const mixed = copy === undefined ? "aout" : "mixed";
   if (audioLabels.length > 0) {
     filters.push(`[${trackIndex}:a]anull[master]`);
-    filters.push(`[master]${audioLabels.join("")}amix=inputs=${audioLabels.length + 1}:normalize=0:duration=first[aout]`);
+    filters.push(`[master]${audioLabels.join("")}amix=inputs=${audioLabels.length + 1}:normalize=0:duration=first[${mixed}]`);
   } else {
-    filters.push(`[${trackIndex}:a]anull[aout]`);
+    filters.push(`[${trackIndex}:a]anull[${mixed}]`);
+  }
+  if (copy !== undefined) {
+    // The song's cut has no limiter of its own, so a raise brings one at the mix's ceiling, which
+    // holds only the peaks the raise lifts past it. Unraised, the copy's sound is the master's.
+    const sound = copy.pass === 1 ? sendCopyMeter(copy.passLog)
+      : copy.gainDb !== undefined && copy.gainDb > 0 ? `volume=${copy.gainDb}dB,${limiterFilter(DEFAULT_MIX.limiterCeilingDb)}` : "anull";
+    filters.push(`[mixed]${sound}[aout]`);
   }
 
   // A copy that fits a size ends its picture at the copy's frame and is encoded to a rate in two
