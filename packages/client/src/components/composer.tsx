@@ -34,6 +34,11 @@ export interface ComposerProps {
   queuePaused?: boolean;
   /** Unavailable, with the reason stated beneath rather than a dead box. */
   disabledReason?: string;
+  /**
+   * Send waits for this, said beneath the box (issue 3386). The box stays open: what is being
+   * waited for is the studio, so the words can still be written and are sent once it is over.
+   */
+  waiting?: string;
   /** Unavailable for good on this thread, said in the box's title only: a thread someone else writes. */
   lockedTitle?: string;
   autoFocus?: boolean;
@@ -140,6 +145,7 @@ export function Composer(props: ComposerProps) {
     busy = false,
     busyLabel = "Working…",
     disabledReason,
+    waiting,
     lockedTitle,
     autoFocus = false,
     focusRequest,
@@ -179,7 +185,7 @@ export function Composer(props: ComposerProps) {
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
   const [taking, setTaking] = useState(0);
-  const canSend = !locked && taking === 0 && value.trim().length > 0;
+  const canSend = !locked && waiting === undefined && taking === 0 && value.trim().length > 0;
   const [trouble, setTrouble] = useState<readonly Trouble[]>([]);
   // Dismissed by name-and-reason rather than by identity, so the × works on refusals the caller
   // owns as well as ones raised here. Without it the button is decoration on half the chips.
@@ -428,7 +434,8 @@ export function Composer(props: ComposerProps) {
       </div>
 
       {disabledReason !== undefined && <div className="fy-cx__reason">{disabledReason}</div>}
-      {props.sendNext && <div className="fy-cx__reason">{props.queuePaused ? "Saved in the queue until you choose Continue." : "Sent after this reply finishes. It won’t change the reply in progress."}</div>}
+      {disabledReason === undefined && waiting !== undefined && <div className="fy-cx__reason" role="status">{waiting}</div>}
+      {props.sendNext && waiting === undefined && <div className="fy-cx__reason">{props.queuePaused ? "Saved in the queue until you choose Continue." : "Sent after this reply finishes. It won’t change the reply in progress."}</div>}
     </div>
   );
 }

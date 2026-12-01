@@ -48,7 +48,7 @@ import { RecoveryPolicySnapshotSchema } from "./recovery-settings.js";
 import { LocalSamplingSettingsSchema } from "./local-sampling.js";
 import { FoundingBuildStateSchema } from "./founding-build.js";
 import { FrameRunStateSchema } from "./frame-run.js";
-import { HealthStatusSchema } from "./events.js";
+import { HealthStatusSchema, WorldOpenPhaseSchema } from "./events.js";
 import { AccountStateSchema, SIGNED_OUT } from "./account.js";
 import { GenesisIdSchema, IsoDateTimeSchema, SlugSchema, UlidSchema } from "./ids.js";
 import { JobSummarySchema } from "./job-summary.js";
@@ -677,6 +677,22 @@ export const ClientStateSchema = valueSchema(z
      */
     worldOpenFailure: z
       .object({ worldId: UlidSchema, reason: z.string().min(1) })
+      .strict()
+      .nullable()
+      .default(null),
+    /**
+     * The world whose open is still under way, and which part of it (issue 3386).
+     *
+     * The world is on screen before its open is over: the bundle is published before the open
+     * checks the world's conversations, and a large world spent eight minutes checking them. No
+     * conversation can start a turn until the open is over — the coordinator holds every send for
+     * it — so a composer must be able to say so, and a composer is drawn from the snapshot. The
+     * open's own progress events say the same thing, but only in passing: a snapshot carrying the
+     * world was taken for the end of the open, and the composer took a line it would then sit on
+     * for minutes without a word. Cleared by `world.opened` and `world.open-failed`.
+     */
+    worldOpening: z
+      .object({ worldId: UlidSchema, phase: WorldOpenPhaseSchema })
       .strict()
       .nullable()
       .default(null),

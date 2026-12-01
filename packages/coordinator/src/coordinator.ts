@@ -6122,7 +6122,13 @@ export class Coordinator {
     const opening = this.openWorldTail.then(() => {
       if (this.stopping) throw new Error("The coordinator is stopping.");
       return this.openWorldOnce(worldId);
-    }).finally(() => this.worldOpenProgress.delete(worldId));
+    }).finally(() => {
+      this.worldOpenProgress.delete(worldId);
+      // An open that stopped part-way says neither `world.opened` nor, when nothing threw,
+      // `world.open-failed`; a window told the world was opening would hold its composer for good
+      // (issue 3386). Ended here whichever way it ended, and said by snapshot when it had to be.
+      if (this.readModel.endWorldOpening(worldId) && !this.stopping) this.transport.broadcastSnapshot();
+    });
     this.openWorldTail = opening.catch(() => {});
     this.openingWorlds.set(worldId, opening);
     try {
@@ -6142,6 +6148,11 @@ export class Coordinator {
    * before `world.opened`). Holding the turn until the open settles keeps recovery to runs this
    * process never started. Opens are serialised on the tail, so this also covers one queued
    * behind another.
+   *
+   * The wait is said as well as kept (issue 3386): the snapshot's `worldOpening` names the world
+   * until its open is over, and the composers hold Send and say why for as long as it does. A
+   * large world's conversations took eight minutes to check, and a line held here for all of them
+   * looked dropped.
    */
   private async worldOpensSettled(): Promise<void> {
     await this.openWorldTail;

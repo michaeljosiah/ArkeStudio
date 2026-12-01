@@ -514,6 +514,7 @@ const state: ClientState = {
     externalEdits: [],
   },
   worldOpenFailure: null,
+  worldOpening: null,
   // No conversation open by default: the workspace is loaded by id when one is chosen.
   worldChat: null,
   bench: null,
