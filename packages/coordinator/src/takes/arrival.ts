@@ -9,10 +9,12 @@ import {
   ulid,
   type Job,
   type Provenance,
+  type SegmentCut,
   type ShotPlanEntry,
   type Take,
   type TakeQc,
   orderedShots,
+  segmentCutOf,
 } from "@arke-studio/contracts";
 import { atomicWriteFile } from "../world/atomic.js";
 import { hashMedia } from "../world/scan.js";
@@ -23,11 +25,13 @@ import { POSTER_NAME, writePosterFor, type TakePosterMaker, type TakePosterUnava
 import { measureProductionMedia } from "../media/measurement.js";
 import type { MediaProbe } from "../media/probe.js";
 import type { MediaMeasurementResult } from "@arke-studio/contracts";
+import { boardSegmentBounds, type BoardCuts, type BoardCutsMeasure } from "./board-cuts.js";
 
 /**
  * Take arrival (SPEC-013 §2.2, §2.3): SPEC-009 landed verified media; this writes the
- * immutable take record beside it and, for passes, derives virtual segments — ranges from the
- * pre-dispatch shot plan, never files, never inspection (R-3, R-4, D2, D3).
+ * immutable take record beside it and, for passes, derives virtual segments — ranges, never
+ * files (R-3, D2), each boundary at the cut its picture makes for it where that cut is plainly
+ * its own and at the pre-dispatch plan's second where it is not (issue 3410, amending R-4).
  */
 
 function provenanceOf(job: Job): Provenance {
@@ -106,6 +110,11 @@ export interface TakeArrivalOptions {
   poster?: TakePosterMaker;
   /** Told why a video take has no picture beside it, for the same reason as the measurement. */
   onPosterUnavailable?: (reason: TakePosterUnavailableReason) => void;
+  /**
+   * Where a board's picture cuts (issue 3410). Absent on a host without picture tools, as the
+   * analyzer is; a board's segments are then cut at its plan's seconds and say so.
+   */
+  boardCuts?: BoardCutsMeasure;
 }
 
 async function measureTake(store: WorldStore, productionId: string, take: Take, options: TakeArrivalOptions): Promise<void> {
@@ -204,15 +213,28 @@ async function measureArrival(file: string | null, options: TakeArrivalOptions):
 }
 
 /** What an arrival reads from its clip, worked out before the gate. */
-interface PreparedArrival { identity: string; mediaHash: string | null; qc: TakeQc | null; poster: boolean }
+interface PreparedArrival { identity: string; mediaHash: string | null; qc: TakeQc | null; poster: boolean; cuts: BoardCuts | null }
 
 const fileIdentity = (s: { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }) => `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
 
+/** A board's shot plan when it has a boundary to cut at: a pass of two shots or more. */
+function boardPlan(job: Job): ShotPlanEntry[] | null {
+  const plan = job.params["shotPlan"] as ShotPlanEntry[] | undefined;
+  return job.target.kind === "scene-pass" && job.capability === "video" && Array.isArray(plan) && plan.length > 1 ? plan : null;
+}
+
+/** A board's cuts, or null: total, as the measurement is, since a board is paid for whether or not its cuts can be read. */
+async function measureBoardArrival(file: string, job: Job, options: TakeArrivalOptions, signal: AbortSignal): Promise<BoardCuts | null> {
+  if (boardPlan(job) === null || options.boardCuts === undefined) return null;
+  return options.boardCuts(file, signal).catch(() => null);
+}
+
 /**
- * Hashing, QC and the poster read the landed clip for seconds, and for up to 30 s when ffmpeg
- * times out. Inside the world write gate, every edit and world switch waited behind them (issue
- * 2794), so they run here first, in the landing directory, which no scan reads. The identity is
- * taken before any of them reads the file, so a file changed while they ran no longer has it.
+ * Hashing, QC, the poster and a board's cuts read the landed clip for seconds, and for up to 30 s
+ * when ffmpeg times out. Inside the world write gate, every edit and world switch waited behind
+ * them (issue 2794), so they run here first, in the landing directory, which no scan reads. The
+ * identity is taken before any of them reads the file, so a file changed while they ran no longer
+ * has it.
  */
 async function prepareArrival(source: string, job: Job, options: TakeArrivalOptions, signal: AbortSignal): Promise<PreparedArrival | null> {
   const before = await stat(toExtendedLength(source)).catch(() => null);
@@ -220,7 +242,8 @@ async function prepareArrival(source: string, job: Job, options: TakeArrivalOpti
   const mediaHash = await hashMedia(source, signal).catch(() => null);
   const qc = await measureArrival(qcApplies(job) ? source : null, options);
   const poster = await writePosterFor(source, options.poster, options.onPosterUnavailable);
-  return { identity: fileIdentity(before), mediaHash, qc, poster };
+  const cuts = await measureBoardArrival(source, job, options, signal);
+  return { identity: fileIdentity(before), mediaHash, qc, poster, cuts };
 }
 
 /**
@@ -367,11 +390,38 @@ export async function recordTakesFromJob(
     if (!existingPrimary) await atomicWriteFile(join(takeDir, "take.json"), JSON.stringify(primary, null, 2) + "\n");
     written.push(primary);
 
-    // A pass derives per-shot segment takes: ranges within the pass media (R-3), boundaries
-    // from the plan (R-4), costs pro-rata and marked allocated, summing exactly (R-5, D4).
+    // A pass derives per-shot segment takes: ranges within the pass media (R-3), each boundary
+    // at its own cut in the picture or else the plan's second (issue 3410), costs pro-rata by
+    // the plan, which is what was bought, and marked allocated, summing exactly (R-5, D4).
     if (job.target.kind === "scene-pass" && shotPlan && shotPlan.length > 0) {
       const chargeBase = primary.cost.actualMicroUsd ?? primary.cost.estimatedMicroUsd;
       const totalSec = shotPlan.reduce((a, p) => a + (p.endSec - p.startSec), 0);
+      const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+      const segmentIds = shotPlan.map((_, i) => {
+        if (!quoted) return `tk_${ulid()}`;
+        const digest = createHash("sha256").update(`${job.id}:segment:${i}`).digest();
+        return `tk_${Array.from({ length: 26 }, (_, index) => alphabet[digest[index]! % 32]).join("")}`;
+      });
+      const segmentFile = (id: string) => join(store.dir, "productions", job.productionId!, "takes", id, "take.json");
+      // A quoted board replayed keeps every segment it already wrote, where it was cut then.
+      const kept = await Promise.all(segmentIds.map(async (id, i) => {
+        if (!quoted) return null;
+        const raw = await readFile(segmentFile(id), "utf8").catch(error => {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error;
+        });
+        if (!raw) return null;
+        const existing = TakeSchema.parse(JSON.parse(raw));
+        if (existing.jobId !== job.id || existing.segment?.passTakeId !== primaryId || existing.coversShots.length !== 1 || existing.coversShots[0] !== shotPlan[i]!.shotId) {
+          throw new Error("The quoted board segment identity is already occupied.");
+        }
+        return existing;
+      }));
+      // The cuts were read before the gate from the very file now moved in; a file that changed
+      // since, or a replay that finds its media already moved, is read again here.
+      const cuts = shotPlan.length < 2 || kept.every((existing) => existing !== null) ? null
+        : ready !== null ? ready.cuts
+        : await measureBoardArrival(finalMedia, job, options, store.closingSignal);
+      const bounds = boardSegmentBounds(shotPlan.map((entry) => ({ shotId: entry.shotId, inSec: entry.startSec, outSec: entry.endSec })), cuts);
       let allocatedSoFar = 0;
       for (const [i, entry] of shotPlan.entries()) {
         const isLast = i === shotPlan.length - 1;
@@ -379,15 +429,25 @@ export async function recordTakesFromJob(
           ? chargeBase - allocatedSoFar // the remainder lands on the last segment: exact sum
           : Math.floor((chargeBase * (entry.endSec - entry.startSec)) / totalSec);
         allocatedSoFar += share;
-        const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-        const digest = quoted ? createHash("sha256").update(`${job.id}:segment:${i}`).digest() : null;
-        const segmentId = quoted ? `tk_${Array.from({ length: 26 }, (_, index) => alphabet[digest![index]! % 32]).join("")}` : `tk_${ulid()}`;
+        const existing = kept[i];
+        if (existing) {
+          written.push(existing);
+          continue;
+        }
+        // An edge a kept neighbour already cut stays where that neighbour has it, so no frame is in two segments or none.
+        const bound = bounds[i]!, before = i > 0 ? kept[i - 1] : null, after = i < shotPlan.length - 1 ? kept[i + 1] : null;
+        const cut: SegmentCut = {
+          ...bound.cut,
+          ...(before?.segment ? { in: segmentCutOf(before)?.out ?? "plan" } : {}),
+          ...(after?.segment ? { out: segmentCutOf(after)?.in ?? "plan" } : {}),
+        };
         const segment: Take = {
-          id: segmentId,
+          id: segmentIds[i]!,
           ...base,
           provenance: primary.provenance,
           ...(primary.prompt !== undefined ? { prompt: primary.prompt } : {}),
-          references: primary.references, params: primary.params,
+          // A pass of one shot has no edge between shots to say anything of.
+          references: primary.references, params: shotPlan.length > 1 ? { ...primary.params, segmentCut: cut } : primary.params,
           dispatchedAt: primary.dispatchedAt, ...(primary.completedAt ? { completedAt: primary.completedAt } : {}),
           coversShots: [entry.shotId] as Take["coversShots"],
           kind: "clip",
@@ -399,24 +459,16 @@ export async function recordTakesFromJob(
             actualSource: primary.cost.actualSource ?? actualSource,
             allocated: true,
           },
-          segment: { passTakeId: primaryId, inSec: entry.startSec, outSec: entry.endSec },
+          segment: {
+            passTakeId: primaryId,
+            inSec: before?.segment ? before.segment.outSec : bound.inSec,
+            outSec: after?.segment ? after.segment.inSec : bound.outSec,
+          },
           // The same source-media measurement, not a per-segment one: the pass media was
           // analyzed once, and decoding each range separately would report numbers nobody took.
           ...(primary.qc ? { qc: primary.qc } : {}),
         };
-        const segmentDir = join(store.dir, "productions", job.productionId!, "takes", segmentId);
-        if (quoted) {
-          const raw = await readFile(join(segmentDir, "take.json"), "utf8").catch(error => {
-            if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error;
-          });
-          if (raw) {
-            const existing = TakeSchema.parse(JSON.parse(raw));
-            if (existing.jobId !== job.id || existing.segment?.passTakeId !== primaryId || existing.segment.inSec !== entry.startSec || existing.segment.outSec !== entry.endSec) throw new Error("The quoted board segment identity is already occupied.");
-            written.push(existing);
-            continue;
-          }
-        }
-        await atomicWriteFile(join(segmentDir, "take.json"), JSON.stringify(segment, null, 2) + "\n");
+        await atomicWriteFile(segmentFile(segment.id), JSON.stringify(segment, null, 2) + "\n");
         written.push(segment);
       }
     }

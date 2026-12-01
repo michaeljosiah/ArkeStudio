@@ -18,6 +18,7 @@ import type { EnqueueInput, JobQueue } from "../queue/dispatcher.js";
 import { localTakeFreeze } from "../queue/local-sampling.js";
 import { randomLocalSeed } from "../queue/local-seed.js";
 import type { makeArtDirector } from "../references/art-director.js";
+import type { BoardCutsMeasure } from "../takes/board-cuts.js";
 import type { BoundaryFrameMaker } from "../takes/boundary.js";
 import { clipFor } from "../voice/library.js";
 import { AUDIOBOOK_NOTE_SCHEMA_VERSION } from "../world/commit.js";
@@ -40,6 +41,8 @@ export function benchCommands(ctx: CommandContext, deps: {
   mediaProbe: MediaProbe | undefined;
   pickFiles: ((input: { accept: readonly string[] }) => Promise<readonly string[]>) | undefined;
   boundaryFrameMaker: BoundaryFrameMaker | undefined;
+  /** Where a board's picture cuts, so its segments are filed there (issue 3410); absent on a host without picture tools. */
+  boardCuts?: BoardCutsMeasure | undefined;
   appSettings: () => AppSettingsFile | null;
   jobQueue: () => JobQueue | null;
   app: () => ClientState["app"];
@@ -671,7 +674,10 @@ export function benchCommands(ctx: CommandContext, deps: {
         store,
         bench.session,
         take,
-        deps.boundaryFrameMaker !== undefined ? { toPng: deps.boundaryFrameMaker } : {},
+        {
+          ...(deps.boundaryFrameMaker !== undefined ? { toPng: deps.boundaryFrameMaker } : {}),
+          ...(deps.boardCuts !== undefined ? { boardCuts: deps.boardCuts } : {}),
+        },
       );
       if (filed.boundaryFrame !== undefined && !filed.boundaryFrame.ok) {
         deps.log({

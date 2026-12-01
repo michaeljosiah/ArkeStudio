@@ -4,24 +4,31 @@ import {
   CutFileSchema,
   CutOverlaySchema,
   ReviewDecisionSchema,
+  TakeSchema,
+  currentPassSegments,
   newId,
+  segmentCutOf,
   sortScenes,
   trimCeilingSec,
+  ulid,
   type AudioDesign,
   type ProductionBundle,
   type ReviewDecision,
   hasOwnFrame,
+  type SegmentCut,
   type Selections,
   type CutFile,
   type ClipAudioMode,
   type CutOverlay,
   type ShotSelection,
+  type Take,
   orderedShots,
   resolveProductionArtifact,
   legacyCutArtifactReferences,
   productionHasScore,
 } from "@arke-studio/contracts";
 import { supersededBy } from "../productions/continuation.js";
+import { boardSegmentBounds, boundariesOnCuts, type BoardCuts } from "./board-cuts.js";
 import { fromPortable, toExtendedLength } from "../world/paths.js";
 import { sha256 } from "../world/text-files.js";
 import { WorldStateStaleError, type WorldStatePrecondition, type WorldStore } from "../world/store.js";
@@ -169,8 +176,24 @@ export function isBackingPass(take: ProductionBundle["takes"][number]): boolean 
 }
 
 /**
+ * A backing pass's segments as it is cut now, one per shot it covers and in its order, or why it
+ * has no single answer: a shot with no segment of it, or with two no later cut replaced.
+ */
+function boardSegmentsNow(production: ProductionBundle, pass: Take): Array<{ shotId: string; take: Take }> {
+  const now = currentPassSegments(production.takes, pass.id);
+  return pass.coversShots.map((shotId) => {
+    const segments = now.get(shotId) ?? [];
+    if (segments.length !== 1) {
+      throw new Error(`the board take has ${segments.length === 0 ? "no segment" : `${segments.length} segments`} for shot ${shotId}`);
+    }
+    return { shotId, take: segments[0]! };
+  });
+}
+
+/**
  * A backing pass's segments, one per shot it covers and in its order, or why the board cannot be
- * accepted whole: a shot with no segment of it, or with more than one, has no single answer.
+ * accepted whole: a shot with no segment of it, or with more than one, has no single answer. A
+ * board cut again (issue 3410) answers with its new segments: the old are kept, and replaced.
  */
 export function passSegments(production: ProductionBundle, passTakeId: string): Array<{ shotId: string; takeId: string }> {
   const pass = production.takes.find((candidate) => candidate.id === passTakeId);
@@ -186,14 +209,94 @@ export function passSegments(production: ProductionBundle, passTakeId: string): 
   if (run.length !== pass.coversShots.length || run.some((shot, index) => shot.id !== pass.coversShots[index])) {
     throw new Error("the board's shots are no longer together and in order in their scene");
   }
-  return pass.coversShots.map((shotId) => {
-    const segments = production.takes.filter((candidate) => candidate.segment?.passTakeId === pass.id &&
-      candidate.coversShots.length === 1 && candidate.coversShots[0] === shotId);
-    if (segments.length !== 1) {
-      throw new Error(`the board take has ${segments.length === 0 ? "no segment" : `${segments.length} segments`} for shot ${shotId}`);
-    }
-    return { shotId, takeId: segments[0]!.id };
+  return boardSegmentsNow(production, pass).map(({ shotId, take }) => ({ shotId, takeId: take.id }));
+}
+
+/** A board cut again: the segments it gained, and shot by shot what it was cut at before and now. */
+export interface BoardRecut {
+  passTakeId: string;
+  /** New segments, one for each shot whose segment moved; a shot whose did not keeps its own. */
+  takes: Take[];
+  /** In the board's order: the segment each shot had, the one it has now (the same where nothing moved), and its edges. */
+  shots: Array<{ shotId: string; before: string; now: string; cut: SegmentCut }>;
+  /** Of its boundaries, how many sit on a cut in its picture now. */
+  onCuts: number;
+  boundaries: number;
+}
+
+/**
+ * Cut a landed board again where its picture cuts, the way arrival now cuts one (issue 3410). A
+ * take is immutable, so a segment that moves is a new take naming the one it replaces, which is
+ * kept; a segment that would not move stays as it is. Read under the gate, from the world as it
+ * is then, so the cuts read beforehand from the board's own bytes apply to its current segments.
+ */
+function recutBoardUnserialised(store: WorldStore, production: ProductionBundle, passTakeId: string, measured: BoardCuts): BoardRecut {
+  const pass = production.takes.find((candidate) => candidate.id === passTakeId);
+  if (!pass || !isBackingPass(pass)) throw new Error("That take is not a board's clip.");
+  const segments = boardSegmentsNow(production, pass);
+  // The plan each segment was cut from: kept by a segment cut since issue 3410, and the segment's own seconds before it.
+  const plan = segments.map(({ shotId, take }) => ({ shotId, ...(segmentCutOf(take)?.planned ?? { inSec: take.segment!.inSec, outSec: take.segment!.outSec }) }));
+  const bounds = boardSegmentBounds(plan, measured);
+  const at = store.now();
+  const takes: Take[] = [];
+  const shots = segments.map(({ shotId, take }, i) => {
+    const bound = bounds[i]!, was = take.segment!;
+    if (Math.abs(bound.inSec - was.inSec) < 1e-6 && Math.abs(bound.outSec - was.outSec) < 1e-6) return { shotId, before: take.id, now: take.id, cut: segmentCutOf(take) ?? bound.cut };
+    // The shot's own segment in every other respect: its pass, its share of the charge, what it was made from.
+    const { media: _media, mediaHash: _hash, ...made } = take;
+    const recut: Take = {
+      ...made,
+      id: `tk_${ulid()}`,
+      params: { ...take.params, segmentCut: { ...bound.cut, replaces: take.id } },
+      segment: { passTakeId: pass.id, inSec: bound.inSec, outSec: bound.outSec },
+      // Cut now, so it files after the segment it replaces, as every read of the board takes the last filed.
+      dispatchedAt: at,
+      completedAt: at,
+    };
+    takes.push(recut);
+    return { shotId, before: take.id, now: recut.id, cut: recut.params["segmentCut"] as SegmentCut };
   });
+  const counted = boundariesOnCuts(bounds);
+  return { passTakeId: pass.id, takes, shots, onCuts: counted.onCuts, boundaries: counted.of };
+}
+
+/** Each new segment's take.json, created. */
+function recutFiles(productionId: string, takes: readonly Take[]) {
+  return takes.map((take) => ({
+    path: `productions/${productionId}/takes/${take.id}/take.json`,
+    action: "create" as const,
+    content: JSON.stringify(TakeSchema.parse(take), null, 2) + "\n",
+    baseHash: null,
+  }));
+}
+
+/**
+ * Cut a landed board's segments again at its picture's cuts (issue 3410). New segments only: no
+ * choice moves, since the old segments are still takes and a shot keeps the one it chose until a
+ * person accepts another. `measured` is read beforehand from the board's own bytes.
+ */
+export async function recutPass(
+  store: WorldStore,
+  production: ProductionBundle,
+  input: { takeId: string; measured: BoardCuts },
+  options: { source?: string; requestId?: string; precondition?: WorldStatePrecondition } = {},
+): Promise<BoardRecut> {
+  return store.gateOp(async () => {
+    const stale = options.precondition?.();
+    if (stale) throw new WorldStateStaleError(stale);
+    const current = store.getBundle().productions.find((candidate) => candidate.meta.id === production.meta.id);
+    if (current === undefined) throw new Error(`production ${production.meta.id} is no longer available`);
+    const recut = recutBoardUnserialised(store, current, input.takeId, input.measured);
+    if (recut.takes.length > 0) {
+      await store.commitUnserialised({
+        kind: "take-recut",
+        source: options.source ?? "studio",
+        files: recutFiles(current.meta.id, recut.takes),
+        ...(options.requestId !== undefined ? { requestId: options.requestId } : {}),
+      });
+    }
+    return recut;
+  }, undefined, { finalWrite: "commit" });
 }
 
 /**
@@ -202,22 +305,30 @@ export function passSegments(production: ProductionBundle, passTakeId: string): 
  * accepted, and a pass can never be accepted for one shot, so a board took a card a shot. As the
  * Bench's board accept does (`bench/filing.ts`), the pass's own decision is recorded beside its
  * members', and only the last member may seed a start frame outside the board.
+ *
+ * Given its picture's cuts (`measured`), the board is first cut again where they are (issue 3410)
+ * and its new segments are the ones selected, in the same commit: the person's accept is what moves
+ * a shot's choice off the segment it had.
  */
 export async function acceptPass(
   store: WorldStore,
   production: ProductionBundle,
-  input: { takeId: string; by: string },
+  input: { takeId: string; by: string; measured?: BoardCuts | null },
   options: { source?: string; requestId?: string; precondition?: WorldStatePrecondition } = {},
-): Promise<ReviewDecision[]> {
+): Promise<{ decisions: ReviewDecision[]; recut: BoardRecut | null }> {
   const reviewsPath = `productions/${production.meta.id}/reviews.jsonl`;
   const selectionsPath = `productions/${production.meta.id}/selections.json`;
   return store.gateOp(async () => {
     const stale = options.precondition?.();
     if (stale) throw new WorldStateStaleError(stale);
-    const current = store
+    const found = store
       .getBundle()
       .productions.find((candidate) => candidate.meta.id === production.meta.id);
-    if (current === undefined) throw new Error(`production ${production.meta.id} is no longer available`);
+    if (found === undefined) throw new Error(`production ${production.meta.id} is no longer available`);
+    // Checked before any cut is made: a board that cannot be accepted whole is not cut again either.
+    passSegments(found, input.takeId);
+    const recut = input.measured ? recutBoardUnserialised(store, found, input.takeId, input.measured) : null;
+    const current: ProductionBundle = recut && recut.takes.length > 0 ? { ...found, takes: [...found.takes, ...recut.takes] } : found;
     const members = passSegments(current, input.takeId);
     const reviews = await readOr(store, reviewsPath, "");
     const selectionFile = await readOr(store, selectionsPath, "{}");
@@ -241,6 +352,7 @@ export async function acceptPass(
       kind: "take-review",
       source: options.source ?? `review:${input.by}`,
       files: [
+        ...recutFiles(found.meta.id, recut?.takes ?? []),
         {
           path: reviewsPath,
           action: reviews.existed ? "replace" : "create",
@@ -256,7 +368,7 @@ export async function acceptPass(
       ],
       ...(options.requestId !== undefined ? { requestId: options.requestId } : {}),
     });
-    return decisions;
+    return { decisions, recut };
   }, undefined, { finalWrite: "commit" });
 }
 

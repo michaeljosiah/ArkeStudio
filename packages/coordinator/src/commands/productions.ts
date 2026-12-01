@@ -15,7 +15,8 @@ import type { CommandModule } from "./router.js";
  * song measured, its song clock changed and what its clips are made from set. Each but the last
  * two checks its world itself: the spend refresh is sent on its own and is dropped without a word
  * once its world is no longer shown, and the rest answer a world that is not open in their own
- * words. The spine and clips commands are the router's open-world kind.
+ * words. The spine and clips commands are the router's open-world kind, as are a take's check and
+ * a board cut again.
  */
 export function productionCommands(ctx: CommandContext, deps: {
   mediaProbe: MediaProbe | null;
@@ -33,6 +34,7 @@ export function productionCommands(ctx: CommandContext, deps: {
   worldChat: () => ClientState["worldChat"];
   setWorldChat(worldChat: ClientState["worldChat"]): void;
   checkTake(store: WorldStore, productionId: string, takeId: string): Promise<"checked" | "not-checkable" | "changed">;
+  recutBoard(store: WorldStore, productionId: string, takeId: string, requestId?: string): Promise<void>;
 }) {
   return {
     "check-take": {
@@ -43,6 +45,19 @@ export function productionCommands(ctx: CommandContext, deps: {
         const status = await deps.checkTake(store, msg.productionId, msg.takeId);
         if (status === "not-checkable") throw new Error("Only a clip of one shot is checked.");
         if (status === "changed") throw new Error("The take changed while it was checked. Check it again.");
+      },
+    },
+    "recut-board": {
+      scope: "open-world",
+      async handle(msg, store) {
+        // Issue 3410: a landed board cut again where its picture cuts, from the press on one of its
+        // segments. New segments only, and no choice moves; a refusal throws to the router, which
+        // says it under the press, and the snapshot shows the board as it is either way.
+        try {
+          await deps.recutBoard(store, msg.productionId, msg.takeId);
+        } finally {
+          if (deps.stillOpen(store)) await ctx.refreshWorldSnapshot(msg.worldId);
+        }
       },
     },
     "production-spend-refresh": {

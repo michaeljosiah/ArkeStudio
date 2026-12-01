@@ -512,8 +512,10 @@ import { measureDurationSec, measureMediaInfo, type MediaProbe } from "./media/p
 import {
   acceptTake,
   audioDesignFor,
+  isBackingPass,
   moveOverlay,
   placeOverlay,
+  recutPass,
   rejectTake,
   rejoinOverlayAudio,
   removeOverlay,
@@ -521,6 +523,7 @@ import {
   saveAudioTracks,
   setTrim,
 } from "./takes/review.js";
+import { measureBoardCuts, type BoardCuts, type BoardCutsMeasure } from "./takes/board-cuts.js";
 import {
   normalizeSpeechText,
   authoritativeBibleSpeech,
@@ -596,7 +599,7 @@ import { studioEpisode } from "./world-chat/target-reads.js";
 import type { AudiobookVideoOptions, AudiobookVideoProgress } from "@arke-studio/contracts";
 import { noteSentence, performanceNote } from "@arke-studio/contracts";
 import { imageFormatOf, verifyArtifact } from "./queue/verify.js";
-import { readContainedImageReferences, readContainedVideoReferences } from "./world/reference-files.js";
+import { readContainedImageReferences, readContainedVideoReferences, withContainedProductionMedia } from "./world/reference-files.js";
 import { sampleWorldAvailable } from "./world/sample-world.js";
 import { inspectStoryDownload, type StoryDownload } from "./world/story-download.js";
 import {
@@ -2006,6 +2009,7 @@ export class Coordinator {
         worldChat: () => this.readModel.getState().worldChat,
         setWorldChat: worldChat => this.readModel.setWorldChat(worldChat),
         checkTake: (store, productionId, takeId) => this.checkTakeNow(store, productionId, takeId),
+        recutBoard: (store, productionId, takeId, requestId) => this.recutBoard(store, productionId, takeId, requestId),
       }),
       worldLifecycleCommands(ctx, {
         provider: this.opts.provider,
@@ -2101,6 +2105,7 @@ export class Coordinator {
         mediaProbe: this.opts.mediaProbe,
         pickFiles: this.opts.pickFiles,
         boundaryFrameMaker: this.opts.boundaryFrameMaker,
+        boardCuts: this.boardCutsMeasure(),
         appSettings: () => this.appSettings,
         jobQueue: () => this.jobQueue,
         app: () => this.readModel.getState().app,
@@ -7287,6 +7292,8 @@ export class Coordinator {
             onMediaUnavailable: reason => { void this.appLog?.append({ kind: "take.measurement-unavailable", jobId: job.id, reason }).catch(() => {}); },
             ...(this.opts.takeQcAnalyzer !== undefined ? { analyzer: this.opts.takeQcAnalyzer } : {}),
             ...(this.opts.takePosterMaker !== undefined ? { poster: this.opts.takePosterMaker } : {}),
+            // A board's segments are cut where its picture cuts (issue 3410), read as its checks read it.
+            ...(this.boardCutsMeasure() !== undefined ? { boardCuts: this.boardCutsMeasure()! } : {}),
             onPosterUnavailable: (reason) => {
               void this.appLog?.append({
                 kind: "take.poster-unavailable",
@@ -20674,6 +20681,7 @@ export class Coordinator {
         bench: sessionId => this.benchFor(store.worldId, sessionId),
         serialise: (key, work) => this.serialiseBenchTakeAction(`${store.worldId}/${key}`, work),
         toPng: this.opts.boundaryFrameMaker,
+        ...(this.boardCutsMeasure() !== undefined ? { boardCuts: this.boardCutsMeasure()! } : {}),
         refresh: async sessionId => { await this.refreshWorldSnapshot(store.worldId); await this.refreshBench(store.worldId, sessionId); },
       }),
       productionBatchQuotes: new GenerationQuotes(store, productionBatchSource(store, this.productionBatchPorts(store)), quotePorts),
@@ -20766,6 +20774,8 @@ export class Coordinator {
         );
       },
       ...(this.opts.boundaryFrameMaker ? { boundaryFrameMaker: this.opts.boundaryFrameMaker } : {}),
+      ...(this.boardCutsMeasure() !== undefined ? { passCuts: (productionId: string, pass: Take) => this.measurePassCuts(store, productionId, pass) } : {}),
+      checkTakes: (productionId, takeIds) => { for (const takeId of takeIds) this.checkTakeInBackground(store, productionId, takeId); },
       importProductionTake: (action, mutation) =>
         this.importProductionTakeForConversationAction(store, action, mutation),
       getExports: () => [...this.exportReads.values()].filter((entry) => entry.worldId === store.worldId),
@@ -21444,6 +21454,50 @@ export class Coordinator {
     void this.checkTakeNow(store, productionId, takeId).catch(() => {
       void this.appLog?.append({ kind: "take.checks-unavailable", takeId, reason: store.closingSignal.aborted || this.runtimeStop.signal.aborted ? "cancelled" : "failed" }).catch(() => {});
     });
+  }
+
+  /**
+   * Where a board's picture cuts (issue 3410), read with the media tools the checks after a take
+   * read with, so a segment cut there reads "none" in its own checks. Undefined on a host without
+   * picture tools: a board is then cut at its plan's seconds, and its segments say so.
+   */
+  private boardCutsMeasure(): BoardCutsMeasure | undefined {
+    const tools = this.opts.agentMediaTools;
+    if (!tools?.grayFrames) return undefined;
+    return (path, signal) => measureBoardCuts(tools, path, AbortSignal.any([signal, this.runtimeStop.signal]));
+  }
+
+  /** A landed board's cuts, read from a verified private copy of its pass's own bytes; null where they cannot be read. */
+  private async measurePassCuts(store: WorldStore, productionId: string, pass: Take): Promise<BoardCuts | null> {
+    const measure = this.boardCutsMeasure();
+    if (measure === undefined || pass.media === undefined || pass.mediaHash === undefined) return null;
+    const signal = AbortSignal.any([this.runtimeStop.signal, store.closingSignal]);
+    const work = withContainedProductionMedia(store.dir, `productions/${productionId}/takes/${pass.id}/${pass.media}`, pass.mediaHash, signal,
+      (snapshot) => measure(snapshot.path, signal));
+    this.backgroundWork.add(work);
+    try { return await work; } finally { this.backgroundWork.delete(work); }
+  }
+
+  /**
+   * Cut a landed board again where its picture cuts (issue 3410), for the Studio's press on one of
+   * its segments. New segments only: a shot keeps the segment it chose until a person accepts
+   * another. A press that moves nothing says why, so the press never waits on a change that is not coming.
+   */
+  private async recutBoard(store: WorldStore, productionId: string, takeId: string, requestId?: string): Promise<void> {
+    const production = store.getBundle().productions.find((candidate) => candidate.meta.id === productionId);
+    const take = production?.takes.find((candidate) => candidate.id === takeId);
+    const passId = take?.segment?.passTakeId ?? take?.id;
+    const pass = production?.takes.find((candidate) => candidate.id === passId);
+    if (!production || !pass || !isBackingPass(pass)) throw new Error("Only a board's takes can be cut again.");
+    if (this.boardCutsMeasure() === undefined) throw new Error("This Studio has no media tools to find a board's cuts with.");
+    const measured = await this.measurePassCuts(store, productionId, pass).catch(() => null);
+    if (measured === null) throw new Error("The board's picture could not be read for its cuts.");
+    const recut = await recutPass(store, production, { takeId: pass.id, measured }, { source: "studio", ...(requestId !== undefined ? { requestId } : {}) });
+    for (const segment of recut.takes) this.checkTakeInBackground(store, productionId, segment.id);
+    if (recut.takes.length === 0) {
+      throw new Error(recut.onCuts === recut.boundaries ? "Already cut where its picture cuts."
+        : `Nothing to move: ${recut.boundaries - recut.onCuts} of its ${recut.boundaries} cuts can't be found in the picture.`);
+    }
   }
 
   /**

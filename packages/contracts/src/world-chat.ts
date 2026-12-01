@@ -3101,7 +3101,7 @@ export const WORLD_ACTION_DESCRIPTIONS = {
   "production-take-generation": "Prepare a quoted image start frame or video take for a shot or board. Optional modelId and count resolve on the card. Approve dispatches; completion files unselected candidates. Retake names the original take and instruction names the changes. Missing kits are disclosed; offer reference-generation cards first. A video card shows the clip's shots in order (start picture, seconds, camera, line, action) above its exact prompt, and a board's prompt asks for them as one clip.",
   "production-take-file": "Show a completed Bench take and the destination shot's current selection for review. Approve files and accepts it using the same authority as Bench Accept.",
   "production-shot-frame-clear": "Clear a shot's start frame, retaining its immutable take and accepted video selection.",
-  "production-take-review": "Accept a take for a shot, which selects it, or reject one citing the sheet field it fails.",
+  "production-take-review": "Accept a take for a shot, which selects it, or reject one citing the sheet field it fails. Accepting a board's clip first cuts it where its picture cuts, old segments kept, then selects each shot's segment.",
   "production-take-trim": "Set where a take starts in its shot.",
   "production-stage-playblast": "Record a shot's Stage blocking as a playblast video. Needs the Stage open.",
   "production-stage-construct": "Build a shot's Stage blockout from its script. The person keeps or discards the draft.",

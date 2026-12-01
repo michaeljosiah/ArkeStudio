@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
-  orderedShots, referenceAudioMediaPath, sceneUnderLook, takeCheckSource, takeIsCheckable, TakeChecksRecordSchema,
+  orderedShots, referenceAudioMediaPath, sceneUnderLook, segmentPlanEdges, takeCheckSource, takeIsCheckable, TakeChecksRecordSchema,
   type AcousticWord, type AgentMediaInventory, type CharacterAudioPlan, type ProductionBundle, type SceneRecord,
   type Shot, type Take, type TakeCheck, type TakeCheckSkip, type TakeChecksRecord,
 } from "@arke-studio/contracts";
@@ -226,11 +226,19 @@ export function judgeWords(line: string | null, heard: readonly HeardWord[], nam
  * A cut inside the take, or a dissolve (#3358, SPEC-041 R-127) with where it starts and ends; one change late in
  * the take says where it could end before it. A dissolve is given to the hundredth: it is placed
  * on the take's own frames, and a third of a second long, so tenths would say little of it.
+ *
+ * A board's segment whose edge sits on its plan's second, where no cut in its picture could be
+ * matched to it (issue 3410), says so first and is to fix, whatever is found inside: the plan's
+ * second is where the model was asked to cut, not where it did, and a segment cut there can hold
+ * the neighbouring shot's frames with no step large enough, or late enough, to be found.
  */
-export function judgeCuts(cuts: readonly number[], durationSec: number, dissolves: ReadonlyArray<{ startSec: number; endSec: number }> = []): TakeCheck {
-  if (cuts.length === 0 && dissolves.length === 0) return { id: "cuts-inside", result: "pass", says: "none" };
+export function judgeCuts(cuts: readonly number[], durationSec: number, dissolves: ReadonlyArray<{ startSec: number; endSec: number }> = [],
+  planEdges: { start: boolean; end: boolean } = { start: false, end: false }): TakeCheck {
+  const plan = planEdges.start && planEdges.end ? "both ends from the plan" : planEdges.start ? "start from the plan" : planEdges.end ? "end from the plan" : null;
+  if (cuts.length === 0 && dissolves.length === 0) return plan === null ? { id: "cuts-inside", result: "pass", says: "none" } : { id: "cuts-inside", result: "fix", says: plan };
   const span = (dissolve: { startSec: number; endSec: number }) => `${dissolve.startSec.toFixed(2)} to ${dissolve.endSec.toFixed(2)} s`;
   const parts = [
+    ...plan === null ? [] : [plan],
     ...dissolves.length === 1 ? [`dissolve ${span(dissolves[0]!)}`] : dissolves.length > 1 ? [`${dissolves.length} dissolves · first ${span(dissolves[0]!)}`] : [],
     ...cuts.length === 1 ? [dissolves.length ? `cut at ${sec(cuts[0]!)}` : `at ${sec(cuts[0]!)}`] : cuts.length > 1 ? [dissolves.length ? `${cuts.length} cuts, first at ${sec(cuts[0]!)}` : `${cuts.length} · first at ${sec(cuts[0]!)}`] : [],
   ];
@@ -531,7 +539,7 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
       const placed = own?.times ? placeDissolve(own.frames, own.times, own.width, own.height) : null;
       dissolves.push(placed ? { startSec: from + placed.startSec, endSec: from + placed.endSec } : found);
     }
-    items.push(judgeCuts(cuts, end, dissolves));
+    items.push(judgeCuts(cuts, end, dissolves, segmentPlanEdges(production.takes, take)));
     const movement = place.shot.framing?.movement ?? sceneUnderLook(place.scene, production.meta.look).defaults?.movement;
     // Across a cut or a dissolve there is no move to find, only another picture: those steps are left out of the camera's path.
     const across = new Set(cuts.map(at => Math.round(at * FPS) - 1));
