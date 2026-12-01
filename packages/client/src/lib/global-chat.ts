@@ -180,13 +180,26 @@ export class GlobalChatController {
         for (const [key, draft] of Object.entries(saved.drafts ?? {})) if (typeof draft === "string") this.values.set(key, new Map([["draft", draft]]));
         for (const [key, fields] of Object.entries(saved.choices ?? {})) {
           if (!fields || typeof fields !== "object") continue;
-          const value = fields as { model?: unknown; variants?: unknown; createRequestId?: unknown; pendingRemember?: unknown };
+          const value = fields as { model?: unknown; variants?: unknown; createRequestId?: unknown; pendingRemember?: unknown; line?: unknown; notSent?: unknown };
           if (!this.values.has(key)) this.values.set(key, new Map());
           const values = this.values.get(key)!;
           if (typeof value.model === "string") values.set("languageModel", value.model);
           if (typeof value.pendingRemember === "string" && value.pendingRemember.length <= 500) values.set("pendingRemember", value.pendingRemember);
           if (typeof value.createRequestId === "string" && value.createRequestId.length > 0 && value.createRequestId.length <= 200) values.set("createRequestId", value.createRequestId);
           if (value.variants && typeof value.variants === "object" && Object.values(value.variants).every(v => typeof v === "string")) values.set("variants", value.variants);
+          /*
+           * A line still out when the window reloaded comes back as out, not as a draft (codex on
+           * PR 3443, issue 3442): the box keeps its words until the line is answered, and a reload
+           * that restored only the words offered a line the coordinator may already have taken, to
+           * be sent a second time. Its rejoin count is forgotten, so the reloaded window asks where
+           * it stands once it is connected, before anything else can be sent.
+           */
+          const line = value.line as { requestId?: unknown; draft?: unknown; conversationId?: unknown } | undefined;
+          if (line && typeof line.requestId === "string" && line.requestId.length > 0 && line.requestId.length <= 200 &&
+            typeof line.draft === "string" && line.draft.length <= 100_000 && ConversationIdSchema.safeParse(line.conversationId).success) {
+            values.set("lineInFlight", { requestId: line.requestId, draft: line.draft, conversationId: line.conversationId, rejoins: -1 });
+          }
+          if (typeof value.notSent === "string" && value.notSent.length > 0 && value.notSent.length <= 200) values.set("notSent", value.notSent);
           // Attachments taken off a composer are no longer kept here: a session's worth was not
           // enough (issue 3419), so they live with the conversation on the device instead
           // (lib/omitted-attachments.ts).
@@ -208,7 +221,8 @@ export class GlobalChatController {
       selected: selected ? { ...selected, props: undefined, scope: savedScope(selected) } : null,
       retained: Object.fromEntries([...this.retained].map(([key, surface]) => [key, { ...surface, props: undefined, scope: savedScope(surface) }])),
       conversationIds: Object.fromEntries(this.conversationIds),
-      choices: Object.fromEntries([...this.values].map(([key, fields]) => [key, { model: fields.get("languageModel"), pendingRemember: fields.get("pendingRemember"), variants: fields.get("variants"), createRequestId: fields.get("createRequestId") }])),
+      choices: Object.fromEntries([...this.values].map(([key, fields]) => [key, { model: fields.get("languageModel"), pendingRemember: fields.get("pendingRemember"), variants: fields.get("variants"), createRequestId: fields.get("createRequestId"),
+        line: fields.get("lineInFlight") ?? undefined, notSent: fields.get("notSent") ?? undefined }])),
       drafts: Object.fromEntries([...this.values].map(([key, values]) => [key, values.get("draft") ?? ""])) })); } catch { /* Disk-full/private browsing must not drop an in-memory draft. */ }
   }
   setCurrent(surface: ChatSurface | null) { this.current = surface; }

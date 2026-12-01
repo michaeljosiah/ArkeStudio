@@ -24,9 +24,14 @@ import { FIXTURE_STATE } from "./fixture-state.js";
  */
 
 const dom = parseHTML("<!doctype html><html><body></body></html>");
+// The tab's session storage, which a reload keeps and the global chat keeps its drafts in.
+const session = new Map<string, string>();
+const sessionStorage = { getItem: (key: string) => session.get(key) ?? null, setItem: (key: string, value: string) => { session.set(key, value); },
+  removeItem: (key: string) => { session.delete(key); } };
 Object.assign(dom.window, {
   matchMedia: (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }),
   getComputedStyle: () => ({ direction: "ltr" }),
+  sessionStorage,
 });
 Object.assign(dom.HTMLElement.prototype, {
   focus() {}, scrollIntoView() {},
@@ -72,6 +77,7 @@ afterEach(async () => {
   __setBridgeForTest(null);
   __clearWorldChatHoldsForTest();
   __setStateForTest(FIXTURE_STATE);
+  session.clear();
 });
 
 const props = (element: HTMLElement) => {
@@ -161,6 +167,25 @@ describe("World Chat", () => {
     await answer(line.requestId, false, "not received");
     assert.equal(editor().textContent, "Who rang the third bell?");
     assert.ok(reasons().includes("Not sent · not received"));
+  });
+
+  it("brings a line still out back as out after a reload, and asks after it rather than offer it again (codex on PR 3443)", async () => {
+    await mount(worldChat(), <App />, path);
+    await type("Who rang the third bell?");
+    await press();
+    const line = sends()[0]!;
+    // The window reloads: its page and memory go, its session storage stays.
+    await act(async () => root!.unmount());
+    root = undefined;
+    document.body.replaceChildren();
+    await mount(worldChat(), <App />, path);
+    assert.equal(editor().textContent, "Who rang the third bell?", "the words come back with the window");
+    assert.equal(editor().getAttribute("contentEditable"), "false", "held as a line still out, not offered as a draft");
+    assert.equal(sendButton().disabled, true);
+    assert.ok(sent.some((message) => message.kind === "world-chat-send-status" && message.requestId === line.requestId), "the window asks where it stands");
+    assert.equal(sends().length, 0, "and does not send it a second time");
+    await answer(line.requestId, true);
+    assert.equal(editor().textContent, "", "taken before the reload, it clears once the answer comes");
   });
 });
 
