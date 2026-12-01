@@ -45,6 +45,7 @@ function cli(over: Partial<CliDeps> & { running?: boolean; stored?: AgentClientK
     },
     endSession: async () => { calls.push("end"); },
     decide: async () => { calls.push("decide"); return { status: 200, body: {} }; },
+    attention: async (_proof: string, body: { cardId: string; reason: string }) => { calls.push(`attention ${body.cardId} ${body.reason}`); },
   };
   const deps: CliDeps = {
     version: "0.5.116", command: "arke", platform: "win32",
@@ -269,7 +270,8 @@ it("prepares a card from a terminal and never decides it (R-42)", async () => {
   const c = cli({ stored: ["claude-code"] });
   assert.equal(await c.run("call", "prepare_action", JSON.stringify({ actions: [{ kind: "rename-scene" }] })), 0);
   assert.deepEqual(JSON.parse(c.out.join("\n")), { cards: [card("act_1")] }, "the card as the Studio gave it: pending, with nothing asked");
-  assert.deepEqual(c.calls, ["initialize", "call prepare_action", "end"]);
+  // A terminal asks nobody, so it says so: the Studio calls the person over for the card (R-26).
+  assert.deepEqual(c.calls, ["initialize", "call prepare_action", "end", "attention act_1 client-cannot-ask"]);
   assert.equal(c.calls.includes("decide"), false);
 });
 

@@ -290,3 +290,76 @@ describe("one projection for a transfer, computed once (R-82)", () => {
     assert.equal(transferProgress({ ...moving, state: "ready", bytesPerSecond: null }).active, false);
   });
 });
+
+describe("what an install would cost is measured before anything is queued (SPEC-067 R-30)", () => {
+  const planned = (appRoot: string, freeMb: number | null, catalogue: readonly CatalogueEntry[]) => new LocalSetupService(
+    { fetchStream: async () => ({ ok: false, status: 500, contentLength: null, acceptRanges: false, contentRangeStart: null, body: (async function* () {})() }),
+      run: async () => ({ code: 1, output: "" }), which: async () => null, probeUrl: async () => false,
+      diskFreeMb: async () => { if (freeMb === null) throw new Error("unmeasurable"); return freeMb; } },
+    () => {}, { appRoot, catalogue, throttleMs: 0 });
+  const LICENSED_RUNTIME: CatalogueEntry = { ...RUNTIME, licence: { name: "GPL-3.0", source: "example.org/engine" }, needs: { gpu: "nvidia" } };
+  const LICENSED_WEIGHTS: CatalogueEntry = { ...WEIGHTS, licence: { name: "A model licence", source: "example.org/weights" }, needs: { gpu: "nvidia", vramMb: 10_240 } };
+
+  it("lists the closure dependencies first with what the catalogue has on record, and sums it as the button does", async () => {
+    const svc = planned(await tempDir("arke-setup-"), 1_000_000, [LICENSED_RUNTIME, LICENSED_WEIGHTS, SIBLING]);
+    const plan = (await svc.installPlan("engine-weights-big"))!;
+    assert.deepEqual(plan.adds, [
+      { id: "engine-runtime", name: "Engine", state: "available", downloadMb: 2000, installedMb: 8000, licence: { name: "GPL-3.0", source: "example.org/engine" }, needs: { gpu: "nvidia" } },
+      { id: "engine-weights-big", name: "Big weights", state: "available", downloadMb: 10_000, installedMb: 10_000, licence: { name: "A model licence", source: "example.org/weights" }, needs: { gpu: "nvidia", vramMb: 10_240 } },
+    ]);
+    assert.deepEqual([plan.name, plan.state, plan.downloadMb, plan.installedMb], ["Big weights", "available", 12_000, 18_000]);
+    // The round's guard groups by drive on Windows and by destination elsewhere, and the plan keeps
+    // to it on each: the closure's peak is asked for once, on one volume here and across two there.
+    assert.equal(plan.volumes.reduce((sum, volume) => sum + volume.needMb, 0), 18_000);
+    assert.deepEqual([...new Set(plan.volumes.map(volume => `${volume.freeMb}:${volume.shortMb}`))], ["1000000:0"]);
+    if (process.platform === "win32") assert.equal(plan.volumes.length, 1, "one drive, holding the closure's peak");
+    assert.equal(svc.status().components.some(component => component.state === "queued"), false, "planning queues nothing");
+    assert.equal((await svc.installPlan("engine-weights-small"))!.adds.at(-1)!.licence, undefined, "a component with no licence on record says so by having none");
+    assert.equal(await svc.installPlan("no-such-component"), null);
+    await svc.dispose();
+  });
+
+  // Codex on PR 3434: a mapped models folder often holds some of a recipe's files already.
+  it("asks a volume only for what is still to be written, as the install itself does", async () => {
+    const root = await tempDir("arke-setup-");
+    const PAIR: CatalogueEntry = { id: "pair", displayName: "Pair", purpose: "Two files", sizeMb: 5, optional: true, licence: { name: "MIT", source: "example.org/pair" },
+      spec: { kind: "files", dir: "pair", files: [{ url: "https://example/a", file: "a.bin", sizeMb: 3 }, { url: "https://example/b", file: "b.bin", sizeMb: 2 }] } };
+    const svc = planned(root, 1_000_000, [PAIR]);
+    assert.deepEqual((await svc.installPlan("pair"))!.volumes.map(volume => volume.needMb), [5]);
+    const location = svc.status().components[0]!.installLocation!;
+    await mkdir(location, { recursive: true });
+    await writeFile(join(location, "a.bin"), Buffer.alloc(3 * 1024 * 1024));
+    const plan = (await svc.installPlan("pair"))!;
+    assert.deepEqual(plan.volumes.map(volume => volume.needMb), [2], "the file already there is not charged again");
+    assert.deepEqual([plan.downloadMb, plan.installedMb], [5, 5], "the component's own figures are the catalogue's, as on its row");
+    // A file larger than declared, or a stray one, never makes the need negative.
+    await writeFile(join(location, "b.bin"), Buffer.alloc(4 * 1024 * 1024));
+    assert.deepEqual((await svc.installPlan("pair"))!.volumes.map(volume => volume.needMb), [0]);
+    await svc.dispose();
+  });
+
+  // Codex on PR 3434: an engine reached by address, with no models folder set for its weights.
+  it("says when a component's files have no mapped folder to land in", async () => {
+    const UNMAPPED: CatalogueEntry = { id: "mapped-weights", displayName: "Mapped weights", purpose: "Model files", sizeMb: 3, optional: true,
+      spec: { kind: "files", dir: "", externalRoot: "comfyui-models", files: [{ url: "https://example/m", file: "m.bin", sizeMb: 3 }] } };
+    const svc = planned(await tempDir("arke-setup-"), 1_000_000, [UNMAPPED, LICENSED_RUNTIME]);
+    const plan = (await svc.installPlan("mapped-weights"))!;
+    assert.deepEqual([plan.adds.map(one => one.unmapped), plan.volumes], [[true], []], "nowhere to land, so nothing to measure: the card must not be made");
+    assert.equal((await svc.installPlan("engine-runtime"))!.adds[0]!.unmapped, undefined);
+    await svc.dispose();
+  });
+
+  it("falls short by the peak and the guard's room to work, and an unmeasurable volume blocks nothing", async () => {
+    const tight = planned(await tempDir("arke-setup-"), 9_000, [LICENSED_RUNTIME, LICENSED_WEIGHTS]);
+    assert.deepEqual((await tight.installPlan("engine-runtime"))!.volumes.map(volume => [volume.needMb, volume.freeMb, volume.shortMb]), [[8000, 9_000, 8000 + 2000 - 9_000]]);
+    await tight.dispose();
+    const roomy = planned(await tempDir("arke-setup-"), 19_000, [LICENSED_RUNTIME, LICENSED_WEIGHTS]);
+    assert.deepEqual((await roomy.installPlan("engine-runtime"))!.volumes.map(volume => volume.shortMb), [0], "the runtime alone fits");
+    // One drive holds both on Windows, so the closure is short where neither part alone is.
+    if (process.platform === "win32") assert.deepEqual((await roomy.installPlan("engine-weights-big"))!.volumes.map(volume => [volume.freeMb, volume.shortMb]), [[19_000, 18_000 + 2000 - 19_000]]);
+    await roomy.dispose();
+    const blind = planned(await tempDir("arke-setup-"), null, [LICENSED_RUNTIME]);
+    assert.deepEqual((await blind.installPlan("engine-runtime"))!.volumes.map(volume => [volume.freeMb, volume.shortMb]), [[null, 0]]);
+    await blind.dispose();
+  });
+});

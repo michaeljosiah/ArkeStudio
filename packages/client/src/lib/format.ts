@@ -128,3 +128,8 @@ export function dayLabel(iso: string, now: Date = new Date()): string {
   if (days < 365) return days < 60 ? "last month" : `${Math.floor(days / 30)} months ago`;
   return shortDate(iso);
 }
+
+/** A download size as the catalogue states it. One spelling: the same figure on every row. */
+export function sizeMb(mbytes: number): string {
+  return mbytes >= 1024 ? `${(mbytes / 1024).toFixed(1)} GB` : `${mbytes} MB`;
+}

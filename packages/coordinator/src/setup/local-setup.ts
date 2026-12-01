@@ -12,7 +12,7 @@ import {
   type SetupStatus,
 } from "@arke-studio/contracts";
 import { toExtendedLength } from "../world/paths.js";
-import { SETUP_CATALOGUE, type CatalogueEntry, type DownloadFile } from "./catalogue.js";
+import { SETUP_CATALOGUE, type CatalogueEntry, type DownloadFile, type SetupNeeds } from "./catalogue.js";
 import { compareComfyUiVersions } from "@arke-studio/contracts";
 import { SetupSpaceHeldError, type SetupFileSpace, type SetupFileSpaceLease } from "../storage/setup-files.js";
 import { SetupProcessCleanupPending } from "./process.js";
@@ -165,6 +165,19 @@ interface ActiveTransfer {
 
 const DEFAULT_THROTTLE_MS = 400;
 const DEFAULT_HEADROOM_MB = 2000;
+
+/** What `installPlan` measured: a component's closure, its sizes, and each volume it lands on. */
+export interface SetupInstallPlan {
+  componentId: string;
+  name: string;
+  state: SetupComponent["state"];
+  /** Everything not yet here that the install fetches, dependencies first. */
+  adds: Array<{ id: string; name: string; state: SetupComponent["state"]; /** Its files have no mapped folder to land in. */ unmapped?: true; version?: string; downloadMb: number; installedMb: number; licence?: { name: string; source: string }; needs?: SetupNeeds }>;
+  downloadMb: number;
+  installedMb: number;
+  /** `needMb` is what is still to be written there. `shortMb` is how far the volume falls short of that plus the guard's room to work; 0 when it holds. */
+  volumes: Array<{ root: string; needMb: number; freeMb: number | null; shortMb: number }>;
+}
 
 /**
  * The tar we mean: Windows ships bsdtar at a known path, and it reads gzip and absolute paths
@@ -582,6 +595,69 @@ export class LocalSetupService {
     if (process.platform === "darwin") return "/Applications/Ollama.app";
     if (process.platform === "linux") return "/usr/local/bin";
     return join(process.env["LOCALAPPDATA"] ?? join(homedir(), "AppData", "Local"), "Programs", "Ollama");
+  }
+
+  /**
+   * What installing a component would fetch, and whether its volumes can hold it, measured now:
+   * the facts a setup card states (SPEC-067 R-30; design turn 290). It queues nothing. The
+   * closure is `setupClosure`'s, and the arithmetic is the round's own disk guard's: peak disk per
+   * volume against the free space there, with the same room to work. Null for an id the
+   * catalogue does not hold.
+   */
+  async installPlan(componentId: string): Promise<SetupInstallPlan | null> {
+    const asked = this.components.get(componentId);
+    if (!asked) return null;
+    const status = this.status().components;
+    const closure = setupClosure(status, componentId);
+    const headroom = this.opts.headroomMb ?? DEFAULT_HEADROOM_MB;
+    const rootOf = (dir: string): string => parse(resolve(dir)).root;
+    const volumes = new Map<string, { root: string; dirs: Set<string>; needMb: number }>();
+    const adds: SetupInstallPlan["adds"] = [];
+    for (const id of closure.componentIds) {
+      const entry = this.components.get(id)?.entry, row = status.find(one => one.id === id);
+      if (!entry || !row) continue;
+      const installedMb = row.installedMb ?? row.sizeMb;
+      adds.push({ id, name: entry.displayName, state: row.state, downloadMb: row.sizeMb, installedMb,
+        ...(entry.spec.kind === "tree" && entry.spec.version ? { version: entry.spec.version } : {}),
+        ...(entry.licence ? { licence: entry.licence } : {}), ...(entry.needs ? { needs: entry.needs } : {}),
+        // Files with nowhere to land: the install blocks on this (`models-folder`) and downloads nothing.
+        ...(entry.spec.kind === "files" && this.filesRoot(entry.spec) === null ? { unmapped: true as const } : {}) });
+      const dir = this.guardDestinationOf(entry);
+      if (dir === null) continue;
+      const key = process.platform === "win32" ? rootOf(dir) : resolve(dir);
+      const group = volumes.get(key) ?? { root: rootOf(dir), dirs: new Set<string>(), needMb: 0 };
+      group.dirs.add(dir);
+      /*
+       * What is still to be written, not the catalogue's whole figure (Codex on PR 3434). A mapped
+       * models folder often holds some of a recipe's files already; the install skips those and
+       * reserves room for the rest, so charging them again refused a card for an install that
+       * Settings would run. Bytes a paused or resumed transfer already holds count the same way,
+       * as they do in the round's guard.
+       */
+      group.needMb += Math.max(0, installedMb - await this.retainedMb(entry, row.bytesDone));
+      volumes.set(key, group);
+    }
+    const measured: SetupInstallPlan["volumes"] = [];
+    for (const group of volumes.values()) {
+      const free: number[] = [];
+      for (const dir of group.dirs) { const mb = await this.diskFreeFor(dir); if (mb !== null) free.push(mb); }
+      // An unmeasurable volume blocks nothing here, as it blocks nothing in the round's guard.
+      const freeMb = free.length === 0 ? null : Math.min(...free);
+      measured.push({ root: group.root, needMb: group.needMb, freeMb, shortMb: freeMb === null ? 0 : Math.max(0, group.needMb + headroom - freeMb) });
+    }
+    return { componentId, name: asked.entry.displayName, state: asked.state, adds, downloadMb: closure.downloadMb, installedMb: closure.installedMb, volumes: measured };
+  }
+
+  /** Megabytes of a component already on its volume: its files that are there, looked at now, or what a transfer has kept. */
+  private async retainedMb(entry: CatalogueEntry, bytesDone: number): Promise<number> {
+    if (entry.spec.kind !== "files") return Math.floor(bytesDone / (1024 * 1024));
+    let bytes = 0;
+    for (const { spec, target } of this.downloadTargets(entry)) {
+      const whole = spec.sizeMb * 1024 * 1024;
+      const here = await stat(toExtendedLength(target)).catch(() => null);
+      bytes += Math.min(whole, here?.isFile() ? here.size : this.fileProgress.get(target) ?? 0);
+    }
+    return Math.floor(bytes / (1024 * 1024));
   }
 
   /** The installer download is staged on Arke's volume before Ollama writes its final location. */

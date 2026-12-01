@@ -73,6 +73,23 @@ Nothing runs until the person approves the card.
 4. The person is asked. `get_action` reads a card's state; `wait_for_action` waits up to two
    minutes. A card still pending is not approved.
 
+**Install a component, as a card.** To install something `get_studio_status` lists under `setup`
+(the ComfyUI runtime is `comfyui-runtime`), pass `prepare_action` this in place of a World Chat
+action:
+
+```json
+{ "actions": [{ "kind": "setup-install", "componentId": "comfyui-runtime" }] }
+```
+
+The card states what the install adds, the download, the space it takes, the free space, the
+hardware it needs and each licence. It needs a world open, like any card. The person is asked in
+your client, with all of that in the question, or in Arke Studio when the client cannot ask or
+the install cannot run as things stand (too little space, say). Once approved, the answer says
+the install has started; `get_studio_status` shows its progress. No card is made, and the answer
+says why, when the component is already installed, on its way or paused, or when the Studio has
+no licence on record for it. "Approve all like this" never covers an install. Updating,
+repairing and removing a component are done in the Studio's Settings.
+
 ## The rules
 
 - **Cards are the person's.** No tool approves, denies or changes a card. Do not ask the person to

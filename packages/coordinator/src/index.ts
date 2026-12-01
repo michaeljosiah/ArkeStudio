@@ -353,7 +353,7 @@ export {
   type ImageExtraction,
 } from "./sheets/authoring.js";
 export { AuthoringService, describeActionClass, settlePermission } from "./harness/authoring.js";
-export { LocalSetupService, type SetupDeps } from "./setup/local-setup.js";
+export { LocalSetupService, type SetupDeps, type SetupInstallPlan } from "./setup/local-setup.js";
 export {
   SETUP_CATALOGUE,
   VOXA_SETUP_COMPONENT_IDS,

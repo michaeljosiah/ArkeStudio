@@ -71,6 +71,7 @@ import { conversationReads, conversationRunDependencies, prepareTurnActions, typ
 import { AgentThreadReads, type AgentCardWaiting } from "./application/agent-reads.js";
 import { AgentCards } from "./application/agent-cards.js";
 import { studioStatus } from "./application/agent-studio-status.js";
+import { agentSetupInstallAdapter, type AgentSetupDeps } from "./application/agent-setup-card.js";
 import { createEngine } from "./application/engine.js";
 import { createLocalWorldRepository } from "./application/local-worlds.js";
 import { createLocalEnginePolicy, LOCAL_ENGINE_CONTEXT } from "./application/local-policy.js";
@@ -1299,6 +1300,17 @@ export class Coordinator {
   private readonly worldQuery: WorldQueryServer;
   private readonly worldChatRunners = new WorldChatRunnerCache<WorldChatRunner>();
   private agentThreadReads: AgentThreadReads | null = null;
+  /** An agent's setup card measures and installs through the setup service itself (application/agent-setup-card.ts). */
+  private readonly agentSetupDeps: AgentSetupDeps = {
+    plan: async id => this.setup ? this.setup.installPlan(id) : null,
+    probes: () => this.readModel.getState().app.runtime?.probes ?? null,
+    install: async id => {
+      if (!this.setup) throw new Error("Local setup is unavailable.");
+      this.setup.installClosure(id);
+      // The round runs on after the card is answered: a download takes minutes, and a decision must not.
+      void this.setup.run().then(() => this.setup?.run()).catch(() => {});
+    },
+  };
   private readonly conversationInputOwners = new WeakMap<WorldStore, ConversationInputs>();
   private readonly grants: GrantStore | null;
   private readonly authoring: AuthoringService | null;
@@ -21019,7 +21031,7 @@ export class Coordinator {
     return new ConversationActionService(store, {
       gate: this.opts.provider.gate?.() ?? null,
       actions: this.conversationActionDependencies(store),
-      supplied: this.opts.conversationActionAdapters,
+      supplied: [...(this.opts.conversationActionAdapters ?? []), agentSetupInstallAdapter(this.agentSetupDeps)],
       now: () => this.nowIso(),
       isWorldOpen: () => !this.stopping && this.stillOpen(store),
       // As a failed turn is kept: the cause where an operator can read it, never on the card.

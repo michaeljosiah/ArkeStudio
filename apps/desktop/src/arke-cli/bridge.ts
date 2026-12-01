@@ -124,10 +124,28 @@ function bodyLines(body: unknown): string[] | null {
         `Undo: ${body["undoAvailable"] === true ? "available" : "not available"}`,
       ];
     }
+    case "setup": {
+      // The card's rows, in the card's order (design turn 290, rule 8). A card that cannot run is
+      // not asked here: its Approve is off in Arke, and a form has no way to turn one off.
+      const adds = Array.isArray(body["adds"]) ? body["adds"].filter(record) : [];
+      if (adds.length === 0 || body["blocked"] !== undefined || typeof body["downloadMb"] !== "number" || typeof body["diskMb"] !== "number") return null;
+      const free = Array.isArray(body["free"]) ? body["free"].filter(record) : [];
+      return [
+        ...list("Adds", adds.map(part => [part["name"], part["version"], typeof part["downloadMb"] === "number" ? sizeMb(part["downloadMb"]) : null].filter(value => typeof value === "string").join(" · "))),
+        `Download: ${sizeMb(body["downloadMb"])}`, `On disk: ${sizeMb(body["diskMb"])}`,
+        ...free.map(volume => `Free: ${typeof volume["freeMb"] === "number" ? sizeMb(volume["freeMb"]) : "?"} on ${String(volume["volume"])}`),
+        ...(typeof body["needs"] === "string" ? [`Needs: ${body["needs"]}`] : []),
+        ...(typeof body["machine"] === "string" ? [`This PC: ${body["machine"]}`] : []),
+        ...list("Licence", adds.map(part => `${String(part["licence"])} · ${String(part["source"])}`)),
+      ];
+    }
     default:
       return null;
   }
 }
+
+/** A size as the Studio prints it everywhere (client lib/format.ts `sizeMb`), so the form and the card agree. */
+const sizeMb = (mbytes: number): string => mbytes >= 1024 ? `${(mbytes / 1024).toFixed(1)} GB` : `${mbytes} MB`;
 
 /**
  * The form: one field. "Approve all like this" (R-25) is offered only when the Studio said this

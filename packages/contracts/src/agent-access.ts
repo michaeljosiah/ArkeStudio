@@ -128,3 +128,14 @@ export interface AgentApprovalCard {
 }
 /** The approval window's width, in the page and in the host that sizes the window (turn 290, rule 2). */
 export const AGENT_APPROVAL_WIDTH = 420;
+
+/**
+ * Installing a managed component from a paired agent (SPEC-067 R-30). `setup-install` is what the
+ * agent passes to `prepare_action`, beside World Chat's own actions and never among them: Arke's
+ * assistant has no such action. `agent-setup-install` is the same request bound to the world
+ * whose agent thread carries the card, which is the payload the card's lifecycle keeps.
+ */
+export const AgentSetupActionSchema = z.object({ kind: z.literal("setup-install"), componentId: z.string().min(1).max(200) }).strict();
+export type AgentSetupAction = z.infer<typeof AgentSetupActionSchema>;
+export const AgentSetupInstallActionSchema = z.object({ kind: z.literal("agent-setup-install"), worldId: UlidSchema, componentId: z.string().min(1).max(200) }).strict();
+export type AgentSetupInstallAction = z.infer<typeof AgentSetupInstallActionSchema>;

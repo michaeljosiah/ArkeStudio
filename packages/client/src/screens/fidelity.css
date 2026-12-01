@@ -1605,6 +1605,9 @@ button.fy-titlebar__context:hover { color: var(--foreground); }
   align-items: center;
   gap: 6px;
 }
+/* A pill that is a button (World Chat's Assist / Collaborate / Develop) kept the browser's own
+   light button face under the theme's inherited text: in the dark theme, light words on white. */
+button.fy-pill { background: none; }
 .fy-pill__avatar { width: 18px; height: 18px; border-radius: 99px; overflow: hidden; flex: none; }
 .fy-shotcard {
   flex: 1;
@@ -4289,6 +4292,8 @@ select.fy-set__pill { padding-right: 26px; }
 .fy-actioncard__change { display: grid; grid-template-columns: minmax(70px, .7fr) minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: baseline; font: 400 12px/1.5 var(--font-sans); }
 .fy-actioncard__change--new { grid-template-columns: minmax(70px, 120px) minmax(0, 1fr); }
 .fy-actioncard__record { display: grid; gap: 4px; }
+/* A setup card's fact that stops the install: its row, label and value, in the warning colour. */
+.fy-actioncard__change--blocked > * { color: var(--warning); }
 .fy-actioncard__record h4 { margin: 8px 0 0; font: 600 13px/1.4 var(--font-sans); }
 .fy-actioncard__before { color: var(--muted-foreground); text-decoration: line-through; overflow-wrap: anywhere; }
 .fy-actioncard__notice,

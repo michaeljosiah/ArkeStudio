@@ -131,7 +131,20 @@ export interface CatalogueEntry {
    * uncensored variant is not choosing it for every agent in the studio (issue 1289).
    */
   explicitChoiceOnly?: true;
+  /**
+   * The licence this component is under and where it comes from, as a setup card prints them
+   * (SPEC-067 R-30; design turn 290, rule 10). On record only where the repository can stand
+   * behind it: THIRD-PARTY-NOTICES.md, or the upstream project's own licence file. A component
+   * without one is never installed from an agent's card, because the card would be asking for
+   * consent to terms it cannot name; Settings installs it as before.
+   */
+  licence?: { name: string; source: string };
+  /** The hardware it needs to be of any use, where that is more than a PC (the card's Needs row). */
+  needs?: SetupNeeds;
 }
+
+/** Hardware a component needs. `gpu` is the make a build is for; the sizes are floors. */
+export interface SetupNeeds { gpu?: "nvidia"; vramMb?: number; memMb?: number }
 
 const KOKORO = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main";
 const WHISPER = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
@@ -190,6 +203,7 @@ export const SETUP_CATALOGUE: readonly CatalogueEntry[] = [
     engine: "ollama",
     displayName: "Ollama",
     purpose: "Runs language models here",
+    licence: { name: "MIT", source: "github.com/ollama/ollama" },
     sizeMb: 1587,
     installedMb: 6800,
     spec: {
@@ -215,6 +229,8 @@ export const SETUP_CATALOGUE: readonly CatalogueEntry[] = [
     engine: "voxa",
     displayName: "Kokoro 82M · voice",
     purpose: "Speaks lines · six preset voices",
+    // As THIRD-PARTY-NOTICES.md records the downloaded artefact.
+    licence: { name: "Apache-2.0", source: "huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX" },
     sizeMb: 400,
     provides: ["kokoro-82m"],
     spec: {
@@ -240,6 +256,7 @@ export const SETUP_CATALOGUE: readonly CatalogueEntry[] = [
     engine: "voxa",
     displayName: "Whisper base.en · dictation",
     purpose: "Speech to text · on this machine",
+    licence: { name: "MIT", source: "huggingface.co/ggerganov/whisper.cpp" },
     // The manifest's dictation row keeps `whisper-large-v3` as its id because that string is a
     // persisted routing key, and this is the component that satisfies it.
     provides: ["whisper-large-v3"],
@@ -306,6 +323,9 @@ export const SETUP_CATALOGUE: readonly CatalogueEntry[] = [
     engine: "comfyui",
     displayName: "ComfyUI",
     purpose: "Runs image and video recipes",
+    licence: { name: "GPL-3.0", source: "github.com/Comfy-Org/ComfyUI" },
+    // The pinned archive is upstream's NVIDIA build, as the caveat says.
+    needs: { gpu: "nvidia" },
     sizeMb: 1995,
     // ~6 GB extracted, and the archive is still on disk while it extracts, so the peak is both
     // at once. Almost none of it is ComfyUI: the tree is an embedded Python plus torch and the

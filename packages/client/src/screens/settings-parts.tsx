@@ -150,10 +150,8 @@ export function RuntimeSection({ label, children }: { label: string; children?: 
   );
 }
 
-/** A download size as the catalogue states it. One spelling: the same figure on every row. */
-export function sizeMb(mbytes: number): string {
-  return mbytes >= 1024 ? `${(mbytes / 1024).toFixed(1)} GB` : `${mbytes} MB`;
-}
+// With the other formatters, so an approval card prints a size as Settings does.
+export { sizeMb } from "../lib/format.js";
 
 /**
  * A supervised component's health, as a dot with the reason in its label. Here rather than in

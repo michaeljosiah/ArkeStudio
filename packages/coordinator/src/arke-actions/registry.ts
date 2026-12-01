@@ -1,4 +1,4 @@
-import { WorldChatChapterReviewActionSchema, WorldChatProductionVoicePinsActionSchema } from "@arke-studio/contracts";
+import { AgentSetupInstallActionSchema, WorldChatChapterReviewActionSchema, WorldChatProductionVoicePinsActionSchema } from "@arke-studio/contracts";
 import { ProductionAudioStudioProposeModelActionSchema, WorldChatAudioStudioProposalActionSchema, ProductionPicturesProposeModelActionSchema, WorldChatPictureProposalActionSchema } from "@arke-studio/contracts";
 import { ProductionTimelineModelActionSchema, WorldChatProductionTimelineActionSchema, WorldChatProductionTimelineTranscribeActionSchema,
   ProductionTransitionsProposeModelActionSchema, WorldChatTransitionProposalActionSchema, ProductionEffectsProposeModelActionSchema, WorldChatEffectProposalActionSchema } from "@arke-studio/contracts";
@@ -1074,6 +1074,13 @@ export const ARKE_CLIENT_COMMAND_REGISTRY = buildClientRegistry();
 
 /** Internal preparation shapes, kept out of client-command parity and the model catalogue. */
 const WORLD_CHAT_ACTION_REGISTRY = {
+  // A paired agent's install of a managed component (SPEC-067 R-30; application/agent-setup-card.ts).
+  // Here so the lifecycle binds it as a card. No model action maps to it: worldChatActionDescriptor`n  // prefixes world-chat-, and this kind is reached only from an agent's prepare_action.
+  "agent-setup-install": {
+    kind: "agent-setup-install",
+    schema: AgentSetupInstallActionSchema,
+    ...action("world", "setup", "setup", "external-network-action", []),
+  },
   "world-chat-proposal": {
     kind: "world-chat-proposal",
     schema: WorldChatProposalActionSchema,
