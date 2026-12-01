@@ -181,6 +181,7 @@ async function exportCut(store: WorldStore, source: AgentMediaSource): Promise<{
   const record = (await readCompletedExports(store)).find(row => row.id === source.exportId), bundle = store.getBundle();
   const production = bundle.productions.find(row => row.meta.id === record?.productionId);
   // An episode's export starts at its own range, and an unstamped or changed cut cannot vouch for the film's frames.
+  // Nor can a stretch's (issue 3427): its fingerprint names its frames, so it never matches the cut's.
   if (!record || record.episodeId || !record.sourceFingerprint || !production || production.timeline?.status !== "ready" ||
     productionExportFingerprint(bundle, production) !== record.sourceFingerprint) return null;
   const timeline = production.timeline.timeline, rate = timeline.frameRate;

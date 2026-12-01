@@ -7,6 +7,7 @@ import { productionShape } from "./production-shape.js";
 import { attachmentFor, parseMentions, propSlug } from "./planning.js";
 import { performanceLineKey } from "./performance.js";
 import { audioSourceOf } from "./cut.js";
+import { isCutRangeFingerprint } from "./cut-range.js";
 import { cueStaleness, textDigest } from "./subtitles.js";
 import { basePictureTrack, AUDIO_TRACK_KINDS } from "./timeline.js";
 import { audibleTracks } from "./render-plan.js";
@@ -175,7 +176,9 @@ export function deriveProductionReadiness(world: ReadinessWorld, production: Pro
     return { sceneId: scene.id, title: scene.title, checks, ready: ready(checks) };
   });
   const deliveryKind = shape.hasChapters ? "manuscript" : shape.isBranching ? "interactive" : "video";
-  const exportsHere = exports.filter(e => e.worldId === world.meta.worldId && e.productionId === production.meta.id && e.episodeId === undefined && e.deliveryKind === deliveryKind)
+  // The whole production's deliveries: an episode's, or a stretch's of the cut (issue 3427), is a part of it.
+  const exportsHere = exports.filter(e => e.worldId === world.meta.worldId && e.productionId === production.meta.id && e.episodeId === undefined
+    && !isCutRangeFingerprint(e.sourceFingerprint) && e.deliveryKind === deliveryKind)
     .map(({ id, worldId, productionId, episodeId, status, createdAt, output, sourceFingerprint, deliveryKind }) => ({ id, worldId, productionId, episodeId, status, createdAt, output, sourceFingerprint, deliveryKind }))
     .sort((a,b) => (a.createdAt ?? a.id).localeCompare(b.createdAt ?? b.id) || a.id.localeCompare(b.id));
   const lastExport = exportsHere.at(-1) ?? null;

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { deriveProductionReadiness, ProductionBundleSchema, ProductionReadinessSchema, ProductionPlanRequestSchema, SheetSchema,
   TakeSchema, ArtifactSidecarSchema, RoutingSchema, PerformanceRecordSchema, performanceLineKey, productionExportFingerprint,
+  cutRangeFingerprint, isCutRangeFingerprint,
   newId, seedStoryPictureTimeline, applyTimelineCommands, productionShape, type ReadinessExport, type ReadinessWorld, type ProductionBundle } from "../src/index.js";
 
 const WORLD = "01J8F3K2QW9VZX4N7M0RTYB6HC", AT = "2026-10-04T00:00:00Z";
@@ -51,6 +52,20 @@ it("requires each format's native delivery kind, excluding a linear movie from i
   p.meta.format="story"; delete p.meta.kind;
   assert.equal(check([doneExport(w,p)]).status,"ready");
   assert.equal(check([{...doneExport(w,p),deliveryKind:"video"}]).status,"missing");
+});
+
+it("never takes a stretch of the cut for the production's last export (issue 3427)", () => {
+  const p=production(),w=world(),whole=doneExport(w,p);
+  const chapter: ReadinessExport={...whole,id:"later-chapter",createdAt:"2026-10-04T01:00:00Z",output:"exports/film-frames-6123-17900-master-1.mp4",
+    sourceFingerprint:cutRangeFingerprint(productionExportFingerprint(w,p),{startFrame:6123,endFrame:17900})};
+  assert.equal(isCutRangeFingerprint(chapter.sourceFingerprint),true);
+  assert.equal(isCutRangeFingerprint(whole.sourceFingerprint),false);
+  const readiness=(exports: ReadinessExport[])=>deriveProductionReadiness(w,p,exports);
+  assert.equal(readiness([whole,chapter]).lastExport?.id,whole.id,"the later chapter does not stand for the film");
+  assert.equal(readiness([whole,chapter]).checks.find(c=>c.key === "export")!.status,"ready");
+  assert.equal(readiness([chapter]).lastExport,null);
+  assert.equal(readiness([chapter]).checks.find(c=>c.key === "export")!.status,"missing","a chapter alone has not delivered the production");
+  assert.equal(readiness([whole,{...chapter,status:"failed",output:null}]).checks.find(c=>c.key === "export")!.status,"ready","nor has a chapter that failed undone it");
 });
 
 it("keeps completed exports current after operational metadata changes but invalidates delivered metadata", () => {

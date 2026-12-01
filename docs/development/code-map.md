@@ -621,6 +621,23 @@ carries `fitsInMb`, and a card with it raises the world to schema 158. Start wit
 `test/send-copy.test.ts`, coordinator `test/takes/export-send-copy.test.ts` and client
 `test/exports.test.tsx`.
 
+A stretch of the cut alone (issue #3427) is `export-cut`'s optional `range`, whole frames of the
+saved timeline. Contracts `cut-range.ts` holds its schema, where a cut ends in frames and the
+refusals (empty, turned round, past the cut's end); `render-plan.ts` plans it as the `range` scope,
+which shares `windowedDelivery` with an episode: the whole cut's plan cut at the stretch's frames,
+so sound, fades, rooms and subtitles cross its edges as they do at those frames of the film, and a
+copy that fits a size is sized from its length. A file left out for being unreadable outside the
+window keeps the cut as long as it was (the base track remembers its reach), and `windowPlan` drops
+a residue under a microsecond, since a cut's seconds are its clips' lengths added up and land a
+hair either side of a frame. The coordinator refuses a stretch with an episode or with no saved
+timeline, names the file `<production>-frames-<start>-<end>-…`, claims each stretch as its own
+delivery, and stamps its export with `cutRangeFingerprint` (the production's fingerprint and the
+frames), so readiness and Arke's measures never take a stretch for the whole film; the receipt keeps
+its strict shape. Arke's card does not carry a range yet (it would need a world schema boundary),
+and the Cut has no marked stretch for the export sheet to offer. Start with contracts
+`test/delivery-scopes.test.ts` and `test/production-readiness.test.ts`, and coordinator
+`test/takes/export-range.test.ts`.
+
 A cut's picture look (SPEC-038 R-45..R-50) is one optional timeline field, `pictureLook`: a film
 grade, film grain, or both, over the whole picture. Contracts `editor-picture-look.ts` holds the
 record, the `set-picture-look` command and the FFmpeg chain; `timeline.ts` owns the command and its

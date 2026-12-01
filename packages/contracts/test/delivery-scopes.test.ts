@@ -7,9 +7,14 @@ import {
   buildFfmpegArgs,
   buildRenderPlan,
   buildVideoPublicationPlan,
+  ClientMessageSchema,
+  CUT_RANGE_NEEDS_TIMELINE,
+  cutEndFrame,
+  DEFAULT_MIX,
   VideoPublicationRequestSchema,
   cueAtSec,
   episodeTimelineRange,
+  serializeTimedText,
   pictureAtSec,
   PerformanceRecordSchema,
   DialogueTimingIntentSchema,
@@ -24,9 +29,11 @@ import {
   type ProductionBundle,
   type ProductionSpine,
   type RenderArtifact,
+  type RenderPlan,
   type Scene,
   type TextLook,
   type TimelineClip,
+  type TimelineState,
   type VideoPublicationRequest,
 } from "../src/index.js";
 
@@ -511,5 +518,166 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const none = windowPlan(plan, 2, 2, { kind: "production" });
     assert.deepEqual(none.items, []);
     assert.equal(none.totalSec, 0);
+  });
+});
+
+/**
+ * A stretch of the cut alone (issue 3427): the frames asked for, windowed out of the whole cut's
+ * plan as an episode is, so a shot, a room's fade or a cue that crosses an edge is cut there and
+ * plays in the stretch as it plays at those frames of the whole film.
+ */
+describe("a stretch of the cut alone (issue 3427)", () => {
+  // A room laid from 1 s to 8 s, fading in and out over 3 s each, and cues before, across the start
+  // of, inside, across the end of and after the stretch from frame 75 (3 s) to frame 150 (6 s).
+  const film = () => {
+    const value = production();
+    const timeline = applyTimelineCommands(seedStoryPictureTimeline(value), [
+      { kind: "add-track", trackId: "tr_room", trackKind: "ambience", name: "Room" },
+      { kind: "place", trackId: "tr_room", clip: { id: "cl_room", startFrame: 25, durationFrames: 175, sourceInFrames: 0,
+        source: { kind: "artifact", artifactId: BELLS, label: "Room" }, gainDb: -6, soundFade: { inFrames: 75, outFrames: 75, power: true } } },
+      { kind: "add-subtitle-track", trackId: "tr_subs-en", name: "English", language: "en" },
+      { kind: "add-cue", trackId: "tr_subs-en", cue: { id: "cu_before", text: "Before", startFrame: 0, endFrame: 40 } },
+      { kind: "add-cue", trackId: "tr_subs-en", cue: { id: "cu_start", text: "Across the start", startFrame: 60, endFrame: 100 } },
+      { kind: "add-cue", trackId: "tr_subs-en", cue: { id: "cu_inside", text: "Inside", startFrame: 110, endFrame: 130 } },
+      { kind: "add-cue", trackId: "tr_subs-en", cue: { id: "cu_end", text: "Across the end", startFrame: 140, endFrame: 200 } },
+      { kind: "add-cue", trackId: "tr_subs-en", cue: { id: "cu_after", text: "After", startFrame: 210, endFrame: 230 } },
+    ]);
+    return { production: value, artifacts, timeline: { status: "ready" as const, timeline }, preset: "review-cut" as const,
+      subtitles: { trackId: "tr_subs-en" as const, mode: "burn-in+sidecar" as const, sidecar: "srt" as const } };
+  };
+  const stretch = (startFrame: number, endFrame: number) => ({ kind: "range" as const, startFrame, endFrame });
+  const rounded = (value: number) => Math.round(value * 1000) / 1000;
+
+  it("is the whole cut's plan windowed to its frames, with what crosses an edge cut there and shifted to its start", () => {
+    const input = film(), scope = stretch(75, 150);
+    const whole = ok(buildRenderPlan({ ...input, scope: { kind: "production" } })).plan;
+    const part = ok(buildRenderPlan({ ...input, scope })).plan;
+    assert.deepEqual(part, windowPlan(whole, 3, 6, scope), "windowed as an episode is, so the two can never disagree");
+    assert.deepEqual([part.range, part.totalSec, part.scope], [{ startSec: 3, endSec: 6 }, 3, scope]);
+    // The end of sh_2's slate and the start of sh_3's take, and nothing of the shots either side.
+    assert.deepEqual(part.items.map((item) => [item.type, rounded(item.durationSec)]), [["slate", 0.52], ["clip", 2.48]]);
+    // The room began 2 s before the stretch: it enters 2 s into its file, two thirds up its fade in,
+    // and the stretch ends one third down its fade out. Neither fade is cut to the stretch.
+    const room = part.audio.find((clip) => clip.clipId === "cl_room")!;
+    assert.deepEqual([room.startSec, room.endSec, room.sourceInSec, room.fadeIn, room.fadeOut],
+      [0, 3, 2, { startSec: -2, durationSec: 3, power: true }, { startSec: 2, durationSec: 3, power: true }]);
+    assert.deepEqual(part.audio.map((clip) => clip.clipId).sort(), ["cl_room", "cl_sh-3"], "sh_1's sound is not in it");
+    for (const offset of [0, 0.4, 0.52, 1.5, 2, 2.6, 2.96]) {
+      const sounding = (plan: RenderPlan, sec: number) => audioAtSec(plan, sec).map((clip) =>
+        [clip.path, Math.round(clip.fade * 1000), Math.round(clip.effectiveGainDb * 100), Math.round((clip.sourceInSec + sec - clip.startSec) * 1000)]);
+      assert.deepEqual(sounding(part, offset), sounding(whole, 3 + offset), `sound at +${offset}s`);
+      assert.equal(cueAtSec(part, offset)?.text ?? null, cueAtSec(whole, 3 + offset)?.text ?? null, `cue at +${offset}s`);
+      assert.equal(pictureAtSec(part, offset)?.path ?? null, pictureAtSec(whole, 3 + offset)?.path ?? null, `picture at +${offset}s`);
+    }
+    // Burned in and as a sidecar alike: clipped at both edges, counted from the stretch's start.
+    const cues = [["Across the start", 0, 1], ["Inside", 1.4, 2.2], ["Across the end", 2.6, 3]];
+    assert.deepEqual(part.subtitles!.cues.map((cue) => [cue.text, rounded(cue.startSec), rounded(cue.endSec)]), cues);
+    assert.deepEqual(part.burnIn!.cues.map((cue) => [cue.text, rounded(cue.startSec), rounded(cue.endSec)]), cues);
+    assert.match(serializeTimedText(part.subtitles!.cues, "srt"), /^1\n00:00:00,000 --> 00:00:01,000\nAcross the start\n/);
+    const graph = buildFfmpegArgs(part, "/w", "/out.mp4", "/f.ttf");
+    assert.match(graph[graph.indexOf("-filter_complex") + 1]!, /concat=n=2:v=1:a=0/, "the slate's end and the take's start, and nothing else");
+  });
+
+  it("from the cut's first frame to its last is the whole cut", () => {
+    const input = film();
+    const whole = ok(buildRenderPlan({ ...input, scope: { kind: "production" } })).plan;
+    assert.equal(cutEndFrame(whole), 238);
+    const all = ok(buildRenderPlan({ ...input, scope: stretch(0, 238) })).plan;
+    assert.deepEqual({ ...all, scope: whole.scope }, whole);
+  });
+
+  it("refuses an empty stretch, one turned round, one past the cut's end and one with no saved timeline, in words", () => {
+    const input = film();
+    const refusal = (scope: ReturnType<typeof stretch>, timeline: TimelineState = input.timeline) => {
+      const result = buildRenderPlan({ ...input, timeline, scope });
+      assert.ok(!result.ok, JSON.stringify(scope));
+      return result.reason;
+    };
+    assert.equal(refusal(stretch(75, 75)), "The stretch is empty: it starts and ends at frame 75");
+    assert.equal(refusal(stretch(150, 75)), "The stretch ends at frame 75, before it starts at frame 150");
+    assert.equal(refusal(stretch(200, 239)), "The stretch runs to frame 239, past the end of the cut at frame 238");
+    assert.equal(refusal(stretch(300, 400)), "The stretch runs to frame 400, past the end of the cut at frame 238");
+    assert.equal(refusal(stretch(0, 25), { status: "absent" }), CUT_RANGE_NEEDS_TIMELINE);
+  });
+
+  it("is not refused for a file missing outside it, and is for one missing inside it", () => {
+    const input = film();
+    input.timeline.timeline.migratedCut = true;
+    input.timeline.timeline.tracks.push({ id: "tr_plates", kind: "picture", name: "Plates", order: 9, muted: false,
+      clips: [{ id: "cl_plate", startFrame: 200, durationFrames: 25, sourceInFrames: 0, source: { kind: "artifact", artifactId: PLATE, label: "Plate" } }] });
+    const missing = { ...input, artifacts: artifacts.filter((artifact) => artifact.id !== PLATE) };
+    assert.equal(buildRenderPlan({ ...missing, scope: { kind: "production" } }).ok, false, "the whole film cannot go");
+    assert.ok(buildRenderPlan({ ...missing, scope: stretch(75, 150) }).ok, "the stretch before the plate can");
+    const refused = buildRenderPlan({ ...missing, scope: stretch(150, 238) });
+    assert.ok(!refused.ok); assert.match(refused.reason, /Plate cites /);
+  });
+
+  it("keeps the cut as long as it was when a picture outside it is left out (codex on PR 3429)", () => {
+    // A still to frame 100, a plate over black from 200 to 250 and a bell under the black between.
+    const value = production(), STILL = "ar_01J8G0000000000000000000A9";
+    const catalog: RenderArtifact[] = [...artifacts, { id: STILL, file: "still.png", kind: "image" }];
+    const timeline = applyTimelineCommands(seedEmptyPictureTimeline(value), [
+      { kind: "place", trackId: "tr_picture", clip: { id: "cl_still", startFrame: 0, durationFrames: 100, sourceInFrames: 0, source: { kind: "artifact", artifactId: STILL, label: "Still" } } },
+      { kind: "add-track", trackId: "tr_upper", trackKind: "picture", name: "Upper" },
+      { kind: "place", trackId: "tr_upper", clip: { id: "cl_plate", startFrame: 200, durationFrames: 50, sourceInFrames: 0, source: { kind: "artifact", artifactId: PLATE, label: "Plate" } } },
+      { kind: "add-track", trackId: "tr_bell", trackKind: "audio", name: "Bell" },
+      { kind: "place", trackId: "tr_bell", clip: { id: "cl_bell", startFrame: 100, durationFrames: 100, sourceInFrames: 0, source: { kind: "artifact", artifactId: BELLS, label: "Bell" } } },
+    ]);
+    const state = { status: "ready" as const, timeline }, scope = stretch(100, 150);
+    const whole = ok(buildRenderPlan({ production: value, artifacts: catalog, timeline: state, scope: { kind: "production" }, preset: "review-cut" })).plan;
+    assert.equal(cutEndFrame(whole), 250);
+    // Without the plate's file the stretch before it is the whole film's black and bell, not refused as past a cut ending at 100.
+    const missing = catalog.filter((artifact) => artifact.id !== PLATE);
+    const part = ok(buildRenderPlan({ production: value, artifacts: missing, timeline: state, scope, preset: "review-cut" })).plan;
+    assert.deepEqual(part, windowPlan(whole, 4, 6, scope));
+    assert.deepEqual([part.items, part.audio.map((clip) => [clip.clipId, clip.startSec, clip.endSec])], [[{ type: "black", durationSec: 2 }], [["cl_bell", 0, 2]]]);
+    assert.ok(buildRenderPlan({ production: value, artifacts: missing, timeline: state, scope: stretch(100, 250), preset: "review-cut" }).ok === false, "the plate's own frames still need it");
+  });
+
+  it("is asked for on export-cut in whole frames, and nothing else", () => {
+    const command = { kind: "export-cut", worldId: "01J8F3K2QW9VZX4N7M0RTYB6HC", productionId: "bell-watch", preset: "master", timelineRevision: 4 };
+    assert.equal(ClientMessageSchema.safeParse(command).success, true, "absent is the whole cut, as an older client asks");
+    assert.equal(ClientMessageSchema.safeParse({ ...command, range: { startFrame: 6123, endFrame: 17900 } }).success, true);
+    for (const range of [{ startFrame: -1, endFrame: 10 }, { startFrame: 0, endFrame: 2.5 }, { startFrame: 0 }, { startFrame: 0, endFrame: 10, startSec: 0 }]) {
+      assert.equal(ClientMessageSchema.safeParse({ ...command, range }).success, false, JSON.stringify(range));
+    }
+    // Turned round or empty, it reaches the export, which says what is wrong with it.
+    assert.equal(ClientMessageSchema.safeParse({ ...command, range: { startFrame: 10, endFrame: 10 } }).success, true);
+  });
+
+  it("counts a cut that ends inside a frame to that frame", () => {
+    assert.equal(cutEndFrame({ totalSec: 6123 / 24, frameRate: 24 }), 6123);
+    assert.equal(cutEndFrame({ totalSec: 17900 / 24, frameRate: 24 }), 17900);
+    assert.equal(cutEndFrame({ totalSec: 10.02, frameRate: 24 }), 241, "240.48 frames: the last is a part of one");
+    assert.equal(cutEndFrame({ totalSec: 0, frameRate: 25 }), 0);
+  });
+
+  /*
+   * The base sequence's seconds are its clips' lengths added up, and those land a hair either side
+   * of a frame: at 30 fps, 0.1 + 0.2 is 0.30000000000000004 against frame 9's 0.3, and 0.7 + 0.1 is
+   * 0.7999999999999999 against frame 24's 0.8. A window cut at such a frame kept a sliver of the clip
+   * before it or after it, or started the clip after it a hair in; FFmpeg reads no such number.
+   */
+  it("is cut at its frames, not at a residue of the seconds the cut's clips add up to", () => {
+    const sequence = (clips: Array<[string, number]>): RenderPlan => {
+      const items: RenderPlan["items"] = [], audio: RenderPlan["audio"] = [];
+      let at = 0;
+      for (const [path, durationSec] of clips) {
+        items.push({ type: "clip", path, durationSec, label: path });
+        audio.push({ path, startSec: at, endSec: at + durationSec, gainDb: 0, role: "picture", sourceInSec: 0, clipId: `cl_${path}` });
+        at += durationSec;
+      }
+      return { preset: "review-cut", frameRate: 30, items, overlays: [], audio, totalSec: at, revision: 1, range: { startSec: 0, endSec: at },
+        scope: { kind: "production" }, mix: DEFAULT_MIX, speech: [], subtitles: null };
+    };
+    const shown = (plan: RenderPlan) => [plan.items.map((item) => item.type === "clip" ? [item.path, item.durationSec, item.inSec ?? 0] : [item.type]),
+      plan.audio.map((clip) => [clip.path, clip.startSec, clip.sourceInSec])];
+    const over = sequence([["a", 0.1], ["b", 0.2], ["c", 0.4]]);
+    assert.ok(0.1 + 0.2 > 9 / 30, "b ends a hair after frame 9");
+    assert.deepEqual(shown(windowPlan(over, 9 / 30, over.totalSec, stretch(9, 21))), [[["c", 0.4, 0]], [["c", 0, 0]]], "no sliver of b");
+    const under = sequence([["a", 0.7], ["b", 0.1], ["c", 0.5]]);
+    assert.ok(0.7 + 0.1 < 24 / 30, "c starts a hair before frame 24");
+    assert.deepEqual(shown(windowPlan(under, 24 / 30, under.totalSec, stretch(24, 39))), [[["c", 0.5, 0]], [["c", 0, 0]]], "c from its first frame and sample");
+    assert.deepEqual(shown(windowPlan(under, 0, 24 / 30, stretch(0, 24))), [[["a", 0.7, 0], ["b", 0.1, 0]], [["a", 0, 0], ["b", 0.7, 0]]], "b whole, and no sliver of c");
   });
 });
