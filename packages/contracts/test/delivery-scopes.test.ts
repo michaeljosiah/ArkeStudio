@@ -612,6 +612,28 @@ describe("a stretch of the cut alone (issue 3427)", () => {
     assert.ok(!refused.ok); assert.match(refused.reason, /Plate cites /);
   });
 
+  it("keeps the cut as long as it was when a picture outside it is left out (codex on PR 3429)", () => {
+    // A still to frame 100, a plate over black from 200 to 250 and a bell under the black between.
+    const value = production(), STILL = "ar_01J8G0000000000000000000A9";
+    const catalog: RenderArtifact[] = [...artifacts, { id: STILL, file: "still.png", kind: "image" }];
+    const timeline = applyTimelineCommands(seedEmptyPictureTimeline(value), [
+      { kind: "place", trackId: "tr_picture", clip: { id: "cl_still", startFrame: 0, durationFrames: 100, sourceInFrames: 0, source: { kind: "artifact", artifactId: STILL, label: "Still" } } },
+      { kind: "add-track", trackId: "tr_upper", trackKind: "picture", name: "Upper" },
+      { kind: "place", trackId: "tr_upper", clip: { id: "cl_plate", startFrame: 200, durationFrames: 50, sourceInFrames: 0, source: { kind: "artifact", artifactId: PLATE, label: "Plate" } } },
+      { kind: "add-track", trackId: "tr_bell", trackKind: "audio", name: "Bell" },
+      { kind: "place", trackId: "tr_bell", clip: { id: "cl_bell", startFrame: 100, durationFrames: 100, sourceInFrames: 0, source: { kind: "artifact", artifactId: BELLS, label: "Bell" } } },
+    ]);
+    const state = { status: "ready" as const, timeline }, scope = stretch(100, 150);
+    const whole = ok(buildRenderPlan({ production: value, artifacts: catalog, timeline: state, scope: { kind: "production" }, preset: "review-cut" })).plan;
+    assert.equal(cutEndFrame(whole), 250);
+    // Without the plate's file the stretch before it is the whole film's black and bell, not refused as past a cut ending at 100.
+    const missing = catalog.filter((artifact) => artifact.id !== PLATE);
+    const part = ok(buildRenderPlan({ production: value, artifacts: missing, timeline: state, scope, preset: "review-cut" })).plan;
+    assert.deepEqual(part, windowPlan(whole, 4, 6, scope));
+    assert.deepEqual([part.items, part.audio.map((clip) => [clip.clipId, clip.startSec, clip.endSec])], [[{ type: "black", durationSec: 2 }], [["cl_bell", 0, 2]]]);
+    assert.ok(buildRenderPlan({ production: value, artifacts: missing, timeline: state, scope: stretch(100, 250), preset: "review-cut" }).ok === false, "the plate's own frames still need it");
+  });
+
   it("is asked for on export-cut in whole frames, and nothing else", () => {
     const command = { kind: "export-cut", worldId: "01J8F3K2QW9VZX4N7M0RTYB6HC", productionId: "bell-watch", preset: "master", timelineRevision: 4 };
     assert.equal(ClientMessageSchema.safeParse(command).success, true, "absent is the whole cut, as an older client asks");

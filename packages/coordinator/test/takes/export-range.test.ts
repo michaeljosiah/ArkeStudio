@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CUT_RANGE_NEEDS_TIMELINE, sendCopyRate, type ClientMessage, type DomainEvent } from "@arke-studio/contracts";
+import { CUT_RANGE_NEEDS_TIMELINE, cutRangeFingerprint, deriveProductionReadiness, productionExportFingerprint, sendCopyRate, type ClientMessage, type DomainEvent } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
 import type { FfmpegRunner } from "../../src/takes/export.js";
 import { WorldStore } from "../../src/world/store.js";
@@ -90,6 +90,11 @@ describe("a stretch of the cut through export-cut (issue 3427)", () => {
     assert.ok(done, "the stretch was made");
     assert.match(done.output ?? "", /^exports\/saltlight-frames-720-1300-master-1mb-\d{14}\.mp4$/, "the name says it is frames 720 to 1300");
     assert.equal(done.sidecar, done.output!.replace(/\.mp4$/, ".en.srt"));
+    // And so does its source fingerprint, so nothing takes it for the whole film's export.
+    const production = store.getBundle().productions.find((candidate) => candidate.meta.id === "saltlight")!;
+    assert.equal(done.sourceFingerprint, cutRangeFingerprint(productionExportFingerprint(store.getBundle(), production), { startFrame: 720, endFrame: 1300 }));
+    assert.equal(deriveProductionReadiness(store.getBundle(), production, [...coordinator["exportReads"].values()]).lastExport?.id, whole!.exportId,
+      "the whole film's attempt is still the production's last export, the stretch made after it is not");
 
     // Two passes at the rate 580 frames earn, not the rate the whole film's 1,608 would.
     const rate = sendCopyRate(580 / 24, 1, false);

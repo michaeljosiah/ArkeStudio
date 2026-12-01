@@ -46,3 +46,24 @@ export function cutRangeRefusal(range: CutRange, endOfCut: number | null): strin
   if (endOfCut !== null && range.endFrame > endOfCut) return `The stretch runs to frame ${range.endFrame}, past the end of the cut at frame ${endOfCut}`;
   return null;
 }
+
+/*
+ * A stretch's export says it is one in its source fingerprint (codex on PR 3429). Without that, a
+ * finished stretch read exactly as a whole film of the same cut: no episode, the production's own
+ * fingerprint. Readiness then took a chapter for the production's last export and passed it, and
+ * Arke's measures read the stretch's first second as the cut's. The receipt has no field to say it
+ * in, and is strict: a build from before such a field skips every receipt that carries one. The
+ * fingerprint is a string a receipt already keeps, and qualified with the frames it never matches
+ * the production's, so whatever asks for the current whole film passes a stretch over.
+ */
+const CUT_RANGE_FINGERPRINT = /#frames:\d+-\d+$/;
+
+/** The source fingerprint a stretch's export carries: its production's, and its frames. */
+export function cutRangeFingerprint(productionFingerprint: string, range: CutRange): string {
+  return `${productionFingerprint}#frames:${range.startFrame}-${range.endFrame}`;
+}
+
+/** Whether an export's source fingerprint is a stretch's rather than its whole production's. */
+export function isCutRangeFingerprint(fingerprint: string | undefined): boolean {
+  return fingerprint !== undefined && CUT_RANGE_FINGERPRINT.test(fingerprint);
+}

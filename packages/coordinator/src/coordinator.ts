@@ -164,6 +164,7 @@ import {
   sendCopyRate,
   type SendCopyPass,
   CUT_RANGE_NEEDS_TIMELINE,
+  cutRangeFingerprint,
   type CutRange,
   ulid,
   chapterMix,
@@ -11087,7 +11088,9 @@ export class Coordinator {
         if (!store) return;
         const production = store.getBundle().productions.find((p) => p.meta.id === msg.productionId);
         if (!production) return;
-        const sourceFingerprint = productionExportFingerprint(store.getBundle(),production);
+        // A stretch's says its frames (issue 3427), so nothing takes it for the whole film's export.
+        const wholeFingerprint = productionExportFingerprint(store.getBundle(),production);
+        const sourceFingerprint = msg.range === undefined ? wholeFingerprint : cutRangeFingerprint(wholeFingerprint, msg.range);
         /*
          * A copy that fits a size (issue 3354, SPEC-038 R-76, R-77). Its rate is worked out from the
          * plan's own length before anything renders, so a film too long to fit is refused by every

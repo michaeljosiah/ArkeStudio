@@ -30,6 +30,7 @@ import {
   secondsToFrames,
   orderedTrackClips,
   resolvePictureTimeline,
+  trackEndFrame,
   type MixSettings,
   type ProductionTimeline,
   type TimelineClip,
@@ -874,19 +875,34 @@ function windowedDelivery(input: RenderPlanInput, timeline: Extract<TimelineStat
   const startSec = framesToSeconds(range.startFrame, frameRate), endSec = framesToSeconds(range.endFrame, frameRate);
   const intersects = (clip: TimelineClip) => clip.startFrame < range.endFrame && clip.startFrame + clip.durationFrames > range.startFrame;
   const audible = new Set(audibleTracks(timeline.timeline).map(track => track.id));
+  const base = basePictureTrack(timeline.timeline);
   const excludedSpeech: SpeechRegion[] = [];
+  // How far the picture left out below reached, in frames: a base clip, or a clip on a Picture track
+  // that shows. Sound is not counted: it never makes a film with picture longer.
+  let reach = 0;
   // Remove only unavailable artifact references outside delivery. The surrounding timeline
   // still supplies performance overlap validation and speech look-ahead/release context.
-  const scopedTimeline = { ...timeline.timeline, tracks: timeline.timeline.tracks.map(track => ({ ...track,
+  const tracks = timeline.timeline.tracks.map(track => ({ ...track,
     clips: track.clips.filter(clip => {
       if (intersects(clip) || clip.source.kind !== "artifact" || resolveProductionArtifact(artifacts, clip.source.artifactId, production.meta.id).ok) return true;
+      if (track.kind === "picture" && (track.id === base?.id || !track.muted)) reach = Math.max(reach, clip.startFrame + clip.durationFrames);
       // A recorded Voice window controls ducking without reading the excluded file.
       if (audible.has(track.id) && AUDIO_TRACK_KINDS.has(track.kind) && effectiveAudioRole(track, clip) === "dialogue") {
         excludedSpeech.push({ startSec: framesToSeconds(clip.startFrame, frameRate), endSec: framesToSeconds(clip.startFrame + clip.durationFrames, frameRate) });
       }
       return false;
     }),
-  })) };
+  }));
+  /*
+   * What is left out still keeps the cut as long as it was (codex on PR 3429). A picture left out
+   * past the last one kept had made the cut longer, and without it the cut ended at the picture
+   * kept: a stretch into the black the whole film plays there was refused as past the cut's end, and
+   * the sound under that black was cut to the shorter film. The base track remembers the reach as it
+   * remembers the end a deleted last clip leaves, and the cut runs to it in black.
+   */
+  const scopedBase = tracks.find(track => track.id === base?.id);
+  const scopedTimeline = { ...timeline.timeline, tracks: scopedBase !== undefined && reach > trackEndFrame(scopedBase)
+    ? tracks.map(track => track === scopedBase ? { ...track, endFrame: reach } : track) : tracks };
   const scopedProduction = { ...production, cut: { ...production.cut,
     overlays: production.cut.overlays.filter(overlay => (overlay.startSec < endSec && overlay.endSec > startSec) || resolveProductionArtifact(artifacts, overlay.artifactId, production.meta.id).ok),
     // Named legacy audio is migration input; legacy rendering only reads overlay sound.
