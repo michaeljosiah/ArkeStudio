@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
-  AGENT_DECISION_SCHEMA_VERSION, AGENT_FAST_ANSWER_MS, AGENT_GRANT_MS, AGENT_GRANT_SCHEMA_VERSION, AgentDecisionSurfaceSchema,
-  ModelWorldChatActionSchema, groupApprovalEligible, isRemoteHostConversationAction, newId, ulid,
+  AGENT_DECISION_SCHEMA_VERSION, AGENT_FAST_ANSWER_MS, AGENT_GRANT_MS, AGENT_GRANT_SCHEMA_VERSION, AGENT_SETUP_SCHEMA_VERSION, AgentDecisionSurfaceSchema, AgentSetupActionSchema,
+  ModelWorldChatActionSchema, groupApprovalEligible, isRemoteHostConversationAction, newId, ulid, type AgentSetupAction, type ModelWorldChatAction,
   type AgentDecision, type AgentGrantEndReason, type ConversationActionCard, type ConversationActionDecisionResult, type ConversationId,
   type DecideConversationAction, type TurnId, type WorldChatCheckReceipt, type WorldChatLoaded,
 } from "@arke-studio/contracts";
@@ -10,6 +10,7 @@ import type { PreparedWorldChatAction, WorldChatActionTurn } from "../world-chat
 import { WorldChatService } from "../world-chat/service.js";
 import { conversationDir, WorldChatStore } from "../world-chat/store.js";
 import type { WorldStore } from "../world/store.js";
+import { AGENT_SETUP_INSTALL_KIND } from "./agent-setup-card.js";
 
 /**
  * A paired agent's cards (SPEC-067 R-14 – R-20, R-24, R-28).
@@ -42,7 +43,7 @@ import type { WorldStore } from "../world/store.js";
 export const AGENT_CARD_TOOLS = [
   {
     name: "prepare_action",
-    description: "Prepare work in Arke Studio as a card for the person to approve. Pass the same actions Arke's own assistant proposes (read describe_action for a kind's fields first), with checkReceiptIds naming reads this session made. Nothing runs until the card is approved. The answer is the card's id, its state, the question the person is asked, and whether it can be decided in your client or only in Arke.",
+    description: "Prepare work in Arke Studio as a card for the person to approve. Pass the same actions Arke's own assistant proposes (read describe_action for a kind's fields first), with checkReceiptIds naming reads this session made. Nothing runs until the card is approved. To install a component that get_studio_status lists under setup, pass {\"kind\":\"setup-install\",\"componentId\":\"<its id>\"} instead: that card states the download, the space and the licence, and is decided in Arke Studio. The answer is the card's id, its state, the question the person is asked, and whether it can be decided in your client or only in Arke.",
     inputSchema: {
       type: "object",
       properties: { actions: { type: "array", minItems: 1, maxItems: 8, items: { type: "object" }, description: "World Chat actions, as describe_action shows them" } },
@@ -138,23 +139,43 @@ export class AgentCards {
   constructor(private readonly deps: AgentCardsDeps) { this.now = deps.now ?? Date.now; }
 
   async prepare(thread: AgentThreadRef, args: Record<string, unknown>): Promise<AgentPrepared> {
-    const parsed = z.object({ actions: z.array(ModelWorldChatActionSchema).min(1).max(8) }).strict().safeParse(args);
+    // World Chat's actions, and beside them the one that is an agent's alone: installing a managed component (R-30).
+    const parsed = z.object({ actions: z.array(z.union([AgentSetupActionSchema, ModelWorldChatActionSchema])).min(1).max(8) }).strict().safeParse(args);
     if (!parsed.success) throw new Error(`Those actions do not match their kinds. Read describe_action for the fields. ${parsed.error.issues[0]?.message ?? ""}`.trim());
     const at = new Date(this.now()).toISOString();
     const turn: WorldChatActionTurn = {
       conversationId: thread.conversationId, turnId: newId("turn") as TurnId, entryContext: { kind: "world" },
       existingCandidates: [], existingGroups: [], candidates: [], groups: [], bibleEdits: [], bibleBaseVersion: 0,
-      sceneEdits: [], sceneBaseVersion: null, editorRequests: [], actions: parsed.data.actions,
+      sceneEdits: [], sceneBaseVersion: null, editorRequests: [], actions: parsed.data.actions.filter((action): action is ModelWorldChatAction => action.kind !== "setup-install"),
       receipts: thread.receipts, at,
     };
-    const prepared = await this.deps.prepareActions(thread.store, turn);
     const lifecycle = this.deps.lifecycle(thread.store);
+    const world = turn.actions.length > 0 ? await this.deps.prepareActions(thread.store, turn) : [];
+    /*
+     * A setup card is bound to the open world's thread like any other, and is no World Chat action:
+     * its intent is made here, under its own kind, with nothing read behind it because it reads no
+     * world. Its family is new to a world's history, so the world is raised before the first one.
+     */
+    const setups = parsed.data.actions.filter((action): action is AgentSetupAction => action.kind === "setup-install");
+    if (setups.length > 0) await thread.store.ensureSchemaVersion(AGENT_SETUP_SCHEMA_VERSION, "agent-setup");
+    type Bound = { intent: PreparedWorldChatAction["intent"]; payload: unknown };
+    const setup = (action: AgentSetupAction): Bound => {
+      const payload = { kind: AGENT_SETUP_INSTALL_KIND, worldId: thread.store.worldId, componentId: action.componentId };
+      return { payload, intent: lifecycle.createIntent({ conversationId: thread.conversationId, turnId: turn.turnId, worldId: thread.store.worldId,
+        actionKind: AGENT_SETUP_INSTALL_KIND, targets: [{ kind: "world", id: thread.store.worldId }], payload, baseObservations: [], createdAt: at }) };
+    };
+    // In the order the agent gave them, when World Chat's preparation answered one for one.
+    let next = 0;
+    const prepared: Array<Bound | (() => Bound)> = world.length === turn.actions.length
+      ? parsed.data.actions.map(action => action.kind === "setup-install" ? () => setup(action) : world[next++]!)
+      : [...world, ...setups.map(action => () => setup(action))];
     const cards: ConversationActionCard[] = [];
     let failed: { index: number; detail: string } | undefined;
     // In order: a later action may name an earlier one as its dependency, and its intent is only
     // valid once that one is durable.
-    for (const [index, item] of prepared.entries()) {
-      try { cards.push(await lifecycle.prepareIntent(item.intent, item.payload)); }
+    for (const [index, made] of prepared.entries()) {
+      // A setup intent is made in its turn, inside the try: an unknown kind of refusal there is that action's, not the call's.
+      try { const item = typeof made === "function" ? made() : made; cards.push(await lifecycle.prepareIntent(item.intent, item.payload)); }
       catch (error) {
         // The earlier cards are bound and waiting (Codex on PR 3395). Answering with the error alone
         // hid them from the agent, whose retry then made a second set under new ids. They are

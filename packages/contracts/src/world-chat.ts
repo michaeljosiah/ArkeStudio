@@ -568,6 +568,12 @@ export type AgentDecision = z.infer<typeof AgentDecisionSchema>;
  */
 export const AGENT_GRANT_SCHEMA_VERSION = 165;
 export const AGENT_GRANT_MS = 8 * 60 * 60_000;
+/**
+ * A paired agent's setup card (SPEC-067 R-30): a card of the family `setup`, with its own body
+ * and authority. The first one raises the world here, because a build from before it refuses the
+ * family and would fail to read the agent's thread. 166 is another change's.
+ */
+export const AGENT_SETUP_SCHEMA_VERSION = 167;
 export const AgentGrantSchema = z
   .object({
     client: z.object({ id: z.string().uuid(), name: z.string().min(1).max(60) }).strict(),

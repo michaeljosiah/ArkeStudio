@@ -33,6 +33,8 @@ export const ArkeCardFamilySchema = z.enum([
   "generation",
   "host-action",
   "setting",
+  // A paired agent's card that installs a managed component (SPEC-067 R-30). Never Arke's own.
+  "setup",
 ]);
 export type ArkeCardFamily = z.infer<typeof ArkeCardFamilySchema>;
 
@@ -61,6 +63,8 @@ export const ArkeActionAuthoritySchema = z.enum([
   "export",
   "host",
   "release-target",
+  // Local setup: the managed components the Studio installs (SPEC-067 R-30).
+  "setup",
 ]);
 export type ArkeActionAuthority = z.infer<typeof ArkeActionAuthoritySchema>;
 
@@ -477,6 +481,36 @@ export const ArkeSettingBodySchema = z
   })
   .strict();
 
+/**
+ * Installing a managed component, as a paired agent's card states it (SPEC-067 R-30; design turn
+ * 290, rules 8 and 9). The rows are what the card does, so it needs no sentence of its own: what
+ * the install adds with the dependencies first, the download, the peak on disk, the free space
+ * on each volume it lands on, the hardware it needs and what this machine has, and each added
+ * component's licence and source. Sizes are megabytes; the screen prints them. `blocked` names
+ * the one fact that stops the install, in the words its Approve carries as a title.
+ */
+export const ArkeSetupBodySchema = z
+  .object({
+    family: z.literal("setup"),
+    componentId: z.string().min(1).max(200),
+    adds: z.array(z.object({
+      name: z.string().min(1).max(200),
+      version: z.string().min(1).max(60).optional(),
+      downloadMb: z.number().int().min(0),
+      licence: z.string().min(1).max(120),
+      source: z.string().min(1).max(200),
+    }).strict()).min(1).max(24),
+    downloadMb: z.number().int().min(0),
+    diskMb: z.number().int().min(0),
+    /** One row a volume: `shortMb` above zero is the volume that cannot hold its share. */
+    free: z.array(z.object({ volume: z.string().min(1).max(60), freeMb: z.number().int().min(0), shortMb: z.number().int().min(0) }).strict()).max(8),
+    needs: z.string().min(1).max(200).nullable(),
+    machine: z.string().min(1).max(200).nullable(),
+    blocked: z.object({ fact: z.enum(["disk", "hardware"]), reason: z.string().min(1).max(200) }).strict().optional(),
+  })
+  .strict();
+export type ArkeSetupBody = z.infer<typeof ArkeSetupBodySchema>;
+
 /** Closed body families prevent an unknown action from becoming an approvable JSON dump. */
 export const ConversationActionBodySchema = z.discriminatedUnion("family", [
   ArkeAuthoredDiffBodySchema,
@@ -486,6 +520,7 @@ export const ConversationActionBodySchema = z.discriminatedUnion("family", [
   ArkeGenerationBodySchema,
   ArkeHostActionBodySchema,
   ArkeSettingBodySchema,
+  ArkeSetupBodySchema,
 ]);
 export type ConversationActionBody = z.infer<typeof ConversationActionBodySchema>;
 

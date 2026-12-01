@@ -73,6 +73,21 @@ Nothing runs until the person approves the card.
 4. The person is asked. `get_action` reads a card's state; `wait_for_action` waits up to two
    minutes. A card still pending is not approved.
 
+**Install a component, as a card.** To install something `get_studio_status` lists under `setup`
+(the ComfyUI runtime is `comfyui-runtime`), pass `prepare_action` this in place of a World Chat
+action:
+
+```json
+{ "actions": [{ "kind": "setup-install", "componentId": "comfyui-runtime" }] }
+```
+
+The card states what the install adds, the download, the space it takes, the free space, the
+hardware it needs and each licence. It needs a world open, like any card, and is decided in Arke
+Studio. Once approved, the answer says the install has started; `get_studio_status` shows its
+progress. No card is made, and the answer says why, when the component is already installed or
+on its way, or when the Studio has no licence on record for it. Updating, repairing and removing
+a component are done in the Studio's Settings.
+
 ## The rules
 
 - **Cards are the person's.** No tool approves, denies or changes a card. Do not ask the person to
@@ -86,7 +101,7 @@ Nothing runs until the person approves the card.
   decided, saying `session-grant`; report it as approved by their grant. It never covers a card
   that costs money, removes something, exports, or is decided only in Arke Studio.
 - **Some cards are decided only in Arke Studio:** anything that costs money, anything that opens a
-  file chooser on the PC, and voice cloning. The result says so. A small Arke Studio window comes
+  file chooser on the PC, installing a component, and voice cloning. The result says so. A small Arke Studio window comes
   up on their screen with the card, with Approve and Deny. Tell the person to look for it.
 - **Reads target the open world.** To work in another world, ask the person to open it.
 - **Never from an agent:** provider keys, sign-ins, the Arke account, remote access, pairing and

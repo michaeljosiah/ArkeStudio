@@ -13,7 +13,7 @@ import { ProductionExportReceipt } from "./production-export-card.js";
 import { TakeComparisonCard } from "./take-comparison-card.js";
 import { ConversationActionGroup } from "./conversation-action-group.js";
 import { ChapterWordCounts } from "./chapter-word-counts.js";
-import { shortDateTime } from "../lib/format.js";
+import { shortDateTime, sizeMb } from "../lib/format.js";
 import { CARD_WAITS_ON_EARLIER_CARD, CHAPTER_WORD_COUNT_LABEL, measuredChapterWords, worldChatTextRefusal } from "@arke-studio/contracts";
 import { ProductionPlanCardView } from "./production-plan-card.js";
 import { ProductionSetupOutline } from "./production-setup-outline.js";
@@ -347,6 +347,7 @@ const DECIDABLE_CARD_FAMILIES = new Set([
   "generation",
   "host-action",
   "setting",
+  "setup",
 ]);
 
 export function ConversationPermissionCard({
@@ -470,6 +471,10 @@ export function ConversationPermissionCard({
   const comicChapter = comicDraft ? state?.world?.proposals.find(p => p.proposal.id === action.authority.id)?.proposal.targets
     .map(target => /^productions\/[^/]+\/comic\/([^/]+)\.json$/.exec(target.path)?.[1]).find(Boolean) : undefined;
   const generation = action.shown.body.family === "generation";
+  // A setup card's rows are what it does (design turn 290, rules 8 and 9): no sentence over them, and
+  // the fact that stops it is said on its row and as the title of the Approve it turns off.
+  const setup = action.shown.body.family === "setup";
+  const setupBlocked = action.shown.body.family === "setup" && action.status === "pending" ? action.shown.body.blocked?.reason : undefined;
   const consequences = !generation && action.shown.ripples.length > 0 ? (
     <div className="fy-actioncard__body">
       <strong>Consequences</strong>
@@ -496,7 +501,7 @@ export function ConversationPermissionCard({
           has no picture: Show opened the production overview beside it (issue 3092). */}
       {!comicDraft && !comicCard && action.actionKind !== "world-chat-audio-spine-command" && <StudioShow action={action} />}
       {/* A proposal's rows are what it does; "Writes one reviewed world record" added nothing. */}
-      {!comicDraft && !comicMake && !generation && !(action.shown.body.family === "authored-diff" && action.authority.kind === "proposal-manager") && <p className="fy-actioncard__consequence">{action.shown.consequence}</p>}
+      {!comicDraft && !comicMake && !generation && !(action.shown.body.family === "authored-diff" && action.authority.kind === "proposal-manager") && !setup && <p className="fy-actioncard__consequence">{action.shown.consequence}</p>}
       {comicMake ? <ComicMakeCardBody action={action} /> : terminal ? (
         <details className="fy-actioncard__details">
           <summary>Review details</summary>
@@ -514,7 +519,7 @@ export function ConversationPermissionCard({
           coordinator's "Waiting for the card before it.": both said one thing twice (issue 3143).
           Any other reason, a denied or outdated card among them, is still said under it. */}
       {after && <p className="fy-actioncard__notice">{after}</p>}
-      {action.blockedReason && !(after && action.blockedReason === CARD_WAITS_ON_EARLIER_CARD) && <p className="fy-actioncard__notice">{action.blockedReason}</p>}
+      {action.blockedReason && !(after && action.blockedReason === CARD_WAITS_ON_EARLIER_CARD) && !setupBlocked && <p className="fy-actioncard__notice">{action.blockedReason}</p>}
       {savedProposal && proposalReviewNeeded && <p className="fy-actioncard__notice">{announcement}</p>}
       {excerptNotes.map(note => <p key={note} className="fy-actioncard__notice">{note}</p>)}
       {hasExcerpt && excerptNotes.length === 0 && <p className="fy-actioncard__notice">Excerpt shown.{savedProposal ? " Review the full proposal for the complete text." : ""}</p>}
@@ -551,6 +556,8 @@ export function ConversationPermissionCard({
           {!(savedProposal && proposalReviewNeeded) && action.status === "pending" && !expired && (!onPC || action.availableDecisions.includes("approve")) && (onPC ? <OnYourPC>choose files and approve</OnYourPC> : <Button
             variant="primary"
             disabled={busy || !action.availableDecisions.includes("approve")}
+            // Above the press: hung below, the tip ran past the foot of the approval window and gave it a scrollbar.
+            {...(setupBlocked ? { hint: setupBlocked, className: "fy-tip--up" } : {})}
             onClick={() => decide("approve")}
           >
             {busy ? "Deciding…" : "Approve"}
@@ -711,7 +718,30 @@ function ConversationActionBody({ action, supported, terminal }: { action: Conve
       return <div className="fy-actioncard__body"><div className="fy-actioncard__change"><strong>{body.setting}</strong><span className="fy-actioncard__before">{body.current ?? "Not set"}</span><span aria-hidden="true">→</span><span>{body.proposed ?? "Not set"}</span></div>{body.consequences.map((line) => <p key={line}>{line}</p>)}</div>;
     case "generation":
       return <GenerationBody action={action} body={body} terminal={terminal} />;
+    case "setup":
+      return <SetupBody body={body} />;
   }
+}
+
+/**
+ * A setup card's rows (SPEC-067 R-30; design turn 290, rules 8 and 9): a fresh record's, a label
+ * and a value, in one order. What it adds with the dependencies first, the download, the peak on
+ * disk, the free space on each volume, what it needs and what this PC has, then a licence line
+ * for each thing added. The fact that stops the install takes the warning colour on its own row;
+ * no line is added under the rows.
+ */
+function SetupBody({ body }: { body: Extract<ConversationActionCard["shown"]["body"], { family: "setup" }> }) {
+  const row = (label: string, value: string, key: string, blocked = false) =>
+    <div key={key} className={cx("fy-actioncard__change", "fy-actioncard__change--new", blocked && "fy-actioncard__change--blocked")}><strong>{label}</strong><span>{value}</span></div>;
+  return <div className="fy-actioncard__body"><div className="fy-actioncard__record">
+    {body.adds.map((part, index) => row(index === 0 ? "Adds" : "", [part.name, part.version, sizeMb(part.downloadMb)].filter(Boolean).join(" · "), `adds:${index}`))}
+    {row("Download", sizeMb(body.downloadMb), "download")}
+    {row("On disk", sizeMb(body.diskMb), "disk")}
+    {body.free.map((volume, index) => row(index === 0 ? "Free" : "", `${sizeMb(volume.freeMb)} on ${volume.volume}${volume.shortMb > 0 ? ` · ${sizeMb(volume.shortMb)} short` : ""}`, `free:${index}`, volume.shortMb > 0))}
+    {body.needs && row("Needs", body.needs, "needs")}
+    {body.machine && row("This PC", body.machine, "machine", body.blocked?.fact === "hardware")}
+    {body.adds.map((part, index) => row(index === 0 ? "Licence" : "", `${part.licence} · ${part.source}`, `licence:${index}`))}
+  </div></div>;
 }
 
 /**
