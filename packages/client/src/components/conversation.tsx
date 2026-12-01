@@ -81,6 +81,7 @@ import { ReplyRead } from "./read-aloud.js";
 import { useReadReplies } from "./read-replies.js";
 import { ConversationReply } from "./conversation-reply.js";
 import { ConversationAttachments } from "./conversation-attachments.js";
+import { omitAttachment, useOmittedAttachments } from "../lib/omitted-attachments.js";
 
 /**
  * One conversation, drawn once (design turn 86).
@@ -1024,7 +1025,6 @@ export function ProductionConversationBody({
   const [modelsOpen, setModelsOpen] = useState(false);
   const [sideOpen, setSideOpen] = useState(false);
   const [notesCollapsed, setNotesCollapsed] = useState<boolean | undefined>(undefined);
-  const [omittedAttachments, setOmittedAttachments] = useConversationState<ReadonlySet<string>>("omittedAttachments", new Set());
   const [attachmentTrouble, setAttachmentTrouble] = useConversationState<readonly { name: string; reason: string }[]>("attachmentTrouble", []);
   const checkText = (text: string) => {
     const reason = worldChatTextRefusal(text);
@@ -1055,7 +1055,6 @@ export function ProductionConversationBody({
   useEffect(() => {
     if (presentation) return;
     setMessage("");
-    setOmittedAttachments(new Set());
     setLanguageModelId(undefined);
     setChatVariants({});
     setPendingRemember(undefined);
@@ -1104,6 +1103,8 @@ export function ProductionConversationBody({
     return presentation?.conversationId ? rows.find(row => row.id === presentation.conversationId) ?? null : [...rows].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0] ?? null;
   }, [state?.world?.conversations, state?.worldChat?.conversationId, contextKey, presentation?.conversationId, presentation?.newThread, opening?.was]);
   const conversationId = presentation?.conversationId ?? thread?.id ?? null;
+  /** Chips taken off, kept with the conversation on this device rather than for a session (issue 3419). */
+  const omittedAttachments = useOmittedAttachments(worldId, conversationId);
   useEffect(() => { presentation?.owner.reportConversation(presentation.key, conversationId); }, [presentation?.owner, presentation?.key, conversationId]);
 
   useEffect(
@@ -1484,7 +1485,9 @@ export function ProductionConversationBody({
   }));
   const attachProps = {
     attachments: attachChips,
-    onRemoveAttachment: (id: string) => setOmittedAttachments(previous => new Set([...previous, id])),
+    onRemoveAttachment: (id: string) => {
+      if (worldId && conversationId) omitAttachment(worldId, conversationId, id, (loaded?.attachments ?? []).map(attachment => attachment.id));
+    },
     refusals: [...attachmentTrouble, ...attachRefusals],
     ...(worldId ? { onAttachFiles: (files: readonly File[]) => {
       if (opening || running) return Promise.resolve(files.map(file => ({ name: file.name, reason: "Wait for the current turn to finish." })));

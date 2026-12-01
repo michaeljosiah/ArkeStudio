@@ -1,7 +1,7 @@
 import { VoiceConversation } from "../components/voice-conversation.js";
 import { VoiceBackgroundActivity } from "../components/voice-background-activity.js";
 import { GlobalWorldChatEntry } from "../components/global-chat.js";
-import { AGENT_GRANT_MS, worldChatTextRefusal } from "@arke-studio/contracts";
+import { AGENT_GRANT_MS, WORLD_CHAT_INPUT_BOUNDS, worldChatTextRefusal } from "@arke-studio/contracts";
 import { chatSurfaceForPage } from "../lib/global-chat.js";
 import { useClientRender } from "../components/production-studio-context.js";
 import { useConversationPresentation, useConversationState, useGlobalChat, useConversationNavigationGuard } from "../components/global-chat-context.js";
@@ -18,6 +18,7 @@ import { useConversationInputs } from "../components/conversation-inputs.js";
 import { ModelChip } from "../components/model-chip.js";
 import { FoundingProgressCard } from "../components/genesis-readiness.js";
 import { attachmentChipLabel, ConversationTranscript } from "../components/conversation.js";
+import { omitAttachment, useOmittedAttachments } from "../lib/omitted-attachments.js";
 import { EmptyState } from "../components/layout.js";
 import { Badge, Button, IconButton, cx } from "../components/ui.js";
 import { BodyLayer } from "../components/body-layer.js";
@@ -503,14 +504,15 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
   const [voiceActive, setVoiceActive] = useState(false);
   const [draft, setDraft] = useConversationState("draft", "");
   /**
-   * Chips taken off the composer, retained with this conversation's unsent state.
+   * Chips taken off the composer, kept with this conversation on this device.
    *
    * Removing a chip means "stop referring to this", not "delete it" — the file stays in the
-   * conversation and anything already said about it stays checkable (§13.1). Held locally rather
-   * than durably because the store's unlink is scoped to a message, and these have not been sent
-   * with one yet; the same local dismissal the canon composer uses.
+   * conversation and anything already said about it stays checkable (§13.1). It is a choice about
+   * what the next line carries, not a change to the conversation, whose unlink is scoped to a
+   * message, so it is kept on the device rather than in the world. Not for the session alone
+   * (issue 3419): fourteen files taken off came back after every restart and went with each line.
    */
-  const [dismissed, setDismissed] = useConversationState<ReadonlySet<string>>("omittedAttachments", new Set());
+  const dismissed = useOmittedAttachments(worldId, conversationId);
   /** Whether the history is shown. Kept for the visit, as the rail itself is. */
   const [historyOpen, setHistoryOpen] = useState(!fold);
   useEffect(() => { if (fold) setHistoryOpen(false); }, [fold, conversationId]);
@@ -796,8 +798,13 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
    * Attachments are private to this conversation, and the chips say which are readable.
    * An image can be attached and referred to; it cannot be quoted, and the chip should not
    * suggest otherwise (§13.2).
+   *
+   * The newest a line may carry, as Builder Chat and setup offer them (issue 3419): a line sent
+   * with more was refused by the coordinator as a request it could not read, after the box had
+   * already cleared, so a conversation past twenty files lost every line said into it.
    */
   const chips = (loaded?.attachments ?? [])
+    .slice(-WORLD_CHAT_INPUT_BOUNDS.attachments)
     .filter((a) => !dismissed.has(a.id))
     .map((a) => ({
       id: a.id,
@@ -1091,7 +1098,9 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
                     },
                   }
                 : {})}
-              onRemoveAttachment={(id) => setDismissed((prev) => new Set([...prev, id]))}
+              onRemoveAttachment={(id) => {
+                if (worldId && conversationId) omitAttachment(worldId, conversationId, id, (loaded?.attachments ?? []).map((a) => a.id));
+              }}
               {...(worldId && conversationId
                 ? {
                     onPromoteAttachment: (attachmentId: string) =>
