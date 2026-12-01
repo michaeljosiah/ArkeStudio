@@ -6214,16 +6214,17 @@ export class Coordinator {
     );
     const store = this.opts.provider.openStore?.();
     if (store && (store.worldId !== worldId || !this.stillOpen(store))) return;
+    const bundle = store
+      ? (await this.engine.worlds.read(LOCAL_ENGINE_CONTEXT, worldId)).bundle
+      : loaded;
+    if (bundle.meta.worldId !== worldId || (store && !this.stillOpen(store))) return;
+    this.setDisplayWorld(bundle);
     // Until the repairs below are over, a conversation is shown without the write gate they hold
-    // (issue 3441), and read again through it once they are.
+    // (issue 3441), and read again through it once they are. None of them throws: each says its
+    // own failure, so the read again is reached whenever the world is still open.
     const repairing = store && !wasAlreadyOpen ? { shownWithoutGate: false } : null;
     if (store && repairing) this.repairingStores.set(store, repairing);
     try {
-      const bundle = store
-        ? (await this.engine.worlds.read(LOCAL_ENGINE_CONTEXT, worldId)).bundle
-        : loaded;
-      if (bundle.meta.worldId !== worldId || (store && !this.stillOpen(store))) return;
-      this.setDisplayWorld(bundle);
       // Recovery always receives the store that owns this bundle, even across awaited reads.
       if (store) await this.recoverFrameRuns(store, bundle).catch(() => {});
       if (store && !wasAlreadyOpen) {
