@@ -145,23 +145,6 @@ export class BackgroundNotificationController {
     }
   }
 
-  /** The person's setting as it stands, for a notice whose rules live elsewhere (agent-attention.ts). */
-  preferenceNow(): BackgroundNotificationPreference {
-    return this.preference;
-  }
-
-  /**
-   * A notice that is no job's or queue's: a paired agent's card waiting in the Studio (SPEC-067
-   * R-26). Its caller decided it is due, and how often. What stays here is what every notice
-   * shares: a packaged Windows build, a window that is not in front, a Studio that is not shutting
-   * down, and a click that brings the window back before it opens anything. The click then opens
-   * what the caller names, not Activity.
-   */
-  present(copy: { title: string; body: string }, open: () => void): void {
-    if (this.stopped || this.preference === "off") return;
-    this.show(copy, () => open());
-  }
-
   private notify(kind: "results" | "issues", key: string, copy: { title: string; body: string }, remember = true): void {
     if (remember) {
       if (this.consumed.has(key)) return;

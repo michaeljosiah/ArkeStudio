@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { UlidSchema } from "./ids.js";
 import { RemotePairingDurationSchema } from "./remote-access.js";
+import type { ConversationActionCard } from "./arke-actions.js";
 
 /**
  * A person's own agent client, paired with the Studio (SPEC-067 R-1 – R-8, R-45, R-60).
@@ -114,3 +115,16 @@ export interface AgentAccessStatus {
   connected: string[];
 }
 export interface AgentAccessReply { status: AgentAccessStatus; copied?: boolean }
+
+/**
+ * A card waiting in the Studio's approval window (SPEC-067 R-26; design turn 290): the card as the
+ * coordinator projects it for its own thread, whose client prepared it, and the thread's position,
+ * which a decision names. It crosses desktop IPC to that one window and nowhere else.
+ */
+export interface AgentApprovalCard {
+  client: { id: string; name: string };
+  conversationSeq: number;
+  card: ConversationActionCard;
+}
+/** The approval window's width, in the page and in the host that sizes the window (turn 290, rule 2). */
+export const AGENT_APPROVAL_WIDTH = 420;

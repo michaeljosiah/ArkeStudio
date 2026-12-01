@@ -21081,6 +21081,7 @@ export class Coordinator {
         lifecycle: store => this.conversationActionLifecycle(store),
         decide: (store, decision) => this.conversationActions(store).decide(decision),
         cardChanged: async (store, id) => { if (!this.stopping && this.stillOpen(store)) await this.refreshConversationOutcome(store, id); },
+        project: (store, cards) => this.conversationActions(store).project(cards),
       }),
     });
   }

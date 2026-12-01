@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import {
   AGENT_THREAD_SCHEMA_VERSION, WORLD_RESULT_USE_SCHEMA_VERSION, newId,
-  type AgentClientInfo, type AgentGrantEndReason, type ConversationId, type RunId, type WorldChatCheckReceipt, type WorldSummary,
+  type AgentApprovalCard, type AgentClientInfo, type AgentGrantEndReason, type ConversationId, type RunId, type WorldChatCheckReceipt, type WorldSummary,
 } from "@arke-studio/contracts";
 import { WORLD_CHAT_TOOLS } from "../harness/world-query.js";
 import {
@@ -148,6 +148,12 @@ export class AgentThreadReads {
   private readonly summaryTimers = new Map<string, NodeJS.Timeout>();
   /** Cards already said to be waiting in the Studio (`announce`). */
   private readonly announced = new Set<string>();
+  /**
+   * The cards the person was called over for and has not yet decided, oldest first (R-26; design
+   * turn 290): what the Studio's approval window shows. Memory only, as a call to come over is: a
+   * Studio that restarts shows no window for old cards, which wait on their threads all the same.
+   */
+  private readonly inStudio = new Map<string, { store: WorldStore; conversationId: ConversationId; client: { id: string; name: string }; last?: AgentApprovalCard }>();
 
   constructor(private readonly deps: AgentThreadReadsDeps) {
     this.now = deps.now ?? Date.now;
@@ -192,6 +198,8 @@ export class AgentThreadReads {
   /** A revoked client's sessions end now, not at their next request (R-6). */
   releaseClient(clientId: string): void {
     for (const session of this.sessions.values()) if (session.client.id === clientId) this.end(session);
+    // Its waiting cards stay on their thread for the owner; the approval window stops showing a revoked client's.
+    for (const [cardId, entry] of this.inStudio) if (entry.client.id === clientId) this.inStudio.delete(cardId);
   }
 
   releaseAll(): void {
@@ -296,7 +304,53 @@ export class AgentThreadReads {
     if (this.announced.has(card.cardId)) return;
     this.announced.add(card.cardId);
     if (this.announced.size > ANNOUNCED_KEPT) this.announced.delete(this.announced.values().next().value!);
+    this.inStudio.set(card.cardId, { store, conversationId: card.conversationId, client: card.client });
+    if (this.inStudio.size > ANNOUNCED_KEPT) this.inStudio.delete(this.inStudio.keys().next().value!);
     try { this.deps.cardWaiting?.(store, card); } catch { /* A courtesy: the card is on its thread whether or not anyone was called. */ }
+  }
+
+  /**
+   * What the Studio's approval window shows now (R-26; design turn 290): each card the person was
+   * called over for that still waits, oldest first, as its own thread draws it. Reading is also
+   * the tidying: a card decided anywhere, gone stale, on a thread since deleted, or in a world
+   * since closed has left the list by the time this answers, so the window drops it (R-17).
+   *
+   * Two things a read must not mistake for "decided" (Codex on PR 3433). A card announced while
+   * this read is waiting on the disk was never asked about, so only the cards this read set out
+   * with can leave; the read the host queued behind this one shows the new ones. And a thread
+   * that cannot be read just now keeps its cards as they last read; with nothing to show for
+   * them yet, the read fails rather than answer with an empty list, which the host takes as
+   * every card decided and closes the window on.
+   */
+  async studioCards(): Promise<AgentApprovalCard[]> {
+    const cards = this.deps.cards, store = this.deps.activeStore();
+    for (const [cardId, entry] of this.inStudio) if (!cards || entry.store !== store || entry.store.closingSignal.aborted) this.inStudio.delete(cardId);
+    if (!cards || !store) return [];
+    const asked = [...this.inStudio.keys()];
+    const byThread = new Map<ConversationId, string[]>();
+    for (const cardId of asked) { const id = this.inStudio.get(cardId)!.conversationId; byThread.set(id, [...byThread.get(id) ?? [], cardId]); }
+    const unread = new Set<string>(), pending = new Set<string>();
+    await Promise.all([...byThread].map(async ([conversationId, cardIds]) => {
+      const thread = await cards.studio(store, conversationId, cardIds).catch(() => null);
+      if (!thread) { for (const cardId of cardIds) unread.add(cardId); return; }
+      for (const card of thread.cards) {
+        const entry = this.inStudio.get(card.actionId);
+        if (!entry) continue;
+        entry.last = { client: entry.client, conversationSeq: thread.seq, card };
+        pending.add(card.actionId);
+      }
+    }));
+    const waiting: AgentApprovalCard[] = [];
+    let unknown = false;
+    for (const cardId of asked) {
+      const entry = this.inStudio.get(cardId);
+      if (!entry) continue;
+      if (unread.has(cardId)) { if (entry.last) waiting.push(entry.last); else unknown = true; }
+      else if (pending.has(cardId)) waiting.push(entry.last!);
+      else this.inStudio.delete(cardId);
+    }
+    if (waiting.length === 0 && unknown) throw new Error("The cards that wait could not be read just now.");
+    return waiting;
   }
 
   /** The client's threads in a world, newest first; never made here. */

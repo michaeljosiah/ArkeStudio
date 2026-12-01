@@ -458,4 +458,24 @@ const bridge = {
 
 export type ArkeBridge = typeof bridge;
 
-contextBridge.exposeInMainWorld("arke", bridge);
+/**
+ * The approval window's own channel (SPEC-067 R-26; design turn 290). Only the window made with
+ * this argument is given it, and main answers it only from that window: which cards wait comes in,
+ * and the page's height, Decide later and Open in Arke go out. A decision does not cross here. It
+ * is the coordinator command a card on its thread sends.
+ */
+const agentApproval = process.argv.includes("--arke-agent-approval") ? {
+  onCards(listener: (cards: import("@arke-studio/contracts").AgentApprovalCard[], maxHeight: number) => void): () => void {
+    const cards = (_event: Electron.IpcRendererEvent, sent: { cards?: unknown; maxHeight?: unknown } | undefined) => {
+      if (Array.isArray(sent?.cards) && typeof sent.maxHeight === "number") listener(sent.cards as import("@arke-studio/contracts").AgentApprovalCard[], sent.maxHeight);
+    };
+    ipcRenderer.on("arke:agent-approval-cards", cards);
+    ipcRenderer.send("arke:agent-approval", { kind: "ready" });
+    return () => ipcRenderer.removeListener("arke:agent-approval-cards", cards);
+  },
+  resize(height: number): void { ipcRenderer.send("arke:agent-approval", { kind: "resize", height }); },
+  later(): void { ipcRenderer.send("arke:agent-approval", { kind: "later" }); },
+  openInArke(cardId: string): void { ipcRenderer.send("arke:agent-approval", { kind: "open", cardId }); },
+} : null;
+
+contextBridge.exposeInMainWorld("arke", agentApproval ? { ...bridge, agentApproval } : bridge);

@@ -238,32 +238,6 @@ describe("Windows background notifications", () => {
     assert.deepEqual(h.actions, ["restore", "show", "focus", "activity"]);
   });
 
-  // A notice whose rules live elsewhere (a paired agent's waiting card, SPEC-067 R-26): this
-  // helper's conditions and its click, and the caller's own destination in place of Activity.
-  it("presents a caller's notice with the same click, opening what the caller names", () => {
-    const h = harness();
-    h.controller.arm(state([], "issues-only"));
-    assert.equal(h.controller.preferenceNow(), "issues-only");
-    h.controller.present({ title: "Claude Code is waiting in Arke Studio", body: "Rename scene 4" }, () => h.actions.push("thread"));
-    assert.deepEqual(h.shown, [{ title: "Claude Code is waiting in Arke Studio", body: "Rename scene 4", silent: true }]);
-    h.click();
-    assert.deepEqual(h.actions, ["restore", "show", "focus", "thread"], "the window comes back first, and Activity is not opened");
-  });
-
-  it("presents nothing when off, in front or shutting down", () => {
-    for (const mode of ["off", "focused", "stopped"] as const) {
-      const h = harness({ focused: mode === "focused" });
-      h.controller.arm(state([], mode === "off" ? "off" : "issues-only"));
-      if (mode === "stopped") h.controller.stop();
-      h.controller.present({ title: "t", body: "b" }, () => h.actions.push("thread"));
-      assert.equal(h.shown.length, 0, mode);
-    }
-    const h = harness();
-    h.controller.arm(state([], "off"));
-    h.controller.observe({ type: "background-notifications.changed", at: AT, preference: "issues-only" });
-    assert.equal(h.controller.preferenceNow(), "issues-only", "the setting is followed as it changes");
-  });
-
   it("stops producing and activating notifications during shutdown", () => {
     const h = harness();
     h.controller.arm(state([job()]));
