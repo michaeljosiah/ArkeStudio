@@ -160,6 +160,9 @@ describe("the two passes' arguments", () => {
 describe("a copy's loudness", () => {
   const raised = (gainDb: number): SendCopyPass => ({ ...pass(2), gainDb });
   const limiter = "alimiter=limit=0.891251:level=false";
+  // A raised copy's limiter holds at −2 dB, a decibel under the mix's, so the encode's overshoot between
+  // samples stays under −1 dBTP: raised under −1, the owner's chapter 2 measured −0.1 dBTP (issue 3437).
+  const held = "alimiter=limit=0.794328:level=false";
 
   it("is metered in the first pass, after the mix's limiter, into a file beside the pass log", () => {
     const first = graphOf(buildFfmpegArgs(plan("master", true), "/world", "/world/out.mp4", font, undefined, pass(1)));
@@ -172,11 +175,11 @@ describe("a copy's loudness", () => {
 
   it("raises a quiet copy in its second pass by one gain ahead of the limiter, and leaves a loud one as mixed", () => {
     const quiet = graphOf(buildFfmpegArgs(plan("master", true), "/world", "/world/out.mp4", font, undefined, raised(3.9)));
-    assert.ok(quiet.endsWith(`asetpts=PTS-STARTPTS,volume=3.9dB,${limiter}[aout]`), "the limiter then holds only the peaks the gain lifts past its ceiling");
+    assert.ok(quiet.endsWith(`asetpts=PTS-STARTPTS,volume=3.9dB,${held}[aout]`), "the limiter then holds only the peaks the gain lifts past its lower ceiling");
     assert.equal(quiet.includes("ebur128"), false, "the second pass meters nothing");
     const loud = graphOf(buildFfmpegArgs(plan("master", true), "/world", "/world/out.mp4", font, undefined, pass(2)));
-    assert.ok(loud.endsWith(`asetpts=PTS-STARTPTS,${limiter}[aout]`));
-    assert.equal(quiet.replace("volume=3.9dB,", ""), loud, "the raise is all that differs");
+    assert.ok(loud.endsWith(`asetpts=PTS-STARTPTS,${limiter}[aout]`), "an unraised copy keeps the mix's own ceiling");
+    assert.equal(quiet.replace(`volume=3.9dB,${held}`, limiter), loud, "the raise and its ceiling are all that differ");
   });
 
   it("never touches the master", () => {
@@ -203,7 +206,7 @@ describe("a copy's loudness", () => {
     const song: SpineExportPlan = { preset: "vertical-master", frameRate: 24, trackPath: "artifacts/song.wav", items: [{ type: "black", durationSec: 4 }], totalSec: 4 };
     const sound = (copy?: SendCopyPass) => graphOf(buildSpineFfmpegArgs(song, "/world", "/world/out.mp4", font, copy)).split(";").filter((step) => step.endsWith("[aout]"));
     assert.deepEqual(sound(pass(1)), [`[mixed]${sendCopyMeter(pass(1).passLog)}[aout]`]);
-    assert.deepEqual(sound(raised(2.5)), [`[mixed]volume=2.5dB,${limiter}[aout]`]);
+    assert.deepEqual(sound(raised(2.5)), [`[mixed]volume=2.5dB,${held}[aout]`], "at a raised copy's ceiling");
     assert.deepEqual(sound(pass(2)), ["[mixed]anull[aout]"]);
     assert.deepEqual(sound(), ["[1:a]anull[aout]"], "the master is the song as it was");
   });

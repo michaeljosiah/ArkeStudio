@@ -56,6 +56,13 @@ export const SEND_COPY = {
    * mixed, and the master is never touched.
    */
   loudnessLufs: -20,
+  /**
+   * Where a raised copy's limiter holds its peaks, in dB: a decibel under the mix's own ceiling. The
+   * limiter holds samples, and AAC at 96 kbit/s lifts a held peak about a decibel between them: the
+   * owner's chapter 2, raised from −23.9 to −20 under the mix's −1, measured −0.1 dBTP as delivered.
+   * Only a raised copy pushes enough peaks into the limiter for that to matter.
+   */
+  raisedCeilingDb: -2,
 } as const;
 
 /** How many megabytes a copy is made to fit, as the export command and Arke's card carry it. */
