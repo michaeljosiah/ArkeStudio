@@ -217,10 +217,14 @@ const SHOT_TAKES_KINDS: ReadonlySet<ModelActionKind> = new Set<ModelActionKind>(
  * A review and a trim name no scene, so they are told to read the one that holds the shot (SPEC-041
  * R-130, R-132). They are the first cards Arke needs once a film's clips exist, and in the owner's
  * film the whole read cannot finish.
+ *
+ * And they are told to chain a turn's reviews (issue 3417): put up unchained, every card after the
+ * first cited a read the first accept changed, and a scene of seventeen boards took seventeen
+ * turns. Said in fewer words than it was, so this fits under the guide's budget.
  */
 const SHOT_SCENE_TAKES_READS: Partial<Record<ModelActionKind, string>> = {
-  "production-take-review": "Read list_takes with sceneId set to the scene that holds the review's shot, with detail brief, and follow every page: its final complete receipt stands for the takes read of that scene alone, so the production's whole take list is not needed. A rejection, or a still's acceptance, may read list_takes with that shotId instead; accepting a clip needs the scene's. A review for a shot the take was not made for needs the whole list_takes, as does accepting a clip for a shot whose id two scenes share. To accept a whole board, accept its backing pass (the clip take covering all the board's shots, which each have a segment of it) for any one of its shots: one card selects every shot's own segment.",
-  "production-take-trim": "Read list_takes with this action's shotId, or with sceneId set to the scene that holds the shot, with detail brief, and follow every page: its final complete receipt stands for the takes read, so the production's whole take list is not needed.",
+  "production-take-review": "Read list_takes with sceneId set to the scene that holds the review's shot, with detail brief, to its last page: that receipt stands for the scene's takes. A rejection, or a still's acceptance, may read list_takes with that shotId instead; accepting a clip needs the scene's. A review for a shot the take was not made for needs the whole list_takes, as does accepting a clip for a shot whose id two scenes share. To accept a board whole, accept its backing pass (the clip take over all its shots, each with a segment) for any of them: one card selects each shot's segment. Several reviews in one turn: give each a ref and after the one before it, so each is checked against the choices those leave; unchained, all but the first go stale.",
+  "production-take-trim": "Read list_takes with this action's shotId, or with sceneId set to the scene that holds the shot, with detail brief, to its last page: that receipt stands for the takes read. It may chain after the accept selecting its take.",
 };
 
 /**

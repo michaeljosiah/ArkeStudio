@@ -257,6 +257,19 @@ describe("the action guide", () => {
     assert.ok("sceneId" in tool.inputSchema.properties && "shotId" in tool.inputSchema.properties);
     assert.match(tool.description, /Give sceneId for one scene's takes.+without the whole production/);
   });
+
+  // Put up unchained, every accept after a turn's first cited a read that accept changed, and a
+  // scene of seventeen boards took seventeen turns (issue 3417).
+  it("tells Arke to chain a turn's reviews, and a trim after the accept that selects its take", () => {
+    const chain = /Several reviews in one turn: give each a ref and after the one before it, so each is checked against the choices those leave; unchained, all but the first go stale/;
+    assert.match(describeAction("production-take-review")!.readInstructions!, chain);
+    assert.match(describeAction("production-take-trim")!.readInstructions!, /It may chain after the accept selecting its take/);
+    for (const guide of [renderActionGuide(["world", "production"], HUGE),
+      renderActionGuide(["world", "production"], HUGE, { kind: "takes", productionId: "saltlight", sceneId: "sc_04", shotId: "sh_12" })]) {
+      const entry = guide.text.slice(guide.text.indexOf("- production-take-review ·")).split(/\n(?=- )/)[0]!;
+      assert.match(entry, chain, guide.mode);
+    }
+  });
   it("names every model action kind, and only those, in the full production-scope guide", () => {
     const named = namedKinds(renderActionGuide(["world", "production"], HUGE).text);
     assert.deepEqual([...named].sort(), [...SCHEMA_KINDS].sort());

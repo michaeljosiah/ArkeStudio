@@ -503,16 +503,26 @@ interface TakeShare {
   selection(shotId: string): boolean;
 }
 
-function takeRows(production: ProductionBundle | undefined, share?: TakeShare): Row[] {
+function takeRows(production: ProductionBundle | undefined, share?: TakeShare, untimed = false): Row[] {
   return [
     // A take's checks (design turn 287) ride with it, when they are of the media it has now, so
     // Arke reads what was measured on arrival rather than measuring the take again.
     ...(production?.takes ?? []).flatMap((take) => share && !share.take(take) ? [] : [{ key: `take:${take.id}`, value: { kind: "take", take,
       mediaInfo: production?.takeMediaInfo[take.id] ?? null, imageSources: productionTakeImageSources(production!, take), checks: currentTakeChecks(production!, take) } }]),
     // Each keeps its place in the shared review log, which is what the whole read keys it by.
-    ...(production?.reviews ?? []).flatMap((review, index) => share && !share.review(review) ? [] : [{ key: `review:${review.ts}:${padded(index)}`, value: { kind: "review", review } }]),
+    ...(production?.reviews ?? []).flatMap((review, index) => share && !share.review(review) ? [] : [reviewRow(review, index, untimed)]),
     ...Object.entries(production?.selections ?? {}).flatMap(([shotId, selection]) => share && !share.selection(shotId) ? [] : [{ key: `selection:${shotId}`, value: { kind: "selection", shotId, selection } }]),
   ].sort((a, b) => a.key.localeCompare(b.key));
+}
+
+/**
+ * A review's row, or without its time for a chained card's check (issue 3417): there it is keyed
+ * by what it says, so a review is matched whatever order the cards a card waits on were approved in.
+ */
+function reviewRow(review: ReviewDecision, index: number, untimed: boolean): Row {
+  if (!untimed) return { key: `review:${review.ts}:${padded(index)}`, value: { kind: "review", review } };
+  const { ts: _ts, ...said } = review;
+  return { key: `review:${conversationActionDigest(said)}`, value: { kind: "review", review: said } };
 }
 
 /**
@@ -596,9 +606,9 @@ function sceneTakeShare(production: ProductionBundle | undefined, sceneId: strin
   };
 }
 
-function sceneTakeRows(production: ProductionBundle | undefined, sceneId: string): Row[] {
+function sceneTakeRows(production: ProductionBundle | undefined, sceneId: string, untimed = false): Row[] {
   const share = sceneTakeShare(production, sceneId);
-  return share === null ? [] : takeRows(production, share);
+  return share === null ? [] : takeRows(production, share, untimed);
 }
 
 /**
@@ -625,13 +635,44 @@ export function isSceneTakesTarget(targetId: string): boolean {
  * a shot with takes read as changed the moment it was read. Null for a target no read makes.
  */
 export function takesReadFence(bundle: WorldBundle, targetId: string): string | null {
+  const read = takesReadRows(bundle, targetId);
+  if (read === null) return null;
+  return read.scope === "production" ? fence(read.rows.map((row) => row.value)) : shareFence(read.scope, read.rows);
+}
+
+/** A takes read's rows by its target, and what they are a share of; null for a target no read makes. */
+function takesReadRows(bundle: WorldBundle, targetId: string, untimed = false): { scope: "production" | "scene" | "shot"; rows: Row[] } | null {
   const [productionId, scope, ...rest] = targetId.split(":");
   const production = productionOf(bundle, productionId!);
-  if (scope === undefined) return takesFence(production);
+  if (scope === undefined) return { scope: "production", rows: takeRows(production, undefined, untimed) };
   if (rest.length > 0) return null;
-  if (SceneIdSchema.safeParse(scope).success) return shareFence("scene", sceneTakeRows(production, scope));
-  if (ShotIdSchema.safeParse(scope).success) return shareFence("shot", takeRows(production, shotTakeShare(production, scope)));
+  if (SceneIdSchema.safeParse(scope).success) return { scope: "scene", rows: sceneTakeRows(production, scope, untimed) };
+  if (ShotIdSchema.safeParse(scope).success) return { scope: "shot", rows: takeRows(production, shotTakeShare(production, scope), untimed) };
   return null;
+}
+
+/**
+ * The observation target of a takes read cited by a card chained after take cards in its turn
+ * (issue 3417): the read's own target with this suffix. Never a read's target, so a build before
+ * it finds nothing to check there and refuses the card as stale.
+ */
+export const CHAINED_TAKES_TARGET_SUFFIX = "::chained";
+export const chainedTakesTargetId = (readTargetId: string): string => `${readTargetId}${CHAINED_TAKES_TARGET_SUFFIX}`;
+export const isChainedTakesTarget = (targetId: string): boolean => targetId.endsWith(CHAINED_TAKES_TARGET_SUFFIX);
+
+/**
+ * A chained card's takes read, fenced as the cards it waits on leave the takes (issue 3417,
+ * SPEC-041 R-131). Arke read a scene's takes once and put up an accept card for each of its
+ * seventeen boards; the first accept changed the read the other sixteen cited, so each went stale
+ * and a scene took seventeen turns. The fence is worked out when the turn is prepared, from those
+ * cards' own changes, and each review's time is not known until the card that writes it is
+ * approved: so the rows are the read's, every review without its time. Anything else that moves
+ * a row of the read, from inside the chain or outside it, still makes the card stale.
+ */
+export function chainedTakesFence(bundle: WorldBundle, targetId: string): string | null {
+  if (!isChainedTakesTarget(targetId)) return null;
+  const read = takesReadRows(bundle, targetId.slice(0, -CHAINED_TAKES_TARGET_SUFFIX.length), true);
+  return read === null ? null : fence(read.rows.map((row) => row.value), `chained-${read.scope}`);
 }
 
 export function bibleFence(bundle: WorldBundle): string {

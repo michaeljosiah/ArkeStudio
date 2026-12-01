@@ -253,7 +253,7 @@ import {
 import { AudioSpineCommandRefused, applyProductionSpineCommand, applySpineCommand, previewAudioSpineCommand, type AudioSpineCommandPreview } from "../productions/spine.js";
 import type { WorldBundle } from "@arke-studio/contracts";
 import { SceneCommandRefused, applySceneCommand, applySceneCommands, plannedShotIds, sceneCommandFrom } from "../productions/scene-commands.js";
-import { sceneActionCommands, sequenceTurnActions, dependencyPreviewWorld, shotDeletionBlockers, type TurnActionGroup } from "./action-sequencing.js";
+import { afterTakeCard, sceneActionCommands, sequenceTurnActions, dependencyPreviewWorld, shotDeletionBlockers, TAKE_CARDS, type TurnActionGroup } from "./action-sequencing.js";
 import { modelActionInputRefusal } from "./model-action-input.js";
 import { filePlayblast, conversationStagePlayblastArtifact } from "../productions/stage-playblast.js";
 import {
@@ -333,6 +333,9 @@ import {
   spineMediaFence,
   SPINE_MEDIA_TARGET_SUFFIX,
   timelineFence,
+  chainedTakesFence,
+  chainedTakesTargetId,
+  isChainedTakesTarget,
   isSceneTakesTarget,
   takesReadFence,
   takesTargetId,
@@ -838,10 +841,11 @@ export function currentWorldObservation(
       }
       return { target: productionId, fence: spineFence(bundle.productions.find((candidate) => candidate.meta.id === productionId), bundle.artifacts) };
     }
-    // The production's takes, one scene's or one shot's (issue 3380), each on the fence its read signed.
+    // The production's takes, one scene's or one shot's (issue 3380), each on the fence its read signed,
+    // and a chained card's read of them on the fence of the takes the cards it waits on leave (issue 3417).
     case "takes": {
       const targetId = target ?? store.worldId;
-      const fence = takesReadFence(bundle, targetId);
+      const fence = isChainedTakesTarget(targetId) ? chainedTakesFence(bundle, targetId) : takesReadFence(bundle, targetId);
       return fence === null ? null : { target: targetId, fence };
     }
     case "routing": {
@@ -1799,7 +1803,10 @@ export function prepareWorldChatActions(
     if (refusal) throw new Error(refusal);
   }
   const contextProductionId = productionOfContext(turn.entryContext) ?? undefined;
-  const groups = sequenceTurnActions(store.getBundle(), turn.actions.map(action => scopedWorldAction(store, action, contextProductionId)));
+  // Reviewed as their executor records them (`world-chat:<conversation>`), so a card waiting on take
+  // cards is checked against the reviews they will write (issue 3417).
+  const groups = sequenceTurnActions(store.getBundle(), turn.actions.map(action => scopedWorldAction(store, action, contextProductionId)),
+    { by: `world-chat:${turn.conversationId}`, at: turn.at });
   const actionIds = groups.map(() => newId("act"));
   const prepared: PreparedWorldChatAction[] = [];
   const candidateById = new Map(turn.existingCandidates.map((candidate) => [candidate.id, candidate]));
@@ -1877,7 +1884,7 @@ export function prepareWorldChatActions(
       resolveChapterViewpointEdit(store, action.productionId, action.change.changes.viewpointCharacter);
     }
     const actionId = actionIds[index]!;
-    const baseObservations = withSpineMediaFence(worldActionObservations(store, turn.receipts ?? [], action, deps), action, group, store.getBundle());
+    const baseObservations = withChainedTakesFence(withSpineMediaFence(worldActionObservations(store, turn.receipts ?? [], action, deps), action, group, store.getBundle()), action, group);
     // Checked whole before the turn completes (issue 1883): refused only at staging, a draft was
     // lost behind a reply that said it had been written, and Arke never heard why.
     if (action.kind === "production-episode-script") episodeScriptDraft(store, action);
@@ -2359,10 +2366,14 @@ function fencedOnScene(observation: Pick<ArkeReadObservation, "requirement" | "t
 }
 
 /** A dependent scene's future fence is validated at approval. Its original read was checked
- * before the turn completed; preparation must also survive partially completed dependencies. */
+ * before the turn completed; preparation must also survive partially completed dependencies. So
+ * must a chained take card's (issue 3417): its takes hold their fence only once the cards before it land. */
 function preparationObservations(payload: WorldChatPreparedAction, intent: ConversationActionPrepareIntent) {
   const dependent = (payload.kind === "world-chat-production-scene-command" && payload.scenePlan) || ("dependencyPreview" in payload && payload.dependencyPreview);
-  const observed = dependent ? { baseObservations: intent.baseObservations.filter(observation => !fencedOnScene(observation)) } : intent;
+  const chained = intent.baseObservations.some(chainedTakesRead);
+  const observed = dependent || chained
+    ? { baseObservations: intent.baseObservations.filter(observation => !(dependent && fencedOnScene(observation)) && !chainedTakesRead(observation)) }
+    : intent;
   // A media fence taken against the scenes the dependencies leave is checked at approval, as
   // their scene reads are.
   return withoutChainedSpineRead(payload, intent, observed, Boolean(dependent));
@@ -2412,6 +2423,33 @@ function withSpineMediaFence(
   return [...observations, { requirement: "spine", target: spineMediaTarget(action.productionId), complete: true,
     revisionOrDigest: spineMediaFence(projected.productions.find((production) => production.meta.id === action.productionId), projected.artifacts) }];
 }
+
+/**
+ * A take review's or a trim's takes reads, when it waits on take cards in its turn, fenced on the
+ * takes those cards leave instead of the takes it read (issue 3417, SPEC-041 R-131).
+ *
+ * Arke read Midnight Kitchen's takes once and put up an accept card for each of its boards, the
+ * person approving them in order. Each card cited the one read of the scene, and the first accept
+ * changed the scene's choices, so all sixteen cards after it read "Needs a fresh review": a scene
+ * of seventeen boards took seventeen turns. Chained with after, each is now checked against the
+ * read as the cards before it change it, by the rules their approval applies. The read itself is
+ * checked as Arke cited it when the turn is prepared (`worldActionObservations`). Only a review and
+ * a trim are chained so: they show and change nothing but the choices and reviews this fence
+ * covers, where a generation's quote is fixed from the takes it was prepared against.
+ */
+function withChainedTakesFence(observations: ArkeReadObservation[], action: ModelWorldChatAction, group: Pick<TurnActionGroup, "chainedTakes">): ArkeReadObservation[] {
+  if (!group.chainedTakes || !TAKE_CARDS.has(action.kind)) return observations;
+  const projected = group.chainedTakes.beforeBundle;
+  return observations.map((observation) => {
+    if (observation.requirement !== "takes") return observation;
+    const target = chainedTakesTargetId(observation.target);
+    const fence = chainedTakesFence(projected, target);
+    return fence === null ? observation : { ...observation, target, revisionOrDigest: fence };
+  });
+}
+
+const chainedTakesRead = (observation: Pick<ArkeReadObservation, "requirement" | "target">): boolean =>
+  observation.requirement === "takes" && isChainedTakesTarget(observation.target);
 
 const UNAPPLIED: ReadonlySet<ConversationActionCard["status"]> = new Set<ConversationActionCard["status"]>(["failed", "cancelled", "denied", "stale", "superseded"]);
 
@@ -2463,6 +2501,66 @@ async function spineAfterDependencies(
   }
   return spine === before ? bundle
     : { ...bundle, productions: bundle.productions.map((production) => production.meta.id === productionId ? { ...production, spine } : production) };
+}
+
+/**
+ * The world with the choices as the take cards a review or a trim waits on will leave them (issue
+ * 3417), for the card's preview. A board's remake chained after the board shows the segment it
+ * replaces, which the board's own accept selects, not the choice before either: shown the one
+ * before, it would show something else the moment that accept landed, and go stale for it.
+ *
+ * As `spineAfterDependencies` does, the cards it waits on are read back from their preparations
+ * and applied in turn order. One that has landed has none left, and its change is already live; at
+ * approval every one has landed, so the preview is taken against the takes as they are.
+ */
+async function takesAfterDependencies(
+  store: WorldStore,
+  bundle: WorldBundle,
+  card: Pick<ConversationActionPrepareIntent, "conversationId" | "dependencies">,
+  payload: WorldChatPreparedAction,
+): Promise<WorldBundle> {
+  if (card.dependencies.length === 0 || !("action" in payload) || !TAKE_CARDS.has(payload.action.kind)) return bundle;
+  const log = new WorldChatStore(conversationDir(store.dir, card.conversationId));
+  const meta = await log.readMeta();
+  if (!meta) return bundle;
+  const actions = foldConversation(meta.id, meta.createdAt, (await log.read()).events).view.actions;
+  const byId = new Map(actions.map((action) => [action.actionId, action]));
+  const waitedOn = new Set<string>();
+  const visit = (id: string): void => {
+    if (waitedOn.has(id)) return;
+    waitedOn.add(id);
+    for (const parent of byId.get(id)?.dependencies ?? []) visit(parent);
+  };
+  for (const id of card.dependencies) visit(id);
+  let projected = bundle;
+  for (const action of actions) {
+    if (!waitedOn.has(action.actionId) || UNAPPLIED.has(action.status)) continue;
+    if (action.actionKind !== "world-chat-production-take-review" && action.actionKind !== "world-chat-production-take-trim") continue;
+    const prepared = await readPreparation(store, "world", action);
+    if (prepared?.kind === "world-chat-production-take-review" || prepared?.kind === "world-chat-production-take-trim") {
+      projected = afterTakeCard(projected, prepared.action);
+    }
+  }
+  return projected;
+}
+
+/**
+ * Whether a chained review still shows what it showed, its take's history aside from the reviews
+ * the cards it waits on have since written (Codex on PR 3435). A review card shows its take's
+ * whole history, and a card before it in the chain can review the same take: a board's pass
+ * rejected for two of its shots. That review is written when its own card is approved, at a time
+ * no preview can know, so the history the second card showed gained a line and the card went
+ * stale with its read still holding. The history may grow only by lines appended after those it
+ * showed, each recorded by this conversation; the chained takes fence, checked first, has held
+ * every review of the take to the changes of the cards it waits on. Everything else must match.
+ */
+function chainedReviewPreviewHolds(action: ConversationActionCard, shown: PreparedConversationActionAuthority["shown"]): boolean {
+  if (action.actionKind !== "world-chat-production-take-review" || !action.baseObservations.some(chainedTakesRead)) return false;
+  if (action.shown.body.family !== "take-review" || shown.body.family !== "take-review") return false;
+  const showed = action.shown.body.reviewHistory?.length ?? 0, history = shown.body.reviewHistory ?? [];
+  const reviewer = ` · world-chat:${action.conversationId}`;
+  if (history.length <= showed || !history.slice(showed).every((line) => line.endsWith(reviewer))) return false;
+  return conversationActionDigest({ ...shown, body: { ...shown.body, reviewHistory: history.slice(0, showed) } }) === action.previewDigest;
 }
 
 /**
@@ -2787,7 +2885,7 @@ async function sharedResourceProjection(
   let approvalBlockedReason: string | undefined;
   let shown: PreparedConversationActionAuthority["shown"];
   const dependency = "dependencyPreview" in payload ? payload.dependencyPreview : undefined;
-  const bundle = dependencyPreviewWorld(store.getBundle(), dependency);
+  const bundle = await takesAfterDependencies(store, dependencyPreviewWorld(store.getBundle(), dependency), intent, payload);
 
   switch (payload.kind) {
     case "world-chat-artifact-import": {
@@ -5891,7 +5989,7 @@ export function worldChatActionAdapters(
         if (projection.approvalBlockedReason) {
           return { ok: false, reason: "blocked", detail: projection.approvalBlockedReason };
         }
-        if (conversationActionDigest(projection.shown) !== action.previewDigest) {
+        if (conversationActionDigest(projection.shown) !== action.previewDigest && !chainedReviewPreviewHolds(action, projection.shown)) {
           await removePreparation(store, "world", action.actionId);
           return { ok: false, reason: "stale", detail: "The action preview changed after this card was prepared." };
         }
