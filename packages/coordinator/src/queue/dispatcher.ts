@@ -3023,6 +3023,9 @@ export class JobQueue {
       // A fresh result receipt: bytes the failed run saved under its own may not be the bytes a new
       // download brings, and a receipt never takes different bytes (`ArtifactResultFiles.save`).
       const running: Job = { ...job, status: "running", error: null, failureClass: null, resultReceiptId: ulid(), updatedAt: this.clock() };
+      // Its downloads run under a signal of their own: the key is the failed run's, and an abort
+      // left under it would end every fetch, each retried as an interrupted download, without end.
+      this.artifactAborts.delete(`${this.engineRunKey(job)}|${job.attempt}`);
       if (!(await this.transition(running))) return { status: "ignored" };
       // Killed mid-write leaves the journal to decide, and a running row resumes by polling.
       if (!this.disposed) this.trackRun(this.pollInLane(running, () => this.pollToTerminal(running, client, key)));
