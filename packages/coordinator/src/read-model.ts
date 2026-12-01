@@ -67,6 +67,7 @@ export class ReadModel {
       worlds: [],
       world: null,
       worldOpenFailure: null,
+      worldOpening: null,
       worldChat: null,
       bench: null,
       // Always empty here, and filled on the way out by the coordinator, which is the only thing
@@ -188,6 +189,17 @@ export class ReadModel {
   }
 
   /**
+   * End the wait for a world's open that ended without saying so (issue 3386): one that stopped
+   * part-way because the coordinator was stopping or its store was closed under it. Its events
+   * end it otherwise. Says whether there was a wait to end, so the caller knows to tell windows.
+   */
+  endWorldOpening(worldId: string): boolean {
+    if (this.state.worldOpening?.worldId !== worldId) return false;
+    this.state = { ...this.state, worldOpening: null };
+    return true;
+  }
+
+  /**
    * Conversation rows, without re-reading the world.
    *
    * `.conversations` is excluded from the watcher on purpose — a transcript is not world state and
@@ -272,9 +284,6 @@ export class ReadModel {
       case "production.frame-run-quote":
       case "production.frame-run-start-result":
         return;
-      case "world.opened":
-      case "world.open-failed":
-      case "world.open-progress":
       case "conversation-action.decision-result":
       case "proposal.staged":
       case "proposal.resolved":

@@ -38,6 +38,32 @@ it("the read model and the store fold one event stream to the same state (issue 
   assert.equal(store.world!.productions.find((p) => p.meta.id === production.meta.id)!.takes.length, production.takes.length + 1, "another world's take is not this world's");
 });
 
+it("both sides say which world is still opening, and only that world's ending ends it (issue 3386)", () => {
+  const model = new ReadModel("test");
+  model.setWorld(structuredClone(FIXTURE_STATE.world));
+  let store = structuredClone(model.getState());
+  const worldId = FIXTURE_STATE.world!.meta.worldId;
+  const fold = (event: DomainEvent) => { model.apply(event); store = __applyForTest(store, event); };
+  const progress = (phase: "reading" | "conversations", done?: number) =>
+    DomainEventSchema.parse({ at: AT, type: "world.open-progress", worldId, phase, ...(done === undefined ? {} : { done }) });
+
+  fold(progress("reading", 1));
+  const reading = store;
+  fold(progress("reading", 2));
+  assert.equal(store, reading, "a count within a phase is not a change of state");
+  fold(progress("conversations"));
+  fold(DomainEventSchema.parse({ at: AT, type: "world.opened", worldId: OTHER_WORLD }));
+  assert.deepEqual(store, model.getState());
+  assert.deepEqual(store.worldOpening, { worldId, phase: "conversations" }, "another world's open is not this one's");
+
+  for (const ending of [{ type: "world.opened" }, { type: "world.open-failed", reason: "The world is locked." }]) {
+    fold(progress("conversations"));
+    fold(DomainEventSchema.parse({ at: AT, worldId, ...ending }));
+    assert.deepEqual(store, model.getState());
+    assert.equal(store.worldOpening, null, `${ending.type} ends the wait`);
+  }
+});
+
 it("a frame run in a world that is not open is left for the snapshot, on both sides (issue 2799)", () => {
   const model = new ReadModel("test");
   model.setWorld(structuredClone(FIXTURE_STATE.world));

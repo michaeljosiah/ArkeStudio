@@ -37,6 +37,16 @@ export function applyClientStateEvent(state: ClientState, event: DomainEvent): C
       else jobs[i] = event.job;
       return { ...state, app: { ...state.app, jobs } };
     }
+    // Which part of an open is under way, and only that: the count the loader shows four times a
+    // second is not state, and a fold that copied the state for each one would be the cost of it.
+    case "world.open-progress":
+      return state.worldOpening?.worldId === event.worldId && state.worldOpening.phase === event.phase
+        ? state
+        : { ...state, worldOpening: { worldId: event.worldId, phase: event.phase } };
+    // Either ending is the end of the wait; another world's ending is not this one's (issue 3386).
+    case "world.opened":
+    case "world.open-failed":
+      return state.worldOpening?.worldId === event.worldId ? { ...state, worldOpening: null } : state;
     case "build.state": {
       const builds = [...state.app.builds];
       const i = builds.findIndex((build) => build.buildId === event.state.buildId);
