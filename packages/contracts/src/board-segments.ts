@@ -19,18 +19,21 @@ import type { Take } from "./take.js";
 export const SegmentEdgeSchema = z.enum(["cut", "plan"]);
 export type SegmentEdge = z.infer<typeof SegmentEdgeSchema>;
 
-export const SegmentCutSchema = z
-  .object({
-    /** The shot's seconds in its board as planned, which a later cut of the board is matched against again. */
-    planned: z.object({ inSec: z.number().min(0), outSec: z.number().min(0) }).strict(),
-    /** The edge with the shot before, when there is one: the first shot starts where the clip does. */
-    in: SegmentEdgeSchema.optional(),
-    /** The edge with the shot after, when there is one: the last shot ends where its plan did. */
-    out: SegmentEdgeSchema.optional(),
-    /** The segment of the same shot this one was cut again from; that one is kept, as every take is. */
-    replaces: TakeIdSchema.optional(),
-  })
-  .strict();
+/**
+ * Read leniently, unlike the take around it: a later build may say more of a cut, and a build that
+ * cannot read what it adds must still see which segment replaced which, or it would find two
+ * segments of a shot and refuse to accept the board.
+ */
+export const SegmentCutSchema = z.object({
+  /** The shot's seconds in its board as planned, which a later cut of the board is matched against again. */
+  planned: z.object({ inSec: z.number().min(0), outSec: z.number().min(0) }),
+  /** The edge with the shot before, when there is one: the first shot starts where the clip does. */
+  in: SegmentEdgeSchema.optional().catch(undefined),
+  /** The edge with the shot after, when there is one: the last shot ends where its plan did. */
+  out: SegmentEdgeSchema.optional().catch(undefined),
+  /** The segment of the same shot this one was cut again from; that one is kept, as every take is. */
+  replaces: TakeIdSchema.optional(),
+});
 export type SegmentCut = z.infer<typeof SegmentCutSchema>;
 
 /** A segment's record of where it was cut, or null for one cut before it was kept (all of those at the plan's seconds). */

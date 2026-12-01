@@ -111,9 +111,9 @@ describe("a take's checks on the bench (design turn 288c)", () => {
   });
 
   it("offers a board's segment its board cut again, and waits on the press only until new segments or a refusal come back (issue 3410)", async () => {
-    const pass: Take = { ...CLIP, id: "tk_01M8RECUT0000000000000000P", coversShots: ["sh_12", "sh_13"] };
+    const pass: Take = { ...CLIP, id: "tk_01M8RECVT0000000000000000P", coversShots: ["sh_12", "sh_13"] };
     const { media: _media, mediaHash: _hash, ...made } = CLIP;
-    const segment: Take = { ...made, id: "tk_01M8RECUT0000000000000000S", coversShots: ["sh_12"], segment: { passTakeId: pass.id, inSec: 0, outSec: 4 } };
+    const segment: Take = { ...made, id: "tk_01M8RECVT0000000000000000S", coversShots: ["sh_12"], segment: { passTakeId: pass.id, inSec: 0, outSec: 4 } };
     const record = { ...RECORD, takeId: segment.id, sourceHash: pass.mediaHash!, items: [{ id: "cuts-inside" as const, result: "fix" as const, says: "end from the plan · at 1.1 s" }] };
     const production = { ...SALTLIGHT, takes: [...SALTLIGHT.takes, pass, segment], takeChecks: { [segment.id]: record } };
     const { container, sent } = await mount(production, segment);
