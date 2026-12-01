@@ -1605,6 +1605,9 @@ button.fy-titlebar__context:hover { color: var(--foreground); }
   align-items: center;
   gap: 6px;
 }
+/* A pill that is a button (World Chat's Assist / Collaborate / Develop) kept the browser's own
+   light button face under the theme's inherited text: in the dark theme, light words on white. */
+button.fy-pill { background: none; }
 .fy-pill__avatar { width: 18px; height: 18px; border-radius: 99px; overflow: hidden; flex: none; }
 .fy-shotcard {
   flex: 1;
