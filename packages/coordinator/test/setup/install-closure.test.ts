@@ -304,14 +304,33 @@ describe("what an install would cost is measured before anything is queued (SPEC
     const svc = planned(await tempDir("arke-setup-"), 1_000_000, [LICENSED_RUNTIME, LICENSED_WEIGHTS, SIBLING]);
     const plan = (await svc.installPlan("engine-weights-big"))!;
     assert.deepEqual(plan.adds, [
-      { id: "engine-runtime", name: "Engine", downloadMb: 2000, installedMb: 8000, licence: { name: "GPL-3.0", source: "example.org/engine" }, needs: { gpu: "nvidia" } },
-      { id: "engine-weights-big", name: "Big weights", downloadMb: 10_000, installedMb: 10_000, licence: { name: "A model licence", source: "example.org/weights" }, needs: { gpu: "nvidia", vramMb: 10_240 } },
+      { id: "engine-runtime", name: "Engine", state: "available", downloadMb: 2000, installedMb: 8000, licence: { name: "GPL-3.0", source: "example.org/engine" }, needs: { gpu: "nvidia" } },
+      { id: "engine-weights-big", name: "Big weights", state: "available", downloadMb: 10_000, installedMb: 10_000, licence: { name: "A model licence", source: "example.org/weights" }, needs: { gpu: "nvidia", vramMb: 10_240 } },
     ]);
     assert.deepEqual([plan.name, plan.state, plan.downloadMb, plan.installedMb], ["Big weights", "available", 12_000, 18_000]);
     assert.deepEqual(plan.volumes.map(volume => [volume.needMb, volume.freeMb, volume.shortMb]), [[18_000, 1_000_000, 0]], "one volume, holding the closure's peak");
     assert.equal(svc.status().components.some(component => component.state === "queued"), false, "planning queues nothing");
     assert.equal((await svc.installPlan("engine-weights-small"))!.adds.at(-1)!.licence, undefined, "a component with no licence on record says so by having none");
     assert.equal(await svc.installPlan("no-such-component"), null);
+    await svc.dispose();
+  });
+
+  // Codex on PR 3434: a mapped models folder often holds some of a recipe's files already.
+  it("asks a volume only for what is still to be written, as the install itself does", async () => {
+    const root = await tempDir("arke-setup-");
+    const PAIR: CatalogueEntry = { id: "pair", displayName: "Pair", purpose: "Two files", sizeMb: 5, optional: true, licence: { name: "MIT", source: "example.org/pair" },
+      spec: { kind: "files", dir: "pair", files: [{ url: "https://example/a", file: "a.bin", sizeMb: 3 }, { url: "https://example/b", file: "b.bin", sizeMb: 2 }] } };
+    const svc = planned(root, 1_000_000, [PAIR]);
+    assert.deepEqual((await svc.installPlan("pair"))!.volumes.map(volume => volume.needMb), [5]);
+    const location = svc.status().components[0]!.installLocation!;
+    await mkdir(location, { recursive: true });
+    await writeFile(join(location, "a.bin"), Buffer.alloc(3 * 1024 * 1024));
+    const plan = (await svc.installPlan("pair"))!;
+    assert.deepEqual(plan.volumes.map(volume => volume.needMb), [2], "the file already there is not charged again");
+    assert.deepEqual([plan.downloadMb, plan.installedMb], [5, 5], "the component's own figures are the catalogue's, as on its row");
+    // A file larger than declared, or a stray one, never makes the need negative.
+    await writeFile(join(location, "b.bin"), Buffer.alloc(4 * 1024 * 1024));
+    assert.deepEqual((await svc.installPlan("pair"))!.volumes.map(volume => volume.needMb), [0]);
     await svc.dispose();
   });
 

@@ -98,7 +98,14 @@ const volumeName = (root: string): string => root.replace(/[\\/]+$/, "") || root
 function refusal(plan: SetupInstallPlan | null): string | null {
   if (!plan) return "No component by that id. get_studio_status lists the components and their ids.";
   if (componentIsSettled(plan.state)) return `${plan.name} is already installed.`;
-  if (["queued", "downloading", "paused", "installing"].includes(plan.state)) return `${plan.name} is already being installed.`;
+  /*
+   * A paused download anywhere in the closure, the asked component's or one it needs (Codex on PR
+   * 3434). The install leaves a paused component exactly as it is, so the rest would wait on it
+   * for ever behind a card that said the install had started. Resuming is the person's, in Settings.
+   */
+  const paused = plan.state === "paused" ? plan : plan.adds.find(one => one.state === "paused");
+  if (paused) return `${paused.name} is paused. Resume it in Arke Studio's Settings, then ask again.`;
+  if (["queued", "downloading", "installing"].includes(plan.state)) return `${plan.name} is already being installed.`;
   if (plan.adds.length === 0) return `${plan.name} has nothing left to install.`;
   const unlicensed = plan.adds.find(one => !one.licence);
   if (unlicensed) return `Arke Studio has no licence on record for ${unlicensed.name}, so a card cannot ask for it. It is installed in Arke Studio's Settings.`;

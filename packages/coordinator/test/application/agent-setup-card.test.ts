@@ -21,9 +21,9 @@ const CLIENT = { id: "11111111-1111-4111-8111-111111111111", name: "Claude Code"
 const WORLD = "01J8F3K2QW9VZX4N7M0RTYB6HC";
 const GB = 1024;
 
-const COMFY = { id: "comfyui-runtime", name: "ComfyUI", version: "0.38.0", downloadMb: 1995, installedMb: 8200,
+const COMFY = { id: "comfyui-runtime", name: "ComfyUI", state: "available" as const, version: "0.38.0", downloadMb: 1995, installedMb: 8200,
   licence: { name: "GPL-3.0", source: "github.com/Comfy-Org/ComfyUI" }, needs: { gpu: "nvidia" as const } };
-const KREA = { id: "comfyui-weights-comfyui-krea2-image", name: "Krea 2 · weights", downloadMb: 17_776, installedMb: 17_776,
+const KREA = { id: "comfyui-weights-comfyui-krea2-image", name: "Krea 2 · weights", state: "available" as const, downloadMb: 17_776, installedMb: 17_776,
   licence: { name: "Krea 2 Community License", source: "huggingface.co/Comfy-Org/Krea-2" }, needs: { gpu: "nvidia" as const, vramMb: 10_240, memMb: 30_720 } };
 const plan = (adds: SetupInstallPlan["adds"], freeMb: number | null, over: Partial<SetupInstallPlan> = {}): SetupInstallPlan => {
   const installedMb = adds.reduce((sum, one) => sum + one.installedMb, 0);
@@ -176,6 +176,19 @@ it("refuses by name what it cannot card: an unknown id, one already here or on i
     const h = await fixture(plan([COMFY], 212 * GB, { state }));
     await assert.rejects(h.prepare(), words, state);
   }
+  // Codex on PR 3434: a paused download in the closure is left as it is by an install, so the rest
+  // would wait on it behind a card that said the install had started. Its own, or one it needs.
+  const own = await fixture(plan([COMFY], 212 * GB, { state: "paused" }));
+  await assert.rejects(own.prepare(), /ComfyUI is paused\. Resume it in Arke Studio's Settings, then ask again\./);
+  const needed = await fixture(plan([{ ...COMFY, state: "paused" }, KREA], 212 * GB));
+  await assert.rejects(needed.prepare(KREA.id), /ComfyUI is paused\. Resume it/, "the weights were asked for; the runtime they need is what stops them");
+  // And one paused after its card was made is refused at Approve, not started.
+  const later = await fixture(plan([COMFY, KREA], 212 * GB));
+  const { cards: [made] } = await later.prepare(KREA.id);
+  later.state.plan = plan([{ ...COMFY, state: "paused" }, KREA], 212 * GB);
+  assert.equal((await later.decide(made!.cardId)).disposition, "refused");
+  assert.deepEqual(later.state.installed, []);
+
   const { licence: _licence, ...bare } = KREA;
   const unlicensed = await fixture(plan([COMFY, bare], 212 * GB));
   await assert.rejects(unlicensed.prepare(bare.id), /no licence on record for Krea 2 · weights.*installed in Arke Studio's Settings/);
