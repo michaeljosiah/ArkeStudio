@@ -189,5 +189,11 @@ export class ProductionTakeFiling {
     const session = foldBenchSession({ schemaVersion: 1, id: action.sessionId, createdAt: plan.take.createdAt, subject: plan.subject }, []);
     return existingBenchSubjectFiling(this.world, session, { ...plan.take, request: plan.request });
   }
-  abandon(id: string) { return this.world.ownedWrite(() => rm(this.path(id), { force: true })); }
+  /**
+   * The plan is operational state under `.history/`, which no scan reads, so its removal is
+   * gated as the quote services beside it are and is followed by no rescan (issue 3441). Every
+   * denied shared-resource card abandons it again on every open: through `ownedWrite`, the
+   * owner's world paid a full rescan for each of its 32 denied cards to remove files long gone.
+   */
+  abandon(id: string) { return this.world.derivedWrite(() => rm(this.path(id), { force: true })); }
 }

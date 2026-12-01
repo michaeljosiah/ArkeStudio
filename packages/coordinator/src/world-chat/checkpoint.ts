@@ -62,15 +62,20 @@ export async function readCheckpoint(dir: string, tailSeq: number): Promise<Chec
   }
 
   if (parsed.data.throughSeq > tailSeq) {
-    problems.push({
-      kind: "checkpoint-invalid",
-      detail: `The saved summary describes events up to ${parsed.data.throughSeq}, but the log ends at ${tailSeq}. It was rebuilt from the log.`,
-      atSeq: tailSeq,
-    });
+    problems.push(checkpointAhead(parsed.data.throughSeq, tailSeq));
     return { checkpoint: null, problems };
   }
 
   return { checkpoint: parsed.data, problems };
+}
+
+/** A checkpoint that describes events the log no longer holds: distrusted, and said so. */
+export function checkpointAhead(throughSeq: number, tailSeq: number): WorldChatProblem {
+  return {
+    kind: "checkpoint-invalid",
+    detail: `The saved summary describes events up to ${throughSeq}, but the log ends at ${tailSeq}. It was rebuilt from the log.`,
+    atSeq: tailSeq,
+  };
 }
 
 /**

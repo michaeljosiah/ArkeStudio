@@ -378,42 +378,91 @@ export class WorldChatStore {
     } catch {
       return { events: [], problems };
     }
-    const events: WorldChatEventEnvelope[] = [];
-    const lines = raw.split("\n");
-    for (const [index, line] of lines.entries()) {
-      const text = line.trim();
-      if (!text) continue;
-      const envelope = parseLine(text);
-      if (envelope) {
-        events.push(envelope);
-        continue;
-      }
-      // A bad line in the middle is not the crash signature — repairTail already handled that —
-      // so it is corruption. The valid records around it still matter, so reading continues and
-      // the failure is reported instead of thrown.
-      problems.push({
-        kind: "interior-corruption",
-        detail: `Line ${index + 1} of this conversation could not be read. The events around it are intact.`,
-      });
+    return parseEvents(raw, problems);
+  }
+
+  /**
+   * The log's whole records as they stand, read outside the write queue and repairing nothing
+   * (issue 3441): for showing a conversation while a world's open holds the write gate.
+   *
+   * A final line without its newline is left out rather than reported. It may be an append still
+   * in flight, which is not a problem, or a crash's torn tail, which the next ordinary read repairs
+   * and reports. Either way it is not yet a record, and a reader that waits for nobody cannot tell
+   * which.
+   */
+  async readWithoutRepair(): Promise<ReadResult> {
+    let raw: string;
+    try {
+      raw = await readFile(toExtendedLength(this.eventsPath), "utf8");
+    } catch {
+      return { events: [], problems: [] };
     }
-    // Out-of-order sequences would mean two writers; sorting hides that, so it is reported.
-    for (let i = 1; i < events.length; i++) {
-      if (events[i]!.seq <= events[i - 1]!.seq) {
-        problems.push({
-          kind: "interior-corruption",
-          detail: "Event sequence numbers are out of order, which means two writers touched this log.",
-          atSeq: events[i]!.seq,
-        });
-        break;
-      }
+    return parseEvents(wholeLines(raw), []);
+  }
+
+  /**
+   * Whether the log already holds a record appended under `requestId`, asked of its bytes alone:
+   * outside the write queue, and repairing nothing (issue 3441).
+   *
+   * For the callers that append once per request and ask on every visit whether they already
+   * have, where the answer is nearly always yes and taking the write gate to hear it held every
+   * other writer back. Only whole lines count. One still being appended, or torn by a crash, has
+   * no newline yet and is not a record — the repair that would remove it says as much — so a
+   * request found only there is not found, and its caller asks again through the gate.
+   */
+  async hasRequest(requestId: string): Promise<boolean> {
+    let raw: string;
+    try {
+      raw = await readFile(toExtendedLength(this.eventsPath), "utf8");
+    } catch {
+      return false;
     }
-    return { events, problems };
+    return findByRequestId(wholeLines(raw), requestId) !== null;
   }
 
   /** Wait for in-flight writes, for shutdown and for tests that assert on the file. */
   drain(): Promise<void> {
     return this.writer.queue.drain();
   }
+}
+
+/** Every line that parses, in order, with the ones that do not named as corruption. */
+function parseEvents(raw: string, problems: WorldChatProblem[]): ReadResult {
+  const events: WorldChatEventEnvelope[] = [];
+  const lines = raw.split("\n");
+  for (const [index, line] of lines.entries()) {
+    const text = line.trim();
+    if (!text) continue;
+    const envelope = parseLine(text);
+    if (envelope) {
+      events.push(envelope);
+      continue;
+    }
+    // A bad line in the middle is not the crash signature — repairTail already handled that —
+    // so it is corruption. The valid records around it still matter, so reading continues and
+    // the failure is reported instead of thrown.
+    problems.push({
+      kind: "interior-corruption",
+      detail: `Line ${index + 1} of this conversation could not be read. The events around it are intact.`,
+    });
+  }
+  // Out-of-order sequences would mean two writers; sorting hides that, so it is reported.
+  for (let i = 1; i < events.length; i++) {
+    if (events[i]!.seq <= events[i - 1]!.seq) {
+      problems.push({
+        kind: "interior-corruption",
+        detail: "Event sequence numbers are out of order, which means two writers touched this log.",
+        atSeq: events[i]!.seq,
+      });
+      break;
+    }
+  }
+  return { events, problems };
+}
+
+/** The text up to and including its last newline: the records, without a line still being written. */
+function wholeLines(raw: string): string {
+  return raw.slice(0, raw.lastIndexOf("\n") + 1);
 }
 
 function parseLine(line: string): WorldChatEventEnvelope | null {

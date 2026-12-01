@@ -318,3 +318,45 @@ describe("world chat store", () => {
     assert.equal(problems.length, 0);
   });
 });
+
+// Read while a world's open holds the write gate (issue 3441): nothing waits, nothing is repaired.
+describe("world chat store, read without the write queue", () => {
+  it("reads whole records only, and leaves a line still being written alone", async () => {
+    const s = await store();
+    await s.append(message("complete"), { at: AT, requestId: "req-whole" });
+    const partial = '{"schemaVersion":1,"seq":2,"requestId":"req-half","partial';
+    await appendFile(s.eventsPath, partial, "utf8");
+    const before = await readFile(s.eventsPath, "utf8");
+
+    const reader = new WorldChatStore(s.dir);
+    const { events, problems } = await reader.readWithoutRepair();
+    assert.deepEqual(events.map((event) => event.seq), [1]);
+    assert.deepEqual(problems, [], "an append in flight is not a problem, and a torn one is the next ordinary read's to report");
+    assert.equal(await reader.hasRequest("req-whole"), true);
+    assert.equal(await reader.hasRequest("req-half"), false, "a line without its newline is not yet a record");
+    assert.equal(await readFile(s.eventsPath, "utf8"), before, "neither read repaired the tail");
+  });
+
+  it("answers without waiting for an append in the queue", async () => {
+    const s = await store();
+    await s.append(message("first"), { at: AT, requestId: "req-first" });
+    // An append parked inside the write queue, as one is while a world's open holds the gate.
+    let release!: () => void;
+    const parked = new Promise<void>((resolve) => { release = resolve; });
+    const writer = (s as unknown as { writer: { queue: { enqueue: (task: () => Promise<void>) => Promise<void> } } }).writer;
+    const holding = writer.queue.enqueue(() => parked);
+    try {
+      assert.equal(await s.hasRequest("req-first"), true);
+      assert.deepEqual((await s.readWithoutRepair()).events.map((event) => event.seq), [1]);
+    } finally {
+      release();
+      await holding;
+    }
+  });
+
+  it("reads nothing from a conversation with no log yet", async () => {
+    const s = await store();
+    assert.deepEqual(await s.readWithoutRepair(), { events: [], problems: [] });
+    assert.equal(await s.hasRequest("anything"), false);
+  });
+});

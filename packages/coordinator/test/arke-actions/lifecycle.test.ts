@@ -1077,6 +1077,46 @@ describe("conversation action recovery and deletion", () => {
     }
   });
 
+  it("folds each unchanged conversation once in a recovery pass, and again after an append (issue 3441)", async () => {
+    // Settling a card loads its conversation again from disk. One fold a card made the owner's
+    // largest logs cost half a minute of every open; a pass now reuses a fold until the log moves.
+    const worldPath = await tempDir("arke-actions-");
+    const conversationId = await conversation(worldPath);
+    const denied: string[] = [];
+    let reconciled = 0;
+    const authority: ConversationActionAuthorityAdapter = {
+      ...adapter({ executions: 0 }),
+      deny: async (action) => { denied.push(action.actionId); },
+      // The first pending card's authority finished while the app was closed; its outcome is
+      // appended, and every card after it must be read from the log that holds it.
+      reconcile: async () => (reconciled++ === 0 ? { status: "completed", receipt: { kind: "world-version", id: WORLD_ID, summary: "Renamed." } } : null),
+    };
+    const lifecycle = new ConversationActionLifecycle({ worldPath, worldId: WORLD_ID, adapters: [authority], now: NOW });
+    const toDeny = [await prepare(lifecycle, conversationId), await prepare(lifecycle, conversationId), await prepare(lifecycle, conversationId)];
+    for (const action of toDeny) {
+      await lifecycle.decide(decision(action, (await loaded(worldPath, conversationId)).seq, { decision: "deny" }));
+    }
+    const pending = [await prepare(lifecycle, conversationId), await prepare(lifecycle, conversationId)];
+    denied.length = 0;
+
+    const reads = { n: 0 };
+    const read = WorldChatStore.prototype.read;
+    WorldChatStore.prototype.read = function (this: WorldChatStore) { reads.n++; return read.call(this); };
+    try {
+      const recovered = await recoverConversationActions({ worldPath, worldId: WORLD_ID, adapters: [authority], now: NOW });
+      assert.equal(recovered.reconciled, 1);
+    } finally {
+      WorldChatStore.prototype.read = read;
+    }
+    assert.deepEqual(denied.sort(), toDeny.map((action) => action.actionId).sort(), "every denied card was settled");
+    assert.equal(reconciled, 2, "and every pending one reconciled");
+    // Unkept, a fold for each card settled and two more around the outcome: nine reads. Kept, the
+    // two the pass begins with, and one more for the log the outcome's append changed.
+    assert.equal(reads.n, 3, `the conversation was read ${reads.n} times`);
+    const statuses = new Map((await loaded(worldPath, conversationId)).actions.map((action) => [action.actionId, action.status]));
+    assert.deepEqual(pending.map((action) => statuses.get(action.actionId)), ["completed", "pending"], "the second pending card was read after the first one's outcome");
+  });
+
   it("keeps a pending card pending when its adapter is unavailable after restart", async () => {
     const worldPath = await tempDir("arke-actions-");
     const conversationId = await conversation(worldPath);
