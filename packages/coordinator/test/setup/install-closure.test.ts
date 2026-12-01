@@ -308,7 +308,11 @@ describe("what an install would cost is measured before anything is queued (SPEC
       { id: "engine-weights-big", name: "Big weights", state: "available", downloadMb: 10_000, installedMb: 10_000, licence: { name: "A model licence", source: "example.org/weights" }, needs: { gpu: "nvidia", vramMb: 10_240 } },
     ]);
     assert.deepEqual([plan.name, plan.state, plan.downloadMb, plan.installedMb], ["Big weights", "available", 12_000, 18_000]);
-    assert.deepEqual(plan.volumes.map(volume => [volume.needMb, volume.freeMb, volume.shortMb]), [[18_000, 1_000_000, 0]], "one volume, holding the closure's peak");
+    // The round's guard groups by drive on Windows and by destination elsewhere, and the plan keeps
+    // to it on each: the closure's peak is asked for once, on one volume here and across two there.
+    assert.equal(plan.volumes.reduce((sum, volume) => sum + volume.needMb, 0), 18_000);
+    assert.deepEqual([...new Set(plan.volumes.map(volume => `${volume.freeMb}:${volume.shortMb}`))], ["1000000:0"]);
+    if (process.platform === "win32") assert.equal(plan.volumes.length, 1, "one drive, holding the closure's peak");
     assert.equal(svc.status().components.some(component => component.state === "queued"), false, "planning queues nothing");
     assert.equal((await svc.installPlan("engine-weights-small"))!.adds.at(-1)!.licence, undefined, "a component with no licence on record says so by having none");
     assert.equal(await svc.installPlan("no-such-component"), null);
@@ -335,10 +339,14 @@ describe("what an install would cost is measured before anything is queued (SPEC
   });
 
   it("falls short by the peak and the guard's room to work, and an unmeasurable volume blocks nothing", async () => {
-    const tight = planned(await tempDir("arke-setup-"), 19_000, [LICENSED_RUNTIME, LICENSED_WEIGHTS]);
-    assert.deepEqual((await tight.installPlan("engine-weights-big"))!.volumes.map(volume => [volume.freeMb, volume.shortMb]), [[19_000, 18_000 + 2000 - 19_000]]);
-    assert.deepEqual((await tight.installPlan("engine-runtime"))!.volumes.map(volume => volume.shortMb), [0], "the runtime alone fits");
+    const tight = planned(await tempDir("arke-setup-"), 9_000, [LICENSED_RUNTIME, LICENSED_WEIGHTS]);
+    assert.deepEqual((await tight.installPlan("engine-runtime"))!.volumes.map(volume => [volume.needMb, volume.freeMb, volume.shortMb]), [[8000, 9_000, 8000 + 2000 - 9_000]]);
     await tight.dispose();
+    const roomy = planned(await tempDir("arke-setup-"), 19_000, [LICENSED_RUNTIME, LICENSED_WEIGHTS]);
+    assert.deepEqual((await roomy.installPlan("engine-runtime"))!.volumes.map(volume => volume.shortMb), [0], "the runtime alone fits");
+    // One drive holds both on Windows, so the closure is short where neither part alone is.
+    if (process.platform === "win32") assert.deepEqual((await roomy.installPlan("engine-weights-big"))!.volumes.map(volume => [volume.freeMb, volume.shortMb]), [[19_000, 18_000 + 2000 - 19_000]]);
+    await roomy.dispose();
     const blind = planned(await tempDir("arke-setup-"), null, [LICENSED_RUNTIME]);
     assert.deepEqual((await blind.installPlan("engine-runtime"))!.volumes.map(volume => [volume.freeMb, volume.shortMb]), [[null, 0]]);
     await blind.dispose();
