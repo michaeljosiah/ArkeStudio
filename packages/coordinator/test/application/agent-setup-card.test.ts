@@ -203,6 +203,28 @@ it("measures again at Approve: a disk filled since refuses on the card, and one 
   assert.deepEqual(h.state.installed, []);
 });
 
+// Codex on PR 3434: the card is consent to what it lists, and Settings can change that under it.
+it("is stale once the install would add something the card never listed, and stands when it would add less", async () => {
+  // The runtime was installed when the weights were asked for, so the card lists the weights alone.
+  const grown = await fixture(plan([KREA], 212 * GB));
+  const { cards: [alone] } = await grown.prepare(KREA.id);
+  assert.deepEqual(((await grown.card(alone!.cardId)).shown.body as ArkeSetupBody).adds.map(one => one.name), ["Krea 2 · weights"]);
+  // Then the runtime is removed in Settings: approving would now download it too.
+  grown.state.plan = plan([COMFY, KREA], 212 * GB);
+  const refused = await grown.decide(alone!.cardId);
+  assert.equal(refused.disposition, "refused");
+  const after = await grown.card(alone!.cardId);
+  assert.match(`${refused.detail ?? ""} ${after.statusDetail ?? ""}`, /would now also add ComfyUI\. Ask for a fresh card\./);
+  assert.deepEqual(grown.state.installed, [], "nothing the card did not name is downloaded");
+
+  // The other way round: a dependency arrived by itself, so the card asks for more than is left.
+  const shrunk = await fixture(plan([COMFY, KREA], 212 * GB));
+  const { cards: [both] } = await shrunk.prepare(KREA.id);
+  shrunk.state.plan = plan([KREA], 212 * GB);
+  assert.equal((await shrunk.decide(both!.cardId)).disposition, "recorded");
+  assert.deepEqual(shrunk.state.installed, [KREA.id]);
+});
+
 it("refuses by name what it cannot card: an unknown id, one already here or on its way, and one with no licence on record", async () => {
   const unknown = await fixture(null);
   await assert.rejects(unknown.prepare("no-such-component"), /No component by that id\. get_studio_status lists/);
@@ -222,6 +244,10 @@ it("refuses by name what it cannot card: an unknown id, one already here or on i
   later.state.plan = plan([{ ...COMFY, state: "paused" }, KREA], 212 * GB);
   assert.equal((await later.decide(made!.cardId)).disposition, "refused");
   assert.deepEqual(later.state.installed, []);
+
+  // Files with no models folder mapped: the install would block and download nothing.
+  const unmapped = await fixture(plan([COMFY, { ...KREA, unmapped: true }], 212 * GB));
+  await assert.rejects(unmapped.prepare(KREA.id), /Krea 2 · weights has no models folder to land in\. Set one for the engine in Arke Studio's Settings, then ask again\./);
 
   const { licence: _licence, ...bare } = KREA;
   const unlicensed = await fixture(plan([COMFY, bare], 212 * GB));

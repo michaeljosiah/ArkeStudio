@@ -106,6 +106,14 @@ function refusal(plan: SetupInstallPlan | null): string | null {
   const paused = plan.state === "paused" ? plan : plan.adds.find(one => one.state === "paused");
   if (paused) return `${paused.name} is paused. Resume it in Arke Studio's Settings, then ask again.`;
   if (["queued", "downloading", "installing"].includes(plan.state)) return `${plan.name} is already being installed.`;
+  /*
+   * Files with no folder mapped to land in (Codex on PR 3434): an engine reached by address with no
+   * models folder set. The install blocks on exactly this and downloads nothing, and the plan has
+   * no volume to measure for it, so a card would be approvable with no disk check and then report
+   * an install that never begins.
+   */
+  const unmapped = plan.adds.find(one => one.unmapped);
+  if (unmapped) return `${unmapped.name} has no models folder to land in. Set one for the engine in Arke Studio's Settings, then ask again.`;
   if (plan.adds.length === 0) return `${plan.name} has nothing left to install.`;
   const unlicensed = plan.adds.find(one => !one.licence);
   if (unlicensed) return `Arke Studio has no licence on record for ${unlicensed.name}, so a card cannot ask for it. It is installed in Arke Studio's Settings.`;
@@ -152,6 +160,15 @@ export function agentSetupInstallAdapter(deps: AgentSetupDeps): ConversationActi
       const why = refusal(plan);
       // Installed, or on its way, since the card was made: the card asks for nothing any more.
       if (why || !plan) return { ok: false, reason: "stale", detail: why ?? "That component cannot be installed." };
+      /*
+       * The card is consent to what it lists (Codex on PR 3434). A runtime removed in Settings
+       * while its weights' card waits puts the runtime back in the closure: approving would then
+       * download something the card never named, at a size and under a licence it never showed.
+       * A closure that has shrunk asks for less than was approved, and stands.
+       */
+      const listed = new Set(card.shown.body.family === "setup" ? card.shown.body.adds.map(one => one.name) : []);
+      const added = plan.adds.find(one => !listed.has(one.name));
+      if (added) return { ok: false, reason: "stale", detail: `This install would now also add ${added.name}. Ask for a fresh card.` };
       const blocked = blockedBy(plan, deps.probes(), closureNeeds(plan));
       return blocked ? { ok: false, reason: "blocked", detail: `${blocked.reason}.` } : { ok: true };
     },
