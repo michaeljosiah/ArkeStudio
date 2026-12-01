@@ -31,9 +31,11 @@ export const ARKE_INSTRUCTIONS = [
   + "The answer is one card for each action: its id, its state, and the question the person is asked. "
   + "When your client can ask, the person answers there and the card comes back decided. "
   + "The person may approve all cards like one; a later card then comes back approved by a session grant. Say it was approved by their grant. "
-  + "Some cards are decided only in Arke Studio: one that spends money, opens a chooser on the PC or clones a voice, and every card when your client cannot ask. Say so, and offer to wait. "
+  + "Some cards are decided only in Arke Studio: one that spends money, installs a component, opens a chooser on the PC or clones a voice, and every card when your client cannot ask. Say so, and offer to wait. "
   + "get_action reads a card. wait_for_action waits up to two minutes for its decision. A card still pending is not approved. "
   + "Do not prepare the same work again because a card is waiting.",
+  "Setup. To install a component get_studio_status lists under setup, pass prepare_action {\"kind\":\"setup-install\",\"componentId\":\"<its id>\"}. An approved install has started, not finished; get_studio_status shows its progress. "
+  + "Keys, sign-ins, remote access and pairing are the person's alone: open_settings with the page shows it to them, and you say what to do there.",
   "Spend. Anything that costs money shows its price on its card before it runs. Give the person that figure as written; never round it or guess one.",
   "When a tool answers that Arke Studio is not running, or that this agent is not paired, give the person that line as it is. It names the command that fixes it.",
 ].join("\n\n");
