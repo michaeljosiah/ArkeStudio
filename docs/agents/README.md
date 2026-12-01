@@ -90,6 +90,31 @@ says why, when the component is already installed, on its way or paused, or when
 no licence on record for it. "Approve all like this" never covers an install. Updating,
 repairing and removing a component are done in the Studio's Settings.
 
+**Change a setting, as a card.** Eight of the Studio's own settings can be proposed. Pass
+`prepare_action` a `settings-change` whose `change` is the setting and its new value:
+
+```json
+{ "actions": [{ "kind": "settings-change", "change": { "kind": "set-routing-default", "capability": "image", "modelId": "krea-2" } }] }
+```
+
+| `change.kind` | Fields | What it is in Settings |
+|---|---|---|
+| `set-routing-default` | `capability` (`image`, `video`, `voice-tts`, `music`), `modelId` | The default model for a capability |
+| `set-model-enabled` | `modelId`, `enabled` | Whether a model is offered in the pickers |
+| `set-local-sampling` | `recipeId`, `sampling`: `{ "preset": "fast" \| "balanced" \| "quality" }` or `null` | A local model's sampling |
+| `set-research-web` | `enabled` | Search online |
+| `set-image-inspection` | `enabled`, optional `provider` | Allow cloud image inspection |
+| `set-background-notifications` | `preference` (`background-results-and-issues`, `issues-only`, `off`) | Background notifications |
+| `set-speech-backend` | `backend` (`voxa`, `pipecat`) | The local speech engine |
+| `set-harness-engine` | `engine` (`opencode`, `claude`, `codex`) | The harness for authoring, from the next start |
+
+The card shows the setting by its name in Settings, its value now and the value it becomes. It
+needs a world open, like any card. No card is made, and the answer says why, when the setting is
+already that value or the Studio would refuse it (a model that is switched off, a harness that is
+not installed). If the setting changes while the card waits, the card goes stale: ask again. The
+language model is chosen in Settings › Harness and is not a routing default. "Approve all like
+this" never covers a settings card, and the image inspection card is decided only in Arke Studio.
+
 ## The rules
 
 - **Cards are the person's.** No tool approves, denies or changes a card. Do not ask the person to
@@ -103,7 +128,7 @@ repairing and removing a component are done in the Studio's Settings.
   decided, saying `session-grant`; report it as approved by their grant. It never covers a card
   that costs money, removes something, exports, or is decided only in Arke Studio.
 - **Some cards are decided only in Arke Studio:** anything that costs money, anything that opens a
-  file chooser on the PC, and voice cloning. The result says so. A small Arke Studio window comes
+  file chooser on the PC, voice cloning, and a change to image inspection. The result says so. A small Arke Studio window comes
   up on their screen with the card, with Approve and Deny. Tell the person to look for it.
 - **Reads target the open world.** To work in another world, ask the person to open it.
 - **Never from an agent:** provider keys, sign-ins, the Arke account, remote access, pairing and

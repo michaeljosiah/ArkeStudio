@@ -72,6 +72,7 @@ import { AgentThreadReads, type AgentCardWaiting } from "./application/agent-rea
 import { AgentCards } from "./application/agent-cards.js";
 import { studioStatus } from "./application/agent-studio-status.js";
 import { agentSetupInstallAdapter, type AgentSetupDeps } from "./application/agent-setup-card.js";
+import { agentSettingsChangeAdapters, type AgentSettingsDeps } from "./application/agent-settings-card.js";
 import { createEngine } from "./application/engine.js";
 import { createLocalWorldRepository } from "./application/local-worlds.js";
 import { createLocalEnginePolicy, LOCAL_ENGINE_CONTEXT } from "./application/local-policy.js";
@@ -1300,6 +1301,16 @@ export class Coordinator {
   private readonly worldQuery: WorldQueryServer;
   private readonly worldChatRunners = new WorldChatRunnerCache<WorldChatRunner>();
   private agentThreadReads: AgentThreadReads | null = null;
+  /** An agent's settings card reads and changes settings as Settings does (application/agent-settings-card.ts). */
+  private readonly agentSettingsHeld = new Map<string, import("@arke-studio/contracts").AgentSettingsChange>();
+  private readonly agentSettingsDeps: AgentSettingsDeps = {
+    app: () => this.readModel.getState().app,
+    settings: async () => this.appSettings ? this.appSettings.load() : null,
+    manifest: () => this.opts.manifest ?? null,
+    harnesses: () => this.harnessAvailability(),
+    recipe: id => { const recipe = comfyUiRecipeById(id); return recipe ? { displayName: recipe.displayName, sampling: recipe.sampling !== undefined } : undefined; },
+    dispatch: message => this.dispatch(message),
+  };
   /** An agent's setup card measures and installs through the setup service itself (application/agent-setup-card.ts). */
   private readonly agentSetupDeps: AgentSetupDeps = {
     plan: async id => this.setup ? this.setup.installPlan(id) : null,
@@ -21031,7 +21042,7 @@ export class Coordinator {
     return new ConversationActionService(store, {
       gate: this.opts.provider.gate?.() ?? null,
       actions: this.conversationActionDependencies(store),
-      supplied: [...(this.opts.conversationActionAdapters ?? []), agentSetupInstallAdapter(this.agentSetupDeps)],
+      supplied: [...(this.opts.conversationActionAdapters ?? []), agentSetupInstallAdapter(this.agentSetupDeps), ...agentSettingsChangeAdapters(this.agentSettingsDeps, this.agentSettingsHeld)],
       now: () => this.nowIso(),
       isWorldOpen: () => !this.stopping && this.stillOpen(store),
       // As a failed turn is kept: the cause where an operator can read it, never on the card.
