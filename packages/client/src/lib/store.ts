@@ -132,7 +132,7 @@ export {
   useDetectedComfyUi, refreshComfyUi, setupInstall, setupRemove, restartComfyUi,
   verifyComfyUiRecipe, openModelFolder, testLocalVoice, setBackgroundNotifications, markInboxSeen,
   settleFileProblems, markWhatsNewSeen, cancelJob, retryJobFinalization, deleteJob, resolveHeldJob,
-  resumeQueue, useReconcileReport, openEngineLog, updateComfyUiRuntime,
+  recoverFailedJob, resumeQueue, useReconcileReport, openEngineLog, updateComfyUiRuntime,
 } from "./store/engines.js";
 export {
   chooseAnchor, useMainPhotoAcceptance, clearMainPhotoAcceptance, importMainPhotoCandidate,

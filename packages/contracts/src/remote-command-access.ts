@@ -102,7 +102,7 @@ export const REMOTE_COMMAND_ACCESS = {
   "test-local-voice": "studio", "mark-inbox-seen": "studio", "settle-file-problems": "studio", "mark-whats-new-seen": "studio",
   "set-appearance-theme": "studio", "set-narrator": "studio", "cancel-job": "studio",
   "list-provider-calls": "studio", "retry-job-finalization": "studio", "delete-job": "studio",
-  "resolve-held-job": "studio", "queue-resume": "studio", "establish-look": "studio",
+  "resolve-held-job": "studio", "recover-failed-job": "studio", "queue-resume": "studio", "establish-look": "studio",
   "choose-anchor": "studio", "generate-location-view": "studio", "accept-location-view": "studio",
   // The world's own picture, named by id: no chooser opens, so a phone may land a view (issue 3372).
   "import-location-view-from-artifact": "studio",

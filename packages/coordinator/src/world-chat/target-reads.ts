@@ -1091,6 +1091,20 @@ function sceneOf(production: ProductionBundle | undefined, sceneId: string) {
   return production?.scenes.find((scene) => scene.id === sceneId);
 }
 
+/**
+ * The words an accepted job was made from, on a row whose result the Studio never filed (issue
+ * 3397). A job its provider took and that then failed or was cancelled may still have a result at
+ * the provider; one brought in by hand is filed with its own prompt only if the read carries it,
+ * and on 2026-11-30 it had to be copied out of the provider-call log. Read as a take's prompt is
+ * (takes/arrival.ts). Every other row leaves it out, as a brief take row does (issue 3406): a
+ * board's compiled prompt runs to pages, and a filed take already carries its own.
+ */
+function unfiledPrompt(job: Job): { prompt: string } | Record<string, never> {
+  if (job.providerJobId === null || (job.status !== "failed" && job.status !== "cancelled")) return {};
+  const prompt = [job.params["prompt"], job.params["authoredText"], job.params["text"]].find((value) => typeof value === "string");
+  return typeof prompt === "string" ? { prompt } : {};
+}
+
 function safeJob(job: Job): Record<string, unknown> {
   const runId = FrameRunIdSchema.safeParse(job.params.frameRun);
   const stepIndex = job.params.frameRunStep;
@@ -1114,6 +1128,7 @@ function safeJob(job: Job): Record<string, unknown> {
     updatedAt: job.updatedAt,
     ...(runId.success && typeof stepIndex === "number" && Number.isInteger(stepIndex) && stepIndex >= 0
       ? { frameRun: { runId: runId.data, stepIndex } } : {}),
+    ...unfiledPrompt(job),
   };
 }
 

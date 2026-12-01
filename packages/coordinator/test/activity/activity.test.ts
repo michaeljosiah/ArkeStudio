@@ -5,6 +5,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import {
   canDeleteJob,
+  canRecoverFailedJob,
   computeNeedsYou,
   computeRunning,
   jobActions,
@@ -352,6 +353,29 @@ describe("actions offered only where the state permits (R-13, D10, §3.2)", () =
     assert.deepEqual(jobActions(job({ status: "needs-reconciliation" })), ["resolve"]);
     assert.deepEqual(jobActions(job({ status: "succeeded" })), ["delete"], "no cancel on a completed job");
     assert.deepEqual(jobActions(job({ status: "cancelled" })), ["delete"]);
+  });
+
+  it("offers to ask the provider again only about a failed job it accepted and still keeps (issue 3397)", () => {
+    const accepted = job({ status: "failed", provider: "higgsfield", model: "wan3_0", providerJobId: "90b708f8", providerResultKind: "remote" });
+    assert.deepEqual(jobActions(accepted), ["recover", "retry", "delete"], "the free read comes before the paid run again");
+    assert.ok(canRecoverFailedJob({ ...accepted, provider: "fal" }));
+    const refused: Array<[string, Job]> = [
+      ["nothing was accepted", { ...accepted, providerJobId: null }],
+      ["an inline result was never the provider's to keep", { ...accepted, providerResultKind: "inline" }],
+      ["a row from before results were told apart cannot say how its result came back",
+        job({ status: "failed", provider: "higgsfield", providerJobId: "90b708f8" })],
+      ["a synchronous API answers from what one process kept", { ...accepted, provider: "openai" }],
+      ["a local engine's id names one process's run", { ...accepted, provider: "comfyui" }],
+      ["a job that landed has nothing to bring back", { ...accepted, status: "succeeded" }],
+      ["a cancellation was the person's own", { ...accepted, status: "cancelled" }],
+    ];
+    for (const [why, other] of refused) {
+      assert.equal(canRecoverFailedJob(other), false, why);
+      assert.ok(!jobActions(other).includes("recover"), why);
+    }
+    // A frame run's failure that may not be paid for again can still be asked about.
+    const frame = { ...accepted, failureClass: "terminal" as const, params: { frameRun: "fr_01J8E0000000000000000000R1" } };
+    assert.deepEqual(jobActions(frame), ["recover"]);
   });
 
   it("sends a failed job back to the surface that dispatched it, not always a production (issue 226)", () => {

@@ -109,6 +109,11 @@ export function resolveHeldJob(jobId: string, decision: "resubmit" | "discard"):
   send({ kind: "resolve-held-job", jobId, decision });
 }
 
+/** Ask the provider again about a failed job it accepted; nothing is sent again (issue 3397). */
+export function recoverFailedJob(jobId: string): void {
+  send({ kind: "recover-failed-job", jobId });
+}
+
 /** Resume a paused provider queue — this message is the explicit confirmation (D7). */
 export function resumeQueue(provider: string): void {
   send({ kind: "queue-resume", provider });

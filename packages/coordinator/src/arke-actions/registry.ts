@@ -435,6 +435,7 @@ const CLIENT_COMMAND_METADATA = {
   "retry-job-finalization": humanOnly(HUMAN_DECISION),
   "delete-job": globalOnly("Activity-history deletion is application-global and does not delete a creative result."),
   "resolve-held-job": humanOnly(HUMAN_DECISION),
+  "recover-failed-job": humanOnly(HUMAN_DECISION),
   "queue-resume": humanOnly("Resuming a provider queue is an explicit human spend-recovery confirmation."),
   "establish-look": action("world", "generation", "job-queue", "spend-and-compute", ["sheets", "art-direction", "references"]),
   "choose-anchor": action("world", "take-review", "reference-kit", "authored-change", ["sheets", "references", "takes"]),
