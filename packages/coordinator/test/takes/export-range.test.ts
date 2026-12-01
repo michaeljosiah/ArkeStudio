@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CUT_RANGE_NEEDS_TIMELINE, cutRangeFingerprint, deriveProductionReadiness, productionExportFingerprint, sendCopyRate, type ClientMessage, type DomainEvent } from "@arke-studio/contracts";
+import { ConversationActionCardSchema, CUT_RANGE_NEEDS_TIMELINE, cutRangeFingerprint, deriveProductionReadiness, newId, productionExportFingerprint, ProductionCutExportModelActionSchema,
+  sendCopyRate, ulid, type ClientMessage, type DomainEvent } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
 import type { FfmpegRunner } from "../../src/takes/export.js";
 import { WorldStore } from "../../src/world/store.js";
 import { assembleStory } from "../productions/assemble.js";
 import { makeTempWorld, WORLD_ID } from "../world/helpers.js";
 import { closeOnCleanup } from "../tmp.js";
+import { receiptBinding } from "../world-chat/production-context-fixtures.js";
 
 /**
  * A stretch of a film's cut, exported alone through export-cut (issue 3427). The saltlight cut runs
@@ -127,6 +129,49 @@ describe("a stretch of the cut through export-cut (issue 3427)", () => {
     release();
     await Promise.all(coordinator["backgroundWork"]);
     assert.equal(calls.length, 2);
+    await coordinator["changeLog"].drain();
+  });
+});
+
+/** Arke's card for one chapter, approved: what the coordinator starts when the person says yes. */
+function chapterCard(scope: { kind: "range"; startFrame: number; endFrame: number } | { kind: "production" }) {
+  const action = ProductionCutExportModelActionSchema.parse({ kind: "production-cut-export", productionId: "saltlight", scope, preset: "review-cut", checkReceiptIds: [newId("check")] });
+  const card = ConversationActionCardSchema.parse({ ...receiptBinding("cv_01J8G0000000000000000000C1", WORLD_ID), actionKind: "world-chat-production-cut-export",
+    authorityKind: "export", authority: { kind: "export", id: `ex_${ulid()}` }, cardFamily: "host-action", status: "running", availableDecisions: [] });
+  return { action, card };
+}
+
+describe("a stretch on Arke's card (issue 3427)", () => {
+  it("starts an export of exactly the card's frames, under the card's own id", async () => {
+    const { coordinator, calls, finished, store } = await studio();
+    await assembleStory(store, "saltlight");
+    const { action, card } = chapterCard({ kind: "range", startFrame: 720, endFrame: 1300 });
+    const started = await coordinator["startProductionExportForConversationAction"](store, action, card);
+    assert.equal(started.status, "running", started.detail);
+    // The card's own outcome is recorded on a conversation this test never made; the export is what is asked about.
+    await Promise.allSettled(coordinator["backgroundWork"]);
+    const done = finished(card.authority.id);
+    assert.match(done?.output ?? "", /^exports\/saltlight-frames-720-1300-review-cut-ex_[0-9A-Z]{26}\.mp4$/, "the card's id names the attempt, and its frames the file");
+    assert.match(option(calls[0]!, "-filter_complex"), /concat=n=6:v=1:a=0/, "the six shots the stretch touches, and none of the rest");
+    await coordinator["changeLog"].drain();
+  });
+
+  it("keeps two chapters' cards apart, and one chapter's twice as one delivery", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const { coordinator, calls, store } = await studio(gate);
+    await assembleStory(store, "saltlight");
+    const start = (scope: Parameters<typeof chapterCard>[0]) => { const { action, card } = chapterCard(scope); return coordinator["startProductionExportForConversationAction"](store, action, card); };
+    const one = await start({ kind: "range", startFrame: 0, endFrame: 720 });
+    const oneAgain = await start({ kind: "range", startFrame: 0, endFrame: 720 });
+    const two = await start({ kind: "range", startFrame: 720, endFrame: 1608 });
+    const film = await start({ kind: "production" });
+    assert.deepEqual([one.status, oneAgain.status, two.status, film.status], ["running", "failed", "running", "running"], "chapter one, chapter two and the film each claim their own");
+    assert.equal(oneAgain.detail, "Another export already owns this delivery scope.");
+    release();
+    // The cards' own outcomes are recorded on a conversation this test never made; the exports are what is asked about.
+    await Promise.allSettled(coordinator["backgroundWork"]);
+    assert.equal(calls.length, 3);
     await coordinator["changeLog"].drain();
   });
 });

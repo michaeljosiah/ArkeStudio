@@ -1034,10 +1034,6 @@ function conversationCommandSchema(kind: ClientMessageKind, schema: z.ZodDiscrim
     case "import-main-photo": return schema.omit({ sourcePath: true });
     case "clone-voice": return schema.omit({ language: true, clipId: true, consent: true });
     case "bench-dispatch": return schema.omit({ confirmedSpeechMicroUsd: true, voiceUploadConfirmedFor: true });
-    // Arke's export card delivers the whole cut or one episode. A stretch of it (issue 3427) is not
-    // on the card yet: the card's action is kept in the world, strictly, so a build from before the
-    // field would refuse the conversation holding one, and carrying it waits on a schema boundary.
-    case "export-cut": return schema.omit({ range: true });
     default: return schema;
   }
 }

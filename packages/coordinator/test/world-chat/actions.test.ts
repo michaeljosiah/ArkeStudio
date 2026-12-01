@@ -11,7 +11,7 @@ import { wav } from "../audio/helpers.js";
 import { benchReadRows } from "../../src/bench/chat-reads.js";
 import { productionReadFence } from "../../src/world-chat/production-reads.js";
 import { stageReferenceFrames } from "@arke-studio/contracts";
-import { SEND_COPY_SCHEMA_VERSION } from "@arke-studio/contracts";
+import { CUT_RANGE_NEEDS_TIMELINE, CUT_RANGE_SCHEMA_VERSION, PRODUCTION_TIMELINE_CARD_SCHEMA_VERSION, SEND_COPY_SCHEMA_VERSION, type ModelWorldChatAction } from "@arke-studio/contracts";
 import { GenerationQuotes } from "../../src/world-chat/generation-quotes.js";
 import { productionGenerationSource } from "../../src/world-chat/production-generation.js";
 import { productionAudioGenerationSource } from "../../src/world-chat/production-audio-generation.js";
@@ -3567,6 +3567,91 @@ describe("World Chat authority adapters", () => {
     assert.equal(w.store.getBundle().meta.schemaVersion, SEND_COPY_SCHEMA_VERSION, "a build before the field would refuse the conversation");
     // The story's shots run over a minute; 1 MB of that would leave the picture under its floor.
     assert.match(tooSmall?.approvalBlockedReason ?? "", /^Too long for 1 MB · needs \d+ MB$/);
+  });
+
+  /*
+   * One chapter on Arke's card (issue 3427). The saltlight cut, assembled, runs 1,608 frames at 24
+   * fps; frames 720 to 1300 are 580 of them, 24 seconds, which a megabyte holds and the whole film's
+   * 67 do not. The card names the frames and the length, raises the world before it holds a range,
+   * and refuses a stretch the export would refuse, in the export's own words, before anything renders.
+   */
+  type CutExportScope = Extract<ModelWorldChatAction, { kind: "production-cut-export" }>["scope"];
+  const chapterCard = (reads: readonly WorldChatCheckReceipt[], scope: CutExportScope, extra: { fitsInMb?: number } = {}) =>
+    ({ kind: "production-cut-export" as const, productionId: PRODUCTION, scope, preset: "master" as const, ...extra, checkReceiptIds: reads.map((read) => read.id) });
+
+  it("asks for one chapter on its card by its frames and length, sized from the chapter, and raises the world before holding it (issue 3427)", async () => {
+    const context = { kind: "production" as const, productionId: PRODUCTION };
+    const exportRecords: ArkeExportReadRecord[] = [];
+    const started: unknown[] = [];
+    const w = await setup(context, {
+      getExports: () => exportRecords,
+      startProductionExport: async (action, card) => {
+        started.push(action.scope);
+        return { status: "completed", receipt: { kind: "production-export", id: card.authority.id, summary: "The local export of frames 720 to 1300 completed." } };
+      },
+    });
+    await assembleStory(w.store, PRODUCTION);
+    const reads = [currentReceipt(w.store, "timeline", PRODUCTION), currentReceipt(w.store, "episodes", PRODUCTION), currentReceipt(w.store, "exports", PRODUCTION, exportRecords)];
+    const oneTurn = turn(w.conversationId, context, { receipts: reads, actions: [
+      chapterCard(reads, { kind: "range", startFrame: 720, endFrame: 1300 }, { fitsInMb: 1 }),
+      chapterCard(reads, { kind: "production" }, { fitsInMb: 1 }),
+    ] });
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, oneTurn, w.actionDeps);
+    await appendTurn(w.log, oneTurn, prepared);
+    await bindAll(w.lifecycle, prepared);
+    const [chapter, whole] = (await loaded(w.log)).actions;
+    assert.ok(chapter && whole);
+    assert.equal(chapter.shown.title, "Export frames 720 to 1300 (0:24) as master to fit 1 MB");
+    assert.ok(chapter.shown.ripples.includes("Scope: frames 720 to 1300 (0:24)."), JSON.stringify(chapter.shown.ripples));
+    if (chapter.shown.productionPreview?.kind !== "export") assert.fail("Expected frozen export preview");
+    assert.equal(chapter.shown.productionPreview.scope, "Frames 720 to 1300");
+    assert.equal(Math.round(chapter.shown.productionPreview.durationSec! * 24), 580, "the chapter's own length, not the film's");
+    assert.equal(chapter.approvalBlockedReason, undefined, "a megabyte holds the chapter's 24 seconds");
+    assert.match(whole.approvalBlockedReason ?? "", /^Too long for 1 MB · needs \d+ MB$/, "and not the film's 67");
+    assert.equal(w.store.getBundle().meta.schemaVersion, CUT_RANGE_SCHEMA_VERSION, "a build before the range would refuse the conversation");
+    assert.equal((await decide(w.lifecycle, w.log, chapter)).status, "completed");
+    assert.deepEqual(started, [{ kind: "range", startFrame: 720, endFrame: 1300 }], "the approved card starts exactly that stretch");
+  });
+
+  it("refuses a chapter the export would refuse when its card is prepared, in the export's words (issue 3427)", async () => {
+    const context = { kind: "production" as const, productionId: PRODUCTION };
+    let starts = 0;
+    const w = await setup(context, { getExports: () => [], startProductionExport: async () => { starts += 1; return { status: "failed", detail: "Not reached." }; } });
+    const prepare = async (scopes: CutExportScope[]) => {
+      const reads = [currentReceipt(w.store, "timeline", PRODUCTION), currentReceipt(w.store, "episodes", PRODUCTION), currentReceipt(w.store, "exports", PRODUCTION)];
+      const oneTurn = turn(w.conversationId, context, { receipts: reads, actions: scopes.map((scope) => chapterCard(reads, scope)) });
+      const prepared = prepareWorldChatActions(w.store, w.lifecycle, oneTurn, w.actionDeps);
+      await appendTurn(w.log, oneTurn, prepared);
+      await bindAll(w.lifecycle, prepared);
+      return (await loaded(w.log)).actions.slice(-scopes.length);
+    };
+    const [unsaved] = await prepare([{ kind: "range", startFrame: 0, endFrame: 24 }]);
+    assert.equal(unsaved?.approvalBlockedReason, CUT_RANGE_NEEDS_TIMELINE);
+    await assembleStory(w.store, PRODUCTION);
+    const refused = await prepare([{ kind: "range", startFrame: 720, endFrame: 720 }, { kind: "range", startFrame: 1300, endFrame: 720 }, { kind: "range", startFrame: 720, endFrame: 1609 }]);
+    assert.deepEqual(refused.map((card) => card.approvalBlockedReason), [
+      "The stretch is empty: it starts and ends at frame 720",
+      "The stretch ends at frame 720, before it starts at frame 1300",
+      "The stretch runs to frame 1609, past the end of the cut at frame 1608",
+    ]);
+    assert.ok(refused.every((card) => card.shown.body.family === "host-action" && card.shown.body.effect === card.approvalBlockedReason), "the card says why");
+    assert.equal(starts, 0, "nothing renders");
+  });
+
+  it("asks nothing new of the world for a card for the whole cut (issue 3427)", async () => {
+    const context = { kind: "production" as const, productionId: PRODUCTION };
+    const w = await setup(context, { getExports: () => [], startProductionExport: async (_action, card) => ({ status: "completed", receipt: { kind: "production-export", id: card.authority.id, summary: "Done." } }) });
+    await assembleStory(w.store, PRODUCTION);
+    const before = w.store.getBundle().meta.schemaVersion;
+    const reads = [currentReceipt(w.store, "timeline", PRODUCTION), currentReceipt(w.store, "episodes", PRODUCTION), currentReceipt(w.store, "exports", PRODUCTION)];
+    const oneTurn = turn(w.conversationId, context, { receipts: reads, actions: [chapterCard(reads, { kind: "production" })] });
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, oneTurn, w.actionDeps);
+    await appendTurn(w.log, oneTurn, prepared);
+    await bindAll(w.lifecycle, prepared);
+    const [card] = (await loaded(w.log)).actions;
+    assert.equal(card?.shown.title, "Export complete production as master");
+    assert.ok(w.store.getBundle().meta.schemaVersion < CUT_RANGE_SCHEMA_VERSION, `the world stays below ${CUT_RANGE_SCHEMA_VERSION}`);
+    assert.ok(w.store.getBundle().meta.schemaVersion <= Math.max(before, PRODUCTION_TIMELINE_CARD_SCHEMA_VERSION), "raised no further than any export card's preview takes it");
   });
 
   it("keeps partial multi-card delivery outcomes independent without claiming rollback", async () => {
