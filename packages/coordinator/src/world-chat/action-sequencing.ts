@@ -1,7 +1,9 @@
 import { ModelWorldChatActionSchema, nextShotIdIn, orderedShots, sceneCommandCandidate, sceneCommandBatchCandidate, shotDeleteBlockers,
-  turnActionGroups, type ModelWorldChatAction, type NewShotId, type SceneRecord, type WorldBundle, type WorldChatDependencyPreview } from "@arke-studio/contracts";
+  ReviewDecisionSchema, SelectionsSchema, turnActionGroups, type ModelWorldChatAction, type NewShotId, type ReviewDecision, type SceneRecord,
+  type Selections, type WorldBundle, type WorldChatDependencyPreview } from "@arke-studio/contracts";
 import { SceneCommandRefused, sceneCommandFrom } from "../productions/scene-commands.js";
 import { applySpineCommand } from "../productions/spine.js";
+import { applyPassAcceptance, applyTakeAcceptance, isBackingPass } from "../takes/review.js";
 
 export function sceneActionCommands<T>(action: { command?: T; commands?: readonly T[] }): T[] {
   if ((action.command === undefined) === (action.commands === undefined)) throw new Error("A scene action needs command or commands, never both.");
@@ -17,10 +19,18 @@ export interface TurnActionGroup {
   dependencies: number[];
   scene?: { before: SceneRecord; after: SceneRecord; beforeBundle: WorldBundle };
   dependencyPreview?: { scenes: WorldChatDependencyPreview["scenes"]; beforeBundle: WorldBundle };
+  /** The world as the take cards this card waits on leave its takes (issue 3417), when it waits on any. */
+  chainedTakes?: { beforeBundle: WorldBundle };
 }
 
-/** Explicit dependency boundaries stay separate; independent edits to one scene share a card. */
-export function sequenceTurnActions(bundle: WorldBundle, actions: readonly ModelWorldChatAction[]): TurnActionGroup[] {
+/** Who a turn's take reviews are recorded by, and a time to stand for theirs until each is approved. */
+export interface TakeReviewer { by: string; at: string }
+
+/**
+ * Explicit dependency boundaries stay separate; independent edits to one scene share a card. Given
+ * the turn's reviewer, a card waiting on take cards is told the takes they leave (issue 3417).
+ */
+export function sequenceTurnActions(bundle: WorldBundle, actions: readonly ModelWorldChatAction[], reviewer?: TakeReviewer): TurnActionGroup[] {
   const groups: TurnActionGroup[] = turnActionGroups(actions).map(group => ({ action: actions[group.members[0]!]!,
     members: group.members.map(index => actions[index]!), dependencies: group.dependencies }));
   const created = new Map<string, CreatedShots>();
@@ -40,16 +50,28 @@ export function sequenceTurnActions(bundle: WorldBundle, actions: readonly Model
     };
     for (const parent of group.dependencies) visit(parent);
     let working = bundle;
+    // The same world with the takes moved too, kept apart so every card that read `working` before
+    // still reads exactly that: only a chained take card's check is taken against this one.
+    let takes = bundle, chained = false;
     const snapshots = new Map<string, WorldChatDependencyPreview["scenes"][number]>();
     for (const index of [...ancestors].sort((a, b) => a - b)) {
       const parent = groups[index]!;
       if (parent.scene && parent.action.kind === "production-scene-command") {
         working = replaceScene(working, parent.action.productionId, parent.scene.after);
+        takes = replaceScene(takes, parent.action.productionId, parent.scene.after);
         snapshots.set(`${parent.action.productionId}:${parent.scene.after.id}`, { productionId: parent.action.productionId, scene: parent.scene.after });
       }
-      if (parent.action.kind === "audio-spine-command") working = afterSpineCommand(working, parent.action);
+      if (parent.action.kind === "audio-spine-command") {
+        working = afterSpineCommand(working, parent.action);
+        takes = afterSpineCommand(takes, parent.action);
+      }
+      if (reviewer && TAKE_CARDS.has(parent.action.kind)) {
+        takes = afterTakeCard(takes, parent.action, reviewer);
+        chained = true;
+      }
     }
     if (snapshots.size) group.dependencyPreview = { scenes: [...snapshots.values()], beforeBundle: working };
+    if (chained) group.chainedTakes = { beforeBundle: takes };
     const { ref: _ref, after: _after, ...withoutRefs } = group.action;
     // Existing guarded callers deliberately validate passage/scope rules before the payload's
     // structural parse. Removing transport metadata must preserve that validation order.
@@ -145,6 +167,58 @@ function afterSpineCommand(bundle: WorldBundle, action: Extract<ModelWorldChatAc
     return bundle;
   }
   return { ...bundle, productions: bundle.productions.map(candidate => candidate === production ? { ...candidate, spine } : candidate) };
+}
+
+/** The cards whose change to the takes a card after them can be checked against before it lands (issue 3417). */
+export const TAKE_CARDS: ReadonlySet<string> = new Set(["production-take-review", "production-take-trim"]);
+
+/**
+ * The world with a take review's or a trim's change, as approving it applies it (issue 3417): an
+ * accepted clip or board selects, seeds the shot after it and clears what continued the take it
+ * replaces, by the same rules as `acceptTake` and `acceptPass`; a rejection appends its review;
+ * a trim moves where the shot starts. Without a reviewer only the choices move, for a card's
+ * preview, which shows choices and never reviews that have not been written.
+ *
+ * A still's acceptance files a picture whose id is minted when it is approved, so what it leaves
+ * cannot be named before then, and a card its authority would refuse leaves nothing. Either is
+ * passed over: a card after it goes stale when it lands, wherever it touches that card's read.
+ */
+export function afterTakeCard(bundle: WorldBundle, action: ModelWorldChatAction, reviewer?: TakeReviewer): WorldBundle {
+  if (action.kind !== "production-take-review" && action.kind !== "production-take-trim") return bundle;
+  const production = bundle.productions.find(candidate => candidate.meta.id === action.productionId);
+  if (!production) return bundle;
+  const by = reviewer?.by ?? "preview", at = reviewer?.at ?? new Date(0).toISOString();
+  let selections: Selections = production.selections;
+  let decisions: ReviewDecision[] = [];
+  try {
+    if (action.kind === "production-take-trim") {
+      const current = selections[action.shotId];
+      if (current?.acceptedTakeId !== action.takeId) return bundle;
+      selections = { ...selections, [action.shotId]: { ...current, trimInSec: action.trimInSec } };
+    } else {
+      const take = production.takes.find(candidate => candidate.id === action.takeId);
+      if (!take) return bundle;
+      if (action.review.decision === "reject") {
+        decisions = [{ ts: at, takeId: take.id, ...(action.review.shotId !== undefined ? { shotId: action.review.shotId } : {}),
+          decision: "reject", by, citation: action.review.citation }];
+      } else if (take.kind === "frame" || take.kind === "still") {
+        return bundle;
+      } else if (isBackingPass(take)) {
+        ({ decisions, selections } = applyPassAcceptance(production, bundle.artifacts, selections, { takeId: take.id, by, at }));
+      } else {
+        const applied = applyTakeAcceptance(production, bundle.artifacts, selections, { takeId: take.id, shotId: action.review.shotId, by, at });
+        decisions = [applied.decision];
+        selections = applied.selections;
+      }
+    }
+    // As a scan reads them back once written, so the check compares like with like.
+    selections = SelectionsSchema.parse(selections);
+    decisions = decisions.map(decision => ReviewDecisionSchema.parse(decision));
+  } catch {
+    return bundle;
+  }
+  const reviews = reviewer ? [...production.reviews, ...decisions] : production.reviews;
+  return { ...bundle, productions: bundle.productions.map(candidate => candidate === production ? { ...candidate, selections, reviews } : candidate) };
 }
 
 function replaceScene(bundle: WorldBundle, productionId: string, scene: SceneRecord): WorldBundle {
