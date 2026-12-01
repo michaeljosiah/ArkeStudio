@@ -842,6 +842,8 @@ const CLIENT_COMMAND_METADATA = {
   "cancel-key-art-prompt": humanOnly(HUMAN_DECISION),
   "record-dialogue-feedback": humanOnly(HUMAN_DECISION),
   "check-take": readOnly("Checking a take measures it and records what was found beside it; it changes no take, shot or choice, and Arke reads the result with list_takes."),
+  // Issue 3410: Arke cuts a board again by accepting it on a take-review card, which cuts it where its picture cuts first.
+  "recut-board": action("production", "take-review", "take-review", "authored-change", ["takes", "shots", "scenes"]),
   "propose-shot-visual-facts": humanOnly("The user confirms authored on-screen facts; citations and generated inference cannot establish them."),
 } as const satisfies Record<ClientMessageKind, CommandMetadata>;
 
@@ -963,6 +965,7 @@ const COMMAND_MODEL_PATHS = {
   "dispatch-scene-planned": ["production-scene-dispatch"],
   "plan-cancel": ["production-plan-cancel"],
   "accept-take": ["production-take-review"],
+  "recut-board": ["production-take-review"],
   "bench-accept": ["production-take-file"],
   "clear-shot-frame": ["production-shot-frame-clear"],
   "stage-playblast": ["production-stage-playblast"],

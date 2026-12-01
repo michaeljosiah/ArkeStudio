@@ -348,7 +348,33 @@ describe("a take checked when it lands", () => {
     const production = store.getBundle().productions.find(p => p.meta.id === "saltlight")!;
     const record = currentTakeChecks(production, production.takes.find(t => t.id === segmentId)!)!;
     assert.equal(record.sourceHash, sha(passBytes), "fenced on the pass's clip");
-    assert.deepEqual(record.items.find(item => item.id === "cuts-inside"), { id: "cuts-inside", result: "fix", says: "at 1.0 s" }, "the pass's cut at 3 s is 1 s into the segment that starts at 2");
+    // A segment cut before issue 3410 was cut at its plan's seconds, so its edge with shot 13 says so.
+    assert.deepEqual(record.items.find(item => item.id === "cuts-inside"), { id: "cuts-inside", result: "fix", says: "end from the plan · at 1.0 s" }, "the pass's cut at 3 s is 1 s into the segment that starts at 2");
+  });
+
+  it("says nothing of the plan for a segment cut at its picture's cuts, and says which edge kept it (issue 3410)", async () => {
+    const { store, ports } = await landed();
+    const dir = store.dir, passBytes = Buffer.from("PASS cut at its cuts");
+    const base = JSON.parse(await readFile(join(dir, "productions/saltlight/takes/tk_01J8C0000000000000000000C3/take.json"), "utf8"));
+    const passId = "tk_01M8CHECK00000000000000008", onCutsId = "tk_01M8CHECK00000000000000009", onPlanId = "tk_01M8CHECK0000000000000000A";
+    const { media: _media, ...unfiled } = base;
+    const pass = { ...base, id: passId, coversShots: ["sh_12", "sh_13"], mediaHash: sha(passBytes) };
+    // The pass cuts at 3 s: shot 12 is cut there, and shot 13 is read from where its plan put it, at 3.5.
+    const segment = (id: string, shotId: string, inSec: number, outSec: number, segmentCut: object) => ({ ...unfiled, id, coversShots: [shotId],
+      params: { ...base.params, segmentCut }, segment: { passTakeId: passId, inSec, outSec } });
+    await store.commit({ kind: "media-fixture", source: "test", files: [
+      { path: `productions/saltlight/takes/${passId}/take.json`, action: "create", baseHash: null, content: JSON.stringify(pass) },
+      { path: `productions/saltlight/takes/${passId}/clip.mp4`, action: "create", baseHash: null, encoding: "base64", content: passBytes.toString("base64") },
+      { path: `productions/saltlight/takes/${onCutsId}/take.json`, action: "create", baseHash: null,
+        content: JSON.stringify(segment(onCutsId, "sh_12", 0, 3, { planned: { inSec: 0, outSec: 3.5 }, out: "cut" })) },
+      { path: `productions/saltlight/takes/${onPlanId}/take.json`, action: "create", baseHash: null,
+        content: JSON.stringify(segment(onPlanId, "sh_13", 3.5, 6, { planned: { inSec: 3.5, outSec: 6 }, in: "plan" })) },
+    ] });
+    for (const id of [onCutsId, onPlanId]) assert.equal(await checkTake(store, "saltlight", id, ports, new AbortController().signal), "checked");
+    const production = store.getBundle().productions.find(p => p.meta.id === "saltlight")!;
+    const cuts = (id: string) => currentTakeChecks(production, production.takes.find(t => t.id === id)!)!.items.find(item => item.id === "cuts-inside");
+    assert.deepEqual(cuts(onCutsId), { id: "cuts-inside", result: "pass", says: "none" }, "cut on the picture's own cut, nothing inside");
+    assert.deepEqual(cuts(onPlanId), { id: "cuts-inside", result: "fix", says: "start from the plan" }, "no step inside to find, and still not known to start on its shot");
   });
 
   it("holds a segment's lip sync against the read sent for its own shot, never another shot's (2026-11-26)", async () => {

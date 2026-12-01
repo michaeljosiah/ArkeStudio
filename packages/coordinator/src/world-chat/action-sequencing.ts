@@ -182,6 +182,11 @@ export const TAKE_CARDS: ReadonlySet<string> = new Set(["production-take-review"
  * A still's acceptance files a picture whose id is minted when it is approved, so what it leaves
  * cannot be named before then, and a card its authority would refuse leaves nothing. Either is
  * passed over: a card after it goes stale when it lands, wherever it touches that card's read.
+ *
+ * A board's accept is projected as its pass's segments now stand. Approved on a host that can read
+ * its picture, it may first cut the board again where its picture cuts (issue 3410), minting
+ * segments no projection can name: then the read of every card after it gains them, and that card
+ * goes stale when it lands instead of applying to choices the board no longer has.
  */
 export function afterTakeCard(bundle: WorldBundle, action: ModelWorldChatAction, reviewer?: TakeReviewer): WorldBundle {
   if (action.kind !== "production-take-review" && action.kind !== "production-take-trim") return bundle;

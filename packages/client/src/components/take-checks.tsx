@@ -1,6 +1,6 @@
 import { currentTakeChecks, takeChecksCount, takeChecksUnchecked, takeIsCheckable, TAKE_CHECK_NAMES, type ProductionBundle, type Take } from "@arke-studio/contracts";
 import { useEffect, useState } from "react";
-import { checkTake, subscribeCommandFailures } from "../lib/store.js";
+import { checkTake, recutBoard, subscribeCommandFailures } from "../lib/store.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { usePopover } from "./menu.js";
 import { Button } from "./ui.js";
@@ -19,12 +19,21 @@ export function TakeChecks({ worldId, production, take }: { worldId: string; pro
   // The toolbar's popover: open on the count, closed by Escape or a press outside both.
   const { open, setOpen, press, panel } = usePopover();
   const [checking, setChecking] = useState(false);
+  const [recutting, setRecutting] = useState(false);
   // A new record ends the wait, and so does this command's refusal (which the toaster says).
   useEffect(() => setChecking(false), [record?.ts]);
-  useEffect(() => subscribeCommandFailures((failure) => { if (failure.command === "check-take") setChecking(false); }), []);
+  // A board cut again ends its wait with new segments among the takes, or with a refusal saying why not.
+  useEffect(() => setRecutting(false), [production.takes.length]);
+  useEffect(() => subscribeCommandFailures((failure) => {
+    if (failure.command === "check-take") setChecking(false);
+    if (failure.command === "recut-board") setRecutting(false);
+  }), []);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { setOpen(false); setChecking(false); }, [take.id]);
+  useEffect(() => { setOpen(false); setChecking(false); setRecutting(false); }, [take.id]);
   const checkable = takeIsCheckable(production.takes, take);
+  // A segment of a board (issue 3410): the board can be cut again where its picture cuts.
+  const board = take.segment === undefined ? undefined : production.takes.find((candidate) => candidate.id === take.segment!.passTakeId);
+  const recuttable = board !== undefined && board.kind === "clip" && board.segment === undefined && board.coversShots.length > 1;
   /*
    * Only clips that land are checked by themselves; the takes a film already has were made before
    * the checks, and on Gold on Gold that meant pressing Check on each of seventy-five. So a take with
@@ -72,6 +81,12 @@ export function TakeChecks({ worldId, production, take }: { worldId: string; pro
             ))}
           </div>
           <div className="fy-takechecks__foot">
+            {recuttable && (
+              <Button variant="ghost" size="sm" disabled={recutting}
+                onClick={() => setRecutting(recutBoard(worldId, production.meta.id, take.id))}>
+                {recutting ? "Re-cutting…" : "Re-cut board"}
+              </Button>
+            )}
             <Button variant="outline" size="sm" disabled={checking} onClick={check}>{checking ? "Checking…" : "Check again"}</Button>
           </div>
         </div>

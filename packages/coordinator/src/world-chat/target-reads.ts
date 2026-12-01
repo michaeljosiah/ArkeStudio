@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import {
+  currentPassSegments,
   currentTakeChecks,
   cutChecks, cutChecksCount, CUT_CHECK_NAMES, type ProductionTimeline,
   migrateLegacyCut,
@@ -534,9 +535,12 @@ function briefTakeRow(row: Row): Row {
   const value = row.value as { kind?: unknown; take?: Record<string, unknown> };
   if (value.kind !== "take" || value.take === undefined) return row;
   const take = { ...value.take };
+  // Where a board's segment was cut, and which segment a later cut replaced, is a few words, and
+  // is what says which of a shot's segments is the board as it is cut now (issue 3410).
+  const segmentCut = (take["params"] as Record<string, unknown> | undefined)?.["segmentCut"];
   delete take["prompt"];
   delete take["params"];
-  return { key: row.key, value: { ...value, take, omitted: ["prompt", "params"] } };
+  return { key: row.key, value: { ...value, take, ...(segmentCut !== undefined ? { segmentCut } : {}), omitted: ["prompt", "params"] } };
 }
 
 export function takesFence(production: ProductionBundle | undefined): string {
@@ -745,16 +749,20 @@ function timelineRows(production: ProductionBundle | undefined, artifacts: World
   }
   // A board's take placed whole is several shots in one clip, and it carried no story at all: the
   // film's gate, hall and kitchen were mapped onto its boards by guesswork, and two boards went
-  // under the wrong room (issue 3422). Each shot is said where the board's segments cut it, which
-  // is the plan's cut until a board is cut at its picture's own (issue 3410).
+  // under the wrong room (issue 3422). Each shot is said where the board's segments cut it now:
+  // at its picture's cuts once it is cut there, and a board cut again names the segments it
+  // replaced (issue 3410), so the old are passed over however the takes happen to be ordered.
   const takesById = new Map((production?.takes ?? []).map((take) => [take.id as string, take]));
   const segmentsOf = new Map<string, Map<string, { inSec: number; outSec: number }>>();
-  for (const take of production?.takes ?? []) {
-    if (take.segment === undefined || take.coversShots.length !== 1) continue;
-    const cuts = segmentsOf.get(take.segment.passTakeId) ?? new Map<string, { inSec: number; outSec: number }>();
-    // A board cut again files its new segments after the old: the last filed is how it is cut now.
-    cuts.set(take.coversShots[0]!, { inSec: take.segment.inSec, outSec: take.segment.outSec });
-    segmentsOf.set(take.segment.passTakeId, cuts);
+  for (const pass of production?.takes ?? []) {
+    if (!isBackingPass(pass)) continue;
+    const cuts = new Map<string, { inSec: number; outSec: number }>();
+    // Two segments of one shot that neither replaced is a board cut by hand: the last filed stands, as it always has.
+    for (const [shotId, segments] of currentPassSegments(production!.takes, pass.id)) {
+      const segment = segments.at(-1)!.segment!;
+      cuts.set(shotId, { inSec: segment.inSec, outSec: segment.outSec });
+    }
+    segmentsOf.set(pass.id, cuts);
   }
   // A clip whose shot is gone carries no story: its sceneNumber is what the cut remembers, not what the story says now.
   const storyOf = (clip: ProductionTimeline["tracks"][number]["clips"][number], rate: number) => {

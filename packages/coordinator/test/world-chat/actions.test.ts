@@ -628,8 +628,8 @@ describe("a turn of accept cards chained in order (issue 3417)", () => {
   const citation = { sheet: "maren-kest", field: "Look" };
   const png = encodePng(solidImage(2, 2, [40, 60, 90, 255]));
 
-  async function boards() {
-    const w = await setup(context);
+  async function boards(deps: WorldChatActionAdapterDeps = {}) {
+    const w = await setup(context, deps);
     const leases = new QueryLeaseRegistry(() => w.store.worldId);
     const lease = leases.mint({ worldId: w.store.worldId, conversationId: w.conversationId, runId: newId("run"), allowedAttachmentIds: [] });
     const retrieval = new WorldChatRetrieval({ leases, getBundle: () => w.store.getBundle(), getIndex: () => null,
@@ -834,6 +834,27 @@ describe("a turn of accept cards chained in order (issue 3417)", () => {
     assert.equal(await w.approve(cards[0]!), "completed");
     assert.ok(w.production().selections["sh_14"]?.startFrameArtifactId, "the still is the shot's frame");
     await w.refusedStale(cards[1]!, "a picture no dry run could name");
+  });
+
+  // A board's accept that first cuts the board again where its picture cuts (issue 3410) mints
+  // segments no dry run names: a card chained after it goes stale when it lands, as after a still's
+  // acceptance, rather than applying to a choice the board no longer has.
+  it("stales a chained card after a board accept that cuts the board again (issue 3410)", async () => {
+    const w = await boards({ passCuts: async () => ({ durationSec: 12, cuts: [6.9] }) });
+    const [first, ...segments] = await w.board(["sh_12", "sh_13"]);
+    const [second] = await w.board(["sh_14", "sh_15"]);
+    const scene = await w.read({ sceneId: "sc_04" });
+    const cards = await w.put([accept(first!, [scene], { ref: "b1" }),
+      { kind: "production-take-trim", productionId: PRODUCTION, shotId: "sh_13", takeId: segments[1]!.id, trimInSec: 0.5, after: ["b1"], checkReceiptIds: [scene.id] },
+      accept(second!, [scene], { ref: "b2", after: ["b1"] })], [scene]);
+    assert.deepEqual(cards.map((card) => card.status), ["pending", "pending", "pending"], "put up as the board's segments stand");
+    assert.equal(await w.approve(cards[0]!), "completed");
+    const chosen = w.production().selections["sh_13"]?.acceptedTakeId;
+    assert.ok(chosen !== undefined && chosen !== null && chosen !== segments[1]!.id, "cut again at 6.9 s, and its new segment chosen");
+    await w.refusedStale(cards[1]!, "a trim of the segment the projection chose, which the board no longer has chosen");
+    await w.refusedStale(cards[2]!, "a board after it, whose read gained the new segments");
+    assert.equal(w.production().selections["sh_13"]?.trimInSec, 0);
+    assert.equal(w.production().selections["sh_14"]?.acceptedTakeId ?? null, null, "nothing of the second board was accepted");
   });
 });
 
@@ -3474,6 +3495,46 @@ describe("World Chat authority adapters", () => {
     assert.equal(after.selections["sh_13"]?.startFrameTakeId ?? null, before["sh_13"]?.startFrameTakeId ?? null);
     assert.equal(after.selections["sh_14"]?.startFrameTakeId ?? null, before["sh_14"]?.startFrameTakeId ?? null);
     assert.equal(after.selections["sh_15"]?.startFrameTakeId, pass!.id);
+  });
+
+  it("accepts a board as its picture cuts it: cut there first, and its shots take the new segments, the old kept (issue 3410)", async () => {
+    const context = { kind: "scene" as const, productionId: PRODUCTION, sceneId: "sc_04" };
+    const measured: string[] = [], checked: string[] = [];
+    const w = await setup(context, {
+      passCuts: async (_productionId, pass) => { measured.push(pass.id); return { durationSec: 19.5, cuts: [6.9, 12.8] }; },
+      checkTakes: (_productionId, takeIds) => { checked.push(...takeIds); },
+    });
+    const landing = `productions/${PRODUCTION}/incoming/sc_04-board`;
+    await mkdir(join(w.store.dir, landing), { recursive: true });
+    await writeFile(join(w.store.dir, landing, "output-1.mp4"), Buffer.from("fake-mp4-bytes-fake-mp4-bytes"));
+    const job: Job = {
+      id: "jb_01J8E0000000000000000000B2", idempotencyKey: "01J8E1000000000000000000B2", worldId: w.store.worldId, productionId: PRODUCTION,
+      target: { kind: "scene-pass", id: "sc_04", coversShots: ["sh_12", "sh_13", "sh_14"] }, capability: "video", provider: "higgsfield", model: "wan-3.0",
+      params: { prompt: "the board prompt", shotPlan: [{ shotId: "sh_12", number: 12, startSec: 0, endSec: 6 }, { shotId: "sh_13", number: 13, startSec: 6, endSec: 12 },
+        { shotId: "sh_14", number: 14, startSec: 12, endSec: 19.5 }], provenance: { canonRevision: 42, sheets: {} } },
+      estimatedMicroUsd: 400000, status: "succeeded", providerJobId: "hf_b2", attempt: 1, landing: { dir: landing },
+      landedFiles: [`${landing}/output-1.mp4`], error: null, createdAt: AT, updatedAt: AT,
+    };
+    // Landed on a build that could not read its picture: every segment on the plan.
+    const [pass, ...planned] = await recordTakesFromJob(w.store, job, null);
+    const read = currentReceipt(w.store, "takes", PRODUCTION);
+    const one = turn(w.conversationId, context, { receipts: [read], actions: [{ kind: "production-take-review", productionId: PRODUCTION,
+      takeId: pass!.id, review: { decision: "accept", shotId: "sh_12" }, checkReceiptIds: [read.id] }] });
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, one);
+    await appendTurn(w.log, one, prepared);
+    await bindAll(w.lifecycle, prepared);
+    const card = (await loaded(w.log)).actions.at(-1)!;
+    assert.match(card.shown.consequence, /^Cuts this board where its picture cuts/);
+    assert.deepEqual(measured, [], "nothing is read to put the card up");
+    const decided = await decide(w.lifecycle, w.log, card);
+    assert.equal(decided.status, "completed");
+    assert.deepEqual(measured, [pass!.id]);
+    const after = w.store.getBundle().productions.find((production) => production.meta.id === PRODUCTION)!;
+    const chosen = ["sh_12", "sh_13", "sh_14"].map((shotId) => after.takes.find((take) => take.id === after.selections[shotId]?.acceptedTakeId)!);
+    assert.deepEqual(chosen.map((take) => [take.segment!.inSec, take.segment!.outSec]), [[0, 6.9], [6.9, 12.8], [12.8, 19.5]]);
+    assert.deepEqual(chosen.map((take) => (take.params["segmentCut"] as { replaces?: string }).replaces), planned.map((take) => take.id));
+    for (const old of planned) assert.ok(after.takes.some((take) => take.id === old.id), "the segments it replaced are kept");
+    assert.deepEqual(checked, chosen.map((take) => take.id), "the new segments are checked as a landed take is");
   });
 
   it("refuses to put up a board accept whose pass is missing a shot's segment (issue 3405)", async () => {

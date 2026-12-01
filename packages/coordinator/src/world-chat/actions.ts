@@ -282,6 +282,8 @@ import { acceptPass, acceptTake, isBackingPass, passSegments, rejectTake, setTri
 import { acceptStill } from "../takes/drawn-frame.js";
 import { posterNameFor } from "../takes/poster.js";
 import type { BoundaryFrameMaker } from "../takes/boundary.js";
+import type { BoardCuts } from "../takes/board-cuts.js";
+import type { Take } from "@arke-studio/contracts";
 import { AUDIO_EXTENSIONS as CLONEABLE_AUDIO_EXTENSIONS, cloneVoice } from "../voice/library.js";
 import type { MediaProbe } from "../media/probe.js";
 import { atomicWriteFile } from "../world/atomic.js";
@@ -456,6 +458,13 @@ export interface WorldChatActionAdapterDeps {
   readonly inFlightWorldJobs?: () => number;
   readonly voiceAvailable?: (voice: NonNullable<WorldChatVoiceAssignmentAction["action"]["voice"]>) => Promise<boolean>;
   readonly boundaryFrameMaker?: BoundaryFrameMaker;
+  /**
+   * Where a board's picture cuts, read from its pass's own verified bytes (issue 3410): accepting
+   * a board cuts it there first. Absent on a host without picture tools, where it is accepted as cut.
+   */
+  readonly passCuts?: (productionId: string, pass: Take) => Promise<BoardCuts | null>;
+  /** Check takes a card made, in the background, as a landed take is checked (design turn 287). */
+  readonly checkTakes?: (productionId: string, takeIds: readonly string[]) => void;
   readonly importProductionTake?: (
     action: WorldChatProductionTakeImportAction["action"],
     mutation: { source: string; requestId: string; precondition: WorldStatePrecondition },
@@ -4109,7 +4118,9 @@ async function sharedResourceProjection(
       shown = {
         title: `${payload.action.review.decision === "accept" ? "Accept" : "Reject"} ${take.id}`,
         consequence: board !== null
-          ? `Records acceptance of this board take and selects each of its ${board.length} shots' own segments, in one change through the take authority.`
+          ? deps.passCuts
+            ? `Cuts this board where its picture cuts, wherever a cut matches its plan, then records acceptance of it and selects each of its ${board.length} shots' segments, in one change through the take authority.`
+            : `Records acceptance of this board take and selects each of its ${board.length} shots' own segments, in one change through the take authority.`
           : payload.action.review.decision === "accept"
           ? "Records acceptance and changes the destination selection atomically through the take authority."
           : "Appends a cited rejection without changing the take or current selection.",
@@ -5240,9 +5251,16 @@ async function executeSharedResource(
           if (!accepted.outcome.ok) throw new Error(accepted.outcome.reason);
           if ("superseded" in accepted.outcome) return { status: "stale", detail: accepted.outcome.reason };
         } else if (isBackingPass(take)) {
-          const decisions = await acceptPass(store, production, { takeId: take.id, by: `world-chat:${action.conversationId}` }, options);
+          // A board is accepted as its picture cuts it (issue 3410): cut there first where it is
+          // not, and the new segments are the ones its shots select, in the one change approved.
+          const measured = deps.passCuts ? await deps.passCuts(production.meta.id, take).catch(() => null) : null;
+          const { decisions, recut } = await acceptPass(store, production, { takeId: take.id, by: `world-chat:${action.conversationId}`, measured }, options);
+          if (recut !== null && recut.takes.length > 0) deps.checkTakes?.(production.meta.id, recut.takes.map((segment) => segment.id));
+          const shots = decisions.length - 1;
           return { status: "completed", receipt: { kind: "take-review", id: take.id,
-            summary: `The board take was accepted, and each of its ${decisions.length - 1} shots selected its own segment.` } };
+            summary: recut === null
+              ? `The board take was accepted, and each of its ${shots} shots selected its own segment.${deps.passCuts ? " Its picture could not be read for its cuts, so it is cut as it was." : ""}`
+              : `The board take was accepted${recut.takes.length > 0 ? `, cut again where its picture cuts (${recut.takes.length} new segment${recut.takes.length === 1 ? "" : "s"})` : ""}, and each of its ${shots} shots selected its own segment. ${recut.onCuts} of its ${recut.boundaries} cuts are where the picture cuts${recut.onCuts < recut.boundaries ? "; the rest stay where the plan put them" : ""}.` } };
         } else {
           await acceptTake(store, production, {
             takeId: take.id,

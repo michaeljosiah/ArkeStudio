@@ -15,10 +15,12 @@ import {
   orderedShots,
 } from "@arke-studio/contracts";
 import { applyTakeAcceptance } from "../takes/review.js";
+import { boardSegmentBounds, type BoardCuts, type BoardCutsMeasure } from "../takes/board-cuts.js";
 import { chainBoundaryFrame, type BoundaryChainResult, type BoundaryFrameMaker } from "../takes/boundary.js";
 import { posterNameFor } from "../takes/poster.js";
 import { atomicWriteFile } from "../world/atomic.js";
 import { toExtendedLength } from "../world/paths.js";
+import { hashMedia } from "../world/scan.js";
 import { sha256 } from "../world/text-files.js";
 import type { WorldStore, WorldStatePrecondition } from "../world/store.js";
 import { sessionMediaDir } from "./store.js";
@@ -218,16 +220,41 @@ function mediaInfoFile(take: BenchTake, fullHash: string): string | null {
       ) + "\n";
 }
 
+/** A board's cuts as read from the Bench's copy of its clip, and the hash (`sha256:` and hex) of the bytes that were read. */
+interface MeasuredBoard { hash: string; cuts: BoardCuts }
+
+/**
+ * A board's picture read for its cuts before the gate, as arrival reads a landed board's (issue
+ * 3410): it decodes the clip, and nothing else should wait on that. The bytes read are hashed, so
+ * the filing uses the cuts only for the very clip it files. Null for anything else, or when they
+ * cannot be read: a board is filed either way, cut at its plan's seconds.
+ */
+async function measureBenchBoard(store: WorldStore, session: BenchSession, take: BenchTake, measure: BoardCutsMeasure | undefined): Promise<MeasuredBoard | null> {
+  const filing = take.request.filing;
+  if (measure === undefined || filing?.kind !== "board" || filing.members.length < 2 || take.media === undefined) return null;
+  // A retry of a filing already committed files nothing new, and reads nothing for it.
+  if (existingBenchSubjectFiling(store, session, take) !== null) return null;
+  const path = join(store.dir, sessionMediaDir(session.id, take.id), take.media.file);
+  try {
+    const hash = await hashMedia(path, store.closingSignal);
+    const cuts = hash === null ? null : await measure(path, store.closingSignal);
+    return hash === null || cuts === null ? null : { hash, cuts };
+  } catch {
+    return null;
+  }
+}
+
 /** Copy a completed Bench take into production and land every decision in one metadata commit. */
 export async function fileBenchSubjectTake(
   store: WorldStore,
   session: BenchSession,
   take: BenchTake,
-  options: { toPng?: BoundaryFrameMaker; explicitDestination?: boolean; precondition?: WorldStatePrecondition; expectedMediaHash?: string } = {},
+  options: { toPng?: BoundaryFrameMaker; explicitDestination?: boolean; precondition?: WorldStatePrecondition; expectedMediaHash?: string; boardCuts?: BoardCutsMeasure } = {},
 ): Promise<SubjectFilingOutcome> {
+  const measured = await measureBenchBoard(store, session, take, options.boardCuts);
   // Validation, media copies and metadata share the world's mutation gate. Otherwise a scene
   // edit can move a board boundary after validation and before its stale segments are selected.
-  const filed = await store.gateOp(() => fileBenchSubjectTakeUnserialised(store, session, take, options), options.precondition);
+  const filed = await store.gateOp(() => fileBenchSubjectTakeUnserialised(store, session, take, { ...options, measured }), options.precondition);
   const boundaryFrame = await chainBenchSubjectBoundary(store, take, options.toPng);
   return boundaryFrame === undefined ? filed : { ...filed, boundaryFrame };
 }
@@ -281,7 +308,7 @@ async function fileBenchSubjectTakeUnserialised(
   store: WorldStore,
   session: BenchSession,
   take: BenchTake,
-  options: { toPng?: BoundaryFrameMaker; explicitDestination?: boolean; expectedMediaHash?: string },
+  options: { toPng?: BoundaryFrameMaker; explicitDestination?: boolean; expectedMediaHash?: string; measured?: MeasuredBoard | null },
 ): Promise<SubjectFilingOutcome> {
   if (session.subject === undefined) throw new Error("this Bench session has no production subject");
   if (take.media === undefined || take.status !== "succeeded") throw new Error("that Bench take has no completed media to accept");
@@ -486,6 +513,11 @@ async function fileBenchSubjectTakeUnserialised(
   const actualCharge = take.cost?.actualMicroUsd ?? null;
   let allocatedEstimate = 0;
   let allocatedActual = 0;
+  // Each member cut where the clip's picture cuts for it, as a landed board is (issue 3410); the
+  // cuts stand only for the bytes being filed, and a board of one shot has no edge to move.
+  const several = filing.members.length > 1;
+  const bounds = boardSegmentBounds(filing.members.map((member) => ({ shotId: member.shotId, inSec: member.startSec, outSec: member.endSec })),
+    several && options.measured?.hash === `sha256:${fullHash}` ? options.measured.cuts : null);
   const children = filing.members.map((member, index): Take => {
     const last = index === filing.members.length - 1;
     const durationSec = member.endSec - member.startSec;
@@ -500,15 +532,17 @@ async function fileBenchSubjectTakeUnserialised(
           : Math.floor((actualCharge * durationSec) / totalSec);
     allocatedEstimate += estimatedShare;
     allocatedActual += actualShare ?? 0;
+    const made = baseTake(take, member.takeId, [member.shotId], "clip", referencePaths), bound = bounds[index]!;
     return {
-      ...baseTake(take, member.takeId, [member.shotId], "clip", referencePaths),
+      ...made,
+      ...(several ? { params: { ...made.params, segmentCut: bound.cut } } : {}),
       cost: {
         estimatedMicroUsd: estimatedShare,
         actualMicroUsd: actualShare,
         ...(take.cost?.actualSource !== undefined ? { actualSource: take.cost.actualSource } : {}),
         allocated: true,
       },
-      segment: { passTakeId: filing.productionTakeId, inSec: member.startSec, outSec: member.endSec },
+      segment: { passTakeId: filing.productionTakeId, inSec: bound.inSec, outSec: bound.outSec },
     };
   });
   const withFiledTakes: ProductionBundle = { ...production, takes: [...production.takes, parent, ...children] };

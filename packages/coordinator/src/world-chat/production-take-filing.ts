@@ -13,6 +13,7 @@ import { boardSubjectIsCurrent } from "../bench/subject.js";
 import { atomicWriteFile } from "../world/atomic.js";
 import { readContainedImageReferences, readContainedVideoReferences } from "../world/reference-files.js";
 import type { WorldStore, WorldStatePrecondition } from "../world/store.js";
+import type { BoardCutsMeasure } from "../takes/board-cuts.js";
 import type { BoundaryFrameMaker } from "../takes/boundary.js";
 
 type Action = WorldChatProductionTakeFileAction["action"];
@@ -27,6 +28,8 @@ export class ProductionTakeFiling {
   constructor(private readonly world: WorldStore, private readonly ports: {
     bench(sessionId: Action["sessionId"]): Promise<{ session: BenchSession; store: BenchStore } | null>;
     toPng?: BoundaryFrameMaker;
+    /** Where a board's picture cuts, so its segments are filed there (issue 3410). */
+    boardCuts?: BoardCutsMeasure;
     serialise?<T>(key: string, work: () => Promise<T>): Promise<T>;
     refresh?(sessionId: Action["sessionId"]): Promise<void>;
   }) {}
@@ -142,7 +145,7 @@ export class ProductionTakeFiling {
       // itself names an explicit destination.
       const ownPlan = conversationActionDigest(plan.request) === conversationActionDigest(source.take.request);
       filed = await fileBenchSubjectTake(this.world, session, take, { toPng: this.ports.toPng, explicitDestination: !ownPlan,
-        expectedMediaHash: plan.mediaHash,
+        expectedMediaHash: plan.mediaHash, ...(this.ports.boardCuts ? { boardCuts: this.ports.boardCuts } : {}),
         precondition: () => { const moved = precondition(); if (moved) return moved; this.validate(action, plan, source, this.destination(action)); return null; } });
     }
     const benchRecorded = await this.recordFiling(action, id, filed, source.bench);
