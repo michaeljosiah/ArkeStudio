@@ -479,6 +479,9 @@ export class AgentCards {
           : decision ? { by: decision.client.name, answeredInMs: decision.answeredInMs, ...(decision.fast ? { fast: true } : {}) } : { by: "the person, in Arke" }),
       } } : {}),
       ...(card.statusDetail ? { detail: card.statusDetail } : {}),
+      // What the approved work left, in the authority's words. For an install, `completed` is the
+      // card's and the download is not: this is where the agent reads that it has only started.
+      ...(card.receipt ? { result: card.receipt.summary } : {}),
     };
   }
 }

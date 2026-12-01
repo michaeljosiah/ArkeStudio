@@ -130,6 +130,10 @@ it("installs once it is approved in Arke, through the setup service, and says th
   const card = await h.card(made!.cardId);
   assert.equal(card.status, "completed");
   assert.match(card.receipt?.summary ?? "", /^Install started: ComfyUI\./);
+  // The card is completed and the download is not: the agent is told which, in the same answer.
+  const read = await h.cards.get(h.ref, made!.cardId) as { state: string; result?: string; decision?: { where: string } };
+  assert.deepEqual([read.state, read.decision?.where], ["completed", "arke"]);
+  assert.match(read.result ?? "", /^Install started: ComfyUI\. Its progress is in Settings and in get_studio_status\./);
 });
 
 it("a denied card installs nothing", async () => {
