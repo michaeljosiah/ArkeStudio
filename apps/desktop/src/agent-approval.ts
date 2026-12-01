@@ -153,7 +153,13 @@ export class AgentApproval {
         // A list that could not be read leaves the window as it is; the next read is a second away.
         try { cards = await this.deps.cards(); } catch { continue; }
         if (this.surface !== surface) return;
-        if (cards.length === 0) { this.close(); return; }
+        if (cards.length === 0) {
+          // A card announced while this read was out is not in its answer (Codex on PR 3433): the
+          // read queued behind it is run before an empty list is taken for the last card decided.
+          if (this.readAgain) continue;
+          this.close();
+          return;
+        }
         this.shown = cards;
         if (this.pageReady) surface.send(cards, approvalMaxHeight(this.deps.workArea()));
       } while (this.readAgain);

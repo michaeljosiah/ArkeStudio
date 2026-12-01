@@ -98,6 +98,29 @@ it("is one window for every client: a later card joins it, and the list is read 
   assert.equal(h.windows[0]!.closed, true, "the last card decided closes the window");
 });
 
+// Codex on PR 3433: the last card is decided and a new one is announced while that read is out.
+it("runs the read queued behind an empty one before taking the list for empty", async () => {
+  const h = harness();
+  h.state.waiting = [card("act_one")];
+  h.approval.cardWaiting(); await h.settle(); h.approval.ready();
+  // The poll reads an empty list; before it answers, a new card is announced.
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const answers: AgentApprovalCard[][] = [[], [card("act_two")]];
+  const slow = new AgentApproval({
+    cards: async () => { const answer = answers.shift() ?? [card("act_two")]; if (answer.length === 0) await held; return answer; },
+    studioFocused: () => false,
+    open: (closed) => { const window = { placed: [] as Rect[], sent: [] as Array<{ ids: string[]; maxHeight: number }>, closed: false, gone: closed }; h.windows.push(window);
+      return { place: bounds => window.placed.push(bounds), send: (cards, maxHeight) => window.sent.push({ ids: cards.map(one => one.card.actionId), maxHeight }), close: () => { window.closed = true; closed(); } }; },
+    workArea: () => WORK, openThread: () => {}, every: () => () => {}, after: () => () => {},
+  });
+  slow.cardWaiting(); await h.settle(); slow.ready();
+  slow.cardWaiting();
+  release(); await h.settle();
+  const window = h.windows.at(-1)!;
+  assert.deepEqual([window.closed, window.sent.at(-1)?.ids], [false, ["act_two"]], "the new card is shown, not lost with a closed window");
+});
+
 it("leaves the window as it is when the list cannot be read, and reads again", async () => {
   const h = harness();
   h.state.waiting = [card("act_one")];
