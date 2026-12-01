@@ -980,6 +980,53 @@ describe("leased retrieval", () => {
     h.index?.close();
   });
 
+  it("names each shot of a board placed whole, with its place and the frames it plays (issue 3422)", async () => {
+    const h = await harness({ withIndex: false });
+    const production = h.bundle.productions.find((entry) => entry.meta.id === "saltlight")!;
+    // A board of shots 22–24 filed as a pass and a segment per shot. Shot 24 looks out from the
+    // rail to the Saltmarket: the board changes place inside itself, as chapter 2's gate and hall do.
+    const clipTake = production.takes.find((take) => take.kind === "clip")!;
+    const pass = { ...clipTake, id: "tk_board", coversShots: ["sh_22", "sh_23", "sh_24"] } as typeof clipTake;
+    const segment = (shotId: string, inSec: number, outSec: number) =>
+      ({ ...clipTake, id: `tk_${shotId}_cut`, coversShots: [shotId], segment: { passTakeId: "tk_board", inSec, outSec } }) as typeof clipTake;
+    production.takes.push(pass, segment("sh_22", 0, 6), segment("sh_23", 6, 12), segment("sh_24", 12, 21));
+    type Source = ProductionTimeline["tracks"][number]["clips"][number]["source"];
+    const clip = (id: `cl_${string}`, startFrame: number, durationFrames: number, sourceInFrames: number, source: Source, more = {}) => ({ id, startFrame, durationFrames, sourceInFrames, source, ...more });
+    production.timeline = { status: "ready", timeline: {
+      schemaVersion: 1, revision: 1, frameRate: 24, history: { undo: [], redo: [] },
+      mix: { speechFirst: true, duckingDb: -9, lookAheadMs: 80, releaseMs: 400, limiterCeilingDb: -1 }, library: [],
+      tracks: [{ id: "tr_story", kind: "picture", name: "Picture", order: 0, muted: false, clips: [
+        // Its first second trimmed away, and the board's end with it: the clip plays 1–16 s of the pass from frame 48.
+        clip("cl_board", 48, 360, 24, { kind: "take", takeId: "tk_board", label: "Board" }),
+        // The same board again from 13 s: only the harbour plays.
+        clip("cl_harbour", 600, 48, 312, { kind: "take", takeId: "tk_board", label: "Board" }),
+        clip("cl_back", 700, 48, 0, { kind: "take", takeId: "tk_board", label: "Board" }, { reverse: true }),
+        clip("cl_cut", 800, 24, 0, { kind: "take", takeId: "tk_sh_23_cut", label: "Shot 23" }),
+      ] }],
+    } };
+    const clips: Array<{ clip: { id: string }; story?: { scene: unknown; shots?: Array<Record<string, unknown>>; place?: string | null } }> = [];
+    let cursor: string | null = null;
+    do {
+      const { result } = await h.retrieval.call(h.mint().token, "get_timeline", { productionId: "saltlight", section: "cut", limit: 20, ...(cursor ? { cursor } : {}) });
+      const part = result as { items: Array<{ kind: string } & (typeof clips)[number]>; nextCursor: string | null };
+      clips.push(...part.items.filter((item) => item.kind === "clip"));
+      cursor = part.nextCursor;
+    } while (cursor !== null);
+    const story = (id: string) => clips.find((item) => item.clip.id === id)!.story!;
+    const scene = { id: "sc_06", number: 6, title: "Slack water" };
+    assert.deepEqual(story("cl_board").scene, scene);
+    assert.deepEqual(story("cl_board").shots!.map((shot) => [shot.shotId, shot.number, shot.place, shot.startFrame, shot.endFrame]), [
+      ["sh_22", 22, "the-vigil", 48, 168],
+      ["sh_23", 23, "the-vigil", 168, 312],
+      ["sh_24", 24, "the-saltmarket", 312, 408],
+    ], "each shot where its segment plays, held to the clip's own frames");
+    assert.deepEqual(story("cl_board").shots![0]!.cast, ["maren-kest"]);
+    assert.deepEqual(story("cl_harbour").shots!.map((shot) => [shot.shotId, shot.startFrame, shot.endFrame]), [["sh_24", 600, 648]], "a shot the trim leaves out is not said");
+    assert.deepEqual(story("cl_back").shots!.map((shot) => [shot.shotId, "startFrame" in shot]), [["sh_22", false], ["sh_23", false], ["sh_24", false]], "reversed, its shots are named, not timed");
+    assert.deepEqual(story("cl_cut"), { scene, cast: ["the-chorister"], place: "the-vigil" }, "one shot's take reads as its shot");
+    h.index?.close();
+  });
+
   it("reads the cut's checks with the timeline, outside the fence (design turn 288d)", async () => {
     const h = await harness({ withIndex: false });
     const production = h.bundle.productions.find((entry) => entry.meta.id === "saltlight")!;
