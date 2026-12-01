@@ -97,8 +97,16 @@ Splitting the cuts and trimming the waits can take a sixth out of a scene withou
   corners and distances, and lay the room from them with `lay-room`. It cuts them into pieces of a few
   seconds and lays them end to end, each crossing into the next over about a second,
   each piece used once in the scene while another is unused. Four tracks lay a second row under the
-  first, a few seconds apart and a little quieter, for a fuller room. Give it about as many seconds of
-  bed as the scene is long for each row; with less, pieces come round again.
+  first, a few seconds apart and a little quieter, for a fuller room. Give it a tenth more seconds of
+  bed than the scene is long for each row, and more where each bed is short;
+  with less, pieces come round again. Leave its seed out: one is picked that lays no piece twice where
+  the beds allow it.
+- **A place that comes back is one room for each stretch, from the same beds.** Lay each stretch the
+  place is on screen with its own `lay-room`. Each is cut from what the rooms already laid leave of the
+  beds, so give the place's beds enough for all its stretches together, and some to spare: a stretch
+  takes its pieces from all over the beds, and what it leaves comes in parts. A room that will still
+  come round says on its card how many seconds of bed it needs and how many it has unheard. Make that
+  much more of the place's sound before it is laid, or say that it will come round.
 - **Tame a room's own events.** A made room carries events of its own: a clunk well over a kitchen's hum, a
   clatter at a gate. One that lands on a line takes the line away, and one that belongs to nothing in the
   picture is a cue nobody wrote. Lay the room with `tame` true: each bed's quarter seconds that stand more

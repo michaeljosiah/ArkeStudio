@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { buildCanonicalAudioGraph, buildRenderPlan, DEFAULT_MIX, newId, ProductionTimelineSchema, ROOM, storyTimelineFingerprint,
+import { buildCanonicalAudioGraph, buildRenderPlan, DEFAULT_MIX, newId, ProductionTimelineSchema, ROOM, roomBedsPlayed, storyTimelineFingerprint,
   type ExportPlan, type RenderAudioItem, type TimelineCommand } from "@arke-studio/contracts";
 import { createAgentMediaTools } from "../../src/media/agent-media-tools.js";
 import { createNodeMediaProcessRunner } from "../../src/media/node-media-host.js";
@@ -65,11 +65,19 @@ test("a room laid from three beds plays at the loudness asked for and at one lev
     const measured = await measureTimelineSound(store, PRODUCTION, [{ kind: "lay-room", clipId: room.clipId, trackIds: [...room.trackIds], sources,
       startFrame: room.startSec * rate, durationFrames: 36 * rate, lufs: -30, seed: 20261126 + index } as TimelineCommand], tools, signal());
     const laid = measured[0]!.kind === "lay-room" ? measured[0]! : assert.fail("a room");
-    // The one-channel bed is measured as a film plays it: 3 LU over what its own file reads.
+    // The one-channel bed is measured as a film plays it: 3 LU over what its own file reads, over the stretch it is cut from.
     const bar = laid.sources.find(source => source.label === "bar")!, file = await tools.probe(beds[1]!.path, signal());
-    const own = (await tools.loudness!(beds[1]!.path, file.streams[0]!, 0, 14, signal())).integratedLufs!;
+    const own = (await tools.loudness!(beds[1]!.path, file.streams[0]!, bar.inSec ?? 0, bar.outSec!, signal())).integratedLufs!;
     assert.ok(Math.abs(bar.measuredLufs! - own - 3) <= 0.15, `the one-channel bed measures ${bar.measuredLufs} LUFS for the film, ${own} in its own file`);
-    assert.deepEqual(laid.sources.map(source => source.outSec), [20, 14, 25]);
+    if (index === 0) assert.deepEqual(laid.sources.map(source => [source.inSec, source.outSec]), [[undefined, 20], [undefined, 14], [undefined, 25]]);
+    else {
+      // The second is cut first from what the first does not play of each bed (R-92); a bed with nothing unheard long enough is cut whole.
+      const played = roomBedsPlayed(await read());
+      for (const [at, source] of laid.sources.entries()) {
+        const from = (source.inSec ?? 0) * rate, to = source.outSec! * rate, whole = source.inSec === undefined && source.outSec === beds[at]!.seconds;
+        assert.ok(whole || (played.get(source.artifactId) ?? []).every(range => range.to <= from || range.from >= to), `${source.label} ${source.inSec}-${source.outSec}`);
+      }
+    }
     await send(measured);
   }
 

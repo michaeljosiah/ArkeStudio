@@ -10,6 +10,8 @@ import { LETTERBOX_MAX, LETTERBOX_MIN, letterboxPercent, type TimelineLetterbox 
 import type { SoundRide } from "./editor-sound-ride.js";
 import { EFFECT_PROPOSAL_BOUNDS, EffectProposalFamilySchema, EffectArrangementScopeSchema, EffectVersionRefSchema } from "./editor-effect-proposal.js";
 import { describeEditorTextChange, editorTextChanges, TEXT_REQUEST_GUIDE, type EditorTextChange } from "./editor-text-card.js";
+import { isLayRoomCommand } from "./editor-room.js";
+import { describeRoomShortfall, roomShortfall } from "./editor-room-beds.js";
 export { EDITOR_REQUEST_BOUNDS, EditorRequestIdSchema, type EditorRequestId } from "./editor-request-vocabulary.js";
 import {
   PICTURE_TRACK_ID,
@@ -19,8 +21,11 @@ import {
   TimelineSourceFingerprintSchema,
   TimelineTrackIdSchema,
   applyTimelineCommands,
+  compileTrustedTimelineSteps,
+  finishTrustedTimelineSteps,
   orderedTrackClips,
   type ProductionTimeline,
+  type SourceLengthFrames,
   type TimelineClip,
   type TimelineClipCommand,
   type TimelineCommand,
@@ -112,7 +117,7 @@ const EditorRequestCommandSchema = z.discriminatedUnion("kind", TimelineCommandS
 export const TIMELINE_EDITOR_COMMAND_GUIDE = EditorRequestCommandSchema.options.map(option => {
   const kind = option.shape.kind.value;
   return `${kind} (${Object.keys(option.shape).filter(field => field !== "kind").join(", ")})`;
-}).join(" | ") + ` | picture-motion's motion is {kind: ${PICTURE_MOTION_KINDS.join(" | ")}, amount: 0.01 to 0.5, where 0.08 ends a push 8% closer} or null to remove; only a still image moves | picture-fade's inFrames and outFrames fade from and to black at an edge with no crossfade; 0 removes | sound-fade's inFrames and outFrames fade a clip on an audio track up from silence and back down, in frames from its own edges; 0 removes; power true draws both fades as even-power curves, the shape for two sounds that cross under one another, and false draws them straight again; a video's own sound has none until its audio is detached | set-track's levelDb is added to the gain of every clip on an audio track, -60 to 12, so a room laid from many pieces comes down with one number; its ducks false holds that track's level under speech, where Music and Ambience are otherwise lowered, which is for a room's tone and the music a place plays, and true lowers it again | sound-gate's on true keeps a take's or a file's sound where it stands over its own floor, its voice and its clear hits, and plays the rest 15 dB down, so one laid room can run under takes that each made a room of their own; leave gate out, it is measured from the clip's sound when the request is made; on false removes it; a video's own sound has none until its audio is detached | match-loudness's lufs, -50 to -5, sets a clip's gain so the stretch it plays measures that loudness in the film's mix, its track's level counted: about -20 for a spoken line, 8 to 10 under that for music a place plays, lower for a room's tone; it is measured when the request is made, the card shows the gain, and a sound too quiet to measure or a gain past -60 to +12 is refused with the figure; give clipId for one clip, or trackId instead to bring every clip on that track to the one figure in one command, the way a scene's lines are set together, where a clip too short or too quiet to measure and a reviewed performance are left as they are; leave gains out, each clip's is measured when the request is made and the card lists them | lay-room lays one room under a scene from pieces of several beds, so nothing in it comes round again: sources name the beds, sound artifacts of this world, each with a label and, where only part of a file is the room, inSec and outSec; trackIds is two tracks for one layer or four for a second layer 4 dB under the first, new ids make Ambience tracks that hold under speech and existing audio tracks are used as they are, so later rooms go on the same tracks; pieces are 4.5 to 8.5 s, never one twice while another is unused, and each crosses into the next over 1.2 s at even power; lufs, -50 to -5, is the room as a whole, about -33 under dialogue; clipId names the pieces clipId-1, clipId-2 and on; leave measuredLufs and seed out, the beds are measured when the request is made, and each source's tame with them; the room's tame true pulls each bed's own loud events (a clunk, a clatter, a shout) down to 4 dB over the bed's median as it measures them; give it about as many seconds of bed as the room is long for each layer, and set sound-fade on its first or last piece for a hard edge | sound-ride's ride is {startFrame, durationFrames, db, inFrames, outFrames}: the whole track plays db louder, -60 to 12 to a tenth, below 0 a dip, from startFrame for durationFrames, rising over its first inFrames and falling back over its last outFrames, each at least a frame and the two inside its length, in a straight line of decibels; rideId (rd_ and a name) is the ride's own, the same id again replaces it, and ride null takes it away; rides on one track add, so a dip can sit inside a rise; it is for music a place plays coming up under a shot that shows the place, about 6 to 10 dB over half a second each way, and for a dip of 3 to 5 dB under a line its words would cover; it moves every clip on the track, and speech-first ducking still applies | sound-tame's on true pulls a take's or a file's own loud events down to 4 dB over its median, a quarter second either side as well, so a room keeps its texture and loses a clunk or a clatter that belongs to nothing in the picture; leave tame out, it is measured from the clip's sound when the request is made; on false removes it | set-clip-speed's speed is ${CLIP_SPEED_MIN} to ${CLIP_SPEED_MAX} in hundredths, where 0.5 is half speed and 1 is the clip's own; the clip keeps the same stretch of source and its start, so it gets longer or shorter, and stops at the next clip; only a video on a Picture track | set-clip-reverse's reverse true plays the same frames last first, so the clip ends on the frame it began on | a clip at another speed or backwards plays no sound of its own; its sourceInFrames and durationFrames count frames at its speed | set-clip-reframe's reframe is {zoom: 1 to ${PICTURE_REFRAME_MAX} in hundredths, how many times closer the picture is held, x: 0 to 1, y: 0 to 1}, the window kept x and y of the way across the picture as it was shot: x 0 keeps the left edge and 1 the right, y 0 the top and 1 the bottom, 0.5 centres; {zoom: 1.33, x: 1, y: 0} enlarges a third from the top right; null or zoom 1 shows the whole picture again; it frames out a fault at an edge or tightens a shot to match its neighbours, on any picture clip but text | set-clip-mirror's mirror true turns the picture over left to right, after its reframe, to keep screen direction or an eyeline; never on a shot with writing in it; false turns it back | set-letterbox's letterbox is {height: ${LETTERBOX_MIN} to ${LETTERBOX_MAX}}, each black bar's share of the frame's height, drawn at the top and bottom of every picture of the whole film, over any reframe and under the subtitles: 0.0556 is 40 lines of 720 and 60 of 1080; null takes the bars away | ${TEXT_REQUEST_GUIDE} | detach-audio is excluded from editorRequests; the direct editor resolves live selected media before detaching | procedural effects and protection require their dedicated reviewed-version flow; generic editorRequests cannot change effect tracks`;
+}).join(" | ") + ` | picture-motion's motion is {kind: ${PICTURE_MOTION_KINDS.join(" | ")}, amount: 0.01 to 0.5, where 0.08 ends a push 8% closer} or null to remove; only a still image moves | picture-fade's inFrames and outFrames fade from and to black at an edge with no crossfade; 0 removes | sound-fade's inFrames and outFrames fade a clip on an audio track up from silence and back down, in frames from its own edges; 0 removes; power true draws both fades as even-power curves, the shape for two sounds that cross under one another, and false draws them straight again; a video's own sound has none until its audio is detached | set-track's levelDb is added to the gain of every clip on an audio track, -60 to 12, so a room laid from many pieces comes down with one number; its ducks false holds that track's level under speech, where Music and Ambience are otherwise lowered, which is for a room's tone and the music a place plays, and true lowers it again | sound-gate's on true keeps a take's or a file's sound where it stands over its own floor, its voice and its clear hits, and plays the rest 15 dB down, so one laid room can run under takes that each made a room of their own; leave gate out, it is measured from the clip's sound when the request is made; on false removes it; a video's own sound has none until its audio is detached | match-loudness's lufs, -50 to -5, sets a clip's gain so the stretch it plays measures that loudness in the film's mix, its track's level counted: about -20 for a spoken line, 8 to 10 under that for music a place plays, lower for a room's tone; it is measured when the request is made, the card shows the gain, and a sound too quiet to measure or a gain past -60 to +12 is refused with the figure; give clipId for one clip, or trackId instead to bring every clip on that track to the one figure in one command, the way a scene's lines are set together, where a clip too short or too quiet to measure and a reviewed performance are left as they are; leave gains out, each clip's is measured when the request is made and the card lists them | lay-room lays one room under a scene from pieces of several beds, so nothing in it comes round again: sources name the beds, sound artifacts of this world, each with a label and, where only part of a file is the room, inSec and outSec; trackIds is two tracks for one layer or four for a second layer 4 dB under the first, new ids make Ambience tracks that hold under speech and existing audio tracks are used as they are, so later rooms go on the same tracks; pieces are 4.5 to 8.5 s, never one twice while another is unused, and each crosses into the next over 1.2 s at even power; lufs, -50 to -5, is the room as a whole, about -33 under dialogue; clipId names the pieces clipId-1, clipId-2 and on; leave measuredLufs and seed out, the beds are measured when the request is made, and each source's tame with them; the room's tame true pulls each bed's own loud events (a clunk, a clatter, a shout) down to 4 dB over the bed's median as it measures them; give it a tenth more seconds of bed than the room is long for each layer, and set sound-fade on its first or last piece for a hard edge; a place that comes back is one lay-room a stretch from the same beds, each cut from what the rooms before left | sound-ride's ride is {startFrame, durationFrames, db, inFrames, outFrames}: the whole track plays db louder, -60 to 12 to a tenth, below 0 a dip, from startFrame for durationFrames, rising over its first inFrames and falling back over its last outFrames, each at least a frame and the two inside its length, in a straight line of decibels; rideId (rd_ and a name) is the ride's own, the same id again replaces it, and ride null takes it away; rides on one track add, so a dip can sit inside a rise; it is for music a place plays coming up under a shot that shows the place, about 6 to 10 dB over half a second each way, and for a dip of 3 to 5 dB under a line its words would cover; it moves every clip on the track, and speech-first ducking still applies | sound-tame's on true pulls a take's or a file's own loud events down to 4 dB over its median, a quarter second either side as well, so a room keeps its texture and loses a clunk or a clatter that belongs to nothing in the picture; leave tame out, it is measured from the clip's sound when the request is made; on false removes it | set-clip-speed's speed is ${CLIP_SPEED_MIN} to ${CLIP_SPEED_MAX} in hundredths, where 0.5 is half speed and 1 is the clip's own; the clip keeps the same stretch of source and its start, so it gets longer or shorter, and stops at the next clip; only a video on a Picture track | set-clip-reverse's reverse true plays the same frames last first, so the clip ends on the frame it began on | a clip at another speed or backwards plays no sound of its own; its sourceInFrames and durationFrames count frames at its speed | set-clip-reframe's reframe is {zoom: 1 to ${PICTURE_REFRAME_MAX} in hundredths, how many times closer the picture is held, x: 0 to 1, y: 0 to 1}, the window kept x and y of the way across the picture as it was shot: x 0 keeps the left edge and 1 the right, y 0 the top and 1 the bottom, 0.5 centres; {zoom: 1.33, x: 1, y: 0} enlarges a third from the top right; null or zoom 1 shows the whole picture again; it frames out a fault at an edge or tightens a shot to match its neighbours, on any picture clip but text | set-clip-mirror's mirror true turns the picture over left to right, after its reframe, to keep screen direction or an eyeline; never on a shot with writing in it; false turns it back | set-letterbox's letterbox is {height: ${LETTERBOX_MIN} to ${LETTERBOX_MAX}}, each black bar's share of the frame's height, drawn at the top and bottom of every picture of the whole film, over any reframe and under the subtitles: 0.0556 is 40 lines of 720 and 60 of 1080; null takes the bars away | ${TEXT_REQUEST_GUIDE} | detach-audio is excluded from editorRequests; the direct editor resolves live selected media before detaching | procedural effects and protection require their dedicated reviewed-version flow; generic editorRequests cannot change effect tracks`;
 /** The shared result shape stays compact; the turn's action guide supplies command fields. */
 export const TIMELINE_EDITOR_COMMAND_NAMES = EditorRequestCommandSchema.options.map(option => option.shape.kind.value).join(" | ");
 
@@ -253,6 +258,8 @@ export interface EditorRequestDigest {
   effects: Array<{ label: string; detail?: string }>;
   /** Each text clip the request adds, removes or changes, in the person's terms (SPEC-065 R-36). */
   text: EditorTextChange[];
+  /** Each room it lays that will repeat, with the bed it needs and the bed it has unheard (SPEC-038 R-92). */
+  rooms: string[];
 }
 
 export type EditorRequestPreview =
@@ -290,6 +297,31 @@ function pictureShotOrder(timeline: ProductionTimeline): string {
   return orderedTrackClips(picture)
     .flatMap((clip) => (clip.source.kind === "shot" ? [clip.source.shotId] : []))
     .join(",");
+}
+
+/**
+ * Each room a request lays that will repeat, in figures (SPEC-038 R-92). The coordinator cut it
+ * first from what the cut did not already play of its beds and picked a seed that lays no piece
+ * twice where there was one, and what still comes round is said here rather than found by ear: a
+ * place laid from a bed or two of 53 s under four minutes of scene. Read against the cut as the
+ * room was measured against it, with the request's earlier commands in it, so a second stretch of
+ * a place is held to what the first one plays. A request that cannot be read so says nothing more.
+ */
+function roomsThatRepeat(base: ProductionTimeline, commands: readonly TimelineClipCommand[], sourceLength: SourceLengthFrames | undefined): string[] {
+  const said: string[] = [];
+  commands.forEach((command, index) => {
+    if (!isLayRoomCommand(command)) return;
+    try {
+      // Applied as the measuring applied them: a command that changes nothing on its own is the timeline as it was.
+      const before = index === 0 ? base : finishTrustedTimelineSteps(base, compileTrustedTimelineSteps(base,
+        [{ id: "room", authority: "suggestion", commands: commands.slice(0, index) }], sourceLength === undefined ? {} : { sourceLength })).timeline;
+      const shortfall = roomShortfall(before, command, sourceLength);
+      if (shortfall !== null) said.push(describeRoomShortfall(shortfall, command.startFrame, base.frameRate));
+    } catch {
+      // The whole request applied, so its prefix does; and if it ever did not, the card still lists every piece.
+    }
+  });
+  return said;
 }
 
 /**
@@ -344,6 +376,7 @@ export function previewEditorRequest(
     // Read from the two timelines rather than the history entry, so the conversation card, which
     // holds only the before and after, states the same lines in the same order.
     text: next === base ? [] : editorTextChanges(base, next),
+    rooms: roomsThatRepeat(base, clipCommands, options.sourceLength),
   };
   const entry = next === base ? undefined : next.history.undo.at(-1);
   if (entry !== undefined && entry.kind === "change") {
@@ -421,7 +454,8 @@ const seconds = (frames: number, frameRate: number): string => `${(frames / fram
 
 /**
  * The card's lines (R-34): what moves, what goes, what comes, the range, whether story order
- * changes, and every text clip it adds, removes or changes, words in full (SPEC-065 R-36).
+ * changes, every text clip it adds, removes or changes, words in full (SPEC-065 R-36), and each
+ * room that will repeat, with what it needs of its beds (SPEC-038 R-92).
  */
 export function describeEditorRequestDigest(digest: EditorRequestDigest, frameRate: number): string[] {
   const lines: string[] = [];
@@ -439,6 +473,7 @@ export function describeEditorRequestDigest(digest: EditorRequestDigest, frameRa
   if (digest.mix) lines.push("Changes the mix");
   if (digest.letterbox) lines.push("Changes the letterbox");
   lines.push(...digest.text.map(describeEditorTextChange));
+  lines.push(...digest.rooms);
   if (digest.range !== null) lines.push(`Range ${seconds(digest.range.startFrame, frameRate)} – ${seconds(digest.range.endFrame, frameRate)}`);
   lines.push(digest.storyOrderChanges ? "Story order changes" : "Story order unchanged");
   return lines;

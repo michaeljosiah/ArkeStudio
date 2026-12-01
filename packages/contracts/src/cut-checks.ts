@@ -1,5 +1,6 @@
 import type { ArtifactSidecar } from "./artifact.js";
 import type { ProductionBundle } from "./client-state.js";
+import { SOUND_REPEAT_SEC } from "./editor-room-beds.js";
 import { audibleTracks } from "./render-plan.js";
 import { orderedShots, type SceneRecord } from "./scene-flow.js";
 import type { Shot } from "./scene.js";
@@ -45,8 +46,8 @@ export interface CutChecksInput {
 const STRAIGHT_CUT_SLACK_SEC = .5;
 /** A hole in a room shorter than this is a join between two pieces of it, not a silence. */
 const SHORTEST_GAP_SEC = .25;
-/** Two uses of one sound sharing this much of it are the same moment heard twice. */
-const REPEAT_SEC = 1;
+/** Two uses of one sound sharing this much of it are the same moment heard twice. A room is laid to the same (SPEC-038 R-92). */
+const REPEAT_SEC = SOUND_REPEAT_SEC;
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 const short = (text: string, most = 28) => (text.length > most ? `${text.slice(0, most - 1).trimEnd()}…` : text);

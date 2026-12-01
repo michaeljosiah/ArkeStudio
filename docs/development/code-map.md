@@ -696,6 +696,19 @@ base lane. Start with contracts `test/timeline-rides.test.ts`, coordinator
 `test/productions/timeline-sound-rides.test.ts` and the real-FFmpeg
 `test/media/sound-rides-native.test.ts`, and client `test/timeline-rides.test.tsx`.
 
+A place laid in several stretches (SPEC-038 R-92) reads the cut before its room is laid.
+Contracts `editor-room-beds.ts` holds it: `roomBedsPlayed` (what the cut's Ambience clips already
+play of each file, read as the room check reads a room), `roomBedNarrowed` (a bed's longest
+unheard part), `settleRoomSeed` and `roomRepeats` (a seed that lays no piece twice, by the room
+check's rule; `SOUND_REPEAT_SEC` is the check's own figure), and `roomShortfall` with
+`describeRoomShortfall` (the bed a room that will repeat needs, counted from `roomCuts` in
+`editor-room.ts`, the very cuts `roomPieces` lays from, and the bed it has unheard). Coordinator
+`productions/timeline-sound.ts` narrows each bed and settles the seed as it measures a room, and
+says a shortfall in the entry's notes; contracts `previewEditorRequest` says it on Arke's card
+(`digest.rooms`), and client `editor-room-panel.tsx` shows the last room's lines under Lay room.
+Start with contracts `test/timeline-audio.test.ts` (its R-92 block), coordinator
+`test/productions/timeline-room.test.ts` and client `test/timeline-rides.test.tsx`.
+
 Inspect `TimelineCommandRefused` and existing migration/history handling when changing edits. A client drag preview is not a successful persisted edit. Start with coordinator `test/productions/timeline.test.ts`, `timeline-migration.test.ts` and client `test/timeline-editing-guards.test.tsx`, `plan-playback.test.ts`.
 
 Render planning, migration and inspector validation receive the whole world's artifact catalog. Contracts `artifact-access.ts` (`resolveProductionArtifact`) distinguishes missing media from another production's scoped material; the same decision guards timeline/Library placement, editor-request preparation and legacy writes. Render planning's `legacyArtifactScopeRefusal` checks unmigrated audio and song masters before preview or export; `legacyCutArtifactReferences` normalizes both legacy audio encodings for the planner and bulk-save validation. New picker offers remain scoped to the current production, while existing unavailable Library memberships stay visible for removal (SPEC-020 R-13).

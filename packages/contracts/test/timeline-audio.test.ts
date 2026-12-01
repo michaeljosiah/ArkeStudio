@@ -15,6 +15,8 @@ import {
   buildExportPlan,
   buildFfmpegArgs,
   buildRenderPlan,
+  describeEditorRequestDigest,
+  describeRoomShortfall,
   describeTimelineCommand,
   duckingEnvelope,
   detachAudioCommands,
@@ -33,17 +35,25 @@ import {
   layRoomSteps,
   needsSoundMeasure,
   previewEditorRequest,
+  roomBedNarrowed,
+  roomBedsPlayed,
+  roomBedUnheard,
+  roomCuts,
   roomFrames,
   roomLayerLufs,
   roomNeedsMeasure,
   roomPieces,
+  roomRepeats,
+  roomShortfall,
   roomSourceWindow,
+  settleRoomSeed,
   soundGateAt,
   soundGateFromLevels,
   trackEndFrame,
   trackedGainDb,
   undoTimelineHistory,
   windowPlan,
+  type LayRoomCommand,
   type ProductionBundle,
   type ProductionTimeline,
   type RenderArtifact,
@@ -1105,5 +1115,143 @@ describe("a room laid from pieces (SPEC-038 R-61..R-64)", () => {
         assert.ok(Math.abs(power - 1) < 1e-9, `the join at ${from}s holds ${power} of the room's power at ${sec}s`);
       }
     }
+  });
+});
+
+/*
+ * A room laid where the cut already plays its beds (2026-11-30, issue 3423). One place came back
+ * within the film's chapter 2: the gate opened the scene and came back twice, and the hall came in
+ * three times. Each stretch was one command, each cut its pieces from the same beds afresh, and the
+ * second replayed the first. It was laid outside the Studio, each bed split by hand and seeds
+ * picked that laid no piece twice, and nothing said the kitchen's 238 s needed about 265 s of bed
+ * and had 53.
+ */
+describe("a room laid where the cut already plays its beds (SPEC-038 R-92)", () => {
+  const FPS = 25;
+  /** A room as the coordinator hands it on, cut from these stretches of its beds. */
+  const room = (sources: Array<{ artifactId: string; label: string; inSec?: number; outSec: number }>, over: Partial<LayRoomCommand> = {}): LayRoomCommand =>
+    ({ kind: "lay-room", clipId: "cl_room", trackIds: ["tr_room1", "tr_room2"], sources: sources.map((source) => ({ ...source, measuredLufs: -25 })),
+      startFrame: 25, durationFrames: 30 * FPS, lufs: -33, seed: 11, ...over }) as LayRoomCommand;
+  const windowsOf = (command: LayRoomCommand) => command.sources.map((source) => ({ inSec: source.inSec ?? 0, outSec: source.outSec! }));
+
+  it("reads what the cut plays of each bed as the room check reads a room, on every track, and leaves a bed its unheard stretches", () => {
+    // In the Ambience role, as a laid room's pieces are: a clip placed without one takes its track's default, which is none.
+    const bells = (id: `cl_${string}`, startFrame: number, durationFrames: number, sourceInFrames: number): TimelineClip => ({ ...audioClip(id, BELLS, "bells.wav", startFrame, durationFrames), sourceInFrames, role: "ambience" });
+    const cut = valid(apply(mixed(),
+      { kind: "add-track", trackId: "tr_air", trackKind: "ambience", name: "Air" },
+      { kind: "add-track", trackId: "tr_hush", trackKind: "ambience", name: "Hush" },
+      { kind: "set-track", trackId: "tr_hush", muted: true },
+      // The bells' 0 to 4 s and 10 to 12 s as a room, 15 to 16 s on a muted track, and 6 to 8 s as music, which is no room.
+      { kind: "place", trackId: "tr_air", clip: bells("cl_a", 0, 100, 0) },
+      { kind: "place", trackId: "tr_air", clip: bells("cl_b", 200, 50, 250) },
+      { kind: "place", trackId: "tr_hush", clip: bells("cl_c", 0, 25, 375) },
+      { kind: "place", trackId: "tr_music", clip: { ...bells("cl_d", 300, 50, 150), role: "music" } },
+      // And the song in the Ambience role on the Dialogue track: a room wherever it is laid.
+      { kind: "place", trackId: "tr_dialogue", clip: { ...audioClip("cl_e", SONG, "song.mp3", 150, 25), role: "ambience" } },
+    ));
+    const played = roomBedsPlayed(cut);
+    assert.deepEqual(played.get(BELLS), [{ from: 0, to: 100 }, { from: 250, to: 300 }, { from: 375, to: 400 }], "a muted track is heard again the moment it is unmuted");
+    assert.deepEqual(played.get(SONG), [{ from: 0, to: 25 }], "the music the song plays under everything is not a room");
+    // A clip drawn past its file's end sounds only as far as the file runs.
+    const long = valid(apply(cut, { kind: "place", trackId: "tr_air", clip: bells("cl_f", 500, 200, 450) }));
+    const lengthOf = (clip: TimelineClip) => (clip.source.kind === "artifact" && clip.source.artifactId === BELLS ? 20 * FPS : undefined);
+    assert.deepEqual(roomBedsPlayed(long, lengthOf).get(BELLS)!.find((range) => range.from === 450), { from: 450, to: 500 });
+    assert.deepEqual(roomBedsPlayed(long).get(BELLS)!.find((range) => range.from === 450), { from: 450, to: 650 }, "as drawn, where its length is not known");
+
+    // Of the bells' 20 s the cut plays 0 to 4, 10 to 12 and 15 to 16: the room may be cut from 4 to 10, 12 to 15 and 16 to 20.
+    const heard = played.get(BELLS)!;
+    assert.deepEqual(roomBedUnheard({ inSec: 0, outSec: 20 }, heard, FPS), [{ inSec: 4, outSec: 10 }, { inSec: 12, outSec: 15 }, { inSec: 16, outSec: 20 }]);
+    assert.deepEqual(roomBedNarrowed({ inSec: 0, outSec: 20 }, heard, FPS), { inSec: 4, outSec: 10 }, "the longest");
+    // Only ever inside the stretch given: nothing plays from 5 s to 9 s, so it is cut as it was given.
+    assert.equal(roomBedNarrowed({ inSec: 5, outSec: 9 }, heard, FPS), null);
+    assert.deepEqual(roomBedNarrowed({ inSec: 2, outSec: 18.5 }, heard, FPS), { inSec: 4, outSec: 10 });
+    // Where nothing unheard holds a piece the bed is cut as it was given, and what it replays is said.
+    assert.equal(roomBedNarrowed({ inSec: 0, outSec: 20 }, [{ from: 0, to: 300 }, { from: 400, to: 500 }], FPS), null);
+    // An edge that what plays sets is kept to the millisecond on the side away from it.
+    assert.deepEqual(roomBedUnheard({ inSec: 0, outSec: 30 }, [{ from: 0, to: 191 }, { from: 400, to: 720 }], 24), [{ inSec: 7.959, outSec: 16.666 }]);
+  });
+
+  it("settles a seed that lays no piece twice where one does, keeps the one that repeats least where none does, and counts as the room check does", () => {
+    const fps = 24, beds = [{ inSec: 0, outSec: 42 }, { inSec: 0, outSec: 42 }, { inSec: 0, outSec: 42 }], laid = { durationFrames: 105 * fps, frameRate: fps, layers: 1 as const };
+    // Beds about as long as the room needs: some seeds lay every piece once, others bring one round.
+    const counts = Array.from({ length: 1200 }, (_, seed) => roomRepeats(roomPieces({ ...laid, sources: beds, seed }), [], fps));
+    const from = counts.findIndex((count, seed) => count > 0 && seed + 64 <= counts.length && counts.slice(seed, seed + 64).includes(0));
+    assert.ok(from >= 0, `a start that repeats with a clean seed after it: ${counts.filter((count) => count === 0).length} of ${counts.length} are clean`);
+    const settled = settleRoomSeed({ ...laid, sources: beds, played: [[], [], []], from });
+    assert.equal(settled, from + counts.slice(from, from + 64).indexOf(0), "the first clean one after it");
+    const pieces = roomPieces({ ...laid, sources: beds, seed: settled });
+    for (const a of pieces) for (const b of pieces) {
+      if (a !== b && a.source === b.source) assert.ok(Math.min(a.sourceInFrames + a.durationFrames, b.sourceInFrames + b.durationFrames) - Math.max(a.sourceInFrames, b.sourceInFrames) < fps, "no two pieces of one bed share a second");
+    }
+    // One 14 s bed under a minute and a half: every seed brings pieces round, and the one kept brings round the fewest.
+    const scarce = { sources: [{ inSec: 0, outSec: 14 }], durationFrames: 90 * fps, frameRate: fps, layers: 1 as const };
+    const tried = Array.from({ length: 64 }, (_, index) => roomRepeats(roomPieces({ ...scarce, seed: 500 + index }), [[]], fps));
+    assert.ok(tried.every((count) => count > 0));
+    assert.equal(settleRoomSeed({ ...scarce, played: [[]], from: 500 }), 500 + tried.indexOf(Math.min(...tried)));
+    // Seeds are whole numbers to 0x7fffffff, and the next after it is 0; a room the laying refuses is not searched.
+    assert.ok([0x7fffffff, 0].includes(settleRoomSeed({ ...scarce, played: [[]], from: 0x7fffffff, tries: 2 })));
+    assert.equal(settleRoomSeed({ ...scarce, durationFrames: 10, played: [[]], from: 77 }), 77);
+
+    // Counted as the room check counts a room's stretches: a second shared is the same moment twice, and less is two moments.
+    const piece = (source: number, sourceInFrames: number, durationFrames: number) => ({ layer: 0 as const, row: 0 as const, source, sourceInFrames, startFrame: 0, durationFrames });
+    assert.equal(roomRepeats([piece(0, 0, 100)], [[{ from: 50, to: 150 }]], FPS), 1, "two seconds of what the cut plays");
+    assert.equal(roomRepeats([piece(0, 0, 100)], [[{ from: 80, to: 150 }]], FPS), 0, "under a second of it");
+    assert.equal(roomRepeats([piece(0, 0, 100)], [[{ from: 200, to: 300 }, { from: 220, to: 320 }]], FPS), 0, "what the cut played twice before the room came is not the room's");
+    assert.equal(roomRepeats([piece(0, 0, 100), piece(0, 0, 80), piece(1, 0, 100)], [[], []], FPS), 1, "one piece of one bed twice");
+  });
+
+  it("says what a room that will repeat needs of its beds, from the very cuts it lays, and nothing of one that will not", () => {
+    // The kitchen: 238 s of room on one layer, from 53 s of bed.
+    const kitchen = room([{ artifactId: BELLS, label: "Kitchen", outSec: 20 }, { artifactId: SONG, label: "Kitchen far", inSec: 100, outSec: 133 }], { durationFrames: 238 * FPS, seed: 3 });
+    const short = roomShortfall(mixed(), kitchen);
+    if (short === null) assert.fail("a room five times longer than its beds repeats");
+    const pieces = roomPieces({ sources: windowsOf(kitchen), durationFrames: 238 * FPS, frameRate: FPS, layers: 1, seed: 3 }), cuts = roomCuts({ sources: windowsOf(kitchen), frameRate: FPS, seed: 3 });
+    assert.deepEqual(short, { needSec: pieces.length * 53 / cuts.length, unheardSec: 53, repeats: roomRepeats(pieces, [[], []], FPS) }, "a cut of these beds for each piece");
+    assert.ok(short.needSec / 238 > 1.1 && short.needSec / 238 < 1.3, `about 1.1 s of bed a second of room, and more from short beds: ${short.needSec} s for 238 s`);
+    assert.equal(describeRoomShortfall(short, kitchen.startFrame, FPS), `Room at 0:01 repeats: needs ${Math.ceil(short.needSec)} s of bed, has 53 s unheard`);
+    // Two layers need about twice the bed.
+    const both = roomShortfall(mixed(), { ...kitchen, trackIds: ["tr_room1", "tr_room2", "tr_room3", "tr_room4"] })!;
+    assert.ok(both.needSec > 1.8 * short.needSec, `${both.needSec} s on two layers`);
+
+    // With nothing played, a room repeats exactly when it lays more pieces than its beds hold cuts: when it needs more than it has.
+    for (const seconds of [20, 40, 47, 50, 55, 60, 90]) for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const asked = room([{ artifactId: BELLS, label: "Bells", outSec: 20 }, { artifactId: SONG, label: "Crowd", inSec: 10, outSec: 45 }], { durationFrames: seconds * FPS, seed });
+      const said = roomShortfall(mixed(), asked), held = roomCuts({ sources: windowsOf(asked), frameRate: FPS, seed }).length;
+      const laid = roomPieces({ sources: windowsOf(asked), durationFrames: seconds * FPS, frameRate: FPS, layers: 1, seed }).length;
+      assert.equal(said !== null, laid > held, `${seconds} s, seed ${seed}: ${laid} pieces, ${held} cuts`);
+      if (said !== null) assert.ok(said.needSec > said.unheardSec, `${seconds} s, seed ${seed}`);
+    }
+    // A bed the cut already plays all of, cut as it was given: its pieces replay it, and none of it is unheard.
+    const aired = valid(apply(mixed(), { kind: "add-track", trackId: "tr_air", trackKind: "ambience", name: "Air" },
+      { kind: "place", trackId: "tr_air", clip: { ...audioClip("cl_air", BELLS, "bells.wav", 0, 500), role: "ambience" } }));
+    const over = roomShortfall(aired, room([{ artifactId: BELLS, label: "Bells", outSec: 20 }, { artifactId: SONG, label: "Crowd", inSec: 10, outSec: 70 }]));
+    assert.ok(over !== null && over.repeats > 0 && over.unheardSec === 60, JSON.stringify(over));
+    // A room its beds cover, and one nobody measured, say nothing.
+    assert.equal(roomShortfall(mixed(), room([{ artifactId: SONG, label: "Crowd", outSec: 180 }])), null);
+    assert.equal(roomShortfall(mixed(), room([{ artifactId: BELLS, label: "Bells", outSec: 20 }], { seed: undefined, durationFrames: 238 * FPS })), null);
+  });
+
+  it("puts it on Arke's card, read against the cut with the request's earlier rooms in it", () => {
+    const film = valid(apply(mixed(), { kind: "place", trackId: "tr_picture", clip: { id: "cl_plate", startFrame: 188, durationFrames: 800, sourceInFrames: 0, source: { kind: "artifact", artifactId: PLATE, label: "Plate" } } }));
+    const crowd = [{ artifactId: SONG, label: "Crowd", inSec: 10, outSec: 180 }];
+    // 170 s of bed under 30 s of room: every piece once, and the card says no more than it did.
+    const first = room(crowd);
+    const quiet = previewEditorRequest(film, [first]);
+    if (!quiet.ok) assert.fail(quiet.reason);
+    assert.deepEqual(quiet.digest.rooms, []);
+    // The next stretch of the place from the same stretch of bed and the same seed is the first room again, and only it says so.
+    const again = room(crowd, { clipId: "cl_hall", startFrame: 25 + 30 * FPS, durationFrames: 10 * FPS });
+    const twice = previewEditorRequest(film, [first, again]);
+    if (!twice.ok) assert.fail(twice.reason);
+    assert.equal(twice.digest.rooms.length, 1);
+    assert.match(twice.digest.rooms[0]!, /^Room at 0:31 repeats: needs \d+ s of bed, has \d+ s unheard$/);
+    assert.ok(describeEditorRequestDigest(twice.digest, FPS).includes(twice.digest.rooms[0]!), "a line of the card");
+    // Cut from what the first leaves, with a seed settled over it, as the coordinator measures it, the second says nothing.
+    const played = roomBedsPlayed(quiet.timeline).get(SONG)!, stretch = roomBedNarrowed(windowsOf(again)[0]!, played, FPS);
+    if (stretch === null) assert.fail("the first room leaves a stretch that holds the second");
+    const seed = settleRoomSeed({ sources: [stretch], played: [played], durationFrames: 10 * FPS, frameRate: FPS, layers: 1, from: 12 });
+    const after = previewEditorRequest(film, [first, room([{ ...crowd[0]!, ...stretch }], { clipId: "cl_hall", startFrame: 25 + 30 * FPS, durationFrames: 10 * FPS, seed })]);
+    if (!after.ok) assert.fail(after.reason);
+    assert.deepEqual(after.digest.rooms, []);
   });
 });
