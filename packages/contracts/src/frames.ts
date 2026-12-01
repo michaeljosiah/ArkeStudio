@@ -40,6 +40,7 @@ import { DialogueFailureTagSchema } from "./take-feedback.js";
 import { ShotVisualFactsSchema } from "./shot-visual-facts.js";
 import { MasterAudioBindingSchema, MasterAudioRequestSchema, PerformanceAudioRequestSchema } from "./audio-reference.js";
 import { DialogueTimingIntentSchema, ExportPresetSchema } from "./cut.js";
+import { CutRangeSchema } from "./cut-range.js";
 import { FitsInMbSchema } from "./send-copy.js";
 import { AudioAttestationSchema, AudioRangeSchema, FullSha256Schema } from "./audio.js";
 import { RehearsalIdSchema } from "./rehearsal.js";
@@ -3527,6 +3528,12 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
        * 3354): 720p at most, in two passes, refused before it renders when the film is too long.
        */
       fitsInMb: FitsInMbSchema.optional(),
+      /**
+       * A stretch of the cut alone, in whole frames of the timeline (issue 3427): its picture, sound
+       * and subtitles from `startFrame` up to `endFrame`, and a copy that fits a size sized from its
+       * own length. Absent exports the whole cut, as every older client asks.
+       */
+      range: CutRangeSchema.optional(),
     })
     .strict(),
   /**

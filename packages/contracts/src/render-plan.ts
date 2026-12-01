@@ -18,6 +18,7 @@ import {
   type ExportPlan,
   type ExportPreset,
 } from "./cut.js";
+import { CUT_RANGE_NEEDS_TIMELINE, cutEndFrame, cutRangeRefusal } from "./cut-range.js";
 import {
   AUDIO_TRACK_KINDS,
   effectiveAudioRole,
@@ -63,7 +64,11 @@ import { soundTameWindows } from "./editor-sound-tame.js";
  * Timeline authority adds fields; it does not fork the shape.
  */
 
-export type RenderScope = { kind: "production" } | { kind: "episode"; episodeId: string };
+/** The whole cut, one episode of it, or a stretch of it in frames of the timeline (issue 3427). */
+export type RenderScope =
+  | { kind: "production" }
+  | { kind: "episode"; episodeId: string }
+  | { kind: "range"; startFrame: number; endFrame: number };
 
 /** What a sound is for, which decides whether speech lowers it (SPEC-038 R-12, R-14). */
 export type RenderAudioRole = "dialogue" | "ambience" | "music" | "picture" | "unspecified";
@@ -594,6 +599,14 @@ export function buildRenderPlan(input: RenderPlanInput): RenderPlanResult {
   const { production, artifacts, timeline, scope, preset, subtitles: subtitleChoice } = input;
   const frameRate = productionFrameRate(production.meta);
   if (timeline?.status === "invalid") return { ok: false, reason: `timeline is invalid: ${timeline.message}` };
+  if (scope.kind === "range") {
+    // A stretch is frames of the saved timeline (issue 3427). Neither the legacy derivation nor a
+    // song's cut before it is on the timeline has frames to name, so there is nothing to cut it from.
+    const refusal = cutRangeRefusal(scope, null);
+    if (refusal !== null) return { ok: false, reason: refusal };
+    if (timeline?.status !== "ready") return { ok: false, reason: CUT_RANGE_NEEDS_TIMELINE };
+    return windowedDelivery(input, timeline, scope, scope);
+  }
   const legacyRefusal = scope.kind === "episode" ? null : legacyArtifactScopeRefusal(production, artifacts, timeline, scope);
   if (legacyRefusal !== null) return { ok: false, reason: legacyRefusal };
   // A music-timed production renders through the spine plan until its timeline is materialised
@@ -604,39 +617,9 @@ export function buildRenderPlan(input: RenderPlanInput): RenderPlanResult {
 
   if (scope.kind === "episode") {
     if (timeline !== undefined && timeline.status === "ready") {
-      /*
-       * One episode is the production's plan windowed to its validated range (SPEC-037 R-33,
-       * SPEC-038 R-3, R-33): the same tracks, the same resolution, the same mix, cut at the frame
-       * the episode starts and the frame it ends. Building the whole and windowing it is what
-       * keeps the three delivery scopes from ever disagreeing about what a clip is.
-       */
       const range = episodeTimelineRange(production, timeline.timeline, scope.episodeId);
       if (!range.ok) return { ok: false, reason: `episode export refused: ${range.reason}` };
-      const startSec = framesToSeconds(range.startFrame, frameRate), endSec = framesToSeconds(range.endFrame, frameRate);
-      const intersects = (clip: TimelineClip) => clip.startFrame < range.endFrame && clip.startFrame + clip.durationFrames > range.startFrame;
-      const audible = new Set(audibleTracks(timeline.timeline).map(track => track.id));
-      const excludedSpeech: SpeechRegion[] = [];
-      // Remove only unavailable artifact references outside delivery. The surrounding timeline
-      // still supplies performance overlap validation and speech look-ahead/release context.
-      const scopedTimeline = { ...timeline.timeline, tracks: timeline.timeline.tracks.map(track => ({ ...track,
-        clips: track.clips.filter(clip => {
-          if (intersects(clip) || clip.source.kind !== "artifact" || resolveProductionArtifact(artifacts, clip.source.artifactId, production.meta.id).ok) return true;
-          // A recorded Voice window controls ducking without reading the excluded file.
-          if (audible.has(track.id) && AUDIO_TRACK_KINDS.has(track.kind) && effectiveAudioRole(track, clip) === "dialogue") {
-            excludedSpeech.push({ startSec: framesToSeconds(clip.startFrame, frameRate), endSec: framesToSeconds(clip.startFrame + clip.durationFrames, frameRate) });
-          }
-          return false;
-        }),
-      })) };
-      const scopedProduction = { ...production, cut: { ...production.cut,
-        overlays: production.cut.overlays.filter(overlay => (overlay.startSec < endSec && overlay.endSec > startSec) || resolveProductionArtifact(artifacts, overlay.artifactId, production.meta.id).ok),
-        // Named legacy audio is migration input; legacy rendering only reads overlay sound.
-        audio: [],
-      } };
-      const whole = buildRenderPlan({ ...input, production: scopedProduction, timeline: { status: "ready", timeline: scopedTimeline }, scope: { kind: "production" } });
-      if (!whole.ok) return whole;
-      if (whole.plan.mix.speechFirst) whole.plan.speech = mergeRegions([...whole.plan.speech, ...excludedSpeech]);
-      return { ok: true, plan: windowPlan(whole.plan, startSec, endSec, scope) };
+      return windowedDelivery(input, timeline, range, scope);
     }
     // The legacy refusals — a spine with no episode authority among them — belong to the legacy
     // cut alone; a saved timeline has its own episode range above (round six).
@@ -878,6 +861,62 @@ export function buildRenderPlan(input: RenderPlanInput): RenderPlanResult {
 }
 
 /**
+ * One stretch of the cut delivered alone: an episode's validated range (SPEC-037 R-33, SPEC-038 R-3,
+ * R-33) or the frames a stretch names (issue 3427). It is the production's plan windowed to those
+ * frames: the same tracks, the same resolution, the same mix, cut at the frame the stretch starts and
+ * the frame it ends. Building the whole and windowing it is what keeps the delivery scopes from ever
+ * disagreeing about what a clip is, or about a fade, a room or a cue that crosses the edge.
+ */
+function windowedDelivery(input: RenderPlanInput, timeline: Extract<TimelineState, { status: "ready" }>,
+  range: { startFrame: number; endFrame: number }, scope: RenderScope): RenderPlanResult {
+  const { production, artifacts } = input;
+  const frameRate = productionFrameRate(production.meta);
+  const startSec = framesToSeconds(range.startFrame, frameRate), endSec = framesToSeconds(range.endFrame, frameRate);
+  const intersects = (clip: TimelineClip) => clip.startFrame < range.endFrame && clip.startFrame + clip.durationFrames > range.startFrame;
+  const audible = new Set(audibleTracks(timeline.timeline).map(track => track.id));
+  const excludedSpeech: SpeechRegion[] = [];
+  // Remove only unavailable artifact references outside delivery. The surrounding timeline
+  // still supplies performance overlap validation and speech look-ahead/release context.
+  const scopedTimeline = { ...timeline.timeline, tracks: timeline.timeline.tracks.map(track => ({ ...track,
+    clips: track.clips.filter(clip => {
+      if (intersects(clip) || clip.source.kind !== "artifact" || resolveProductionArtifact(artifacts, clip.source.artifactId, production.meta.id).ok) return true;
+      // A recorded Voice window controls ducking without reading the excluded file.
+      if (audible.has(track.id) && AUDIO_TRACK_KINDS.has(track.kind) && effectiveAudioRole(track, clip) === "dialogue") {
+        excludedSpeech.push({ startSec: framesToSeconds(clip.startFrame, frameRate), endSec: framesToSeconds(clip.startFrame + clip.durationFrames, frameRate) });
+      }
+      return false;
+    }),
+  })) };
+  const scopedProduction = { ...production, cut: { ...production.cut,
+    overlays: production.cut.overlays.filter(overlay => (overlay.startSec < endSec && overlay.endSec > startSec) || resolveProductionArtifact(artifacts, overlay.artifactId, production.meta.id).ok),
+    // Named legacy audio is migration input; legacy rendering only reads overlay sound.
+    audio: [],
+  } };
+  const whole = buildRenderPlan({ ...input, production: scopedProduction, timeline: { status: "ready", timeline: scopedTimeline }, scope: { kind: "production" } });
+  if (!whole.ok) return whole;
+  // An episode's range is its own clips', so it lies inside the cut; a stretch's frames were named
+  // by whoever asked, and one that runs past the cut's end is refused rather than padded with nothing.
+  const end = cutEndFrame(whole.plan);
+  const past = scope.kind === "range" ? cutRangeRefusal(range, end) : null;
+  if (past !== null) return { ok: false, reason: past };
+  if (whole.plan.mix.speechFirst) whole.plan.speech = mergeRegions([...whole.plan.speech, ...excludedSpeech]);
+  // A stretch to the cut's last frame ends where the cut ends: exactly, though the cut's clips, added
+  // up in seconds, land a hair either side of that frame, and though a cut of sound alone ends inside one.
+  const to = scope.kind === "range" && range.endFrame === end ? whole.plan.totalSec : endSec;
+  return { ok: true, plan: windowPlan(whole.plan, startSec, to, scope) };
+}
+
+/**
+ * Less of a window than this is nothing (issue 3427). The base sequence's seconds are its clips'
+ * lengths added one after another, so a few hundred clips in, the edge between two of them sits a
+ * picosecond either side of its frame. A window cut at that frame kept a picosecond of the clip
+ * before it, or started the clip after it a picosecond in, and FFmpeg reads neither:
+ * `1.1368683772161603e-12` is no duration it parses. A microsecond is far under any frame and far
+ * over any such residue.
+ */
+const WINDOW_RESIDUE_SEC = 1e-6;
+
+/**
  * The plan windowed to `[startSec, endSec)` on the production clock (SPEC-038 R-3, R-33): every
  * item, overlay, sound, speech region and cue that intersects the window, cut at its edges and
  * moved so the window starts at zero. Sources advance by whatever was cut from their heads, so
@@ -892,13 +931,14 @@ export function windowPlan(plan: RenderPlan, startSec: number, endSec: number, s
     at = itemEnd;
     const from = Math.max(itemStart, startSec);
     const to = Math.min(itemEnd, endSec);
-    if (to <= from) continue;
+    if (to - from < WINDOW_RESIDUE_SEC) continue;
     const head = from - itemStart;
     // An item the window does not cut keeps its exact duration rather than a re-derived one, so
     // a full-range window is the plan it came from and no float residue creeps in.
-    const durationSec = from === itemStart && to === itemEnd ? item.durationSec : to - from;
+    const uncut = head < WINDOW_RESIDUE_SEC && itemEnd - to < WINDOW_RESIDUE_SEC;
+    const durationSec = uncut ? item.durationSec : to - from;
     if (item.type === "clip") {
-      items.push({ ...item, durationSec, ...(head > 0 ? { inSec: (item.inSec ?? 0) + head } : {}) });
+      items.push({ ...item, durationSec, ...(head >= WINDOW_RESIDUE_SEC ? { inSec: (item.inSec ?? 0) + head } : {}) });
     } else if (item.type === "slate") {
       items.push({ type: "slate", label: item.label, durationSec });
     } else {
@@ -908,18 +948,20 @@ export function windowPlan(plan: RenderPlan, startSec: number, endSec: number, s
   const clipRange = <T extends { startSec: number; endSec: number }>(entry: T): T | null => {
     const from = Math.max(entry.startSec, startSec);
     const to = Math.min(entry.endSec, endSec);
-    return to <= from ? null : { ...entry, startSec: from - startSec, endSec: to - startSec };
+    return to - from < WINDOW_RESIDUE_SEC ? null : { ...entry, startSec: from - startSec < WINDOW_RESIDUE_SEC ? 0 : from - startSec, endSec: to - startSec };
   };
+  // What was cut from the head of a source, where anything was.
+  const headOf = (entry: { startSec: number }) => startSec - entry.startSec < WINDOW_RESIDUE_SEC ? 0 : startSec - entry.startSec;
   const overlays = plan.overlays.flatMap((overlay) => {
     const cut = clipRange(overlay);
     if (cut === null) return [];
-    const head = Math.max(0, startSec - overlay.startSec);
+    const head = headOf(overlay);
     return [overlay.still || head === 0 ? cut : { ...cut, sourceInSec: (overlay.sourceInSec ?? 0) + head }];
   });
   const audio = plan.audio.flatMap((clip) => {
     const cut = clipRange(clip);
     if (cut === null) return [];
-    const head = Math.max(0, startSec - clip.startSec);
+    const head = headOf(clip);
     // A fade moves onto the window's clock whole and is never cut to it: a window that opens
     // inside a fade starts partway up the slope, where the whole film is at that moment (R-42).
     const fades = {

@@ -163,6 +163,8 @@ import {
   megabytesLabel,
   sendCopyRate,
   type SendCopyPass,
+  CUT_RANGE_NEEDS_TIMELINE,
+  type CutRange,
   ulid,
   chapterMix,
   CutFileSchema,
@@ -808,6 +810,17 @@ function safeExportOutput(output: string | null): string | null {
   return parts[0] === "exports" && parts.length > 1 && parts.every((part) => part !== "" && part !== "." && part !== "..")
     ? normalized
     : null;
+}
+
+/**
+ * The delivery an export claims while it is set up and while it runs: a world's production, and the
+ * whole cut, one episode of it or one stretch of it. Two presses of one delivery are one export; two
+ * episodes, like two chapters of a film, are two deliverables that encode side by side (issues 396,
+ * 3427). A conversation card names its export by the same key, so the two must agree.
+ */
+function exportClaimKey(worldId: string, productionId: string, episodeId: string | undefined, range: CutRange | undefined): string {
+  const delivery = range !== undefined ? `frames:${range.startFrame}-${range.endFrame}` : episodeId ?? "production";
+  return `${worldId}:${productionId}:${delivery}`;
 }
 
 function exportReadRecord(event: ExportProgressEvent, previous?: ArkeExportReadRecord): ArkeExportReadRecord {
@@ -4028,7 +4041,7 @@ export class Coordinator {
   private readonly videoRenders = new Map<string, string>();
   /** Safe read projections for the target-read surface; output paths remain world-relative. */
   private readonly exportReads = new Map<string, ArkeExportReadRecord>();
-  /** `worldId:productionId` whose export is being set up or is already running — one at a time. */
+  /** Deliveries, by `exportClaimKey`, whose export is being set up or is already running — one at a time. */
   private readonly exportsInFlight = new Set<string>();
   /** Manuscripts read for import (turn 131), keyed by `worldId/productionId/requestId`, held until imported or cancelled: the document, so a level can be chosen again, and what was read of it. */
   private readonly manuscriptReads = new Map<
@@ -11096,7 +11109,8 @@ export class Coordinator {
         // world's export would have been dropped as a duplicate (Codex round 4). Keyed by
         // episode as well (issue #396): seven episodes are seven deliverables, and a season
         // batch encodes them side by side — one episode's claim must not drop its neighbour's.
-        const exportKey = `${msg.worldId}:${msg.productionId}:${msg.episodeId ?? "production"}`;
+        // A stretch of the cut is a deliverable of its own in the same way (issue 3427).
+        const exportKey = exportClaimKey(msg.worldId, msg.productionId, msg.episodeId, msg.range);
         if (this.exportsInFlight.has(exportKey)) return;
         this.exportsInFlight.add(exportKey);
         let started = false;
@@ -11163,9 +11177,21 @@ export class Coordinator {
             return;
           }
           /*
+           * A stretch of the cut alone (issue 3427) is frames of the saved timeline, so it is
+           * refused here where there is none, and where an episode is asked for as well: the two
+           * name different windows and neither can be taken as the other. The plan refuses an
+           * empty stretch and one past the cut's end, each in its own words.
+           */
+          const range = msg.range;
+          if (range !== undefined) {
+            const refusal = msg.episodeId !== undefined ? "Ask for an episode or a stretch of the cut, not both"
+              : timeline?.status !== "ready" ? CUT_RANGE_NEEDS_TIMELINE : null;
+            if (refusal !== null) { emitProgress(attemptId, "failed", 0, null, refusal); return; }
+          }
+          /*
            * Every delivery scope reads one plan once the timeline is saved (SPEC-038 R-3, R-33;
-           * issue 682): production is the full used range, an episode is that plan windowed to
-           * its validated contiguous range, and a music-timed production mixes its master with the
+           * issue 682): production is the full used range, an episode or a stretch is that plan
+           * windowed to its frames, and a music-timed production mixes its master with the
            * edited picture rather than replacing it. A refusal is the plan's own words.
            */
           if (timeline?.status === "ready") {
@@ -11174,12 +11200,15 @@ export class Coordinator {
               production,
               artifacts: store.getBundle().artifacts,
               timeline,
-              scope: msg.episodeId !== undefined ? { kind: "episode", episodeId: msg.episodeId } : { kind: "production" },
+              scope: range !== undefined ? { kind: "range", startFrame: range.startFrame, endFrame: range.endFrame }
+                : msg.episodeId !== undefined ? { kind: "episode", episodeId: msg.episodeId } : { kind: "production" },
               preset: msg.preset,
               ...(msg.subtitles !== undefined ? { subtitles: msg.subtitles } : {}),
             });
             if (!projected.ok) {
-              emitProgress(attemptId, "failed", 0, null, `timeline is not ready to export: ${projected.reason}`);
+              // A stretch is said as the plan says it: an empty one or one past the cut's end is not
+              // a timeline that is not ready, and the plan's other refusals read whole on their own.
+              emitProgress(attemptId, "failed", 0, null, range !== undefined ? projected.reason : `timeline is not ready to export: ${projected.reason}`);
               return;
             }
             const plan = projected.plan;
@@ -11205,8 +11234,10 @@ export class Coordinator {
               .replace(/[-:TZ.]/g, "")
               .slice(0, 14);
             const attemptSuffix = requestedExportId ?? stamp;
-            const episodeStem = msg.episodeId !== undefined ? (production.episodeFiles[msg.episodeId] ?? msg.episodeId) : null;
-            const stem = episodeStem === null ? `${msg.productionId}-${msg.preset}${sized}-${attemptSuffix}` : `${msg.productionId}-${episodeStem}-${msg.preset}${sized}-${attemptSuffix}`;
+            // A stretch's file says its frames (issue 3427), so it is never taken for the whole film.
+            const partStem = range !== undefined ? `frames-${range.startFrame}-${range.endFrame}`
+              : msg.episodeId !== undefined ? (production.episodeFiles[msg.episodeId] ?? msg.episodeId) : null;
+            const stem = partStem === null ? `${msg.productionId}-${msg.preset}${sized}-${attemptSuffix}` : `${msg.productionId}-${partStem}-${msg.preset}${sized}-${attemptSuffix}`;
             const effectAnalysis = plan.effectRender ? await this.effectAnalysis.readyForExport(store, msg.productionId, plan.effectRender, plan.revision) : undefined;
             const handle = plan.effectRender ? runEffectExport(store, plan, `${stem}.mp4`, runner, this.opts.effectRasterHost,
               (percent) => emitProgress(handle.id, "running", percent, null, null),
@@ -20871,7 +20902,7 @@ export class Coordinator {
     card: ConversationActionCard,
   ) {
     const episodeId = action.scope.kind === "episode" ? action.scope.episodeId : undefined;
-    const key = `${store.worldId}:${action.productionId}:${episodeId ?? "production"}`;
+    const key = exportClaimKey(store.worldId, action.productionId, episodeId, undefined);
     this.requestedExportIds.set(key, card.authority.id);
     try {
       const production = store.getBundle().productions.find((candidate) => candidate.meta.id === action.productionId);

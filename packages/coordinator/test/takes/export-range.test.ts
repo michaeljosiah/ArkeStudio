@@ -1,0 +1,127 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { CUT_RANGE_NEEDS_TIMELINE, sendCopyRate, type ClientMessage, type DomainEvent } from "@arke-studio/contracts";
+import { Coordinator } from "../../src/coordinator.js";
+import type { FfmpegRunner } from "../../src/takes/export.js";
+import { WorldStore } from "../../src/world/store.js";
+import { assembleStory } from "../productions/assemble.js";
+import { makeTempWorld, WORLD_ID } from "../world/helpers.js";
+import { closeOnCleanup } from "../tmp.js";
+
+/**
+ * A stretch of a film's cut, exported alone through export-cut (issue 3427). The saltlight cut runs
+ * 1,608 frames at 24 fps (67 s) and its English track holds four cues; the stretch from frame 720
+ * to frame 1300 starts inside one cue and ends inside another, and runs 580 frames.
+ */
+
+const font = "/fonts/Geist-Regular.ttf";
+const option = (args: string[], name: string) => args[args.indexOf(name) + 1]!;
+type Progress = Extract<DomainEvent, { type: "export.progress" }>;
+
+/** An encoder that keeps a pass log as x264 does and writes whatever file it is asked for, once `ready` lets it. */
+function encoder(calls: string[][], ready: Promise<void> = Promise.resolve()): FfmpegRunner {
+  return {
+    slateFont: font,
+    run: async (args) => {
+      calls.push(args);
+      await ready;
+      if (args.includes("-pass") && option(args, "-pass") === "1") {
+        await writeFile(`${option(args, "-passlogfile")}-0.log`, "stats");
+        return;
+      }
+      await writeFile(args.at(-1)!, Buffer.alloc(2048));
+    },
+  };
+}
+
+async function studio(ready?: Promise<void>) {
+  const dir = await makeTempWorld(), store = await WorldStore.open(dir);
+  closeOnCleanup(() => store.close());
+  const events: DomainEvent[] = [], calls: string[][] = [];
+  const coordinator = new Coordinator({ provider: { listWorlds: async () => [], loadWorld: async () => store.getBundle(), openStore: () => store }, adapter: null, appVersion: "test",
+    changeLogPath: join(dir, ".cache/test-events.jsonl"), observeEvent: (event) => { events.push(event); }, ffmpeg: encoder(calls, ready) });
+  const progress = (from: number) => events.slice(from).filter((event): event is Progress => event.type === "export.progress");
+  // Each command's own word: what it set going, or why it would not.
+  const exportOnce = async (command: Omit<Extract<ClientMessage, { kind: "export-cut" }>, "kind" | "worldId" | "productionId">) => {
+    const from = events.length;
+    await coordinator.dispatch({ kind: "export-cut", worldId: WORLD_ID, productionId: "saltlight", ...command });
+    return progress(from);
+  };
+  const finished = (exportId: string) => progress(0).find((event) => event.exportId === exportId && event.status === "done");
+  return { dir, store, coordinator, calls, exportOnce, finished };
+}
+
+describe("a stretch of the cut through export-cut (issue 3427)", () => {
+  it("is refused in words before anything runs when it is empty, turned round, past the cut, with an episode or with no timeline", async () => {
+    const { coordinator, calls, exportOnce, store } = await studio();
+    const refusal = async (command: Parameters<typeof exportOnce>[0]) => {
+      const [said, ...rest] = await exportOnce(command);
+      assert.deepEqual(rest, []);
+      assert.equal(said?.status, "failed");
+      return said!.error;
+    };
+    // Before anything is assembled there is no saved timeline to cut a stretch from.
+    assert.equal(await refusal({ preset: "master", timelineRevision: null, range: { startFrame: 0, endFrame: 24 } }), CUT_RANGE_NEEDS_TIMELINE);
+    const { revision } = await assembleStory(store, "saltlight");
+    const asked = { preset: "master" as const, timelineRevision: revision };
+    assert.equal(await refusal({ ...asked, range: { startFrame: 720, endFrame: 720 } }), "The stretch is empty: it starts and ends at frame 720");
+    assert.equal(await refusal({ ...asked, range: { startFrame: 1300, endFrame: 720 } }), "The stretch ends at frame 720, before it starts at frame 1300");
+    assert.equal(await refusal({ ...asked, range: { startFrame: 720, endFrame: 1609 } }), "The stretch runs to frame 1609, past the end of the cut at frame 1608");
+    assert.equal(await refusal({ ...asked, episodeId: "ep_01", range: { startFrame: 720, endFrame: 1300 } }), "Ask for an episode or a stretch of the cut, not both");
+    assert.equal(calls.length, 0, "nothing ran");
+    await coordinator["changeLog"].drain();
+  });
+
+  it("delivers the stretch alone, named for its frames, its sidecar counted from its start and its size from its own length", async () => {
+    const { dir, coordinator, calls, exportOnce, finished, store } = await studio();
+    const { revision } = await assembleStory(store, "saltlight");
+    const asked = { preset: "master" as const, timelineRevision: revision, fitsInMb: 1 };
+    // A megabyte is too little for 67 seconds of film, and enough for the stretch's 24.
+    const [whole] = await exportOnce(asked);
+    assert.match(whole?.error ?? "", /^Too long for 1 MB · needs \d+ MB$/);
+    assert.equal(calls.length, 0);
+
+    const [started] = await exportOnce({ ...asked, range: { startFrame: 720, endFrame: 1300 }, subtitles: { trackId: "tr_subs-en", mode: "sidecar", sidecar: "srt" } });
+    assert.equal(started?.status, "running", JSON.stringify(started));
+    await Promise.all(coordinator["backgroundWork"]);
+    const done = finished(started!.exportId);
+    assert.ok(done, "the stretch was made");
+    assert.match(done.output ?? "", /^exports\/saltlight-frames-720-1300-master-1mb-\d{14}\.mp4$/, "the name says it is frames 720 to 1300");
+    assert.equal(done.sidecar, done.output!.replace(/\.mp4$/, ".en.srt"));
+
+    // Two passes at the rate 580 frames earn, not the rate the whole film's 1,608 would.
+    const rate = sendCopyRate(580 / 24, 1, false);
+    assert.ok(rate.ok);
+    assert.deepEqual(calls.map((args) => [option(args, "-pass"), option(args, "-b:v")]), [["1", `${rate.copy.videoKbps}k`], ["2", `${rate.copy.videoKbps}k`]]);
+    // The six shots the stretch touches, the first and last cut at its edges, and none of the rest.
+    const graph = calls[1]!;
+    assert.match(option(graph, "-filter_complex"), /concat=n=6:v=1:a=0/);
+    assert.deepEqual(graph.flatMap((arg, index) => arg === "-t" ? [Math.round(Number(graph[index + 1]) * 1000) / 1000] : []), [2.5, 4.5, 5, 4, 6, 2.167]);
+
+    const sidecar = join(dir, done.sidecar!);
+    assert.equal(await readFile(sidecar, "utf8"), [
+      "1", "00:00:00,000 --> 00:00:02,500", "…tell you the rest after.", "",
+      "2", "00:00:12,000 --> 00:00:16,000", "…say again? wind took it.", "",
+      "3", "00:00:22,000 --> 00:00:24,167", "the last verse. listen the other way.", "",
+    ].join("\n"), "cut at both edges, and counted from the stretch's first frame");
+    await coordinator["changeLog"].drain();
+  });
+
+  it("claims each stretch as a deliverable of its own: a second press of one is dropped, another chapter runs beside it", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const { coordinator, calls, exportOnce, store } = await studio(gate);
+    const { revision } = await assembleStory(store, "saltlight");
+    const asked = { preset: "review-cut" as const, timelineRevision: revision };
+    const first = await exportOnce({ ...asked, range: { startFrame: 0, endFrame: 720 } });
+    const again = await exportOnce({ ...asked, range: { startFrame: 0, endFrame: 720 } });
+    const second = await exportOnce({ ...asked, range: { startFrame: 720, endFrame: 1608 } });
+    assert.deepEqual([first.map((event) => event.status), again, second.map((event) => event.status)], [["running"], [], ["running"]]);
+    release();
+    await Promise.all(coordinator["backgroundWork"]);
+    assert.equal(calls.length, 2);
+    await coordinator["changeLog"].drain();
+  });
+});
