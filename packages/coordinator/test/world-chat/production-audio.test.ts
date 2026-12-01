@@ -9,6 +9,7 @@ import { productionAudioGenerationSource, productionAudioOperationId } from "../
 import { GenerationQuotes } from "../../src/world-chat/generation-quotes.js";
 import { generationCardResults } from "../../src/world-chat/generation-card-results.js";
 import { worldChatActionAdapters } from "../../src/world-chat/actions.js";
+import { ConversationActionPreparationError } from "../../src/arke-actions/lifecycle.js";
 import { readWorldMeta } from "../../src/world/scan.js";
 import { WorldStore } from "../../src/world/store.js";
 import { applyVoiceAssignment } from "../../src/sheets/authoring.js";
@@ -379,19 +380,25 @@ describe("a film's sound from Arke's card (issue 3409)", () => {
     assert.ok(placed?.kind === "place" && placed.clip.source.kind === "artifact" && placed.clip.source.artifactId === artifactId);
   });
 
+  // Only a preparation error's words reach the card and Arke; any other refusal reads "could not
+  // prepare this action", which is all three room-tone cards said for an untested ElevenLabs (issue 3420).
+  const saysWhy = (words: RegExp) => (error: unknown) => error instanceof ConversationActionPreparationError && words.test(error.message);
+
   it("refuses a prompt past the model's own limit when it is quoted, before anything is priced or sent", async t => {
     const h = await sounds(); t.after(() => h.store.close());
     await assert.rejects(h.quotes().prepare(action("saltlight", { ...pan, prompt: "x".repeat(451) }), newId("act"), AT),
-      /What's sent is 451 characters; ElevenLabs Sound Effects v2 takes 450/);
+      saysWhy(/What's sent is 451 characters; ElevenLabs Sound Effects v2 takes 450/));
     assert.equal(h.enqueued.length, 0);
   });
 
   it("makes a film's sound only: a drama's are made on its cues, a book has no Cut, and ElevenLabs must be ready", async t => {
     const h = await sounds(); t.after(() => h.store.close());
     const drama = await createProduction(h.store, { title: "Low Water", medium: "story", productionKind: "audio-drama" });
-    await assert.rejects(h.source.compile(action(drama, pan), newId("act"), AT), /An audio drama's sounds are made on its cues/);
-    await assert.rejects(h.source.compile(action("the-ledger-of-nights", pan), newId("act"), AT), /has no Cut to lay a sound in/);
+    await assert.rejects(h.source.compile(action(drama, pan), newId("act"), AT), saysWhy(/An audio drama's sounds are made on its cues/));
+    await assert.rejects(h.source.compile(action("the-ledger-of-nights", pan), newId("act"), AT), saysWhy(/has no Cut to lay a sound in/));
     const offline = await sounds([]); t.after(() => offline.store.close());
-    await assert.rejects(offline.source.compile(action("saltlight", pan), newId("act"), AT), /Validate ElevenLabs in Settings/);
+    await assert.rejects(offline.source.compile(action("saltlight", pan), newId("act"), AT), saysWhy(/Validate ElevenLabs in Settings/));
+    const untested = await sounds([{ ...ELEVENLABS, validation: "untested" }]); t.after(() => untested.store.close());
+    await assert.rejects(untested.source.compile(action("saltlight", kitchen), newId("act"), AT), saysWhy(/Validate ElevenLabs in Settings/));
   });
 });
