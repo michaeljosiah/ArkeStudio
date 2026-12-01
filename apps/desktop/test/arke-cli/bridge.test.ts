@@ -440,6 +440,28 @@ it("words the question from the card's projection alone, with the change itself 
     /\nRemoves:\n {2}Sheet: Old Tam\nKeeps:\n {2}His takes\nUndo: not available\n/);
 });
 
+// SPEC-067 R-30, and the owner's word of 2026-12-01: a setup card may be answered in the client.
+it("words a setup card as its rows, whole and in the card's order, and does not ask about one that cannot run", () => {
+  const base = { title: "Install Krea 2 · weights", consequence: "Downloads and installs ComfyUI and Krea 2 · weights on this PC.",
+    affectedTargets: [{ kind: "world", id: "w" }], permissionReason: "external-network-action" };
+  const body = { family: "setup", componentId: "comfyui-weights-comfyui-krea2-image",
+    adds: [{ name: "ComfyUI", version: "v0.38.0", downloadMb: 1995, licence: "GPL-3.0", source: "github.com/Comfy-Org/ComfyUI" },
+      { name: "Krea 2 · weights", downloadMb: 17_776, licence: "Krea 2 Community License", source: "huggingface.co/Comfy-Org/Krea-2" }],
+    downloadMb: 19_771, diskMb: 25_976, free: [{ volume: "D:", freeMb: 217_088, shortMb: 0 }], needs: "NVIDIA GPU · 10 GB · 30 GB RAM", machine: "NVIDIA GPU · 12 GB · 32 GB RAM" };
+  assert.equal(questionText({ ...base, body }), [
+    "Install Krea 2 · weights", "", "Downloads and installs ComfyUI and Krea 2 · weights on this PC.", "",
+    "Adds:", "  ComfyUI · v0.38.0 · 1.9 GB", "  Krea 2 · weights · 17.4 GB",
+    "Download: 19.3 GB", "On disk: 25.4 GB", "Free: 212.0 GB on D:",
+    "Needs: NVIDIA GPU · 10 GB · 30 GB RAM", "This PC: NVIDIA GPU · 12 GB · 32 GB RAM",
+    "Licence:", "  GPL-3.0 · github.com/Comfy-Org/ComfyUI", "  Krea 2 Community License · huggingface.co/Comfy-Org/Krea-2",
+    "", "Needs approval: external network action",
+  ].join("\n"));
+  // Unmeasured rows are left out, as on the card.
+  assert.doesNotMatch(questionText({ ...base, body: { ...body, free: [], machine: null } })!, /Free:|This PC:/);
+  assert.equal(questionText({ ...base, body: { ...body, blocked: { fact: "disk", reason: "Not enough space on D:" } } }), null, "its Approve is off in Arke; a form cannot turn one off");
+  assert.equal(questionText({ ...base, body: { ...body, adds: [] } }), null);
+});
+
 it("does not word a question it cannot show whole: those cards are Arke's", () => {
   const base = { title: "T", consequence: "C", affectedTargets: [], permissionReason: "authored-change" };
   assert.equal(questionText({ ...base, body: { family: "generation", cost: "free", prompt: "a prompt a form would not show" } }), null);

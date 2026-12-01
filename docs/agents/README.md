@@ -82,11 +82,13 @@ action:
 ```
 
 The card states what the install adds, the download, the space it takes, the free space, the
-hardware it needs and each licence. It needs a world open, like any card, and is decided in Arke
-Studio. Once approved, the answer says the install has started; `get_studio_status` shows its
-progress. No card is made, and the answer says why, when the component is already installed or
-on its way, or when the Studio has no licence on record for it. Updating, repairing and removing
-a component are done in the Studio's Settings.
+hardware it needs and each licence. It needs a world open, like any card. The person is asked in
+your client, with all of that in the question, or in Arke Studio when the client cannot ask or
+the install cannot run as things stand (too little space, say). Once approved, the answer says
+the install has started; `get_studio_status` shows its progress. No card is made, and the answer
+says why, when the component is already installed, on its way or paused, or when the Studio has
+no licence on record for it. "Approve all like this" never covers an install. Updating,
+repairing and removing a component are done in the Studio's Settings.
 
 ## The rules
 
@@ -101,7 +103,7 @@ a component are done in the Studio's Settings.
   decided, saying `session-grant`; report it as approved by their grant. It never covers a card
   that costs money, removes something, exports, or is decided only in Arke Studio.
 - **Some cards are decided only in Arke Studio:** anything that costs money, anything that opens a
-  file chooser on the PC, installing a component, and voice cloning. The result says so. A small Arke Studio window comes
+  file chooser on the PC, and voice cloning. The result says so. A small Arke Studio window comes
   up on their screen with the card, with Approve and Deny. Tell the person to look for it.
 - **Reads target the open world.** To work in another world, ask the person to open it.
 - **Never from an agent:** provider keys, sign-ins, the Arke account, remote access, pairing and

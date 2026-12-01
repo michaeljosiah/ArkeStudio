@@ -43,7 +43,7 @@ import { AGENT_SETUP_INSTALL_KIND } from "./agent-setup-card.js";
 export const AGENT_CARD_TOOLS = [
   {
     name: "prepare_action",
-    description: "Prepare work in Arke Studio as a card for the person to approve. Pass the same actions Arke's own assistant proposes (read describe_action for a kind's fields first), with checkReceiptIds naming reads this session made. Nothing runs until the card is approved. To install a component that get_studio_status lists under setup, pass {\"kind\":\"setup-install\",\"componentId\":\"<its id>\"} instead: that card states the download, the space and the licence, and is decided in Arke Studio. The answer is the card's id, its state, the question the person is asked, and whether it can be decided in your client or only in Arke.",
+    description: "Prepare work in Arke Studio as a card for the person to approve. Pass the same actions Arke's own assistant proposes (read describe_action for a kind's fields first), with checkReceiptIds naming reads this session made. Nothing runs until the card is approved. To install a component that get_studio_status lists under setup, pass {\"kind\":\"setup-install\",\"componentId\":\"<its id>\"} instead: that card states the download, the space and the licence. The answer is the card's id, its state, the question the person is asked, and whether it can be decided in your client or only in Arke.",
     inputSchema: {
       type: "object",
       properties: { actions: { type: "array", minItems: 1, maxItems: 8, items: { type: "object" }, description: "World Chat actions, as describe_action shows them" } },
@@ -93,8 +93,13 @@ export interface AgentThreadRef {
  * the person's in Arke only (R-24; voice cloning by the owner, 2026-11-29: a client can be driven
  * from a phone). And until the agent spend limits exist (R-29, which the owner will return to),
  * every card that costs money, or could, is Arke's: the limit is in effect zero.
+ *
+ * A setup card is the exception among the kinds a paired phone may not decide (the owner,
+ * 2026-12-01): it may be answered in the client, where the person asked for the install. A phone
+ * on remote access still cannot approve one; that restriction is the gateway's and is unchanged.
  */
 export function decidedOnlyInArke(card: ConversationActionCard): string | null {
+  if (card.actionKind === AGENT_SETUP_INSTALL_KIND) return null;
   if (isRemoteHostConversationAction(card.actionKind)) return "This card opens a chooser or clones a voice on the PC. Decide it in Arke Studio.";
   const body = card.shown.body as Record<string, unknown>;
   const quoted = [body["estimatedMicroUsd"], body["enforceableCapMicroUsd"]].filter((n): n is number => typeof n === "number");
@@ -332,8 +337,9 @@ export class AgentCards {
       decision: input.decision, requestId,
       // A grant's reach is Arke's group rule, so the lifecycle checks it too, against the card it folds itself.
       ...(input.grantId || input.asGroup ? { groupApprovalTurnId: card.turnId } : {}),
-      // A client stands where a paired phone stands for host work: belt and braces beside the Arke-only rule.
-      hostActions: "refuse",
+      // A client stands where a paired phone stands for host work: belt and braces beside the Arke-only
+      // rule. A setup card is the one host kind a client may answer (`decidedOnlyInArke`).
+      ...(card.actionKind === AGENT_SETUP_INSTALL_KIND ? {} : { hostActions: "refuse" as const }),
     });
     if (result.disposition !== "recorded") {
       const now = await this.find(thread, card.actionId).catch(() => null);

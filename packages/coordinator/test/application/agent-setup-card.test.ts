@@ -93,7 +93,10 @@ async function fixture(first: SetupInstallPlan | null) {
     return service.decide({ kind: "conversation-action-decide", worldId: store.worldId, conversationId: thread.id, actionId: cardId as never,
       requestId: `01JZZZZZZZZZZZZZZZZZZZZZ${decision === "approve" ? "ZA" : "ZD"}` as never, decision, expectedConversationSeq: loaded.seq, expectedStatus: "pending" });
   };
-  return { store, state, cards, ref, prepare, card, decide };
+  const decideAs = (input: { actionId: string; seq: number; hostActions?: "refuse" }) => service.decide({ kind: "conversation-action-decide", worldId: store.worldId, conversationId: thread.id,
+    actionId: input.actionId as never, requestId: "01JZZZZZZZZZZZZZZZZZZZZZZP" as never, decision: "approve", expectedConversationSeq: input.seq, expectedStatus: "pending",
+    ...(input.hostActions ? { hostActions: input.hostActions } : {}) });
+  return { store, state, cards, ref, prepare, card, decide, decideAs };
 }
 
 it("is an agent's action and never Arke's own: a registered card kind with no model action behind it", () => {
@@ -104,21 +107,52 @@ it("is an agent's action and never Arke's own: a registered card kind with no mo
   assert.equal(findArkeAction("setup-install")?.classification, "out-of-scope-global", "the command itself stays outside what Arke may invoke");
 });
 
-it("prepares a pending setup card on the agent's thread, decided only in Arke and never by a grant", async () => {
+it("prepares a pending setup card on the agent's thread, answerable in the client and never by a grant", async () => {
   const h = await fixture(plan([COMFY], 212 * GB));
   const before = h.store.schemaVersion;
   const prepared = await h.prepare();
-  assert.deepEqual(prepared.cards.map(one => [one.state, one.decidedIn, one.question.title]), [["pending", "arke-only", "Install ComfyUI"]]);
+  assert.deepEqual(prepared.cards.map(one => [one.state, one.decidedIn, one.question.title]), [["pending", "client-or-arke", "Install ComfyUI"]]);
+  assert.equal((prepared.cards[0] as { grantable?: boolean }).grantable, undefined, "the client is never told it may offer Approve all");
   assert.ok(before < AGENT_SETUP_SCHEMA_VERSION && h.store.schemaVersion >= AGENT_SETUP_SCHEMA_VERSION, "the world is raised before a family an older build cannot read");
   const card = await h.card(prepared.cards[0]!.cardId);
   assert.ok(ConversationActionCardSchema.safeParse(card).success);
   assert.deepEqual([card.cardFamily, card.actionKind, card.authority.kind, card.availableDecisions], ["setup", "agent-setup-install", "setup", ["approve", "deny"]]);
-  assert.match(decidedOnlyInArke(card) ?? "", /Decide it in Arke Studio/, "installing on the PC is the person's at the PC, as a chooser is");
+  assert.equal(decidedOnlyInArke(card), null, "the owner's word, 2026-12-01: a setup card may be answered in the client");
   assert.equal(grantEligible(card), false, "a session grant never covers a setup card (R-25)");
   assert.deepEqual(h.state.installed, [], "preparing is not permission (R-31)");
-  const refused = await h.cards.decide(h.ref, { cardId: card.actionId, decision: "approve", surface: "client-form", shownAt: AT, answeredAt: AT });
-  assert.deepEqual([refused.status, (refused.body as { refused: string }).refused], [409, "arke-only"]);
+  const granted = await h.cards.decide(h.ref, { cardId: card.actionId, decision: "approve", surface: "client-form", shownAt: AT, answeredAt: AT, grant: true });
+  assert.deepEqual([granted.status, (granted.body as { refused: string }).refused], [409, "grant-not-eligible"], "an Approve all on it approves nothing");
   assert.deepEqual(h.state.installed, []);
+});
+
+it("installs on an Approve submitted in the client, and records where it was decided", async () => {
+  const h = await fixture(plan([COMFY], 212 * GB));
+  const { cards: [made] } = await h.prepare();
+  const answer = await h.cards.decide(h.ref, { cardId: made!.cardId, decision: "approve", surface: "client-form", shownAt: AT, answeredAt: new Date(Date.parse(AT) + 4_000).toISOString() });
+  assert.equal(answer.status, 200);
+  const body = answer.body as { state: string; result?: string; decision: { outcome: string; where: string; by: string; answeredInMs: number } };
+  assert.deepEqual([body.state, body.decision.outcome, body.decision.where, body.decision.by, body.decision.answeredInMs], ["completed", "approved", "client-form", "Claude Code", 4_000]);
+  assert.match(body.result ?? "", /^Install started: ComfyUI\./);
+  assert.deepEqual(h.state.installed, ["comfyui-runtime"]);
+});
+
+it("a paired phone still cannot approve an install: that restriction is the gateway's and is unchanged", async () => {
+  const h = await fixture(plan([COMFY], 212 * GB));
+  const { cards: [made] } = await h.prepare();
+  const loaded = (await new WorldChatService(h.store.dir).load(h.ref.conversationId))!;
+  // What the remote gateway sends for every decision from a paired device.
+  const refused = await h.decideAs({ actionId: made!.cardId, seq: loaded.seq, hostActions: "refuse" });
+  assert.deepEqual([refused.disposition, refused.reason], ["refused", "host-only"]);
+  assert.deepEqual(h.state.installed, []);
+});
+
+it("a card that cannot run is refused in the client as it is in Arke", async () => {
+  const h = await fixture(plan([COMFY], 5222));
+  const { cards: [made] } = await h.prepare();
+  const answer = await h.cards.decide(h.ref, { cardId: made!.cardId, decision: "approve", surface: "client-form", shownAt: AT, answeredAt: AT });
+  assert.equal(answer.status, 409);
+  assert.deepEqual(h.state.installed, []);
+  assert.equal((await h.card(made!.cardId)).status, "pending");
 });
 
 it("installs once it is approved in Arke, through the setup service, and says the install has started", async () => {
