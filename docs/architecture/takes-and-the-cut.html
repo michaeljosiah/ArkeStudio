@@ -247,10 +247,21 @@
           sometimes a second from where the shot ends, which is a worse artefact than no cut at all.
         </p>
         <p>
-          <strong>The boundaries come from the plan, not from the clip.</strong> They are the numbers
-          worked out before the job was sent. Deciding them afterwards, by inspecting the footage for
-          where a cut seems to be, would be guessing at cuts the model may never have made, then
-          presenting the guess as your scene's structure.
+          <strong>The boundaries start from the plan, and move to the clip's own cuts where those
+          are plainly the plan's.</strong> The plan is the set of numbers worked out before the job
+          was sent, and it says where each shot should begin. A model does not always cut there:
+          one board model's cuts landed up to 1.3 seconds late, so a segment cut at the plan's
+          second opened on the tail of the shot before. So when a board arrives, Arke reads its
+          picture for cuts the way a take's checks do, and moves a boundary onto a cut only when
+          that cut is the only one within a second and a half of where the plan put it. Cuts and
+          boundaries are paired in order, one cut to a boundary.
+        </p>
+        <p>
+          A boundary with no cut near it, or with two, stays where the plan put it, and the
+          segment's checks say so. Guessing which cut was meant would present the guess as your
+          scene's structure. A cut the model made in the middle of a shot moves nothing. A board
+          cut before Arke did this can be cut again. The new segments sit beside the old ones, and
+          a shot keeps the segment it chose until you accept another.
         </p>
 
         <h4>Continuing, rather than restarting</h4>
