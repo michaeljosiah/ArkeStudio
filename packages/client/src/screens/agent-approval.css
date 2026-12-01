@@ -1,0 +1,27 @@
+/* The approval window (SPEC-067 R-26; design turn 290, frames 290a to 290c). The page is the whole
+   of a small frameless window, so the frame drawn here is the window's own: the card's pending
+   edge, 3px in the warning colour, is the window's left edge, and the system rounds the corners. */
+.is-approval,
+.is-approval body { margin: 0; background: var(--card); overflow: hidden; }
+.fy-approval {
+  box-sizing: border-box; width: 100%; min-height: 100vh;
+  border: 1px solid var(--border); border-left: 3px solid var(--warning);
+  background: var(--card); color: var(--card-foreground);
+}
+/* What the window is sized to: the head, the card and the foot at their own height. */
+.fy-approval__fit { display: flex; flex-direction: column; }
+.fy-approval__head { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border-bottom: 1px solid var(--border); }
+.fy-approval__client { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: var(--type-ui); font-weight: var(--weight-semibold); white-space: nowrap; }
+/* The X ends the head; with several cards the count and its two presses sit before it. */
+.fy-approval__later { margin-left: auto; }
+.fy-approval__turn { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.fy-approval__turn + .fy-approval__later { margin-left: 6px; }
+.fy-approval__count { padding: 0 4px; font: var(--type-mono); font-size: var(--text-2xs); color: var(--muted-foreground); white-space: nowrap; }
+/* A card taller than the screen scrolls between the head and its presses (rule 2). */
+.fy-approval__card { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+/* Inside the window the card keeps its parts and its padding and gives up its own frame. */
+.fy-approval__card .fy-actioncard { margin: 0; border: 0; border-radius: 0; box-shadow: none; background: none; }
+/* The presses stay in view as the card scrolls under them. The margins take back exactly what the
+   padding adds, so a card that fits is spaced as it is on its thread. */
+.fy-approval__card .fy-actioncard__actions { position: sticky; bottom: 0; margin: -10px -14px -14px; padding: 10px 14px 14px; background: var(--card); }
+.fy-approval__foot { flex: none; display: flex; padding: 0 14px 12px; }

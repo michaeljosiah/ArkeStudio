@@ -86,7 +86,8 @@ Nothing runs until the person approves the card.
   decided, saying `session-grant`; report it as approved by their grant. It never covers a card
   that costs money, removes something, exports, or is decided only in Arke Studio.
 - **Some cards are decided only in Arke Studio:** anything that costs money, anything that opens a
-  file chooser on the PC, and voice cloning. The result says so. Tell the person to look at Arke.
+  file chooser on the PC, and voice cloning. The result says so. A small Arke Studio window comes
+  up on their screen with the card, with Approve and Deny. Tell the person to look for it.
 - **Reads target the open world.** To work in another world, ask the person to open it.
 - **Never from an agent:** provider keys, sign-ins, the Arke account, remote access, pairing and
   revoking, and the workspace folder. Point the person to the Settings page that holds them.

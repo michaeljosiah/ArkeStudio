@@ -72,6 +72,8 @@ export interface AgentCardsDeps {
   decide(store: WorldStore, decision: DecideConversationAction): Promise<ConversationActionDecisionResult>;
   /** A card on a thread changed: its row and, if open, its view. */
   cardChanged?(store: WorldStore, conversationId: ConversationId): Promise<void>;
+  /** A thread's cards as its own screen is given them (the lifecycle's `project`). Absent, as they fold. */
+  project?(store: WorldStore, cards: readonly ConversationActionCard[]): Promise<ConversationActionCard[]>;
   now?: () => number;
 }
 
@@ -218,6 +220,19 @@ export class AgentCards {
   async waiting(thread: AgentThreadRef, cardId: string): Promise<{ pending: boolean; state: string; title: string }> {
     const { card } = await this.find(thread, cardId);
     return { pending: card.status === "pending", state: card.status, title: card.shown.title };
+  }
+
+  /**
+   * A thread's cards for the Studio's approval window (R-26; design turn 290): those of `cardIds`
+   * still pending, as the thread's own screen draws them, with the position a decision there must
+   * name. The window decides through Arke's own command, as the thread does, so nothing here does.
+   */
+  async studio(store: WorldStore, conversationId: ConversationId, cardIds: readonly string[]): Promise<{ seq: number; cards: ConversationActionCard[] }> {
+    // A thread deleted since loads as nothing, and so holds no card; one that cannot be read throws, and its cards are kept.
+    const loaded = await new WorldChatService(store.dir).load(conversationId);
+    const pending = loaded?.actions.filter(card => card.status === "pending" && cardIds.includes(card.actionId)) ?? [];
+    if (!loaded || pending.length === 0) return { seq: loaded?.seq ?? 0, cards: [] };
+    return { seq: loaded.seq, cards: this.deps.project ? await this.deps.project(store, pending) : pending };
   }
 
   /**

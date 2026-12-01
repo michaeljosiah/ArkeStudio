@@ -183,6 +183,33 @@ it("says whether a card still waits, with the title the coordinator wrote, and c
   assert.equal(AgentAttentionBodySchema.safeParse({ cardId: card.cardId, reason: "no-answer", decision: "approve" }).success, false, "it carries no decision");
 });
 
+// R-26 and design turn 290: what the approval window draws. Which cards it is asked for is agent-reads.test.ts.
+it("hands the approval window a thread's waiting cards with the position a decision there names", async () => {
+  const h = await fixture();
+  const first = await h.prepare(), second = await h.prepare();
+  const before = (await h.events()).length;
+  const loaded = (await new WorldChatService(h.store.dir).load(h.thread.id))!;
+  const view = await h.cards.studio(h.store, h.thread.id, [second.cardId, first.cardId, "act_nothing"]);
+  assert.deepEqual([view.seq, view.cards.map(card => card.actionId)], [loaded.seq, [first.cardId, second.cardId]], "in the thread's order, and only the cards asked for");
+  assert.deepEqual(view.cards[0], loaded.actions[0], "the card as the thread holds it");
+  assert.equal((await h.events()).length, before, "reading writes nothing");
+
+  // The window decides as the thread does, with the seq it was handed; then that card is no longer its to show.
+  await h.service.decide({ kind: "conversation-action-decide", worldId: h.store.worldId, conversationId: h.thread.id, actionId: first.cardId as never,
+    requestId: "01JZZZZZZZZZZZZZZZZZZZZZZX" as never, decision: "approve", expectedConversationSeq: view.seq, expectedStatus: "pending" });
+  assert.deepEqual((await h.cards.studio(h.store, h.thread.id, [first.cardId, second.cardId])).cards.map(card => card.actionId), [second.cardId]);
+  assert.deepEqual(((await h.cards.get(h.ref, first.cardId)) as { decision: { where: string } }).decision.where, "arke", "a decision in the window is a decision in Arke");
+  assert.deepEqual((await h.cards.studio(h.store, "conv_none" as ConversationId, [second.cardId])).cards, [], "a thread deleted since holds nothing");
+});
+
+it("draws a waiting card for the window as its own thread would", async () => {
+  const h = await fixture();
+  const card = await h.prepare();
+  const projecting = new AgentCards({ prepareActions: async () => [], lifecycle: () => h.service.lifecycle, decide: async () => { throw new Error("unused"); },
+    project: async (_store, cards) => cards.map(one => ({ ...one, statusDetail: "as the thread draws it" })) });
+  assert.deepEqual((await projecting.studio(h.store, h.thread.id, [card.cardId])).cards.map(one => one.statusDetail), ["as the thread draws it"]);
+});
+
 it("choosers, voice cloning and anything that costs are decided only in Arke (R-24, R-29 at zero)", () => {
   const card = (actionKind: string, body: Record<string, unknown>) => ({ actionKind, shown: { body } }) as unknown as ConversationActionCard;
   assert.match(decidedOnlyInArke(card("world-chat-voice-clone", { family: "authored-diff" })) ?? "", /Arke Studio/);

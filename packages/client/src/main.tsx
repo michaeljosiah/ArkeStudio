@@ -120,6 +120,8 @@ import "./screens/world-guide.css";
 import "./screens/settings-responsive.css";
 // Last: Arke's hinge half on a Fold7 (design turn 202) stands over the drawers' rules.
 import "./components/arke-half.css";
+import "./screens/agent-approval.css";
+import { AgentApprovalWindow } from "./screens/agent-approval.js";
 import { initializeTheme } from "./lib/theme.js";
 
 /*
@@ -157,12 +159,18 @@ for (const type of ["dragover", "drop"] as const) {
   });
 }
 
+// The approval window (SPEC-067 R-26; design turn 290) is this same page in a second Electron
+// window, told so by its preload. It mounts the window and none of the app: no launch screen, no
+// world to reopen, and no route of its own to send the hash to.
+const approval = window.arke?.agentApproval;
+if (approval) document.documentElement.classList.add("is-approval");
+
 // Hash routing so the same bundle works from Vite, file:// and the packaged app.
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <HashRouter>
+    {approval ? <AgentApprovalWindow bridge={approval} /> : <HashRouter>
       {isRemoteSession() ? <RemoteEntry><App /></RemoteEntry> : <App />}
-    </HashRouter>
+    </HashRouter>}
   </StrictMode>,
 );
 

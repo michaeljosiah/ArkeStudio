@@ -10,6 +10,8 @@ import { storyPublicationFileFilter } from "./story-publication-file.js";
 import { DesktopRemoteAccess, remoteGatewayPort } from "./remote-access.js";
 import { DesktopAgentAccess } from "./agent-access.js";
 import { AgentAttention } from "./agent-attention.js";
+import { AgentApproval } from "./agent-approval.js";
+import { openApprovalWindow } from "./agent-approval-window.js";
 import { ensureArkeOnPath } from "./agent-path.js";
 import { agentDiscoveryPath, agentHome } from "./agent-home.js";
 import { createPerformanceSpool } from "./performance-spool.js";
@@ -30,7 +32,7 @@ import { appendFileSync, existsSync } from "node:fs";
 import { copyFile, readdir, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, safeStorage, shell, Tray } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, safeStorage, screen, shell, Tray } from "electron";
 import electronUpdater from "electron-updater";
 import {
   assembleHarness,
@@ -363,23 +365,45 @@ const backgroundNotifications = new BackgroundNotificationController({
 });
 
 /*
- * A paired agent's card that waits in the Studio (SPEC-067 R-26; agent-attention.ts says what is
- * and is not built). The notification is the background-notification helper's, so its conditions
- * and its click are the ones every notice has; only where the click lands differs. Opening a
- * conversation needed one message of its own beside "open Activity", `arke:open-conversation`.
- * It is sent without Activity's wait-until-ready step: a card exists only in a world the window
- * itself opened, so the page that listens is long since up when a click can happen.
+ * A paired agent's card that waits in the Studio (SPEC-067 R-26; design turn 290): the taskbar
+ * button flashes (agent-attention.ts) and the approval window comes up with the card
+ * (agent-approval.ts). Its Open in Arke brings this window forward on the agent's thread, which
+ * needed one message of its own beside "open Activity", `arke:open-conversation`. It is sent
+ * without Activity's wait-until-ready step: a card exists only in a world the window itself
+ * opened, so the page that listens is long since up when a press can happen.
  */
-const agentAttention = new AgentAttention({
-  isFocused: () => !!window && !window.isDestroyed() && window.isFocused(),
-  flash: (on) => { if (window && !window.isDestroyed()) window.flashFrame(on); },
-  preference: () => backgroundNotifications.preferenceNow(),
-  notify: (copy, open) => backgroundNotifications.present(copy, open),
+let approvalWindow: BrowserWindow | null = null;
+const studioInFront = (): boolean => !!window && !window.isDestroyed() && window.isFocused();
+const agentApproval = new AgentApproval({
+  cards: async () => shuttingDown || !coordinator ? [] : coordinator.agentReads().studioCards(),
+  studioFocused: studioInFront,
+  open: (closed) => {
+    const devServer = process.env.ARKE_DEV_SERVER_URL;
+    const made = openApprovalWindow({
+      preload: join(__dirname, "preload.cjs"), page: devServer ? { url: devServer } : { file: clientIndex },
+      appVersion: __APP_VERSION__, backgroundColor: themePalette(resolvedTheme).background, icon: appIcon, trace: traceDesktop,
+      closed: () => { if (approvalWindow === made.window) approvalWindow = null; closed(); },
+    });
+    approvalWindow = made.window;
+    return made.surface;
+  },
+  workArea: () => screen.getPrimaryDisplay().workArea,
   openThread: (thread) => {
     if (shuttingDown || !window || window.isDestroyed()) return;
+    if (window.isMinimized()) window.restore();
+    revealWindow();
+    window.focus();
     window.webContents.send("arke:open-conversation", thread);
   },
 });
+const agentAttention = new AgentAttention({
+  isFocused: studioInFront,
+  flash: (on) => { if (window && !window.isDestroyed()) window.flashFrame(on); },
+  callOver: () => agentApproval.cardWaiting(),
+});
+/** The Studio's own pages: its window, and the approval window, which is the same client. */
+const ownPage = (sender: Electron.WebContents): boolean =>
+  (!!window && sender === window.webContents) || (!!approvalWindow && !approvalWindow.isDestroyed() && sender === approvalWindow.webContents);
 
 function startupPayload(state: StartupState) {
   // Only the isolated preload receives this payload; its public startupState omits the token.
@@ -389,7 +413,7 @@ function startupPayload(state: StartupState) {
 }
 
 function publishStartup(state: StartupState): void {
-  if (state.status !== "ready") transportSession = null;
+  if (state.status !== "ready") { transportSession = null; agentApproval.dispose(); }
   startupState = state;
   traceDesktop(
     `startup.${state.status}`,
@@ -594,8 +618,17 @@ function registerHostIpc(): void {
     }
   });
   ipcMain.on("arke:startup-state-ready", (event) => {
-    if (!window || event.sender !== window.webContents) return;
-    window.webContents.send("arke:startup-state", startupPayload(startupState));
+    // The approval window is the client too, and joins the coordinator as this window does.
+    if (!ownPage(event.sender)) return;
+    event.sender.send("arke:startup-state", startupPayload(startupState));
+  });
+  // The approval window's own channel (agent-approval.ts): answered from that window only.
+  ipcMain.on("arke:agent-approval", (event, input: { kind?: unknown; height?: unknown; cardId?: unknown } | undefined) => {
+    if (!approvalWindow || approvalWindow.isDestroyed() || event.sender !== approvalWindow.webContents || shuttingDown) return;
+    if (input?.kind === "ready") agentApproval.ready();
+    else if (input?.kind === "resize" && typeof input.height === "number") agentApproval.resized(input.height);
+    else if (input?.kind === "later") agentApproval.later();
+    else if (input?.kind === "open" && typeof input.cardId === "string") agentApproval.openInArke(input.cardId);
   });
   ipcMain.on("arke:set-host-theme", (event, preference: unknown) => {
     if (!window || event.sender !== window.webContents) return;
@@ -604,7 +637,7 @@ function registerHostIpc(): void {
     }
   });
   ipcMain.on("arke:get-theme", (event) => {
-    event.returnValue = window && event.sender === window.webContents
+    event.returnValue = ownPage(event.sender)
       ? { preference: themePreference, resolved: resolvedTheme }
       : null;
   });
@@ -703,7 +736,7 @@ async function createWindow(): Promise<void> {
    */
   let pageFullScreen = false;
   // The taskbar button flashes for an agent's waiting card until the person comes back (agent-attention.ts).
-  window.on("focus", () => agentAttention.focused());
+  window.on("focus", () => { agentAttention.focused(); agentApproval.studioFocused(); });
   window.on("enter-html-full-screen", () => { pageFullScreen = true; });
   window.on("leave-html-full-screen", () => { pageFullScreen = false; });
   window.webContents.on("before-input-event", (_event, input) => {
@@ -724,7 +757,9 @@ async function createWindow(): Promise<void> {
   window.webContents.session.webRequest.onBeforeSendHeaders(
     { urls: ["<all_urls>"] },
     (details, callback) => callback({ requestHeaders: authenticatedMediaHeaders({ ...details,
-      requestHeaders: authenticatedMediaHeaders(details, transportSession, window?.webContents.id),
+      // A card in the approval window shows the same pictures its thread does (agent-approval-window.ts).
+      requestHeaders: authenticatedMediaHeaders({ ...details, requestHeaders: authenticatedMediaHeaders(details, transportSession, window?.webContents.id) },
+        transportSession, approvalWindow && !approvalWindow.isDestroyed() ? approvalWindow.webContents.id : undefined),
     }, publicationHost?.session ?? null, window?.webContents.id) }),
   );
   traceDesktop("window.created", { themePreference, resolvedTheme });
@@ -1723,6 +1758,7 @@ async function shutdownConfirmed(): Promise<void> {
   if (shuttingDown) throw new Error("shutdown is already in progress");
   shuttingDown = true;
   backgroundNotifications.stop();
+  agentApproval.dispose();
   try {
     await drainDesktop(async () => {
       waitingForShutdown("remote access");

@@ -63,6 +63,12 @@ async function fixture() {
     waiting: async (thread: { conversationId: ConversationId }, cardId: string) => {
       if (cardStub.held.get(cardId) !== thread.conversationId) throw new Error("No card by that id on your thread.");
       return { pending: !cardStub.settled.has(cardId), state: cardStub.settled.has(cardId) ? "completed" : "pending", title: `Title of ${cardId}` };
+    },
+    // The approval window's read of a thread (design turn 290): its cards still pending, or a thread that cannot be read just now.
+    unreadable: new Set<ConversationId>(),
+    studio: async (_world: WorldStore, id: ConversationId, cardIds: readonly string[]) => {
+      if (cardStub.unreadable.has(id)) throw new Error("The thread could not be read.");
+      return { seq: 7, cards: cardIds.filter(cardId => cardStub.held.get(cardId) === id && !cardStub.settled.has(cardId)).map(cardId => ({ actionId: cardId })) };
     } };
   const stale: WorldStore[] = [];
   const calledOver: Array<AgentCardWaiting & { worldId: string }> = [];
@@ -388,6 +394,41 @@ it("takes the bridge's word that a card waits in the Studio: this client's, stil
 
     h.select(null);
     assert.equal((await h.reads.attention(who, { cardId: "act_form", reason: "no-answer" })).status, 409, "no world, no card to wait in it");
+  } finally { h.reads.releaseAll(); }
+});
+
+// R-26 and design turn 290: the approval window shows the cards the person was called over for.
+it("lists the cards waiting in the Studio for the approval window: oldest first, and gone once decided", async () => {
+  const h = await fixture();
+  const who = client("Codex"), other = client("Claude Code");
+  try {
+    await call(h.reads, who, await initialize(h.reads, who), "list_entities", { kind: "character" });
+    await call(h.reads, other, await initialize(h.reads, other), "list_entities", { kind: "character" });
+    const [mine] = await agentThreads(h.store, who), [theirs] = await agentThreads(h.store, other);
+    for (const [cardId, thread] of [["act_one", mine], ["act_two", theirs], ["act_three", mine], ["act_quiet", mine]] as const) h.cardStub.held.set(cardId, thread!.id);
+    assert.deepEqual(await h.reads.studioCards(), [], "a card nobody was called over for is its thread's alone");
+    for (const [asker, cardId] of [[who, "act_one"], [other, "act_two"], [who, "act_three"]] as const) await h.reads.attention(asker, { cardId, reason: "no-answer" });
+    const shown = async () => (await h.reads.studioCards()).map(one => one.card.actionId);
+    assert.deepEqual((await h.reads.studioCards()).map(one => [one.card.actionId, one.client.name, one.conversationSeq]),
+      [["act_one", "Codex", 7], ["act_two", "Claude Code", 7], ["act_three", "Codex", 7]], "in the order they were called over, each with its client and its thread's position");
+
+    h.cardStub.unreadable.add(theirs!.id);
+    assert.deepEqual(await shown(), ["act_one", "act_three"]);
+    h.cardStub.unreadable.clear();
+    assert.deepEqual(await shown(), ["act_one", "act_two", "act_three"], "a thread that could not be read keeps its place for the next look");
+
+    h.cardStub.settled.add("act_one");
+    assert.deepEqual(await shown(), ["act_two", "act_three"], "decided anywhere, it leaves (R-17)");
+    h.cardStub.settled.delete("act_one");
+    assert.deepEqual(await shown(), ["act_two", "act_three"], "and a card that left does not come back");
+
+    h.reads.releaseClient(other.id);
+    assert.deepEqual(await shown(), ["act_three"], "a revoked client calls nobody over");
+
+    h.select(null);
+    assert.deepEqual(await shown(), [], "no world, no cards");
+    h.select(h.store);
+    assert.deepEqual(await shown(), [], "and a world opened again starts with none");
   } finally { h.reads.releaseAll(); }
 });
 
