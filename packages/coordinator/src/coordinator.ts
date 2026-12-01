@@ -20917,7 +20917,9 @@ export class Coordinator {
     card: ConversationActionCard,
   ) {
     const episodeId = action.scope.kind === "episode" ? action.scope.episodeId : undefined;
-    const key = exportClaimKey(store.worldId, action.productionId, episodeId, undefined);
+    // A stretch the card asked for (issue 3427) is claimed and exported as the command from the Cut would be.
+    const range = action.scope.kind === "range" ? { startFrame: action.scope.startFrame, endFrame: action.scope.endFrame } : undefined;
+    const key = exportClaimKey(store.worldId, action.productionId, episodeId, range);
     this.requestedExportIds.set(key, card.authority.id);
     try {
       const production = store.getBundle().productions.find((candidate) => candidate.meta.id === action.productionId);
@@ -20927,6 +20929,7 @@ export class Coordinator {
         worldId: store.worldId,
         productionId: action.productionId,
         ...(episodeId !== undefined ? { episodeId } : {}),
+        ...(range !== undefined ? { range } : {}),
         timelineRevision: production.timeline?.status === "ready" ? production.timeline.timeline.revision : null,
         preset: action.preset,
         ...(action.subtitles !== undefined ? { subtitles: action.subtitles } : {}),
@@ -20952,10 +20955,12 @@ export class Coordinator {
       // A copy made to fit a size says what it came to, so Arke can tell the person it fits.
       const made = result.status === "done" && action.fitsInMb !== undefined && result.bytes !== undefined
         ? ` It came to ${megabytesLabel(result.bytes)} of ${action.fitsInMb} MB.` : "";
+      // A stretch's receipt names its frames, so Arke does not report it as the whole film.
+      const what = range === undefined ? "The local production export" : `The local export of frames ${range.startFrame} to ${range.endFrame}`;
       const outcome = result.status === "done"
         ? {
             status: "completed" as const,
-            receipt: { kind: "production-export", id: handle.id, summary: `The local production export completed.${made}` },
+            receipt: { kind: "production-export", id: handle.id, summary: `${what} completed.${made}` },
           }
         : result.status === "cancelled"
           ? { status: "cancelled" as const, detail: "The local production export was cancelled." }

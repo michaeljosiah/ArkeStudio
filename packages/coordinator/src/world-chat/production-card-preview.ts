@@ -41,15 +41,18 @@ export function productionCardPreview(world: WorldBundle, payload: WorldChatPrep
     if (!production) throw new Error("The export preview is unavailable.");
     const action = payload.action;
     const episodeId = action.scope.kind === "episode" ? action.scope.episodeId : null;
+    // A stretch's plan is the stretch (issue 3427): its duration below is the stretch's own.
     const plan = buildRenderPlan({ production, artifacts: world.artifacts, timeline: production.timeline, scope: action.scope, preset: action.preset,
       ...(action.subtitles ? { subtitles: action.subtitles } : {}) });
     // A copy that fits a size is the film's picture made smaller: the card names the frame it is made at.
     const frame = PRESETS[action.preset];
     const shown = action.fitsInMb === undefined ? frame : sendCopyFrame(frame.width, frame.height);
-    return { kind: "export", preset: action.preset, durationSec: plan.ok ? plan.plan.totalSec : production.spine ? world.artifacts.find(a => a.id === production.spine?.trackArtifactId)?.mediaInfo?.durationSec ?? null : null,
+    // The song's length stands in for the whole film's alone, never for a stretch's.
+    return { kind: "export", preset: action.preset, durationSec: plan.ok ? plan.plan.totalSec : production.spine && action.scope.kind !== "range" ? world.artifacts.find(a => a.id === production.spine?.trackArtifactId)?.mediaInfo?.durationSec ?? null : null,
       subtitles: action.subtitles ? `${action.subtitles.mode} · ${action.subtitles.trackId}${action.subtitles.sidecar ? ` · ${action.subtitles.sidecar}` : ""}` : "None",
       dimensions: `${shown.width} × ${shown.height}`, frameRate: productionFrameRate(production.meta),
-      scope: episodeId ? `Episode ${production.episodes.find(e => e.id === episodeId)?.title ?? episodeId}` : "Complete production",
+      scope: episodeId ? `Episode ${production.episodes.find(e => e.id === episodeId)?.title ?? episodeId}`
+        : action.scope.kind === "range" ? `Frames ${action.scope.startFrame} to ${action.scope.endFrame}` : "Complete production",
       ...(action.fitsInMb !== undefined ? { fitsInMb: action.fitsInMb } : {}) };
   }
   return undefined;

@@ -633,10 +633,12 @@ hair either side of a frame. The coordinator refuses a stretch with an episode o
 timeline, names the file `<production>-frames-<start>-<end>-…`, claims each stretch as its own
 delivery, and stamps its export with `cutRangeFingerprint` (the production's fingerprint and the
 frames), so readiness and Arke's measures never take a stretch for the whole film; the receipt keeps
-its strict shape. Arke's card does not carry a range yet (it would need a world schema boundary),
-and the Cut has no marked stretch for the export sheet to offer. Start with contracts
-`test/delivery-scopes.test.ts` and `test/production-readiness.test.ts`, and coordinator
-`test/takes/export-range.test.ts`.
+its strict shape. Arke's `production-cut-export` asks for one with scope `range`, its frames read
+from `get_timeline`; preparation plans it as the export will, so an empty stretch or one past the
+cut is refused on the card in the export's words, and a card holding one raises the world to schema
+166 (`CUT_RANGE_SCHEMA_VERSION`). The Cut has no marked stretch for the export sheet to offer. Start
+with contracts `test/delivery-scopes.test.ts` and `test/production-readiness.test.ts`, coordinator
+`test/takes/export-range.test.ts` and `test/world-chat/actions.test.ts`.
 
 A cut's picture look (SPEC-038 R-45..R-50) is one optional timeline field, `pictureLook`: a film
 grade, film grain, or both, over the whole picture. Contracts `editor-picture-look.ts` holds the

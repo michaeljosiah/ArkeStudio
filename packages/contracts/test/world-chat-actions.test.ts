@@ -474,5 +474,14 @@ describe("World Chat authored action contracts", () => {
       destination: "C:\\private\\delivery.mp4",
       checkReceiptIds: [CHECK],
     }));
+    // One chapter, in whole frames of the timeline (issue 3427). An empty or turned-round stretch
+    // reaches the card's preparation, which refuses it in the export's words; nothing else gets in.
+    const chapter = { kind: "production-cut-export", productionId: "saltlight", preset: "master", fitsInMb: 30, checkReceiptIds: [CHECK] };
+    assert.doesNotThrow(() => ModelWorldChatActionSchema.parse({ ...chapter, scope: { kind: "range", startFrame: 6123, endFrame: 17900 } }));
+    assert.doesNotThrow(() => ModelWorldChatActionSchema.parse({ ...chapter, scope: { kind: "range", startFrame: 900, endFrame: 900 } }));
+    for (const scope of [{ kind: "range", startFrame: 0.5, endFrame: 10 }, { kind: "range", startFrame: -1, endFrame: 10 }, { kind: "range", startFrame: 0 },
+      { kind: "range", startFrame: 0, endFrame: 10, episodeId: "ep_opening" }]) {
+      assert.throws(() => ModelWorldChatActionSchema.parse({ ...chapter, scope }), JSON.stringify(scope));
+    }
   });
 });
