@@ -146,6 +146,31 @@ test("a composited copy's two passes share one graph and leave no pass log", asy
   assert.deepEqual(await readdir(join(store.dir, ".cache/exports")), []);
 });
 
+// A copy's sound (issue 3430): the first pass meters the mix and the second raises a quiet one, so the
+// two passes read two graphs, each written once, and a retry made over its size reads the second's.
+test("a composited copy meters its sound in its first graph and raises it in its second, which its retry reads", async () => {
+  const store = await world(), seen: Array<{ pass: string; graph: string; text: string }> = [];
+  await writeFile(join(store.dir, "artifacts/bells.wav"), "audio");
+  const sounding: ExportPlan = { ...plan(), audio: [{ path: "artifacts/bells.wav", startSec: 0, endSec: 1, gainDb: 0 }] };
+  const fit = sendCopyRate(1, 1, true);
+  assert.ok(fit.ok);
+  const sizes = [fit.copy.limitBytes + 60_000, 5];
+  const twoPass: FfmpegRunner = { ...runner, run: async args => {
+    const graph = args[args.indexOf("-/filter_complex") + 1]!, log = args[args.indexOf("-passlogfile") + 1]!, pass = args[args.indexOf("-pass") + 1]!;
+    seen.push({ pass, graph, text: await readFile(graph, "utf8") });
+    if (pass === "1") { await writeFile(`${log}-0.log`, "stats"); await writeFile(`${log}-loudness.txt`, "lavfi.r128.I=-26.000\n"); return; }
+    await writeFile(args.at(-1)!, Buffer.alloc(sizes.shift()!));
+  } };
+  const result = await runEffectExport(store, sounding, "copy.mp4", twoPass, host, () => {}, undefined, undefined, undefined, fit.copy).done;
+  assert.deepEqual(result, { status: "done", output: "exports/copy.mp4", bytes: 5, loudness: { measuredLufs: -26, gainDb: 6 } });
+  assert.deepEqual(seen.map(entry => entry.pass), ["1", "2", "2"]);
+  assert.match(seen[0]!.text, /,ebur128=metadata=1:framelog=quiet,ametadata=mode=print/);
+  assert.match(seen[1]!.text, /asetpts=PTS-STARTPTS,volume=6dB,alimiter=/);
+  assert.notEqual(seen[0]!.graph, seen[1]!.graph, "the meter's graph is not the raise's");
+  assert.equal(seen[2]!.graph, seen[1]!.graph, "the retry reads the raise's graph");
+  assert.deepEqual(await readdir(join(store.dir, ".cache/exports")), []);
+});
+
 // SPEC-053 export cleanup keeps ownership checks when the world was opened through an alias.
 test("effect export cleans its owned intermediates through a world directory alias", async () => {
   const target = await makeTempWorld(), aliases = await tempDir("arke-effect-alias-");
