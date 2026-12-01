@@ -2545,6 +2545,25 @@ async function takesAfterDependencies(
 }
 
 /**
+ * Whether a chained review still shows what it showed, its take's history aside from the reviews
+ * the cards it waits on have since written (Codex on PR 3435). A review card shows its take's
+ * whole history, and a card before it in the chain can review the same take: a board's pass
+ * rejected for two of its shots. That review is written when its own card is approved, at a time
+ * no preview can know, so the history the second card showed gained a line and the card went
+ * stale with its read still holding. The history may grow only by lines appended after those it
+ * showed, each recorded by this conversation; the chained takes fence, checked first, has held
+ * every review of the take to the changes of the cards it waits on. Everything else must match.
+ */
+function chainedReviewPreviewHolds(action: ConversationActionCard, shown: PreparedConversationActionAuthority["shown"]): boolean {
+  if (action.actionKind !== "world-chat-production-take-review" || !action.baseObservations.some(chainedTakesRead)) return false;
+  if (action.shown.body.family !== "take-review" || shown.body.family !== "take-review") return false;
+  const showed = action.shown.body.reviewHistory?.length ?? 0, history = shown.body.reviewHistory ?? [];
+  const reviewer = ` · world-chat:${action.conversationId}`;
+  if (history.length <= showed || !history.slice(showed).every((line) => line.endsWith(reviewer))) return false;
+  return conversationActionDigest({ ...shown, body: { ...shown.body, reviewHistory: history.slice(0, showed) } }) === action.previewDigest;
+}
+
+/**
  * A shot deletion its authority is bound to refuse is not offered (issue 3136).
  *
  * The turn's dry run has already refused it, which is where Arke hears why and can do something
@@ -5970,7 +5989,7 @@ export function worldChatActionAdapters(
         if (projection.approvalBlockedReason) {
           return { ok: false, reason: "blocked", detail: projection.approvalBlockedReason };
         }
-        if (conversationActionDigest(projection.shown) !== action.previewDigest) {
+        if (conversationActionDigest(projection.shown) !== action.previewDigest && !chainedReviewPreviewHolds(action, projection.shown)) {
           await removePreparation(store, "world", action.actionId);
           return { ok: false, reason: "stale", detail: "The action preview changed after this card was prepared." };
         }

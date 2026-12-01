@@ -785,6 +785,27 @@ describe("a turn of accept cards chained in order (issue 3417)", () => {
     assert.deepEqual(["sh_12", "sh_13"].map((shotId) => w.production().selections[shotId]?.acceptedTakeId), segments.map((segment) => segment.id));
   });
 
+  // A card before it may review the same take, and the history the card showed gains that review
+  // when it lands (Codex on PR 3435). Only the reviews of the cards it waits on may be added.
+  it("applies two chained reviews of one take, and still stales the second on a review of it by hand", async () => {
+    const w = await boards();
+    const [first] = await w.board(["sh_12", "sh_13"]);
+    const [second] = await w.board(["sh_14", "sh_15"]);
+    const scene = await w.read({ sceneId: "sc_04" });
+    const reject = (pass: Take, shotId: string, field: string, sequence: { ref: string; after?: string[] }) => ({ kind: "production-take-review",
+      productionId: PRODUCTION, takeId: pass.id, review: { decision: "reject", shotId, citation: { sheet: "maren-kest", field } },
+      checkReceiptIds: [scene.id], ...sequence });
+    const cards = await w.put([reject(first!, "sh_12", "Look", { ref: "r12" }), reject(first!, "sh_13", "Light", { ref: "r13", after: ["r12"] }),
+      reject(second!, "sh_14", "Look", { ref: "r14", after: ["r13"] }), reject(second!, "sh_15", "Light", { ref: "r15", after: ["r14"] })], [scene]);
+    assert.equal(await w.approve(cards[0]!), "completed");
+    assert.equal(await w.approve(cards[1]!), "completed", "the second review of the first board's pass");
+    assert.deepEqual(w.production().reviews.slice(-2).map((review) => [review.takeId, review.shotId, review.citation?.field]),
+      [[first!.id, "sh_12", "Look"], [first!.id, "sh_13", "Light"]]);
+    assert.equal(await w.approve(cards[2]!), "completed");
+    await rejectTake(w.store, w.production(), { takeId: second!.id, shotId: "sh_15", by: "author", citation });
+    await w.refusedStale(cards[3]!, "a review of its take by hand, beside the chain's");
+  });
+
   // A trim shows the take it trims as selected, which the accept it waits on is what selects.
   it("puts up a trim chained after the accept that selects its take", async () => {
     const w = await boards();
