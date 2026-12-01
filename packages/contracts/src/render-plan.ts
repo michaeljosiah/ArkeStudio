@@ -602,9 +602,9 @@ export function buildRenderPlan(input: RenderPlanInput): RenderPlanResult {
   if (scope.kind === "range") {
     // A stretch is frames of the saved timeline (issue 3427). Neither the legacy derivation nor a
     // song's cut before it is on the timeline has frames to name, so there is nothing to cut it from.
+    if (timeline?.status !== "ready") return { ok: false, reason: CUT_RANGE_NEEDS_TIMELINE };
     const refusal = cutRangeRefusal(scope, null);
     if (refusal !== null) return { ok: false, reason: refusal };
-    if (timeline?.status !== "ready") return { ok: false, reason: CUT_RANGE_NEEDS_TIMELINE };
     return windowedDelivery(input, timeline, scope, scope);
   }
   const legacyRefusal = scope.kind === "episode" ? null : legacyArtifactScopeRefusal(production, artifacts, timeline, scope);
