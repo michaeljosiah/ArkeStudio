@@ -265,7 +265,19 @@ export function productionAudioGenerationSource(store: WorldStore, ports: {
       if (action.request.operation === "sound") {
         // Nothing in the queue files a film's sound, so it is filed here as each job lands; the shared
         // fold then reports the card, each sound's result its artifact id, which a cue or a room places.
-        try { await fileQuotedSounds(store, action.productionId, action.request, inputs, ports.jobs(), ports.mediaProbe ?? null); }
+        // The fold reads the queue again after this, so a loop that ends while the one before it is
+        // filed is filed now, from a fresh read, rather than left for the fold to find unfiled: a
+        // kitchen's second loop was paid for, landed and never filed that way (issue 3425).
+        try {
+          for (let read = 0; read < 3; read++) {
+            await fileQuotedSounds(store, action.productionId, action.request, inputs, ports.jobs(), ports.mediaProbe ?? null);
+            const jobs = ports.jobs();
+            if (!inputs.some(input => {
+              const job = jobs.find(candidate => candidate.worldId === store.worldId && candidate.idempotencyKey === input.idempotencyKey);
+              return job?.status === "succeeded" && job.landedFiles?.[0] !== undefined && !filedSound(store.getBundle(), job.id);
+            })) break;
+          }
+        }
         // The landed file stays where it is, so nothing paid for is lost: the next check files it.
         catch { return { status: "running", detail: "A made sound is not filed yet. It is filed when the world next opens." }; }
         return undefined;

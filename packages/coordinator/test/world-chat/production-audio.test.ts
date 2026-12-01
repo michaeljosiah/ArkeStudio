@@ -264,11 +264,12 @@ describe("a film's sound from Arke's card (issue 3409)", () => {
   // A filed sound's seconds, read off its name as a host probe would read them off the file.
   const seconds = (path: string) => Number(/-(\d+)-s-[0-9a-z]{6}\.mp3$/.exec(path)?.[1] ?? 4);
 
-  async function sounds(rows: ProviderStatus[] = [ELEVENLABS]) {
+  /** `view` is the queue as the sound source reads it, where that read falls behind the card's own. */
+  async function sounds(rows: ProviderStatus[] = [ELEVENLABS], view?: (jobs: Job[]) => Job[]) {
     const store = await WorldStore.open(await makeTempWorld(), { clock: () => AT });
     const jobs: Job[] = [], enqueued: EnqueueInput[] = [];
     const source = productionAudioGenerationSource(store, { manifest: structuredClone(SHIPPED_MANIFEST), settings: async () => null,
-      providers: () => rows, jobs: () => jobs, reader: async () => {}, narrator: async () => null, freeze: input => input,
+      providers: () => rows, jobs: () => view ? view(jobs) : jobs, reader: async () => {}, narrator: async () => null, freeze: input => input,
       tools: null, confirmUploads: async () => {},
       mediaProbe: { durationSec: async path => seconds(path), info: async path => ({ durationSec: seconds(path), hasAudio: true, hasVideo: false }) } });
     const quotes = () => new GenerationQuotes(store, source, { enqueue: async input => { enqueued.push(input); }, jobs: () => jobs });
@@ -360,6 +361,38 @@ describe("a film's sound from Arke's card (issue 3409)", () => {
     assert.deepEqual([generation.completed, generation.failed, generation.results.map(result => result.status)], [1, 1, ["failed", "completed"]]);
     const kept = h.store.getBundle().artifacts.find(artifact => artifact.id === generation.results[1]!.id)!;
     assert.ok(kept.generation?.source === "sound" && kept.generation.durationSec === 23 && kept.generation.pair === undefined);
+  });
+
+  it("files a loop that ends while the one before it is filed, and never reports it lost (issue 3425)", async t => {
+    // The sound source reads the queue, files what has landed, and the card's fold reads it again:
+    // a kitchen's second loop ended between the two reads, was reported failed, and was never filed.
+    let behind = 0, key = "";
+    const ended = (jobs: Job[]) => behind-- > 0 ? jobs.map(job => job.idempotencyKey === key ? { ...job, status: "running" as const, landedFiles: undefined } : job) : jobs;
+    const once = await sounds([ELEVENLABS], ended); t.after(() => once.store.close());
+    const id = newId("act"), request = action("saltlight", kitchen);
+    await once.quotes().prepare(request, id, AT); await once.quotes().dispatch(request, id);
+    key = once.enqueued[1]!.idempotencyKey!;
+    await once.settle(once.enqueued[0]!, "succeeded"); await once.settle(once.enqueued[1]!, "succeeded");
+    behind = 1;
+    const outcome = await once.reconcile(id);
+    assert.equal(outcome?.status, "completed", "the source read the queue again and filed the loop that had ended");
+    assert.deepEqual(outcome!.receipt!.generation!.results.map(result => result.status), ["completed", "completed"]);
+
+    // Behind for as long as it is asked, the card waits for the filing instead of ending on a loss.
+    const slow = await sounds([ELEVENLABS], ended); t.after(() => slow.store.close());
+    const slowId = newId("act");
+    await slow.quotes().prepare(request, slowId, AT); await slow.quotes().dispatch(request, slowId);
+    key = slow.enqueued[1]!.idempotencyKey!;
+    await slow.settle(slow.enqueued[0]!, "succeeded"); await slow.settle(slow.enqueued[1]!, "succeeded");
+    behind = Infinity;
+    assert.deepEqual(await slow.reconcile(slowId), { status: "running", detail: "A made sound is being filed." });
+    assert.equal(slow.store.getBundle().artifacts.filter(artifact => artifact.generation?.source === "sound").length, 1, "the first loop is filed, the second waits");
+    behind = 0;
+    const settled = await slow.reconcile(slowId);
+    assert.equal(settled?.status, "completed");
+    const filed = settled!.receipt!.generation!.results.map(result => slow.store.getBundle().artifacts.find(artifact => artifact.id === result.id)!);
+    assert.deepEqual(filed.map(artifact => artifact.generation?.source === "sound" ? [artifact.generation.durationSec, artifact.generation.pair] : null), [[30, undefined], [23, filed[0]!.id]],
+      "filed late, the second loop still names the first");
   });
 
   it("places a made sound from the shelf by its artifact id", async t => {
