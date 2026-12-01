@@ -2949,9 +2949,10 @@ const exampleWorldActions = {
   "production-cut-export": {
     kind: "production-cut-export",
     productionId: "saltlight",
-    scope: { kind: "episode", episodeId: "ep_the-ledger" },
-    preset: "review-cut",
-    subtitles: { trackId: "tr_subtitles", mode: "sidecar", sidecar: "vtt" },
+    // One chapter to send: its frames from a get_timeline read, and a size (issue 3427).
+    scope: { kind: "range", startFrame: 6123, endFrame: 17900 },
+    preset: "master",
+    fitsInMb: 30,
     checkReceiptIds: [`check_${EXAMPLE_ULID}`],
   },
   "production-comic-make": {
@@ -3109,7 +3110,7 @@ export const WORLD_ACTION_DESCRIPTIONS = {
   "production-routing-traversal": "Record a walk through one choice of the branch map.",
   "production-branch-canon": "Propose Canon that holds only on one route through the branch map.",
   "production-interactive-export": "Export the interactive production as a playable file.",
-  "production-cut-export": "Export the cut of the production or one episode with a preset and subtitles. For a copy to send, fitsInMb makes one that fits that many megabytes: 720p at most, refused when the film is too long to fit.",
+  "production-cut-export": "Export the whole cut, an episode, or a stretch such as a chapter: scope range, startFrame up to endFrame from get_timeline's clips (a board's shots give theirs). fitsInMb: a copy to send in that many MB, 720p at most, sized from what goes; refused if too long.",
   "production-comic-make": "Make a Panel by panel graphic novel's chapter, page or one panel again: the card prices it and the author approves. It draws the panels, redraws faults and places the words. It never accepts a panel at fault or a page.",
   "production-comic-mode": "Set how a graphic novel's pages are made: overlay is Panel by panel, baked is Whole page. Pages already made stay as they are.",
   "production-comic-export": "Export a graphic novel, or one chapter of it, as CBZ, PDF or EPUB. Only accepted pages can go.",

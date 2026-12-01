@@ -25,6 +25,15 @@ export const CutRangeSchema = z
   .strict();
 export type CutRange = z.infer<typeof CutRangeSchema>;
 
+/**
+ * A world is raised to this boundary before it holds an Arke card that asks for a stretch (issue
+ * 3427). The card's action is kept in the world and read strictly, so a build from before the
+ * `range` scope could not read the card: it would refuse the conversation the card is in. A card
+ * for the whole cut or one episode raises nothing. 166 is the next after the agent grants' 165
+ * (161 lies unused below them, and a build that reads 165 would open a world raised to it).
+ */
+export const CUT_RANGE_SCHEMA_VERSION = 166;
+
 /** Said of a stretch asked of a production that has no saved timeline to cut it from. */
 export const CUT_RANGE_NEEDS_TIMELINE = "A stretch is cut from the saved timeline, and this production has none yet";
 

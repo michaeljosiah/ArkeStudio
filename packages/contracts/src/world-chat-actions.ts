@@ -14,6 +14,7 @@ import { BenchModeSchema, BenchParamsSchema } from "./bench.js";
 import { MusicSequenceSchema, MusicTrackEditSchema } from "./music.js";
 import { BibleEditSchema } from "./bible.js";
 import { DialogueTimingIntentSchema, ExportPresetSchema } from "./cut.js";
+import { CutRangeSchema } from "./cut-range.js";
 import { FitsInMbSchema } from "./send-copy.js";
 import { CadencePlanObjectSchema } from "./cadence.js";
 import { PerformanceIdSchema } from "./performance.js";
@@ -1357,6 +1358,12 @@ export const ProductionCutExportModelActionSchema = z
     scope: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("production") }).strict(),
       z.object({ kind: z.literal("episode"), episodeId: EpisodeIdSchema }).strict(),
+      /**
+       * A stretch of the cut alone, such as one chapter of a film (issue 3427), in the timeline's
+       * frames. A card holding one raises the world to `CUT_RANGE_SCHEMA_VERSION`; an empty stretch,
+       * or one past the cut's end, is refused when the card is prepared, in the export's own words.
+       */
+      z.object({ kind: z.literal("range"), ...CutRangeSchema.shape }).strict(),
     ]),
     preset: ExportPresetSchema,
     subtitles: z

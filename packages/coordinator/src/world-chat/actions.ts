@@ -4,7 +4,7 @@ import { DEFAULT_AUDIO_DRAMA_PLAN, WorldChatChapterReviewActionSchema } from "@a
 import { productionCardPreview } from "./production-card-preview.js";
 import { previewCarriesShotView, SHOT_VIEW_SCHEMA_VERSION } from "../productions/scene-record.js";
 import { PRODUCTION_CARD_PREVIEW_SCHEMA_VERSION, PRODUCTION_TIMELINE_CARD_SCHEMA_VERSION, SHEET_CREATION_CARD_REVIEW_SCHEMA_VERSION } from "@arke-studio/contracts";
-import { SEND_COPY_SCHEMA_VERSION, sendCopyRate } from "@arke-studio/contracts";
+import { CUT_RANGE_SCHEMA_VERSION, SEND_COPY_SCHEMA_VERSION, sendCopyRate } from "@arke-studio/contracts";
 import { WorldChatProductionTimelineActionSchema, WorldChatProductionTimelineTranscribeActionSchema, PRODUCTION_TIMELINE_CHAT_SCHEMA_VERSION } from "@arke-studio/contracts";
 import { compileProductionTimelineRequest, historyDigestFromCommitSource, discardProductionTranscriptionQuote, productionHistoryDigest, freezeProductionTimeline, productionTimelineBody, executeProductionTimeline } from "./production-timeline.js";
 import type { TranscriptionPorts } from "../productions/transcription.js";
@@ -34,6 +34,7 @@ import {
   CanonEntrySchema,
   deriveArtDirectionDescription,
   buildRenderPlan,
+  clockTime,
   legacyArtifactScopeRefusal,
   LOOK_PRESET_NAMES,
   productionFrameRate,
@@ -2118,6 +2119,8 @@ async function writePreparation(store: WorldStore, authority: "bible" | "scene" 
     || (payload.kind === "world-chat-bench-generation" && payload.action.musicTrack !== undefined)) await store.ensureSchemaVersion(MUSIC_COMPOSER_SCHEMA_VERSION, "music-takes");
   // A copy that fits a size (issue 3354): a build before the field cannot read the card that asks for one.
   if (payload.kind === "world-chat-production-cut-export" && payload.action.fitsInMb !== undefined) await store.ensureSchemaVersion(SEND_COPY_SCHEMA_VERSION, "send-copy");
+  // And a stretch of the cut (issue 3427): a build before the range scope cannot read the card. The whole cut or an episode raises nothing.
+  if (payload.kind === "world-chat-production-cut-export" && payload.action.scope.kind === "range") await store.ensureSchemaVersion(CUT_RANGE_SCHEMA_VERSION, "cut-range");
   if ((payload.kind === "world-chat-production-scene-command" && payload.scenePlan) || ("dependencyPreview" in payload && payload.dependencyPreview)) {
     await store.ensureSchemaVersion(CHAT_SEQUENCING_SCHEMA_VERSION, "world-chat-sequencing");
     // A prepared payload under .history: ownership and order, never a world rescan (issue 2780).
@@ -4209,7 +4212,12 @@ async function sharedResourceProjection(
         : null;
       authority = { kind: "export", id: `ex_${intent.actionId.slice(4)}` };
       authorityRevision = timeline?.status === "ready" ? timeline.timeline.revision : 0;
-      const scope = payload.action.scope.kind === "episode" ? `episode ${payload.action.scope.episodeId}` : "complete production";
+      // A stretch is said by its frames and, where the plan could cut it, how long it runs (issue 3427).
+      // A stretch the export would refuse is refused here before anything renders, in the plan's words.
+      const asked = payload.action.scope;
+      const scope = asked.kind === "episode" ? `episode ${asked.episodeId}`
+        : asked.kind === "range" ? `frames ${asked.startFrame} to ${asked.endFrame}${projected?.ok ? ` (${clockTime(projected.plan.totalSec)})` : ""}`
+          : "complete production";
       shown = {
         title: `Export ${scope} as ${payload.action.preset}${sized}`,
         consequence: "Renders the shown delivery scope into a new staged MP4 and publishes it atomically inside this world's exports.",
