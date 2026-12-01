@@ -1,0 +1,32 @@
+/* Turn 290 · Approving an agent's cards in Arke. What the turn adds to parts that are otherwise
+   the app's own, which agent-approvals-290.app.css styles: under .win290 the client's cards and
+   controls as they draw in a page 420 wide, under .app290 World Chat at the desk. These rules
+   draw the approval window's chrome around its card, the desktop it sits on, and the one thing
+   the setup card has that no shipped card does: a row in the warning colour.
+   Type through the tokens only (check-master's rule from turn 139). */
+
+/* ---------- 290a to 290c · the desktop: a neutral field and the strip where the taskbar is ---------- */
+/* The neutral ramp does not turn with the theme, so the dark desk is named. */
+.win290.aa290f-desk{background:var(--neutral-200)}
+.dark .win290.aa290f-desk{background:var(--neutral-800)}
+.win290 .aa290-desk__bar{position:absolute;left:0;right:0;bottom:0;height:48px;background:var(--neutral-300)}
+.dark .win290 .aa290-desk__bar{background:var(--neutral-900)}
+
+/* ---------- The window: 420 wide, as tall as its card, 16 in from the work area's right and bottom ---------- */
+/* The card's own pending edge (3px, the warning colour) is the window's: the window is the card's frame. */
+.win290 .aa290-win{position:absolute;right:16px;bottom:64px;box-sizing:border-box;width:420px;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--border);border-left:3px solid var(--warning);border-radius:12px;background:var(--card);color:var(--card-foreground);box-shadow:var(--shadow-xl)}
+.win290 .aa290-win__head{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 14px;border-bottom:1px solid var(--border)}
+.win290 .aa290-win__client{font:var(--type-ui);font-weight:var(--weight-semibold);white-space:nowrap}
+/* The X ends the head; with several cards the count and its two presses sit before it. */
+.win290 .aa290-win__later{margin-left:auto}
+.win290 .aa290-win__turn{display:flex;align-items:center;gap:2px;margin-left:auto}
+.win290 .aa290-win__turn + .aa290-win__later{margin-left:6px}
+.win290 .aa290-win__count{padding:0 4px;font:var(--type-mono);font-size:var(--text-2xs);color:var(--muted-foreground);white-space:nowrap}
+/* Inside the window the card keeps its parts and its padding and gives up its own frame. */
+.win290 .aa290-win > .fy-actioncard{margin:0;border:0;border-radius:0;box-shadow:none;background:none}
+.win290 .aa290-win__foot{display:flex;padding:0 14px 12px}
+
+/* ---------- 290d to 290f · the setup card ---------- */
+/* Its rows are a fresh record's (fy-actioncard__record, fy-actioncard__change--new): a label column
+   and a value. The blocked fact takes the warning colour on its own row, label and value. */
+.app290 .aa290-setup .aa290-row--blocked > *{color:var(--warning)}
