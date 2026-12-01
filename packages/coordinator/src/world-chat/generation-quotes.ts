@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile, readdir, rm } from "node:fs/promises";
+import { access, readFile, readdir, rm } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { z } from "zod";
 import {
@@ -15,6 +15,7 @@ import type { WorldStore } from "../world/store.js";
 import type { ConversationActionExecutionOutcome } from "../arke-actions/lifecycle.js";
 import { conversationActionDigest } from "../arke-actions/lifecycle.js";
 import { atomicWriteFile } from "../world/atomic.js";
+import { fromPortable, toExtendedLength } from "../world/paths.js";
 import { readContainedImageReferences, readContainedVideoReferences } from "../world/reference-files.js";
 import { generationCardResults } from "./generation-card-results.js";
 
@@ -243,6 +244,14 @@ export class GenerationQuotes {
     }
     if (jobs.some(job => job && !["succeeded", "failed", "cancelled"].includes(job.status))) return { status: "running" };
     if (jobs.some(job => job?.finalization?.status === "pending")) return { status: "running", detail: "Generation results are being filed." };
+    // A film's sound that has landed and is not filed yet is still being filed, never lost: its
+    // source files it at the next check. Read moments after the source's own read, a loop that had
+    // just ended was reported failed here, and the card that ended never filed it (issue 3425).
+    for (const job of jobs) {
+      if (job?.status !== "succeeded" || job.target.kind !== "production-sound" || job.landedFiles?.[0] === undefined || filedSound(this.store.getBundle(), job.id)) continue;
+      const landed = toExtendedLength(join(this.store.dir, fromPortable(job.landedFiles[0])));
+      if (await access(landed).then(() => true, () => false)) return { status: "running", detail: "A made sound is being filed." };
+    }
     if (jobs.some(job => job?.status === "succeeded" && job.finalization?.status === "failed" && isReplayableFinalization(job))) {
       // The provider result is already paid for. Activity can repair its local filing; a
       // terminal failed card would never hear that repair and would strand its dependents.
