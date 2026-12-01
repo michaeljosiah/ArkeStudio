@@ -172,10 +172,10 @@ export interface SetupInstallPlan {
   name: string;
   state: SetupComponent["state"];
   /** Everything not yet here that the install fetches, dependencies first. */
-  adds: Array<{ id: string; name: string; version?: string; downloadMb: number; installedMb: number; licence?: { name: string; source: string }; needs?: SetupNeeds }>;
+  adds: Array<{ id: string; name: string; state: SetupComponent["state"]; version?: string; downloadMb: number; installedMb: number; licence?: { name: string; source: string }; needs?: SetupNeeds }>;
   downloadMb: number;
   installedMb: number;
-  /** `shortMb` is how far a volume falls short of the peak plus the guard's room to work; 0 when it holds. */
+  /** `needMb` is what is still to be written there. `shortMb` is how far the volume falls short of that plus the guard's room to work; 0 when it holds. */
   volumes: Array<{ root: string; needMb: number; freeMb: number | null; shortMb: number }>;
 }
 
@@ -617,7 +617,7 @@ export class LocalSetupService {
       const entry = this.components.get(id)?.entry, row = status.find(one => one.id === id);
       if (!entry || !row) continue;
       const installedMb = row.installedMb ?? row.sizeMb;
-      adds.push({ id, name: entry.displayName, downloadMb: row.sizeMb, installedMb,
+      adds.push({ id, name: entry.displayName, state: row.state, downloadMb: row.sizeMb, installedMb,
         ...(entry.spec.kind === "tree" && entry.spec.version ? { version: entry.spec.version } : {}),
         ...(entry.licence ? { licence: entry.licence } : {}), ...(entry.needs ? { needs: entry.needs } : {}) });
       const dir = this.guardDestinationOf(entry);
@@ -625,7 +625,14 @@ export class LocalSetupService {
       const key = process.platform === "win32" ? rootOf(dir) : resolve(dir);
       const group = volumes.get(key) ?? { root: rootOf(dir), dirs: new Set<string>(), needMb: 0 };
       group.dirs.add(dir);
-      group.needMb += installedMb;
+      /*
+       * What is still to be written, not the catalogue's whole figure (Codex on PR 3434). A mapped
+       * models folder often holds some of a recipe's files already; the install skips those and
+       * reserves room for the rest, so charging them again refused a card for an install that
+       * Settings would run. Bytes a paused or resumed transfer already holds count the same way,
+       * as they do in the round's guard.
+       */
+      group.needMb += Math.max(0, installedMb - await this.retainedMb(entry, row.bytesDone));
       volumes.set(key, group);
     }
     const measured: SetupInstallPlan["volumes"] = [];
@@ -637,6 +644,18 @@ export class LocalSetupService {
       measured.push({ root: group.root, needMb: group.needMb, freeMb, shortMb: freeMb === null ? 0 : Math.max(0, group.needMb + headroom - freeMb) });
     }
     return { componentId, name: asked.entry.displayName, state: asked.state, adds, downloadMb: closure.downloadMb, installedMb: closure.installedMb, volumes: measured };
+  }
+
+  /** Megabytes of a component already on its volume: its files that are there, looked at now, or what a transfer has kept. */
+  private async retainedMb(entry: CatalogueEntry, bytesDone: number): Promise<number> {
+    if (entry.spec.kind !== "files") return Math.floor(bytesDone / (1024 * 1024));
+    let bytes = 0;
+    for (const { spec, target } of this.downloadTargets(entry)) {
+      const whole = spec.sizeMb * 1024 * 1024;
+      const here = await stat(toExtendedLength(target)).catch(() => null);
+      bytes += Math.min(whole, here?.isFile() ? here.size : this.fileProgress.get(target) ?? 0);
+    }
+    return Math.floor(bytes / (1024 * 1024));
   }
 
   /** The installer download is staged on Arke's volume before Ollama writes its final location. */
