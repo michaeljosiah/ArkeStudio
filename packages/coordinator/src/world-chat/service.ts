@@ -12,7 +12,7 @@ import {
 } from "@arke-studio/contracts";
 import { renameWithRetry } from "../world/atomic.js";
 import { toExtendedLength } from "../world/paths.js";
-import { readCheckpoint, shouldCheckpoint, writeCheckpoint } from "./checkpoint.js";
+import { checkpointAhead, readCheckpoint, shouldCheckpoint, writeCheckpoint } from "./checkpoint.js";
 import { foldConversation, summarise } from "./fold.js";
 import { ConversationSequenceError, conversationDir, conversationsDir, WorldChatStore } from "./store.js";
 import { preserveConversationActionTombstones } from "../arke-actions/tombstones.js";
@@ -133,6 +133,35 @@ export class WorldChatService {
 
     const folded = foldConversation(meta.id, meta.createdAt, events, options);
     return this.withBenchReferences({ ...folded.view, problems: [...problems, ...folded.problems] });
+  }
+
+  /**
+   * The workspace `load` gives, read without writing anything and without waiting on any writer
+   * (issue 3441).
+   *
+   * For showing a conversation while its world's open holds the write gate, as it does through one
+   * repair after another — for eleven minutes on the owner's world, while a conversation opened
+   * meanwhile read "Opening this conversation…". Nothing here repairs a torn tail or saves a
+   * checkpoint; the ordinary `load` does both once the open is over.
+   *
+   * What it shows is still a state the log really held. A line still being appended is left out
+   * (see `readWithoutRepair`), and the checkpoint is read before the log: the log only grows, so a
+   * checkpoint read first can trail the tail, and is then folded past, but is never ahead of it
+   * unless the log lost records — which is reported, as `load` reports it.
+   */
+  async loadWithoutWriting(id: ConversationId): Promise<WorldChatLoaded | null> {
+    const store = this.store(id);
+    const meta = await store.readMeta();
+    if (!meta) return null;
+    const { checkpoint, problems: checkpointProblems } = await readCheckpoint(store.dir, Number.MAX_SAFE_INTEGER);
+    const { events, problems } = await store.readWithoutRepair();
+    const tailSeq = events.length > 0 ? events[events.length - 1]!.seq : 0;
+    if (checkpoint && checkpoint.throughSeq === tailSeq) {
+      return this.withBenchReferences({ ...checkpoint.view, problems: [...problems, ...checkpointProblems] });
+    }
+    if (checkpoint && checkpoint.throughSeq > tailSeq) checkpointProblems.push(checkpointAhead(checkpoint.throughSeq, tailSeq));
+    const folded = foldConversation(meta.id, meta.createdAt, events);
+    return this.withBenchReferences({ ...folded.view, problems: [...problems, ...checkpointProblems, ...folded.problems] });
   }
 
   async rename(id: ConversationId, title: string, requestId?: string): Promise<void> {

@@ -1,7 +1,6 @@
-import type { ConversationId, FrameRunState } from "@arke-studio/contracts";
+import type { ConversationId, FrameRunState, WorldChatSummary } from "@arke-studio/contracts";
 import { serialiseSceneConversation } from "../bench/outcome.js";
 import type { WorldStore } from "../world/store.js";
-import { discoverConversations } from "../world-chat/discover.js";
 import { conversationDir, WorldChatStore } from "../world-chat/store.js";
 import { FRAME_RUN_OUTCOME_SCHEMA_VERSION } from "../world/commit.js";
 
@@ -23,6 +22,14 @@ export async function recordFrameRunOutcome(
   if (state.status !== "completed" && state.status !== "cancelled") {
     throw new Error("only a terminal frame run has an outcome");
   }
+  // Asked first of the logs alone (issue 3441). Every open asks once per finished run, and so does
+  // every listing, and nearly every answer is that the narration is already there. Asked through
+  // the gate, each answer rediscovered every conversation twice: the owner's world, with 250
+  // finished runs, spent twelve minutes of each open on it, holding the gate all the while. Only a
+  // narration found whole in its thread's log ends here; anything else asks again under the gate,
+  // which decides as it always has.
+  const recorded = await alreadyRecorded(store, state);
+  if (recorded !== null) return { conversationId: recorded, recorded: false };
   // The schema commit must precede ownership: ensureSchemaVersion enters the store queue itself.
   // A close between the two phases is then refused by the write gate before conversation bytes move.
   await store.ensureSchemaVersion(FRAME_RUN_OUTCOME_SCHEMA_VERSION, "frame-run-outcome");
@@ -39,13 +46,12 @@ export async function recordFrameRunOutcome(
   );
 }
 
-async function recordFrameRunOutcomeUnserialised(
-  store: WorldStore,
-  state: FrameRunState,
-): Promise<FrameRunOutcomeRecord> {
+const outcomeRequest = (state: FrameRunState) => `frame-run-outcome:${state.run.id}`;
+
+/** The scene's threads a run narrates into, newest first: the same choice under the gate or not. */
+function matchingThreads(summaries: readonly WorldChatSummary[], state: FrameRunState): WorldChatSummary[] {
   const run = state.run;
-  const requestId = `frame-run-outcome:${run.id}`;
-  const matching = (await discoverConversations(store.dir)).summaries
+  return summaries
     .filter(
       (summary) => {
         const context = summary.entryContext;
@@ -55,6 +61,29 @@ async function recordFrameRunOutcomeUnserialised(
       },
     )
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+}
+
+/**
+ * The thread that already holds this run's narration, from the store's conversation rows and the
+ * logs' bytes, or null. A thread the rows do not know yet, or a line still being written, reads as
+ * not found, never as found, so the worst a stale row costs is the gated path below.
+ */
+async function alreadyRecorded(store: WorldStore, state: FrameRunState): Promise<ConversationId | null> {
+  // A closing world is refused below, as it was before anything was asked without the gate.
+  if (store.isClosed()) return null;
+  for (const summary of matchingThreads(store.getBundle().conversations, state)) {
+    if (await new WorldChatStore(conversationDir(store.dir, summary.id)).hasRequest(outcomeRequest(state))) return summary.id;
+  }
+  return null;
+}
+
+async function recordFrameRunOutcomeUnserialised(
+  store: WorldStore,
+  state: FrameRunState,
+): Promise<FrameRunOutcomeRecord> {
+  const run = state.run;
+  const requestId = outcomeRequest(state);
+  const matching = matchingThreads((await store.discoverConversations()).summaries, state);
 
   for (const summary of matching) {
     const log = new WorldChatStore(conversationDir(store.dir, summary.id));

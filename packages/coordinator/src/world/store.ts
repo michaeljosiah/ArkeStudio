@@ -1,5 +1,5 @@
 import { recoverPerformanceStorage } from "../audio/performance-purge.js";
-import { discoverConversations } from "../world-chat/discover.js";
+import { discoverConversations, type DiscoveredConversations } from "../world-chat/discover.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -355,9 +355,22 @@ export class WorldStore {
     });
   }
 
+  /**
+   * The conversations' rows and live work, read through this store's scan cache (issue 3441).
+   *
+   * Uncached, every discovery read, parsed and checked every conversation's log and checkpoint
+   * again: about a second and a half on a world whose logs hold forty megabytes, and opening that
+   * world asked twice for each of its 250 finished frame runs. A conversation whose header, log
+   * and checkpoint keep their identity is not read again, as the scans already do (issue 2793);
+   * one that changed in any way is.
+   */
+  discoverConversations(): Promise<DiscoveredConversations> {
+    return discoverConversations(this.dir, this.scanCache);
+  }
+
   /** The bundle's conversation rows, read again on their own: summaries, never transcripts. */
   private async refreshConversationRows(): Promise<void> {
-    const conversations = (await discoverConversations(this.dir)).summaries;
+    const conversations = (await this.discoverConversations()).summaries;
     this.scan = { ...this.scan, bundle: { ...this.scan.bundle, conversations } };
   }
 

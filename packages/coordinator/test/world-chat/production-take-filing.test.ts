@@ -172,6 +172,25 @@ describe("Production Chat Bench take filing (SPEC-051 R-7, R-13)", () => {
     await assert.rejects(h.service().file(h.action, fresh, () => null), /unavailable/);
     assert.equal((await h.bench.fold())!.takes[0]!.filedTakeIds, undefined);
   });
+  it("abandons a plan without rescanning the world (issue 3441)", async () => {
+    // Every denied card abandons its plan again on every open, and a rescan for each was a full
+    // read of the world: the owner's had 32 of them.
+    const h = await setup();
+    const id = newId("act");
+    await h.service().prepare(h.action, id);
+    const rescans = { n: 0 };
+    const live = h.world as unknown as { rescan: (paths?: string[]) => Promise<void> };
+    const rescan = live.rescan.bind(h.world);
+    live.rescan = (paths) => { rescans.n++; return rescan(paths); };
+    try {
+      await h.service().abandon(id);
+      await h.service().abandon(id);
+    } finally {
+      live.rescan = rescan;
+    }
+    assert.equal(rescans.n, 0);
+    await assert.rejects(h.service().file(h.action, id, () => null), /unavailable/, "and the plan is gone");
+  });
   it("refuses a Bench result that was filed elsewhere after its review card was prepared", async () => {
     const h = await setup();
     const id = newId("act");

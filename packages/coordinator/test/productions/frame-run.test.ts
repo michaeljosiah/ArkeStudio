@@ -51,6 +51,7 @@ import { conversationDir, WorldChatStore } from "../../src/world-chat/store.js";
 import { makeTempWorld, WORLD_ID } from "../world/helpers.js";
 import { closeOnCleanup } from "../tmp.js";
 import { fakeJobQueue } from "../fake-job-queue.js";
+import { until } from "../wait.js";
 
 const CLOCK = () => "2026-08-30T12:00:00.000Z";
 const IMAGE: ManifestModel = {
@@ -2240,5 +2241,64 @@ describe("frame-run Arke outcomes", () => {
     } finally {
       live.rescan = rescan;
     }
+  });
+
+  it("finds a narration already recorded without the write gate (issue 3441)", async () => {
+    const f = await fixture();
+    const completed = await finishRun(f, "succeeded");
+    const first = await recordFrameRunOutcome(f.store, completed.state);
+    assert.equal(first.recorded, true);
+    // Every open asks once per finished run, and a world's repairs hold the gate meanwhile: an
+    // answer that waited for it, and rediscovered every conversation twice under it, cost the
+    // owner's world 250 of them on each open.
+    let release!: () => void;
+    let entered!: () => void;
+    const inGate = new Promise<void>((resolve) => { entered = resolve; });
+    const held = f.store.ownedRead(() => new Promise<void>((resolve) => { release = resolve; entered(); }));
+    await inGate;
+    const gated = { n: 0 };
+    const live = f.store as unknown as { operationalWrite: (...args: unknown[]) => Promise<unknown> };
+    const operationalWrite = live.operationalWrite.bind(f.store);
+    live.operationalWrite = (...args) => { gated.n++; return operationalWrite(...args); };
+    try {
+      let again: Awaited<ReturnType<typeof recordFrameRunOutcome>> | undefined;
+      void recordFrameRunOutcome(f.store, completed.state).then((outcome) => { again = outcome; });
+      await until(() => again !== undefined, "an answer while the gate is held");
+      assert.deepEqual(again, { conversationId: first.conversationId, recorded: false });
+      assert.equal(gated.n, 0, "and without asking for the gate");
+    } finally {
+      live.operationalWrite = operationalWrite;
+      release();
+      await held;
+    }
+  });
+
+  it("does not take a narration still being written for one recorded (issue 3441)", async () => {
+    const f = await fixture();
+    const completed = await finishRun(f, "succeeded");
+    // This run's narration as the thread's last line, whole but for its newline: an append in
+    // flight, or one a crash cut short of its last byte. Read without the gate it is not yet a
+    // record; through the gate the tail is repaired and the narration written again, whole.
+    const conversationId = newId("cv") as ConversationId;
+    await f.store.ensureSchemaVersion(4, "test");
+    await f.store.operationalWrite(async () => {
+      const log = new WorldChatStore(conversationDir(f.dir, conversationId));
+      await log.create(conversationId, CLOCK());
+      await log.append({ type: "conversation.created", title: "Scene thread",
+        entryContext: { kind: "scene", productionId: f.production.meta.id, sceneId: f.scene.id } }, { at: CLOCK() });
+      await log.drain();
+    });
+    const log = new WorldChatStore(conversationDir(f.dir, conversationId));
+    const run = completed.state.run;
+    const unfinished = JSON.stringify({ schemaVersion: 1, seq: 2, eventId: newId("wce"), at: CLOCK(), requestId: `frame-run-outcome:${run.id}`,
+      event: { type: "frame-run.outcome-recorded",
+        message: { id: `msg_${run.id.slice(3)}`, turnId: `turn_${run.id.slice(3)}`, role: "studio", text: "The frame run finished.", attachmentIds: [], createdAt: CLOCK() },
+        report: { runId: run.id, productionId: f.production.meta.id, sceneId: run.sceneId } } });
+    await writeFile(log.eventsPath, `${await readFile(log.eventsPath, "utf8")}${unfinished}`, "utf8");
+
+    assert.deepEqual(await recordFrameRunOutcome(f.store, completed.state), { conversationId, recorded: true });
+    const { events, problems } = await new WorldChatStore(log.dir).read();
+    assert.deepEqual(problems, []);
+    assert.deepEqual(events.map((envelope) => envelope.event.type), ["conversation.created", "frame-run.outcome-recorded"]);
   });
 });

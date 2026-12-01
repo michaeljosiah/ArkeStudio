@@ -14,7 +14,6 @@ import { SCENE_SONG_WINDOW_SCHEMA_VERSION } from "./scene-record.js";
 import { planProductionSetup, setupSourceDigest } from "./setup-plan.js";
 import { WorldChatStore, conversationDir } from "../world-chat/store.js";
 import { foldConversation } from "../world-chat/fold.js";
-import { discoverConversations } from "../world-chat/discover.js";
 import { WorldChatService } from "../world-chat/service.js";
 import { ADAPT_FROM_SCHEMA_VERSION, AUDIO_DRAMA_SCHEMA_VERSION, COMIC_ADAPTATION_SCHEMA_VERSION, COMIC_ORIGINAL_SCHEMA_VERSION, COMIC_PANELS_SCHEMA_VERSION, COMIC_USUAL_SCHEMA_VERSION, COMIC_PILOT_SCHEMA_VERSION, CommitStaleError, NARRATOR_SAMPLES_SCHEMA_VERSION, PRODUCTION_TARGET_SCHEMA_VERSION, WORLD_MODELS_SCHEMA_VERSION } from "../world/commit.js";
 
@@ -349,7 +348,8 @@ export function productionSetups(world: WorldStore): ProductionSetupService {
 
 export async function recoverProductionSetups(world: WorldStore): Promise<void> {
   const service = productionSetups(world);
-  const found = await world.operationalWrite(() => discoverConversations(world.dir));
+  // The rows it finds become the store's own rather than being discovered again (issue 2780).
+  const found = await world.operationalWrite(() => world.discoverConversations(), discovered => discovered.summaries);
   const errors: unknown[] = [];
   for (const summary of found.summaries) {
     if (summary.entryContext?.kind !== "production-setup" && summary.setupStatus !== "creating") continue;

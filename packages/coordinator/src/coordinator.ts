@@ -4068,6 +4068,11 @@ export class Coordinator {
   /** Route layout and screen guards may ask for the same world before either receives its snapshot. */
   private openWorldTail: Promise<void> = Promise.resolve();
   private readonly openingWorlds = new Map<string, Promise<void>>();
+  /**
+   * Stores whose open is still repairing them, and whether a conversation was shown from one
+   * without the write gate meanwhile (issue 3441) — see `openWorldChat`.
+   */
+  private readonly repairingStores = new Map<WorldStore, { shownWithoutGate: boolean }>();
   /** The latest word on each world being opened (issue 1844), for a window that connects mid-open. */
   private readonly worldOpenProgress = new Map<string, Extract<DomainEvent, { type: "world.open-progress" }>>();
   /** Cancels the media backfill (issue 283) — optional migration work nothing should wait for. */
@@ -6209,31 +6214,45 @@ export class Coordinator {
     );
     const store = this.opts.provider.openStore?.();
     if (store && (store.worldId !== worldId || !this.stillOpen(store))) return;
-    const bundle = store
-      ? (await this.engine.worlds.read(LOCAL_ENGINE_CONTEXT, worldId)).bundle
-      : loaded;
-    if (bundle.meta.worldId !== worldId || (store && !this.stillOpen(store))) return;
-    this.setDisplayWorld(bundle);
-    // Recovery always receives the store that owns this bundle, even across awaited reads.
-    if (store) await this.recoverFrameRuns(store, bundle).catch(() => {});
-    if (store && !wasAlreadyOpen) {
-      this.reportWorldOpen(worldId, { phase: "conversations" });
-      await this.repairOnOpen(worldId, "world-chat", () => this.recoverWorldChat(store));
-      await this.repairOnOpen(worldId, "production-setup", async () => {
-        try { await recoverProductionSetups(store); }
-        finally { await this.refreshConversations(store); }
-      });
-      this.reportWorldOpen(worldId, { phase: "finishing" });
-      await this.repairOnOpen(worldId, "drama-source-snapshots", () => keepAllAdaptedText(store));
-      await this.repairOnOpen(worldId, "editor-text-pictures", () => sweepTextPictures(store));
-      // A clean-up run a crash cut short is settled before the world is used (SPEC-066 R-24).
-      await this.repairOnOpen(worldId, "world-cleanup", () => this.worldCleanup.opened(store));
+    // Until the repairs below are over, a conversation is shown without the write gate they hold
+    // (issue 3441), and read again through it once they are.
+    const repairing = store && !wasAlreadyOpen ? { shownWithoutGate: false } : null;
+    if (store && repairing) this.repairingStores.set(store, repairing);
+    try {
+      const bundle = store
+        ? (await this.engine.worlds.read(LOCAL_ENGINE_CONTEXT, worldId)).bundle
+        : loaded;
+      if (bundle.meta.worldId !== worldId || (store && !this.stillOpen(store))) return;
+      this.setDisplayWorld(bundle);
+      // Recovery always receives the store that owns this bundle, even across awaited reads.
+      if (store) await this.recoverFrameRuns(store, bundle).catch(() => {});
+      if (store && !wasAlreadyOpen) {
+        this.reportWorldOpen(worldId, { phase: "conversations" });
+        await this.repairOnOpen(worldId, "world-chat", () => this.recoverWorldChat(store));
+        await this.repairOnOpen(worldId, "production-setup", async () => {
+          try { await recoverProductionSetups(store); }
+          finally { await this.refreshConversations(store); }
+        });
+        this.reportWorldOpen(worldId, { phase: "finishing" });
+        await this.repairOnOpen(worldId, "drama-source-snapshots", () => keepAllAdaptedText(store));
+        await this.repairOnOpen(worldId, "editor-text-pictures", () => sweepTextPictures(store));
+        // A clean-up run a crash cut short is settled before the world is used (SPEC-066 R-24).
+        await this.repairOnOpen(worldId, "world-cleanup", () => this.worldCleanup.opened(store));
+      }
+      // Video artifacts filed before posters existed get their pictures now, before the snapshot
+      // (issue 1037): the Library's `Portrait` remembers a failed decode per URL, so a poster drawn
+      // a moment after the rows render would sit on disk unseen until the screen was rebuilt.
+      if (store && !wasAlreadyOpen) await this.backfillArtifactPosters(store);
+    } finally {
+      if (store && repairing) this.repairingStores.delete(store);
     }
-    // Video artifacts filed before posters existed get their pictures now, before the snapshot
-    // (issue 1037): the Library's `Portrait` remembers a failed decode per URL, so a poster drawn
-    // a moment after the rows render would sit on disk unseen until the screen was rebuilt.
-    if (store && !wasAlreadyOpen) await this.backfillArtifactPosters(store);
     if (this.stopping || (store && !this.stillOpen(store))) return;
+    // What the repairs changed in it, and what its gated read does besides — a torn tail repaired,
+    // a checkpoint saved, cards settled — reach the conversation on screen before the world opens.
+    const shown = this.getState().worldChat?.conversationId;
+    if (store && repairing?.shownWithoutGate && shown) {
+      await this.repairOnOpen(worldId, "shown-conversation", () => this.openWorldChat(store, shown, shown));
+    }
     // Forgotten before the snapshot, not after it (codex on PR 1887): every broadcast snapshot is
     // followed by the hello replay, and a finished open's last phase would arrive after the event
     // that ended it and stay on the client.
@@ -21183,9 +21202,9 @@ export class Coordinator {
   private async refreshConversations(store: WorldStore): Promise<void> {
     await compactSettledStageReviews(store);
     // The rows it finds become the store's own, so the gate does not discover them twice (issue 2780).
-    let discovery = await store.operationalWrite(() => discoverConversations(store.dir), found => found.summaries);
+    let discovery = await store.operationalWrite(() => store.discoverConversations(), found => found.summaries);
     if (await recoverRetainedStageReviews(store, discovery.activeActions, this.conversationActionLifecycle(store))) {
-      discovery = await store.operationalWrite(() => discoverConversations(store.dir), found => found.summaries);
+      discovery = await store.operationalWrite(() => store.discoverConversations(), found => found.summaries);
     }
     const { summaries, activeActions } = discovery;
     if (!this.stillOpen(store)) return;
@@ -21288,13 +21307,29 @@ export class Coordinator {
     onlyIfStillSelected?: ConversationId,
   ): Promise<void> {
     const service = new WorldChatService(store.dir);
-    let loaded = await store.operationalWrite(() => service.load(conversationId));
-    if (loaded?.voiceOperations?.some(row => ["requested", "running", "cancel-requested"].includes(row.status))) {
-      await this.backgroundVoice()?.list(store.worldId, conversationId);
+    /*
+     * While its world's open is still repairing it, a conversation is read without the write gate
+     * (issue 3441). Those repairs take the gate one after another for as long as the open lasts —
+     * eleven minutes on the owner's world — and each step of opening a conversation waited behind
+     * them. Reading needs no lock: `loadWithoutWriting` shows whole records only and saves nothing.
+     * What a gated load does besides — repair a torn tail, save a checkpoint, settle background
+     * voice or Stage cards — waits for the read the open makes once its repairs are over. Turns
+     * wait for that too.
+     */
+    const repairing = this.repairingStores.get(store);
+    let loaded: WorldChatLoaded | null;
+    if (repairing) {
+      repairing.shownWithoutGate = true;
+      loaded = await service.loadWithoutWriting(conversationId);
+    } else {
       loaded = await store.operationalWrite(() => service.load(conversationId));
-    }
-    if (loaded && this.stillOpen(store) && await recoverRetainedStageReviews(store, loaded.actions, this.conversationActionLifecycle(store))) {
-      loaded = await store.operationalWrite(() => service.load(conversationId));
+      if (loaded?.voiceOperations?.some(row => ["requested", "running", "cancel-requested"].includes(row.status))) {
+        await this.backgroundVoice()?.list(store.worldId, conversationId);
+        loaded = await store.operationalWrite(() => service.load(conversationId));
+      }
+      if (loaded && this.stillOpen(store) && await recoverRetainedStageReviews(store, loaded.actions, this.conversationActionLifecycle(store))) {
+        loaded = await store.operationalWrite(() => service.load(conversationId));
+      }
     }
     if (
       !this.stillOpen(store) ||
