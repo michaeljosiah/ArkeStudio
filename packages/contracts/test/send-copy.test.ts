@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildFfmpegArgs, type ExportPlan } from "../src/cut.js";
 import { buildSpineFfmpegArgs, type SpineExportPlan } from "../src/spine-export.js";
-import { BYTES_PER_MB, SEND_COPY, megabytesLabel, sendCopyFrame, sendCopyRate, sendCopyRetryKbps, type SendCopyPass, type SendCopyRate } from "../src/send-copy.js";
+import { BYTES_PER_MB, SEND_COPY, megabytesLabel, sendCopyFrame, sendCopyGainDb, sendCopyLoudnessLabel, sendCopyMeasuredLufs, sendCopyMeter, sendCopyRate,
+  sendCopyRetryKbps, type SendCopyPass, type SendCopyRate } from "../src/send-copy.js";
 
 /**
  * A copy that fits a size (issue 3354, SPEC-038 R-76 – R-79). Every cut sent to the owner's phone
@@ -99,7 +100,9 @@ describe("the two passes' arguments", () => {
       assert.equal(after(args, "-pix_fmt"), "yuv420p");
       assert.equal(args.includes("-crf"), false, "a rate, not the preset's quality");
     }
-    assert.equal(graphOf(first), graphOf(second), "both passes read the same picture, or the first pass's log describes another film");
+    // Both passes read the same picture, or the first pass's log describes another film. The first
+    // also meters the mix it throws away (issue 3430), and that is all that differs.
+    assert.equal(graphOf(first).replace(`,${sendCopyMeter(pass(1).passLog)}`, ""), graphOf(second), "the same film, but for the meter");
     assert.equal(after(first, "-pass"), "1");
     assert.equal(after(first, "-c:a"), "pcm_s16le", "the mix is still taken, and thrown away as cheaply as it can be");
     assert.deepEqual(first.slice(-3), ["-f", "null", "-"]);
@@ -139,11 +142,69 @@ describe("the two passes' arguments", () => {
     const first = buildSpineFfmpegArgs(song, "/world", "/world/out.mp4", font, pass(1));
     const second = buildSpineFfmpegArgs(song, "/world", "/world/out.mp4", font, pass(2));
     assert.ok(graphOf(second).includes("[out]scale=720:1280,setsar=1[copy]"), "upright, the copy is 720 across");
-    assert.equal(graphOf(first), graphOf(second));
+    assert.equal(graphOf(first).replace(sendCopyMeter(pass(1).passLog), "anull"), graphOf(second), "the same film, but for the meter");
     assert.equal(after(second, "-map"), "[copy]");
     assert.equal(after(second, "-t"), "4");
     assert.equal(second.includes("-crf"), false);
     assert.deepEqual(first.slice(-3), ["-f", "null", "-"]);
     assert.deepEqual(second.slice(-3), ["-movflags", "+faststart", "/world/out.mp4"]);
+  });
+});
+
+/**
+ * A copy's loudness (issue 3430). Chapter 2 of the owner's film measured −23.9 LUFS integrated and
+ * played on a phone about 5 dB under what the owner had heard before. A copy quieter than −20 is
+ * raised to it by one gain ahead of the mix's limiter; one at −20 or louder is left as mixed; the
+ * master is never touched.
+ */
+describe("a copy's loudness", () => {
+  const raised = (gainDb: number): SendCopyPass => ({ ...pass(2), gainDb });
+  const limiter = "alimiter=limit=0.891251:level=false";
+
+  it("is metered in the first pass, after the mix's limiter, into a file beside the pass log", () => {
+    const first = graphOf(buildFfmpegArgs(plan("master", true), "/world", "/world/out.mp4", font, undefined, pass(1)));
+    assert.ok(first.endsWith(`asetpts=PTS-STARTPTS,${limiter},ebur128=metadata=1:framelog=quiet,ametadata=mode=print:key=lavfi.r128.I:file=/world/.cache/exports/ex_1-pass-loudness.txt[aout]`), first);
+    // A Windows path goes through both of the graph's parsers whole.
+    assert.equal(sendCopyMeter("C:\\w\\.cache\\exports\\ex_1-pass"), "ebur128=metadata=1:framelog=quiet,ametadata=mode=print:key=lavfi.r128.I:file=C\\\\:/w/.cache/exports/ex_1-pass-loudness.txt");
+    // A film with no sound has nothing to meter.
+    assert.equal(graphOf(buildFfmpegArgs(plan("master", false), "/world", "/world/out.mp4", font, undefined, pass(1))).includes("ebur128"), false);
+  });
+
+  it("raises a quiet copy in its second pass by one gain ahead of the limiter, and leaves a loud one as mixed", () => {
+    const quiet = graphOf(buildFfmpegArgs(plan("master", true), "/world", "/world/out.mp4", font, undefined, raised(3.9)));
+    assert.ok(quiet.endsWith(`asetpts=PTS-STARTPTS,volume=3.9dB,${limiter}[aout]`), "the limiter then holds only the peaks the gain lifts past its ceiling");
+    assert.equal(quiet.includes("ebur128"), false, "the second pass meters nothing");
+    const loud = graphOf(buildFfmpegArgs(plan("master", true), "/world", "/world/out.mp4", font, undefined, pass(2)));
+    assert.ok(loud.endsWith(`asetpts=PTS-STARTPTS,${limiter}[aout]`));
+    assert.equal(quiet.replace("volume=3.9dB,", ""), loud, "the raise is all that differs");
+  });
+
+  it("never touches the master", () => {
+    const master = graphOf(buildFfmpegArgs(plan("master", true), "/world", "/world/out.mp4", font));
+    assert.ok(master.endsWith(`asetpts=PTS-STARTPTS,${limiter}[aout]`), "nothing between the mix and its limiter");
+    assert.equal(master.includes("ebur128"), false);
+  });
+
+  it("is raised to −20 LUFS from what the first pass wrote, to a tenth, and never lowered", () => {
+    const log = ["frame:0    pts:0       pts_time:0", "lavfi.r128.I=-70.000", "frame:1    pts:4800    pts_time:0.1", "lavfi.r128.I=-24.104",
+      "frame:2    pts:9600    pts_time:0.2", "lavfi.r128.I=-23.937", ""].join("\n");
+    assert.equal(sendCopyMeasuredLufs(log), -23.9, "the last value written is the whole film's");
+    assert.equal(sendCopyGainDb(sendCopyMeasuredLufs(log)), 3.9);
+    assert.equal(sendCopyGainDb(-18.2), 0, "a louder copy is left as mixed");
+    assert.equal(sendCopyGainDb(SEND_COPY.loudnessLufs), 0);
+    assert.equal(sendCopyGainDb(null), 0);
+    assert.equal(sendCopyMeasuredLufs("lavfi.r128.I=-70.000\n"), null, "the meter's floor: nothing was there to meter");
+    assert.equal(sendCopyMeasuredLufs(""), null);
+    assert.equal(sendCopyLoudnessLabel({ measuredLufs: -23.9, gainDb: 3.9 }), "Its sound was brought from −23.9 to −20 LUFS.");
+    assert.equal(sendCopyLoudnessLabel({ measuredLufs: -18.2, gainDb: 0 }), "Its sound measured −18.2 LUFS and was left as mixed.");
+  });
+
+  it("is metered and raised the same way in a production cut to its song, which has no limiter until it is raised", () => {
+    const song: SpineExportPlan = { preset: "vertical-master", frameRate: 24, trackPath: "artifacts/song.wav", items: [{ type: "black", durationSec: 4 }], totalSec: 4 };
+    const sound = (copy?: SendCopyPass) => graphOf(buildSpineFfmpegArgs(song, "/world", "/world/out.mp4", font, copy)).split(";").filter((step) => step.endsWith("[aout]"));
+    assert.deepEqual(sound(pass(1)), [`[mixed]${sendCopyMeter(pass(1).passLog)}[aout]`]);
+    assert.deepEqual(sound(raised(2.5)), [`[mixed]volume=2.5dB,${limiter}[aout]`]);
+    assert.deepEqual(sound(pass(2)), ["[mixed]anull[aout]"]);
+    assert.deepEqual(sound(), ["[1:a]anull[aout]"], "the master is the song as it was");
   });
 });

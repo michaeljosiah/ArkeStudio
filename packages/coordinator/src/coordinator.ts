@@ -160,7 +160,6 @@ import {
   buildSpineFfmpegArgs,
   deriveSpineCut,
   spineExportRefusals,
-  megabytesLabel,
   sendCopyRate,
   type SendCopyPass,
   CUT_RANGE_NEEDS_TIMELINE,
@@ -499,7 +498,7 @@ const ARTIFACT_POSTER_BACKFILL_MS = 5_000;
  */
 const OLLAMA_SHUTDOWN_RELEASE_MS = 2_000;
 
-import { exportWorld, runExport, type ExportHandle, type FfmpegRunner } from "./takes/export.js";
+import { exportReceiptSummary, exportWorld, runExport, type ExportHandle, type FfmpegRunner } from "./takes/export.js";
 import { runEffectExport } from "./productions/editor-effect-export.js";
 import { EditorEffectAnalysisService } from "./productions/editor-effect-analysis.js";
 import { SongSectionsService } from "./productions/song-sections.js";
@@ -20940,15 +20939,10 @@ export class Coordinator {
         adapters: [],
         now: () => this.nowIso(),
       });
-      // A copy made to fit a size says what it came to, so Arke can tell the person it fits.
-      const made = result.status === "done" && action.fitsInMb !== undefined && result.bytes !== undefined
-        ? ` It came to ${megabytesLabel(result.bytes)} of ${action.fitsInMb} MB.` : "";
-      // A stretch's receipt names its frames, so Arke does not report it as the whole film.
-      const what = range === undefined ? "The local production export" : `The local export of frames ${range.startFrame} to ${range.endFrame}`;
       const outcome = result.status === "done"
         ? {
             status: "completed" as const,
-            receipt: { kind: "production-export", id: handle.id, summary: `${what} completed.${made}` },
+            receipt: { kind: "production-export", id: handle.id, summary: exportReceiptSummary(range, action.fitsInMb, result) },
           }
         : result.status === "cancelled"
           ? { status: "cancelled" as const, detail: "The local production export was cancelled." }

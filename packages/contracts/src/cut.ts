@@ -17,7 +17,7 @@ import { SOUND_GATE, type SoundGateWindow } from "./editor-sound-gate.js";
 import { soundRideExpression, type SoundRideWindow } from "./editor-sound-ride.js";
 import { pictureSourceSec, PICTURE_SAMPLE_TOLERANCE_SEC } from "./editor-clip-speed.js";
 import { timelinePictureLookFilters, type TimelinePictureLook } from "./editor-picture-look.js";
-import { sendCopyOutput, sendCopyScale, type SendCopyPass } from "./send-copy.js";
+import { sendCopyMeter, sendCopyOutput, sendCopyScale, type SendCopyPass } from "./send-copy.js";
 import { pictureReframeFilters } from "./editor-picture-reframe.js";
 import { letterboxFilters, type TimelineLetterbox } from "./editor-letterbox.js";
 
@@ -926,11 +926,18 @@ export const MIX_FORMAT = "aresample=48000,pan=stereo|FL=FL+FC|FR=FR+FC";
  */
 export const MIX_GRAPH_REVISION = 3;
 
+/** The mix's peak protection (R-17): a ceiling in dB, held by a limiter that never changes the level beneath it. */
+export function limiterFilter(ceilingDb: number): string {
+  return `alimiter=limit=${Math.pow(10, ceilingDb / 20).toFixed(6)}:level=false`;
+}
+
 /** The canonical audible graph shared by export and SPEC-053 analysis. Paths are resolved by the host.
  * Optional contribution taps preserve the complete mix; callers must consume every tap.
  * `preLimiter` replaces the final filter only when reconstructing a source's contribution. */
 export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" | "speech" | "totalSec">,
-  paths: readonly string[], inputIndex = 0, tapContributions = false): {
+  paths: readonly string[], inputIndex = 0, tapContributions = false,
+  /** A copy that fits a size: its first pass meters the mix, its second may raise it (issue 3430). */
+  copy?: SendCopyPass): {
     args: string[]; filters: string[]; hasAudio: boolean; preLimiter: string; limiter: string;
   } {
   if (paths.length !== plan.audio.length) throw new Error("Every canonical audio input needs a resolved path");
@@ -1008,11 +1015,14 @@ export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" 
     // Conformed to the film, so a sound placed near the end cannot extend it and one that stops
     // early does not shorten it. Peak protection last (R-17): the same ceiling the browser's
     // limiter holds, applied after every gain and duck, and transparent when nothing reaches it.
-    const ceilingDb = plan.mix?.limiterCeilingDb ?? -1;
-    const ceiling = Math.pow(10, ceilingDb / 20).toFixed(6);
     preLimiter = `${mixed}apad=whole_dur=${plan.totalSec},atrim=duration=${plan.totalSec},asetpts=PTS-STARTPTS`;
-    limiter = `alimiter=limit=${ceiling}:level=false`;
-    filters.push(`${preLimiter},${limiter}[aout]`);
+    limiter = limiterFilter(plan.mix?.limiterCeilingDb ?? -1);
+    // A copy's second pass raises a quiet mix ahead of the limiter, which then holds only the peaks
+    // the raise lifts past the ceiling; its first pass meters the mix after it, as the master has it
+    // (issue 3430). The master asks for neither and is the graph it always was.
+    const raise = copy?.pass === 2 && copy.gainDb !== undefined && copy.gainDb > 0 ? `volume=${copy.gainDb}dB,` : "";
+    const meter = copy?.pass === 1 ? `,${sendCopyMeter(copy.passLog)}` : "";
+    filters.push(`${preLimiter},${raise}${limiter}${meter}[aout]`);
   }
 
   return { args, filters, hasAudio: audioLabels.length > 0, preLimiter, limiter };
@@ -1186,7 +1196,7 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
    * length whether the file runs long or short, so a bed that is thirty seconds of a four-minute
    * track occupies thirty seconds rather than the rest of the film.
    */
-  const audioGraph = buildCanonicalAudioGraph(plan, plan.audio.map(clip => `${worldDir}/${clip.path}`), inputIndex);
+  const audioGraph = buildCanonicalAudioGraph(plan, plan.audio.map(clip => `${worldDir}/${clip.path}`), inputIndex, false, copy);
   args.push(...audioGraph.args); filters.push(...audioGraph.filters);
   args.push("-filter_complex", filters.join(";"), "-map", `[${last}]`);
   if (audioGraph.hasAudio) args.push("-map", "[aout]", ...(copy === undefined ? ["-c:a", "aac", "-b:a", "192k"] : []));

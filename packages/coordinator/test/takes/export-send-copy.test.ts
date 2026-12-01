@@ -4,7 +4,7 @@ import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buildFfmpegArgs, sendCopyRate, sendCopyRetryKbps, type DomainEvent, type ExportPlan, type SendCopyPass, type SendCopyRate } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
-import { runExport, type FfmpegRunner } from "../../src/takes/export.js";
+import { exportReceiptSummary, runExport, type FfmpegRunner } from "../../src/takes/export.js";
 import { WorldStore } from "../../src/world/store.js";
 import { assembleStory } from "../productions/assemble.js";
 import { makeTempWorld, WORLD_ID } from "../world/helpers.js";
@@ -105,6 +105,77 @@ describe("a copy encoded in two passes", () => {
     handle.cancel();
     assert.equal((await handle.done).status, "cancelled");
     assert.deepEqual(await readdir(join(worldDir, ".cache", "exports")), []);
+  });
+});
+
+/**
+ * A copy's sound (issue 3430): its first pass meters the mix and, quieter than −20 LUFS, its second
+ * raises it by one gain ahead of the mix's limiter. The encoder here writes what FFmpeg's meter writes.
+ */
+describe("a copy's sound", () => {
+  const sounding: ExportPlan = { ...plan, audio: [{ path: "artifacts/bells.wav", startSec: 0, endSec: 4, gainDb: 0 }] };
+  const buildSounding = (worldDir: string) => (stage: string, pass?: SendCopyPass) => buildFfmpegArgs(sounding, worldDir, stage, font, undefined, pass);
+  const soundOf = (args: string[]) => option(args, "-filter_complex").split(";").find((step) => step.endsWith("[aout]"))!;
+  const limiter = "alimiter=limit=0.891251:level=false[aout]";
+  const sizedCopy = () => {
+    const fit = sendCopyRate(4, 1, true);
+    assert.ok(fit.ok);
+    return fit.copy;
+  };
+  /** An encoder whose first pass meters the mix at `lufs` (nothing, for null) and whose later passes write the sizes given, in turn. */
+  function metering(lufs: number | null, sizes: number[], calls: string[][]): FfmpegRunner {
+    return {
+      slateFont: font,
+      run: async (args) => {
+        calls.push(args);
+        const log = option(args, "-passlogfile");
+        if (option(args, "-pass") === "1") {
+          await writeFile(`${log}-0.log`, "stats");
+          if (lufs !== null) await writeFile(`${log}-loudness.txt`, `frame:0    pts:0       pts_time:0\nlavfi.r128.I=-70.000\nframe:39   pts:187200  pts_time:3.9\nlavfi.r128.I=${lufs.toFixed(3)}\n`);
+          return;
+        }
+        await writeFile(args.at(-1)!, Buffer.alloc(sizes.shift()!));
+      },
+    };
+  }
+
+  it("raises a quiet copy to −20 LUFS ahead of the limiter, says what it did, and keeps the raise when it is made again", async () => {
+    const worldDir = await tempDir("arke-send-copy-"), calls: string[][] = [], copy = sizedCopy();
+    const result = await runExport(worldDir, buildSounding(worldDir), "quiet.mp4", metering(-23.94, [copy.limitBytes + 51_424, 900_000], calls), () => {}, undefined, exportId, undefined, copy).done;
+    assert.deepEqual(result, { status: "done", output: "exports/quiet.mp4", bytes: 900_000, loudness: { measuredLufs: -23.9, gainDb: 3.9 } });
+    assert.deepEqual(calls.map((args) => option(args, "-pass")), ["1", "2", "2"], "made again from the first pass's log");
+    assert.match(soundOf(calls[0]!), /,alimiter=limit=0\.891251:level=false,ebur128=metadata=1:framelog=quiet,ametadata=mode=print:key=lavfi\.r128\.I:file=.+-pass-loudness\.txt\[aout\]$/, "the first pass meters the mix after its limiter");
+    for (const second of calls.slice(1)) assert.ok(soundOf(second).endsWith(`asetpts=PTS-STARTPTS,volume=3.9dB,${limiter}`), "the raise sits ahead of the limiter, in the retry too");
+    assert.deepEqual(await readdir(join(worldDir, ".cache", "exports")), [], "the meter's file goes with the pass log");
+  });
+
+  it("leaves a copy already at −20 or louder as mixed, and still says what it measured", async () => {
+    const worldDir = await tempDir("arke-send-copy-"), calls: string[][] = [];
+    const result = await runExport(worldDir, buildSounding(worldDir), "loud.mp4", metering(-18.2, [900_000], calls), () => {}, undefined, exportId, undefined, sizedCopy()).done;
+    assert.deepEqual(result, { status: "done", output: "exports/loud.mp4", bytes: 900_000, loudness: { measuredLufs: -18.2, gainDb: 0 } });
+    assert.ok(soundOf(calls[1]!).endsWith(`asetpts=PTS-STARTPTS,${limiter}`), "nothing between the mix and its limiter");
+    assert.equal(calls[1]!.some((arg) => arg.includes("volume=-")), false, "and never a cut");
+  });
+
+  it("raises nothing it could not measure, and never touches the master", async () => {
+    const worldDir = await tempDir("arke-send-copy-"), calls: string[][] = [];
+    const unmetered = await runExport(worldDir, buildSounding(worldDir), "unmetered.mp4", metering(null, [900_000], calls), () => {}, undefined, exportId, undefined, sizedCopy()).done;
+    assert.deepEqual(unmetered, { status: "done", output: "exports/unmetered.mp4", bytes: 900_000 });
+    assert.ok(soundOf(calls[1]!).endsWith(`asetpts=PTS-STARTPTS,${limiter}`));
+    const masterCalls: string[][] = [];
+    const master = await runExport(worldDir, buildSounding(worldDir), "master.mp4", encoder([1], masterCalls), () => {}, undefined, "ex_01J8F3K2QW9VZX4N7M0RTYB6HD").done;
+    assert.equal(master.status, "done");
+    assert.equal("loudness" in master, false);
+    assert.ok(soundOf(masterCalls[0]!).endsWith(`asetpts=PTS-STARTPTS,${limiter}`), "the master is mixed as it always was");
+    assert.equal(masterCalls[0]!.some((arg) => arg.includes("ebur128")), false);
+  });
+
+  it("is named in Arke's receipt", () => {
+    assert.equal(exportReceiptSummary(undefined, 30, { bytes: 29_987_123, loudness: { measuredLufs: -23.9, gainDb: 3.9 } }),
+      "The local production export completed. It came to 28.6 MB of 30 MB. Its sound was brought from −23.9 to −20 LUFS.");
+    assert.equal(exportReceiptSummary({ startFrame: 6123, endFrame: 17900 }, 30, { bytes: 1_048_576, loudness: { measuredLufs: -18.9, gainDb: 0 } }),
+      "The local export of frames 6123 to 17900 completed. It came to 1.0 MB of 30 MB. Its sound measured −18.9 LUFS and was left as mixed.");
+    assert.equal(exportReceiptSummary(undefined, undefined, { bytes: 1_048_576 }), "The local production export completed.", "a master says nothing of either");
   });
 });
 

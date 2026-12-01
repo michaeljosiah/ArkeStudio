@@ -1,6 +1,7 @@
-import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { BYTES_PER_MB, sendCopyRetryKbps, ulid, type SendCopyPass, type SendCopyRate } from "@arke-studio/contracts";
+import { BYTES_PER_MB, megabytesLabel, SEND_COPY_LOUDNESS_FILE, sendCopyGainDb, sendCopyLoudnessLabel, sendCopyMeasuredLufs, sendCopyRetryKbps, ulid,
+  type CutRange, type SendCopyLoudness, type SendCopyPass, type SendCopyRate } from "@arke-studio/contracts";
 import { toExtendedLength } from "../world/paths.js";
 export { exportWorld, WORLD_EXPORT_EXCLUDED } from "./export-world.js";
 
@@ -53,17 +54,21 @@ export interface ExportHandle {
   id: string;
   cancel(): void;
   done: Promise<
-    /** `bytes` is how big the film it made is (issue 3354), where the export measured it. */
-    { status: "done"; output: string; sidecar?: string; bytes?: number } | { status: "cancelled" } | { status: "failed"; error: string }
+    /**
+     * `bytes` is how big the film it made is (issue 3354), where the export measured it; `loudness`
+     * is what a copy's first pass measured of its sound and its second applied (issue 3430).
+     */
+    { status: "done"; output: string; sidecar?: string; bytes?: number; loudness?: SendCopyLoudness } | { status: "cancelled" } | { status: "failed"; error: string }
   >;
 }
 
 /**
  * What the encoder leaves at a copy's pass log: the first pass's log and macroblock tree, named for
  * the video's stream, and the same two as `.temp` while that pass is still writing them, which is
- * what a cancelled first pass leaves behind. The export removes all four, whatever the encode did.
+ * what a cancelled first pass leaves behind; and the loudness the first pass measured (issue 3430).
+ * The export removes them all, whatever the encode did.
  */
-export const SEND_COPY_PASS_FILES = ["-0.log", "-0.log.mbtree", "-0.log.temp", "-0.log.mbtree.temp"] as const;
+export const SEND_COPY_PASS_FILES = ["-0.log", "-0.log.mbtree", "-0.log.temp", "-0.log.mbtree.temp", SEND_COPY_LOUDNESS_FILE] as const;
 
 /** A pass's progress as the runner gives it: its capped percent, and its clock where it has one. */
 export interface PassProgress {
@@ -72,7 +77,7 @@ export interface PassProgress {
 }
 
 /** One pass of a copy, run by whichever export is making it. */
-export type SendCopyEncode = (pass: SendCopyPass["pass"], videoKbps: number, progress: PassProgress) => Promise<void>;
+export type SendCopyEncode = (pass: SendCopyPass, progress: PassProgress) => Promise<void>;
 
 /**
  * A copy that fits a size, in two passes (issue 3354, SPEC-038 R-79), measured before it is published.
@@ -82,21 +87,43 @@ export type SendCopyEncode = (pass: SendCopyPass["pass"], videoKbps: number, pro
  * noise nine times over. So the file is weighed. One over its size is made again from the first pass's log at a
  * rate cut by the share it overspent, and one still over is refused: a copy said to fit a size never
  * reaches the exports bigger than it.
+ *
+ * Its sound is measured by the first pass and, quieter than a phone plays well, raised by the second
+ * (issue 3430). The retry is the second pass again, so it carries the same raise. What was measured
+ * and applied comes back, for a copy that has sound to measure.
  */
-export async function encodeSendCopy(copy: SendCopyRate, stage: string, encode: SendCopyEncode, onProgress: (percent: number) => void): Promise<void> {
-  await encode(1, copy.videoKbps, passProgress(0, copy.durationSec, onProgress));
-  await encode(2, copy.videoKbps, passProgress(50, copy.durationSec, onProgress));
+export async function encodeSendCopy(copy: SendCopyRate, stage: string, passLog: string, encode: SendCopyEncode, onProgress: (percent: number) => void): Promise<SendCopyLoudness | undefined> {
+  await encode({ pass: 1, videoKbps: copy.videoKbps, passLog }, passProgress(0, copy.durationSec, onProgress));
+  // A film with no sound has no meter in its graph, and nothing to raise.
+  const measuredLufs = copy.audioKbps === null ? null
+    : sendCopyMeasuredLufs(await readFile(toExtendedLength(passLog + SEND_COPY_LOUDNESS_FILE), "utf8").catch(() => ""));
+  const gainDb = sendCopyGainDb(measuredLufs);
+  const second = (videoKbps: number): SendCopyPass => ({ pass: 2, videoKbps, passLog, ...(gainDb > 0 ? { gainDb } : {}) });
+  const loudness = measuredLufs === null ? undefined : { measuredLufs, gainDb };
+  await encode(second(copy.videoKbps), passProgress(50, copy.durationSec, onProgress));
   let made = (await stat(toExtendedLength(stage))).size;
-  if (made <= copy.limitBytes) return;
+  if (made <= copy.limitBytes) return loudness;
   const lower = sendCopyRetryKbps(copy, made);
   if (lower !== null) {
     // The bar holds where the second pass left it: a third half would run it backwards.
-    await encode(2, lower, { percent() {}, seconds() {} });
+    await encode(second(lower), { percent() {}, seconds() {} });
     made = (await stat(toExtendedLength(stage))).size;
-    if (made <= copy.limitBytes) return;
+    if (made <= copy.limitBytes) return loudness;
   }
   // Rounded up, so the figure it names is over the size however little the file is.
   throw new Error(`the copy came out at ${(Math.ceil(made / BYTES_PER_MB * 100) / 100).toFixed(2)} MB, over ${copy.megabytes} MB`);
+}
+
+/**
+ * What Arke's receipt says of a finished film: the stretch it holds where it is one, so it is not
+ * taken for the whole film (issue 3427); what a copy made to fit a size came to, so Arke can tell the
+ * person it fits (issue 3354); and what was done to a copy's sound (issue 3430).
+ */
+export function exportReceiptSummary(range: CutRange | undefined, fitsInMb: number | undefined, result: { bytes?: number; loudness?: SendCopyLoudness }): string {
+  const what = range === undefined ? "The local production export" : `The local export of frames ${range.startFrame} to ${range.endFrame}`;
+  const made = fitsInMb !== undefined && result.bytes !== undefined ? ` It came to ${megabytesLabel(result.bytes)} of ${fitsInMb} MB.` : "";
+  const sound = result.loudness === undefined ? "" : ` ${sendCopyLoudnessLabel(result.loudness)}`;
+  return `${what} completed.${made}${sound}`;
 }
 
 /**
@@ -128,7 +155,8 @@ export interface ExportSidecar {
 export interface ExportLifecycle {
   signal: AbortSignal;
   prepare?(): Promise<void>;
-  render(stage: string, signal: AbortSignal): Promise<void>;
+  /** Resolves with a copy's loudness where it made a copy (issue 3430). */
+  render(stage: string, signal: AbortSignal): Promise<SendCopyLoudness | undefined>;
   publish(write: () => Promise<void>, signal: AbortSignal): Promise<void>;
   cleanup(): Promise<void>;
   cleanupStaging(): Promise<void>;
@@ -186,11 +214,12 @@ export function runExport(
       // signal never invokes listeners added later, so the check happens here.
       if (controller.signal.aborted) throw new Error("cancelled before start");
       if (sidecar !== undefined && sidecarStage !== null) await writeFile(toExtendedLength(sidecarStage), sidecar.text, "utf8");
-      if (lifecycle) await lifecycle.render(stage, controller.signal);
+      let loudness: SendCopyLoudness | undefined;
+      if (lifecycle) loudness = await lifecycle.render(stage, controller.signal);
       else if (copy === undefined) await runner.run(await graphInFile(buildArgs(stage), runner, graphStage, controller.signal), onProgress, controller.signal);
       else {
-        await encodeSendCopy(copy, stage, async (pass, videoKbps, progress) => runner.run(
-          await graphInFile(buildArgs(stage, { pass, videoKbps, passLog }), runner, graphStage, controller.signal),
+        loudness = await encodeSendCopy(copy, stage, passLog, async (pass, progress) => runner.run(
+          await graphInFile(buildArgs(stage, pass), runner, graphStage, controller.signal),
           progress.percent, controller.signal, progress.seconds,
         ), onProgress);
       }
@@ -212,8 +241,7 @@ export function runExport(
       }
       };
       if (lifecycle) await lifecycle.publish(publish, controller.signal); else await publish();
-      if (sidecar) return { status: "done" as const, output: `exports/${outName}`, sidecar: `exports/${sidecar.name}`, bytes };
-      return { status: "done" as const, output: `exports/${outName}`, bytes };
+      return { status: "done" as const, output: `exports/${outName}`, ...(sidecar ? { sidecar: `exports/${sidecar.name}` } : {}), bytes, ...(loudness ? { loudness } : {}) };
     } catch (err) {
       if (lifecycle) await lifecycle.cleanupStaging().catch(() => {});
       else {
