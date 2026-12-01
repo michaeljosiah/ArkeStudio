@@ -217,8 +217,11 @@ describe("oversized conversation drafts (#1742)", () => {
     assert.equal(sends.length, 1);
     assert.equal(sends[0]!.text.length, 16_000);
     assert.ok(ClientMessageSchema.safeParse(sends[0]).success, "the boundary message fits the coordinator schema");
-    assert.equal(container.querySelector<HTMLElement>(".fy-cx__editor")!.innerText, "");
     assert.doesNotMatch(container.textContent!, /16,000 characters/);
+    // The words leave the box once the coordinator has taken them, not as they go (issue 3442).
+    assert.equal(container.querySelector<HTMLElement>(".fy-cx__editor")!.innerText, "x".repeat(16_000));
+    await act(async () => __applyEventForTest({ at: "2026-09-13T00:00:01Z", type: "world-chat.send-result", conversationId: CV as never, requestId: sends[0]!.requestId, admitted: true }));
+    assert.equal(container.querySelector<HTMLElement>(".fy-cx__editor")!.innerText, "");
   });
 
   it("rejects an oversized first message before creating a conversation", async () => {

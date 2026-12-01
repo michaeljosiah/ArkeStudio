@@ -4,7 +4,7 @@ import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { newId, type ConversationId, type RunId } from "@arke-studio/contracts";
 import { conversationRunDependencies, type ConversationRunDependencies } from "../../src/application/conversation-runs.js";
-import { ConversationAuthoringService } from "../../src/application/conversation-authoring.js";
+import { ConversationAuthoringService, startedTurn } from "../../src/application/conversation-authoring.js";
 import { ConversationActionLifecycle } from "../../src/arke-actions/lifecycle.js";
 import { WorldChatService } from "../../src/world-chat/service.js";
 import { WorldStore } from "../../src/world/store.js";
@@ -103,7 +103,7 @@ it("send returns the running turn before completion and starts optional naming a
     name: async () => { calls.push("name"); return false; },
   });
   const started = await service.send({ conversationId: conversation.id, text: "A lantern beside the river" });
-  assert.ok(started);
+  if (!startedTurn(started)) assert.fail(`the line was refused: ${started.refused}`);
   // The namer waits for the turn (issue 2801): a local model has one slot, and the reply has it.
   assert.deepEqual(calls, ["send"]);
   assert.equal((await chats.load(conversation.id))?.title, "A lantern beside the river");
@@ -120,7 +120,8 @@ it("a missing production context refuses before a runner or naming pass is start
     runner: () => { throw new Error("must not start"); },
     name: async () => { throw new Error("must not name"); },
   });
-  assert.equal(await service.send({ conversationId: conversation.id, text: "Write it" }), null);
+  // Refused by name (issue 3442), for the label beneath the line the composer gives back.
+  assert.deepEqual(await service.send({ conversationId: conversation.id, text: "Write it" }), { refused: "subject gone" });
 });
 
 it("the prose service preserves stale-save refusal and reloads saved bytes after reopening", async () => {

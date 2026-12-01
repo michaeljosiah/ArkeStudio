@@ -39,6 +39,11 @@ export interface ComposerProps {
    * waited for is the studio, so the words can still be written and are sent once it is over.
    */
   waiting?: string;
+  /**
+   * What refused the line now back in the box, said beneath it as "Not sent · …" (issue 3442), as a
+   * page's ask that was not taken is. Sending again is the same Send; nothing else to press.
+   */
+  notSent?: string;
   /** Unavailable for good on this thread, said in the box's title only: a thread someone else writes. */
   lockedTitle?: string;
   autoFocus?: boolean;
@@ -146,6 +151,7 @@ export function Composer(props: ComposerProps) {
     busyLabel = "Working…",
     disabledReason,
     waiting,
+    notSent,
     lockedTitle,
     autoFocus = false,
     focusRequest,
@@ -435,6 +441,7 @@ export function Composer(props: ComposerProps) {
 
       {disabledReason !== undefined && <div className="fy-cx__reason">{disabledReason}</div>}
       {disabledReason === undefined && waiting !== undefined && <div className="fy-cx__reason" role="status">{waiting}</div>}
+      {disabledReason === undefined && waiting === undefined && notSent !== undefined && <div className="fy-cx__reason" role="status">Not sent · {notSent}</div>}
       {props.sendNext && waiting === undefined && <div className="fy-cx__reason">{props.queuePaused ? "Saved in the queue until you choose Continue." : "Sent after this reply finishes. It won’t change the reply in progress."}</div>}
     </div>
   );

@@ -8,7 +8,7 @@ import { WorldChatService } from "../world-chat/service.js";
 import { foldWorldChatInputs } from "../world-chat/input-fold.js";
 import { worldChatContextExists, worldChatSubjectExists } from "../world-chat/context-validation.js";
 import { readBenchSession } from "../bench/chat-reads.js";
-import type { StartedConversationTurn } from "./conversation-authoring.js";
+import { refused, startedTurn, type ConversationRefusal, type StartedConversationTurn } from "./conversation-authoring.js";
 
 interface Dependencies {
   runner(id: ConversationId): Pick<WorldChatRunner, "sendQueued" | "isRunning" | "cancel">;
@@ -37,12 +37,18 @@ export class ConversationInputs {
   private journal(id: ConversationId) { return new WorldChatInputJournal(this.store, id); }
   private busy(id: ConversationId) { return this.active.has(id) || this.deps.runner(id).isRunning(id); }
 
-  /** Ordinary Send and Retry share the queue's admission gate, so neither can overtake it. */
-  start(id: ConversationId, work: () => Promise<StartedConversationTurn | null>, retry = false): Promise<StartedConversationTurn | null> {
+  /**
+   * Ordinary Send and Retry share the queue's admission gate, so neither can overtake it. A refusal
+   * says what refused it, in the few words the composer shows beneath the line (issue 3442).
+   */
+  start(id: ConversationId, work: () => Promise<StartedConversationTurn | ConversationRefusal>, retry = false): Promise<StartedConversationTurn | ConversationRefusal> {
     return this.exclusive(id, async () => {
-      if (this.deps.stopping() || this.busy(id) || this.failedStops.has(id)) return null;
+      if (this.deps.stopping()) return refused("Arke is closing");
+      if (this.busy(id)) return refused("a reply is running");
+      // A Stop whose pause could not be written fences the conversation until another Stop or Continue.
+      if (this.failedStops.has(id)) return refused("stop not saved");
       const journal = this.journal(id), queue = await journal.read();
-      if (!retry && unresolvedWorldChatInputs(queue).length) return null;
+      if (!retry && unresolvedWorldChatInputs(queue).length) return refused("messages are queued");
       // A fresh primary Send with no waiting words can clear an old empty Stop. It never resumes
       // submitted input: those require Continue, including when the author presses Retry.
       if (!retry && queue.pauseReason && !unresolvedWorldChatInputs(queue).length) {
@@ -50,7 +56,7 @@ export class ConversationInputs {
         if (view) await journal.continue(queue.revision, this.deps.routing(view, {}), newId("wce"));
       }
       const started = await work();
-      if (started) started.completion = this.observe(id, started.completion);
+      if (startedTurn(started)) started.completion = this.observe(id, started.completion);
       return started;
     });
   }
