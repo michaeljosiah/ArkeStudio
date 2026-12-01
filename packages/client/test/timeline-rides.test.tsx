@@ -217,7 +217,7 @@ describe("a track's rides, a tame, a track's loudness, a picture's own sound and
     }
   });
 
-  it("lays a room from the Inspector with nothing selected: beds from the Library, the film's length, two layers, tamed (SPEC-038 R-88)", async () => {
+  it("lays a room from the Inspector with nothing selected: beds from the Library, the film's length, two layers, tamed, and says what comes round (SPEC-038 R-88, R-92)", async () => {
     const { state, timeline } = migratedState();
     const screen = await mountCut(state);
     try {
@@ -250,11 +250,18 @@ describe("a track's rides, a tame, a track's loudness, a picture's own sound and
       assert.equal("tame" in commandsSent(screen).at(-1)!.commands[0]!, false);
       assert.equal(commandsSent(screen).at(-1)!.label, "Lay a room");
       // A room track already there, holding under speech and free over the stretch, is used before a new one is made.
-      await landed(state, timeline, [{ kind: "add-track", trackId: "tr_held", trackKind: "ambience", name: "Room A" }, { kind: "set-track", trackId: "tr_held", ducks: false }]);
+      const held = await landed(state, timeline, [{ kind: "add-track", trackId: "tr_held", trackKind: "ambience", name: "Room A" }, { kind: "set-track", trackId: "tr_held", ducks: false }]);
       await act(async () => byLabel(room, "One layer").click());
       await act(async () => byLabel(room, "Lay room").click());
       const reused = commandsSent(screen).at(-1)!.commands[0]!;
       assert.ok(reused.kind === "lay-room" && reused.trackIds[0] === "tr_held" && reused.trackIds.length === 2 && reused.trackIds[1] !== "tr_held", JSON.stringify(reused));
+      // What came back says what still comes round, and the panel says it under Lay room until the next edit (SPEC-038 R-92).
+      const said = "Room at 0:00 repeats: needs 12 s of bed, has 3 s unheard";
+      const notes = () => [...screen.container.querySelectorAll('[aria-label="Room"] .fy-cutinspect__note')].map((note) => note.textContent);
+      const laid = await landed(state, held, [{ kind: "add-track", trackId: "tr_more", trackKind: "ambience", name: "Room B" }], { label: "Lay a room", notes: [said] });
+      assert.deepEqual(notes(), [said]);
+      await landed(state, laid, [{ kind: "set-track", trackId: "tr_more", name: "Room C" }], { label: "Rename track", notes: ["Renamed"] });
+      assert.deepEqual(notes(), [], "another edit's lines are its own");
     } finally {
       await close(screen);
     }

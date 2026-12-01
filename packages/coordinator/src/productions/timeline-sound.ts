@@ -1,10 +1,10 @@
 import { randomInt } from "node:crypto";
-import { AUDIO_TRACK_KINDS, clipSoundFile, clipSourceInSec, compileTrustedTimelineSteps, finishTrustedTimelineSteps, framesToSeconds, isLayRoomCommand, isMatchLoudnessCommand,
-  isSoundGateCommand, isSoundTameCommand, matchLoudnessTargetProblem, migrateLegacyCut, needsSoundMeasure, orderedTrackClips, resolveProductionArtifact, roomNeedsMeasure,
-  roomSourceWindow, seedFirstPictureTimeline, soundGateFromLevels, soundGateProblem, soundRideExpression, soundTameFileWindows, soundTameFromLevels, soundTameProblem,
-  sourceLengthFramesFor, SOUND_GATE, SOUND_TAME, TimelineOperationRefused,
-  type AgentMediaInventory, type ModelEditorRequest, type ProductionBundle, type ProductionTimeline, type RoomSource, type SoundGate, type SoundTame, type TimelineClip,
-  type TimelineClipCommand, type TimelineCommand, type TimelineTrack } from "@arke-studio/contracts";
+import { AUDIO_TRACK_KINDS, clipSoundFile, clipSourceInSec, compileTrustedTimelineSteps, describeRoomShortfall, finishTrustedTimelineSteps, framesToSeconds, isLayRoomCommand,
+  isMatchLoudnessCommand, isSoundGateCommand, isSoundTameCommand, matchLoudnessTargetProblem, migrateLegacyCut, needsSoundMeasure, orderedTrackClips, resolveProductionArtifact,
+  roomBedNarrowed, roomBedsPlayed, roomNeedsMeasure, roomShortfall, roomSourceWindow, seedFirstPictureTimeline, settleRoomSeed, soundGateFromLevels, soundGateProblem,
+  soundRideExpression, soundTameFileWindows, soundTameFromLevels, soundTameProblem, sourceLengthFramesFor, SOUND_GATE, SOUND_TAME, TimelineOperationRefused,
+  type AgentMediaInventory, type LayRoomCommand, type ModelEditorRequest, type ProductionBundle, type ProductionTimeline, type RoomBedStretch, type RoomSource, type SoundGate,
+  type SoundTame, type TimelineClip, type TimelineClipCommand, type TimelineCommand, type TimelineTrack } from "@arke-studio/contracts";
 import type { AgentMediaTools } from "../media/agent-media-tools.js";
 import { stepLevels } from "../media/song-map.js";
 import { agentMediaSource } from "../world-chat/media-inspection.js";
@@ -96,8 +96,11 @@ async function measureSoundTame(tools: SoundTools, path: string, audio: AgentMed
  * own length, and how loud that stretch plays in a film. The laying is arithmetic on these two.
  * A tamed room measures the bed's loud events first and its loudness through them (R-87): a bed's
  * clunks are what set its figure, and its hum, measured with them, was laid far under the room.
+ * The stretch is narrowed first to the longest part of it the cut does not already play (R-92),
+ * and both are measured over what is left: that is the stretch the pieces are cut from.
  */
-async function measureRoomBed(store: WorldStore, production: ProductionBundle, bed: RoomSource, tame: boolean, tools: SoundTools, signal: AbortSignal): Promise<RoomSource> {
+async function measureRoomBed(store: WorldStore, production: ProductionBundle, bed: RoomSource, tame: boolean, tools: SoundTools, signal: AbortSignal,
+  played: readonly RoomBedStretch[], frameRate: number): Promise<RoomSource> {
   const resolved = resolveProductionArtifact(store.getBundle().artifacts, bed.artifactId, production.meta.id);
   if (!resolved.ok) return refuse(`${bed.label} cites ${resolved.reason}`);
   // Whatever the command came with is measured again, a tame included, or left out where the room is not tamed.
@@ -107,19 +110,44 @@ async function measureRoomBed(store: WorldStore, production: ProductionBundle, b
     return await withContainedProductionMedia(store.dir, file.path, file.expectedHash, signal, async snapshot => {
       const inventory = await tools.probe(snapshot.path, signal), audio = inventory.streams.find(stream => stream.kind === "audio");
       if (!audio || inventory.durationSec === null || !tools.loudness) return refuse(`${bed.label} has no sound a room can be cut from`);
-      const window = roomSourceWindow(bed, inventory.durationSec);
+      const asked = roomSourceWindow(bed, inventory.durationSec);
+      if (!asked.ok) return refuse(asked.reason);
+      // Narrowed inside the stretch asked for, never past it, and before the ten-minute hold: a long file whose first ten minutes
+      // the cut plays still has the rest. Its end is the file's own, to the millisecond, so a narrowed end is only ever set by what plays.
+      const given = { inSec: asked.inSec, outSec: Math.floor(Math.min(bed.outSec ?? inventory.durationSec, inventory.durationSec) * 1000) / 1000 };
+      const narrowed = roomBedNarrowed(given, played, frameRate);
+      const window = narrowed === null ? asked : roomSourceWindow({ label: bed.label, ...narrowed }, inventory.durationSec);
       if (!window.ok) return refuse(window.reason);
       const tamed = tame ? await measureSoundTame(tools, snapshot.path, audio, window.inSec, window.outSec, bed.label, signal) : undefined;
       const through = tamed === undefined ? null : soundRideExpression(soundTameFileWindows(tamed), { startSec: window.inSec, endSec: window.outSec });
       const measured = (await tools.loudness(snapshot.path, audio, window.inSec, window.outSec, signal, "film", through ?? undefined)).integratedLufs;
       if (measured === null) return refuse(`${bed.label} is too quiet to measure a loudness from`);
-      // Down to the millisecond and never up: a piece cut to the bed's last frame is still inside the file.
-      return { ...plain, outSec: Math.floor(window.outSec * 1000) / 1000, measuredLufs: measured, ...(tamed === undefined ? {} : { tame: tamed }) };
+      // Down to the millisecond and never up: a piece cut to the bed's last frame is still inside the file. A narrowed edge is on
+      // a millisecond already, and is kept there through the arithmetic that would otherwise drop it to the one before.
+      const outSec = narrowed === null ? Math.floor(window.outSec * 1000) / 1000 : Math.floor(window.outSec * 1000 + 1e-6) / 1000;
+      return { ...plain, ...(narrowed === null ? {} : { inSec: window.inSec }), outSec, measuredLufs: measured, ...(tamed === undefined ? {} : { tame: tamed }) };
     });
   } catch (error) {
     if (error instanceof RetrievalError || error instanceof WorldReferenceError) return refuse(`${bed.label} cannot be measured: its sound file is missing or has changed`);
     throw error;
   }
+}
+
+/**
+ * A seed for a room that was given none (R-92): from a random start, the first of the seeds tried
+ * that lays no piece twice, or else the one that repeats least. Searched over the stretches the
+ * laying will cut, as they were measured, and what the cut already plays of each.
+ */
+function roomSeed(command: LayRoomCommand, sources: readonly RoomSource[], played: ReadonlyMap<string, readonly RoomBedStretch[]>, frameRate: number): number {
+  const from = randomInt(0x7fffffff), windows: Array<{ inSec: number; outSec: number }> = [];
+  for (const source of sources) {
+    const window = roomSourceWindow(source, source.outSec!);
+    // Every bed was measured, so this holds; a room the laying refuses carries any seed to its refusal.
+    if (!window.ok) return from;
+    windows.push(window);
+  }
+  return settleRoomSeed({ sources: windows, played: sources.map(source => played.get(source.artifactId) ?? []), durationFrames: command.durationFrames, frameRate,
+    layers: command.trackIds.length === 4 ? 2 : 1, from });
 }
 
 /** A sound's loud events across its whole file, as a gate is measured, so a clip trimmed wider later is still tamed by what was measured. */
@@ -219,9 +247,11 @@ async function trackLoudnessGains(store: WorldStore, production: ProductionBundl
  * The commands with every measurement made: each `sound-gate` that asked for a gate carrying its
  * stretches, each `sound-tame` its dips, each `match-loudness` on a clip as the `set-clip-gain`
  * that reaches its figure and on a track as itself carrying each clip's gain, and each room its
- * beds' figures. Commands that need nothing measured come back as they went in, and a batch with
- * none is not looked at.
- * What a measurement left as it was is said in `notes`, for the entry that records the edit.
+ * beds' figures, each bed narrowed to what the cut does not already play of it, and a seed that
+ * lays no piece twice where one does (R-92). Commands that need nothing measured come back as they
+ * went in, and a batch with none is not looked at.
+ * What a measurement left as it was, and a room that will still repeat, are said in `notes`, for
+ * the entry that records the edit; Arke's card says the room's from the request itself.
  */
 export async function measureTimelineSound(store: WorldStore, productionId: string, commands: readonly TimelineCommand[],
   tools: SoundTools | undefined, signal: AbortSignal, notes: string[] = []): Promise<TimelineCommand[]> {
@@ -277,10 +307,19 @@ export async function measureTimelineSound(store: WorldStore, productionId: stri
       measured.push({ kind: "set-clip-gain", clipId: command.clipId!, gainDb: gain.gainDb });
     } else if (isLayRoomCommand(command) && roomNeedsMeasure(command)) {
       // Every bed again, whatever the command came with: a room is laid from what this host heard, not from figures it was handed.
+      // Each is cut first from what the cut, this batch's earlier rooms in it, does not already play of it (R-92): a place that
+      // comes back in a scene is laid in several stretches from the same beds, and cut afresh each one replayed the last.
+      const timeline = before(), lengthOf = sourceLengthFramesFor(production, artifacts), played = roomBedsPlayed(timeline, lengthOf);
       const sources: RoomSource[] = [];
-      for (const bed of command.sources) sources.push(await measureRoomBed(store, production, bed, command.tame === true, tools, signal));
-      // The seed is settled here and kept, so the card, Accept and a replay all lay the same room.
-      measured.push({ ...command, sources, seed: command.seed ?? randomInt(0x7fffffff) });
+      for (const bed of command.sources) {
+        sources.push(await measureRoomBed(store, production, bed, command.tame === true, tools, signal, played.get(bed.artifactId) ?? [], timeline.frameRate));
+      }
+      // The seed is settled here and kept, so the card, Accept and a replay all lay the same room; one given is kept as it is.
+      const room: LayRoomCommand = { ...command, sources, seed: command.seed ?? roomSeed(command, sources, played, timeline.frameRate) };
+      // What still comes round is said, never refused: the bed it needs and the bed it has unheard, so more of the place can be made.
+      const short = roomShortfall(timeline, room, lengthOf);
+      if (short !== null) notes.push(describeRoomShortfall(short, room.startFrame, timeline.frameRate));
+      measured.push(room);
     } else measured.push(command);
   }
   return measured;

@@ -128,6 +128,35 @@ export function roomFrames(frameRate: number): { cross: number; least: number } 
   return { cross, least: 2 * cross + Math.max(1, Math.round(.2 * frameRate)) };
 }
 
+/** One stretch of a bed a piece can be cut from, in frames of the film on the bed's own clock. */
+export interface RoomCut { source: number; inFrames: number; frames: number }
+
+/**
+ * Each bed cut end to end into the stretches a room's pieces are cut from, from the room's own
+ * random numbers, which this takes first. One function for the laying and for what it is read for
+ * (R-92), so what a room is said to need is counted from the very cuts it lays.
+ */
+function cutBeds(sources: ReadonlyArray<{ inSec: number; outSec: number }>, fps: number, least: number, random: () => number): RoomCut[] {
+  const cuts: RoomCut[] = [];
+  sources.forEach((source, index) => {
+    // The lead never takes a bed's only piece: a bed five seconds long starts within half a second of its start.
+    let at = source.inSec + random() * Math.min(ROOM.leadMaxSec, Math.max(0, source.outSec - source.inSec - ROOM.pieceMinSec));
+    while (at + ROOM.pieceMinSec <= source.outSec + 1e-9) {
+      const length = Math.min(ROOM.pieceMinSec + random() * (ROOM.pieceMaxSec - ROOM.pieceMinSec), source.outSec - at);
+      const inFrames = Math.ceil(at * fps - 1e-9), frames = Math.floor((at + length) * fps + 1e-9) - inFrames;
+      if (frames >= least) cuts.push({ source: index, inFrames, frames });
+      // Half a join shared with the next piece of the same bed: they are never neighbours unless the room has run out of others.
+      at += length - ROOM.crossSec / 2;
+    }
+  });
+  return cuts;
+}
+
+/** The stretches a room's beds are cut into under its seed, every one, laid or not (R-92). */
+export function roomCuts(input: { sources: ReadonlyArray<{ inSec: number; outSec: number }>; frameRate: number; seed: number }): RoomCut[] {
+  return cutBeds(input.sources, input.frameRate, roomFrames(input.frameRate).least, seeded(input.seed));
+}
+
 /**
  * Where each piece of a room plays (R-61). Pure, and all of it in whole frames, so a join is
  * exactly as long on the timeline as the fades that cross it and the room ends on its last frame.
@@ -147,18 +176,7 @@ export function roomFrames(frameRate: number): { cross: number; least: number } 
  */
 export function roomPieces(input: { sources: ReadonlyArray<{ inSec: number; outSec: number }>; durationFrames: number; frameRate: number; layers: 1 | 2; seed: number }): RoomPiece[] {
   const { frameRate: fps, durationFrames: total } = input, { cross, least } = roomFrames(fps), random = seeded(input.seed);
-  const cuts: Array<{ source: number; inFrames: number; frames: number; uses: number }> = [];
-  input.sources.forEach((source, index) => {
-    // The lead never takes a bed's only piece: a bed five seconds long starts within half a second of its start.
-    let at = source.inSec + random() * Math.min(ROOM.leadMaxSec, Math.max(0, source.outSec - source.inSec - ROOM.pieceMinSec));
-    while (at + ROOM.pieceMinSec <= source.outSec + 1e-9) {
-      const length = Math.min(ROOM.pieceMinSec + random() * (ROOM.pieceMaxSec - ROOM.pieceMinSec), source.outSec - at);
-      const inFrames = Math.ceil(at * fps - 1e-9), frames = Math.floor((at + length) * fps + 1e-9) - inFrames;
-      if (frames >= least) cuts.push({ source: index, inFrames, frames, uses: 0 });
-      // Half a join shared with the next piece of the same bed: they are never neighbours unless the room has run out of others.
-      at += length - ROOM.crossSec / 2;
-    }
-  });
+  const cuts = cutBeds(input.sources, fps, least, random).map(cut => ({ ...cut, uses: 0 }));
   if (cuts.length === 0) return [];
   for (let i = cuts.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [cuts[i], cuts[j]] = [cuts[j]!, cuts[i]!]; }
 

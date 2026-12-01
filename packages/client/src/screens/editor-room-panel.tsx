@@ -3,6 +3,18 @@ import { roomFrames, trackEndFrame, ulid, type ArtifactSidecar, type FrameRate, 
   type TimelineTrackId } from "@arke-studio/contracts";
 import { EffectTimeField } from "./editor-effect-fields.js";
 
+const LAID = "Lay a room", LAID_TAMED = "Lay a tamed room";
+
+/**
+ * What the room last laid from here said of its beds, read from the entry that recorded it, as the
+ * track's loudness row reads what it left (SPEC-038 R-92): a room that will still repeat says the
+ * bed it needs and the bed it has unheard, so the place's sound can be made longer.
+ */
+function laidSaid(timeline: ProductionTimeline): readonly string[] {
+  const last = timeline.history.undo.at(-1);
+  return last?.kind === "change" && (last.label === LAID || last.label === LAID_TAMED) ? last.notes ?? [] : [];
+}
+
 /**
  * A room laid from the Inspector (SPEC-038 R-88).
  *
@@ -42,7 +54,7 @@ export function LayRoomPanel({ timeline, artifacts, frameRate, playheadFrame, di
     const trackIds = Array.from({ length: layers * 2 }, (_, index) => free[index]?.id ?? (`tr_${ulid()}` as TimelineTrackId));
     onCommands([{ kind: "lay-room", clipId: mintClipId(), trackIds: trackIds as [TimelineTrackId, TimelineTrackId] | [TimelineTrackId, TimelineTrackId, TimelineTrackId, TimelineTrackId],
       sources: picked.map((bed) => ({ artifactId: bed.id, label: nameOf(bed).slice(0, 200) || bed.file })), startFrame: from, durationFrames: length, lufs,
-      ...(tame ? { tame: true as const } : {}) }], tame ? "Lay a tamed room" : "Lay a room");
+      ...(tame ? { tame: true as const } : {}) }], tame ? LAID_TAMED : LAID);
   };
   return (
     <section className="fy-mixpanel" aria-label="Room">
@@ -95,6 +107,7 @@ export function LayRoomPanel({ timeline, artifacts, frameRate, playheadFrame, di
           </div>
         </div>
         <button type="button" className="fy-takepick__use" disabled={disabled || picked.length === 0 || length < least} onClick={lay}>Lay room</button>
+        {laidSaid(timeline).map((note) => <p key={note} className="fy-cutinspect__note">{note}</p>)}
       </>}
     </section>
   );
