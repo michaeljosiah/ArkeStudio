@@ -358,14 +358,12 @@ describe("global Chat keeps presentation separate from conversation authority (2
     const owner = new GlobalChatController(storage); owner.open(production); owner.reportConversation(production.key, CHAT_ID); owner.setValue(production.key, "draft", "Reload me");
     owner.setValue(production.key, "languageModel", "openai/gpt-5.4"); owner.setValue(production.key, "variants", { "openai/gpt-5.4": "high" });
     owner.setValue(production.key, "pendingRemember", "openai/gpt-5.4");
-    owner.setValue(production.key, "omittedAttachments", new Set(["wca_1"]));
     const restored = new GlobalChatController(storage);
     assert.equal(restored.getSnapshot().open, true); assert.equal(restored.getSnapshot().selected?.conversationId, CHAT_ID);
     assert.equal(restored.value(production.key, "draft", ""), "Reload me");
     assert.equal(restored.value(production.key, "languageModel", ""), "openai/gpt-5.4");
     assert.equal(restored.value(production.key, "pendingRemember", ""), "openai/gpt-5.4");
     assert.deepEqual(restored.value(production.key, "variants", {}), { "openai/gpt-5.4": "high" });
-    assert.deepEqual([...restored.value<ReadonlySet<string>>(production.key, "omittedAttachments", new Set())], ["wca_1"]);
     const broken = new GlobalChatController({ getItem: () => "invalid", setItem: () => { throw Error("quota"); } });
     broken.open(production); broken.setValue(production.key, "draft", "Still editable"); assert.equal(broken.value(production.key, "draft", ""), "Still editable");
   });

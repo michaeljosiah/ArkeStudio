@@ -177,6 +177,9 @@ if (!/--font-sans:\s*"Geist Sans"/.test(typography) || /--font-sans:\s*"Geist"[;
     [join("lib", "audiobook-place.ts"), "localStorage"],
     // Issue 1825: the Stage's look (Greybox, Lit or Plate) on this device, never world state.
     [join("lib", "stage-look-preference.ts"), "localStorage"],
+    // Issue 3419: the ids of a conversation's attachments its author stopped referring to, kept
+    // per conversation on this device so a restart does not send them again. Never credentials.
+    [join("lib", "omitted-attachments.ts"), "localStorage"],
     [join("components", "update-announcement.tsx"), "sessionStorage"],
   ]);
   const offenders = [];
