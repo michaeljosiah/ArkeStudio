@@ -345,6 +345,16 @@ async function tools(deps: CliDeps, client: string | undefined): Promise<number>
   });
 }
 
+/** The pending cards in a `prepare_action` answer that a client could have asked about, and this one did not. */
+function preparedToAsk(text: unknown): string[] {
+  if (typeof text !== "string") return [];
+  try {
+    const cards = (JSON.parse(text) as { cards?: unknown }).cards;
+    return Array.isArray(cards) ? cards.flatMap((card: { cardId?: unknown; state?: unknown; decidedIn?: unknown }) =>
+      typeof card?.cardId === "string" && card.state === "pending" && card.decidedIn !== "arke-only" ? [card.cardId] : []) : [];
+  } catch { return []; }
+}
+
 async function call(deps: CliDeps, tool: string, json: string | undefined, client: string | undefined): Promise<number> {
   let args: unknown = {};
   // `-` takes them from stdin: PowerShell strips the quotes from JSON handed to a .cmd, which `arke` is.
@@ -368,6 +378,17 @@ async function call(deps: CliDeps, tool: string, json: string | undefined, clien
     const result = answer.body.result as { content?: Array<{ type?: unknown; text?: unknown }>; isError?: unknown } | undefined;
     // The answer as the Studio gave it, and nothing after it: a card comes back pending, to be decided in the Studio.
     for (const block of result?.content ?? []) (result?.isError === true ? deps.err : deps.out)(typeof block.text === "string" ? block.text : `[${String(block.type)}]`);
+    /*
+     * A terminal asks nobody, so a card it prepares is the Studio's to decide (R-26). The Studio
+     * knows that of an Arke-only card as it makes it; for any other, only the client knows it did
+     * not ask, and says so here as the bridge does. Without this the card waited on its thread
+     * with nothing calling the person over.
+     */
+    if (tool === "prepare_action" && result?.isError !== true) {
+      for (const cardId of preparedToAsk(result?.content?.[0]?.text)) {
+        try { await studio.attention(proof, { cardId, reason: "client-cannot-ask" }); } catch { /* The card is on its thread all the same. */ }
+      }
+    }
     return result?.isError === true ? 1 : 0;
   });
 }
