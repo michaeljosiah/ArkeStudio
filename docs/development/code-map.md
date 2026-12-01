@@ -499,6 +499,15 @@ for; every other take card keeps the production read.
 Checks: coordinator `test/world-chat/actions.test.ts`, `test/world-chat/retrieval.test.ts`,
 `test/world-chat/action-guide.test.ts`.
 
+Chained take cards (#3417, SPEC-041 R-131): a take review or trim that waits, with `after`, on take
+reviews and trims in its turn is checked against the takes those cards leave. `sequenceTurnActions`
+in `world-chat/action-sequencing.ts` folds each one's change into a projected world (`afterTakeCard`,
+by `applyTakeAcceptance` and `applyPassAcceptance` in `takes/review.ts`); `withChainedTakesFence` in
+`world-chat/actions.ts` keeps the card's takes read under a `<read target>::chained` observation,
+fenced by `chainedTakesFence` in `world-chat/target-reads.ts` with every review's time left out, and
+`takesAfterDependencies` takes the card's preview against the choices the cards it waits on leave.
+Checks: coordinator `test/world-chat/actions.test.ts`, `test/world-chat/action-guide.test.ts`.
+
 ### Review founding document imports
 
 Contracts `genesis-imports.ts` defines evidence, candidate review and merge choices.

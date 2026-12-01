@@ -136,6 +136,79 @@ it("says nothing more about an open once it has said the world is open", async (
   assert.deepEqual((atOpened as DomainEvent[]).filter((event) => event.type === "world.open-progress"), []);
 });
 
+/**
+ * The world is on screen before its open is over, and no conversation can start a turn until it is
+ * (issue 3386). A large world spent eight minutes checking its conversations; a line sent then was
+ * held without a word, because the snapshot that put the world on screen was read as the end of
+ * the open. The snapshot says it now, from the moment the world is drawn until the open is over.
+ */
+it("says in the snapshot that a world on screen is still opening, until it has opened (issue 3386)", async () => {
+  const { root } = await makeTempRoot();
+  let checking: ReturnType<Coordinator["getState"]> | null = null;
+  let atOpened: ReturnType<Coordinator["getState"]> | null = null;
+  const provider = new FsWorldProvider(root, { clock: () => CLOCK });
+  closeOnCleanup(() => provider.close());
+  const coordinator: Coordinator = new Coordinator({
+    provider,
+    adapter: null,
+    appRoot: root,
+    changeLogPath: join(root, "logs", "coordinator.jsonl"),
+    appVersion: "test",
+    observeEvent: (event) => {
+      if (event.type === "world.open-progress" && event.phase === "conversations") checking = coordinator.getState();
+      if (event.type === "world.opened") atOpened = coordinator.getState();
+    },
+  });
+  await coordinator.dispatch({ kind: "open-world", worldId: WORLD_ID });
+
+  assert.ok(checking !== null, "the conversations were checked");
+  const during = checking as ReturnType<Coordinator["getState"]>;
+  assert.equal(during.world?.meta.worldId, WORLD_ID, "the world is on screen while its conversations are checked");
+  assert.deepEqual(during.worldOpening, { worldId: WORLD_ID, phase: "conversations" }, "and the snapshot says it is still opening");
+  assert.equal((atOpened as ReturnType<Coordinator["getState"]> | null)?.worldOpening, null, "until the open is over");
+  assert.equal(coordinator.getState().worldOpening, null);
+});
+
+it("does not leave a world waiting on an open that ended part-way (issue 3386)", async () => {
+  // Stopped mid-open, the open returns before `world.opened` and throws nothing, so no event ends
+  // the wait: the open's own ending does.
+  const { root } = await makeTempRoot();
+  const h = harness(root);
+  const loadWorld = h.provider.loadWorld.bind(h.provider);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let loaded!: () => void;
+  const reached = new Promise<void>((resolve) => { loaded = resolve; });
+  h.provider.loadWorld = async (worldId, opts) => {
+    const bundle = await loadWorld(worldId, opts);
+    loaded();
+    await held;
+    return bundle;
+  };
+
+  const opening = h.coordinator.openWorld(WORLD_ID);
+  await reached;
+  assert.equal(h.coordinator.getState().worldOpening?.worldId, WORLD_ID, "the open is under way");
+  const stopping = h.coordinator.stop();
+  release();
+  await opening.catch(() => {});
+  await stopping;
+  assert.equal(h.events.some((event) => event.type === "world.opened"), false, "the open ended part-way");
+  assert.equal(h.coordinator.getState().worldOpening, null, "and nothing is left waiting on it");
+});
+
+it("ends the wait when a world will not open (issue 3386)", async () => {
+  const { root } = await makeTempRoot();
+  const h = harness(root);
+  h.provider.loadWorld = async (_worldId, opts) => {
+    opts?.onProgress?.({ phase: "reading", done: 1 });
+    throw new Error("The world folder could not be read.");
+  };
+  await h.send({ kind: "open-world", worldId: WORLD_ID });
+  assert.ok(h.events.some((event) => event.type === "world.open-failed"), "the open was refused");
+  assert.equal(h.coordinator.getState().worldOpening, null);
+});
+
 it("keeps the open's progress out of coordinator.jsonl", async () => {
   const { root } = await makeTempRoot();
   const h = harness(root);

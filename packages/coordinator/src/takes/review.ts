@@ -308,6 +308,35 @@ export async function recutPass(
 }
 
 /**
+ * A board's accept as the decisions and selections it leaves, factored from `acceptPass` so a card
+ * chained after it in its turn can be checked against them before it lands (issue 3417). The
+ * pass's own decision comes first, then each member's, each selecting its own segment.
+ */
+export function applyPassAcceptance(
+  production: ProductionBundle,
+  artifacts: Parameters<typeof hasOwnFrame>[1],
+  before: Selections,
+  input: { takeId: string; by: string; at: string },
+): { decisions: ReviewDecision[]; selections: Selections } {
+  const members = passSegments(production, input.takeId);
+  const decisions: ReviewDecision[] = [
+    { ts: input.at, takeId: input.takeId as ReviewDecision["takeId"], decision: "accept", by: input.by },
+  ];
+  let selections = before;
+  for (const [index, member] of members.entries()) {
+    const applied = applyTakeAcceptance(production, artifacts, selections, { ...member, by: input.by, at: input.at });
+    decisions.push(applied.decision);
+    selections = applied.selections;
+    const next = members[index + 1];
+    if (next !== undefined) {
+      // Every member is selected in this commit; a member's start frame stays what it was.
+      selections[next.shotId] = { trimInSec: 0, ...selections[next.shotId], startFrameTakeId: before[next.shotId]?.startFrameTakeId ?? null };
+    }
+  }
+  return { decisions, selections };
+}
+
+/**
  * Accept a board's backing pass: each of its segments for that segment's own shot, in one commit
  * (issue 3405). A board made from a generation card lands as a pass and a segment per shot, none
  * accepted, and a pass can never be accepted for one shot, so a board took a card a shot. As the
@@ -336,26 +365,13 @@ export async function acceptPass(
     // Checked before any cut is made: a board that cannot be accepted whole is not cut again either.
     passSegments(found, input.takeId);
     const recut = input.measured ? recutBoardUnserialised(store, found, input.takeId, input.measured) : null;
+    // The same pure accept the chain projects (issue 3417), over the board as it is cut now: with
+    // the segments this accept just cut, which no projection made before approval can name.
     const current: ProductionBundle = recut && recut.takes.length > 0 ? { ...found, takes: [...found.takes, ...recut.takes] } : found;
-    const members = passSegments(current, input.takeId);
     const reviews = await readOr(store, reviewsPath, "");
     const selectionFile = await readOr(store, selectionsPath, "{}");
-    const before = JSON.parse(selectionFile.raw) as Selections;
-    const at = store.now();
-    const decisions: ReviewDecision[] = [
-      { ts: at, takeId: input.takeId as ReviewDecision["takeId"], decision: "accept", by: input.by },
-    ];
-    let selections = before;
-    for (const [index, member] of members.entries()) {
-      const applied = applyTakeAcceptance(current, store.getBundle().artifacts, selections, { ...member, by: input.by, at });
-      decisions.push(applied.decision);
-      selections = applied.selections;
-      const next = members[index + 1];
-      if (next !== undefined) {
-        // Every member is selected in this commit; a member's start frame stays what it was.
-        selections[next.shotId] = { trimInSec: 0, ...selections[next.shotId], startFrameTakeId: before[next.shotId]?.startFrameTakeId ?? null };
-      }
-    }
+    const { decisions, selections } = applyPassAcceptance(current, store.getBundle().artifacts,
+      JSON.parse(selectionFile.raw) as Selections, { takeId: input.takeId, by: input.by, at: store.now() });
     await store.commitUnserialised({
       kind: "take-review",
       source: options.source ?? `review:${input.by}`,

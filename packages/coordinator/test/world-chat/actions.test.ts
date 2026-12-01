@@ -69,6 +69,7 @@ import { productionRecord } from "../../src/world-chat/production-record.js";
 import { applyProductionSpineCommand } from "../../src/productions/spine.js";
 import { recordTakesFromJob } from "../../src/takes/arrival.js";
 import { rejectTake } from "../../src/takes/review.js";
+import { clearShotFrame } from "../../src/takes/boundary.js";
 import { recordUploadedShotFrameTake } from "../../src/takes/drawn-frame.js";
 import { applySceneEdits, sceneVersionFor } from "../../src/productions/scene-edits.js";
 import { encodePng, solidImage } from "../../src/references/png.js";
@@ -613,6 +614,247 @@ describe("a video card from one scene's takes (issue 3380)", () => {
       const read = await w.takes({ sceneId: example["sceneId"] });
       assert.equal(w.intents(example, [currentReceipt(w.store, "scenes", `${PRODUCTION}:${String(example["sceneId"])}`), read]).length, 1, `${kind} takes its scene's read`);
     }
+  });
+});
+
+/**
+ * A turn of accept cards (issue 3417, SPEC-041 R-131). Arke read Midnight Kitchen's takes once, to
+ * the end, and put up an accept card for each board's pass; the first accept changed the scene's
+ * choices that every other card's read covered, and sixteen of seventeen read "Needs a fresh
+ * review". Chained with after, each card is checked against the takes the cards before it leave.
+ */
+describe("a turn of accept cards chained in order (issue 3417)", () => {
+  const context = { kind: "scene" as const, productionId: PRODUCTION, sceneId: "sc_04" };
+  const citation = { sheet: "maren-kest", field: "Look" };
+  const png = encodePng(solidImage(2, 2, [40, 60, 90, 255]));
+
+  async function boards(deps: WorldChatActionAdapterDeps = {}) {
+    const w = await setup(context, deps);
+    const leases = new QueryLeaseRegistry(() => w.store.worldId);
+    const lease = leases.mint({ worldId: w.store.worldId, conversationId: w.conversationId, runId: newId("run"), allowedAttachmentIds: [] });
+    const retrieval = new WorldChatRetrieval({ leases, getBundle: () => w.store.getBundle(), getIndex: () => null,
+      attachments: new WorldChatAttachmentStore(w.store.dir), findAttachment: async () => null });
+    /** A takes read as Arke took it, brief and to its last page: its final receipt. */
+    const read = async (scope: Record<string, unknown>) => {
+      const args = { productionId: PRODUCTION, detail: "brief", ...scope };
+      let outcome = await retrieval.call(lease.token, "list_takes", args);
+      while (outcome.receipt.nextCursor) outcome = await retrieval.call(lease.token, "list_takes", { ...args, cursor: outcome.receipt.nextCursor });
+      return outcome.receipt;
+    };
+    let landed = 0;
+    /** A board's pass and a segment per shot, as a generation card's board lands them. */
+    const board = async (shots: readonly string[]): Promise<Take[]> => {
+      const landing = `productions/${PRODUCTION}/incoming/board-${++landed}`;
+      await mkdir(join(w.store.dir, landing), { recursive: true });
+      await writeFile(join(w.store.dir, landing, "output-1.mp4"), Buffer.from("fake-mp4-bytes-fake-mp4-bytes"));
+      return recordTakesFromJob(w.store, {
+        id: newId("jb"), idempotencyKey: ulid(), worldId: w.store.worldId, productionId: PRODUCTION,
+        target: { kind: "scene-pass", id: "sc_04", coversShots: [...shots] }, capability: "video", provider: "fal", model: "seedance-2.0",
+        params: { prompt: "the board prompt", provenance: { canonRevision: 42, sheets: {} },
+          shotPlan: shots.map((shotId, index) => ({ shotId, number: Number(shotId.slice(3)), startSec: index * 6, endSec: index * 6 + 6 })) },
+        estimatedMicroUsd: 400000, status: "succeeded", providerJobId: `fal_board_${landed}`, attempt: 1, landing: { dir: landing },
+        landedFiles: [`${landing}/output-1.mp4`], error: null, createdAt: AT, updatedAt: AT,
+      }, null);
+    };
+    const production = () => w.store.getBundle().productions.find((candidate) => candidate.meta.id === PRODUCTION)!;
+    /** One turn of cards, bound as a thread binds them, in the turn's order. */
+    const put = async (actions: Record<string, unknown>[], receipts: WorldChatCheckReceipt[]) => {
+      const one = turn(w.conversationId, context, { receipts, actions: actions.map((action) => ModelWorldChatActionSchema.parse(action)) });
+      const prepared = prepareWorldChatActions(w.store, w.lifecycle, one);
+      await appendTurn(w.log, one, prepared);
+      await bindAll(w.lifecycle, prepared);
+      const cards = (await loaded(w.log)).actions;
+      return prepared.map(({ intent }) => cards.find((card) => card.actionId === intent.actionId)!);
+    };
+    const approve = async (card: ConversationActionCard) => (await decide(w.lifecycle, w.log, card)).status;
+    /** A card refused as stale for what it read of the takes, not for anything else about it. */
+    const refusedStale = async (card: ConversationActionCard, why: string) => {
+      const decided = await decide(w.lifecycle, w.log, card);
+      assert.equal(decided.status, "stale", why);
+      assert.equal(decided.detail, "The takes changed after this action was prepared.", why);
+    };
+    return { ...w, read, board, production, put, approve, refusedStale };
+  }
+
+  /** Accept a board's pass from its first shot, as Arke does, citing the reads given. */
+  const accept = (pass: Take, reads: readonly WorldChatCheckReceipt[], sequence: { ref?: string; after?: string[] } = {}) => ({
+    kind: "production-take-review", productionId: PRODUCTION, takeId: pass.id, review: { decision: "accept", shotId: pass.coversShots[0] },
+    checkReceiptIds: reads.map((receipt) => receipt.id), ...sequence,
+  });
+
+  it("applies a scene's board accepts in turn, each against the takes the boards before it leave", async () => {
+    const w = await boards();
+    const [first, ...firstSegments] = await w.board(["sh_12", "sh_13"]);
+    const [second, ...secondSegments] = await w.board(["sh_14", "sh_15"]);
+    // A remake of the second board, chained after it as Arke chained B17.2 after B17.
+    const [remake, ...remakeSegments] = await w.board(["sh_14", "sh_15"]);
+    const scene = await w.read({ sceneId: "sc_04" });
+    const cards = await w.put([accept(first!, [scene], { ref: "b1" }), accept(second!, [scene], { ref: "b2", after: ["b1"] }),
+      accept(remake!, [scene], { ref: "b2-remake", after: ["b2"] })], [scene]);
+    assert.deepEqual(cards.map((card) => card.status), ["pending", "pending", "pending"]);
+    assert.equal(cards[0]!.baseObservations.find((observation) => observation.requirement === "takes")?.target, `${PRODUCTION}:sc_04`,
+      "the first card stands on the read itself");
+    assert.equal(cards[1]!.baseObservations.find((observation) => observation.requirement === "takes")?.target, `${PRODUCTION}:sc_04::chained`);
+    // The remake shows the choice it will replace: the segment the board before it selects.
+    assert.equal(cards[2]!.shown.body.family === "take-review" ? cards[2]!.shown.body.currentSelection : undefined, secondSegments[0]!.id);
+
+    for (const card of cards) assert.equal(await w.approve(card), "completed", card.shown.title);
+    const after = w.production();
+    assert.deepEqual(["sh_12", "sh_13", "sh_14", "sh_15"].map((shotId) => after.selections[shotId]?.acceptedTakeId),
+      [...firstSegments, ...remakeSegments].map((segment) => segment.id));
+    // The first board seeded the second's first shot, and the accepts after it kept the seed.
+    assert.equal(after.selections["sh_14"]?.startFrameTakeId, first!.id);
+    assert.deepEqual(after.reviews.slice(-9).map((review) => review.takeId),
+      [first, ...firstSegments, second, ...secondSegments, remake, ...remakeSegments].map((take) => take!.id), "each card's decisions, in turn");
+  });
+
+  // R-131 is unchanged for a card that does not wait: the read it cites is the read it is held to.
+  it("still stales the card after the first when the turn's accepts are not chained", async () => {
+    const w = await boards();
+    const [first] = await w.board(["sh_12", "sh_13"]);
+    const [second] = await w.board(["sh_14", "sh_15"]);
+    const scene = await w.read({ sceneId: "sc_04" });
+    const cards = await w.put([accept(first!, [scene]), accept(second!, [scene])], [scene]);
+    assert.equal(await w.approve(cards[0]!), "completed");
+    await w.refusedStale(cards[1]!, "the first accept changed the read it cites");
+    assert.equal(w.production().selections["sh_14"]?.acceptedTakeId ?? null, null);
+  });
+
+  // A board's accept seeds the next board's first shot: that is the change it states, and the next
+  // card waits for it. Any other change to that shot, here the person clearing the seed, is not.
+  it("stales a chained card whose own shot changed outside the chain, even the shot the board before it seeded", async () => {
+    const w = await boards();
+    const [first] = await w.board(["sh_12", "sh_13"]);
+    const [second] = await w.board(["sh_14", "sh_15"]);
+    const scene = await w.read({ sceneId: "sc_04" });
+    const cards = await w.put([accept(first!, [scene], { ref: "b1" }), accept(second!, [scene], { ref: "b2", after: ["b1"] })], [scene]);
+    assert.equal(await w.approve(cards[0]!), "completed");
+    assert.equal(w.production().selections["sh_14"]?.startFrameTakeId, first!.id, "the first board seeded the second's first shot");
+    assert.deepEqual(await clearShotFrame(w.store, PRODUCTION, "sh_14"), { ok: true, cleared: true });
+    await w.refusedStale(cards[1]!, "its first shot's seed was cleared by hand");
+    assert.equal(w.production().selections["sh_14"]?.acceptedTakeId ?? null, null, "nothing of the second board was accepted");
+  });
+
+  it("stales a chained card when a take lands in its scene, or a review outside the chain, after the cards before it", async () => {
+    const w = await boards();
+    const [first] = await w.board(["sh_12", "sh_13"]);
+    const [second, ...secondSegments] = await w.board(["sh_14", "sh_15"]);
+    const scene = await w.read({ sceneId: "sc_04" });
+    const landing = await w.put([accept(first!, [scene], { ref: "b1" }), accept(second!, [scene], { ref: "b2", after: ["b1"] })], [scene]);
+    assert.equal(await w.approve(landing[0]!), "completed");
+    await recordUploadedShotFrameTake(w.store, PRODUCTION, "sh_15", "own.png", png);
+    await w.refusedStale(landing[1]!, "a take landing on its shot");
+
+    const [redo] = await w.board(["sh_12", "sh_13"]);
+    const fresh = await w.read({ sceneId: "sc_04" });
+    const reviewed = await w.put([accept(redo!, [fresh], { ref: "b1" }), accept(second!, [fresh], { ref: "b2", after: ["b1"] })], [fresh]);
+    assert.equal(await w.approve(reviewed[0]!), "completed");
+    await rejectTake(w.store, w.production(), { takeId: secondSegments[1]!.id, shotId: "sh_15", by: "author", citation });
+    await w.refusedStale(reviewed[1]!, "a rejection by hand of its own segment");
+  });
+
+  it("applies a chained card whose read the card before it left untouched", async () => {
+    const w = await boards();
+    const [first, ...segments] = await w.board(["sh_12", "sh_13"]);
+    const elsewhere = await recordUploadedShotFrameTake(w.store, PRODUCTION, "sh_20", "elsewhere.png", png);
+    const [scene, shot] = [await w.read({ sceneId: "sc_04" }), await w.read({ shotId: "sh_20" })];
+    const cards = await w.put([
+      { kind: "production-take-review", productionId: PRODUCTION, takeId: elsewhere.id, ref: "other",
+        review: { decision: "reject", shotId: "sh_20", citation }, checkReceiptIds: [shot.id] },
+      accept(first!, [scene], { ref: "b1", after: ["other"] }),
+    ], [scene, shot]);
+    assert.equal(cards[1]!.baseObservations.find((observation) => observation.requirement === "takes")?.target, `${PRODUCTION}:sc_04::chained`,
+      "checked as the card before it leaves the scene's takes, which is as it found them");
+    assert.equal(await w.approve(cards[0]!), "completed");
+    assert.equal(await w.approve(cards[1]!), "completed");
+    assert.deepEqual(["sh_12", "sh_13"].map((shotId) => w.production().selections[shotId]?.acceptedTakeId), segments.map((segment) => segment.id));
+  });
+
+  // Two cards it waits on that do not wait on each other may be approved either way round.
+  it("applies a card waiting on two others whichever of them is approved first", async () => {
+    const w = await boards();
+    const [first, ...segments] = await w.board(["sh_12", "sh_13"]);
+    const [scene, light, lamps] = [await w.read({ sceneId: "sc_04" }), await w.read({ shotId: "sh_12" }), await w.read({ shotId: "sh_13" })];
+    const reject = (takeId: string, shotId: string, ref: string, read: WorldChatCheckReceipt) => ({ kind: "production-take-review",
+      productionId: PRODUCTION, takeId, ref, review: { decision: "reject", shotId, citation }, checkReceiptIds: [read.id] });
+    const cards = await w.put([reject("tk_01J8C0000000000000000000C3", "sh_12", "light", light), reject("tk_01J8D0000000000000000000D4", "sh_13", "lamps", lamps),
+      accept(first!, [scene], { ref: "b1", after: ["light", "lamps"] })], [scene, light, lamps]);
+    assert.equal(await w.approve(cards[1]!), "completed");
+    assert.equal(await w.approve(cards[0]!), "completed");
+    assert.equal(await w.approve(cards[2]!), "completed");
+    assert.deepEqual(["sh_12", "sh_13"].map((shotId) => w.production().selections[shotId]?.acceptedTakeId), segments.map((segment) => segment.id));
+  });
+
+  // A card before it may review the same take, and the history the card showed gains that review
+  // when it lands (Codex on PR 3435). Only the reviews of the cards it waits on may be added.
+  it("applies two chained reviews of one take, and still stales the second on a review of it by hand", async () => {
+    const w = await boards();
+    const [first] = await w.board(["sh_12", "sh_13"]);
+    const [second] = await w.board(["sh_14", "sh_15"]);
+    const scene = await w.read({ sceneId: "sc_04" });
+    const reject = (pass: Take, shotId: string, field: string, sequence: { ref: string; after?: string[] }) => ({ kind: "production-take-review",
+      productionId: PRODUCTION, takeId: pass.id, review: { decision: "reject", shotId, citation: { sheet: "maren-kest", field } },
+      checkReceiptIds: [scene.id], ...sequence });
+    const cards = await w.put([reject(first!, "sh_12", "Look", { ref: "r12" }), reject(first!, "sh_13", "Light", { ref: "r13", after: ["r12"] }),
+      reject(second!, "sh_14", "Look", { ref: "r14", after: ["r13"] }), reject(second!, "sh_15", "Light", { ref: "r15", after: ["r14"] })], [scene]);
+    assert.equal(await w.approve(cards[0]!), "completed");
+    assert.equal(await w.approve(cards[1]!), "completed", "the second review of the first board's pass");
+    assert.deepEqual(w.production().reviews.slice(-2).map((review) => [review.takeId, review.shotId, review.citation?.field]),
+      [[first!.id, "sh_12", "Look"], [first!.id, "sh_13", "Light"]]);
+    assert.equal(await w.approve(cards[2]!), "completed");
+    await rejectTake(w.store, w.production(), { takeId: second!.id, shotId: "sh_15", by: "author", citation });
+    await w.refusedStale(cards[3]!, "a review of its take by hand, beside the chain's");
+  });
+
+  // A trim shows the take it trims as selected, which the accept it waits on is what selects.
+  it("puts up a trim chained after the accept that selects its take", async () => {
+    const w = await boards();
+    const [first, ...segments] = await w.board(["sh_12", "sh_13"]);
+    const scene = await w.read({ sceneId: "sc_04" });
+    const cards = await w.put([accept(first!, [scene], { ref: "b1" }), { kind: "production-take-trim", productionId: PRODUCTION,
+      shotId: "sh_13", takeId: segments[1]!.id, trimInSec: 0.5, after: ["b1"], checkReceiptIds: [scene.id] }], [scene]);
+    assert.deepEqual(cards.map((card) => card.status), ["pending", "pending"]);
+    assert.equal(await w.approve(cards[0]!), "completed");
+    assert.equal(await w.approve(cards[1]!), "completed");
+    assert.equal(w.production().selections["sh_13"]?.trimInSec, 0.5);
+  });
+
+  // A still's acceptance files a picture whose id is minted when it is approved: no dry run names
+  // what it leaves, so a card after it that reads its shot goes stale when it lands, as it did before.
+  it("stales a chained card after a still's acceptance on one of its shots", async () => {
+    const w = await boards();
+    const [second] = await w.board(["sh_14", "sh_15"]);
+    const frame = await recordUploadedShotFrameTake(w.store, PRODUCTION, "sh_14", "drawn.png", png);
+    const scene = await w.read({ sceneId: "sc_04" });
+    const cards = await w.put([
+      { kind: "production-take-review", productionId: PRODUCTION, takeId: frame.id, ref: "frame",
+        review: { decision: "accept", shotId: "sh_14" }, checkReceiptIds: [scene.id] },
+      accept(second!, [scene], { ref: "b2", after: ["frame"] }),
+    ], [scene]);
+    assert.equal(await w.approve(cards[0]!), "completed");
+    assert.ok(w.production().selections["sh_14"]?.startFrameArtifactId, "the still is the shot's frame");
+    await w.refusedStale(cards[1]!, "a picture no dry run could name");
+  });
+
+  // A board's accept that first cuts the board again where its picture cuts (issue 3410) mints
+  // segments no dry run names: a card chained after it goes stale when it lands, as after a still's
+  // acceptance, rather than applying to a choice the board no longer has.
+  it("stales a chained card after a board accept that cuts the board again (issue 3410)", async () => {
+    const w = await boards({ passCuts: async () => ({ durationSec: 12, cuts: [6.9] }) });
+    const [first, ...segments] = await w.board(["sh_12", "sh_13"]);
+    const [second] = await w.board(["sh_14", "sh_15"]);
+    const scene = await w.read({ sceneId: "sc_04" });
+    const cards = await w.put([accept(first!, [scene], { ref: "b1" }),
+      { kind: "production-take-trim", productionId: PRODUCTION, shotId: "sh_13", takeId: segments[1]!.id, trimInSec: 0.5, after: ["b1"], checkReceiptIds: [scene.id] },
+      accept(second!, [scene], { ref: "b2", after: ["b1"] })], [scene]);
+    assert.deepEqual(cards.map((card) => card.status), ["pending", "pending", "pending"], "put up as the board's segments stand");
+    assert.equal(await w.approve(cards[0]!), "completed");
+    const chosen = w.production().selections["sh_13"]?.acceptedTakeId;
+    assert.ok(chosen !== undefined && chosen !== null && chosen !== segments[1]!.id, "cut again at 6.9 s, and its new segment chosen");
+    await w.refusedStale(cards[1]!, "a trim of the segment the projection chose, which the board no longer has chosen");
+    await w.refusedStale(cards[2]!, "a board after it, whose read gained the new segments");
+    assert.equal(w.production().selections["sh_13"]?.trimInSec, 0);
+    assert.equal(w.production().selections["sh_14"]?.acceptedTakeId ?? null, null, "nothing of the second board was accepted");
   });
 });
 

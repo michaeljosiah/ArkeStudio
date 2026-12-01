@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { Loading } from "./loading.js";
-import { useStore, type WorldOpenProgress } from "../lib/store.js";
+import { useStore, useStoreSelector, type WorldOpenProgress } from "../lib/store.js";
 
 /**
  * What a world's open is doing, in place of the bare loader line (issue 1844).
@@ -38,6 +38,26 @@ export function worldOpeningLabel(progress: WorldOpenProgress | null): string {
     default:
       return "opening the world";
   }
+}
+
+/**
+ * What a conversation's composer in this world waits for, or null when it waits for nothing
+ * (issue 3386).
+ *
+ * The world is on screen before its open is over, and no conversation can start a turn until it
+ * is: the coordinator holds each line until then. On a large world that was eight minutes of
+ * checking conversations, and a line sent in them was simply gone from view, with nothing to say
+ * it was waiting or what for. A composer holds Send and says this instead, in the loader's words.
+ */
+export function useWorldChatWait(worldId: string | undefined): string | null {
+  // The phase, not the record: a string compares equal from one render to the next.
+  const phase = useStoreSelector((store) => {
+    const opening = store.state?.worldOpening;
+    return opening && opening.worldId === worldId ? opening.phase : null;
+  });
+  if (phase === null || worldId === undefined) return null;
+  const label = worldOpeningLabel({ worldId, phase });
+  return `${label.charAt(0).toUpperCase()}${label.slice(1)}…`;
 }
 
 export function WorldOpening({ worldId }: { worldId: string | undefined }) {

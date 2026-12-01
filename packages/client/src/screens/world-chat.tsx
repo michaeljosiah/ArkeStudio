@@ -18,6 +18,7 @@ import { useConversationInputs } from "../components/conversation-inputs.js";
 import { ModelChip } from "../components/model-chip.js";
 import { FoundingProgressCard } from "../components/genesis-readiness.js";
 import { attachmentChipLabel, ConversationTranscript } from "../components/conversation.js";
+import { useWorldChatWait } from "../components/world-opening.js";
 import { EmptyState } from "../components/layout.js";
 import { Badge, Button, IconButton, cx } from "../components/ui.js";
 import { BodyLayer } from "../components/body-layer.js";
@@ -489,6 +490,11 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
 
   useOpenWorldGuard(worldId);
   const { state, connection } = useStore();
+  /**
+   * The world is still opening, so nothing said here can be taken yet (issue 3386). Send waits,
+   * and the composer says what for; the words stay in the box until it can go.
+   */
+  const wait = useWorldChatWait(worldId);
   const navigate = useNavigate();
   const location = useLocation();
   const onChatPage = !embedded || location.pathname === `/w/${worldId}/chat` || location.pathname === `/w/${worldId}/chat/${conversationId}`;
@@ -628,6 +634,8 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
     if (!opened || opened === opening.wasOpen) return;
     if (embedded && opened !== embedded.conversationId) return;
     const act = opening.act;
+    // A first line waits out the world's open as any line does (issue 3386); its files need not.
+    if (act.kind === "say" && wait !== null) return;
     if (act.kind === "say") {
       if (!checkText(act.text)) { setOpening(null); return; }
       if (sendWorldChat(worldId, opened, act.text) === null) return;
@@ -644,7 +652,7 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
     setOpening(null);
     if (embedded) embedded.onConversationChange(opened);
     else navigate(`/w/${worldId}/chat/${opened}`, { replace: true });
-  }, [opening, opened, worldId, connection, navigate]);
+  }, [opening, opened, worldId, connection, navigate, wait]);
 
   /**
    * Start one. No title is asked for: nobody knows what a conversation is about before having
@@ -1009,7 +1017,8 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
                 running={running}
                 progress={progress}
                 failure={failure && !running ? failure : null}
-                canRetry={!wrappingUp}
+                // Trying again is a turn, and waits out the world's open as a line does (issue 3386).
+                canRetry={!wrappingUp && wait === null}
                 {...(worldId && conversationId ? { onStop: () => cancelWorldChat(worldId, conversationId) } : {})}
                 {...(worldId && conversationId
                   ? { onRetry: (turnId: string) => retryWorldChatTurn(worldId, conversationId, turnId) }
@@ -1033,6 +1042,8 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
               onSubmit={() => {
                 const text = draft.trim();
                 if (!text || !worldId || wrappingUp || starting || agentThread) return;
+                // Kept in the box rather than sent to wait unseen for the world's open (issue 3386).
+                if (wait !== null) return;
                 if (inputs.queueing) { inputs.sendNext({ text, attachmentIds: chips.map(c => c.id) }, draft); return; }
                 if (running) return;
                 if (!checkText(text)) return;
@@ -1045,13 +1056,14 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
               placeholder={conversationId ? "Keep going…" : "Say something about this world…"}
               {...(agentThread ? { lockedTitle: "Your agent writes here" } : {})}
               liveVoiceControl={worldId && conversationId && !agentThread ? <VoiceConversation
-                worldId={worldId} conversationId={conversationId} onActive={setVoiceActive} canStart={!running && !starting && !wrappingUp}
+                worldId={worldId} conversationId={conversationId} onActive={setVoiceActive} canStart={!running && !starting && !wrappingUp && wait === null}
                 available={state?.app.voiceRuntime != null && "backend" in state.app.voiceRuntime && state.app.voiceRuntime.backend === "pipecat"}
                 model={state?.app.agents.find(agent => agent.name === "world-builder")?.model ?? "your selected conversation model"} /> : undefined}
               busy={running || starting || voiceActive}
-              sendNext={inputs.queueing && !starting && !wrappingUp}
+              sendNext={inputs.queueing && !starting && !wrappingUp && wait === null}
               queuePaused={inputs.paused}
               busyLabel={starting ? "Starting…" : "Thinking…"}
+              {...(wait !== null ? { waiting: wait } : {})}
               attachments={chips}
               refusals={[...refusals, ...deferredTrouble]}
               // Appended to whatever is already typed, never sent: speaking gets you to a draft,

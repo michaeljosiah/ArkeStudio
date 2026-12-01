@@ -17,7 +17,7 @@ import { SOUND_GATE, type SoundGateWindow } from "./editor-sound-gate.js";
 import { soundRideExpression, type SoundRideWindow } from "./editor-sound-ride.js";
 import { pictureSourceSec, PICTURE_SAMPLE_TOLERANCE_SEC } from "./editor-clip-speed.js";
 import { timelinePictureLookFilters, type TimelinePictureLook } from "./editor-picture-look.js";
-import { sendCopyMeter, sendCopyOutput, sendCopyScale, type SendCopyPass } from "./send-copy.js";
+import { SEND_COPY, sendCopyMeter, sendCopyOutput, sendCopyScale, type SendCopyPass } from "./send-copy.js";
 import { pictureReframeFilters } from "./editor-picture-reframe.js";
 import { letterboxFilters, type TimelineLetterbox } from "./editor-letterbox.js";
 
@@ -1020,9 +1020,13 @@ export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" 
     // A copy's second pass raises a quiet mix ahead of the limiter, which then holds only the peaks
     // the raise lifts past the ceiling; its first pass meters the mix after it, as the master has it
     // (issue 3430). The master asks for neither and is the graph it always was.
-    const raise = copy?.pass === 2 && copy.gainDb !== undefined && copy.gainDb > 0 ? `volume=${copy.gainDb}dB,` : "";
+    const raised = copy?.pass === 2 && copy.gainDb !== undefined && copy.gainDb > 0;
+    const raise = raised ? `volume=${copy.gainDb}dB,` : "";
+    // A raised copy holds its peaks lower, so the encode's overshoot between samples stays under a
+    // true peak of −1 dB; the master and an unraised copy keep the mix's own ceiling (issue 3437).
+    const held = raised ? limiterFilter(Math.min(plan.mix?.limiterCeilingDb ?? -1, SEND_COPY.raisedCeilingDb)) : limiter;
     const meter = copy?.pass === 1 ? `,${sendCopyMeter(copy.passLog)}` : "";
-    filters.push(`${preLimiter},${raise}${limiter}${meter}[aout]`);
+    filters.push(`${preLimiter},${raise}${held}${meter}[aout]`);
   }
 
   return { args, filters, hasAudio: audioLabels.length > 0, preLimiter, limiter };
