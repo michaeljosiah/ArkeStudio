@@ -358,16 +358,32 @@ describe("global Chat keeps presentation separate from conversation authority (2
     const owner = new GlobalChatController(storage); owner.open(production); owner.reportConversation(production.key, CHAT_ID); owner.setValue(production.key, "draft", "Reload me");
     owner.setValue(production.key, "languageModel", "openai/gpt-5.4"); owner.setValue(production.key, "variants", { "openai/gpt-5.4": "high" });
     owner.setValue(production.key, "pendingRemember", "openai/gpt-5.4");
-    owner.setValue(production.key, "omittedAttachments", new Set(["wca_1"]));
     const restored = new GlobalChatController(storage);
     assert.equal(restored.getSnapshot().open, true); assert.equal(restored.getSnapshot().selected?.conversationId, CHAT_ID);
     assert.equal(restored.value(production.key, "draft", ""), "Reload me");
     assert.equal(restored.value(production.key, "languageModel", ""), "openai/gpt-5.4");
     assert.equal(restored.value(production.key, "pendingRemember", ""), "openai/gpt-5.4");
     assert.deepEqual(restored.value(production.key, "variants", {}), { "openai/gpt-5.4": "high" });
-    assert.deepEqual([...restored.value<ReadonlySet<string>>(production.key, "omittedAttachments", new Set())], ["wca_1"]);
     const broken = new GlobalChatController({ getItem: () => "invalid", setItem: () => { throw Error("quota"); } });
     broken.open(production); broken.setValue(production.key, "draft", "Still editable"); assert.equal(broken.value(production.key, "draft", ""), "Still editable");
+  });
+  it("restores a line still out as out, to be asked after, never as a draft to send again (codex on PR 3443)", () => {
+    let value = ""; const storage = { getItem: () => value, setItem: (_key: string, next: string) => { value = next; } };
+    const owner = new GlobalChatController(storage); owner.open(production); owner.reportConversation(production.key, CHAT_ID);
+    owner.setValue(production.key, "draft", "Tighten the opening");
+    owner.setValue(production.key, "lineInFlight", { requestId: "req-out", draft: "Tighten the opening", conversationId: CHAT_ID, rejoins: 3 });
+    owner.setValue(production.key, "notSent", "a reply is running");
+    const restored = new GlobalChatController(storage);
+    assert.equal(restored.value(production.key, "draft", ""), "Tighten the opening");
+    assert.deepEqual(restored.value(production.key, "lineInFlight", null),
+      { requestId: "req-out", draft: "Tighten the opening", conversationId: CHAT_ID, rejoins: -1 },
+      "its rejoin count is forgotten, so the reloaded window asks where it stands");
+    assert.equal(restored.value(production.key, "notSent", null), "a reply is running");
+    // A line whose record cannot be trusted is not restored as out: it would hold the box for good.
+    const saved = JSON.parse(value);
+    for (const fields of Object.values(saved.choices) as Record<string, unknown>[]) fields.line = { requestId: "req-out", draft: 7, conversationId: "not-a-thread" };
+    value = JSON.stringify(saved);
+    assert.equal(new GlobalChatController(storage).value(production.key, "lineInFlight", null), null);
   });
 });
 

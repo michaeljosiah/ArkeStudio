@@ -1,7 +1,7 @@
 import { VoiceConversation } from "../components/voice-conversation.js";
 import { VoiceBackgroundActivity } from "../components/voice-background-activity.js";
 import { GlobalWorldChatEntry } from "../components/global-chat.js";
-import { AGENT_GRANT_MS, worldChatTextRefusal } from "@arke-studio/contracts";
+import { AGENT_GRANT_MS, WORLD_CHAT_INPUT_BOUNDS, worldChatTextRefusal } from "@arke-studio/contracts";
 import { chatSurfaceForPage } from "../lib/global-chat.js";
 import { useClientRender } from "../components/production-studio-context.js";
 import { useConversationPresentation, useConversationState, useGlobalChat, useConversationNavigationGuard } from "../components/global-chat-context.js";
@@ -18,6 +18,9 @@ import { useConversationInputs } from "../components/conversation-inputs.js";
 import { ModelChip } from "../components/model-chip.js";
 import { FoundingProgressCard } from "../components/genesis-readiness.js";
 import { attachmentChipLabel, ConversationTranscript } from "../components/conversation.js";
+import { omitAttachment, useOmittedAttachments } from "../lib/omitted-attachments.js";
+import { useWorldChatWait } from "../components/world-opening.js";
+import { useLineInFlight } from "../components/line-in-flight.js";
 import { EmptyState } from "../components/layout.js";
 import { Badge, Button, IconButton, cx } from "../components/ui.js";
 import { BodyLayer } from "../components/body-layer.js";
@@ -488,7 +491,12 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
   const worldId = embedded?.worldId ?? route.worldId, conversationId = embedded ? embedded.conversationId : route.conversationId;
 
   useOpenWorldGuard(worldId);
-  const { state, connection } = useStore();
+  const { state, connection, rejoins } = useStore();
+  /**
+   * The world is still opening, so nothing said here can be taken yet (issue 3386). Send waits,
+   * and the composer says what for; the words stay in the box until it can go.
+   */
+  const wait = useWorldChatWait(worldId);
   const navigate = useNavigate();
   const location = useLocation();
   const onChatPage = !embedded || location.pathname === `/w/${worldId}/chat` || location.pathname === `/w/${worldId}/chat/${conversationId}`;
@@ -502,15 +510,20 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
   useEffect(() => { setUnderstoodOpen(false); }, [phone, conversationId]);
   const [voiceActive, setVoiceActive] = useState(false);
   const [draft, setDraft] = useConversationState("draft", "");
+  /** A line said here stays in the box until it is taken, and comes back if it is not (issue 3442). */
+  const line = useLineInFlight({ worldId, draft, setDraft, connection, rejoins });
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   /**
-   * Chips taken off the composer, retained with this conversation's unsent state.
+   * Chips taken off the composer, kept with this conversation on this device.
    *
    * Removing a chip means "stop referring to this", not "delete it" — the file stays in the
-   * conversation and anything already said about it stays checkable (§13.1). Held locally rather
-   * than durably because the store's unlink is scoped to a message, and these have not been sent
-   * with one yet; the same local dismissal the canon composer uses.
+   * conversation and anything already said about it stays checkable (§13.1). It is a choice about
+   * what the next line carries, not a change to the conversation, whose unlink is scoped to a
+   * message, so it is kept on the device rather than in the world. Not for the session alone
+   * (issue 3419): fourteen files taken off came back after every restart and went with each line.
    */
-  const [dismissed, setDismissed] = useConversationState<ReadonlySet<string>>("omittedAttachments", new Set());
+  const dismissed = useOmittedAttachments(worldId, conversationId);
   /** Whether the history is shown. Kept for the visit, as the rail itself is. */
   const [historyOpen, setHistoryOpen] = useState(!fold);
   useEffect(() => { if (fold) setHistoryOpen(false); }, [fold, conversationId]);
@@ -628,10 +641,14 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
     if (!opened || opened === opening.wasOpen) return;
     if (embedded && opened !== embedded.conversationId) return;
     const act = opening.act;
+    // A first line waits out the world's open as any line does (issue 3386); its files need not.
+    if (act.kind === "say" && wait !== null) return;
     if (act.kind === "say") {
       if (!checkText(act.text)) { setOpening(null); return; }
-      if (sendWorldChat(worldId, opened, act.text) === null) return;
-      setDraft("");
+      const requestId = sendWorldChat(worldId, opened, act.text);
+      if (requestId === null) return;
+      // In the box until the coordinator takes it (issue 3442), as any line is.
+      line.went(requestId, draftRef.current, opened);
     } else if (act.kind === "pick") {
       worldChatAttachFiles(worldId, opened);
     } else if (act.kind === "files") {
@@ -644,7 +661,7 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
     setOpening(null);
     if (embedded) embedded.onConversationChange(opened);
     else navigate(`/w/${worldId}/chat/${opened}`, { replace: true });
-  }, [opening, opened, worldId, connection, navigate]);
+  }, [opening, opened, worldId, connection, navigate, wait]);
 
   /**
    * Start one. No title is asked for: nobody knows what a conversation is about before having
@@ -796,8 +813,13 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
    * Attachments are private to this conversation, and the chips say which are readable.
    * An image can be attached and referred to; it cannot be quoted, and the chip should not
    * suggest otherwise (§13.2).
+   *
+   * The newest a line may carry, as Builder Chat and setup offer them (issue 3419): a line sent
+   * with more was refused by the coordinator as a request it could not read, after the box had
+   * already cleared, so a conversation past twenty files lost every line said into it.
    */
   const chips = (loaded?.attachments ?? [])
+    .slice(-WORLD_CHAT_INPUT_BOUNDS.attachments)
     .filter((a) => !dismissed.has(a.id))
     .map((a) => ({
       id: a.id,
@@ -1009,7 +1031,8 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
                 running={running}
                 progress={progress}
                 failure={failure && !running ? failure : null}
-                canRetry={!wrappingUp}
+                // Trying again is a turn, and waits out the world's open as a line does (issue 3386).
+                canRetry={!wrappingUp && wait === null}
                 {...(worldId && conversationId ? { onStop: () => cancelWorldChat(worldId, conversationId) } : {})}
                 {...(worldId && conversationId
                   ? { onRetry: (turnId: string) => retryWorldChatTurn(worldId, conversationId, turnId) }
@@ -1033,6 +1056,8 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
               onSubmit={() => {
                 const text = draft.trim();
                 if (!text || !worldId || wrappingUp || starting || agentThread) return;
+                // Kept in the box rather than sent to wait unseen for the world's open (issue 3386).
+                if (wait !== null) return;
                 if (inputs.queueing) { inputs.sendNext({ text, attachmentIds: chips.map(c => c.id) }, draft); return; }
                 if (running) return;
                 if (!checkText(text)) return;
@@ -1040,18 +1065,23 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
                   hold({ kind: "say", text });
                   return;
                 }
-                if (sendWorldChat(worldId, conversationId, text, chips.map((c) => c.id)) !== null) setDraft("");
+                if (line.sending) return;
+                const requestId = sendWorldChat(worldId, conversationId, text, chips.map((c) => c.id));
+                // The words leave the box only once the coordinator has taken them (issue 3442).
+                if (requestId !== null) line.went(requestId, draft, conversationId);
               }}
               placeholder={conversationId ? "Keep going…" : "Say something about this world…"}
               {...(agentThread ? { lockedTitle: "Your agent writes here" } : {})}
               liveVoiceControl={worldId && conversationId && !agentThread ? <VoiceConversation
-                worldId={worldId} conversationId={conversationId} onActive={setVoiceActive} canStart={!running && !starting && !wrappingUp}
+                worldId={worldId} conversationId={conversationId} onActive={setVoiceActive} canStart={!running && !starting && !wrappingUp && wait === null}
                 available={state?.app.voiceRuntime != null && "backend" in state.app.voiceRuntime && state.app.voiceRuntime.backend === "pipecat"}
                 model={state?.app.agents.find(agent => agent.name === "world-builder")?.model ?? "your selected conversation model"} /> : undefined}
-              busy={running || starting || voiceActive}
-              sendNext={inputs.queueing && !starting && !wrappingUp}
+              busy={running || starting || voiceActive || line.sending}
+              sendNext={inputs.queueing && !starting && !wrappingUp && wait === null && !line.sending}
               queuePaused={inputs.paused}
-              busyLabel={starting ? "Starting…" : "Thinking…"}
+              busyLabel={starting ? "Starting…" : line.sending ? "Sending…" : "Thinking…"}
+              {...(wait !== null ? { waiting: wait } : {})}
+              {...(line.notSent !== null ? { notSent: line.notSent } : {})}
               attachments={chips}
               refusals={[...refusals, ...deferredTrouble]}
               // Appended to whatever is already typed, never sent: speaking gets you to a draft,
@@ -1091,7 +1121,9 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
                     },
                   }
                 : {})}
-              onRemoveAttachment={(id) => setDismissed((prev) => new Set([...prev, id]))}
+              onRemoveAttachment={(id) => {
+                if (worldId && conversationId) omitAttachment(worldId, conversationId, id, (loaded?.attachments ?? []).map((a) => a.id));
+              }}
               {...(worldId && conversationId
                 ? {
                     onPromoteAttachment: (attachmentId: string) =>

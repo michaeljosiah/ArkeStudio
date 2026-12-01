@@ -17,7 +17,7 @@ import {
   textDraftListeners, textTypefaceListeners, worldCleanupListeners,
 } from "./events.js";
 import { forgetDoorAsks } from "./audiobook-door.js";
-import { askWorldChatSendStatus, sendResults, foldWorldChatEvent } from "./world-chat.js";
+import { answerWorldChatSend, askWorldChatSendStatus, sendResults, foldWorldChatEvent } from "./world-chat.js";
 import { foldAuthoringEvent, foldAuthoringStatusEvent } from "./authoring.js";
 import { foldManuscriptEvent, foldImportEvent } from "./manuscript.js";
 import { foldAudiobookEvent } from "./audiobook-fold.js";
@@ -215,8 +215,15 @@ export function handleFrame(json: string): void {
   try {
     const refusal = RemoteCommandRefusalSchema.safeParse(parsed);
     if (refusal.success) {
-      if (refusal.data.refused === "invalid") refuseInvalidCommand(refusal.data);
-      else for (const listener of remoteRefusalListeners) listener(refusal.data);
+      if (refusal.data.refused === "invalid") {
+        refuseInvalidCommand(refusal.data);
+        // A line the transport could not read is never answered by the coordinator, so it is
+        // answered here (issue 3442): its hold lets go, and the composer gives it back unsent.
+        if (refusal.data.command === "world-chat-send" && refusal.data.requestId !== undefined) {
+          answerWorldChatSend({ requestId: refusal.data.requestId, admitted: false, detail: "unreadable" });
+          emitChange({ ...current });
+        }
+      } else for (const listener of remoteRefusalListeners) listener(refusal.data);
       return;
     }
   } catch { /* The normal frame parser reports malformed input below. */ }

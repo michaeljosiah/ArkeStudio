@@ -3,7 +3,6 @@ import type { CandidateId, ConversationId, Proposal, ProposalId } from "@arke-st
 import type { ProposalManager } from "../gate/proposals.js";
 import { readChanges, type ChangeLine } from "../world/change-writer.js";
 import type { WorldStore } from "../world/store.js";
-import { discoverConversations } from "./discover.js";
 import { conversationDir, WorldChatStore } from "./store.js";
 
 /**
@@ -123,7 +122,7 @@ export async function recoverWrapUps(
   gate: ProposalManager,
   now: () => string,
 ): Promise<RecoveryOutcome> {
-  const { summaries } = await discoverConversations(store.dir);
+  const { summaries } = await store.discoverConversations();
   const repaired: WrapUpRepair[] = [];
   // Re-read whenever the sweep below removes something, so the intent reconciliation that follows
   // is never deciding against proposals this pass has already taken away.

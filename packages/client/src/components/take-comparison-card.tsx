@@ -4,6 +4,9 @@ import { takeMediaView } from "../lib/take-presentation.js";
 import { mediaUrl } from "../lib/media.js";
 import { PosterVideo } from "./player.js";
 
+/** Seconds to the hundredth, with no trailing zeros: 4, 5.13, 9.97. */
+const seconds2 = (value: number) => String(Math.round(value * 100) / 100);
+
 export function TakeMediaFigure({ world, production, id, label, fallback }: { world: WorldBundle; production?: ProductionBundle;
   id: string | null; label: string; fallback?: { path?: string; kind: string; poster?: string } }) {
   const take = production?.takes.find(t => t.id === id);
@@ -17,7 +20,8 @@ export function TakeMediaFigure({ world, production, id, label, fallback }: { wo
       : kind === "audio" ? <audio controls preload="metadata" src={mediaUrl(world.meta.slug, path)} />
       : kind === "image" ? <img src={mediaUrl(world.meta.slug, path)} alt={label} onError={(event) => { event.currentTarget.hidden = true; }} />
       : <a href={mediaUrl(world.meta.slug, path)}>Open document</a> : <p>{id ? "Media unavailable" : "None"}</p>}
-    <figcaption>{label}{take ? ` · ${take.model}` : ""}{take?.segment ? ` · ${take.segment.inSec}–${take.segment.outSec}s` : ""}</figcaption>
+    {/* A board's segment cut at its picture's cuts sits on a frame's own time (issue 3410): hundredths say where. */}
+    <figcaption>{label}{take ? ` · ${take.model}` : ""}{take?.segment ? ` · ${seconds2(take.segment.inSec)}–${seconds2(take.segment.outSec)}s` : ""}</figcaption>
   </figure>;
 }
 

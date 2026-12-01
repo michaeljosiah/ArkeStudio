@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import {
   newId,
   orderedShots,
+  segmentCutOf,
   type AppSettings,
   type BenchSession,
   type BenchTake,
@@ -1512,6 +1513,44 @@ describe("subject Accept filing (SPEC-036 R-24)", () => {
     await copyBenchSubjectPoster(store, session, take);
     assert.equal(await readFile(productionPoster, "utf8"), "poster bytes");
     assert.equal(await readFile(source, "utf8"), "video bytes");
+  });
+
+  it("files a board's members where the clip's picture cuts, read from the very bytes it files (issue 3410)", async () => {
+    const board = async (bytes: string) => {
+      const { dir, store } = await openWorld();
+      const parentId = newId("tk"), firstId = newId("tk"), secondId = newId("tk");
+      const { session, take } = sessionWithTake({
+        subject: { kind: "board", productionId: "saltlight", productionTitle: "Saltlight", sceneId: "sc_04", sceneNumber: 4, sceneTitle: "The verse rises",
+          letter: "A", durationSec: 10, aspect: "16:9", packing: { maxDurationSec: 10 },
+          members: [{ shotId: "sh_12", number: 12, title: "Maren at the rail", durationSec: 4 }, { shotId: "sh_13", number: 13, title: "The lamps answer", durationSec: 6 }] },
+        takeId: newId("tk") as BenchTake["id"],
+        request: { mode: "video", brief: "One pass across two beats.", references: [], keyframes: [], provider: "higgsfield", model: "wan-3.0",
+          params: { kind: "video", aspect: "16:9", durationSec: 10, sound: true },
+          productionProvenance: { canonRevision: store.getBundle().meta.canonRevision, sheets: {} },
+          filing: { kind: "board", productionId: "saltlight", sceneId: "sc_04", productionTakeId: parentId, members: [
+            { shotId: "sh_12", number: 12, startSec: 0, endSec: 4, takeId: firstId }, { shotId: "sh_13", number: 13, startSec: 4, endSec: 10, takeId: secondId }] } },
+        media: "take.mp4",
+      });
+      const source = join(dir, sessionMediaDir(session.id, take.id), take.media!.file);
+      await mkdir(join(dir, sessionMediaDir(session.id, take.id)), { recursive: true });
+      await writeFile(source, "video bytes");
+      const read: string[] = [];
+      await fileBenchSubjectTake(store, session, take, { boardCuts: async (path) => {
+        read.push(path);
+        // A clip changed while it was read is filed whole, but not at cuts read from other bytes.
+        if (bytes !== "video bytes") await writeFile(source, bytes);
+        return { durationSec: 10, cuts: [5.2] };
+      } });
+      const production = store.getBundle().productions.find((candidate) => candidate.meta.id === "saltlight")!;
+      return { read, source, segments: [firstId, secondId].map((id) => production.takes.find((candidate) => candidate.id === id)!) };
+    };
+    const cut = await board("video bytes");
+    assert.deepEqual(cut.read, [cut.source]);
+    assert.deepEqual(cut.segments.map((take) => [take.segment!.inSec, take.segment!.outSec, segmentCutOf(take)?.in ?? null, segmentCutOf(take)?.out ?? null]),
+      [[0, 5.2, null, "cut"], [5.2, 10, "cut", null]], "the cut 1.2 s past the plan's 4 s is the boundary's own");
+    const changed = await board("other bytes");
+    assert.deepEqual(changed.segments.map((take) => [take.segment!.inSec, take.segment!.outSec, segmentCutOf(take)?.out ?? segmentCutOf(take)?.in ?? null]),
+      [[0, 4, "plan"], [4, 10, "plan"]]);
   });
 
   it("holds the world mutation gate from subject validation through the filing commit", async () => {

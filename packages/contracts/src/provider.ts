@@ -111,6 +111,13 @@ export interface ProviderInfo {
    * Absent means images only, which is what every existing client transport implements.
    */
   mapsReferenceKinds?: ReferenceKind[];
+  /**
+   * The provider keeps an accepted job under the id it gave, and this adapter reads the job and
+   * its result back by that id alone (issue 3397). So a job the queue stopped watching can be
+   * asked about again. Not a synchronous API whose poll answers from what this process kept,
+   * which a restart loses, and never a local runtime, whose id names one engine process's run.
+   */
+  answersById?: true;
 }
 
 /** The provider table (§2.2). Gateways and direct providers differ only in the manifest. */
@@ -125,6 +132,8 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     // `limits.referenceVideoField`, and the budget refuses video on any row that names none, so
     // mapping the kind here admits nothing a row has not declared.
     mapsReferenceKinds: ["image", "video", "audio"],
+    // A request's status and result are read from fal's queue by its request id.
+    answersById: true,
   },
   higgsfield: {
     displayName: "Higgsfield",
@@ -134,6 +143,9 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     // Voice samples ride with Wan 3.0's pictures (issue 3348): the client hands each to the CLI as
     // `--audio-references <file>`, which uploads it. Motion clips have no mapped path yet.
     mapsReferenceKinds: ["image", "audio"],
+    // `generate get <id>` still answers once the queue has stopped watching: it is how a failed
+    // board's clip was brought in by hand on 2026-11-30 (issue 3397).
+    answersById: true,
   },
   /**
    * Images made by the user's own Codex sign-in, through the Codex app-server we already drive.

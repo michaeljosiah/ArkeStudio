@@ -59,7 +59,7 @@ export {
 } from "./store/manuscript.js";
 export {
   subscribeWorldChatInputResults, sendWorldChatInput, worldChatInputStatus, removeWorldChatInput,
-  continueWorldChatInputs, subscribeWorldChatSendResults, worldChatSendResult,
+  continueWorldChatInputs, subscribeWorldChatSendResults, worldChatSendResult, worldChatSendAnswer,
 } from "./store/world-chat.js";
 export type {
   QueueEnqueueResult, VoiceAssignmentResult, DialogueResult, RehearsalResult, PerformanceResult,
@@ -81,7 +81,7 @@ export type {
   InteractiveExportEvent,
 } from "./store/events.js";
 export type { ChapterReviewUpdate, ManuscriptReviewUpdate } from "./store/manuscript.js";
-export type { WorldChatSendResult, WorldChatInputResult } from "./store/world-chat.js";
+export type { WorldChatSendResult, WorldChatSendAnswer, WorldChatInputResult } from "./store/world-chat.js";
 export {
   openWorld, createWorld, attachFiles, hostCanAttach, canAttachConversationFiles, attachHostFiles,
   attachHostText, genesisAttachFiles, generateWorldImage, uploadWorldImage, keepWorldImage,
@@ -132,7 +132,7 @@ export {
   useDetectedComfyUi, refreshComfyUi, setupInstall, setupRemove, restartComfyUi,
   verifyComfyUiRecipe, openModelFolder, testLocalVoice, setBackgroundNotifications, markInboxSeen,
   settleFileProblems, markWhatsNewSeen, cancelJob, retryJobFinalization, deleteJob, resolveHeldJob,
-  resumeQueue, useReconcileReport, openEngineLog, updateComfyUiRuntime,
+  recoverFailedJob, resumeQueue, useReconcileReport, openEngineLog, updateComfyUiRuntime,
 } from "./store/engines.js";
 export {
   chooseAnchor, useMainPhotoAcceptance, clearMainPhotoAcceptance, importMainPhotoCandidate,
@@ -178,7 +178,7 @@ export {
   setMusicSequence, readMusicTakes, readMusicWaveform,
 } from "./store/music.js";
 export {
-  sendEffectProposalCommand, acceptTake, checkTake, beginStageExport, writeStageExportFrame, cancelStageExport,
+  sendEffectProposalCommand, acceptTake, checkTake, recutBoard, beginStageExport, writeStageExportFrame, cancelStageExport,
   stagePlayblast, failStagePlayblastAction, importShotFrame, clearShotFrame, setShotTrim,
   moveTimelinePictureClip, sendTimelineCommands, moveTimelineHistory, uploadArtifacts,
   restoreArtifact, retireArtifact, importEditorMedia, rejectTake, exportCut, sendTimelineTranscribe,

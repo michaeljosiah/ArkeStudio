@@ -85,6 +85,30 @@ it("refolds a conversation once its log grows", async () => {
   assert.notEqual(first.bundle.conversations[0]?.status, "archived");
 });
 
+it("an open store discovers its conversations through the same cache, and again once one changes (issue 3441)", async () => {
+  // The store's own discoveries — after each operational write, and for recovery and frame-run
+  // narration — read every log again; the owner's world asked for hundreds of them on each open.
+  const dir = await makeTempWorld();
+  const store = await WorldStore.open(dir, { clock: CLOCK });
+  try {
+    const opened = await store.discoverConversations();
+    const again = await store.discoverConversations();
+    assert.equal(again.summaries[0], opened.summaries[0], "an unchanged conversation is not read again");
+    const id = opened.summaries[0]!.id;
+    const events = join(dir, ".conversations", id, "events.jsonl");
+    const last = JSON.parse((await readFile(events, "utf8")).trim().split("\n").at(-1)!) as { seq: number };
+    await appendFile(events, JSON.stringify({ schemaVersion: 1, seq: last.seq + 1, eventId: "wce_01J8K0000000000000000000E8", at: "2026-08-07T09:00:00Z",
+      event: { type: "conversation.archived" } }) + "\n");
+    const changed = await store.discoverConversations();
+    assert.equal(changed.summaries.find(row => row.id === id)?.status, "archived", "the appended event is folded in");
+    // The rows an operational write leaves the bundle with are the same discovery's.
+    await store.operationalWrite(async () => {});
+    assert.equal(store.getBundle().conversations.find(row => row.id === id)?.status, "archived");
+  } finally {
+    await store.close();
+  }
+});
+
 it("shows a carried conversation once its founding marker is removed, though no other file changed", async () => {
   const dir = await makeTempWorld();
   const cache = new ScanCache();

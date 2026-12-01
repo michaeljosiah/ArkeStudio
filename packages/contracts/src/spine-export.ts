@@ -1,6 +1,6 @@
 import { limiterFilter, PRESETS, type ExportPreset } from "./cut.js";
 import { assertSlateLabelSupported, ffmpegFilterPath } from "./ffmpeg-filter.js";
-import { sendCopyMeter, sendCopyOutput, sendCopyScale, type SendCopyPass } from "./send-copy.js";
+import { SEND_COPY, sendCopyMeter, sendCopyOutput, sendCopyScale, type SendCopyPass } from "./send-copy.js";
 import { DEFAULT_MIX } from "./timeline.js";
 import type { DerivedSpineCut, SpineCutSegment } from "./spine-cut.js";
 import type { FrameRate } from "./world.js";
@@ -218,10 +218,11 @@ export function buildSpineFfmpegArgs(plan: SpineExportPlan, worldDir: string, ou
     filters.push(`[${trackIndex}:a]anull[${mixed}]`);
   }
   if (copy !== undefined) {
-    // The song's cut has no limiter of its own, so a raise brings one at the mix's ceiling, which
-    // holds only the peaks the raise lifts past it. Unraised, the copy's sound is the master's.
+    // The song's cut has no limiter of its own, so a raise brings one, which holds only the peaks the
+    // raise lifts past it: at a raised copy's ceiling, a decibel under the mix's, so the encode's
+    // overshoot between samples stays under −1 dBTP (issue 3437). Unraised, the copy's sound is the master's.
     const sound = copy.pass === 1 ? sendCopyMeter(copy.passLog)
-      : copy.gainDb !== undefined && copy.gainDb > 0 ? `volume=${copy.gainDb}dB,${limiterFilter(DEFAULT_MIX.limiterCeilingDb)}` : "anull";
+      : copy.gainDb !== undefined && copy.gainDb > 0 ? `volume=${copy.gainDb}dB,${limiterFilter(Math.min(DEFAULT_MIX.limiterCeilingDb, SEND_COPY.raisedCeilingDb))}` : "anull";
     filters.push(`[mixed]${sound}[aout]`);
   }
 

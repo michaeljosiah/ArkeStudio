@@ -513,8 +513,10 @@ import { measureDurationSec, measureMediaInfo, type MediaProbe } from "./media/p
 import {
   acceptTake,
   audioDesignFor,
+  isBackingPass,
   moveOverlay,
   placeOverlay,
+  recutPass,
   rejectTake,
   rejoinOverlayAudio,
   removeOverlay,
@@ -522,6 +524,7 @@ import {
   saveAudioTracks,
   setTrim,
 } from "./takes/review.js";
+import { measureBoardCuts, type BoardCuts, type BoardCutsMeasure } from "./takes/board-cuts.js";
 import {
   normalizeSpeechText,
   authoritativeBibleSpeech,
@@ -597,7 +600,7 @@ import { studioEpisode } from "./world-chat/target-reads.js";
 import type { AudiobookVideoOptions, AudiobookVideoProgress } from "@arke-studio/contracts";
 import { noteSentence, performanceNote } from "@arke-studio/contracts";
 import { imageFormatOf, verifyArtifact } from "./queue/verify.js";
-import { readContainedImageReferences, readContainedVideoReferences } from "./world/reference-files.js";
+import { readContainedImageReferences, readContainedVideoReferences, withContainedProductionMedia } from "./world/reference-files.js";
 import { sampleWorldAvailable } from "./world/sample-world.js";
 import { inspectStoryDownload, type StoryDownload } from "./world/story-download.js";
 import {
@@ -2020,6 +2023,7 @@ export class Coordinator {
         worldChat: () => this.readModel.getState().worldChat,
         setWorldChat: worldChat => this.readModel.setWorldChat(worldChat),
         checkTake: (store, productionId, takeId) => this.checkTakeNow(store, productionId, takeId),
+        recutBoard: (store, productionId, takeId, requestId) => this.recutBoard(store, productionId, takeId, requestId),
       }),
       worldLifecycleCommands(ctx, {
         provider: this.opts.provider,
@@ -2115,6 +2119,7 @@ export class Coordinator {
         mediaProbe: this.opts.mediaProbe,
         pickFiles: this.opts.pickFiles,
         boundaryFrameMaker: this.opts.boundaryFrameMaker,
+        boardCuts: this.boardCutsMeasure(),
         appSettings: () => this.appSettings,
         jobQueue: () => this.jobQueue,
         app: () => this.readModel.getState().app,
@@ -4082,6 +4087,11 @@ export class Coordinator {
   /** Route layout and screen guards may ask for the same world before either receives its snapshot. */
   private openWorldTail: Promise<void> = Promise.resolve();
   private readonly openingWorlds = new Map<string, Promise<void>>();
+  /**
+   * Stores whose open is still repairing them, and whether a conversation was shown from one
+   * without the write gate meanwhile (issue 3441) — see `openWorldChat`.
+   */
+  private readonly repairingStores = new Map<WorldStore, { shownWithoutGate: boolean }>();
   /** The latest word on each world being opened (issue 1844), for a window that connects mid-open. */
   private readonly worldOpenProgress = new Map<string, Extract<DomainEvent, { type: "world.open-progress" }>>();
   /** Cancels the media backfill (issue 283) — optional migration work nothing should wait for. */
@@ -6136,7 +6146,13 @@ export class Coordinator {
     const opening = this.openWorldTail.then(() => {
       if (this.stopping) throw new Error("The coordinator is stopping.");
       return this.openWorldOnce(worldId);
-    }).finally(() => this.worldOpenProgress.delete(worldId));
+    }).finally(() => {
+      this.worldOpenProgress.delete(worldId);
+      // An open that stopped part-way says neither `world.opened` nor, when nothing threw,
+      // `world.open-failed`; a window told the world was opening would hold its composer for good
+      // (issue 3386). Ended here whichever way it ended, and said by snapshot when it had to be.
+      if (this.readModel.endWorldOpening(worldId) && !this.stopping) this.transport.broadcastSnapshot();
+    });
     this.openWorldTail = opening.catch(() => {});
     this.openingWorlds.set(worldId, opening);
     try {
@@ -6156,6 +6172,11 @@ export class Coordinator {
    * before `world.opened`). Holding the turn until the open settles keeps recovery to runs this
    * process never started. Opens are serialised on the tail, so this also covers one queued
    * behind another.
+   *
+   * The wait is said as well as kept (issue 3386): the snapshot's `worldOpening` names the world
+   * until its open is over, and the composers hold Send and say why for as long as it does. A
+   * large world's conversations took eight minutes to check, and a line held here for all of them
+   * looked dropped.
    */
   private async worldOpensSettled(): Promise<void> {
     await this.openWorldTail;
@@ -6217,26 +6238,41 @@ export class Coordinator {
       : loaded;
     if (bundle.meta.worldId !== worldId || (store && !this.stillOpen(store))) return;
     this.setDisplayWorld(bundle);
-    // Recovery always receives the store that owns this bundle, even across awaited reads.
-    if (store) await this.recoverFrameRuns(store, bundle).catch(() => {});
-    if (store && !wasAlreadyOpen) {
-      this.reportWorldOpen(worldId, { phase: "conversations" });
-      await this.repairOnOpen(worldId, "world-chat", () => this.recoverWorldChat(store));
-      await this.repairOnOpen(worldId, "production-setup", async () => {
-        try { await recoverProductionSetups(store); }
-        finally { await this.refreshConversations(store); }
-      });
-      this.reportWorldOpen(worldId, { phase: "finishing" });
-      await this.repairOnOpen(worldId, "drama-source-snapshots", () => keepAllAdaptedText(store));
-      await this.repairOnOpen(worldId, "editor-text-pictures", () => sweepTextPictures(store));
-      // A clean-up run a crash cut short is settled before the world is used (SPEC-066 R-24).
-      await this.repairOnOpen(worldId, "world-cleanup", () => this.worldCleanup.opened(store));
+    // Until the repairs below are over, a conversation is shown without the write gate they hold
+    // (issue 3441), and read again through it once they are. None of them throws: each says its
+    // own failure, so the read again is reached whenever the world is still open.
+    const repairing = store && !wasAlreadyOpen ? { shownWithoutGate: false } : null;
+    if (store && repairing) this.repairingStores.set(store, repairing);
+    try {
+      // Recovery always receives the store that owns this bundle, even across awaited reads.
+      if (store) await this.recoverFrameRuns(store, bundle).catch(() => {});
+      if (store && !wasAlreadyOpen) {
+        this.reportWorldOpen(worldId, { phase: "conversations" });
+        await this.repairOnOpen(worldId, "world-chat", () => this.recoverWorldChat(store));
+        await this.repairOnOpen(worldId, "production-setup", async () => {
+          try { await recoverProductionSetups(store); }
+          finally { await this.refreshConversations(store); }
+        });
+        this.reportWorldOpen(worldId, { phase: "finishing" });
+        await this.repairOnOpen(worldId, "drama-source-snapshots", () => keepAllAdaptedText(store));
+        await this.repairOnOpen(worldId, "editor-text-pictures", () => sweepTextPictures(store));
+        // A clean-up run a crash cut short is settled before the world is used (SPEC-066 R-24).
+        await this.repairOnOpen(worldId, "world-cleanup", () => this.worldCleanup.opened(store));
+      }
+      // Video artifacts filed before posters existed get their pictures now, before the snapshot
+      // (issue 1037): the Library's `Portrait` remembers a failed decode per URL, so a poster drawn
+      // a moment after the rows render would sit on disk unseen until the screen was rebuilt.
+      if (store && !wasAlreadyOpen) await this.backfillArtifactPosters(store);
+    } finally {
+      if (store && repairing) this.repairingStores.delete(store);
     }
-    // Video artifacts filed before posters existed get their pictures now, before the snapshot
-    // (issue 1037): the Library's `Portrait` remembers a failed decode per URL, so a poster drawn
-    // a moment after the rows render would sit on disk unseen until the screen was rebuilt.
-    if (store && !wasAlreadyOpen) await this.backfillArtifactPosters(store);
     if (this.stopping || (store && !this.stillOpen(store))) return;
+    // What the repairs changed in it, and what its gated read does besides — a torn tail repaired,
+    // a checkpoint saved, cards settled — reach the conversation on screen before the world opens.
+    const shown = this.getState().worldChat?.conversationId;
+    if (store && repairing?.shownWithoutGate && shown) {
+      await this.repairOnOpen(worldId, "shown-conversation", () => this.openWorldChat(store, shown, shown));
+    }
     // Forgotten before the snapshot, not after it (codex on PR 1887): every broadcast snapshot is
     // followed by the hello replay, and a finished open's last phase would arrive after the event
     // that ended it and stay on the client.
@@ -7301,6 +7337,8 @@ export class Coordinator {
             onMediaUnavailable: reason => { void this.appLog?.append({ kind: "take.measurement-unavailable", jobId: job.id, reason }).catch(() => {}); },
             ...(this.opts.takeQcAnalyzer !== undefined ? { analyzer: this.opts.takeQcAnalyzer } : {}),
             ...(this.opts.takePosterMaker !== undefined ? { poster: this.opts.takePosterMaker } : {}),
+            // A board's segments are cut where its picture cuts (issue 3410), read as its checks read it.
+            ...(this.boardCutsMeasure() !== undefined ? { boardCuts: this.boardCutsMeasure()! } : {}),
             onPosterUnavailable: (reason) => {
               void this.appLog?.append({
                 kind: "take.poster-unavailable",
@@ -20688,6 +20726,7 @@ export class Coordinator {
         bench: sessionId => this.benchFor(store.worldId, sessionId),
         serialise: (key, work) => this.serialiseBenchTakeAction(`${store.worldId}/${key}`, work),
         toPng: this.opts.boundaryFrameMaker,
+        ...(this.boardCutsMeasure() !== undefined ? { boardCuts: this.boardCutsMeasure()! } : {}),
         refresh: async sessionId => { await this.refreshWorldSnapshot(store.worldId); await this.refreshBench(store.worldId, sessionId); },
       }),
       productionBatchQuotes: new GenerationQuotes(store, productionBatchSource(store, this.productionBatchPorts(store)), quotePorts),
@@ -20780,6 +20819,8 @@ export class Coordinator {
         );
       },
       ...(this.opts.boundaryFrameMaker ? { boundaryFrameMaker: this.opts.boundaryFrameMaker } : {}),
+      ...(this.boardCutsMeasure() !== undefined ? { passCuts: (productionId: string, pass: Take) => this.measurePassCuts(store, productionId, pass) } : {}),
+      checkTakes: (productionId, takeIds) => { for (const takeId of takeIds) this.checkTakeInBackground(store, productionId, takeId); },
       importProductionTake: (action, mutation) =>
         this.importProductionTakeForConversationAction(store, action, mutation),
       getExports: () => [...this.exportReads.values()].filter((entry) => entry.worldId === store.worldId),
@@ -21187,9 +21228,9 @@ export class Coordinator {
   private async refreshConversations(store: WorldStore): Promise<void> {
     await compactSettledStageReviews(store);
     // The rows it finds become the store's own, so the gate does not discover them twice (issue 2780).
-    let discovery = await store.operationalWrite(() => discoverConversations(store.dir), found => found.summaries);
+    let discovery = await store.operationalWrite(() => store.discoverConversations(), found => found.summaries);
     if (await recoverRetainedStageReviews(store, discovery.activeActions, this.conversationActionLifecycle(store))) {
-      discovery = await store.operationalWrite(() => discoverConversations(store.dir), found => found.summaries);
+      discovery = await store.operationalWrite(() => store.discoverConversations(), found => found.summaries);
     }
     const { summaries, activeActions } = discovery;
     if (!this.stillOpen(store)) return;
@@ -21292,19 +21333,40 @@ export class Coordinator {
     onlyIfStillSelected?: ConversationId,
   ): Promise<void> {
     const service = new WorldChatService(store.dir);
-    let loaded = await store.operationalWrite(() => service.load(conversationId));
-    if (loaded?.voiceOperations?.some(row => ["requested", "running", "cancel-requested"].includes(row.status))) {
-      await this.backgroundVoice()?.list(store.worldId, conversationId);
+    /*
+     * While its world's open is still repairing it, a conversation is read without the write gate
+     * (issue 3441). Those repairs take the gate one after another for as long as the open lasts —
+     * eleven minutes on the owner's world — and each step of opening a conversation waited behind
+     * them. Reading needs no lock: `loadWithoutWriting` shows whole records only and saves nothing.
+     * What a gated load does besides — repair a torn tail, save a checkpoint, settle background
+     * voice or Stage cards — waits for the read the open makes once its repairs are over. Turns
+     * wait for that too.
+     */
+    const repairing = this.repairingStores.get(store);
+    // A read the repairs outlasted is not published: the open has already chosen what to read
+    // again once they ended, and may not have chosen this one, so it is read through the gate
+    // instead, with whatever they changed (codex on PR 3444).
+    const outlasted = () => repairing !== undefined && this.repairingStores.get(store) !== repairing;
+    let loaded: WorldChatLoaded | null;
+    if (repairing) {
+      repairing.shownWithoutGate = true;
+      loaded = await service.loadWithoutWriting(conversationId);
+    } else {
       loaded = await store.operationalWrite(() => service.load(conversationId));
-    }
-    if (loaded && this.stillOpen(store) && await recoverRetainedStageReviews(store, loaded.actions, this.conversationActionLifecycle(store))) {
-      loaded = await store.operationalWrite(() => service.load(conversationId));
+      if (loaded?.voiceOperations?.some(row => ["requested", "running", "cancel-requested"].includes(row.status))) {
+        await this.backgroundVoice()?.list(store.worldId, conversationId);
+        loaded = await store.operationalWrite(() => service.load(conversationId));
+      }
+      if (loaded && this.stillOpen(store) && await recoverRetainedStageReviews(store, loaded.actions, this.conversationActionLifecycle(store))) {
+        loaded = await store.operationalWrite(() => service.load(conversationId));
+      }
     }
     if (
       !this.stillOpen(store) ||
       (onlyIfStillSelected !== undefined && this.readModel.getState().worldChat?.conversationId !== onlyIfStillSelected)
     ) return;
     if (!loaded) {
+      if (outlasted()) return this.openWorldChat(store, conversationId, onlyIfStillSelected);
       this.readModel.setWorldChat(null);
       this.transport.broadcastSnapshot();
       return;
@@ -21317,6 +21379,7 @@ export class Coordinator {
     if (waiting && loaded.inputQueue) loaded = { ...loaded, inputQueue: { ...loaded.inputQueue,
       resumeRouting: this.inputRouting(store, loaded, waiting.input.request) } };
     if (!this.stillOpen(store) || (onlyIfStillSelected !== undefined && this.getState().worldChat?.conversationId !== onlyIfStillSelected)) return;
+    if (outlasted()) return this.openWorldChat(store, conversationId, onlyIfStillSelected);
     this.readModel.setStageReviews(human.stageReviews);
     this.readModel.setWorldChat(
       projectWorkspace(loaded, new Map(), {
@@ -21459,6 +21522,50 @@ export class Coordinator {
     void this.checkTakeNow(store, productionId, takeId).catch(() => {
       void this.appLog?.append({ kind: "take.checks-unavailable", takeId, reason: store.closingSignal.aborted || this.runtimeStop.signal.aborted ? "cancelled" : "failed" }).catch(() => {});
     });
+  }
+
+  /**
+   * Where a board's picture cuts (issue 3410), read with the media tools the checks after a take
+   * read with, so a segment cut there reads "none" in its own checks. Undefined on a host without
+   * picture tools: a board is then cut at its plan's seconds, and its segments say so.
+   */
+  private boardCutsMeasure(): BoardCutsMeasure | undefined {
+    const tools = this.opts.agentMediaTools;
+    if (!tools?.grayFrames) return undefined;
+    return (path, signal) => measureBoardCuts(tools, path, AbortSignal.any([signal, this.runtimeStop.signal]));
+  }
+
+  /** A landed board's cuts, read from a verified private copy of its pass's own bytes; null where they cannot be read. */
+  private async measurePassCuts(store: WorldStore, productionId: string, pass: Take): Promise<BoardCuts | null> {
+    const measure = this.boardCutsMeasure();
+    if (measure === undefined || pass.media === undefined || pass.mediaHash === undefined) return null;
+    const signal = AbortSignal.any([this.runtimeStop.signal, store.closingSignal]);
+    const work = withContainedProductionMedia(store.dir, `productions/${productionId}/takes/${pass.id}/${pass.media}`, pass.mediaHash, signal,
+      (snapshot) => measure(snapshot.path, signal));
+    this.backgroundWork.add(work);
+    try { return await work; } finally { this.backgroundWork.delete(work); }
+  }
+
+  /**
+   * Cut a landed board again where its picture cuts (issue 3410), for the Studio's press on one of
+   * its segments. New segments only: a shot keeps the segment it chose until a person accepts
+   * another. A press that moves nothing says why, so the press never waits on a change that is not coming.
+   */
+  private async recutBoard(store: WorldStore, productionId: string, takeId: string, requestId?: string): Promise<void> {
+    const production = store.getBundle().productions.find((candidate) => candidate.meta.id === productionId);
+    const take = production?.takes.find((candidate) => candidate.id === takeId);
+    const passId = take?.segment?.passTakeId ?? take?.id;
+    const pass = production?.takes.find((candidate) => candidate.id === passId);
+    if (!production || !pass || !isBackingPass(pass)) throw new Error("Only a board's takes can be cut again.");
+    if (this.boardCutsMeasure() === undefined) throw new Error("This Studio has no media tools to find a board's cuts with.");
+    const measured = await this.measurePassCuts(store, productionId, pass).catch(() => null);
+    if (measured === null) throw new Error("The board's picture could not be read for its cuts.");
+    const recut = await recutPass(store, production, { takeId: pass.id, measured }, { source: "studio", ...(requestId !== undefined ? { requestId } : {}) });
+    for (const segment of recut.takes) this.checkTakeInBackground(store, productionId, segment.id);
+    if (recut.takes.length === 0) {
+      throw new Error(recut.onCuts === recut.boundaries ? "Already cut where its picture cuts."
+        : `Nothing to move: ${recut.boundaries - recut.onCuts} of its ${recut.boundaries} cuts can't be found in the picture.`);
+    }
   }
 
   /**

@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import {
+  currentPassSegments,
   currentTakeChecks,
   cutChecks, cutChecksCount, CUT_CHECK_NAMES, type ProductionTimeline,
   migrateLegacyCut,
@@ -503,16 +504,26 @@ interface TakeShare {
   selection(shotId: string): boolean;
 }
 
-function takeRows(production: ProductionBundle | undefined, share?: TakeShare): Row[] {
+function takeRows(production: ProductionBundle | undefined, share?: TakeShare, untimed = false): Row[] {
   return [
     // A take's checks (design turn 287) ride with it, when they are of the media it has now, so
     // Arke reads what was measured on arrival rather than measuring the take again.
     ...(production?.takes ?? []).flatMap((take) => share && !share.take(take) ? [] : [{ key: `take:${take.id}`, value: { kind: "take", take,
       mediaInfo: production?.takeMediaInfo[take.id] ?? null, imageSources: productionTakeImageSources(production!, take), checks: currentTakeChecks(production!, take) } }]),
     // Each keeps its place in the shared review log, which is what the whole read keys it by.
-    ...(production?.reviews ?? []).flatMap((review, index) => share && !share.review(review) ? [] : [{ key: `review:${review.ts}:${padded(index)}`, value: { kind: "review", review } }]),
+    ...(production?.reviews ?? []).flatMap((review, index) => share && !share.review(review) ? [] : [reviewRow(review, index, untimed)]),
     ...Object.entries(production?.selections ?? {}).flatMap(([shotId, selection]) => share && !share.selection(shotId) ? [] : [{ key: `selection:${shotId}`, value: { kind: "selection", shotId, selection } }]),
   ].sort((a, b) => a.key.localeCompare(b.key));
+}
+
+/**
+ * A review's row, or without its time for a chained card's check (issue 3417): there it is keyed
+ * by what it says, so a review is matched whatever order the cards a card waits on were approved in.
+ */
+function reviewRow(review: ReviewDecision, index: number, untimed: boolean): Row {
+  if (!untimed) return { key: `review:${review.ts}:${padded(index)}`, value: { kind: "review", review } };
+  const { ts: _ts, ...said } = review;
+  return { key: `review:${conversationActionDigest(said)}`, value: { kind: "review", review: said } };
 }
 
 /**
@@ -524,9 +535,12 @@ function briefTakeRow(row: Row): Row {
   const value = row.value as { kind?: unknown; take?: Record<string, unknown> };
   if (value.kind !== "take" || value.take === undefined) return row;
   const take = { ...value.take };
+  // Where a board's segment was cut, and which segment a later cut replaced, is a few words, and
+  // is what says which of a shot's segments is the board as it is cut now (issue 3410).
+  const segmentCut = (take["params"] as Record<string, unknown> | undefined)?.["segmentCut"];
   delete take["prompt"];
   delete take["params"];
-  return { key: row.key, value: { ...value, take, omitted: ["prompt", "params"] } };
+  return { key: row.key, value: { ...value, take, ...(segmentCut !== undefined ? { segmentCut } : {}), omitted: ["prompt", "params"] } };
 }
 
 export function takesFence(production: ProductionBundle | undefined): string {
@@ -596,9 +610,9 @@ function sceneTakeShare(production: ProductionBundle | undefined, sceneId: strin
   };
 }
 
-function sceneTakeRows(production: ProductionBundle | undefined, sceneId: string): Row[] {
+function sceneTakeRows(production: ProductionBundle | undefined, sceneId: string, untimed = false): Row[] {
   const share = sceneTakeShare(production, sceneId);
-  return share === null ? [] : takeRows(production, share);
+  return share === null ? [] : takeRows(production, share, untimed);
 }
 
 /**
@@ -625,13 +639,44 @@ export function isSceneTakesTarget(targetId: string): boolean {
  * a shot with takes read as changed the moment it was read. Null for a target no read makes.
  */
 export function takesReadFence(bundle: WorldBundle, targetId: string): string | null {
+  const read = takesReadRows(bundle, targetId);
+  if (read === null) return null;
+  return read.scope === "production" ? fence(read.rows.map((row) => row.value)) : shareFence(read.scope, read.rows);
+}
+
+/** A takes read's rows by its target, and what they are a share of; null for a target no read makes. */
+function takesReadRows(bundle: WorldBundle, targetId: string, untimed = false): { scope: "production" | "scene" | "shot"; rows: Row[] } | null {
   const [productionId, scope, ...rest] = targetId.split(":");
   const production = productionOf(bundle, productionId!);
-  if (scope === undefined) return takesFence(production);
+  if (scope === undefined) return { scope: "production", rows: takeRows(production, undefined, untimed) };
   if (rest.length > 0) return null;
-  if (SceneIdSchema.safeParse(scope).success) return shareFence("scene", sceneTakeRows(production, scope));
-  if (ShotIdSchema.safeParse(scope).success) return shareFence("shot", takeRows(production, shotTakeShare(production, scope)));
+  if (SceneIdSchema.safeParse(scope).success) return { scope: "scene", rows: sceneTakeRows(production, scope, untimed) };
+  if (ShotIdSchema.safeParse(scope).success) return { scope: "shot", rows: takeRows(production, shotTakeShare(production, scope), untimed) };
   return null;
+}
+
+/**
+ * The observation target of a takes read cited by a card chained after take cards in its turn
+ * (issue 3417): the read's own target with this suffix. Never a read's target, so a build before
+ * it finds nothing to check there and refuses the card as stale.
+ */
+export const CHAINED_TAKES_TARGET_SUFFIX = "::chained";
+export const chainedTakesTargetId = (readTargetId: string): string => `${readTargetId}${CHAINED_TAKES_TARGET_SUFFIX}`;
+export const isChainedTakesTarget = (targetId: string): boolean => targetId.endsWith(CHAINED_TAKES_TARGET_SUFFIX);
+
+/**
+ * A chained card's takes read, fenced as the cards it waits on leave the takes (issue 3417,
+ * SPEC-041 R-131). Arke read a scene's takes once and put up an accept card for each of its
+ * seventeen boards; the first accept changed the read the other sixteen cited, so each went stale
+ * and a scene took seventeen turns. The fence is worked out when the turn is prepared, from those
+ * cards' own changes, and each review's time is not known until the card that writes it is
+ * approved: so the rows are the read's, every review without its time. Anything else that moves
+ * a row of the read, from inside the chain or outside it, still makes the card stale.
+ */
+export function chainedTakesFence(bundle: WorldBundle, targetId: string): string | null {
+  if (!isChainedTakesTarget(targetId)) return null;
+  const read = takesReadRows(bundle, targetId.slice(0, -CHAINED_TAKES_TARGET_SUFFIX.length), true);
+  return read === null ? null : fence(read.rows.map((row) => row.value), `chained-${read.scope}`);
 }
 
 export function bibleFence(bundle: WorldBundle): string {
@@ -704,16 +749,20 @@ function timelineRows(production: ProductionBundle | undefined, artifacts: World
   }
   // A board's take placed whole is several shots in one clip, and it carried no story at all: the
   // film's gate, hall and kitchen were mapped onto its boards by guesswork, and two boards went
-  // under the wrong room (issue 3422). Each shot is said where the board's segments cut it, which
-  // is the plan's cut until a board is cut at its picture's own (issue 3410).
+  // under the wrong room (issue 3422). Each shot is said where the board's segments cut it now:
+  // at its picture's cuts once it is cut there, and a board cut again names the segments it
+  // replaced (issue 3410), so the old are passed over however the takes happen to be ordered.
   const takesById = new Map((production?.takes ?? []).map((take) => [take.id as string, take]));
   const segmentsOf = new Map<string, Map<string, { inSec: number; outSec: number }>>();
-  for (const take of production?.takes ?? []) {
-    if (take.segment === undefined || take.coversShots.length !== 1) continue;
-    const cuts = segmentsOf.get(take.segment.passTakeId) ?? new Map<string, { inSec: number; outSec: number }>();
-    // A board cut again files its new segments after the old: the last filed is how it is cut now.
-    cuts.set(take.coversShots[0]!, { inSec: take.segment.inSec, outSec: take.segment.outSec });
-    segmentsOf.set(take.segment.passTakeId, cuts);
+  for (const pass of production?.takes ?? []) {
+    if (!isBackingPass(pass)) continue;
+    const cuts = new Map<string, { inSec: number; outSec: number }>();
+    // Two segments of one shot that neither replaced is a board cut by hand: the last filed stands, as it always has.
+    for (const [shotId, segments] of currentPassSegments(production!.takes, pass.id)) {
+      const segment = segments.at(-1)!.segment!;
+      cuts.set(shotId, { inSec: segment.inSec, outSec: segment.outSec });
+    }
+    segmentsOf.set(pass.id, cuts);
   }
   // A clip whose shot is gone carries no story: its sceneNumber is what the cut remembers, not what the story says now.
   const storyOf = (clip: ProductionTimeline["tracks"][number]["clips"][number], rate: number) => {
@@ -1042,6 +1091,20 @@ function sceneOf(production: ProductionBundle | undefined, sceneId: string) {
   return production?.scenes.find((scene) => scene.id === sceneId);
 }
 
+/**
+ * The words an accepted job was made from, on a row whose result the Studio never filed (issue
+ * 3397). A job its provider took and that then failed or was cancelled may still have a result at
+ * the provider; one brought in by hand is filed with its own prompt only if the read carries it,
+ * and on 2026-11-30 it had to be copied out of the provider-call log. Read as a take's prompt is
+ * (takes/arrival.ts). Every other row leaves it out, as a brief take row does (issue 3406): a
+ * board's compiled prompt runs to pages, and a filed take already carries its own.
+ */
+function unfiledPrompt(job: Job): { prompt: string } | Record<string, never> {
+  if (job.providerJobId === null || (job.status !== "failed" && job.status !== "cancelled")) return {};
+  const prompt = [job.params["prompt"], job.params["authoredText"], job.params["text"]].find((value) => typeof value === "string");
+  return typeof prompt === "string" ? { prompt } : {};
+}
+
 function safeJob(job: Job): Record<string, unknown> {
   const runId = FrameRunIdSchema.safeParse(job.params.frameRun);
   const stepIndex = job.params.frameRunStep;
@@ -1065,6 +1128,7 @@ function safeJob(job: Job): Record<string, unknown> {
     updatedAt: job.updatedAt,
     ...(runId.success && typeof stepIndex === "number" && Number.isInteger(stepIndex) && stepIndex >= 0
       ? { frameRun: { runId: runId.data, stepIndex } } : {}),
+    ...unfiledPrompt(job),
   };
 }
 

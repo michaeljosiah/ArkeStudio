@@ -1,7 +1,7 @@
 import type { ClientState } from "./client-state.js";
 import type { Job } from "./job.js";
 import type { LedgerEntry } from "./job.js";
-import { isReplayableFinalization } from "./job.js";
+import { canRecoverFailedJob, isReplayableFinalization } from "./job.js";
 import { balanceFaulted, PROVIDERS } from "./provider.js";
 import { GENERIC_ERROR_COPY } from "./error-copy.js";
 
@@ -461,7 +461,8 @@ export function computeRunning(
 // Actions per state (R-13, D10): never offered when the state cannot perform it
 // ---------------------------------------------------------------------------
 
-export type JobAction = "watch" | "cancel" | "retry" | "resolve" | "delete";
+/** `recover` asks the provider again about a failed job it accepted, and charges nothing (issue 3397). */
+export type JobAction = "watch" | "cancel" | "retry" | "recover" | "resolve" | "delete";
 
 /**
  * Whether the user may drop this job from Activity's history. Terminal only — work still in
@@ -499,12 +500,15 @@ export function jobActions(job: Job): JobAction[] {
       return ["cancel"];
     case "running":
       return ["watch", "cancel"];
-    case "failed":
+    case "failed": {
+      // First, because it is free: a run again pays for the work the provider may still hold.
+      const recover = canRecoverFailedJob(job) ? ["recover" as const] : [];
       if (typeof job.params["frameRun"] === "string") {
         const retry = job.failureClass === "transient" ? ["retry" as const] : [];
-        return canDeleteJob(job) ? [...retry, "delete"] : retry;
+        return canDeleteJob(job) ? [...recover, ...retry, "delete"] : [...recover, ...retry];
       }
-      return canDeleteJob(job) ? ["retry", "delete"] : ["retry"];
+      return canDeleteJob(job) ? [...recover, "retry", "delete"] : [...recover, "retry"];
+    }
     case "needs-reconciliation":
       return ["resolve"];
     case "succeeded":

@@ -117,6 +117,8 @@ describe("a copy's sound", () => {
   const buildSounding = (worldDir: string) => (stage: string, pass?: SendCopyPass) => buildFfmpegArgs(sounding, worldDir, stage, font, undefined, pass);
   const soundOf = (args: string[]) => option(args, "-filter_complex").split(";").find((step) => step.endsWith("[aout]"))!;
   const limiter = "alimiter=limit=0.891251:level=false[aout]";
+  // A raised copy's limiter holds a decibel lower, at −2, so its encode stays under −1 dBTP (issue 3437).
+  const held = "alimiter=limit=0.794328:level=false[aout]";
   const sizedCopy = () => {
     const fit = sendCopyRate(4, 1, true);
     assert.ok(fit.ok);
@@ -145,7 +147,7 @@ describe("a copy's sound", () => {
     assert.deepEqual(result, { status: "done", output: "exports/quiet.mp4", bytes: 900_000, loudness: { measuredLufs: -23.9, gainDb: 3.9 } });
     assert.deepEqual(calls.map((args) => option(args, "-pass")), ["1", "2", "2"], "made again from the first pass's log");
     assert.match(soundOf(calls[0]!), /,alimiter=limit=0\.891251:level=false,ebur128=metadata=1:framelog=quiet,ametadata=mode=print:key=lavfi\.r128\.I:file=.+-pass-loudness\.txt\[aout\]$/, "the first pass meters the mix after its limiter");
-    for (const second of calls.slice(1)) assert.ok(soundOf(second).endsWith(`asetpts=PTS-STARTPTS,volume=3.9dB,${limiter}`), "the raise sits ahead of the limiter, in the retry too");
+    for (const second of calls.slice(1)) assert.ok(soundOf(second).endsWith(`asetpts=PTS-STARTPTS,volume=3.9dB,${held}`), "the raise sits ahead of the limiter, held lower, in the retry too");
     assert.deepEqual(await readdir(join(worldDir, ".cache", "exports")), [], "the meter's file goes with the pass log");
   });
 

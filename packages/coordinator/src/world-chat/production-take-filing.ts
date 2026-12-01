@@ -13,6 +13,7 @@ import { boardSubjectIsCurrent } from "../bench/subject.js";
 import { atomicWriteFile } from "../world/atomic.js";
 import { readContainedImageReferences, readContainedVideoReferences } from "../world/reference-files.js";
 import type { WorldStore, WorldStatePrecondition } from "../world/store.js";
+import type { BoardCutsMeasure } from "../takes/board-cuts.js";
 import type { BoundaryFrameMaker } from "../takes/boundary.js";
 
 type Action = WorldChatProductionTakeFileAction["action"];
@@ -27,6 +28,8 @@ export class ProductionTakeFiling {
   constructor(private readonly world: WorldStore, private readonly ports: {
     bench(sessionId: Action["sessionId"]): Promise<{ session: BenchSession; store: BenchStore } | null>;
     toPng?: BoundaryFrameMaker;
+    /** Where a board's picture cuts, so its segments are filed there (issue 3410). */
+    boardCuts?: BoardCutsMeasure;
     serialise?<T>(key: string, work: () => Promise<T>): Promise<T>;
     refresh?(sessionId: Action["sessionId"]): Promise<void>;
   }) {}
@@ -142,7 +145,7 @@ export class ProductionTakeFiling {
       // itself names an explicit destination.
       const ownPlan = conversationActionDigest(plan.request) === conversationActionDigest(source.take.request);
       filed = await fileBenchSubjectTake(this.world, session, take, { toPng: this.ports.toPng, explicitDestination: !ownPlan,
-        expectedMediaHash: plan.mediaHash,
+        expectedMediaHash: plan.mediaHash, ...(this.ports.boardCuts ? { boardCuts: this.ports.boardCuts } : {}),
         precondition: () => { const moved = precondition(); if (moved) return moved; this.validate(action, plan, source, this.destination(action)); return null; } });
     }
     const benchRecorded = await this.recordFiling(action, id, filed, source.bench);
@@ -186,5 +189,11 @@ export class ProductionTakeFiling {
     const session = foldBenchSession({ schemaVersion: 1, id: action.sessionId, createdAt: plan.take.createdAt, subject: plan.subject }, []);
     return existingBenchSubjectFiling(this.world, session, { ...plan.take, request: plan.request });
   }
-  abandon(id: string) { return this.world.ownedWrite(() => rm(this.path(id), { force: true })); }
+  /**
+   * The plan is operational state under `.history/`, which no scan reads, so its removal is
+   * gated as the quote services beside it are and is followed by no rescan (issue 3441). Every
+   * denied shared-resource card abandons it again on every open: through `ownedWrite`, the
+   * owner's world paid a full rescan for each of its 32 denied cards to remove files long gone.
+   */
+  abandon(id: string) { return this.world.derivedWrite(() => rm(this.path(id), { force: true })); }
 }

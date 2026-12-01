@@ -56,6 +56,38 @@ async function copyOf(dir: string, plan: ExportPlan) {
   return { result, lufs: await integratedLufs(join(dir, result.output)) };
 }
 
+/** A copy's true peak as delivered, with the meter's 4× look between samples. */
+async function truePeakDbtp(path: string): Promise<number> {
+  const stderr = await ffmpegRun(["-i", path, "-vn", "-af", "ebur128=framelog=quiet:peak=true", "-f", "null", "-"]);
+  const peak = parseLoudness(stderr).truePeakDbtp;
+  assert.ok(peak !== null, stderr);
+  return peak;
+}
+
+/*
+ * A raise that drives peaks into the limiter (issue 3437). The owner's chapter 2, raised from −23.9
+ * under the mix's −1 dB ceiling, measured −0.1 dBTP as delivered: AAC lifts a held peak about a
+ * decibel between samples. A quiet bed with loud knocks is raised a long way, so every knock meets
+ * the limiter, and the copy's true peak must still keep clear of full scale.
+ */
+test("a raised copy's peaks meet a lower ceiling, so the delivered copy keeps clear of full scale", { skip: !available }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "arke-copy-peak-"));
+  try {
+    await mkdir(join(dir, "artifacts"), { recursive: true });
+    const source = join(dir, "artifacts", "sound.wav");
+    // A low hum, and a short knock near full scale every two seconds: quiet as a whole, with peaks to hold.
+    await ffmpegRun(["-y", "-f", "lavfi", "-i", "aevalsrc=0.01*sin(2*PI*180*t)+0.95*sin(2*PI*900*t)*exp(-200*mod(t\\,2))|0.01*sin(2*PI*240*t)+0.95*sin(2*PI*900*t)*exp(-200*mod(t\\,2)):s=48000:d=6", "-c:a", "pcm_s16le", source]);
+    const plan: ExportPlan = { preset: "review-cut", frameRate: 24, totalSec: 6, items: [{ type: "black", durationSec: 6 }], overlays: [],
+      audio: [{ path: "artifacts/sound.wav", startSec: 0, endSec: 6, gainDb: 0 }], mix: { ...DEFAULT_MIX, speechFirst: false }, speech: [] };
+    const made = await copyOf(dir, plan);
+    assert.ok(made.result.loudness !== undefined && made.result.loudness.gainDb > 0, `raised: ${JSON.stringify(made.result.loudness)}`);
+    const peak = await truePeakDbtp(join(dir, made.result.output));
+    assert.ok(peak <= -0.5, `the copy's true peak is ${peak} dBTP`);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("a quiet film's copy is raised to about −20 LUFS, and a loud one's is left as mixed", { skip: !available }, async () => {
   const dir = await mkdtemp(join(tmpdir(), "arke-copy-loudness-"));
   try {

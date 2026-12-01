@@ -292,3 +292,64 @@ describe("conversation lifecycle", () => {
     assert.ok(paged.messages.length <= 1);
   });
 });
+
+// For a conversation shown while its world's open holds the write gate (issue 3441).
+describe("a conversation read without writing", () => {
+  it("shows what load shows, and saves no checkpoint doing it", async () => {
+    const svc = await service();
+    const { id } = await svc.create({ title: "long" });
+    for (let n = 0; n < CHECKPOINT_EVERY_EVENTS; n++) await svc.rename(id, `rename ${n}`);
+    const path = checkpointPath(conversationDir(svc.worldPath, id));
+    await assert.rejects(readFile(path, "utf8"), "no checkpoint until something loads it");
+
+    const read = await svc.loadWithoutWriting(id);
+    await assert.rejects(readFile(path, "utf8"), "and reading without writing saves none");
+    assert.deepEqual(read, await svc.load(id), "the same workspace an ordinary load gives");
+    assert.ok(await readFile(path, "utf8"), "which saves the checkpoint as it always has");
+  });
+
+  it("serves a current checkpoint, and folds past one behind the log", async () => {
+    const svc = await service();
+    const { id } = await svc.create({ title: "long" });
+    for (let n = 0; n < CHECKPOINT_EVERY_EVENTS; n++) await svc.rename(id, `rename ${n}`);
+    await svc.load(id);
+    const path = checkpointPath(conversationDir(svc.worldPath, id));
+    const saved = JSON.parse(await readFile(path, "utf8")) as { throughSeq: number; view: { title: string } };
+    saved.view.title = "from the checkpoint";
+    await writeFile(path, JSON.stringify(saved), "utf8");
+    assert.equal((await svc.loadWithoutWriting(id))?.title, "from the checkpoint");
+    await svc.rename(id, "newest");
+    const after = await svc.loadWithoutWriting(id);
+    assert.equal(after?.title, "newest");
+    assert.deepEqual(after?.problems, [], "a checkpoint behind the log is ordinary, not a problem");
+  });
+
+  it("reports a checkpoint ahead of the log, as load does", async () => {
+    const svc = await service();
+    const { id } = await svc.create({ title: "short" });
+    const path = checkpointPath(conversationDir(svc.worldPath, id));
+    const view = await svc.load(id);
+    await writeFile(path, JSON.stringify({ schemaVersion: 2, throughSeq: view!.seq + 5, view: { ...view, seq: view!.seq + 5 } }), "utf8");
+    const read = await svc.loadWithoutWriting(id);
+    assert.equal(read?.title, "short", "folded from the log");
+    assert.deepEqual(read?.problems.map((problem) => problem.kind), ["checkpoint-invalid"]);
+    assert.deepEqual(read?.problems, (await svc.load(id))?.problems, "in the words load uses");
+  });
+
+  it("leaves a torn tail for the ordinary load to repair and report", async () => {
+    const svc = await service();
+    const { id } = await svc.create({ title: "torn" });
+    const events = new WorldChatStore(conversationDir(svc.worldPath, id)).eventsPath;
+    await writeFile(events, `${await readFile(events, "utf8")}{"schemaVersion":1,"seq":2,"partial`, "utf8");
+    const read = await svc.loadWithoutWriting(id);
+    assert.equal(read?.title, "torn");
+    assert.deepEqual(read?.problems, []);
+    assert.match(await readFile(events, "utf8"), /"partial$/, "nothing was repaired");
+    assert.deepEqual((await svc.load(id))?.problems.map((problem) => problem.kind), ["torn-tail"]);
+  });
+
+  it("returns null for a conversation that does not exist", async () => {
+    const svc = await service();
+    assert.equal(await svc.loadWithoutWriting(newId("cv") as ConversationId), null);
+  });
+});

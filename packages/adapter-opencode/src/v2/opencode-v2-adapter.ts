@@ -624,7 +624,13 @@ export class OpenCodeV2Adapter implements HarnessAdapter {
         this.push({
           type: "session.error",
           sessionId: input.sessionId,
-          message: err instanceof Error ? err.message : String(err),
+          // A refusal the service answered says why the prompt was not taken. A prompt it never
+          // answered may have been taken all the same: the service can die between reading it and
+          // replying, and the dropped connection can fail this request before the host has seen
+          // the process exit, which would have called it unknown (issue 3374). So it is unknown here
+          // too, rather than the transport's own words, which read as a plain failure.
+          message: err instanceof OpenCodeError ? err.message
+            : "The writing service did not answer this turn. Its outcome is unknown. The request was not replayed.",
         });
       }
     })();

@@ -1629,6 +1629,12 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
       decision: z.enum(["resubmit", "discard"]),
     })
     .strict(),
+  /**
+   * Ask the provider again about a failed job it had accepted (issue 3397): read by its remote id,
+   * never sent again. Ignored for a job `canRecoverFailedJob` refuses; a provider that says it
+   * failed, or does not answer, is said on the toaster and leaves the job as it was.
+   */
+  z.object({ kind: z.literal("recover-failed-job"), jobId: z.string().min(1) }).strict(),
   /** SPEC-009 D7: resume a paused provider queue — the message IS the explicit confirmation. */
   z.object({ kind: z.literal("queue-resume"), provider: z.string().min(1) }).strict(),
   /** SPEC-010 R-5: generate first-look candidates from the sheet text and the world's style. */
@@ -1859,6 +1865,8 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
     warningCodes: z.array(z.string()).max(20), singleSpeaker: z.boolean(), wordingConfirmed: z.boolean() }).strict(),
   /** Design turn 287: measure a take as it would be on arrival (a take filed from the Bench, or one checked before). */
   z.object({ kind: z.literal("check-take"), worldId: UlidSchema, productionId: SlugSchema, takeId: TakeIdSchema }).strict(),
+  /** Issue 3410: cut a landed board again where its picture cuts; the take is its clip or any of its segments. */
+  z.object({ kind: z.literal("recut-board"), worldId: UlidSchema, productionId: SlugSchema, takeId: TakeIdSchema }).strict(),
   z.object({ kind: z.literal("record-dialogue-feedback"), worldId: UlidSchema, requestId: UlidSchema, productionId: SlugSchema,
     takeId: TakeIdSchema, shotId: ShotIdSchema, tags: z.array(DialogueFailureTagSchema).min(1), recommendationIds: z.array(z.string().min(1)), note: z.string().max(1000).optional() }).strict(),
   z.object({ kind: z.literal("propose-shot-visual-facts"), worldId: UlidSchema, requestId: UlidSchema, productionId: SlugSchema,

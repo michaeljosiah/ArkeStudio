@@ -26,7 +26,8 @@ async function fixture(options: { personal?: boolean; suggest?: boolean; circuit
   const promptMarker = join(root, "accepted-prompts.txt");
   const env = { PASSWORD: "synthetic-recovery-fixture", SERVICE_VERSION: options.version ?? "2.2.5", MODE: "healthy", IGNORE_STOP: "0",
     ...(options.protocolTurn ? { PROMPT_MARKER: promptMarker } : {}) };
-  const wiring = await assembleHarness({ appRoot: root,
+  const traces: Array<Record<string, unknown>> = [];
+  const wiring = await assembleHarness({ appRoot: root, onTrace: line => { traces.push(line); },
     v2: { ...(options.personal ? { configuredPath: process.execPath } : { bundledPath: process.execPath }),
       runCommand: async command => command === "where" || command === "which" ? { status: 1, stdout: "" } : { status: 0, stdout: "opencode v2.2.5" } },
     createSupervisor: (spec, deps) => new ChildSupervisor({ ...spec, command: process.execPath, args: [child], inheritEnv: false, env,
@@ -43,7 +44,7 @@ async function fixture(options: { personal?: boolean; suggest?: boolean; circuit
     harnessInfo: wiring.harnessInfo, harnessRecovery: { ...wiring.recovery, reserve: signal => { reservations++; entered.resolve(); return wiring.recovery!.reserve(signal); } },
     changeLogPath: join(root, "log.jsonl"), appVersion: "harness-recovery-test" });
   coordinator.superviseAs("harness", wiring.supervisor);
-  return { coordinator, provider, wiring, worker: wiring.supervisor, env, entered, store, promptMarker, reservations: () => reservations,
+  return { coordinator, provider, wiring, worker: wiring.supervisor, env, entered, store, promptMarker, traces, reservations: () => reservations,
     disk: async () => RecoveryControlSchema.parse(await store.load()),
     close: async () => { await coordinator.stop(); await provider.close(); } };
 }
@@ -132,6 +133,11 @@ it("a native server exit ends the real adapter's accepted turn as unknown before
       await h.coordinator.start(0); await until(() => h.worker.status === "healthy", "protocol server ready", 40000);
       turn = h.wiring.adapter!.sendMessage({ sessionId: "captured-turn", parts: [{ type: "text", text: "Synthetic disposable fixture." }] });
       await untilAsync(async () => (await readFile(h.promptMarker, "utf8").catch(() => "")) === "accepted\n", "real prompt accepted", 10000);
+      // The server writes its marker before it answers, so the marker can run ahead of the
+      // adapter. A kill in that gap failed the prompt's own request first, and the exit this test
+      // is about then found no turn waiting (issue 3374: 10 s of nothing, twice, on Windows). The
+      // turn is accepted once the adapter has the server's answer.
+      await until(() => h.traces.some(line => line.what === "dispatch.accepted" && line.sessionId === "captured-turn"), "the adapter has the server's answer", 10000);
       const pid = h.worker.pid!; process.kill(pid, "SIGKILL");
       await until(() => events.some(event => event.type === "session.error" && /outcome is unknown/.test(event.message ?? "")), "local unknown outcome", 10000);
       await turn;

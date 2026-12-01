@@ -7,6 +7,7 @@ import {
 } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
 import { FsWorldProvider } from "../../src/world/provider.js";
+import { WorldChatService } from "../../src/world-chat/service.js";
 import { conversationDir, WorldChatStore } from "../../src/world-chat/store.js";
 import { makeTempRoot, WORLD_ID } from "../world/helpers.js";
 import { until } from "../wait.js";
@@ -60,6 +61,117 @@ class HeldAdapter implements HarnessAdapter {
   async dispatchAsync(): Promise<never> { throw new Error("unexpected generation"); }
   async *streamEvents() {}
 }
+
+/**
+ * A conversation can be read while its world's open is still repairing it (issue 3441).
+ *
+ * The repairs hold the write gate, and opening a conversation used to wait for it: on the owner's
+ * world that was "Opening this conversation…" for as long as the open took. Reading needs no lock.
+ *
+ * The world holds a conversation with a turn the last process died in, which the open's recovery
+ * ends under the gate, and a repair holding the gate from the moment the store is installed until
+ * the test lets go. The open is under way and waiting on that gate when this returns.
+ */
+async function openingWithHeldRepairs() {
+  const { root, worldDir } = await makeTempRoot();
+  const conversationId = newId("cv") as ConversationId;
+  const log = new WorldChatStore(conversationDir(worldDir, conversationId));
+  await log.create(conversationId, AT);
+  await log.append({ type: "conversation.created", title: "Chapter talk", entryContext: { kind: "world" } }, { at: AT });
+  const turnId = newId("turn");
+  await log.append({
+    type: "turn.started",
+    message: { id: newId("msg"), turnId, role: "user", text: "Still there?", attachmentIds: [], createdAt: AT },
+    run: { id: newId("run"), turnId, basedOnConversationSeq: 1, status: "running", adapter: "opencode",
+      harnessCleanup: "pending", contextDigest: `sha256:${"a".repeat(64)}`, startedAt: AT },
+  }, { at: AT });
+  await log.drain();
+
+  const provider = new FsWorldProvider(root);
+  const load = provider.loadWorld.bind(provider);
+  let release: (() => void) | undefined;
+  let holding: Promise<void> = Promise.resolve();
+  provider.loadWorld = async (...args: Parameters<FsWorldProvider["loadWorld"]>) => {
+    const bundle = await load(...args);
+    holding = provider.openStore()!.ownedRead(() => new Promise<void>((resolve) => { release = resolve; }));
+    return bundle;
+  };
+  const events: DomainEvent[] = [];
+  const coordinator = new Coordinator({
+    provider, adapter: new HeldAdapter(), appRoot: root, appVersion: "test", authoring: { agentForPurpose },
+    changeLogPath: join(root, "changes.jsonl"), observeEvent: (event) => events.push(event),
+  });
+  await coordinator.start(0);
+  const opening = coordinator.openWorld(WORLD_ID);
+  opening.catch(() => {});
+  await until(() => events.some((event) => event.type === "world.open-progress" && event.phase === "conversations"), "the open reaching its repairs");
+  await until(() => release !== undefined, "the gate held");
+  let answered = false;
+  return {
+    conversationId, log, events, coordinator, opening,
+    /** Ask for the conversation, as a window does; `answered` turns true once it is published. */
+    open: () => { void coordinator.dispatch({ kind: "world-chat-open", worldId: WORLD_ID, conversationId }).then(() => { answered = true; }); },
+    answered: () => answered,
+    /** Let the repairs have the gate. */
+    release: () => release!(),
+    close: async () => {
+      release?.();
+      await holding;
+      await coordinator.stop();
+      await provider.close();
+    },
+  };
+}
+
+it("shows a conversation while the open's repairs hold the write gate, and reads it again once they are over", async () => {
+  const world = await openingWithHeldRepairs();
+  try {
+    world.open();
+    await until(world.answered, "the conversation opening while the repairs hold the gate");
+    const shown = world.coordinator.getState().worldChat;
+    assert.equal(shown?.conversationId, world.conversationId, "shown while the repairs held the gate");
+    assert.equal(shown?.seq, 2, "as the log stood: recovery has not ended the turn yet");
+    assert.equal(world.events.some((event) => event.type === "world.opened"), false, "and the open is still waiting on the gate");
+
+    world.release();
+    await world.opening;
+    assert.ok((await world.log.read()).events.some(({ event }) => event.type === "run.finished"), "recovery ended the turn");
+    assert.equal(world.coordinator.getState().worldChat?.seq, 3, "and the conversation on screen was read again once it had");
+  } finally {
+    await world.close();
+  }
+});
+
+it("reads a conversation again through the gate when its read without it outlasts the repairs (codex on PR 3444)", async () => {
+  const world = await openingWithHeldRepairs();
+  // The read takes the log as it stands, then is slow to come back: the open's repairs finish, and
+  // the open chooses what to read again, before this one has anything on screen to choose.
+  const loadWithoutWriting = WorldChatService.prototype.loadWithoutWriting;
+  let read = false;
+  let comeBack!: () => void;
+  const held = new Promise<void>((resolve) => { comeBack = resolve; });
+  WorldChatService.prototype.loadWithoutWriting = async function (this: WorldChatService, id: ConversationId) {
+    const loaded = await loadWithoutWriting.call(this, id);
+    read = true;
+    await held;
+    return loaded;
+  };
+  try {
+    world.open();
+    await until(() => read, "the conversation read while the repairs held the gate");
+    world.release();
+    await world.opening;
+    assert.equal(world.coordinator.getState().worldChat?.conversationId, undefined, "nothing was on screen when the open ended");
+
+    comeBack();
+    await until(world.answered, "the conversation's answer");
+    assert.equal(world.coordinator.getState().worldChat?.seq, 3, "what is shown is read after the repairs, not the read they outlasted");
+  } finally {
+    WorldChatService.prototype.loadWithoutWriting = loadWithoutWriting;
+    comeBack();
+    await world.close();
+  }
+});
 
 it("a line sent while the world is still opening is not closed by that open's recovery", async () => {
   const { root, worldDir } = await makeTempRoot();

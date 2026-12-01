@@ -27,6 +27,11 @@ export function checkTake(worldId: string, productionId: string, takeId: string)
   return send({ kind: "check-take", worldId, productionId, takeId });
 }
 
+/** Cut a landed board again where its picture cuts (issue 3410), from its clip or any of its segments; false when the frame could not be sent. */
+export function recutBoard(worldId: string, productionId: string, takeId: string): boolean {
+  return send({ kind: "recut-board", worldId, productionId, takeId });
+}
+
 /**
  * File a Stage export. The host encodes its fixed RGBA frames, then sends that MP4 and the
  * opening PNG in one frame; a browser session has no encoder and refuses before rendering.

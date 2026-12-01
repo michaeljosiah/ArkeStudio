@@ -46,6 +46,8 @@ export class StubOpenCodeV2 {
   failNextMessageFetch = false;
   /** Error bodies can echo private request text; privacy tests must exercise this path. */
   failNextPrompt: string | null = null;
+  /** Read the next prompt and drop the connection unanswered: a service dying before it replies. */
+  dropNextPrompt = false;
   nextSessionId: string | null = null;
   failSessionDelete = false;
   retainDeletedMessages = false;
@@ -189,6 +191,10 @@ export class StubOpenCodeV2 {
           if (this.failNextPrompt !== null) {
             const message = this.failNextPrompt; this.failNextPrompt = null;
             res.writeHead(503, { "Content-Type": "application/json" }).end(JSON.stringify({ message })); return;
+          }
+          if (this.dropNextPrompt) {
+            this.dropNextPrompt = false;
+            res.socket?.destroy(); return;
           }
           const sessionId = m[1]!;
           const prompt = parsed as { id?: string; text?: string } | undefined;

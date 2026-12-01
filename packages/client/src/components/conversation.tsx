@@ -58,6 +58,7 @@ import {
   askWorldChatSendStatus,
   subscribeWorldChatSendResults,
   worldChatSendResult,
+  worldChatSendAnswer,
   setProductionModel,
   subscribeWorldChatMediaOpened,
   subscribeConversationActionDecision,
@@ -81,6 +82,9 @@ import { ReplyRead } from "./read-aloud.js";
 import { useReadReplies } from "./read-replies.js";
 import { ConversationReply } from "./conversation-reply.js";
 import { ConversationAttachments } from "./conversation-attachments.js";
+import { omitAttachment, useOmittedAttachments } from "../lib/omitted-attachments.js";
+import { useWorldChatWait } from "./world-opening.js";
+import { useLineInFlight } from "./line-in-flight.js";
 
 /**
  * One conversation, drawn once (design turn 86).
@@ -872,6 +876,8 @@ export type DockAsk = {
   press?: string;
   /** Sent and not taken: shown to be tried again or dismissed. */
   declined?: boolean;
+  /** What refused it, when the coordinator said (issue 3442): shown after "Not sent". */
+  why?: string;
   /** What the author has typed to finish a `draft` line, kept by the page with the ask. */
   typed?: string;
 };
@@ -1000,12 +1006,20 @@ export function ProductionConversationBody({
   stagedTitle,
 }: ProductionConversationProps) {
   const { state, connection, rejoins, worldChatHolds } = useStore();
+  /**
+   * The world is still opening, so no line can be taken yet (issue 3386): every way this thread
+   * is said into waits for it — Send, a quick ask, a page's ask, a handover, a retry — and the
+   * composer says what for. The words stay where the author or the page put them.
+   */
+  const wait = useWorldChatWait(worldId);
   const navigate = useNavigate();
   useEffectReviewNavigation(worldId, productionId);
   const presentation = useConversationPresentation();
   const historyPage = presentation?.historyPage;
   const mediaNavigation = useConversationNavigationGuard();
   const [message, setMessage] = useConversationState("draft", "");
+  /** A line said here stays in the box until it is taken, and comes back if it is not (issue 3442). */
+  const line = useLineInFlight({ worldId, draft: message, setDraft: setMessage, connection, rejoins });
   const [languageModelId, setLanguageModelId] = useConversationState<string | undefined>("languageModel", undefined);
   /** This chat's own effort per model, by the model's reference (design turn 195): chosen with the model, spent with it. */
   const [chatVariants, setChatVariants] = useConversationState<Readonly<Record<string, string>>>("variants", {});
@@ -1039,8 +1053,8 @@ export function ProductionConversationBody({
     /** This turn's effort for the model that answers (design turn 195). */
     variant?: string;
     replyOnly?: boolean;
-    /** Told the request id once the line is sent into the thread this opened. */
-    onSent?: (requestId: string) => void;
+    /** Told the request id, and the thread, once the line is sent into the thread this opened. */
+    onSent?: (requestId: string, conversationId: string) => void;
   } | null>("opening", null);
   useLayoutEffect(() => { presentation?.owner.holdOpening(presentation.key, opening !== null); }, [presentation?.owner, presentation?.key, opening]);
   const [busyMedia, setBusyMedia] = useState<string | null>(null);
@@ -1054,7 +1068,6 @@ export function ProductionConversationBody({
   const [modelsOpen, setModelsOpen] = useState(false);
   const [sideOpen, setSideOpen] = useState(false);
   const [notesCollapsed, setNotesCollapsed] = useState<boolean | undefined>(undefined);
-  const [omittedAttachments, setOmittedAttachments] = useConversationState<ReadonlySet<string>>("omittedAttachments", new Set());
   const [attachmentTrouble, setAttachmentTrouble] = useConversationState<readonly { name: string; reason: string }[]>("attachmentTrouble", []);
   const checkText = (text: string) => {
     const reason = worldChatTextRefusal(text);
@@ -1085,7 +1098,6 @@ export function ProductionConversationBody({
   useEffect(() => {
     if (presentation) return;
     setMessage("");
-    setOmittedAttachments(new Set());
     setLanguageModelId(undefined);
     setChatVariants({});
     setPendingRemember(undefined);
@@ -1134,6 +1146,8 @@ export function ProductionConversationBody({
     return presentation?.conversationId ? rows.find(row => row.id === presentation.conversationId) ?? null : [...rows].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0] ?? null;
   }, [state?.world?.conversations, state?.worldChat?.conversationId, contextKey, presentation?.conversationId, presentation?.newThread, opening?.was]);
   const conversationId = presentation?.conversationId ?? thread?.id ?? null;
+  /** Chips taken off, kept with the conversation on this device rather than for a session (issue 3419). */
+  const omittedAttachments = useOmittedAttachments(worldId, conversationId);
   useEffect(() => { presentation?.owner.reportConversation(presentation.key, conversationId); }, [presentation?.owner, presentation?.key, conversationId]);
 
   useEffect(
@@ -1195,14 +1209,16 @@ export function ProductionConversationBody({
     if (opening.files) void attachHostFiles(worldChatAttachTarget(worldId, opened), opening.files).then(refusals => { setAttachmentTrouble(refusals); opening.onAttached?.(refusals); });
     else if (opening.attach) worldChatAttachFiles(worldId, opened);
     else {
+      // The first line waits out the world's open as any line does (issue 3386); files need not.
+      if (wait !== null) return;
       if (!checkText(opening.text)) { setMessage(current => current || opening.text); setOpening(null); return; }
       const requestId = sendWorldChat(worldId, opened, opening.text, [], opening.subject, opening.modelId, opening.replyOnly ?? false, undefined, opening.variant);
       if (requestId === null) return;
-      opening.onSent?.(requestId);
+      opening.onSent?.(requestId, opened);
       if (languageModelId === opening.modelId && chatVariant === opening.variant) { setLanguageModelId(undefined); setChatVariants({}); }
     }
     setOpening(null);
-  }, [opening, worldId, workspace?.conversationId, conversationId, connection, languageModelId, chatVariant]);
+  }, [opening, worldId, workspace?.conversationId, conversationId, connection, languageModelId, chatVariant, wait]);
   const loaded = workspace && workspace.conversationId === conversationId ? workspace : null;
   const setLog = useReadsFromEnd();
   const readReplies = useReadReplies(loaded);
@@ -1228,7 +1244,8 @@ export function ProductionConversationBody({
    */
   const handedOver = useRef(false);
   useEffect(() => {
-    if (!openWith || handedOver.current || !worldId || !hasContext) return;
+    // Not handed over while the world is opening (issue 3386): the latch stays open until it can be.
+    if (!openWith || handedOver.current || !worldId || !hasContext || wait !== null) return;
     /*
      * The latch is a per-mount ref, but `openWith` rides in history state, which outlives the
      * mount — so Back onto this screen replayed the opening line as a fresh paid turn
@@ -1256,7 +1273,7 @@ export function ProductionConversationBody({
     // context is derived from route params and rebuilt each render; the latch above is what
     // makes this safe to leave out of the dependency list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openWith, worldId, productionId, conversationId]);
+  }, [openWith, worldId, productionId, conversationId, wait]);
 
   /** Says one thing into the thread — the composer's draft, or a quick ask said as it stands. */
   /** True when the line went out; false when it was held back or the transport is down. */
@@ -1264,8 +1281,8 @@ export function ProductionConversationBody({
     text: string,
     replyOnly = false,
     about: WorldChatSubject | undefined = subject,
-    /** Told the request id once the line has gone — at once, or after the thread it opens. */
-    onSent?: (requestId: string) => void,
+    /** Told the request id, and the thread, once the line has gone — at once, or after the thread it opens. */
+    onSent?: (requestId: string, conversationId: string) => void,
     /** The request a line lost on the way goes again under — or, opening a thread, its create. */
     again?: string,
   ): boolean => {
@@ -1275,7 +1292,9 @@ export function ProductionConversationBody({
     // and one said over a running turn starts a second turn the first can no longer stop.
     // Nor over a line just sent that the thread has not shown yet (codex on PR 1232): the runner
     // would refuse it as already working, and nothing would say so.
-    if (opening || running || echo !== null) return false;
+    // Nor while the world is still opening (issue 3386): the line would wait out the open unseen.
+    // Nor over a line of the box's own still out (issue 3442): it is in the box until answered.
+    if (opening || running || echo !== null || wait !== null || line.sending) return false;
     // Nor into a thread still loading (codex on PR 1232): with no sequence to watch, the line
     // could not be held as just sent, and the next would go out over it.
     if (conversationId && loaded === null) return false;
@@ -1308,7 +1327,7 @@ export function ProductionConversationBody({
     if (requestId === null) return false;
     setLanguageModelId(undefined);
     setChatVariants({});
-    onSent?.(requestId);
+    onSent?.(requestId, conversationId);
     return true;
   };
   // A screen that asks Arke sends its words at once (turn 256): Plan with Arke, Draft with Arke and
@@ -1317,7 +1336,7 @@ export function ProductionConversationBody({
   useEffect(() => {
     // Only once the box can take it: cleared while the thread was still loading, the words stayed in
     // the box unsent (installed 0.5.80).
-    if (!autoSend || !message.trim() || !worldId || !hasContext || opening || running || echo !== null || (conversationId && loaded === null)) return;
+    if (!autoSend || !message.trim() || !worldId || !hasContext || opening || running || echo !== null || wait !== null || line.sending || (conversationId && loaded === null)) return;
     setAutoSend(false);
     submit();
   }); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1326,6 +1345,8 @@ export function ProductionConversationBody({
     if (!text || !worldId || !hasContext) return;
     // The field keeps its words while a thread is still opening; say() would drop them.
     if (opening) return;
+    // And while the world is (issue 3386): queued or said, the line could not be taken yet.
+    if (wait !== null) return;
     if (inputs.queueing) {
       const about = draftAsk?.subject ?? subject;
       const prefix = draftAsk ? draftAsk.text.slice(0, draftAsk.text.length - draftAsk.line.length).trimEnd() : dock?.subjectPrefix;
@@ -1349,11 +1370,12 @@ export function ProductionConversationBody({
       return;
     }
     const prefix = dock?.subjectPrefix;
-    // Creating the thread is not sending its first turn. Keep the persisted draft until
-    // sendWorldChat accepts it, so a refresh during creation cannot lose the author's words.
+    // Creating the thread is not sending its first turn, and sending is not being taken: the
+    // words stay in the box until the coordinator has made them a turn (issue 3442), and are
+    // there to send again, with what refused them, if it does not.
     const submitted = message;
     say(prefix === undefined ? text : `${prefix} ${text}`, false, subject,
-      () => setMessage(current => current === submitted ? "" : current));
+      (requestId, into) => line.went(requestId, submitted, into));
   };
 
   /*
@@ -1460,7 +1482,9 @@ export function ProductionConversationBody({
         onAsk?.(null);
       } else if (answer === false) {
         const { sent: _sent, ...refused } = ask;
-        onAsk?.({ ...refused, declined: true });
+        // The coordinator's own words for what refused it, while the store still holds the answer.
+        const why = ask.why ?? worldChatSendAnswer(ask.sent.requestId)?.detail;
+        onAsk?.({ ...refused, declined: true, ...(why !== undefined ? { why } : {}) });
       } else if (connection === "open" && rejoins !== ask.sent.rejoins && worldId) {
         askWorldChatSendStatus(worldId, ask.sent.conversationId, ask.sent.requestId);
         onAsk?.({ ...ask, sent: { ...ask.sent, rejoins } });
@@ -1483,8 +1507,8 @@ export function ProductionConversationBody({
       }
       return;
     }
-    // Waiting: said when the dock is free.
-    if (opening !== null || echo !== null || running || languageUnavailableReason !== undefined || connection !== "open") return;
+    // Waiting: said when the dock is free, and the world open (issue 3386).
+    if (opening !== null || echo !== null || running || wait !== null || languageUnavailableReason !== undefined || connection !== "open") return;
     if (conversationId && loaded === null) return;
     const pressed = ask;
     const was = workspace?.conversationId ?? null;
@@ -1496,7 +1520,7 @@ export function ProductionConversationBody({
     // say and sentAs are rebuilt every render; where the ask stands and the dock's readiness are
     // what decide.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ask, answers, opening, echo, running, languageUnavailableReason, connection, rejoins, conversationId, loaded === null, worldId]);
+  }, [ask, answers, opening, echo, running, wait, languageUnavailableReason, connection, rejoins, conversationId, loaded === null, worldId]);
 
   const points = loaded?.points ?? [];
   const carriedPoints = points.filter((p) => p.kind === "point" && p.settled).length;
@@ -1514,7 +1538,9 @@ export function ProductionConversationBody({
   }));
   const attachProps = {
     attachments: attachChips,
-    onRemoveAttachment: (id: string) => setOmittedAttachments(previous => new Set([...previous, id])),
+    onRemoveAttachment: (id: string) => {
+      if (worldId && conversationId) omitAttachment(worldId, conversationId, id, (loaded?.attachments ?? []).map(attachment => attachment.id));
+    },
     refusals: [...attachmentTrouble, ...attachRefusals],
     ...(worldId ? { onAttachFiles: (files: readonly File[]) => {
       if (opening || running) return Promise.resolve(files.map(file => ({ name: file.name, reason: "Wait for the current turn to finish." })));
@@ -1580,7 +1606,7 @@ export function ProductionConversationBody({
       const press = typeof entry === "string" ? undefined : entry.press;
       // A prompt says its subject; an explicit press keeps its own action (turns 128–129).
       return <button key={prompt} type="button" className="fy-arke__prompt"
-        disabled={press === undefined && (opening !== null || running || echo !== null || languageUnavailableReason !== undefined)}
+        disabled={press === undefined && (opening !== null || running || echo !== null || wait !== null || languageUnavailableReason !== undefined)}
         onClick={() => press !== undefined ? press() : say(dock.subjectPrefix === undefined ? prompt : `${dock.subjectPrefix} ${prompt}`, replyOnly, subject)}>{prompt}</button>;
     })}
   </div>;
@@ -1591,7 +1617,8 @@ export function ProductionConversationBody({
       running={running}
       progress={progress}
       failure={failure && !running ? failure : null}
-      canRetry={!wrapping}
+      // Trying again is a turn, and waits out the world's open as a line does (issue 3386).
+      canRetry={!wrapping && wait === null}
       frameRuns={state?.frameRuns ?? []}
       onSelectShot={onSelectShot}
       {...(dock?.shotLabel === undefined ? {} : { shotLabel: dock.shotLabel })}
@@ -1731,11 +1758,12 @@ export function ProductionConversationBody({
           {dock.subjectLine !== undefined && <div className="fy-mono fy-arke__subject">{dock.subjectLine}</div>}
           {declinedAsk !== null && (
             <div className="fy-mono fy-arke__declined" role="status">
-              <span>Not sent · {declinedAsk.line}</span>
+              {/* What refused it first (issue 3442), as a line given back to the box says it. */}
+              <span>Not sent · {declinedAsk.why === undefined ? declinedAsk.line : `${declinedAsk.why} · ${declinedAsk.line}`}</span>
               <button type="button" onClick={() => {
                 // Only a line the coordinator says it did not take is shown here, so trying
                 // again is a new request.
-                const { sent: _sent, declined: _declined, ...again } = declinedAsk;
+                const { sent: _sent, declined: _declined, why: _why, ...again } = declinedAsk;
                 onAsk?.(again);
               }}>Try again</button>
               <button type="button" onClick={() => onAsk?.(null)}>Dismiss</button>
@@ -1751,10 +1779,12 @@ export function ProductionConversationBody({
             onSubmit={submit}
             placeholder={placeholder}
             {...(dock.conversationFirst ? {} : { agentLabel: "Arke" })}
-            busy={running || opening !== null || echo !== null}
-            sendNext={inputs.queueing && opening === null && echo === null}
+            busy={running || opening !== null || echo !== null || line.sending}
+            sendNext={inputs.queueing && opening === null && echo === null && wait === null && !line.sending}
             queuePaused={inputs.paused}
             busyLabel={opening !== null ? openingNote ?? "opening…" : "reading the world…"}
+            {...(wait !== null ? { waiting: wait } : {})}
+            {...(line.notSent !== null ? { notSent: line.notSent } : {})}
             focusRequest={focusRequest}
             disabledReason={presentation?.scopeMissing ? "Choose this page to restore the saved subject before sending." : languageUnavailableReason}
             onDictate={(text) => setMessage((prev) => (prev ? `${prev} ${text}` : text))}
@@ -1807,8 +1837,9 @@ export function ProductionConversationBody({
         {modelStatus}
         {inputs.panel}
         <Composer value={message} onChange={setMessage} onSubmit={submit} placeholder={responsive && compact && !historyPage ? "Keep shaping the story…" : placeholder}
-          sendNext={inputs.queueing} queuePaused={inputs.paused}
-          agentLabel="Arke" busy={running} busyLabel="reading the world…" disabledReason={presentation?.scopeMissing ? "Choose this page to restore the saved subject before sending." : languageUnavailableReason}
+          sendNext={inputs.queueing && wait === null && !line.sending} queuePaused={inputs.paused} {...(wait !== null ? { waiting: wait } : {})}
+          {...(line.notSent !== null ? { notSent: line.notSent } : {})}
+          agentLabel="Arke" busy={running || line.sending} busyLabel={line.sending ? "Sending…" : "reading the world…"} disabledReason={presentation?.scopeMissing ? "Choose this page to restore the saved subject before sending." : languageUnavailableReason}
           onDictate={text => setMessage(prev => prev ? prev + " " + text : text)} readReplies={readReplies.composer}
           {...(modelChip !== null ? { modelControl: modelChip } : {})} {...attachProps} />
         {(!responsive || !compact) && footer}

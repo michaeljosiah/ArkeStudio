@@ -1,5 +1,5 @@
-import { readdir } from "node:fs/promises";
-import { resolve } from "node:path";
+import { readdir, stat } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import {
   ConversationActionBindingSchema,
   ConversationActionDecisionSchema,
@@ -37,6 +37,7 @@ import {
   conversationsDir,
   WorldChatStore,
 } from "../world-chat/store.js";
+import { toExtendedLength } from "../world/paths.js";
 
 export { conversationActionDigest } from "./digest.js";
 
@@ -249,10 +250,21 @@ export interface ConversationActionFailure {
 export class ConversationActionLifecycle {
   private readonly adapters: ReadonlyMap<string, ConversationActionAuthorityAdapter>;
   private readonly now: () => string;
+  /**
+   * Each conversation's fold with the identity of the files it was folded from, when this
+   * lifecycle keeps them: only the one a recovery pass makes (issue 3441). Settling a card loads
+   * its conversation again from disk, so recovery read and folded a conversation once for every
+   * card it settled, and the owner's world spent half a minute of each open folding its largest
+   * logs again. A fold is reused only while its log, header and founding marker all keep their
+   * size, mtime and ctime — any append changes the log's — so what is reused is what a fresh read
+   * would give.
+   */
+  private readonly folds: Map<ConversationId, { identity: string; view: ReturnType<typeof foldConversation>["view"] }> | null;
 
-  constructor(private readonly options: ConversationActionLifecycleOptions) {
+  constructor(private readonly options: ConversationActionLifecycleOptions, reuse: { folds?: boolean } = {}) {
     this.adapters = adaptersByKind(options.adapters ?? []);
     this.now = options.now ?? (() => new Date().toISOString());
+    this.folds = reuse.folds ? new Map() : null;
   }
 
   async completeHostAction(input: {
@@ -777,7 +789,7 @@ export class ConversationActionLifecycle {
     const meta = await store.readMeta();
     const outcome: ConversationActionRecoveryOutcome = { prepared: 0, reconciled: 0, failed: 0 };
     if (!meta) return outcome;
-    let events = (await store.read()).events;
+    const events = (await store.read()).events;
     const intents = new Map<string, ConversationActionPrepareIntent>();
     const settledIntents = new Set<string>();
     for (const envelope of events) {
@@ -851,8 +863,7 @@ export class ConversationActionLifecycle {
       });
     }
 
-    events = (await store.read()).events;
-    const actions = foldConversation(meta.id, meta.createdAt, events).view.actions;
+    const actions = (await this.fold(conversationId, store, meta)).actions;
     for (const action of actions) {
       if (action.status === "denied") {
         await this.settleDenied(action);
@@ -1270,7 +1281,19 @@ export class ConversationActionLifecycle {
     const store = this.store(conversationId);
     const meta = await store.readMeta();
     if (!meta) throw new ConversationActionPreparationError("That conversation does not exist.");
-    return foldConversation(meta.id, meta.createdAt, (await store.read()).events).view;
+    return this.fold(conversationId, store, meta);
+  }
+
+  /** The conversation folded from its log, or the fold this lifecycle kept while nothing changed. */
+  private async fold(conversationId: ConversationId, store: WorldChatStore, meta: { id: ConversationId; createdAt: string }) {
+    // Taken before the read: a write landing between the two leaves a newer fold under an older
+    // identity, which the next call's identity no longer matches, so it is folded again.
+    const identity = this.folds ? await conversationIdentity(store) : null;
+    const held = identity === null ? undefined : this.folds?.get(conversationId);
+    if (held !== undefined && held.identity === identity) return held.view;
+    const view = foldConversation(meta.id, meta.createdAt, (await store.read()).events).view;
+    if (identity !== null) this.folds?.set(conversationId, { identity, view });
+    return view;
   }
 
   private async loadAction(
@@ -1329,6 +1352,19 @@ export interface ConversationActionRecoveryOutcome {
   failed: number;
 }
 
+/** What a conversation's fold depends on, by size, mtime and ctime: its log, header and founding marker. */
+async function conversationIdentity(store: WorldChatStore): Promise<string> {
+  const files = [store.eventsPath, store.metaPath, join(store.dir, ".founding-incomplete")];
+  return JSON.stringify(await Promise.all(files.map(async (file) => {
+    try {
+      const { size, mtimeMs, ctimeMs } = await stat(toExtendedLength(file));
+      return [size, mtimeMs, ctimeMs];
+    } catch {
+      return null;
+    }
+  })));
+}
+
 export async function recoverConversationActions(
   options: ConversationActionLifecycleOptions,
 ): Promise<ConversationActionRecoveryOutcome> {
@@ -1339,7 +1375,8 @@ export async function recoverConversationActions(
   } catch {
     return total;
   }
-  const lifecycle = new ConversationActionLifecycle(options);
+  // One pass settles many cards in few conversations: each is folded once while it is unchanged.
+  const lifecycle = new ConversationActionLifecycle(options, { folds: true });
   for (const entry of entries) {
     if (entry.startsWith(".")) continue;
     const recovered = await lifecycle.recoverConversation(entry as ConversationId);

@@ -374,7 +374,8 @@ onWorldChange(() => {
 subscribeWorldChatSendResults((result) => {
   for (const [key, held] of heldAsks) {
     if (held.sent?.requestId !== result.requestId) continue;
-    heldAsks.set(key, { ...held, answered: result.admitted });
+    // With what refused it (issue 3442), which the dock says after "Not sent".
+    heldAsks.set(key, { ...held, answered: result.admitted, ...(!result.admitted && result.detail !== undefined ? { why: result.detail } : {}) });
     // A quiet ask's turn is followed to its end (issue 1827). Recorded here, not by the screen, so
     // an answer that comes while the author is in another chapter is not lost (codex on PR 1830).
     if (held.quiet !== true || !result.admitted || result.turnId === undefined) continue;
@@ -1826,7 +1827,9 @@ export function ChapterWorkspace({
   }, [askKey]);
   // The screen's own copy takes its answer too, for a dock put away while it came.
   useEffect(() => subscribeWorldChatSendResults((result) => {
-    setAskState((held) => (held?.sent?.requestId === result.requestId ? { ...held, answered: result.admitted } : held));
+    setAskState((held) => (held?.sent?.requestId === result.requestId
+      ? { ...held, answered: result.admitted, ...(!result.admitted && result.detail !== undefined ? { why: result.detail } : {}) }
+      : held));
   }), []);
   /*
    * A quiet ask whose turn has ended with nothing staged is answered in Chat (issue 1827): words

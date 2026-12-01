@@ -2258,6 +2258,11 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
       admitted: z.boolean(),
       /** The turn the line became, when taken: the transcript names it, so a screen can tell its own line from the same words said again. */
       turnId: z.string().min(1).optional(),
+      /**
+       * What refused a line not taken, as a label for "Not sent · …" beneath the box the line goes
+       * back to (issue 3442): `a reply is running`, `world closed`. Absent on an older coordinator.
+       */
+      detail: z.string().min(1).max(200).optional(),
     })
     .strict(),
   z.object({ ...base, type: z.literal("world-chat.input-result"), worldId: z.string().min(1),

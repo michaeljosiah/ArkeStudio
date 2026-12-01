@@ -18,6 +18,7 @@ import { useOpenWorldGuard } from "../lib/selectors.js";
 import { attachHostFiles, listHarnessModels, openWorldChat, send, sendWorldChat, subscribeProductionSetupResults, useStore,
   useWorldChatProgress, useWorldChatRefusals, worldChatAttachFiles, worldChatAttachTarget } from "../lib/store.js";
 import { ConversationTranscript, attachmentChipLabel, useReadsFromEnd } from "../components/conversation.js";
+import { omitAttachment, useOmittedAttachments } from "../lib/omitted-attachments.js";
 import { Composer } from "../components/composer.js";
 import { useReadReplies } from "../components/read-replies.js";
 import { ProductionSetupOutline } from "../components/production-setup-outline.js";
@@ -87,7 +88,8 @@ export function ProductionSetupView({ embedded }: { embedded?: { worldId: string
    * setup is where the video is planned. The setup is a conversation like any other, so its files
    * are filed and read the way Builder Chat's are, and each line carries them.
    */
-  const [omittedAttachments, setOmittedAttachments] = useConversationState<ReadonlySet<string>>("omittedAttachments", new Set());
+  // Taken off for good on this device, not for a session (issue 3419).
+  const omittedAttachments = useOmittedAttachments(worldId, setupId);
   const attachRefusals = useWorldChatRefusals(setupId ?? undefined);
   const turnAttachments = (workspace?.attachments ?? []).slice(-20).filter(attachment => !omittedAttachments.has(attachment.id));
   const pendingRef = useRef(pendingRequest); pendingRef.current = pendingRequest;
@@ -295,7 +297,7 @@ export function ProductionSetupView({ embedded }: { embedded?: { worldId: string
               onSubmit={() => command({ operation: "send", text: message, ...(modelId ? { modelId } : {}),
                 ...(turnAttachments.length > 0 ? { attachmentIds: turnAttachments.map(attachment => attachment.id) } : {}) })}
               attachments={turnAttachments.map(attachment => ({ id: attachment.id, file: attachmentChipLabel(attachment), kind: attachment.kind, promoted: attachment.promoted }))}
-              onRemoveAttachment={id => setOmittedAttachments(previous => new Set([...previous, id]))}
+              onRemoveAttachment={id => { if (worldId) omitAttachment(worldId, setupId, id, (workspace?.attachments ?? []).map(attachment => attachment.id)); }}
               refusals={attachRefusals}
               {...(worldId && !locked ? {
                 onAttach: () => { if (!running) worldChatAttachFiles(worldId, setupId); },

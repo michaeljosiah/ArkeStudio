@@ -282,7 +282,11 @@ export type TurnOutcome =
   | { status: "cancelled" }
   | { status: "timeout" }
   | { status: "budget-exceeded"; reason: string }
-  | { status: "unavailable"; reason: string };
+  /**
+   * `refusal`, where set, is what a line refused before it became a turn tells its sender, as a
+   * label for "Not sent ·" beneath the box it goes back to (issue 3442). `reason` stays the sentence.
+   */
+  | { status: "unavailable"; reason: string; refusal?: string };
 
 /** The harness ended the turn because it would not fit the model's window (issue 1265). */
 class TurnOverBudget extends Error {
@@ -596,13 +600,13 @@ export class WorldChatRunner {
     work: (controller: AbortController) => Promise<TurnOutcome>): Promise<TurnOutcome> {
     const adapter = this.deps.adapter;
     if (this.deps.closingSignal?.aborted) {
-      return { status: "unavailable", reason: "This world closed. Reopen the conversation to continue." };
+      return { status: "unavailable", reason: "This world closed. Reopen the conversation to continue.", refusal: "world closed" };
     }
     if (this.cancelling.has(conversationId)) {
-      return { status: "unavailable", reason: "Arke is already working on this conversation. Wait for it to finish, or stop the turn." };
+      return { status: "unavailable", reason: "Arke is already working on this conversation. Wait for it to finish, or stop the turn.", refusal: "a reply is running" };
     }
     if (!adapter || !adapter.readiness().ready) {
-      return { status: "unavailable", reason: adapter?.readiness().reason ?? "the studio is not available" };
+      return { status: "unavailable", reason: adapter?.readiness().reason ?? "the studio is not available", refusal: "Arke unavailable" };
     }
 
     // Before the first await of any kind. `send` reads the log to number the run, and that read
@@ -773,7 +777,7 @@ export class WorldChatRunner {
     const constrained = !queued && !existingTurnId && (replyOnly || subject?.kind === "passage" || subject?.kind === "chapter" || subject?.kind === "effect-arrangement");
     if (constrained) {
       if ((subject?.kind === "effect-arrangement" || subject?.kind === "chapter" && subject.intent === "draft") && !this.deps.raiseSchemaBoundary) {
-        return { status: "unavailable", reason: "This host cannot preserve the requested authoring scope." };
+        return { status: "unavailable", reason: "This host cannot preserve the requested authoring scope.", refusal: "scope unsupported" };
       }
       await this.deps.raiseSchemaBoundary?.(subject?.kind === "chapter" && subject.intent === "draft" ? CHAPTER_DRAFT_INTENT_SCHEMA_VERSION : subject?.kind === "effect-arrangement" ? 75 : subject?.kind === "chapter" ? 17 : TURN_CONSTRAINTS_SCHEMA_VERSION);
       await store.append(
@@ -784,7 +788,7 @@ export class WorldChatRunner {
     // The user's words are durable before the model is asked. Whatever happens next, they said it.
     // On a retry they already are, so only the new run is recorded.
     if (this.deps.closingSignal?.aborted) {
-      return { status: "unavailable", reason: "The world closed before this message could be sent. Reopen the conversation to continue." };
+      return { status: "unavailable", reason: "The world closed before this message could be sent. Reopen the conversation to continue.", refusal: "world closed" };
     }
     if (queued) {
       // Admission may have moved while the context was assembled. The journal compares the queue

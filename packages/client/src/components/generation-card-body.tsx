@@ -7,6 +7,7 @@ import { generationResultUses } from "../lib/generation-result-use.js";
 import { mediaUrl } from "../lib/media.js";
 import { Button } from "./ui.js";
 import { TakeMediaFigure } from "./take-comparison-card.js";
+import { useWorldChatWait } from "./world-opening.js";
 
 function SelectResult({ action, takeId, shotId }: { action: ConversationActionCard; takeId: string; shotId: string }) {
   const active = useRef(false);
@@ -80,9 +81,11 @@ function ResultUse({ action, result }: { action: ConversationActionCard; result:
   const sent = useRef(false);
   const [requested, setRequested] = useState(false);
   const [notice, setNotice] = useState("");
+  // The request is a line said into the thread, so it waits out the world's open (issue 3386).
+  const wait = useWorldChatWait(action.worldId);
   const uses = world ? generationResultUses(action, result, world) : [];
   if (!uses.length) return null;
-  const disabled = requested || state?.worldChat?.conversationId !== action.conversationId;
+  const disabled = requested || wait !== null || state?.worldChat?.conversationId !== action.conversationId;
   const press = (use: typeof uses[number]) => {
     if (sent.current) return;
     sent.current = true;
@@ -99,6 +102,7 @@ export function GenerationResults({ action }: { action: ConversationActionCard }
   const state = useClientState();
   const navigate = useNavigate();
   const [retrying, setRetrying] = useState(false);
+  const wait = useWorldChatWait(action.worldId);
   if (state?.world?.meta.worldId !== action.worldId) return null;
   const world = state.world;
   const view = generationCardView(action, world, state.app.jobs, state.app.ledger);
@@ -140,7 +144,7 @@ export function GenerationResults({ action }: { action: ConversationActionCard }
     {view.jobs.filter(job => job.status === "failed" || job.finalization?.status === "failed").map(job => <div key={job.id} className="fy-actioncard__notice">
       <p>{job.error ?? "Result filing needs retry in Activity"}</p>
       {job.finalization?.status === "failed" && isReplayableFinalization(job) ? <Button variant="ghost" onClick={() => retryJobFinalization(job.id)}>Retry filing</Button>
-        : job.status === "failed" && action.productionId && <Button variant="ghost" disabled={retrying || state.worldChat?.conversationId !== action.conversationId} onClick={() => {
+        : job.status === "failed" && action.productionId && <Button variant="ghost" disabled={retrying || wait !== null || state.worldChat?.conversationId !== action.conversationId} onClick={() => {
           if (sendWorldChat(action.worldId, action.conversationId, `Prepare a new quote to retry only the failed generation job ${job.id} from action ${action.actionId}. Keep its production and shot targets. Re-read the current inputs. Leave uncertain provider work for reconciliation.`)) setRetrying(true);
         }}>Retry with a new quote</Button>}
     </div>)}

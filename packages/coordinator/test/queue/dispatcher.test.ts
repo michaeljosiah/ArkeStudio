@@ -3252,3 +3252,170 @@ it("finishes live founding image preservation before permitting history deletion
     assert.equal(h.queue.listJobs().some(row => row.id === job.id), false);
   } finally { release(); h.queue.dispose(); }
 });
+
+describe("a failed job its provider accepted is asked about again, never sent again (issue 3397)", () => {
+  // Board 4 on 2026-11-30: Higgsfield accepted and charged it, the queue failed it on a status word
+  // the client did not know, and Higgsfield made the clip with nothing in the Studio watching.
+  const BOARD: EnqueueInput = {
+    ...INPUT,
+    provider: "higgsfield",
+    model: "wan3_0",
+    target: { kind: "scene-pass", id: "sc_04", coversShots: ["sh_12"] },
+    params: { prompt: "Ade sets the napkin down and does not look up.", durationSec: 6 },
+    landing: { dir: "productions/saltlight/incoming/board-4" },
+  };
+
+  async function failedBoard(opts: { baseConcurrency?: number } = {}) {
+    const fake = new FakeProvider({});
+    fake.artifacts = [{ name: "output-1.png", contentType: "image/png", data: pngBytes() }];
+    fake.pollState = "failed";
+    fake.pollFailureMessage = 'higgsfield: unexpected status "waiting"';
+    const terminals: Job[] = [];
+    const h = await makeHarness({ higgsfield: fake }, { ...opts, onTerminal: (job) => { terminals.push(job); } });
+    await h.queue.start();
+    const queued = await h.queue.enqueue(BOARD);
+    await until(() => terminals.some((job) => job.id === queued.id), "the board to fail after it was accepted", FOLD_MS);
+    // Its failure settles (the terminal row, then the ledger, then the follow-on) before it is asked about.
+    await realDelay(1);
+    return { fake, h, job: foldedJob(h, queued.id)!, terminals };
+  }
+
+  const journal = async (h: Harness): Promise<Job[]> =>
+    (await readFile(h.journalPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line) as Job);
+
+  it("lands what the provider made where the job would have, with its own request, and charges nothing again", async () => {
+    const { fake, h, job, terminals } = await failedBoard();
+    try {
+      assert.equal(job.status, "failed");
+      assert.equal(job.providerJobId, "rm_1");
+      assert.equal(job.providerResultKind, "remote");
+      assert.equal(h.ledger.entries.length, 1, "the failure wrote the job's one ledger entry");
+      const before = (await journal(h)).length;
+
+      fake.remote.get("rm_1")!.state = "succeeded";
+      assert.deepEqual(await h.queue.recoverFailed(job.id), { status: "watching", state: "succeeded" });
+      await until(() => foldedJob(h, job.id)?.finalization?.status === "complete", "the recovered board to land and be filed", FOLD_MS);
+
+      const landed = foldedJob(h, job.id)!;
+      assert.equal(fake.submitCount, 1, "read by its id, never sent again");
+      assert.equal(landed.status, "succeeded");
+      assert.equal(landed.providerJobId, "rm_1");
+      assert.equal(landed.attempt, job.attempt);
+      assert.deepEqual(landed.target, job.target);
+      assert.deepEqual(landed.params, job.params, "its own prompt and request");
+      assert.deepEqual(landed.landedFiles, ["productions/saltlight/incoming/board-4/output-1.png"]);
+      assert.equal((await readFile(join(h.worldDir, "productions/saltlight/incoming/board-4/output-1.png"))).length, pngBytes().length);
+      const filed = terminals.at(-1)!;
+      assert.equal(filed.status, "succeeded", "its own follow-on files it");
+      assert.equal(filed.params["prompt"], BOARD.params["prompt"]);
+      assert.equal(h.ledger.entries.length, 1, "no second entry for one job (R-16)");
+
+      // Append-only: one running row brought it back, with a receipt of its own for the new download.
+      const rows = (await journal(h)).slice(before);
+      assert.equal(rows[0]!.status, "running");
+      assert.equal(rows[0]!.error, null);
+      assert.equal(rows[0]!.failureClass, null);
+      assert.notEqual(rows[0]!.resultReceiptId, job.resultReceiptId);
+      assert.ok(rows.every((row) => row.status !== "submitting"), "no submission was authorized");
+    } finally { h.queue.dispose(); }
+  });
+
+  it("leaves the job as it was when the provider still says it failed, and says why", async () => {
+    const { fake, h, job } = await failedBoard();
+    try {
+      const before = await readFile(h.journalPath, "utf8");
+      fake.pollFailureMessage = 'higgsfield: status "nsfw"';
+      assert.deepEqual(await h.queue.recoverFailed(job.id), { status: "unchanged", reason: 'Still failed at Higgsfield · higgsfield: status "nsfw"' });
+      fake.remote.get("rm_1")!.state = "cancelled";
+      assert.deepEqual(await h.queue.recoverFailed(job.id), { status: "unchanged", reason: "Cancelled at Higgsfield" });
+      assert.equal(await readFile(h.journalPath, "utf8"), before, "nothing is written for an answer that changes nothing");
+      assert.deepEqual(foldedJob(h, job.id), job);
+      assert.equal(fake.submitCount, 1);
+    } finally { h.queue.dispose(); }
+  });
+
+  it("leaves the job as it was when the provider does not answer", async () => {
+    const { fake, h, job } = await failedBoard();
+    try {
+      fake.pollError = new Error("higgsfield: status read failed — network unreachable");
+      const outcome = await h.queue.recoverFailed(job.id);
+      assert.deepEqual(outcome, { status: "unchanged", reason: "Higgsfield did not answer · higgsfield: status read failed — network unreachable" });
+      assert.equal(foldedJob(h, job.id)?.status, "failed");
+      assert.equal(fake.submitCount, 1);
+    } finally { h.queue.dispose(); }
+  });
+
+  it("answers two presses at once with one read", async () => {
+    const { fake, h, job } = await failedBoard();
+    try {
+      fake.remote.get("rm_1")!.state = "running";
+      let reads = 0;
+      const poll = fake.poll.bind(fake);
+      fake.poll = async (key, remoteId) => {
+        reads += 1;
+        // The first read is held open, so the second press arrives while the provider is asked.
+        if (reads === 1) await realDelay(20);
+        return poll(key, remoteId);
+      };
+      const first = h.queue.recoverFailed(job.id);
+      assert.deepEqual(await h.queue.recoverFailed(job.id), { status: "ignored" });
+      assert.equal(reads, 1, "the second press asked nothing");
+      assert.deepEqual(await first, { status: "watching", state: "running" });
+      // Once it is watched again it is not a failed job, and there is nothing to ask.
+      assert.deepEqual(await h.queue.recoverFailed(job.id), { status: "ignored" });
+    } finally { h.queue.dispose(); }
+  });
+
+  it("holds its lane's place while the provider is still making it", async () => {
+    // As a job resumed after a restart does (issue 3403): an account's concurrent limit counts it.
+    const { fake, h, job } = await failedBoard({ baseConcurrency: 1 });
+    try {
+      fake.remote.get("rm_1")!.state = "running";
+      fake.pollState = "running";
+      assert.deepEqual(await h.queue.recoverFailed(job.id), { status: "watching", state: "running" });
+      const next = await h.queue.enqueue(BOARD);
+      const polled = fake.pollCount;
+      await until(() => fake.pollCount >= polled + 3, "the recovered board to be watched", FOLD_MS);
+      assert.equal(fake.submitCount, 1, "a lane of one sends nothing while the recovered board runs at the provider");
+      fake.remote.get("rm_1")!.state = "succeeded";
+      fake.pollState = "succeeded";
+      await until(() => foldedJob(h, next.id)?.status === "succeeded", "the next board to go once the first has landed", FOLD_MS);
+      assert.equal(foldedJob(h, job.id)?.status, "succeeded");
+      assert.equal(fake.submitCount, 2);
+    } finally { h.queue.dispose(); }
+  });
+
+  it("resumes polling, not sending, when the app restarts while it is watched (R-5)", async () => {
+    const { fake, h, job } = await failedBoard();
+    fake.remote.get("rm_1")!.state = "running";
+    assert.equal((await h.queue.recoverFailed(job.id)).status, "watching");
+    h.queue.dispose();
+    await h.queue.drain();
+
+    const h2 = h.revive();
+    try {
+      const report = await h2.queue.start();
+      assert.equal(report.find((r) => r.jobId === job.id)?.action, "resumed-polling");
+      fake.remote.get("rm_1")!.state = "succeeded";
+      await until(() => foldedJob(h2, job.id)?.status === "succeeded", "the recovered board to land after the restart", FOLD_MS);
+      assert.equal(fake.submitCount, 1);
+      assert.equal(h2.ledger.entries.length, 1);
+    } finally { h2.queue.dispose(); }
+  });
+
+  it("asks nothing of a provider that cannot answer for a job by its id", async () => {
+    const fake = new FakeProvider({});
+    fake.pollState = "failed";
+    const h = await makeHarness({ fake });
+    try {
+      await h.queue.start();
+      const job = await h.queue.enqueue(INPUT);
+      await until(() => foldedJob(h, job.id)?.status === "failed" && h.ledger.entries.length === 1, "the job to fail", FOLD_MS);
+      await realDelay(1);
+      assert.equal(foldedJob(h, job.id)?.providerJobId, "rm_1");
+      const polled = fake.pollCount;
+      assert.deepEqual(await h.queue.recoverFailed(job.id), { status: "ignored" });
+      assert.equal(fake.pollCount, polled);
+    } finally { h.queue.dispose(); }
+  });
+});
