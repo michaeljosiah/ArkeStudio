@@ -1702,6 +1702,15 @@ async function initialize(): Promise<{ port: number }> {
       if (event.type === "appearance.changed") applyHostTheme(event.preference);
     },
     agentCardWaiting: (card) => { if (!shuttingDown) agentAttention.cardWaiting(card); },
+    // open_settings (SPEC-067 R-36): the Studio comes forward on a Settings page. It changes nothing.
+    agentOpenSettings: (page) => {
+      if (shuttingDown || !window || window.isDestroyed() || startupState.status !== "ready") return false;
+      if (window.isMinimized()) window.restore();
+      revealWindow();
+      window.focus();
+      window.webContents.send("arke:open-settings", page);
+      return true;
+    },
   });
   coordinator = studioHost.coordinator;
   studioServer = studioHost.server;

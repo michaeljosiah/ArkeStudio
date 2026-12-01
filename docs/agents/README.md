@@ -105,7 +105,11 @@ a component are done in the Studio's Settings.
   up on their screen with the card, with Approve and Deny. Tell the person to look for it.
 - **Reads target the open world.** To work in another world, ask the person to open it.
 - **Never from an agent:** provider keys, sign-ins, the Arke account, remote access, pairing and
-  revoking, and the workspace folder. Point the person to the Settings page that holds them.
+  revoking, and the workspace folder. Show the person the Settings page that holds them:
+  `open_settings` with a `page` (`providers`, `sign-in`, `remote-access`, `your-agents`, `models`,
+  `general` and the rest of the rail) brings Arke Studio forward on it. It reads and changes
+  nothing, so say what you need them to do there, and it will not take the window again within
+  ten seconds.
 - **Spend is quoted.** A card that costs money shows its price before anyone decides.
 
 ## When something is off

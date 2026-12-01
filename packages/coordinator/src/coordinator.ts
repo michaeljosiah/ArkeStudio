@@ -975,6 +975,8 @@ export interface CoordinatorOptions {
   observeEvent?: (event: DomainEvent) => void;
   /** A paired agent's card waits in the Studio (SPEC-067 R-26): the host's to call the person over. */
   agentCardWaiting?: (card: AgentCardWaiting & { worldId: string }) => void;
+  /** A paired agent's open_settings (SPEC-067 R-36): the host brings its window forward on that page, and says whether it could. */
+  agentOpenSettings?: (page: import("@arke-studio/contracts").AgentSettingsPage) => boolean;
   /** Host-only shutdown diagnostics, available after the transport closes. */
   onShutdownWait?: (owner: string) => void;
   adapter: HarnessAdapter | null;
@@ -21093,6 +21095,7 @@ export class Coordinator {
       },
       summaryStale: async store => { if (this.stopping || !this.stillOpen(store)) return; await this.refreshConversations(store); this.transport.broadcastSnapshot(); },
       cardWaiting: (store, card) => { if (!this.stopping && this.stillOpen(store)) this.opts.agentCardWaiting?.({ ...card, worldId: store.worldId }); },
+      openSettings: page => !this.stopping && this.opts.agentOpenSettings?.(page) === true,
       // Arke's own preparation, lifecycle and decision path: an agent's card is the card Arke makes.
       cards: new AgentCards({
         prepareActions: (store, turn) => prepareTurnActions(store, this.conversationActionLifecycle(store), this.conversationRunDeps(store), turn),
