@@ -31,7 +31,7 @@ export const ARKE_INSTRUCTIONS = [
   + "The answer is one card for each action: its id, its state, and the question the person is asked. "
   + "When your client can ask, the person answers there and the card comes back decided. "
   + "The person may approve all cards like one; a later card then comes back approved by a session grant. Say it was approved by their grant. "
-  + "Some cards are decided only in Arke Studio: one that spends money, installs a component, opens a chooser on the PC or clones a voice, and every card when your client cannot ask. Say so, and offer to wait. "
+  + "Some cards are decided only in Arke Studio: one that spends money, opens a chooser on the PC or clones a voice, and every card when your client cannot ask. Say so, and offer to wait. "
   + "get_action reads a card. wait_for_action waits up to two minutes for its decision. A card still pending is not approved. "
   + "Do not prepare the same work again because a card is waiting.",
   "Setup. To install a component get_studio_status lists under setup, pass prepare_action {\"kind\":\"setup-install\",\"componentId\":\"<its id>\"}. An approved install has started, not finished; get_studio_status shows its progress. "
