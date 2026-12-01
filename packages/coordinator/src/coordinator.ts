@@ -21318,6 +21318,10 @@ export class Coordinator {
      * wait for that too.
      */
     const repairing = this.repairingStores.get(store);
+    // A read the repairs outlasted is not published: the open has already chosen what to read
+    // again once they ended, and may not have chosen this one, so it is read through the gate
+    // instead, with whatever they changed (codex on PR 3444).
+    const outlasted = () => repairing !== undefined && this.repairingStores.get(store) !== repairing;
     let loaded: WorldChatLoaded | null;
     if (repairing) {
       repairing.shownWithoutGate = true;
@@ -21337,6 +21341,7 @@ export class Coordinator {
       (onlyIfStillSelected !== undefined && this.readModel.getState().worldChat?.conversationId !== onlyIfStillSelected)
     ) return;
     if (!loaded) {
+      if (outlasted()) return this.openWorldChat(store, conversationId, onlyIfStillSelected);
       this.readModel.setWorldChat(null);
       this.transport.broadcastSnapshot();
       return;
@@ -21349,6 +21354,7 @@ export class Coordinator {
     if (waiting && loaded.inputQueue) loaded = { ...loaded, inputQueue: { ...loaded.inputQueue,
       resumeRouting: this.inputRouting(store, loaded, waiting.input.request) } };
     if (!this.stillOpen(store) || (onlyIfStillSelected !== undefined && this.getState().worldChat?.conversationId !== onlyIfStillSelected)) return;
+    if (outlasted()) return this.openWorldChat(store, conversationId, onlyIfStillSelected);
     this.readModel.setStageReviews(human.stageReviews);
     this.readModel.setWorldChat(
       projectWorkspace(loaded, new Map(), {
