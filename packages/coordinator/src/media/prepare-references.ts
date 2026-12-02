@@ -10,7 +10,7 @@ import { prepareReferenceVideo, checkSeedanceVideo, measureReferenceAudio, refer
 
 /** Use the dispatch checks before journal admission too, so oversized media is a refusal,
  * not a durable failed job. Dispatch repeats them because files can change after enqueue. */
-export async function validateSeedanceReferences(store: WorldStore, job: Pick<Job, "params" | "productionId">, model: ManifestModel,
+export async function validateFalReferences(store: WorldStore, job: Pick<Job, "params" | "productionId">, model: ManifestModel,
   tools: { probe?: MediaProbe; ffmpeg?: FfmpegRunner }) {
   const paths = job.params.videoReferences ?? [];
   if (!Array.isArray(paths) || !paths.every(path => typeof path === "string")) throw new Error("Invalid video reference paths.");
@@ -27,7 +27,7 @@ export async function validateSeedanceReferences(store: WorldStore, job: Pick<Jo
 export async function prepareReferences(store: WorldStore, job: Pick<Job, "params">, model: ManifestModel | undefined,
   videos: DispatchVideoSource[], tools: { ffmpeg?: FfmpegRunner; probe?: MediaProbe }, signal: AbortSignal) {
   const audio: Array<DispatchVoiceReference & { durationSec: number }> = [];
-  if (model?.limits.referenceSyntax === "seedance") {
+  if (model && (model.limits.referenceSyntax === "seedance" || model.capability === "scene-audio")) {
     const bindings = ReferenceMediaBindingsSchema.parse(job.params.referenceMedia ?? []);
     const videoBindings = bindings.filter(ref => ref.kind === "video");
     const paths = Array.isArray(job.params.videoReferences) ? job.params.videoReferences : [];
@@ -43,11 +43,12 @@ export async function prepareReferences(store: WorldStore, job: Pick<Job, "param
       if (binding && Math.abs(checked[index]!.durationSec! - binding.durationSec) > 0.15) throw new Error("Video duration changed since review.");
     }
     const audioBindings = bindings.filter(ref => ref.kind === "audio");
-    const clips = await readContainedAudioReferences(store.dir, audioBindings.map(ref => ref.file));
+    const clips = await readContainedAudioReferences(store.dir, audioBindings.map(ref => ref.file), model.accepts.referenceAudio ?? 0);
     for (const [index, clip] of clips.entries()) {
       const binding = audioBindings[index]!;
       if (!referenceHash(clip.data).replace(/^sha256:/, "").startsWith(binding.hash.replace(/^sha256:/, ""))) throw new Error("Reference media changed since review.");
-      const durationSec = await measureReferenceAudio(clip, tools.probe, signal, { min: model.limits.minReferenceAudioFileSec ?? 0, max: model.limits.maxReferenceAudioSec ?? 0 });
+      const durationSec = await measureReferenceAudio(clip, tools.probe, signal, { min: model.limits.minReferenceAudioFileSec ?? 0,
+        max: model.limits.maxReferenceAudioFileSec ?? model.limits.maxReferenceAudioSec ?? 0 });
       if (Math.abs(durationSec - binding.durationSec) > 0.15) throw new Error("Audio duration changed since review.");
       audio.push({ ...clip, durationSec });
     }

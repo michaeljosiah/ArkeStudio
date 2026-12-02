@@ -38,7 +38,7 @@ import { benchTakeMediaPath, generationRouteReadRows } from "./bench/chat-reads.
 import { inspectBenchVoiceInputs } from "./bench/chat-voice.js";
 import { type AppSettings, type ProductionBundle, JobSchema as QuotedJobSchema } from "@arke-studio/contracts";
 import { ProductionBatchControls, productionBatchSource, type ProductionBatchPorts } from "./world-chat/production-batch.js";
-import { estimateSpeechMicroUsd, speechInputFits } from "@arke-studio/contracts";
+import { estimateMicroUsd, estimateSpeechMicroUsd, formatMicroUsd, speechInputFits } from "@arke-studio/contracts";
 import { applyProviderPlans, localTranscriberAvailable, freeCreditDraw, freeCreditLeft, freeCreditOverrun, freeLimitReason, freePlanAllowance, freePlanFailure, freePlanPending, freePlanShortfall, googleDailyQuota, GOOGLE_DAILY_LIMIT, PAID_PLANS, speechAsks, type FreePlanAllowance, type ProviderPlans } from "@arke-studio/contracts";
 import { designedVoiceTarget, isDesignedVoiceTarget, narratorDesignedRecord, resolveDesignedVoice, voiceDisplayLabel, VoiceDesignDraftSchema, quoteVoiceDesign, type NarratorDesignedVoice, type NarratorSettings, type WorldDesignedVoice } from "@arke-studio/contracts";
 import type { VoiceDesignClient } from "@arke-studio/providers";
@@ -85,7 +85,7 @@ import type { MingSynthesis } from "@arke-studio/providers";
 import { withLocalGpu } from "./harness/local-gpu.js";
 import { withModelValidation } from "./harness/model-validation.js";
 import { HarnessModelCatalog, selectHarnessModel, type LanguageModelSelection } from "./harness/model-catalog.js";
-import { prepareReferences, validateSeedanceReferences } from "./media/prepare-references.js";
+import { prepareReferences, validateFalReferences } from "./media/prepare-references.js";
 import { stageConstructionHandoff } from "./world-chat/actions.js";
 import { projectHumanDecisions } from "./world-chat/human-decisions.js";
 import { compactSettledStageReviews, discardStageReview, keepStageReview, keptStageReviewIds, listStageReviews, recoverRetainedStageReviews, retainStageReview } from "./productions/stage-review.js";
@@ -4512,13 +4512,18 @@ export class Coordinator {
                 catch (error) { return { ok: false, reason: error instanceof Error ? error.message : "Adapter authorization failed." }; }
               }
               const referenceModel = this.opts.manifest?.models.find(row => row.id === input.model && row.provider === input.provider);
-              if (referenceModel?.limits.referenceSyntax === "seedance") {
+              if (referenceModel?.limits.referenceSyntax === "seedance" || referenceModel?.capability === "scene-audio") {
+                if (referenceModel.capability === "scene-audio") {
+                  const maximum = estimateMicroUsd(referenceModel, {});
+                  if (input.estimatedMicroUsd < maximum)
+                    return { ok: false, reason: `Approve up to ${formatMicroUsd(maximum)} for a scene with prompt-directed timing.` };
+                }
                 const problem = referenceInputProblem(referenceModel, input.params);
                 if (problem) return { ok: false, reason: problem };
                 if ((Array.isArray(input.params.videoReferences) && input.params.videoReferences.length > 0) ||
                     (Array.isArray(input.params.referenceMedia) && input.params.referenceMedia.length > 0) || input.params.continuedFrom !== undefined) {
                   try {
-                    const check = (store: WorldStore) => validateSeedanceReferences(store, input, referenceModel, { probe: this.opts.mediaProbe, ffmpeg: this.opts.ffmpeg });
+                    const check = (store: WorldStore) => validateFalReferences(store, input, referenceModel, { probe: this.opts.mediaProbe, ffmpeg: this.opts.ffmpeg });
                     if (this.opts.provider.withWorldStore) await this.opts.provider.withWorldStore(input.worldId, check);
                     else {
                       const store = this.opts.provider.openStore?.();

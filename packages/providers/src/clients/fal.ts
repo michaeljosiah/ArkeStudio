@@ -3,6 +3,7 @@ import { ARTIFACT_RESULT_LIMITS, artifactResultReadLimit, artifactTransferLimits
 import {
   PROVIDERS,
   durationLimitsFor,
+  referenceInputProblem,
   type CapabilityProbe,
   type ClientDeclarations,
   type TaskMode,
@@ -198,6 +199,16 @@ export class FalClient implements ProviderClient {
   }
 
   async submit(key: string, request: SubmitRequest): Promise<SubmitResult> {
+    const row = MODELS.get(request.model);
+    const sceneAudio = row?.capability === "scene-audio";
+    if (sceneAudio || request.capability === "scene-audio") {
+      if (!sceneAudio || request.capability !== row.capability) throw new Error("fal: incompatible scene audio model");
+      const problem = referenceInputProblem(row, request.params);
+      if (problem) throw new Error(`fal: ${problem}`);
+      if (request.videoSource || request.videoReferences?.length || request.audioReferences?.length ||
+          request.voiceReference || request.audioSource || request.audioInputs?.length)
+        throw new Error("fal: scene audio takes only a script and its reviewed image or voice clips");
+    }
     const durable = request.params["references"];
     const withImages = Array.isArray(durable) && durable.length > 0;
     // A clip alone is still a reference dispatch (issue 852): the video array lives on the
@@ -218,7 +229,7 @@ export class FalClient implements ProviderClient {
     // The durable list is what the job promised; the prepared list is what actually resolved to
     // bytes. A mismatch means a reference went missing between planning and dispatch, and
     // submitting the remainder would quietly generate against a smaller set than was priced.
-    if (withImages && prepared.length !== durable.length) {
+    if ((withImages && prepared.length !== durable.length) || (sceneAudio && !withImages && prepared.length)) {
       throw new Error("fal: not every image reference was prepared");
     }
     const inlineBytes = prepared.reduce((total, reference) => total + reference.data.byteLength, 0);
@@ -234,7 +245,7 @@ export class FalClient implements ProviderClient {
     // dispatch that arrives with one image was mis-planned, and refusing beats animating the
     // wrong thing.
     const referencesField = REFERENCES_FIELD.get(request.model) ?? "image_urls";
-    let imagePayload: Record<string, unknown> = imageUrls.length > 0 ? { [referencesField]: imageUrls } : {};
+    let imagePayload: Record<string, unknown> = imageUrls.length > 0 ? { [referencesField]: sceneAudio ? imageUrls[0] : imageUrls } : {};
     if (taskMode === "first-frame" || taskMode === "first-and-last-frame") {
       const wanted = taskMode === "first-frame" ? 1 : 2;
       if (imageUrls.length !== wanted) {
@@ -310,10 +321,9 @@ export class FalClient implements ProviderClient {
       }
       return `data:${clip.contentType};base64,${Buffer.from(clip.data).toString("base64")}`;
     });
-    const row = FAL_MODELS.find(model => model.id === request.model);
     const audioBindings = ReferenceMediaBindingsSchema.parse(request.params.referenceMedia ?? []).filter(ref => ref.kind === "audio");
     if (standaloneAudio.length !== audioBindings.length) throw new Error("fal: incomplete standalone audio references");
-    if (standaloneAudio.length && (row?.limits.referenceAudioField !== "audio_urls" || taskMode !== "generate" || !withImages && !clips.length))
+    if (standaloneAudio.length && (row?.limits.referenceAudioField !== "audio_urls" || taskMode !== "generate" || (!sceneAudio && !withImages && !clips.length)))
       throw new Error("fal: unsupported standalone audio route");
     const allAudio = [...standaloneAudio, ...audio];
     if (allAudio.length > (row?.accepts.referenceAudio ?? 3) || allAudio.length + imageUrls.length + clips.length > (row?.limits.maxCombinedReferences ?? Infinity))
@@ -322,6 +332,8 @@ export class FalClient implements ProviderClient {
       const binding = audioBindings[index]!;
       if (!["audio/mpeg", "audio/wav", "audio/x-wav"].includes(clip.contentType) || clip.data.byteLength > 15_000_000 ||
           !createHash("sha256").update(clip.data).digest("hex").startsWith(binding.hash.replace(/^sha256:/, "")) ||
+          !Number.isFinite(clip.durationSec) || clip.durationSec < (row?.limits.minReferenceAudioFileSec ?? 0) ||
+          clip.durationSec > (row?.limits.maxReferenceAudioFileSec ?? Infinity) ||
           Math.abs(clip.durationSec - binding.durationSec) > 0.15) throw new Error("fal: audio bytes do not match reviewed binding");
       return `data:${clip.contentType};base64,${Buffer.from(clip.data).toString("base64")}`;
     });
@@ -388,7 +400,12 @@ export class FalClient implements ProviderClient {
     const { status, body } = await jsonRequest(this.fetchImpl, this.id, `${this.baseUrl}/${endpoint}`, {
       method: "POST",
       headers: this.headers(key),
-      body: JSON.stringify({
+      body: JSON.stringify(sceneAudio ? {
+        prompt: request.params.prompt,
+        output_format: row.limits.audioFormat,
+        ...imagePayload,
+        ...(standaloneUrls.length ? { audio_urls: standaloneUrls } : {}),
+      } : {
         ...params,
         ...(typeof request.params["sound"] === "boolean" ? { generate_audio: request.params["sound"] } : {}),
         ...durationParam(request.model, taskMode, request.params),

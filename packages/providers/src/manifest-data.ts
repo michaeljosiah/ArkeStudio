@@ -54,9 +54,9 @@ function withLettering<T extends { id: string; limits?: object }>(models: T[]): 
 export { HIGGSFIELD_MICRO_USD_PER_CREDIT };
 
 export const SHIPPED_MANIFEST: ModelManifest = ModelManifestSchema.parse({
-  manifestVersion: 33,
+  manifestVersion: 34,
   dialogueGuidance: [],
-  generated: "2026-11-29",
+  generated: "2026-12-02",
   /**
    * Which local model to reach for first, per capability (SPEC-033 R-33). Authored, and about
    * the models rather than about any machine: the gate filters this order by what was measured

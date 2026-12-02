@@ -6,18 +6,35 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { Job, ManifestModel } from "@arke-studio/contracts";
 import { checkSeedanceVideo, prepareReferenceVideo } from "../../src/media/reference-media.js";
-import { prepareReferences, validateSeedanceReferences } from "../../src/media/prepare-references.js";
+import { prepareReferences, validateFalReferences } from "../../src/media/prepare-references.js";
 import { readContainedAudioReferences } from "../../src/world/reference-files.js";
 import type { WorldStore } from "../../src/world/store.js";
 import { tempDir } from "../tmp.js";
 import { createHash } from "node:crypto";
+import { SHIPPED_MANIFEST } from "@arke-studio/providers";
+
+test("scene audio prepares six reviewed voice references and measures each clip before admission", async () => {
+  const model = SHIPPED_MANIFEST.models.find(row => row.id === "seed-audio-1.5")!;
+  const dir = await tempDir("arke-scene-audio-");
+  const clips = Array.from({ length: 6 }, (_, n) => Uint8Array.of(n, 2, 3));
+  const refs = clips.map((data, n) => ({ kind: "audio", file: `voice-${n}.wav`,
+    hash: createHash("sha256").update(data).digest("hex"), durationSec: 30 }));
+  await Promise.all(refs.map((ref, n) => writeFile(join(dir, ref.file), clips[n]!)));
+  const store = { dir } as WorldStore;
+  const job = { params: { prompt: "Six speakers.", referenceMedia: refs } };
+  const probe = (seconds: number) => ({ durationSec: async () => seconds, info: async () => ({ durationSec: seconds, hasAudio: true }) });
+  const result = await prepareReferences(store, job, model, [], { probe: probe(30) }, new AbortController().signal);
+  assert.deepEqual(result.audio.map(clip => clip.data), clips);
+  await assert.rejects(validateFalReferences(store, job, model, { probe: probe(31) }), /duration/);
+  await assert.rejects(readContainedAudioReferences(dir, refs.map(ref => ref.file)), /at most 3/);
+});
 
 test("Seedance admission refuses the actual inline size before probing or enqueue", async () => {
   const dir = await tempDir("arke-seedance-admission-");
   const file = await open(join(dir, "large.mp4"), "w");
   try { await file.truncate(48 * 1024 * 1024 + 1); } finally { await file.close(); }
   const model = { id: "seedance-2.5", limits: { referenceSyntax: "seedance" } } as ManifestModel;
-  await assert.rejects(validateSeedanceReferences({ dir } as WorldStore, { params: { videoReferences: ["large.mp4"] } }, model, {}), /48 MB inline limit/);
+  await assert.rejects(validateFalReferences({ dir } as WorldStore, { params: { videoReferences: ["large.mp4"] } }, model, {}), /48 MB inline limit/);
 });
 
 test("a carried predecessor supplies the combined minimum for short attached clips", async () => {
@@ -38,13 +55,13 @@ test("a carried predecessor supplies the combined minimum for short attached cli
   await writeFile(join(takeDir, "clip.mp4"), data);
   const store = { dir, getBundle: () => ({ productions: [{ meta: { id: "test" }, takes: [{ id: "prior", media: "clip.mp4" }] }] }) } as unknown as WorldStore;
   const job = { productionId: "test", params: { ...params, continuedFrom: "prior" } };
-  await validateSeedanceReferences(store, job, model, { probe });
-  await assert.rejects(validateSeedanceReferences(store, { params }, model, { probe }), /combined duration/);
-  await assert.rejects(validateSeedanceReferences(store, { productionId: "test", params: { continuedFrom: "prior" } }, model, {}), /local media tools/);
-  await assert.rejects(validateSeedanceReferences(store, job, model, { probe: { ...probe, info: async () => ({ durationSec: 16, width: 1280, height: 720, hasAudio: false }) } }), /duration/);
+  await validateFalReferences(store, job, model, { probe });
+  await assert.rejects(validateFalReferences(store, { params }, model, { probe }), /combined duration/);
+  await assert.rejects(validateFalReferences(store, { productionId: "test", params: { continuedFrom: "prior" } }, model, {}), /local media tools/);
+  await assert.rejects(validateFalReferences(store, job, model, { probe: { ...probe, info: async () => ({ durationSec: 16, width: 1280, height: 720, hasAudio: false }) } }), /duration/);
   const file = await open(join(takeDir, "clip.mp4"), "w");
   try { await file.truncate(48 * 1024 * 1024 + 1); } finally { await file.close(); }
-  await assert.rejects(validateSeedanceReferences(store, job, model, { probe }), /inline reference size limit/);
+  await assert.rejects(validateFalReferences(store, job, model, { probe }), /inline reference size limit/);
 });
 
 test("video preparation uses 24 fps, preserves sound, and removes its private files", async () => {
@@ -142,7 +159,7 @@ test("carried segment preflight refuses lost ownership before materializing", as
   } as unknown as WorldStore;
   let encoded = false;
   const model = { limits: { referenceSyntax: "seedance" } } as ManifestModel;
-  await assert.rejects(validateSeedanceReferences(store, { productionId: "test", params: { continuedFrom: "segment" } }, model, {
+  await assert.rejects(validateFalReferences(store, { productionId: "test", params: { continuedFrom: "segment" } }, model, {
     probe: { durationSec: async () => 4, info: async () => ({ durationSec: 4, hasAudio: false }) },
     ffmpeg: { slateFont: "", run: async () => { encoded = true; } },
   }), /ownership was lost/);

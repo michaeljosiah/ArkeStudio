@@ -147,7 +147,7 @@ it("says what the Studio has set up, field by field", () => {
       ],
     },
     providers: [
-      { id: "fal", name: "FAL", local: false, configured: true, validation: "valid", capabilities: ["image", "video", "music"] },
+      { id: "fal", name: "FAL", local: false, configured: true, validation: "valid", capabilities: ["image", "video", "music", "scene-audio"] },
       { id: "openai", name: "OpenAI", local: false, configured: true, validation: "invalid", capabilities: ["llm", "image"] },
       { id: "elevenlabs", name: "ElevenLabs", local: false, configured: false, validation: "untested", capabilities: ["voice-tts", "voice-clone", "voice-conversion", "sound-effect", "music"] },
       { id: "comfyui", name: "ComfyUI", local: true, configured: true, validation: "valid", capabilities: ["image", "video"] },
