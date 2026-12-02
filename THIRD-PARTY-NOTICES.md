@@ -37,6 +37,13 @@ bundling; `scripts/verify-licenses.mjs` gates packaging on this file staying com
 | whisper.cpp models | MIT | **Not installer contents** — downloaded on first use. |
 | Ming 3 vocoder adapter | MIT | Adapted from inclusionAI/Ming-3.0-tts revision `028c1eace193e7acdb256453da89b6e9207e052b`. Full copyright and licence text retained in `licenses/ming-audition-MIT.txt`, shipped beside the Python worker as `resources/ming/ming-MIT.txt` and in the Node engine package. Ming source, model weights and dependency wheels download separately on explicit installation; wheel licence notices remain in their original archives and private extracted overlays. |
 
+LongCat Avatar uses the Python runtime from ComfyUI-LongCat-Avatar commit
+`31fbd2209aeaa4c81534a23266f635832336d211`. The node runs in the separate ComfyUI process.
+Its GPL-3.0 and Meituan MIT licences, upstream NOTICE and Arke's audio timestamp change
+ship beside the source in `resources/longcat-nodes/ArkeLongCatAvatar/`. The separately
+downloaded model uses LongCat and Whisper weights (MIT), a UMT5 encoder and Wan VAE
+(Apache-2.0). [Node source](https://github.com/PedroMarinhoDev/ComfyUI-LongCat-Avatar/tree/31fbd2209aeaa4c81534a23266f635832336d211)
+
 The offline Krea 2 node installer carries unmodified source from
 [ComfyUI-ConditioningKrea2Rebalance](https://github.com/nova452/ComfyUI-ConditioningKrea2Rebalance)
 by nova452, commit `a0cd00681448ab63232463c83f12e0364456da59`, under Apache-2.0.

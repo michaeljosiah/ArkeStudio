@@ -165,6 +165,25 @@ describe("H3 Video's Reference lane (design turn 179)", () => {
   });
 });
 
+it("shows acting direction and withholds Generate until a portrait and recording are attached", () => {
+  const avatar: ManifestModel = { ...H3_768, id: "comfyui-longcat-avatar", displayName: "Local · LongCat Avatar 1.6",
+    accepts: { referenceImages: 1, referenceAudio: 1, startFrame: false, endFrame: false }, limits: { durationFromAudio: true, alwaysSound: true } };
+  const value = state(avatar);
+  value.app.manifest!.models.push(avatar);
+  value.app.comfyui!.recipes.push({ recipeId: avatar.id, recipeVersion: 1, displayName: avatar.displayName, capability: "video", state: "ready" });
+  const html = render(value);
+  assert.match(html, /aria-label="Acting direction"/);
+  assert.match(html, /WAV or MP3 recording/);
+  assert.doesNotMatch(html, /data-testid="duration-open"/);
+  assert.match(/<button[^>]*data-testid="bench-generate"[^>]*>/.exec(html)?.[0] ?? "", /disabled/);
+  const bench = value.bench!.session!;
+  bench.tokenRegistry.push({ token: "Audio 1", kind: "audio", durationSec: 19.68, source: { source: "world-file", path: "artifacts/reading.mp3", hash: HASH } } as BenchSession["tokenRegistry"][number]);
+  bench.composer.activeTokens.push("Audio 1");
+  const ready = render(value);
+  assert.match(ready, /Recording length · 19.68s/);
+  assert.doesNotMatch(/<button[^>]*data-testid="bench-generate"[^>]*>/.exec(ready)?.[0] ?? "disabled", /disabled/);
+});
+
 describe("what a reference take was sent (design 179b)", () => {
   it("draws the subject line, the brief as it went, the picture's file and hash, and the route", () => {
     // The box is the take's own record, drawn as the screen draws it once opened.

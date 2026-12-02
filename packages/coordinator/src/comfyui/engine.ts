@@ -43,8 +43,9 @@ export interface ComfyUiRecipeFacts {
   /** The measured system-memory floor, where the recipe states one — offloading spends RAM. */
   minMemMb?: number;
   recommendedVramMb: number;
+  localOnly?: boolean;
   checkpoints: ReadonlyArray<{ file: string; sha256: string; sizeMb: number; url: string }>;
-  customNodes: ReadonlyArray<{ id: string; pinnedRef: string }>;
+  customNodes: ReadonlyArray<{ id: string; pinnedRef: string; files?: readonly string[] }>;
   /**
    * The recipe's own engine range (SPEC-021 R-18; issue 592). Absent falls back to the provider
    * floor, so a recipe that declares nothing behaves exactly as every recipe did before.
@@ -58,6 +59,7 @@ export interface ComfyUiRecipeFacts {
 }
 
 export interface EngineServiceDeps {
+  bundledNodesDir?: string;
   /** A separate supervised process for a recipe whose startup settings cannot be shared. */
   launch?: { id: string; args: readonly string[]; customNodesDir: string; nodeRefs: Readonly<Record<string, string>> };
   appRoot: string;
@@ -70,8 +72,8 @@ export interface EngineServiceDeps {
   hashFile: (path: string, signal?: AbortSignal, force?: boolean) => Promise<string | null>;
   /** For the extra-model-paths mapping a spawned engine needs when `modelsDir` is overridden. */
   writeTextFile: (path: string, text: string) => Promise<void>;
-  /** The immutable source/content identity marker of a custom-node archive, or null when unknowable. */
-  readNodeRef: (dir: string) => Promise<string | null>;
+  /** The package content digest or installer identity of a custom node. */
+  readNodeRef: (dir: string, files?: readonly string[]) => Promise<string | null>;
   createSupervisor: (spec: SupervisedSpec) => ChildSupervisor;
   /** Registers the synchronous process-exit backstop and returns its required unsubscribe. */
   registerSupervisorExitBackstop: (supervisor: ChildSupervisor) => () => void;
@@ -518,7 +520,8 @@ export class ComfyUiEngineService {
     // A models override reaches a spawned engine through an extra-model-paths file — the
     // engine must actually read the folder verification hashes, or R-8's "no re-download"
     // would verify one library while the engine loads another.
-    if (this.settings.modelsDir !== null || this.deps.launch) {
+    const nodes = this.deps.launch?.customNodesDir ?? this.deps.bundledNodesDir;
+    if (this.settings.modelsDir !== null || nodes) {
       const yamlPath = join(this.deps.appRoot, `${this.deps.launch?.id ?? "comfyui"}-extra-model-paths.yaml`);
       const dir = (this.settings.modelsDir ?? this.modelsDir()!).replaceAll("\\", "/");
       await this.deps.writeTextFile(
@@ -529,9 +532,10 @@ export class ComfyUiEngineService {
           "  checkpoints: checkpoints",
           "  diffusion_models: diffusion_models",
           "  text_encoders: text_encoders",
+          "  audio_encoders: audio_encoders",
           "  vae: vae",
           "  loras: loras",
-          ...(this.deps.launch ? [`  custom_nodes: ${JSON.stringify(this.deps.launch.customNodesDir.replaceAll("\\", "/"))}`] : []),
+          ...(nodes ? [`  custom_nodes: ${JSON.stringify(nodes.replaceAll("\\", "/"))}`] : []),
           "",
         ].join("\n"),
       );
@@ -1019,6 +1023,9 @@ export class ComfyUiEngineService {
       const verdict = { ok: false as const, reason: recipe.unavailableReason, reasonKind: "catalogue" as const };
       return record(verdict);
     }
+    if (recipe.localOnly && this.engineLocality() === "remote") {
+      return record({ ok: false, reason: "The avatar recording requires a local ComfyUI engine.", reasonKind: "engine" });
+    }
     if (this.baseUrl() === null) {
       const verdict = { ok: false as const, reason: "the ComfyUI engine is not ready", reasonKind: "engine" as const };
       return record(verdict, false);
@@ -1120,7 +1127,8 @@ export class ComfyUiEngineService {
         return record(verdict);
       }
       const bundled = this.resolved.source !== "user-url" && this.deps.launch?.nodeRefs[node.id];
-      const nodeDir = join(bundled ? this.deps.launch!.customNodesDir : customNodesDir, node.id);
+      const packaged = this.resolved.source !== "user-url" && node.files && this.deps.bundledNodesDir;
+      const nodeDir = join(bundled ? this.deps.launch!.customNodesDir : packaged || customNodesDir, node.id);
       if (!(await this.deps.fileExists(nodeDir))) {
         const verdict = { ok: false as const, reason: `custom node ${node.id} is missing from the engine`, reasonKind: "node" as const };
         return record(verdict);
@@ -1135,7 +1143,7 @@ export class ComfyUiEngineService {
       // A bundled worker node is a single Python module: its bytes are its identity.
       const ref = bundled
         ? await this.deps.hashFile(join(nodeDir, "__init__.py"), hashSignal, true)
-        : await this.deps.readNodeRef(nodeDir).catch(() => null);
+        : await this.deps.readNodeRef(nodeDir, node.files).catch(() => null);
       if (generation !== this.verificationGeneration) {
         return {
           ok: false,
@@ -1313,6 +1321,7 @@ export class ComfyUiEngineService {
     // 1 · The engine itself.
     if (engine.state === "absent") return disabled("engine", "no ComfyUI engine is configured or installed");
     if (engine.state === "unreachable") return disabled("engine", "the engine did not answer");
+    if (recipe.localOnly && engine.locality === "remote") return disabled("engine", "The avatar recording requires a local ComfyUI engine.");
     if (engine.state === "incompatible") return disabled("engine", engine.detail ?? "the engine is incompatible");
     if (engine.state === "failed") return disabled("engine", engine.detail ?? "the engine did not start");
     if (engine.state === "starting") return disabled("engine", "the engine is starting");

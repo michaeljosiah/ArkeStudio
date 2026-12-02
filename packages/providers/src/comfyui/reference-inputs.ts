@@ -49,6 +49,16 @@ export function multimediaInputs(recipe: ComfyUiRecipe, request: SubmitRequest, 
     }
   }
   const audio = [...standalone, ...voices.map((clip, index) => ({ ...clip, durationSec: referenceAudioAsset(plan!.references[index]!).provenance.outputTechnical.durationSec ?? Infinity }))];
+  if (recipe.durationFromAudio) {
+    if (request.imageReferences?.length !== 1 || standalone.length !== 1 || voices.length || bindings.data!.length !== 1) fail("attach one portrait and one recording");
+    const clip = standalone[0]!;
+    if (!["audio/wav", "audio/mpeg"].includes(clip.contentType) || !clip.data.length || clip.data.length > 15_000_000 ||
+        !Number.isFinite(clip.durationSec) || clip.durationSec <= 0 || Math.abs(clip.durationSec - audioBindings[0]!.durationSec) > 0.15) {
+      fail("the reviewed recording must be a measured WAV or MP3 up to 15 MB");
+    }
+    if ([request.params.duration, request.params.durationSec].some(value => value !== undefined && value !== audioBindings[0]!.durationSec)) fail("the recording determines the video duration");
+    return { videos, audio };
+  }
   if (audio.some(clip => !["audio/wav", "audio/mpeg"].includes(clip.contentType) || !clip.data.length || clip.data.length > 15_000_000 || !Number.isFinite(clip.durationSec) || clip.durationSec <= 0 || clip.durationSec > 15)) fail("audio references must be WAV or MP3, at most 15 MB and fifteen seconds each");
   if (audio.reduce((sum, clip) => sum + clip.durationSec, 0) > 15) fail("audio references exceed fifteen seconds");
   return { videos, audio };

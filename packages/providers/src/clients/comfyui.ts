@@ -531,6 +531,12 @@ export class ComfyUiClient implements ProviderClient {
       throw new Error(`comfyui: ${recipe.displayName} needs a prompt`);
     }
     const values: RecipeParamValues = { prompt, ...seedValue, ...this.samplingValues(recipe, params["sampling"]) };
+    if (recipe.durationFromAudio) {
+      if (params.resolution !== undefined && params.resolution !== "480p") throw new ProviderRequestRejectedError("LongCat Avatar makes 480p video.");
+      const aspect = params.aspect ?? params.aspect_ratio;
+      if (aspect !== undefined && aspect !== "16:9") throw new ProviderRequestRejectedError("LongCat Avatar uses the 16:9 landscape preset.");
+      return values;
+    }
     if (recipe.capability === "image") {
       // The output spec's shape selects one of this recipe's authored canvases. SDXL keeps
       // its training buckets; Krea's dimensions follow the quality tier its manifest offers.
@@ -818,7 +824,7 @@ export class ComfyUiClient implements ProviderClient {
         `comfyui: ${recipe.displayName} was asked to carry a reference image that never arrived`,
       );
     }
-    if (recipe.route === "reference") this.checkReferenceRoute(recipe, request, prepared);
+    if (recipe.route === "reference" || recipe.durationFromAudio) this.checkReferenceRoute(recipe, request, prepared);
     const source = recipe.videoInput !== undefined ? this.checkVideoInput(recipe, request) : null;
     const media = source !== null ? { videos: [], audio: [] } : multimediaInputs(recipe, request, this.engineLocality());
     const values = this.valuesFor(recipe, request);

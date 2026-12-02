@@ -971,6 +971,7 @@ async function initialize(): Promise<{ port: number }> {
   const comfyUiDigests = new ComfyUiDigestCache(appRoot);
 
   const comfyUiEngine = new ComfyUiEngineService({
+    bundledNodesDir: app.isPackaged ? join(process.resourcesPath, "longcat-nodes") : join(repoRoot, "vendor/comfyui/longcat-nodes"),
     windowsCommit: createWindowsCommitProbe(),
     appRoot,
     recipes: COMFYUI_RECIPES.map((recipe) => ({
@@ -979,6 +980,7 @@ async function initialize(): Promise<{ port: number }> {
       capability: recipe.capability,
       version: recipe.recipeVersion,
       minEngineVersion: recipe.engine.minVersion,
+      localOnly: recipe.durationFromAudio === true,
       exercisedThroughVersion: recipe.engine.exercisedThroughVersion,
       minVramMb: recipe.hardware.minVramMb,
       ...(recipe.hardware.accelerator ? { accelerator: recipe.hardware.accelerator } : {}),
@@ -1011,7 +1013,7 @@ async function initialize(): Promise<{ port: number }> {
     },
     hashFile: (path, signal, force) => comfyUiDigests.hashFile(path, signal, force),
     writeTextFile: (path, text) => writeFile(path, text, "utf8"),
-    readNodeRef: (dir) => readCustomNodeRef(dir),
+    readNodeRef: readCustomNodeRef,
     createSupervisor: (spec) => {
       // What the engine says is kept beside the app's own journals (SPEC-033 R-70; issue 585),
       // one file per engine so the reader never demultiplexes what the supervisor already did.

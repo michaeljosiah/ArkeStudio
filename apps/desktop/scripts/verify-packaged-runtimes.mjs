@@ -11,6 +11,7 @@ export default async function verifyPackagedRuntimes(context) {
   const resources = join(context.appOutDir, "resources");
   verifySpeechRuntime(join(resources, "speech"), arch);
   assertAudioListenerWorker(resources);
+  assertLongCatNode(resources);
   assertMingWorker(resources);
   assertStoryPdfAssets(resources);
   assertPngWorker(resources);
@@ -113,6 +114,18 @@ export function assertAudioListenerWorker(resources) {
   const installed = join(resources, "audio-listener", "local-audio-listener.py");
   const digest = path => createHash("sha256").update(readFileSync(path)).digest("hex");
   if (!existsSync(installed) || digest(installed) !== digest(source)) throw new Error("Packaged audio listener worker is missing or differs from source; check electron-builder.yml extraResources");
+}
+
+export function assertLongCatNode(resources) {
+  const source = fileURLToPath(new URL("../../../vendor/comfyui/longcat-nodes/ArkeLongCatAvatar/", import.meta.url));
+  const installed = join(resources, "longcat-nodes", "ArkeLongCatAvatar");
+  for (const file of readdirSync(source, { recursive: true })) {
+    if (!/(?:\.py|LICENSE(?:-MIT)?|NOTICE)$/.test(file)) continue;
+    const target = join(installed, file);
+    if (!existsSync(target) || !readFileSync(target).equals(readFileSync(join(source, file)))) {
+      throw new Error(`Packaged LongCat Avatar node is missing or changed: ${file}`);
+    }
+  }
 }
 
 /** Python needs a loose worker and its adapter's upstream notice outside app.asar. */

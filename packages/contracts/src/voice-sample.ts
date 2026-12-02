@@ -43,7 +43,7 @@ export type VoiceSampleReview = z.infer<typeof VoiceSampleReviewSchema>;
  * declared count was never checked, so dispatch drops the face and the sample would be of nobody.
  */
 export function supportsCharacterSpeakingVideo(model: ManifestModel): boolean {
-  return model.capability === "video" && model.unverified !== true &&
+  return model.capability === "video" && model.unverified !== true && !model.limits.durationFromAudio &&
     model.accepts.referenceImages > 0 &&
     (model.limits.soundChoice === true || model.limits.alwaysSound === true);
 }

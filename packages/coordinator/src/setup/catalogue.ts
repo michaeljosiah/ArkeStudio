@@ -164,12 +164,10 @@ const GZIP_MAGIC = [0x1f, 0x8b] as const;
 const SEVENZ_MAGIC = [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c] as const;
 
 /**
- * 0.38.0 because the upscaler's SeedVR2 nodes arrived there (design turn 178), and D18 holds the
- * pinned runtime at or above every shipped recipe's floor: a managed install below it would show
- * Upscale only to refuse it. 0.38.1 is what the recipes were exercised on, but it was tagged
- * without a portable release asset, so 0.38.0 is the newest build with a published digest.
+ * The managed runtime must meet every recipe's floor (SPEC-021 R-21).
+ * The LongCat Avatar node requires the 0.44.0 API.
  */
-export const COMFYUI_VERSION = "0.38.0";
+export const COMFYUI_VERSION = "0.44.0";
 export const OLLAMA_VERSION = "0.40.11";
 
 /** Canonical setup identities for the two model directories Voxa reads at launch. */
@@ -326,11 +324,11 @@ export const SETUP_CATALOGUE: readonly CatalogueEntry[] = [
     licence: { name: "GPL-3.0", source: "github.com/Comfy-Org/ComfyUI" },
     // The pinned archive is upstream's NVIDIA build, as the caveat says.
     needs: { gpu: "nvidia" },
-    sizeMb: 1995,
+    sizeMb: 2055,
     // ~6 GB extracted, and the archive is still on disk while it extracts, so the peak is both
     // at once. Almost none of it is ComfyUI: the tree is an embedded Python plus torch and the
     // CUDA libraries, which is the cost §2.1 says every alternative runtime pays too.
-    installedMb: 8200,
+    installedMb: 8260,
     caveat: `v${COMFYUI_VERSION} · NVIDIA build · about 6 GB on disk`,
     spec: {
       kind: "tree",
@@ -341,10 +339,10 @@ export const SETUP_CATALOGUE: readonly CatalogueEntry[] = [
       file: {
         url: `https://github.com/Comfy-Org/ComfyUI/releases/download/v${COMFYUI_VERSION}/ComfyUI_windows_portable_nvidia.7z`,
         file: "ComfyUI_windows_portable_nvidia.7z",
-        sizeMb: 1995,
+        sizeMb: 2055,
         magic: SEVENZ_MAGIC,
-        // Published GitHub release-asset digest, checked 2026-10-01 (1,994,326,521 bytes).
-        sha256: "8f137eac345707fd7e42bcf8e29377415243011ca15522a86aed6c77331fbd56",
+        // Published GitHub release-asset digest, checked 2026-12-01 (2,054,382,457 bytes).
+        sha256: "7170c2db49c182a81adcc051e80234f99dd891656fb200737f87797876348f96",
       },
     },
   },

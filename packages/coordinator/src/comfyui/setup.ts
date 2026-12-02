@@ -9,6 +9,7 @@ import type { ComfyUiRecipe } from "@arke-studio/providers";
  */
 const WEIGHT_LICENCES: Readonly<Record<string, { name: string; source: string }>> = {
   "comfyui-krea2-image": { name: "Krea 2 Community License", source: "huggingface.co/Comfy-Org/Krea-2" },
+  "comfyui-longcat-avatar": { name: "MIT (LongCat and Whisper) · Apache-2.0 (UMT5 and Wan VAE)", source: "huggingface.co/PedroMarinhoDev/LongCat-Video-Avatar-1.6-ComfyUI" },
 };
 
 /** Setup and verification use the same paths/digests. Unsupported builds offer no partial install. */
