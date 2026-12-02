@@ -18,3 +18,5 @@ with these nodes.
 Arke Studio distributes the Python runtime files from upstream commit
 31fbd2209aeaa4c81534a23266f635832336d211 under the accompanying licences.
 Arke modified longcat_avatar/video_io.py on 2026-12-01 to timestamp the audio at sample zero for AAC priming.
+On 2026-12-02 Arke changed nodes.py and longcat_avatar/video_io.py to count the final partial frame
+from the original audio sample count when selecting segments and writing the video.

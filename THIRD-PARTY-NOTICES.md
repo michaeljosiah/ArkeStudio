@@ -39,7 +39,7 @@ bundling; `scripts/verify-licenses.mjs` gates packaging on this file staying com
 
 LongCat Avatar uses the Python runtime from ComfyUI-LongCat-Avatar commit
 `31fbd2209aeaa4c81534a23266f635832336d211`. The node runs in the separate ComfyUI process.
-Its GPL-3.0 and Meituan MIT licences, upstream NOTICE and Arke's audio timestamp change
+Its GPL-3.0 and Meituan MIT licences, upstream NOTICE and Arke's audio timing changes
 ship beside the source in `resources/longcat-nodes/ArkeLongCatAvatar/`. The separately
 downloaded model uses LongCat and Whisper weights (MIT), a UMT5 encoder and Wan VAE
 (Apache-2.0). [Node source](https://github.com/PedroMarinhoDev/ComfyUI-LongCat-Avatar/tree/31fbd2209aeaa4c81534a23266f635832336d211)

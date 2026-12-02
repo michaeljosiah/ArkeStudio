@@ -25,6 +25,11 @@ ENCODERS = {
 }
 
 
+def audio_frame_count(samples, rate, fps):
+    """Cover the last original sample, including a partial frame after a segment boundary."""
+    return math.ceil(Fraction(samples, rate) * fps)
+
+
 def pick_encoder(choice, width, height, fps):
     """The first encoder that opens at this size, from the choice down the fallback order (auto starts at the top):
     NVENC is missing without an NVIDIA GPU or in a PyAV build without it, and its H.264 stops at 4096 pixels a side."""
@@ -64,7 +69,7 @@ class Writer:
         self.audio = audio
         self.max_frames = None
         if audio is not None:
-            self.max_frames = math.ceil(audio[0].shape[1] / audio[1] * fps)
+            self.max_frames = audio_frame_count(audio[0].shape[1], audio[1], fps)
             self.audio_stream = self.container.add_stream("aac", rate=audio[1], layout="stereo" if audio[0].shape[0] > 1 else "mono")
         # open the encoder now: NVENC takes its VRAM at open, and by the first frame the model may have filled the card
         self.container.start_encoding()

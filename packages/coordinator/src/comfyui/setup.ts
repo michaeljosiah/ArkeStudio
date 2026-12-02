@@ -3,8 +3,8 @@ import type { CatalogueEntry } from "../setup/catalogue.js";
 import type { ComfyUiRecipe } from "@arke-studio/providers";
 
 /**
- * Weights whose licence the repository has on record, by recipe (SPEC-067 R-30). Krea 2's is the
- * one THIRD-PARTY-NOTICES.md names. A recipe not listed here has no licence for a setup card to
+ * Weights whose licence the repository has on record, by recipe (SPEC-067 R-30).
+ * A recipe not listed here has no licence for a setup card to
  * print, so an agent's card does not install it; add one only with the upstream terms in hand.
  */
 const WEIGHT_LICENCES: Readonly<Record<string, { name: string; source: string }>> = {

@@ -29,7 +29,7 @@ from comfy_extras.nodes_custom_sampler import Guider_DualCFG
 
 from .longcat_avatar.distill import DistillGuider
 from .longcat_avatar.loader import load_longcat_avatar
-from .longcat_avatar.video_io import ENCODERS, Writer, audio_samples
+from .longcat_avatar.video_io import ENCODERS, Writer, audio_frame_count, audio_samples
 
 AUDIO_FEATURES = io.Custom("LONGCAT_AVATAR_AUDIO")
 
@@ -82,7 +82,7 @@ class LongCatAvatarAudioEncode(io.ComfyNode):
     @classmethod
     def execute(cls, audio_encoder, audio):
         wave = speech(audio)
-        speech_frames = int(wave.shape[-1] / WHISPER_RATE * FPS)
+        speech_frames = audio_frame_count(audio["waveform"].shape[-1], audio["sample_rate"], FPS)
         wave = torch.nn.functional.pad(wave, (0, int(TAIL_SECONDS * WHISPER_RATE)))
         frames = int(wave.shape[-1] / WHISPER_RATE * FPS)
 

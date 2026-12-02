@@ -1,6 +1,7 @@
 # LongCat Avatar 1.6
 
-In **Settings → AI models**, install the ComfyUI runtime and the LongCat Avatar weights. In the
+In **Settings → AI models → On this machine → Video**, select LongCat Avatar to set up
+the ComfyUI runtime and weights. In the
 Video Bench choose **Local · LongCat Avatar 1.6**. Use the Reference lane to attach one portrait
 and one WAV or MP3 recording. Under **Acting direction**, describe what the performer does.
 For example, “She reads warmly, lifts her gaze from the book during a pause, then settles back
@@ -58,3 +59,14 @@ Soundtrack alignment measures the audio transport. Visual lip timing still varie
 
 Recipe v1 template digest `3ec36e2aa9334a4810944502b05a65ad732606498c7c2e3706d11de744859875`.
 Dependency digest `f429d37d0f2230beefc2520d35e361f7c52013c15857bdf8e8761c9e2ddeb9fb`.
+
+Recipe v2 counts frames from the original audio samples for both segment selection and
+encoding. The 3.73 s regression recording contains 164,493 samples per channel at 44.1 kHz.
+The Arke provider rendered it in 9 min 56 s using two segments. The MP4 has 94 video frames
+(3.76 s), a 3.73 s stereo soundtrack and zero measured audio offset. The last 10 ms matched
+the source (r = 0.9992). Peak VRAM was 9,900 MiB and minimum free RAM was 671 MiB.
+An exact 3.72 s input fits in one 93-frame segment. The v2 dependency digest is
+`808a3c8e269d0f4f55fb8d7cb30d5227cdbe9116263b719497effd655ef2293d`.
+To check the adjacent sample on each side of four segment boundaries at four audio rates,
+run `python packages/providers/scripts/check-longcat-timing.py <ComfyUI-directory>`
+with the engine's interpreter. This check runs on the CPU.

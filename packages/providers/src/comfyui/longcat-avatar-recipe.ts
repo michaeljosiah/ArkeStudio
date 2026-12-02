@@ -23,7 +23,7 @@ const checkpoints = [
 ];
 
 export const LONGCAT_AVATAR: ComfyUiRecipe = {
-  id: "comfyui-longcat-avatar", displayName: "Local · LongCat Avatar 1.6", capability: "video", recipeVersion: 1,
+  id: "comfyui-longcat-avatar", displayName: "Local · LongCat Avatar 1.6", capability: "video", recipeVersion: 2,
   engine: { minVersion: "0.44.0", exercisedThroughVersion: "0.44.0" },
   durationFromAudio: true, stage: "Animating portrait",
   params: {
@@ -52,7 +52,7 @@ export const LONGCAT_AVATAR: ComfyUiRecipe = {
   },
   outputNode: "11", outputPrefix: "arke-longcat-avatar",
   requires: { checkpoints, customNodes: [{
-    id: "ArkeLongCatAvatar", pinnedRef: "21d85ec6d2a3e8847081d315f40b9c61417a4051e961cd11660fa7d899ed76eb",
+    id: "ArkeLongCatAvatar", pinnedRef: "398c905dbdb39b5436bb7c23e884775eec3b347b480bb4f2682bdfe016754722",
     files: ["__init__.py", "longcat_avatar/__init__.py", "longcat_avatar/distill.py", "longcat_avatar/loader.py",
       "longcat_avatar/model.py", "longcat_avatar/model_base.py", "longcat_avatar/video_io.py", "nodes.py"],
   }] },
