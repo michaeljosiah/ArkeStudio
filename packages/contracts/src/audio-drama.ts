@@ -11,6 +11,13 @@ import { textDigest } from "./subtitles.js";
  */
 export const AUDIO_DRAMA_KIND = "audio-drama";
 
+/** The same listening test for setup's samples and the episode writer (SPEC-057 R-6, R-21, R-45). */
+export const AUDIO_DRAMA_CRAFT = "Let characters carry discoveries, disagreements and decisions in dialogue. " +
+  "When adapting prose, write or expand exchanges in character, drawing on what each person knows at this point in the story. " +
+  "Follow the chosen narration style. In a narrated scene, use a short bridge for a change of place, elapsed time or an important silent detail that the listener would otherwise miss. " +
+  "Give a character's movement its own sound cue with an audible end. Footsteps stop when the person arrives. " +
+  "Use ambience for the continuing background heard while everyone is still.";
+
 /**
  * Whether a narrator guides the listener (SPEC-057 R-6, D-3) — the one question setup asks. It is
  * the default for each new scene's Heard as; `a-recording` is only ever set per scene.

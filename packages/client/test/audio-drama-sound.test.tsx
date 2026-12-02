@@ -59,6 +59,17 @@ describe("the sounds a cue is offered (230w)", () => {
     assert.deepEqual(mine.map((row) => row.name), ["Harbour bell", "Door"]);
     assert.match(defaultPrompt({ kind: "sound", heard: "A door slams." }), /Close and dry/, "asked dry: distance is the mix's");
   });
+
+  it("keeps foreground actions out of an ambience loop and preserves the author's cue at the prompt limit", () => {
+    const room = defaultPrompt({ kind: "ambience", heard: "A waiting room at night." });
+    assert.match(room, /^A waiting room at night\./);
+    assert.match(room, /foreground actions out of the loop/);
+    assert.match(room, /Close and dry/);
+    assert.doesNotMatch(defaultPrompt({ kind: "sound", heard: "Two footsteps that stop." }), /out of the loop/);
+    assert.equal(defaultPrompt({ kind: "music", heard: "Cello." }), "Cello. Instrumental.");
+    const long = "Rain ".repeat(90).trim();
+    assert.equal(defaultPrompt({ kind: "ambience", heard: long }), long);
+  });
 });
 
 let root: Root | null = null;

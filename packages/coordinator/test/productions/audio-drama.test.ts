@@ -195,6 +195,9 @@ describe("an audio drama is a story kind with its own plan (SPEC-057)", () => {
     }) as never;
     const brief = await productionSetupBrief(store.getBundle(), drama, read, 400_000);
     assert.match(brief, /This production is an audio drama/);
+    assert.match(brief, /write or expand exchanges in character/i);
+    assert.match(brief, /short bridge for a change of place/);
+    assert.match(brief, /Footsteps stop when the person arrives/);
     assert.match(brief, /exactly one question: whether a narrator guides the listener/);
     assert.match(brief, /"narrated" is "A narrator where needed"; "inTheRoom" is "In the room"/);
     assert.match(brief, /Put them in fields\.narratorSamples, which the page draws as two cards side by side/, "the samples are cards, not reply prose (issue 1882)");
