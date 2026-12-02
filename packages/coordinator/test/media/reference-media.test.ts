@@ -11,6 +11,23 @@ import { readContainedAudioReferences } from "../../src/world/reference-files.js
 import type { WorldStore } from "../../src/world/store.js";
 import { tempDir } from "../tmp.js";
 import { createHash } from "node:crypto";
+import { SHIPPED_MANIFEST } from "@arke-studio/providers";
+
+test("scene audio prepares six reviewed voice references and measures each clip before admission", async () => {
+  const model = SHIPPED_MANIFEST.models.find(row => row.id === "seed-audio-1.5")!;
+  const dir = await tempDir("arke-scene-audio-");
+  const clips = Array.from({ length: 6 }, (_, n) => Uint8Array.of(n, 2, 3));
+  const refs = clips.map((data, n) => ({ kind: "audio", file: `voice-${n}.wav`,
+    hash: createHash("sha256").update(data).digest("hex"), durationSec: 30 }));
+  await Promise.all(refs.map((ref, n) => writeFile(join(dir, ref.file), clips[n]!)));
+  const store = { dir } as WorldStore;
+  const job = { params: { prompt: "Six speakers.", referenceMedia: refs } };
+  const probe = (seconds: number) => ({ durationSec: async () => seconds, info: async () => ({ durationSec: seconds, hasAudio: true }) });
+  const result = await prepareReferences(store, job, model, [], { probe: probe(30) }, new AbortController().signal);
+  assert.deepEqual(result.audio.map(clip => clip.data), clips);
+  await assert.rejects(validatePreparedReferences(store, job, model, { probe: probe(31) }), /duration/);
+  await assert.rejects(readContainedAudioReferences(dir, refs.map(ref => ref.file)), /at most 3/);
+});
 
 test("Seedance admission refuses the actual inline size before probing or enqueue", async () => {
   const dir = await tempDir("arke-seedance-admission-");

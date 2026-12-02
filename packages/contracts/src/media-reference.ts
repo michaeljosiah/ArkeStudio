@@ -12,7 +12,8 @@ export type ReferenceMediaBindings = z.infer<typeof ReferenceMediaBindingsSchema
 
 /** Bench review and queue admission budget all audio together before a job becomes durable. */
 export function referenceInputProblem(model: ManifestModel, params: Record<string, unknown>): string | null {
-  if (!model.limits.durationFromAudio && model.limits.referenceSyntax !== "minimax-h3" && model.limits.referenceSyntax !== "seedance" && model.limits.referenceSyntax !== "wan3") return null;
+  const sceneAudio = model.capability === "scene-audio";
+  if (!sceneAudio && !model.limits.durationFromAudio && model.limits.referenceSyntax !== "minimax-h3" && model.limits.referenceSyntax !== "seedance" && model.limits.referenceSyntax !== "wan3") return null;
   const media = ReferenceMediaBindingsSchema.safeParse(params.referenceMedia ?? []);
   const voices = CharacterAudioPlanSchema.safeParse(params.audioReferences ?? { version: 1, route: null, disabled: true, references: [], problems: [] });
   if (!media.success) return "Invalid reviewed media references.";
@@ -21,6 +22,20 @@ export function referenceInputProblem(model: ManifestModel, params: Record<strin
   if (voices.success && !voices.data.disabled) audio.push(...voices.data.references.map(ref => referenceAudioAsset(ref).provenance.outputTechnical.durationSec ?? Infinity));
   const images = Array.isArray(params.references) ? params.references.length : 0;
   const videos = (Array.isArray(params.videoReferences) ? params.videoReferences.length : 0) + (params.continuedFrom ? 1 : 0);
+  if (sceneAudio) {
+    const prompt = params.prompt;
+    if (typeof prompt !== "string" || !prompt.trim() || Array.from(prompt).length > (model.limits.maxPromptChars ?? Infinity))
+      return `Scene audio needs a script of 1 to ${model.limits.maxPromptChars} characters.`;
+    if (params.route !== undefined || (params.taskMode !== undefined && params.taskMode !== "generate"))
+      return "Scene audio uses its text-to-audio route.";
+    if (params.audioReferences !== undefined || videos || media.data.some(ref => ref.kind !== "audio"))
+      return "Scene audio takes a script and optional image or voice reference files.";
+    if ((params.references !== undefined && (!Array.isArray(params.references) || !params.references.every(path => typeof path === "string"))) ||
+        images > model.accepts.referenceImages || (images && audio.length))
+      return "Choose one reference image or voice clips for this scene.";
+    if (audio.some(seconds => seconds < (model.limits.minReferenceAudioFileSec ?? 0) || seconds > (model.limits.maxReferenceAudioFileSec ?? Infinity)))
+      return "A voice reference is outside this route's per-clip duration limits.";
+  }
   if (model.limits.durationFromAudio) {
     if (params.taskMode !== undefined && params.taskMode !== "generate") return "Use the Reference lane for the avatar portrait.";
     if ((params.aspect !== undefined && params.aspect !== "16:9") || (params.resolution !== undefined && params.resolution !== "480p")) {

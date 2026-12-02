@@ -113,6 +113,7 @@ describe("key validation probes what the key unlocks (R-3, D5, §3.2)", () => {
       { capability: "image", available: true },
       { capability: "video", available: true },
       { capability: "music", available: true },
+      { capability: "scene-audio", available: true },
     ]);
 
     // The probe set has to be the provider table's own list, not a subset of it. A capability fal

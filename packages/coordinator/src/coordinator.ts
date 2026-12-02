@@ -38,7 +38,7 @@ import { benchTakeMediaPath, generationRouteReadRows } from "./bench/chat-reads.
 import { inspectBenchVoiceInputs } from "./bench/chat-voice.js";
 import { type AppSettings, type ProductionBundle, JobSchema as QuotedJobSchema } from "@arke-studio/contracts";
 import { ProductionBatchControls, productionBatchSource, type ProductionBatchPorts } from "./world-chat/production-batch.js";
-import { estimateSpeechMicroUsd, speechInputFits } from "@arke-studio/contracts";
+import { estimateMicroUsd, estimateSpeechMicroUsd, formatMicroUsd, speechInputFits } from "@arke-studio/contracts";
 import { applyProviderPlans, localTranscriberAvailable, freeCreditDraw, freeCreditLeft, freeCreditOverrun, freeLimitReason, freePlanAllowance, freePlanFailure, freePlanPending, freePlanShortfall, googleDailyQuota, GOOGLE_DAILY_LIMIT, PAID_PLANS, speechAsks, type FreePlanAllowance, type ProviderPlans } from "@arke-studio/contracts";
 import { designedVoiceTarget, isDesignedVoiceTarget, narratorDesignedRecord, resolveDesignedVoice, voiceDisplayLabel, VoiceDesignDraftSchema, quoteVoiceDesign, type NarratorDesignedVoice, type NarratorSettings, type WorldDesignedVoice } from "@arke-studio/contracts";
 import type { VoiceDesignClient } from "@arke-studio/providers";
@@ -4512,7 +4512,12 @@ export class Coordinator {
                 catch (error) { return { ok: false, reason: error instanceof Error ? error.message : "Adapter authorization failed." }; }
               }
               const referenceModel = this.opts.manifest?.models.find(row => row.id === input.model && row.provider === input.provider);
-              if (referenceModel?.limits.referenceSyntax === "seedance" || referenceModel?.limits.durationFromAudio) {
+              if (referenceModel?.limits.referenceSyntax === "seedance" || referenceModel?.limits.durationFromAudio || referenceModel?.capability === "scene-audio") {
+                if (referenceModel.capability === "scene-audio") {
+                  const maximum = estimateMicroUsd(referenceModel, {});
+                  if (input.estimatedMicroUsd < maximum)
+                    return { ok: false, reason: `Approve up to ${formatMicroUsd(maximum)} for a scene with prompt-directed timing.` };
+                }
                 const problem = referenceInputProblem(referenceModel, input.params);
                 if (problem) return { ok: false, reason: problem };
                 if ((Array.isArray(input.params.videoReferences) && input.params.videoReferences.length > 0) ||

@@ -2,6 +2,7 @@
  * Regenerate the FAL half of the shipped manifest from fal's own catalogue.
  *
  *   node packages/providers/scripts/sync-fal-catalogue.mjs
+ *   node packages/providers/scripts/sync-fal-catalogue.mjs --only=seed-audio-1.5
  *
  * Why a script and not a hand-written table: the hand-written one was wrong. It called a model
  * "Seedance 2.0" while pointing at the v1 route, priced everything from memory, and listed
@@ -443,6 +444,20 @@ const CURATED = {
     limits: {
       maxPromptChars: 2500, soundChoice: true, maxDurationSec: 15, durations: { "3": "3", "4": "4", "5": "5", "6": "6", "7": "7", "8": "8", "9": "9", "10": "10", "11": "11", "12": "12", "13": "13", "14": "14", "15": "15" }, aspects: ["16:9", "9:16"] },
   },
+  // fal's SeedAudio15TextToAudioInput accepts one image OR up to six WAV/MP3 voice references.
+  // Timing is directed in the prompt. The six-minute output ceiling is not a duration control.
+  "bytedance/seed-audio-1.5/text-to-audio": {
+    id: "seed-audio-1.5",
+    displayName: "Seed Audio 1.5",
+    capability: "scene-audio",
+    editRoute: "bytedance/seed-audio-1.5/text-to-audio",
+    accepts: { referenceImages: 1, referenceAudio: 6, startFrame: false, endFrame: false },
+    limits: {
+      maxPromptChars: 2048, maxDurationSec: 360, audioFormat: "wav",
+      referencesField: "image_url", referenceAudioField: "audio_urls",
+      minReferenceAudioFileSec: 2, maxReferenceAudioFileSec: 30, maxReferenceAudioSec: 180,
+    },
+  },
   // ---- music ------------------------------------------------------------
   // The route id carries no `fal-ai/` prefix — it is `minimax/music-3`, the same shape as the H3
   // rows above. Worth stating because most families here do carry the prefix, and a wrong guess
@@ -568,6 +583,9 @@ function pricingFrom(text, tokenAssumption, defaultResolution) {
     const first = clean.match(new RegExp(money));
     if (first) return { kind: "perSecond", microUsdPerSecond: micro(first[1]) };
   }
+  // "Audio generation is billed at **$0.15 per minute**."
+  const perMinute = clean.match(new RegExp(`${money}\\s*per minute\\b`, "i"));
+  if (perMinute) return { kind: "perSecond", microUsdPerSecond: Math.ceil(micro(perMinute[1]) / 60) };
   // "**$0.03** for the first megapixel of output"
   const perMegapixel = clean.match(new RegExp(`${money}[^.]{0,30}megapixel`, "i"));
   if (perMegapixel) return { kind: "perMegapixel", microUsdPerMegapixel: micro(perMegapixel[1]) };
@@ -615,6 +633,12 @@ async function fetchCatalogue() {
   }
 }
 
+// A single-model refresh leaves other shipped rows at their reviewed prices, including routes
+// omitted from the current public list. A full refresh still reports every skipped route.
+const only = process.argv[2]?.match(/^--only=(.+)$/)?.[1];
+if (process.argv.length > 2 && (process.argv.length !== 3 || !only || !Object.values(CURATED).some(row => row.id === only)))
+  throw new Error("Expected --only=<curated model id> or no arguments.");
+const previous = only ? await (await import("tsx/esm/api")).tsImport("../src/fal-catalogue.generated.ts", import.meta.url) : null;
 const { items, total } = await fetchCatalogue();
 const byRoute = new Map(items.map((m) => [m.id, m]));
 console.log(`[fal] ${total} models in the catalogue; ${Object.keys(CURATED).length} curated`);
@@ -650,6 +674,15 @@ function modesFor(curated) {
 const skipped = [];
 const transcribed = [];
 for (const [route, curated] of Object.entries(CURATED)) {
+  if (previous && curated.id !== only) {
+    const row = previous.FAL_MODELS.find(model => model.id === curated.id);
+    if (row) {
+      models.push(row);
+      endpoints[row.id] = previous.FAL_ENDPOINTS[row.id];
+      if (previous.FAL_EDIT_ENDPOINTS[row.id]) editEndpoints[row.id] = previous.FAL_EDIT_ENDPOINTS[row.id];
+    }
+    continue;
+  }
   const live = byRoute.get(route);
   if (!live) {
     skipped.push(`${route} — no longer in the catalogue`);
@@ -706,6 +739,7 @@ for (const [route, curated] of Object.entries(CURATED)) {
   }
 }
 
+if (only && !endpoints[only]) throw new Error(`Could not refresh ${only}: ${skipped.join(", ")}`);
 for (const line of skipped) console.warn(`[fal] skipped ${line}`);
 // Loud on purpose. A transcribed price is the one number in this file no fetch will correct, so
 // every regeneration should say out loud which rows are running on one and want re-checking

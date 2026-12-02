@@ -52,6 +52,7 @@ export const CAPABILITY_ROWS: readonly CapabilityRow[] = [
   { label: "Music", capabilities: ["music"], cloudOnly: true },
   // Sound effects and ambiences for an audio drama's cues (SPEC-057 R-39): cloud only, as music is.
   { label: "Sound effects", capabilities: ["sound-effect"], cloudOnly: true },
+  { label: "Scene audio", capabilities: ["scene-audio"], cloudOnly: true },
   { label: "Language", capabilities: ["llm"] },
 ];
 

@@ -139,8 +139,8 @@ export async function withContainedProductionMedia<T>(worldDir: string, portable
 }
 
 /** Standalone audio references use the same containment and stable-handle checks as images. */
-export async function readContainedAudioReferences(worldDir: string, paths: readonly string[]) {
-  if (paths.length > 3) throw new WorldReferenceError("at most three audio references are supported");
+export async function readContainedAudioReferences(worldDir: string, paths: readonly string[], maxFiles = 3) {
+  if (paths.length > maxFiles) throw new WorldReferenceError(`at most ${maxFiles} audio references are supported`);
   const root = await realpath(toExtendedLength(worldDir));
   const results: Array<{ name: string; contentType: "audio/wav" | "audio/mpeg"; data: Uint8Array }> = [];
   for (const [index, portable] of paths.entries()) {
