@@ -450,6 +450,7 @@ function BenchWorkspace({
     // A board, and a shot in video mode, are filed as covering an authored length: a model that
     // cannot make that length is a fault here, not a refusal after the button.
     if (subject.kind === "board" || (subject.kind === "shot" && draft.mode === "video")) {
+      if (candidate.limits.durationFromAudio) return null;
       const duration = dispatchDuration(candidate, subject.durationSec, {
         taskMode: taskModeForKeyframes(candidate, session.composer.keyframeTokens.length),
         withReferences: session.composer.activeTokens.length > 0,
@@ -589,6 +590,7 @@ function BenchWorkspace({
    * music did not have to re-discover each of those gates one screenshot at a time.
    */
   const soundOnly = speaking || singing;
+  const directingAvatar = draft.mode === "video" && model?.limits.durationFromAudio === true;
   const musicParams = draft.params.kind === "music" ? draft.params : null;
   const voiceDeliveries = draft.params.kind === "voice" ? supportedDeliveries(model) : [];
   const voiceParams = draft.params.kind === "voice" ? draft.params : null;
@@ -661,6 +663,8 @@ function BenchWorkspace({
     (token) => session.tokenRegistry.find((entry) => entry.token === token)?.kind === "image",
   ).length;
   const routeRefusal = draft.mode === "video" && model !== null ? referenceRouteRefusal(model, ridingPictures) : null;
+  const recording = directingAvatar ? carried.find(source => source.kind === "audio") : undefined;
+  const recordingFitsSubject = !recording || (subject?.kind !== "shot" && subject?.kind !== "board") || recording.durationSec === subject.durationSec;
   // The brief's notices count against what the clip will actually carry. On the route that is the
   // route's budget, not the row's native one: H3 Video binds one picture natively but carries nine
   // by the route, and a brief naming "@Image 2" was told the second could not be carried while the
@@ -1247,7 +1251,7 @@ function BenchWorkspace({
   // The track's geometry and its states, worked out in one place so the fill, the ends, the
   // handle and the pill cannot drift apart. See lib/duration.ts for why it has two extra stops.
   const track =
-    videoParams !== null && model !== null
+    videoParams !== null && model !== null && !directingAvatar
       ? durationTrack(model, videoParams.durationSec, { taskMode, withReferences })
       : null;
   const durationStops = track?.stops ?? [];
@@ -1896,6 +1900,7 @@ function BenchWorkspace({
           {/* A song asks for two things and no more (design turn 73). This is the first: the
               STYLE, which is a description, and so rides in the brief every other mode uses. */}
           {singing && <div className="fy-bench__eyebrow">STYLE</div>}
+          {directingAvatar && <div className="fy-bench__eyebrow">Acting direction</div>}
           {/* brief — tokens the session knows render as chips inline (issue 305 §3). One box for
               both benches (design 142a): no eyebrow, no line beneath. */}
           <div className={cx("fy-bench__brief", singing && "fy-bench__brief--style")}>
@@ -1905,9 +1910,10 @@ function BenchWorkspace({
               options={mentions}
               worldSlug={worldSlug}
               underlay={briefWithChips(draft.brief, tokens, attached)}
-              label={singing ? "Style" : speaking ? "Words" : "Brief"}
-              placeholder={
-                singing
+              label={directingAvatar ? "Acting direction" : singing ? "Style" : speaking ? "Words" : "Brief"}
+              placeholder={directingAvatar
+                ? "She reads warmly, glances down at the page during pauses, then looks up. The camera stays still."
+                : singing
                   ? "Instrumentation, mood, arrangement — what the song sounds like, not what it says."
                   : speaking
                     ? "The words to speak · [ for a marker"
@@ -2360,6 +2366,8 @@ function BenchWorkspace({
                 {/* The length sits behind its own pill, the way the other output controls do.
                     The pill carries the answer — a length, "Auto", or "default" — so the row
                     still says what will be made without the panel being open. */}
+                {directingAvatar && <span>{recording?.durationSec ? `Recording length · ${recording.durationSec}s` : "Attach one portrait and one WAV or MP3 recording (up to 15 MB). The recording sets the length."}</span>}
+                {!recordingFitsSubject && <span role="alert">Choose a recording matching the authored duration.</span>}
                 {subject === undefined && durationStops.length > 0 && (
                   <span className="fy-bench__durationanchor">
                     <button
@@ -2636,6 +2644,7 @@ function BenchWorkspace({
                 // button tells, and the missing half is right there on screen.
                 (musicParams !== null && musicParams.lyrics.trim().length === 0) ||
                 routeRefusal !== null ||
+                (directingAvatar && (ridingPictures !== 1 || !recording?.durationSec || !recordingFitsSubject)) ||
                 overCap ||
                 pendingDispatch.current !== null
               }
@@ -3265,7 +3274,7 @@ function BenchWorkspace({
                   options={mentions}
                   worldSlug={worldSlug}
                   underlay={briefWithChips(draft.brief, tokens, attached)}
-                  label={speaking ? "Words" : "Brief"}
+                  label={directingAvatar ? "Acting direction" : speaking ? "Words" : "Brief"}
                   onEscape={() => setBriefExpanded(false)}
                   {...(voiceParams !== null
                     ? {

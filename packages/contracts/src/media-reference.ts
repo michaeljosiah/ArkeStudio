@@ -13,7 +13,7 @@ export type ReferenceMediaBindings = z.infer<typeof ReferenceMediaBindingsSchema
 /** Bench review and queue admission budget all audio together before a job becomes durable. */
 export function referenceInputProblem(model: ManifestModel, params: Record<string, unknown>): string | null {
   const sceneAudio = model.capability === "scene-audio";
-  if (!sceneAudio && model.limits.referenceSyntax !== "minimax-h3" && model.limits.referenceSyntax !== "seedance" && model.limits.referenceSyntax !== "wan3") return null;
+  if (!sceneAudio && !model.limits.durationFromAudio && model.limits.referenceSyntax !== "minimax-h3" && model.limits.referenceSyntax !== "seedance" && model.limits.referenceSyntax !== "wan3") return null;
   const media = ReferenceMediaBindingsSchema.safeParse(params.referenceMedia ?? []);
   const voices = CharacterAudioPlanSchema.safeParse(params.audioReferences ?? { version: 1, route: null, disabled: true, references: [], problems: [] });
   if (!media.success) return "Invalid reviewed media references.";
@@ -35,6 +35,22 @@ export function referenceInputProblem(model: ManifestModel, params: Record<strin
       return "Choose one reference image or voice clips for this scene.";
     if (audio.some(seconds => seconds < (model.limits.minReferenceAudioFileSec ?? 0) || seconds > (model.limits.maxReferenceAudioFileSec ?? Infinity)))
       return "A voice reference is outside this route's per-clip duration limits.";
+  }
+  if (model.limits.durationFromAudio) {
+    if (params.taskMode !== undefined && params.taskMode !== "generate") return "Use the Reference lane for the avatar portrait.";
+    if ((params.aspect !== undefined && params.aspect !== "16:9") || (params.resolution !== undefined && params.resolution !== "480p")) {
+      return "The avatar uses the 480p landscape preset.";
+    }
+    if (images !== 1 || videos || media.data.length !== 1 || media.data[0]?.kind !== "audio" || audio.length !== 1 ||
+        (voices.success && (voices.data.problems.length || voices.data.references.length))) {
+      return "Attach one portrait and one WAV or MP3 recording to direct the avatar.";
+    }
+    if (params.sound === false || params.generate_audio === false) return "The avatar uses the attached recording as its soundtrack.";
+    const recordingSec = media.data[0].durationSec;
+    if (!Number.isFinite(recordingSec) || [params.duration, params.durationSec].some(value => value !== undefined && value !== recordingSec)) {
+      return "The avatar takes its duration from the recording.";
+    }
+    return null;
   }
   if (model.limits.referenceSyntax === "seedance") {
     if (audio.some(duration => duration < (model.limits.minReferenceAudioFileSec ?? 0))) return "Audio reference is shorter than this route's per-file minimum.";
