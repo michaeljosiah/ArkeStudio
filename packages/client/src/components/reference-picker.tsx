@@ -422,7 +422,9 @@ export function ReferencePickerBody({
         <strong style={{ fontWeight: 600, color: "var(--foreground)", fontFamily: "var(--font-sans)" }}>{model.displayName}</strong>
         <span>
           {`${capacity.imagesUsed} of ${capacity.imageCeiling} images`}
-          {capacity.audioCeilingSec > 0
+          {model.limits.durationFromAudio
+            ? ` · ${capacity.audioUsedSec > 0 ? 1 : 0} of 1 recording`
+            : capacity.audioCeilingSec > 0
             ? ` · ${formatSeconds(capacity.audioUsedSec)} of ${formatSeconds(capacity.audioCeilingSec)} audio`
             : ""}
           {capacity.videoCeilingSec > 0

@@ -153,6 +153,43 @@ it("a local H3 take records its sampling and seed, and a re-run keeps the sampli
   assert.equal(rerun.reserved[0]!.request.requestedSeed, 202);
 });
 
+it("LongCat freezes the acting direction, portrait and full recording duration across a rerun", async () => {
+  const { dir, store } = await open();
+  const model = SHIPPED_MANIFEST.models.find(row => row.id === "comfyui-longcat-avatar")!;
+  const opened = await freshBench(dir);
+  const brief = "Look up from the page during a pause.";
+  const options = { worldId: store.worldId, requestId: "avatar", at: CLOCK() };
+  await opened.store.append({ type: "composer-set", mode: "video", provider: model.provider, model: model.id,
+    brief, params: { kind: "video", durationSec: 5 } }, { at: CLOCK() });
+  const plan = async (fromTake?: BenchTake) => planBenchDispatch((await opened.store.fold())!, store.getBundle(), SHIPPED_MANIFEST, { ...options, fromTake });
+  assert.equal((await plan()).ok, false);
+  for (const [kind, file] of [["image", "portrait.png"], ["audio", "chapter.mp3"]] as const) {
+    const id = newId("ar");
+    await store.ownedWrite(async () => {
+      await mkdir(join(dir, "artifacts"), { recursive: true });
+      await writeFile(join(dir, "artifacts", file), file);
+      await writeFile(join(dir, "artifacts", `${file}.json`), JSON.stringify({ id, kind, file,
+        hash: `sha256:${createHash("sha256").update(file).digest("hex")}`, origin: { by: "user" }, links: [], created: CLOCK(),
+        ...(kind === "audio" ? { mediaInfo: { durationSec: 19.68, hasAudio: true } } : {}) }));
+    });
+    const session = (await opened.store.fold())!;
+    assert.equal((await addBenchReference({ store: opened.store, session }, store.getBundle(), model,
+      { source: { source: "artifact", artifactId: id }, requestId: id, at: CLOCK() })).outcome, "added");
+  }
+  const result = await plan();
+  assert.ok(result.ok, result.ok ? undefined : result.reason);
+  const job = result.inputs[0]!.params;
+  assert.equal(job.duration, 19.68);
+  assert.equal(job.prompt, brief);
+  assert.deepEqual(job.references, ["artifacts/portrait.png"]);
+  assert.deepEqual(job.referenceHashes, [`sha256:${createHash("sha256").update("portrait.png").digest("hex")}`]);
+  const take = result.reserved[0]!;
+  assert.deepEqual(take.request.params, { kind: "video", durationSec: 19.68 });
+  const rerun = await plan({ ...take, status: "succeeded", disposition: "open" } as BenchTake);
+  assert.ok(rerun.ok, rerun.ok ? undefined : rerun.reason);
+  assert.deepEqual(rerun.inputs[0]!.params, job);
+});
+
 it("local H3 bench references freeze multimedia identities and use native ordered tags", async () => {
   const { dir, store } = await open();
   const model = SHIPPED_MANIFEST.models.find(row => row.id === "comfyui-h3-reference-video")!;
