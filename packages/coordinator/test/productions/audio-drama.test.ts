@@ -151,6 +151,11 @@ describe("an audio drama is a story kind with its own plan (SPEC-057)", () => {
     const productionId = created.productionId!;
     const root = join(store.dir, "productions", productionId);
     assert.deepEqual(await json(join(root, "audio-drama.json")), { version: 1, plan, source: { productionId: "the-ledger-of-nights" } });
+    const scriptReview = productionRecord(store.getBundle(), productionId)?.scriptReview;
+    assert.ok(typeof scriptReview === "string");
+    assert.match(scriptReview, /get_chapter from source production the-ledger-of-nights/);
+    assert.match(scriptReview, /Speaker labels, headings and acting directions are inaudible/);
+    assert.match(scriptReview, /Repair gaps in the draft itself/);
     assert.equal(await exists(join(root, "season.json")), false);
     assert.equal(await exists(join(root, "narrative.json")), false);
     assert.equal(await exists(join(root, "scenes")), false);
@@ -197,6 +202,8 @@ describe("an audio drama is a story kind with its own plan (SPEC-057)", () => {
     assert.match(brief, /This production is an audio drama/);
     assert.match(brief, /write or expand exchanges in character/i);
     assert.match(brief, /short bridge for a change of place/);
+    assert.match(brief, /what usually happens before the character notices a change/);
+    assert.match(brief, /who follows it and what it asks them to do/);
     assert.match(brief, /Footsteps stop when the person arrives/);
     assert.match(brief, /exactly one question: whether a narrator guides the listener/);
     assert.match(brief, /"narrated" is "A narrator where needed"; "inTheRoom" is "In the room"/);

@@ -15,8 +15,19 @@ export const AUDIO_DRAMA_KIND = "audio-drama";
 export const AUDIO_DRAMA_CRAFT = "Let characters carry discoveries, disagreements and decisions in dialogue. " +
   "When adapting prose, write or expand exchanges in character, drawing on what each person knows at this point in the story. " +
   "Follow the chosen narration style. In a narrated scene, use a short bridge for a change of place, elapsed time or an important silent detail that the listener would otherwise miss. " +
+  "Introduce the viewpoint character through a task. Let the listener hear what usually happens before the character notices a change. " +
+  "When a custom or rule first matters, establish who follows it and what it asks them to do. Leave its origins open when the story does. " +
+  "Let the next line or action pay off the setup. When delivery matters, say in the direction who the speaker addresses or whether they are thinking aloud. " +
   "Give a character's movement its own sound cue with an audible end. Footsteps stop when the person arrives. " +
   "Use ambience for the continuing background heard while everyone is still.";
+
+/** The writer applies this to its own draft before proposing a pilot, another scene or a revision (SPEC-057 R-23). */
+export const AUDIO_DRAMA_LISTENER_PASS = "Before proposing the script, read the scene in order as a first-time listener. " +
+  "Use only spoken words, sounds and silence. Speaker labels, headings and acting directions are inaudible. " +
+  "Check what tells the listener who is present, where they are, what changed and why the next person speaks, acts or leaves. " +
+  "Check each reference to a person, object or rule against what has already been heard. Keep planned mysteries open. " +
+  "Read the lines aloud in your head for awkward pauses or names added just to identify a speaker. " +
+  "Repair gaps in the draft itself with a cue, a motivated exchange or a brief bridge in a narrated scene. Submit the revised blocks.";
 
 /**
  * Whether a narrator guides the listener (SPEC-057 R-6, D-3) — the one question setup asks. It is

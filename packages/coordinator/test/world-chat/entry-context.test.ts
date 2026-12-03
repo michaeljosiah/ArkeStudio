@@ -306,6 +306,7 @@ describe("a production with shots is told to check the cast before planning arou
     const text = await threadText({ format: "story", medium: "story", kind: "audio-drama" }, productionThread);
     assert.match(text, /write or expand exchanges in character/i);
     assert.match(text, /audition a line in an exchange/i);
+    assert.match(text, /scriptReview before proposing each scene or revision/);
     assert.match(text, /listen to the bed on its own at a stationary passage/i);
     assert.doesNotMatch(await threadText({ format: "story", medium: "story", kind: "book" }, productionThread), /Footsteps stop/);
   });
