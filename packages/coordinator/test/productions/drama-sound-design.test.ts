@@ -157,6 +157,13 @@ it("holds an exterior bed at a shut door and refuses cross-scene spill even when
   assert.ok(bed.kind === "ambience");
   bed.until = script.blocks[2]!.id;
   assert.deepEqual(checked(),[]);
+  assert.deepEqual(checkListeningReview(script,{scenes:[{...scene,thresholds:[{at:3,continues:[2]}]},room]}),[]);
+  const voice = script.blocks[2]!;
+  assert.ok(voice.kind === "dialogue");
+  voice.channel = "radio";
+  const beat = {kind:"dialogue",speaker:voice.speaker,words:"Stay."};
+  const split = applyPerformanceEdits(script,script,{notes:[],speech:[{at:3,beats:[beat,beat]}]});
+  assert.deepEqual(split.blocks.slice(2,4).map(b => "channel" in b ? b.channel : null),["radio","radio"]);
   assert.equal(applyPerformanceEdits(script,script,{notes:[],speech:[{at:6,beats:[]}]}).blocks.length,5);
   assert.throws(() => applyPerformanceEdits(script,script,{notes:[],speech:[{at:3,beats:[]}]}),/Only redundant narration/);
   assert.throws(() => applyPerformanceEdits(script,script,{notes:[],speech:[{at:3,beats:[{kind:"dialogue",speaker:"stranger",words:"I came in."}]}]}),/already present/);

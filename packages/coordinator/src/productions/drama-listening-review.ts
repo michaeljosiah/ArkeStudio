@@ -41,7 +41,12 @@ export function checkListeningReview(script: EpisodeScript, result: unknown): st
       if (!inScene(boundary.at) || seen.has(boundary.at)) throw new Error("A threshold must name a distinct row in its scene.");
       seen.add(boundary.at);
       const crossing = beds.filter(b => b.at < boundary.at && b.end > boundary.at);
-      if (boundary.continues.some(n => !beds.some(b => b.at === n && b.at <= boundary.at && b.end > boundary.at))) throw new Error("Only an active ambience row can continue across a threshold.");
+      // A reviewer may name the bed heard immediately up to the threshold. Its exclusive
+      // endpoint already stops playback there, so it cannot exempt any actual crossing.
+      const available = beds.filter(b => b.at <= boundary.at && b.end >= boundary.at).map(b => b.at);
+      if (boundary.continues.some(n => !available.includes(n))) {
+        throw new Error("Threshold " + boundary.at + ": only an active ambience row can continue. Available rows: " + available.join(", ") + ".");
+      }
       for (const bed of crossing) {
         if (firstCut.has(bed.at) || boundary.continues.includes(bed.at)) continue;
         firstCut.add(bed.at);
@@ -61,7 +66,7 @@ export function listeningPrompt(script: EpisodeScript) {
     "Read this exact draft as a first-time listener. Report each scene in order, starting at rows " + scenesOf(script).map(s => s.start).join(", ") + ".",
     'Return only {"scenes":[{"at":1,"perspective":"Where the ear is and what belongs near or far","movement":"Which actions have audible space and where movement stops","voices":"Which character carries the beat, or why narration or silence earns it","thresholds":[{"at":4,"continues":[]}],"fixes":[{"at":3,"reason":"Specific change needed"}]}]}.',
     "List thresholds in chronological order at the first row where the listener’s acoustic space changes. A speaker taking a step in the same room is movement, usually not a change of acoustic space. In continues list only existing ambience row NUMBERS intentionally still heard from the new position at the same perspective and level. Opening a window or door does not move the listener outside. A different level or distance needs a new cue. A quiet exchange should remain intelligible on a single speaker.",
-    "Flag each material defect once at a useful row. Check conflicting notes as well as the cues. Ask the writer to dramatise explanatory narration where a person present has something natural to do or say. Keep interior thoughts, invisible facts or geography when a listener needs them. Protect stillness, purposeful scores and human moments. Empty fixes and thresholds are valid where justified. Do not manufacture a sound or new dialogue to fill a quota.",
+    "Flag only a material listener problem at its most useful row. A nicer alternative reading, optional Foley or a different taste in pacing is not a defect. Check that unspoken directions name events or spoken words rather than temporary row numbers. Check conflicting notes as well as the cues. Ask the writer to dramatise explanatory narration where a person present has something natural to do or say. Keep interior thoughts, invisible facts or geography when a listener needs them. Protect stillness, purposeful scores and human moments. Empty fixes and thresholds are valid where justified. Do not manufacture a sound or new dialogue to fill a quota.",
   ].join("\n");
 }
 
@@ -88,8 +93,8 @@ export function applyPerformanceEdits(original: EpisodeScript, spotted: EpisodeS
     const blocks = change.beats.map((beat,i) => {
       if (beat.kind === "dialogue" && !actors.has(beat.speaker)) throw new Error("Use a speaker already present in that scene.");
       if (old.kind === "dialogue" && (old.overlapsPrevious || old.cut) && (beat.kind !== "dialogue" || beat.speaker !== old.speaker || change.beats.length !== 1)) throw new Error("Preserve the scripted interruption.");
-      const stable = i === 0 && old.kind === "dialogue" && beat.kind === "dialogue" && beat.speaker === old.speaker
-        ? {channel:old.channel, cut:old.cut, overlapsPrevious:old.overlapsPrevious} : {};
+      const stable = old.kind === "dialogue" && beat.kind === "dialogue" && beat.speaker === old.speaker
+        ? {channel:old.channel, ...(i === 0 ? {cut:old.cut, overlapsPrevious:old.overlapsPrevious} : {})} : {};
       return {...stable, ...beat, id:i === 0 ? old.id : ulid(), paragraphs:old.paragraphs};
     });
     replace.set(old.id,blocks);
@@ -103,7 +108,7 @@ export function applyPerformanceEdits(original: EpisodeScript, spotted: EpisodeS
 }
 
 export const listeningRepair = [
-  "You are the episode writer working with the sound designer. Repair the specific findings on this complete draft. All row numbers are from the supplied draft before any edits. Keep the plot, cast, source pins, reveal order, production score identity and other choices intact. Return one JSON object with edits, speech and notes arrays; use [] where nothing needs changing.",
+  "You are the episode writer working with the sound designer. Repair the specific findings on this complete draft. All row numbers are temporary addresses in this draft. Use them ONLY in JSON at and stopBefore fields. In any direction, purpose, note or listening check name the actual event or quote the words. “As the beam settles” survives an edit; “after 102” does not. Keep the plot, cast, source pins, reveal order, production score identity and other choices intact. Return one JSON object with edits, speech and notes arrays; use [] where nothing needs changing.",
   'For speech use {"at":12,"beats":[{"kind":"dialogue","speaker":"exact role slug already in scene","words":"...","direction":"playable intention"}]}. A beat can instead be {"kind":"narration","words":"..."}. Replace an existing spoken row. Use an empty beats array to remove narration already carried by a performance or sound. If a bed ended on that narration, retime it to the surviving action. Let the actors want, ask, listen, misunderstand or respond. Give Foley a gap. Avoid characters announcing things both can already hear.',
   'For an outdated production note use {"at":14,"text":"corrected direction"} or null text to remove it. Reconcile any neighbouring notes with the new cue.',
   'For edits use {"at":9,"operation":"replace","cue":{"kind":"ambience","heard":"...","purpose":"...","stopBefore":15,"design":{"route":"mix","perspective":"...","exit":"physical event","listenFor":"..."}}}. at names the existing cue for replace or remove, or any valid anchor for before or after. Omit cue on remove. Use kind sound for a single action, with route scene or mix and NO stopBefore. Gaps use {"kind":"silence","seconds":1.2,"note":"..."}. Beds (ambience or music) use route mix. Omit stopBefore to mean end of this scene. For a precise earlier cutoff give a later row in the same scene. When retiming a placed recording, copy its existing kind and heard text verbatim. Write concise natural language in each design field, under 160 characters.',

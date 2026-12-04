@@ -123,7 +123,7 @@ export async function designDramaDraft(store: WorldStore, action: EpisodeAction,
       try { return validate(answer); }
       catch (error) {
         if (attempt > 0) throw error;
-        correction = "\nThe completed answer failed validation. " + (error instanceof Error ? error.message : String(error)).slice(0,1000) + " Return a corrected complete answer using the original row numbers.";
+        correction = "\nThe completed answer failed validation. " + (error instanceof Error ? error.message : String(error)).slice(0,1000) + " Return a corrected complete answer using the original row numbers. Previous answer: " + JSON.stringify(answer).slice(0,32000);
       }
     }
   };
@@ -137,12 +137,13 @@ export async function designDramaDraft(store: WorldStore, action: EpisodeAction,
         "Spoken words in this draft: narrator " + narration + ", cast " + count("dialogue") + "." +
           (maxNarrationWords === undefined ? "" : " Agreed maximum narrator words: " + maxNarrationWords + "."),
       ].join("\n");
-      const issues = await check("drama-sound-designer", [listeningPrompt(draft), direction, context].join("\n\n"), answer => checkListeningReview(draft,answer));
+      const reviewPass = pass === 0 ? "First read." : "Verification of a repaired edition. Read the whole current score. Hold only for remaining concrete audible, factual, staging or brief violations. Let settled creative choices stand.";
+      const issues = await check("drama-sound-designer", [listeningPrompt(draft), reviewPass, direction, context].join("\n\n"), answer => checkListeningReview(draft,answer));
       if (maxNarrationWords !== undefined && narration > maxNarrationWords) {
         issues.unshift("The narrator has " + narration + " spoken words. The agreed maximum is " + maxNarrationWords + ". Rework narration throughout the chapter. Leave only what the listener needs and let the cast or a timed action carry the rest.");
       }
       if (!issues.length) return {...proposal, blocks:draft.blocks};
-      if (pass >= 2) throw new Error("Unresolved after two repairs: " + issues.slice(0,4).join(" "));
+      if (pass >= 3) throw new Error("Unresolved after three repairs: " + issues.slice(0,4).join(" "));
       const protectedRecordings = new Set(draft.blocks.flatMap(b => "soundArtifact" in b && b.soundArtifact ? [b.id] : []));
       draft = await check("story-writer", [listeningRepair, direction, "FINDINGS: " + JSON.stringify(issues), context].join("\n\n"), answer => {
         const { edits, speech, notes } = z.object({edits:response.shape.edits, speech:z.array(z.unknown()), notes:z.array(z.unknown())}).strict().parse(answer);
