@@ -21,7 +21,7 @@ export interface ImageJsonDeps {
   beforeDispatch(): Promise<void>;
   cloudAllowed(provider: string): Promise<boolean>;
 }
-export type ImageJsonRunner = (input: { agent: string; skillFamily?: string; prompt: string; images: ReviewTaskInput["images"]; completedResponse?: ReviewTaskInput["completedResponse"] }, signal: AbortSignal,
+export type ImageJsonRunner = (input: { agent: string; model?: string; timeoutMs?: number; skillFamily?: string; prompt: string; images: ReviewTaskInput["images"]; completedResponse?: ReviewTaskInput["completedResponse"] }, signal: AbortSignal,
   receipt: (value: Pick<ReviewTask, "sessionId" | "model" | "provider" | "disclosure">) => Promise<void>) => Promise<unknown>;
 
 /** Named, bounded sessions are launched here; no model receives a general-purpose spawn tool. */
@@ -42,7 +42,7 @@ export function makeReviewTaskRunner(deps: ImageJsonDeps): ReviewTaskRunner {
 export class ReviewOutcomeUnknownError extends Error {}
 
 export function makeImageJsonRunner(deps: ImageJsonDeps): ImageJsonRunner {
-  return async ({ agent, skillFamily, prompt, images, completedResponse }, signal, receipt) => {
+  return async ({ agent, model, timeoutMs, skillFamily, prompt, images, completedResponse }, signal, receipt) => {
     signal.throwIfAborted();
     const input = { prompt, images };
     const root = resolve(deps.scratch);
@@ -51,7 +51,7 @@ export function makeImageJsonRunner(deps: ImageJsonDeps): ImageJsonRunner {
     let sessionId: string | undefined;
     try {
       // Review only the pinned snapshot: never inherit the selected world's memory, tools or authoring skill.
-      const isolated = Promise.resolve(deps.sessionInput({ agent })).then(configured => ({ ...configured, agent, skillFamily, skillModelId: undefined,
+      const isolated = Promise.resolve(deps.sessionInput({ agent, ...(model ? {model} : {}) })).then(configured => ({ ...configured, agent, skillFamily, skillModelId: undefined,
         worldQueryUrl: undefined, researchWeb: false }));
       const session = await createPreparedSession(deps.adapter, dir, isolated,
         { purpose: "ask", agent }, undefined, signal);
@@ -87,7 +87,7 @@ export function makeImageJsonRunner(deps: ImageJsonDeps): ImageJsonRunner {
         // Decoding and the durable receipt can take time; recheck immediately before dispatch.
         if (cloudProvider && !await deps.cloudAllowed(cloudProvider)) throw new Error(`Cloud image inspection is disabled for ${cloudProvider}.`);
         const outcome = await runHarnessTurn(deps.adapter, { sessionId: session.sessionId, parts: turnParts, signal,
-          timeoutMs: sessionTurnTimeoutMs(session.model, 180_000), beforeDispatch: deps.beforeDispatch });
+          timeoutMs: Math.max(timeoutMs ?? 0, sessionTurnTimeoutMs(session.model, 180_000)), beforeDispatch: deps.beforeDispatch });
         if (outcome.kind === "cancelled") throw new Error("Review cancelled.");
         // Either may have run the model, and been paid for, out of sight: neither is retried.
         if (outcome.kind === "timeout") throw new ReviewOutcomeUnknownError("Review task timed out. It was not retried.");

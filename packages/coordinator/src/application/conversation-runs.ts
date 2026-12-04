@@ -81,6 +81,7 @@ export interface ConversationRunDependencies {
   researchAllowed: NonNullable<RetrievalDeps["researchAllowed"]>;
   /** The reader of Arke's comic drafts (SPEC-064 R-64); null when no harness can read. */
   comicScriptReader?: () => ScriptReader | null;
+  dramaSoundModel?: (turnModel?: string) => string | undefined;
   dramaSoundDesigner?: () => ImageJsonRunner | null;
   imageRenditionMaker?: ImageRenditionMaker;
   agentMediaTools?: AgentMediaTools;
@@ -210,7 +211,7 @@ export async function prepareTurnActions(
     // Validate scope, receipts and base hashes before giving any manuscript to the specialist.
     const actions = [];
     for (const action of turn.actions) actions.push(action.kind === "production-episode-script"
-      ? await designDramaDraft(store, action, deps.dramaSoundDesigner?.() ?? null, turn.signal ?? store.closingSignal)
+      ? await designDramaDraft(store, action, deps.dramaSoundDesigner?.() ?? null, turn.signal ?? store.closingSignal, deps.dramaSoundModel?.(turn.model) ?? turn.model)
       : action);
     turn.signal?.throwIfAborted();
     prepared = prepareWorldChatActions(store, actionLifecycle, { ...turn, actions }, actionDeps);
