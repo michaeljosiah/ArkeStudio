@@ -127,11 +127,14 @@ it("holds an exterior bed at a shut door and refuses cross-scene spill even when
   const room = {...scene,at:5,thresholds:[]};
   const checked = (first = scene) => checkListeningReview(script,{scenes:[first,room]});
   assert.match(checked().join(" "),/Row 2: end the ambience.*row 3/i);
+  assert.match(checkListeningReview(script,{scenes:[scene,{...room,thresholds:[{at:5,continues:[2]}]}]}).join(" "),/end the ambience/);
   assert.throws(() => checked({...scene,at:5}),/Expected scene/);
   assert.throws(() => checkListeningReview(script,{scenes:[{...scene,thresholds:[{at:3,continues:[4]}]},room]}),/active ambience/);
   const bed = script.blocks[1]!;
   assert.ok(bed.kind === "ambience");
   bed.until = script.blocks[2]!.id;
   assert.deepEqual(checked(),[]);
+  assert.equal(applyPerformanceEdits(script,script,{notes:[],speech:[{at:6,beats:[]}]}).blocks.length,5);
+  assert.throws(() => applyPerformanceEdits(script,script,{notes:[],speech:[{at:3,beats:[]}]}),/Only redundant narration/);
   assert.throws(() => applyPerformanceEdits(script,script,{notes:[],speech:[{at:3,beats:[{kind:"dialogue",speaker:"stranger",words:"I came in."}]}]}),/already present/);
 });
