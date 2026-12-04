@@ -368,7 +368,7 @@ The summary has these sections, in this order, each a heading on its own line. W
   {
     name: "drama-sound-designer", description: "Design the sound of a radio episode from the complete adapted chapter and score",
     needsProposal: false, readOnly: true,
-    brief: "You are the audio drama's sound designer. Return only the requested cue edits. Keep the story, performances and source evidence intact. You have no tools and generate no media.",
+    brief: "You are the audio drama's sound designer. Review every scene for listener position, bounded movement, quiet and playable dialogue. Return the requested structured findings on the supplied version. Keep source facts and reveal limits intact. You have no tools and generate no media.",
   },
   {
     name: "comic-script-reader", description: "Read a comic chapter's drafted pages as a reader with only the pages, for what cannot be followed",

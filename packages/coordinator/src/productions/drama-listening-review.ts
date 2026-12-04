@@ -1,0 +1,103 @@
+import { z } from "zod";
+import {
+  ScriptDialogueSchema, ScriptNarrationSchema, ScriptNoteSchema, EpisodeScriptSchema, ulid,
+  type EpisodeScript, type EpisodeScriptBlock,
+} from "@arke-studio/contracts";
+
+const row = z.number().int().positive();
+const detail = z.string().trim().min(1).max(800);
+const assessment = z.object({
+  scenes: z.array(z.object({
+    at: row, perspective: detail, movement: detail, voices: detail,
+    thresholds: z.array(z.object({ at: row, continues: z.array(row) }).strict()),
+    fixes: z.array(z.object({ at: row, reason: detail }).strict()),
+  }).strict()),
+}).strict();
+
+/** Each heading owns its following rows. A script with no opening heading still has a first scene. */
+function scenesOf(script: EpisodeScript) {
+  const starts = script.blocks.flatMap((b,i) => i === 0 || b.kind === "heading" ? [i + 1] : []);
+  return starts.map((start,i) => ({ start, end: starts[i + 1] ?? script.blocks.length + 1 }));
+}
+
+export function checkListeningReview(script: EpisodeScript, result: unknown): string[] {
+  const { scenes } = assessment.parse(result);
+  const bounds = scenesOf(script);
+  if (scenes.length !== bounds.length) throw new Error("Review every scene in script order, once each.");
+  const positions = new Map(script.blocks.map((b,i) => [b.id,i+1]));
+  const fixes: string[] = [];
+  for (const [i,scene] of scenes.entries()) {
+    const { start, end } = bounds[i]!;
+    if (scene.at !== start) throw new Error("Expected scene at row " + start + ".");
+    const inScene = (n: number) => n >= start && n < end;
+    const beds = script.blocks.slice(start-1,end-1).flatMap((b,j) => b.kind === "ambience"
+      ? [{ at:start+j, end:b.until ? positions.get(b.until)! : end }] : []);
+    for (const bed of beds) if (bed.end > end) fixes.push("Row " + bed.at + ": end the ambience inside this scene or at the next heading; re-establish its perspective on the other side if needed.");
+    const seen = new Set<number>();
+    for (const boundary of scene.thresholds) {
+      if (!inScene(boundary.at) || seen.has(boundary.at)) throw new Error("A threshold must name a distinct row in its scene.");
+      seen.add(boundary.at);
+      const crossing = beds.filter(b => b.at < boundary.at && b.end > boundary.at);
+      if (boundary.continues.some(n => !crossing.some(b => b.at === n))) throw new Error("Only an active ambience row can continue across a threshold.");
+      for (const bed of crossing) if (!boundary.continues.includes(bed.at)) fixes.push("Row " + bed.at + ": stop the bed before the perspective changes at row " + boundary.at + ".");
+    }
+    for (const fix of scene.fixes) {
+      if (!inScene(fix.at)) throw new Error("A reported problem must name a row in its scene.");
+      fixes.push("Row " + fix.at + ": " + fix.reason);
+    }
+  }
+  return fixes;
+}
+
+export function listeningPrompt(script: EpisodeScript) {
+  return [
+    "Read this exact draft as a first-time listener. Report each scene in order, starting at rows " + scenesOf(script).map(s => s.start).join(", ") + ".",
+    'Return only {"scenes":[{"at":1,"perspective":"Where the ear is and what belongs near or far","movement":"Which actions have audible space and where movement stops","voices":"Which character carries the beat, or why narration or silence earns it","thresholds":[{"at":4,"continues":[]}],"fixes":[{"at":3,"reason":"Specific change needed"}]}]}.',
+    "List every meaningful door, arrival or perspective change within the scene at its first affected row. In continues list only existing ambience row NUMBERS intentionally still heard from the new position at the same perspective and level. Opening a window or door does not move the listener outside. A different level or distance needs a new cue. A quiet exchange should remain intelligible on a single speaker.",
+    "Flag each material defect once at a useful row. Check conflicting notes as well as the cues. Ask the writer to dramatise explanatory narration where a person present has something natural to do or say. Keep interior thoughts, invisible facts or geography when a listener needs them. Protect stillness, purposeful scores and human moments. Empty fixes and thresholds are valid where justified. Do not manufacture a sound or new dialogue to fill a quota.",
+  ].join("\n");
+}
+
+const spoken = z.discriminatedUnion("kind", [
+  ScriptDialogueSchema.pick({ kind:true, speaker:true, words:true, direction:true }),
+  ScriptNarrationSchema.pick({ kind:true, words:true, direction:true }),
+]);
+const rewrites = z.object({
+  speech: z.array(z.object({ at:row, beats:z.array(spoken).min(1).max(8) }).strict()),
+  notes: z.array(z.object({ at:row, text:ScriptNoteSchema.shape.text.nullable() }).strict()),
+}).strict();
+
+/** Cue and writing edits address the same read; a changed line keeps its anchor and evidence. */
+export function applyPerformanceEdits(original: EpisodeScript, spotted: EpisodeScript, result: unknown): EpisodeScript {
+  const changes = rewrites.parse(result);
+  const replace = new Map<string,EpisodeScriptBlock[]>();
+  const scenes = scenesOf(original);
+  for (const change of changes.speech) {
+    const old = original.blocks[change.at-1];
+    if (!old || !("words" in old) || replace.has(old.id)) throw new Error("Rewrite each spoken row at most once.");
+    const scene = scenes.find(s => change.at >= s.start && change.at < s.end)!;
+    const actors = new Set(original.blocks.slice(scene.start-1,scene.end-1).flatMap(b => b.kind === "dialogue" ? [b.speaker] : []));
+    const blocks = change.beats.map((beat,i) => {
+      if (beat.kind === "dialogue" && !actors.has(beat.speaker)) throw new Error("Use a speaker already present in that scene.");
+      if (old.kind === "dialogue" && (old.overlapsPrevious || old.cut) && (beat.kind !== "dialogue" || change.beats.length !== 1)) throw new Error("Preserve the scripted interruption.");
+      const stable = i === 0 && old.kind === "dialogue" && beat.kind === "dialogue" && beat.speaker === old.speaker
+        ? {channel:old.channel, cut:old.cut, overlapsPrevious:old.overlapsPrevious} : {};
+      return {...stable, ...beat, id:i === 0 ? old.id : ulid(), paragraphs:old.paragraphs};
+    });
+    replace.set(old.id,blocks);
+  }
+  for (const change of changes.notes) {
+    const old = original.blocks[change.at-1];
+    if (old?.kind !== "note" || replace.has(old.id)) throw new Error("Only an existing production note may be revised once.");
+    replace.set(old.id,change.text === null ? [] : [{...old,text:change.text}]);
+  }
+  return EpisodeScriptSchema.parse({...spotted,blocks:spotted.blocks.flatMap(b => replace.get(b.id) ?? [b])});
+}
+
+export const listeningRepair = [
+  "You are the episode writer working with the sound designer. Repair the specific findings on this complete draft. All row numbers are from the supplied draft before any edits. Keep the plot, cast, source pins, reveal order, production score identity and other choices intact. Return one JSON object with edits, speech and notes arrays; use [] where nothing needs changing.",
+  'For speech use {"at":12,"beats":[{"kind":"dialogue","speaker":"exact role slug already in scene","words":"...","direction":"playable intention"}]}. A beat can instead be {"kind":"narration","words":"..."}. Replace an existing spoken row. Let the actors want, ask, listen, misunderstand or respond. Give Foley a gap. Avoid characters announcing things both can already hear.',
+  'For an outdated production note use {"at":14,"text":"corrected direction"} or null text to remove it. Reconcile any neighbouring notes with the new cue.',
+  'For edits use {"at":9,"operation":"replace","cue":{"kind":"ambience","heard":"...","purpose":"...","stopBefore":15,"design":{"route":"mix","perspective":"...","exit":"physical event","listenFor":"..."}}}. at names the existing cue for replace or remove, or any valid anchor for before or after. Omit cue on remove. Use kind sound for a single action, with route scene or mix and NO stopBefore. Gaps use {"kind":"silence","seconds":1.2,"note":"..."}. Beds (ambience or music) use route mix. Omit stopBefore to mean end of this scene. For a precise earlier cutoff give a later row in the same scene. Keep placed recordings when adjusting their timing. Write concise natural language in each design field, under 160 characters.',
+  "Keep the audience at the listener's actual position, especially after doors open. Exits quiet the room. Choose one telling action in a gap and let it finish. Give a remote bed an audible distance; foreground effects get their moment between voices. No level target can substitute for that story decision.",
+].join("\n");

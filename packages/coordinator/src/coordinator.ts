@@ -21174,6 +21174,7 @@ export class Coordinator {
       actionExports: () => [...this.exportReads.values()].filter((entry) => entry.worldId === store.worldId),
       comicScriptReader: () => { const ask = this.comicImageRunner(store, false); return ask === null ? null : harnessScriptReader(ask); },
       dramaSoundDesigner: () => this.comicImageRunner(store, false),
+      dramaSoundModel: turnModel => this.agentOverrides?.["drama-sound-designer"]?.model ?? turnModel ?? this.agentOverridesInEffect()?.["story-writer"]?.model,
       researchAllowed: async () => {
         const settings = this.appSettings ? await this.appSettings.load().catch(() => null) : null;
         return settings?.research.web === true;
