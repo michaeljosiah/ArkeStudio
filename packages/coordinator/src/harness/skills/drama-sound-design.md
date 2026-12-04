@@ -10,4 +10,6 @@ Use scene for small practical actions an ensemble can perform between lines. Use
 
 Keep the dialogue, narrator, plot, established cues in accepted scenes and all source references intact. Work on the episode as supplied. Respect explicit author edits. An empty set of edits is valid. No cue count or music is required.
 
+Write each cue for a two-line production script. The first line names what the listener hears. The line immediately below gives the listening position and the action or words that end the sound. Keep both lines short enough to follow while reading the scene aloud. Put routing and listening checks in their dedicated fields.
+
 Read back each placement with the spoken lines immediately before and after it. If a character asks for an object, its handover follows the request. For a pause that lets a question hang, the listener must hear the question first. Write whose ear or body supplies the perspective, which event ends the sound, and what distinction a listener should be able to make. A recurring private sensation needs its return and its cessation accounted for, even across a change of viewpoint.

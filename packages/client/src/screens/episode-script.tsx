@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type UIEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import {
-  audiobookHeading, chapterCalled, chapterNumber, dramaSoundPlan, episodeScriptFile, estimateScriptSeconds, pickableSheets, productionShape,
+  audiobookHeading, chapterCalled, chapterNumber, cuePerspective, dramaSoundPlan, episodeScriptFile, estimateScriptSeconds, pickableSheets, productionShape,
   type EpisodeScriptBlock, type ProductionBundle, type ScriptChannel, type ScriptHeading, type WorldBundle,
 } from "@arke-studio/contracts";
 import { artifactById, useProduction } from "../lib/selectors.js";
@@ -466,7 +466,7 @@ function EpisodeScript({ world, production, episode }: { world: WorldBundle; pro
                         : <b className="fy-ad-score__speaker">{name(block.speaker)}</b>)}
                       {block.kind === "dialogue" && block.channel && !on && <small>{block.channel}</small>}
                       {block.kind === "narration" && <b className="fy-ad-score__speaker">Narrator</b>}
-                      {(block.kind === "sound" || block.kind === "ambience" || block.kind === "music") && <span className="fy-ad-score__cuekind">{CUE_LABEL[block.kind]}</span>}
+                      {(block.kind === "sound" || block.kind === "ambience" || block.kind === "music") && <span className="fy-ad-score__cuekind">{block.design ? block.kind.toUpperCase() + " ·" : CUE_LABEL[block.kind]}</span>}
                       {block.kind === "silence" && <span className="fy-ad-score__cuekind">Silence</span>}
                       {block.kind === "note" && <span className="fy-ad-score__cuekind">Note</span>}
                     </div>
@@ -494,10 +494,10 @@ function EpisodeScript({ world, production, episode }: { world: WorldBundle; pro
                         <div className={cx("fy-ad-score__cue", block.required && !block.soundArtifact && "fy-ad-score__cue--missing")}>
                           <textarea aria-label="What is heard" rows={1} value={block.heard} maxLength={600}
                             onChange={(event) => change(block.id, { heard: event.target.value.replace(/\n/g, " ") })} />
+                          {block.design && <span>{cuePerspective(block.design)}</span>}
                           {(block.purpose || on) && <input aria-label="Why" placeholder="why it is heard" value={block.purpose ?? ""} maxLength={240}
                             onChange={(event) => change(block.id, { purpose: event.target.value || undefined } as Partial<EpisodeScriptBlock>)} />}
                           {block.design && <details><summary>Sound design · {block.design.route === "mix" ? "Mix separately" : "Perform in scene"}</summary>
-                            <p>{block.design.perspective} {block.design.exit}</p>
                             <p>Listen for · {block.design.listenFor}</p>
                           </details>}
                           {/* The sound placed for it, or — with none — the one action, Add a sound (R-43). */}

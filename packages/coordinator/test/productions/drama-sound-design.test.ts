@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { audioPassageId, audioSamples, dramaSoundPlan, episodeAudioScript, newAudioClip, ulid, type AudioStudioSnapshot, type EpisodeScript } from "@arke-studio/contracts";
+import { audioPassageId, audioSamples, dramaSoundPlan, episodeAudioScript, episodeScriptText, newAudioClip, ulid, type AudioStudioSnapshot, type EpisodeScript } from "@arke-studio/contracts";
 import { applySoundEdits, designDramaDraft, soundDesignBrief } from "../../src/productions/drama-sound-design.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -11,6 +11,7 @@ import { WorldStore } from "../../src/world/store.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { closeOnCleanup } from "../tmp.js";
 import { dramaSoundRows } from "../../src/world-chat/drama-sound-reads.js";
+import { episodeScriptRuns } from "../../src/publications/drama.js";
 
 const draft: EpisodeScript = { episode: 2, version: 1, title: "Below the step", blocks: [
   { id: ulid(), kind: "heading", place: "At the stair" },
@@ -20,6 +21,15 @@ const draft: EpisodeScript = { episode: 2, version: 1, title: "Below the step", 
 ] };
 const design = { route: "mix", perspective: "Through her boots.", exit: "Stops when she steps away.", listenFor: "The last word is clear.", motif: "iron" };
 const cue = { kind: "sound", heard: "Iron taps.", design };
+it("prints the effect and its listening perspective on consecutive lines in both production scripts", () => {
+  const script = applySoundEdits(draft,{edits:[{at:3,operation:"replace",cue}]},new Set());
+  const expected = ["SOUND · Iron taps.",design.perspective + " " + design.exit];
+  const txt = episodeScriptText(script.title,script.episode,script.blocks,id => id);
+  assert.ok(txt.includes(expected.map(line => "     " + line).join("\n")));
+  const pdf = episodeScriptRuns("Harbour",script.title,script.episode,script.blocks,id => id);
+  assert.deepEqual(pdf.filter(r => r.style === "context").map(r => r.text),expected);
+  assert.ok(!txt.includes(design.listenFor));
+});
 it("anchors each cue to its scene, sends each sound by one route and preserves spoken lines", () => {
   const script = applySoundEdits(draft, { edits: [
     { at: 3, operation: "replace", cue },
