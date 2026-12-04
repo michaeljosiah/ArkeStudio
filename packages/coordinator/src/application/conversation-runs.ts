@@ -1,7 +1,7 @@
 import { productionSetupBrief } from "../productions/setup-brief.js";
 import { designDramaDraft } from "../productions/drama-sound-design.js";
 import type { ImageJsonRunner } from "../harness/review-task.js";
-import { DRAMA_SOUND_DESIGN_SCHEMA_VERSION } from "@arke-studio/contracts";
+import { dramaDesignVersion } from "@arke-studio/contracts";
 import { assertAdaptableSource, assertSourceReadForPlan, fenceAdaptableSource } from "../productions/setup.js";
 import { validateProductionPlan } from "../world-chat/production-readiness.js";
 import { cutLookProblem } from "../world-chat/cut-look.js";
@@ -214,9 +214,8 @@ export async function prepareTurnActions(
       : action);
     turn.signal?.throwIfAborted();
     prepared = prepareWorldChatActions(store, actionLifecycle, { ...turn, actions }, actionDeps);
-    if (actions.some(a => a.kind === "production-episode-script" && a.blocks.some(b => "design" in b && b.design))) {
-      await store.ensureSchemaVersion(DRAMA_SOUND_DESIGN_SCHEMA_VERSION, "drama-sound-design");
-    }
+    const boundary = Math.max(0, ...actions.map(a => a.kind === "production-episode-script" ? dramaDesignVersion(a.blocks) : 0));
+    if (boundary) await store.ensureSchemaVersion(boundary, "drama-sound-design");
   }
   if (turn.actions.some(action => action.kind === "production-timeline-operation") || prepared.some(item => item.payload.kind === "world-chat-editor-request")) await store.ensureSchemaVersion(PRODUCTION_TIMELINE_CHAT_SCHEMA_VERSION, "production-chat-timeline");
   if (turn.actions.some(action => action.kind.startsWith("production-audio-") || action.kind === "production-performance-command") || prepared.some(item => item.payload.kind === "world-chat-bench-generation" && item.payload.action.productionId)) await store.ensureSchemaVersion(PRODUCTION_AUDIO_CHAT_SCHEMA_VERSION, "world-chat");

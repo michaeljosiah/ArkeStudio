@@ -211,9 +211,16 @@ export const ScriptNarrationSchema = z.object({
  * row down to `until` — the block it stops before — or to the end of its scene.
  */
 export const DRAMA_SOUND_DESIGN_SCHEMA_VERSION = 168;
+export const DRAMA_SCORE_SCHEMA_VERSION = 169;
+/** Earlier readers reject native music cues when validating episode scripts. */
+export function dramaDesignVersion(blocks: readonly { kind: string; design?: { route: string; entryWords?: string } }[]): number {
+  if (blocks.some(b => b.design?.entryWords || (b.kind === "music" && b.design?.route === "scene"))) return DRAMA_SCORE_SCHEMA_VERSION;
+  return blocks.some(b => b.design) ? DRAMA_SOUND_DESIGN_SCHEMA_VERSION : 0;
+}
 export const DramaCueDesignSchema = z.object({
   route: z.enum(["scene", "mix"]),
   motif: SlugSchema.optional(),
+  entryWords: z.string().trim().min(1).max(160).optional(),
   perspective: z.string().trim().min(1).max(180),
   exit: z.string().trim().min(1).max(180),
   listenFor: z.string().trim().min(1).max(200),
@@ -310,7 +317,13 @@ export function episodeScriptProblems(blocks: readonly EpisodeScriptBlock[]): st
       const at = index.get(block.until);
       if (at === undefined || at <= i) problems.push(`A bed (${block.id}) stops before a block that is not below it.`);
     }
-    if ((block.kind === "ambience" || block.kind === "music") && block.design?.route === "scene") problems.push("An ongoing bed needs its own mix track.");
+    if (block.kind === "ambience" && block.design?.route === "scene") problems.push("An ongoing bed needs its own mix track.");
+    if (block.kind === "music" && block.design?.route === "scene") {
+      const end = block.until ? index.get(block.until) : undefined;
+      const stop = end === undefined ? undefined : blocks[end];
+      if (!stop || (stop.kind !== "dialogue" && stop.kind !== "narration") ||
+          blocks.slice(i + 1, end).some(b => b.kind === "heading")) problems.push("In-scene music must stop before a spoken line in the same scene.");
+    }
     if (block.kind === "sound" && block.until !== undefined) problems.push(`A sound (${block.id}) is a moment, not a bed: it has no until.`);
   });
   return problems;

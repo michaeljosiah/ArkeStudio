@@ -10,7 +10,7 @@ import {
   unfinishedLettering,
   EpisodeSchema,
   EpisodeScriptSchema,
-  DRAMA_SOUND_DESIGN_SCHEMA_VERSION,
+  dramaDesignVersion,
   ProseStyleSchema,
   SceneRecordSchema,
   SeasonSchema,
@@ -595,13 +595,14 @@ export async function stageWorldChatProductionAuthoredAction(
 
   if (payload.kind === "world-chat-production-episode-script") {
     const record = episodeScriptDraft(store, payload.action);
-    if (record.blocks.some(b => "design" in b && b.design)) await store.ensureSchemaVersion(DRAMA_SOUND_DESIGN_SCHEMA_VERSION, "drama-sound-design");
+    const boundary = dramaDesignVersion(record.blocks);
+    if (boundary) await store.ensureSchemaVersion(boundary, "drama-sound-design");
     await keepAdaptedText(store, production.meta.id, record.blocks).catch(() => {});
     return gate.stage({
       kind: "episode-script",
       summary: `Episode ${record.episode} script: ${production.meta.title}`,
       ...context,
-      targets: [{ path: `productions/${production.meta.id}/scripts/${episodeScriptFile(record.episode)}`, content: `${JSON.stringify(record, null, 2)}\n` }],
+      targets: [{ path: `productions/${production.meta.id}/scripts/${episodeScriptFile(record.episode)}`, content: `${JSON.stringify(record, null, 2)}\n`, expectedBaseHash: payload.action.baseHash }],
     }, precondition);
   }
 

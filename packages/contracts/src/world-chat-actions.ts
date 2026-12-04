@@ -940,6 +940,7 @@ const ProductionProseStyleModelActionSchema = z
 const ProductionEpisodeScriptModelActionSchema = z
   .object({
     kind: z.literal("production-episode-script"),
+    scoreReview: z.literal(true).optional().describe("Request music spotting on an existing script, even when its spoken words are already approved."),
     productionId: SlugSchema,
     episode: z.number().int().min(1).max(200),
     title: z.string().trim().max(160).optional(),

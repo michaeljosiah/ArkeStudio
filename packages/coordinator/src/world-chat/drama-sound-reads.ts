@@ -12,11 +12,13 @@ export function dramaSoundRows(script: EpisodeScript, hash: string, studio: Audi
     for (const cue of scene.cues) {
       const placed = clips.get((cue.kind === "sound" ? "sound:" : "bed:") + cue.id);
       const previous = cue.after ? passages.get(cue.after) : undefined, next = cue.before ? passages.get(cue.before) : undefined;
-      const start = placed?.at ?? (previous ? previous.at + previous.samples : undefined);
-      const end = placed ? placed.at + placed.samples : next?.at;
+      const musicStop = cue.kind === "music" && cue.until ? passages.get(cue.until) : undefined;
+      const start = placed?.at ?? (musicStop ? next?.at : previous ? previous.at + previous.samples : undefined);
+      const end = placed ? placed.at + placed.samples : musicStop?.at ?? next?.at;
       const interval = start !== undefined && end !== undefined && end > start
         ? { fromSec: audioSeconds(start), toSec: audioSeconds(end) } : null;
-      rows.push({ key: "sound-cue:" + cue.id, value: { ...cue, scene: scene.heading, interval, basis: placed ? "placed clip" : "neighbouring performances" } });
+      rows.push({ key: "sound-cue:" + cue.id, value: { ...cue, scene: scene.heading, interval, basis: placed ? "placed clip" : "neighbouring performances",
+        ...(musicStop ? { checkExit: { fromSec: audioSeconds(musicStop.at), toSec: audioSeconds(musicStop.at + musicStop.samples) } } : {}) } });
     }
   }
   return rows;

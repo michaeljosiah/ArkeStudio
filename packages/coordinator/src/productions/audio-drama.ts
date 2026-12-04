@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  AudioDramaRecordSchema, EpisodeScriptSchema, DRAMA_SOUND_DESIGN_SCHEMA_VERSION, dramaSourceSnapshotPath, episodeScriptFile, productionShape, unusableSound,
+  AudioDramaRecordSchema, EpisodeScriptSchema, dramaDesignVersion, dramaSourceSnapshotPath, episodeScriptFile, productionShape, unusableSound,
   type AudioDramaRecord, type DramaChapterDecision, type DramaReviewDecision, type DramaRole, type EpisodeScriptBlock,
 } from "@arke-studio/contracts";
 import { fromPortable, toExtendedLength } from "../world/paths.js";
@@ -91,7 +91,8 @@ export async function saveEpisodeScript(
   // A placed sound must be one this production can play (codex on PR 1872): audio, here, not retired.
   const sound = unusableSound(record.blocks, store.getBundle().artifacts, productionId);
   if (sound) throw new Error(sound);
-  if (record.blocks.some(b => "design" in b && b.design)) await store.ensureSchemaVersion(DRAMA_SOUND_DESIGN_SCHEMA_VERSION, "drama-sound-design");
+  const boundary = dramaDesignVersion(record.blocks);
+  if (boundary) await store.ensureSchemaVersion(boundary, "drama-sound-design");
   const result = await store.commit({
     kind: "episode-script-save",
     source: options.source ?? "editor",
