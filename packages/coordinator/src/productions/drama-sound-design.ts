@@ -63,12 +63,19 @@ export async function soundDesignBrief(store: WorldStore, productionId: string, 
     const key = JSON.stringify([story, chapter, version, hash]);
     if (sources.has(key)) continue;
     const source = bundle.productions.find(p => p.meta.id === story)?.chapters.find(c => c.id === chapter);
-    if (!source) throw new Error("The adapted chapter is unavailable.");
+    if (!source) {
+      if (!hash) throw new Error("The adapted chapter is unavailable.");
+      sources.set(key, await readDramaSource(store, productionId, hash));
+      continue;
+    }
     const file = source.file.endsWith(".md") ? source.file : source.file + ".md";
-    const raw = await readFile(toExtendedLength(join(store.dir, "productions", story, "chapters", file)), "utf8");
-    if (hash && sha256(raw) === hash) sources.set(key, MarkdownFile.parse(raw).body);
+    const raw = await readFile(toExtendedLength(join(store.dir, "productions", story, "chapters", file)), "utf8").catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT" && hash) return null;
+      throw error;
+    });
+    if (raw !== null && hash && sha256(raw) === hash) sources.set(key, MarkdownFile.parse(raw).body);
     else if (hash) sources.set(key, await readDramaSource(store, productionId, hash));
-    else if (source.version === version && source.hash === sha256(raw)) sources.set(key, MarkdownFile.parse(raw).body);
+    else if (raw !== null && (source.version ?? 1) === version && source.hash === sha256(raw)) sources.set(key, MarkdownFile.parse(raw).body);
     else throw new Error("The pinned chapter revision is unavailable.");
   }
   if (prod.audioDrama.source && !sources.size) throw new Error("Add the source chapter to the scene heading to run sound design.");

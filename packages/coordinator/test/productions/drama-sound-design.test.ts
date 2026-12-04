@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { dramaSoundPlan, ulid, type EpisodeScript } from "@arke-studio/contracts";
-import { applySoundEdits, designDramaDraft } from "../../src/productions/drama-sound-design.js";
+import { applySoundEdits, designDramaDraft, soundDesignBrief } from "../../src/productions/drama-sound-design.js";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { MarkdownFile } from "../../src/world/text-files.js";
 import { createProduction } from "../../src/productions/ops.js";
 import { saveEpisodeScript } from "../../src/productions/audio-drama.js";
 import { WorldStore } from "../../src/world/store.js";
@@ -43,6 +46,13 @@ it("runs an isolated text pass on new speech, carries earlier cues, and keeps an
   closeOnCleanup(() => store.close());
   const id = await createProduction(store,{title:"Harbour",medium:"story",productionKind:"audio-drama"});
   await saveEpisodeScript(store,id,{episode:1,title:"The first shift",baseHash:null,blocks:draft.blocks});
+  const story = store.getBundle().productions.find(p => p.meta.id === "the-ledger-of-nights")!;
+  const chapter = story.chapters[0]!;
+  const source = {story:story.meta.id,chapter:chapter.id,version:chapter.version ?? 1,hash:chapter.hash};
+  const { prompt } = await soundDesignBrief(store,id,{...draft,blocks:[{kind:"heading",id:ulid(),place:"The stair",source},...draft.blocks.slice(1)]});
+  const file = chapter.file.endsWith(".md") ? chapter.file : chapter.file + ".md";
+  const original = MarkdownFile.parse(await readFile(join(store.dir,"productions",story.meta.id,"chapters",file),"utf8")).body;
+  assert.ok(prompt.includes(JSON.stringify(original)), "the complete chapter reaches the isolated pass");
   const action = {kind:"production-episode-script" as const,productionId:id,episode:2,title:draft.title,blocks:draft.blocks,baseHash:null,checkReceiptIds:[]};
   const signal = new AbortController().signal;
   const designed = await designDramaDraft(store,action,async input => {

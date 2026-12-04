@@ -13,7 +13,7 @@ export function dramaSoundRows(script: EpisodeScript, hash: string, studio: Audi
       const previous = clips.get("line:" + cue.after), next = clips.get("line:" + cue.before);
       const start = placed?.at ?? (previous ? previous.at + previous.samples : undefined);
       const end = placed ? placed.at + placed.samples : next?.at;
-      const interval = start !== undefined && end !== undefined && end >= start
+      const interval = start !== undefined && end !== undefined && end > start
         ? { fromSec: audioSeconds(start), toSec: audioSeconds(end) } : null;
       rows.push({ key: "sound-cue:" + cue.id, value: { ...cue, scene: scene.heading, interval, basis: placed ? "placed clip" : "neighbouring performances" } });
     }
