@@ -1,5 +1,5 @@
 import type { ProductionBundle, WorldBundle } from "@arke-studio/contracts";
-import { DEFAULT_COMIC_SETTINGS, chapterLooksOf, comicBook, comicPanelStates, orderedLocationViews, orderedShots, panelTakeClears, productionShape, resolveCast, unplacedLines, type ComicBookPage, type ComicSettings } from "@arke-studio/contracts";
+import { AUDIO_DRAMA_LISTENER_PASS, DEFAULT_COMIC_SETTINGS, chapterLooksOf, comicBook, comicPanelStates, orderedLocationViews, orderedShots, panelTakeClears, productionShape, resolveCast, unplacedLines, type ComicBookPage, type ComicSettings } from "@arke-studio/contracts";
 import { musicRecordFence } from "../productions/music.js";
 
 /**
@@ -79,7 +79,12 @@ export function productionRecord(bundle: WorldBundle, productionId: string): Rec
     } : {}),
     // The planned episodes with no script yet (issue 1883): read as an empty `episodes` list, a
     // new drama told Arke it had no saved episodes to write, and Plan with Arke stalled there.
-    ...(shape.isAudioDrama ? { unwrittenEpisodes: unwritten(production) } : {}),
+    ...(shape.isAudioDrama ? {
+      unwrittenEpisodes: unwritten(production),
+      scriptReview: production.audioDrama?.source
+        ? `Read the adapted passage with get_chapter from source production ${production.audioDrama.source.productionId}. Compare the draft to it after cuts, including on revisions. Preserve times, relationships and reasons for entrances or exits when later beats depend on them. ${AUDIO_DRAMA_LISTENER_PASS}`
+        : AUDIO_DRAMA_LISTENER_PASS,
+    } : {}),
     // A drama's episodes are its scripts, never scene episodes: an empty list here read as none.
     ...(shape.isAudioDrama ? {} : { episodes: production.episodes.map((e) => ({
       id: e.id,

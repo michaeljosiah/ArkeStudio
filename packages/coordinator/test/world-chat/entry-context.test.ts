@@ -302,6 +302,15 @@ describe("a production with shots is told to check the cast before planning arou
     assert.match(text, /This is for the people the work is built around, not every name in the story/);
   });
 
+  it("directs an audio drama's dialogue, casting and movement cues in the production thread", async () => {
+    const text = await threadText({ format: "story", medium: "story", kind: "audio-drama" }, productionThread);
+    assert.match(text, /write or expand exchanges in character/i);
+    assert.match(text, /audition a line in an exchange/i);
+    assert.match(text, /scriptReview before proposing each scene or revision/);
+    assert.match(text, /listen to the bed on its own at a stationary passage/i);
+    assert.doesNotMatch(await threadText({ format: "story", medium: "story", kind: "book" }, productionThread), /Footsteps stop/);
+  });
+
   it("every kind of video hears it, in the production's thread and in a scene's, a shot's and the cut's", async () => {
     for (const kind of ["film", "microdrama", "music-video", "interactive"]) {
       assert.match(await threadText({ medium: "video", kind }, productionThread), /look for their sheet with search_sheets/, kind);
