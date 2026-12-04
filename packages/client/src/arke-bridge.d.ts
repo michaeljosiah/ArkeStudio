@@ -26,6 +26,8 @@ export interface ArkeBridge {
   onActivateActivity?(listener: () => void): () => void;
   /** A notification about one conversation was clicked (a paired agent's waiting card, SPEC-067 R-26). */
   onOpenConversation?(listener: (target: { worldId: string; conversationId: string }) => void): () => void;
+  /** A paired agent asked for a Settings page to be shown (SPEC-067 R-36). */
+  onOpenSettings?(listener: (page: string) => void): () => void;
   /** Present only in the approval window (SPEC-067 R-26; design turn 290): which cards wait, and the window's own presses. */
   agentApproval?: import("./screens/agent-approval.js").AgentApprovalBridge;
   setHostTheme?(preference: ThemePreference): void;

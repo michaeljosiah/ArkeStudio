@@ -139,3 +139,11 @@ export const AgentSetupActionSchema = z.object({ kind: z.literal("setup-install"
 export type AgentSetupAction = z.infer<typeof AgentSetupActionSchema>;
 export const AgentSetupInstallActionSchema = z.object({ kind: z.literal("agent-setup-install"), worldId: UlidSchema, componentId: z.string().min(1).max(200) }).strict();
 export type AgentSetupInstallAction = z.infer<typeof AgentSetupInstallActionSchema>;
+
+/**
+ * The Settings pages `open_settings` may show (SPEC-067 R-36): the rail's own addresses. An agent
+ * that needs something only the person can do there (a provider key, a sign-in, pairing) brings
+ * the Studio forward on the page that holds it. Nothing on a page is read or changed by it.
+ */
+export const AGENT_SETTINGS_PAGES = ["providers", "models", "adapters", "general", "remote-access", "your-agents", "harness", "appearance", "notifications", "sign-in", "diagnostics", "about"] as const;
+export type AgentSettingsPage = (typeof AGENT_SETTINGS_PAGES)[number];

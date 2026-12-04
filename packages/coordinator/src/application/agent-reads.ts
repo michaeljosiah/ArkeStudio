@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import {
-  AGENT_THREAD_SCHEMA_VERSION, WORLD_RESULT_USE_SCHEMA_VERSION, newId,
-  type AgentApprovalCard, type AgentClientInfo, type AgentGrantEndReason, type ConversationId, type RunId, type WorldChatCheckReceipt, type WorldSummary,
+  AGENT_SETTINGS_PAGES, AGENT_THREAD_SCHEMA_VERSION, WORLD_RESULT_USE_SCHEMA_VERSION, newId,
+  type AgentApprovalCard, type AgentClientInfo, type AgentSettingsPage, type AgentGrantEndReason, type ConversationId, type RunId, type WorldChatCheckReceipt, type WorldSummary,
 } from "@arke-studio/contracts";
 import { WORLD_CHAT_TOOLS } from "../harness/world-query.js";
 import {
@@ -64,7 +64,20 @@ const GET_STUDIO_STATUS = {
 
 const ALLOWED: ReadonlySet<string> = new Set([...AMBIENT, ...GUIDANCE, ...MEASUREMENTS, ...TARGET_READ_TOOL_NAMES]);
 /** Exactly what a paired agent is offered, and so exactly what it may call. */
-export const AGENT_READ_TOOLS = [...WORLD_CHAT_TOOLS.filter(tool => ALLOWED.has(tool.name)), LIST_WORLDS, GET_STUDIO_STATUS];
+/**
+ * Showing a page (R-36). Not a read, and listed with them because it is answered here, needs no
+ * world and makes no thread: it brings the Studio's window forward on one Settings page and
+ * changes nothing. It is how an agent hands over what is never an agent's (R-35).
+ */
+const OPEN_SETTINGS = {
+  name: "open_settings",
+  description: "Bring Arke Studio forward on one of its Settings pages, for something only the person can do there: a provider key (providers), a sign-in (sign-in), remote access (remote-access), pairing or revoking an agent (your-agents). It reads nothing and changes nothing; say what you need them to do there.",
+  inputSchema: { type: "object", properties: { page: { type: "string", enum: [...AGENT_SETTINGS_PAGES] } }, required: ["page"], additionalProperties: false },
+} as const;
+/** An agent may bring the window forward, not keep taking it: once in this long a client. */
+export const OPEN_SETTINGS_EVERY_MS = 10_000;
+
+export const AGENT_READ_TOOLS = [...WORLD_CHAT_TOOLS.filter(tool => ALLOWED.has(tool.name)), LIST_WORLDS, GET_STUDIO_STATUS, OPEN_SETTINGS];
 export const AGENT_READ_TOOL_NAMES: ReadonlySet<string> = new Set(AGENT_READ_TOOLS.map(tool => tool.name));
 
 export const AGENT_SESSION_IDLE_MS = 10 * 60_000;
@@ -94,6 +107,8 @@ export interface AgentThreadReadsDeps {
   worlds(): readonly WorldSummary[];
   /** What the Studio has set up, for `get_studio_status`: already projected, and safe to give whole (agent-studio-status.ts). */
   studioStatus?(): unknown;
+  /** Bring the Studio's window forward on a Settings page (R-36). False when there is no window to bring. */
+  openSettings?(page: AgentSettingsPage): boolean;
   /** A thread was made: its row has to reach the snapshot. */
   threadCreated?(store: WorldStore): Promise<void>;
   /** A read was recorded on a thread, which matters only if that thread is the one open. */
@@ -146,6 +161,8 @@ export class AgentThreadReads {
    */
   private readonly summaryAt = new Map<string, number>();
   private readonly summaryTimers = new Map<string, NodeJS.Timeout>();
+  /** When each client last brought the Studio forward (`open_settings`). */
+  private readonly settingsOpenedAt = new Map<string, number>();
   /** Cards already said to be waiting in the Studio (`announce`). */
   private readonly announced = new Set<string>();
   /**
@@ -433,6 +450,15 @@ export class AgentThreadReads {
       const status = this.deps.studioStatus?.();
       return status === undefined ? toolErrorContent(new Error("This host does not report what Arke Studio has set up."))
         : { content: [{ type: "text", text: JSON.stringify(status, null, 2) }] };
+    }
+    if (name === "open_settings") {
+      const page = AGENT_SETTINGS_PAGES.find(one => one === args["page"]);
+      if (!page) return toolErrorContent(new Error(`No Settings page by that name. The pages are: ${AGENT_SETTINGS_PAGES.join(", ")}.`));
+      const last = this.settingsOpenedAt.get(session.client.id);
+      if (last !== undefined && this.now() - last < OPEN_SETTINGS_EVERY_MS) return toolErrorContent(new Error("Arke Studio was brought forward a moment ago. Ask the person to look at it."));
+      if (this.deps.openSettings?.(page) !== true) return toolErrorContent(new Error("Arke Studio has no window to bring forward."));
+      this.settingsOpenedAt.set(session.client.id, this.now());
+      return { content: [{ type: "text", text: JSON.stringify({ opened: page }) }] };
     }
     let bound: Bound;
     try { bound = await this.bind(session); }
