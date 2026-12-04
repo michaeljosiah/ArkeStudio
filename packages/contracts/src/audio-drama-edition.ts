@@ -2,7 +2,7 @@ import { z } from "zod";
 import { SlugSchema, UlidSchema } from "./ids.js";
 import {
   DRAMA_NARRATOR, dramaRoleName, dramaTakeState,
-  type AudioDramaRecord, type EpisodeScriptBlock, type EpisodeTakes, type ScriptHeading,
+  type AudioDramaRecord, type EpisodeScriptBlock, type EpisodeTakes, type ScriptCue, type ScriptHeading,
 } from "./audio-drama.js";
 
 /**
@@ -138,6 +138,16 @@ export function heardAsLabel(value: ScriptHeading["heardAs"]): string {
   return value ? HEARD_AS_LABEL[value] : "";
 }
 
+export function cuePerspective(design: NonNullable<ScriptCue["design"]>): string {
+  return [design.perspective, design.exit].join(" ").replace(/\s*\n\s*/g, " ");
+}
+
+export function scriptCueLines(cue: ScriptCue): string[] {
+  const label = cue.kind.toUpperCase();
+  if (!cue.design) return [label + ": " + cue.heard];
+  return [label + " · " + cue.heard.replace(/\s*\n\s*/g, " "), cuePerspective(cue.design)];
+}
+
 /**
  * The script as a numbered radio script (R-11's export, and the production script an edition
  * carries): scenes as headings, spoken lines numbered, direction in parentheses, cues in capitals.
@@ -170,7 +180,8 @@ export function episodeScriptText(title: string, episode: number, blocks: readon
         lines.push(`${String(spoken).padStart(3)}  NARRATOR${block.direction ? ` (${block.direction})` : ""}`, `     ${block.words}`, "");
         break;
       case "sound": case "ambience": case "music":
-        lines.push(`     ${block.kind.toUpperCase()}: ${block.heard}`, "");
+        lines.push(...scriptCueLines(block).map(line => "     " + line));
+        lines.push("");
         break;
       case "silence":
         lines.push(`     SILENCE ${block.seconds} s${block.note ? ` · ${block.note}` : ""}`, "");

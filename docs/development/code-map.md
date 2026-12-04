@@ -2453,6 +2453,12 @@ single-writer handoff for installed Players' GitHub Release feed (SPEC-058 R-102
 It pins AONIK's release-mirror composite action; its repository job token is never
 part of the desktop adapter. Production activation has separate owner gates.
 
+## Audio drama sound design
+
+When a conversation drafts or revises spoken material, `application/conversation-runs.ts` checks the proposed action before `productions/drama-sound-design.ts` gives a read-only sound designer the full pinned chapters, current script, earlier cue descriptions and reveal limits (SPEC-057 R-38, R-50, R-77). The role can propose cue and silence edits to the same script card. Unavailable or invalid results leave the original draft reviewable with a production note. A direct editor save does not dispatch a model.
+
+Cue designs travel in the score at world schema 168. Contracts `drama-sound-plan.ts` compiles the ensemble prompt and separate mix placements from the score. In the Script menu, **Download sound plan** exports them by scene and spoken block. Arke's `get_chapter` Audio Studio read also returns each listening target and its resolved clip or surrounding lines when a timing is available. A listening target is script evidence until someone checks that stretch of audio. Tests live in coordinator `test/productions/drama-sound-design.test.ts`.
+
 ## Graphic novels
 
 Graphic-novel setup and Pages share client `components/comic-model-choice.tsx`, which offers
