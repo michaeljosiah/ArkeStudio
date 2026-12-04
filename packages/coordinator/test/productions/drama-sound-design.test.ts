@@ -109,3 +109,51 @@ it("runs an isolated text pass on new speech, carries earlier cues, and keeps an
   assert.equal(corrected.blocks[2]?.kind,"sound");
   assert.match(JSON.stringify((await designDramaDraft(store,action,null,signal)).blocks.at(-1)),/Sound design pending/);
 });
+
+it("places a musical variation exactly once and routes an exact recording or split cue to the mix", () => {
+  const start = {kind:"dialogue" as const, id:ulid(), speaker:"keeper", words:"I know those marks."};
+  const stop = {...start, id:ulid(), words:"It's here again."};
+  const music = {kind:"music" as const,id:ulid(),heard:"Two low cello notes.",purpose:"Recognition",until:stop.id,
+    design:{route:"scene" as const,motif:"handwriting",perspective:"Close to the listener.",exit:"Fade before the answer.",listenFor:"The answer lands in quiet."}};
+  const plan = (middle: EpisodeScript["blocks"], cue = music) => dramaSoundPlan([draft.blocks[0]!,cue,start,...middle,stop])[0]!;
+  const native = plan([]); assert.deepEqual(native.mixCueIds,[]);
+  const prompt = native.takes[0]!.prompt;
+  assert.ok(prompt.indexOf(music.heard) < prompt.indexOf(start.words));
+  assert.ok(prompt.indexOf("has ended") > prompt.indexOf(start.words) && prompt.indexOf("has ended") < prompt.indexOf(stop.words));
+  const split = plan([{...start,id:ulid(),words:"the harbour ".repeat(240)}]);
+  const recording = {...music,soundArtifact:"approved-cello"};
+  for (const mixed of [split,plan([],recording)]) {
+    assert.deepEqual(mixed.mixCueIds,[music.id]); assert.ok(mixed.takes.every(t => !t.prompt.includes(music.heard) && t.prompt.length<=2048));
+  }
+});
+
+it("keeps a shared brief even on a silent episode and resolves only matching kept motif recordings", () => {
+  const text = "Dry bowed cello. Two rising notes for recognition.";
+  const recordings = new Map([["kept-cello","recognition"]]);
+  const first = applySoundEdits(draft,{scoreBrief:text,edits:[]},new Set(),{recordings});
+  const note = first.blocks.at(-1);
+  assert.ok(note?.kind === "note" && note.text.endsWith(text));
+  const result = {edits:[{at:2,operation:"before",cue:{kind:"music",heard:"Bowed cello.",purpose:"Recognition.",
+    design:{...design,motif:"recognition"},stopBefore:4,entryWords:"Stand there.",exitWords:"She took the key.",reuseRecording:"kept-cello"}}]};
+  const next = applySoundEdits(draft,result,new Set(),{brief:note.text,recordings});
+  assert.equal(next.blocks.filter(b => b.kind === "note").length,0);
+  const cue = next.blocks[1]; assert.ok(cue?.kind === "music" && cue.soundArtifact === "kept-cello");
+  assert.throws(()=>applySoundEdits(draft,result,new Set(),{brief:text,recordings:new Map()}),/listed recording/);
+  assert.throws(()=>applySoundEdits(draft,{edits:[{...result.edits[0],cue:{...result.edits[0]!.cue,exitWords:"Wrong scene."}}]},new Set(),{brief:text,recordings}),/exactly/);
+});
+
+it("spots an already kept episode from a brief filed out of episode order", async () => {
+  const store = await WorldStore.open(await makeTempWorld());
+  closeOnCleanup(() => store.close());
+  const id = await createProduction(store,{title:"Harbour",medium:"story",productionKind:"audio-drama"});
+  const score = "Production score brief · Two low notes at recognition.";
+  await saveEpisodeScript(store,id,{episode:4,title:"Later",baseHash:null,blocks:[{kind:"note",id:ulid(),text:score}]});
+  const {hash} = await saveEpisodeScript(store,id,{episode:2,title:"Earlier",baseHash:null,blocks:draft.blocks});
+  const result = await designDramaDraft(store,{kind:"production-episode-script",productionId:id,episode:2,title:"Earlier",
+    blocks:draft.blocks,baseHash:hash,checkReceiptIds:[],scoreReview:true},async ({prompt})=>{
+    assert.ok(prompt.includes(score));
+    return {edits:[]};
+  },store.closingSignal);
+  assert.deepEqual(result.blocks,draft.blocks);
+  assert.equal(result.scoreReview,undefined);
+});

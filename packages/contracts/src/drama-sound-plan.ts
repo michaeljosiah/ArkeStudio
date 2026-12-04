@@ -4,7 +4,7 @@ type Anchor = { after: string | null; before: string | null };
 export interface DramaSoundPlacement extends Anchor {
   id: string; kind: ScriptCue["kind"] | "silence"; heard: string; route: "scene" | "mix";
   until?: string; seconds?: number; purpose?: string; artifact?: string;
-  motif?: string; perspective?: string; exit?: string; listenFor?: string;
+  motif?: string; entryWords?: string; perspective?: string; exit?: string; listenFor?: string;
 }
 export interface DramaSceneSoundPlan {
   heading: string; place: string; takes: DramaSoundTake[]; cues: DramaSoundPlacement[]; mixCueIds: string[];
@@ -25,12 +25,16 @@ const takePrompt = (rows: PerformanceRow[], voices: string[]) => [
   ...rows.map(performanceLine),
 ].join("\n");
 
-function seedTakes(rows: PerformanceRow[]): DramaSoundTake[] {
+function seedTakes(rows: PerformanceRow[], cues: DramaSoundPlacement[]): DramaSoundTake[] {
   const takes: DramaSoundTake[] = [];
+  const groups: PerformanceRow[][] = [];
   let current: PerformanceRow[] = [], voices: string[] = [];
   const flush = () => {
-    if (current.length) takes.push({ voices, blockIds: [...new Set(current.map(r => r.id))], prompt: takePrompt(current, voices),
-      ...(current[0]?.overlapsPrevious && takes.length ? { overlapsPreviousTake: true } : {}) });
+    if (current.length) {
+      groups.push(current);
+      takes.push({ voices, blockIds: [...new Set(current.map(r => r.id))], prompt: takePrompt(current, voices),
+        ...(current[0]?.overlapsPrevious && takes.length ? { overlapsPreviousTake: true } : {}) });
+    }
     current = []; voices = [];
   };
   const add = (row: PerformanceRow) => {
@@ -49,6 +53,27 @@ function seedTakes(rows: PerformanceRow[]): DramaSoundTake[] {
   };
   for (const row of rows) add(row);
   flush();
+  // A fresh ensemble take has no musical memory. If a cue straddles a split, use one mix
+  // track for its entire duration. A kept recording always has an exact playback route.
+  for (const cue of cues.filter(c => c.kind === "music" && c.route === "scene")) {
+    const hits = takes.map((t, i) => ({ t, i })).filter(({ t }) => t.blockIds.some(id => id === cue.before || id === cue.until));
+    const hit = hits.length === 1 ? hits[0] : undefined;
+    if (hit && !cue.artifact && cue.before && cue.until && cue.before !== cue.until &&
+        hit.t.blockIds.includes(cue.before) && hit.t.blockIds.includes(cue.until)) {
+      const scored = groups[hit.i]!.flatMap(row => {
+        if (row.id === cue.before && row.role) return [{ id: cue.id, words: "Instrumental underscore below speech" +
+          (cue.entryWords ? " entering on '" + cue.entryWords + "'" : "") + ": " + cue.heard + " " + (cue.exit ?? "") }, row];
+        if (row.id === cue.until && row.role) return [{ id: cue.id, words: "The preceding musical cue has ended before this line." }, row];
+        return [row];
+      });
+      const prompt = takePrompt(scored, hit.t.voices);
+      if (prompt.length <= 2048) {
+        groups[hit.i] = scored; hit.t.prompt = prompt;
+        continue;
+      }
+    }
+    cue.route = "mix";
+  }
   return takes;
 }
 const spoken = (b: EpisodeScriptBlock) => b.kind === "dialogue" || b.kind === "narration";
@@ -61,9 +86,14 @@ export function dramaSoundPlan(blocks: readonly EpisodeScriptBlock[]): DramaScen
   let performance: PerformanceRow[] = [];
   let after: string | null = null;
   let waiting: DramaSoundPlacement[] = [];
+  const finish = () => {
+    if (!scene) return;
+    scene.takes = seedTakes(performance, scene.cues);
+    scene.mixCueIds = scene.cues.filter(c => c.route === "mix").map(c => c.id);
+  };
   for (const b of blocks) {
     if (b.kind === "heading" || !scene) {
-      if (scene) scene.takes = seedTakes(performance);
+      finish();
       performance = [];
       scene = { heading: b.id, place: b.kind === "heading" ? b.place : "", takes: [], cues: [], mixCueIds: [] };
       scenes.push(scene); after = null; waiting = [];
@@ -80,11 +110,10 @@ export function dramaSoundPlan(blocks: readonly EpisodeScriptBlock[]): DramaScen
         : { id: b.id, kind: b.kind, heard: b.heard, route: "mix", ...b.design,
           ...(b.until ? { until: b.until } : {}), ...(b.purpose ? { purpose: b.purpose } : {}),
           ...(b.soundArtifact ? { artifact: b.soundArtifact } : {}), after, before: null };
-      if (cue.route === "scene") performance.push({ id: b.id, words: "Sound once: " + cue.heard + " " + cue.perspective + " " + cue.exit });
-      if (cue.route === "mix") scene.mixCueIds.push(cue.id);
+      if (cue.route === "scene" && cue.kind !== "music") performance.push({ id: b.id, words: "Sound once: " + cue.heard + " " + cue.perspective + " " + cue.exit });
       scene.cues.push(cue); waiting.push(cue);
     }
   }
-  if (scene) scene.takes = seedTakes(performance);
+  finish();
   return scenes;
 }
