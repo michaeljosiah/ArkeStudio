@@ -1355,6 +1355,7 @@ export class WorldChatRunner {
       actions = await this.deps.prepareActions?.({
         conversationId,
         turnId: completedRun.turnId,
+        signal: this.cancelling.get(conversationId)?.signal,
         entryContext: folded.entryContext,
         existingCandidates: folded.candidates,
         existingGroups: folded.groups,

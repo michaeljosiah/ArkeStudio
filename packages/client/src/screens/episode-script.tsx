@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type UIEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import {
-  audiobookHeading, chapterCalled, chapterNumber, episodeScriptFile, estimateScriptSeconds, pickableSheets, productionShape,
+  audiobookHeading, chapterCalled, chapterNumber, dramaSoundPlan, episodeScriptFile, estimateScriptSeconds, pickableSheets, productionShape,
   type EpisodeScriptBlock, type ProductionBundle, type ScriptChannel, type ScriptHeading, type WorldBundle,
 } from "@arke-studio/contracts";
 import { artifactById, useProduction } from "../lib/selectors.js";
@@ -291,11 +291,11 @@ function EpisodeScript({ world, production, episode }: { world: WorldBundle; pro
     chat!.open(chatSurface);
   };
 
-  const download = () => {
-    const text = scriptAsText(title, episode, blocks, name);
+  const download = (sound = false) => {
+    const text = sound ? JSON.stringify({ episode, title, scenes: dramaSoundPlan(blocks) }, null, 2) : scriptAsText(title, episode, blocks, name);
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
-    link.download = `${production.meta.id}-episode-${episode}.txt`;
+    link.href = URL.createObjectURL(new Blob([text], { type: sound ? "application/json" : "text/plain;charset=utf-8" }));
+    link.download = `${production.meta.id}-episode-${episode}${sound ? "-sound-plan.json" : ".txt"}`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1_000);
   };
@@ -319,7 +319,8 @@ function EpisodeScript({ world, production, episode }: { world: WorldBundle; pro
           )}
           {phone && <button type="button" role="menuitem" disabled={!stored} onClick={() => navigate(`${base}/script/${episode}?view=audio-studio`)}>Audio Studio</button>}
           {phone && <button type="button" role="menuitem" onClick={() => toggle("review")}>Review</button>}
-          <button type="button" role="menuitem" onClick={download}>Download script</button>
+          <button type="button" role="menuitem" onClick={() => download()}>Download script</button>
+          <button type="button" role="menuitem" onClick={() => download(true)}>Download sound plan</button>
           <button type="button" role="menuitem" onClick={() => window.print()}>Print</button>
         </div>
       )}
@@ -495,6 +496,10 @@ function EpisodeScript({ world, production, episode }: { world: WorldBundle; pro
                             onChange={(event) => change(block.id, { heard: event.target.value.replace(/\n/g, " ") })} />
                           {(block.purpose || on) && <input aria-label="Why" placeholder="why it is heard" value={block.purpose ?? ""} maxLength={240}
                             onChange={(event) => change(block.id, { purpose: event.target.value || undefined } as Partial<EpisodeScriptBlock>)} />}
+                          {block.design && <details><summary>Sound design · {block.design.route === "mix" ? "Mix separately" : "Perform in scene"}</summary>
+                            <p>{block.design.perspective} {block.design.exit}</p>
+                            <p>Listen for · {block.design.listenFor}</p>
+                          </details>}
                           {/* The sound placed for it, or — with none — the one action, Add a sound (R-43). */}
                           <span className="fy-ad-score__sound">
                             {block.soundArtifact ? (() => {

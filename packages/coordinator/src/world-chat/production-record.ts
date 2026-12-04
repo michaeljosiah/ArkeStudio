@@ -199,6 +199,6 @@ function unwritten(production: ProductionBundle): { episodes: number[]; baseHash
   return {
     episodes: Array.from({ length: planned }, (_, i) => i + 1).filter((n) => !written.has(n)),
     baseHash: null,
-    howToWrite: "Each of these has no script yet. Write one with production-episode-script, its baseHash null, citing your get_production_metadata receipt. Draft a scene at a time.",
+    howToWrite: "Write the requested scope with production-episode-script, baseHash null and the get_production_metadata receipt. For a whole chapter, read its complete prose and draft the full episode with source-pinned headings. Sound design runs before review.",
   };
 }

@@ -170,7 +170,9 @@ export function episodeScriptText(title: string, episode: number, blocks: readon
         lines.push(`${String(spoken).padStart(3)}  NARRATOR${block.direction ? ` (${block.direction})` : ""}`, `     ${block.words}`, "");
         break;
       case "sound": case "ambience": case "music":
-        lines.push(`     ${block.kind.toUpperCase()}: ${block.heard}`, "");
+        lines.push(`     ${block.kind.toUpperCase()}: ${block.heard}`);
+        if (block.design) lines.push(`     [${block.design.route === "mix" ? "Mix separately" : "Perform in scene"}${block.design.motif ? " · " + block.design.motif : ""}. ${block.design.perspective} ${block.design.exit}]`);
+        lines.push("");
         break;
       case "silence":
         lines.push(`     SILENCE ${block.seconds} s${block.note ? ` · ${block.note}` : ""}`, "");

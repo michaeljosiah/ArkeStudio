@@ -1277,7 +1277,7 @@ function worldOpenFailureKind(err: unknown): string {
  * every other agent's first turn. The prose reviewer reads the chapter from its prompt and
  * returns tags (issue 1952).
  */
-const PROMPT_ONLY_AGENTS: ReadonlySet<string> = new Set(["conversation-summarizer", "conversation-namer", "chapter-prose-reviewer", "page-lettering-reader", "comic-page-reviewer", "comic-script-reader"]);
+const PROMPT_ONLY_AGENTS: ReadonlySet<string> = new Set(["conversation-summarizer", "conversation-namer", "chapter-prose-reviewer", "page-lettering-reader", "comic-page-reviewer", "comic-script-reader", "drama-sound-designer"]);
 
 type SidecarStatus = Awaited<ReturnType<NonNullable<NonNullable<CoordinatorOptions["voice"]>["sidecarHealth"]>>>;
 
@@ -21173,6 +21173,7 @@ export class Coordinator {
       exports: () => this.durableExportReads(store.worldId),
       actionExports: () => [...this.exportReads.values()].filter((entry) => entry.worldId === store.worldId),
       comicScriptReader: () => { const ask = this.comicImageRunner(store, false); return ask === null ? null : harnessScriptReader(ask); },
+      dramaSoundDesigner: () => this.comicImageRunner(store, false),
       researchAllowed: async () => {
         const settings = this.appSettings ? await this.appSettings.load().catch(() => null) : null;
         return settings?.research.web === true;

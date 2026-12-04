@@ -210,7 +210,16 @@ export const ScriptNarrationSchema = z.object({
  * the artifact is the sound placed for it, once one exists. A bed (ambience, music) runs from its
  * row down to `until` — the block it stops before — or to the end of its scene.
  */
+export const DRAMA_SOUND_DESIGN_SCHEMA_VERSION = 168;
+export const DramaCueDesignSchema = z.object({
+  route: z.enum(["scene", "mix"]),
+  motif: SlugSchema.optional(),
+  perspective: z.string().trim().min(1).max(180),
+  exit: z.string().trim().min(1).max(180),
+  listenFor: z.string().trim().min(1).max(200),
+}).strict();
 export const ScriptCueSchema = z.object({
+  design: DramaCueDesignSchema.optional(),
   id: UlidSchema, kind: z.enum(["sound", "ambience", "music"]),
   heard: z.string().trim().min(1).max(600),
   purpose: z.string().trim().max(240).optional(),
@@ -301,6 +310,7 @@ export function episodeScriptProblems(blocks: readonly EpisodeScriptBlock[]): st
       const at = index.get(block.until);
       if (at === undefined || at <= i) problems.push(`A bed (${block.id}) stops before a block that is not below it.`);
     }
+    if ((block.kind === "ambience" || block.kind === "music") && block.design?.route === "scene") problems.push("An ongoing bed needs its own mix track.");
     if (block.kind === "sound" && block.until !== undefined) problems.push(`A sound (${block.id}) is a moment, not a bed: it has no until.`);
   });
   return problems;

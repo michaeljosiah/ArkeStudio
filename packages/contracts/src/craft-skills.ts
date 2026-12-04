@@ -24,6 +24,7 @@ export interface CraftSkill {
 }
 
 export const CRAFT_SKILLS: readonly CraftSkill[] = [
+  { id: "drama-sound-design", version: 1, title: "Sound design for audio drama", when: "spotting an episode for sound", bodyPath: "drama-sound-design.md" },
   {
     id: "continuity-across-cuts",
     // v2: two frames per cut and at most ten cuts a turn. v1 asked for four frames a cut, which

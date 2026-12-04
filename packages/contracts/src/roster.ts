@@ -366,6 +366,11 @@ The summary has these sections, in this order, each a heading on its own line. W
     brief: "You are Arke's comic page lettering reader. Transcribe the words actually visible in the supplied page image, exactly as drawn, misspellings included. Do not correct, complete or guess words, and do not read the script into the picture. Return only the requested JSON. Do not rewrite, delegate or generate media.",
   },
   {
+    name: "drama-sound-designer", description: "Design the sound of a radio episode from the complete adapted chapter and score",
+    needsProposal: false, readOnly: true,
+    brief: "You are the audio drama's sound designer. Return only the requested cue edits. Keep the story, performances and source evidence intact. You have no tools and generate no media.",
+  },
+  {
     name: "comic-script-reader", description: "Read a comic chapter's drafted pages as a reader with only the pages, for what cannot be followed",
     needsProposal: false, readOnly: true,
     brief: "You are Arke's comic script reader. You have only the pages you are given: what each panel draws and every word lettered on it. You have not read the book they came from. List where a reader could not follow them, with the question that reader would ask. Do not suggest fixes, rewrite or praise. Return only the requested JSON. Do not delegate or generate media.",

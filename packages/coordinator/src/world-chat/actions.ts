@@ -381,6 +381,7 @@ export interface PreparedWorldChatAction {
 }
 
 export interface WorldChatActionTurn {
+  readonly signal?: AbortSignal;
   readonly conversationId: ConversationId;
   readonly turnId: TurnId;
   readonly entryContext: WorldChatContext | undefined;
