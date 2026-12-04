@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import {
-  DramaCueDesignSchema, EpisodeScriptSchema, ScriptCueSchema, ScriptSilenceSchema, dramaSoundPlan, ulid,
+  countWords, DramaCueDesignSchema, EpisodeScriptSchema, ScriptCueSchema, ScriptSilenceSchema, dramaSoundPlan, ulid,
   type EpisodeScript, type EpisodeScriptBlock, type ModelWorldChatAction,
 } from "@arke-studio/contracts";
 import { applyPerformanceEdits, checkListeningReview, listeningPrompt } from "./drama-listening-review.js";
@@ -33,8 +33,15 @@ export function applySoundEdits(script: EpisodeScript, result: unknown, kept: Re
     const anchor = script.blocks[at - 1];
     if (!anchor || (operation === "before" && anchor.kind === "heading")) throw new Error("Row " + at + ": a cue needs an anchor inside its scene. Place an opening cue after its heading.");
     const replacing = operation === "replace" || operation === "remove";
-    if (replacing && (!isCue(anchor) || swapped.has(at) || (kept.has(anchor.id) && !(operation === "replace" && "soundArtifact" in anchor && anchor.soundArtifact && anchor.kind === cue?.kind)))) throw new Error("Only an editable sound cue can be replaced once.");
-    if (replacing) swapped.add(at);
+    if (replacing) {
+      if (!isCue(anchor) || swapped.has(at)) throw new Error("Only an editable sound cue can be replaced once.");
+      if (kept.has(anchor.id)) {
+        const sameRecording = operation === "replace" && "soundArtifact" in anchor && anchor.soundArtifact &&
+          cue && "heard" in cue && anchor.kind === cue.kind && anchor.heard === cue.heard;
+        if (!sameRecording) throw new Error("Only an editable sound cue can change its recorded event. Keep the recorded cue's kind and exact heard text when retiming it.");
+      }
+      swapped.add(at);
+    }
     if (operation === "remove") { if (cue) throw new Error("A removed cue has no replacement."); continue; }
     if (!cue) throw new Error("A placement needs its cue.");
     const id = operation === "replace" ? anchor.id : ulid();
@@ -60,7 +67,6 @@ export async function soundDesignBrief(store: WorldStore, productionId: string, 
   const bundle = store.getBundle();
   const prod = bundle.productions.find(p => p.meta.id === productionId);
   if (!prod?.audioDrama) throw new Error("An audio drama production is required.");
-  const kept = new Set(prod.episodeScripts?.find(s => s.script.episode === script.episode)?.script.blocks.map(b => b.id));
   const sources = new Map<string, string>();
   for (const block of script.blocks) {
     if (block.kind !== "heading" || !block.source) continue;
@@ -100,11 +106,12 @@ export async function soundDesignBrief(store: WorldStore, productionId: string, 
       return JSON.stringify({...fields, row:i+1, ...(until !== undefined ? {until} : {})});
     }).join(",\n") + "\n]",
   ].join("\n\n");
-  return { prompt: context, kept };
+  return { prompt: context };
 }
 
 /** Every agent-authored proposal is checked, including a review of the unchanged kept script. */
 export async function designDramaDraft(store: WorldStore, action: EpisodeAction, ask: ImageJsonRunner | null, signal: AbortSignal, model?: string): Promise<EpisodeAction> {
+  const { listeningBrief, maxNarrationWords, ...proposal } = action;
   let draft = episodeScriptDraft(store, action);
   const check = async <T>(agent: string, prompt: string, validate: (answer: unknown) => T): Promise<T> => {
     let correction = "";
@@ -116,18 +123,28 @@ export async function designDramaDraft(store: WorldStore, action: EpisodeAction,
       try { return validate(answer); }
       catch (error) {
         if (attempt > 0) throw error;
-        correction = "\\nThe completed answer failed validation. " + (error instanceof Error ? error.message : String(error)).slice(0,1000) + " Return a corrected complete answer using the original row numbers.";
+        correction = "\nThe completed answer failed validation. " + (error instanceof Error ? error.message : String(error)).slice(0,1000) + " Return a corrected complete answer using the original row numbers.";
       }
     }
   };
   try {
     for (let pass = 0; ; pass++) {
       const {prompt: context} = await soundDesignBrief(store, action.productionId, draft);
-      const issues = await check("drama-sound-designer", listeningPrompt(draft) + "\\n\\n" + context, answer => checkListeningReview(draft,answer));
-      if (!issues.length) return {...action, blocks:draft.blocks};
+      const count = (kind: "dialogue" | "narration") => draft.blocks.reduce((total,b) => total + (b.kind === kind ? countWords(b.words) : 0),0);
+      const narration = count("narration");
+      const direction = [
+        "AUTHOR'S LISTENING BRIEF: " + JSON.stringify(listeningBrief ?? ""),
+        "Spoken words in this draft: narrator " + narration + ", cast " + count("dialogue") + "." +
+          (maxNarrationWords === undefined ? "" : " Agreed maximum narrator words: " + maxNarrationWords + "."),
+      ].join("\n");
+      const issues = await check("drama-sound-designer", [listeningPrompt(draft), direction, context].join("\n\n"), answer => checkListeningReview(draft,answer));
+      if (maxNarrationWords !== undefined && narration > maxNarrationWords) {
+        issues.unshift("The narrator has " + narration + " spoken words. The agreed maximum is " + maxNarrationWords + ". Rework narration throughout the chapter. Leave only what the listener needs and let the cast or a timed action carry the rest.");
+      }
+      if (!issues.length) return {...proposal, blocks:draft.blocks};
       if (pass >= 2) throw new Error("Unresolved after two repairs: " + issues.slice(0,4).join(" "));
       const protectedRecordings = new Set(draft.blocks.flatMap(b => "soundArtifact" in b && b.soundArtifact ? [b.id] : []));
-      draft = await check("story-writer", [listeningRepair, "FINDINGS: " + JSON.stringify(issues), context].join("\\n\\n"), answer => {
+      draft = await check("story-writer", [listeningRepair, direction, "FINDINGS: " + JSON.stringify(issues), context].join("\n\n"), answer => {
         const { edits, speech, notes } = z.object({edits:response.shape.edits, speech:z.array(z.unknown()), notes:z.array(z.unknown())}).strict().parse(answer);
         const spotted = applySoundEdits(draft,{edits},protectedRecordings);
         const revised = applyPerformanceEdits(draft,spotted,{speech,notes});

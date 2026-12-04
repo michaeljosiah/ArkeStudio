@@ -940,6 +940,10 @@ const ProductionProseStyleModelActionSchema = z
 const ProductionEpisodeScriptModelActionSchema = z
   .object({
     kind: z.literal("production-episode-script"),
+    listeningBrief: z.string().trim().min(1).max(1600).optional()
+      .describe("Carry the author's requested sound perspective and performance changes into the specialist and repair passes."),
+    maxNarrationWords: z.number().int().nonnegative().max(100000).optional()
+      .describe("A narrator word ceiling requested by the author or taken from an agreed reference script. Omit when there is no agreed ceiling."),
     productionId: SlugSchema,
     episode: z.number().int().min(1).max(200),
     title: z.string().trim().max(160).optional(),

@@ -45,6 +45,16 @@ it("anchors each cue to its scene, sends each sound by one route and preserves s
   assert.throws(() => applySoundEdits(draft, { edits: [{at:3,operation:"replace",cue}] }, new Set([draft.blocks[2]!.id])), /editable sound/);
   assert.throws(() => applySoundEdits(draft, { edits: [{at:1,operation:"after",cue:{...cue,kind:"ambience",design:{...design,route:"scene"}}}] }, new Set()), /mix track/);
 });
+it("retimes a placed recording while preserving its event, requirement and artifact", () => {
+  const id = ulid();
+  const script: EpisodeScript = {...draft,blocks:[draft.blocks[0]!,{id,kind:"ambience",heard:"Room air.",soundArtifact:"room-wav",required:true},...draft.blocks.slice(1)]};
+  const kept = new Set([id]);
+  const retime = (heard: string) => applySoundEdits(script,{edits:[{at:2,operation:"replace",cue:{kind:"ambience",heard,design,stopBefore:4}}]},kept);
+  const bed = retime("Room air.").blocks[1]!;
+  assert.ok(bed.kind === "ambience" && bed.id === id && bed.required && bed.soundArtifact === "room-wav" && bed.until === script.blocks[3]!.id);
+  assert.throws(() => retime("A new crowd."),/recorded event/);
+  assert.throws(() => applySoundEdits(script,{edits:[{at:2,operation:"remove"}]},kept),/recorded event/);
+});
 it("splits a scene within Seed's prompt and reference limits, preserving every spoken word", () => {
   const blocks: EpisodeScript["blocks"] = Array.from({length:8},(_,i) => ({kind:"dialogue",id:ulid(),speaker:"worker-"+i,words:i===7 ? "the iron gives ".repeat(220).trim() : "Here."}));
   const takes = dramaSoundPlan(blocks)[0]!.takes;
@@ -111,6 +121,19 @@ it("reviews every episode and checks the exact repaired performance before prese
   const existing = store.getBundle().productions.find(p => p.meta.id === id)!.episodeScripts![0]!;
   const kept = {...action,episode:1,baseHash:existing.hash,blocks:existing.script.blocks};
   await assert.rejects(designDramaDraft(store,kept,null,signal),/listening review incomplete.*harness/i);
+  const roles: string[] = [];
+  const lean = await designDramaDraft(store,{...kept,listeningBrief:"Leave the key to the actor.",maxNarrationWords:0},async input => {
+    roles.push(input.agent);
+    assert.match(input.prompt,/Leave the key to the actor/);
+    if (input.agent === "story-writer") {
+      assert.match(input.prompt,/agreed maximum is 0/);
+      return {edits:[],notes:[],speech:[{at:4,beats:[]}]};
+    }
+    return review();
+  },signal);
+  assert.deepEqual(roles,["drama-sound-designer","story-writer","drama-sound-designer"]);
+  assert.ok(!lean.blocks.some(b => b.kind === "narration"));
+  assert.ok(!("listeningBrief" in lean) && !("maxNarrationWords" in lean));
   let tries = 0;
   await assert.rejects(designDramaDraft(store,kept,async () => {tries++;return {scenes:[]};},signal),/every scene/);
   assert.equal(tries,2);
