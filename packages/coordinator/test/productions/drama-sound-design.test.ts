@@ -95,7 +95,7 @@ it("runs an isolated text pass on new speech, carries earlier cues, and keeps an
   const designed = await designDramaDraft(store,action,async input => {
     assert.equal(input.agent,"drama-sound-designer");assert.deepEqual(input.images,[]);
     assert.match(input.prompt,/EARLIER SOUND/);assert.match(input.prompt,/Boots stop/);assert.match(input.prompt,/She took the key/);
-    return {edits:[{at:3,operation:"replace",cue}]};
+    return {scoreBrief:"Low cello marks recognition.",edits:[{at:3,operation:"replace",cue}]};
   },signal);
   assert.equal(designed.blocks[2]?.kind,"sound");
   assert.equal(designed.blocks.flatMap(b => "design" in b ? [b.design?.motif] : [])[0],"iron");
@@ -103,7 +103,7 @@ it("runs an isolated text pass on new speech, carries earlier cues, and keeps an
   const corrected = await designDramaDraft(store,action,async input => {
     if (++attempts === 1) return {edits:[{at:1,operation:"before",cue}]};
     assert.match(input.prompt,/Row 1: a cue needs an anchor/);
-    return {edits:[{at:3,operation:"replace",cue}]};
+    return {scoreBrief:"Low cello marks recognition.",edits:[{at:3,operation:"replace",cue}]};
   },signal);
   assert.equal(attempts,2);
   assert.equal(corrected.blocks[2]?.kind,"sound");
@@ -131,6 +131,7 @@ it("keeps a shared brief even on a silent episode and resolves only matching kep
   const text = "Dry bowed cello. Two rising notes for recognition.";
   const recordings = new Map([["kept-cello","recognition"]]);
   const first = applySoundEdits(draft,{scoreBrief:text,edits:[]},new Set(),{recordings});
+  assert.throws(() => applySoundEdits(draft,{edits:[]},new Set(),{recordings}),/even when/);
   const note = first.blocks.at(-1);
   assert.ok(note?.kind === "note" && note.text.endsWith(text));
   const result = {edits:[{at:2,operation:"before",cue:{kind:"music",heard:"Bowed cello.",purpose:"Recognition.",

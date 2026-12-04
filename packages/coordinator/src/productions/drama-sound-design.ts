@@ -68,7 +68,7 @@ export function applySoundEdits(script: EpisodeScript, result: unknown, kept: Re
   if (score && !blocks.some(b => b.kind === "note" && b.text.startsWith(scoreLabel))) {
     if (score.ownerNote) blocks.push(score.ownerNote);
     else if (!score.brief && scoreBrief) blocks.push({ kind: "note", id: ulid(), text: scoreLabel + scoreBrief });
-    else if (!score.brief && edits.some(e => e.cue?.kind === "music")) throw new Error("Return the production scoreBrief before introducing its first music cue.");
+    else if (!score.brief) throw new Error("Return the production scoreBrief even when this episode works best without music.");
   }
   return EpisodeScriptSchema.parse({ ...script, blocks });
 }
