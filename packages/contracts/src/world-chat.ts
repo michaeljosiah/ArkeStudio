@@ -574,6 +574,11 @@ export const AGENT_GRANT_MS = 8 * 60 * 60_000;
  * family and would fail to read the agent's thread. 166 is another change's.
  */
 export const AGENT_SETUP_SCHEMA_VERSION = 167;
+/**
+ * A paired agent's settings card (SPEC-067 R-33): the existing command card under a permission
+ * reason and an authority a build from before it refuses. The first one raises the world here.
+ */
+export const AGENT_SETTINGS_SCHEMA_VERSION = 168;
 export const AgentGrantSchema = z
   .object({
     client: z.object({ id: z.string().uuid(), name: z.string().min(1).max(60) }).strict(),

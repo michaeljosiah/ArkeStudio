@@ -2,6 +2,10 @@ import { z } from "zod";
 import { UlidSchema } from "./ids.js";
 import { RemotePairingDurationSchema } from "./remote-access.js";
 import type { ConversationActionCard } from "./arke-actions.js";
+import { HarnessEngineSchema } from "./harness.js";
+import { SamplingPresetIdSchema } from "./local-sampling.js";
+import { CapabilitySchema } from "./provider.js";
+import { BackgroundNotificationPreferenceSchema } from "./settings.js";
 
 /**
  * A person's own agent client, paired with the Studio (SPEC-067 R-1 – R-8, R-45, R-60).
@@ -139,3 +143,32 @@ export const AgentSetupActionSchema = z.object({ kind: z.literal("setup-install"
 export type AgentSetupAction = z.infer<typeof AgentSetupActionSchema>;
 export const AgentSetupInstallActionSchema = z.object({ kind: z.literal("agent-setup-install"), worldId: UlidSchema, componentId: z.string().min(1).max(200) }).strict();
 export type AgentSetupInstallAction = z.infer<typeof AgentSetupInstallActionSchema>;
+
+/**
+ * A change to one of the Studio's own settings, as a paired agent may propose it (SPEC-067 R-33):
+ * routing defaults, enabled models, local sampling, web research, image inspection, background
+ * notifications, the speech backend and the writing engine. Each member is the coordinator
+ * command it becomes once its card is approved, field for field, so a card can never ask for a
+ * change the Studio's own Settings could not make. Two narrowings: local sampling takes a preset
+ * and not custom values, which are a dialog's work, and nothing here reaches a credential, a
+ * sign-in, pairing or the workspace (R-35).
+ */
+export const AgentSettingsChangeSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("set-routing-default"), capability: CapabilitySchema, modelId: z.string().min(1).max(200) }).strict(),
+  z.object({ kind: z.literal("set-model-enabled"), modelId: z.string().min(1).max(200), enabled: z.boolean() }).strict(),
+  z.object({ kind: z.literal("set-local-sampling"), recipeId: z.string().min(1).max(200), sampling: z.object({ preset: SamplingPresetIdSchema }).strict().nullable() }).strict(),
+  z.object({ kind: z.literal("set-research-web"), enabled: z.boolean() }).strict(),
+  z.object({ kind: z.literal("set-image-inspection"), enabled: z.boolean(), provider: z.string().min(1).max(200).optional() }).strict(),
+  z.object({ kind: z.literal("set-background-notifications"), preference: BackgroundNotificationPreferenceSchema }).strict(),
+  z.object({ kind: z.literal("set-speech-backend"), backend: z.enum(["voxa", "pipecat"]) }).strict(),
+  z.object({ kind: z.literal("set-harness-engine"), engine: HarnessEngineSchema }).strict(),
+]);
+export type AgentSettingsChange = z.infer<typeof AgentSettingsChangeSchema>;
+
+/** What the agent passes to `prepare_action`, and the same bound to the world whose agent thread carries the card. */
+export const AgentSettingsActionSchema = z.object({ kind: z.literal("settings-change"), change: AgentSettingsChangeSchema }).strict();
+export type AgentSettingsAction = z.infer<typeof AgentSettingsActionSchema>;
+export const AgentSettingsChangeActionSchema = z.object({ kind: z.enum(["agent-settings-change", "agent-privacy-settings-change"]), worldId: UlidSchema, change: AgentSettingsChangeSchema }).strict();
+
+/** The capabilities Settings › General routes, under the names its rows carry. The language model is the harness's. */
+export const AGENT_ROUTED_CAPABILITY_LABELS = { image: "Images", video: "Video", "voice-tts": "Text-to-Speech", music: "Music" } as const;

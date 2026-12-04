@@ -65,6 +65,8 @@ export const ArkeActionAuthoritySchema = z.enum([
   "release-target",
   // Local setup: the managed components the Studio installs (SPEC-067 R-30).
   "setup",
+  // The Studio's own settings file (SPEC-067 R-33).
+  "settings",
 ]);
 export type ArkeActionAuthority = z.infer<typeof ArkeActionAuthoritySchema>;
 
@@ -77,6 +79,8 @@ export const ArkePermissionReasonSchema = z.enum([
   "host-file-access",
   "export",
   "world-administration",
+  // A paired agent's change to one of the Studio's own settings (SPEC-067 R-33).
+  "settings-change",
 ]);
 export type ArkePermissionReason = z.infer<typeof ArkePermissionReasonSchema>;
 

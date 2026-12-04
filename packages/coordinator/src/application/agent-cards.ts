@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
-  AGENT_DECISION_SCHEMA_VERSION, AGENT_FAST_ANSWER_MS, AGENT_GRANT_MS, AGENT_GRANT_SCHEMA_VERSION, AGENT_SETUP_SCHEMA_VERSION, AgentDecisionSurfaceSchema, AgentSetupActionSchema,
-  ModelWorldChatActionSchema, groupApprovalEligible, isRemoteHostConversationAction, newId, ulid, type AgentSetupAction, type ModelWorldChatAction,
+  AGENT_DECISION_SCHEMA_VERSION, AGENT_FAST_ANSWER_MS, AGENT_GRANT_MS, AGENT_GRANT_SCHEMA_VERSION, AGENT_SETTINGS_SCHEMA_VERSION, AGENT_SETUP_SCHEMA_VERSION, AgentDecisionSurfaceSchema, AgentSettingsActionSchema, AgentSetupActionSchema,
+  ModelWorldChatActionSchema, groupApprovalEligible, isRemoteHostConversationAction, newId, ulid, type AgentSettingsAction, type AgentSetupAction, type ModelWorldChatAction,
   type AgentDecision, type AgentGrantEndReason, type ConversationActionCard, type ConversationActionDecisionResult, type ConversationId,
   type DecideConversationAction, type TurnId, type WorldChatCheckReceipt, type WorldChatLoaded,
 } from "@arke-studio/contracts";
@@ -11,6 +11,7 @@ import { WorldChatService } from "../world-chat/service.js";
 import { conversationDir, WorldChatStore } from "../world-chat/store.js";
 import type { WorldStore } from "../world/store.js";
 import { AGENT_SETUP_INSTALL_KIND } from "./agent-setup-card.js";
+import { AGENT_SETTINGS_CHANGE_KIND, settingsChangeKind } from "./agent-settings-card.js";
 
 /**
  * A paired agent's cards (SPEC-067 R-14 – R-20, R-24, R-28).
@@ -43,7 +44,7 @@ import { AGENT_SETUP_INSTALL_KIND } from "./agent-setup-card.js";
 export const AGENT_CARD_TOOLS = [
   {
     name: "prepare_action",
-    description: "Prepare work in Arke Studio as a card for the person to approve. Pass the same actions Arke's own assistant proposes (read describe_action for a kind's fields first), with checkReceiptIds naming reads this session made. Nothing runs until the card is approved. To install a component that get_studio_status lists under setup, pass {\"kind\":\"setup-install\",\"componentId\":\"<its id>\"} instead: that card states the download, the space and the licence. The answer is the card's id, its state, the question the person is asked, and whether it can be decided in your client or only in Arke.",
+    description: "Prepare work in Arke Studio as a card for the person to approve. Pass the same actions Arke's own assistant proposes (read describe_action for a kind's fields first), with checkReceiptIds naming reads this session made. Nothing runs until the card is approved. To install a component that get_studio_status lists under setup, pass {\"kind\":\"setup-install\",\"componentId\":\"<its id>\"} instead: that card states the download, the space and the licence. To change one of Arke Studio's own settings, pass {\"kind\":\"settings-change\",\"change\":{...}} where change is one of: set-routing-default {capability, modelId}, set-model-enabled {modelId, enabled}, set-local-sampling {recipeId, sampling: {preset} | null}, set-research-web {enabled}, set-image-inspection {enabled, provider?}, set-background-notifications {preference}, set-speech-backend {backend}, set-harness-engine {engine}. The answer is the card's id, its state, the question the person is asked, and whether it can be decided in your client or only in Arke.",
     inputSchema: {
       type: "object",
       properties: { actions: { type: "array", minItems: 1, maxItems: 8, items: { type: "object" }, description: "World Chat actions, as describe_action shows them" } },
@@ -98,8 +99,15 @@ export interface AgentThreadRef {
  * 2026-12-01): it may be answered in the client, where the person asked for the install. A phone
  * on remote access still cannot approve one; that restriction is the gateway's and is unchanged.
  */
+/**
+ * The agent-only kinds a client may answer, though a paired phone may not: an install (the owner,
+ * 2026-12-01) and a settings change, which stands where it does. Image inspection's card is not
+ * among them: it decides what leaves this PC, and is decided at the PC.
+ */
+const CLIENT_MAY_ANSWER: ReadonlySet<string> = new Set([AGENT_SETUP_INSTALL_KIND, AGENT_SETTINGS_CHANGE_KIND]);
+
 export function decidedOnlyInArke(card: ConversationActionCard): string | null {
-  if (card.actionKind === AGENT_SETUP_INSTALL_KIND) return null;
+  if (CLIENT_MAY_ANSWER.has(card.actionKind)) return null;
   if (isRemoteHostConversationAction(card.actionKind)) return "This card opens a chooser or clones a voice on the PC. Decide it in Arke Studio.";
   const body = card.shown.body as Record<string, unknown>;
   const quoted = [body["estimatedMicroUsd"], body["enforceableCapMicroUsd"]].filter((n): n is number => typeof n === "number");
@@ -144,36 +152,43 @@ export class AgentCards {
   constructor(private readonly deps: AgentCardsDeps) { this.now = deps.now ?? Date.now; }
 
   async prepare(thread: AgentThreadRef, args: Record<string, unknown>): Promise<AgentPrepared> {
-    // World Chat's actions, and beside them the one that is an agent's alone: installing a managed component (R-30).
-    const parsed = z.object({ actions: z.array(z.union([AgentSetupActionSchema, ModelWorldChatActionSchema])).min(1).max(8) }).strict().safeParse(args);
+    // World Chat's actions, and beside them the two that are an agent's alone: installing a managed
+    // component (R-30) and changing one of the Studio's settings (R-33).
+    const parsed = z.object({ actions: z.array(z.union([AgentSetupActionSchema, AgentSettingsActionSchema, ModelWorldChatActionSchema])).min(1).max(8) }).strict().safeParse(args);
     if (!parsed.success) throw new Error(`Those actions do not match their kinds. Read describe_action for the fields. ${parsed.error.issues[0]?.message ?? ""}`.trim());
     const at = new Date(this.now()).toISOString();
+    type Own = AgentSetupAction | AgentSettingsAction;
+    const own = (action: Own | ModelWorldChatAction): action is Own => action.kind === "setup-install" || action.kind === "settings-change";
     const turn: WorldChatActionTurn = {
       conversationId: thread.conversationId, turnId: newId("turn") as TurnId, entryContext: { kind: "world" },
       existingCandidates: [], existingGroups: [], candidates: [], groups: [], bibleEdits: [], bibleBaseVersion: 0,
-      sceneEdits: [], sceneBaseVersion: null, editorRequests: [], actions: parsed.data.actions.filter((action): action is ModelWorldChatAction => action.kind !== "setup-install"),
+      sceneEdits: [], sceneBaseVersion: null, editorRequests: [], actions: parsed.data.actions.filter((action): action is ModelWorldChatAction => !own(action)),
       receipts: thread.receipts, at,
     };
     const lifecycle = this.deps.lifecycle(thread.store);
     const world = turn.actions.length > 0 ? await this.deps.prepareActions(thread.store, turn) : [];
     /*
-     * A setup card is bound to the open world's thread like any other, and is no World Chat action:
-     * its intent is made here, under its own kind, with nothing read behind it because it reads no
-     * world. Its family is new to a world's history, so the world is raised before the first one.
+     * An agent's own card is bound to the open world's thread like any other, and is no World Chat
+     * action: its intent is made here, under its own kind, with nothing read behind it because it
+     * reads no world. Each brought something new to a world's history (a family, a permission
+     * reason), so the world is raised before the first one.
      */
-    const setups = parsed.data.actions.filter((action): action is AgentSetupAction => action.kind === "setup-install");
-    if (setups.length > 0) await thread.store.ensureSchemaVersion(AGENT_SETUP_SCHEMA_VERSION, "agent-setup");
+    const owns = parsed.data.actions.filter(own);
+    if (owns.some(action => action.kind === "setup-install")) await thread.store.ensureSchemaVersion(AGENT_SETUP_SCHEMA_VERSION, "agent-setup");
+    if (owns.some(action => action.kind === "settings-change")) await thread.store.ensureSchemaVersion(AGENT_SETTINGS_SCHEMA_VERSION, "agent-settings");
     type Bound = { intent: PreparedWorldChatAction["intent"]; payload: unknown };
-    const setup = (action: AgentSetupAction): Bound => {
-      const payload = { kind: AGENT_SETUP_INSTALL_KIND, worldId: thread.store.worldId, componentId: action.componentId };
+    const bind = (action: Own): Bound => {
+      const actionKind = action.kind === "setup-install" ? AGENT_SETUP_INSTALL_KIND : settingsChangeKind(action.change);
+      const payload = action.kind === "setup-install" ? { kind: actionKind, worldId: thread.store.worldId, componentId: action.componentId }
+        : { kind: actionKind, worldId: thread.store.worldId, change: action.change };
       return { payload, intent: lifecycle.createIntent({ conversationId: thread.conversationId, turnId: turn.turnId, worldId: thread.store.worldId,
-        actionKind: AGENT_SETUP_INSTALL_KIND, targets: [{ kind: "world", id: thread.store.worldId }], payload, baseObservations: [], createdAt: at }) };
+        actionKind, targets: [{ kind: "world", id: thread.store.worldId }], payload, baseObservations: [], createdAt: at }) };
     };
     // In the order the agent gave them, when World Chat's preparation answered one for one.
     let next = 0;
     const prepared: Array<Bound | (() => Bound)> = world.length === turn.actions.length
-      ? parsed.data.actions.map(action => action.kind === "setup-install" ? () => setup(action) : world[next++]!)
-      : [...world, ...setups.map(action => () => setup(action))];
+      ? parsed.data.actions.map(action => own(action) ? () => bind(action) : world[next++]!)
+      : [...world, ...owns.map(action => () => bind(action))];
     const cards: ConversationActionCard[] = [];
     let failed: { index: number; detail: string } | undefined;
     // In order: a later action may name an earlier one as its dependency, and its intent is only
@@ -339,7 +354,7 @@ export class AgentCards {
       ...(input.grantId || input.asGroup ? { groupApprovalTurnId: card.turnId } : {}),
       // A client stands where a paired phone stands for host work: belt and braces beside the Arke-only
       // rule. A setup card is the one host kind a client may answer (`decidedOnlyInArke`).
-      ...(card.actionKind === AGENT_SETUP_INSTALL_KIND ? {} : { hostActions: "refuse" as const }),
+      ...(CLIENT_MAY_ANSWER.has(card.actionKind) ? {} : { hostActions: "refuse" as const }),
     });
     if (result.disposition !== "recorded") {
       const now = await this.find(thread, card.actionId).catch(() => null);
