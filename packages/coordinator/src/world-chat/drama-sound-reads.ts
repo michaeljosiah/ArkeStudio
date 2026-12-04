@@ -5,12 +5,13 @@ import { audioSeconds, dramaSoundPlan, episodeAudioScript, resolveAudioArrangeme
 export function dramaSoundRows(script: EpisodeScript, hash: string, studio: AudioStudioSnapshot) {
   const arrangement = resolveAudioArrangement(studio.state, episodeAudioScript(hash, script.blocks), new Set(studio.unavailable?.map(s => s.file)));
   const clips = new Map(arrangement.clips.filter(c => !c.muted).map(c => [c.clip.id, c]));
+  const passages = new Map(arrangement.passages.filter(p => p.samples > 0).map(p => [p.key, p]));
   const rows: Array<{ key: string; value: unknown }> = [];
   for (const scene of dramaSoundPlan(script.blocks)) {
     scene.takes.forEach((take, i) => rows.push({ key: "sound-plan:" + scene.heading + ":" + i, value: { place: scene.place, ...take } }));
     for (const cue of scene.cues) {
       const placed = clips.get((cue.kind === "sound" ? "sound:" : "bed:") + cue.id);
-      const previous = clips.get("line:" + cue.after), next = clips.get("line:" + cue.before);
+      const previous = cue.after ? passages.get(cue.after) : undefined, next = cue.before ? passages.get(cue.before) : undefined;
       const start = placed?.at ?? (previous ? previous.at + previous.samples : undefined);
       const end = placed ? placed.at + placed.samples : next?.at;
       const interval = start !== undefined && end !== undefined && end > start

@@ -28,7 +28,7 @@ export function applySoundEdits(script: EpisodeScript, result: unknown, kept: Re
   const before = new Map<number, EpisodeScriptBlock[]>(), after = new Map<number, EpisodeScriptBlock[]>(), swapped = new Set<number>();
   for (const { at, operation, cue } of edits) {
     const anchor = script.blocks[at - 1];
-    if (!anchor || (operation === "before" && anchor.kind === "heading")) throw new Error("A cue needs an anchor inside its scene.");
+    if (!anchor || (operation === "before" && anchor.kind === "heading")) throw new Error("Row " + at + ": a cue needs an anchor inside its scene. Place an opening cue after its heading.");
     const replacing = operation === "replace" || operation === "remove";
     if (replacing && (!isCue(anchor) || kept.has(anchor.id) || swapped.has(at))) throw new Error("Only an unkept sound cue can be replaced once.");
     if (replacing) swapped.add(at);
@@ -39,6 +39,7 @@ export function applySoundEdits(script: EpisodeScript, result: unknown, kept: Re
     if (cue.kind === "silence") block = { ...cue, id };
     else {
       const { stopBefore, ...sound } = cue;
+      if (/^(?:end|ends|stop|stops|cut|fade|n\/?a)[.!]?$/i.test(sound.design.exit)) throw new Error("Row " + at + ": describe the event that ends this sound so it can be placed against the action.");
       const end = stopBefore === undefined ? undefined : script.blocks[stopBefore - 1];
       if (stopBefore !== undefined && (!end || stopBefore <= at || (sound.kind !== "ambience" && sound.kind !== "music"))) throw new Error("A bed must end at a later block.");
       const paragraphs = "paragraphs" in anchor ? anchor.paragraphs : undefined;
@@ -90,7 +91,7 @@ export async function soundDesignBrief(store: WorldStore, productionId: string, 
     'at is the 1-based row in this exact draft. Operations: before, after, replace, remove. Replace or remove only an existing unkept sound, ambience, music or silence. Omit cue on remove. Use a number stopBefore on a bed if it stops before scene end. For a gap use {"kind":"silence","seconds":1.2,"note":"..."}. For a recurring source use design.motif as a short lowercase hyphenated identifier. Return each placement once. Preserve kept cues and existing author decisions. If nothing needs changing return {"edits":[]}.',
     "SOURCE CHAPTERS (complete): " + JSON.stringify([...sources.entries()]),
     "EARLIER SOUND AND REVEAL LIMITS: " + JSON.stringify({ continuity, keptFromListener: prod.audioDrama.plan.keptFromListener }),
-    "EPISODE DRAFT: " + JSON.stringify(script.blocks.map((b,i) => ({ row: i + 1, kept: kept.has(b.id), ...b }))),
+    "EPISODE DRAFT: [\n" + script.blocks.map((b,i) => JSON.stringify({ row: i + 1, kept: kept.has(b.id), ...b })).join(",\n") + "\n]",
   ].join("\n\n");
   return { prompt, kept };
 }
@@ -110,9 +111,19 @@ export async function designDramaDraft(store: WorldStore, action: EpisodeAction,
     if (!ask) throw new Error("The writing harness is unavailable.");
     const { prompt, kept } = await soundDesignBrief(store, action.productionId, draft);
     signal.throwIfAborted();
-    const answer = await ask({agent: "drama-sound-designer", prompt, images: []}, signal, async () => {});
-    signal.throwIfAborted();
-    return { ...action, blocks: applySoundEdits(draft, answer, kept).blocks };
+    const run = async (brief: string) => {
+      const answer = await ask({agent: "drama-sound-designer", prompt: brief, images: []}, signal, async () => {});
+      signal.throwIfAborted();
+      return answer;
+    };
+    const answer = await run(prompt);
+    try {
+      return { ...action, blocks: applySoundEdits(draft, answer, kept).blocks };
+    } catch (invalid) {
+      const reason = invalid instanceof Error ? invalid.message.slice(0, 500) : "Invalid cue edits.";
+      const retry = await run(prompt + "\n\nYour placements failed validation. " + reason + " Return the complete corrected edit list. Previous answer: " + JSON.stringify(answer).slice(0, 16000));
+      return { ...action, blocks: applySoundEdits(draft, retry, kept).blocks };
+    }
   } catch (error) {
     signal.throwIfAborted();
     // Keep the writer's draft reviewable even if an independent, potentially paid read failed.

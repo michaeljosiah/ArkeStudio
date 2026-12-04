@@ -11,19 +11,26 @@ export interface DramaSceneSoundPlan {
 }
 export interface DramaSoundTake {
   voices: string[]; blockIds: string[]; prompt: string;
+  overlapsPreviousTake?: boolean;
 }
-interface PerformanceRow { id: string; role?: string; words: string; direction?: string }
+interface PerformanceRow { id: string; role?: string; words: string; direction?: string; cut?: boolean; overlapsPrevious?: boolean }
+function performanceLine(row: PerformanceRow) {
+  if (!row.role) return "[" + row.words + "]";
+  const directions = [row.direction, row.overlapsPrevious ? "Break in over the preceding voice" : "", row.cut ? "The next voice cuts you off" : ""].filter(Boolean);
+  return row.role + (directions.length ? " [" + directions.join(". ") + "]" : "") + " “" + row.words + "”";
+}
 const takePrompt = (rows: PerformanceRow[], voices: string[]) => [
   "Radio drama. Match each voice reference. Perform quoted words once, in order. Brackets are silent directions. Only the indicated sound effects.",
   voices.map((v,i) => v + " = @Audio " + (i + 1)).join(", "),
-  ...rows.map(r => r.role ? r.role + (r.direction ? " [" + r.direction + "]" : "") + " “" + r.words + "”" : "[" + r.words + "]"),
+  ...rows.map(performanceLine),
 ].join("\n");
 
 function seedTakes(rows: PerformanceRow[]): DramaSoundTake[] {
   const takes: DramaSoundTake[] = [];
   let current: PerformanceRow[] = [], voices: string[] = [];
   const flush = () => {
-    if (current.length) takes.push({ voices, blockIds: [...new Set(current.map(r => r.id))], prompt: takePrompt(current, voices) });
+    if (current.length) takes.push({ voices, blockIds: [...new Set(current.map(r => r.id))], prompt: takePrompt(current, voices),
+      ...(current[0]?.overlapsPrevious && takes.length ? { overlapsPreviousTake: true } : {}) });
     current = []; voices = [];
   };
   const add = (row: PerformanceRow) => {
@@ -37,8 +44,8 @@ function seedTakes(rows: PerformanceRow[]): DramaSoundTake[] {
     const prefix = row.words.slice(0, room);
     const end = Math.max(prefix.lastIndexOf(" "), prefix.lastIndexOf("\n"));
     const cut = end > 0 ? end : room;
-    add({ ...row, words: row.words.slice(0, cut) }); flush();
-    add({ ...row, words: row.words.slice(cut).trimStart() });
+    add({ ...row, cut: false, words: row.words.slice(0, cut) }); flush();
+    add({ ...row, overlapsPrevious: false, words: row.words.slice(cut).trimStart() });
   };
   for (const row of rows) add(row);
   flush();
@@ -65,7 +72,8 @@ export function dramaSoundPlan(blocks: readonly EpisodeScriptBlock[]): DramaScen
       for (const cue of waiting) cue.before = b.id;
       waiting = []; after = b.id;
       const label = b.kind === "dialogue" ? b.speaker : "Narrator";
-      performance.push({ id: b.id, role: label, direction: b.direction, words: b.words });
+      performance.push({ id: b.id, role: label, direction: b.direction, words: b.words,
+        ...(b.kind === "dialogue" ? { cut: b.cut, overlapsPrevious: b.overlapsPrevious } : {}) });
     } else if (b.kind === "sound" || b.kind === "ambience" || b.kind === "music" || b.kind === "silence") {
       const cue: DramaSoundPlacement = b.kind === "silence"
         ? { id: b.id, kind: b.kind, route: "mix", heard: b.note ?? "Silence", seconds: b.seconds, after, before: null }

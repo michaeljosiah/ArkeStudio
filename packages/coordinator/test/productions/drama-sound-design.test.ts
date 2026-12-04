@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { dramaSoundPlan, ulid, type EpisodeScript } from "@arke-studio/contracts";
+import { audioPassageId, audioSamples, dramaSoundPlan, episodeAudioScript, newAudioClip, ulid, type AudioStudioSnapshot, type EpisodeScript } from "@arke-studio/contracts";
 import { applySoundEdits, designDramaDraft, soundDesignBrief } from "../../src/productions/drama-sound-design.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import { saveEpisodeScript } from "../../src/productions/audio-drama.js";
 import { WorldStore } from "../../src/world/store.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { closeOnCleanup } from "../tmp.js";
+import { dramaSoundRows } from "../../src/world-chat/drama-sound-reads.js";
 
 const draft: EpisodeScript = { episode: 2, version: 1, title: "Below the step", blocks: [
   { id: ulid(), kind: "heading", place: "At the stair" },
@@ -41,6 +42,31 @@ it("splits a scene within Seed's prompt and reference limits, preserving every s
   const words = takes.flatMap(t => [...t.prompt.matchAll(/“([^”]+)”/g)].map(m => m[1])).join(" ");
   assert.equal(words,blocks.map(b => "words" in b ? b.words : "").join(" "));
 });
+it("places the listening gap after the whole split performance", () => {
+  const script = episodeAudioScript("script",draft.blocks);
+  const passages = script.passages.map(p => ({...p,id:audioPassageId(p.key,p.textHash)}));
+  const clip = (id: string, passage: number, start: number, length: number) => {
+    const samples = audioSamples(length);
+    const source = {file:id+".wav",hash:"sha256:"+"0".repeat(64),samples,rate:48000,channels:1,label:id};
+    return {...newAudioClip(id,"voice",source,samples),role:"speech" as const,passageId:passages[passage]!.id,placement:{kind:"fixed" as const,at:audioSamples(start)}};
+  };
+  const studio: AudioStudioSnapshot = {base:"0".repeat(64),revision:0,undo:null,redo:null,script:{...script,passages:[...script.passages]},passages:[],library:[],
+    state:{manuscriptHash:script.hash,passages,tracks:[{id:"voice",name:"Voice",muted:false,gainDb:0}],omissions:[],master:{targetLufs:-18,ceilingDb:-1.5},
+      clips:[clip("line:"+passages[0]!.key,0,0,2),clip("later-fragment",0,2,3),clip("line:"+passages[1]!.key,1,7,2)]}};
+  const row = dramaSoundRows(draft,script.hash,studio).find(r => r.key.startsWith("sound-cue:"));
+  assert.deepEqual((row?.value as {interval:unknown}).interval,{fromSec:5,toSec:7});
+});
+it("carries a scripted interruption across a take boundary and only at the interrupted line's end", () => {
+  const blocks: EpisodeScript["blocks"] = Array.from({length:6},(_,i) => ({kind:"dialogue",id:ulid(),speaker:"role-"+i,words:"Here.",cut:i===5}));
+  blocks.push({kind:"dialogue",id:ulid(),speaker:"new-voice",words:"Hold it.",overlapsPrevious:true});
+  const [first,second] = dramaSoundPlan(blocks)[0]!.takes;
+  assert.match(first!.prompt,/next voice cuts you off/);
+  assert.match(second!.prompt,/Break in over the preceding voice/);
+  assert.equal(second!.overlapsPreviousTake,true);
+  const long = dramaSoundPlan([{kind:"dialogue",id:ulid(),speaker:"worker",words:"listen ".repeat(500).trim(),cut:true},blocks[6]!])[0]!.takes;
+  assert.doesNotMatch(long[0]!.prompt,/next voice cuts you off/);
+  assert.equal(long.filter(t => t.prompt.includes("next voice cuts you off")).length,1);
+});
 it("runs an isolated text pass on new speech, carries earlier cues, and keeps an unavailable pass visible", async () => {
   const store = await WorldStore.open(await makeTempWorld());
   closeOnCleanup(() => store.close());
@@ -62,5 +88,13 @@ it("runs an isolated text pass on new speech, carries earlier cues, and keeps an
   },signal);
   assert.equal(designed.blocks[2]?.kind,"sound");
   assert.equal(designed.blocks.flatMap(b => "design" in b ? [b.design?.motif] : [])[0],"iron");
+  let attempts = 0;
+  const corrected = await designDramaDraft(store,action,async input => {
+    if (++attempts === 1) return {edits:[{at:1,operation:"before",cue}]};
+    assert.match(input.prompt,/Row 1: a cue needs an anchor/);
+    return {edits:[{at:3,operation:"replace",cue}]};
+  },signal);
+  assert.equal(attempts,2);
+  assert.equal(corrected.blocks[2]?.kind,"sound");
   assert.match(JSON.stringify((await designDramaDraft(store,action,null,signal)).blocks.at(-1)),/Sound design pending/);
 });
