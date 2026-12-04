@@ -54,7 +54,8 @@ it("places the listening gap after the whole split performance", () => {
     state:{manuscriptHash:script.hash,passages,tracks:[{id:"voice",name:"Voice",muted:false,gainDb:0}],omissions:[],master:{targetLufs:-18,ceilingDb:-1.5},
       clips:[clip("line:"+passages[0]!.key,0,0,2),clip("later-fragment",0,2,3),clip("line:"+passages[1]!.key,1,7,2)]}};
   const row = dramaSoundRows(draft,script.hash,studio).find(r => r.key.startsWith("sound-cue:"));
-  assert.deepEqual((row?.value as {interval:unknown}).interval,{fromSec:5,toSec:7});
+  assert.ok(row);
+  assert.deepEqual((row.value as {interval:unknown}).interval,{fromSec:5,toSec:7});
 });
 it("carries a scripted interruption across a take boundary and only at the interrupted line's end", () => {
   const blocks: EpisodeScript["blocks"] = Array.from({length:6},(_,i) => ({kind:"dialogue",id:ulid(),speaker:"role-"+i,words:"Here.",cut:i===5}));
