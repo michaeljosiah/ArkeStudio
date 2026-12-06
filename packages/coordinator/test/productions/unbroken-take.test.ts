@@ -11,6 +11,7 @@ import {
   sceneUnderLook,
   segmentCutOf,
   segmentPlanEdges,
+  takesAskedFor,
   UNBROKEN_TAKE,
   type BenchSession,
   type BenchTake,
@@ -25,7 +26,7 @@ import {
 import { fileBenchSubjectTake } from "../../src/bench/filing.js";
 import { planBenchDispatch } from "../../src/bench/service.js";
 import { sessionMediaDir } from "../../src/bench/store.js";
-import { boardPlaysOn, prepareBenchSubject } from "../../src/bench/subject.js";
+import { prepareBenchSubject } from "../../src/bench/subject.js";
 import { applySceneCommand } from "../../src/productions/scene-commands.js";
 import { recordTakesFromJob } from "../../src/takes/arrival.js";
 import { boardSegmentBounds, boundariesOnCuts } from "../../src/takes/board-cuts.js";
@@ -276,20 +277,33 @@ describe("a board's unbroken take, where the clip that comes back is cut (issue 
     assert.deepEqual(edges(boardSegmentBounds(held, { durationSec: 12, cuts: [5.1, 9] })), [["a", 0, 5.1, null, "cut"], ["b", 5.1, 6, "cut", "take"], ["c", 6, 9, "take", "cut"], ["d", 9, 12, "cut", null]]);
   });
 
-  it("is told which shots play on by the words the clip was made from", async () => {
+  it("is told which shots play on by the words the clip was made from, in either wording", async () => {
     const { world, scene } = worldWith(await fixture(), shots());
-    const production = world.productions.find((candidate) => candidate.meta.id === PRODUCTION)!;
-    const { prompt } = await sent(world);
-    const playsOn = (brief: string, of = production, in_ = scene) => boardPlaysOn(of, in_, world, orderedShots(in_), brief);
-    assert.deepEqual(playsOn(prompt), [false, false, true, false]);
-    // A brief rewritten by hand before it was sent may have taken the take out: every boundary is a cut to look for.
-    assert.deepEqual(playsOn("Four shots, each a hard cut from the last."), [false, false, false, false]);
-    // A board prompt written by hand says its own cuts, whatever words it uses.
-    const written = { ...scene, boards: { splits: [], merges: [], prompts: [{ members: MEMBERS, text: `Written by hand, ${UNBROKEN_TAKE}.` }] } } as Scene;
-    assert.deepEqual(playsOn(prompt, production, written), [false, false, false, false]);
-    // A film cut to a song cuts on the beat.
-    const sung = { ...production, meta: { ...production.meta, look: { preset: "music-video" } } } as typeof production;
-    assert.deepEqual(playsOn(prompt, sung), [false, false, false, false]);
+    const { brief, prompt } = await sent(world);
+    // The plan a clip is sent with: each shot's number, and where it starts on the clip's clock.
+    const plan = [{ number: 12, startSec: 0 }, { number: 13, startSec: 4 }, { number: 14, startSec: 8 }, { number: 15, startSec: 13 }];
+    const none = [false, false, false, false];
+    assert.deepEqual(takesAskedFor(prompt, plan), [false, false, true, false]);
+    assert.deepEqual(takesAskedFor(brief, plan), [false, false, true, false], "the Bench's brief says it, before a route's syntax is put on its citations");
+    const clip = (of: Scene, cuts: boolean, cutEveryShot = false) => assembleBoardPrompt({ world: world.meta, sheets: world.sheets, scene: of, shots: orderedShots(of), aspect: "16:9",
+      capability: "video", ...(cuts ? { cuts: "hard-cut-times" as const } : {}), ...(cutEveryShot ? { cutEveryShot } : {}) });
+    assert.deepEqual(takesAskedFor(clip(scene, false), plan), [false, false, true, false], "a pass's wording names the take's shots");
+    // Held to the end of the board, in both wordings: three shots, the last two playing on.
+    const held = shots();
+    held[3] = { ...held[3]!, camera: TWO_SHOT };
+    const toTheEnd = worldWith(world, held).scene;
+    assert.deepEqual(takesAskedFor(clip(toTheEnd, true), plan), [false, false, true, true]);
+    assert.deepEqual(takesAskedFor(clip(toTheEnd, false), plan), [false, false, true, true]);
+    // A brief rewritten by hand before it was sent may have taken the take out, and a clip made before these words has none.
+    assert.deepEqual(takesAskedFor("Four shots, each a hard cut from the last.", plan), none);
+    assert.deepEqual(takesAskedFor("[shot 12 · 4s] She comes in.\n[shot 13 · 4s] She asks.\n[shot 14 · 5s] He answers.\n[shot 15 · 3s] His hand.", plan), none);
+    // Words that give a take on another clock, or of other shots, ask nothing of this plan.
+    assert.deepEqual(takesAskedFor(prompt, plan.map((shot) => ({ ...shot, startSec: shot.startSec + 1 }))), none);
+    assert.deepEqual(takesAskedFor(clip(scene, false), plan.map((shot) => ({ ...shot, number: shot.number + 10 }))), none);
+    // What keeps its cut is settled when the words are written: a film cut to a song is given no take to read.
+    assert.deepEqual(takesAskedFor(clip(scene, true, true), plan), none);
+    // A board prompt written by hand says its own cuts; it asks for a take only in the words a take is asked in.
+    assert.deepEqual(takesAskedFor(`Written by hand: the two of them talk in ${UNBROKEN_TAKE}.`, plan), none);
   });
 
   /** The fixture's scene 4 landed as one board of three shots, the second playing on into the third. */
@@ -335,19 +349,21 @@ describe("a board's unbroken take, where the clip that comes back is cut (issue 
   });
 
   it("is filed from the Bench the same way, read from the words the take was made from", async () => {
-    const file = async (brief: (assembled: string) => string) => {
+    const SHARED = "MCU · slow push-in", OLD = "[shot 12 · 4s] The lamps.\n[shot 13 · 6s] Maren answers.";
+    /** Shot 13's camera when the take is made and, where it is changed between then and the filing, after. */
+    const file = async (cameras: { made: string; filed?: string }, brief: (assembled: string) => string = (assembled) => assembled) => {
       const dir = await makeTempWorld();
       const store = await WorldStore.open(dir, { clock: CLOCK });
       closeOnCleanup(() => store.close());
-      // The lamps answer on the set-up Maren is held on: one take of two shots.
       const scenes = join(dir, "productions", PRODUCTION, "scenes", "04-the-verse-rises.json");
-      const version = (JSON.parse(await readFile(scenes, "utf8")) as { version: number }).version;
-      await applySceneCommand(store, { productionId: PRODUCTION, sceneFile: "04-the-verse-rises", sceneId: "sc_04", baseVersion: version,
-        command: { kind: "edit-shot", shotId: "sh_13", change: { camera: "MCU · slow push-in" } } });
+      const camera = async (words: string) => applySceneCommand(store, { productionId: PRODUCTION, sceneFile: "04-the-verse-rises", sceneId: "sc_04",
+        baseVersion: (JSON.parse(await readFile(scenes, "utf8")) as { version: number }).version, command: { kind: "edit-shot", shotId: "sh_13", change: { camera: words } } });
+      await camera(cameras.made);
       const prepared = await prepareBenchSubject(store.getBundle(), { productionId: PRODUCTION, sceneId: "sc_04",
         subject: { kind: "board", memberShotIds: ["sh_12", "sh_13"] }, settings: null, manifest: null, sources: reader });
       assert.ok(prepared.ok, prepared.ok ? "" : prepared.reason);
-      assert.ok(prepared.prefill.composer.brief.includes(`[shots 12–13 · 10s, ${UNBROKEN_TAKE}]`), prepared.prefill.composer.brief);
+      // On the set-up the lamps are held on, the two shots are asked for as one take; on its own, with a cut.
+      assert.equal(prepared.prefill.composer.brief.includes(`[shots 12–13 · 10s, ${UNBROKEN_TAKE}]`), cameras.made === SHARED, prepared.prefill.composer.brief);
       const parentId = newId("tk"), firstId = newId("tk"), secondId = newId("tk");
       const take: BenchTake = {
         id: newId("tk") as BenchTake["id"], n: 1, requestId: "subject-dispatch", status: "succeeded",
@@ -361,13 +377,23 @@ describe("a board's unbroken take, where the clip that comes back is cut (issue 
       const bench = { ...session(prepared.prefill), id: newId("sess"), selectedTakeId: take.id, takes: [take] } as BenchSession;
       await mkdir(join(dir, sessionMediaDir(bench.id, take.id)), { recursive: true });
       await writeFile(join(dir, sessionMediaDir(bench.id, take.id), "take.mp4"), "video bytes");
+      // The take is made. A shot's camera changed now keeps the board's members and its timing, so the filing's checks all pass.
+      if (cameras.filed !== undefined) await camera(cameras.filed);
       await fileBenchSubjectTake(store, bench, take, { boardCuts: async () => ({ durationSec: 10, cuts: [5.2] }) });
       const production = store.getBundle().productions.find((candidate) => candidate.meta.id === PRODUCTION)!;
       return [firstId, secondId].map((id) => edges(production.takes.find((candidate) => candidate.id === id)!));
     };
+    const oneTake = [["sh_12", 0, 4, null, "take"], ["sh_13", 4, 10, "take", null]], cut = [["sh_12", 0, 5.2, null, "cut"], ["sh_13", 5.2, 10, "cut", null]];
     // Asked for as one take: the cut 1.2 s past the plan's 4 s is not looked for, and stays inside shot 13's span.
-    assert.deepEqual(await file((assembled) => assembled), [["sh_12", 0, 4, null, "take"], ["sh_13", 4, 10, "take", null]]);
+    assert.deepEqual(await file({ made: SHARED }), oneTake);
     // The same board, its brief rewritten by hand to cut: the cut is the boundary's own, as it was before.
-    assert.deepEqual(await file(() => "Two shots, with a hard cut between them."), [["sh_12", 0, 5.2, null, "cut"], ["sh_13", 5.2, 10, "cut", null]]);
+    assert.deepEqual(await file({ made: SHARED }, () => "Two shots, with a hard cut between them."), cut);
+    // Shot 13 given a camera of its own after the take was made (codex on PR 3489): the clip was still asked for
+    // as one take, and a cut in its picture is not made the shots' boundary because the scene now reads otherwise.
+    assert.deepEqual(await file({ made: SHARED, filed: "wide from the rail, handheld" }), oneTake);
+    // And the other way: made with a cut between two set-ups, then the second brought onto the first's.
+    assert.deepEqual(await file({ made: "wide from the rail, handheld", filed: SHARED }), cut);
+    // A take whose request was recorded before a take could be asked for files as it did, whatever the scene reads now.
+    assert.deepEqual(await file({ made: SHARED }, () => OLD), cut);
   });
 });

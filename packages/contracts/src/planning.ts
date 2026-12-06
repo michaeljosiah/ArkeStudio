@@ -661,16 +661,49 @@ function beatHead(opening: string, beforeBlock: boolean): string {
 /**
  * How a clip is told that several shots are one take (issue 3455). Here and nowhere else, so it
  * can be tuned once a take shows how a model reads it: these words have not yet been sent to one.
- * The filing of a clip's segments reads them back out of the words the clip was made from, to
- * tell a prompt that still asks for a take from one rewritten by hand.
+ * `takesAskedFor` reads them back out of the words a clip was made from.
  */
 export const UNBROKEN_TAKE = "one unbroken take with no cut inside it";
+
+/** A second of the clip, as a board's timed wording says it and `takesAskedFor` reads it back. */
+const clipSecond = (value: number) => value.toFixed(1);
+
+/**
+ * Which of a clip's shots its words ask to play on from the shot before, in one unbroken take
+ * (issue 3455): the labels `assembleBoardPrompt` writes for a take, read back out of the words the
+ * clip was made from, against the plan those words were sent with. A take's head is the shot at
+ * the label's first second, or of its first number; each shot after it that the label still
+ * covers plays on, and no cut is looked for where it starts.
+ *
+ * The words are read and not the scene, because the words are what the clip was asked for. Read
+ * off the scene when a Bench take was filed, a shot whose camera had been changed since the take
+ * was made lost its take, and the boundary nobody asked a cut at moved to whatever cut lay within
+ * reach (codex on PR 3489). The words are also all a Bench take has to keep it in: its request is
+ * a strict snapshot, and a flag added to it would be refused by every build from before it.
+ *
+ * A prompt written by hand has no such label unless it asks in these words, and a clip made
+ * before them has none, so every boundary of either is a cut to look for, as it was.
+ */
+export function takesAskedFor(words: string, plan: ReadonlyArray<{ number: number; startSec: number }>): boolean[] {
+  const playsOn = plan.map(() => false);
+  const from = (head: number, covers: (shot: { number: number; startSec: number }) => boolean) => {
+    for (let i = head + 1; head >= 0 && i < plan.length && covers(plan[i]!); i++) playsOn[i] = true;
+  };
+  // Wan's wording says a take by its seconds on the clip's clock; a pass's wording, by its shots' numbers.
+  for (const [, start, end] of words.matchAll(new RegExp(`Shot \\d+, (\\d+\\.\\d) to (\\d+\\.\\d) seconds, ${UNBROKEN_TAKE}:`, "g"))) {
+    from(plan.findIndex((shot) => clipSecond(shot.startSec) === start), (shot) => Number(clipSecond(shot.startSec)) < Number(end));
+  }
+  for (const [, first, last] of words.matchAll(new RegExp(`\\[shots (\\d+)–(\\d+) · [\\d.]+s, ${UNBROKEN_TAKE}\\]`, "g"))) {
+    from(plan.findIndex((shot) => shot.number === Number(first)), (shot) => shot.number <= Number(last));
+  }
+  return playsOn;
+}
 
 /**
  * A board's shots as the takes its clip plays them in (issue 3455; `unbrokenTakes`), read as the
  * board's prompt reads them: against the scene's camera under the production's look, each shot in
- * the place its own words put it. The prompt asks here and so does the filing of the clip's
- * segments, so a boundary the prompt asked for no cut at is never looked for in the picture.
+ * the place its own words put it. Only the prompt asks here. Where the clip that comes back is
+ * cut is read from the prompt's own words (`takesAskedFor`), never from the scene again.
  */
 export function boardClipTakes(input: { scene: SceneRecord; shots: readonly Shot[]; sheets: readonly Sheet[]; cutEveryShot?: boolean | undefined }): Shot[][] {
   if (input.cutEveryShot === true) return input.shots.map((shot) => [shot]);
@@ -757,7 +790,7 @@ export function assembleBoardPrompt(input: {
     // Each shot's start and end on the clip's clock, for the wording that says them.
     const ends = seconds.map((_, index) => seconds.slice(0, index + 1).reduce((sum, sec) => sum + sec, 0));
     const startOf = (index: number) => (index === 0 ? 0 : ends[index - 1]!);
-    const at = (value: number) => value.toFixed(1);
+    const at = clipSecond;
     const plain = (value: number) => String(Number(value.toFixed(2)));
     /*
      * The shots as the takes the clip plays them in (issue 3455). What the clip is told is a shot
@@ -1067,8 +1100,8 @@ export interface ShotPlanEntry {
   endSec: number;
   /**
    * The clip was asked to play this shot on from the one before it in one unbroken take (issue
-   * 3455; `boardClipTakes`), so no cut is looked for where it starts. Said when the clip's prompt
-   * is, of a board only: a whole-scene pass still cuts at every shot.
+   * 3455; `takesAskedFor`), so no cut is looked for where it starts. Read off the clip's prompt
+   * when the job is made, of a board only: a whole-scene pass still cuts at every shot.
    */
   playsOn?: boolean;
 }
