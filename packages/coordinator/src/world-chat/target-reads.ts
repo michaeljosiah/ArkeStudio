@@ -550,6 +550,8 @@ function briefTakeRow(row: Row): Row {
 
 /** What a reference take keeps in a brief read (issue 3464): which take it is and when it was made; its picture is the row's viewImage. */
 const BRIEF_REFERENCE_TAKE: ReadonlySet<string> = new Set(["id", "kind", "media", "dispatchedAt"]);
+/** And, read beyond one kit, whose kit or prop it is: a kit's own read already says. */
+const BRIEF_LIBRARY_TAKE: ReadonlySet<string> = new Set([...BRIEF_REFERENCE_TAKE, "reference", "prop"]);
 
 /**
  * A reference take with only what tells it apart (issue 3464). Every look take holds its whole
@@ -558,14 +560,24 @@ const BRIEF_REFERENCE_TAKE: ReadonlySet<string> = new Set(["id", "kind", "media"
  * card. Leaving out the prompt and request alone, as a scene's takes do, still left four hundred
  * takes at fifty pages. A card on a kit names a take by its id and sees it by its picture, so the
  * brief row keeps those and says by name what it left out.
+ *
+ * The whole library's rows carry no viewImage, which only a kit's read adds, so a brief one gives
+ * the take's own and keeps whose it is (codex on PR 3493): with both gone, a take no kit has
+ * accepted yet could be neither opened nor traced to the kit to read next. A kit's read keeps no
+ * owner: it is that kit's, and four hundred of them were twenty thousand characters.
  */
 function briefReferenceTakeRow(row: Row): Row {
-  const value = row.value as { kind?: unknown; take?: Record<string, unknown> };
+  const value = row.value as { kind?: unknown; take?: Record<string, unknown>; viewImage?: unknown };
   if (value.kind !== "take" || value.take === undefined) return row;
+  const take = value.take as Partial<Take>;
+  const owner = take.reference?.sheetId ?? take.prop?.propId;
+  const kept = value.viewImage === undefined ? BRIEF_LIBRARY_TAKE : BRIEF_REFERENCE_TAKE;
+  const picture = value.viewImage === undefined && owner !== undefined && typeof take.media === "string"
+    ? viewImageOf(`references/${owner}/takes/${String(take.id)}/${take.media}`) : {};
   const fields = Object.entries(value.take);
-  return { key: row.key, value: { ...value,
-    take: Object.fromEntries(fields.filter(([field]) => BRIEF_REFERENCE_TAKE.has(field))),
-    omitted: fields.flatMap(([field]) => BRIEF_REFERENCE_TAKE.has(field) ? [] : [field]) } };
+  return { key: row.key, value: { ...value, ...picture,
+    take: Object.fromEntries(fields.filter(([field]) => kept.has(field))),
+    omitted: fields.flatMap(([field]) => kept.has(field) ? [] : [field]) } };
 }
 
 export function takesFence(production: ProductionBundle | undefined): string {

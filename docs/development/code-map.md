@@ -492,8 +492,9 @@ copyable `viewImage` on each picture, under target `sheet:<id>` and `referenceKi
 writes; only that kit's receipt may stand for the whole library's, and a main photo drawn from
 another sheet's takes keeps the whole read. `action-guide.ts` says so on each of those entries.
 With `detail: "brief"` (#3464) each take row keeps only its id, kind, media and dispatch time and
-names the rest in `omitted` (`briefReferenceTakeRow`), and its page is filled by size up to 100
-rows: a kit of four hundred long takes reads in about eleven pages, fenced as the whole read.
+names the rest in `omitted` (`briefReferenceTakeRow`); read beyond one kit it also keeps its owner
+and gains its own `viewImage`. Its page is filled by size up to 100 rows: a kit of four hundred
+long takes reads in about eleven pages, fenced as the whole read.
 Checks: coordinator `test/world-chat/actions.test.ts`, `test/world-chat/retrieval.test.ts`,
 `test/world-chat/images.test.ts`.
 

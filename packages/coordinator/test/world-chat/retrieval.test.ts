@@ -410,11 +410,11 @@ describe("bounded inventory reads", () => {
     h.bundle.referenceTakes = takes;
     h.bundle.referenceReviews = takes.slice(0, 300).map(take => ({ ts: NOW(), takeId: take.id, decision: "reject" as const, by: "author" }));
     // As Arke reads: twenty to a page, every cursor followed, each page as the harness hands it on.
-    const read = async (detail?: "brief") => {
+    const read = async (detail?: "brief", scope: Record<string, unknown> = { sheetId: "maren-kest" }) => {
       const items: Array<Record<string, unknown>> = [];
       let cursor: string | undefined, pages = 0, chars = 0, last;
       do {
-        last = await h.retrieval.call(token, "list_references", { sheetId: "maren-kest", limit: 20, ...(detail ? { detail } : {}), ...(cursor ? { cursor } : {}) });
+        last = await h.retrieval.call(token, "list_references", { ...scope, limit: 20, ...(detail ? { detail } : {}), ...(cursor ? { cursor } : {}) });
         items.push(...((last.result as ArkeTargetReadPage).items as Array<Record<string, unknown>>));
         chars += JSON.stringify(last.result, null, 2).length;
         cursor = last.receipt.nextCursor ?? undefined;
@@ -440,13 +440,22 @@ describe("bounded inventory reads", () => {
     assert.deepEqual(briefTakes.map(item => (item.take as Take).id), takes.map(take => take.id).sort(), "the same takes, less of each");
     // Each says which take it is and how to see it, and names what it left out.
     const first = briefTakes[0]!, take = takes.find(one => one.id === (first.take as Take).id)!;
-    assert.deepEqual(first.take, { id: take.id, kind: "look", dispatchedAt: NOW(), media: "image-1.png" });
+    assert.deepEqual(first.take, { id: take.id, kind: "look", dispatchedAt: NOW(), media: "image-1.png" }, "a kit's own read needs no owner on each take");
     assert.deepEqual(first.viewImage, { kind: "reference", file: `references/maren-kest/takes/${take.id}/image-1.png` });
     assert.deepEqual(first.omitted, ["jobId", "coversShots", "reference", "provider", "model", "provenance", "prompt", "references", "params", "cost", "completedAt"]);
     assert.ok(briefTakes.every(item => Object.keys(item.take as object).every(field => ["id", "kind", "media", "dispatchedAt"].includes(field)) &&
       (item.omitted as string[]).includes("prompt") && (item.omitted as string[]).includes("params")));
     assert.ok(brief.items.some(item => item.kind === "picture" && String(item.label).includes("body reference")));
     assert.equal(brief.items.filter(item => item.kind === "review").length, 300);
+
+    // Read beyond the kit, a brief take keeps whose it is and gives its own picture, which the
+    // whole library's rows never carried (codex on PR 3493), and it still reads in a few pages.
+    const beyond = await read("brief", {});
+    const beyondTakes = beyond.items.filter(item => item.kind === "take");
+    assert.equal(beyondTakes.length, 400);
+    assert.ok(beyondTakes.every(item => (item.take as Take).reference?.sheetId === "maren-kest" &&
+      (item.viewImage as { file: string }).file === `references/maren-kest/takes/${(item.take as Take).id}/image-1.png`));
+    assert.ok(beyond.pages <= 13 && beyond.chars <= 360_000, `the whole library brief: ${beyond.pages} pages, ${beyond.chars} characters`);
 
     // The pictures, the kit's record, its reviews and the rest are the whole read's, row for row,
     // here on a kit of six takes the whole read can follow cheaply.
