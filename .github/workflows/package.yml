@@ -29,8 +29,12 @@ jobs:
       - run: npm ci
 
       - uses: actions/setup-dotnet@v5
+        id: dotnet
         with:
           dotnet-version: 10.0.2xx
+      # windows-latest now ships SDK 11 too, and the newest SDK on the machine wins unless a global.json
+      # names one: prepare-runtimes refused "dotnet 10.0.x is required, got 11.0.100" (v0.5.173).
+      - run: dotnet new globaljson --sdk-version ${{ steps.dotnet.outputs.dotnet-version }} --force
 
       # The client's dist/ is staged into the installer as extraResources, so the whole
       # workspace builds before the packager runs.
