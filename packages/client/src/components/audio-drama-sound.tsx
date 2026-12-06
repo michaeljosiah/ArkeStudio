@@ -119,9 +119,20 @@ export function soundName(heard: string): string {
   return kept.join(" ").replace(/[,;:]$/u, "");
 }
 
-/** The prompt Arke would send (R-44): the script's words, asked close and dry — distance is the mix's. */
+const SOUND_PROMPT_LIMIT = 450;
+
+/** Keep authored cue words first. A long cue can use the whole sound route's allowance. */
 export function defaultPrompt(cue: Pick<ScriptCue, "kind" | "heard">): string {
-  return cue.kind === "music" ? `${cue.heard.trim()} Instrumental.` : `${cue.heard.trim()} Close and dry, no reverb, no music.`;
+  const heard = cue.heard.trim();
+  if (cue.kind === "music") return `${heard} Instrumental.`;
+  const dry = "Close and dry, no reverb, no music.";
+  const background = "Continuous background texture. Keep distinct foreground actions out of the loop.";
+  const directions = cue.kind === "ambience" ? [background, dry] : [dry];
+  let prompt = heard;
+  for (const direction of directions) {
+    if (prompt.length + 1 + direction.length <= SOUND_PROMPT_LIMIT) prompt += ` ${direction}`;
+  }
+  return prompt;
 }
 
 /**
@@ -165,7 +176,7 @@ function GeneratePanel({ world, production, cue, onBack, onMade }: {
     <section className="fy-ad-gen" aria-label={`Generate ${CUE_LABEL[cue.kind].toLowerCase()}`}>
       <header><button type="button" className="fy-linkbtn" onClick={onBack}>‹ Sounds</button><h2>Generate {CUE_LABEL[cue.kind].toLowerCase()}</h2></header>
       <label>In the script<textarea readOnly value={cue.heard} rows={2} /></label>
-      <label>What's sent<textarea value={prompt} rows={3} maxLength={cue.kind === "music" ? 2_000 : 450} onChange={(event) => setPrompt(event.target.value)} /></label>
+      <label>What's sent<textarea value={prompt} rows={3} maxLength={cue.kind === "music" ? 2_000 : SOUND_PROMPT_LIMIT} onChange={(event) => setPrompt(event.target.value)} /></label>
       <div className="fy-ad-gen__row"><span>Engine</span><b>{engine}</b></div>
       {cue.kind === "ambience" ? (
         <div className="fy-ad-gen__row"><span>Length</span><b>Two seamless loops · 30 s and 23 s</b></div>

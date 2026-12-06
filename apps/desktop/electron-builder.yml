@@ -65,6 +65,9 @@ asarUnpack:
   - "dist/fonts/**"
   - "dist/story-pdf-licenses/**"
 extraResources:
+  - from: ../../vendor/comfyui/longcat-nodes
+    to: longcat-nodes
+    filter: ["**/*.py", "**/LICENSE*", "**/NOTICE"]
   - from: ../../packages/coordinator/src/local-ai/ming-worker.py
     to: ming/ming-worker.py
   - from: ../../licenses/ming-audition-MIT.txt

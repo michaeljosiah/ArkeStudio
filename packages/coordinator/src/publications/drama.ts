@@ -5,7 +5,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/p
 import { join } from "node:path";
 import { z } from "zod";
 import {
-  DramaEditionSchema, dramaCredits, dramaRoleName, dramaRoleVoice, episodeReadiness, episodeScriptFile, episodeScriptText, heardAsLabel, listenerTranscript, productionShape,
+  DramaEditionSchema, dramaCredits, dramaRoleName, dramaRoleVoice, episodeReadiness, episodeScriptFile, episodeScriptText, heardAsLabel, listenerTranscript, productionShape, scriptCueLines,
   type DramaDelivery, type DramaEdition, type EpisodeScriptBlock,
 } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
@@ -234,7 +234,7 @@ export function episodeScriptRuns(production: string, title: string, episode: nu
         runs.push({ style: "line", text: `${block.words}${block.kind === "dialogue" && block.cut ? " —" : ""}` });
         break;
       case "sound": case "ambience": case "music":
-        runs.push({ style: "context", text: `${block.kind === "sound" ? "Sound" : block.kind === "music" ? "Music" : "Ambience"}: ${block.heard}` });
+        for (const text of scriptCueLines(block)) runs.push({ style: "context", text });
         break;
       case "silence":
         runs.push({ style: "context", text: `Silence ${block.seconds} s${block.note ? ` · ${block.note}` : ""}` });

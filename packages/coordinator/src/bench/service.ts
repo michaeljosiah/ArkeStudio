@@ -464,6 +464,7 @@ export async function addBenchReference(
     token: benchTokenFor(resolved.kind, n),
     kind: resolved.kind,
     source: resolved.source,
+    ...(model.limits.durationFromAudio && resolved.kind === "audio" && resolved.durationSec != null ? { durationSec: resolved.durationSec } : {}),
   };
   if (lane === "reference" && input.replace !== undefined && session.composer.activeTokens.includes(input.replace)) {
     await store.append(
@@ -810,6 +811,10 @@ export function planBenchDispatch(
   for (const entry of references) {
     const resolved = resolveTokenEntry(entry, session, bundle);
     if ("refused" in resolved) return { ok: false, reason: `${entry.token}: ${resolved.refused}` };
+    if (model.limits.durationFromAudio && (resolved.source.hash !== entry.source.hash ||
+        (entry.kind === "audio" && entry.durationSec != null && resolved.durationSec !== entry.durationSec))) {
+      return { ok: false, reason: `${entry.token} has changed since it was attached. Attach it again.` };
+    }
     resolvedRefs.push({ entry, resolved });
   }
   // The Reference lane's pictures on a row with a reference route travel that route (design turn
@@ -840,10 +845,15 @@ export function planBenchDispatch(
   // be refused at dispatch as a picture that is not one.
   const referencePaths = resolvedRefs.filter(({ resolved }) => resolved.kind === "image").map(({ resolved }) => resolved.path);
   const videoPaths = resolvedRefs.filter(({ resolved }) => resolved.kind === "video").map(({ resolved }) => resolved.path);
-  const mediaReferences = !onReferenceRoute && (model.limits.referenceSyntax === "minimax-h3" || model.limits.referenceSyntax === "seedance") ? resolvedRefs.filter(({ resolved }) => resolved.kind !== "image").map(({ resolved }) => ({
+  const mediaReferences = !onReferenceRoute && (model.limits.durationFromAudio || model.limits.referenceSyntax === "minimax-h3" || model.limits.referenceSyntax === "seedance") ? resolvedRefs.filter(({ resolved }) => resolved.kind !== "image").map(({ resolved }) => ({
     kind: resolved.kind, file: resolved.path, hash: resolved.source.hash, durationSec: resolved.durationSec,
   })) : [];
   const standaloneAudioCount = mediaReferences.filter(ref => ref.kind === "audio").length;
+  const recordingSec = model.limits.durationFromAudio ? mediaReferences.find(ref => ref.kind === "audio")?.durationSec : undefined;
+  if (model.limits.durationFromAudio && (session.subject?.kind === "shot" || session.subject?.kind === "board") &&
+      recordingSec != null && recordingSec !== session.subject.durationSec) {
+    return { ok: false, reason: `The recording must match the authored ${session.subject.durationSec}s duration.` };
+  }
   // Wan 3.0 carries voices only as the scene's cast, each a character's own reviewed sample
   // (issue 3348): it has no path for a loose audio file, so one attached here is refused rather
   // than dropped on the way out while the take records it as sent (Codex on PR 3362).
@@ -1153,8 +1163,8 @@ export function planBenchDispatch(
     return { ok: false, reason: `${model.displayName} takes no length` };
   }
 
-  const videoDuration =
-    params.kind === "video" && (params.durationSec ?? 0) > 0
+  const videoDuration = recordingSec != null ? { kind: "asked" as const, seconds: recordingSec, wire: recordingSec }
+    : params.kind === "video" && (params.durationSec ?? 0) > 0
       ? dispatchDuration(model, params.durationSec!, {
           taskMode,
           // A clip alone lands on the reference route too (issue 852), whose ceiling can be shorter.
@@ -1226,7 +1236,7 @@ export function planBenchDispatch(
         : {}),
       ...(local.seed !== undefined ? { requestedSeed: local.seed } : {}),
       ...(local.sampling !== undefined ? { sampling: local.sampling } : {}),
-      params: params.kind === "video" ? { ...params } : { ...params, count: 1 },
+      params: params.kind === "video" ? { ...params, ...(recordingSec != null ? { durationSec: recordingSec } : {}) } : { ...params, count: 1 },
       ...(filingPlan?.ok
         ? { filing: filingPlan.make(videoDuration?.kind === "asked" ? videoDuration.seconds : undefined) }
         : {}),
@@ -1314,6 +1324,7 @@ export function planBenchDispatch(
                   ? { aspect: params.aspect }
                   : {}),
                 ...(referencePaths.length > 0 ? { references: referencePaths } : {}),
+                ...(model.limits.durationFromAudio ? { referenceHashes: resolvedRefs.filter(({ resolved }) => resolved.kind === "image").map(({ entry }) => entry.source.hash) } : {}),
                 ...(videoPaths.length > 0 ? { videoReferences: videoPaths } : {}),
                 ...(referenceRoute !== undefined
                   ? { recipeRoute: referenceRoute.route, referenceHashes: referenceRoute.pictures.map((picture) => picture.hash) }
@@ -1329,10 +1340,10 @@ export function planBenchDispatch(
         estimatedMicroUsd: estimateMicroUsd(model, {
           // Priced at the length that will actually be asked for, on the route it will be asked
           // of — the estimate and the dispatch read the same function for that reason.
-          durationSec:
+          durationSec: recordingSec ?? (
             requestedSec > 0
               ? pricedDuration(model, requestedSec, { taskMode, withReferences })
-              : (durationLimitsFor(model, taskMode).maxDurationSec ?? 5),
+              : (durationLimitsFor(model, taskMode).maxDurationSec ?? 5)),
           ...(params.resolution !== undefined ? { resolution: params.resolution } : {}),
         }),
         landing: { dir: sessionMediaDir(session.id, takeId) },

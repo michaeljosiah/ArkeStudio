@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { dramaSoundRows } from "./drama-sound-reads.js";
 import {
   currentPassSegments,
   currentTakeChecks,
@@ -1455,9 +1456,11 @@ export class WorldChatTargetReads {
           if (!chapter && !episode || !this.deps.getAudioStudio) throw new TargetReadError("Audio Studio is unavailable for this chapter or episode");
           const subject = chapter?.id ?? episode!;
           const studio = await this.deps.getAudioStudio(productionId, chapter?.file ?? episode!);
+          const score = episode ? productionOf(bundle, productionId)?.episodeScripts?.find(e => episodeScriptFile(e.script.episode) === episode + ".json") : undefined;
           readTarget = target("chapters", `${productionId}:${subject}:audio-studio`);
-          cursorFence = fence({ base: studio.base, proposals: studio.proposals, unavailable: studio.unavailable });
+          cursorFence = fence({ base: studio.base, proposals: studio.proposals, unavailable: studio.unavailable, ...(score ? { score: score.hash } : {}) });
           rows = [{ key: "metadata", value: { chapterId: subject, base: studio.base, revision: studio.revision, sampleRate: 48000, manuscriptHash: studio.state.manuscriptHash, master: studio.state.master } },
+            ...(score ? dramaSoundRows(score.script, score.hash, studio) : []),
             ...studio.state.tracks.map(track => ({ key: `track:${track.id}`, value: track })),
             ...studio.state.clips.map(clip => ({ key: `clip:${clip.id}`, value: clip })),
             ...studio.state.passages.map(passage => ({ key: `passage:${passage.id}`, value: { ...passage, text: studio.passages.find(entry => entry.key === passage.key)?.text } })),

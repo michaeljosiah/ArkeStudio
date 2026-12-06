@@ -10,6 +10,7 @@ import {
   unfinishedLettering,
   EpisodeSchema,
   EpisodeScriptSchema,
+  DRAMA_SOUND_DESIGN_SCHEMA_VERSION,
   ProseStyleSchema,
   SceneRecordSchema,
   SeasonSchema,
@@ -594,6 +595,7 @@ export async function stageWorldChatProductionAuthoredAction(
 
   if (payload.kind === "world-chat-production-episode-script") {
     const record = episodeScriptDraft(store, payload.action);
+    if (record.blocks.some(b => "design" in b && b.design)) await store.ensureSchemaVersion(DRAMA_SOUND_DESIGN_SCHEMA_VERSION, "drama-sound-design");
     await keepAdaptedText(store, production.meta.id, record.blocks).catch(() => {});
     return gate.stage({
       kind: "episode-script",

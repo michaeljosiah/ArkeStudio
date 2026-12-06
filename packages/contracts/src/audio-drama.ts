@@ -11,6 +11,24 @@ import { textDigest } from "./subtitles.js";
  */
 export const AUDIO_DRAMA_KIND = "audio-drama";
 
+/** The same listening test for setup's samples and the episode writer (SPEC-057 R-6, R-21, R-45). */
+export const AUDIO_DRAMA_CRAFT = "Let characters carry discoveries, disagreements and decisions in dialogue. " +
+  "When adapting prose, write or expand exchanges in character, drawing on what each person knows at this point in the story. " +
+  "Follow the chosen narration style. In a narrated scene, use a short bridge for a change of place, elapsed time or an important silent detail that the listener would otherwise miss. " +
+  "Introduce the viewpoint character through a task. Let the listener hear what usually happens before the character notices a change. " +
+  "When a custom or rule first matters, establish who follows it and what it asks them to do. Leave its origins open when the story does. " +
+  "Let the next line or action pay off the setup. When delivery matters, say in the direction who the speaker addresses or whether they are thinking aloud. " +
+  "Give a character's movement its own sound cue with an audible end. Footsteps stop when the person arrives. " +
+  "Use ambience for the continuing background heard while everyone is still.";
+
+/** The writer applies this to its own draft before proposing a pilot, another scene or a revision (SPEC-057 R-23). */
+export const AUDIO_DRAMA_LISTENER_PASS = "Before proposing the script, read the scene in order as a first-time listener. " +
+  "Use only spoken words, sounds and silence. Speaker labels, headings and acting directions are inaudible. " +
+  "Check what tells the listener who is present, where they are, what changed and why the next person speaks, acts or leaves. " +
+  "Check each reference to a person, object or rule against what has already been heard. Keep planned mysteries open. " +
+  "Read the lines aloud in your head for awkward pauses or names added just to identify a speaker. " +
+  "Repair gaps in the draft itself with a cue, a motivated exchange or a brief bridge in a narrated scene. Submit the revised blocks.";
+
 /**
  * Whether a narrator guides the listener (SPEC-057 R-6, D-3) — the one question setup asks. It is
  * the default for each new scene's Heard as; `a-recording` is only ever set per scene.
@@ -192,7 +210,16 @@ export const ScriptNarrationSchema = z.object({
  * the artifact is the sound placed for it, once one exists. A bed (ambience, music) runs from its
  * row down to `until` — the block it stops before — or to the end of its scene.
  */
+export const DRAMA_SOUND_DESIGN_SCHEMA_VERSION = 168;
+export const DramaCueDesignSchema = z.object({
+  route: z.enum(["scene", "mix"]),
+  motif: SlugSchema.optional(),
+  perspective: z.string().trim().min(1).max(180),
+  exit: z.string().trim().min(1).max(180),
+  listenFor: z.string().trim().min(1).max(200),
+}).strict();
 export const ScriptCueSchema = z.object({
+  design: DramaCueDesignSchema.optional(),
   id: UlidSchema, kind: z.enum(["sound", "ambience", "music"]),
   heard: z.string().trim().min(1).max(600),
   purpose: z.string().trim().max(240).optional(),
@@ -283,6 +310,7 @@ export function episodeScriptProblems(blocks: readonly EpisodeScriptBlock[]): st
       const at = index.get(block.until);
       if (at === undefined || at <= i) problems.push(`A bed (${block.id}) stops before a block that is not below it.`);
     }
+    if ((block.kind === "ambience" || block.kind === "music") && block.design?.route === "scene") problems.push("An ongoing bed needs its own mix track.");
     if (block.kind === "sound" && block.until !== undefined) problems.push(`A sound (${block.id}) is a moment, not a bed: it has no until.`);
   });
   return problems;

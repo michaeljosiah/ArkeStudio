@@ -42,6 +42,28 @@ it("shows a six-chapter book's total and accepted context without repeating the 
   }
 });
 
+it("opens, not continues, a chapter in hand that has no words, though another chapter has", () => {
+  const state = structuredClone(FIXTURE_STATE);
+  const production = state.world!.productions[0]!;
+  production.meta.format = "story";
+  production.chapters = [
+    { id: "lost-property", file: "lost-property", order: 1, title: "Lost Property", status: "planned", version: 1 },
+    { id: "daylight-hours", file: "daylight-hours", order: 2, title: "Daylight Hours", status: "drafted", version: 2, words: 1472 },
+  ];
+  __setStateForTest(state);
+  try {
+    const dashboard = renderToString(
+      <MemoryRouter initialEntries={[`/w/${state.world!.meta.worldId}/p/${production.meta.id}`]}>
+        <Routes><Route path="/w/:worldId/p/:prodId" element={<ProductionDashboardScreen />} /></Routes>
+      </MemoryRouter>,
+    ).replace(/<!-- -->/g, "");
+    assert.match(dashboard, /Open chapter/);
+    assert.doesNotMatch(dashboard, /Continue chapter/);
+  } finally {
+    __setStateForTest(FIXTURE_STATE);
+  }
+});
+
 it("shows the plan and daily count, updates from a snapshot, and opens the chapter", async () => {
   const dom = parseHTML("<!doctype html><html><body></body></html>");
   Object.assign(globalThis, { window: dom.window, document: dom.document, HTMLElement: dom.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });

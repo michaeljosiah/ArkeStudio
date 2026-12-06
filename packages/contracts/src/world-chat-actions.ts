@@ -941,6 +941,10 @@ const ProductionProseStyleModelActionSchema = z
 const ProductionEpisodeScriptModelActionSchema = z
   .object({
     kind: z.literal("production-episode-script"),
+    listeningBrief: z.string().trim().min(1).max(1600).optional()
+      .describe("Carry the author's requested sound perspective and performance changes into the specialist and repair passes."),
+    maxNarrationWords: z.number().int().nonnegative().max(100000).optional()
+      .describe("A narrator word ceiling requested by the author or taken from an agreed reference script. Omit when there is no agreed ceiling."),
     productionId: SlugSchema,
     episode: z.number().int().min(1).max(200),
     title: z.string().trim().max(160).optional(),
@@ -948,7 +952,7 @@ const ProductionEpisodeScriptModelActionSchema = z
       .describe("The episode script's baseHash exactly as get_production read it; null for an episode with no script yet."),
     // Empty is a script too (codex on PR 1874), as the score can save one.
     blocks: z.array(DraftScriptBlockSchema).max(4_000)
-      .describe("The whole script after the change, in order, and only here: never in the reply. Keep every block you do not change exactly as read, id included. Add a scene at a time. A new block has no id, or a short key of your own (new-1) when a bed's until must name it. Only what is said goes in words; how it is said goes in direction."),
+      .describe("The whole script after the change, in order, and only here: never in the reply. Keep every block you do not change exactly as read, id included. Draft the requested chapter in full unless the author asks for a single scene. A new block has no id, or a short key of your own (new-1) when a bed's until must name it. Only what is said goes in words; how it is said goes in direction."),
     checkReceiptIds: CompleteReadIdsSchema,
   })
   .strict();

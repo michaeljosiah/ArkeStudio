@@ -24,7 +24,7 @@ import { useCompact, usePhone } from "../lib/media-query.js";
 import { EmptyState } from "../components/layout.js";
 import { Loading } from "../components/loading.js";
 import { productionPlate } from "../lib/production-plate.js";
-import { Badge } from "../components/ui.js";
+import { Badge, Button } from "../components/ui.js";
 import { ModelsCard, PRODUCTION_MODEL_CAPABILITIES } from "../components/models-card.js";
 import { ReadAloud } from "../components/read-aloud.js";
 import { PageReadControl, useProsePageRead, type PageReadBlock } from "../components/page-read.js";
@@ -554,6 +554,7 @@ export function StoryStructureScreen() {
 
 function ArcsView() {
   const { worldId, prodId } = useParams();
+  const navigate = useNavigate();
   const { production } = useProduction(worldId, prodId);
   const episodes = production?.episodes ?? [];
   const arcs = production?.season?.arcs ?? [];
@@ -566,9 +567,11 @@ function ArcsView() {
         </div>
       )}
       {arcs.length === 0 ? (
+        // A series' rail has no Develop, so the empty state opens the production's conversation itself.
         <EmptyState
           title="No arcs yet"
-          hint="An arc lane names the episode it lands in, so episodes come first. Develop is where they get decided."
+          hint={episodes.length === 0 ? "An arc names the episode it lands in, so episodes come first." : undefined}
+          action={<Button onClick={() => navigate(`/w/${worldId}/p/${prodId}/story`)}>Plan with Arke</Button>}
         />
       ) : (
         <div style={{ overflowX: "auto" }}>

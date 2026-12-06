@@ -125,6 +125,10 @@ describe("issue 1883: a new drama's pilot", () => {
     assert.match((record.unwrittenEpisodes as { howToWrite?: string } | undefined)?.howToWrite ?? "", /get_production_metadata receipt/);
     assert.equal(record.episodes, undefined, "an empty scene-episode list read as no episodes to write");
     await saveEpisodeScript(store, id, { episode: 1, title: "", blocks: [{ id: ulid(), kind: "heading", place: "The quay" }], baseHash: null });
+    const review = productionRecord(store.getBundle(), id)?.scriptReview;
+    assert.ok(typeof review === "string");
+    assert.match(review, /as a first-time listener/, "also applies to rewrites of an original drama");
+    assert.doesNotMatch(review, /get_chapter from source production/);
     assert.deepEqual((productionRecord(store.getBundle(), id) as { unwrittenEpisodes: { episodes: number[] } }).unwrittenEpisodes.episodes, [2, 3, 4, 5, 6]);
   });
 

@@ -243,6 +243,8 @@ export const ModelLimitsSchema = z
     maxReferenceVideoSec: z.number().min(0).optional(),
     /** Aggregate seconds of audio reference this model accepts across all clips (R-40, R-41). */
     maxReferenceAudioSec: z.number().min(0).optional(),
+    /** The attached recording supplies the soundtrack and determines the output length. */
+    durationFromAudio: z.literal(true).optional(),
     minReferenceAudioFileSec: z.number().positive().optional(),
     minReferenceVideoFileSec: z.number().positive().optional(),
     maxReferenceVideoFileSec: z.number().positive().optional(),
@@ -627,7 +629,10 @@ export function estimateMicroUsd(model: ManifestModel, input: EstimateInput): nu
   switch (p.kind) {
     case "perSecond": {
       const rate = (input.resolution !== undefined ? p.byResolution?.[input.resolution] : undefined) ?? p.microUsdPerSecond;
-      return Math.ceil((milli(input.durationSec ?? 0) * rate) / 1000);
+      // A scene's requested timing is prose. The provider can return any length up to its cap.
+      const seconds = model.capability === "scene-audio" && !model.limits.durations
+        ? model.limits.maxDurationSec ?? input.durationSec : input.durationSec;
+      return Math.ceil((milli(seconds ?? 0) * rate) / 1000);
     }
     case "perImage": {
       const rate = (input.resolution !== undefined ? p.byResolution?.[input.resolution] : undefined) ?? p.microUsdPerImage;
@@ -1159,6 +1164,11 @@ export function characterImageEstimateIsUsable(model: ManifestModel, estimate: n
 
 /** The one-line capability copy the picker shows, truthfully, from the manifest (R-10). */
 export function modelCapabilityCopy(model: ManifestModel): string {
+  if (model.capability === "scene-audio") {
+    const { referenceImages, referenceAudio } = model.accepts;
+    const refs = [referenceImages && `${referenceImages} image`, referenceAudio && `up to ${referenceAudio} audio refs`].filter(Boolean).join(" or ");
+    return ["script", refs, model.limits.maxDurationSec && `up to ${model.limits.maxDurationSec}s`].filter(Boolean).join(" · ");
+  }
   const parts: string[] = [];
   if (model.accepts.referenceImages > 0) parts.push(`refs ×${model.accepts.referenceImages}`);
   else parts.push("no refs");
@@ -1286,6 +1296,7 @@ export function modelPriceCopy(model: ManifestModel): string {
       // Locality belongs to the selected runtime. A ComfyUI URL may be another machine.
       return "unmetered";
     case "perSecond":
+      if (model.capability === "scene-audio") return `${formatMicroUsd(pricing.microUsdPerSecond * 60)} / minute`;
       return `${formatMicroUsd(pricing.microUsdPerSecond)} / second`;
     case "perImage":
       return formatMicroUsd(pricing.microUsdPerImage);

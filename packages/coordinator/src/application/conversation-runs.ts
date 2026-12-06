@@ -1,4 +1,7 @@
 import { productionSetupBrief } from "../productions/setup-brief.js";
+import { designDramaDraft } from "../productions/drama-sound-design.js";
+import type { ImageJsonRunner } from "../harness/review-task.js";
+import { DRAMA_SOUND_DESIGN_SCHEMA_VERSION } from "@arke-studio/contracts";
 import { assertAdaptableSource, assertSourceReadForPlan, fenceAdaptableSource } from "../productions/setup.js";
 import { validateProductionPlan } from "../world-chat/production-readiness.js";
 import { cutLookProblem } from "../world-chat/cut-look.js";
@@ -78,6 +81,8 @@ export interface ConversationRunDependencies {
   researchAllowed: NonNullable<RetrievalDeps["researchAllowed"]>;
   /** The reader of Arke's comic drafts (SPEC-064 R-64); null when no harness can read. */
   comicScriptReader?: () => ScriptReader | null;
+  dramaSoundModel?: (turnModel?: string) => string | undefined;
+  dramaSoundDesigner?: () => ImageJsonRunner | null;
   imageRenditionMaker?: ImageRenditionMaker;
   agentMediaTools?: AgentMediaTools;
   agentSpeechReader?: AgentSpeechReader;
@@ -200,7 +205,20 @@ export async function prepareTurnActions(
   // Arke's comic drafts are read cold before they are prepared, so the author sees the reader's
   // questions beside the draft (SPEC-064 R-64, R-65).
   await readComicDrafts(store, turn, deps.comicScriptReader?.() ?? null, store.closingSignal, () => new Date().toISOString());
-  const prepared = await prepareWorldChatActions(store, actionLifecycle, turn, { getGenerationRouteRows: deps.generationRoutes, getExports: () => deps.actionExports(), getJobs: () => deps.jobs(), getBuildItems: () => deps.buildItems?.() ?? [] });
+  const actionDeps = { getGenerationRouteRows: deps.generationRoutes, getExports: () => deps.actionExports(), getJobs: () => deps.jobs(), getBuildItems: () => deps.buildItems?.() ?? [] };
+  let prepared = prepareWorldChatActions(store, actionLifecycle, turn, actionDeps);
+  if (turn.actions.some(a => a.kind === "production-episode-script")) {
+    // Validate scope, receipts and base hashes before giving any manuscript to the specialist.
+    const actions = [];
+    for (const action of turn.actions) actions.push(action.kind === "production-episode-script"
+      ? await designDramaDraft(store, action, deps.dramaSoundDesigner?.() ?? null, turn.signal ?? store.closingSignal, deps.dramaSoundModel?.(turn.model) ?? turn.model)
+      : action);
+    turn.signal?.throwIfAborted();
+    prepared = prepareWorldChatActions(store, actionLifecycle, { ...turn, actions }, actionDeps);
+    if (actions.some(a => a.kind === "production-episode-script" && a.blocks.some(b => "design" in b && b.design))) {
+      await store.ensureSchemaVersion(DRAMA_SOUND_DESIGN_SCHEMA_VERSION, "drama-sound-design");
+    }
+  }
   if (turn.actions.some(action => action.kind === "production-timeline-operation") || prepared.some(item => item.payload.kind === "world-chat-editor-request")) await store.ensureSchemaVersion(PRODUCTION_TIMELINE_CHAT_SCHEMA_VERSION, "production-chat-timeline");
   if (turn.actions.some(action => action.kind.startsWith("production-audio-") || action.kind === "production-performance-command") || prepared.some(item => item.payload.kind === "world-chat-bench-generation" && item.payload.action.productionId)) await store.ensureSchemaVersion(PRODUCTION_AUDIO_CHAT_SCHEMA_VERSION, "world-chat");
   if (prepared.some(item => item.intent.dependencies.length > 0 || (item.payload.kind === "world-chat-production-scene-command" && item.payload.scenePlan))) {

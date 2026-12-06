@@ -25,6 +25,8 @@ export const CapabilitySchema = z.enum([
   "music",
   /** A sound effect or an ambience from words (SPEC-057 R-39): ElevenLabs' text-to-sound. */
   "sound-effect",
+  /** A scripted scene performed with dialogue, effects and ambience in one mix. */
+  "scene-audio",
   "llm",
   "voice-tts",
   "voice-conversion",
@@ -124,7 +126,7 @@ export interface ProviderInfo {
 export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
   fal: {
     displayName: "FAL",
-    capabilities: ["image", "video", "music"],
+    capabilities: ["image", "video", "music", "scene-audio"],
     local: false,
     credential: "in-app",
     keyHint: "key id:secret",

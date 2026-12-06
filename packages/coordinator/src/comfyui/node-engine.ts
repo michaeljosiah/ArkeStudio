@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { stat, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { COMFYUI_RECIPES, comfyUiRecipeIdentity, recipeNodeClasses, type ProviderClientDeps } from "@arke-studio/providers";
 import { ChildSupervisor, registerExitBackstop, type SupervisorDeps } from "../supervisor.js";
 import { ComfyUiEngineService } from "./engine.js";
@@ -14,9 +15,11 @@ export function createNodeComfyUiEngine(appRoot: string, deps: SupervisorDeps = 
   const scopedFetch = createComfyUiFetch((url, init) => fetch(url, init));
   const digests = new ComfyUiDigestCache(appRoot);
   const service = new ComfyUiEngineService({ appRoot,
+    bundledNodesDir: fileURLToPath(new URL("../../../../vendor/comfyui/longcat-nodes/", import.meta.url)),
     recipes: COMFYUI_RECIPES.map(recipe => ({
       id: recipe.id, displayName: recipe.displayName, capability: recipe.capability, version: recipe.recipeVersion,
       minEngineVersion: recipe.engine.minVersion, exercisedThroughVersion: recipe.engine.exercisedThroughVersion,
+      localOnly: recipe.durationFromAudio === true,
       minVramMb: recipe.hardware.minVramMb, recommendedVramMb: recipe.hardware.recommendedVramMb,
       ...(recipe.hardware.accelerator ? { accelerator: recipe.hardware.accelerator } : {}),
       ...(recipe.hardware.minMemMb !== undefined ? { minMemMb: recipe.hardware.minMemMb } : {}),

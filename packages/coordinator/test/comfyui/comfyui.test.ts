@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { comfyUiRecipeById } from "@arke-studio/providers";
 import type { ComfyUiSettings, DomainEvent, Job, LedgerEntry, RuntimeProbes } from "@arke-studio/contracts";
 import { comfyUiRecoveryDecision } from "@arke-studio/contracts";
 import { tempDir } from "../tmp.js";
@@ -1238,6 +1240,14 @@ describe("custom-node content identity", () => {
     const dir = await tempDir("arke-node-ref-");
     await writeFile(join(dir, ".arke-content-id"), `${COMMIT}\n`);
     assert.equal(await readCustomNodeRef(dir), COMMIT);
+  });
+
+  it("matches the shipped avatar pin to the contents of its complete Python module", async () => {
+    const node = comfyUiRecipeById("comfyui-longcat-avatar")!.requires.customNodes[0]!;
+    const dir = fileURLToPath(new URL("../../../../vendor/comfyui/longcat-nodes/ArkeLongCatAvatar/", import.meta.url));
+    assert.ok(node.files);
+    assert.equal(await readCustomNodeRef(dir, node.files), node.pinnedRef);
+    assert.equal(await readCustomNodeRef(dir, [...node.files, "missing.py"]), null);
   });
 
   it("rejects missing, malformed and non-commit identity markers", async () => {

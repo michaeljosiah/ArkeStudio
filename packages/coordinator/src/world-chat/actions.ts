@@ -384,6 +384,9 @@ export interface PreparedWorldChatAction {
 }
 
 export interface WorldChatActionTurn {
+  /** Resolved writing model of the run, supplied by the host. */
+  readonly model?: string;
+  readonly signal?: AbortSignal;
   readonly conversationId: ConversationId;
   readonly turnId: TurnId;
   readonly entryContext: WorldChatContext | undefined;
