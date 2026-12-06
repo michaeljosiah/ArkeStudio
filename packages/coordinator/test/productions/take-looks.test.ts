@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { currentTakeLook, takeLookKey, type TakeLookInput } from "@arke-studio/contracts";
 import { fileTakeLooks, TAKE_LOOK_CHANGED, takesLooked } from "../../src/productions/take-looks.js";
 import { setTrim } from "../../src/takes/review.js";
+import { takesFence } from "../../src/world-chat/target-reads.js";
 import { WorldStateStaleError, WorldStore } from "../../src/world/store.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { closeOnCleanup } from "../tmp.js";
@@ -43,9 +44,11 @@ const look = (key: string, performance: TakeLookInput["performance"] = { answer:
 
 test("a filed look stands beside its take, and stops counting once the take is trimmed again or its performance note changes", async () => {
   const { store } = await twoTakes();
-  const key = takeLookKey(saltlight(store), takeOf(store, RAIL))!;
+  const key = takeLookKey(saltlight(store), takeOf(store, RAIL))!, fenced = takesFence(saltlight(store));
   assert.match(key, /^tl_[0-9a-f]{16}$/);
   assert.deepEqual(await fileTakeLooks(store, "saltlight", [look(key)], { by: "test", requestId: "rq_first" }), { filed: 1 });
+  // A look is a judgement of the take, not a change to the takes a card acts on: an accept put up beside it stays current.
+  assert.equal(takesFence(saltlight(store)), fenced);
   const filed = currentTakeLook(saltlight(store), takeOf(store, RAIL))!;
   assert.deepEqual([filed.performance, filed.presence.answer, filed.takeId, filed.shotId, filed.trimInSec, filed.by],
     [{ answer: "does-not-play", note: "smiles through the hurt line" }, "not-throughout", RAIL, "sh_12", 0, "test"]);
