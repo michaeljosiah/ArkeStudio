@@ -378,7 +378,7 @@ export const SEAM_LIMITATIONS = [
 
 export const JOIN_LIMITATIONS = [
   "Two still frames a join, the last before it and the first after it: the movement across a join, sound and sync were not reviewed.",
-  "Only the joins are shown: where one made clip ends and another begins on the cut's base Picture track. A cut inside one take, a cut to or from black, a title and a file placed from the shelf are not joins and are not on these pages; a clip laid over a join on an upper track is what its pair shows.",
+  "Only the joins are shown: where one made clip ends and another begins on the cut's base Picture track. A cut inside one take, a cut to or from black, a title and a file placed from the shelf are not joins and are not on these pages; a clip laid over a join on an upper track is what its pair shows, and the join's key is of the pair as shown, so a verdict stops counting once that clip is changed or taken away.",
   "The shot table lists the stretches between joins, each named for the clip it opens on. Each pair is labelled with the number of the stretch it leads into and the join's time.",
 ];
 

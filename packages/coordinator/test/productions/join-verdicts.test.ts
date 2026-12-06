@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appendFile, readFile } from "node:fs/promises";
+import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { cutChecks, storyTimelineFingerprint, type JoinVerdictInput, type TimelineClipCommand } from "@arke-studio/contracts";
 import { fileJoinVerdicts, JOIN_CHANGED, joinsNamed, savedCutJoins } from "../../src/productions/join-verdicts.js";
@@ -28,13 +28,22 @@ const edit = async (store: WorldStore, commands: TimelineClipCommand[]) => {
   await applyHumanTimelineCommand(store, "saltlight", { kind: "commands", baseRevision: revision, sourceFingerprint: storyTimelineFingerprint(production), commands });
 };
 
+const take = (id: `cl_${string}`, takeId: string, startFrame: number, durationFrames: number, sourceInFrames: number, label: string, trackId: `tr_${string}` = "tr_picture"): TimelineClipCommand => ({ kind: "place", trackId,
+  clip: { id, startFrame, durationFrames, sourceInFrames, source: { kind: "take", takeId: takeId as never, label } } });
+
 /** Shot 12's take, a second clip of the same take, then shot 13's: two cuts, and one join between two made clips. */
 async function cutOfTwoTakes() {
   const dir = await makeTempWorld(), store = await WorldStore.open(dir); closeOnCleanup(() => store.close());
-  const take = (id: `cl_${string}`, takeId: string, startFrame: number, durationFrames: number, sourceInFrames: number, label: string): TimelineClipCommand => ({ kind: "place", trackId: "tr_picture",
-    clip: { id, startFrame, durationFrames, sourceInFrames, source: { kind: "take", takeId: takeId as never, label } } });
   await edit(store, [take("cl_rail", SH_12, 0, 48, 0, "Maren at the rail"), take("cl_rail_on", SH_12, 48, 24, 48, "Maren at the rail"), take("cl_lamps", SH_13, 72, 72, 0, "The lamps answer")]);
   return { dir, store };
+}
+
+/** The two takes turn about: three joins, each between two made clips. */
+async function cutOfThreeJoins() {
+  const dir = await makeTempWorld(), store = await WorldStore.open(dir); closeOnCleanup(() => store.close());
+  await edit(store, [take("cl_rail", SH_12, 0, 24, 0, "Maren at the rail"), take("cl_lamps", SH_13, 24, 24, 0, "The lamps answer"),
+    take("cl_rail_back", SH_12, 48, 24, 24, "Maren at the rail"), take("cl_lamps_back", SH_13, 72, 24, 24, "The lamps answer")]);
+  return { dir, store, file: join(dir, "productions/saltlight/join-verdicts.jsonl") };
 }
 
 test("a filed verdict counts for the cut's Joins check, the newest for a join standing; a cut inside one take is no join", async () => {
@@ -78,6 +87,73 @@ test("an edit to either side of a join puts it back: its verdict no longer count
   await fileJoinVerdicts(store, "saltlight", [{ key: after!.key, verdict: "deliberate" }], { by: "test", requestId: "rq_again" });
   await edit(store, [{ kind: "trim", clipId: "cl_lamps", edge: "end", deltaFrames: -12 }]);
   assert.deepEqual(joinsCheck(store), { id: "joins", result: "pass", says: "1 deliberate" });
+});
+
+/*
+ * A page of joins is taken from the export, which is the cut composited. A verdict keyed by the
+ * two takes' frames alone went on counting after a clip over the join was taken away, and after
+ * either clip was turned over: Joins passed for two pictures nobody had looked at (review of PR 3479).
+ */
+test("a clip laid over a join, or either clip turned over, puts the join back; as it was judged again, its verdict counts", async () => {
+  const { store } = await cutOfTwoTakes();
+  const [plain] = savedCutJoins(saltlight(store)), verdict: JoinVerdictInput[] = [{ key: plain!.key, verdict: "holds" }];
+  await fileJoinVerdicts(store, "saltlight", verdict, { by: "test", requestId: "rq_plain" });
+  assert.deepEqual(joinsCheck(store), { id: "joins", result: "pass", says: "1 holds" });
+  // An insert on an upper track from half a second before the join to half a second after: the export shows it at both frames.
+  await edit(store, [{ kind: "add-track", trackId: "tr_over", trackKind: "picture", name: "Over" }, take("cl_over", SH_13, 60, 24, 0, "The lamps answer", "tr_over")]);
+  const [covered] = savedCutJoins(saltlight(store));
+  assert.notEqual(covered!.key, plain!.key);
+  assert.deepEqual([covered!.before.frameSec, covered!.after.frameSec, covered!.before.picture?.over?.length, covered!.after.picture?.over?.length],
+    [plain!.before.frameSec, plain!.after.frameSec, 1, 1], "the two takes' frames are the ones they were");
+  assert.deepEqual(joinsCheck(store), { id: "joins", result: "fix", says: "1 of 1 not looked at", clipIds: ["cl_lamps"] });
+  await assert.rejects(fileJoinVerdicts(store, "saltlight", verdict, { by: "test", requestId: "rq_stale" }),
+    (error: unknown) => error instanceof WorldStateStaleError && error.message === JOIN_CHANGED);
+  // Judged as the export now shows it, then the insert's far end trimmed: the same two pictures.
+  await fileJoinVerdicts(store, "saltlight", [{ key: covered!.key, verdict: "deliberate" }], { by: "test", requestId: "rq_covered" });
+  await edit(store, [{ kind: "trim", clipId: "cl_over", edge: "end", deltaFrames: -6 }]);
+  assert.deepEqual(joinsCheck(store), { id: "joins", result: "pass", says: "1 deliberate" });
+  // Taken away, the cut plays the pair first judged, and that verdict is of it again.
+  await edit(store, [{ kind: "delete", clipId: "cl_over" }]);
+  assert.deepEqual([savedCutJoins(saltlight(store))[0]!.key, joinsCheck(store)?.says], [plain!.key, "1 holds"]);
+  await edit(store, [{ kind: "set-clip-mirror", clipId: "cl_lamps", mirror: true }]);
+  assert.deepEqual(joinsCheck(store), { id: "joins", result: "fix", says: "1 of 1 not looked at", clipIds: ["cl_lamps"] });
+  await edit(store, [{ kind: "set-clip-mirror", clipId: "cl_lamps", mirror: false }]);
+  assert.equal(joinsCheck(store)?.says, "1 holds");
+});
+
+/*
+ * A card's lines are one append. Cut short, it can end on a whole line: the first verdicts kept,
+ * the rest lost, and nothing torn for the repair check to see. The card run again was taken as
+ * filed for having one line there, and answered that every join was filed (review of PR 3479).
+ */
+test("a card run again files only the verdicts whose own lines are missing, and none when all are there", async () => {
+  const { store, file } = await cutOfThreeJoins();
+  const [first, second, third] = savedCutJoins(saltlight(store));
+  const card: JoinVerdictInput[] = [{ key: first!.key, verdict: "holds" }, { key: second!.key, verdict: "does-not-hold", note: "the lamp is lit, then dark" }, { key: third!.key, verdict: "deliberate" }];
+  const lines = async () => (await readFile(file, "utf8")).split("\n").filter(Boolean);
+  assert.deepEqual(await fileJoinVerdicts(store, "saltlight", card, { by: "test", requestId: "rq_card" }), { filed: 3 });
+  // Whole, it is filed once however often it is run.
+  assert.deepEqual(await fileJoinVerdicts(store, "saltlight", card, { by: "test", requestId: "rq_card" }), { filed: 0 });
+  const whole = await lines();
+  assert.deepEqual(whole.map(line => (JSON.parse(line) as { key: string }).key), [first!.key, second!.key, third!.key]);
+
+  // The append as a crash could leave it: its first line, whole, and nothing after.
+  await writeFile(file, `${whole[0]}\n`);
+  assert.deepEqual(await fileJoinVerdicts(store, "saltlight", card, { by: "test", requestId: "rq_card" }), { filed: 2 }, "the two that were lost");
+  const mended = await lines();
+  assert.equal(mended[0], whole[0], "the line that was there is left as it was");
+  assert.deepEqual(mended.map(line => (JSON.parse(line) as { key: string; verdict: string }).verdict), ["holds", "does-not-hold", "deliberate"]);
+  assert.deepEqual(joinsCheck(store), { id: "joins", result: "fix", says: "1 does not hold", clipIds: ["cl_rail_back"] });
+  assert.deepEqual(await fileJoinVerdicts(store, "saltlight", card, { by: "test", requestId: "rq_card" }), { filed: 0 });
+  assert.equal((await lines()).length, 3);
+
+  // A card that looks twice at one join has two lines for it: one kept is one of them, not both.
+  const twice: JoinVerdictInput[] = [{ key: second!.key, verdict: "deliberate" }, { key: second!.key, verdict: "holds" }];
+  assert.deepEqual(await fileJoinVerdicts(store, "saltlight", twice, { by: "test", requestId: "rq_twice" }), { filed: 2 });
+  await writeFile(file, `${(await lines()).slice(0, 4).join("\n")}\n`);
+  assert.deepEqual(await fileJoinVerdicts(store, "saltlight", twice, { by: "test", requestId: "rq_twice" }), { filed: 1 });
+  assert.equal(saltlight(store).joinVerdicts?.[second!.key]?.verdict, "holds", "the later of the two stands");
+  assert.deepEqual(joinsCheck(store), { id: "joins", result: "pass", says: "2 hold · 1 deliberate" });
 });
 
 test("the record is a file of its own that the scan's manifest never holds, so a build from before it opens the world", async () => {

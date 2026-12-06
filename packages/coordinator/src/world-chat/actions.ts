@@ -5339,6 +5339,8 @@ async function executeSharedResource(
     }
     case "world-chat-production-join-verdicts": {
       // Checked again inside the write: an edit between approval and here makes the card stale, and nothing is filed.
+      // The receipt counts the card's verdicts, which is what the record holds once this returns: a run after one
+      // cut short files only the lines that one lost.
       const { verdicts, productionId } = payload.action;
       await fileJoinVerdicts(store, productionId, verdicts, { by: `world-chat:${action.conversationId}`, requestId: action.actionId, precondition });
       return { status: "completed", receipt: { kind: "join-verdicts", id: productionId, summary: `${verdicts.length} join verdict${verdicts.length === 1 ? "" : "s"} filed beside the cut.` } };

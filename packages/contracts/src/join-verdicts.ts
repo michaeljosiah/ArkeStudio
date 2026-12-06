@@ -1,9 +1,12 @@
 import { z } from "zod";
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
+import type { PictureMotion } from "./editor-picture-motion.js";
+import type { PictureReframe } from "./editor-picture-reframe.js";
+import { crossfadeWeight } from "./editor-transitions.js";
 import { IsoDateTimeSchema, TakeIdSchema } from "./ids.js";
 import { sha256Hex } from "./sha256.js";
-import { basePictureTrack, orderedTrackClips, TimelineClipIdSchema, type ProductionTimeline, type TimelineClip } from "./timeline.js";
+import { basePictureTrack, orderedTrackClips, TimelineClipIdSchema, type ProductionTimeline, type TimelineClip, type TimelineTrack } from "./timeline.js";
 
 /**
  * The joins of a cut, and what was said of each once it was looked at (issue 3451): the first of
@@ -14,9 +17,10 @@ import { basePictureTrack, orderedTrackClips, TimelineClipIdSchema, type Product
  * someone did.
  *
  * A join cannot be measured, so it is looked at, and its verdict is recorded: it holds, it does
- * not hold (with what changed), or the jump is deliberate. A verdict is of two frames. It is keyed
- * by the two clips, the takes they play and the frame of each that the join shows, so an edit to
- * either side makes it another join's, which has no verdict yet.
+ * not hold (with what changed), or the jump is deliberate. A verdict is of two pictures. It is
+ * keyed by the two clips, the takes they play, the frame of each that the join shows, how each is
+ * shown there and what is laid over it, so an edit to either picture makes it another join's,
+ * which has no verdict yet.
  */
 export const JOIN_VERDICTS = ["holds", "does-not-hold", "deliberate"] as const;
 export const JoinVerdictSchema = z.enum(JOIN_VERDICTS);
@@ -60,7 +64,8 @@ export type JoinVerdictInput = z.infer<typeof JoinVerdictInputSchema>;
  * One join's verdict, a line of `productions/<id>/join-verdicts.jsonl`. Beside the cut, never in
  * it, as a take's checks are beside the take: the timeline is what plays, and a judgement of it
  * made afterwards is not. The newest line for a key is that join's verdict, and it counts only
- * while the cut still has a join with that key.
+ * while the cut still has a join with that key. The two sides say which clips, takes and frames
+ * it was of, for a person reading the record; the key alone is the join, and holds more than they do.
  */
 export const JoinVerdictRecordSchema = z
   .object({
@@ -82,12 +87,48 @@ export const JoinVerdictRecordSchema = z
   });
 export type JoinVerdictRecord = z.infer<typeof JoinVerdictRecordSchema>;
 
+/** How a clip is shown at one frame of the cut, where that is not whole, as it was shot and at full strength. */
+export interface JoinShown {
+  mirror?: true;
+  reframe?: PictureReframe;
+  blendMode?: string;
+  opacity?: number;
+  /** How much of the clip its own fades leave at that frame, under 1. */
+  fade?: number;
+  /** A still's move, and how far through it that frame is. */
+  motion?: PictureMotion;
+  progress?: number;
+}
+
+/** A clip on an upper Picture track over one of a join's two frames: what it plays, where in it, and how it is shown. */
+export interface JoinCover extends JoinShown {
+  /** The clip's source without its name. */
+  plays: Readonly<Record<string, unknown>>;
+  /** Seconds past the clip's source's own in-point of the frame laid over the join; none for drawn words, which have no frames. */
+  frameSec?: number;
+}
+
+/**
+ * What decides the picture on one side of a join besides the frame of the take: how the clip is
+ * shown, and the clips over it on the upper Picture tracks, lowest first. A page of joins is
+ * taken from the export, which is the cut composited. The key was first of the two takes' frames
+ * alone, so a verdict that a join holds, given to a pair with a title or an insert over it,
+ * stood after that clip was taken away, and after either clip was turned over or reframed, for
+ * two pictures nobody had looked at (review of PR 3479).
+ */
+export interface JoinPicture {
+  shown?: JoinShown;
+  over?: JoinCover[];
+}
+
 export interface CutJoinSide {
   clipId: string;
   /** The clip's name in the cut. */
   label: string;
   takeId: string;
   frameSec: number;
+  /** Absent where the frame plays whole with nothing over it, which is most joins. */
+  picture?: JoinPicture;
 }
 
 export interface CutJoin {
@@ -117,9 +158,48 @@ function playedAt(production: Pick<ProductionBundle, "takes" | "selections">, ta
   return { takeId: take.segment?.passTakeId ?? take.id, frameSec: Math.round(frameSec * 1000) / 1000 };
 }
 
-/** A join's key: sixteen hex digits of what it is a join of. */
+const rounded = (value: number, places: number) => Math.round(value * 10 ** places) / 10 ** places;
+
+/**
+ * How a clip is shown at one frame of the cut, or nothing where it plays whole, as it was shot and
+ * at full strength. Each figure is read from where the frame falls in the clip, never from where
+ * the clip sits in the cut, so a clip moved with its neighbours is shown as it was. The fades are
+ * the render's (`projectPictureTransitions`): each no longer than the clip, in from its first
+ * frame and out to its last, so a fade at the clip's far end is nothing at the join.
+ */
+function shownAt(clip: TimelineClip, frame: number): JoinShown | undefined {
+  const span = clip.durationFrames, inFrames = Math.min(clip.fade?.inFrames ?? 0, span), outFrames = Math.min(clip.fade?.outFrames ?? 0, span);
+  const fade = rounded((inFrames ? crossfadeWeight(frame, clip.startFrame, inFrames) : 1) * (outFrames ? 1 - crossfadeWeight(frame, clip.startFrame + span - outFrames, outFrames) : 1), 4);
+  const blendMode = clip.visual?.blendMode ?? "normal", opacity = clip.visual?.opacity ?? 1;
+  const shown: JoinShown = {
+    ...(clip.mirror ? { mirror: true as const } : {}),
+    ...(clip.reframe ? { reframe: clip.reframe } : {}),
+    ...(blendMode !== "normal" ? { blendMode } : {}),
+    ...(opacity !== 1 ? { opacity } : {}),
+    ...(fade !== 1 ? { fade } : {}),
+    ...(clip.motion ? { motion: clip.motion, progress: rounded((frame - clip.startFrame) / span, 4) } : {}),
+  };
+  return Object.keys(shown).length > 0 ? shown : undefined;
+}
+
+/** The picture on one side of a join past its take's own frame: how the base clip is shown at `frame`, and what the upper tracks lay over it. */
+function pictureAt(clip: TimelineClip, upper: readonly TimelineTrack[], frame: number, rate: number): JoinPicture | undefined {
+  const shown = shownAt(clip, frame);
+  const over = upper.flatMap((track) => track.clips.filter((cover) => cover.startFrame <= frame && frame < cover.startFrame + cover.durationFrames).map((cover): JoinCover => {
+    const { label: _name, ...plays } = cover.source;
+    // The frame of its source the cover shows, as `pictureSourceSec` counts it: a cover trimmed at an end the join is not under shows the frame it did.
+    const sample = cover.reverse ? cover.startFrame + cover.durationFrames - 1 - frame : frame - cover.startFrame;
+    return { plays, ...(cover.source.kind === "text" ? {} : { frameSec: rounded((cover.sourceInFrames + sample) * (cover.speed ?? 1) / rate, 3) }), ...shownAt(cover, frame) };
+  }));
+  return shown === undefined && over.length === 0 ? undefined : { ...(shown !== undefined ? { shown } : {}), ...(over.length > 0 ? { over } : {}) };
+}
+
+/**
+ * A join's key: sixteen hex digits of what it is a join of. A side with nothing but its take's
+ * frame is digested as the three figures alone, so a plain cut's key says only what plays.
+ */
 export function joinKey(before: Omit<CutJoinSide, "label">, after: Omit<CutJoinSide, "label">): string {
-  const side = (value: Omit<CutJoinSide, "label">) => ({ clipId: value.clipId, takeId: value.takeId, frameSec: value.frameSec });
+  const side = (value: Omit<CutJoinSide, "label">) => ({ clipId: value.clipId, takeId: value.takeId, frameSec: value.frameSec, ...(value.picture !== undefined ? { picture: value.picture } : {}) });
   return `jn_${sha256Hex(canonicalJson({ before: side(before), after: side(after) })).slice(0, 16)}`;
 }
 
@@ -128,18 +208,30 @@ export function joinKey(before: Omit<CutJoinSide, "label">, after: Omit<CutJoinS
  * ends on the frame the next begins and the two play different made takes. A cut inside one take
  * is the model's own, or an editor's trim of footage that was made as one, and is not a join; nor
  * is a hole, which the film fills with black. A muted Picture track shows nothing to join.
+ *
+ * Each side carries what else makes its picture, the last frame before the cut and the first
+ * after it read apart: a clip laid over one alone changes that side. Left out is what the
+ * program draws rather than places: the film's look and its bars, which are on every frame
+ * alike, and an effect's particles. They leave who and what is in the frame where they were,
+ * and a look changed for the whole film would otherwise ask for every join again.
  */
 export function cutJoins(production: Pick<ProductionBundle, "takes" | "selections">, timeline: Pick<ProductionTimeline, "tracks" | "frameRate">): CutJoin[] {
   const base = basePictureTrack(timeline);
   if (base === null || base.muted) return [];
   const takes = new Map(production.takes.map((take) => [take.id as string, take]));
+  // As the render composites them (`overlaysFromTimeline`): a muted track shows nothing, and the higher order lies on top.
+  const upper = timeline.tracks.filter((track) => track.kind === "picture" && track.id !== base.id && !track.muted).sort((a, b) => a.order - b.order);
   const clips = orderedTrackClips(base), joins: CutJoin[] = [];
   for (let i = 1; i < clips.length; i++) {
     const out = clips[i - 1]!, into = clips[i]!;
     if (out.startFrame + out.durationFrames !== into.startFrame) continue;
     const before = playedAt(production, takes, out, "last", timeline.frameRate), after = playedAt(production, takes, into, "first", timeline.frameRate);
     if (before === null || after === null || before.takeId === after.takeId) continue;
-    const sides = { before: { clipId: out.id, label: out.source.label, ...before }, after: { clipId: into.id, label: into.source.label, ...after } };
+    const beforePicture = pictureAt(out, upper, into.startFrame - 1, timeline.frameRate), afterPicture = pictureAt(into, upper, into.startFrame, timeline.frameRate);
+    const sides = {
+      before: { clipId: out.id, label: out.source.label, ...before, ...(beforePicture !== undefined ? { picture: beforePicture } : {}) },
+      after: { clipId: into.id, label: into.source.label, ...after, ...(afterPicture !== undefined ? { picture: afterPicture } : {}) },
+    };
     joins.push({ key: joinKey(sides.before, sides.after), cutFrame: into.startFrame, ...sides });
   }
   return joins;

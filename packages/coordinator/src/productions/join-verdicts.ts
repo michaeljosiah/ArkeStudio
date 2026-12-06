@@ -30,8 +30,15 @@ export function joinsNamed(production: ProductionBundle | undefined, verdicts: r
 /**
  * File a card's verdicts: one line a join, appended and flushed together. Every verdict must
  * still be of a join the cut has, checked inside the write, so a card approved after an edit to
- * either side of a join is refused as stale and files nothing. A card run a second time, as
- * recovery may after a crash hid its first answer, finds its own lines and files nothing more.
+ * either side of a join is refused as stale and files nothing.
+ *
+ * A card run a second time, as recovery may after a crash hid its first answer, files the
+ * verdicts whose own lines are not in the record, and says how many that was. It was first taken
+ * as filed whole for having any one line there. An append cut short can end on a whole line, with
+ * the card's first verdicts kept and none of the rest, and the card then answered that every join
+ * was filed while Joins went on asking for the ones that were not (review of PR 3479). Lines
+ * already there are never written again or over: once this returns, each verdict of the card is
+ * in the record once.
  */
 export async function fileJoinVerdicts(store: WorldStore, productionId: string, verdicts: readonly JoinVerdictInput[],
   options: { by: string; requestId: string; precondition?: WorldStatePrecondition }): Promise<{ filed: number }> {
@@ -44,17 +51,25 @@ export async function fileJoinVerdicts(store: WorldStore, productionId: string, 
     const raw = await readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return ""; throw error; });
     // A torn last line is left for repair rather than glued to the next record.
     if (raw && !raw.endsWith("\n")) throw new Error("The join verdicts need repair before more are filed.");
-    const filedBefore = raw.split("\n").some((line) => {
-      if (!line.includes(options.requestId)) return false;
-      try { return (JSON.parse(line) as { requestId?: unknown }).requestId === options.requestId; } catch { return false; }
-    });
-    if (filedBefore) return { filed: 0 };
+    // This card's lines by the join each is of. Counted, not only seen: a card may look twice at one join.
+    const kept = new Map<string, number>();
+    for (const line of raw.split("\n")) {
+      if (!line.includes(options.requestId)) continue;
+      try {
+        const record = JSON.parse(line) as { requestId?: unknown; key?: unknown };
+        if (record.requestId === options.requestId && typeof record.key === "string") kept.set(record.key, (kept.get(record.key) ?? 0) + 1);
+      } catch { /* A line that does not parse is the scan's to name; it is no verdict of this card. */ }
+    }
     const ts = store.now();
     const side = (value: CutJoin["before"]) => ({ clipId: value.clipId, takeId: value.takeId, frameSec: value.frameSec });
-    const records: JoinVerdictRecord[] = verdicts.map((verdict, i) => JoinVerdictRecordSchema.parse({ schemaVersion: 1, ts, key: verdict.key,
-      before: side(joins[i]!.before), after: side(joins[i]!.after), verdict: verdict.verdict, ...(verdict.note !== undefined ? { note: verdict.note } : {}),
-      by: options.by, requestId: options.requestId }));
-    await appendFlushed(path, records.map((record) => `${JSON.stringify(record)}\n`).join(""));
+    const records: JoinVerdictRecord[] = verdicts.flatMap((verdict, i) => {
+      const here = kept.get(verdict.key) ?? 0;
+      if (here > 0) { kept.set(verdict.key, here - 1); return []; }
+      return [JoinVerdictRecordSchema.parse({ schemaVersion: 1, ts, key: verdict.key,
+        before: side(joins[i]!.before), after: side(joins[i]!.after), verdict: verdict.verdict, ...(verdict.note !== undefined ? { note: verdict.note } : {}),
+        by: options.by, requestId: options.requestId })];
+    });
+    if (records.length > 0) await appendFlushed(path, records.map((record) => `${JSON.stringify(record)}\n`).join(""));
     return { filed: records.length };
   });
 }

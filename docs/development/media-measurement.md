@@ -279,13 +279,27 @@ how to look (`world-chat/cut-look.ts`); a page of every cut gives no keys and do
 appended and flushed inside the world's own write (`src/productions/join-verdicts.ts`). The newest
 line for a key stands. The scan reads the file into the production (`joinVerdicts`) and never lists
 it in its manifest, so a build from before it opens the world and sees no file removed by hand.
+A card run a second time files only the verdicts whose own lines are not in the record: an append
+cut short can end on a whole line, with the first verdicts kept and the rest lost. Lines already
+there are never written again.
 
-**A key** is sixteen hex digits of the two clips' ids, the takes they play and the frame of each
-that the join shows, on the take's own clock. Trim the edge of either clip that meets the other,
-slip either, play another take in either, or change a shot's accepted take or its trim, and the
-cut has another join there with no verdict. Moving both clips together, or trimming their far ends,
-leaves the two frames that meet as they were, and the verdict stands. A card approved after such an
-edit is stale and files nothing.
+**A key** is sixteen hex digits of the two pictures the join shows, as the export composites them.
+For each side that is the clip's id, the take it plays and the frame of it shown, on the take's own
+clock; how the clip is shown at that frame, where that is not whole and as it was shot (mirror,
+reframe, blend, opacity, and how much its own fade leaves); and each clip over that frame on an
+unmuted upper Picture track, lowest first: what it plays, the frame of it laid over the join, and
+how it is shown. The last frame before the cut and the first after it are read apart.
+
+- Trim the edge of either clip that meets the other, slip either, play another take in either,
+  change a shot's accepted take or its trim, turn either over or reframe it, or add, change or
+  take away a clip laid over either frame, and the cut has another join there with no verdict.
+- Moving both clips and what lies over them together, trimming a far end, a fade the join is not
+  under, a clip's name and a muted track's clips leave the two pictures as they were, and the
+  verdict stands.
+- The film's look, its bars and an effect's particles are not in the key: they are drawn over the
+  picture and leave who and what is in it where they were.
+
+A card approved after an edit that changes a key is stale and files nothing.
 
 **The cut's Joins check** (contracts `src/cut-checks.ts`) is at fix while a join has no verdict or
 has one that does not hold, and names the clip each such join leads into. It passes with the count.

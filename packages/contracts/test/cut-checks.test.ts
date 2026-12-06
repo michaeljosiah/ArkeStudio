@@ -242,6 +242,67 @@ describe("the checks on a cut: joins", () => {
     assert.equal(joins(made({ joinVerdicts: verdicts }), cut)?.says, "2 hold");
   });
 
+  /*
+   * A page of joins is taken from the export, the cut composited. A verdict keyed by the two
+   * takes' frames alone stood after a title over the join was taken away, and after a clip was
+   * turned over, for two pictures nobody had looked at (review of PR 3479).
+   */
+  const insert = (start: number, frames: number, over: Clip = {}): Clip => ({ id: "cl_insert", startFrame: start, durationFrames: frames, source: { kind: "artifact", artifactId: AR(1), label: "insert.mp4" }, ...over });
+  const laid = (clips: Clip[], picture: Clip[] = three) => timeline(picture, [{ kind: "picture", clips }]);
+
+  it("stops counting a verdict when a clip laid over its join is added, taken away or changed", () => {
+    const plain = timeline(three), covered = laid([insert(90, 60)]);
+    assert.deepEqual(cutJoins(made(), plain).map((join) => [join.before.picture, join.after.picture]), [[undefined, undefined], [undefined, undefined]], "a plain cut's sides are their takes' frames alone");
+    assert.deepEqual(cutJoins(made(), covered).map((join) => [join.before.picture, join.after.picture]), [
+      [{ over: [{ plays: { kind: "artifact", artifactId: AR(1) }, frameSec: 0.967 }] }, { over: [{ plays: { kind: "artifact", artifactId: AR(1) }, frameSec: 1 }] }],
+      [undefined, undefined],
+    ], "each of the two frames is read apart, and the join the clip is not over is as it was");
+    // Judged plain, then covered: the pair the page would show is another picture.
+    assert.deepEqual(joins(made({ joinVerdicts: filed(made(), plain, ["holds", "holds"]) }), covered), { id: "joins", result: "fix", says: "1 of 2 not looked at", clipIds: ["cl_shot2"] });
+    // Judged covered, as the export showed it.
+    const verdicts = filed(made(), covered, ["holds", "holds"]), says = (cut: ProductionTimeline) => joins(made({ joinVerdicts: verdicts }), cut)?.says;
+    assert.equal(says(covered), "2 hold");
+    assert.equal(says(plain), "1 of 2 not looked at", "the clip was taken away");
+    assert.equal(says(laid([{ ...insert(90, 60), source: { kind: "artifact", artifactId: AR(2), label: "insert.mp4" } }])), "1 of 2 not looked at", "another file under the same name");
+    assert.equal(says(laid([insert(120, 30)])), "1 of 2 not looked at", "over the frame coming in alone");
+    assert.equal(says(laid([insert(90, 30)])), "1 of 2 not looked at", "over the frame going out alone");
+    assert.equal(says(laid([insert(90, 60, { visual: { opacity: 0.5 } })])), "1 of 2 not looked at", "half seen through");
+    assert.equal(says(laid([insert(90, 60, { mirror: true })])), "1 of 2 not looked at");
+    assert.equal(says(laid([insert(80, 60)])), "1 of 2 not looked at", "moved along the cut, it lays another of its frames over the join");
+    const muted = laid([insert(90, 60)]);
+    assert.equal(says({ ...muted, tracks: muted.tracks.map((track) => (track.id === "tr_picture0" ? { ...track, muted: true } : track)) }), "1 of 2 not looked at", "a muted track shows nothing");
+  });
+
+  it("keeps a verdict through a change to a laid clip that neither frame of its join shows", () => {
+    const covered = laid([insert(90, 60)]), verdicts = filed(made(), covered, ["holds", "holds"]), says = (cut: ProductionTimeline) => joins(made({ joinVerdicts: verdicts }), cut)?.says;
+    // Trimmed at either end, the clip lays the same two of its frames over the join.
+    assert.equal(says(laid([insert(90, 120)])), "2 hold");
+    assert.equal(says(laid([insert(100, 50, { sourceInFrames: 10 })])), "2 hold");
+    assert.equal(says(laid([{ ...insert(90, 60), source: { kind: "artifact", artifactId: AR(1), label: "The mark" } }])), "2 hold", "a name is not a picture");
+    // A fade the join is not under, and another clip on the track that is over neither frame.
+    assert.equal(says(laid([insert(90, 60, { fade: { inFrames: 12 } })])), "2 hold");
+    assert.equal(says(laid([insert(90, 60), { ...insert(300, 30), id: "cl_later" }])), "2 hold");
+    // The whole cut a second later, the laid clip with it.
+    assert.equal(says(laid([insert(120, 60)], [shotClip(1, 30), shotClip(2, 150), shotClip(3, 270)])), "2 hold");
+    // A fade the join is under leaves less of the clip over it.
+    assert.equal(says(laid([insert(90, 60, { fade: { inFrames: 45 } })])), "1 of 2 not looked at");
+  });
+
+  it("stops counting a verdict when either clip is turned over, reframed or faded at the join, and keeps it for a fade at its far end", () => {
+    const cut = timeline(three), verdicts = filed(made(), cut, ["holds", "holds"]);
+    const says = (first: Clip, second: Clip = {}) => joins(made({ joinVerdicts: verdicts }), timeline([{ ...shotClip(1, 0), ...first }, { ...shotClip(2, 120), ...second }, shotClip(3, 240)]))?.says;
+    assert.equal(says({ mirror: true }), "1 of 2 not looked at");
+    assert.equal(says({}, { mirror: true }), "2 of 2 not looked at", "the middle clip is a side of both");
+    assert.equal(says({ reframe: { zoom: 1.5, x: 1, y: 0 } }), "1 of 2 not looked at");
+    assert.equal(says({ visual: { opacity: 0.4 } }), "1 of 2 not looked at");
+    assert.equal(says({ fade: { outFrames: 12 } }), "1 of 2 not looked at", "the last frame going out is nearly gone");
+    assert.equal(says({ fade: { inFrames: 12 } }), "2 hold", "its first frames are not at the join");
+    assert.equal(says({}, { fade: { inFrames: 12 } }), "1 of 2 not looked at");
+    const turned = timeline([{ ...shotClip(1, 0), mirror: true }, shotClip(2, 120), shotClip(3, 240)]);
+    assert.deepEqual(cutJoins(made(), turned)[0]!.before.picture, { shown: { mirror: true } });
+    assert.equal(joins(made({ joinVerdicts: filed(made(), turned, ["deliberate", "holds"]) }), turned)?.says, "1 holds · 1 deliberate", "looked at again as it is now shown");
+  });
+
   it("is left out of a cut with no join: one take cut inside itself, a hole, a still, a file from the shelf", () => {
     // Two segments of one pass are one made clip, wherever the cut between them falls.
     const pass = TakeSchema.parse({ ...base, id: TK(31), coversShots: ["sh_1", "sh_2"], media: "pass.mp4" });
