@@ -243,6 +243,18 @@ it("a cut is not shown until its joins have filed verdicts, each person is read 
   assert.match(sound, /its Turns finding\s+says how many replies start more than 1\.2 s after the line before them ended/);
 });
 
+it("every shot writes down where everyone is as it opens and ends, and a jump is marked (issue 3453)", async () => {
+  // A plan left a person at the hob at the end of one clip and opened the next on her across the room; nothing
+  // compared the two before either was made, and the check that now does reads what these say.
+  const continuity = (await loadCraftSkill("continuity-across-cuts"))!.body;
+  assert.match(continuity, /says it jumps on purpose \(its whereabouts' `jump`\)/);
+  assert.match(continuity, /Write down where everyone is at every cut/);
+  assert.match(continuity, /where each person and prop is as it opens \(`opens`\) and as it ends \(`ends`\)/);
+  assert.match(continuity, /Write a\s+shot's opening in the words the shot before it ends in/);
+  assert.match(continuity, /The notes are checked, never drawn/);
+  assert.match(continuity, /Mend the shot\s+before's `ends` to what the take shows/);
+});
+
 it("the craft skills hold general craft only, nothing of any one story (the owner, 2026-11-26)", async () => {
   // A skill is read for every production. The owner found one production's characters, lines and shots in them:
   // "The Arke skill should not have anything specific to" the story it was learned on.

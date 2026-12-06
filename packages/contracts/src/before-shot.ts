@@ -2,6 +2,7 @@ import { lookFraming, sceneUnderLook, type ProductionLook } from "./production-l
 import { parseMentions } from "./planning.js";
 import type { ScriptBlock, Shot, ShotFraming } from "./scene.js";
 import { comparedWords as words, sameSetUp } from "./set-up.js";
+import { whereaboutsIn, whereaboutsMoved } from "./whereabouts.js";
 
 /**
  * What is read of a shot before it is made (design turns 287 and 288b): the checks a director runs
@@ -20,24 +21,38 @@ import { comparedWords as words, sameSetUp } from "./set-up.js";
  * Only the read items are here. The looked ones of turn 287's list (it opens as the shot before
  * ends, the production's own lines) are Arke's, with the frames; the request's measured items
  * (references within the route's limits, the price) are its card's.
+ *
+ * Where everyone is at the cut came a film later again (issue 3453), read from what each shot says
+ * of it in its `whereabouts`: one clip left a woman at the hob and the next found her across the
+ * room, and that was in the plan's words before either was made.
  */
-export const BEFORE_SHOT_CHECKS = ["line", "named", "performance", "stillness", "camera", "light", "beats", "frame", "angle", "board"] as const;
+export const BEFORE_SHOT_CHECKS = ["line", "named", "performance", "stillness", "camera", "light", "beats", "frame", "angle", "continuity", "board"] as const;
 export type BeforeShotCheckId = typeof BEFORE_SHOT_CHECKS[number];
 
 export const BEFORE_SHOT_NAMES: Readonly<Record<BeforeShotCheckId, string>> = {
   line: "Line", named: "Named", performance: "Performance", stillness: "Stillness", camera: "Camera", light: "Light",
-  beats: "Beat around the line", frame: "First frame", angle: "New angle", board: "Board",
+  beats: "Beat around the line", frame: "First frame", angle: "New angle", continuity: "Continuity", board: "Board",
 };
 
 /**
  * The items that hold a paid press until fixed or passed over (turn 287's hard items, and the
  * acting's two). `angle` joined them with issue 3450: a clip that opens on the last frame of the
  * shot before, from that shot's own set-up, shows its join in every take, so another take is
- * never the fix.
+ * never the fix. `continuity` is the same (issue 3453): a person the words move across a cut is
+ * moved in every take. An item marked `soft` says and does not hold, whatever its id.
  */
-export const HARD_BEFORE_SHOT: ReadonlySet<BeforeShotCheckId> = new Set(["line", "named", "performance", "stillness", "camera", "frame", "angle"]);
+export const HARD_BEFORE_SHOT: ReadonlySet<BeforeShotCheckId> = new Set(["line", "named", "performance", "stillness", "camera", "frame", "angle", "continuity"]);
 
-export interface BeforeShotCheck { id: BeforeShotCheckId; result: "pass" | "fix"; says: string }
+export interface BeforeShotCheck {
+  id: BeforeShotCheckId;
+  result: "pass" | "fix";
+  says: string;
+  /**
+   * Said, never held, where its id holds (issue 3453): a cut neither shot says anything about is a
+   * plan written before the field, and the press waits on what a plan says, not on a note it never had.
+   */
+  soft?: true;
+}
 
 export interface BeforeShotInput {
   /** The scene's camera and its script, which every shot of it inherits and quotes. */
@@ -54,8 +69,13 @@ export interface BeforeShotInput {
   board: { numbers: readonly number[]; seconds: number } | null;
   /** How long the shot's line runs as recorded (`recordedLineSec`), when it has been; else it is estimated from its words. */
   lineSec?: number | undefined;
-  /** The shot before it in its scene, when there is one: what its angle is read against. */
+  /** The shot before it in its scene, when there is one: what its angle and where everyone is are read against. */
   previous?: Shot | undefined;
+  /**
+   * The shot plays on from the shot before in one take of the clip both are made in
+   * (`playsOnFromPrevious`): no cut between them, so nothing for continuity to look across.
+   */
+  playsOn?: boolean | undefined;
   /** The name of the view of its place the shot names, where that place's kit still holds it. */
   viewName?: string | undefined;
 }
@@ -177,6 +197,24 @@ function calledBy(character: BeforeShotInput["characters"][number]): string {
   if (quoted) return quoted;
   const { parts, phrases } = namesOf(character);
   return phrases[0] ?? parts[0] ?? character.name;
+}
+
+/**
+ * A move across a cut as the list says it: who, where the shot before leaves them, and where this
+ * one finds them ("Ife at the hob → across the room"), each mention by its name. A prop with no
+ * character's name is called by its id's words.
+ */
+function movedSays(move: { sheet: string; ends: string; opens: string }, characters: BeforeShotInput["characters"]): string {
+  const nameOf = (sheet: string) => {
+    const character = characters.find((candidate) => candidate.id === sheet);
+    return character ? calledBy(character) : sheet.replace(/-/g, " ");
+  };
+  const plain = (said: string) => said.replace(/@([a-z0-9][a-z0-9-]*)/g, (_, slug: string) => nameOf(slug)).replace(/[\s.]+$/u, "");
+  // "@ife's hand on the rail" reads as hers, not as "Ife 's hand".
+  const own = (who: string, said: string) => (/^['’]s\b/u.test(said) ? `${who}${said}` : said);
+  const who = nameOf(move.sheet), ends = plain(move.ends), opens = plain(move.opens);
+  const from = /^['’]s\b/u.test(ends) ? own(who, ends) : `${who} ${ends}`.trim();
+  return `${clip(from, 60)} → ${clip(own(who, opens) || "nothing said", 60)}`;
 }
 
 /**
@@ -316,6 +354,28 @@ export function beforeShotChecks(input: BeforeShotInput): BeforeShotCheck[] {
       : { id: "angle", result: "pass", says: clip(own) });
   }
 
+  /*
+   * Where everyone is across the cut from the shot before (issue 3453): that shot's whereabouts as
+   * it ends beside this one's as it opens, each person or prop named in both, by their words. A cut
+   * that says it jumps in time or place is left alone, as the continuity skill leaves a deliberate
+   * cut. A shot that opens on the last frame of the shot before carries everyone across in its
+   * picture, unless its own words put someone elsewhere. Shots that play as one take have no cut.
+   * Where neither shot says, the item says so and holds nothing: until issue 3453 no plan could.
+   */
+  if (input.previous !== undefined && input.playsOn !== true) {
+    const before = input.previous;
+    const ends = whereaboutsIn(before.whereabouts?.ends), opens = whereaboutsIn(shot.whereabouts?.opens);
+    const { moved, both } = whereaboutsMoved(ends, opens);
+    const carried = shot.continuity?.openOnPrevious === true || shot.continuity?.continuesPrevious === true;
+    const lastFrame = `opens on shot ${before.number}'s last frame`;
+    const cites = (of: Shot) => { const mentioned = new Set(parseMentions(of.description)); return input.characters.some((character) => mentioned.has(character.id)); };
+    if (shot.whereabouts?.jump === true) items.push({ id: "continuity", result: "pass", says: "jumps on purpose" });
+    else if (moved.length > 0) items.push({ id: "continuity", result: "fix", says: moved.map((move) => movedSays(move, input.characters)).join("; ") });
+    else if (ends.length > 0 && opens.length > 0) items.push({ id: "continuity", result: "pass", says: carried ? lastFrame : both > 0 ? `as shot ${before.number} ends` : "no one in both" });
+    else if (carried) items.push({ id: "continuity", result: "pass", says: lastFrame });
+    else if (seen.length > 0 || cites(before) || ends.length > 0 || opens.length > 0) items.push({ id: "continuity", result: "fix", says: "not stated", soft: true });
+  }
+
   // A shot whose board holds others keeps their faces and light best made with them, as one clip.
   if (input.board !== null && input.board.numbers.length > 1) {
     const numbers = input.board.numbers, span = `${numbers[0]}–${numbers[numbers.length - 1]}`;
@@ -327,5 +387,5 @@ export function beforeShotChecks(input: BeforeShotInput): BeforeShotCheck[] {
 /** The count beside the press: how many passed, of how many, and the hard ones still to fix. */
 export function beforeShotCount(items: readonly BeforeShotCheck[]): { passed: number; of: number; hardToFix: number } {
   return { passed: items.filter((item) => item.result === "pass").length, of: items.length,
-    hardToFix: items.filter((item) => item.result === "fix" && HARD_BEFORE_SHOT.has(item.id)).length };
+    hardToFix: items.filter((item) => item.result === "fix" && HARD_BEFORE_SHOT.has(item.id) && item.soft !== true).length };
 }

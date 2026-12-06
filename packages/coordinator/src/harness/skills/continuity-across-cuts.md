@@ -7,8 +7,8 @@ plan, review or change a shot beside one that has a take, and before you review 
 
 A **matched** cut continues the action: the same moment, carried on from another angle. A
 **deliberate** cut jumps on purpose: in time, in place, or to a reset of the action. Within a scene, a
-cut is matched unless the shot coming in says it jumps on purpose. Hold matched cuts to everything
-below. Leave deliberate ones alone.
+cut is matched unless the shot coming in says it jumps on purpose (its whereabouts' `jump`). Hold
+matched cuts to everything below. Leave deliberate ones alone.
 
 ## 2 · What has to match
 
@@ -69,8 +69,17 @@ Check each of these in the last frames of the shot going out and the first frame
   cut inside the shot") and keep the handheld. Never write "locked off" or "does not move" to do it: clips made
   that way drift a few pixels and never breathe. Hold the camera still only where stillness is the point: a
   composed wide, an empty room, a screen to be read.
+- **Write down where everyone is at every cut.** Each shot with a person in it says, in its whereabouts,
+  where each person and prop is as it opens (`opens`) and as it ends (`ends`): a line each, opening on the
+  @mention, then where they are and what they hold ("@name at the hob, the spoon in her hand"). Write a
+  shot's opening in the words the shot before it ends in. The checks before the shot hold the two to each
+  other at every cut, word for word, and name anyone who moves: a plan whose next clip opens with someone
+  somewhere the last one did not leave them is caught there, before anything is made. Where the cut jumps
+  in time or place on purpose, set `jump`. The notes are checked, never drawn: the description must put
+  everyone where the notes do.
 - **Carry the state forward.** When a take is accepted, write its end into the next shot: who is where and
-  how, where each person looks, what each hand holds, what is on the table and where.
+  how, where each person looks, what each hand holds, what is on the table and where. Mend the shot
+  before's `ends` to what the take shows, and the next shot's `opens` with it.
 - **Say how the seats face.** When you ask for a view of a place where people sit together, say how the
   seats stand: "two benches facing each other across one low table". Left unsaid, the picture chooses, and
   the next view of the same seats chooses differently.

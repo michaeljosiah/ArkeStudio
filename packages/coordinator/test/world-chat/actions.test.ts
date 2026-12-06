@@ -66,7 +66,7 @@ import { addMusicTrack, editMusicTrack, ensureMusicSession, musicRecordFence, re
 import { bookAuthoringRefusal } from "../../src/world-chat/production-authoring.js";
 import { SceneCommandRefused, applySceneCommand } from "../../src/productions/scene-commands.js";
 import { acceptCharacterLook, acceptLocationView, commitReferenceRecord, setStyleOverride } from "../../src/references/kit.js";
-import { SHOT_PERFORMANCE_SCHEMA_VERSION, SHOT_VIEW_SCHEMA_VERSION } from "../../src/productions/scene-record.js";
+import { SHOT_PERFORMANCE_SCHEMA_VERSION, SHOT_VIEW_SCHEMA_VERSION, SHOT_WHEREABOUTS_SCHEMA_VERSION } from "../../src/productions/scene-record.js";
 import { productionRecord } from "../../src/world-chat/production-record.js";
 import { applyProductionSpineCommand } from "../../src/productions/spine.js";
 import { recordTakesFromJob } from "../../src/takes/arrival.js";
@@ -3136,6 +3136,27 @@ describe("World Chat authority adapters", () => {
     const clearCard = (await loaded(w.log)).actions.find((action) => action.actionId === cleared[0]!.intent.actionId)!;
     assert.equal((await decide(w.lifecycle, w.log, clearCard)).status, "completed");
     assert.equal(played(), undefined);
+  });
+
+  it("says where everyone is as a shot opens and ends from its card, raising the world with the card (issue 3453)", async () => {
+    const context = { kind: "scene" as const, productionId: PRODUCTION, sceneId: "sc_04" };
+    const w = await setup(context);
+    const whereabouts = { opens: "@maren-kest at the rail, the lamp in her hand", ends: "@maren-kest at the rail, turning to the lamps" };
+    const receipt = currentReceipt(w.store, "scenes", `${PRODUCTION}:${context.sceneId}`);
+    const oneTurn = turn(w.conversationId, context, { receipts: [receipt], actions: [{
+      kind: "production-scene-command", productionId: PRODUCTION, sceneId: context.sceneId,
+      command: { kind: "edit-shot", shotId: "sh_12", change: { whereabouts } }, checkReceiptIds: [receipt.id],
+    }] });
+    assert.ok(w.store.getBundle().meta.schemaVersion < SHOT_WHEREABOUTS_SCHEMA_VERSION);
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, oneTurn);
+    await appendTurn(w.log, oneTurn, prepared);
+    await bindAll(w.lifecycle, prepared);
+    // The card keeps the scene it would write, which is the notes' first write.
+    assert.equal(w.store.getBundle().meta.schemaVersion, SHOT_WHEREABOUTS_SCHEMA_VERSION, "a build before the notes refuses the world rather than its conversation");
+    const card = (await loaded(w.log)).actions.find((action) => action.actionId === prepared[0]!.intent.actionId)!;
+    assert.equal((await decide(w.lifecycle, w.log, card)).status, "completed");
+    const after = w.store.getBundle().productions.find((production) => production.meta.id === PRODUCTION)!.scenes.find((scene) => scene.id === context.sceneId)!;
+    assert.deepEqual(orderedShots(after).find((shot) => shot.id === "sh_12")!.whereabouts, whereabouts);
   });
 
   it("refuses an old pending visual-facts card at approval without changing the scene", async () => {

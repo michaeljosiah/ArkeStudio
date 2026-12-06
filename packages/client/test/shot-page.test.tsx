@@ -230,14 +230,15 @@ describe("the shot page (design turn 145)", () => {
   it("the first shot's continuity switches are inert; the second's name the shot before", async () => {
     const first = await mountState();
     const switches = all(first, ".fy-shot__check");
-    assert.deepEqual(switches.map((label) => label.textContent), ["Opens on the previous shot’s last frame", "Continues the previous shot"]);
+    // And, since issue 3453, that the cut into it jumps in time or place.
+    assert.deepEqual(switches.map((label) => label.textContent), ["Opens on the previous shot’s last frame", "Continues the previous shot", "Jumps in time or place"]);
     assert.ok(switches.every((label) => (label.querySelector("input") as HTMLInputElement).disabled));
     await act(async () => first.root.unmount());
     first.container.remove();
     open.splice(open.indexOf(first), 1);
     const second = await mountState(FIXTURE_STATE, `${SCENE_PATH}/shots/sh_13`);
     const later = all(second, ".fy-shot__check");
-    assert.deepEqual(later.map((label) => label.textContent), ["Opens on shot 12’s last frame", "Continues shot 12"]);
+    assert.deepEqual(later.map((label) => label.textContent), ["Opens on shot 12’s last frame", "Continues shot 12", "Jumps from shot 12 in time or place"]);
     assert.ok(later.every((label) => !(label.querySelector("input") as HTMLInputElement).disabled));
   });
 
@@ -472,6 +473,40 @@ describe("the shot page (design turn 145)", () => {
     sent.length = 0;
     await blurInput(empty, "");
     assert.deepEqual(commands(sent), []);
+  });
+
+  it("says in Continuity where everyone is as the shot opens and ends, and that the cut into it jumps (issue 3453)", async () => {
+    const sent: ClientMessage[] = [];
+    __setBridgeForTest(capture(sent));
+    const mounted = await mountState(FIXTURE_STATE, `${SCENE_PATH}/shots/sh_13`);
+    const opens = q(mounted, 'textarea[aria-label="Where everyone is as shot 13 opens"]') as unknown as HTMLInputElement;
+    assert.equal(opens.closest("section")?.querySelector(".fy-shot__sectionname")?.textContent, "Continuity", "a row of Continuity, not a card of its own");
+    assert.equal(props<{ placeholder: string }>(opens).placeholder, "@name where, holding what");
+    await blurInput(opens, " @maren-kest at the rail, the lamp in her hand ");
+    assert.deepEqual(commands(sent), [{ kind: "edit-shot", shotId: "sh_13", change: { whereabouts: { opens: "@maren-kest at the rail, the lamp in her hand" } } }]);
+    const jump = (m: Mounted) => all(m, "label").find((label) => label.textContent === "Jumps from shot 12 in time or place")!.querySelector("input") as HTMLInputElement;
+    // One command in flight a page: a fresh one for the next.
+    const fresh = await mountState(FIXTURE_STATE, `${SCENE_PATH}/shots/sh_13`);
+    sent.length = 0;
+    await tick(jump(fresh), true);
+    assert.deepEqual(commands(sent), [{ kind: "edit-shot", shotId: "sh_13", change: { whereabouts: { jump: true } } }]);
+
+    // Each side leaves the other as it is, and the last one taken away clears the field.
+    const state = structuredClone(FIXTURE_STATE) as ClientState;
+    (sceneOf(state).shots[1] as { whereabouts?: unknown }).whereabouts = { ends: "@maren-kest at the chart table", jump: true };
+    const held = await mountState(state, `${SCENE_PATH}/shots/sh_13`);
+    assert.equal(props<{ value: string }>(q(held, 'textarea[aria-label="Where everyone is as shot 13 ends"]') as unknown as HTMLInputElement).value, "@maren-kest at the chart table");
+    sent.length = 0;
+    await tick(jump(held), false);
+    assert.deepEqual(commands(sent), [{ kind: "edit-shot", shotId: "sh_13", change: { whereabouts: { ends: "@maren-kest at the chart table" } } }]);
+    const alone = structuredClone(state);
+    (sceneOf(alone).shots[1] as { whereabouts?: unknown }).whereabouts = { ends: "@maren-kest at the chart table" };
+    const last = await mountState(alone, `${SCENE_PATH}/shots/sh_13`);
+    sent.length = 0;
+    await blurInput(q(last, 'textarea[aria-label="Where everyone is as shot 13 ends"]') as unknown as HTMLInputElement, "  ");
+    assert.deepEqual(commands(sent), [{ kind: "edit-shot", shotId: "sh_13", change: {}, clear: ["whereabouts"] }]);
+    // The scene's first shot has no cut into it to jump.
+    assert.equal(all(await mountState(), "label").find((label) => label.textContent === "Jumps in time or place")!.querySelector("input")!.hasAttribute("disabled"), true);
   });
 
   it("in a production cut to a song, Sings to the song makes the shot's sound the song, and unticking keeps it and opts out (issue 3186)", async () => {

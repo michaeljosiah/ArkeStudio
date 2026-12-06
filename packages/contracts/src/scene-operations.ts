@@ -77,6 +77,7 @@ export const CLEARABLE_SHOT_FIELDS = [
   "beat",
   "looks",
   "view",
+  "whereabouts",
 ] as const;
 
 /**
