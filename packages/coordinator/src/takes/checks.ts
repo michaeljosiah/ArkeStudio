@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
-  orderedShots, referenceAudioMediaPath, sceneUnderLook, segmentPlanEdges, takeCheckSource, takeIsCheckable, TakeChecksRecordSchema,
+  currentTakeChecks, orderedShots, referenceAudioMediaPath, sceneUnderLook, segmentPlanEdges, shotCast, takeCheckSource, takeChecksOwed, takeIsCheckable, TAKE_CHECKS, TakeChecksRecordSchema,
   type AcousticWord, type AgentMediaInventory, type CharacterAudioPlan, type ProductionBundle, type SceneRecord,
   type Shot, type Take, type TakeCheck, type TakeCheckSkip, type TakeChecksRecord,
 } from "@arke-studio/contracts";
@@ -379,6 +379,208 @@ export function judgeLight(own: { first: number; last: number }, before: { numbe
   return { id: "light", result: "pass", says: sides.length === 2 ? `as shots ${sides[0]!.number} and ${sides[1]!.number}` : `as shot ${sides[0]!.number}` };
 }
 
+// ---------- Stillness ----------
+
+/*
+ * How long anyone on screen goes without moving (issue 3452). A film's third chapter had a man
+ * stand motionless for seven seconds while the woman opposite spoke, and for fourteen in the
+ * background of another take, and every take passed its checks: nothing measured a body.
+ *
+ * Nothing here finds a person: the Studio ships no detector of one. The picture is cut into parts,
+ * the camera's own move is taken out, and each part is set against itself a fifth and a half of a
+ * second later. A part where something moved, held, and moved again held still for that long;
+ * where no part moved at all, nobody on screen did. What this cannot tell from the room is a person
+ * who is still from the take's first frame or to its last, while something else moves: the look at
+ * the take is where that is seen. A push, a zoom or a turn of the camera is not taken out, and
+ * reads as movement everywhere, which can hide a hold but never makes one.
+ *
+ * The camera's move is the room's, not the whole picture's. Taken whole, as the camera check takes
+ * it, two people swaying pulled it a few pixels after them, the room behind them then read as
+ * moving whenever they did, and a wall held still exactly when one of them stopped. So each part
+ * finds its own shift near the camera's path, and the middle one of them stands: most of a frame
+ * is the room.
+ */
+
+/** The parts the picture is cut into: a person in a two-shot is a column or two of them. */
+const STILL_COLUMNS = 6, STILL_ROWS = 4;
+/**
+ * Each part against itself this many frames later (half a second): slow movement adds up over that,
+ * and a frame's noise does not. And at a fifth of a second too: a sway that comes back to where it
+ * was half a second on is the same picture at both ends of the longer step.
+ */
+const STILL_LAG = 5, STILL_SHORT_LAG = 2;
+/** How far, in pixels either way, a part's own shift is looked for from the camera's path. */
+const ROOM_REACH = 3;
+/** A pixel this many grey levels off once the camera's move is out has changed; below it, a decoder's noise or a light's flicker. */
+const CHANGED_LEVEL = 12;
+/**
+ * And more again on an edge, in proportion to its contrast: the camera's move is found to a
+ * fraction of a pixel, and a sharp edge laid a fraction off reads as a change on a camera a hand holds.
+ */
+const EDGE_SLACK = .6;
+/** A part moved where this share of it changed. A blink or a breath is less. */
+const MOVED_SHARE = .04;
+/** A movement is at least this many half-second windows running: one window alone is a decoder's stray frame. */
+const MOVED_RUN = 3;
+/** A hold longer than this is flagged: a few seconds of nobody moving reads as a photograph. */
+const STILL_SEC = 4;
+
+export interface StillHold { startSec: number; endSec: number; where: "whole" | "left" | "centre" | "right" }
+
+/** A part of the picture: columns and rows, a pixel in from every edge so each has neighbours to read an edge by. */
+interface Part { x0: number; x1: number; y0: number; y1: number; column: number }
+function stillParts(width: number, height: number): Part[] {
+  return Array.from({ length: STILL_COLUMNS * STILL_ROWS }, (_, p) => {
+    const column = p % STILL_COLUMNS, row = Math.floor(p / STILL_COLUMNS);
+    return { column, x0: Math.max(1, Math.floor(column * width / STILL_COLUMNS)), x1: Math.min(width - 1, Math.floor((column + 1) * width / STILL_COLUMNS)),
+      y0: Math.max(1, Math.floor(row * height / STILL_ROWS)), y1: Math.min(height - 1, Math.floor((row + 1) * height / STILL_ROWS)) };
+  });
+}
+
+/**
+ * What changed in each part from `a` to `b` once the room's move is out. Each part with texture in
+ * it finds the whole-pixel shift that lays it best, within reach of the camera's path or of no
+ * move at all; of those, the path and no move, the room's move is the one that leaves the most
+ * parts unchanged, the path first on a tie. Two people swaying together can fill most parts of a
+ * two-shot and pull the path several pixels after them, so neither the shift most parts find nor
+ * the path is sure to be the room's: the room's is the one under which the walls stand still.
+ */
+function roomChanges(a: Uint8Array, b: Uint8Array, width: number, height: number, parts: readonly Part[], path: { dx: number; dy: number }): Array<number | null> {
+  const gx = Math.round(path.dx), gy = Math.round(path.dy), tried: Array<{ dx: number; dy: number }> = [];
+  const add = (into: Array<{ dx: number; dy: number }>, dx: number, dy: number) => { if (!into.some(shift => shift.dx === dx && shift.dy === dy)) into.push({ dx, dy }); };
+  for (let sy = -ROOM_REACH; sy <= ROOM_REACH; sy++) for (let sx = -ROOM_REACH; sx <= ROOM_REACH; sx++) add(tried, gx + sx, gy + sy);
+  for (let sy = -1; sy <= 1; sy++) for (let sx = -1; sx <= 1; sx++) add(tried, sx, sy);
+  const found: Array<{ dx: number; dy: number }> = [{ dx: 0, dy: 0 }];
+  // Found on every sixth pixel: a part's own shift is only put forward here, and the count of unchanged parts chooses.
+  for (const part of parts) {
+    let sum = 0, squares = 0, count = 0;
+    for (let py = part.y0; py < part.y1; py += 6) for (let px = part.x0; px < part.x1; px += 6) { const value = a[py * width + px]!; sum += value; squares += value * value; count++; }
+    // A part with nothing in it to lay one frame on the next by says nothing of the move.
+    if (count === 0 || Math.sqrt(Math.max(0, squares / count - (sum / count) ** 2)) < FLAT) continue;
+    let best = { dx: 0, dy: 0, cost: Infinity };
+    for (const { dx: sx, dy: sy } of tried) {
+      let total = 0, n = 0;
+      for (let py = part.y0; py < part.y1; py += 6) {
+        const qy = py + sy;
+        if (qy < 0 || qy >= height) continue;
+        for (let px = part.x0; px < part.x1; px += 6) {
+          const qx = px + sx;
+          if (qx >= 0 && qx < width) { total += Math.abs(a[py * width + px]! - b[qy * width + qx]!); n++; }
+        }
+      }
+      if (n * 4 < count) continue;
+      const cost = total / n;
+      if (cost < best.cost - 1e-9) best = { dx: sx, dy: sy, cost };
+    }
+    if (best.cost < Infinity) add(found, best.dx, best.dy);
+  }
+  // Chosen on every fourth pixel, measured on every second: the choice is among a few shifts, and the measure is what a part is judged by.
+  let chosen = path, still = -1;
+  for (const shift of [path, ...found]) {
+    const unchanged = parts.filter(part => { const change = partChange(a, b, width, height, part, shift, 4); return change !== null && change < MOVED_SHARE; }).length;
+    if (unchanged > still) { chosen = shift; still = unchanged; }
+  }
+  return parts.map(part => partChange(a, b, width, height, part, chosen, 2));
+}
+
+/** The share of a part that changed from `a` to `b` once the room's shift is out, or null where the shift has taken most of it out of the frame. */
+function partChange(a: Uint8Array, b: Uint8Array, width: number, height: number, part: Part, shift: { dx: number; dy: number }, step: number): number | null {
+  const ix = Math.floor(shift.dx), iy = Math.floor(shift.dy), tx = shift.dx - ix, ty = shift.dy - iy;
+  let seen = 0, changed = 0, all = 0;
+  for (let py = part.y0; py < part.y1; py += step) for (let px = part.x0; px < part.x1; px += step) {
+    all++;
+    const sx = px + ix, sy = py + iy;
+    if (sx < 0 || sy < 0 || sx + 1 >= width || sy + 1 >= height) continue;
+    const at = sy * width + sx;
+    const later = (1 - ty) * ((1 - tx) * b[at]! + tx * b[at + 1]!) + ty * ((1 - tx) * b[at + width]! + tx * b[at + width + 1]!);
+    const here = py * width + px;
+    const edge = Math.max(Math.abs(a[here + 1]! - a[here - 1]!), Math.abs(a[here + width]! - a[here - width]!)) / 2;
+    seen++;
+    if (Math.abs(a[here]! - later) > CHANGED_LEVEL + EDGE_SLACK * edge) changed++;
+  }
+  return seen * 4 < all ? null : changed / seen;
+}
+
+/**
+ * The holds in a take's picture: each stretch in which nothing in the frame moved, and each in
+ * which one part that moved before and after held still. `frames` are grey at `FPS`, `steps` the
+ * camera's shift between each frame and the next, and `breaks` the steps across a cut or a
+ * dissolve, which end a hold without being a movement. Seconds are from the first frame.
+ */
+export function stillHolds(frames: readonly Uint8Array[], width: number, height: number, steps: ReadonlyArray<{ dx: number; dy: number }>,
+  breaks: ReadonlySet<number> = new Set()): StillHold[] {
+  const windows = frames.length - STILL_LAG;
+  if (windows < 1 || width < 16 || height < 16) return [];
+  const x = [0], y = [0];
+  for (let i = 0; i < frames.length - 1; i++) { x.push(x[i]! + (steps[i]?.dx ?? 0)); y.push(y[i]! + (steps[i]?.dy ?? 0)); }
+  const flat = frames.map(frame => spread(frame) < FLAT), parts = stillParts(width, height);
+  // Per window and part: 1 moved, 0 held, -1 not known (a cut, a flat frame, a part the camera has moved off).
+  const state = parts.map(() => new Int8Array(windows));
+  for (let w = 0; w < windows; w++) {
+    let broken = false;
+    for (let k = w; k < w + STILL_LAG && !broken; k++) broken = breaks.has(k) || flat[k]! || flat[k + 1]!;
+    if (broken) { for (const row of state) row[w] = -1; continue; }
+    const lags = [STILL_SHORT_LAG, STILL_LAG].map(lag => roomChanges(frames[w]!, frames[w + lag]!, width, height, parts, { dx: x[w + lag]! - x[w]!, dy: y[w + lag]! - y[w]! }));
+    for (let p = 0; p < parts.length; p++) {
+      const changes = lags.map(lag => lag[p]);
+      state[p]![w] = changes.some(change => change === null || change === undefined) ? -1 : changes.some(change => change! >= MOVED_SHARE) ? 1 : 0;
+    }
+  }
+  // A movement too short to be one is held: a stray frame touches a window as it enters and as it leaves it.
+  for (const row of state) {
+    for (let w = 0; w < windows;) {
+      if (row[w] !== 1) { w++; continue; }
+      let end = w; while (end < windows && row[end] === 1) end++;
+      if (end - w < MOVED_RUN) row.fill(0, w, end);
+      w = end;
+    }
+  }
+  // A run of held windows [first, last] holds every frame from the earlier of its first window to the later of its last, each a tenth of a second.
+  const span = (first: number, last: number) => ({ startSec: round1(first / FPS), endSec: round1((last + STILL_LAG + 1) / FPS) });
+  const holds: StillHold[] = [];
+  const runs = (held: (w: number) => boolean, each: (first: number, last: number) => void) => {
+    for (let w = 0; w < windows;) {
+      if (!held(w)) { w++; continue; }
+      let last = w; while (last + 1 < windows && held(last + 1)) last++;
+      each(w, last); w = last + 1;
+    }
+  };
+  runs(w => state.every(row => row[w] === 0), (first, last) => holds.push({ ...span(first, last), where: "whole" }));
+  for (const [p, part] of parts.entries()) {
+    const row = state[p]!, where = part.column < STILL_COLUMNS / 3 ? "left" : part.column >= STILL_COLUMNS * 2 / 3 ? "right" : "centre";
+    runs(w => row[w] === 0, (first, last) => {
+      // Held between two movements of its own: a part that never moved is the room, and one that stops moving at a cut, or at the take's ends, may be someone leaving.
+      if (row[first - 1] !== 1 || row[last + 1] !== 1) return;
+      // And of one place: a part the camera has carried half its size across shows other things at either end, and one leaving with another arriving is no hold.
+      const end = last + STILL_LAG;
+      if (Math.abs(x[end]! - x[first]!) * 2 > part.x1 - part.x0 || Math.abs(y[end]! - y[first]!) * 2 > part.y1 - part.y0) return;
+      const hold = span(first, last);
+      if (!holds.some(other => other.where === "whole" && other.startSec <= hold.startSec && hold.endSec <= other.endSec)) holds.push({ ...hold, where });
+    });
+  }
+  return holds.sort((a, b) => b.endSec - b.startSec - (a.endSec - a.startSec) || a.startSec - b.startSec);
+}
+
+/**
+ * The longest hold, and how many stand apart in time: one person held still in several parts of
+ * the picture at once is one hold. Advice, not proof, as the camera's is: a hold can be what the
+ * shot asked, and the look at the take says whether it is.
+ */
+export function judgeStillness(holds: readonly StillHold[]): TakeCheck {
+  const length = (hold: StillHold) => hold.endSec - hold.startSec;
+  const long = holds.filter(hold => length(hold) >= STILL_SEC - 1e-9);
+  if (long.length === 0) return { id: "stillness", result: "pass", says: holds.length === 0 ? "no hold" : `longest ${sec(Math.max(...holds.map(length)))}` };
+  const longest = long[0]!, apart: StillHold[] = [];
+  for (const hold of [...long].sort((a, b) => a.startSec - b.startSec)) {
+    const last = apart[apart.length - 1];
+    if (last && hold.startSec < last.endSec) last.endSec = Math.max(last.endSec, hold.endSec);
+    else apart.push({ ...hold });
+  }
+  const figure = `${sec(length(longest))} from ${sec(longest.startSec)}`;
+  if (apart.length > 1) return { id: "stillness", result: "fix", says: `${apart.length} holds · longest ${figure} · ${longest.where === "whole" ? "whole frame" : longest.where}` };
+  return { id: "stillness", result: "fix", says: longest.where === "whole" ? `nothing moves ${figure}` : `held ${figure} · ${longest.where}` };
+}
+
 // ---------- Lip sync ----------
 
 /** Within this, the take's voice follows the read it was sent; the laid lines of Gold on Gold that read as off sat 60 to 120 ms away. */
@@ -495,6 +697,60 @@ async function edgeLevel(store: WorldStore, tools: AgentMediaTools, source: Sour
   }).catch(() => null);
 }
 
+/** Across a cut or a dissolve there is no move to find, only another picture: the steps of the camera's path that cross one. */
+function acrossOf(cuts: readonly number[], dissolves: ReadonlyArray<{ startSec: number; endSec: number }>): Set<number> {
+  const across = new Set(cuts.map(at => Math.round(at * FPS) - 1));
+  for (const dissolve of dissolves) for (let k = Math.floor(dissolve.startSec * FPS) - 1; k <= Math.ceil(dissolve.endSec * FPS); k++) across.add(k);
+  return across;
+}
+
+/** The camera's path over a take's frames, with the steps across a cut or a dissolve left out. */
+function pathAcross(picture: { frames: Uint8Array[]; width: number; height: number }, across: ReadonlySet<number>): Array<{ dx: number; dy: number }> {
+  return cameraPath(picture.frames, picture.width, picture.height).map((step, i) => (across.has(i) ? { dx: 0, dy: 0 } : step));
+}
+
+/** The window of a take's clip its checks read: its own range, a minute at most. */
+function checkedWindow(source: Source, durationSec: number): { start: number; stop: number } {
+  const start = Math.min(source.startSec, durationSec);
+  return { start, stop: Math.min(durationSec, source.endSec ?? durationSec, start + MAX_SEC) };
+}
+
+/**
+ * What a take's checks owe and nothing else (issue 3452): the items added since they were made,
+ * measured and laid into the record they complete. Stillness, the one there is, needs the picture
+ * alone: no speech is recognised, no sync read and no neighbour opened again, so a world's checked
+ * takes complete as the bench shows them for one decode each. The cuts and dissolves it leaves out
+ * are the ones the tenths find; the full measure places a dissolve on the clip's own frames first,
+ * which moves its edges by a frame or two. Null when the take has no current checks to complete,
+ * or owes something only the full measure makes; the record itself when it owes nothing.
+ */
+export async function completeTakeChecks(store: WorldStore, productionId: string, takeId: string, ports: TakeCheckPorts, signal: AbortSignal): Promise<TakeChecksRecord | null> {
+  const { tools } = ports;
+  const production = store.getBundle().productions.find(p => p.meta.id === productionId);
+  const take = production?.takes.find(candidate => candidate.id === takeId);
+  const record = production && take ? currentTakeChecks(production, take) : null;
+  const source = production && take ? sourceOf(production, take) : null;
+  if (!production || !take || !record || !source || !tools.grayFrames) return null;
+  const owed = takeChecksOwed(record);
+  if (owed.length === 0) return record;
+  if (owed.some(id => id !== "stillness")) return null;
+  const place = placeOf(production, take.coversShots[0]!);
+  if (!place) return null;
+  const named = shotCast(place.scene, place.shot, store.getBundle().sheets).length > 0;
+  const stillness = !named ? null : await withContainedProductionMedia(store.dir, source.path, source.hash, signal, async snapshot => {
+    const { video, durationSec } = await streamsOf(tools, snapshot.path, signal);
+    if (!video || durationSec === null || durationSec <= 0) throw new Error("The take has no picture to measure.");
+    const { start, stop } = checkedWindow(source, durationSec);
+    if (stop - start <= .2) throw new Error("The take's range of its clip is too short to measure.");
+    const picture = await tools.grayFrames!(snapshot.path, video, start, stop, { fps: FPS, edge: EDGE }, signal);
+    const dissolves = findDissolves(picture.frames, picture.width, picture.height, FPS);
+    const across = acrossOf(outsideDissolves(findCuts([...frameMotion(picture.frames)], FPS), dissolves), dissolves);
+    return judgeStillness(stillHolds(picture.frames, picture.width, picture.height, pathAcross(picture, across), across));
+  });
+  const items = stillness === null ? record.items : [...record.items, stillness].sort((a, b) => TAKE_CHECKS.indexOf(a.id) - TAKE_CHECKS.indexOf(b.id));
+  return TakeChecksRecordSchema.parse({ ...record, ts: ports.now(), items, skipped: stillness === null ? [...record.skipped, { id: "stillness", reason: "no-person" }] : record.skipped });
+}
+
 /**
  * Measure one take. Null when it is not one the checks measure (a still, a voice, a pass covering
  * several shots) or the host has no picture tools; otherwise every item measured or skipped with a
@@ -512,6 +768,9 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
   const items: TakeCheck[] = [], skipped: TakeCheckSkip[] = [];
   const line = lineOf(place.shot);
   const names = castNames(store.getBundle().sheets);
+  // Stillness is of people (issue 3452): a shot that names nobody is a view, and a view may hold still.
+  const named = shotCast(place.scene, place.shot, store.getBundle().sheets).length > 0;
+  if (!named) skipped.push({ id: "stillness", reason: "no-person" });
   const sync = syncReference(take);
   // Set inside the read below; cast so the checker does not keep them at their first null.
   let level = null as { first: number; last: number } | null;
@@ -519,7 +778,7 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
   await withContainedProductionMedia(store.dir, source.path, source.hash, signal, async snapshot => {
     const { video, audio, durationSec } = await streamsOf(tools, snapshot.path, signal);
     if (!video || durationSec === null || durationSec <= 0) throw new Error("The take has no picture to measure.");
-    const start = Math.min(source.startSec, durationSec), stop = Math.min(durationSec, source.endSec ?? durationSec, start + MAX_SEC);
+    const { start, stop } = checkedWindow(source, durationSec);
     if (stop - start <= .2) throw new Error("The take's range of its clip is too short to measure.");
     const end = stop - start;
     const quietly = <T,>(read: Promise<T>) => read.catch((error: unknown) => { if (signal.aborted) throw error; return null; });
@@ -541,11 +800,9 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
     }
     items.push(judgeCuts(cuts, end, dissolves, segmentPlanEdges(production.takes, take)));
     const movement = place.shot.framing?.movement ?? sceneUnderLook(place.scene, production.meta.look).defaults?.movement;
-    // Across a cut or a dissolve there is no move to find, only another picture: those steps are left out of the camera's path.
-    const across = new Set(cuts.map(at => Math.round(at * FPS) - 1));
-    for (const dissolve of dissolves) for (let k = Math.floor(dissolve.startSec * FPS) - 1; k <= Math.ceil(dissolve.endSec * FPS); k++) across.add(k);
-    const steps = cameraPath(picture.frames, picture.width, picture.height).map((step, i) => (across.has(i) ? { dx: 0, dy: 0 } : step));
+    const across = acrossOf(cuts, dissolves), steps = pathAcross(picture, across);
     items.push(judgeCamera(steps, picture.width, askedCamera(movement)));
+    if (named) items.push(judgeStillness(stillHolds(picture.frames, picture.width, picture.height, steps, across)));
     const first = picture.frames[0], last = picture.frames[picture.frames.length - 1];
     if (first && last) level = { first: meanLevel(first), last: meanLevel(last) };
     // The sound is read only as far as it runs: a clip with six seconds of picture and four of
@@ -621,8 +878,7 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
     after === null ? null : { number: place.neighbours.after!.number, first: after });
   if (light) items.push(light);
   else skipped.push({ id: "light", reason: "no-neighbour" });
-  const order = ["lip-sync", "words", "unwritten-voice", "cuts-inside", "camera", "light"];
-  items.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  items.sort((a, b) => TAKE_CHECKS.indexOf(a.id) - TAKE_CHECKS.indexOf(b.id));
   return TakeChecksRecordSchema.parse({ schemaVersion: 1, kind: "after-take", ts: ports.now(), takeId: take.id, shotId: take.coversShots[0],
     sourceHash: source.hash, items, skipped });
 }
@@ -631,12 +887,20 @@ const queues = new WeakMap<WorldStore, Promise<unknown>>();
 
 /**
  * Measure a take and record what was found, one take at a time in a world: each is a decode of a
- * clip's picture and sound, and a scene's takes landing together must not decode at once.
+ * clip's picture and sound, and a scene's takes landing together must not decode at once. With
+ * `owed`, only what its checks are from before is measured and laid into them, and a take with no
+ * checks to complete is measured whole; nothing is written for checks that owe nothing.
  */
-export function checkTake(store: WorldStore, productionId: string, takeId: string, ports: TakeCheckPorts, signal: AbortSignal): Promise<"checked" | "not-checkable" | "changed"> {
+export function checkTake(store: WorldStore, productionId: string, takeId: string, ports: TakeCheckPorts, signal: AbortSignal,
+  options: { owed?: boolean } = {}): Promise<"checked" | "not-checkable" | "changed"> {
   const run = (queues.get(store) ?? Promise.resolve()).then(async () => {
     signal.throwIfAborted();
-    const record = await measureTake(store, productionId, takeId, ports, signal);
+    if (options.owed) {
+      const production = store.getBundle().productions.find(p => p.meta.id === productionId), take = production?.takes.find(candidate => candidate.id === takeId);
+      const current = production && take ? currentTakeChecks(production, take) : null;
+      if (current !== null && takeChecksOwed(current).length === 0) return "checked" as const;
+    }
+    const record = (options.owed ? await completeTakeChecks(store, productionId, takeId, ports, signal) : null) ?? await measureTake(store, productionId, takeId, ports, signal);
     if (record === null) return "not-checkable" as const;
     signal.throwIfAborted();
     return await recordTakeChecks(store, productionId, record) ? "checked" as const : "changed" as const;

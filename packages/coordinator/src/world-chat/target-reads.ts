@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { dramaSoundRows } from "./drama-sound-reads.js";
+import { currentTakeLook, type TakeLookRecord } from "@arke-studio/contracts";
 import {
   currentPassSegments,
   currentTakeChecks,
@@ -519,6 +520,20 @@ function takeRows(production: ProductionBundle | undefined, share?: TakeShare, u
     ...(production?.reviews ?? []).flatMap((review, index) => share && !share.review(review) ? [] : [reviewRow(review, index, untimed)]),
     ...Object.entries(production?.selections ?? {}).flatMap(([shotId, selection]) => share && !share.selection(shotId) ? [] : [{ key: `selection:${shotId}`, value: { kind: "selection", shotId, selection } }]),
   ].sort((a, b) => a.key.localeCompare(b.key));
+}
+
+/**
+ * A take row with what was seen of its acting (issue 3452), where a look stands for the take as it
+ * is: the four answers and when they were filed. Added after the read's fence is taken, as a brief
+ * read's cut is: a look is a judgement of the take, not a change to the takes a card acts on, and
+ * fenced, filing one would turn an accept put up beside it stale. A take nobody looked at keeps its row.
+ */
+function withLook(production: ProductionBundle | undefined, row: Row): Row {
+  const value = row.value as { kind?: unknown; take?: Take };
+  const look = production !== undefined && value.kind === "take" && value.take !== undefined ? currentTakeLook(production, value.take) : null;
+  if (look === null) return row;
+  const seen: Pick<TakeLookRecord, "ts" | "performance" | "presence" | "light" | "camera"> = { ts: look.ts, performance: look.performance, presence: look.presence, light: look.light, camera: look.camera };
+  return { key: row.key, value: { ...value, look: seen } };
 }
 
 /**
@@ -1236,6 +1251,8 @@ export class WorldChatTargetReads {
     let cursorFence: string | undefined;
     let rows: Row[];
     let briefTakes = false;
+    // The production whose takes are read, for the looks shown with them after the fence is taken.
+    let lookedAt: ProductionBundle | undefined;
 
     switch (tool) {
       case "list_versions": {
@@ -1667,6 +1684,7 @@ export class WorldChatTargetReads {
         if (args["sceneId"] !== undefined && args["shotId"] !== undefined) throw new TargetReadError("Give sceneId or shotId, not both.");
         if (args["detail"] !== undefined && args["detail"] !== "brief") throw new TargetReadError("detail may only be brief.");
         briefTakes = args["detail"] === "brief";
+        lookedAt = production;
         /*
          * One scene's takes (issue 3380, SPEC-041 R-129). The owner's film had 805 rows. Past the
          * reviews and choices each row is a take with its whole prompt and request, a page of them
@@ -1846,6 +1864,7 @@ export class WorldChatTargetReads {
     // A brief takes read shows less of each take, never fewer takes, and keeps the whole read's
     // fence: what a card cites is the takes, not how much of them was shown (issue 3406). A kit's
     // brief read is the same promise for its reference takes (issue 3464).
+    if (lookedAt !== undefined) rows = rows.map((row) => withLook(lookedAt, row));
     const briefKit = briefTakes && tool === "list_references";
     if (briefTakes) rows = rows.map(briefKit ? briefReferenceTakeRow : briefTakeRow);
     const inventory = tool === "list_references" || tool === "list_artifacts";

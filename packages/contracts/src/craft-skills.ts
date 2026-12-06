@@ -190,8 +190,12 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // shots had asked for it: "hands at his sides" twenty-one times, "neither moves" twenty-four, a third of their
     // timed beats a look, a wait or a hold, and nothing of what anyone wanted or felt. The takes that played all
     // had business in the room. A shot now carries a performance note, and this is how one is written and judged.
+    // v2 (issue 3452): a take is judged from its strip and the judgement filed, and the same look says whether
+    // everyone named is in from the first frame, whether a light changed with nothing to change it, and whether
+    // the camera did what its words said. A later take had a person fade in two seconds late, a roof light come
+    // up by itself and a camera push through a windscreen it was told to stay in front of, and no check saw them.
     id: "directing-performance",
-    version: 1,
+    version: 2,
     title: "Directing performance",
     when: "before you write or revise a shot with a person in it, and when you judge a take of one",
     bodyPath: "directing-performance.md",

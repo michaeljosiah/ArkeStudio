@@ -304,7 +304,7 @@ export function renderActionGuide(
     scene: ["production-scene-command", "production-board-compile", "production-scene"],
     shot: ["production-scene-command", "production-take-generation", "production-stage-construct"],
     stage: ["production-stage-construct", "production-scene-command", "production-take-generation"],
-    takes: ["production-take-review", "production-take-trim", "production-take-generation"],
+    takes: ["production-take-review", "production-take-trim", "production-take-generation", "production-take-looks"],
     generate: ["production-frame-run-start", "production-scene-dispatch", "production-frame-run-resume", "production-frame-run-retry-step", "production-frame-run-retry-cell", "production-frame-run-pause", "production-frame-run-cancel", "production-plan-cancel"],
     cut: ["production-timeline-operation", "production-audio-generation", "production-performance-command", "production-audio-cue", "production-audio-edit", "audio-spine-command", "production-cut-export", "production-join-verdicts"],
   };

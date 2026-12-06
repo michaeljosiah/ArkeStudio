@@ -40,8 +40,11 @@ const CUT_CHECKS_LINE = "get_timeline's cut-checks row says what was read of the
 /**
  * The checks after a take (design turn 287), for the places takes are judged. Measured when a
  * clip lands; a fix is the first thing to answer, and a remake asks for what the last take missed.
+ * The acting is half measured and half looked at (issue 3452): stillness names a time to look at,
+ * and is of parts of the picture, not people, so the line says what it cannot see and where the
+ * look that sees it is filed.
  */
-const TAKE_CHECKS_LINE = "Each clip's checks in list_takes say what was measured when it landed; answer a fix there first: end a take that runs on at its endAtSec on the Cut, or remake it with production-take-generation, naming the failed checks in its instruction. A check skipped as unavailable was not made: make it yourself with your tools before you rely on the take. Words that say a name is unclear mean the recogniser heard nothing like that name: listen to that part and ask the person to confirm how it is said, since a wrong name passes for nobody.";
+const TAKE_CHECKS_LINE = "Each clip's checks in list_takes say what was measured when it landed; answer a fix there first: end a take that runs on at its endAtSec on the Cut, or remake it with production-take-generation, naming the failed checks in its instruction. A check skipped as unavailable was not made: make it yourself with your tools before you rely on the take. Words that say a name is unclear mean the recogniser heard nothing like that name: listen to that part and ask the person to confirm how it is said, since a wrong name passes for nobody. Stillness is measured over parts of the picture, not people: a hold says when to look, and someone still for the whole take is not seen by it. Before you rely on a take with people in it, look at it with take_strip and file what it shows with production-take-looks: does it play the shot's performance note, is everyone named in it from first frame to last, does a light change that nothing in the shot brings about, does the camera do what its words say. A take's look rides with it in list_takes until it is trimmed or its shot's words change.";
 
 /**
  * Before a shot is made (design turn 287), and how many to make at once. The owner, 2026-11-25:

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { FullSha256Schema } from "./audio.js";
-import { SceneIdSchema, SlugSchema } from "./ids.js";
+import { SceneIdSchema, SlugSchema, TakeIdSchema } from "./ids.js";
 import { ImageObservationSchema } from "./world-chat-images.js";
 import { AgentMediaRangeSchema, AgentMediaSourceSchema, AgentMediaStreamIndexSchema, agentMediaTime } from "./agent-media-source.js";
 
@@ -278,6 +278,18 @@ export const PeopleSheetArgsSchema = z.object({
   page: z.number().int().min(1).max(AGENT_PEOPLE_SHEET_LIMITS.maxPage).optional(),
 }).strict();
 export type PeopleSheetArgs = z.infer<typeof PeopleSheetArgsSchema>;
+
+/**
+ * One take through its shot (issue 3452): its frames from where the shot plays it to its last, at
+ * one size on one page, so the acting can be judged against what the shot asked. A man stood
+ * motionless for seven seconds of a take and a hurt line was played smiling, and every take had
+ * passed checks that measured words, cuts, the camera, the light and sync. Frames every half
+ * second at least, thirty at most, first and last always among them: a person who fades in a second
+ * and a half into a take, or a light that comes up at seven, is between two tiles, not lost.
+ */
+export const AGENT_TAKE_STRIP_LIMITS = Object.freeze({ frames: AGENT_SHEET_LIMITS.perPage, stepSec: .5 });
+export const TakeStripArgsSchema = z.object({ productionId: SlugSchema, takeId: TakeIdSchema }).strict();
+export type TakeStripArgs = z.infer<typeof TakeStripArgsSchema>;
 export const AgentSheetShotSchema = z.object({
   number: z.number().int().min(1), startSec: agentMediaTime, endSec: agentMediaTime, frameSec: agentMediaTime,
   /** The clip's name in the cut; null for a shot found in the picture. */

@@ -1,4 +1,5 @@
 import { AgentSetupInstallActionSchema, WorldChatChapterReviewActionSchema, WorldChatProductionJoinVerdictsActionSchema, WorldChatProductionVoicePinsActionSchema } from "@arke-studio/contracts";
+import { WorldChatProductionTakeLooksActionSchema } from "@arke-studio/contracts";
 import { ProductionAudioStudioProposeModelActionSchema, WorldChatAudioStudioProposalActionSchema, ProductionPicturesProposeModelActionSchema, WorldChatPictureProposalActionSchema } from "@arke-studio/contracts";
 import { ProductionTimelineModelActionSchema, WorldChatProductionTimelineActionSchema, WorldChatProductionTimelineTranscribeActionSchema,
   ProductionTransitionsProposeModelActionSchema, WorldChatTransitionProposalActionSchema, ProductionEffectsProposeModelActionSchema, WorldChatEffectProposalActionSchema } from "@arke-studio/contracts";
@@ -1457,6 +1458,12 @@ const WORLD_CHAT_ACTION_REGISTRY = {
   // and nothing spent. It names no read: a join's key is given only by the page it was looked at on.
   "world-chat-production-join-verdicts": {
     kind: "world-chat-production-join-verdicts", schema: WorldChatProductionJoinVerdictsActionSchema,
+    ...action("production", "command", "take-review", "authored-change", []),
+  },
+  // What a take's strip showed of its acting (issue 3452), as a join's verdict is filed: nothing
+  // made or spent, and no read named, since a take's key is given only by the strip it was seen on.
+  "world-chat-production-take-looks": {
+    kind: "world-chat-production-take-looks", schema: WorldChatProductionTakeLooksActionSchema,
     ...action("production", "command", "take-review", "authored-change", []),
   },
   "world-chat-production-stage-construct": {

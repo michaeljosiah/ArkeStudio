@@ -177,6 +177,7 @@ export * from "./provider-guidance.js";
 export * from "./dialogue-assessment.js";
 export * from "./take-feedback.js";
 export * from "./take-checks.js";
+export * from "./take-looks.js";
 export * from "./board-segments.js";
 export * from "./before-shot.js";
 export * from "./join-verdicts.js";

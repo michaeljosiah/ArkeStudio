@@ -1800,6 +1800,18 @@ them raises the world's schema. `src/media/dissolves.ts` finds a dissolve inside
 take for the take checks (`src/takes/checks.ts`). The Cut's own frame scan is client
 `screens/editor-frame-scan.tsx` over `lib/frame-scan.ts`, decoded by `lib/filmstrip.ts`.
 See [media measurement](media-measurement.md).
+
+A take's acting (issue 3452) is measured and looked at. Stillness is the `stillness` item of the take
+checks (`src/takes/checks.ts`, `stillHolds`: parts of the picture with the room's move taken out, never
+people); checks from before it owe it (contracts `takeChecksOwed`) and are completed alone
+(`completeTakeChecks`, `check-take` with `owed`). The look is contracts `src/take-looks.ts` (the four
+answers, `takeLookKey` of a take's media, range, trim and the shot's words, the record);
+`src/world-chat/take-strip.ts` is `take_strip` (the take's
+frames through its shot, an image receipt named by the key), coordinator `src/productions/take-looks.ts`
+files looks in `productions/<id>/take-looks.jsonl`, read outside the manifest by `world/scan.ts`, and the
+card is `production-take-looks` in `world-chat/actions.ts`, held to a strip by `world-chat/cut-look.ts`.
+`list_takes` carries a take's look (`world-chat/target-reads.ts`), and client `components/take-checks.tsx`
+shows it under the checks. Neither raises the world's schema.
 Contracts `src/agent-listening.ts` owns subjective listening evidence (schema 81). Coordinator
 `media/agent-listening.ts` validates canonical audio and deadlines; `local-audio-listener.ts`
 owns bounded offline native execution; `local-audio-listener.py` passes actual PCM to Qwen2-Audio.

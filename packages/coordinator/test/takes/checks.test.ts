@@ -3,9 +3,9 @@ import { describe, it } from "node:test";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { currentTakeChecks, MEASURED_WORD_TIMING_ENGINE, type AgentMediaInventory } from "@arke-studio/contracts";
+import { currentTakeChecks, MEASURED_WORD_TIMING_ENGINE, takeChecksCount, takeChecksOwed, type AgentMediaInventory } from "@arke-studio/contracts";
 import {
-  alike, askedCamera, cameraPath, castNames, checkTake, judgeCamera, judgeCuts, judgeLight, judgeSync, judgeWords, spokenWords,
+  alike, askedCamera, cameraPath, castNames, checkTake, judgeCamera, judgeCuts, judgeLight, judgeStillness, judgeSync, judgeWords, recordTakeChecks, spokenWords, stillHolds,
 } from "../../src/takes/checks.js";
 import type { AgentMediaTools } from "../../src/media/agent-media-tools.js";
 import { writeSpeechWav } from "../../src/audio/speech-wav.js";
@@ -214,6 +214,82 @@ describe("the checks after a take: cuts, camera, light, sync", () => {
   });
 });
 
+/*
+ * Stillness (issue 3452): a man stood motionless for seven seconds while the woman opposite spoke,
+ * and every take passed. A room with people in it, as grey frames at ten a second: each person a
+ * patch of their own texture that sways while they move and keeps its place while they hold, the
+ * whole picture panned across by the camera a pixel a frame where it pans.
+ */
+type Person = { x: number; at: (t: number) => number };
+const ROOM_W = 256, ROOM_H = 144;
+const roomFrame = (t: number, people: readonly Person[], pan = 0) => {
+  const frame = new Uint8Array(ROOM_W * ROOM_H);
+  for (let y = 0; y < ROOM_H; y++) for (let x = 0; x < ROOM_W; x++) {
+    const u = x + pan;
+    let value = 128 + 40 * Math.sin(u * .23) * Math.cos(y * .19) + 20 * Math.sin(u * .07 + y * .05);
+    for (const person of people) {
+      const off = person.at(t), local = u - person.x - off;
+      if (Math.abs(local) <= 20 && y >= 30 && y <= 130) value = 128 + 70 * Math.sin(local * .5) * Math.sin(y * .4);
+    }
+    frame[y * ROOM_W + x] = Math.max(0, Math.min(255, Math.round(value)));
+  }
+  return frame;
+};
+/** Swaying, or held where the sway left them for the seconds given. */
+const sways = (holds: ReadonlyArray<[number, number]> = []) => (t: number) => {
+  const held = holds.find(([from, to]) => t >= from && t < to);
+  return 5 * Math.sin(2 * Math.PI * (held ? held[0] : t) / .9);
+};
+/** Shifting a few pixels every tenth of a second, never back to where they hold, or held for the seconds given: a hold with edges a test can time. */
+const moves = (holds: ReadonlyArray<[number, number]> = []) => (t: number) =>
+  holds.some(([from, to]) => t >= from - 1e-9 && t < to - 1e-9) ? 0 : 3 + 3 * (Math.round(t * 10) % 3);
+const room = (seconds: number, people: readonly Person[], panPerFrame = 0) => Array.from({ length: seconds * 10 }, (_, i) => roomFrame(i / 10, people, i * panPerFrame));
+const stillness = (frames: Uint8Array[]) => judgeStillness(stillHolds(frames, ROOM_W, ROOM_H, cameraPath(frames, ROOM_W, ROOM_H)));
+
+describe("the checks after a take: stillness", () => {
+  it("flags a person who holds still for five seconds while the other speaks, with the time and where", () => {
+    assert.deepEqual(stillness(room(8, [{ x: 40, at: moves() }, { x: 205, at: moves([[1.5, 6.5]]) }])), { id: "stillness", result: "fix", says: "held 5.0 s from 1.5 s · right" });
+    // So with the other swaying as a body does, pulling the camera's path after them.
+    assert.deepEqual(stillness(room(8, [{ x: 40, at: sways() }, { x: 205, at: sways([[1.5, 6.5]]) }])), { id: "stillness", result: "fix", says: "held 5.0 s from 1.5 s · right" });
+  });
+
+  it("flags a take in which nobody moves, from where they stop", () => {
+    assert.deepEqual(stillness(room(8, [{ x: 205, at: moves([[1.5, 6.5]]) }])), { id: "stillness", result: "fix", says: "nothing moves 5.0 s from 1.5 s" });
+  });
+
+  /*
+   * A sway comes back past where it was, so a part can read the same a moment apart while someone
+   * moves: a moving take may show a hold of a second or so, never one of the seconds that are flagged.
+   */
+  const passes = (check: ReturnType<typeof stillness>) => {
+    assert.equal(check.result, "pass");
+    assert.match(check.says, /^(no hold|longest [01]\.\d s)$/);
+  };
+
+  it("passes a take whose people keep moving, and one whose holds are short", () => {
+    passes(stillness(room(8, [{ x: 40, at: sways() }, { x: 205, at: sways() }])));
+    assert.deepEqual(stillness(room(8, [{ x: 40, at: moves() }, { x: 205, at: moves() }])), { id: "stillness", result: "pass", says: "no hold" });
+    assert.deepEqual(stillness(room(8, [{ x: 40, at: moves() }, { x: 205, at: moves([[2, 4.5]]) }])), { id: "stillness", result: "pass", says: "longest 2.5 s" });
+  });
+
+  it("takes the camera's own move out: a pan across a person who never moves is a hold, and one across a person moving is not", () => {
+    const still = room(6, [{ x: 150, at: () => 0 }], 1);
+    assert.deepEqual(stillness(still), { id: "stillness", result: "fix", says: "nothing moves 6.0 s from 0.0 s" });
+    // Left in, the pan alone reads as movement everywhere.
+    passes(judgeStillness(stillHolds(still, ROOM_W, ROOM_H, still.slice(1).map(() => ({ dx: 0, dy: 0 })))));
+    passes(stillness(room(6, [{ x: 150, at: sways() }], 1)));
+  });
+
+  it("counts holds apart in time once, and ends a hold at a cut without taking the cut for a movement", () => {
+    assert.equal(stillness(room(10, [{ x: 40, at: moves() }, { x: 205, at: moves([[.5, 4.5], [5.5, 9.5]]) }])).says, "2 holds · longest 4.0 s from 0.5 s · right");
+    const frames = room(10, [{ x: 40, at: moves() }, { x: 205, at: moves([[1, 9]]) }]), path = cameraPath(frames, ROOM_W, ROOM_H);
+    assert.equal(judgeStillness(stillHolds(frames, ROOM_W, ROOM_H, path)).says, "held 8.0 s from 1.0 s · right");
+    // Cut at 5 s, each side is a part that stopped moving at a cut, which may be someone leaving: neither is a hold.
+    const cut = new Set([49]);
+    passes(judgeStillness(stillHolds(frames, ROOM_W, ROOM_H, path.map((step, i) => (cut.has(i) ? { dx: 0, dy: 0 } : step)), cut)));
+  });
+});
+
 const sha = (bytes: Uint8Array) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 const W = 256, H = 144, CUT_AT = 3;
 /**
@@ -299,7 +375,7 @@ describe("a take checked when it lands", () => {
     const record = currentTakeChecks(store.getBundle().productions.find(p => p.meta.id === "saltlight")!, take)!;
     assert.ok(record, "the scan read the record back, current for the take's media");
     const by = Object.fromEntries(record.items.map(item => [item.id, item]));
-    assert.deepEqual(record.items.map(item => item.id), ["words", "unwritten-voice", "cuts-inside", "camera", "light"], "in the list's order");
+    assert.deepEqual(record.items.map(item => item.id), ["words", "unwritten-voice", "cuts-inside", "camera", "light", "stillness"], "in the list's order");
     assert.equal(by["words"]!.says, "as written");
     assert.equal(by["unwritten-voice"]!.result, "fix");
     assert.equal(by["unwritten-voice"]!.says, "at 4.8 s");
@@ -307,6 +383,8 @@ describe("a take checked when it lands", () => {
     assert.equal(by["cuts-inside"]!.says, "at 3.0 s");
     assert.match(by["camera"]!.says, /^handheld · \d+ px$/, "the sway is a hand's");
     assert.deepEqual(by["light"], { id: "light", result: "fix", says: "brighter than shot 2" });
+    // The camera sways over a room nobody moves in: the sway is taken out, and the picture holds still either side of its cut, three seconds each.
+    assert.deepEqual(by["stillness"], { id: "stillness", result: "pass", says: "longest 3.0 s" });
     assert.deepEqual(record.skipped, [{ id: "lip-sync", reason: "no-voice-sent" }]);
     // A clip that is not a take of one shot is passed over.
     assert.equal(await checkTake(store, "saltlight", "tk_01J8A0000000000000000000A1", { tools, now: () => "2026-11-25T12:00:00.000Z" }, new AbortController().signal), "not-checkable");
@@ -326,8 +404,65 @@ describe("a take checked when it lands", () => {
     const { store, take, ports, takeId } = await landed({ soundKind: "music" });
     assert.equal(await checkTake(store, "saltlight", takeId, ports, new AbortController().signal), "checked");
     const record = currentTakeChecks(store.getBundle().productions.find(p => p.meta.id === "saltlight")!, take)!;
-    assert.deepEqual(record.items.map(item => item.id), ["cuts-inside", "camera", "light"]);
+    assert.deepEqual(record.items.map(item => item.id), ["cuts-inside", "camera", "light", "stillness"]);
     assert.deepEqual(record.skipped.filter(item => item.id !== "lip-sync"), [{ id: "words", reason: "sung" }, { id: "unwritten-voice", reason: "sung" }]);
+  });
+
+  /*
+   * A world checked before stillness keeps its checks, which said nothing of it: read as they were,
+   * every take showed all it had passed and the bench checked on sight only takes with none (review
+   * of PR 3495). The bench asks for what they owe, which is measured alone and laid into them.
+   */
+  it("completes checks from before stillness with stillness alone: one read of the picture, no speech, the rest as it was", async () => {
+    const { store, take, tools, ports, takeId } = await landed();
+    const signal = new AbortController().signal, production = () => store.getBundle().productions.find(p => p.meta.id === "saltlight")!;
+    assert.equal(await checkTake(store, "saltlight", takeId, ports, signal), "checked");
+    const whole = currentTakeChecks(production(), take)!;
+    // The record as a build from before stillness wrote it, newest for the take.
+    const before = { ...whole, ts: "2026-11-30T12:00:00.000Z", items: whole.items.filter(item => item.id !== "stillness") };
+    assert.equal(await recordTakeChecks(store, "saltlight", before), true);
+    assert.deepEqual(takeChecksOwed(currentTakeChecks(production(), take)!), ["stillness"]);
+    let pictures = 0, heard = 0;
+    const counted = { ...ports, speech: async () => { heard++; throw new Error("no speech is read"); }, tools: { ...tools,
+      grayFrames: (...args: Parameters<NonNullable<AgentMediaTools["grayFrames"]>>) => { pictures++; return tools.grayFrames!(...args); },
+      speechAudio: async () => { heard++; throw new Error("no speech is read"); } } };
+    assert.equal(await checkTake(store, "saltlight", takeId, counted, signal, { owed: true }), "checked");
+    const completed = currentTakeChecks(production(), take)!;
+    assert.deepEqual([completed.items.filter(item => item.id !== "stillness"), completed.skipped], [before.items, before.skipped], "the rest as it was");
+    assert.deepEqual(completed.items.at(-1), whole.items.find(item => item.id === "stillness"), "the stillness a whole check measures, last in the list");
+    assert.deepEqual([pictures, heard], [1, 0]);
+    // Owing nothing, it writes nothing.
+    const file = join(store.dir, "productions/saltlight/take-checks.jsonl"), lines = async () => (await readFile(file, "utf8")).split("\n").filter(Boolean).length, had = await lines();
+    assert.equal(await checkTake(store, "saltlight", takeId, counted, signal, { owed: true }), "checked");
+    assert.deepEqual([await lines(), pictures], [had, 1]);
+    // A take never checked is checked whole, owed or not.
+    const view = { ...take, id: "tk_01M8CHECK0000000000000000W", coversShots: ["sh_13"] };
+    await store.commit({ kind: "media-fixture", source: "test", files: [
+      { path: `productions/saltlight/takes/${view.id}/take.json`, action: "create", baseHash: null, content: JSON.stringify(view) },
+      { path: `productions/saltlight/takes/${view.id}/clip.mp4`, action: "create", baseHash: null, encoding: "base64", content: Buffer.from("CLIP fixture").toString("base64") }] });
+    assert.equal(await checkTake(store, "saltlight", view.id, ports, signal, { owed: true }), "checked");
+    const viewed = currentTakeChecks(production(), production().takes.find(row => row.id === view.id)!)!;
+    assert.ok(viewed.items.some(item => item.id === "cuts-inside"), "measured whole");
+    // And one whose shot names nobody owes only its skip, made with nothing read.
+    await recordTakeChecks(store, "saltlight", { ...viewed, skipped: viewed.skipped.filter(item => item.id !== "stillness") });
+    pictures = 0;
+    assert.equal(await checkTake(store, "saltlight", view.id, counted, signal, { owed: true }), "checked");
+    assert.deepEqual(currentTakeChecks(production(), production().takes.find(row => row.id === view.id)!)!.skipped.at(-1), { id: "stillness", reason: "no-person" });
+    assert.equal(pictures, 0);
+  });
+
+  it("does not measure stillness on a shot that names nobody: a view that holds still is a view (issue 3452)", async () => {
+    const { store, take, ports } = await landed();
+    const view = { ...take, id: "tk_01M8CHECK0000000000000000V", coversShots: ["sh_13"] };
+    await store.commit({ kind: "media-fixture", source: "test", files: [
+      { path: `productions/saltlight/takes/${view.id}/take.json`, action: "create", baseHash: null, content: JSON.stringify(view) },
+      { path: `productions/saltlight/takes/${view.id}/clip.mp4`, action: "create", baseHash: null, encoding: "base64", content: Buffer.from("CLIP fixture").toString("base64") }] });
+    assert.equal(await checkTake(store, "saltlight", view.id, ports, new AbortController().signal), "checked");
+    const production = store.getBundle().productions.find(p => p.meta.id === "saltlight")!;
+    const record = currentTakeChecks(production, production.takes.find(row => row.id === view.id)!)!;
+    assert.equal(record.items.some(item => item.id === "stillness"), false);
+    assert.deepEqual(record.skipped.find(item => item.id === "stillness"), { id: "stillness", reason: "no-person" });
+    assert.deepEqual(takeChecksCount(record).unchecked, 0, "nothing owed: it is not counted as not checked");
   });
 
   it("measures a segment of a pass over its own range, its times from the segment's start (0.5.135)", async () => {
@@ -427,7 +562,7 @@ describe("a take checked when it lands", () => {
     const refused = { ...ports, tools: { ...tools, speechAudio: async () => { throw new Error("decoder refused"); } } };
     assert.equal(await checkTake(store, "saltlight", takeId, refused, new AbortController().signal), "checked");
     const record = currentTakeChecks(store.getBundle().productions.find(p => p.meta.id === "saltlight")!, take)!;
-    assert.deepEqual(record.items.map(item => item.id), ["cuts-inside", "camera", "light"]);
+    assert.deepEqual(record.items.map(item => item.id), ["cuts-inside", "camera", "light", "stillness"]);
     assert.ok(record.skipped.some(item => item.id === "words" && item.reason === "unavailable"));
   });
 

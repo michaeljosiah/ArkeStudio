@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createHash } from "node:crypto";
+import { appendFile, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { currentTakeLook, takeLookKey, type TakeLookInput } from "@arke-studio/contracts";
+import { fileTakeLooks, TAKE_LOOK_CHANGED, takesLooked } from "../../src/productions/take-looks.js";
+import { setTrim } from "../../src/takes/review.js";
+import { takesFence } from "../../src/world-chat/target-reads.js";
+import { WorldStateStaleError, WorldStore } from "../../src/world/store.js";
+import { makeTempWorld } from "../world/helpers.js";
+import { closeOnCleanup } from "../tmp.js";
+
+/*
+ * What was seen of a take's acting (issue 3452). A man stood motionless for seven seconds while the
+ * woman opposite spoke and a hurt line was played smiling, after every take had passed its checks:
+ * nothing set the take beside what its shot asked, and nothing kept it when someone did. A look is
+ * filed beside the take, rides with it, and stops counting once the take is trimmed again or its
+ * shot's performance note changes.
+ */
+
+const sha = (bytes: Uint8Array) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+const RAIL = "tk_01M8VEWS0000000000000000R1", LAMPS = "tk_01M8VEWS0000000000000000M1";
+const SCENE = "productions/saltlight/scenes/04-the-verse-rises.json";
+const saltlight = (store: WorldStore) => store.getBundle().productions.find(row => row.meta.id === "saltlight")!;
+const takeOf = (store: WorldStore, id: string) => saltlight(store).takes.find(take => take.id === id)!;
+
+/** Shot 12's take, chosen, and shot 13's, each a clip of its own with its media's hash. */
+async function twoTakes() {
+  const dir = await makeTempWorld(), store = await WorldStore.open(dir); closeOnCleanup(() => store.close());
+  const base = JSON.parse(await readFile(join(dir, "productions/saltlight/takes/tk_01J8C0000000000000000000C3/take.json"), "utf8"));
+  const rail = Buffer.from("RAIL looked at"), lamps = Buffer.from("LAMPS looked at");
+  const selectionsRaw = await readFile(join(dir, "productions/saltlight/selections.json")), selections = JSON.parse(selectionsRaw.toString("utf8"));
+  const file = (id: string, shotId: string, bytes: Buffer) => [
+    { path: `productions/saltlight/takes/${id}/take.json`, action: "create" as const, baseHash: null, content: JSON.stringify({ ...base, id, coversShots: [shotId], mediaHash: sha(bytes) }) },
+    { path: `productions/saltlight/takes/${id}/clip.mp4`, action: "create" as const, baseHash: null, encoding: "base64" as const, content: bytes.toString("base64") }];
+  await store.commit({ kind: "media-fixture", source: "test", files: [...file(RAIL, "sh_12", rail), ...file(LAMPS, "sh_13", lamps),
+    { path: "productions/saltlight/selections.json", action: "replace", baseHash: sha(selectionsRaw), content: JSON.stringify({ ...selections, sh_12: { ...selections.sh_12, acceptedTakeId: RAIL } }) }] });
+  return { dir, store, file: join(dir, "productions/saltlight/take-looks.jsonl") };
+}
+
+const look = (key: string, performance: TakeLookInput["performance"] = { answer: "does-not-play", note: "smiles through the hurt line" }): TakeLookInput =>
+  ({ key, performance, presence: { answer: "not-throughout", note: "she fades in at 1.6 s" }, light: { answer: "holds" }, camera: { answer: "as-written" } });
+
+test("a filed look stands beside its take, and stops counting once the take is trimmed again or its performance note changes", async () => {
+  const { store } = await twoTakes();
+  const key = takeLookKey(saltlight(store), takeOf(store, RAIL))!, fenced = takesFence(saltlight(store));
+  assert.match(key, /^tl_[0-9a-f]{16}$/);
+  assert.deepEqual(await fileTakeLooks(store, "saltlight", [look(key)], { by: "test", requestId: "rq_first" }), { filed: 1 });
+  // A look is a judgement of the take, not a change to the takes a card acts on: an accept put up beside it stays current.
+  assert.equal(takesFence(saltlight(store)), fenced);
+  const filed = currentTakeLook(saltlight(store), takeOf(store, RAIL))!;
+  assert.deepEqual([filed.performance, filed.presence.answer, filed.takeId, filed.shotId, filed.trimInSec, filed.by],
+    [{ answer: "does-not-play", note: "smiles through the hurt line" }, "not-throughout", RAIL, "sh_12", 0, "test"]);
+  assert.equal(currentTakeLook(saltlight(store), takeOf(store, LAMPS)), null, "a take nobody looked at has none");
+  // A card run again, as recovery may after a crash hid its first answer, files nothing more.
+  assert.deepEqual(await fileTakeLooks(store, "saltlight", [look(key)], { by: "test", requestId: "rq_first" }), { filed: 0 });
+
+  // Trimmed, its shot plays from two seconds in: the person missing before then is no longer missing, so the look is of another take.
+  await setTrim(store, saltlight(store), { shotId: "sh_12", trimInSec: 2 });
+  assert.equal(currentTakeLook(saltlight(store), takeOf(store, RAIL)), null);
+  assert.equal(takesLooked(saltlight(store), [look(key)]), null);
+  await assert.rejects(fileTakeLooks(store, "saltlight", [look(key)], { by: "test", requestId: "rq_late" }),
+    (error: unknown) => error instanceof WorldStateStaleError && error.message === TAKE_LOOK_CHANGED);
+  // Put back as it was, it is the take that was looked at, with its look.
+  await setTrim(store, saltlight(store), { shotId: "sh_12", trimInSec: 0 });
+  assert.equal(currentTakeLook(saltlight(store), takeOf(store, RAIL))?.performance.answer, "does-not-play");
+
+  // A new performance note asks for something else: what the take played against the old one is not an answer to it.
+  const raw = await readFile(join(store.dir, SCENE)), scene = JSON.parse(raw.toString("utf8"));
+  scene.shots = scene.shots.map((shot: { id: string }) => (shot.id === "sh_12" ? { ...shot, performance: "She wants him gone and will not say so; on 'listen' her grip on the rail loosens." } : shot));
+  await store.commit({ kind: "media-fixture", source: "test", files: [{ path: SCENE, action: "replace", baseHash: sha(raw), content: JSON.stringify(scene, null, 2) }] });
+  assert.equal(currentTakeLook(saltlight(store), takeOf(store, RAIL)), null);
+  const again = takeLookKey(saltlight(store), takeOf(store, RAIL))!;
+  assert.notEqual(again, key);
+  await fileTakeLooks(store, "saltlight", [look(again, { answer: "plays" })], { by: "test", requestId: "rq_again" });
+  assert.equal(currentTakeLook(saltlight(store), takeOf(store, RAIL))?.performance.answer, "plays");
+});
+
+/*
+ * The strip gives the shot's camera words and who it names to judge the camera and presence by. Keyed
+ * on the note alone, "As written" stood after the camera words were changed, and a card put up before
+ * the edit still filed it (review of PR 3495).
+ */
+test("a look stops counting once the camera words or who the shot names change, and a card put up before is stale", async () => {
+  const { store } = await twoTakes();
+  const key = takeLookKey(saltlight(store), takeOf(store, RAIL))!;
+  await fileTakeLooks(store, "saltlight", [look(key)], { by: "test", requestId: "rq_camera" });
+  const edit = async (change: Record<string, unknown>) => {
+    const raw = await readFile(join(store.dir, SCENE)), scene = JSON.parse(raw.toString("utf8"));
+    scene.shots = scene.shots.map((shot: { id: string }) => (shot.id === "sh_12" ? { ...shot, ...change } : shot));
+    await store.commit({ kind: "media-fixture", source: "test", files: [{ path: SCENE, action: "replace", baseHash: sha(raw), content: JSON.stringify(scene, null, 2) }] });
+  };
+  await edit({ camera: "Locked off, through the windscreen; no push-in." });
+  assert.equal(currentTakeLook(saltlight(store), takeOf(store, RAIL)), null, "the camera is held to other words now");
+  assert.equal(takesLooked(saltlight(store), [look(key)]), null);
+  await assert.rejects(fileTakeLooks(store, "saltlight", [look(key)], { by: "test", requestId: "rq_stale" }),
+    (error: unknown) => error instanceof WorldStateStaleError && error.message === TAKE_LOOK_CHANGED);
+  const camera = takeLookKey(saltlight(store), takeOf(store, RAIL))!;
+  await fileTakeLooks(store, "saltlight", [look(camera)], { by: "test", requestId: "rq_camera_again" });
+  await edit({ description: "@maren-kest and @bray-half-hitch at the rail of @the-vigil." });
+  assert.equal(currentTakeLook(saltlight(store), takeOf(store, RAIL)), null, "someone else is named now");
+});
+
+test("a card run again files only the looks whose own lines are missing", async () => {
+  const { store, file } = await twoTakes();
+  const keys = [RAIL, LAMPS].map(id => takeLookKey(saltlight(store), takeOf(store, id))!);
+  const card = keys.map(key => look(key));
+  assert.deepEqual(await fileTakeLooks(store, "saltlight", card, { by: "test", requestId: "rq_card" }), { filed: 2 });
+  const whole = (await readFile(file, "utf8")).split("\n").filter(Boolean);
+  // The append as a crash could leave it: its first line, whole, and nothing after.
+  await writeFile(file, `${whole[0]}\n`);
+  assert.deepEqual(await fileTakeLooks(store, "saltlight", card, { by: "test", requestId: "rq_card" }), { filed: 1 }, "the one that was lost");
+  const mended = (await readFile(file, "utf8")).split("\n").filter(Boolean);
+  assert.deepEqual([mended.length, mended[0]], [2, whole[0]]);
+  assert.ok(currentTakeLook(saltlight(store), takeOf(store, LAMPS)));
+});
+
+test("the record is a file of its own that the scan's manifest never holds, so a build from before it opens the world", async () => {
+  const { dir, store, file } = await twoTakes();
+  const key = takeLookKey(saltlight(store), takeOf(store, RAIL))!;
+  await fileTakeLooks(store, "saltlight", [look(key)], { by: "test", requestId: "rq_manifest" });
+  assert.doesNotMatch(await readFile(join(dir, ".index/scan-state.json"), "utf8"), /take-looks/);
+  await store.close();
+  const again = await WorldStore.open(dir); closeOnCleanup(() => again.close());
+  assert.deepEqual(again.getBundle().externalEdits, []);
+  assert.equal(currentTakeLook(saltlight(again), takeOf(again, RAIL))?.presence.note, "she fades in at 1.6 s", "read again when the world opens");
+  // A torn last line is said as a problem and never glued to the next record.
+  await appendFile(file, "{\"schemaVersion\":1");
+  await assert.rejects(fileTakeLooks(again, "saltlight", [look(key)], { by: "test", requestId: "rq_torn" }), /need repair/);
+  assert.ok(again.getBundle().problems.some(problem => problem.path === "productions/saltlight/take-looks.jsonl"), "the scan names the file");
+  assert.ok(currentTakeLook(saltlight(again), takeOf(again, RAIL)), "valid records remain");
+});

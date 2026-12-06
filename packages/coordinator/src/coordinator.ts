@@ -2023,7 +2023,7 @@ export class Coordinator {
         songSections: (store, productionId) => this.songSections.read(store, productionId),
         worldChat: () => this.readModel.getState().worldChat,
         setWorldChat: worldChat => this.readModel.setWorldChat(worldChat),
-        checkTake: (store, productionId, takeId) => this.checkTakeNow(store, productionId, takeId),
+        checkTake: (store, productionId, takeId, options) => this.checkTakeNow(store, productionId, takeId, options),
         recutBoard: (store, productionId, takeId, requestId) => this.recutBoard(store, productionId, takeId, requestId),
       }),
       worldLifecycleCommands(ctx, {
@@ -21512,10 +21512,10 @@ export class Coordinator {
   }
 
   /** Check one take now, for the take's own press: the result, or why it could not be checked. */
-  private async checkTakeNow(store: WorldStore, productionId: string, takeId: string): Promise<"checked" | "not-checkable" | "changed"> {
+  private async checkTakeNow(store: WorldStore, productionId: string, takeId: string, options: { owed?: boolean } = {}): Promise<"checked" | "not-checkable" | "changed"> {
     const ports = this.takeCheckPorts();
     if (ports === null) throw new Error("This Studio has no media tools to check takes with.");
-    const work = checkTake(store, productionId, takeId, ports, AbortSignal.any([this.runtimeStop.signal, store.closingSignal]));
+    const work = checkTake(store, productionId, takeId, ports, AbortSignal.any([this.runtimeStop.signal, store.closingSignal]), options);
     this.backgroundWork.add(work);
     try {
       const status = await work;

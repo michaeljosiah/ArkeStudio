@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ModelWorldChatAction, WorldBundle, WorldChatCheckReceipt } from "@arke-studio/contracts";
-import { cutLookProblem, JOIN_LOOK_PROBLEM } from "../../src/world-chat/cut-look.js";
+import { cutLookProblem, JOIN_LOOK_PROBLEM, TAKE_LOOK_PROBLEM } from "../../src/world-chat/cut-look.js";
 import { personLine } from "../../src/world-chat/turn-result.js";
 import { scanWorld } from "../../src/world/scan.js";
 import { FIXTURE_WORLD } from "../world/helpers.js";
@@ -113,5 +113,37 @@ describe("a join's verdict needs a page of that cut's joins in the same turn (is
 
   it("tells the person what happened in its own words", () => {
     assert.equal(personLine([{ code: "cut-look", safeMessage: JOIN_LOOK_PROBLEM }]), "it judged a join of the cut without first looking at it");
+  });
+});
+
+/*
+ * A take's look (issue 3452) is a judgement of its frames, held as a join's verdict is: each take a
+ * turn files must have had its strip shown in the same run, as the take stands, which its key says.
+ */
+describe("a take's look needs that take's strip in the same turn (issue 3452)", () => {
+  const KEY = "tl_0f3a9c5e7b1d2468", OTHER = "tl_1f3a9c5e7b1d2468";
+  const answers = { performance: { answer: "plays" }, presence: { answer: "throughout" }, light: { answer: "holds" }, camera: { answer: "as-written" } };
+  const file = (...keys: string[]) => ({ kind: "production-take-looks", productionId: "saltlight", looks: keys.map(key => ({ key, ...answers })), checkReceiptIds: [] }) as unknown as ModelWorldChatAction;
+  const strip = (id: string, tool = "view-image") => ({ ...receipt(tool, "Take strip: shot 12"), id: `check_${id}`, image: { id } }) as unknown as WorldChatCheckReceipt;
+
+  it("refuses a look filed with no strip of its take shown this turn, and says how to look", async () => {
+    const bundle = await world();
+    assert.equal(cutLookProblem(bundle, [file(KEY)], []), TAKE_LOOK_PROBLEM);
+    assert.match(TAKE_LOOK_PROBLEM, /call take_strip on each take as it stands/);
+    // A strip of the take before a trim gives another key; another production's strip, a people sheet and a sample of frames are not this take's strip.
+    for (const shown of [strip(`strip:saltlight:${OTHER}`), strip(`strip:the-ledger-of-nights:${KEY}`), strip("people:saltlight:sc_04:maren-kest:1"), strip(`strip:saltlight:${KEY}`, "sample-video")]) {
+      assert.equal(cutLookProblem(bundle, [file(KEY)], [shown, ...LOOKED]), TAKE_LOOK_PROBLEM);
+    }
+  });
+
+  it("lets it through once each take it files was shown, and holds every take of a card to its own strip", async () => {
+    const bundle = await world();
+    assert.equal(cutLookProblem(bundle, [file(KEY)], [strip(`strip:saltlight:${KEY}`)]), null);
+    assert.equal(cutLookProblem(bundle, [file(KEY, OTHER)], [strip(`strip:saltlight:${KEY}`)]), TAKE_LOOK_PROBLEM);
+    assert.equal(cutLookProblem(bundle, [file(KEY, OTHER)], [strip(`strip:saltlight:${KEY}`), strip(`strip:saltlight:${OTHER}`)]), null);
+  });
+
+  it("tells the person what happened in its own words", () => {
+    assert.equal(personLine([{ code: "cut-look", safeMessage: TAKE_LOOK_PROBLEM }]), "it judged a take's acting without first looking at it");
   });
 });

@@ -1,0 +1,171 @@
+import { z } from "zod";
+import { canonicalJson } from "./canonical-json.js";
+import type { ProductionBundle } from "./client-state.js";
+import { IsoDateTimeSchema, Sha256Schema, ShotIdSchema, TakeIdSchema } from "./ids.js";
+import type { Shot } from "./scene.js";
+import { orderedShots, type SceneRecord } from "./scene-flow.js";
+import { sha256Hex } from "./sha256.js";
+import { takeCheckSource } from "./take-checks.js";
+import type { Take } from "./take.js";
+
+/**
+ * What was seen of a take's acting once it was looked at (issue 3452). A film's third chapter had a
+ * man stand motionless for seven seconds while the woman opposite spoke, and its hardest line
+ * delivered smiling, and every take had passed its checks: they measured words, voices, cuts, the
+ * camera, the light and lip sync, and none looked at a body or a face. Stillness can be measured,
+ * and is, with the take's other checks. Whether a take plays what its shot asked cannot be, so it
+ * is looked at, through a strip of the take's frames (`take_strip`), and what was seen is filed on
+ * a card a person approves, as a cut's joins are (`join-verdicts.ts`).
+ *
+ * The same look answers three things a later take showed no number would catch: a person who
+ * faded in after the take began, a light that came up with nothing in the shot to bring it up, and
+ * a camera that pushed through a windscreen its words said to stay in front of. Each is an item of
+ * the one answer, not a check of its own.
+ */
+export const TAKE_LOOK_ITEMS = ["performance", "presence", "light", "camera"] as const;
+export type TakeLookItemId = typeof TAKE_LOOK_ITEMS[number];
+
+/** Each item's answers: what the shot asked, what it did not, and a strip that does not show it. */
+export const TAKE_LOOK_ANSWERS = {
+  performance: ["plays", "does-not-play", "cannot-tell"],
+  presence: ["throughout", "not-throughout", "cannot-tell"],
+  light: ["holds", "changes", "cannot-tell"],
+  camera: ["as-written", "not-as-written", "cannot-tell"],
+} as const;
+
+/** The items as the take's panel labels them. */
+export const TAKE_LOOK_NAMES: Readonly<Record<TakeLookItemId, string>> = { performance: "Performance", presence: "Everyone in", light: "Light", camera: "Camera" };
+
+/** An answer as a card's line or the panel says it. */
+export const TAKE_LOOK_ANSWER_NAMES: Readonly<Record<string, string>> = {
+  plays: "Plays it", "does-not-play": "Does not play it", "cannot-tell": "Cannot tell",
+  throughout: "Throughout", "not-throughout": "Not throughout",
+  holds: "Holds", changes: "Changes",
+  "as-written": "As written", "not-as-written": "Not as written",
+};
+
+/** A take's look key, as its strip gives it and a look names it. */
+export const TakeLookKeySchema = z.string().regex(/^tl_[0-9a-f]{16}$/, "expected a take's key from take_strip: tl_ and 16 hex digits");
+/** What it plays instead, who is missing and when, what the light or the camera does: a few words. */
+export const TAKE_LOOK_NOTE_MAX = 200;
+/** One card files the takes a run looked at: a strip is one of its 24 pictures. */
+export const MAX_TAKE_LOOKS = 24;
+
+/** The "no" answer of each item says what was seen instead: alone it sends the next person back to the frames. */
+const NOTE_OWED: ReadonlyArray<{ item: TakeLookItemId; answer: string; message: string }> = [
+  { item: "performance", answer: "does-not-play", message: "A take that does not play its note says what it plays instead." },
+  { item: "presence", answer: "not-throughout", message: "Say who is not in the take throughout, and when." },
+  { item: "light", answer: "changes", message: "Say when the light changes, and how." },
+  { item: "camera", answer: "not-as-written", message: "Say what the camera does instead." },
+];
+
+type Answered = Record<TakeLookItemId, { answer: string; note?: string | undefined }>;
+const owesNotes = (value: Answered, ctx: z.RefinementCtx) => {
+  for (const owed of NOTE_OWED) {
+    if (value[owed.item].answer === owed.answer && value[owed.item].note === undefined) ctx.addIssue({ code: "custom", path: [owed.item, "note"], message: owed.message });
+  }
+};
+
+/** The four items, with the note as a card takes it (trimmed) or as the record keeps it. */
+function lookItems(note: z.ZodString) {
+  return {
+    performance: z.object({ answer: z.enum(TAKE_LOOK_ANSWERS.performance), note: note.optional() }).strict(),
+    presence: z.object({ answer: z.enum(TAKE_LOOK_ANSWERS.presence), note: note.optional() }).strict(),
+    light: z.object({ answer: z.enum(TAKE_LOOK_ANSWERS.light), note: note.optional() }).strict(),
+    camera: z.object({ answer: z.enum(TAKE_LOOK_ANSWERS.camera), note: note.optional() }).strict(),
+  };
+}
+
+/** A look as Arke files it: the take by the key its strip gave, and what was seen. */
+export const TakeLookInputSchema = z
+  .object({ key: TakeLookKeySchema, ...lookItems(z.string().trim().min(1).max(TAKE_LOOK_NOTE_MAX)) })
+  .strict()
+  .superRefine(owesNotes);
+export type TakeLookInput = z.infer<typeof TakeLookInputSchema>;
+
+/**
+ * One take's look, a line of `productions/<id>/take-looks.jsonl`. Beside the take, never in it, as
+ * its checks are: a take is the record of what was asked and what came back, and a judgement made
+ * afterwards is neither. The newest line for a key is that take's look, and it counts only while
+ * the take still has that key. The take, its media and its trim say what it was of, for a person
+ * reading the record; the key alone is what stands.
+ */
+export const TakeLookRecordSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    ts: IsoDateTimeSchema,
+    key: TakeLookKeySchema,
+    takeId: TakeIdSchema,
+    shotId: ShotIdSchema,
+    /** The clip looked at (a segment's is its pass's), in the take's own form. */
+    sourceHash: Sha256Schema,
+    /** Seconds into the take its shot played from when it was looked at. */
+    trimInSec: z.number().finite().min(0),
+    ...lookItems(z.string().min(1).max(TAKE_LOOK_NOTE_MAX)),
+    /** Who filed it: the conversation whose card a person approved. */
+    by: z.string().min(1).max(200),
+    /** The card that filed it, so a card run twice files once. */
+    requestId: z.string().min(1).max(200).optional(),
+  })
+  .strict()
+  .superRefine(owesNotes);
+export type TakeLookRecord = z.infer<typeof TakeLookRecordSchema>;
+
+type Production = Pick<ProductionBundle, "takes" | "scenes" | "selections">;
+
+/** The shot a take is of and its scene: the first scene that holds the shot, as the take's checks find it. */
+export function takeLookShot(production: Pick<ProductionBundle, "scenes">, take: Take): { scene: SceneRecord; shot: Shot } | null {
+  const shotId = take.coversShots.length === 1 ? take.coversShots[0] : undefined;
+  if (shotId === undefined) return null;
+  for (const scene of production.scenes) {
+    let shots: Shot[];
+    try { shots = orderedShots(scene); } catch { continue; }
+    const shot = shots.find((candidate) => candidate.id === shotId);
+    if (shot) return { scene, shot };
+  }
+  return null;
+}
+
+/** Where the shot starts in the take: its trim while the take is the shot's choice, else the take's start. */
+export function takeLookTrim(production: Pick<ProductionBundle, "selections">, take: Take): number {
+  const selection = production.selections[take.coversShots[0] ?? ""];
+  return selection?.acceptedTakeId === take.id ? selection.trimInSec ?? 0 : 0;
+}
+
+/**
+ * The shot's words a look is judged against, as its strip gives them: the performance note, the
+ * description (whose @mentions are who the shot names), and the camera's words. The take's own
+ * prompt is given beside them and does not change.
+ */
+export function takeLookWords(shot: Shot): { performance: string; description: string; camera: string; movement: string } {
+  return { performance: shot.performance?.trim() ?? "", description: shot.description, camera: shot.camera?.trim() ?? "", movement: shot.framing?.movement?.trim() ?? "" };
+}
+
+/**
+ * A take's look key: sixteen hex digits of what a look at it judged. The picture is the take's
+ * media, its range of a pass, and the trim it plays from, so a trim that leaves out the first two
+ * seconds makes it another look: a person missing from those seconds is no longer missing. The
+ * words are every one of the shot's its strip gives as what the take is held against
+ * (`takeLookWords`). Keyed on the note alone, a look that the camera did as written, or that
+ * everyone named was in, stood after the shot's camera words or its cast were changed, for words
+ * nobody had held the take against (review of PR 3495). Null for a take whose picture the checks
+ * cannot find (a still, a pass of several shots).
+ */
+export function takeLookKey(production: Production, take: Take): string | null {
+  const source = takeCheckSource(production.takes, take), place = source === null ? null : takeLookShot(production, take);
+  if (source === null || place === null) return null;
+  return `tl_${sha256Hex(canonicalJson({ takeId: take.id, hash: source.hash, startSec: source.startSec, endSec: source.endSec,
+    trimInSec: takeLookTrim(production, take), words: takeLookWords(place.shot) })).slice(0, 16)}`;
+}
+
+/** A take's look, when one was filed for the take as it stands. */
+export function currentTakeLook(production: Production & Pick<ProductionBundle, "takeLooks">, take: Take): TakeLookRecord | null {
+  if (production.takeLooks === undefined) return null;
+  const key = takeLookKey(production, take);
+  return key === null ? null : production.takeLooks[key] ?? null;
+}
+
+/** How many of a look's items answered what the shot asked. */
+export function takeLookPassed(record: Pick<TakeLookRecord, TakeLookItemId>): number {
+  return TAKE_LOOK_ITEMS.filter((item) => record[item].answer === TAKE_LOOK_ANSWERS[item][0]).length;
+}

@@ -93,3 +93,10 @@ his arms hanging, and a hurt line was said smiling. Everything below is a lesson
   never played. Make it again, with the note's words made plainer or the picture changed.
 - **Look across the whole shot,** not at one frame. A person can be right in the first second and stand
   still for the next six.
+- **Look with `take_strip`, and file what you see with `production-take-looks`.** The strip is the take from
+  where the shot plays it to its last frame, beside the note. The take's Stillness check gives the time a
+  part of the picture held still; it cannot see someone who is still from the first frame to the last.
+- **Everyone the shot names is in it from the first frame to the last.** A person who fades in after the take
+  begins costs the cut its opening beat.
+- **A light that changes with nothing in the shot to change it is a fault,** and so is a camera that does what
+  the shot's words said it must not. Say when, from the strip's times.

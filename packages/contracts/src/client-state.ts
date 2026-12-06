@@ -12,6 +12,7 @@ import { BorrowedImageOriginSchema } from "./take.js";
 import { TakeDialogueFeedbackSchema } from "./take-feedback.js";
 import { TakeChecksRecordSchema } from "./take-checks.js";
 import { JoinKeySchema, JoinVerdictRecordSchema } from "./join-verdicts.js";
+import { TakeLookKeySchema, TakeLookRecordSchema } from "./take-looks.js";
 import { RehearsalSessionSchema } from "./rehearsal.js";
 import { PerformanceBibleStateSchema } from "./performance-bible.js";
 import { PerformanceRecordSchema, PerformanceReviewStateSchema, emptyPerformanceReviewState } from "./performance.js";
@@ -268,6 +269,12 @@ export const ProductionBundleSchema = valueSchema(z
      * as the checks are: a production nobody has looked at a join of carries none.
      */
     joinVerdicts: z.record(JoinKeySchema, JoinVerdictRecordSchema).optional(),
+    /**
+     * Each take's newest look at its acting (issue 3452), read from `take-looks.jsonl` and keyed by
+     * the take's look key; `currentTakeLook` finds the one for a take as it stands. Optional, as
+     * the verdicts are: a production nobody has looked at a take of carries none.
+     */
+    takeLooks: z.record(TakeLookKeySchema, TakeLookRecordSchema).optional(),
   })
   .strict());
 export type ProductionBundle = z.infer<typeof ProductionBundleSchema>;
