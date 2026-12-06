@@ -423,7 +423,8 @@ take, performance against the note (plays, does not play with what it plays inst
 from the first frame to the last, each person where the shot's whereabouts put them (places: as placed,
 or not, with who and where instead; a look filed before places reads as not answering them), each face
 against its person's main photo on the strip (likeness: matches, or does not with whose face and what
-differs; a look filed before likeness reads as not answering it), a light
+differs; a look filed before likeness reads as not answering it, and the answer stops counting once a
+main photo it was judged against, recorded with it as `likenessPhotos`, is replaced), a light
 that changes with nothing in the shot to change it, and the camera against its words; any may be cannot tell. It is a line of `productions/<id>/take-looks.jsonl`,
 read outside the manifest like the joins' verdicts, and counts only while the take has the key it was
 filed by. A turn that files one must have been shown that take's strip in the same run (`cut-look.ts`).

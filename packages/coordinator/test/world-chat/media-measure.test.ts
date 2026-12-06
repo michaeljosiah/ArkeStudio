@@ -23,6 +23,7 @@ import { WorldChatAttachmentStore } from "../../src/world-chat/attachments.js";
 import { WorldQueryServer } from "../../src/harness/world-query.js";
 import { regionGeometry, type AgentMediaTools } from "../../src/media/agent-media-tools.js";
 import { nameLabel } from "../../src/media/contact-sheet.js";
+import { kitFilePath } from "../../src/world/reference-files.js";
 import { frameScanInSnapshot } from "../../src/world-chat/media-measure.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { closeOnCleanup } from "../tmp.js";
@@ -729,6 +730,35 @@ test("take_strip: the take from where its shot plays it to its last frame, with 
   await assert.rejects(h.retrieval.call(h.lease.token, "take_strip", { productionId: "saltlight", takeId: boardId }), /take_strip: that take is not a clip of one shot/);
   await assert.rejects(h.retrieval.call(h.lease.token, "take_strip", { productionId: "saltlight", takeId: `tk_01M8STR1P${"0".repeat(16)}9` }), /take_strip: that take is not in that production/);
   await assert.rejects(h.retrieval.call(h.lease.token, "take_strip", { productionId: "saltlight" }), /take_strip: name a production and one of its takes/);
+});
+
+/*
+ * A main photo accepted from a take is kept in the kit's own folder, `takes/<take>/<file>`, which is
+ * how the real worlds' photos are named; a check that took bare names only left them off the strip
+ * and off the people sheet (review of PR 3499).
+ */
+test("take_strip and people_sheet open on a main photo kept in its kit's own takes folder", async () => {
+  const h = await harness(), dir = h.store.dir;
+  const base = JSON.parse(await readFile(join(dir, "productions/saltlight/takes/tk_01J8C0000000000000000000C3/take.json"), "utf8"));
+  const rail = Buffer.from("RAIL clip"), id = `tk_01M8STR1P${"0".repeat(16)}4`;
+  const kitRaw = await readFile(join(dir, "references/maren-kest/kit.json")), kit = JSON.parse(kitRaw.toString("utf8"));
+  const photo = "takes/tk_01M8PH0T0000000000000000P1/main-photo-1.png";
+  await mkdir(join(dir, "references/maren-kest/takes/tk_01M8PH0T0000000000000000P1"), { recursive: true });
+  await writeFile(join(dir, "references/maren-kest", photo), await readFile(join(dir, "references/maren-kest/head-front.png")));
+  await h.store.commit({ kind: "media-fixture", source: "test", files: [
+    { path: `productions/saltlight/takes/${id}/take.json`, action: "create", baseHash: null, content: JSON.stringify({ ...base, id, coversShots: ["sh_12"], mediaHash: hash(rail) }) },
+    { path: `productions/saltlight/takes/${id}/clip.mp4`, action: "create", baseHash: null, encoding: "base64", content: rail.toString("base64") },
+    { path: "references/maren-kest/kit.json", action: "replace", baseHash: hash(kitRaw), content: JSON.stringify({ ...kit, mainPhoto: { ...kit.mainPhoto, file: photo, source: "upload" } }) },
+  ] });
+  const strip = (await h.retrieval.call(h.lease.token, "take_strip", { productionId: "saltlight", takeId: id })).result as { photos: Array<{ sheetId: string; picture: string | null }> };
+  assert.deepEqual(strip.photos, [{ sheetId: "maren-kest", name: "Maren Kest", picture: `references/maren-kest/${photo}` }]);
+  const sheet = (await h.retrieval.call(h.lease.token, "people_sheet", { productionId: "saltlight", sceneId: "sc_04", sheetId: "maren-kest" })).result as { picture: string | null };
+  assert.equal(sheet.picture, `references/maren-kest/${photo}`);
+  // Words that would step out of the kit are never read.
+  assert.equal(kitFilePath("maren-kest", "../bray-half-hitch/head-front.png"), null);
+  assert.equal(kitFilePath("maren-kest", "takes\\tk_1\\photo.png"), null);
+  assert.equal(kitFilePath("maren-kest", "/head-front.png"), null);
+  assert.equal(kitFilePath("../maren-kest", "head-front.png"), null);
 });
 
 test("review_export: length against the cut, format, loudness, the shots that repeat frames and the clip 120 ms late, in findings; its join's levels raise schema 160", async () => {

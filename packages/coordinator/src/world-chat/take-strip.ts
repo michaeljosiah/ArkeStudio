@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { AGENT_SHEET_LIMITS, AGENT_TAKE_STRIP_LIMITS, currentTakeChecks, currentTakeLook, mainPhotoFor, parseMentions, takeCheckSource, takeLookKey, takeLookOpensOn, takeLookShot, takeLookTrim,
+import { AGENT_SHEET_LIMITS, AGENT_TAKE_STRIP_LIMITS, currentTakeChecks, currentTakeLook, parseMentions, takeCheckSource, takeLookKey, takeLookOpensOn, takeLookPhotos, takeLookShot, takeLookTrim,
   takeLookWords, TAKE_LOOK_ITEMS, type TakeCheck, type TakeLookRecord, type TakeStripArgs } from "@arke-studio/contracts";
 import { parseStreamRate, type AgentMediaTools } from "../media/agent-media-tools.js";
 import { composeSheetPage, nameLabel, tileLabel } from "../media/contact-sheet.js";
 import { encodePngAsync } from "../references/png-runner.js";
-import { withContainedProductionMedia } from "../world/reference-files.js";
+import { kitFilePath, withContainedProductionMedia } from "../world/reference-files.js";
 import type { WorldStore } from "../world/store.js";
 import { inParallel } from "./media-measure.js";
 import { RetrievalError } from "./retrieval.js";
@@ -98,15 +98,15 @@ export async function takeStripInWorld(store: WorldStore, tools: AgentMediaTools
   const people = bundle.sheets.filter(sheet => sheet.type === "character" && mentioned.has(sheet.id));
   /*
    * Each person's main photo first (issue 3498), one row at most, each in the tile a frame would
-   * have had. A kit's files carry no landed hash to hold them to, so the file is hashed as it is
-   * snapshotted, as people_sheet's picture is; one that cannot be read leaves that person without a
-   * photo on the page rather than refusing the strip.
+   * have had: the photos a likeness answer is filed against (`takeLookPhotos`). A kit's files carry
+   * no landed hash to hold them to, so the file is hashed as it is snapshotted, as people_sheet's
+   * picture is; one that cannot be read leaves that person without a photo on the page rather than
+   * refusing the strip.
    */
   const photos: Array<{ sheetId: string; rgba: Uint8Array; hash: string; picture: string; name: string }> = [];
-  for (const person of people.slice(0, AGENT_TAKE_STRIP_LIMITS.photos)) {
-    const kit = bundle.referenceKits.find(row => row.sheetId === person.id), photo = kit ? mainPhotoFor(kit) : null;
-    if (!photo || !plainFile(photo.file)) continue;
-    const picture = `references/${person.id}/${photo.file}`;
+  for (const [sheetId, file] of Object.entries(takeLookPhotos(bundle, place.shot))) {
+    const picture = kitFilePath(sheetId, file), person = people.find(sheet => sheet.id === sheetId);
+    if (picture === null || person === undefined) continue;
     const read = await withContainedProductionMedia(store.dir, picture, "sha256:", signal, async snapshot => {
       const pictures = (await tools.probe(snapshot.path, signal)).streams.filter(stream => stream.kind === "video");
       if (pictures.length !== 1) throw new Error("The main photo is not one picture");
@@ -137,7 +137,7 @@ export async function takeStripInWorld(store: WorldStore, tools: AgentMediaTools
   const round = (value: number) => Math.round(value * 1000) / 1000;
   // Labelled with the time asked for: a take's first frame, asked for at its start, read 0.001.
   const frames = read.wanted.map((atSec, i) => ({ number: i + 1, atSec: round(Math.max(0, atSec - source.startSec)) }));
-  const selection = production.selections[place.shot.id], checks = currentTakeChecks(production, take), look = currentTakeLook(production, take);
+  const selection = production.selections[place.shot.id], checks = currentTakeChecks(production, take), look = currentTakeLook(production, take, bundle);
   const named = people.map(sheet => sheet.name);
   const pass = take.segment === undefined ? undefined : production.takes.find(row => row.id === take.segment!.passTakeId);
   const prompt = take.prompt ?? pass?.prompt;

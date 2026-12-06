@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { canonicalJson, carriedLikeness, currentTakeLook, sha256Hex, takeLookKey, takeLookPassed, TakeLookInputSchema, TakeLookRecordSchema, type ProductionBundle, type Take, type TakeLookRecord } from "../src/index.js";
+import { canonicalJson, carriedLikeness, currentTakeLook, sha256Hex, takeLookKey, takeLookPassed, takeLookPhotos, TakeLookInputSchema, TakeLookRecordSchema,
+  type ProductionBundle, type ReferenceKit, type Take, type TakeLookKits, type TakeLookRecord } from "../src/index.js";
 
 /*
  * What was seen of a take's acting (issue 3452): a man stood motionless for seven seconds and a hurt
@@ -17,6 +18,11 @@ const production = (over: Partial<Production> = {}): Production =>
   ({ takes: [clip, pass, segment], scenes: [scene("She wants him to stay and will not ask.")], selections: {}, ...over }) as unknown as Production;
 const answers = { performance: { answer: "does-not-play", note: "smiles through the hurt line" }, presence: { answer: "throughout" }, places: { answer: "as-placed" },
   likeness: { answer: "matches" }, light: { answer: "holds" }, camera: { answer: "as-written" } } as const;
+/** Maren with a main photo accepted from a take, Bray with none, and the place. */
+const kitOf = (sheetId: string, file: string) => ({ sheetId, tiles: [], compilations: [], mainPhoto: { file, source: "upload" } }) as unknown as ReferenceKit;
+const SHEETS = [{ id: "maren-kest", type: "character" }, { id: "bray-half-hitch", type: "character" }, { id: "the-vigil", type: "location" }];
+const kitsWith = (maren: string): TakeLookKits => ({ sheets: SHEETS, referenceKits: [kitOf("maren-kest", maren), kitOf("the-vigil", "plate.png")] });
+const KITS = kitsWith("takes/tk_1/main-photo.png");
 
 describe("a take's look", () => {
   it("is keyed by the take as its shot plays it and the shot's words it is held against", () => {
@@ -163,9 +169,9 @@ describe("a take's look at likeness", () => {
     const turn = { id: "sh_13", number: 13, title: "She turns", description: "@maren-kest turns from the rail.", continuity: { openOnPrevious: true } };
     const chosen = { sh_12: { acceptedTakeId: clip.id, trimInSec: 0 } } as Production["selections"];
     const scene13 = { id: "sc_04", shots: [rail, turn] } as unknown as Production["scenes"][number];
-    const of = (looks?: Production["takeLooks"], selections = chosen, shots: object[] = [rail, turn]) => {
+    const of = (looks?: Production["takeLooks"], selections = chosen, shots: object[] = [rail, turn], kits = KITS) => {
       const made = production({ scenes: [{ id: "sc_04", shots }], selections, ...(looks ? { takeLooks: looks } : {}) } as unknown as Partial<Production>);
-      return carriedLikeness(made, made.scenes[0]!, (shots as typeof turn[]).find((shot) => shot.id === "sh_13") as never);
+      return carriedLikeness(made, made.scenes[0]!, (shots as typeof turn[]).find((shot) => shot.id === "sh_13") as never, kits);
     };
     const key = takeLookKey(production({ scenes: [scene13], selections: chosen } as unknown as Partial<Production>), clip)!;
     assert.equal(of(), null, "a carried take nobody looked at");
@@ -177,5 +183,32 @@ describe("a take's look at likeness", () => {
     assert.equal(of({ [key]: record(key) }, chosen, [rail, { ...turn, continuity: {} }]), undefined);
     assert.equal(of(undefined, {} as Production["selections"]), undefined);
     assert.equal(of(undefined, chosen, [turn]), undefined);
+    // Judged against a photo since replaced: nobody has held that take against her face as it is now.
+    const judged = { [key]: record(key, { likenessPhotos: { "maren-kest": "takes/tk_1/main-photo.png" } }) };
+    assert.equal(of(judged), "matches");
+    assert.equal(of(judged, chosen, [rail, turn], kitsWith("takes/tk_2/main-photo.png")), null);
+  });
+
+  /* Review of PR 3499: an old "matches" against a replaced photo hid the Faces warning for a take nobody had held to the new one. */
+  it("counts only while each person's main photo is the one it was judged against, and leaves the rest of the look standing", () => {
+    assert.deepEqual(takeLookPhotos(KITS, { description: "@maren-kest at the rail of @the-vigil, @bray-half-hitch behind her." }), { "maren-kest": "takes/tk_1/main-photo.png" },
+      "a person with no main photo, and a place, have none to hold a face to");
+    assert.deepEqual(takeLookPhotos({ ...KITS, referenceKits: [{ sheetId: "maren-kest", tiles: [], compilations: [], anchor: "head-front.png" } as unknown as ReferenceKit] },
+      { description: "@maren-kest" }), { "maren-kest": "head-front.png" }, "a legacy anchor is her photo");
+    const key = takeLookKey(production(), clip)!, filed = record(key, { likenessPhotos: { "maren-kest": "takes/tk_1/main-photo.png" } });
+    const looked = production({ takeLooks: { [key]: filed } });
+    assert.equal(currentTakeLook(looked, clip, KITS), filed, "the same photo: the look as filed");
+    const replaced = currentTakeLook(looked, clip, kitsWith("takes/tk_2/main-photo.png"))!;
+    assert.equal(replaced.likeness, undefined);
+    assert.deepEqual([replaced.performance, replaced.places, replaced.camera], [answers.performance, answers.places, answers.camera], "only likeness goes");
+    assert.equal(currentTakeLook(looked, clip)?.likeness?.answer, "matches", "read without the kits, the record is as filed");
+    // A photo added for someone who had none is a face the look never had beside it.
+    const added = { ...KITS, referenceKits: [...KITS.referenceKits, kitOf("bray-half-hitch", "takes/tk_3/main-photo.png")] };
+    const both = production({ scenes: [{ ...scene("She wants him to stay and will not ask."), shots: [{ ...scene("She wants him to stay and will not ask.").shots[0]!, description: "@maren-kest and @bray-half-hitch at the rail." }] }] } as Partial<Production>);
+    const bothKey = takeLookKey(both, clip)!, bothFiled = record(bothKey, { likenessPhotos: { "maren-kest": "takes/tk_1/main-photo.png" } });
+    assert.equal(currentTakeLook({ ...both, takeLooks: { [bothKey]: bothFiled } }, clip, KITS)?.likeness?.answer, "matches");
+    assert.equal(currentTakeLook({ ...both, takeLooks: { [bothKey]: bothFiled } }, clip, added)?.likeness, undefined);
+    // An answer filed with no photos beside it is read as it was.
+    assert.equal(currentTakeLook(production({ takeLooks: { [key]: record(key) } }), clip, kitsWith("takes/tk_9/other.png"))?.likeness?.answer, "matches");
   });
 });

@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { takeCheckSource, takeLookKey, takeLookTrim, TakeLookRecordSchema, type ProductionBundle, type Take, type TakeLookInput, type TakeLookRecord } from "@arke-studio/contracts";
+import { takeCheckSource, takeLookKey, takeLookPhotos, takeLookShot, takeLookTrim, TakeLookRecordSchema, type ProductionBundle, type Take, type TakeLookInput, type TakeLookRecord } from "@arke-studio/contracts";
 import { audioWorldPath } from "../audio/storage.js";
 import { appendFlushed } from "../flushed-append.js";
 import { WorldStateStaleError, type WorldStatePrecondition, type WorldStore } from "../world/store.js";
@@ -53,13 +53,14 @@ export async function fileTakeLooks(store: WorldStore, productionId: string, loo
         if (record.requestId === options.requestId && typeof record.key === "string") kept.add(record.key);
       } catch { /* A line that does not parse is the scan's to name; it is no look of this card. */ }
     }
-    const ts = store.now();
+    const ts = store.now(), bundle = store.getBundle();
     const records: TakeLookRecord[] = looks.flatMap((look, i) => {
       if (kept.has(look.key)) return [];
-      const take = takes[i]!, { key, ...answers } = look;
+      const take = takes[i]!, { key, ...answers } = look, place = takeLookShot(production, take);
       return [TakeLookRecordSchema.parse({ schemaVersion: 1, ts, key, takeId: take.id, shotId: take.coversShots[0],
         sourceHash: takeCheckSource(production.takes, take)!.hash, trimInSec: takeLookTrim(production, take),
-        ...answers, by: options.by, requestId: options.requestId })];
+        // The photos the faces were held against (issue 3498), so a photo replaced later stales the likeness alone.
+        ...answers, likenessPhotos: place === null ? {} : takeLookPhotos(bundle, place.shot), by: options.by, requestId: options.requestId })];
     });
     if (records.length > 0) await appendFlushed(path, records.map((record) => `${JSON.stringify(record)}\n`).join(""));
     return { filed: records.length };

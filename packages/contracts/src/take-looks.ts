@@ -1,7 +1,10 @@
 import { z } from "zod";
+import { AGENT_TAKE_STRIP_LIMITS } from "./agent-measure.js";
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import { IsoDateTimeSchema, Sha256Schema, ShotIdSchema, TakeIdSchema } from "./ids.js";
+import { parseMentions } from "./planning.js";
+import { mainPhotoFor, type ReferenceKit } from "./reference.js";
 import type { Shot } from "./scene.js";
 import { orderedShots, type SceneRecord } from "./scene-flow.js";
 import { sha256Hex } from "./sha256.js";
@@ -132,6 +135,13 @@ export const TakeLookRecordSchema = z
     places: lookItem("places", z.string().min(1).max(TAKE_LOOK_NOTE_MAX)).optional(),
     /** Absent on a look filed before likeness was asked (issue 3498), read the same way as places. */
     likeness: lookItem("likeness", z.string().min(1).max(TAKE_LOOK_NOTE_MAX)).optional(),
+    /**
+     * The main photo each face was held against, by sheet, as the kits named them when the look was
+     * filed (`takeLookPhotos`). A photo replaced since leaves the faces judged against another face,
+     * so the likeness answer stops counting and the rest of the look stands (review of PR 3499).
+     * Absent beside an answer filed without it, which stands as it was read.
+     */
+    likenessPhotos: z.record(z.string().min(1).max(200), z.string().min(1).max(400)).optional(),
     /** Who filed it: the conversation whose card a person approved. */
     by: z.string().min(1).max(200),
     /** The card that filed it, so a card run twice files once. */
@@ -212,22 +222,54 @@ export function takeLookKey(production: Production, take: Take): string | null {
     ...(opensOn === null ? {} : { opensOn: { shotId: opensOn.shot.id, takeId: opensOn.takeId } }) })).slice(0, 16)}`;
 }
 
-/** A take's look, when one was filed for the take as it stands. */
-export function currentTakeLook(production: Production & Pick<ProductionBundle, "takeLooks">, take: Take): TakeLookRecord | null {
+/** The world's people and their kits, which a likeness answer is held to. */
+export interface TakeLookKits {
+  sheets: ReadonlyArray<{ id: string; type: string }>;
+  referenceKits: readonly ReferenceKit[];
+}
+
+/**
+ * The main photo of each person a shot names, by sheet (issue 3498): the photos its strip opens on
+ * and a likeness answer is judged against. The characters its description @mentions, in the
+ * world's order, a page's row of them at most, each with the file its kit names, legacy anchors
+ * included. Someone with no main photo is not here: their face was judged against nothing.
+ */
+export function takeLookPhotos(kits: TakeLookKits, shot: Pick<Shot, "description">): Record<string, string> {
+  const named = new Set(parseMentions(shot.description)), photos: Record<string, string> = {};
+  for (const sheet of kits.sheets.filter((candidate) => candidate.type === "character" && named.has(candidate.id)).slice(0, AGENT_TAKE_STRIP_LIMITS.photos)) {
+    const kit = kits.referenceKits.find((candidate) => candidate.sheetId === sheet.id), photo = kit ? mainPhotoFor(kit) : null;
+    if (photo) photos[sheet.id] = photo.file;
+  }
+  return photos;
+}
+
+/**
+ * A take's look, when one was filed for the take as it stands. Given the world's kits, a likeness
+ * answer counts only while each person's main photo is the one it was judged against (review of
+ * PR 3499): a photo replaced, or one added for someone who had none, leaves the look standing
+ * without it, as a look filed before likeness was asked reads.
+ */
+export function currentTakeLook(production: Production & Pick<ProductionBundle, "takeLooks">, take: Take, kits?: TakeLookKits): TakeLookRecord | null {
   if (production.takeLooks === undefined) return null;
   const key = takeLookKey(production, take);
-  return key === null ? null : production.takeLooks[key] ?? null;
+  const record = key === null ? null : production.takeLooks[key] ?? null;
+  if (record === null || kits === undefined || record.likeness === undefined || record.likenessPhotos === undefined) return record;
+  const place = takeLookShot(production, take), now = place === null ? {} : takeLookPhotos(kits, place.shot);
+  if (canonicalJson(now) === canonicalJson(record.likenessPhotos)) return record;
+  const { likeness: _stale, ...rest } = record;
+  return rest;
 }
 
 /**
  * What the look of the take a shot opens on says of its faces (issue 3498): the likeness answer of
  * the shot before's chosen take, where the shot opens on that take's last frame. Its faces are in
  * that frame, and go on down a chain of carried clips, so a face that is not the person's has to be
- * found before it is carried. Null where that take has no look as it stands, or one filed before
- * likeness was asked. Undefined where nothing is carried: the shot does not open on the shot
- * before, has none before it, or that shot has no chosen take yet.
+ * found before it is carried. Null where that take has no look as it stands, one filed before
+ * likeness was asked, or one judged against a main photo since replaced. Undefined where nothing is
+ * carried: the shot does not open on the shot before, has none before it, or that shot has no
+ * chosen take yet.
  */
-export function carriedLikeness(production: Production & Pick<ProductionBundle, "takeLooks">, scene: SceneRecord, shot: Shot): TakeLookAnswer<"likeness"> | null | undefined {
+export function carriedLikeness(production: Production & Pick<ProductionBundle, "takeLooks">, scene: SceneRecord, shot: Shot, kits: TakeLookKits): TakeLookAnswer<"likeness"> | null | undefined {
   if (shot.continuity?.openOnPrevious !== true) return undefined;
   let shots: Shot[];
   try { shots = orderedShots(scene); } catch { return undefined; }
@@ -235,7 +277,7 @@ export function carriedLikeness(production: Production & Pick<ProductionBundle, 
   const takeId = before === undefined ? undefined : production.selections[before.id]?.acceptedTakeId ?? undefined;
   const take = takeId === undefined ? undefined : production.takes.find((candidate) => candidate.id === takeId);
   if (take === undefined) return undefined;
-  return currentTakeLook(production, take)?.likeness?.answer ?? null;
+  return currentTakeLook(production, take, kits)?.likeness?.answer ?? null;
 }
 
 /** How many of a look's items answered what the shot asked. An item it never answered is not among them. */

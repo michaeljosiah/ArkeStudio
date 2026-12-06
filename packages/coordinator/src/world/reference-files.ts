@@ -160,6 +160,20 @@ export async function readContainedAudioReferences(worldDir: string, paths: read
   return results;
 }
 
+/**
+ * A kit's own file as a world path, `references/<sheet>/<file>`, or null where its words could step
+ * out of the kit. The file may sit in the kit's own folders: a main photo accepted from a take is
+ * `takes/<take>/<file>`, and a check that allowed a bare name only left every such photo off the
+ * page (review of PR 3499). Reading it still walks the path for links and containment.
+ */
+export function kitFilePath(sheetId: string, file: string): string | null {
+  try {
+    if (validatePortablePath(sheetId, "kit").length !== 1) return null;
+    validatePortablePath(file, "kit file");
+  } catch { return null; }
+  return `references/${sheetId}/${file}`;
+}
+
 function validatePortablePath(path: string, what = "image reference"): string[] {
   if (
     path.length === 0 ||

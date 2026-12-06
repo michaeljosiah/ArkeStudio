@@ -34,7 +34,7 @@ export function beforeShotNotes(bundle: WorldBundle, productionId: string, scene
       playsOn: previous !== undefined && shotIds.includes(previous.id)
         && playsOnFromPrevious({ scene, previous, shot, sheets: bundle.sheets, cutEveryShot: cutToASong(production) }),
       // The faces of the take it opens on, as that take's look found them (issue 3498).
-      carriedLikeness: carriedLikeness(production, scene, shot),
+      carriedLikeness: carriedLikeness(production, scene, shot, bundle),
     }).filter((item) => item.result === "fix" && (mode === "video" || IMAGE_ITEMS.has(item.id)));
     // The shot's own number, as the scene and Arke's reads name it, not its place in the list.
     return fixes.length === 0 ? [] : [`Shot ${shot.number} before it is made: ${fixes.map((item) => `${BEFORE_SHOT_NAMES[item.id].toLowerCase()} ${item.says}`).join("; ")}.`];

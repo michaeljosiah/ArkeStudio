@@ -277,7 +277,7 @@ export function GenerateScreen() {
     // Where everyone is across the cut from it (issue 3453) is always asked here: this press makes the
     // shot alone, a clip of its own, however its board would play it. The board has its own press.
     // The faces of the take it opens on, as that take's look found them (issue 3498).
-    carriedLikeness: carriedLikeness(production, found, shot),
+    carriedLikeness: carriedLikeness(production, found, shot, world),
   }) : [];
   const held = beforeShotCount(shotChecks).hardToFix;
   // Fix hands Arke the item as the person would say it, in the composer for them to send.
@@ -529,7 +529,7 @@ export function GenerateScreen() {
             <div className="fy-bench__wallactions">
               <span style={{ flex: 1 }} />
               {/* Design turn 288c: the take's checks beside its verdicts. */}
-              {worldId && production && <TakeChecks worldId={worldId} production={production} take={take} />}
+              {worldId && production && <TakeChecks worldId={worldId} production={production} take={take} {...(world ? { kits: world } : {})} />}
               <Button
                 variant="outline"
                 disabled={
