@@ -148,6 +148,35 @@ describe("conversation image inspection — SPEC-050 R-31..R-34", () => {
       assert.equal(read.receipt.image!.sourceHash, digest(bytes));
     }
   });
+  // The whole library's rows carry no viewImage, which only a kit's read adds, so a brief one gives
+  // each take its own and keeps whose it is (issue 3464, codex on PR 3493): a take no kit has
+  // accepted yet opens from that row, and says which kit to read next.
+  it("opens a take no kit has accepted from the whole library's brief read", async () => {
+    const h = await harness(), bytes = encodePng(solidImage(3, 3, [30, 90, 160, 255]));
+    const take: Take = { id: newId("tk") as Take["id"], jobId: newId("jb") as Take["jobId"], coversShots: [], kind: "look", reference: { sheetId: "the-chorister" },
+      provider: "fal", model: "test-image", provenance: { canonRevision: 1, sheets: { "the-chorister": 1 } }, prompt: "A grey wool coat.", references: [],
+      params: { prompt: "A grey wool coat." }, cost: { estimatedMicroUsd: 0, actualMicroUsd: 0 }, dispatchedAt: "2026-10-04T04:00:00Z", media: "look.png" };
+    const dir = `references/the-chorister/takes/${take.id}`;
+    await h.store.commit({ kind: "image-test", source: "test", files: [
+      { path: `${dir}/look.png`, action: "create", encoding: "base64", content: Buffer.from(bytes).toString("base64"), baseHash: null },
+      { path: `${dir}/take.json`, action: "create", baseHash: null, content: JSON.stringify(take) },
+    ] });
+    assert.equal(h.store.getBundle().referenceKits.some(kit => kit.sheetId === "the-chorister"), false, "no kit holds it");
+    const items: Array<Record<string, unknown>> = [];
+    let cursor: string | null = null;
+    do {
+      const page = (await h.retrieval.call(h.lease.token, "list_references", { detail: "brief", ...(cursor ? { cursor } : {}) })).result as ArkeTargetReadPage;
+      items.push(...page.items as Array<Record<string, unknown>>);
+      cursor = page.nextCursor;
+    } while (cursor);
+    const row = items.find(item => item.kind === "take" && (item.take as Take).id === take.id)!;
+    assert.deepEqual(row.take, { id: take.id, kind: "look", reference: { sheetId: "the-chorister" }, dispatchedAt: "2026-10-04T04:00:00Z", media: "look.png" });
+    assert.deepEqual(row.viewImage, { kind: "reference", file: `${dir}/look.png` });
+    assert.deepEqual(row.omitted, ["jobId", "coversShots", "provider", "model", "provenance", "prompt", "references", "params", "cost"]);
+    const read = await h.retrieval.call(h.lease.token, "view_image", row.viewImage as { kind: "reference"; file: string });
+    assert.ok(read.imageContent, "it opens from the row's own viewImage");
+    assert.equal(read.receipt.image!.sourceHash, digest(bytes));
+  });
   it("reads an immutable Bench take independently of the live composer", async () => {
     const h = await harness(), sessionId = newId("sess"), takeId = newId("tk");
     const bench = new BenchStore(sessionDir(h.store.dir, sessionId));

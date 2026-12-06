@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { ClientMessageSchema, MAX_VIEW_REFERENCES, ModelWorldChatActionSchema, TakeSchema, ViewReferencesSchema } from "../src/index.js";
+import { ClientMessageSchema, LOOK_REFERENCES_SCHEMA_VERSION, MAX_VIEW_REFERENCES, ModelWorldChatActionSchema, TakeSchema, VIEW_REFERENCES_SCHEMA_VERSION, ViewReferencesSchema } from "../src/index.js";
 
 // The pictures a new view of a place names to be drawn from (issue 3456). The field is new on the
 // dialog's command and on Arke's card, and both are read strictly, so what matters here is that a
@@ -12,6 +12,8 @@ const CREEK = "references/the-creek/takes/tk_01J8E0000000000000000000V1/view.png
 const frame = (extra: Record<string, unknown> = {}) => ({ kind: "generate-location-view", requestId: ID, worldId: ID, sheetId: "the-cruiser", name: "Windscreen", prompt: "through the windscreen", count: 2, modelId: "flux-pro-1.1", ...extra });
 const card = (extra: Record<string, unknown> = {}) => ({ kind: "reference-generation", modelId: "test-image", checkReceiptIds: [CHECK],
   request: { operation: "location-view", sheetId: "the-cruiser", name: "Windscreen", prompt: "through the windscreen", count: 1, ...extra } });
+const look = (extra: Record<string, unknown> = {}) => ({ kind: "reference-generation", modelId: "test-image", checkReceiptIds: [CHECK],
+  request: { operation: "character-looks", sheetId: "maren-kest", lookKind: "costume", mode: "stay-close", prompt: "Blue jacket", count: 1, ...extra } });
 
 it("reads a view request, a view card and a view's take from before the names exactly as it did", () => {
   assert.deepEqual(ClientMessageSchema.parse(frame()), frame());
@@ -55,7 +57,17 @@ it("takes up to four pictures, each once, each with what it gives", () => {
     assert.equal(ClientMessageSchema.safeParse(frame({ references: value })).success, false, JSON.stringify(value));
     assert.equal(ModelWorldChatActionSchema.safeParse(card({ references: value })).success, false, JSON.stringify(value));
   }
-  // Only a view names them: a look is drawn from its own kit, as it was.
-  assert.equal(ModelWorldChatActionSchema.safeParse({ kind: "reference-generation", modelId: "test-image", checkReceiptIds: [CHECK],
-    request: { operation: "character-looks", sheetId: "maren-kest", lookKind: "costume", mode: "stay-close", prompt: "Blue jacket", count: 1, references } }).success, false);
+  // A look's card names them as a view's does (issue 3464), by the same rule.
+  for (const value of refused) assert.equal(ModelWorldChatActionSchema.safeParse(look({ references: value })).success, false, JSON.stringify(value));
+});
+
+// A look's card may name pictures to be drawn from after the face and the body (issue 3464). The
+// card is read strictly, so one from before the field reads exactly as it did and gains no key.
+it("reads a look card from before the names exactly as it did, and one that names them", () => {
+  assert.deepEqual(ModelWorldChatActionSchema.parse(look()), look());
+  assert.equal("references" in (ModelWorldChatActionSchema.parse(look()) as { request: object }).request, false);
+  assert.deepEqual(ModelWorldChatActionSchema.parse(look({ mode: "push-it" })), look({ mode: "push-it" }));
+  const references = [{ file: "references/maren-kest/looks/coat.png", gives: "the cut of the coat" }, { file: CREEK, gives: "the light" }];
+  assert.deepEqual(ModelWorldChatActionSchema.parse(look({ references })), look({ references }));
+  assert.equal(LOOK_REFERENCES_SCHEMA_VERSION > VIEW_REFERENCES_SCHEMA_VERSION, true, "a number of its own, above the view's");
 });

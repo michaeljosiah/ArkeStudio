@@ -279,6 +279,59 @@ describe("durable generation quotes (SPEC-050 R-11..20)", () => {
     assert.equal(h.queue.listJobs().length, 0, "quoted, never dispatched");
   });
 
+  // A look Arke proposes may name pictures to be drawn from after the face and the body (issue
+  // 3464): the card shows each picture it will send with what it is there for, says what stay close
+  // is measured against, and names what the model has no room for.
+  it("quotes a look naming another look's picture, and shows every picture it is drawn from", async () => {
+    const h = await setup(async dir => {
+      for (const id of ["figure", "coat"]) {
+        await mkdir(join(dir, `references/maren-kest/takes/${id}`), { recursive: true });
+        await writeFile(join(dir, `references/maren-kest/takes/${id}/full.png`), pngBytes());
+      }
+    });
+    await acceptCharacterLook(h.store, "maren-kest", { id: "figure", kind: "costume", name: "Grey dress", file: "takes/figure/full.png", prompt: "A plain grey dress", takeId: "tk_01J8E0000000000000000000T3", artDirectionVersion: 3 });
+    await acceptCharacterLook(h.store, "maren-kest", { id: "coat", kind: "costume", file: "takes/coat/full.png", prompt: "A charcoal coat", takeId: "tk_01J8E0000000000000000000T4", artDirectionVersion: 3 });
+    await setBodyReference(h.store, "maren-kest", "figure");
+    const quote = async (references?: Array<{ file: string; gives: string }>) => {
+      const id = newId("act");
+      const body = await h.quotes().prepare({ kind: "reference-generation", modelId: MODEL.id, checkReceiptIds: [newId("check")],
+        request: { operation: "character-looks", sheetId: "maren-kest", lookKind: "costume", mode: "stay-close", prompt: "Blue jacket", count: 1, ...(references ? { references } : {}) } }, id, AT);
+      const frozen = JSON.parse(await readFile(join(h.dir, ".history/world/prepared", `${id}.generation.json`), "utf8")) as
+        { inputs: Array<{ params: { references: string[]; referenceRoles: unknown[]; prompt: string } }> };
+      const shown = await h.quotes().project({ actionId: id, worldId: h.store.worldId, shown: { body } } as ConversationActionCard);
+      return { body, params: frozen.inputs[0]!.params, media: shown!.media.map(media => ({ path: media.path, role: media.role })) };
+    };
+    const main = "references/maren-kest/head-front.png", figure = "references/maren-kest/takes/figure/full.png", coat = "references/maren-kest/takes/coat/full.png";
+    const before = await quote();
+    assert.deepEqual(before.params.references, [main, figure]);
+    assert.deepEqual(before.media, [{ path: main, role: "identity" }, { path: figure, role: "body" }], "the card shows the face and the figure");
+    assert.deepEqual(before.body.options!.slice(0, 2), [
+      { label: "Drawn from", value: 'Main photo (the face); Body reference "Grey dress" (the figure)' },
+      { label: "Stay close", value: "to the face in the main photo and the figure in the body reference" },
+    ]);
+    assert.equal(before.body.exclusions, undefined);
+
+    const named = await quote([{ file: coat, gives: "the cut of the coat" }]);
+    assert.deepEqual(named.params.references, [main, figure, coat]);
+    assert.deepEqual(named.params.referenceRoles, [{ file: main, role: "identity" }, { file: figure, role: "body" }, { file: coat, role: "borrowed", gives: "the cut of the coat" }]);
+    assert.deepEqual(named.media, [{ path: main, role: "identity" }, { path: figure, role: "body" }, { path: coat, role: "borrowed · the cut of the coat" }], "the card shows all three");
+    assert.equal(named.params.prompt, before.params.prompt.replace("not the clothes in that picture.", "not the clothes in that picture. Use the third reference picture only for the cut of the coat."));
+    assert.ok(named.body.prompt.includes("Use the third reference picture only for the cut of the coat."), "the card's words are the request's");
+    assert.equal(named.body.options![0]!.value, 'Main photo (the face); Body reference "Grey dress" (the figure); Maren Kest · Look · costume (the cut of the coat)');
+
+    // A model with room for one sends the face alone, and the card says what stays behind.
+    h.manifest.models[0] = { ...MODEL, accepts: { ...MODEL.accepts, referenceImages: 1 } };
+    const tight = await quote([{ file: coat, gives: "the cut of the coat" }]);
+    assert.deepEqual(tight.params.references, [main]);
+    assert.deepEqual(tight.media, [{ path: main, role: "identity" }]);
+    assert.deepEqual(tight.body.exclusions, ['Body reference "Grey dress": not sent · Test Image carries 1 image', "Maren Kest · Look · costume: not sent · Test Image carries 1 image"]);
+    assert.deepEqual(tight.body.options![1], { label: "Stay close", value: "to the face in the main photo" });
+    h.manifest.models[0] = structuredClone(MODEL);
+
+    await assert.rejects(quote([{ file: "references/maren-kest/takes/gone/full.png", gives: "the hat" }]), /gone\/full\.png is not a picture in this world/);
+    assert.equal(h.queue.listJobs().length, 0, "quoted, never dispatched");
+  });
+
   // A view Arke proposes is drawn from the pictures one made on Add a view is (issue 3456): the
   // card shows another place's picture beside the place's own, each with what it is there for,
   // and names the one the model has no room for.
