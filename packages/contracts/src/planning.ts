@@ -44,6 +44,7 @@ import { chooseReferenceSteering, type ReferenceSteering } from "./storyboard.js
 import { orderedShots, type SceneRecord } from "./scene-flow.js";
 import { effectiveFraming, UNTITLED_SHOT } from "./scene.js";
 import { sceneUnderLook, type ProductionLook } from "./production-look.js";
+import { unbrokenTakes } from "./set-up.js";
 import { packBoards, packShotsFor } from "./boards.js";
 import type { Shot, ShotFraming } from "./scene.js";
 import type { Selections } from "./scene.js";
@@ -437,6 +438,14 @@ export interface AssembleInput {
    * each other is the case this exists for. A single shot keeps the words it has always had.
    */
   nameSpeaker?: boolean;
+  /**
+   * The shot plays inside an unbroken take whose head has said the camera (issue 3455): the
+   * framing said there, as `framingClause` gives it. The shot's camera words are the take's own
+   * set-up and are not said again, nor raised into an anchor: a second anchor inside a take reads
+   * as a second camera. Its framing is said only where it differs from the head's, which is a
+   * lens or a move that changes as the take runs.
+   */
+  takeFraming?: string;
 }
 
 /**
@@ -553,7 +562,8 @@ export function assembleBlocks(input: AssembleInput): PromptBlocks {
   // 4 — the camera's own block, when there is a room to place it in. Verbatim: whatever the shot
   // authored is what the anchor says, so a generic "MCU · slow push-in" stays generic rather than
   // being dressed up as a placement nobody wrote.
-  const authoredCamera = input.capability === "image" ? "" : (shot.camera?.trim() ?? "");
+  const inTake = input.takeFraming !== undefined;
+  const authoredCamera = input.capability === "image" || inTake ? "" : (shot.camera?.trim() ?? "");
   /*
    * The structured camera, said out loud (2026-08-23).
    *
@@ -566,9 +576,10 @@ export function assembleBlocks(input: AssembleInput): PromptBlocks {
    * flag (turn 97) — a shot that inherits the scene's lens must still say the lens.
    */
   const framing = effectiveFraming(scene, shot);
-  const framingLine = framingClause(input.capability === "image" ? { ...framing, movement: undefined, pace: undefined } : framing);
+  const resolvedFraming = framingClause(input.capability === "image" ? { ...framing, movement: undefined, pace: undefined } : framing);
+  const framingLine = inTake && resolvedFraming === input.takeFraming ? "" : resolvedFraming;
   const cameraLines = [authoredCamera, framingLine].filter((line) => line.length > 0).join("\n");
-  const cameraAnchor = spatial.length > 0 && cameraLines.length > 0 ? `CAMERA ANCHOR\n${cameraLines}` : "";
+  const cameraAnchor = !inTake && spatial.length > 0 && cameraLines.length > 0 ? `CAMERA ANCHOR\n${cameraLines}` : "";
 
   // 5 — direction: this shot's intent, camera, performance, local timing and audio. Per-beat, so
   // in a pass it travels with the beat. Authored timing labels never become the pass's machine
@@ -648,6 +659,25 @@ function beatHead(opening: string, beforeBlock: boolean): string {
 }
 
 /**
+ * How a clip is told that several shots are one take (issue 3455). Here and nowhere else, so it
+ * can be tuned once a take shows how a model reads it: these words have not yet been sent to one.
+ * The filing of a clip's segments reads them back out of the words the clip was made from, to
+ * tell a prompt that still asks for a take from one rewritten by hand.
+ */
+export const UNBROKEN_TAKE = "one unbroken take with no cut inside it";
+
+/**
+ * A board's shots as the takes its clip plays them in (issue 3455; `unbrokenTakes`), read as the
+ * board's prompt reads them: against the scene's camera under the production's look, each shot in
+ * the place its own words put it. The prompt asks here and so does the filing of the clip's
+ * segments, so a boundary the prompt asked for no cut at is never looked for in the picture.
+ */
+export function boardClipTakes(input: { scene: SceneRecord; shots: readonly Shot[]; sheets: readonly Sheet[]; cutEveryShot?: boolean | undefined }): Shot[][] {
+  if (input.cutEveryShot === true) return input.shots.map((shot) => [shot]);
+  return unbrokenTakes(input.shots, { defaults: input.scene.defaults, placeOf: (shot) => shotPlaceId(input.scene, shot, input.sheets) });
+}
+
+/**
  * One board prompt: shared scene context, then the ordered beats it must hold together.
  *
  * A board is made two ways and asked for in two sets of words. As a sheet of stills (the default)
@@ -659,6 +689,11 @@ function beatHead(opening: string, beforeBlock: boolean): string {
  * no line, however many people spoke in it, and the card that asked for approval showed exactly
  * that. Found when a film's owner asked whether a card could show the storyboard their own
  * hand-made page did.
+ *
+ * A clip's shots that share a set-up are asked for as one take (issue 3455; `boardClipTakes`):
+ * counted and numbered as one shot with no cut inside it, the camera said once at its head, and
+ * each of its shots a line on the clip's clock with its own action, playing and spoken line. A
+ * sheet of stills is unchanged: a cell is a picture, and has no cut to leave out.
  */
 export function assembleBoardPrompt(input: {
   world: WorldMeta;
@@ -687,6 +722,11 @@ export function assembleBoardPrompt(input: {
    * An override keeps every word of its own behind it, as it does behind `where`.
    */
   opening?: (shot: Shot) => string;
+  /**
+   * A clip that cuts at every shot, whatever set-up its shots share (`boardClipTakes`): a film cut
+   * to a song, where a jump from a set-up to itself is the style and lands on the beat.
+   */
+  cutEveryShot?: boolean;
 }): string {
   const video = input.capability === "video";
   // Each panel's own place (issue 3152). One shared place heads the sheet as before; panels in
@@ -697,7 +737,7 @@ export function assembleBoardPrompt(input: {
   });
   const shared = places.every((place) => place?.id === places[0]?.id);
   const location = shared ? places[0] : undefined;
-  const contexts = input.shots.map((shot) =>
+  const blocksOf = (shot: Shot, takeFraming?: string) =>
     assembleBlocks({
       world: input.world,
       sheets: input.sheets,
@@ -705,8 +745,9 @@ export function assembleBoardPrompt(input: {
       shot,
       ...(input.artDirection !== undefined ? { artDirection: input.artDirection } : {}),
       ...(video ? { capability: "video", nameSpeaker: true } : { capability: "image" }),
-    }),
-  );
+      ...(takeFraming !== undefined ? { takeFraming } : {}),
+    });
+  const contexts = input.shots.map((shot) => blocksOf(shot));
   // A board is still imagery. The look is writer context, not a repeated cell instruction.
   const unique = (parts: ReadonlyArray<string | undefined>) => parts.map((part) => part?.trim() ?? "")
     .filter((part, index, all) => part.length > 0 && all.indexOf(part) === index);
@@ -715,33 +756,57 @@ export function assembleBoardPrompt(input: {
     const timed = input.cuts === "hard-cut-times";
     // Each shot's start and end on the clip's clock, for the wording that says them.
     const ends = seconds.map((_, index) => seconds.slice(0, index + 1).reduce((sum, sec) => sum + sec, 0));
+    const startOf = (index: number) => (index === 0 ? 0 : ends[index - 1]!);
     const at = (value: number) => value.toFixed(1);
-    // The clip's shape, said as a pass says it. One shot has no cut to place and says its frame below.
-    const structure = passStructure({ shotCount: input.shots.length, askedSec: seconds.reduce((sum, sec) => sum + sec, 0), aspect: input.aspect,
+    const plain = (value: number) => String(Number(value.toFixed(2)));
+    /*
+     * The shots as the takes the clip plays them in (issue 3455). What the clip is told is a shot
+     * is a take: it is counted, numbered and cut as one, and the shots that play inside it each
+     * keep a line of their own on its clock, so each line is still said by its speaker at its time.
+     */
+    let next = 0;
+    const takes = boardClipTakes(input).map((take) => ({ from: next, to: (next += take.length) }));
+    // The clip's shape, said as a pass says it. One take has no cut to place and says its frame below.
+    const structure = passStructure({ shotCount: takes.length, askedSec: seconds.reduce((sum, sec) => sum + sec, 0), aspect: input.aspect,
       ...(timed ? { wording: "hard-cut-times" as const } : {}) });
     const setting = unique([location?.name, input.scene.inherits?.timeOfDay, input.scene.defaults?.lighting, structure === null ? input.aspect : undefined]);
     const standing = unique(contexts.flatMap((blocks) => blocks.standing.split(/(?<=\.)\s+/)));
-    const head = [setting.length > 0 ? `${setting.join(", ")}.` : "", ...standing, input.shots.length > 1 ? "Continuous cast, light and grade across every shot." : ""]
+    const head = [setting.length > 0 ? `${setting.join(", ")}.` : "", ...standing, takes.length > 1 ? "Continuous cast, light and grade across every shot." : ""]
       .filter((part) => part.length > 0).join(" ").replace(/\.\.(?=\s|$)/g, ".");
     // Each room once, in its own paragraph: a clip is told where the camera can stand.
     const rooms = unique(contexts.map((blocks) => blocks.spatial));
-    const beats = input.shots.map((shot, index) => {
+    const beats = takes.map(({ from, to }, take) => {
+      const shot = input.shots[from]!, several = to - from > 1;
       const label = timed
-        ? `Shot ${index + 1}, ${at(index === 0 ? 0 : ends[index - 1]!)} to ${at(ends[index]!)} seconds:`
-        : `[shot ${shot.number} · ${seconds[index]}s]`;
+        ? `Shot ${take + 1}, ${at(startOf(from))} to ${at(ends[to - 1]!)} seconds${several ? `, ${UNBROKEN_TAKE}` : ""}:`
+        : several ? `[shots ${shot.number}–${input.shots[to - 1]!.number} · ${plain(ends[to - 1]! - startOf(from))}s, ${UNBROKEN_TAKE}]` : `[shot ${shot.number} · ${seconds[from]}s]`;
       // The picture of its place the beat is sent with, said as it is cited (issue 3367); the
       // override keeps every word of its own beside it, since this directs nothing.
       const viewed = input.where?.(shot) ?? "";
       const opening = input.opening?.(shot) ?? "";
       // An override written for the clip, or for no medium in particular, owns the beat's words.
       if (shot.promptOverride && shot.promptOverride.capability !== "image") return `${label} ${beatHead(opening, false)}${viewed}${shot.promptOverride.text}`;
-      const blocks = contexts[index]!;
-      const where = viewed.length > 0 ? viewed : shared || places[index] === undefined ? "" : `At ${places[index]!.name}. `;
-      const beat = [blocks.body, blocks.direction].filter((part) => part.length > 0).join(" ");
-      return `${label} ${beatHead(opening, blocks.cameraAnchor.length > 0)}${blocks.cameraAnchor.length > 0 ? `${blocks.cameraAnchor}\n` : ""}${where}${beat}`;
+      const blocks = contexts[from]!;
+      const where = viewed.length > 0 ? viewed : shared || places[from] === undefined ? "" : `At ${places[from]!.name}. `;
+      if (!several) {
+        const beat = [blocks.body, blocks.direction].filter((part) => part.length > 0).join(" ");
+        return `${label} ${beatHead(opening, blocks.cameraAnchor.length > 0)}${blocks.cameraAnchor.length > 0 ? `${blocks.cameraAnchor}\n` : ""}${where}${beat}`;
+      }
+      // The take's camera and place once, at its head, where a shot of its own says them; then
+      // each shot's action, playing and line on its own seconds, with no camera said again.
+      const framing = framingClause(effectiveFraming(input.scene, shot));
+      const stands = blocks.cameraAnchor.length > 0
+        ? `${beatHead(opening, true)}${blocks.cameraAnchor}${where.length > 0 ? `\n${where.trimEnd()}` : ""}`
+        : `${beatHead(opening, false)}${[sentence(shot.camera ?? ""), sentence(framing), where.trimEnd()].filter((part) => part.length > 0).join(" ")}`;
+      const lines = input.shots.slice(from, to).map((member, offset) => {
+        const index = from + offset, own = blocksOf(member, framing);
+        const span = timed ? `${at(startOf(index))} to ${at(ends[index]!)} seconds:` : `${plain(startOf(index) - startOf(from))}–${plain(ends[index]! - startOf(from))}s:`;
+        return `${span} ${[own.body, own.direction].filter((part) => part.length > 0).join(" ")}`;
+      });
+      return `${label} ${stands}\n${lines.join("\n")}`;
     });
     // Wan's wording puts each cut between the shots it divides, at its own second.
-    const body = timed ? beats.map((beat, index) => (index === 0 ? beat : `Hard cut at ${at(ends[index - 1]!)} seconds.\n\n${beat}`)).join("\n\n") : beats.join("\n");
+    const body = timed ? beats.map((beat, take) => (take === 0 ? beat : `Hard cut at ${at(startOf(takes[take]!.from))} seconds.\n\n${beat}`)).join("\n\n") : beats.join("\n");
     return [structure ?? "", head, ...rooms, body].filter((part) => part.length > 0).join("\n\n");
   }
   const setting = unique([location?.name, input.scene.inherits?.timeOfDay, input.scene.defaults?.lighting, input.aspect]);
@@ -1000,6 +1065,12 @@ export interface ShotPlanEntry {
   number: number;
   startSec: number;
   endSec: number;
+  /**
+   * The clip was asked to play this shot on from the one before it in one unbroken take (issue
+   * 3455; `boardClipTakes`), so no cut is looked for where it starts. Said when the clip's prompt
+   * is, of a board only: a whole-scene pass still cuts at every shot.
+   */
+  playsOn?: boolean;
 }
 
 export interface Pass {

@@ -4,6 +4,7 @@ import { SOUND_REPEAT_SEC } from "./editor-room-beds.js";
 import { audibleTracks } from "./render-plan.js";
 import { orderedShots, type SceneRecord } from "./scene-flow.js";
 import type { Shot } from "./scene.js";
+import { cutToASong } from "./set-up.js";
 import {
   AUDIO_TRACK_KINDS, basePictureTrack, effectiveAudioRole, orderedTrackClips, sourceLengthFramesFor,
   type ProductionTimeline, type TimelineClip,
@@ -207,9 +208,12 @@ function read({ production, timeline, artifacts = [] }: CutChecksInput): CutChec
    * second is only tighter: the eye sees the same picture change size. Read from the positions
    * the shots were staged from on their place's plan. Not held against a film cut to a song,
    * where a jump is the style; nor a shot written to carry on from the one before it; nor two
-   * ranges of one clip played straight on, which have no cut between them to jump.
+   * ranges of one clip played straight on, which have no cut between them to jump. That last is
+   * what a board's unbroken take is in the cut while it stays as made (issue 3455): two shots of
+   * one take are two ranges of the board's clip, end to start. Trimmed apart, or with another
+   * take put in for one of them, there is a cut again and it is read.
    */
-  if (production.spine === null && look?.preset !== "music-video") {
+  if (!cutToASong(production)) {
     const twice: Array<{ clipId: string; says: string }> = [];
     let judged = 0;
     for (let i = 1; i < picture.length; i++) {

@@ -5,7 +5,7 @@ import {
 } from "@arke-studio/contracts";
 import { resolveSubjectCastVoices } from "../audio/reference-inputs.js";
 import { planBenchDispatch } from "../bench/service.js";
-import { prepareBenchSubject, subjectModelFor, subjectReferenceRouting, type SubjectSourceReader } from "../bench/subject.js";
+import { boardPlaysOn, prepareBenchSubject, subjectModelFor, subjectReferenceRouting, type SubjectSourceReader } from "../bench/subject.js";
 import type { EnqueueInput } from "../queue/dispatcher.js";
 import type { WorldStore } from "../world/store.js";
 import type { GenerationQuoteSource } from "./generation-quotes.js";
@@ -133,7 +133,11 @@ export function productionGenerationSource(store: WorldStore, ports: {
             if (rows.length > 0 && rows.length <= 60) storyboard = rows;
           }
           const coversShots = filing.kind === "shot" ? [filing.shotId] : filing.members.map(m => m.shotId);
-          const shotPlan = filing.kind === "board" ? filing.members.map(({ shotId, number, startSec, endSec }) => ({ shotId, number, startSec, endSec })) : undefined;
+          // A shot the prompt gives as playing on from the one before it, in one take, says so in the plan the
+          // clip is cut by, so no cut is looked for at its start (issue 3455). Said here, with the prompt.
+          const playsOn = filing.kind === "board" && target.kind === "board"
+            ? boardPlaysOn(production, scene, world, filing.members.flatMap(member => shots.filter(shot => shot.id === member.shotId)), String(input.params.prompt ?? "")) : [];
+          const shotPlan = filing.kind === "board" ? filing.members.map(({ shotId, number, startSec, endSec }, at) => ({ shotId, number, startSec, endSec, ...(playsOn[at] ? { playsOn: true } : {}) })) : undefined;
           // These are direct shot/pass jobs; Bench reservation names are not their identity.
           const { productionWork: _benchWork, ...providerParams } = input.params;
           inputs.push(ports.freeze({ ...input, productionId: action.productionId,

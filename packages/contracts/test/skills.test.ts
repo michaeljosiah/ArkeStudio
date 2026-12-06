@@ -128,7 +128,22 @@ describe("what the wan document teaches", () => {
     assert.match(body, /may still open on a shot of its own for about a second/);
     assert.match(body, /Trim its head in the cut to where that framing begins/);
     assert.match(body, /time its first line a second and a half in/);
-    assert.equal(skillFor("scene-drafting", "wan")!.version, 4, "the body changed, so the version did");
+  });
+
+  it("says a cut comes from a change of set-up, and counts a take as one shot (issue 3455)", () => {
+    // Every line was a shot and every shot ended in a hard cut, so no two people spoke in one take, and a
+    // board of six lines used up the six shots Wan will cut.
+    const body = skillFor("scene-drafting", "wan")!.body;
+    assert.match(body, /A cut comes\s+from a change of set-up, not from a new line/);
+    assert.match(body, /Each line keeps its own shot, and consecutive shots\s+with the same view of the place and exactly the same camera words are sent as one unbroken take/);
+    assert.match(body, /their lines in order with each one's speaker and seconds, and no cut between\s+them/);
+    assert.match(body, /Change the view or the camera where a cut is\s+wanted/);
+    assert.match(body, /Shots that play as one\s+take count as one of the six/);
+    // Craft for any production: nothing of the story it was learned on.
+    const added = body.slice(body.indexOf("A cut comes"), body.search(/Give a\s+reverse angle/));
+    assert.ok(added.length > 200 && added.length < 600, `${added.length} characters added`);
+    assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bTunde\b|\bkitchen\b|\bthe film\b|\bthe owner\b/i);
+    assert.equal(skillFor("scene-drafting", "wan")!.version, 5, "the body changed, so the version did");
   });
 
   it("pins props and never people, and says how a shot is played (issue 3449)", () => {

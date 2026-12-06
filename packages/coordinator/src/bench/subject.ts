@@ -6,10 +6,12 @@ import {
   attachmentFor,
   assembleBoardPrompt,
   bindReferences,
+  boardClipTakes,
   boardPromptFor,
   benchSubjectTitle,
   benchTokenFor,
   clipFromReferences,
+  cutToASong,
   designatedVoiceSample,
   effectiveFraming,
   resolvedShotStaging,
@@ -49,6 +51,7 @@ import {
   stageBriefForRouting,
   stageRoutingCitations,
   supportsMode,
+  UNBROKEN_TAKE,
   type AppSettings,
   type BenchComposer,
   type BenchReferenceToken,
@@ -706,6 +709,23 @@ function subjectShotHasFrame(production: ProductionBundle, world: WorldBundle, s
   return take?.kind === "frame" || take?.kind === "still";
 }
 
+/**
+ * Which of a board's shots its clip was asked to play on from the shot before, in one unbroken
+ * take (issue 3455): what the filing of the clip's segments reads, so that it looks for a cut only
+ * where one was asked for. The same reading `prepareBenchSubject` hands the board's prompt: the
+ * scene under the production's look, and a cut at every shot in a film cut to a song.
+ *
+ * `brief` is the words the clip was made from. A board prompt written by hand says its own cuts,
+ * and a brief changed by hand before it was sent may have taken the take out, so the shots count
+ * only where those words still ask for a take. Read against the scene as it stands now, which is
+ * the one the filing has: a board's shape and timing are checked against it before this is asked.
+ */
+export function boardPlaysOn(production: ProductionBundle, scene: SceneRecord, world: Pick<WorldBundle, "sheets">, members: readonly Shot[], brief: string): boolean[] {
+  if (boardPromptFor(scene, members.map((shot) => shot.id)) !== null || !brief.includes(UNBROKEN_TAKE)) return members.map(() => false);
+  return boardClipTakes({ scene: sceneUnderLook(scene, production.meta.look), shots: members, sheets: world.sheets, cutEveryShot: cutToASong(production) })
+    .flatMap((take) => take.map((_, index) => index > 0));
+}
+
 /** The bands still derive this exact board under the constraints that opened the session. */
 export function boardSubjectIsCurrent(world: WorldBundle, subject: Extract<BenchSubject, { kind: "board" }>): boolean {
   const production = world.productions.find((candidate) => candidate.meta.id === subject.productionId);
@@ -997,6 +1017,8 @@ export async function prepareBenchSubject(
       capability: "video",
       // Wan cuts close to the seconds it is told, in the wording the film's boards used (issue 3350).
       ...(model?.family === "wan" ? { cuts: "hard-cut-times" as const } : {}),
+      // Shots that share a set-up play as one take (issue 3455), except in a film cut to a song (`boardPlaysOn`).
+      ...(cutToASong(production) ? { cutEveryShot: true } : {}),
       ...(style !== undefined ? { artDirection: style } : {}),
       ...(placed.views.length > 0 ? { where } : {}),
       ...(opening.length > 0 ? { opening: (shot: Shot) => (shot.id === members[0]!.id ? opening : "") } : {}),

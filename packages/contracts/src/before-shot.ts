@@ -1,6 +1,7 @@
 import { lookFraming, sceneUnderLook, type ProductionLook } from "./production-look.js";
 import { parseMentions } from "./planning.js";
 import type { ScriptBlock, Shot, ShotFraming } from "./scene.js";
+import { comparedWords as words, sameSetUp } from "./set-up.js";
 
 /**
  * What is read of a shot before it is made (design turns 287 and 288b): the checks a director runs
@@ -79,12 +80,6 @@ export function recordedLineSec(production: RecordedLines, shot: Shot): number |
     .sort((a, b) => (a.completedAt! < b.completedAt! ? -1 : a.completedAt! > b.completedAt! ? 1 : 0)).at(-1);
   const seconds = take ? production.takeMediaInfo[take.id]?.mediaInfo.durationSec : undefined;
   return seconds !== undefined && seconds > 0 ? seconds : undefined;
-}
-
-/** Words as compared: one case, apostrophes kept inside a word, nothing else but letters and digits. */
-function words(text: string): string[] {
-  return text.normalize("NFKC").toLowerCase().replace(/[’‘]/g, "'").split(/[^\p{L}\p{N}']+/u)
-    .map((word) => word.replace(/^'+|'+$/g, "")).filter(Boolean);
 }
 
 const clip = (text: string, length = 36) => (text.length > length ? `${text.slice(0, length - 1).trimEnd()}…` : text);
@@ -310,19 +305,13 @@ export function beforeShotChecks(input: BeforeShotInput): BeforeShotCheck[] {
    * same set-up from a last frame: the new clip never matches that frame to the pixel, and from
    * the same place the eye catches the change. From another angle it reads as a cut.
    *
-   * The same set-up is the same view of the place and the same camera: its words, which is how
-   * the craft names a set-up, with the size and the angle of the frame as the scene resolves them.
-   * A shot that names no view is seen from its place's own, so two that name none count as one
-   * view. A lens or a move alone does not make a new angle, so neither is read.
+   * What the same set-up is, is `sameSetUp`'s to say. A board's prompt reads it there too (issue
+   * 3455), where shots that share one play as a single take, so the set-up this tells a shot to
+   * leave and the one a board plays on from cannot come to mean two things.
    */
   if (input.clipsFrom === "references" && shot.continuity?.openOnPrevious === true && input.previous !== undefined) {
-    const setUp = (of: Shot) => [
-      of.view?.location ?? "", of.view?.viewId ?? "", words(of.camera ?? "").join(" "),
-      (of.framing?.size ?? scene.defaults?.size ?? "").trim().toLowerCase(),
-      (of.framing?.angle ?? scene.defaults?.angle ?? "").trim().toLowerCase(),
-    ].join("\n");
     const own = input.viewName?.trim() || shot.camera?.trim() || (shot.framing?.size ?? scene.defaults?.size)?.trim() || "its own";
-    items.push(setUp(shot) === setUp(input.previous)
+    items.push(sameSetUp(shot, input.previous, scene.defaults)
       ? { id: "angle", result: "fix", says: "same angle as the shot before" }
       : { id: "angle", result: "pass", says: clip(own) });
   }

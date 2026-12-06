@@ -135,8 +135,11 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // v2 (issue 3449): a scene is planned in beats, each one continuous take with both faces in the frame where
     // the listener matters, never one shot a line; and its clips are made one at a time, each watched before the
     // next. Midnight Kitchen was seventy-five shots for six and a half minutes, made as seventeen clips at once.
+    // v3 (issue 3455): v2's "never one shot a line" could not be done, since a shot holds one line, and the
+    // direction craft said the opposite. A line keeps its shot; shots that share a set-up are sent as one
+    // unbroken take; a change of view or camera is the cut. What v2 warned against is a cut a line.
     id: "board-seams",
-    version: 2,
+    version: 3,
     title: "Boards and their seams",
     when: "before you set a scene's board target, split or merge its boards, or plan its video",
     bodyPath: "board-seams.md",

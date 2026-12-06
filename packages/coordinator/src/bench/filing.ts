@@ -25,7 +25,7 @@ import { hashMedia } from "../world/scan.js";
 import { sha256 } from "../world/text-files.js";
 import type { WorldStore, WorldStatePrecondition } from "../world/store.js";
 import { sessionMediaDir } from "./store.js";
-import { boardSubjectIsCurrent, openedOnOf } from "./subject.js";
+import { boardPlaysOn, boardSubjectIsCurrent, openedOnOf } from "./subject.js";
 
 export interface SubjectFilingOutcome {
   productionTakeIds: string[];
@@ -528,7 +528,10 @@ async function fileBenchSubjectTakeUnserialised(
   // Each member cut where the clip's picture cuts for it, as a landed board is (issue 3410); the
   // cuts stand only for the bytes being filed, and a board of one shot has no edge to move.
   const several = filing.members.length > 1;
-  const bounds = boardSegmentBounds(filing.members.map((member) => ({ shotId: member.shotId, inSec: member.startSec, outSec: member.endSec })),
+  // A member the clip was asked to play on from the one before it has no cut to find at its start (issue 3455).
+  const playsOn = boardPlaysOn(production, scene, store.getBundle(),
+    filing.members.flatMap((member) => currentShots.filter((shot) => shot.id === member.shotId)), take.request.brief);
+  const bounds = boardSegmentBounds(filing.members.map((member, index) => ({ shotId: member.shotId, inSec: member.startSec, outSec: member.endSec, playsOn: playsOn[index] === true })),
     several && options.measured?.hash === `sha256:${fullHash}` ? options.measured.cuts : null);
   const children = filing.members.map((member, index): Take => {
     const last = index === filing.members.length - 1;

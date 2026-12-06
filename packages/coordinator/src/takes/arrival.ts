@@ -429,7 +429,8 @@ export async function recordTakesFromJob(
         if (after?.segment) return { sec: after.segment.inSec, edge: segmentCutOf(after)?.in ?? "plan" };
         return undefined;
       });
-      const bounds = boardSegmentBounds(shotPlan.map((entry) => ({ shotId: entry.shotId, inSec: entry.startSec, outSec: entry.endSec })), cuts, undefined, fixed);
+      // A shot the clip was asked to play on from the one before it has no cut to find at its start (issue 3455).
+      const bounds = boardSegmentBounds(shotPlan.map((entry) => ({ shotId: entry.shotId, inSec: entry.startSec, outSec: entry.endSec, playsOn: entry.playsOn === true })), cuts, undefined, fixed);
       let allocatedSoFar = 0;
       for (const [i, entry] of shotPlan.entries()) {
         const isLast = i === shotPlan.length - 1;

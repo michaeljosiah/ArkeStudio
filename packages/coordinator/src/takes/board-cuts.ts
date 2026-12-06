@@ -132,8 +132,12 @@ export function matchBoundaries(boundaries: readonly number[], cuts: readonly nu
   });
 }
 
-/** One shot of a board as its plan put it, in the board's own seconds. */
-export interface PlannedShot { shotId: string; inSec: number; outSec: number }
+/**
+ * One shot of a board as its plan put it, in the board's own seconds. `playsOn` is a shot the clip
+ * was asked to play on from the one before it in one unbroken take (issue 3455), with no cut
+ * between them.
+ */
+export interface PlannedShot { shotId: string; inSec: number; outSec: number; playsOn?: boolean | undefined }
 
 /** One shot's segment as cut, and the record it keeps of how. */
 export interface SegmentBounds { shotId: string; inSec: number; outSec: number; cut: SegmentCut }
@@ -155,11 +159,20 @@ export class BoardBoundsError extends Error {}
  * checked whole afterwards: an owed segment that would run backwards against a fixed boundary,
  * because the cut that made it cannot be read again, is refused rather than filed (codex on PR
  * 3438).
+ *
+ * A boundary inside an unbroken take (issue 3455) is the plan's second and says `take`: the clip
+ * was asked for no cut there. It is left out of the matching as well as kept off the cuts. Left
+ * in, it is one more boundary within reach of its neighbours' cuts, and where the shots are short
+ * a cut the model made for the take's own start or end could be given to it, or to neither.
  */
 export function boardSegmentBounds(plan: readonly PlannedShot[], measured: BoardCuts | null, reachSec = CUT_REACH_SEC,
   fixed: ReadonlyArray<FixedBoundary | undefined> = []): SegmentBounds[] {
   const inner = plan.slice(0, -1).map((shot) => shot.outSec);
-  const matched: Array<number | null> = measured === null ? inner.map(() => null) : matchBoundaries(inner, measured.cuts, reachSec);
+  const inTake = (i: number) => plan[i + 1]!.playsOn === true;
+  const asked = inner.filter((_, i) => !inTake(i));
+  const found = measured === null ? asked.map(() => null) : matchBoundaries(asked, measured.cuts, reachSec);
+  let next = 0;
+  const matched: Array<number | null> = inner.map((_, i) => (inTake(i) ? null : found[next++]!));
   for (const [i, at] of fixed.entries()) if (at !== undefined && i < matched.length) matched[i] = at.sec;
   const isFixed = (i: number) => fixed[i] !== undefined;
   const edgeAt = (i: number) => matched[i] ?? null;
@@ -180,7 +193,7 @@ export function boardSegmentBounds(plan: readonly PlannedShot[], measured: Board
   if (fixed.some((at) => at !== undefined) && plan.some((_, i) => span(i) < SHORTEST_SEGMENT_SEC - 1e-9)) {
     throw new BoardBoundsError("The board's remaining segments cannot be cut to meet those already filed until its picture can be read again.");
   }
-  const edgeOf = (i: number): SegmentEdge => fixed[i]?.edge ?? (matched[i] === null ? "plan" : "cut");
+  const edgeOf = (i: number): SegmentEdge => fixed[i]?.edge ?? (inTake(i) ? "take" : matched[i] === null ? "plan" : "cut");
   return plan.map((shot, i) => {
     const inEdge = i === 0 ? undefined : edgeOf(i - 1), outEdge = i === plan.length - 1 ? undefined : edgeOf(i);
     return {
@@ -192,8 +205,11 @@ export function boardSegmentBounds(plan: readonly PlannedShot[], measured: Board
   });
 }
 
-/** Of a board's boundaries, how many sit on a cut in its picture: what a receipt says of a cut. */
+/**
+ * Of a board's cuts, how many sit on a cut in its picture: what a receipt says of a cut. A
+ * boundary inside an unbroken take is no cut, so it is not one of them.
+ */
 export function boundariesOnCuts(bounds: readonly SegmentBounds[]): { onCuts: number; of: number } {
-  const inner = bounds.slice(0, -1);
+  const inner = bounds.slice(0, -1).filter((bound) => bound.cut.out !== "take");
   return { onCuts: inner.filter((bound) => bound.cut.out === "cut").length, of: inner.length };
 }

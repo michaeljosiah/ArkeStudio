@@ -361,6 +361,28 @@ it("the board skill names the read, the length and each seam command Arke can se
   }
 });
 
+it("the board skill says how two people share a take: a line keeps its shot, a set-up makes the cut (issue 3455)", async () => {
+  // It said "never one shot a line" while the direction craft said one speaker's line to a shot, and a shot
+  // holds one line: every line came out as a shot ending in a hard cut, and nobody spoke in one take.
+  const skill = (await loadCraftSkill("board-seams"))!;
+  const body = skill.body;
+  assert.doesNotMatch(body, /Never one shot a line/);
+  assert.match(body, /\*\*A line keeps its own shot\.\*\* A shot holds one speaker's line/);
+  assert.match(body, /give the next\s+line's shot the same view of the place and exactly the same camera words as the shot before/);
+  assert.match(body, /A board\s+sends consecutive shots that share a set-up as one unbroken take: their lines in order on one clock,\s+and no cut between them/);
+  assert.match(body, /Each shot still keeps its own span of the clip, its own line and its own\s+checks/);
+  // What keeps its cut, so a take that did not join is no surprise.
+  assert.match(body, /shots that say nothing of their camera keep their cuts, and so\s+does a shot blocked on the Stage or one with a prompt written by hand/);
+  assert.match(body, /\*\*Change the view or the camera where a cut is wanted,\*\* and only there/);
+  assert.match(body, /a take counts\s+as one of them, however many lines it holds/);
+  assert.match(body, /a take cannot run on from\s+one clip into the next/);
+  // Craft for any production: nothing of the story it was learned on.
+  const added = body.slice(body.indexOf("**A line keeps its own shot.**"), body.indexOf("**Never a cut a line.**"));
+  assert.ok(added.length > 400, "the new bullets are there to be read");
+  assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bTunde\b|\bkitchen\b|\bthe film\b|\bthe owner\b/i);
+  assert.equal(skill.skill.version, 3, "the body changed, so the version did");
+});
+
 it("the performance skill says how a shot is played, and never pins a person (issue 3449)", async () => {
   // A chapter's seventy-five shots said where hands stayed and who held a look, never what anyone wanted, and its
   // takes stood still; its two costume pictures were catalogue poses, and the takes copied the stance and the face.
@@ -396,7 +418,7 @@ it("the other skills carry the chapter's lessons where their own subject meets t
   const boards = (await loadCraftSkill("board-seams"))!.body;
   assert.match(boards, /Plan a scene in beats before you plan its shots/);
   assert.match(boards, /Each beat is one continuous take,\*\* with both faces in the frame where the listener matters/);
-  assert.match(boards, /Never one shot a line/);
+  assert.match(boards, /Never a cut a line/);
   assert.match(boards, /Make a scene's clips one at a time, and watch each before the next is made/);
   const continuity = (await loadCraftSkill("continuity-across-cuts"))!.body;
   assert.match(continuity, /The beat either side of a line is material for the cut/);
