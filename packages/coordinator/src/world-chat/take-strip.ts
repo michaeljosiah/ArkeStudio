@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { AGENT_SHEET_LIMITS, AGENT_TAKE_STRIP_LIMITS, currentTakeChecks, currentTakeLook, parseMentions, takeCheckSource, takeLookKey, takeLookShot, takeLookTrim,
+import { AGENT_SHEET_LIMITS, AGENT_TAKE_STRIP_LIMITS, currentTakeChecks, currentTakeLook, orderedShots, parseMentions, takeCheckSource, takeLookKey, takeLookShot, takeLookTrim,
   takeLookWords, TAKE_LOOK_ITEMS, type TakeCheck, type TakeLookRecord, type TakeStripArgs } from "@arke-studio/contracts";
 import { parseStreamRate, type AgentMediaTools } from "../media/agent-media-tools.js";
 import { composeSheetPage, tileLabel } from "../media/contact-sheet.js";
@@ -40,8 +40,13 @@ export interface TakeStrip {
   /** Whether the take is its shot's choice, and where in it the shot plays from. */
   accepted: boolean;
   trimInSec: number;
-  /** What the take is held against: the shot's words its look key holds, and the take's own prompt. */
-  asked: { performance: string | null; description: string; prompt: string | null; camera: string | null; named: string[] };
+  /**
+   * What the take is held against: the shot's words its look key holds, and the take's own prompt.
+   * `whereabouts` is where the shot says everyone is as it opens and ends (issue 3496); where it
+   * says neither, `opensOn` names the shot whose last frame a carried clip opens on, to hold places against.
+   */
+  asked: { performance: string | null; description: string; prompt: string | null; camera: string | null; named: string[];
+    whereabouts: { opens: string | null; ends: string | null }; opensOn: string | null };
   /** The page's frames in order, each on the take's own clock. */
   frames: Array<{ number: number; atSec: number }>;
   /** The take's measured checks, stillness among them, while they are of its media. */
@@ -53,7 +58,8 @@ export interface TakeStrip {
 export const TAKE_STRIP_LIMITATIONS = [
   "Still frames only, from where the shot plays the take to its last frame, every half second or closer, thirty at most, the first and last always among them: what happens between two tiles, sound and sync were not seen.",
   "Nothing was detected or cropped: these are whole frames, and a face in a wide frame is small. Look closer with sample_video and a region.",
-  "The performance note, description and camera words are the shot's now, and a look filed by this key stops counting if any of them changes; who the shot names is its description's @mentions. The prompt is the words the take was made from, which for a board's segment holds the board's other shots too.",
+  "The performance note, description, camera words and whereabouts are the shot's now, and a look filed by this key stops counting if any of them changes; who the shot names is its description's @mentions. The prompt is the words the take was made from, which for a board's segment holds the board's other shots too.",
+  "Places are held against the whereabouts, else against the frame opensOn names (take_strip that shot's take to see it), else cannot-tell. A look with no places answer was filed before places were asked.",
 ];
 
 export async function takeStripInWorld(store: WorldStore, tools: AgentMediaTools, signal: AbortSignal, args: TakeStripArgs):
@@ -100,14 +106,24 @@ export async function takeStripInWorld(store: WorldStore, tools: AgentMediaTools
   const pass = take.segment === undefined ? undefined : production.takes.find(row => row.id === take.segment!.passTakeId);
   const prompt = take.prompt ?? pass?.prompt;
   const camera = [words.camera, words.movement].filter(Boolean).join(" · ");
+  // A clip that opens on the shot before's last frame carries everyone in that frame's places, which
+  // is what places are held against where the shot's own whereabouts say nothing.
+  let opensOn: string | null = null;
+  if (words.opens === undefined && words.ends === undefined && place.shot.continuity?.openOnPrevious === true) {
+    let shots: ReturnType<typeof orderedShots> = [];
+    try { shots = orderedShots(place.scene); } catch { /* A scene whose order cannot be read has no shot before to name. */ }
+    const before = shots[shots.findIndex(row => row.id === place.shot.id) - 1];
+    if (before !== undefined) opensOn = `shot ${before.number}'s last frame`;
+  }
   const strip: TakeStrip = {
     productionId: production.meta.id, takeId: take.id, key,
     shot: { id: place.shot.id, number: place.shot.number, title: place.shot.title.slice(0, 160), sceneId: place.scene.id },
     accepted: selection?.acceptedTakeId === take.id, trimInSec,
-    asked: { performance: words.performance || null, description: words.description.slice(0, PROMPT_CHARS), prompt: prompt ? prompt.slice(0, PROMPT_CHARS) : null, camera: camera || null, named },
+    asked: { performance: words.performance || null, description: words.description.slice(0, PROMPT_CHARS), prompt: prompt ? prompt.slice(0, PROMPT_CHARS) : null, camera: camera || null, named,
+      whereabouts: { opens: words.opens?.slice(0, PROMPT_CHARS) ?? null, ends: words.ends?.slice(0, PROMPT_CHARS) ?? null }, opensOn },
     frames,
     checks: checks?.items ?? null,
-    look: look === null ? null : Object.fromEntries(TAKE_LOOK_ITEMS.map(item => [item, look[item]])) as TakeStrip["look"],
+    look: look === null ? null : Object.fromEntries(TAKE_LOOK_ITEMS.flatMap(item => (look[item] === undefined ? [] : [[item, look[item]]]))) as TakeStrip["look"],
   };
   return {
     strip,

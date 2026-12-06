@@ -21,28 +21,38 @@ import type { Take } from "./take.js";
  * faded in after the take began, a light that came up with nothing in the shot to bring it up, and
  * a camera that pushed through a windscreen its words said to stay in front of. Each is an item of
  * the one answer, not a check of its own.
+ *
+ * Places came a take later (issue 3496): a man carried in from the shot before's last frame behind
+ * a car's wheel sat in the new take in front of the dashboard, facing backwards, with every line
+ * right and every face its sheet's. "Everyone in" asks whether each person is there, not whether
+ * they are where the shot puts them, so the look holds each person against the shot's whereabouts.
  */
-export const TAKE_LOOK_ITEMS = ["performance", "presence", "light", "camera"] as const;
+export const TAKE_LOOK_ITEMS = ["performance", "presence", "places", "light", "camera"] as const;
 export type TakeLookItemId = typeof TAKE_LOOK_ITEMS[number];
 
 /** Each item's answers: what the shot asked, what it did not, and a strip that does not show it. */
 export const TAKE_LOOK_ANSWERS = {
   performance: ["plays", "does-not-play", "cannot-tell"],
   presence: ["throughout", "not-throughout", "cannot-tell"],
+  places: ["as-placed", "not-as-placed", "cannot-tell"],
   light: ["holds", "changes", "cannot-tell"],
   camera: ["as-written", "not-as-written", "cannot-tell"],
 } as const;
 
 /** The items as the take's panel labels them. */
-export const TAKE_LOOK_NAMES: Readonly<Record<TakeLookItemId, string>> = { performance: "Performance", presence: "Everyone in", light: "Light", camera: "Camera" };
+export const TAKE_LOOK_NAMES: Readonly<Record<TakeLookItemId, string>> = { performance: "Performance", presence: "Everyone in", places: "Places", light: "Light", camera: "Camera" };
 
 /** An answer as a card's line or the panel says it. */
 export const TAKE_LOOK_ANSWER_NAMES: Readonly<Record<string, string>> = {
   plays: "Plays it", "does-not-play": "Does not play it", "cannot-tell": "Cannot tell",
   throughout: "Throughout", "not-throughout": "Not throughout",
+  "as-placed": "As placed", "not-as-placed": "Not as placed",
   holds: "Holds", changes: "Changes",
   "as-written": "As written", "not-as-written": "Not as written",
 };
+
+/** What the panel says of an item a look never answered: places, on a look filed before it was asked. */
+export const TAKE_LOOK_UNANSWERED = "Not answered";
 
 /** A take's look key, as its strip gives it and a look names it. */
 export const TakeLookKeySchema = z.string().regex(/^tl_[0-9a-f]{16}$/, "expected a take's key from take_strip: tl_ and 16 hex digits");
@@ -55,28 +65,30 @@ export const MAX_TAKE_LOOKS = 24;
 const NOTE_OWED: ReadonlyArray<{ item: TakeLookItemId; answer: string; message: string }> = [
   { item: "performance", answer: "does-not-play", message: "A take that does not play its note says what it plays instead." },
   { item: "presence", answer: "not-throughout", message: "Say who is not in the take throughout, and when." },
+  { item: "places", answer: "not-as-placed", message: "Say who is not where the shot puts them, and where they are instead." },
   { item: "light", answer: "changes", message: "Say when the light changes, and how." },
   { item: "camera", answer: "not-as-written", message: "Say what the camera does instead." },
 ];
 
-type Answered = Record<TakeLookItemId, { answer: string; note?: string | undefined }>;
+type Answered = Partial<Record<TakeLookItemId, { answer: string; note?: string | undefined }>>;
 const owesNotes = (value: Answered, ctx: z.RefinementCtx) => {
   for (const owed of NOTE_OWED) {
-    if (value[owed.item].answer === owed.answer && value[owed.item].note === undefined) ctx.addIssue({ code: "custom", path: [owed.item, "note"], message: owed.message });
+    const given = value[owed.item];
+    if (given?.answer === owed.answer && given.note === undefined) ctx.addIssue({ code: "custom", path: [owed.item, "note"], message: owed.message });
   }
 };
 
-/** The four items, with the note as a card takes it (trimmed) or as the record keeps it. */
+/** One item's answer, with the note as a card takes it (trimmed) or as the record keeps it. */
+const lookItem = <T extends TakeLookItemId>(item: T, note: z.ZodString) =>
+  z.object({ answer: z.enum(TAKE_LOOK_ANSWERS[item]), note: note.optional() }).strict();
+
+/** The five items, with the note as a card takes it or as the record keeps it. */
 function lookItems(note: z.ZodString) {
-  return {
-    performance: z.object({ answer: z.enum(TAKE_LOOK_ANSWERS.performance), note: note.optional() }).strict(),
-    presence: z.object({ answer: z.enum(TAKE_LOOK_ANSWERS.presence), note: note.optional() }).strict(),
-    light: z.object({ answer: z.enum(TAKE_LOOK_ANSWERS.light), note: note.optional() }).strict(),
-    camera: z.object({ answer: z.enum(TAKE_LOOK_ANSWERS.camera), note: note.optional() }).strict(),
-  };
+  return { performance: lookItem("performance", note), presence: lookItem("presence", note), places: lookItem("places", note),
+    light: lookItem("light", note), camera: lookItem("camera", note) };
 }
 
-/** A look as Arke files it: the take by the key its strip gave, and what was seen. */
+/** A look as Arke files it: the take by the key its strip gave, and what was seen. Every item is answered. */
 export const TakeLookInputSchema = z
   .object({ key: TakeLookKeySchema, ...lookItems(z.string().trim().min(1).max(TAKE_LOOK_NOTE_MAX)) })
   .strict()
@@ -102,6 +114,11 @@ export const TakeLookRecordSchema = z
     /** Seconds into the take its shot played from when it was looked at. */
     trimInSec: z.number().finite().min(0),
     ...lookItems(z.string().min(1).max(TAKE_LOOK_NOTE_MAX)),
+    /**
+     * Absent on a look filed before places were asked (issue 3496), which reads as not having
+     * answered it rather than as wrong; the record is the read path, so the older line still reads.
+     */
+    places: lookItem("places", z.string().min(1).max(TAKE_LOOK_NOTE_MAX)).optional(),
     /** Who filed it: the conversation whose card a person approved. */
     by: z.string().min(1).max(200),
     /** The card that filed it, so a card run twice files once. */
@@ -134,11 +151,16 @@ export function takeLookTrim(production: Pick<ProductionBundle, "selections">, t
 
 /**
  * The shot's words a look is judged against, as its strip gives them: the performance note, the
- * description (whose @mentions are who the shot names), and the camera's words. The take's own
- * prompt is given beside them and does not change.
+ * description (whose @mentions are who the shot names), the camera's words, and where everyone is
+ * as it opens and ends (issue 3496). The take's own prompt is given beside them and does not change.
+ *
+ * Whereabouts are here only when the shot says them, so a shot without them keeps the key it had
+ * before they were read, and a look filed at it then still stands (its places unanswered).
  */
-export function takeLookWords(shot: Shot): { performance: string; description: string; camera: string; movement: string } {
-  return { performance: shot.performance?.trim() ?? "", description: shot.description, camera: shot.camera?.trim() ?? "", movement: shot.framing?.movement?.trim() ?? "" };
+export function takeLookWords(shot: Shot): { performance: string; description: string; camera: string; movement: string; opens?: string; ends?: string } {
+  const opens = shot.whereabouts?.opens?.trim(), ends = shot.whereabouts?.ends?.trim();
+  return { performance: shot.performance?.trim() ?? "", description: shot.description, camera: shot.camera?.trim() ?? "", movement: shot.framing?.movement?.trim() ?? "",
+    ...(opens ? { opens } : {}), ...(ends ? { ends } : {}) };
 }
 
 /**
@@ -165,7 +187,7 @@ export function currentTakeLook(production: Production & Pick<ProductionBundle, 
   return key === null ? null : production.takeLooks[key] ?? null;
 }
 
-/** How many of a look's items answered what the shot asked. */
+/** How many of a look's items answered what the shot asked. An item it never answered is not among them. */
 export function takeLookPassed(record: Pick<TakeLookRecord, TakeLookItemId>): number {
-  return TAKE_LOOK_ITEMS.filter((item) => record[item].answer === TAKE_LOOK_ANSWERS[item][0]).length;
+  return TAKE_LOOK_ITEMS.filter((item) => record[item]?.answer === TAKE_LOOK_ANSWERS[item][0]).length;
 }

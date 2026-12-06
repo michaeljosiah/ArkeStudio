@@ -37,6 +37,14 @@ Check each of these in the last frames of the shot going out and the first frame
   height, with nothing of them in the frame, straight after a shot of them turning to look. A camera over their
   shoulder from behind says the person is at their back: a watcher who turns their head to one side in their
   own close shots, cut against views from behind their shoulder, seems to look two ways at once.
+- **Place the camera where a camera can stand.** Never in a seat or a spot someone holds: a model makes room
+  for the camera by moving the person out of it, and keeps every line and face right while it does. Put it
+  beside them, behind them, or across from them, and say where in the place's own fixed things ("from the
+  back seat, behind the passenger"). The checks before the shot say when the camera's words name a seat or
+  spot a person's whereabouts hold.
+- **An over-the-shoulder is over the shoulder nearer the other person.** The camera stands behind the one
+  in the foreground, on the side they face the other from, so the shoulder and the edge of the head frame
+  the face beyond. Over the far shoulder it looks across their back, and the two seem not to face each other.
 
 ## 4 · Plan for the cut
 
@@ -116,6 +124,10 @@ Words that match prove nothing about the pictures. When shots have takes, look a
   shot's opening from what you see there, not from what the last shot's words say it ends on.
 - **Answer from the pictures what they can show**: which hand holds the glass, which wrist wears the
   jewellery, what is on the table. Never ask the person what a take already shows.
+- **Check every person against the set's fixed things, in each take.** A seat, a wheel, a counter, a door:
+  is each person where the shot's whereabouts, or the last frame it opens on, put them, facing the way they
+  face there? A take can get every line, voice and face right and still have someone in the wrong seat or
+  turned round. File it as the take's places (`production-take-looks`), and say who and where they are.
 - **A contact sheet shows no cut.** `cut_contact_sheet` takes one frame from the middle of each shot. Use it
   to find where the shots are. To see the cuts, ask it for them (`seams` true): a page of pairs, the last
   frame before each cut beside the first frame after it, twelve cuts to a page.

@@ -1,5 +1,5 @@
 import { currentTakeChecks, takeChecksCount, takeChecksOwed, takeChecksUnchecked, takeIsCheckable, TAKE_CHECK_NAMES, type ProductionBundle, type Take } from "@arke-studio/contracts";
-import { currentTakeLook, TAKE_LOOK_ANSWER_NAMES, TAKE_LOOK_ANSWERS, TAKE_LOOK_ITEMS, TAKE_LOOK_NAMES } from "@arke-studio/contracts";
+import { currentTakeLook, TAKE_LOOK_ANSWER_NAMES, TAKE_LOOK_ANSWERS, TAKE_LOOK_ITEMS, TAKE_LOOK_NAMES, TAKE_LOOK_UNANSWERED } from "@arke-studio/contracts";
 import { useEffect, useState } from "react";
 import { checkTake, recutBoard, subscribeCommandFailures } from "../lib/store.js";
 import { isRemoteSession } from "../lib/remote-session.js";
@@ -109,7 +109,18 @@ export function TakeChecks({ worldId, production, take }: { worldId: string; pro
           ) : (
             <div className="fy-takechecks__list fy-takechecks__list--two" style={columns(TAKE_LOOK_ITEMS.length)}>
               {TAKE_LOOK_ITEMS.map((item) => {
-                const { answer, note } = look[item], asked = answer === TAKE_LOOK_ANSWERS[item][0];
+                // A look filed before places were asked (issue 3496) has no answer for them, which is not a "no".
+                const given = look[item];
+                if (given === undefined) {
+                  return (
+                    <div key={item} className="fy-takechecks__row" data-result="none">
+                      <span className="fy-dot" />
+                      <span className="fy-takechecks__label">{TAKE_LOOK_NAMES[item]}</span>
+                      <span className="fy-takechecks__result">{TAKE_LOOK_UNANSWERED}</span>
+                    </div>
+                  );
+                }
+                const { answer, note } = given, asked = answer === TAKE_LOOK_ANSWERS[item][0];
                 return (
                   <div key={item} className="fy-takechecks__row" data-result={asked ? "pass" : "fix"} title={note}>
                     <span className={`fy-dot fy-dot--${asked ? "ok" : "warn"}`} />

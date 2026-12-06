@@ -311,6 +311,38 @@ describe("a shot read before it is made", () => {
     assert.deepEqual(whereaboutsIn("@ife's hand on the rail"), [{ sheet: "ife", says: "'s hand on the rail" }]);
   });
 
+  /*
+   * Issue 3496. A parked car's take had its camera written into the driver's own seat, over his
+   * shoulder, and the model moved him in front of the dashboard to make room. Said, never held.
+   */
+  describe("where the camera stands", () => {
+    const car = (over: Partial<Shot> = {}) => shot({ whereabouts: { opens: "@ade in the driver's seat, behind the wheel\n@ife in the passenger seat, turned to him" }, ...over });
+    const place = (over: Partial<Shot> = {}) => item(beforeShotChecks(input({ shot: car(over) })), "place");
+
+    it("says so when the camera's words put it in a seat someone's whereabouts hold", () => {
+      assert.deepEqual(place({ camera: "Camera in the driver's seat, over his left shoulder toward Ife." }),
+        { id: "place", result: "fix", says: "Ade holds the driver's seat", soft: true });
+      assert.equal(place({ camera: "Close on Ife from the passenger seat." })?.says, "Ife holds the passenger seat");
+      // The camera's own sentences of the description count; the rest of it says where people are.
+      assert.equal(place({ description: "@ade turns back to @tunde. The camera sits in the driver's seat." })?.says, "Ade holds the driver's seat");
+      assert.equal(place({ camera: "From her seat, looking at him.", whereabouts: { opens: "@ife in her seat by the window" } })?.says, "Ife holds her seat");
+      assert.equal(place({ camera: "From Ade's seat, across to Ife." })?.says, "Ade's own seat", "a seat called by its person's name is theirs");
+      assert.equal(place({ camera: "From Ade's seat.", whereabouts: { opens: "@ade at the hob" } }), undefined, "where nobody sits, it is no one's now");
+      const checks = beforeShotChecks(input({ shot: car({ camera: "Camera in the driver's seat." }) }));
+      assert.equal(beforeShotCount(checks).hardToFix, 0, "it never holds the press");
+    });
+
+    it("stays silent where the camera stands somewhere nobody is, or where nobody's place is written", () => {
+      assert.equal(place({ camera: "From the back seat, behind the passenger, over Ife's near shoulder." }), undefined);
+      assert.equal(place({ camera: "Medium on Ade in the driver's seat." }), undefined, "the words say where Ade is, not the camera");
+      assert.equal(place({ camera: "Camera holds in place, then eases closer." }), undefined, "no one's place");
+      assert.equal(place({ description: "@ade waits in the driver's seat." }), undefined, "the description's own words place people");
+      assert.equal(item(beforeShotChecks(input({ shot: shot({ camera: "Camera in the driver's seat." }) })), "place"), undefined, "no whereabouts, nothing to read");
+      // A prop in a seat is not a person: the camera may share a seat with a bag.
+      assert.equal(place({ camera: "From the passenger seat.", whereabouts: { opens: "@ade in the driver's seat\n@bag on the passenger seat" } }), undefined);
+    });
+  });
+
   it("says when the shot's board holds others, so it can be made with them", () => {
     assert.deepEqual(item(beforeShotChecks(input({ board: { numbers: [12, 13, 14], seconds: 9.5 } })), "board"),
       { id: "board", result: "fix", says: "with 12–14 · 9.5 s" });

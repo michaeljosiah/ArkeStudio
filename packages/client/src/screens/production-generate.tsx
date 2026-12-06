@@ -35,6 +35,7 @@ const FIX_ASKS: Record<BeforeShotCheckId, string> = {
   performance: "Write its performance note: what each person wants in this beat, what they feel and how it changes, and what the body does on which words.",
   stillness: "Take out the words that tell a person to be still, and say what they do instead; a prop may stay where it is.",
   camera: "Write its camera as the film's look says; never locked off in a handheld film.",
+  place: "Put its camera where a camera can stand, not in a seat or spot someone's whereabouts hold; an over-the-shoulder is over the shoulder nearer the other person.",
   light: "Name its light: where it comes from and on which side.",
   beats: "Give it a beat before and after the line, or make the shot longer.",
   frame: "It needs a start frame before its clip is made.",

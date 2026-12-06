@@ -6167,7 +6167,7 @@ describe("a take's look is filed by one card (issue 3452)", () => {
       { path: `productions/${PRODUCTION}/selections.json`, action: "replace", baseHash: sha(selectionsRaw), content: JSON.stringify({ ...selections, sh_12: { ...selections.sh_12, acceptedTakeId: TAKE } }) }] });
     return takeLookKey(production(w), take(w))!;
   }
-  const answers = { performance: { answer: "does-not-play", note: "smiles through the hurt line" }, presence: { answer: "throughout" }, light: { answer: "holds" }, camera: { answer: "as-written" } } as const;
+  const answers = { performance: { answer: "does-not-play", note: "smiles through the hurt line" }, presence: { answer: "throughout" }, places: { answer: "as-placed" }, light: { answer: "holds" }, camera: { answer: "as-written" } } as const;
   const file = (looks: TakeLookInput[], checkReceiptIds: string[]) => ModelWorldChatActionSchema.parse({ kind: "production-take-looks", productionId: PRODUCTION, looks, checkReceiptIds });
   /** The take's strip, as take_strip records it: a picture looked at, named by the key. */
   const strip = (key: string) => ({ id: newId("check"), runId: newId("run"), tool: "view-image", status: "complete", consulted: [], at: AT, querySummary: "Take strip: shot 12",

@@ -75,7 +75,10 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // v19: every shot writes down where each person and prop is as it opens and as it ends, an opening in the
     // ending's words, and a jump is marked (issue 3453: a plan left a person at the hob at the end of one clip
     // and opened the next on her across the room, and nothing compared the two before either was made).
-    version: 19,
+    // v20: check each person against the set's fixed things in every take, place the camera where it can stand,
+    // and take an over-the-shoulder over the nearer shoulder (issue 3496: a camera written into a driver's seat
+    // moved the driver out from behind the wheel, with every line and face right).
+    version: 20,
     title: "Continuity across cuts",
     when: "before you plan, review or change a shot beside one that has a take, and before you review a cut",
     bodyPath: "continuity-across-cuts.md",
@@ -194,8 +197,10 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // everyone named is in from the first frame, whether a light changed with nothing to change it, and whether
     // the camera did what its words said. A later take had a person fade in two seconds late, a roof light come
     // up by itself and a camera push through a windscreen it was told to stay in front of, and no check saw them.
+    // v3 (issue 3496): each person is held to where the shot puts them in every take, and filed as the look's
+    // places; and the camera goes where a camera can stand, an over-the-shoulder over the nearer shoulder.
     id: "directing-performance",
-    version: 2,
+    version: 3,
     title: "Directing performance",
     when: "before you write or revise a shot with a person in it, and when you judge a take of one",
     bodyPath: "directing-performance.md",

@@ -661,7 +661,7 @@ test("take_strip: the take from where its shot plays it to its last frame, with 
   const h = await harness(), dir = h.store.dir;
   const scenePath = "productions/saltlight/scenes/04-the-verse-rises.json", sceneRaw = await readFile(join(dir, scenePath)), scene = JSON.parse(sceneRaw.toString("utf8"));
   const note = "She wants him to stay and will not ask; on 'listen' her hands stop on the rail.";
-  scene.shots = scene.shots.map((shot: { id: string }) => (shot.id === "sh_12" ? { ...shot, performance: note } : shot));
+  scene.shots = scene.shots.map((shot: { id: string }) => (shot.id === "sh_12" ? { ...shot, performance: note, whereabouts: { opens: "@maren-kest at the rail, both hands on it" } } : shot));
   const base = JSON.parse(await readFile(join(dir, "productions/saltlight/takes/tk_01J8C0000000000000000000C3/take.json"), "utf8"));
   const rail = Buffer.from("RAIL clip"), board = Buffer.from("BOARD clip"), id = `tk_01M8STR1P${"0".repeat(16)}1`, boardId = `tk_01M8STR1P${"0".repeat(16)}2`;
   const selectionsRaw = await readFile(join(dir, "productions/saltlight/selections.json")), selections = JSON.parse(selectionsRaw.toString("utf8"));
@@ -679,12 +679,14 @@ test("take_strip: the take from where its shot plays it to its last frame, with 
   const before = h.store.getBundle().meta.schemaVersion;
   const outcome = await h.retrieval.call(h.lease.token, "take_strip", { productionId: "saltlight", takeId: id });
   const strip = outcome.result as { key: string; accepted: boolean; trimInSec: number; shot: { number: number; id: string }; frames: Array<{ number: number; atSec: number }>;
-    asked: { performance: string | null; description: string; prompt: string | null; named: string[] }; checks: unknown; look: unknown; limitations: string[]; remaining: { images: number } };
+    asked: { performance: string | null; description: string; prompt: string | null; named: string[]; whereabouts: object; opensOn: string | null }; checks: unknown; look: unknown; limitations: string[]; remaining: { images: number } };
   assert.equal(strip.key, takeLookKey(production, take));
   assert.deepEqual([strip.accepted, strip.trimInSec, strip.shot.number, strip.asked.performance, strip.asked.prompt, strip.checks, strip.look],
     [true, 1, 12, note, "Maren at the rail. Handheld, no push-in.", null, null]);
   // Who the shot names is its description's @mentions of a character: the ship it also mentions is no one.
   assert.deepEqual([strip.asked.named, strip.asked.description], [["Maren Kest"], "@maren-kest grips the rail of @the-vigil, head tilted. She hears it first."]);
+  // Where the shot puts everyone, to hold places against (issue 3496); it says where they are, so no last frame is named.
+  assert.deepEqual([strip.asked.whereabouts, strip.asked.opensOn], [{ opens: "@maren-kest at the rail, both hands on it", ends: null }, null]);
   // From the trim to the take's last frame at 30 fps, every half second or closer: ten frames, the first and last among them.
   assert.equal(strip.frames.length, 10);
   assert.deepEqual([strip.frames[0], strip.frames[9]], [{ number: 1, atSec: 1 }, { number: 10, atSec: 5.967 }]);
@@ -698,7 +700,7 @@ test("take_strip: the take from where its shot plays it to its last frame, with 
   assert.match(strip.limitations.join(" "), /Nothing was detected or cropped/);
 
   // A look filed by the key rides with the take where Arke reads takes, and on its next strip.
-  const answers = { performance: { answer: "does-not-play", note: "smiles through the line" }, presence: { answer: "throughout" }, light: { answer: "holds" }, camera: { answer: "as-written" } } as const;
+  const answers = { performance: { answer: "does-not-play", note: "smiles through the line" }, presence: { answer: "throughout" }, places: { answer: "as-placed" }, light: { answer: "holds" }, camera: { answer: "as-written" } } as const;
   await fileTakeLooks(h.store, "saltlight", [{ key: strip.key, ...answers }], { by: "test", requestId: "rq_strip" });
   const read = await h.retrieval.call(h.lease.token, "list_takes", { productionId: "saltlight", shotId: "sh_12" });
   const rows = (read.result as { items: Array<{ kind: string; take?: { id: string }; look?: { performance: object } }> }).items;

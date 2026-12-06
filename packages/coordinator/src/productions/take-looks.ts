@@ -13,7 +13,7 @@ import { WorldStateStaleError, type WorldStatePrecondition, type WorldStore } fr
  */
 
 /** Said when a look names a take as it no longer stands: what its strip showed is not what plays. */
-export const TAKE_LOOK_CHANGED = "A take named here is not as its strip showed it: the take, its trim, or the shot's words it was judged against (its performance note, description or camera words) changed after the strip was made. Ask take_strip for it again and judge what it shows.";
+export const TAKE_LOOK_CHANGED = "A take named here is not as its strip showed it: the take, its trim, or the shot's words it was judged against (its performance note, description, camera words or whereabouts) changed after the strip was made. Ask take_strip for it again and judge what it shows.";
 
 /** The take each look names, as the production has it now, or null when any one of them is gone. */
 export function takesLooked(production: ProductionBundle | undefined, looks: readonly Pick<TakeLookInput, "key">[]): Take[] | null {

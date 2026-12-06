@@ -40,7 +40,7 @@ async function twoTakes() {
 }
 
 const look = (key: string, performance: TakeLookInput["performance"] = { answer: "does-not-play", note: "smiles through the hurt line" }): TakeLookInput =>
-  ({ key, performance, presence: { answer: "not-throughout", note: "she fades in at 1.6 s" }, light: { answer: "holds" }, camera: { answer: "as-written" } });
+  ({ key, performance, presence: { answer: "not-throughout", note: "she fades in at 1.6 s" }, places: { answer: "as-placed" }, light: { answer: "holds" }, camera: { answer: "as-written" } });
 
 test("a filed look stands beside its take, and stops counting once the take is trimmed again or its performance note changes", async () => {
   const { store } = await twoTakes();
@@ -100,6 +100,35 @@ test("a look stops counting once the camera words or who the shot names change, 
   await fileTakeLooks(store, "saltlight", [look(camera)], { by: "test", requestId: "rq_camera_again" });
   await edit({ description: "@maren-kest and @bray-half-hitch at the rail of @the-vigil." });
   assert.equal(currentTakeLook(saltlight(store), takeOf(store, RAIL)), null, "someone else is named now");
+});
+
+/*
+ * Places (issue 3496): a driver carried in behind the wheel sat in front of the dashboard facing backwards,
+ * and the look had nothing to say it with. A look now answers where each person is, against the shot's
+ * whereabouts, and a look filed before reads as not having answered.
+ */
+test("a look files a person out of place, stops counting when the whereabouts change, and an older look reads unanswered", async () => {
+  const { store, file } = await twoTakes();
+  // A line as a build before places filed it, for the shot as it stood then: read, with no places answer.
+  const before = takeLookKey(saltlight(store), takeOf(store, RAIL))!, { places: _, ...older } = look(before);
+  await writeFile(file, `${JSON.stringify({ schemaVersion: 1, ts: "2026-12-06T12:00:00.000Z", takeId: RAIL, shotId: "sh_12",
+    sourceHash: takeOf(store, RAIL).mediaHash, trimInSec: 0, ...older, by: "test", requestId: "rq_older" })}\n`);
+  await store.close();
+  const reopened = await WorldStore.open(store.dir); closeOnCleanup(() => reopened.close());
+  const old = currentTakeLook(saltlight(reopened), takeOf(reopened, RAIL))!;
+  assert.equal(old.places, undefined);
+  assert.equal(old.presence.answer, "not-throughout");
+  assert.deepEqual(reopened.getBundle().problems.filter(problem => problem.path.endsWith("take-looks.jsonl")), []);
+
+  const raw = await readFile(join(reopened.dir, SCENE)), scene = JSON.parse(raw.toString("utf8"));
+  scene.shots = scene.shots.map((shot: { id: string }) => (shot.id === "sh_12" ? { ...shot, whereabouts: { opens: "@maren-kest at the rail, the lamp in her hand" } } : shot));
+  await reopened.commit({ kind: "media-fixture", source: "test", files: [{ path: SCENE, action: "replace", baseHash: sha(raw), content: JSON.stringify(scene, null, 2) }] });
+  assert.equal(currentTakeLook(saltlight(reopened), takeOf(reopened, RAIL)), null, "held to where the shot now puts her");
+  await assert.rejects(fileTakeLooks(reopened, "saltlight", [look(before)], { by: "test", requestId: "rq_stale_places" }),
+    (error: unknown) => error instanceof WorldStateStaleError && error.message === TAKE_LOOK_CHANGED);
+  const placed = takeLookKey(saltlight(reopened), takeOf(reopened, RAIL))!;
+  await fileTakeLooks(reopened, "saltlight", [{ ...look(placed), places: { answer: "not-as-placed", note: "Maren is at the wheelhouse door, not the rail" } }], { by: "test", requestId: "rq_places" });
+  assert.deepEqual(currentTakeLook(saltlight(reopened), takeOf(reopened, RAIL))?.places, { answer: "not-as-placed", note: "Maren is at the wheelhouse door, not the rail" });
 });
 
 test("a card run again files only the looks whose own lines are missing", async () => {
