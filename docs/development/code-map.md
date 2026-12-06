@@ -1782,7 +1782,15 @@ and `src/media/contact-sheet.ts` (cut finder, tile font, page layout) are the ar
 `src/world-chat/media-measure.ts` opens a second source (a sync reference, a vocal stem, a compared
 clip), feeds a song to `findSongSections` and reads an export's cut from its timeline. A frame scan
 (`cut_contact_sheet` with `stepSec`) and a review's `sound` (levels at every join and over time,
-`src/world-chat/review-sound.ts`) share schema 160. `src/media/dissolves.ts` finds a dissolve inside a
+`src/world-chat/review-sound.ts`) share schema 160. A cut's joins (issue 3451) are contracts
+`src/join-verdicts.ts` (what a join is, its key, a verdict's record) and the `joins` item of
+`src/cut-checks.ts`; coordinator `src/productions/join-verdicts.ts` files verdicts beside the cut in
+`productions/<id>/join-verdicts.jsonl`, which `world/scan.ts` reads outside its manifest, and the
+card is `production-join-verdicts` in `world-chat/actions.ts`, held to a look by `world-chat/cut-look.ts`.
+`cut_contact_sheet` with `seams` and `joins` gives the joins alone, `src/world-chat/people-sheet.ts`
+is `people_sheet` (one character's shots of a scene beside their sheet picture, an image receipt), and
+`src/media/film-words.ts` counts a review's long waits between lines (`filmTurnsFinding`). None of
+them raises the world's schema. `src/media/dissolves.ts` finds a dissolve inside a
 take for the take checks (`src/takes/checks.ts`). The Cut's own frame scan is client
 `screens/editor-frame-scan.tsx` over `lib/frame-scan.ts`, decoded by `lib/filmstrip.ts`.
 See [media measurement](media-measurement.md).
