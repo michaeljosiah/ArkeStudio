@@ -38,6 +38,16 @@ export function cutLookProblem(
   actions: readonly ModelWorldChatAction[],
   receipts: readonly WorldChatCheckReceipt[],
 ): string | null {
+  /*
+   * A join's verdict is a judgement of two frames (issue 3451), so the turn that files one must
+   * have been shown a page of that production's cuts. A key from an earlier turn's page is still
+   * of the join it names, but what was seen there is not in front of Arke now, and a verdict
+   * written from what it remembers saying is how a wrong reading outlives its turn.
+   */
+  const filed = actions.find((action) => action.kind === "production-join-verdicts");
+  if (filed && !receipts.some((r) => r.tool === "cut-contact-sheet" && r.status === "complete" && r.media?.sheet?.seams !== undefined && r.media.sheet.productionId === filed.productionId)) {
+    return "A join's verdict is a judgement of its two frames. Before filing verdicts, call cut_contact_sheet on an export of the cut as it stands (list_exports) with seams and joins true, judge each pair the page shows, and file each by the key the page gives. Do not rely on an earlier turn's look.";
+  }
   const read = receipts.some((r) => r.tool === "read-skill" && r.status === "complete" && (r.querySummary ?? "").startsWith(CUT_LOOK_SKILL));
   const looked = receipts.some((r) => r.tool === "sample-video" && r.status === "complete");
   if (read && looked) return null;

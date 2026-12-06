@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AgentExportReviewSchema, AgentFrameScanSchema, CutContactSheetArgsSchema, ReviewExportArgsSchema } from "../src/agent-measure.js";
+import { AgentExportReviewSchema, AgentFrameScanSchema, CutContactSheetArgsSchema, PeopleSheetArgsSchema, ReviewExportArgsSchema } from "../src/agent-measure.js";
 import { AgentMediaObservationSchema } from "../src/agent-media.js";
 import { WorldChatCheckReceiptSchema } from "../src/world-chat.js";
 
@@ -26,6 +26,19 @@ test("a scan is asked for with a step of a tenth of a second to a minute, and ne
   for (const stepSec of [0, .05, 61]) assert.equal(CutContactSheetArgsSchema.safeParse({ source, stepSec }).success, false, String(stepSec));
   assert.equal(CutContactSheetArgsSchema.safeParse({ source, stepSec: 1, seams: true }).success, false);
   assert.ok(CutContactSheetArgsSchema.safeParse({ source, stepSec: 1, seams: false }).success);
+});
+
+test("the joins are asked of a page of cuts, and a people sheet of one scene and one sheet (issue 3451)", () => {
+  assert.ok(CutContactSheetArgsSchema.safeParse({ source, seams: true, joins: true }).success);
+  assert.equal(CutContactSheetArgsSchema.safeParse({ source, joins: true }).success, false, "joins are cuts: asked with seams");
+  assert.equal(CutContactSheetArgsSchema.safeParse({ source, joins: true, stepSec: 1 }).success, false);
+  assert.ok(CutContactSheetArgsSchema.safeParse({ source, seams: true, joins: false }).success);
+  const sheet = { productionId: "saltlight", sceneId: "sc_06", sheetId: "maren-kest" };
+  assert.ok(PeopleSheetArgsSchema.safeParse(sheet).success);
+  assert.ok(PeopleSheetArgsSchema.safeParse({ ...sheet, page: 2 }).success);
+  for (const broken of [{ ...sheet, page: 0 }, { ...sheet, sceneId: "06" }, { productionId: "saltlight", sceneId: "sc_06" }, { ...sheet, takeId: "tk_x" }]) {
+    assert.equal(PeopleSheetArgsSchema.safeParse(broken).success, false, JSON.stringify(broken));
+  }
 });
 
 test("a scan's frames are a step apart from its window's start, each inside the shot it names, laid out once on its pages", () => {

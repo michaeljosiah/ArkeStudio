@@ -2906,6 +2906,12 @@ const exampleWorldActions = {
     trimInSec: 0.5,
     checkReceiptIds: [`check_${EXAMPLE_ULID}`],
   },
+  "production-join-verdicts": {
+    kind: "production-join-verdicts",
+    productionId: "saltlight",
+    verdicts: [{ key: "jn_0f3a9c5e7b1d2468", verdict: "does-not-hold", note: "his hair is grey, then black" }],
+    checkReceiptIds: [`check_${EXAMPLE_ULID}`],
+  },
   "production-stage-construct": { kind: "production-stage-construct", productionId: "saltlight", sceneId: "sc_04", shotId: "sh_001", instruction: "Construct this shot from its script and inspect the camera views.", preserve: "blocking", checkReceiptIds: [`check_${EXAMPLE_ULID}`] },
   "production-stage-playblast": {
     kind: "production-stage-playblast",
@@ -3109,6 +3115,7 @@ export const WORLD_ACTION_DESCRIPTIONS = {
   "production-shot-frame-clear": "Clear a shot's start frame, retaining its immutable take and accepted video selection.",
   "production-take-review": "Accept a take to select it (a board is re-cut first), or reject one citing a sheet field.",
   "production-take-trim": "Set where a take starts in its shot.",
+  "production-join-verdicts": "File what a page of joins showed, each join by its key: holds, does-not-hold with a note of what changed, or deliberate. Keys come only from cut_contact_sheet with seams and joins true, asked this turn; cite its receipt.",
   "production-stage-playblast": "Record a shot's Stage blocking as a playblast video. Needs the Stage open.",
   "production-stage-construct": "Build a shot's Stage blockout from its script. The person keeps or discards the draft.",
   "audio-spine-command": "Change the production's audio spine: its track, markers and each shot's anchor. Read get_spine first. A production with no spine gets one by create {trackArtifactId} with baseRevision null; every later command names the live revision get_spine shows. Marker ids are mk_ and a 26-character ULID you make up (digits and capitals, no I, L, O or U), each unique. mark-sections-from-scenes takes nothing else: it marks one section for each scene that has a songWindow, named as the scene and placed where its window starts, and is refused once the song has a section. Spine cards in one turn chain with after, each naming the revision the card before it leaves: a create leaves 1 and every later card adds 1. The person approves them in order. To unpin several shots use one delete-anchors {shotIds} card, never one delete-anchor card for each.",
