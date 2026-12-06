@@ -400,7 +400,7 @@ describe("bounded inventory reads", () => {
     kit.bodyReference = "lk_0";
     const takes: Take[] = Array.from({ length: 400 }, (_, n) => {
       const prompt = `Painterly, tidal, restrained. Maren Kest — ${sheet}. Look ${n}: a coat for the council.`;
-      return { id: newId("tk") as Take["id"], jobId: newId("job") as Take["jobId"], coversShots: [], kind: "look", reference: { sheetId: "maren-kest" }, provider: "fal", model: "fal-ai/gpt-image-2/edit",
+      return { id: newId("tk") as Take["id"], jobId: newId("jb") as Take["jobId"], coversShots: [], kind: "look", reference: { sheetId: "maren-kest" }, provider: "fal", model: "fal-ai/gpt-image-2/edit",
         provenance: { canonRevision: 412, sheets: { "maren-kest": 14 }, artDirectionVersion: 3 }, prompt, references: [main, figure],
         params: { prompt, references: [main, figure], referenceRoles: [{ file: main, role: "identity" }, { file: figure, role: "body" }],
           output: { width: 1024, height: 1536, aspect: "2:3" }, lookKind: "costume", lookPrompt: `Look ${n}: a coat for the council`, artDirection: { version: 3, source: "world", transport: "text", identityTransport: "image" },
