@@ -14,7 +14,19 @@ board target, split or merge its boards, or plan its video.
   its seconds, and `startsBecause`. It also gives the route's `capSec` and the scene's `targetSec`. When
   `packed` says no video route is chosen, choose one before you plan seams.
 
-## 2 · Set a length
+## 2 · Plan the scene in beats
+
+- **Plan a scene in beats before you plan its shots.** A beat is a stretch in which one thing changes
+  between the people in it: something is asked and refused, a joke lands, what someone wants turns. The
+  shots and the boards come from the beats, not from the script's lines.
+- **Each beat is one continuous take,** with both faces in the frame where the listener matters, so a line
+  and what it does to the one who hears it are in the same shot.
+- **Never one shot a line.** A chapter of a feature planned that way was seventy-five shots for six and a
+  half minutes, each line alone in its shot with a look held before it and after. It played as people
+  waiting their turn to speak.
+- **A board holds whole beats.** Its seams fall between them, never inside one.
+
+## 3 · Set a length
 
 - **A route's cap is not its best length.** A route that takes 15 seconds often holds a face and an action
   better over 10. Without a target, every board is filled to the cap.
@@ -23,7 +35,7 @@ board target, split or merge its boards, or plan its video.
 - **The target is a goal, not a refusal.** A shot longer than the target stands as a board of its own. A
   target at or over the cap changes nothing.
 
-## 3 · Put each seam where the action turns
+## 4 · Put each seam where the action turns
 
 The packer fills boards up to the length and knows nothing about the story. Read the boards it made, then
 move any seam that falls in the wrong place.
@@ -38,7 +50,7 @@ move any seam that falls in the wrong place.
   automatic one with `merge`. A seam that starts for `clip limit`, `target length` or `panel limit` cannot
   be merged away. To move it, split earlier, or change the target.
 
-## 4 · Seams the shots make
+## 5 · Seams the shots make
 
 - A seam that starts for `cast changes` or `time of day changes` is a real change. Merge across it only
   when the shots truly continue, and the board will carry a warning that says so.
@@ -47,7 +59,7 @@ move any seam that falls in the wrong place.
   carries references may have a shorter limit than the route's cap. Once a plan is prepared, `list_plans`
   shows the clips it makes; say "at least" a number of clips until then.
 
-## 5 · Check before you finish
+## 6 · Check before you finish
 
 - **Read `get_scene_boards` again** after any change, and check each board in turn. Its seconds are at or
   under the target. It starts on a turn in the action. Read its notes.
@@ -55,3 +67,12 @@ move any seam that falls in the wrong place.
   the target, or one that has to stand alone.
 - **Say what changed**: how many boards before and after, and the seconds of each. Each board is one paid
   clip. Fewer boards cost less, but a bad shot means remaking its whole board.
+
+## 7 · Make one clip at a time
+
+- **Make a scene's clips one at a time, and watch each before the next is made.** A fault in the words
+  comes back in every clip made from them. Made together, a scene's clips all carry it before anyone has
+  seen one, and every one of them is paid for.
+- **Judge the first clip as a take** (the takes-and-revisions skill says how, and the directing-performance
+  skill what to judge first in a clip with people in it). Mend the words of the clips still to be made from
+  what it shows, then make the next.

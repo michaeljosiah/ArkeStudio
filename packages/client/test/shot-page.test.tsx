@@ -158,7 +158,7 @@ function sceneOf(state: ClientState): SceneShape {
 }
 
 describe("the shot page (design turn 145)", () => {
-  it("holds the shot: the breadcrumb to the scene, the title, the filmstrip, Shot · Stage, the eight sections in order, and the dock about the shot", async () => {
+  it("holds the shot: the breadcrumb to the scene, the title, the filmstrip, Shot · Stage, the sections in order, and the dock about the shot", async () => {
     const mounted = await mountState();
     const page = q(mounted, '[data-testid="shot-page"]')!;
     assert.ok(page, "the route lands on the page, not the old sheet");
@@ -171,9 +171,10 @@ describe("the shot page (design turn 145)", () => {
     assert.equal(q(mounted, ".fy-shot__count")?.textContent, "Shot 1 of 2");
     assert.deepEqual(all(mounted, ".fy-sw__tab").map((tab) => tab.textContent), ["Shot", "Stage"]);
     assert.equal(q(mounted, '.fy-sw__tab[data-on="true"]')?.textContent, "Shot");
+    // Turn 145's eight, and Performance above Notes (issue 3449): how the shot is acted, beside its script.
     assert.deepEqual(
       all(mounted, ".fy-shot__fields > section").map((section) => section.querySelector(".fy-shot__sectionname")?.textContent),
-      ["Script", "Frame prompt", "Notes", "Camera", "Timing", "Continuity", "Sound", "Props"],
+      ["Script", "Frame prompt", "Performance", "Notes", "Camera", "Timing", "Continuity", "Sound", "Props"],
     );
     assert.equal(q(mounted, ".fy-shot__state")?.textContent, "Clip accepted", "shot 12 is rendered: an accepted clip, so no frame is asked for");
     assert.equal(q(mounted, ".fy-sw__actions .ui-btn")?.textContent, "Generate frame", "and the primary still offers a frame of its own");
@@ -422,6 +423,9 @@ describe("the shot page (design turn 145)", () => {
         { kind: "edit-shot", shotId: "sh_12", change: { durationSec: 4.5 } }],
       ["a note on blur", async (m) => { await blurInput(q(m, 'textarea[aria-label="Notes for shot 12"]') as unknown as HTMLInputElement, "Hold on her hands."); },
         { kind: "edit-shot", shotId: "sh_12", change: { notes: "Hold on her hands." } }],
+      // Issue 3449: how the shot is acted, written where the script is.
+      ["its performance on blur", async (m) => { await blurInput(q(m, 'textarea[aria-label="Performance for shot 12"]') as unknown as HTMLInputElement, " She wants to be wrong: her grip eases on \"first\". "); },
+        { kind: "edit-shot", shotId: "sh_12", change: { performance: "She wants to be wrong: her grip eases on \"first\"." } }],
       ["keep out of frame", async (m) => { await blurInput(q(m, 'input[aria-label="Keep out of frame"]') as HTMLInputElement, "Modern boats"); },
         { kind: "edit-shot", shotId: "sh_12", change: { continuity: { keepOut: "Modern boats" } } }],
       // Issue 3185: the shot's clip from references, where the production makes them from frames.
@@ -444,6 +448,30 @@ describe("the shot page (design turn 145)", () => {
       mounted.container.remove();
       open.splice(open.indexOf(mounted), 1);
     }
+  });
+
+  it("shows how the shot is played, writes nothing for the same words, and clears the note when it is emptied (issue 3449)", async () => {
+    const state = structuredClone(FIXTURE_STATE) as ClientState;
+    const note = "She wants to be wrong: her grip eases on \"first\".";
+    (sceneOf(state).shots[0] as { performance?: string }).performance = note;
+    const sent: ClientMessage[] = [];
+    __setBridgeForTest(capture(sent));
+    const mounted = await mountState(state);
+    const box = q(mounted, 'textarea[aria-label="Performance for shot 12"]') as unknown as HTMLInputElement;
+    assert.equal(props<{ value: string }>(box).value, note, "the note the shot holds");
+    assert.equal(box.closest("section")?.querySelector(".fy-shot__sectionname")?.textContent, "Performance", "a label, as Notes is");
+    await blurInput(box, `  ${note} `);
+    assert.deepEqual(commands(sent), [], "the same words write nothing");
+    await blurInput(box, "   ");
+    assert.deepEqual(commands(sent), [{ kind: "edit-shot", shotId: "sh_12", change: {}, clear: ["performance"] }]);
+    // Shot 13 has none: one empty line, nothing to clear.
+    const none = await mountState(FIXTURE_STATE, `${SCENE_PATH}/shots/sh_13`);
+    const empty = q(none, 'textarea[aria-label="Performance for shot 13"]') as unknown as HTMLInputElement;
+    assert.equal(props<{ value: string; placeholder: string }>(empty).value, "");
+    assert.equal(props<{ placeholder: string }>(empty).placeholder, "How it is played…");
+    sent.length = 0;
+    await blurInput(empty, "");
+    assert.deepEqual(commands(sent), []);
   });
 
   it("in a production cut to a song, Sings to the song makes the shot's sound the song, and unticking keeps it and opts out (issue 3186)", async () => {

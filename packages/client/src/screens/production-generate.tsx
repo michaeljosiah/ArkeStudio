@@ -31,6 +31,8 @@ import { boardsForScene, shotHasFrame } from "./scene-workspace/boards.js";
 const FIX_ASKS: Record<BeforeShotCheckId, string> = {
   line: "Make its line the script's, word for word, said by its speaker.",
   named: "Cite everyone seen with their @mention, and take out any words about a body's build.",
+  performance: "Write its performance note: what each person wants in this beat, what they feel and how it changes, and what the body does on which words.",
+  stillness: "Take out the words that tell a person to be still, and say what they do instead; a prop may stay where it is.",
   camera: "Write its camera as the film's look says; never locked off in a handheld film.",
   light: "Name its light: where it comes from and on which side.",
   beats: "Give it a beat before and after the line, or make the shot longer.",

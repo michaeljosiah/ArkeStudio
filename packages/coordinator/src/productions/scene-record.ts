@@ -520,6 +520,34 @@ export function previewCarriesShotView(preview: ProductionCardPreview | undefine
 }
 
 /**
+ * A shot's performance note (issue 3449) is a strict shot field, as its view is: a build before it
+ * fails to parse the scene and drops it on scan, so the world is raised with the first scene
+ * written carrying one. A shot whose note is cleared leaves the world where it is. (170 follows
+ * 168, the audio drama's sound design: 169 is held by an open branch; renumber at merge if
+ * another lands on this one first.)
+ */
+export const SHOT_PERFORMANCE_SCHEMA_VERSION = 170;
+export function carriesShotPerformance(raw: string): boolean {
+  try { return orderedShots(parseSceneRecord(raw)).some(shot => shot.performance !== undefined); }
+  catch { return false; }
+}
+
+/**
+ * A card's preview holds the scene it would write, read back as strictly as the scene itself, so
+ * one whose shots say how they are played is the field's first write when Arke proposes it: the
+ * world is raised before the card is kept, or a build before the note fails to read the
+ * conversation. Arke writes these notes on cards far more often than anyone types one.
+ */
+export function previewCarriesShotPerformance(preview: ProductionCardPreview | undefined): boolean {
+  if (preview?.kind !== "scene") return false;
+  return [preview.before, preview.after].some((scene) => {
+    if (scene === null || scene === undefined) return false;
+    try { return orderedShots(scene).some((shot) => shot.performance !== undefined); }
+    catch { return false; }
+  });
+}
+
+/**
  * A shot that names the place's position its camera started from (design turn 285, issue 2302)
  * carries a strict staging field a build before the Plan drops the whole scene over, so the world
  * is raised with the first scene written carrying one. The boundary is the plan file's own.

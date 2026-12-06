@@ -36,6 +36,21 @@ describe("a generation card's before-the-shot notes", () => {
     assert.match(note ?? "", /light none named/);
   });
 
+  it("says a clip's shot has no performance note, or tells someone to be still, and says neither of a still (issue 3449)", async () => {
+    // A person in it, nothing of how they play it, and words that pin them where they stand.
+    const pinned = (shot: Record<string, unknown>) => ({ ...shot, description: "@maren-kest at the rail. Her hands stay at her sides; she does not move." });
+    const { bundle, sceneId, second } = await world(pinned);
+    const [clip] = beforeShotNotes(bundle, "saltlight", sceneId, [second], "video");
+    assert.match(clip!, /performance none/);
+    assert.match(clip!, /stillness hands stay at her sides/);
+    const [still] = beforeShotNotes(bundle, "saltlight", sceneId, [second], "image");
+    assert.doesNotMatch(still ?? "", /performance|stillness/, "a still plays nothing");
+    // Written as the craft asks, the card says nothing of either.
+    const played = await world((shot) => ({ ...shot, description: "@maren-kest at the rail, turning her ring.", performance: "Maren wants to be wrong: her grip eases on the word." }));
+    const [note] = beforeShotNotes(played.bundle, "saltlight", played.sceneId, [played.second], "video");
+    assert.doesNotMatch(note ?? "", /performance|stillness/);
+  });
+
   it("says nothing of a shot with nothing to fix, or one it cannot find", async () => {
     const { bundle, sceneId } = await world((shot) => shot);
     assert.deepEqual(beforeShotNotes(bundle, "saltlight", sceneId, ["sh_404"], "video"), []);

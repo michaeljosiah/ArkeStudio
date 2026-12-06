@@ -64,7 +64,7 @@ import { addMusicTrack, editMusicTrack, ensureMusicSession, musicRecordFence, re
 import { bookAuthoringRefusal } from "../../src/world-chat/production-authoring.js";
 import { SceneCommandRefused, applySceneCommand } from "../../src/productions/scene-commands.js";
 import { acceptCharacterLook, commitReferenceRecord, setStyleOverride } from "../../src/references/kit.js";
-import { SHOT_VIEW_SCHEMA_VERSION } from "../../src/productions/scene-record.js";
+import { SHOT_PERFORMANCE_SCHEMA_VERSION, SHOT_VIEW_SCHEMA_VERSION } from "../../src/productions/scene-record.js";
 import { productionRecord } from "../../src/world-chat/production-record.js";
 import { applyProductionSpineCommand } from "../../src/productions/spine.js";
 import { recordTakesFromJob } from "../../src/takes/arrival.js";
@@ -2992,6 +2992,43 @@ describe("World Chat authority adapters", () => {
     assert.equal((await decide(w.lifecycle, w.log, card)).status, "completed");
     const after = w.store.getBundle().productions.find((production) => production.meta.id === PRODUCTION)!.scenes.find((scene) => scene.id === context.sceneId)!;
     assert.deepEqual(orderedShots(after).find((shot) => shot.id === "sh_13")!.view, { location: "the-vigil", viewId: "lv_rail" });
+  });
+
+  it("says how a shot is played from its card, and takes the note off again (issue 3449)", async () => {
+    const context = { kind: "scene" as const, productionId: PRODUCTION, sceneId: "sc_04" };
+    const w = await setup(context);
+    const note = "Maren wants to be wrong: her grip eases on \"first\", then her head comes up.";
+    const direct = (command: { change: { performance?: string }; clear?: Array<"performance"> }) => {
+      const receipt = currentReceipt(w.store, "scenes", `${PRODUCTION}:${context.sceneId}`);
+      return turn(w.conversationId, context, { receipts: [receipt], actions: [{
+        kind: "production-scene-command", productionId: PRODUCTION, sceneId: context.sceneId,
+        command: { kind: "edit-shot", shotId: "sh_12", ...command }, checkReceiptIds: [receipt.id],
+      }] });
+    };
+    const played = () => orderedShots(w.store.getBundle().productions.find((production) => production.meta.id === PRODUCTION)!.scenes.find((scene) => scene.id === context.sceneId)!)
+      .find((shot) => shot.id === "sh_12")!.performance;
+
+    assert.ok(w.store.getBundle().meta.schemaVersion < SHOT_PERFORMANCE_SCHEMA_VERSION);
+    const oneTurn = direct({ change: { performance: note } });
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, oneTurn);
+    await appendTurn(w.log, oneTurn, prepared);
+    await bindAll(w.lifecycle, prepared);
+    // The card keeps the scene it would write, which is the note's first write.
+    assert.equal(w.store.getBundle().meta.schemaVersion, SHOT_PERFORMANCE_SCHEMA_VERSION, "a build before the note refuses the world rather than its conversation");
+    const card = (await loaded(w.log)).actions.find((action) => action.actionId === prepared[0]!.intent.actionId)!;
+    if (card.shown.productionPreview?.kind !== "scene") assert.fail("expected the resulting shot list");
+    assert.equal(orderedShots(card.shown.productionPreview.after).find((shot) => shot.id === "sh_12")!.performance, note);
+    assert.equal(played(), undefined, "nothing is written until the card is approved");
+    assert.equal((await decide(w.lifecycle, w.log, card)).status, "completed");
+    assert.equal(played(), note);
+
+    const clearing = direct({ change: {}, clear: ["performance"] });
+    const cleared = prepareWorldChatActions(w.store, w.lifecycle, clearing);
+    await appendTurn(w.log, clearing, cleared);
+    await bindAll(w.lifecycle, cleared);
+    const clearCard = (await loaded(w.log)).actions.find((action) => action.actionId === cleared[0]!.intent.actionId)!;
+    assert.equal((await decide(w.lifecycle, w.log, clearCard)).status, "completed");
+    assert.equal(played(), undefined);
   });
 
   it("refuses an old pending visual-facts card at approval without changing the scene", async () => {

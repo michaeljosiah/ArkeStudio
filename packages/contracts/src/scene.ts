@@ -544,6 +544,18 @@ export const ShotSchema = z
     durationSec: z.number().positive().optional(),
     /** Turn 97 (14d): how it should feel. The prompt asks the model to infer only unset camera choices. */
     intent: z.string().optional(),
+    /**
+     * How the people in the shot play it (issue 3449). Midnight Kitchen, a feature's third chapter,
+     * went to the model as seventy-five shots with nowhere to say it: they said where hands stayed
+     * ("hands at his sides", twenty-one times) and that "neither moves" (twenty-four), never what
+     * anyone wanted or felt, and the takes stood still and smiled through a hurt line. Sent in a
+     * clip's prompt and never a still's, which cannot play a change; a prompt edited by hand owns
+     * its own words, as it does the intent's. Unbounded here because this is the read path.
+     */
+    performance: z
+      .string()
+      .optional()
+      .describe("How the people in this shot play it: what each wants in this beat, what they feel and how it changes, and what the body does on which words. Behaviour, not mood words."),
     /** Turn 97 (14d): timing beats — `span` is a label ("0–3s"), not a machine timeline. */
     beats: z
       .array(z.object({ span: z.string().min(1), text: z.string().min(1) }).strict())

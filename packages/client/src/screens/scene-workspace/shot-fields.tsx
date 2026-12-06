@@ -35,7 +35,7 @@ import {
 } from "@arke-studio/contracts";
 import { BenchBrief } from "../../components/bench-brief.js";
 import { Checkbox, Select } from "../../components/ui.js";
-import { Archive, FileText, ImageMark, LinkMark, Minus, More, Plus, Speaker, StickyNote, Timer, VideoMark, X } from "../../components/icons.js";
+import { Archive, FileText, ImageMark, LinkMark, Minus, More, Plus, Speaker, StickyNote, Timer, Users, VideoMark, X } from "../../components/icons.js";
 import { characterPortraitPath, locationPortraitPath, Portrait } from "../../components/portrait.js";
 import { lookTileLabel } from "../character-reference.js";
 import { lookPickerLabels } from "../production-cast.js";
@@ -63,6 +63,9 @@ export const CAMERA_FIELDS: Array<{ key: Exclude<keyof ShotFraming, "grade">; la
  * Notes, Camera, Timing, Continuity, Sound, Props — in that order and no other. Every editor
  * saves where it stands, through the one scene writer; a refused write leaves the person's
  * words in the box to blur again rather than putting the old value back over them.
+ *
+ * Performance (issue 3449) came after the turn and sits above Notes, drawn as Notes is: a shot
+ * had nowhere to say how it is acted, and a check that asks for the note needs a place to write it.
  */
 export function ShotFields({
   primarySlot = null,
@@ -272,31 +275,6 @@ export function ShotFields({
     ? sheets.find((sheet) => sheet.id === inherited && sheet.type === "location")
     : undefined;
   const ownPlacePicker = ownPlace === undefined ? null : viewPicker(ownPlace.id, ownPlace.name);
-
-  // ---- Notes ---------------------------------------------------------------------------------
-  const [notesDraft, setNotesDraft] = useState(shot.notes ?? "");
-  /** The note last written and not yet durable, so a second blur does not write it twice. */
-  const notesSent = useRef<string | null>(null);
-  // One line until written in, then as tall as the note: measured on mount and on every change,
-  // not only while typing, or a saved note of three lines opens clipped to one.
-  const notesBox = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    const box = notesBox.current;
-    if (box === null || typeof box.scrollHeight !== "number") return;
-    box.style.height = "auto";
-    box.style.height = `${box.scrollHeight}px`;
-  }, [notesDraft]);
-  useEffect(() => {
-    notesSent.current = null;
-    setNotesDraft(shot.notes ?? "");
-  }, [shot.notes]);
-  useEffect(() => { notesSent.current = null; }, [refusalVersion]);
-  const commitNotes = (value: string) => {
-    const next = value.trim();
-    if (locked || next === (shot.notes ?? "") || next === notesSent.current) return;
-    const accepted = next === "" ? edit({}, ["notes"]) : edit({ notes: next });
-    if (accepted) notesSent.current = next;
-  };
 
   // ---- Camera --------------------------------------------------------------------------------
   const framingSet = (key: keyof ShotFraming, value: string | undefined) => {
@@ -543,22 +521,29 @@ export function ShotFields({
       ) : null}
       {primarySlot ? createPortal(primaryFields, primarySlot) : primaryFields}
 
-      {/* One line until written in (turn 143 by way of 145): the line is the card. */}
-      <section className="fy-shot__section fy-shot__section--notes" data-field="Notes">
-        <span className="fy-shot__sectionicon"><StickyNote size={15} /></span>
-        <span className="fy-shot__sectionname">Notes</span>
-        <textarea
-          ref={notesBox}
-          className="fy-shot__notes"
-          aria-label={`Notes for shot ${shot.number}`}
-          placeholder="Add notes about this shot…"
-          value={notesDraft}
-          disabled={disabled}
-          rows={1}
-          onChange={(event) => setNotesDraft(event.target.value)}
-          onBlur={(event) => commitNotes(event.currentTarget.value)}
-        />
-      </section>
+      {/* How the people in the shot play it (issue 3449), beside the script it plays: the note a
+          clip's prompt carries and the checks before the shot ask for. Arke writes most of them. */}
+      <LineField
+        icon={<Users size={15} />}
+        name="Performance"
+        label={`Performance for shot ${shot.number}`}
+        placeholder="How it is played…"
+        value={shot.performance ?? ""}
+        locked={disabled}
+        refusalVersion={refusalVersion}
+        onCommit={(next) => (next === "" ? edit({}, ["performance"]) : edit({ performance: next }))}
+      />
+
+      <LineField
+        icon={<StickyNote size={15} />}
+        name="Notes"
+        label={`Notes for shot ${shot.number}`}
+        placeholder="Add notes about this shot…"
+        value={shot.notes ?? ""}
+        locked={disabled}
+        refusalVersion={refusalVersion}
+        onCommit={(next) => (next === "" ? edit({}, ["notes"]) : edit({ notes: next }))}
+      />
 
       {/* Turn 97's nine as 145b draws them. 14d's intent line is not carried: the record keeps the
           field and the prompt still reads it, but a control the turn does not draw is not a control. */}
@@ -825,6 +810,64 @@ function Section({ icon, name, head, children, onBlur }: { icon: ReactNode; name
         {head}
       </div>
       <div className="fy-shot__sectionbody">{children}</div>
+    </section>
+  );
+}
+
+/**
+ * A card that is one line until written in (turn 143 by way of 145): the line is the card. Notes,
+ * and the shot's performance (issue 3449). Saved on blur, cleared when emptied, and a refused
+ * write leaves the person's words in the box to blur again.
+ */
+function LineField({ icon, name, label, placeholder, value, locked, refusalVersion, onCommit }: {
+  icon: ReactNode;
+  name: string;
+  label: string;
+  placeholder: string;
+  /** The durable words; empty when the shot has none. */
+  value: string;
+  locked: boolean;
+  refusalVersion: number;
+  /** Write the trimmed words, or clear the field when they are empty; false when the write was not sent. */
+  onCommit: (next: string) => boolean;
+}) {
+  const [draft, setDraft] = useState(value);
+  /** The words last written and not yet durable, so a second blur does not write them twice. */
+  const sent = useRef<string | null>(null);
+  // One line until written in, then as tall as the words: measured on mount and on every change,
+  // not only while typing, or saved words of three lines open clipped to one.
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const area = box.current;
+    if (area === null || typeof area.scrollHeight !== "number") return;
+    area.style.height = "auto";
+    area.style.height = `${area.scrollHeight}px`;
+  }, [draft]);
+  useEffect(() => {
+    sent.current = null;
+    setDraft(value);
+  }, [value]);
+  useEffect(() => { sent.current = null; }, [refusalVersion]);
+  const commit = (said: string) => {
+    const next = said.trim();
+    if (locked || next === value || next === sent.current) return;
+    if (onCommit(next)) sent.current = next;
+  };
+  return (
+    <section className="fy-shot__section fy-shot__section--notes" data-field={name}>
+      <span className="fy-shot__sectionicon">{icon}</span>
+      <span className="fy-shot__sectionname">{name}</span>
+      <textarea
+        ref={box}
+        className="fy-shot__notes"
+        aria-label={label}
+        placeholder={placeholder}
+        value={draft}
+        disabled={locked}
+        rows={1}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={(event) => commit(event.currentTarget.value)}
+      />
     </section>
   );
 }

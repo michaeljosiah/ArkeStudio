@@ -15,9 +15,12 @@ character's look in the shot: their sheet's pictures carry it.
 **The pictures lead.** Wan copies what it sees over what it reads. A person comes back in the
 clothes, hair and expression of their pictures, a place in its plate's light and lens, whatever
 the shot says. A board sent without a man's white-shirt picture dressed him in the dark T-shirt of
-his face sheet, and the words "white shirt" did not stop it. Nothing that is not pictured exists to
-this model: a person, a garment or a prop with no picture is invented from your words, differently
-in every take. When a shot must play against a picture, the picture has to change, not the words.
+his face sheet, and the words "white shirt" did not stop it. A person's picture gives its stance
+and its face to every shot it rides in, too: a picture of someone standing to attention makes a
+film of people standing to attention, and a picture that smiles makes every line smile. Nothing
+that is not pictured exists to this model: a person, a garment or a prop with no picture is
+invented from your words, differently in every take. When a shot must play against a picture, the
+picture has to change, not the words.
 
 **Where everyone is.** Say in the scene's blocking where every person is when it begins: who sits
 where, at which side of the frame from the main camera, who stands behind whom, what is on the
@@ -53,7 +56,16 @@ Say what the eyes do ("her eyes go over him once, slowly") and leave the object 
 the hard one: "her fingers slide the napkin from under his flute" pulled two napkins out from under
 two glasses that never moved. Write "she lifts his flute by the stem off its napkin; her other hand
 draws that one napkin out; she sets the flute back down on the bare table," and say what does not
-move: "the other flute stays on its own napkin."
+move: "the other flute stays on its own napkin." That is for props only. A person is never pinned:
+"his hands stay at his sides" and "neither moves" are played exactly as written, for the whole
+shot.
+
+**How it is played.** Every shot with a person in it says so in its performance: what each person
+wants in this beat, what they feel and how that changes, and what the body does on which words.
+Write what the eyes, hands and weight do, not a mood word, which comes back as a still face. Say
+what the listener does while the other speaks, and give each person something to do that belongs
+to the place. A chapter whose shots said only where hands stayed and who held a look came back as
+people standing in a room. The directing-performance skill has the rest.
 
 **Nobody resets.** A shot starts with the action going: people are already doing something in the
 first frame. Nobody sits down, settles or shifts at the start of a shot, and when people have

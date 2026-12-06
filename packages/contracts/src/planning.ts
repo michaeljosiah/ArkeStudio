@@ -570,10 +570,10 @@ export function assembleBlocks(input: AssembleInput): PromptBlocks {
   const cameraLines = [authoredCamera, framingLine].filter((line) => line.length > 0).join("\n");
   const cameraAnchor = spatial.length > 0 && cameraLines.length > 0 ? `CAMERA ANCHOR\n${cameraLines}` : "";
 
-  // 5 — direction: this shot's intent, camera, local timing and audio. Per-beat, so in a pass it
-  // travels with the beat. Authored timing labels never become the pass's machine boundaries.
-  // The camera is spoken once: if it has been raised into its own anchor block, it does not also
-  // trail the description.
+  // 5 — direction: this shot's intent, camera, performance, local timing and audio. Per-beat, so
+  // in a pass it travels with the beat. Authored timing labels never become the pass's machine
+  // boundaries. The camera is spoken once: if it has been raised into its own anchor block, it
+  // does not also trail the description.
   const directionParts: string[] = [];
   if (shot.visualFacts) {
     directionParts.push(`Authored on-screen composition: ${shot.visualFacts.composition}.`);
@@ -592,6 +592,14 @@ export function assembleBlocks(input: AssembleInput): PromptBlocks {
     if (authoredCamera.length > 0) directionParts.push(sentence(authoredCamera));
     if (framingLine.length > 0) directionParts.push(sentence(framingLine));
   }
+  /*
+   * How the shot is played (issue 3449), after the camera and ahead of the timed rows it colours.
+   * Until it was sent, a shot's words gave a model where the hands were and nothing of what
+   * anyone wanted, and a hurt line came back smiling. A clip's alone, as the timing is: what a
+   * body does on which words is a change, and one still cannot play a change.
+   */
+  const performance = input.capability === "image" ? "" : (shot.performance?.trim() ?? "");
+  if (performance.length > 0) directionParts.push(sentence(`Performance: ${performance}`));
   if (input.capability !== "image") {
     for (const beat of shot.beats ?? []) {
       const span = beat.span.trim();
