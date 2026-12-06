@@ -116,9 +116,31 @@ export function composeSeamPage(seams: ReadonlyArray<{ before: Uint8Array; after
   return image;
 }
 
-/** One page: tiles of RGBA at the sheet's tile size, laid five to a row with their labels beneath. */
-export function composeSheetPage(tiles: ReadonlyArray<{ rgba: Uint8Array; label: string }>): RgbaImage {
-  const { columns, tileWidth: w, tileHeight: h } = AGENT_SHEET_LIMITS, rows = Math.ceil(tiles.length / columns);
+/*
+ * A band across the foot of a take's strip (issue 3500), a row of tiles high: two regions of the
+ * frame, one side's crops in time order across the left half of the band and the other's across the
+ * right, a letter before each half and each crop numbered beneath with the frame it was cut from. A
+ * dozen takes in a parked car came back with the kerb and the houses sliding past the side windows,
+ * and between two whole frames half a second apart, small in a wide shot, that is easy to miss. Laid
+ * side by side, a world that holds repeats and one that slides does not.
+ */
+const BAND_SIDE_GAP = 24, BAND_LETTER = 16, BAND_CROP_GAP = 4;
+
+/** The width of each crop's cell in a band of `crops` a side: even, and never wider than a tile. */
+export function bandCellWidth(crops: number): number {
+  const { columns, tileWidth: w } = AGENT_SHEET_LIMITS, half = (columns * w + (columns - 1) * GUTTER - BAND_SIDE_GAP) / 2;
+  return Math.min(w, 2 * Math.floor((half - BAND_LETTER - (crops - 1) * BAND_CROP_GAP) / crops / 2));
+}
+
+/** The band a page ends on: each side's letter and crops, every crop `cellWidth` by a tile's height of RGBA. */
+export interface SheetBand {
+  cellWidth: number;
+  sides: ReadonlyArray<{ letter: string; crops: ReadonlyArray<{ rgba: Uint8Array; label: string }> }>;
+}
+
+/** One page: tiles of RGBA at the sheet's tile size, laid five to a row with their labels beneath, and a band under them where one is given. */
+export function composeSheetPage(tiles: ReadonlyArray<{ rgba: Uint8Array; label: string }>, band?: SheetBand): RgbaImage {
+  const { columns, tileWidth: w, tileHeight: h } = AGENT_SHEET_LIMITS, tileRows = Math.ceil(tiles.length / columns), rows = tileRows + (band ? 1 : 0);
   const width = columns * w + (columns + 1) * GUTTER, height = rows * (h + LABEL) + (rows + 1) * GUTTER;
   const image: RgbaImage = { width, height, pixels: new Uint8Array(width * height * 4) };
   for (let i = 0; i < image.pixels.length; i += 4) image.pixels.set([24, 24, 24, 255], i);
@@ -126,6 +148,19 @@ export function composeSheetPage(tiles: ReadonlyArray<{ rgba: Uint8Array; label:
     const x0 = GUTTER + (i % columns) * (w + GUTTER), y0 = GUTTER + Math.floor(i / columns) * (h + LABEL + GUTTER);
     for (let y = 0; y < h; y++) image.pixels.set(tile.rgba.subarray(y * w * 4, (y + 1) * w * 4), ((y0 + y) * width + x0) * 4);
     drawText(image, x0 + 2, y0 + h + 4, tile.label, 2);
+  }
+  if (!band) return image;
+  const y0 = GUTTER + tileRows * (h + LABEL + GUTTER), half = (width - 2 * GUTTER - BAND_SIDE_GAP) / 2, cw = band.cellWidth;
+  for (const [s, side] of band.sides.slice(0, 2).entries()) {
+    const x0 = GUTTER + s * (half + BAND_SIDE_GAP);
+    drawText(image, x0 + 3, y0 + (h - 14) / 2, side.letter, 2);
+    for (const [i, crop] of side.crops.entries()) {
+      const x = x0 + BAND_LETTER + i * (cw + BAND_CROP_GAP);
+      // A crop that would run past its half is left off rather than drawn over the other side.
+      if (x + cw > x0 + half) break;
+      for (let y = 0; y < h; y++) image.pixels.set(crop.rgba.subarray(y * cw * 4, (y + 1) * cw * 4), ((y0 + y) * width + x) * 4);
+      drawText(image, x + 2, y0 + h + 4, crop.label, 2);
+    }
   }
   return image;
 }

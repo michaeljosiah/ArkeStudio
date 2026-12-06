@@ -81,7 +81,10 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // v21: the first take of a chain decides every face after it, so each face is held to the person's main photo
     // before it is carried and filed as the take's likeness, and each main photo rides on every take (issue 3498:
     // three takes chained from one another's last frames all carried the first take's face, close and not hers).
-    version: 21,
+    // v22: a carried frame with a road in a window can drive a parked car away, so a parked vehicle is made fresh
+    // from references and framed tighter, and every take is checked for a world that moves and filed as the look's
+    // set (issue 3500: half the carried takes in a parked car came back with the street sliding past its windows).
+    version: 22,
     title: "Continuity across cuts",
     when: "before you plan, review or change a shot beside one that has a take, and before you review a cut",
     bodyPath: "continuity-across-cuts.md",

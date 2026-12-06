@@ -1,15 +1,16 @@
 import { z } from "zod";
-import { AGENT_TAKE_STRIP_LIMITS } from "./agent-measure.js";
+import { AGENT_TAKE_STRIP_LIMITS, type AgentMediaRegion } from "./agent-measure.js";
 import { canonicalJson } from "./canonical-json.js";
 import type { ProductionBundle } from "./client-state.js";
 import { IsoDateTimeSchema, Sha256Schema, ShotIdSchema, TakeIdSchema } from "./ids.js";
-import { parseMentions } from "./planning.js";
+import { parseMentions, shotPlaceId } from "./planning.js";
 import { mainPhotoFor, type ReferenceKit } from "./reference.js";
 import type { Shot } from "./scene.js";
 import { orderedShots, type SceneRecord } from "./scene-flow.js";
 import { sha256Hex } from "./sha256.js";
 import { takeCheckSource } from "./take-checks.js";
 import type { Take } from "./take.js";
+import type { Sheet } from "./world.js";
 
 /**
  * What was seen of a take's acting once it was looked at (issue 3452). A film's third chapter had a
@@ -34,8 +35,14 @@ import type { Take } from "./take.js";
  * frame of the one before, and the first had drawn a woman with a face close to hers but not hers.
  * Every take after it carried that face, and nothing asked whether a face was the person's. The
  * look holds each face against the person's main photo, which the strip shows beside the frames.
+ *
+ * The set came next (issue 3500): a dozen takes inside a car parked by a creek, every prompt saying
+ * it was parked, and about half of those that opened on the take before's last frame came back with
+ * the kerb, the lamp posts and a row of houses sliding past the side windows while the two inside
+ * ate and talked as if parked. Takes made fresh from references stayed still. The look asks whether
+ * the world outside a window or behind the action stays where the shot puts it.
  */
-export const TAKE_LOOK_ITEMS = ["performance", "presence", "places", "likeness", "light", "camera"] as const;
+export const TAKE_LOOK_ITEMS = ["performance", "presence", "places", "likeness", "set", "light", "camera"] as const;
 export type TakeLookItemId = typeof TAKE_LOOK_ITEMS[number];
 
 /** Each item's answers: what the shot asked, what it did not, and a strip that does not show it. */
@@ -44,6 +51,7 @@ export const TAKE_LOOK_ANSWERS = {
   presence: ["throughout", "not-throughout", "cannot-tell"],
   places: ["as-placed", "not-as-placed", "cannot-tell"],
   likeness: ["matches", "does-not-match", "cannot-tell"],
+  set: ["holds", "moves", "cannot-tell"],
   light: ["holds", "changes", "cannot-tell"],
   camera: ["as-written", "not-as-written", "cannot-tell"],
 } as const;
@@ -52,7 +60,7 @@ export const TAKE_LOOK_ANSWERS = {
 export type TakeLookAnswer<T extends TakeLookItemId> = typeof TAKE_LOOK_ANSWERS[T][number];
 
 /** The items as the take's panel labels them. */
-export const TAKE_LOOK_NAMES: Readonly<Record<TakeLookItemId, string>> = { performance: "Performance", presence: "Everyone in", places: "Places", likeness: "Likeness", light: "Light", camera: "Camera" };
+export const TAKE_LOOK_NAMES: Readonly<Record<TakeLookItemId, string>> = { performance: "Performance", presence: "Everyone in", places: "Places", likeness: "Likeness", set: "Set", light: "Light", camera: "Camera" };
 
 /** An answer as a card's line or the panel says it. */
 export const TAKE_LOOK_ANSWER_NAMES: Readonly<Record<string, string>> = {
@@ -60,16 +68,16 @@ export const TAKE_LOOK_ANSWER_NAMES: Readonly<Record<string, string>> = {
   throughout: "Throughout", "not-throughout": "Not throughout",
   "as-placed": "As placed", "not-as-placed": "Not as placed",
   matches: "Matches", "does-not-match": "Does not match",
-  holds: "Holds", changes: "Changes",
+  holds: "Holds", moves: "Moves", changes: "Changes",
   "as-written": "As written", "not-as-written": "Not as written",
 };
 
-/** What the panel says of an item a look never answered: places or likeness, on a look filed before it was asked. */
+/** What the panel says of an item a look never answered: places, likeness or the set, on a look filed before it was asked. */
 export const TAKE_LOOK_UNANSWERED = "Not answered";
 
 /** A take's look key, as its strip gives it and a look names it. */
 export const TakeLookKeySchema = z.string().regex(/^tl_[0-9a-f]{16}$/, "expected a take's key from take_strip: tl_ and 16 hex digits");
-/** What it plays instead, who is missing and when, what the light or the camera does: a few words. */
+/** What it plays instead, who is missing and when, what moved or what the light or the camera does: a few words. */
 export const TAKE_LOOK_NOTE_MAX = 200;
 /** The main photo each person's face is held against, by sheet: the kit's file (`takeLookPhotos`). */
 export const TakeLookPhotosSchema = z.record(z.string().min(1).max(200), z.string().min(1).max(400));
@@ -82,6 +90,7 @@ const NOTE_OWED: ReadonlyArray<{ item: TakeLookItemId; answer: string; message: 
   { item: "presence", answer: "not-throughout", message: "Say who is not in the take throughout, and when." },
   { item: "places", answer: "not-as-placed", message: "Say who is not where the shot puts them, and where they are instead." },
   { item: "likeness", answer: "does-not-match", message: "Say whose face is not their main photo's, and what differs." },
+  { item: "set", answer: "moves", message: "Say what moved outside or behind the action, and when." },
   { item: "light", answer: "changes", message: "Say when the light changes, and how." },
   { item: "camera", answer: "not-as-written", message: "Say what the camera does instead." },
 ];
@@ -98,10 +107,10 @@ const owesNotes = (value: Answered, ctx: z.RefinementCtx) => {
 const lookItem = <T extends TakeLookItemId>(item: T, note: z.ZodString) =>
   z.object({ answer: z.enum(TAKE_LOOK_ANSWERS[item]), note: note.optional() }).strict();
 
-/** The six items, with the note as a card takes it or as the record keeps it. */
+/** The seven items, with the note as a card takes it or as the record keeps it. */
 function lookItems(note: z.ZodString) {
   return { performance: lookItem("performance", note), presence: lookItem("presence", note), places: lookItem("places", note),
-    likeness: lookItem("likeness", note), light: lookItem("light", note), camera: lookItem("camera", note) };
+    likeness: lookItem("likeness", note), set: lookItem("set", note), light: lookItem("light", note), camera: lookItem("camera", note) };
 }
 
 /** A look as Arke files it: the take by the key its strip gave, and what was seen. Every item is answered. */
@@ -137,6 +146,8 @@ export const TakeLookRecordSchema = z
     places: lookItem("places", z.string().min(1).max(TAKE_LOOK_NOTE_MAX)).optional(),
     /** Absent on a look filed before likeness was asked (issue 3498), read the same way as places. */
     likeness: lookItem("likeness", z.string().min(1).max(TAKE_LOOK_NOTE_MAX)).optional(),
+    /** Absent on a look filed before the set was asked (issue 3500), read the same way. */
+    set: lookItem("set", z.string().min(1).max(TAKE_LOOK_NOTE_MAX)).optional(),
     /**
      * The main photo each face was held against, by sheet, as the kits named them when the look was
      * filed (`takeLookPhotos`). A photo replaced since leaves the faces judged against another face,
@@ -186,6 +197,39 @@ export function takeLookWords(shot: Shot): { performance: string; description: s
   const opens = shot.whereabouts?.opens?.trim(), ends = shot.whereabouts?.ends?.trim();
   return { performance: shot.performance?.trim() ?? "", description: shot.description, camera: shot.camera?.trim() ?? "", movement: shot.framing?.movement?.trim() ?? "",
     ...(opens ? { opens } : {}), ...(ends ? { ends } : {}) };
+}
+
+/**
+ * The two regions of the frame the strip's band lays side by side, about one picture a second, so a
+ * world that slides past a window shows as pictures that do not repeat (issue 3500). Nothing finds
+ * a window in the picture: they are fixed boxes, in fractions of the frame. Where the shot's place is
+ * a vehicle (`takeLookBand`), its side windows: the outer quarter each side, above the middle, where
+ * a car's side glass sits in a two-shot through the windscreen, from the back seat, or behind
+ * someone in a single. Elsewhere, the frame's outer fifth each side, its whole height: the room
+ * behind the action. A window anywhere else (the rear glass between two heads, a windscreen behind a
+ * reverse) is not in them, and a head or a shoulder often is; the frames show the whole picture.
+ */
+export const TAKE_STRIP_BANDS: Readonly<Record<"windows" | "edges", { left: AgentMediaRegion; right: AgentMediaRegion }>> = {
+  windows: { left: { x: 0, y: 0, width: .25, height: .6 }, right: { x: .75, y: 0, width: .25, height: .6 } },
+  edges: { left: { x: 0, y: 0, width: .2, height: 1 }, right: { x: .8, y: 0, width: .2, height: 1 } },
+};
+
+/** A vehicle, by a place's name or id: a car, a van, a taxi, a bus, a train, a boat. */
+const VEHICLE = /\b(?:cars?|vans?|taxis?|cabs?|bus|buses|minibus(?:es)?|trucks?|lorry|lorries|jeeps?|suvs?|limos?|limousines?|trams?|trains?|carriages?|boats?|ferry|ferries)\b/i;
+/** A shot's words that put it inside one. "A car passes" does not: the street outside one is not. */
+const VEHICLE_INSIDE = /\b(?:driver['\u2019]?s seat|passenger(?:['\u2019]?s)? seat|back seats?|rear seats?|front seats?|steering wheel|dashboard|windscreen|windshield)\b/i;
+
+/**
+ * Which regions a take's strip lays in its band (issue 3500): a vehicle's windows where the shot's
+ * place (`shotPlaceId`: the first place its description cites, else the scene's) has a name or id
+ * that says it is one, or the shot's own words put it in a seat, behind a wheel or a windscreen;
+ * the frame's edges otherwise. Read from words, so a car called by a name of its own alone ("the
+ * Mercedes") reads as edges, which still shows the frame's sides. `place` is that place's name.
+ */
+export function takeLookBand(scene: Pick<SceneRecord, "inherits">, shot: Shot, sheets: readonly Sheet[]): { of: "windows" | "edges"; place: string | null } {
+  const placeId = shotPlaceId(scene, shot, sheets), place = sheets.find((sheet) => sheet.id === placeId && sheet.type === "location");
+  const vehicle = (place !== undefined && VEHICLE.test(`${place.name} ${place.id.replace(/-/g, " ")}`)) || VEHICLE_INSIDE.test(Object.values(takeLookWords(shot)).join("\n"));
+  return { of: vehicle ? "windows" : "edges", place: place?.name ?? null };
 }
 
 /**

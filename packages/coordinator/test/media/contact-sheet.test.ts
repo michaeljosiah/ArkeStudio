@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AGENT_SHEET_LIMITS, AgentContactSheetSchema } from "@arke-studio/contracts";
 import { setTimeout as delay } from "node:timers/promises";
-import { clockLabel, composeSeamPage, composeSheetPage, findCuts, nameLabel, tileLabel } from "../../src/media/contact-sheet.js";
+import { bandCellWidth, clockLabel, composeSeamPage, composeSheetPage, findCuts, nameLabel, tileLabel } from "../../src/media/contact-sheet.js";
 import { inParallel } from "../../src/world-chat/media-measure.js";
 
 test("the decode pool stops at the first failure, tells the decodes in flight to stop, and answers only once they have", async () => {
@@ -63,6 +63,31 @@ test("a person's name labels their photo in capitals the font can draw, no wider
   let lit = 0;
   for (let y = 8 + h + 4; y < 8 + h + 18; y++) for (let x = 10; x < 8 + w; x++) if (page.pixels[(y * page.width + x) * 4]! > 200) lit++;
   assert.ok(lit > 100, `the letters are drawn: ${lit}`);
+});
+
+/*
+ * A take's strip ends on a band (issue 3500): two regions of the frame about a second apart, so a
+ * street sliding past a parked car's windows shows as crops that do not repeat.
+ */
+test("a band lays each side's crops across its half of one more row, numbered beneath, its letter before them", () => {
+  const { tileWidth: w, tileHeight: h } = AGENT_SHEET_LIMITS, cw = bandCellWidth(8);
+  assert.deepEqual([cw, bandCellWidth(7), bandCellWidth(2)], [84, 96, w], "eight a side fit a half; two are never wider than a tile");
+  const tile = { rgba: new Uint8Array(w * h * 4).fill(10), label: tileLabel(1, 0) }, crop = (level: number) => new Uint8Array(cw * h * 4).fill(level);
+  const side = (letter: string, from: number) => ({ letter, crops: Array.from({ length: 8 }, (_, i) => ({ rgba: crop(from + i), label: String(2 * i + 1) })) });
+  const plain = composeSheetPage([tile]), page = composeSheetPage([tile], { cellWidth: cw, sides: [side("L", 100), side("R", 150)] });
+  assert.deepEqual([page.width, page.height - plain.height], [plain.width, h + 22 + 8], "one row more, and no wider");
+  const at = (x: number, y: number) => page.pixels[(y * page.width + x) * 4]!, top = 8 + (h + 22 + 8), half = (page.width - 16 - 24) / 2;
+  // Each side's crops in order across its own half, after the column its letter is drawn in.
+  assert.deepEqual(Array.from({ length: 8 }, (_, i) => at(8 + 16 + i * (cw + 4) + 1, top + 10)), [100, 101, 102, 103, 104, 105, 106, 107]);
+  assert.deepEqual(Array.from({ length: 8 }, (_, i) => at(8 + half + 24 + 16 + i * (cw + 4) + 1, top + 10)), [150, 151, 152, 153, 154, 155, 156, 157]);
+  const lit = (x0: number, x1: number, y0: number, y1: number) => { let n = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (at(x, y) > 200) n++; return n; };
+  assert.ok(lit(8, 8 + 16, top, top + h) > 10 && lit(8 + half + 24, 8 + half + 24 + 16, top, top + h) > 10, "L and R are drawn before their halves");
+  assert.ok(lit(8 + 16, 8 + 16 + cw, top + h + 4, top + h + 18) > 10, "each crop numbered beneath");
+  // A crop that would run past its half is left off, not drawn over the other side.
+  const full = (level: number) => ({ rgba: new Uint8Array(w * h * 4).fill(level), label: "1" });
+  const wide = composeSheetPage([tile], { cellWidth: w, sides: [{ letter: "L", crops: [full(60), full(61), full(62)] }] });
+  const second = 8 + 16 + (w + 4) + 1, third = 8 + 16 + 2 * (w + 4) + 1;
+  assert.deepEqual([wide.pixels[((top + 10) * wide.width + second) * 4], wide.pixels[((top + 10) * wide.width + third) * 4]], [61, 24]);
 });
 
 test("a page of cuts lays the frame before and the frame after each cut side by side, two cuts to a row", () => {

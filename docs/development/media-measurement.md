@@ -409,7 +409,19 @@ so a long two-shot is still to be measured.
 its shot plays it (the trim, when it is the chosen take) to its last frame, every half second or closer,
 thirty tiles at most, as one page recorded as an image receipt (no schema of its own). The page opens
 on the main photo of each character the shot names, up to a row of five, each labelled with the name
-in capitals and taking a frame's tile (issue 3498). It comes with the shot's
+in capitals and taking a frame's tile (issue 3498). It ends on a band a row of tiles high (issue 3500):
+two fixed boxes of the frame, `L` then `R`, cut from the clip at its own resolution at the times of
+frames about a second apart (eight a side at most, each numbered with its frame, so past eight seconds
+they fall further apart: about three seconds on a twenty-second take), so scenery that
+slides past a parked car's windows shows as crops that do not repeat. Where the shot's place is a
+vehicle (`takeLookBand`: the place's name or id names one, or the shot's words put it in a seat,
+behind a wheel or a windscreen) the boxes are the side windows, the outer quarter each side above the
+middle; otherwise the frame's outer fifth each side. Nothing finds the glass: a window elsewhere in
+the frame is not in a box, and a head can be. The band takes a row of the frames' tiles, so a
+ten-second take naming four people or fewer loses no frame and a longer one has its frames a little
+further apart. Nothing measures it: a drift of the view against the room was weighed and left out,
+since the boxes often hold a head, a handheld camera moves everything, passing traffic drifts one way
+too and a dark interior gives compression noise more than picture. It comes with the shot's
 performance note, its description and the characters it @mentions, its camera words, its whereabouts
 (or, where it has none and opens on the last frame of the shot before, that shot), the take's own
 prompt, the measured checks and the look the take has now. Its image is named `strip:<production>:<key>`,
@@ -425,7 +437,9 @@ or not, with who and where instead; a look filed before places reads as not answ
 against its person's main photo on the strip (likeness: matches, or does not with whose face and what
 differs; a look filed before likeness reads as not answering it, and the answer stops counting once a
 main photo it was judged against, recorded with it as `likenessPhotos`, is replaced; a strip that opens on
-photos is named by them too, and the card freezes them, so one replaced before approval makes it stale), a light
+photos is named by them too, and the card freezes them, so one replaced before approval makes it stale),
+whether the world outside a window or behind the action stays where the shot puts it (set: holds, or
+moves with what moved and when; a look filed before the set reads as not answering it), a light
 that changes with nothing in the shot to change it, and the camera against its words; any may be cannot tell. It is a line of `productions/<id>/take-looks.jsonl`,
 read outside the manifest like the joins' verdicts, and counts only while the take has the key it was
 filed by. A turn that files one must have been shown that take's strip in the same run (`cut-look.ts`).

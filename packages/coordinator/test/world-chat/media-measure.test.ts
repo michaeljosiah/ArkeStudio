@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, CHAT_IMAGES_SCHEMA_VERSION, MEASURED_WORD_TIMING_ENGINE, cutRangeFingerprint, newId, productionExportFingerprint, storyTimelineFingerprint, WorldChatCheckReceiptSchema, type AgentMediaInventory, type AgentMediaRegion, type HarnessAdapter, type TimelineClipCommand } from "@arke-studio/contracts";
-import { takeLookKey } from "@arke-studio/contracts";
+import { AGENT_SHEET_LIMITS, takeLookKey, TAKE_STRIP_BANDS } from "@arke-studio/contracts";
 import { encodePng, solidImage } from "../../src/references/png.js";
 import { readSpeechWav, writeSpeechWav } from "../../src/audio/speech-wav.js";
 import { recordCompletedExport } from "../../src/productions/export-receipts.js";
@@ -22,7 +22,7 @@ import { WorldChatRetrieval } from "../../src/world-chat/retrieval.js";
 import { WorldChatAttachmentStore } from "../../src/world-chat/attachments.js";
 import { WorldQueryServer } from "../../src/harness/world-query.js";
 import { regionGeometry, type AgentMediaTools } from "../../src/media/agent-media-tools.js";
-import { nameLabel } from "../../src/media/contact-sheet.js";
+import { bandCellWidth, nameLabel } from "../../src/media/contact-sheet.js";
 import { kitFilePath } from "../../src/world/reference-files.js";
 import { takeStripImageId } from "../../src/world-chat/take-strip.js";
 import { frameScanInSnapshot } from "../../src/world-chat/media-measure.js";
@@ -114,7 +114,7 @@ async function harness(options: { songStreams?: AgentMediaInventory["streams"]; 
   const stop = new AbortController();
   const adapter = { imageInput: true, imageInputForSession: () => true, imageDestinationForSession: () => ({ provider: "test-provider", local: true }) } as unknown as HarnessAdapter;
   const images = new ConversationImages(store, leases, { adapter, allowed: async () => true, publish: async () => {} }); images.start(runId, "session", stop.signal);
-  const calls: Array<{ what: string; startSec: number; endSec: number; region?: AgentMediaRegion; fps?: number }> = [];
+  const calls: Array<{ what: string; startSec: number; endSec: number; region?: AgentMediaRegion; fps?: number; width?: number }> = [];
   let heardFrom = 0;
   const which = async (path: string) => { const bytes = await readFile(path); return bytes.equals(GROOVE) ? "groove" : bytes.equals(STEM) ? "stem" : bytes.equals(SONG) ? "song" : bytes.equals(TAKE2) ? "take2"
     : bytes.equals(FILM) ? "film" : bytes.equals(EXPORT) ? "export" : "take"; };
@@ -170,7 +170,11 @@ async function harness(options: { songStreams?: AgentMediaInventory["streams"]; 
         for (let step = 0; step * 800 < samples.length; step++) samples[step * 800] = (step + 1) / 32768;
         return { bytes: writeSpeechWav({ rate: 16000, samples }), durationSec: samples.length / 16000 };
       } } : {}),
-      tile: async (_path, _stream, atSec, size) => { calls.push({ what: "tile", startSec: atSec, endSec: atSec }); return new Uint8Array(size.width * size.height * 4).fill(Math.round(atSec * 10) % 256); },
+      // A box of the frame (a take strip's band, issue 3500) is told apart by its region and its width.
+      tile: async (_path, _stream, atSec, size, _signal, region) => {
+        calls.push({ what: "tile", startSec: atSec, endSec: atSec, ...(region ? { region, width: size.width } : {}) });
+        return new Uint8Array(size.width * size.height * 4).fill(Math.round(atSec * 10) % 256);
+      },
       grayFrames: async (path, stream, startSec, endSec, frameOptions) => {
         if (frameOptions.fps === 10 && await which(path) === "film") {
           // Each shot a flat grey of its own, with a little movement inside it; each tenth shows the film's last frame before a twentieth past it.
@@ -685,7 +689,7 @@ test("take_strip: the take from where its shot plays it to its last frame, with 
   const outcome = await h.retrieval.call(h.lease.token, "take_strip", { productionId: "saltlight", takeId: id });
   const strip = outcome.result as { key: string; accepted: boolean; trimInSec: number; shot: { number: number; id: string }; frames: Array<{ number: number; atSec: number }>;
     asked: { performance: string | null; description: string; prompt: string | null; named: string[]; whereabouts: object; opensOn: string | null };
-    photos: Array<{ sheetId: string; name: string; picture: string | null }>; checks: unknown; look: unknown; limitations: string[]; remaining: { images: number } };
+    photos: Array<{ sheetId: string; name: string; picture: string | null }>; band: { of: string; frames: number[] }; checks: unknown; look: unknown; limitations: string[]; remaining: { images: number } };
   assert.equal(strip.key, takeLookKey(production, take));
   assert.deepEqual([strip.accepted, strip.trimInSec, strip.shot.number, strip.asked.performance, strip.asked.prompt, strip.checks, strip.look],
     [true, 1, 12, note, "Maren at the rail. Handheld, no push-in.", null, null]);
@@ -698,8 +702,15 @@ test("take_strip: the take from where its shot plays it to its last frame, with 
   // From the trim to the take's last frame at 30 fps, every half second or closer: ten frames, the first and last among them.
   assert.equal(strip.frames.length, 10);
   assert.deepEqual([strip.frames[0], strip.frames[9]], [{ number: 1, atSec: 1 }, { number: 10, atSec: 5.967 }]);
-  const tiles = h.calls.filter(call => call.what === "tile");
+  const tiles = h.calls.filter(call => call.what === "tile" && call.region === undefined);
   assert.deepEqual([tiles.length, tiles[0]!.startSec], [11, 0], "the photo, then the frames");
+  // Then the band (issue 3500): the frame's edges, since nothing puts her inside a vehicle, about a second apart, the first and last frames among them.
+  assert.deepEqual(strip.band, { of: "edges", place: "The Vigil", left: TAKE_STRIP_BANDS.edges.left, right: TAKE_STRIP_BANDS.edges.right, frames: [1, 3, 5, 6, 8, 10] });
+  const crops = h.calls.filter(call => call.what === "tile" && call.region !== undefined);
+  assert.deepEqual(crops.map(call => [call.region, call.width]), [...Array(6).fill([TAKE_STRIP_BANDS.edges.left, bandCellWidth(6)]), ...Array(6).fill([TAKE_STRIP_BANDS.edges.right, bandCellWidth(6)])]);
+  assert.deepEqual(crops.slice(0, 6).map(call => call.startSec), strip.band.frames.map(number => tiles[number]!.startSec), "each crop at its own frame's time");
+  // One page: the photo and the frames, three rows, then the band's row.
+  assert.equal(outcome.receipt.image!.height, 4 * (AGENT_SHEET_LIMITS.tileHeight + 22) + 5 * 8);
   assert.equal(nameLabel("Maren Kest"), "MAREN KEST", "the label under it");
   // Recorded as a picture looked at, named by the key a look is filed by, with no boundary past view_image's.
   assert.equal(outcome.receipt.tool, "view-image"); assert.equal(outcome.receipt.media, undefined);
@@ -709,22 +720,27 @@ test("take_strip: the take from where its shot plays it to its last frame, with 
   assert.equal(WorldChatCheckReceiptSchema.safeParse(outcome.receipt).success, true);
   assert.equal(outcome.imageContent!.length, 1); assert.equal(strip.remaining.images, 23);
   assert.equal(h.store.getBundle().meta.schemaVersion, Math.max(before, CHAT_IMAGES_SCHEMA_VERSION));
-  assert.match(strip.limitations.join(" "), /Nothing was detected or cropped/);
+  assert.match(strip.limitations.join(" "), /Nothing was detected: the tiles are whole frames/);
+  assert.match(strip.limitations.join(" "), /The band under the frames crops the same two fixed boxes/);
   assert.match(strip.limitations.join(" "), /The tiles named in capitals open the page: the main photo of each person in photos/);
 
-  // A take longer than a page holds: the photo takes a frame's tile, and the page stays one page of thirty.
-  const long = (await h.retrieval.call(h.lease.token, "take_strip", { productionId: "saltlight", takeId: longId })).result as typeof strip;
-  assert.deepEqual([long.photos.length, long.frames.length], [1, 29]);
-  assert.deepEqual([long.frames[0]!.atSec, long.frames[28]!.atSec], [0, 19.967], "the first and last frames still among them");
+  // A take longer than a page holds: the photo and the band's row take frames' tiles, and the page stays one page of thirty.
+  const longOutcome = await h.retrieval.call(h.lease.token, "take_strip", { productionId: "saltlight", takeId: longId }), long = longOutcome.result as typeof strip;
+  assert.deepEqual([long.photos.length, long.frames.length], [1, 24]);
+  assert.deepEqual([long.frames[0]!.atSec, long.frames[23]!.atSec], [0, 19.967], "the first and last frames still among them");
+  assert.deepEqual(long.band.frames, [1, 4, 8, 11, 14, 17, 21, 24], "eight crops a side at most, a little under three seconds apart");
+  assert.equal(longOutcome.receipt.image!.height, 6 * (AGENT_SHEET_LIMITS.tileHeight + 22) + 7 * 8, "the height of a page of thirty tiles");
 
   // A look filed by the key rides with the take where Arke reads takes, and on its next strip.
   const answers = { performance: { answer: "does-not-play", note: "smiles through the line" }, presence: { answer: "throughout" }, places: { answer: "as-placed" },
-    likeness: { answer: "does-not-match", note: "Maren's jaw wider than her photo" }, light: { answer: "holds" }, camera: { answer: "as-written" } } as const;
+    likeness: { answer: "does-not-match", note: "Maren's jaw wider than her photo" }, set: { answer: "moves", note: "the quay slides past behind her from 2 s" },
+    light: { answer: "holds" }, camera: { answer: "as-written" } } as const;
   await fileTakeLooks(h.store, "saltlight", [{ key: strip.key, ...answers }], { by: "test", requestId: "rq_strip" });
   const read = await h.retrieval.call(h.lease.token, "list_takes", { productionId: "saltlight", shotId: "sh_12" });
-  const rows = (read.result as { items: Array<{ kind: string; take?: { id: string }; look?: { performance: object; places?: object; likeness?: object } }> }).items;
+  const rows = (read.result as { items: Array<{ kind: string; take?: { id: string }; look?: { performance: object; places?: object; likeness?: object; set?: object } }> }).items;
   const row = rows.find(candidate => candidate.kind === "take" && candidate.take!.id === id);
-  assert.deepEqual([row?.look?.performance, row?.look?.places, row?.look?.likeness], [answers.performance, answers.places, answers.likeness], "what says whether its faces can be carried");
+  assert.deepEqual([row?.look?.performance, row?.look?.places, row?.look?.likeness, row?.look?.set], [answers.performance, answers.places, answers.likeness, answers.set],
+    "what says whether its faces and its world can be carried");
   assert.equal(rows.some(row => row.kind === "take" && row.take!.id !== id && row.look !== undefined), false, "a take nobody looked at keeps the row it had");
   assert.deepEqual(((await h.retrieval.call(h.lease.token, "take_strip", { productionId: "saltlight", takeId: id })).result as { look: object }).look,
     { ...answers, performance: { ...answers.performance } });
@@ -762,6 +778,36 @@ test("take_strip and people_sheet open on a main photo kept in its kit's own tak
   assert.equal(kitFilePath("maren-kest", "takes\\tk_1\\photo.png"), null);
   assert.equal(kitFilePath("maren-kest", "/head-front.png"), null);
   assert.equal(kitFilePath("../maren-kest", "head-front.png"), null);
+});
+
+/*
+ * The band (issue 3500): a dozen takes in a car parked by a creek, and about half of those carried from
+ * the take before came back with the kerb and the houses sliding past the side windows while the two
+ * inside talked as if parked. Where the shot puts its people inside a vehicle, the band is its windows.
+ */
+test("take_strip ends on a vehicle's side windows where the shot puts its people inside one, and stays one page", async () => {
+  const h = await harness(), dir = h.store.dir;
+  const scenePath = "productions/saltlight/scenes/04-the-verse-rises.json", sceneRaw = await readFile(join(dir, scenePath)), scene = JSON.parse(sceneRaw.toString("utf8"));
+  scene.shots = scene.shots.map((shot: { id: string }) => (shot.id === "sh_12" ? { ...shot, whereabouts: { opens: "@maren-kest in the passenger seat, the side window behind her" } } : shot));
+  const base = JSON.parse(await readFile(join(dir, "productions/saltlight/takes/tk_01J8C0000000000000000000C3/take.json"), "utf8"));
+  const parked = Buffer.from("PARKED clip"), id = `tk_01M8STR1P${"0".repeat(16)}5`;
+  await h.store.commit({ kind: "media-fixture", source: "test", files: [
+    { path: `productions/saltlight/takes/${id}/take.json`, action: "create", baseHash: null, content: JSON.stringify({ ...base, id, coversShots: ["sh_12"], mediaHash: hash(parked) }) },
+    { path: `productions/saltlight/takes/${id}/clip.mp4`, action: "create", baseHash: null, encoding: "base64", content: parked.toString("base64") },
+    { path: scenePath, action: "replace", baseHash: hash(sceneRaw), content: JSON.stringify(scene, null, 2) },
+  ] });
+  const outcome = await h.retrieval.call(h.lease.token, "take_strip", { productionId: "saltlight", takeId: id });
+  const strip = outcome.result as { frames: unknown[]; band: { of: string; place: string | null; frames: number[] }; limitations: string[] };
+  // Six seconds from its first frame: twelve frames, and seven crops a side about a second apart, the first and last among them.
+  assert.equal(strip.frames.length, 12);
+  assert.deepEqual(strip.band, { of: "windows", place: "The Vigil", left: TAKE_STRIP_BANDS.windows.left, right: TAKE_STRIP_BANDS.windows.right, frames: [1, 3, 5, 7, 8, 10, 12] });
+  const crops = h.calls.filter(call => call.what === "tile" && call.region !== undefined);
+  assert.deepEqual(crops.map(call => [call.region, call.width]),
+    [...Array(7).fill([TAKE_STRIP_BANDS.windows.left, bandCellWidth(7)]), ...Array(7).fill([TAKE_STRIP_BANDS.windows.right, bandCellWidth(7)])], "each side window, cut from the clip");
+  assert.match(strip.limitations.join(" "), /a vehicle's side windows where band\.of is windows/);
+  // The photo and the frames, three rows, then the band's: within the thirty tiles a page holds.
+  assert.equal(outcome.receipt.image!.height, 4 * (AGENT_SHEET_LIMITS.tileHeight + 22) + 5 * 8);
+  assert.equal(outcome.receipt.image!.width, AGENT_SHEET_LIMITS.columns * AGENT_SHEET_LIMITS.tileWidth + (AGENT_SHEET_LIMITS.columns + 1) * 8, "and no wider");
 });
 
 test("review_export: length against the cut, format, loudness, the shots that repeat frames and the clip 120 ms late, in findings; its join's levels raise schema 160", async () => {

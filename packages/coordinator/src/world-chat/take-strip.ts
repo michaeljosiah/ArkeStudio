@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { AGENT_SHEET_LIMITS, AGENT_TAKE_STRIP_LIMITS, canonicalJson, currentTakeChecks, currentTakeLook, parseMentions, sha256Hex, takeCheckSource, takeLookKey, takeLookOpensOn, takeLookPhotos,
-  takeLookShot, takeLookTrim, takeLookWords, TAKE_LOOK_ITEMS, type TakeCheck, type TakeLookRecord, type TakeStripArgs } from "@arke-studio/contracts";
+import { AGENT_SHEET_LIMITS, AGENT_TAKE_STRIP_LIMITS, canonicalJson, currentTakeChecks, currentTakeLook, parseMentions, sha256Hex, takeCheckSource, takeLookBand, takeLookKey, takeLookOpensOn,
+  takeLookPhotos, takeLookShot, takeLookTrim, takeLookWords, TAKE_LOOK_ITEMS, TAKE_STRIP_BANDS, type AgentMediaRegion, type TakeCheck, type TakeLookRecord, type TakeStripArgs } from "@arke-studio/contracts";
 import { parseStreamRate, type AgentMediaTools } from "../media/agent-media-tools.js";
-import { composeSheetPage, nameLabel, tileLabel } from "../media/contact-sheet.js";
+import { bandCellWidth, composeSheetPage, nameLabel, tileLabel } from "../media/contact-sheet.js";
 import { encodePngAsync } from "../references/png-runner.js";
 import { kitFilePath, withContainedProductionMedia } from "../world/reference-files.js";
 import type { WorldStore } from "../world/store.js";
@@ -18,12 +18,20 @@ import { RetrievalError } from "./retrieval.js";
  * from, and who the shot names. Arke looks and answers on a card (`production-take-looks`), by the
  * key this gives, which is of the take as it stands.
  *
- * Nothing is detected or cropped: the tiles are whole frames, and a face in a wide shot is small.
- * Arke looks closer with sample_video and a region.
+ * Nothing is detected: the tiles are whole frames, and a face in a wide shot is small. Arke looks
+ * closer with sample_video and a region.
  *
  * The page opens on the main photo of each person the shot names (issue 3498). Three takes chained
  * from one another's last frames each carried the first take's face, which was close to the
  * woman's and not hers, and a look with no picture of her beside it had nothing to hold it to.
+ *
+ * It ends on a band of two regions of the frame about a second apart (issue 3500): a car parked by a
+ * creek drove off past its side windows in half the takes that opened on the take before's last
+ * frame, while the two inside ate and talked as if parked. Nothing measures the band. A drift of the
+ * view against the room was weighed and left out: the boxes are guesses that often hold a head, a
+ * handheld camera moves the whole frame, traffic passing a parked car drifts one way too, and a dark
+ * interior gives compression noise more than picture. Nothing here has shown it reliable on a dark
+ * interior, so the set is looked at, as the rest of the look is.
  */
 
 /** The longest the words the take was made from are given at: a board's prompt holds every shot of it. */
@@ -63,6 +71,13 @@ export interface TakeStrip {
   photos: Array<{ sheetId: string; name: string; picture: string | null }>;
   /** The page's frames in order, after the photos, each on the take's own clock. */
   frames: Array<{ number: number; atSec: number }>;
+  /**
+   * The band under the frames (issue 3500), for the set: the same two boxes of each frame numbered in
+   * `frames`, about a second apart, `L` and `R` across the band. `of` is `windows` where the shot's
+   * place is a vehicle (`takeLookBand`), else `edges`; `place` is its place's name; the boxes are
+   * fractions of the frame.
+   */
+  band: { of: "windows" | "edges"; place: string | null; left: AgentMediaRegion; right: AgentMediaRegion; frames: number[] };
   /** The take's measured checks, stillness among them, while they are of its media. */
   checks: TakeCheck[] | null;
   /** The look it has now, if one was filed for it as it stands. */
@@ -70,11 +85,12 @@ export interface TakeStrip {
 }
 
 export const TAKE_STRIP_LIMITATIONS = [
-  "Still frames only, from where the shot plays the take to its last frame, every half second or closer, thirty at most, the first and last always among them: what happens between two tiles, sound and sync were not seen.",
-  "Nothing was detected or cropped: these are whole frames, and a face in a wide frame is small. Look closer with sample_video and a region.",
+  "Still frames only, from where the shot plays the take to its last frame, every half second or closer, thirty tiles at most with the photos and the band's row, the first and last always among them: what happens between two tiles, sound and sync were not seen.",
+  "Nothing was detected: the tiles are whole frames, and a face in a wide frame is small. Look closer with sample_video and a region.",
   "The performance note, description, camera words and whereabouts are the shot's now, and a look filed by this key stops counting if any of them changes; who the shot names is its description's @mentions. The prompt is the words the take was made from, which for a board's segment holds the board's other shots too.",
   "Places are held against the whereabouts, else against the frame opensOn names (take_strip that shot's take to see it), else cannot-tell.",
-  "The tiles named in capitals open the page: the main photo of each person in photos. Likeness is each face in the frames against its person's photo; a person with no photo is cannot-tell for them. A look with no places or likeness answer was filed before it was asked.",
+  "The tiles named in capitals open the page: the main photo of each person in photos. Likeness is each face in the frames against its person's photo; a person with no photo is cannot-tell for them. A look with no places, likeness or set answer was filed before it was asked.",
+  "The band under the frames crops the same two fixed boxes (band.left, band.right) from the frames band.frames numbers, about a second apart: a vehicle's side windows where band.of is windows, else the frame's outer edges. No window is found in the picture: glass elsewhere in the frame is not in a box, and a head can be. Set is whether the world outside a window or behind the action stays put: a parked car's kerb and houses sliding past its windows moves; traffic passing it is not the set moving.",
 ];
 
 const plainFile = (file: string) => !/[\\/:]/.test(file) && !file.includes("\0") && ![".", ".."].includes(file);
@@ -118,6 +134,8 @@ export async function takeStripInWorld(store: WorldStore, tools: AgentMediaTools
     }).catch((error: unknown) => { if (signal.aborted) throw error; return null; });
     if (read) photos.push({ sheetId: person.id, ...read, picture, name: person.name });
   }
+  // The regions the band shows (issue 3500): a vehicle's side windows, else the frame's edges.
+  const band = takeLookBand(place.scene, place.shot, bundle.sheets), boxes = TAKE_STRIP_BANDS[band.of];
   const read = await withContainedProductionMedia(store.dir, path, source.hash, signal, async snapshot => {
     const inventory = await tools.probe(snapshot.path, signal), pictures = inventory.streams.filter(stream => stream.kind === "video");
     if (pictures.length !== 1) throw new RetrievalError("unavailable", "take_strip: that take's clip is not one picture.");
@@ -126,14 +144,24 @@ export async function takeStripInWorld(store: WorldStore, tools: AgentMediaTools
     const frame = 1 / (parseStreamRate(stream.frameRate) ?? 24), first = source.startSec + trimInSec;
     if (end === null || end - source.startSec <= frame) throw new RetrievalError("unavailable", "take_strip: that take's clip has no length to show.");
     const last = Math.max(source.startSec, end - frame), from = Math.min(first, last);
-    // The photos take frames' tiles, so the page is no bigger for them.
-    const { frames: tiles, stepSec } = AGENT_TAKE_STRIP_LIMITS, most = tiles - photos.length;
+    // The photos and the band's row take frames' tiles, so the page is no bigger for them.
+    const { frames: tiles, stepSec, band: bandTiles, bandCrops, bandStepSec } = AGENT_TAKE_STRIP_LIMITS, most = tiles - photos.length - bandTiles;
     const count = Math.max(2, Math.min(most, Math.floor((last - from) / stepSec) + 1));
     // Asked for a hair before a frame's time, the decoder's next frame is that frame, whatever rounding did to the time.
     const wanted = Array.from({ length: count }, (_, i) => from + (last - from) * i / (count - 1));
     const times = wanted.map(atSec => Math.max(source.startSec, atSec - .001));
     const rgba = await inParallel(times, signal, (atSec, each) => tile(snapshot.path, stream, atSec, size, each));
-    return { rgba, times, wanted, hash: snapshot.sourceHash };
+    /*
+     * The band: about one crop a second, each at one of the frames' own times, so a crop is that
+     * frame's box, the first and last frames among them. Cut from the clip at its own resolution,
+     * not from the tile: a window is a quarter of a frame already small.
+     */
+    const crops = Math.min(bandCrops, count, Math.max(2, Math.round((last - from) / bandStepSec) + 1));
+    const at = [...new Set(Array.from({ length: crops }, (_, i) => Math.round(i * (count - 1) / (crops - 1))))];
+    const cell = { width: bandCellWidth(at.length), height: size.height };
+    const sides = await inParallel((["left", "right"] as const).flatMap(side => at.map(i => ({ side, i }))), signal,
+      (crop, each) => tile(snapshot.path, stream, times[crop.i]!, cell, each, boxes[crop.side]));
+    return { rgba, times, wanted, at, cell, sides, hash: snapshot.sourceHash };
   }).catch((error: unknown) => {
     if (signal.aborted || error instanceof RetrievalError) throw error;
     throw new RetrievalError("unavailable", "take_strip: that take's clip could not be read.");
@@ -159,18 +187,20 @@ export async function takeStripInWorld(store: WorldStore, tools: AgentMediaTools
       whereabouts: { opens: words.opens?.slice(0, PROMPT_CHARS) ?? null, ends: words.ends?.slice(0, PROMPT_CHARS) ?? null }, opensOn },
     photos: people.map(person => ({ sheetId: person.id, name: person.name, picture: photos.find(photo => photo.sheetId === person.id)?.picture ?? null })),
     frames,
+    band: { of: band.of, place: band.place?.slice(0, 160) ?? null, left: boxes.left, right: boxes.right, frames: read.at.map(i => i + 1) },
     checks: checks?.items ?? null,
     look: look === null ? null : Object.fromEntries(TAKE_LOOK_ITEMS.flatMap(item => (look[item] === undefined ? [] : [[item, look[item]]]))) as TakeStrip["look"],
   };
   const page = [...photos.map(photo => ({ rgba: photo.rgba, label: nameLabel(photo.name) })),
     ...read.rgba.map((rgba, i) => ({ rgba, label: tileLabel(i + 1, frames[i]!.atSec) }))];
+  // Each side's crops in time order, numbered with the frame each was cut from.
+  const sides = (["L", "R"] as const).map((letter, s) => ({ letter, crops: read.at.map((i, k) => ({ rgba: read.sides[s * read.at.length + k]!, label: String(i + 1) })) }));
   return {
     strip,
     // The page's name: its key, and the photos its faces are held against (`takeStripImageId`).
     imageId: takeStripImageId(production.meta.id, key, comparedWith),
-    bytes: await encodePngAsync(composeSheetPage(page), {}, signal),
-    // What the page was made of: the take's media, its key and each frame's time, and each photo's file. A trim, another take or a new photo is another image.
-    sourceHash: `sha256:${createHash("sha256").update(JSON.stringify(photos.length === 0 ? [key, read.hash, read.times]
-      : [key, read.hash, read.times, photos.map(photo => [photo.sheetId, photo.hash])])).digest("hex")}`,
+    bytes: await encodePngAsync(composeSheetPage(page, { cellWidth: read.cell.width, sides }), {}, signal),
+    // What the page was made of: the take's media, its key and each frame's time, each photo's file and the band's boxes. A trim, another take, a new photo or other boxes is another image.
+    sourceHash: `sha256:${createHash("sha256").update(JSON.stringify([key, read.hash, read.times, photos.map(photo => [photo.sheetId, photo.hash]), band.of, read.at])).digest("hex")}`,
   };
 }

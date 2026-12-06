@@ -287,15 +287,36 @@ it("the first take of a chain decides every face after it, so its faces are chec
   assert.match(wan, /Its faces pass too: the first clip of a run decides every face after it/);
   assert.match(wan, /Send each\s+person's main photo with every clip of the run, the first included/);
   // Craft for any production: nothing of the story it was learned on.
-  for (const added of [continuity.slice(continuity.indexOf("**The first take of a chain"), continuity.indexOf("**Say how the seats face.**")),
-    wan.slice(wan.indexOf("Its faces pass too"), wan.indexOf("A clip carried from the one before")),
+  for (const added of [continuity.slice(continuity.indexOf("**The first take of a chain"), continuity.indexOf("**A carried frame with a road")),
+    wan.slice(wan.indexOf("Its faces pass too"), wan.indexOf("The street outside passes too")),
     acting.slice(acting.indexOf("**Each face is the person's own.**"), acting.indexOf("**A light that changes"))]) {
     assert.ok(added.length > 200, added);
     assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bTunde\b|\bJuju\b|\bcar\b|\bthe film\b|\bthe owner\b/i);
   }
-  assert.equal(craftSkill("continuity-across-cuts")!.version, 21);
   assert.equal(craftSkill("directing-performance")!.version, 4);
-  assert.equal(skillFor("scene-drafting", "wan")!.version, 6);
+});
+
+it("a carried frame with a road in a window can drive a parked car away, so every take is checked for a world that moves (issue 3500)", async () => {
+  // A dozen takes in a parked car: about half of those carried from the take before came back with the kerb,
+  // the lamp posts and the houses sliding past the side windows, while the two inside talked as if parked.
+  const continuity = (await loadCraftSkill("continuity-across-cuts"))!.body;
+  assert.match(continuity, /\*\*A carried frame with a road in a window can drive a parked car away\.\*\*/);
+  assert.match(continuity, /For a parked\s+vehicle, prefer a fresh shot made from the references to a carried frame, and frame it tighter, so the\s+side windows leave the frame/);
+  assert.match(continuity, /\*\*Check every take for a world that moves\.\*\* `take_strip` ends on a band/);
+  assert.match(continuity, /file the take's\s+set as `moves`, with what moved and when/);
+  const wan = (await loadSkillBodies({ skillFamily: "wan", skillModelId: "wan3_0" }))["wan-scene-drafting"]!;
+  assert.match(wan, /A carried frame with a road in a window often makes a parked car\s+drive/);
+  assert.match(wan, /prefer a fresh clip from the pictures to a carried\s+frame, and frame it tighter/);
+  assert.match(wan, /Check every take for a world\s+that moves/);
+  // Craft for any production: nothing of the story it was learned on.
+  for (const added of [continuity.slice(continuity.indexOf("**A carried frame with a road"), continuity.indexOf("**Say how the seats face.**")),
+    continuity.slice(continuity.indexOf("**Check every take for a world"), continuity.indexOf("**A contact sheet shows no cut.**")),
+    wan.slice(wan.indexOf("The street outside passes too"), wan.indexOf("A clip carried from the one before"))]) {
+    assert.ok(added.length > 200, added);
+    assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bTunde\b|\bJuju\b|\bcreek\b|\bthe film\b|\bthe owner\b/i);
+  }
+  assert.equal(craftSkill("continuity-across-cuts")!.version, 22);
+  assert.equal(skillFor("scene-drafting", "wan")!.version, 7);
 });
 
 it("the craft skills hold general craft only, nothing of any one story (the owner, 2026-11-26)", async () => {
