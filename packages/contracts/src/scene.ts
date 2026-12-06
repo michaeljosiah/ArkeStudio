@@ -595,6 +595,13 @@ export const ShotSchema = z
      * accepts otherwise walks a recurring face off its own reference a shot at a time. A frame
      * the shot was given rather than chained onto it is unaffected (SPEC-036 R-20).
      *
+     * Where the shot's clip is made from references (`clipsFrom`), it opens on the shot before a
+     * second way (issue 3450): that shot's last frame rides as one more picture, sent first,
+     * beside the cast's and the place's, and nothing steps aside. A film's chapter made from the
+     * same pictures clip after clip, with nothing passed across a join, jumped people and props
+     * at nine joins of sixteen. The frame carries who is where and what each holds; the pictures
+     * still carry the faces, so no face walks off its reference.
+     *
      * `keepOut` is the negative half of the same promise.
      */
     continuity: z
@@ -616,8 +623,9 @@ export const ShotSchema = z
         /**
          * What this shot's clip is made from, where it differs from the production's
          * `clipsFrom` (issue 3185). Absent follows the production. `references` sends no start
-         * frame and opens no pass on the previous one; `frames` keeps today's behaviour for a
-         * shot in a production that makes its clips from references.
+         * frame and chains no pass behind the previous one's; `frames` keeps today's behaviour
+         * for a shot in a production that makes its clips from references. A `references` shot
+         * that sets `openOnPrevious` sends the shot before's last frame as a picture (issue 3450).
          */
         clipsFrom: z
           .enum(["frames", "references"])

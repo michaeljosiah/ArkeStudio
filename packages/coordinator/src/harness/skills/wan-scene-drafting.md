@@ -37,6 +37,24 @@ reverse sent with the picture of the other side draws the wall behind the camera
 reverse in one board name their two views, and the board sends both.
 Keep a board to six shots: past that, Wan stops cutting where it is told.
 
+**From one clip to the next.** A clip knows nothing of the clip before it. Made from the same
+pictures and its own words, it puts everyone where it likes, and at the join a person is across
+the room or a prop has changed. So decide how each board opens. The first clip of a run, and any
+clip at a new place or a new time, is made from the pictures alone: leave
+`continuity.openOnPrevious` off its first shot. A clip that must match the one before sets
+`continuity.openOnPrevious` on its first shot. The last frame of the shot before is then sent as
+one more picture, beside everyone's pictures, the place and the voices, and the clip is told to
+carry on from it: who is where, what each wears and holds, the props and the light. It works
+where the production makes its clips from references (`clipsFrom`), as a Wan production does.
+Give that shot a different view of the place, or a different camera set-up, from the shot before.
+A new clip never matches the frame exactly, and from the same set-up the eye sees the change; from
+another angle it reads as a cut. The check before the shot holds it until it has one.
+Have the clip before watched and accepted first. Its last frame is cut from the take that was
+accepted, and a fault in that take passes to every clip made after it.
+A clip carried from the one before may still open on a shot of its own for about a second, then
+dissolve to the framing it was asked for. Trim its head in the cut to where that framing begins,
+and time its first line a second and a half in, so no word falls in the part that is trimmed.
+
 **Lines.** Put each line in the shot's dialogue with its speaker, word for word as the script has
 it; the board says it with its time and its speaker's lips. Only one person speaks at a time, and
 each voice drives only its own speaker's mouth. Keep the speaker on screen while the words play: a

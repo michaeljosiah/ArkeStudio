@@ -14,15 +14,19 @@ import type { ScriptBlock, Shot, ShotFraming } from "./scene.js";
  * ends, the production's own lines) are Arke's, with the frames; the request's measured items
  * (references within the route's limits, the price) are its card's.
  */
-export const BEFORE_SHOT_CHECKS = ["line", "named", "camera", "light", "beats", "frame", "board"] as const;
+export const BEFORE_SHOT_CHECKS = ["line", "named", "camera", "light", "beats", "frame", "angle", "board"] as const;
 export type BeforeShotCheckId = typeof BEFORE_SHOT_CHECKS[number];
 
 export const BEFORE_SHOT_NAMES: Readonly<Record<BeforeShotCheckId, string>> = {
-  line: "Line", named: "Named", camera: "Camera", light: "Light", beats: "Beat around the line", frame: "First frame", board: "Board",
+  line: "Line", named: "Named", camera: "Camera", light: "Light", beats: "Beat around the line", frame: "First frame", angle: "New angle", board: "Board",
 };
 
-/** The items that hold a paid press until fixed or passed over (turn 287's hard items). */
-export const HARD_BEFORE_SHOT: ReadonlySet<BeforeShotCheckId> = new Set(["line", "named", "camera", "frame"]);
+/**
+ * The items that hold a paid press until fixed or passed over (turn 287's hard items). `angle`
+ * joined them with issue 3450: a clip that opens on the last frame of the shot before, from that
+ * shot's own set-up, shows its join in every take, so another take is never the fix.
+ */
+export const HARD_BEFORE_SHOT: ReadonlySet<BeforeShotCheckId> = new Set(["line", "named", "camera", "frame", "angle"]);
 
 export interface BeforeShotCheck { id: BeforeShotCheckId; result: "pass" | "fix"; says: string }
 
@@ -41,6 +45,10 @@ export interface BeforeShotInput {
   board: { numbers: readonly number[]; seconds: number } | null;
   /** How long the shot's line runs as recorded (`recordedLineSec`), when it has been; else it is estimated from its words. */
   lineSec?: number | undefined;
+  /** The shot before it in its scene, when there is one: what its angle is read against. */
+  previous?: Shot | undefined;
+  /** The name of the view of its place the shot names, where that place's kit still holds it. */
+  viewName?: string | undefined;
 }
 
 /** Just what `recordedLineSec` reads of a production, so the client's and the coordinator's both fit. */
@@ -182,6 +190,29 @@ export function beforeShotChecks(input: BeforeShotInput): BeforeShotCheck[] {
   // A clip made from frames needs its first frame.
   if (input.clipsFrom === "frames") {
     items.push(input.hasFrame ? { id: "frame", result: "pass", says: "set" } : { id: "frame", result: "fix", says: "none" });
+  }
+
+  /*
+   * A clip made from references that opens on the last frame of the shot before is seen from
+   * somewhere else (issue 3450). The owner saw the join on 2026-11-27, where a clip carried on the
+   * same set-up from a last frame: the new clip never matches that frame to the pixel, and from
+   * the same place the eye catches the change. From another angle it reads as a cut.
+   *
+   * The same set-up is the same view of the place and the same camera: its words, which is how
+   * the craft names a set-up, with the size and the angle of the frame as the scene resolves them.
+   * A shot that names no view is seen from its place's own, so two that name none count as one
+   * view. A lens or a move alone does not make a new angle, so neither is read.
+   */
+  if (input.clipsFrom === "references" && shot.continuity?.openOnPrevious === true && input.previous !== undefined) {
+    const setUp = (of: Shot) => [
+      of.view?.location ?? "", of.view?.viewId ?? "", words(of.camera ?? "").join(" "),
+      (of.framing?.size ?? scene.defaults?.size ?? "").trim().toLowerCase(),
+      (of.framing?.angle ?? scene.defaults?.angle ?? "").trim().toLowerCase(),
+    ].join("\n");
+    const own = input.viewName?.trim() || shot.camera?.trim() || (shot.framing?.size ?? scene.defaults?.size)?.trim() || "its own";
+    items.push(setUp(shot) === setUp(input.previous)
+      ? { id: "angle", result: "fix", says: "same angle as the shot before" }
+      : { id: "angle", result: "pass", says: clip(own) });
   }
 
   // A shot whose board holds others keeps their faces and light best made with them, as one clip.

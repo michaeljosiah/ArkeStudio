@@ -17,7 +17,7 @@
 import { artifactShortHash } from "../artifacts/short-hash.js";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { hasOwnFrame, ulid, type ArtifactSidecar, type ProductionBundle, type Take } from "@arke-studio/contracts";
+import { hasOwnFrame, opensOnPreviousAsReference, orderedShots, sortScenes, ulid, type ArtifactSidecar, type ProductionBundle, type Take } from "@arke-studio/contracts";
 import { atomicWriteFile } from "../world/atomic.js";
 import { toExtendedLength } from "../world/paths.js";
 import { sha256 } from "../world/text-files.js";
@@ -98,6 +98,11 @@ export type BoundaryChainResult =
    * `boundary-frame.unavailable` for an operation that did exactly the right thing.
    */
   | { ok: true; skipped: "following-shot-has-own-frame"; followingShotId: string }
+  /**
+   * The following shot keeps the picture it was given and opens on this one as a reference (issue
+   * 3450): the still is filed, and the shot's frame slot is left as it was.
+   */
+  | { ok: true; filed: "beside-own-frame"; artifactId: string; followingShotId: string }
   | { ok: false; reason: string };
 
 export type BoundaryExtractResult =
@@ -200,6 +205,72 @@ export async function extractBoundaryArtifact(
 }
 
 /**
+ * What the chain owes a following shot that already opens on a picture it was given (SPEC-036
+ * R-20): nothing, unless that shot opens on the shot before as a reference (issue 3450). Then the
+ * still is cut and filed, and the shot's own frame stays where it is. A clip made from references
+ * never reads the slot; it finds the still by the take it was cut from, and until this existed a
+ * shot that had been drawn first could never open on the shot before at all.
+ *
+ * A still already filed from this take is the answer, not a second cut: an accept made again
+ * leaves the shelf as it found it.
+ */
+async function fileBesideOwnFrame(
+  store: WorldStore,
+  production: ProductionBundle,
+  input: { take: Take; followingShotId: string; maker: BoundaryFrameMaker | undefined; clock: () => string },
+): Promise<BoundaryChainResult> {
+  const { take, followingShotId } = input;
+  const skipped: BoundaryChainResult = { ok: true, skipped: "following-shot-has-own-frame", followingShotId };
+  const bundle = store.getBundle();
+  const current = bundle.productions.find((candidate) => candidate.meta.id === production.meta.id);
+  if (current === undefined) return skipped;
+  let following;
+  try {
+    following = current.scenes.flatMap((scene) => orderedShots(scene)).find((shot) => shot.id === followingShotId);
+  } catch {
+    return skipped;
+  }
+  if (following === undefined || !opensOnPreviousAsReference(current.meta, following)) return skipped;
+  const superseded = new Set(bundle.artifacts.flatMap((artifact) => (artifact.supersedes === undefined ? [] : [artifact.supersedes])));
+  const held = bundle.artifacts.find(
+    (artifact) => artifact.boundaryExtraction?.sourceTakeId === take.id && artifact.retiredAt === undefined && !superseded.has(artifact.id),
+  );
+  if (held !== undefined) return { ok: true, filed: "beside-own-frame", artifactId: held.id, followingShotId };
+  const filed = await extractBoundaryArtifact(store, current, { take, label: followingShotId, maker: input.maker, clock: input.clock });
+  return filed.ok ? { ok: true, filed: "beside-own-frame", artifactId: filed.artifactId, followingShotId } : filed;
+}
+
+/**
+ * The accept's durable half, for a path that holds only the shot a take was accepted on (issue
+ * 154): cut the still the following shot is owed, from the take that shot uses now. Arke's
+ * accepts recorded the decision and the selection and cut nothing, so a board accepted from its
+ * card left the next board's first shot no frame to open on (issue 3450). Total, like the chain
+ * it calls: a host with no picture tools answers with its reason, and the accept stands.
+ */
+export async function chainAcceptedTake(
+  store: WorldStore,
+  productionId: string,
+  shotId: string,
+  maker: BoundaryFrameMaker | undefined,
+): Promise<BoundaryChainResult | undefined> {
+  const production = store.getBundle().productions.find((candidate) => candidate.meta.id === productionId);
+  const takeId = production?.selections[shotId]?.acceptedTakeId ?? null;
+  const take = takeId === null ? undefined : production?.takes.find((candidate) => candidate.id === takeId);
+  // A still accepted as a frame seeds nothing: only footage has an end to open on.
+  if (production === undefined || take === undefined || take.kind !== "clip") return undefined;
+  let following;
+  try {
+    const ordered = sortScenes(production.scenes).map((scene) => orderedShots(scene)).find((shots) => shots.some((shot) => shot.id === shotId)) ?? [];
+    following = ordered[ordered.findIndex((shot) => shot.id === shotId) + 1];
+  } catch {
+    return undefined;
+  }
+  if (following === undefined) return undefined;
+  return chainBoundaryFrame(store, production, { take, sourceShotId: shotId, followingShotId: following.id, maker, clock: () => store.now() })
+    .catch((error): BoundaryChainResult => ({ ok: false, reason: error instanceof Error ? error.message : String(error) }));
+}
+
+/**
  * Cut the boundary frame an accepted take seeds the following shot with, file it durably, and
  * point the following shot's selection at it — one artifact plus one selection write, in one
  * commit, so a crash between them cannot leave a selection naming bytes that were never filed.
@@ -238,7 +309,7 @@ export async function chainBoundaryFrame(
   const followingSelection = bundle.productions.find((p) => p.meta.id === production.meta.id)
     ?.selections[followingShotId];
   if (hasOwnFrame(followingSelection, bundle.artifacts)) {
-    return { ok: true, skipped: "following-shot-has-own-frame", followingShotId };
+    return fileBesideOwnFrame(store, production, input);
   }
   if (maker === undefined) return { ok: false, reason: "not-configured" };
 
@@ -347,7 +418,7 @@ export async function chainBoundaryFrame(
     // this extraction ran is the rule working, and reporting it as a stale source would log a
     // failure for an operation that behaved correctly.
     if (installed === "protected") {
-      return { ok: true, skipped: "following-shot-has-own-frame", followingShotId };
+      return fileBesideOwnFrame(store, production, input);
     }
     if (!installed) return { ok: false, reason: "a newer accepted take replaced this boundary frame source" };
     return { ok: true, artifactId: sidecar.id, followingShotId };

@@ -165,6 +165,13 @@ const INTERNAL_PARAMS = new Set([
    */
   "startFrame",
   "frameArtifact",
+  /*
+   * The take and the still a clip made from references opened on (issue 3450): the last frame of
+   * the shot before, which arrives as the first of `references` like any other picture. This is
+   * its audit trail, kept on the take, and a refusal here would fail every such shot on a row
+   * that takes reference pictures.
+   */
+  "openedOn",
   "sound",
   /*
    * What the character speaking sample carries beyond the prompt (issue 863): the words it asked

@@ -100,8 +100,11 @@ export const SKILLS: readonly Skill[] = [
     // where Wan 2.7 on fal differs (four pictures, no voices) rather than leaving it with none.
     // v2 (issue 3367): a shot names the view of its place it faces, so a reverse in the same room
     // is sent with its own side. Chapter 2's kitchen is one place seen from the doorway and the hob.
+    // v3 (issue 3450): how one clip follows another. A run's first clip is made from the pictures
+    // alone; a clip that must match the one before opens on its last frame, from another angle,
+    // once that clip is accepted. A chapter's clips each started from nothing and jumped at nine joins.
     id: "wan-scene-drafting",
-    version: 2,
+    version: 3,
     family: "wan",
     purpose: "scene-drafting",
     bodyPath: "wan-scene-drafting.md",

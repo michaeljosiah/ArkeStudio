@@ -3497,6 +3497,44 @@ describe("World Chat authority adapters", () => {
     assert.equal(after.selections["sh_15"]?.startFrameTakeId, pass!.id);
   });
 
+  it("cuts the frame a board ends on for the shot after it, as an accept anywhere else does (issue 3450)", async () => {
+    // A board accepted from Arke's card recorded the decision and the selection and cut nothing,
+    // so the next board had no last frame to open on, and only an accept made by hand filed one.
+    const context = { kind: "scene" as const, productionId: PRODUCTION, sceneId: "sc_04" };
+    const cut: Array<{ input: string; atSec: number | null }> = [];
+    const w = await setup(context, { boundaryFrameMaker: { write: async (input, output, atSec) => {
+      cut.push({ input, atSec });
+      await writeFile(output, encodePng(solidImage(4, 4, [20, 40, 60, 255])));
+      return { ok: true };
+    } } });
+    const landing = `productions/${PRODUCTION}/incoming/sc_04-board`;
+    await mkdir(join(w.store.dir, landing), { recursive: true });
+    await writeFile(join(w.store.dir, landing, "output-1.mp4"), Buffer.from("fake-mp4-bytes-fake-mp4-bytes"));
+    const job: Job = {
+      id: "jb_01J8E0000000000000000000B4", idempotencyKey: "01J8E1000000000000000000B4", worldId: w.store.worldId, productionId: PRODUCTION,
+      target: { kind: "scene-pass", id: "sc_04", coversShots: ["sh_12", "sh_13", "sh_14"] }, capability: "video", provider: "higgsfield", model: "wan3_0",
+      params: { prompt: "the board prompt", shotPlan: [{ shotId: "sh_12", number: 12, startSec: 0, endSec: 6 }, { shotId: "sh_13", number: 13, startSec: 6, endSec: 12 },
+        { shotId: "sh_14", number: 14, startSec: 12, endSec: 19.5 }], provenance: { canonRevision: 42, sheets: {} } },
+      estimatedMicroUsd: 400000, status: "succeeded", providerJobId: "hf_b4", attempt: 1, landing: { dir: landing },
+      landedFiles: [`${landing}/output-1.mp4`], error: null, createdAt: AT, updatedAt: AT,
+    };
+    const [pass, ...segments] = await recordTakesFromJob(w.store, job, null);
+    const read = currentReceipt(w.store, "takes", PRODUCTION);
+    const one = turn(w.conversationId, context, { receipts: [read], actions: [{ kind: "production-take-review", productionId: PRODUCTION,
+      takeId: pass!.id, review: { decision: "accept", shotId: "sh_12" }, checkReceiptIds: [read.id] }] });
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, one);
+    await appendTurn(w.log, one, prepared);
+    await bindAll(w.lifecycle, prepared);
+    assert.equal((await decide(w.lifecycle, w.log, (await loaded(w.log)).actions.at(-1)!)).status, "completed");
+    // One cut, of the last shot's own segment at its out-point in the board's clip, filed onto shot 15.
+    assert.deepEqual(cut.map((call) => call.atSec), [19.5]);
+    assert.ok(cut[0]!.input.endsWith(join("takes", pass!.id, "output-1.mp4")), cut[0]!.input);
+    const world = w.store.getBundle(), after = world.productions.find((production) => production.meta.id === PRODUCTION)!;
+    const still = world.artifacts.find((artifact) => artifact.id === after.selections["sh_15"]?.startFrameArtifactId);
+    assert.deepEqual(still?.boundaryExtraction, { sourceTakeId: segments[2]!.id, mediaTakeId: pass!.id, atSec: 19.5, method: "ffmpeg-frame/1" });
+    assert.equal(after.selections["sh_14"]?.acceptedTakeId, segments[2]!.id, "the accept itself is as it was");
+  });
+
   it("accepts a board as its picture cuts it: cut there first, and its shots take the new segments, the old kept (issue 3410)", async () => {
     const context = { kind: "scene" as const, productionId: PRODUCTION, sceneId: "sc_04" };
     const measured: string[] = [], checked: string[] = [];

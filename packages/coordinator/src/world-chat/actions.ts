@@ -202,7 +202,7 @@ import type {
 } from "../arke-actions/lifecycle.js";
 import { ConversationActionLifecycle, ConversationActionPreparationError, conversationActionDigest } from "../arke-actions/lifecycle.js";
 import type { ProductionTakeFiling } from "./production-take-filing.js";
-import { clearShotFrame } from "../takes/boundary.js";
+import { chainAcceptedTake, clearShotFrame } from "../takes/boundary.js";
 import type { GenerationQuotes } from "./generation-quotes.js";
 import { buildItemsFence, type ArkeBuildItemRead } from "./target-reads.js";
 import {
@@ -5259,6 +5259,11 @@ async function executeSharedResource(
           const measured = deps.passCuts ? await deps.passCuts(production.meta.id, take).catch(() => null) : null;
           const { decisions, recut } = await acceptPass(store, production, { takeId: take.id, by: `world-chat:${action.conversationId}`, measured }, options);
           if (recut !== null && recut.takes.length > 0) deps.checkTakes?.(production.meta.id, recut.takes.map((segment) => segment.id));
+          // The board's last shot owes the shot after it the frame it ended on (issue 154), as a
+          // board accepted on the Bench does. Until issue 3450 this accept cut none, so the next
+          // board had nothing to open on. Best effort: the accept stands whatever comes of it.
+          const lastShotId = take.coversShots.at(-1);
+          if (lastShotId !== undefined) await chainAcceptedTake(store, production.meta.id, lastShotId, deps.boundaryFrameMaker).catch(() => undefined);
           const shots = decisions.length - 1;
           return { status: "completed", receipt: { kind: "take-review", id: take.id,
             summary: recut === null
@@ -5270,6 +5275,9 @@ async function executeSharedResource(
             shotId: payload.action.review.shotId,
             by: `world-chat:${action.conversationId}`,
           }, options);
+          // The shot after it is owed the frame this take ends on (issue 154), as an accept in the
+          // Takes view cuts it (issue 3450). Best effort: the accept stands whatever comes of it.
+          await chainAcceptedTake(store, production.meta.id, payload.action.review.shotId, deps.boundaryFrameMaker).catch(() => undefined);
         }
       } else {
         await rejectTake(store, production, {

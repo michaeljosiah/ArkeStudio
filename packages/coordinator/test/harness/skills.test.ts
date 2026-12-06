@@ -334,6 +334,25 @@ it("the local route's skill knows who comes out a stranger, and where a crossing
   assert.match(route, /or none\s+where a hand already moving in the frame carries straight on/);
 });
 
+it("Wan's drafting skill says how one clip follows another, in general words (issue 3450)", async () => {
+  // A chapter's clips were each made from the same pictures and their own words, and at nine of
+  // sixteen joins a person or a prop jumped. The owner's method: a run starts from the pictures
+  // alone, and a clip that must match the one before takes its last frame, from another angle.
+  const body = (await loadSkillBodies({ skillFamily: "wan", skillModelId: "wan3_0" }))["wan-scene-drafting"]!;
+  assert.match(body, /\*\*From one clip to the next\.\*\*/);
+  assert.match(body, /The first clip of a run, and any\s+clip at a new place or a new time, is made from the pictures alone: leave\s+`continuity\.openOnPrevious` off its first shot/);
+  assert.match(body, /A clip that must match the one before sets\s+`continuity\.openOnPrevious` on its first shot/);
+  assert.match(body, /Give that shot a different view of the place, or a different camera set-up, from the shot before/);
+  assert.match(body, /The check before the shot holds it until it has one/);
+  assert.match(body, /Have the clip before watched and accepted first\. Its last frame is cut from the take that was\s+accepted, and a fault in that take passes to every clip made after it/);
+  // The hand test of 2026-12-06: the state and the angle held, and the clip opened on a wide of its own first.
+  assert.match(body, /may still open on a shot of its own for about a second, then\s+dissolve to the framing it was asked for/);
+  assert.match(body, /Trim its head in the cut to where that framing begins,\s+and time its first line a second and a half in/);
+  // What it adds is craft for any production: nothing of the story it was learned on.
+  const added = body.slice(body.indexOf("**From one clip to the next.**"), body.indexOf("**Lines.**"));
+  assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bTunde\b|\bkitchen\b|\bhob\b|\bthe film\b|\bthe owner\b/i);
+});
+
 it("the board skill names the read, the length and each seam command Arke can send (2026-11-25)", async () => {
   const body = (await loadCraftSkill("board-seams"))!.body;
   for (const term of [/get_scene_boards/, /set-board-target/, /move-board-boundary/, /set-board-override/, /target length/, /Only consecutive shots/]) {

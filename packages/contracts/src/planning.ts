@@ -634,6 +634,11 @@ export function assembleBlocks(input: AssembleInput): PromptBlocks {
   return { summary, standing, spatial, cameraAnchor, body, direction, persistent };
 }
 
+/** What heads a beat (issue 3450), ahead of the rest: a line of its own before a camera block, a sentence before anything else. */
+function beatHead(opening: string, beforeBlock: boolean): string {
+  return opening.length === 0 ? "" : `${opening}${beforeBlock ? "\n" : " "}`;
+}
+
 /**
  * One board prompt: shared scene context, then the ordered beats it must hold together.
  *
@@ -668,6 +673,12 @@ export function assembleBoardPrompt(input: {
    * (`viewBeatClause`). It names the place itself, so it stands where `At <place>.` would.
    */
   where?: (shot: Shot) => string;
+  /**
+   * What heads a clip's beat, ahead of its camera, its place and its action (issue 3450): the
+   * words of the shot that opens on the last frame of the shot before (`previousFrameWords`).
+   * An override keeps every word of its own behind it, as it does behind `where`.
+   */
+  opening?: (shot: Shot) => string;
 }): string {
   const video = input.capability === "video";
   // Each panel's own place (issue 3152). One shared place heads the sheet as before; panels in
@@ -713,12 +724,13 @@ export function assembleBoardPrompt(input: {
       // The picture of its place the beat is sent with, said as it is cited (issue 3367); the
       // override keeps every word of its own beside it, since this directs nothing.
       const viewed = input.where?.(shot) ?? "";
+      const opening = input.opening?.(shot) ?? "";
       // An override written for the clip, or for no medium in particular, owns the beat's words.
-      if (shot.promptOverride && shot.promptOverride.capability !== "image") return `${label} ${viewed}${shot.promptOverride.text}`;
+      if (shot.promptOverride && shot.promptOverride.capability !== "image") return `${label} ${beatHead(opening, false)}${viewed}${shot.promptOverride.text}`;
       const blocks = contexts[index]!;
       const where = viewed.length > 0 ? viewed : shared || places[index] === undefined ? "" : `At ${places[index]!.name}. `;
       const beat = [blocks.body, blocks.direction].filter((part) => part.length > 0).join(" ");
-      return `${label} ${blocks.cameraAnchor.length > 0 ? `${blocks.cameraAnchor}\n` : ""}${where}${beat}`;
+      return `${label} ${beatHead(opening, blocks.cameraAnchor.length > 0)}${blocks.cameraAnchor.length > 0 ? `${blocks.cameraAnchor}\n` : ""}${where}${beat}`;
     });
     // Wan's wording puts each cut between the shots it divides, at its own second.
     const body = timed ? beats.map((beat, index) => (index === 0 ? beat : `Hard cut at ${at(ends[index - 1]!)} seconds.\n\n${beat}`)).join("\n\n") : beats.join("\n");
@@ -838,6 +850,11 @@ export function assemblePassBlocks(input: {
    * cites what is sent, as the preamble does, and directs nothing.
    */
   where?: (shot: Shot) => string;
+  /**
+   * What heads a beat, ahead of its camera, its place and its action (issue 3450): the words of
+   * the shot that opens on the last frame of the shot before. Written for authored beats too.
+   */
+  opening?: (shot: Shot) => string;
 }): {
   summary: string;
   standing: string;
@@ -869,14 +886,15 @@ export function assemblePassBlocks(input: {
   }
   const beats = input.entries.map((entry) => {
     const where = input.where?.(entry.shot) ?? "";
-    if (entry.prompt.overridden) return { shot: entry.shot, text: `${where}${entry.prompt.text}` };
+    const opening = input.opening?.(entry.shot) ?? "";
+    if (entry.prompt.overridden) return { shot: entry.shot, text: `${beatHead(opening, false)}${where}${entry.prompt.text}` };
     const blocks = blocksFor(entry.shot);
     // The room is stated once for the pass; the camera is stated per beat, because that is what
     // changes between them.
     const beatBody = `${where}${[blocks.body, blocks.direction].filter((b) => b.length > 0).join(" ")}`;
     return {
       shot: entry.shot,
-      text: blocks.cameraAnchor.length > 0 ? `${blocks.cameraAnchor}\n${beatBody}` : beatBody,
+      text: blocks.cameraAnchor.length > 0 ? `${beatHead(opening, true)}${blocks.cameraAnchor}\n${beatBody}` : `${beatHead(opening, false)}${beatBody}`,
     };
   });
   return {
@@ -1093,6 +1111,7 @@ export interface AttachmentDecision {
 export interface BoundReference {
   /** 1-based, matching the transmitted array's order. */
   index: number;
+  /** The sheet, the prop for a prop state, or the shot whose last frame this is (issue 3450). */
   sheetId: string;
   /** Display name of the subject, so the prompt binds to a name rather than a slug. */
   subject: string;
@@ -1106,8 +1125,11 @@ export interface BoundReference {
    * `rolePhrase` says the same thing in the prompt's words, and a screen wanting to state that a
    * character rides in a production's own look had to match that prose to find out — a sentence
    * written for a model, read as an enum. The screens read this instead.
+   *
+   * `previous-frame` is the one picture no attachment chose (issue 3450): the last frame of the
+   * shot before, which a clip made from references opens on.
    */
-  mode: AttachmentDecision["mode"];
+  mode: AttachmentDecision["mode"] | "previous-frame";
   /** For a second reference on a subject already bound: the index that first bound it. */
   sameSubjectAs: number | null;
 }
@@ -1161,17 +1183,21 @@ function rolePhraseFor(sheet: Sheet, decision: AttachmentDecision): string {
  * Number the assets that will actually travel, in the order they will travel. Decisions with no
  * file never took a slot and never get an index — the prompt must not cite an image that is not
  * in the request.
+ *
+ * `ahead` is how many pictures ride before these (issue 3450): the last frame of the shot before
+ * is sent first, so the sheets it rides with are numbered from two.
  */
 export function bindReferences(
   decisions: readonly AttachmentDecision[],
   sheets: readonly Sheet[],
+  ahead = 0,
 ): BoundReference[] {
   const bound: BoundReference[] = [];
   for (const decision of decisions) {
     if (decision.file === null) continue;
     if (decision.prop !== undefined) {
       bound.push({
-        index: bound.length + 1,
+        index: ahead + bound.length + 1,
         sheetId: decision.sheetId,
         subject: decision.prop.name,
         file: decision.file,
@@ -1189,7 +1215,7 @@ export function bindReferences(
     // beside a navy suit in the look was seen to compete, so the line says which clothes win.
     const faceOnly = decision.role === "secondary" && first?.mode === "scoped-look";
     bound.push({
-      index: bound.length + 1,
+      index: ahead + bound.length + 1,
       sheetId: decision.sheetId,
       subject: sheet.name,
       file: decision.file,
@@ -1214,6 +1240,8 @@ export function boundFiles(bound: readonly BoundReference[]): string[] {
 export function bindingPreamble(bound: readonly BoundReference[]): string | null {
   if (bound.length === 0) return null;
   const lines = bound.map((reference) => {
+    // The last frame of the shot before is nobody's reference: its line says what it is (issue 3450).
+    if (reference.mode === "previous-frame") return previousFrameWords(reference.index).reference;
     const label = `Image ${reference.index}: ${reference.subject}`;
     return reference.sameSubjectAs !== null
       ? `${label} — ${reference.rolePhrase}, same subject as image ${reference.sameSubjectAs}.`
@@ -2033,6 +2061,13 @@ export interface DispatchWarnings {
    */
   shotViews?: ShotViewProblem[];
   /**
+   * Shots that ask to open on the last frame of the shot before, as a reference, and cannot
+   * (issue 3450): that shot has no accepted take, or its still is not cut. Each reason says what
+   * to do. Refused at dispatch like a view that cannot ride, and for the same cause: the request
+   * that would go instead looks complete and is the one the shot asked not to be.
+   */
+  previousFrames?: Array<{ shotId: string; number: number; reason: string }>;
+  /**
    * Cast owned by a *different* production (SPEC-020 R-6).
    *
    * The mention resolved — scope is not consulted at resolution time, deliberately (R-5, D3), so
@@ -2247,6 +2282,12 @@ export interface ShotDispatchPlan {
   continuation?: ContinuationPlan;
   /** The clip is made from references by choice (issue 3185): no frame was even looked for. */
   fromReferences?: true;
+  /**
+   * Present exactly when this dispatch opens on the last frame of the shot before as a reference
+   * (issue 3450): the shot asked, its clip is made from references, and that shot's accepted
+   * take has its still filed. It is `bound`'s first entry, and nothing stepped aside for it.
+   */
+  previousFrame?: PreviousFramePlan;
 }
 
 export interface ScenePlan {
@@ -2276,6 +2317,12 @@ export interface ScenePlan {
      * nothing: the compiler does not chain it behind the previous pass's last frame.
      */
     fromReferences?: true;
+    /**
+     * The last frame of the shot before the pass's first shot, where that shot opens on it as a
+     * reference (issue 3450): `bound`'s first entry. Only the first shot can carry one. A shot
+     * further in follows the shot before it inside the same clip.
+     */
+    previousFrame?: PreviousFramePlan;
     /**
      * Each picture of a place whose shots name views (issue 3367): the file, the view it is and
      * the shots it is sent with, so each beat cites its own side of the room. Absent when no shot
@@ -2341,6 +2388,8 @@ function budgetFor(
    * count against one request's pictures, and no request carries them all.
    */
   oneRequest = true,
+  /** The last frame of the shot before, where this request opens on it (issue 3450): it rides first, ahead of the ranking. */
+  previousFrame?: PreviousFramePlan,
 ): { budget: BudgetResult; places: ReadonlyMap<string, PlacePicture[]> } {
   const withLocation: Array<{ sheet: Sheet; retired: boolean }> = [...cast];
   const locationId = scene.inherits?.location;
@@ -2409,7 +2458,8 @@ function budgetFor(
       hasReference: true,
       label: `${entry.propName} · ${entry.stateName ?? "unresolved"}`,
     }));
-  return { budget: referenceBudget([...candidates, ...propCandidates], model), places };
+  const held = previousFrame === undefined ? undefined : { label: `the last frame of shot ${previousFrame.fromShotNumber}` };
+  return { budget: referenceBudget([...candidates, ...propCandidates], model, held), places };
 }
 
 /**
@@ -2422,8 +2472,10 @@ function viewsLeftBehind(
   shots: readonly Shot[],
   sheets: readonly Sheet[],
   model: ManifestModel,
+  /** Pictures riding ahead of the budget (issue 3450): the clip needs their slots too. */
+  ahead = 0,
 ): ShotViewProblem[] {
-  const needed = planned.budget.carried.filter((c) => c.referenceRole !== "secondary").length
+  const needed = ahead + planned.budget.carried.filter((c) => c.referenceRole !== "secondary").length
     + planned.budget.dropped.filter((c) => c.referenceRole !== "secondary").length;
   return [...planned.places].flatMap(([sheetId, pictures]) => pictures.flatMap((picture) => {
     const left = picture.named && planned.budget.dropped.some((c) => c.sheetId === sheetId && c.variant === picture.decision.file);
@@ -2466,6 +2518,187 @@ export function clipFromReferences(
   shot: Pick<Shot, "continuity">,
 ): boolean {
   return (shot.continuity?.clipsFrom ?? production?.clipsFrom ?? "frames") === "references";
+}
+
+// ---------------------------------------------------------------------------
+// The last frame of the shot before, as a reference (issue 3450)
+// ---------------------------------------------------------------------------
+
+/**
+ * Whether a shot asks to open on the shot before and makes its clip from references (issue
+ * 3450). That decides how the last frame travels: on a first-frame route it is frame one and
+ * the sheets step aside (issue 154); here it is one more picture, sent first, and nothing steps
+ * aside. One question, asked by the planner, the Bench a board opens on and the check before
+ * the shot, so none of them can disagree about which shots carry the frame.
+ */
+export function opensOnPreviousAsReference(
+  production: { clipsFrom?: "frames" | "references" } | undefined,
+  shot: Pick<Shot, "continuity">,
+): boolean {
+  return shot.continuity?.openOnPrevious === true && clipFromReferences(production, shot);
+}
+
+/** A numbered picture as a shot's own words cite it: the route's syntax where it has one, plain words where it has none. */
+export function citeImage(model: Pick<ManifestModel, "limits">, index: number): string {
+  return model.limits.referenceSyntax === undefined ? `image ${index}` : `@Image ${index}`;
+}
+
+/**
+ * What a clip is told about the last frame of the shot before, where it rides as a reference
+ * (issue 3450): its line among the numbered pictures, and the words that head the shot that
+ * opens on it.
+ *
+ * A film's third chapter was made as seventeen clips, each from the same pictures and its own
+ * words, with nothing passed from the end of one clip to the start of the next: at nine of the
+ * sixteen joins a person or a prop jumped. The frame carries the state words cannot hold, which
+ * is who is where, what each wears and holds, the props and the light.
+ *
+ * It asks for a different camera position on purpose. A clip that carried on the same set-up
+ * from a last frame showed its join (the owner, 2026-11-27): the two never match to the pixel,
+ * and from the same angle the eye sees the change. From another angle it reads as a cut.
+ *
+ * Both are here and nowhere else, so they can be tuned after a take shows how a model reads
+ * them, and one has been. Tested by hand on Wan 3.0 on 2026-12-06, the words held the state and
+ * the new angle: she was still against his arm, the pot still on the lit burner, the clothes and
+ * the light matched, seen from the side where the frame was head-on. But the clip opened on a
+ * wider shot of its own for about 0.9 s and dissolved into the framing asked for, so the opening
+ * now ends by saying the clip opens on that framing, with no wider shot first and no dissolve.
+ *
+ * `cite` is how the opening names the picture. Left out, it is the bare form a list line uses,
+ * for words that pass through the route's translation of generated bindings; in a shot's own
+ * words it is the route's citation (`citeImage`) or a Bench token.
+ */
+export function previousFrameWords(index: number, cite = `image ${index}`): { reference: string; opening: string } {
+  return {
+    reference: `Image ${index}: the last frame of the shot before this clip. The scene as it stands at this moment: every person's place, clothes and hair, what is in each hand, every prop and the light.`,
+    opening: `Carries on from ${cite} at the same moment, seen from a different camera position. Keep every person, their place, clothes and hair, what each hand holds, every prop and the light exactly as in ${cite}. The framing is this shot's own, not ${cite}'s. The clip opens directly on this framing: no wider shot first and no dissolve.`,
+  };
+}
+
+/** What a screen calls the picture, and what it is for in a compiled reference's own words. */
+export const PREVIOUS_FRAME_ROLE = "the last frame of the shot before";
+
+/**
+ * The still a clip made from references opens on (issue 3450): the last frame of the previous
+ * shot's accepted take, with the take it closes. The take is the point. The clip made from this
+ * records it, so a later reader can tell when the shot before has since accepted another.
+ */
+export interface PreviousFramePlan {
+  artifactId: string;
+  /** World-relative path, the same shape references travel as. */
+  file: string;
+  hash: string;
+  /** The accepted take this is the last frame of: a pass segment where that shot is in a board. */
+  takeId: string;
+  fromShotId: string;
+  fromShotNumber: number;
+  /** Seconds into that take's media it was cut at; null is the clip's own final frame. */
+  atSec: number | null;
+}
+
+export type PreviousFrameState = { frame: PreviousFramePlan } | { unavailable: string };
+
+/**
+ * The last frame a shot opens on, from the accepted take of the shot before (issue 3450), or why
+ * there is none. Undefined for a scene's first shot, which has nothing before it.
+ *
+ * The still is the one an accept cuts and files (issue 154), found by what it was cut from and
+ * not by the shot's frame slot: a production that makes its clips from references may hold the
+ * shot's own drawn frame there, which the chain never overwrites (SPEC-036 R-20), and the still
+ * is filed beside it. Only a still cut from the take accepted now counts. One cut from a take
+ * since replaced shows the end of footage that is no longer the scene.
+ *
+ * Nothing here falls back. A shot that asks to open on the shot before and cannot is refused
+ * with what to do about it, as a continuation is (SPEC-019 R-51): made from the pictures alone
+ * it would be the clip this exists to stop, and nobody would have been told.
+ */
+export function previousFrameFor(input: {
+  /** The scene's shots, in order. */
+  shots: ReadonlyArray<Pick<Shot, "id" | "number">>;
+  shotId: string;
+  selections: Selections;
+  artifacts: readonly ArtifactSidecar[];
+  productionId?: string | undefined;
+}): PreviousFrameState | undefined {
+  const index = input.shots.findIndex((shot) => shot.id === input.shotId);
+  const shot = input.shots[index];
+  const previous = input.shots[index - 1];
+  if (shot === undefined || previous === undefined) return undefined;
+  const opens = `shot ${shot.number} opens on shot ${previous.number}'s last frame`;
+  const takeId = input.selections[previous.id]?.acceptedTakeId ?? null;
+  if (takeId === null) return { unavailable: `${opens} · accept a take of shot ${previous.number} first` };
+  const superseded = new Set(input.artifacts.flatMap((artifact) => (artifact.supersedes === undefined ? [] : [artifact.supersedes])));
+  const stills = input.artifacts.filter(
+    (artifact) =>
+      artifact.kind === "image" &&
+      artifact.boundaryExtraction?.sourceTakeId === takeId &&
+      artifact.retiredAt === undefined &&
+      !superseded.has(artifact.id) &&
+      (artifact.production === undefined || input.productionId === undefined || artifact.production === input.productionId),
+  );
+  // The one the shot's own slot names, where that is one of them; else the newest cut.
+  const slot = input.selections[shot.id]?.startFrameArtifactId ?? null;
+  const still =
+    stills.find((artifact) => artifact.id === slot) ??
+    [...stills].sort((a, b) => Date.parse(b.created) - Date.parse(a.created))[0];
+  if (still === undefined) {
+    return { unavailable: `${opens}, which is not cut yet · accept shot ${previous.number}'s take again` };
+  }
+  return {
+    frame: {
+      artifactId: still.id,
+      file: `artifacts/${still.file}`,
+      hash: still.hash,
+      takeId,
+      fromShotId: previous.id,
+      fromShotNumber: previous.number,
+      atSec: still.boundaryExtraction?.atSec ?? null,
+    },
+  };
+}
+
+/** The frame as the first carried asset (issue 3450): numbered one, sent first, never ranked. */
+export function previousFrameReference(frame: PreviousFramePlan): BoundReference {
+  return {
+    index: 1,
+    sheetId: frame.fromShotId,
+    subject: `Shot ${frame.fromShotNumber} · last frame`,
+    file: frame.file,
+    kind: "image",
+    rolePhrase: PREVIOUS_FRAME_ROLE,
+    mode: "previous-frame",
+    sameSubjectAs: null,
+  };
+}
+
+/**
+ * What the take made from it keeps (issue 3450), in the job's open params beside `continuedFrom`:
+ * the take and the still it opened on. A boundary frame on a first-frame route records
+ * `startFrame` and `frameArtifact`, which say the picture is the clip's own first frame; this one
+ * is the frame before the clip, so it has a name of its own.
+ */
+export interface OpenedOn {
+  /** The accepted take whose last frame it is. Another take accepted on that shot since makes this clip's opening stale. */
+  takeId: string;
+  /** The shot that take covers, where it is still known. */
+  shotId?: string;
+  artifact: { id: string; hash: string };
+  /** Seconds into the take's media the still was cut at; null is the clip's own final frame. */
+  atSec: number | null;
+}
+
+export function openedOnParam(frame: PreviousFramePlan): OpenedOn {
+  return { takeId: frame.takeId, shotId: frame.fromShotId, artifact: { id: frame.artifactId, hash: frame.hash }, atSec: frame.atSec };
+}
+
+/**
+ * Whether a Bench tile is the last frame of the shot before, put there by a subject's prefill
+ * (issue 3450). Told by its detail line, as the location plate's tile is: a tile's shape is
+ * persisted in sessions and sidecars, and a role of its own would be a field older builds drop
+ * the whole record over.
+ */
+export function isPreviousFrameTile(entry: { kind: string; detail?: string | undefined; subjectRole?: string | undefined; source: { source: string } }): boolean {
+  return entry.kind === "image" && entry.subjectRole === "reference" && entry.detail === PREVIOUS_FRAME_ROLE && entry.source.source === "artifact";
 }
 
 /**
@@ -2851,6 +3084,30 @@ export function planScene(input: ScenePlanInput, mode: "per-shot" | "whole-scene
     if (boundaryFrames.get(shotId)?.frame !== undefined) return frameDispatchFor(model, 1)?.mode ?? "generate";
     return "generate";
   };
+  /*
+   * The last frame of the shot before, for each shot that opens on it and makes its clip from
+   * references (issue 3450). Resolved with the frames above and never beside them: such a shot
+   * was skipped there, so no shot has both. The shot before is the one before it in the scene,
+   * whatever order a Cut plays them in (SPEC-029 R-53). Without the shelf nothing resolves, as
+   * for a boundary frame; a caller that cannot hand it in is one that predates both.
+   */
+  const previousFrames = new Map<string, PreviousFrameState>();
+  if (model.capability === "video" && input.artifacts !== undefined) {
+    for (const shot of authored) {
+      if (!opensOnPreviousAsReference(input.production, shot)) continue;
+      const state = previousFrameFor({ shots: authored, shotId: shot.id, selections, artifacts: input.artifacts, productionId: input.productionId });
+      if (state === undefined) continue;
+      // A picture needs a route that takes one. Said here, where every other reason is.
+      const before = authored[authored.findIndex((candidate) => candidate.id === shot.id) - 1]!;
+      previousFrames.set(shot.id, "frame" in state && model.accepts.referenceImages === 0
+        ? { unavailable: `shot ${shot.number} opens on shot ${before.number}'s last frame, and ${model.displayName} takes no pictures · choose a model that takes them` }
+        : state);
+    }
+  }
+  const previousFrameOf = (shotId: string): PreviousFramePlan | undefined => {
+    const state = previousFrames.get(shotId);
+    return state !== undefined && "frame" in state ? state.frame : undefined;
+  };
 
   // Merged once for the whole plan (#244). Both dispatch shapes are the same clip's constraints,
   // and computing it twice is how the per-shot and whole-scene paths come to disagree about what
@@ -2863,21 +3120,26 @@ export function planScene(input: ScenePlanInput, mode: "per-shot" | "whole-scene
   const shots: ShotDispatchPlan[] = ordered.map((shot) => {
     const cast = perShot.get(shot.id)!;
     const propStates = resolvePropStates(shot, props, input.propStateOverrides?.[shot.id]);
-    const planned = budgetFor(cast.cast, kits, scene, sheets, model, [shot], input.productionId, propStates);
-    const budget = planned.budget;
-    const references = attachmentsFor(budget.carried, propStates, [shot], planned.places);
-    shotViewsLeft.push(...viewsLeftBehind(planned, [shot], sheets, model));
     // A strict start frame displaces the sheet references (issue 154): the first-frame route
     // takes exactly one image, so nothing else may ride, and the budget's carried set is named
     // in the warnings as what stepped aside rather than silently thinned.
     const continuation = continuations.get(shot.id)?.continuation;
     const frame = continuation !== undefined ? undefined : boundaryFrames.get(shot.id)?.frame;
+    // The last frame of the shot before rides with the sheets, first (issue 3450). A shot that
+    // continues that shot's footage has no use for a still of it, as it has none for a frame.
+    const previousFrame = continuation !== undefined ? undefined : previousFrameOf(shot.id);
+    const planned = budgetFor(cast.cast, kits, scene, sheets, model, [shot], input.productionId, propStates, true, previousFrame);
+    const budget = planned.budget;
+    const references = attachmentsFor(budget.carried, propStates, [shot], planned.places);
+    shotViewsLeft.push(...viewsLeftBehind(planned, [shot], sheets, model, previousFrame === undefined ? 0 : 1));
     // Bound before the duration is priced (issue #390): what actually travels decides which
     // route the provider takes, and the reference route's ceiling can be shorter.
     // A carried continuation keeps its sheets (issue 852): the reference route takes the clip
     // in one array and the pictures in another, so nothing has to step aside for it.
     const bound =
-      frame !== undefined || continuation?.kind === "extend" ? [] : bindReferences(references, sheets);
+      frame !== undefined || continuation?.kind === "extend" ? []
+      : previousFrame !== undefined ? [previousFrameReference(previousFrame), ...bindReferences(references, sheets, 1)]
+      : bindReferences(references, sheets);
     // The length that will actually be asked for. A route takes one of a fixed few lengths, so
     // a 6.5s shot becomes a 7s dispatch — and the estimate has to be the 7, or the figure shown
     // and the figure billed are for two different requests. A shot longer than anything the
@@ -2934,7 +3196,10 @@ export function planScene(input: ScenePlanInput, mode: "per-shot" | "whole-scene
               : fromReferences(shot) && bound.length > 0
                 ? [bindingPreamble(bound), REFERENCES_NOT_FRAMES_LINE].join("\n")
                 : bindingPreamble(bound),
-      body: prompt.text,
+      // The shot that opens on the last frame of the shot before says so at its head (issue
+      // 3450), ahead of whatever the body is, an override included: the words cite what is sent,
+      // as the preamble does, and are composed here so no override has to carry them.
+      body: previousFrame !== undefined ? `${previousFrameWords(1, citeImage(model, 1)).opening}\n\n${prompt.text}` : prompt.text,
       negatives: derivedNegatives({
         capability: model.capability,
         shot,
@@ -2955,6 +3220,7 @@ export function planScene(input: ScenePlanInput, mode: "per-shot" | "whole-scene
       ...(frame !== undefined ? { frame } : {}),
       ...(continuation !== undefined ? { continuation } : {}),
       ...(fromReferences(shot) ? { fromReferences: true as const } : {}),
+      ...(previousFrame !== undefined ? { previousFrame } : {}),
     };
   });
 
@@ -3054,10 +3320,15 @@ export function planScene(input: ScenePlanInput, mode: "per-shot" | "whole-scene
         const passShots = pass.plan
           .map((entry) => ordered.find((s) => s.id === entry.shotId))
           .filter((s): s is Shot => s !== undefined);
-        const planned = budgetFor([...seen.values()], kits, scene, sheets, model, passShots, input.productionId, propStates);
+        // The pass opens where its first shot opens, so that shot decides whether it may open on
+        // the previous pass's last frame (issue 3185), and whether the last frame of the shot
+        // before rides with its pictures (issue 3450).
+        const opening = ordered.find((s) => s.id === pass.plan[0]?.shotId);
+        const previousFrame = opening === undefined ? undefined : previousFrameOf(opening.id);
+        const planned = budgetFor([...seen.values()], kits, scene, sheets, model, passShots, input.productionId, propStates, true, previousFrame);
         const budget = planned.budget;
         const references = attachmentsFor(budget.carried, propStates, passShots, planned.places);
-        passViewsLeft.push(...viewsLeftBehind(planned, passShots, sheets, model));
+        passViewsLeft.push(...viewsLeftBehind(planned, passShots, sheets, model, previousFrame === undefined ? 0 : 1));
         // Which picture of a place each beat is sent with (issue 3367), for the beat to cite it.
         const views = [...planned.places].flatMap(([sheetId, pictures]) => pictures.flatMap((picture) =>
           picture.decision.file === null ? [] : [{
@@ -3067,17 +3338,17 @@ export function planScene(input: ScenePlanInput, mode: "per-shot" | "whole-scene
             file: picture.decision.file,
             shotIds: picture.shotIds,
           }]));
-        // The pass opens where its first shot opens, so that shot decides whether it may open on
-        // the previous pass's last frame (issue 3185).
-        const opening = ordered.find((s) => s.id === pass.plan[0]?.shotId);
         return {
           passIndex: pass.index,
           references,
           budget,
-          bound: bindReferences(references, sheets),
+          bound: previousFrame !== undefined
+            ? [previousFrameReference(previousFrame), ...bindReferences(references, sheets, 1)]
+            : bindReferences(references, sheets),
           propStates,
           ...(views.length > 0 ? { views } : {}),
           ...(opening !== undefined && fromReferences(opening) ? { fromReferences: true as const } : {}),
+          ...(previousFrame !== undefined ? { previousFrame } : {}),
           // A pass is one clip, so its negatives are the clip's. Silence is still stated, but
           // only when the whole clip is silent — one spoken beat among four is not a silent pass.
           negatives: derivedNegatives({
@@ -3346,6 +3617,21 @@ export function planScene(input: ScenePlanInput, mode: "per-shot" | "whole-scene
   // Absent when every view rides, so a plan with no view in it reads exactly as it did.
   const viewProblems = [...staleShotViews(scene, ordered, sheets, kits), ...(mode === "whole-scene" ? passViewsLeft : shotViewsLeft)];
   if (viewProblems.length > 0) warnings.shotViews = viewProblems;
+  /*
+   * The shots that ask for the last frame of the shot before and cannot have it (issue 3450),
+   * from the dispatch shape this plan is for. Shot by shot, each that asks; as passes, only the
+   * shot a pass opens on, since a shot further in follows the shot before it inside the same
+   * clip. A shot that continues footage never asked this question. Absent when there is none.
+   */
+  const opens = mode === "whole-scene"
+    ? (pack.ok ? pack.passes.flatMap((pass) => (pass.plan[0] === undefined ? [] : [pass.plan[0].shotId])) : [])
+    : ordered.filter((shot) => continuations.get(shot.id)?.continuation === undefined).map((shot) => shot.id);
+  const previousFrameProblems = opens.flatMap((shotId) => {
+    const state = previousFrames.get(shotId);
+    const shot = ordered.find((candidate) => candidate.id === shotId);
+    return state !== undefined && "unavailable" in state && shot !== undefined ? [{ shotId, number: shot.number, reason: state.unavailable }] : [];
+  });
+  if (previousFrameProblems.length > 0) warnings.previousFrames = previousFrameProblems;
 
   return {
     mode,
