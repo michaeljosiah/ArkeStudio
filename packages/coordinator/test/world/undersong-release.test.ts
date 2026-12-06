@@ -14,7 +14,8 @@ it("admits the pinned multipart release without downloading it or allocating sto
   assert.ok(release.parts && release.parts.length > 1);
   release.parts.forEach((part, index) => assert.equal(part.url,
     `https://github.com/michaeljosiah/ArkeStudio/releases/download/undersong-${release.version}/undersong-${release.version}.zip.part-${String(index + 1).padStart(3, "0")}`));
-  assert.match(release.summary, /listening qualification pending/i);
-  assert.match(release.summary, /video paused unfinished/i);
+  // Honest about what is unfinished, in words for the person installing it.
+  assert.match(release.summary, /listening check and its film are unfinished/i);
+  assert.doesNotMatch(release.summary, /owner|qualification/i);
   assert.deepEqual(await readdir(root), []);
 });
