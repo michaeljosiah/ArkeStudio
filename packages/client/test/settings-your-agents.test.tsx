@@ -50,16 +50,14 @@ it("nothing connected: the explanation is open, each client has its line, and no
     assert.equal(element.querySelector(".your-agents__lead")?.textContent, "Use Arke from your own AI agent. MCP is the standard way AI apps use other apps.");
     assert.deepEqual([...element.querySelectorAll(".your-agents__point strong")].map(point => point.textContent), ["Read", "Make", "You decide"]);
     assert.equal(page.buttons().some(button => button.textContent === "What connecting does"), false, "nothing to fold until an agent is paired");
-    assert.deepEqual(page.states(), { "Claude Code": "not connected", "Claude Desktop": "not connected", Codex: "not connected",
+    assert.deepEqual(page.states(), { "Claude Code": "not connected", Codex: "not connected",
       OpenCode: "not connected", Guide: null, "Remember agents": "new approvals" });
     assert.deepEqual([...element.querySelectorAll<HTMLInputElement>("input.fy-fact__input")].map(input => [input.getAttribute("aria-label"), input.value, / readonly=/i.test(input.outerHTML)]), [
       ["Claude Code connect line", "arke connect claude-code", true], ["Codex connect line", "arke connect codex", true], ["OpenCode connect line", "arke connect opencode", true]]);
     assert.deepEqual(page.buttons().filter(button => button.textContent === "Copy").map(button => button.title),
       ["Copies arke connect claude-code", "Copies arke connect codex", "Copies arke connect opencode"]);
-    const bundle = page.buttons().find(button => button.textContent === "Get the bundle")!;
     assert.equal(AGENT_BUNDLE_READY, false);
-    assert.equal(bundle.disabled, true);
-    assert.equal(bundle.title, "Not available yet");
+    assert.equal(page.buttons().some(button => button.textContent === "Get the bundle"), false, "no Claude Desktop row until its bundle exists");
     const guide = element.querySelector<HTMLAnchorElement>("a.fy-fact__link")!;
     assert.equal(guide.textContent, "Agent guide ↗");
     assert.equal(guide.getAttribute("href"), AGENT_GUIDE_URL);
@@ -118,7 +116,7 @@ it("connected: the explanation folds into the Guide row, paired agents list with
   try {
     const { element } = page;
     assert.equal(element.querySelector(".your-agents__intro"), null, "folded once an agent is paired");
-    assert.deepEqual(page.states(), { "Claude Code": "connected", "Claude Desktop": "not connected", Codex: "connected",
+    assert.deepEqual(page.states(), { "Claude Code": "connected", Codex: "connected",
       OpenCode: "not connected", Guide: null, "Remember agents": "new approvals" });
     const fold = page.buttons().find(button => button.textContent === "What connecting does")!;
     assert.equal(fold.getAttribute("aria-expanded"), "false");
