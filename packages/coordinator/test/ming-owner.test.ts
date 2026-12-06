@@ -38,7 +38,9 @@ it("a private global job is inspectable without creating a missing job or trusti
 
 it("a force-closed original host releases its Windows job only after its ordinary worker exits", {skip: process.platform !== "win32", timeout: 120_000}, async () => {
   const root = await tempDir("ming-owner-restart-"), worker = join(root, "worker.mjs"), marker = join(root, "worker-pid");
-  await writeFile(worker, `import {writeFileSync} from 'node:fs';writeFileSync(${JSON.stringify(marker)},String(process.pid));setInterval(()=>{},1000);`);
+  // Renamed into place: read between writeFileSync's create and its write, the marker is empty and
+  // the pid 0, which process.kill answers for the test itself (issue 3491).
+  await writeFile(worker, `import {writeFileSync,renameSync} from 'node:fs';writeFileSync(${JSON.stringify(marker + ".tmp")},String(process.pid));renameSync(${JSON.stringify(marker + ".tmp")},${JSON.stringify(marker)});setInterval(()=>{},1000);`);
   const host = spawn(process.execPath, ["--import", "tsx", fileURLToPath(new URL("./fixtures/ming-owner-host.ts", import.meta.url)), root, worker], {windowsHide: true, stdio: "ignore"});
   const exited = new Promise<void>(resolve => host.once("close", () => resolve()));
   try {
