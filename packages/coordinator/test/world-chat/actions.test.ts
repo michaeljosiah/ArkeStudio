@@ -6182,7 +6182,7 @@ describe("a take's look is filed by one card (issue 3452)", () => {
     return (await loaded(w.log)).actions.find(action => action.actionId === prepared[0]!.intent.actionId)!;
   }
 
-  it("shows each take's four answers, files on approval beside the take, and changes neither the take nor the world's schema", async () => {
+  it("shows each take's five answers, files on approval beside the take, and changes neither the take nor the world's schema", async () => {
     const w = await setup(context), key = await landedTake(w), schema = w.store.getBundle().meta.schemaVersion;
     const shown = await card(w, key);
     assert.equal(shown.actionKind, "world-chat-production-take-looks");
@@ -6190,7 +6190,7 @@ describe("a take's look is filed by one card (issue 3452)", () => {
     assert.deepEqual(shown.baseObservations, [], "a look is held by the take its key names, not by a read");
     if (shown.shown.body.family !== "command") throw new Error("Wrong family");
     assert.deepEqual(shown.shown.body.commands, [{ label: `Shot 12 · Maren at the rail, listening · ${TAKE}`,
-      detail: "Performance: Does not play it (smiles through the hurt line) · Everyone in: Throughout · Light: Holds · Camera: As written" }]);
+      detail: "Performance: Does not play it (smiles through the hurt line) · Everyone in: Throughout · Places: As placed · Light: Holds · Camera: As written" }]);
     assert.deepEqual([shown.shown.body.expectedResult, shown.shown.body.undoAvailable], ["1 does not play it", false]);
     assert.equal(currentTakeLook(production(w), take(w)), null, "nothing is filed before approval");
 
