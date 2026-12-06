@@ -31,14 +31,20 @@ Right: "Her two friends sit at their smaller table behind Ade, over his left sho
 seen only in the two-shot and in Ade's shots, soft at frame right, and never behind Ife."
 
 **One set-up a shot, with its sides.** Each shot is one camera set-up for its whole length; the
-board joins them with hard cuts at the seconds it is given, and Wan cuts close to them. Give a
+board joins them with hard cuts at the seconds it is given, and Wan cuts close to them. A cut comes
+from a change of set-up, not from a new line. Each line keeps its own shot, and consecutive shots
+with the same view of the place and exactly the same camera words are sent as one unbroken take:
+one shot to Wan, their lines in order with each one's speaker and seconds, and no cut between
+them. That is how two people talk in one frame. Change the view or the camera where a cut is
+wanted. Give a
 reverse angle its sides: "seen from just behind Ife's left shoulder, her shoulder soft at the right
 edge; Ade at frame left of centre, looking towards frame right at her." A reverse that does not say
 where the other person is puts them on the wrong side, and the two shots will not cut together.
 When a place has views of more than one side, give each shot the view its camera faces: a
 reverse sent with the picture of the other side draws the wall behind the camera. A shot and its
 reverse in one board name their two views, and the board sends both.
-Keep a board to six shots: past that, Wan stops cutting where it is told.
+Keep a board to six shots: past that, Wan stops cutting where it is told. Shots that play as one
+take count as one of the six.
 
 **From one clip to the next.** A clip knows nothing of the clip before it. Made from the same
 pictures and its own words, it puts everyone where it likes, and at the join a person is across

@@ -241,7 +241,9 @@ function recutBoardUnserialised(store: WorldStore, production: ProductionBundle,
   if (!pass || !isBackingPass(pass)) throw new Error("That take is not a board's clip.");
   const segments = boardSegmentsNow(production, pass);
   // The plan each segment was cut from: kept by a segment cut since issue 3410, and the segment's own seconds before it.
-  const plan = segments.map(({ shotId, take }) => ({ shotId, ...(segmentCutOf(take)?.planned ?? { inSec: take.segment!.inSec, outSec: take.segment!.outSec }) }));
+  // A segment that plays on from the one before it in one take (issue 3455) says so in its own edge, and still does.
+  const plan = segments.map(({ shotId, take }) => ({ shotId, ...(segmentCutOf(take)?.planned ?? { inSec: take.segment!.inSec, outSec: take.segment!.outSec }),
+    playsOn: segmentCutOf(take)?.in === "take" }));
   const bounds = boardSegmentBounds(plan, measured);
   const at = store.now();
   const takes: Take[] = [];

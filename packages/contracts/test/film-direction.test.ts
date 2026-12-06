@@ -18,6 +18,14 @@ describe("the film direction craft", () => {
     ]) assert.match(FILM_DIRECTION_CRAFT, rule);
   });
 
+  it("gives a line its shot without giving it a cut (issue 3455)", () => {
+    // "One speaker's line to a shot, and cut on the line" made a chapter of seventy-five shots, each line alone in
+    // its own set-up, while the board-seams skill asked for one take a beat. A change of set-up is the cut.
+    assert.doesNotMatch(FILM_DIRECTION_CRAFT, /cut on the line/);
+    assert.match(FILM_DIRECTION_CRAFT, /To hold both people through an exchange, give the next line's shot the same view and camera words as the shot before: in one board they play as one take with no cut\./);
+    assert.match(FILM_DIRECTION_CRAFT, /Change the view or the camera where a cut is wanted\./);
+  });
+
   it("moves the camera and leaves room to split a cut (the owner's notes, 2026-11-25)", () => {
     // About fifty clips of the film were made "locked off" and never breathed; no line crossed a cut.
     assert.match(FILM_DIRECTION_CRAFT, /the camera is handheld and breathes; never write it locked off/);
@@ -77,6 +85,8 @@ describe("the film direction craft", () => {
   it("stays short enough to ride in every video production's thread", () => {
     // 2,600 until 2026-11-25, when it stood at 2,599: the camera and split-cut rules must reach a shot when it is
     // first written, before any skill is read, so they ride here (about 230 characters).
-    assert.ok(FILM_DIRECTION_CRAFT.length < 2900, `${FILM_DIRECTION_CRAFT.length} characters`);
+    // 2,900 until 2026-12-06, when it stood at 2,875: how two people share a take has to be known when the
+    // shots are first written, and the words that said to cut on every line were here (about 190 characters).
+    assert.ok(FILM_DIRECTION_CRAFT.length < 3100, `${FILM_DIRECTION_CRAFT.length} characters`);
   });
 });

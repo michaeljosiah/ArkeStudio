@@ -15,8 +15,14 @@ import type { Take } from "./take.js";
  * the take's schema already admits, so a world holding one opens in a build from before it.
  */
 
-/** Which of a board's own frames an edge between two of its shots sits on: a cut found in its picture, or the plan's second. */
-export const SegmentEdgeSchema = z.enum(["cut", "plan"]);
+/**
+ * Which of a board's own frames an edge between two of its shots sits on: a cut found in its
+ * picture, or the plan's second. `take` is the plan's second too, between two shots the clip was
+ * asked to play as one unbroken take (issue 3455): no cut was asked for there, so none is looked
+ * for and none is missing. A build from before it reads the word as no edge said, which is the
+ * right reading of it: nothing to fix.
+ */
+export const SegmentEdgeSchema = z.enum(["cut", "plan", "take"]);
 export type SegmentEdge = z.infer<typeof SegmentEdgeSchema>;
 
 /**
@@ -71,6 +77,8 @@ export function currentPassSegments(takes: readonly Take[], passTakeId: string):
  * the plan's seconds, every one, as arrival and the Bench's filing then did. A clip filed from
  * outside records how it was divided (`segmentsFrom`, 2026-11-26), and only one divided by the
  * plan has edges on it. The first shot's start and the last's end are the clip's own, never an edge.
+ * Nor is an edge inside an unbroken take (issue 3455) one to fix: it sits on the plan's second
+ * because that is where its shot's span of the take begins, and no cut was asked for at it.
  */
 export function segmentPlanEdges(takes: readonly Take[], take: Take): { start: boolean; end: boolean } {
   const recorded = segmentCutOf(take);
