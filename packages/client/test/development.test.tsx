@@ -834,7 +834,8 @@ describe("story structure has a screen of its own (design turns 99, 281)", () =>
     assert.match(html, /Story structure/, "it says what it is");
     // Nothing about the grid changed — only where it is reached from.
     assert.match(html, /No arcs yet/, "the empty state the season used to hold behind a tab");
-    assert.match(html, /Develop is where they get decided/, "and it points at the renamed thread");
+    assert.match(html, />Plan with Arke</, "and offers Arke, as a series' rail has no Develop");
+    assert.doesNotMatch(html, /Develop is where they get decided/);
   });
 
   it("an episodic rail reaches it, and a production with no season has none (turn 281)", () => {
