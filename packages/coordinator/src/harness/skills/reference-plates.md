@@ -42,6 +42,12 @@ you write a scene's look into its prompts.
 
 ## 4 · Person pictures: pick, lock, redraw
 
+- **Draw a costume picture at ease and doing something.** Never facing the camera with the arms at the
+  sides, and with a relaxed, neutral face. The picture's stance and its face come back in every shot it
+  rides in: a person drawn standing to attention stands to attention through the scene, and a smile in
+  the picture is a smile on every line, a hurt one too.
+- **Where a scene asks a range of someone, send a second picture with another expression,** or their
+  sheet's expressions, beside the first.
 - **Make many and pick.** Draw variations, choose the best and lock it as the person's reference before
   any shot uses it.
 - **Get each person's sheet in one or two generations.** Every edit of an edit softens the face and

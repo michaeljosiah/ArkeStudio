@@ -45,6 +45,9 @@ function ReviewShotList({ rows, marks, facts, names, framePath }: {
       {facts?.get(shot.id)?.unseen.map(name => <p className="fy-production-preview__unseen" key={name}>Names {name} · no picture</p>)}
       {/* Read as the workspace reads an unfocused script: a mention is the thing's name, never its id. */}
       {shot.description.trim() && <p>{scriptWords(shot.description, names, "read")}</p>}
+      {/* How it is played (issue 3449), on the row it is approved from: Arke writes the note on a
+          card, and a card that changed nothing else showed only "Changed". */}
+      {shot.performance?.trim() && <p data-performance>Performance: {shot.performance.trim()}</p>}
     </li>;
   })}</ol>;
 }

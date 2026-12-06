@@ -1758,8 +1758,12 @@ function schemaType(schema: z.ZodTypeAny, depth = 0): string {
       .join(" | ");
   }
   if (typeName === "ZodUnion") {
-    return (current as z.ZodUnion<[z.ZodTypeAny, ...z.ZodTypeAny[]]>).options
-      .map((option: z.ZodTypeAny) => schemaType(option, depth + 1))
+    // Each alternative once. A shot named by id or by another card's ref is two strings, and
+    // read "string | string" at every shot target of a scene command: a hundred words of the
+    // guide's share of a turn that said nothing, in a guide two characters under that share when
+    // a shot gained its performance note (issue 3449).
+    return [...new Set((current as z.ZodUnion<[z.ZodTypeAny, ...z.ZodTypeAny[]]>).options
+      .map((option: z.ZodTypeAny) => schemaType(option, depth + 1)))]
       .join(" | ");
   }
   if (typeName === "ZodObject") {

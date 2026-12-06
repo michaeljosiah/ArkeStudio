@@ -4,7 +4,8 @@ import { beforeShotChecks, beforeShotCount, recordedLineSec, type BeforeShotInpu
 
 /*
  * A shot read before it is made (design turns 287 and 288b), each item the fault Gold on Gold's
- * shots went to the model with.
+ * shots went to the model with; and the two Midnight Kitchen's went with (issue 3449): no word of
+ * how anyone plays it, and people told to stand still.
  */
 
 const script = { blocks: [
@@ -12,7 +13,10 @@ const script = { blocks: [
   { id: "blk_boot", kind: "dialogue" as const, speaker: "ade", text: "The goat was in the boot, Tunde." },
 ] };
 const shot = (over: Partial<Shot> = {}): Shot => ({ id: "sh_13", number: 13, title: "In the boot", durationSec: 4,
-  description: "@ade turns back to @tunde, his glass on its napkin.", audio: { kind: "dialogue", speaker: "ade", line: "The goat was in the boot, Tunde." }, ...over });
+  description: "@ade turns back to @tunde, his glass on its napkin.", audio: { kind: "dialogue", speaker: "ade", line: "The goat was in the boot, Tunde." },
+  performance: "Ade wants the last word: he turns back slow, sets the glass down on boot, and his mouth twitches before Tunde's laugh.", ...over });
+/** The same shot with nothing said of how it is played. */
+const unplayed = (over: Partial<Shot> = {}): Shot => { const { performance: _note, ...rest } = shot(over); return rest; };
 const input = (over: Partial<BeforeShotInput> = {}): BeforeShotInput => ({
   scene: { script, defaults: { lighting: "purple from above, the bar's glow" } }, shot: shot(),
   look: { camera: { kind: "handheld", strength: "gentle" }, light: { key: "low" } },
@@ -26,10 +30,87 @@ describe("a shot read before it is made", () => {
   it("passes a shot written as the craft asks", () => {
     const checks = beforeShotChecks(input());
     assert.deepEqual(checks.map((check) => [check.id, check.result, check.says]), [
-      ["line", "pass", "word for word"], ["named", "pass", "Ade, Tunde"], ["camera", "pass", "handheld"],
+      ["line", "pass", "word for word"], ["named", "pass", "Ade, Tunde"],
+      ["performance", "pass", "Ade wants the last word: he turns b…"], ["stillness", "pass", "no one held still"], ["camera", "pass", "handheld"],
       ["light", "pass", "purple from above, the bar's glow"], ["beats", "pass", "1.3 s spare"], ["frame", "pass", "set"],
     ]);
-    assert.deepEqual(beforeShotCount(checks), { passed: 6, of: 6, hardToFix: 0 });
+    assert.deepEqual(beforeShotCount(checks), { passed: 8, of: 8, hardToFix: 0 });
+  });
+
+  it("holds a shot with someone in it that says nothing of how it is played (issue 3449)", () => {
+    const checks = beforeShotChecks(input({ shot: unplayed() }));
+    assert.deepEqual(item(checks, "performance"), { id: "performance", result: "fix", says: "none" });
+    assert.equal(beforeShotCount(checks).hardToFix, 1, "it holds the press");
+    assert.deepEqual(item(beforeShotChecks(input({ shot: shot({ performance: "  " }) })), "performance"), { id: "performance", result: "fix", says: "none" },
+      "a note of spaces is no note");
+    // A shot of a place or a thing has nobody to play it, and is asked for nothing.
+    const empty = unplayed({ description: "The torn page under the lamp; the loose paper trembles in a draught." });
+    assert.equal(item(beforeShotChecks(input({ shot: empty })), "performance"), undefined);
+    assert.equal(item(beforeShotChecks(input({ shot: empty })), "stillness"), undefined);
+    assert.deepEqual(item(beforeShotChecks(input({ shot: { ...empty, performance: "The crowd leans in as one." } })), "performance"),
+      { id: "performance", result: "pass", says: "The crowd leans in as one." }, "a note for people with no sheet still passes");
+    // The note is sent with the shot's other words, so a person it names is someone seen.
+    assert.deepEqual(item(beforeShotChecks(input({ shot: shot({ performance: "Ade plays it to Ife, who looks away." }) })), "named"),
+      { id: "named", result: "fix", says: "Ife not cited" });
+  });
+
+  it("holds a person told to be still, and says the words (issue 3449)", () => {
+    const still = (over: Partial<Shot>) => item(beforeShotChecks(input({ shot: shot(over) })), "stillness");
+    for (const [description, words] of [
+      ["@ade faces @tunde. His hands stay at his sides.", "hands stay at his sides"],
+      ["@ade waits for @tunde, hands at her sides.", "hands at her sides"],
+      ["@ade and @tunde face each other. Neither moves.", "Neither moves"],
+      ["@ade looks at @tunde; neither of them moves.", "neither of them moves"],
+      ["@ade watches @tunde. She does not move.", "does not move"],
+      ["@ade stands still at the bar beside @tunde.", "stands still"],
+      ["@ade stays perfectly still while @tunde talks.", "stays perfectly still"],
+      ["@ade, motionless, watches @tunde.", "motionless"],
+      ["@ade holds her look on @tunde.", "holds her look"],
+      ["@ade holds his gaze on @tunde.", "holds his gaze"],
+      ["@ade listens to @tunde without moving.", "without moving"],
+      ["@ade sets the glass down and does not move.", "does not move"],
+    ] as const) {
+      assert.deepEqual(still({ description }), { id: "stillness", result: "fix", says: words }, description);
+    }
+    const held = beforeShotChecks(input({ shot: shot({ description: "@ade and @tunde face each other. Neither moves." }) }));
+    assert.equal(beforeShotCount(held).hardToFix, 1, "it holds the press");
+    // In any of the words a clip is made from: a timed row, the note itself, the feeling, a prompt written by hand.
+    assert.deepEqual(still({ beats: [{ span: "0–2s", text: "He turns." }, { span: "2–4s", text: "Stands still. Listens." }] }), { id: "stillness", result: "fix", says: "Stands still" });
+    assert.deepEqual(still({ performance: "Ade wants him gone; neither moves." }), { id: "stillness", result: "fix", says: "neither moves" });
+    assert.deepEqual(still({ intent: "Two men, motionless, the room loud round them." }), { id: "stillness", result: "fix", says: "motionless" });
+    const written = (capability: "image" | "video") => ({ promptOverride: { text: "Ade at the bar, his hands at his sides.", capability, sheetVersions: {} } });
+    assert.deepEqual(still(written("video")), { id: "stillness", result: "fix", says: "hands at his sides" });
+    assert.deepEqual(still(written("image")), { id: "stillness", result: "pass", says: "no one held still" }, "a still's own words make no clip");
+  });
+
+  it("lets a prop be pinned, and leaves the camera's stillness to the camera (issue 3449)", () => {
+    const still = (description: string, over: Partial<Shot> = {}) => item(beforeShotChecks(input({ shot: shot({ description, ...over }) })), "stillness");
+    const passes = { id: "stillness", result: "pass", says: "no one held still" };
+    for (const description of [
+      "@ade stirs beside @tunde. The pot stays on the hob.",
+      "@ade folds his glasses for @tunde. The glasses stay folded.",
+      "@ade lifts his flute to @tunde; the other flute does not move.",
+      "@ade lifts his flute to @tunde while the other flute stays perfectly still.",
+      "@ade reaches past @tunde. The pot is on the hob. It does not move.",
+      "@ade talks to @tunde and does not move the pot.",
+      "@ade and @tunde talk across the motionless pot.",
+      "@ade is still holding the spoon when @tunde laughs.",
+    ]) assert.deepEqual(still(description), passes, description);
+    // A line that is said is nobody's direction.
+    assert.deepEqual(still("@ade steps in to @tunde.", { beats: [{ span: "0–2s", text: "Ade says \"Don't move.\" and steps in." }] }), passes);
+    // The camera's: said once, by its own item.
+    const locked = beforeShotChecks(input({ shot: shot({ description: "@ade turns to @tunde. The camera is locked off and does not move." }) }));
+    assert.deepEqual(item(locked, "stillness"), passes);
+    assert.deepEqual(item(locked, "camera"), { id: "camera", result: "fix", says: "says locked off" });
+    for (const camera of ["The camera does not move.", "Static wide. Does not move.", "The camera holds still on him."]) {
+      const fixed = beforeShotChecks(input({ shot: shot({ description: `@ade turns to @tunde. ${camera}` }) }));
+      assert.deepEqual([item(fixed, "stillness"), item(fixed, "camera")], [passes, { id: "camera", result: "fix", says: "says locked off" }], camera);
+    }
+    // And a person's is not the camera's: "she does not move" in a handheld film is one fix, under its own name.
+    const person = beforeShotChecks(input({ shot: shot({ description: "@ade watches @tunde. She does not move." }) }));
+    assert.deepEqual([item(person, "stillness")?.result, item(person, "camera")], ["fix", { id: "camera", result: "pass", says: "handheld" }]);
+    const prop = beforeShotChecks(input({ shot: shot({ description: "@ade lifts his flute to @tunde; the other flute does not move." }) }));
+    assert.deepEqual(item(prop, "camera"), { id: "camera", result: "pass", says: "handheld" }, "a pinned prop is not a locked camera");
   });
 
   it("holds a line that is not the script's word for word, or is another person's", () => {

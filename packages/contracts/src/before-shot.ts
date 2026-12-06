@@ -10,19 +10,26 @@ import type { ScriptBlock, Shot, ShotFraming } from "./scene.js";
  * their neighbours' faces and light did not hold across. Each is in the shot's own words, so each
  * is read here before the press.
  *
+ * Performance and stillness came a film later (issue 3449). Midnight Kitchen's seventy-five shots
+ * said "hands at his sides" twenty-one times and "neither moves" twenty-four, and nothing of what
+ * anyone wanted or felt. The takes did as they were told: a man stood square to the camera with
+ * his arms hanging for fifty seconds of six and a half minutes, and a hurt line was played
+ * smiling. Both faults were in the shots' words, and nothing read them.
+ *
  * Only the read items are here. The looked ones of turn 287's list (it opens as the shot before
  * ends, the production's own lines) are Arke's, with the frames; the request's measured items
  * (references within the route's limits, the price) are its card's.
  */
-export const BEFORE_SHOT_CHECKS = ["line", "named", "camera", "light", "beats", "frame", "board"] as const;
+export const BEFORE_SHOT_CHECKS = ["line", "named", "performance", "stillness", "camera", "light", "beats", "frame", "board"] as const;
 export type BeforeShotCheckId = typeof BEFORE_SHOT_CHECKS[number];
 
 export const BEFORE_SHOT_NAMES: Readonly<Record<BeforeShotCheckId, string>> = {
-  line: "Line", named: "Named", camera: "Camera", light: "Light", beats: "Beat around the line", frame: "First frame", board: "Board",
+  line: "Line", named: "Named", performance: "Performance", stillness: "Stillness", camera: "Camera", light: "Light",
+  beats: "Beat around the line", frame: "First frame", board: "Board",
 };
 
-/** The items that hold a paid press until fixed or passed over (turn 287's hard items). */
-export const HARD_BEFORE_SHOT: ReadonlySet<BeforeShotCheckId> = new Set(["line", "named", "camera", "frame"]);
+/** The items that hold a paid press until fixed or passed over (turn 287's hard items, and the acting's two). */
+export const HARD_BEFORE_SHOT: ReadonlySet<BeforeShotCheckId> = new Set(["line", "named", "performance", "stillness", "camera", "frame"]);
 
 export interface BeforeShotCheck { id: BeforeShotCheckId; result: "pass" | "fix"; says: string }
 
@@ -82,8 +89,48 @@ const BODY_WORDS = ["slim", "slender", "skinny", "thin-waisted", "curvy", "curva
   "plump", "chubby", "stocky", "muscular", "muscled", "brawny", "burly", "toned", "athletic build", "hourglass", "full-figured", "thick thighs", "wide hips"];
 
 /** The words that tell a model to hold the camera still. */
-const STILL_CAMERA = /\blocked[ -]?off\b|\btripod\b|\bdoes not move\b|\bdoesn't move\b|\bstatic camera\b|\bcamera (?:is|stays|holds) still\b|\bno camera (?:movement|motion)\b/i;
+const STILL_CAMERA = /\blocked[ -]?off\b|\btripod\b|\bstatic camera\b|\bcamera (?:is|stays|holds) still\b|\bno camera (?:movement|motion)\b/i;
+/**
+ * "Does not move" holds the camera still only where the camera is what does not move. Read
+ * anywhere, as it was until issue 3449, it held a handheld film's press over "the other flute does
+ * not move", which pins a prop as a shot should, and called "she does not move" the camera's fault
+ * when it is the person's.
+ */
+const NOT_MOVING = /\b(?:does not|doesn't) move\b/gi;
 const MOVING_CAMERA = /\bhand-?held\b|\bshaky\b|\bshoulder-?mounted\b/i;
+
+/**
+ * The words that tell a person to be still, as Midnight Kitchen's shots wrote them (issue 3449).
+ * Each is a phrase said of a body. What keeps its place is not here, so a prop may be pinned:
+ * "the pot stays on the hob" and "the glasses stay folded" match nothing.
+ */
+const HANDS_AT_SIDES = /\b(?:hands?|arms?)\b[^.;:!?\n,]{0,24}?\b(?:at|by)\s+(?:his|her|their|your|my)\s+(?:own\s+)?sides?\b/giu;
+/** Not "moves" with an object: "she does not move the pot" leaves a prop where it is. Their own hands are no object. */
+const NOTHING_MOVED = String.raw`(?!\s+(?:the|a|an|this|that|these|those|it|them|its|any|either|(?:his|her|their|your|my)\s+(?!hands?\b|arms?\b|head\b|body\b|eyes\b|feet\b|fingers\b|shoulders\b)))`;
+/** Said of the noun after them when one follows: "a motionless figure", "the motionless pot". */
+const STILL_ADJECTIVES: readonly RegExp[] = [
+  /\b(?:perfectly|completely|utterly|absolutely|stock|dead)[\s-]+still\b/giu,
+  /\b(?:motionless|unmoving|immobile)\b/giu,
+];
+const STILL_PERSON: readonly RegExp[] = [
+  HANDS_AT_SIDES,
+  new RegExp(String.raw`\b(?:neither|nobody|no[ -]one)(?:\s+of\s+(?:them|the\s+two))?\s+moves?\b${NOTHING_MOVED}`, "giu"),
+  new RegExp(String.raw`\b(?:(?:does|do|did)\s+not|doesn't|don't|didn't|never)\s+moves?\b${NOTHING_MOVED}`, "giu"),
+  new RegExp(String.raw`\bwithout\s+moving\b${NOTHING_MOVED}`, "giu"),
+  /\b(?:stands?|standing|stays?|staying|sits?|sitting|remains?|remaining|keeps?|keeping|holds?|holding)\s+(?:(?:very|perfectly|completely|utterly|absolutely|quite|stock|dead|so)[\s-]+)?still\b/giu,
+  /\bhold(?:s|ing)?\s+(?:(?:his|her|their|the|that|this|a|each\s+other's)\s+)?(?:look|gaze|stare)\b/giu,
+  ...STILL_ADJECTIVES,
+];
+
+/** Where a sentence ends, and where a clause inside it does: a stop, or a word that brings in a new subject. */
+const SENTENCE_END = /[.!?\n]/u;
+const CLAUSE_END = /[;:,—–]|\b(?:and|but|while|as|then|when|until)\b/iu;
+/** A clause that is the camera's: it opens on the camera, or says how it is held. */
+const CAMERA_CLAUSE = /^\s*(?:(?:the|this)\s+)?(?:camera|frame|lens|shot)\b|\blocked[ -]?off\b|\btripod\b|\bstatic (?:camera|shot|wide|frame)\b/iu;
+/** Words that name a person without a sheet, or a part of one. */
+const PEOPLE = /\b(?:he|she|who|nobody|everyone|everybody|no[ -]one|(?:two|three|both|all|each)\s+of\s+them|man|woman|men|women|girl|boy|child|children|person|people|figures?|friends?|couple|crowd|guests?|strangers?|mother|father|sister|brother|wife|husband|hands?|arms?|body|head|face|eyes|shoulders|fingers)\b/iu;
+/** A clause that opens on a noun: "it", or an article or a possessive and the words after it. */
+const OPENS_ON_A_NOUN = /^\s*(?:(it|which)\b|(?:the|a|an|this|that|these|those|its|each|every|another|one|two|three|both|all|his|her|their|[\p{L}-]+'s)\s+((?:[\p{L}'-]+\s+){0,2}[\p{L}'-]+))/iu;
 
 /** Words in a name that name nobody on their own: a title, an age, a kin word. */
 const NOT_A_NAME = new Set(["Mr", "Mrs", "Ms", "Miss", "Dr", "Sir", "Madam", "Chief", "Young", "Old", "Little", "Big", "Aunty", "Auntie", "Uncle", "Mama", "Papa", "Baba", "Iya"]);
@@ -123,6 +170,48 @@ function calledBy(character: BeforeShotInput["characters"][number]): string {
   return phrases[0] ?? parts[0] ?? character.name;
 }
 
+/**
+ * Whose stillness a phrase is, from the words before it: the nearest clause of its sentence that
+ * names anyone or anything. A clause that opens on a noun is about that noun ("the other flute
+ * does not move", "his hands stay still"); otherwise a person anywhere in it is who it is about
+ * ("she sets the pot down and does not move"). Words that name nobody are said of whoever is in
+ * the shot, as a timed row's are ("Stands still"), unless they follow the camera's own sentence
+ * ("Locked off. Does not move.").
+ */
+function subjectOf(before: string, named: (words: string) => boolean): "person" | "camera" | "thing" {
+  const sentences = before.split(SENTENCE_END);
+  const clauses = (sentences.at(-1) ?? "").split(CLAUSE_END);
+  for (let index = clauses.length - 1; index >= 0; index--) {
+    const clause = clauses[index]!;
+    if (CAMERA_CLAUSE.test(clause)) return "camera";
+    // The noun it opens on, not whose it is: "Ade's glass" is a glass.
+    const opening = OPENS_ON_A_NOUN.exec(clause);
+    if (opening) return opening[1] === undefined && (PEOPLE.test(opening[0]) || named(opening[2]!)) ? "person" : "thing";
+    if (PEOPLE.test(clause) || named(clause)) return "person";
+    // A clause that opens on a mention of no person is about a prop or a place.
+    if (/^\s*@[a-z0-9]/.test(clause)) return "thing";
+  }
+  return sentences.length > 1 && CAMERA_CLAUSE.test(sentences.at(-2)!) ? "camera" : "person";
+}
+
+/** The first words in a shot's text that tell a person to be still, or null. Quoted speech is nobody's direction. */
+function stillWords(texts: readonly string[], named: (words: string) => boolean): string | null {
+  for (const raw of texts) {
+    const text = raw.replace(/[’‘]/g, "'").replace(/"[^"\n]*"|“[^”\n]*”/g, " ");
+    const found = STILL_PERSON.flatMap((pattern) => [...text.matchAll(pattern)].filter((match) => {
+      if (pattern === HANDS_AT_SIDES) return true;
+      const before = text.slice(0, match.index);
+      if (STILL_ADJECTIVES.includes(pattern) && /\b(?:the|a|an|this|that|his|her|their)\s+$/iu.test(before)) {
+        const noun = /^\s+((?:[\p{L}'-]+\s+)?[\p{L}'-]+)/u.exec(text.slice(match.index + match[0].length))?.[1] ?? "";
+        return PEOPLE.test(noun) || named(noun);
+      }
+      return subjectOf(before, named) === "person";
+    })).sort((a, b) => a.index - b.index)[0];
+    if (found !== undefined) return found[0].replace(/\s+/g, " ");
+  }
+  return null;
+}
+
 export function beforeShotChecks(input: BeforeShotInput): BeforeShotCheck[] {
   const { shot } = input;
   const items: BeforeShotCheck[] = [];
@@ -139,26 +228,43 @@ export function beforeShotChecks(input: BeforeShotInput): BeforeShotCheck[] {
   }
 
   // Everyone seen is cited by @mention, and no words about their build.
-  const text = [shot.description, shot.camera ?? "", shot.intent ?? "", ...(shot.beats ?? []).map((beat) => beat.text)].join("\n");
+  const text = [shot.description, shot.camera ?? "", shot.intent ?? "", shot.performance ?? "", ...(shot.beats ?? []).map((beat) => beat.text)].join("\n");
   const cited = new Set(parseMentions(shot.description));
   const bare = text.replace(/@[a-z0-9][a-z0-9-]*/g, " ");
   const uncited = input.characters.filter((character) => !cited.has(character.id) && names(bare, character));
   const body = BODY_WORDS.filter((word) => new RegExp(`\\b${word}\\b`, "i").test(text));
   const listed = (characters: BeforeShotInput["characters"]) => [...new Set(characters.map(calledBy))].join(", ");
+  const seen = input.characters.filter((character) => cited.has(character.id));
   if (uncited.length > 0) items.push({ id: "named", result: "fix", says: clip(`${listed(uncited)} not cited`) });
   else if (body.length > 0) items.push({ id: "named", result: "fix", says: clip(`body words: ${body.join(", ")}`) });
-  else {
-    const seen = input.characters.filter((character) => cited.has(character.id));
-    items.push({ id: "named", result: "pass", says: seen.length > 0 ? clip(listed(seen)) : "no one" });
-  }
+  else items.push({ id: "named", result: "pass", says: seen.length > 0 ? clip(listed(seen)) : "no one" });
+
+  // How it is played: a shot with someone in it says what each wants, what they feel and what the body does.
+  const performance = shot.performance?.trim() ?? "";
+  if (performance.length > 0) items.push({ id: "performance", result: "pass", says: clip(performance) });
+  else if (seen.length > 0) items.push({ id: "performance", result: "fix", says: "none" });
+
+  // Nobody told to be still, in any of the words a clip is made from. A prop may be; the camera is the next item's.
+  const named = (said: string) => {
+    const mentioned = new Set(parseMentions(said)), plain = said.replace(/@[a-z0-9][a-z0-9-]*/g, " ");
+    return input.characters.some((character) => mentioned.has(character.id) || names(plain, character));
+  };
+  const clipWords = shot.promptOverride && shot.promptOverride.capability !== "image" ? shot.promptOverride.text : "";
+  const still = stillWords([shot.description, ...(shot.beats ?? []).map((beat) => beat.text), shot.performance ?? "", shot.intent ?? "", clipWords], named);
+  if (still !== null) items.push({ id: "stillness", result: "fix", says: clip(still) });
+  else if (seen.length > 0) items.push({ id: "stillness", result: "pass", says: "no one held still" });
 
   // The camera's words against the film's look: never told to hold still in a handheld film.
   const scene = sceneUnderLook({ defaults: input.scene.defaults }, input.look);
   const movement = shot.framing?.movement ?? scene.defaults?.movement;
   const cameraText = [shot.description, shot.camera ?? "", shot.framing?.movement ?? "", shot.promptOverride?.text ?? ""].join("\n");
+  // "Does not move" is the camera's in its own fields; in the shot's other words, only where the camera is its subject.
+  const notMoving = (said: string, own: boolean) => [...said.matchAll(NOT_MOVING)].some((match) => own || subjectOf(said.slice(0, match.index), named) === "camera");
+  const heldStill = STILL_CAMERA.test(cameraText) || notMoving(`${shot.camera ?? ""}\n${shot.framing?.movement ?? ""}`, true)
+    || notMoving(shot.description, false) || notMoving(shot.promptOverride?.text ?? "", false);
   const kind = input.look?.camera?.kind;
   if (kind === "handheld" || kind === "shaky") {
-    items.push(STILL_CAMERA.test(cameraText) ? { id: "camera", result: "fix", says: "says locked off" } : { id: "camera", result: "pass", says: kind });
+    items.push(heldStill ? { id: "camera", result: "fix", says: "says locked off" } : { id: "camera", result: "pass", says: kind });
   } else if (kind === "locked" || kind === "steady") {
     items.push(MOVING_CAMERA.test(cameraText) ? { id: "camera", result: "fix", says: "says handheld" } : { id: "camera", result: "pass", says: kind });
   } else if (movement) {
