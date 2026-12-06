@@ -613,3 +613,24 @@ describe("Advanced, on the bench's wall (design 142a)", () => {
     assert.doesNotMatch(html, /fy-bench__briefline[^"]*" data-testid="take-prop-provenance"/);
   });
 });
+
+describe("the bench's checks before a shot made alone (issue 3453)", () => {
+  /** Scene 4's two shots on one set-up, the second opening with her where the first does not leave her. */
+  const onOneSetUp = (opens: string) => withSaltlight((p) => ({
+    ...p,
+    scenes: p.scenes.map((scene) => scene.id !== "sc_04" ? scene : {
+      ...scene,
+      shots: (scene as unknown as { shots: Array<Record<string, unknown>> }).shots.map((shot, index) => ({ ...shot,
+        camera: "two-shot across the chart table, handheld",
+        whereabouts: index === 0 ? { ends: "@maren-kest at the rail" } : { opens } })),
+    } as typeof scene),
+  }));
+  const toFix = (html: string) => Number(/Open generation session · (\d+) to fix/.exec(html)?.[1] ?? 0);
+
+  it("holds the press for someone moved across the cut, though the shot's board would play the two as one take", () => {
+    // Its press makes this shot alone, a clip of its own with a cut before it, whatever its board would do.
+    const path = `${GENERATE}?view=bench&shot=sh_13`;
+    const moved = render(onOneSetUp("@maren-kest at the chart table"), path), stayed = render(onOneSetUp("@maren-kest at the rail"), path);
+    assert.equal(toFix(moved), toFix(stayed) + 1, `${toFix(moved)} against ${toFix(stayed)}`);
+  });
+});

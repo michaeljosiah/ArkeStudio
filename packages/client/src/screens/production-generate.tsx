@@ -10,8 +10,6 @@ import {
   BEFORE_SHOT_NAMES,
   beforeShotChecks,
   beforeShotCount,
-  cutToASong,
-  playsOnFromPrevious,
   recordedLineSec,
   frameDispatchFor,
   LOOK_PRESET_NAMES,
@@ -273,9 +271,8 @@ export function GenerateScreen() {
     // The shot before it and the view it names, for its angle where it opens on that shot (issue 3450).
     previous: prevShot ?? undefined,
     viewName: shotViewChoice(found, shot, world.sheets, world.referenceKits)?.name ?? undefined,
-    // Where everyone is across the cut from it (issue 3453): none inside one take of its board's clip.
-    playsOn: prevShot !== null && shotBoard !== null && shotBoard.memberShotIds.includes(prevShot.id)
-      && playsOnFromPrevious({ scene: found, previous: prevShot, shot, sheets: world.sheets, cutEveryShot: cutToASong(production) }),
+    // Where everyone is across the cut from it (issue 3453) is always asked here: this press makes the
+    // shot alone, a clip of its own, however its board would play it. The board has its own press.
   }) : [];
   const held = beforeShotCount(shotChecks).hardToFix;
   // Fix hands Arke the item as the person would say it, in the composer for them to send.

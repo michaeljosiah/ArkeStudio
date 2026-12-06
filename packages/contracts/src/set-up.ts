@@ -50,7 +50,7 @@ export function cutToASong(production: { spine: unknown; meta: { look?: Pick<Pro
 }
 
 /** What of a shot decides whether it plays on from the shot before it. */
-export type TakeShot = SetUpShot & Pick<Shot, "staging" | "promptOverride">;
+export type TakeShot = SetUpShot & Pick<Shot, "staging" | "promptOverride" | "whereabouts">;
 
 /**
  * A board's shots as the takes its clip plays them in (issue 3455): each run of consecutive shots
@@ -69,7 +69,9 @@ export type TakeShot = SetUpShot & Pick<Shot, "staging" | "promptOverride">;
  * - both are in one place (`placeOf`), since a take cannot be in two;
  * - neither is staged: a staged shot's camera is the move the Stage drew for it, which these
  *   words do not hold, and its clause on the board's clock is that shot's alone;
- * - neither carries a prompt written for the clip, which owns its shot's words, camera and all.
+ * - neither carries a prompt written for the clip, which owns its shot's words, camera and all;
+ * - the later one does not say the cut into it jumps in time or place (`whereabouts.jump`, issue
+ *   3453): asked for as one take, a jump on purpose would be asked for as continuous action.
  */
 export function unbrokenTakes<S extends TakeShot>(shots: readonly S[], input: {
   defaults: ShotFraming | undefined;
@@ -79,7 +81,7 @@ export function unbrokenTakes<S extends TakeShot>(shots: readonly S[], input: {
   const takes: S[][] = [];
   for (const shot of shots) {
     const take = takes[takes.length - 1], before = take?.[take.length - 1];
-    if (take !== undefined && before !== undefined && !alone(before) && !alone(shot) && comparedWords(shot.camera ?? "").length > 0
+    if (take !== undefined && before !== undefined && !alone(before) && !alone(shot) && shot.whereabouts?.jump !== true && comparedWords(shot.camera ?? "").length > 0
       && sameSetUp(before, shot, input.defaults) && input.placeOf(before) === input.placeOf(shot)) take.push(shot);
     else takes.push([shot]);
   }
