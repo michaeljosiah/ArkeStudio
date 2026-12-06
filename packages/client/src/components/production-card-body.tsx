@@ -48,6 +48,13 @@ function ReviewShotList({ rows, marks, facts, names, framePath }: {
       {/* How it is played (issue 3449), on the row it is approved from: Arke writes the note on a
           card, and a card that changed nothing else showed only "Changed". */}
       {shot.performance?.trim() && <p data-performance>Performance: {shot.performance.trim()}</p>}
+      {/* Where everyone is as it opens and ends, and a jump (issue 3453): Arke writes them on cards too. */}
+      {shot.whereabouts?.jump === true && <p data-whereabouts="jump">Jumps in time or place</p>}
+      {(["opens", "ends"] as const).map((side) => {
+        // A line a person in the record; one line on the row.
+        const said = shot.whereabouts?.[side]?.trim().replace(/\s*\n\s*/g, "; ");
+        return said ? <p data-whereabouts={side} key={side}>{side === "opens" ? "Opens" : "Ends"}: {scriptWords(said, names, "read")}</p> : null;
+      })}
     </li>;
   })}</ol>;
 }

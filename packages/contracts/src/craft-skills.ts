@@ -72,7 +72,10 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // people sheet beside their sheet picture, each prop and place likewise, and a frame scan of the whole cut is
     // read in order (issue 3451: a chapter of clips made apart went out with a place in four positions, one
     // person's hair three colours and a prop two materials, each clip having passed alone).
-    version: 18,
+    // v19: every shot writes down where each person and prop is as it opens and as it ends, an opening in the
+    // ending's words, and a jump is marked (issue 3453: a plan left a person at the hob at the end of one clip
+    // and opened the next on her across the room, and nothing compared the two before either was made).
+    version: 19,
     title: "Continuity across cuts",
     when: "before you plan, review or change a shot beside one that has a take, and before you review a cut",
     bodyPath: "continuity-across-cuts.md",

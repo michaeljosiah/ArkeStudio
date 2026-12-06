@@ -166,6 +166,10 @@
 :where([data-screen="shot"]) .fy-shot__prop { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 8px; font: 400 var(--text-sm)/1.4 var(--font-sans); }
 :where([data-screen="shot"]) .fy-shot__prop > svg { color: var(--muted-foreground); }
 :where([data-screen="shot"]) .fy-shot__propstate { width: 220px; flex: none; }
+/* Where everyone is as the shot opens and ends (issue 3453): a line a person, as tall as its lines. */
+:where([data-screen="shot"]) .fy-shot__row--lines { align-items: flex-start; }
+:where([data-screen="shot"]) .fy-shot__row--lines > .fy-shot__rowlabel { padding-top: 5px; }
+:where([data-screen="shot"]) .fy-shot__input--lines { height: auto; min-height: 28px; max-height: 240px; padding: 4px 10px; resize: none; overflow: hidden auto; }
 
 /* The footer, as the scene page's. */
 :where([data-screen="shot"]) .fy-sw__footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex: none; min-height: 50px; border-top: 1px solid var(--border); font: 400 var(--text-sm)/1.4 var(--font-sans); }

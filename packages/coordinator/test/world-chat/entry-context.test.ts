@@ -388,6 +388,8 @@ describe("a production with shots carries the director's craft (issues 3273, 327
     assert.match(text, /a performance note on every shot with a person in it \(what each wants in the beat, what they feel and how it changes, what the body does on which words\)/);
     assert.match(text, /nobody told to stay still, hold a look or keep their hands at their sides \(pin props, never people\)/);
     assert.match(text, /directing-performance \(read it before you write or revise a shot with a person in it, and when you judge a take of one\)/);
+    // Issue 3453: the bench holds a cut whose two sides put someone in two places, so Arke writes both sides.
+    assert.match(text, /its whereabouts' opening in the words of the shot before's ending, unless the cut is marked a jump/);
     const book = await threadText({ format: "story", medium: "story", kind: "book" }, ({ productionId }) => ({ kind: "production", productionId }));
     assert.doesNotMatch(book, /Make video as boards/, "a book has no boards");
   });

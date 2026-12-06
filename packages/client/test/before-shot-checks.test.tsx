@@ -86,6 +86,24 @@ describe("the shot's checks before it is made", () => {
     assert.deepEqual(fixed, ["stillness"]);
   });
 
+  it("names who moves across the cut, holds the press for it, and only says a cut nobody stated (issue 3453)", async () => {
+    const fixed: string[] = [];
+    const says = "Ife at the hob, leaning on Ade's arm → at the far end of the island";
+    const container = await mount([{ id: "frame", result: "pass", says: "set" }, { id: "continuity", result: "fix", says }], { onFix: (item) => fixed.push(item.id) });
+    await press(container, "Checks · 1 of 2");
+    const row = container.querySelectorAll(".fy-takechecks__row")[1]!;
+    assert.deepEqual([row.querySelector(".fy-takechecks__label")!.textContent, row.querySelector(".fy-takechecks__result")!.textContent], ["Continuity", says]);
+    assert.equal(row.querySelector(".fy-takechecks__result")!.getAttribute("title"), says, "whole on hover where the row cuts it short");
+    assert.ok([...container.querySelectorAll("button")].some((b) => b.textContent === "Open anyway"), "a stated move is hard");
+    await press(container, "Fix");
+    assert.deepEqual(fixed, ["continuity"]);
+    await act(async () => root!.unmount()); root = null;
+    const unstated = await mount([{ id: "continuity", result: "fix", says: "not stated", soft: true }], { onFix: () => {} });
+    await press(unstated, "Checks · 0 of 1");
+    assert.equal([...unstated.querySelectorAll("button")].some((b) => b.textContent === "Open anyway"), false, "said, never held");
+    assert.ok([...unstated.querySelectorAll("button")].some((b) => b.textContent === "Fix"), "and still Arke's to fix");
+  });
+
   it("offers no way past when nothing hard is left, and nothing at all with no items", async () => {
     const container = await mount([{ id: "light", result: "fix", says: "none named" }], { onFix: () => {} });
     await press(container, "Checks · 0 of 1");

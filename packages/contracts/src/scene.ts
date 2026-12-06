@@ -647,6 +647,25 @@ export const ShotSchema = z
       .strict()
       .optional(),
     /**
+     * Where everyone and everything in the shot is as it opens and as it ends (issue 3453): a line
+     * a person or prop, opening on its @mention, then where it is and what it holds. A film's
+     * chapter planned one clip to leave a woman leaning on a man's arm at the hob and the next to
+     * open on her across the room, setting her clutch down at the far end of the island. The jump
+     * was in the plan's words before any clip was made, and nothing set where one shot leaves
+     * everyone beside where the next finds them. The checks before the shot do, at every cut
+     * (`beforeShotChecks`); `jump` says the shot opens later or elsewhere on purpose. Never sent in
+     * a prompt: the description is what is drawn, and this is what it is checked against.
+     *
+     * Its own field and not `continuity`'s: a scene command replaces a field whole, and the notes
+     * written on every shot would have carried away a shot's clip choice and its last frame.
+     * Unbounded here because this is the read path.
+     */
+    whereabouts: z
+      .object({ opens: z.string().optional(), ends: z.string().optional(), jump: z.boolean().optional() })
+      .strict()
+      .optional()
+      .describe("Where each person and prop is as the shot opens and as it ends: opens and ends, a line each, opening on the @mention (\"@maren-kest at the rail, the lamp in her hand\"). An opening is the shot before's ending, word for word, unless the cut jumps; then jump: true."),
+    /**
      * Script coverage (SPEC-023 R-13): the block ids this shot covers, each with the sha256 of
      * the block text at citation time. A digest mismatch derives "covers text that changed"; a
      * missing block derives "covers nothing" — derived, never stored as status.

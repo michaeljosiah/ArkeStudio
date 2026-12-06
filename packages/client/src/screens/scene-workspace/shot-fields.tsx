@@ -66,6 +66,8 @@ export const CAMERA_FIELDS: Array<{ key: Exclude<keyof ShotFraming, "grade">; la
  *
  * Performance (issue 3449) came after the turn and sits above Notes, drawn as Notes is: a shot
  * had nowhere to say how it is acted, and a check that asks for the note needs a place to write it.
+ * Where everyone is as the shot opens and ends (issue 3453) is two rows and a switch of Continuity,
+ * not a card: it is what a cut keeps.
  */
 export function ShotFields({
   primarySlot = null,
@@ -301,6 +303,15 @@ export function ShotFields({
     for (const [key, value] of Object.entries(merged)) if (value === undefined || value === false) delete merged[key];
     if (Object.keys(merged).length > 0) edit({ continuity: merged as NonNullable<Shot["continuity"]> });
     else edit({}, ["continuity"]);
+  };
+  /*
+   * Where everyone is as the shot opens and ends, and whether the cut into it jumps (issue 3453),
+   * drawn in Continuity and kept as a field of its own: collapsed to nothing the same way.
+   */
+  const whereaboutsSet = (change: Partial<NonNullable<Shot["whereabouts"]>>) => {
+    const merged: Record<string, unknown> = { ...shot.whereabouts, ...change };
+    for (const [key, value] of Object.entries(merged)) if (value === undefined || value === false || value === "") delete merged[key];
+    return Object.keys(merged).length > 0 ? edit({ whereabouts: merged as NonNullable<Shot["whereabouts"]> }) : edit({}, ["whereabouts"]);
   };
 
   // ---- Beat (turn 174) -----------------------------------------------------------------------
@@ -660,6 +671,15 @@ export function ShotFields({
           checked={shot.continuity?.continuesPrevious ?? false}
           onChange={(event) => continuitySet({ continuesPrevious: event.target.checked || undefined })}
         />
+        {/* Issue 3453: the cut into this shot jumps on purpose, so where everyone is is not held to
+            where the shot before left them. */}
+        <Checkbox
+          className="fy-shot__check"
+          label={previous === null ? "Jumps in time or place" : `Jumps from shot ${previous.number} in time or place`}
+          disabled={disabled || previous === null}
+          checked={shot.whereabouts?.jump ?? false}
+          onChange={(event) => whereaboutsSet({ jump: event.target.checked || undefined })}
+        />
         {/* Issue 3185: this shot's clip from a frame or from the cast and place pictures, where it
             differs from the production. The first option follows the production and says how. */}
         <div className="fy-shot__row">
@@ -692,6 +712,22 @@ export function ShotFields({
             }}
           />
         </div>
+        {/* Issue 3453: where each person and prop is as the shot opens and as it ends, a line each
+            from its @mention. The checks before the shot hold the opening to the shot before's end. */}
+        {(["opens", "ends"] as const).map((side) => (
+          <div className="fy-shot__row fy-shot__row--lines" key={side}>
+            <span className="fy-shot__rowlabel">{side}</span>
+            <LineBox
+              className="fy-shot__input fy-shot__input--lines"
+              label={`Where everyone is as shot ${shot.number} ${side}`}
+              placeholder="@name where, holding what"
+              value={shot.whereabouts?.[side] ?? ""}
+              locked={disabled}
+              refusalVersion={refusalVersion}
+              onCommit={(next) => whereaboutsSet(side === "opens" ? { opens: next || undefined } : { ends: next || undefined })}
+            />
+          </div>
+        ))}
       </Section>
 
       <Section icon={<Speaker size={15} />} name="Sound">
@@ -814,14 +850,7 @@ function Section({ icon, name, head, children, onBlur }: { icon: ReactNode; name
   );
 }
 
-/**
- * A card that is one line until written in (turn 143 by way of 145): the line is the card. Notes,
- * and the shot's performance (issue 3449). Saved on blur, cleared when emptied, and a refused
- * write leaves the person's words in the box to blur again.
- */
-function LineField({ icon, name, label, placeholder, value, locked, refusalVersion, onCommit }: {
-  icon: ReactNode;
-  name: string;
+interface LineBoxProps {
   label: string;
   placeholder: string;
   /** The durable words; empty when the shot has none. */
@@ -830,7 +859,28 @@ function LineField({ icon, name, label, placeholder, value, locked, refusalVersi
   refusalVersion: number;
   /** Write the trimmed words, or clear the field when they are empty; false when the write was not sent. */
   onCommit: (next: string) => boolean;
-}) {
+}
+
+/**
+ * A card that is one line until written in (turn 143 by way of 145): the line is the card. Notes,
+ * and the shot's performance (issue 3449).
+ */
+function LineField({ icon, name, ...box }: LineBoxProps & { icon: ReactNode; name: string }) {
+  return (
+    <section className="fy-shot__section fy-shot__section--notes" data-field={name}>
+      <span className="fy-shot__sectionicon">{icon}</span>
+      <span className="fy-shot__sectionname">{name}</span>
+      <LineBox className="fy-shot__notes" {...box} />
+    </section>
+  );
+}
+
+/**
+ * Words that are one line until written in, then as tall as they are: a line card's, and the rows
+ * that say where everyone is as the shot opens and ends (issue 3453). Saved on blur, cleared when
+ * emptied, and a refused write leaves the person's words in the box to blur again.
+ */
+function LineBox({ className, label, placeholder, value, locked, refusalVersion, onCommit }: LineBoxProps & { className: string }) {
   const [draft, setDraft] = useState(value);
   /** The words last written and not yet durable, so a second blur does not write them twice. */
   const sent = useRef<string | null>(null);
@@ -854,21 +904,17 @@ function LineField({ icon, name, label, placeholder, value, locked, refusalVersi
     if (onCommit(next)) sent.current = next;
   };
   return (
-    <section className="fy-shot__section fy-shot__section--notes" data-field={name}>
-      <span className="fy-shot__sectionicon">{icon}</span>
-      <span className="fy-shot__sectionname">{name}</span>
-      <textarea
-        ref={box}
-        className="fy-shot__notes"
-        aria-label={label}
-        placeholder={placeholder}
-        value={draft}
-        disabled={locked}
-        rows={1}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={(event) => commit(event.currentTarget.value)}
-      />
-    </section>
+    <textarea
+      ref={box}
+      className={className}
+      aria-label={label}
+      placeholder={placeholder}
+      value={draft}
+      disabled={locked}
+      rows={1}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={(event) => commit(event.currentTarget.value)}
+    />
   );
 }
 
