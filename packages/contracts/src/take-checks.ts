@@ -11,9 +11,11 @@ import type { Take } from "./take.js";
  *
  * Only measured items are here. The looked ones of turn 287's list (the face against the sheet,
  * hands, the joins, the production's own lines) are Arke's, with the continuity skill and the
- * frames, until a later slice makes them checks too.
+ * frames, until a later slice makes them checks too. How a take is acted is half of each (issue
+ * 3452): stillness is measured here, and the look at the acting is filed beside it
+ * (`take-looks.ts`).
  */
-export const TAKE_CHECKS = ["lip-sync", "words", "unwritten-voice", "cuts-inside", "camera", "light"] as const;
+export const TAKE_CHECKS = ["lip-sync", "words", "unwritten-voice", "cuts-inside", "camera", "light", "stillness"] as const;
 export const TakeCheckIdSchema = z.enum(TAKE_CHECKS);
 export type TakeCheckId = z.infer<typeof TakeCheckIdSchema>;
 
@@ -25,9 +27,10 @@ export const TAKE_CHECK_NAMES: Readonly<Record<TakeCheckId, string>> = {
   "cuts-inside": "Cuts inside",
   camera: "Camera",
   light: "Light",
+  stillness: "Stillness",
 };
 
-/** The items a take is not used with (turn 287's hard items); camera and light are advice. */
+/** The items a take is not used with (turn 287's hard items); camera, light and stillness are advice. */
 export const HARD_TAKE_CHECKS: ReadonlySet<TakeCheckId> = new Set(["lip-sync", "words", "unwritten-voice", "cuts-inside"]);
 
 export const TakeCheckSchema = z
@@ -45,12 +48,13 @@ export type TakeCheck = z.infer<typeof TakeCheckSchema>;
 /**
  * Why an item was not measured: the take has nothing for it to measure, or the host cannot. A
  * shot whose sound is the song is `sung`: its words are lyrics nobody wrote into the shot, and a
- * voice in it is the point, not a fault (codex on PR 3306).
+ * voice in it is the point, not a fault (codex on PR 3306). A shot that names nobody has nobody
+ * to hold still (`no-person`, issue 3452): a view of a street that does not move is a view.
  */
 export const TakeCheckSkipSchema = z
   .object({
     id: TakeCheckIdSchema,
-    reason: z.enum(["no-sound", "no-line", "sung", "no-voice-sent", "no-neighbour", "unavailable"]),
+    reason: z.enum(["no-sound", "no-line", "sung", "no-voice-sent", "no-neighbour", "unavailable", "no-person"]),
   })
   .strict();
 export type TakeCheckSkip = z.infer<typeof TakeCheckSkipSchema>;
@@ -114,7 +118,7 @@ export function currentTakeChecks(production: { takeChecks?: Readonly<Record<str
  * An item the host could not measure counts, and as not passed. It used to be left out, so a take
  * whose words could not be read showed "3 of 3" in green with the one check that mattered missing
  * from the list. An item the take has nothing for (no line, no sound, a sung shot, no read sent,
- * no neighbour) is not owed and is not counted.
+ * no neighbour, nobody named) is not owed and is not counted.
  */
 export function takeChecksCount(record: TakeChecksRecord): { passed: number; of: number; hardToFix: number; unchecked: number } {
   const passed = record.items.filter(item => item.result === "pass").length;

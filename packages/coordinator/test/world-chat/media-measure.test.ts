@@ -4,10 +4,12 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, CHAT_IMAGES_SCHEMA_VERSION, MEASURED_WORD_TIMING_ENGINE, cutRangeFingerprint, newId, productionExportFingerprint, storyTimelineFingerprint, WorldChatCheckReceiptSchema, type AgentMediaInventory, type AgentMediaRegion, type HarnessAdapter, type TimelineClipCommand } from "@arke-studio/contracts";
+import { takeLookKey } from "@arke-studio/contracts";
 import { encodePng, solidImage } from "../../src/references/png.js";
 import { readSpeechWav, writeSpeechWav } from "../../src/audio/speech-wav.js";
 import { recordCompletedExport } from "../../src/productions/export-receipts.js";
 import { fileJoinVerdicts, savedCutJoins } from "../../src/productions/join-verdicts.js";
+import { fileTakeLooks } from "../../src/productions/take-looks.js";
 import { applyHumanTimelineCommand } from "../../src/productions/timeline.js";
 import { WorldStore } from "../../src/world/store.js";
 import { WorldChatStore, conversationDir } from "../../src/world-chat/store.js";
@@ -648,6 +650,66 @@ test("people_sheet: a frame from the middle of every shot that names a character
   await assert.rejects(h.retrieval.call(h.lease.token, "people_sheet", { ...ask, sceneId: "sc_99" }), /that scene is not in that production/);
   await assert.rejects(h.retrieval.call(h.lease.token, "people_sheet", { ...ask, sheetId: "bray-half-hitch" }), /the one shot of this scene that names Bray Half-Hitch has no clip of its own to show yet/);
   await assert.rejects(h.retrieval.call(h.lease.token, "people_sheet", { productionId: "saltlight", sceneId: "sc_04" }), /people_sheet: name a production, one of its scenes and a character's sheet/);
+});
+
+/*
+ * A take's strip (issue 3452). A man stood motionless for seven seconds of a take while the woman
+ * opposite spoke, and a hurt line was played smiling, after every take had passed its checks:
+ * nothing set what a take did beside what its shot asked.
+ */
+test("take_strip: the take from where its shot plays it to its last frame, with the words it is held against and the key a look is filed by", async () => {
+  const h = await harness(), dir = h.store.dir;
+  const scenePath = "productions/saltlight/scenes/04-the-verse-rises.json", sceneRaw = await readFile(join(dir, scenePath)), scene = JSON.parse(sceneRaw.toString("utf8"));
+  const note = "She wants him to stay and will not ask; on 'listen' her hands stop on the rail.";
+  scene.shots = scene.shots.map((shot: { id: string }) => (shot.id === "sh_12" ? { ...shot, performance: note } : shot));
+  const base = JSON.parse(await readFile(join(dir, "productions/saltlight/takes/tk_01J8C0000000000000000000C3/take.json"), "utf8"));
+  const rail = Buffer.from("RAIL clip"), board = Buffer.from("BOARD clip"), id = `tk_01M8STR1P${"0".repeat(16)}1`, boardId = `tk_01M8STR1P${"0".repeat(16)}2`;
+  const selectionsRaw = await readFile(join(dir, "productions/saltlight/selections.json")), selections = JSON.parse(selectionsRaw.toString("utf8"));
+  const file = (takeId: string, take: object, bytes: Buffer) => [
+    { path: `productions/saltlight/takes/${takeId}/take.json`, action: "create" as const, baseHash: null, content: JSON.stringify(take) },
+    { path: `productions/saltlight/takes/${takeId}/clip.mp4`, action: "create" as const, baseHash: null, encoding: "base64" as const, content: bytes.toString("base64") }];
+  await h.store.commit({ kind: "media-fixture", source: "test", files: [
+    ...file(id, { ...base, id, coversShots: ["sh_12"], mediaHash: hash(rail), prompt: "Maren at the rail. Handheld, no push-in." }, rail),
+    ...file(boardId, { ...base, id: boardId, coversShots: ["sh_12", "sh_13"], mediaHash: hash(board) }, board),
+    // Chosen, and played from one second in.
+    { path: "productions/saltlight/selections.json", action: "replace", baseHash: hash(selectionsRaw), content: JSON.stringify({ ...selections, sh_12: { ...selections.sh_12, acceptedTakeId: id, trimInSec: 1 } }) },
+    { path: scenePath, action: "replace", baseHash: hash(sceneRaw), content: JSON.stringify(scene, null, 2) },
+  ] });
+  const production = h.store.getBundle().productions.find(row => row.meta.id === "saltlight")!, take = production.takes.find(row => row.id === id)!;
+  const before = h.store.getBundle().meta.schemaVersion;
+  const outcome = await h.retrieval.call(h.lease.token, "take_strip", { productionId: "saltlight", takeId: id });
+  const strip = outcome.result as { key: string; accepted: boolean; trimInSec: number; shot: { number: number; id: string }; frames: Array<{ number: number; atSec: number }>;
+    asked: { performance: string | null; prompt: string | null; named: string[] }; checks: unknown; look: unknown; limitations: string[]; remaining: { images: number } };
+  assert.equal(strip.key, takeLookKey(production, take));
+  assert.deepEqual([strip.accepted, strip.trimInSec, strip.shot.number, strip.asked.performance, strip.asked.prompt, strip.checks, strip.look],
+    [true, 1, 12, note, "Maren at the rail. Handheld, no push-in.", null, null]);
+  assert.ok(strip.asked.named.includes("Maren Kest"), "who the shot names");
+  // From the trim to the take's last frame at 30 fps, every half second or closer: ten frames, the first and last among them.
+  assert.equal(strip.frames.length, 10);
+  assert.deepEqual([strip.frames[0], strip.frames[9]], [{ number: 1, atSec: 1 }, { number: 10, atSec: 5.967 }]);
+  assert.equal(h.calls.filter(call => call.what === "tile").length, 10);
+  // Recorded as a picture looked at, named by the key a look is filed by, with no boundary past view_image's.
+  assert.equal(outcome.receipt.tool, "view-image"); assert.equal(outcome.receipt.media, undefined);
+  assert.deepEqual([outcome.receipt.image!.id, outcome.receipt.image!.label], [`strip:saltlight:${strip.key}`, `Take strip: shot 12, take ${id}`]);
+  assert.equal(WorldChatCheckReceiptSchema.safeParse(outcome.receipt).success, true);
+  assert.equal(outcome.imageContent!.length, 1); assert.equal(strip.remaining.images, 23);
+  assert.equal(h.store.getBundle().meta.schemaVersion, Math.max(before, CHAT_IMAGES_SCHEMA_VERSION));
+  assert.match(strip.limitations.join(" "), /Nothing was detected or cropped/);
+
+  // A look filed by the key rides with the take where Arke reads takes, and on its next strip.
+  const answers = { performance: { answer: "does-not-play", note: "smiles through the line" }, presence: { answer: "throughout" }, light: { answer: "holds" }, camera: { answer: "as-written" } } as const;
+  await fileTakeLooks(h.store, "saltlight", [{ key: strip.key, ...answers }], { by: "test", requestId: "rq_strip" });
+  const read = await h.retrieval.call(h.lease.token, "list_takes", { productionId: "saltlight", shotId: "sh_12" });
+  const rows = (read.result as { items: Array<{ kind: string; take?: { id: string }; look?: { performance: object } }> }).items;
+  assert.deepEqual(rows.find(row => row.kind === "take" && row.take!.id === id)?.look?.performance, answers.performance);
+  assert.equal(rows.some(row => row.kind === "take" && row.take!.id !== id && row.look !== undefined), false, "a take nobody looked at keeps the row it had");
+  assert.deepEqual(((await h.retrieval.call(h.lease.token, "take_strip", { productionId: "saltlight", takeId: id })).result as { look: object }).look,
+    { ...answers, performance: { ...answers.performance } });
+
+  // Asked of what it cannot show.
+  await assert.rejects(h.retrieval.call(h.lease.token, "take_strip", { productionId: "saltlight", takeId: boardId }), /take_strip: that take is not a clip of one shot/);
+  await assert.rejects(h.retrieval.call(h.lease.token, "take_strip", { productionId: "saltlight", takeId: `tk_01M8STR1P${"0".repeat(16)}9` }), /take_strip: that take is not in that production/);
+  await assert.rejects(h.retrieval.call(h.lease.token, "take_strip", { productionId: "saltlight" }), /take_strip: name a production and one of its takes/);
 });
 
 test("review_export: length against the cut, format, loudness, the shots that repeat frames and the clip 120 ms late, in findings; its join's levels raise schema 160", async () => {

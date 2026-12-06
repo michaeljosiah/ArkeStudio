@@ -34,7 +34,7 @@ import {
 import { findByStructure, payloadDigest, structuralKey, suppressedByTombstone } from "./identity.js";
 import { WorldChatModelTurnResultSchema, ProductionChatModelTurnResultSchema, modelActionInputRefusal } from "./model-action-input.js";
 import { conversationCandidateFence } from "./target-reads.js";
-import { JOIN_LOOK_PROBLEM } from "./cut-look.js";
+import { JOIN_LOOK_PROBLEM, TAKE_LOOK_PROBLEM } from "./cut-look.js";
 
 /**
  * Turning one model message into propositions, or into nothing at all (#70 §8.3, §8.4).
@@ -160,7 +160,8 @@ export function personLine(problems: readonly TurnProblem[]): string {
         ? "the reply was not in the shape the studio needs"
       : p.code === "cut-look"
         // The instruction (which tool, which take) is the model's; the person gets what happened.
-        ? p.safeMessage === JOIN_LOOK_PROBLEM ? "it judged a join of the cut without first looking at it" : "it changed a shot without first looking at the takes beside it"
+        ? p.safeMessage === JOIN_LOOK_PROBLEM ? "it judged a join of the cut without first looking at it"
+          : p.safeMessage === TAKE_LOOK_PROBLEM ? "it judged a take's acting without first looking at it" : "it changed a shot without first looking at the takes beside it"
         : p.safeMessage.replace(/[.!?\s]+$/, "") || p.code,
   );
   return [...new Set(lines)].join(" · ");

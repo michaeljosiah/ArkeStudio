@@ -369,6 +369,52 @@ in 1 to 3 s a take. An FFmpeg `xfade` of 0.4 s between two pictures is placed wi
 
 The take check's record keeps its shape: the dissolve is in the item's words.
 
+## Stillness, and a take's strip (#3452)
+
+A film's third chapter had a man stand motionless for seven seconds while the woman opposite spoke,
+and its hardest line played smiling; every take passed checks that measured words, cuts, the camera,
+the light and sync. A later take had a person fade in two seconds late, a roof light come up by itself
+and a camera push through a windscreen its words said to stay in front of. The acting is half measured
+and half looked at.
+
+**Stillness, measured** (`src/takes/checks.ts`, `stillHolds` and `judgeStillness`), from the take
+check's own frames (ten a second, 256 px). Nothing finds a person: the picture is cut into six columns
+and four rows, and each part is set against itself a fifth and a half of a second later with the room's
+move taken out. A pixel has changed when it is more than 12 grey levels off, plus 0.6 of its own edge's
+contrast (the move is found to a fraction of a pixel); a part has moved when 4% of it changed, for at
+least three windows running. The room's move is not the camera path alone: two people swaying together
+pulled it several pixels after them, and the wall behind them then read as moving exactly when they did.
+So each textured part finds its own whole-pixel shift near the path or near no move at all, and the room's
+move is the one under which the most parts are unchanged.
+
+A hold is either a stretch in which no part moved (`nothing moves 5.0 s from 1.5 s`), or one part that
+moved, held and moved again without the camera carrying it half its own size (`held 5.0 s from 1.5 s ·
+right`). Over 4 s is a fix; it is advice, as the camera is. A shot that names nobody is skipped
+(`no-person`). What it cannot see: someone still from the first frame or to the last while another
+moves reads as the room, as does someone who stops at a cut; a push, a zoom or a turn of the camera is
+not taken out and reads as movement, which can hide a hold but not make one. The take's panel says the
+item is of parts of the picture, not people. A 60 s take costs about a second.
+
+On the owner's generated clips (fifteen takes of people, three to seven seconds each, and the first
+minute of a trailer cut from such takes, 23 cuts) it flagged one: a man resting his head on a woman's
+shoulder, still from 0.3 to 4.6 s. The rest held for at most 3 s. None was longer than seven seconds,
+so a long two-shot is still to be measured.
+
+**A take's strip, looked at** (`src/world-chat/take-strip.ts`): `take_strip` gives the take from where
+its shot plays it (the trim, when it is the chosen take) to its last frame, every half second or closer,
+thirty at most, as one page recorded as an image receipt (no schema of its own), with the shot's
+performance note, the take's own prompt, the shot's camera words, who it names, the measured checks and
+the look the take has now. Its image is named `strip:<production>:<key>`, where the key (contracts
+`src/take-looks.ts`, `takeLookKey`) is of the take's media, its range of a board, its trim and the shot's
+performance note.
+
+**The look, filed** (`production-take-looks`, coordinator `src/productions/take-looks.ts`): for each
+take, performance against the note (plays, does not play with what it plays instead), everyone named in
+from the first frame to the last, a light that changes with nothing in the shot to change it, and the
+camera against its words; any may be cannot tell. It is a line of `productions/<id>/take-looks.jsonl`,
+read outside the manifest like the joins' verdicts, and counts only while the take has the key it was
+filed by. A turn that files one must have been shown that take's strip in the same run (`cut-look.ts`).
+
 ## `review_export`: a finished film checked before it is shared (#3073)
 
 **Input:** a finished film by its export id, with a `window` when it is over 15 minutes.

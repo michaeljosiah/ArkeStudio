@@ -15,6 +15,8 @@ import { freezeProductionAudioCue, productionAudioCueBody, executeProductionAudi
 import { WorldChatProductionMusicActionSchema } from "@arke-studio/contracts";
 import { JOIN_VERDICT_NAMES, WorldChatProductionJoinVerdictsActionSchema } from "@arke-studio/contracts";
 import { fileJoinVerdicts, JOIN_CHANGED, joinsNamed } from "../productions/join-verdicts.js";
+import { TAKE_LOOK_ANSWER_NAMES, TAKE_LOOK_ANSWERS, TAKE_LOOK_ITEMS, TAKE_LOOK_NAMES, takeLookShot, WorldChatProductionTakeLooksActionSchema } from "@arke-studio/contracts";
+import { fileTakeLooks, TAKE_LOOK_CHANGED, takesLooked } from "../productions/take-looks.js";
 import { clockLabel } from "../media/contact-sheet.js";
 import { CLIP_IMPORT_FIELDS } from "@arke-studio/contracts";
 import { executeProductionMusic, musicAlbumCard } from "./production-music.js";
@@ -631,6 +633,8 @@ const WORLD_ACTION_REQUIREMENTS: Record<ModelWorldChatAction["kind"], readonly A
   "production-take-trim": ["takes"],
   // Fenced on its joins' own keys, which only a page of them gives (issue 3451): no read of the cut says more.
   "production-join-verdicts": [],
+  // Fenced on its takes' own keys, which only a strip of each gives (issue 3452), as the joins' verdicts are.
+  "production-take-looks": [],
   "production-stage-playblast": ["scenes"],
   "production-stage-construct": ["scenes"],
   "audio-spine-command": ["spine"],
@@ -1364,6 +1368,7 @@ function preparedWorldPayload(
     case "production-take-review": return WorldChatProductionTakeReviewActionSchema.parse({ kind: "world-chat-production-take-review", ...common });
     case "production-take-trim": return WorldChatProductionTakeTrimActionSchema.parse({ kind: "world-chat-production-take-trim", ...common });
     case "production-join-verdicts": return WorldChatProductionJoinVerdictsActionSchema.parse({ kind: "world-chat-production-join-verdicts", ...common });
+    case "production-take-looks": return WorldChatProductionTakeLooksActionSchema.parse({ kind: "world-chat-production-take-looks", ...common });
     case "production-stage-construct": return WorldChatProductionStageConstructActionSchema.parse({ kind: "world-chat-production-stage-construct", ...common });
     case "production-stage-playblast": return WorldChatProductionStagePlayblastActionSchema.parse({ kind: "world-chat-production-stage-playblast", ...common });
     case "audio-spine-command": return WorldChatAudioSpineActionSchema.parse({ kind: "world-chat-audio-spine-command", ...common });
@@ -1782,6 +1787,7 @@ function worldActionTargets(
     ];
     case "production-interactive-export":
     case "production-join-verdicts":
+    case "production-take-looks":
     case "production-cut-export": return [{ kind: "production", id: action.productionId, label: action.productionId }];
     case "production-export-cancel": return [{ kind: "export", id: action.exportId, label: action.exportId }];
     case "bench-keep":
@@ -1856,6 +1862,9 @@ export function prepareWorldChatActions(
     // Arke hears why in the turn it can still ask for the page again in.
     if (action.kind === "production-join-verdicts" &&
       joinsNamed(store.getBundle().productions.find((production) => production.meta.id === action.productionId), action.verdicts) === null) throw new Error(JOIN_CHANGED);
+    // So is a take's look of the take its strip showed (issue 3452): trimmed since, or its shot's note changed, the key names no take.
+    if (action.kind === "production-take-looks" &&
+      takesLooked(store.getBundle().productions.find((production) => production.meta.id === action.productionId), action.looks) === null) throw new Error(TAKE_LOOK_CHANGED);
   }
   const contextProductionId = productionOfContext(turn.entryContext) ?? undefined;
   // Reviewed as their executor records them (`world-chat:<conversation>`), so a card waiting on take
@@ -4245,6 +4254,36 @@ async function sharedResourceProjection(
       };
       break;
     }
+    case "world-chat-production-take-looks": {
+      // What a take's strip showed of its acting (issue 3452). Each line names its take as it stands,
+      // so a card whose take was trimmed, or whose shot's note changed, is refused here and stale at approval.
+      authority = { kind: "take-review", id: intent.actionId };
+      const production = bundle.productions.find((candidate) => candidate.meta.id === payload.action.productionId);
+      const takes = takesLooked(production, payload.action.looks), looks = payload.action.looks;
+      if (production === undefined || takes === null) throw new Error(TAKE_LOOK_CHANGED);
+      const counted = TAKE_LOOK_ANSWERS.performance.flatMap((answer) => {
+        const count = looks.filter((look) => look.performance.answer === answer).length;
+        return count === 0 ? [] : [`${count} ${TAKE_LOOK_ANSWER_NAMES[answer]!.toLowerCase()}`];
+      });
+      shown = {
+        title: `File ${looks.length} take look${looks.length === 1 ? "" : "s"}`,
+        consequence: "Records what was seen of each take's acting beside it. The take is not changed, and a look stops counting once the take is trimmed again or its shot's performance note changes.",
+        affectedTargets: [...intent.targets],
+        ripples: [],
+        permissionReason: "authored-change",
+        body: {
+          family: "command",
+          commands: looks.map((look, i) => {
+            const shot = takeLookShot(production, takes[i]!)?.shot;
+            return { label: `${shot ? `Shot ${shot.number} · ${shot.title}` : "Take"} · ${takes[i]!.id}`.slice(0, 200),
+              detail: TAKE_LOOK_ITEMS.map((item) => `${TAKE_LOOK_NAMES[item]}: ${TAKE_LOOK_ANSWER_NAMES[look[item].answer]}${look[item].note !== undefined ? ` (${look[item].note})` : ""}`).join(" · ") };
+          }),
+          expectedResult: counted.join(" · "),
+          undoAvailable: false,
+        },
+      };
+      break;
+    }
     case "world-chat-production-stage-construct": {
       authority = { kind: "scene-store", id: intent.actionId };
       const production = bundle.productions.find(p => p.meta.id === payload.action.productionId);
@@ -5385,6 +5424,12 @@ async function executeSharedResource(
       await fileJoinVerdicts(store, productionId, verdicts, { by: `world-chat:${action.conversationId}`, requestId: action.actionId, precondition });
       return { status: "completed", receipt: { kind: "join-verdicts", id: productionId, summary: `${verdicts.length} join verdict${verdicts.length === 1 ? "" : "s"} filed beside the cut.` } };
     }
+    case "world-chat-production-take-looks": {
+      // Checked again inside the write, as a join's verdicts are: a trim or a new note between approval and here files nothing.
+      const { looks, productionId } = payload.action;
+      await fileTakeLooks(store, productionId, looks, { by: `world-chat:${action.conversationId}`, requestId: action.actionId, precondition });
+      return { status: "completed", receipt: { kind: "take-looks", id: productionId, summary: `${looks.length} take look${looks.length === 1 ? "" : "s"} filed beside the takes.` } };
+    }
     case "world-chat-production-stage-construct": return { status: "awaiting-host", detail: "Waiting for the Stage construction surface." };
     case "world-chat-production-stage-playblast": {
       return { status: "awaiting-host", detail: "Waiting for the desktop renderer to record the Stage." };
@@ -6436,6 +6481,7 @@ export function worldChatActionAdapters(
     "world-chat-production-take-review",
     "world-chat-production-take-trim",
     "world-chat-production-join-verdicts",
+    "world-chat-production-take-looks",
     "world-chat-production-stage-playblast",
     "world-chat-production-stage-construct",
     "world-chat-audio-spine-command",

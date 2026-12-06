@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { dramaSoundRows } from "./drama-sound-reads.js";
+import { currentTakeLook, type TakeLookRecord } from "@arke-studio/contracts";
 import {
   currentPassSegments,
   currentTakeChecks,
@@ -512,13 +513,24 @@ interface TakeShare {
 function takeRows(production: ProductionBundle | undefined, share?: TakeShare, untimed = false): Row[] {
   return [
     // A take's checks (design turn 287) ride with it, when they are of the media it has now, so
-    // Arke reads what was measured on arrival rather than measuring the take again.
+    // Arke reads what was measured on arrival rather than measuring the take again; and so does
+    // what was seen of its acting (issue 3452), while the take is as it was looked at.
     ...(production?.takes ?? []).flatMap((take) => share && !share.take(take) ? [] : [{ key: `take:${take.id}`, value: { kind: "take", take,
-      mediaInfo: production?.takeMediaInfo[take.id] ?? null, imageSources: productionTakeImageSources(production!, take), checks: currentTakeChecks(production!, take) } }]),
+      mediaInfo: production?.takeMediaInfo[take.id] ?? null, imageSources: productionTakeImageSources(production!, take), checks: currentTakeChecks(production!, take),
+      ...lookOf(production!, take) } }]),
     // Each keeps its place in the shared review log, which is what the whole read keys it by.
     ...(production?.reviews ?? []).flatMap((review, index) => share && !share.review(review) ? [] : [reviewRow(review, index, untimed)]),
     ...Object.entries(production?.selections ?? {}).flatMap(([shotId, selection]) => share && !share.selection(shotId) ? [] : [{ key: `selection:${shotId}`, value: { kind: "selection", shotId, selection } }]),
   ].sort((a, b) => a.key.localeCompare(b.key));
+}
+
+/**
+ * What was seen of a take's acting (issue 3452), where a look stands for the take as it is: the
+ * four answers and when they were filed. A take nobody has looked at keeps the row it had.
+ */
+function lookOf(production: ProductionBundle, take: Take): { look?: Pick<TakeLookRecord, "ts" | "performance" | "presence" | "light" | "camera"> } {
+  const look = currentTakeLook(production, take);
+  return look === null ? {} : { look: { ts: look.ts, performance: look.performance, presence: look.presence, light: look.light, camera: look.camera } };
 }
 
 /**

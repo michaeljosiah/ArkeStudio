@@ -1,6 +1,8 @@
 import { freezeProductionTimeline, productionTimelineBody } from "../../src/world-chat/production-timeline.js";
 import { savedCutJoins } from "../../src/productions/join-verdicts.js";
 import { cutChecks, type JoinVerdictInput, type TimelineClipCommand } from "@arke-studio/contracts";
+import { currentTakeLook, takeLookKey, type TakeLookInput } from "@arke-studio/contracts";
+import { setTrim } from "../../src/takes/review.js";
 import { saveComicScript } from "../../src/productions/graphic-novel.js";
 import { CHAPTER_WORD_COUNT_LABEL, chapterWordTotal, countWords, measuredChapterWords, proposedBatchWords, proposedChapterWords } from "@arke-studio/contracts";
 import { assembleContext } from "../../src/world-chat/context.js";
@@ -6051,5 +6053,88 @@ describe("a cut's join verdicts are filed by one card (issue 3451)", () => {
     assert.throws(() => file([{ key: "jn_0f3a9c5e7b1d2468", verdict: "does-not-hold" }], seen), /A join that does not hold says what changed\./);
     assert.throws(() => file([{ key: "the join at 0:03", verdict: "holds" }], seen), /expected a join's key from the page of joins/);
     assert.throws(() => file([{ key: "jn_0f3a9c5e7b1d2468", verdict: "holds" }], []), /checkReceiptIds/);
+  });
+});
+
+/*
+ * What a take's strip showed of its acting is filed through one card (issue 3452). A man stood
+ * motionless for seven seconds while the woman opposite spoke, and a hurt line was played smiling,
+ * after every take had passed its checks. The card files the look beside the take, and is refused
+ * once the take is trimmed again: the frames it judged are no longer the ones its shot plays.
+ */
+describe("a take's look is filed by one card (issue 3452)", () => {
+  const context = { kind: "production" as const, productionId: PRODUCTION };
+  type World = Awaited<ReturnType<typeof setup>>;
+  const TAKE = "tk_01M8VEWS0000000000000000C1";
+  const production = (w: World) => w.store.getBundle().productions.find(p => p.meta.id === PRODUCTION)!;
+  const take = (w: World) => production(w).takes.find(row => row.id === TAKE)!;
+  /** Shot 12's take, chosen: a clip of its own with its media's hash, as one that landed is. */
+  async function landedTake(w: World) {
+    const base = JSON.parse(await readFile(join(w.store.dir, `productions/${PRODUCTION}/takes/tk_01J8C0000000000000000000C3/take.json`), "utf8"));
+    const clip = Buffer.from("RAIL looked at"), sha = (bytes: Uint8Array) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+    const selectionsRaw = await readFile(join(w.store.dir, `productions/${PRODUCTION}/selections.json`)), selections = JSON.parse(selectionsRaw.toString("utf8"));
+    await w.store.commit({ kind: "media-fixture", source: "test", files: [
+      { path: `productions/${PRODUCTION}/takes/${TAKE}/take.json`, action: "create", baseHash: null, content: JSON.stringify({ ...base, id: TAKE, coversShots: ["sh_12"], mediaHash: sha(clip) }) },
+      { path: `productions/${PRODUCTION}/takes/${TAKE}/clip.mp4`, action: "create", baseHash: null, encoding: "base64", content: clip.toString("base64") },
+      { path: `productions/${PRODUCTION}/selections.json`, action: "replace", baseHash: sha(selectionsRaw), content: JSON.stringify({ ...selections, sh_12: { ...selections.sh_12, acceptedTakeId: TAKE } }) }] });
+    return takeLookKey(production(w), take(w))!;
+  }
+  const answers = { performance: { answer: "does-not-play", note: "smiles through the hurt line" }, presence: { answer: "throughout" }, light: { answer: "holds" }, camera: { answer: "as-written" } } as const;
+  const file = (looks: TakeLookInput[], checkReceiptIds: string[]) => ModelWorldChatActionSchema.parse({ kind: "production-take-looks", productionId: PRODUCTION, looks, checkReceiptIds });
+  /** The take's strip, as take_strip records it: a picture looked at, named by the key. */
+  const strip = (key: string) => ({ id: newId("check"), runId: newId("run"), tool: "view-image", status: "complete", consulted: [], at: AT, querySummary: "Take strip: shot 12",
+    image: { id: `strip:${PRODUCTION}:${key}`, label: "Take strip: shot 12", sourceHash: `sha256:${"b".repeat(64)}`, renditionHash: `sha256:${"c".repeat(64)}`,
+      width: 1488, height: 1160, posterOnly: true } }) as WorldChatCheckReceipt;
+  async function card(w: World, key: string) {
+    const receipts = [strip(key)];
+    const one = turn(w.conversationId, context, { receipts, actions: [file([{ key, ...answers }], receipts.map(receipt => receipt.id))] });
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, one);
+    await appendTurn(w.log, one, prepared);
+    await bindAll(w.lifecycle, prepared);
+    return (await loaded(w.log)).actions.find(action => action.actionId === prepared[0]!.intent.actionId)!;
+  }
+
+  it("shows each take's four answers, files on approval beside the take, and changes neither the take nor the world's schema", async () => {
+    const w = await setup(context), key = await landedTake(w), schema = w.store.getBundle().meta.schemaVersion;
+    const shown = await card(w, key);
+    assert.equal(shown.actionKind, "world-chat-production-take-looks");
+    assert.equal(shown.shown.title, "File 1 take look");
+    assert.deepEqual(shown.baseObservations, [], "a look is held by the take its key names, not by a read");
+    if (shown.shown.body.family !== "command") throw new Error("Wrong family");
+    assert.deepEqual(shown.shown.body.commands, [{ label: `Shot 12 · Maren at the rail, listening · ${TAKE}`,
+      detail: "Performance: Does not play it (smiles through the hurt line) · Everyone in: Throughout · Light: Holds · Camera: As written" }]);
+    assert.deepEqual([shown.shown.body.expectedResult, shown.shown.body.undoAvailable], ["1 does not play it", false]);
+    assert.equal(currentTakeLook(production(w), take(w)), null, "nothing is filed before approval");
+
+    assert.equal((await decide(w.lifecycle, w.log, shown)).status, "completed");
+    const done = (await loaded(w.log)).actions.find(action => action.actionId === shown.actionId)!;
+    assert.deepEqual([done.receipt?.kind, done.receipt?.summary], ["take-looks", "1 take look filed beside the takes."]);
+    const filed = currentTakeLook(production(w), take(w));
+    assert.deepEqual([filed?.performance, filed?.by, filed?.requestId], [answers.performance, `world-chat:${w.conversationId}`, shown.actionId]);
+    assert.equal(w.store.getBundle().meta.schemaVersion, schema, "an older build still opens the world");
+  });
+
+  it("is refused once its take is trimmed: stale at approval, and never prepared for a take as it no longer stands", async () => {
+    const w = await setup(context), key = await landedTake(w);
+    const pending = await card(w, key);
+    await setTrim(w.store, production(w), { shotId: "sh_12", trimInSec: 1.5 });
+    assert.equal((await decide(w.lifecycle, w.log, pending)).status, "stale");
+    assert.equal(currentTakeLook(production(w), take(w)), null, "nothing was filed for frames its shot no longer plays");
+    const late = strip(key);
+    assert.throws(() => prepareWorldChatActions(w.store, w.lifecycle, turn(w.conversationId, context, { receipts: [late], actions: [file([{ key, ...answers }], [late.id])] })),
+      /A take named here is not as its strip showed it/);
+    // Looked at again as its shot plays it now, its look is filed.
+    const again = await card(w, takeLookKey(production(w), take(w))!);
+    assert.equal((await decide(w.lifecycle, w.log, again)).status, "completed");
+    assert.ok(currentTakeLook(production(w), take(w)));
+  });
+
+  it("a no answer says what was seen, a key is one a strip gave, and a look cites what it was judged from", () => {
+    const seen = [newId("check")], key = "tl_0f3a9c5e7b1d2468";
+    assert.throws(() => file([{ key, ...answers, performance: { answer: "does-not-play" } }], seen), /A take that does not play its note says what it plays instead\./);
+    assert.throws(() => file([{ key, ...answers, presence: { answer: "not-throughout" } }], seen), /Say who is not in the take throughout, and when\./);
+    assert.throws(() => file([{ key: "shot 12's take", ...answers }], seen), /expected a take's key from take_strip/);
+    assert.throws(() => file([{ key, ...answers }, { key, ...answers }], seen), /A take is given one look/);
+    assert.throws(() => file([{ key, ...answers }], []), /checkReceiptIds/);
   });
 });

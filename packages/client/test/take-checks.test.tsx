@@ -3,7 +3,7 @@ import { afterEach, describe, it } from "node:test";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
-import type { ClientMessage, ProductionBundle, Take, TakeChecksRecord } from "@arke-studio/contracts";
+import { takeLookKey, type ClientMessage, type ProductionBundle, type Take, type TakeChecksRecord, type TakeLookRecord } from "@arke-studio/contracts";
 import { TakeChecks } from "../src/components/take-checks.js";
 import { __applyEventForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
@@ -60,6 +60,10 @@ const click = async (element: Element | null) => {
   assert.ok(element, "present");
   await act(async () => element.dispatchEvent(new dom.Event("click", { bubbles: true })));
 };
+/** The measured list's rows: the panel's first list. What was looked at is the second. */
+const measured = (container: HTMLElement) => container.querySelectorAll(".fy-takechecks__list")[0]!.querySelectorAll(".fy-takechecks__row");
+const looked = (container: HTMLElement) => [...container.querySelectorAll(".fy-takechecks__list")[1]!.querySelectorAll(".fy-takechecks__row")]
+  .map((row) => [row.querySelector(".fy-takechecks__label")!.textContent, row.querySelector(".fy-takechecks__result")?.textContent ?? null, row.getAttribute("data-result")]);
 
 describe("a take's checks on the bench (design turn 288c)", () => {
   it("counts what passed beside the take and opens the list, labels and figures only", async () => {
@@ -69,7 +73,7 @@ describe("a take's checks on the bench (design turn 288c)", () => {
     assert.ok(count.querySelector(".fy-dot--warn"), "one to fix");
     assert.equal(container.querySelector(".fy-takechecks__panel"), null);
     await click(count);
-    const rows = [...container.querySelectorAll(".fy-takechecks__row")].map((row) => [row.querySelector(".fy-takechecks__label")!.textContent, row.querySelector(".fy-takechecks__result")!.textContent, row.getAttribute("data-result")]);
+    const rows = [...measured(container)].map((row) => [row.querySelector(".fy-takechecks__label")!.textContent, row.querySelector(".fy-takechecks__result")!.textContent, row.getAttribute("data-result")]);
     assert.deepEqual(rows, [["Words", "as written", "pass"], ["Voice nobody wrote", "at 7.6 s", "fix"], ["Cuts inside", "none", "pass"], ["Camera", "handheld · 7 px", "pass"]]);
     assert.equal(container.querySelector(".fy-takechecks__panel small, .fy-takechecks__panel p"), null, "no caption");
   });
@@ -82,7 +86,7 @@ describe("a take's checks on the bench (design turn 288c)", () => {
     assert.equal(count.textContent, "Checks · 2 of 4", "it read 2 of 2");
     assert.ok(count.querySelector(".fy-dot--warn"));
     await click(count);
-    const rows = [...container.querySelectorAll(".fy-takechecks__row")].map((row) => [row.querySelector(".fy-takechecks__label")!.textContent, row.querySelector(".fy-takechecks__result")!.textContent]);
+    const rows = [...measured(container)].map((row) => [row.querySelector(".fy-takechecks__label")!.textContent, row.querySelector(".fy-takechecks__result")!.textContent]);
     assert.deepEqual(rows, [["Cuts inside", "none"], ["Camera", "handheld · 7 px"], ["Words", "not checked"], ["Voice nobody wrote", "not checked"]],
       "what the take has nothing for (no read sent) is not listed");
   });
@@ -103,6 +107,34 @@ describe("a take's checks on the bench (design turn 288c)", () => {
     await act(async () => root!.unmount()); root = null;
     const again = await mount(production, CLIP);
     assert.equal(asked(again.sent).length, 0);
+  });
+
+  it("lists stillness with the take's other checks, and says it is of parts of the picture (issue 3452)", async () => {
+    const record: TakeChecksRecord = { ...RECORD, items: [...RECORD.items, { id: "stillness", result: "fix", says: "held 5.0 s from 1.5 s · right" }] };
+    const { container } = await mount({ ...SALTLIGHT, takeChecks: { [CLIP.id]: record } }, CLIP);
+    await click(container.querySelector(".fy-takechecks__count"));
+    const still = [...measured(container)].find((row) => row.querySelector(".fy-takechecks__label")!.textContent === "Stillness")!;
+    assert.deepEqual([still.querySelector(".fy-takechecks__result")!.textContent, still.getAttribute("data-result"), still.getAttribute("title")],
+      ["held 5.0 s from 1.5 s · right", "fix", "Parts of the picture, not people"]);
+  });
+
+  it("shows what was seen of the acting under the checks, and nothing once the take is trimmed (issue 3452)", async () => {
+    const production: ProductionBundle = { ...SALTLIGHT, takeChecks: { [CLIP.id]: RECORD } };
+    const key = takeLookKey({ ...production, takes: [...production.takes.filter((take) => take.id !== CLIP.id), CLIP] }, CLIP)!;
+    assert.match(key, /^tl_[0-9a-f]{16}$/);
+    const look: TakeLookRecord = { schemaVersion: 1, ts: "2026-12-06T12:00:00.000Z", key, takeId: CLIP.id, shotId: CLIP.coversShots[0]!, sourceHash: CLIP.mediaHash!, trimInSec: 0,
+      performance: { answer: "does-not-play", note: "smiles through the hurt line" }, presence: { answer: "throughout" }, light: { answer: "holds" }, camera: { answer: "cannot-tell" }, by: "world-chat:test" };
+    const withLook = { ...production, takes: [...production.takes.filter((take) => take.id !== CLIP.id), CLIP], takeLooks: { [key]: look } };
+    const { container } = await mount(withLook, CLIP);
+    await click(container.querySelector(".fy-takechecks__count"));
+    assert.deepEqual(looked(container), [["Performance", "Does not play it · smiles through the hurt line", "fix"], ["Everyone in", "Throughout", "pass"],
+      ["Light", "Holds", "pass"], ["Camera", "Cannot tell", "fix"]]);
+    assert.equal(container.querySelectorAll(".fy-takechecks__list")[1]!.querySelector(".fy-takechecks__row")!.getAttribute("title"), "smiles through the hurt line");
+    // Chosen and played from two seconds in, it is another take to look at.
+    await act(async () => root!.unmount()); root = null;
+    const trimmed = await mount({ ...withLook, selections: { ...withLook.selections, [CLIP.coversShots[0]!]: { acceptedTakeId: CLIP.id, trimInSec: 2 } } }, CLIP);
+    await click(trimmed.container.querySelector(".fy-takechecks__count"));
+    assert.deepEqual(looked(trimmed.container), [["Not looked at", null, "none"]]);
   });
 
   it("is not on a still or a take of several shots", async () => {

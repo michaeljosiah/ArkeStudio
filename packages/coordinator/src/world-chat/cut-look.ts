@@ -5,6 +5,7 @@ import {
   type WorldBundle,
   type WorldChatCheckReceipt,
 } from "@arke-studio/contracts";
+import { takeStripImageId } from "./take-strip.js";
 
 /**
  * Look before changing a shot beside a take (design turn 286, layer 3: a check, not a sentence).
@@ -37,6 +38,8 @@ export const JOIN_LOOK_PROBLEM = "A join's verdict is a judgement of its two fra
 
 /** How a page of joins' receipt begins its summary: the one mark that tells it from a page of every cut, whose shape it shares. */
 export const JOINS_PAGE_SUMMARY = "Page of joins";
+/** Said to the model when a turn files a take's look it was shown no strip of; the person is told what happened in fewer words (`personLine`). */
+export const TAKE_LOOK_PROBLEM = "A take's look is a judgement of its frames. Before filing looks, call take_strip on each take as it stands, judge the page against the words it gives, and file each take by the key its strip gives. Do not rely on an earlier turn's look.";
 
 export function cutLookProblem(
   bundle: WorldBundle,
@@ -53,6 +56,13 @@ export function cutLookProblem(
   const shownJoinsOf = (productionId: string) => receipts.some((r) => r.tool === "cut-contact-sheet" && r.status === "complete" && (r.querySummary ?? "").startsWith(JOINS_PAGE_SUMMARY) &&
     r.media?.sheet?.seams !== undefined && r.media.sheet.productionId === productionId);
   if (actions.some((action) => action.kind === "production-join-verdicts" && !shownJoinsOf(action.productionId))) return JOIN_LOOK_PROBLEM;
+  /*
+   * A take's look is a judgement of its frames (issue 3452), held as a join's verdict is: each take
+   * a turn files must have had its strip shown in the same run, as the take stands, which its key
+   * says. A strip of the take before a trim gives another key, and is no look at what plays now.
+   */
+  const shownStrip = (productionId: string, key: string) => receipts.some((r) => r.tool === "view-image" && r.status === "complete" && r.image?.id === takeStripImageId(productionId, key));
+  if (actions.some((action) => action.kind === "production-take-looks" && action.looks.some((look) => !shownStrip(action.productionId, look.key)))) return TAKE_LOOK_PROBLEM;
   const read = receipts.some((r) => r.tool === "read-skill" && r.status === "complete" && (r.querySummary ?? "").startsWith(CUT_LOOK_SKILL));
   const looked = receipts.some((r) => r.tool === "sample-video" && r.status === "complete");
   if (read && looked) return null;

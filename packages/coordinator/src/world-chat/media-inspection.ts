@@ -1,12 +1,13 @@
 import { AGENT_EXPORT_MEDIA_SCHEMA_VERSION, AGENT_PERFORMANCE_MEDIA_SCHEMA_VERSION, PerformanceRecordBaseSchema, AGENT_LISTENING_SCHEMA_VERSION, AGENT_LISTENING_LIMITS, ListenAudioArgsSchema, AGENT_SPEECH_STRETCHES_SCHEMA_VERSION, AGENT_TRANSCRIPT_LIMITS, AGENT_MEDIA_LIMITS, AGENT_MEDIA_PROFILE, AGENT_MEDIA_SCHEMA_VERSION, AgentMediaObservationSchema, AnalyzeAudioArgsSchema,
   InspectMediaArgsSchema, SampleVideoArgsSchema, ReviewAudioContentArgsSchema, MeasureSyncArgsSchema, AGENT_SYNC_SCHEMA_VERSION, newId,
   SongMapArgsSchema, AGENT_SONG_SCHEMA_VERSION, AGENT_SONG_LIMITS, ClipQualityArgsSchema, AGENT_QUALITY_SCHEMA_VERSION,
-  CutContactSheetArgsSchema, PeopleSheetArgsSchema, CHAT_IMAGES_SCHEMA_VERSION, AGENT_SHEET_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SHEET_LIMITS, ReviewExportArgsSchema, AGENT_REVIEW_SCHEMA_VERSION, AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_REVIEW_SPEECH_LIMITS, AGENT_REVIEW_LIMITS, type ReviewExportArgs,
+  CutContactSheetArgsSchema, PeopleSheetArgsSchema, TakeStripArgsSchema, CHAT_IMAGES_SCHEMA_VERSION, AGENT_SHEET_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SHEET_LIMITS, ReviewExportArgsSchema, AGENT_REVIEW_SCHEMA_VERSION, AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_REVIEW_SPEECH_LIMITS, AGENT_REVIEW_LIMITS, type ReviewExportArgs,
   type AgentListeningFocus, type AgentMediaObservation, type AgentMediaSource, type ClipQualityArgs, type CutContactSheetArgs, type MeasureSyncArgs, type AgentMediaRegion,
   type SongMapArgs, type WorldChatCheckReceipt } from "@arke-studio/contracts";
 import { contactSheetInSnapshot, frameScanInSnapshot, measureSyncInSnapshot, qualityInSnapshot, reviewInSnapshot, scanRoomRefusal, songMapInSnapshot, soundStopsAt, type FilmHearing, JOIN_LIMITATIONS, QUALITY_LIMITATIONS, REVIEW_LIMITATIONS, SCAN_LIMITATIONS, SEAM_LIMITATIONS,
   SHEET_LIMITATIONS, SONG_LIMITATIONS, SYNC_LIMITATIONS } from "./media-measure.js";
 import { peopleSheetInWorld, PEOPLE_SHEET_LIMITATIONS } from "./people-sheet.js";
+import { takeStripImageId, takeStripInWorld, TAKE_STRIP_LIMITATIONS } from "./take-strip.js";
 import { JOINS_PAGE_SUMMARY } from "./cut-look.js";
 import { readBenchSession } from "../bench/chat-reads.js";
 import { resolveTakeSource } from "../bench/service.js";
@@ -24,13 +25,13 @@ import { listenToAgentAudio, type AgentAudioListener } from "../media/agent-list
 import { VoxaCancelledError, VoxaTimeoutError, wordTimingRefusalReason } from "@arke-studio/voice";
 
 export const MEDIA_INSPECTION_NAMES = ["inspect_media", "sample_video", "analyze_audio_signal", "transcribe_audio", "review_audio_content", "listen_audio",
-  "measure_sync", "song_map", "clip_quality", "cut_contact_sheet", "review_export", "people_sheet"] as const;
+  "measure_sync", "song_map", "clip_quality", "cut_contact_sheet", "review_export", "people_sheet", "take_strip"] as const;
 export type MediaInspectionName = typeof MEDIA_INSPECTION_NAMES[number];
 const TOOLS = { inspect_media: "inspect-media", sample_video: "sample-video", analyze_audio_signal: "analyze-audio-signal",
   transcribe_audio: "transcribe-audio", review_audio_content: "review-audio-content", listen_audio: "listen-audio", measure_sync: "measure-sync",
   song_map: "song-map", clip_quality: "clip-quality", cut_contact_sheet: "cut-contact-sheet", review_export: "review-export",
-  // A people sheet is recorded as a picture looked at: see peopleSheet below.
-  people_sheet: "view-image" } as const;
+  // A people sheet and a take's strip are recorded as pictures looked at: see pageLooked below.
+  people_sheet: "view-image", take_strip: "view-image" } as const;
 export type InspectionSource = { id: string; path: string; expectedHash: string; startSec: number; endSec: number | null };
 /** Catalogue identities are the authority. There is no path-shaped or mutable-selection input. */
 export async function agentMediaSource(store: WorldStore, source: AgentMediaSource): Promise<InspectionSource> {
@@ -157,23 +158,41 @@ export class ConversationMediaInspection {
    * for a page of many: a new shape there would be one a build from before it refuses the
    * conversation over. So the page is recorded as any picture Arke looked at is, by view_image's
    * receipt, which every build reads; its source hash is a digest of what the page was made of.
-   * It is one media call and one image of the run's budgets.
+   * It is one media call and one image of the run's budgets. A take's strip (issue 3452) is
+   * recorded the same way, its image named by the take's look key, which is how a card filing a
+   * look is held to having been shown it.
    */
   private async peopleSheet(lease: QueryLease, signal: AbortSignal, tools: AgentMediaTools, input: Record<string, unknown>): Promise<RetrievalOutcome> {
-    const name = "people_sheet" as const;
-    if (!tools.tile) throw new RetrievalError("unavailable", "Local contact sheets are unavailable on this host.");
     const parsed = PeopleSheetArgsSchema.safeParse(input);
     if (!parsed.success) throw new RetrievalError("bad-argument", "people_sheet: name a production, one of its scenes and a character's sheet, each by its id; page is 1 to 20.");
+    return this.pageLooked(lease, "people_sheet", tools, async () => {
+      const { sheet, bytes, sourceHash } = await peopleSheetInWorld(this.store, tools, signal, parsed.data);
+      return { id: `people:${sheet.productionId}:${sheet.scene.id}:${sheet.character.sheetId}:${sheet.page}`,
+        label: `People sheet: ${sheet.character.name} in scene ${sheet.scene.number}${sheet.pages > 1 ? `, page ${sheet.page} of ${sheet.pages}` : ""}`, sourceHash, bytes,
+        result: { ...sheet, limitations: PEOPLE_SHEET_LIMITATIONS } };
+    });
+  }
+  private async takeStrip(lease: QueryLease, signal: AbortSignal, tools: AgentMediaTools, input: Record<string, unknown>): Promise<RetrievalOutcome> {
+    const parsed = TakeStripArgsSchema.safeParse(input);
+    if (!parsed.success) throw new RetrievalError("bad-argument", "take_strip: name a production and one of its takes, each by its id.");
+    return this.pageLooked(lease, "take_strip", tools, async () => {
+      const { strip, bytes, sourceHash } = await takeStripInWorld(this.store, tools, signal, parsed.data);
+      return { id: takeStripImageId(strip.productionId, strip.key), label: `Take strip: shot ${strip.shot.number}, take ${strip.takeId}`, sourceHash, bytes,
+        result: { ...strip, limitations: TAKE_STRIP_LIMITATIONS } };
+    });
+  }
+  private async pageLooked(lease: QueryLease, name: "people_sheet" | "take_strip", tools: AgentMediaTools,
+    make: () => Promise<{ id: string; label: string; sourceHash: string; bytes: Uint8Array; result: Record<string, unknown> }>): Promise<RetrievalOutcome> {
+    if (!tools.tile) throw new RetrievalError("unavailable", "Local contact sheets are unavailable on this host.");
     const count = this.counts.get(lease.runId) ?? 0;
     if (count >= AGENT_MEDIA_LIMITS.calls) throw new RetrievalError("budget-exhausted", "This run has reached its media inspection call budget.");
-    if (!this.deps.images.remaining(lease.runId)) throw new RetrievalError("unavailable", "people_sheet: this run has reached its 24-image inspection limit.");
+    if (!this.deps.images.remaining(lease.runId)) throw new RetrievalError("unavailable", `${name}: this run has reached its 24-image inspection limit.`);
     this.access(lease, name);
     this.counts.set(lease.runId, count + 1);
     await this.deps.images.validate(lease);
-    const { sheet, bytes, sourceHash } = await peopleSheetInWorld(this.store, tools, signal, parsed.data);
+    const page = await make();
     this.access(lease, name);
-    const prepared = await this.deps.images.prepareFrame(lease, { id: `people:${sheet.productionId}:${sheet.scene.id}:${sheet.character.sheetId}:${sheet.page}`,
-      label: `People sheet: ${sheet.character.name} in scene ${sheet.scene.number}${sheet.pages > 1 ? `, page ${sheet.page} of ${sheet.pages}` : ""}`, sourceHash, bytes });
+    const prepared = await this.deps.images.prepareFrame(lease, { id: page.id, label: page.label, sourceHash: page.sourceHash, bytes: page.bytes });
     const receipt: WorldChatCheckReceipt = { id: newId("check"), runId: lease.runId, tool: TOOLS[name], status: "complete", consulted: [],
       image: prepared.image, querySummary: prepared.image.label.slice(0, 300), at: new Date().toISOString() };
     await this.store.raiseSchemaBoundary(CHAT_IMAGES_SCHEMA_VERSION, "conversation-images");
@@ -187,12 +206,13 @@ export class ConversationMediaInspection {
     });
     await this.deps.publish?.(lease.conversationId); this.access(lease, name);
     await this.deps.images.validate(lease);
-    return { result: { image: prepared.image, ...sheet, limitations: PEOPLE_SHEET_LIMITATIONS, remaining: this.remaining(lease.runId) }, receipt, imageContent: [prepared.content] };
+    return { result: { image: prepared.image, ...page.result, remaining: this.remaining(lease.runId) }, receipt, imageContent: [prepared.content] };
   }
   private async readOnce(lease: QueryLease, name: MediaInspectionName, input: Record<string, unknown>): Promise<RetrievalOutcome> {
     const signal = this.access(lease, name), tools = this.deps.tools;
     if (!tools) throw new RetrievalError("unavailable", "Local media inspection tools are unavailable on this host.");
     if (name === "people_sheet") return this.peopleSheet(lease, signal, tools, input);
+    if (name === "take_strip") return this.takeStrip(lease, signal, tools, input);
     const speechRead = name === "transcribe_audio" || name === "review_audio_content";
     const listeningRead = name === "listen_audio";
     if (listeningRead && (!tools.speechAudio || !this.deps.listener)) throw new RetrievalError("unavailable", "Local audio listening is not configured; no cloud fallback was used.");

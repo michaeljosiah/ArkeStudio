@@ -4,6 +4,7 @@ import { ComicPageRecordSchema, ComicScriptSchema, ComicSettingsSchema, type Com
 import { parseDesignedVoices, type WorldDesignedVoice } from "@arke-studio/contracts";
 import { isWorldImagePath } from "@arke-studio/contracts";
 import { BorrowedImageOriginSchema, type BorrowedImageOrigin, TakeDialogueFeedbackSchema, type TakeDialogueFeedback, TakeChecksRecordSchema, JoinVerdictRecordSchema } from "@arke-studio/contracts";
+import { TakeLookRecordSchema } from "@arke-studio/contracts";
 import { RehearsalSessionSchema, deriveRehearsalLines, PerformanceBibleEventSchema, foldPerformanceBible } from "@arke-studio/contracts";
 import { PerformanceReviewDecisionSchema, PerformanceSelectionsSchema } from "@arke-studio/contracts";
 import { PerformanceRecordSchema } from "@arke-studio/contracts";
@@ -1199,6 +1200,26 @@ export async function scanWorld(
         problems.push({ path: verdictsPath, message: (err as Error).message.slice(0, 500) });
       }
     }
+    // What was seen of each take's acting (issue 3452), read as the joins' verdicts are and kept
+    // out of the manifest for the same reason: a build from before it must not take it for a file removed by hand.
+    const looksPath = `productions/${id}/take-looks.jsonl`;
+    const takeLooks: NonNullable<ProductionBundle["takeLooks"]> = {};
+    if (await exists(join(pdir, "take-looks.jsonl"))) {
+      try {
+        const raw = await read(join(pdir, "take-looks.jsonl"));
+        raw.split("\n").forEach((line, index) => {
+          if (!line.trim()) return;
+          try {
+            const record = TakeLookRecordSchema.parse(JSON.parse(line));
+            takeLooks[record.key] = record;
+          } catch { problems.push({ path: looksPath, message: `Malformed take look at line ${index + 1}. Valid records remain available.` }); }
+        });
+        if (raw && !raw.endsWith("\n")) problems.push({ path: looksPath, message: "Incomplete take looks tail. Repair before more takes are looked at." });
+      } catch (err) {
+        signal?.throwIfAborted();
+        problems.push({ path: looksPath, message: (err as Error).message.slice(0, 500) });
+      }
+    }
     const performanceReviewPath = `productions/${id}/performance-reviews.jsonl`;
     const performanceSelectionPath = `productions/${id}/performance-selections.json`;
     const performanceReviews = (await exists(join(pdir, "performance-reviews.jsonl"))) ? await tryParse(performanceReviewPath, raw => {
@@ -1304,6 +1325,7 @@ export async function scanWorld(
       takeMediaInfo,
       ...(Object.keys(takeChecks).length > 0 ? { takeChecks } : {}),
       ...(Object.keys(joinVerdicts).length > 0 ? { joinVerdicts } : {}),
+      ...(Object.keys(takeLooks).length > 0 ? { takeLooks } : {}),
     });
   }
 

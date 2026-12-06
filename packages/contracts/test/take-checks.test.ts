@@ -40,6 +40,20 @@ describe("a take's checks", () => {
     assert.deepEqual(takeChecksUnchecked(record), []);
   });
 
+  it("reads a record from before stillness as it read: the item is not owed, and the count is the count it had (issue 3452)", () => {
+    // A line of take-checks.jsonl as 0.5.174 wrote it, every item of its day measured or skipped.
+    const before = JSON.parse(JSON.stringify({ ...record, items: [...record.items, { id: "unwritten-voice", result: "pass", says: "none" }, { id: "light", result: "pass", says: "as shot 11" }] }));
+    const parsed = TakeChecksRecordSchema.parse(before);
+    assert.deepEqual(parsed, before);
+    assert.deepEqual(takeChecksCount(parsed), { passed: 3, of: 5, hardToFix: 1, unchecked: 0 });
+    assert.deepEqual(takeChecksUnchecked(parsed), []);
+    assert.equal(currentTakeChecks({ takes: [clip], takeChecks: { [record.takeId]: parsed } }, clip), parsed);
+    // And the new item, measured or skipped where the shot names nobody, neither of which an unchecked count owes.
+    const now: TakeChecksRecord = { ...parsed, items: [...parsed.items, { id: "stillness", result: "fix", says: "held 5.0 s from 1.5 s · right" }] };
+    assert.deepEqual(takeChecksCount(TakeChecksRecordSchema.parse(now)), { passed: 3, of: 6, hardToFix: 1, unchecked: 0 }, "stillness is advice, not a hard item");
+    assert.deepEqual(takeChecksCount(TakeChecksRecordSchema.parse({ ...parsed, skipped: [...parsed.skipped, { id: "stillness", reason: "no-person" }] })).of, 5);
+  });
+
   it("measures a clip of one shot, its own or its range of a pass, and nothing else", () => {
     assert.equal(takeIsCheckable([clip], clip), true);
     assert.equal(takeIsCheckable([clip], { ...clip, kind: "frame" }), false);

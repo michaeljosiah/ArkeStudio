@@ -1,4 +1,5 @@
 import { currentTakeChecks, takeChecksCount, takeChecksUnchecked, takeIsCheckable, TAKE_CHECK_NAMES, type ProductionBundle, type Take } from "@arke-studio/contracts";
+import { currentTakeLook, TAKE_LOOK_ANSWER_NAMES, TAKE_LOOK_ANSWERS, TAKE_LOOK_ITEMS, TAKE_LOOK_NAMES } from "@arke-studio/contracts";
 import { useEffect, useState } from "react";
 import { checkTake, recutBoard, subscribeCommandFailures } from "../lib/store.js";
 import { isRemoteSession } from "../lib/remote-session.js";
@@ -7,6 +8,9 @@ import { Button } from "./ui.js";
 
 /** Takes this window has already asked to check unprompted, so a refusal is never asked again on its own. */
 const checkedOnSight = new Set<string>();
+
+/** Two columns down, however many rows: seven checks laid three to a column ran the panel three wide. */
+const columns = (rows: number) => (rows > 3 ? { gridTemplateRows: `repeat(${Math.ceil(rows / 2)}, auto)` } : undefined);
 
 /**
  * A take's checks (design turns 287 and 288c): the count beside its verdicts, drawn as the shot
@@ -54,6 +58,8 @@ export function TakeChecks({ worldId, production, take }: { worldId: string; pro
   const count = takeChecksCount(record);
   // What could not be measured is listed with what was: left out, the list read as all passed.
   const notChecked = takeChecksUnchecked(record), rows = record.items.length + notChecked.length;
+  // What was seen of the acting (issue 3452), while the take is as it was looked at.
+  const look = currentTakeLook(production, take);
   return (
     <span className="fy-takechecks">
       <button ref={press} type="button" className={`fy-takechip fy-takechecks__count${open ? " fy-takechip--on" : ""}`} aria-expanded={open}
@@ -64,9 +70,10 @@ export function TakeChecks({ worldId, production, take }: { worldId: string; pro
       {open && (
         <div ref={panel} className="fy-takechecks__panel" role="group" aria-label="After the take">
           <div className="fy-takechecks__head">After the take</div>
-          <div className={`fy-takechecks__list${rows > 3 ? " fy-takechecks__list--two" : ""}`}>
+          <div className={`fy-takechecks__list${rows > 3 ? " fy-takechecks__list--two" : ""}`} style={columns(rows)}>
             {record.items.map((item) => (
-              <div key={item.id} className="fy-takechecks__row" data-result={item.result}>
+              // Stillness is of parts of the picture: a person still from first frame to last reads as the room.
+              <div key={item.id} className="fy-takechecks__row" data-result={item.result} title={item.id === "stillness" ? "Parts of the picture, not people" : undefined}>
                 <span className={`fy-dot fy-dot--${item.result === "pass" ? "ok" : "warn"}`} />
                 <span className="fy-takechecks__label">{TAKE_CHECK_NAMES[item.id]}</span>
                 <span className="fy-takechecks__result">{item.says}</span>
@@ -80,6 +87,28 @@ export function TakeChecks({ worldId, production, take }: { worldId: string; pro
               </div>
             ))}
           </div>
+          <div className="fy-takechecks__head">Looked at</div>
+          {look === null ? (
+            <div className="fy-takechecks__list">
+              <div className="fy-takechecks__row" data-result="none">
+                <span className="fy-dot" />
+                <span className="fy-takechecks__label">Not looked at</span>
+              </div>
+            </div>
+          ) : (
+            <div className="fy-takechecks__list fy-takechecks__list--two" style={columns(TAKE_LOOK_ITEMS.length)}>
+              {TAKE_LOOK_ITEMS.map((item) => {
+                const { answer, note } = look[item], asked = answer === TAKE_LOOK_ANSWERS[item][0];
+                return (
+                  <div key={item} className="fy-takechecks__row" data-result={asked ? "pass" : "fix"} title={note}>
+                    <span className={`fy-dot fy-dot--${asked ? "ok" : "warn"}`} />
+                    <span className="fy-takechecks__label">{TAKE_LOOK_NAMES[item]}</span>
+                    <span className="fy-takechecks__result">{note === undefined ? TAKE_LOOK_ANSWER_NAMES[answer] : `${TAKE_LOOK_ANSWER_NAMES[answer]} · ${note}`}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           <div className="fy-takechecks__foot">
             {recuttable && (
               <Button variant="ghost" size="sm" disabled={recutting}

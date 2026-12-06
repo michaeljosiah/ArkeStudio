@@ -94,6 +94,8 @@ export const LEASED_OPERATIONS = [
   "inspect_media", "sample_video", "analyze_audio_signal", "transcribe_audio", "review_audio_content", "listen_audio",
   // Local measurements of a cut (epic #3070), read-only like the inspections above.
   "measure_sync", "song_map", "clip_quality", "cut_contact_sheet", "review_export", "people_sheet",
+  // A take's strip (issue 3452), a page of its frames like the people sheet above.
+  "take_strip",
   // Reading a page the person named, kept as an attachment (2026-08-22).
   "fetch_url",
   // The production read (round 3, 2026-08-22): a read like the others — no write it could reach.

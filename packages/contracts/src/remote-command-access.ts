@@ -240,6 +240,7 @@ export const REMOTE_PREPARED_ACTION_ACCESS = {
   "world-chat-production-plan-cancel": "studio",
   "world-chat-production-take-review": "studio", "world-chat-production-take-trim": "studio",
   "world-chat-production-join-verdicts": "studio",
+  "world-chat-production-take-looks": "studio",
   "world-chat-production-take-file": "studio", "world-chat-production-shot-frame-clear": "studio",
   "world-chat-production-stage-playblast": "host", "world-chat-production-stage-construct": "studio",
   "world-chat-audio-spine-command": "studio", "world-chat-production-routing": "studio",
