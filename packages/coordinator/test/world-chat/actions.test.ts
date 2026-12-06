@@ -13,7 +13,7 @@ import { wav } from "../audio/helpers.js";
 import { benchReadRows } from "../../src/bench/chat-reads.js";
 import { productionReadFence } from "../../src/world-chat/production-reads.js";
 import { stageReferenceFrames } from "@arke-studio/contracts";
-import { CUT_RANGE_NEEDS_TIMELINE, CUT_RANGE_SCHEMA_VERSION, PRODUCTION_TIMELINE_CARD_SCHEMA_VERSION, SEND_COPY_SCHEMA_VERSION, type ModelWorldChatAction } from "@arke-studio/contracts";
+import { CUT_RANGE_NEEDS_TIMELINE, CUT_RANGE_SCHEMA_VERSION, PRODUCTION_TIMELINE_CARD_SCHEMA_VERSION, SEND_COPY_SCHEMA_VERSION, VIEW_REFERENCES_SCHEMA_VERSION, type ModelWorldChatAction } from "@arke-studio/contracts";
 import { GenerationQuotes } from "../../src/world-chat/generation-quotes.js";
 import { productionGenerationSource } from "../../src/world-chat/production-generation.js";
 import { productionAudioGenerationSource } from "../../src/world-chat/production-audio-generation.js";
@@ -383,6 +383,44 @@ describe("a look or a place picture from one kit's read (issue 3295)", () => {
     const tiles = w.store.getBundle().referenceKits.find(entry => entry.sheetId === "maren-kest")!;
     assert.equal(tiles.styleOverride, "Ink and wash");
     assert.equal(tiles.tiles.find(tile => tile.angle === "body-full")?.status, "locked");
+  });
+
+  // A view that names another kit's picture reads that kit beside its own (issue 3456). Each
+  // kit's read stands for that kit, a refusal names the read that is missing, and the world's
+  // schema rises with the first card that carries the names and with no other.
+  it("lets a view borrow a picture from a kit it has read, and from no other", async () => {
+    const w = await library();
+    const [sheets, art] = [(await w.read("list_sheets")).receipt, (await w.read("get_art_direction")).receipt];
+    const kit = async (sheetId: string) => (await w.read("list_references", { sheetId })).receipt;
+    const [market, maren, chorister] = [await kit("the-saltmarket"), await kit("maren-kest"), await kit("the-chorister")];
+    const view = (references?: Array<{ file: string; gives: string }>) => ({ kind: "reference-generation", modelId: "test-image",
+      request: { operation: "location-view", sheetId: "the-saltmarket", name: "Establishing view", count: 1, establishing: true, ...(references ? { references } : {}) } });
+    const face = [{ file: "references/maren-kest/head-front.png", gives: "who keeps the stall" }];
+
+    assert.throws(() => w.intents(view(face), [market, sheets, art]),
+      /names a picture of maren-kest, whose kit is not read\. Read list_references with sheetId maren-kest, or the complete inventory/);
+    assert.throws(() => w.intents(view(face), [maren, sheets, art]), /This view's own kit is not read\. Read list_references with sheetId the-saltmarket/);
+    assert.throws(() => w.intents(view(face), [market, maren, chorister, sheets, art]), /does not cover the kit this action changes/, "a kit it names no picture from is still no part of it");
+    assert.equal(w.intents(view(face), [currentReceipt(w.store, "references"), sheets, art]).length, 1, "the whole library's read covers both");
+    // A view that names none is held as it was: its own kit's read, and no other's beside it.
+    assert.equal(w.intents(view(), [market, sheets, art]).length, 1);
+    assert.throws(() => w.intents(view(), [market, maren, sheets, art]), /does not cover the kit this action changes/);
+
+    await w.prepare(view(), [market, sheets, art]);
+    assert.ok(w.store.getBundle().meta.schemaVersion < VIEW_REFERENCES_SCHEMA_VERSION, "a view that names none raises nothing");
+    const card = await w.prepare(view(face), [await kit("the-saltmarket"), await kit("maren-kest"), sheets, art]);
+    assert.equal(w.store.getBundle().meta.schemaVersion, VIEW_REFERENCES_SCHEMA_VERSION, "a build before the names would refuse the card's record");
+    assert.deepEqual(card.baseObservations.filter(observation => observation.requirement === "references").map(observation => observation.target).sort(), ["sheet:maren-kest", "sheet:the-saltmarket"]);
+    assert.ok(card.shown.body.family === "generation");
+    assert.deepEqual(card.shown.body.references.map(reference => reference.role), ["borrowed · who keeps the stall"]);
+    assert.ok(card.shown.body.prompt.endsWith(" The reference picture is not this place: use it only for who keeps the stall."));
+    assert.equal((await decide(w.lifecycle, w.log, card)).status, "queued");
+    assert.equal(w.queued(), 1);
+
+    const second = await w.prepare(view(face), [await kit("the-saltmarket"), await kit("maren-kest"), sheets, art]);
+    await setStyleOverride(w.store, "maren-kest", "Ink and wash");
+    assert.equal((await decide(w.lifecycle, w.log, second)).status, "stale", "a change to the kit it borrowed from refuses it");
+    assert.equal(w.queued(), 1);
   });
 });
 

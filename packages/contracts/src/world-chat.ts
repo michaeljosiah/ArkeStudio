@@ -3070,7 +3070,7 @@ export const WORLD_ACTION_DESCRIPTIONS = {
   "reference-tile-lock": "Lock a kit tile at one angle.",
   "reference-compile": "Compile a character's tiles into a grid.",
   "reference-style": "Set the style override a character's kit is generated in.",
-  "reference-generation": "Generate kit images: establish a look, main photo, character sheet, looks, missing or regenerated tiles, location views.",
+  "reference-generation": "Generate kit images: establish a look, main photo, character sheet, looks, missing or regenerated tiles, location views. A location view may name references: up to 4 pictures to draw it from (another place's view, a person, a prop), each {file: its viewImage file, gives: what it is for, as \"the setting and the light\"}. The place's own view rides first; name it too to say what it gives.",
   "reference-image-import": "Import an image the person picks as a world image, master look or staged reference. Approve opens the picker.",
   "reference-world-image-result-use": "Use one pending candidateIndex OR a benchTake {sessionId, takeId} as the world's key art. For a Bench take, also read get_bench_session and cite its complete receipt. Never supply both sources.",
   "reference-master-look-result-use": "Use one pending candidateIndex OR a benchTake {sessionId, takeId} as the world's master look. For a Bench take, also read get_bench_session and cite its complete receipt. Never supply both sources.",

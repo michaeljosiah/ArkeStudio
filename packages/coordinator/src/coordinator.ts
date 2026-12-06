@@ -613,6 +613,7 @@ import {
   missingTileAngles,
   referenceBudgetFor,
   tileRequest,
+  unknownViewReference,
 } from "./references/generate.js";
 import { makeArtDirector } from "./references/art-director.js";
 import { addMusicTrack, chooseMusicTake, MusicRefusal, musicTakeViews, readMusicRecord, tagMusicTakes, untaggedMusicTakes } from "./productions/music.js";
@@ -17206,11 +17207,18 @@ export class Coordinator {
           );
           return;
         }
+        // A picture the view names (issue 3456) is held to the world's own, as a staged one is:
+        // the dialog chose it from that list, and it may have gone since.
+        if (unknownViewReference(bundle, msg.references) !== null) {
+          this.rejectEnqueue(msg.requestId, msg.kind, "A reference picture is no longer in this world. Nothing was queued.");
+          return;
+        }
         let requests;
         try {
           const stagedView = stagedWorldImage(bundle, stagedReferenceKey("location-view", msg.sheetId));
           requests = locationViewRequests(bundle.meta, bundle.artDirection, sheet, kit, model, {
             ...(stagedView !== undefined ? { staged: stagedView } : {}),
+            ...(msg.references !== undefined ? { references: msg.references } : {}),
             name: msg.name,
             ...(msg.prompt !== undefined ? { prompt: msg.prompt } : {}),
             count: msg.count,

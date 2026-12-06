@@ -1,4 +1,4 @@
-import { ONE_IMAGE_ONLY, type PlacePlanChange, type PlacePlanSource, type SizeTier, ulid, type DomainEvent } from "@arke-studio/contracts";
+import { ONE_IMAGE_ONLY, type PlacePlanChange, type PlacePlanSource, type SizeTier, type ViewReference, ulid, type DomainEvent } from "@arke-studio/contracts";
 import type { AttachTarget } from "../../arke-bridge.js";
 import { current, emitChange, send, type FrameSlices, type Folded } from "./core.js";
 import { useStoreSelector } from "./hooks.js";
@@ -213,7 +213,8 @@ export function acceptCharacterSheet(worldId: string, sheetId: string, takeId: s
 export function generateLocationView(
   worldId: string,
   sheetId: string,
-  input: { name: string; prompt?: string; count: number; establishing?: boolean },
+  /** `references`: the pictures the view names besides the place's own, each with what it gives (issue 3456). */
+  input: { name: string; prompt?: string; count: number; establishing?: boolean; references?: ViewReference[] },
   choice: { modelId?: string; tier?: SizeTier } = {},
 ): string | null {
   const requestId = queueRequest("generate-location-view", input.name);
@@ -227,6 +228,7 @@ export function generateLocationView(
     ...(input.prompt ? { prompt: input.prompt } : {}),
     count: input.count,
     ...(input.establishing !== undefined ? { establishing: input.establishing } : {}),
+    ...(input.references !== undefined && input.references.length > 0 ? { references: input.references } : {}),
     requestId,
   });
   if (!sent) {

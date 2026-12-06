@@ -4496,6 +4496,18 @@ select.fy-set__pill { padding-right: 26px; }
 .fy-locref__namefield span { color: var(--muted-foreground); }
 .fy-locref__namefield input { font: inherit; padding: 7px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--background); color: var(--foreground); }
 .fy-locref__namefield input:focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
+/* What a new view is drawn from (issue 3456): a picture, its name, and the words for what it gives.
+   One the model has no room for is dimmed, as the body reference is on a look. */
+.fy-viewrefs { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.fy-viewrefs__row { display: grid; grid-template-columns: 88px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; }
+.fy-viewrefs__row > :is(.fy-portrait, .fy-portrait--fallback) { width: 88px; height: 50px; object-fit: cover; border: 1px solid var(--border); overflow: hidden; }
+.fy-viewrefs__row[data-left-behind] > :is(.fy-portrait, .fy-portrait--fallback) { opacity: .4; }
+.fy-viewrefs__what { display: flex; flex-direction: column; gap: 3px; min-width: 0; font: var(--weight-regular) var(--text-xs)/1.4 var(--font-sans); }
+/* The place's own view has no Remove beside it, so its field runs to the row's end. */
+.fy-viewrefs__what:last-child { grid-column: 2 / -1; }
+.fy-viewrefs__what span { font: var(--type-meta); color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fy-viewrefs__what input { font: inherit; min-width: 0; padding: 6px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--background); color: var(--foreground); }
+.fy-viewrefs__what input:focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
 .fy-locref__add { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .fy-locref__note { font-size: 11.5px; color: var(--muted-foreground); margin: 0; }
 .fy-locref__note--warn { color: var(--destructive); }

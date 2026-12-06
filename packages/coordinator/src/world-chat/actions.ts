@@ -4,7 +4,7 @@ import { DEFAULT_AUDIO_DRAMA_PLAN, WorldChatChapterReviewActionSchema } from "@a
 import { productionCardPreview } from "./production-card-preview.js";
 import { previewCarriesShotPerformance, previewCarriesShotView, SHOT_PERFORMANCE_SCHEMA_VERSION, SHOT_VIEW_SCHEMA_VERSION } from "../productions/scene-record.js";
 import { PRODUCTION_CARD_PREVIEW_SCHEMA_VERSION, PRODUCTION_TIMELINE_CARD_SCHEMA_VERSION, SHEET_CREATION_CARD_REVIEW_SCHEMA_VERSION } from "@arke-studio/contracts";
-import { CUT_RANGE_SCHEMA_VERSION, SEND_COPY_SCHEMA_VERSION, sendCopyRate } from "@arke-studio/contracts";
+import { CUT_RANGE_SCHEMA_VERSION, SEND_COPY_SCHEMA_VERSION, VIEW_REFERENCES_SCHEMA_VERSION, sendCopyRate } from "@arke-studio/contracts";
 import { WorldChatProductionTimelineActionSchema, WorldChatProductionTimelineTranscribeActionSchema, PRODUCTION_TIMELINE_CHAT_SCHEMA_VERSION } from "@arke-studio/contracts";
 import { compileProductionTimelineRequest, historyDigestFromCommitSource, discardProductionTranscriptionQuote, productionHistoryDigest, freezeProductionTimeline, productionTimelineBody, executeProductionTimeline } from "./production-timeline.js";
 import type { TranscriptionPorts } from "../productions/transcription.js";
@@ -705,6 +705,24 @@ function referenceKitOf(store: WorldStore, action: ModelWorldChatAction): string
 }
 
 /**
+ * The other kits a new view names a picture from (issue 3456), each read as its own kit is: a
+ * view drawn with another place's picture, or a person's, reads those kits too, and their kit
+ * reads stand beside its own in place of the whole library, which in the owner's world no turn
+ * can finish. A picture that is in no sheet's kit (a prop's, one on the shelf) is held by the
+ * card's quote, which pins its bytes, and asks for no read of its own.
+ */
+function borrowedKitsOf(store: WorldStore, action: ModelWorldChatAction): string[] {
+  if (action.kind !== "reference-generation" || action.request.operation !== "location-view") return [];
+  const own = action.request.sheetId;
+  const sheets = new Set(store.getBundle().sheets.map((sheet) => sheet.id));
+  const named = (action.request.references ?? []).flatMap((reference) => {
+    const owner = /^references\/([^/]+)\//.exec(reference.file)?.[1];
+    return owner !== undefined && owner !== own && sheets.has(owner) ? [owner] : [];
+  });
+  return [...new Set(named)];
+}
+
+/**
  * Where a card's reads of the takes end, when they end inside one scene (issue 3380, SPEC-041
  * R-130), so a complete read of that scene's takes stands for the production's. Each of these
  * reads only the scene's share (`sceneTakeShare`): a still or a clip reads its shots' choices and
@@ -1166,6 +1184,17 @@ function worldActionObservations(
   // complete inventory: one prop and its image for a prop binding, one kit for an action on that
   // kit alone (issue 3295, SPEC-041 R-118). Whole-inventory receipts remain supported.
   const kit = referenceKitOf(store, action);
+  // A view that names another kit's picture reads that kit beside its own (issue 3456).
+  const borrowedKits = borrowedKitsOf(store, action);
+  const readsKit = (sheetId: string) => observations.some((observation) => observation.requirement === "references" &&
+    (observation.target === store.worldId || observation.target === referenceKitTargetId(sheetId)));
+  if (kit !== null && borrowedKits.length > 0) {
+    for (const sheetId of [kit, ...borrowedKits]) {
+      if (!readsKit(sheetId)) receiptProblems.push(sheetId === kit
+        ? `This view's own kit is not read. Read list_references with sheetId ${sheetId}, or the complete inventory.`
+        : `This view names a picture of ${sheetId}, whose kit is not read. Read list_references with sheetId ${sheetId}, or the complete inventory.`);
+    }
+  }
   for (const observation of observations) {
     if (observation.requirement === "chapters" && observation.target.endsWith("::plan") &&
         action.kind !== "production-chapter" && action.kind !== "production-chapter-order") {
@@ -1174,6 +1203,7 @@ function worldActionObservations(
     if ((observation.requirement === "references" || observation.requirement === "artifacts") && observation.target !== store.worldId) {
       const expected = action.kind === "prop-reference" ? observation.requirement === "references" ? `prop:${action.propId}` : `artifact:${action.artifactId}`
         : observation.requirement === "references" && kit !== null ? referenceKitTargetId(kit) : null;
+      if (observation.requirement === "references" && borrowedKits.some((sheetId) => observation.target === referenceKitTargetId(sheetId))) continue;
       // Which read would do, by name, because the one corrective turn can only fix what it is told.
       if (observation.target !== expected) {
         receiptProblems.push(action.kind === "prop-reference"
@@ -2154,6 +2184,8 @@ async function writePreparation(store: WorldStore, authority: "bible" | "scene" 
   if (payload.kind === "world-chat-production-cut-export" && payload.action.fitsInMb !== undefined) await store.ensureSchemaVersion(SEND_COPY_SCHEMA_VERSION, "send-copy");
   // And a stretch of the cut (issue 3427): a build before the range scope cannot read the card. The whole cut or an episode raises nothing.
   if (payload.kind === "world-chat-production-cut-export" && payload.action.scope.kind === "range") await store.ensureSchemaVersion(CUT_RANGE_SCHEMA_VERSION, "cut-range");
+  // A view that names its references (issue 3456): a build before the field cannot read the card. A view with none raises nothing.
+  if (payload.kind === "world-chat-reference-generation" && payload.action.request.operation === "location-view" && payload.action.request.references !== undefined) await store.ensureSchemaVersion(VIEW_REFERENCES_SCHEMA_VERSION, "view-references");
   if ((payload.kind === "world-chat-production-scene-command" && payload.scenePlan) || ("dependencyPreview" in payload && payload.dependencyPreview)) {
     await store.ensureSchemaVersion(CHAT_SEQUENCING_SCHEMA_VERSION, "world-chat-sequencing");
     // A prepared payload under .history: ownership and order, never a world rescan (issue 2780).

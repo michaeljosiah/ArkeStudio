@@ -42,7 +42,7 @@ import {
   UlidSchema,
 } from "./ids.js";
 import { STAGED_REFERENCE_KEY } from "./planning.js";
-import { CompilationFormatSchema, ReferenceAngleSchema } from "./reference.js";
+import { CompilationFormatSchema, ReferenceAngleSchema, ViewReferencesSchema } from "./reference.js";
 import { CapabilitySchema } from "./provider.js";
 import { ScriptBlockSchema, ShotFramingSchema } from "./scene.js";
 import { SceneCommandSchema } from "./scene-operations.js";
@@ -349,6 +349,12 @@ const ReferenceGenerationSchema = z.discriminatedUnion("operation", [
       prompt: z.string().trim().max(2_000).optional(),
       count: z.number().int().min(1).max(8),
       establishing: z.boolean().optional(),
+      /**
+       * Pictures the view is drawn from besides the place's own, each with what it gives (issue
+       * 3456): another place's view, a prop, a person. A card that carries them raises the world
+       * to `VIEW_REFERENCES_SCHEMA_VERSION`; one without is the card it always was.
+       */
+      references: ViewReferencesSchema.optional(),
     })
     .strict(),
   z

@@ -85,7 +85,7 @@ import { SceneCommandSchema } from "./scene-operations.js";
 import { PlacePlanChangeSchema, PlacePlanSourceSchema } from "./place-plan.js";
 import { SizeTierSchema } from "./manifest.js";
 import { CapabilitySchema, ModelChoicesSchema, ProviderIdSchema } from "./provider.js";
-import { ReferenceAngleSchema } from "./reference.js";
+import { ReferenceAngleSchema, ViewReferencesSchema } from "./reference.js";
 import { HarnessEngineSchema } from "./harness.js";
 import { BackgroundNotificationPreferenceSchema, NarratorSettingsSchema, ThemePreferenceSchema } from "./settings.js";
 import { MAX_IMAGE_PREVIEWS, STAGED_REFERENCE_KEY } from "./planning.js";
@@ -1686,6 +1686,11 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
       count: z.number().int().min(1).max(MAX_IMAGE_PREVIEWS),
       /** Replace the establishing view rather than adding an angle beside it. */
       establishing: z.boolean().optional(),
+      /**
+       * Pictures the view is drawn from besides the place's own establishing view, each with what
+       * it gives (issue 3456). Absent, the request is the one it always was.
+       */
+      references: ViewReferencesSchema.optional(),
     })
     .strict(),
   /**
