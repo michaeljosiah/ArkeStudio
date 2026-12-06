@@ -402,6 +402,17 @@ describe("a clip made from references opens on the last frame of the shot before
     assert.ok(opened.ok, opened.ok ? "" : opened.reason);
     if (!opened.ok) return;
 
+    // Shot 13's take is accepted again: a second still of the same end is cut, and shot 14's slot moves to it.
+    // The session holds the first, which is as much the end of that take as it was, and goes as it stands.
+    const AGAIN = "ar_01J8G0000000000000000000F3";
+    const again = worldWith(bundle, shots(), (production, next) => {
+      next.artifacts.push(still({ id: AGAIN as never, file: "boundary-sh_14-000000f3.png", hash: "sha256:8899aabbccddeeff" as never, created: "2026-12-02T12:00:00.000Z" }));
+      (production.selections as Record<string, { startFrameArtifactId?: string; trimInSec: number }>)["sh_14"] = { trimInSec: 0, startFrameArtifactId: AGAIN };
+    });
+    const held = dispatch(again.world, opened.prefill);
+    assert.ok(held.ok, held.ok ? "" : held.reason);
+    if (held.ok) assert.deepEqual(held.inputs[0]!.params.openedOn, OPENED_ON, "and the take names the still it carried");
+
     // Shot 13 accepts another take, and its end is cut and filed: the session still holds the old still.
     const NEW_TAKE = "tk_01J8G0000000000000000000N9", NEW_STILL = "ar_01J8G0000000000000000000F2";
     const moved = worldWith(bundle, shots(), (production, next) => {

@@ -451,7 +451,19 @@ export function subjectPreviousFrameProblem(
   if (state === undefined) return null;
   if ("unavailable" in state) return capitalised(state.unavailable);
   const tiles = riding.filter(isPreviousFrameTile);
-  if (tiles.some((tile) => tile.source.source === "artifact" && tile.source.artifactId === state.frame.artifactId)) return null;
+  // The still going is judged by what it was cut from, not by being the one the shelf prefers
+  // now: accepting the same take again cuts a second still of the same end, and a session that
+  // holds the first is as current as it was. Only another take, or another cut point in the
+  // same footage, makes it the wrong picture.
+  const end = world.artifacts.find((candidate) => candidate.id === state.frame.artifactId)?.boundaryExtraction;
+  const sameEnd = (tile: BenchReferenceToken): boolean => {
+    if (tile.source.source !== "artifact") return false;
+    const artifactId = tile.source.artifactId;
+    if (artifactId === state.frame.artifactId) return true;
+    const cut = world.artifacts.find((candidate) => candidate.id === artifactId && candidate.kind === "image")?.boundaryExtraction;
+    return cut !== undefined && end !== undefined && cut.sourceTakeId === end.sourceTakeId && cut.mediaTakeId === end.mediaTakeId && cut.atSec === end.atSec;
+  };
+  if (tiles.some(sameEnd)) return null;
   const opens = `shot ${orderedShots(scene).find((shot) => shot.id === openingId)!.number} opens on shot ${state.frame.fromShotNumber}'s last frame`;
   // A still of another take: that shot has chosen again since, and this request shows the old end.
   if (tiles.length > 0) {
