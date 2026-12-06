@@ -380,6 +380,8 @@ describe("a production with shots carries the director's craft (issues 3273, 327
     assert.match(text, /Make video as boards, not shot by shot: consecutive shots in one place with the same people go in one board of about ten seconds, often three shots/);
     assert.match(text, /Make a shot alone only when it must stand alone/);
     assert.match(text, /Before preparing a clip, check each shot as the bench's before-the-shot list does/);
+    // Issue 3450: the list's newest item, which holds the bench's press, so Arke writes for it.
+    assert.match(text, /a different view or camera set-up from the shot before where it opens on that shot's last frame/);
     assert.match(text, /board-seams skill/);
     // Issue 3449: how each shot is played, and nobody held still, said in every thread: the skill is read
     // only once a shot is being written, and a shot with no note is the one nobody read it for.

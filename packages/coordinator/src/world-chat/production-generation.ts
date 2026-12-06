@@ -44,8 +44,9 @@ export function productionGenerationSource(store: WorldStore, ports: {
       const targets = action.mode === "image" && action.target.kind === "board"
         ? shotIds.map(shotId => ({ kind: "shot" as const, shotId })) : [action.target];
       if (action.mode === "image" && action.target.kind === "board") {
+        // Read as the stills it is made as: the clip's last-frame opening is not asked of them (issue 3450).
         const board = await prepareBenchSubject(world, { productionId: action.productionId, sceneId: action.sceneId,
-          subject: action.target, mode: "video", settings, manifest: ports.manifest, sources: ports.sources });
+          subject: action.target, mode: "image", settings, manifest: ports.manifest, sources: ports.sources });
         if (!board.ok) throw new Error(board.reason);
       }
       const inputs: EnqueueInput[] = [];

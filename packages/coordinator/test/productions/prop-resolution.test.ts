@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { compilePasses, newId, planScene, type ManifestModel, type Prop, type Scene } from "@arke-studio/contracts";
+import { CompiledPassRecordSchema, compilePasses, newId, planScene, type ManifestModel, type Prop, type Scene } from "@arke-studio/contracts";
 import { WorldStore } from "../../src/world/store.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { closeOnCleanup } from "../tmp.js";
@@ -94,6 +94,10 @@ describe("prop-state resolution", () => {
     assert.deepEqual(frozen(2), [
       { propId: polaroid.id, stateId: null, referenceId: null, resolutionSource: "unresolved", overrideSource: null },
     ]);
+    // The durable plan keeps the compiled pass whole, and its record is strict (SPEC-024 D3): a
+    // pass that carries a prop state's reference has to be one the record admits.
+    assert.equal(passes[0]!.references.at(-1)?.sheetId, polaroid.id);
+    assert.doesNotThrow(() => CompiledPassRecordSchema.parse(passes[0]));
 
     // A one-shot override before spend is recorded as such, and the shot itself is untouched.
     const overridden = planScene({ ...input, propStateOverrides: { sh_3: { [polaroid.id]: inHand!.id } } }, "per-shot");

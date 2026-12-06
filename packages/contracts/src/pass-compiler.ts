@@ -12,16 +12,20 @@ import {
   assemblePassBlocks,
   bindingPreamble,
   boundFiles,
+  citeImage,
   composePrompt,
   DEFAULT_SHOT_SEC,
+  openedOnParam,
   passStructure,
+  previousFrameWords,
   REFERENCES_NOT_FRAMES_LINE,
   shotViewRefusal,
   START_FRAME_PREAMBLE,
   viewBeatClause,
+  type AttachmentDecision,
   type BoundaryFramePlan,
-  type BoundReference,
   type ContinuationPlan,
+  type PreviousFramePlan,
   type ScenePlan,
 } from "./planning.js";
 import {
@@ -83,8 +87,12 @@ export interface CompiledReference {
   role: string;
   /** The subject's display name, so a screen names a person rather than a slug. */
   subject: string;
-  /** The attachment that chose this file — what a screen reads to state a look is riding. */
-  mode: BoundReference["mode"];
+  /**
+   * The attachment that chose this file — what a screen reads to state a look is riding. Absent
+   * for the last frame of the shot before (issue 3450), which no attachment chose: `sheetId`
+   * holds that shot's id, and `frame` and `params.openedOn` say which still it is.
+   */
+  mode?: AttachmentDecision["mode"];
 }
 
 /** An input that did not ride, with its named reason — never a silent drop (issue 398). */
@@ -113,7 +121,11 @@ export interface CompiledPass {
   params: Record<string, unknown>;
   /** The transmitted references, typed for review — same order as `params["references"]`. */
   references: CompiledReference[];
-  /** The durable boundary still this pass opens on (issue 154), when one travels. */
+  /**
+   * The durable boundary still this pass opens on (issue 154), when one travels. The route says
+   * how: as the clip's exact first frame on a frame route, or as its first reference picture
+   * where the clip is made from references (issue 3450).
+   */
   frame?: BoundaryFramePlan;
   /** The predecessor footage this pass extends (SPEC-019 R-50), when it is a continuation. */
   continuation?: ContinuationPlan;
@@ -208,8 +220,17 @@ function compiledReferences(
     sheetVersion: sheets.find((sheet) => sheet.id === reference.sheetId)?.version ?? null,
     role: reference.rolePhrase,
     subject: reference.subject,
-    mode: reference.mode,
+    // The durable plan's record is strict and admits a sheet's attachment modes only (SPEC-024
+    // D3): a mode it has never held would refuse the whole plan, so the frame carries none. Nor
+    // does a prop's state, whose mode refused every plan that carried one; nothing reads the
+    // field back, and the role beside it says what the picture is.
+    ...(reference.mode === "previous-frame" || reference.mode === "prop-state" ? {} : { mode: reference.mode }),
   }));
+}
+
+/** The still a pass opens on as a reference (issue 3450), in the shape a boundary frame is recorded in. */
+function frameOf(previous: PreviousFramePlan): BoundaryFramePlan {
+  return { artifactId: previous.artifactId, file: previous.file, hash: previous.hash };
 }
 
 function droppedOf(
@@ -347,6 +368,11 @@ export function compilePasses(input: CompilePassesInput): CompiledPass[] {
   // the plan sent in its place would carry the side of the room the shot was turned away from.
   const viewProblems = plan.warnings.shotViews ?? [];
   if (viewProblems.length > 0) throw new Error(viewProblems.map(shotViewRefusal).join(" · "));
+  // A shot that asks to open on the last frame of the shot before, and cannot, refuses the
+  // dispatch too (issue 3450). Sent from its pictures alone it would be a clip that starts
+  // wherever the model puts everyone, which is the fault the shot asked the frame to prevent.
+  const previousFrameProblems = plan.warnings.previousFrames ?? [];
+  if (previousFrameProblems.length > 0) throw new Error(previousFrameProblems.map((entry) => entry.reason).join(" · "));
 
   if (plan.mode === "per-shot") {
     // A stale frame selection cannot compile (issue 154): the plan named it, and composing the
@@ -458,7 +484,14 @@ export function compilePasses(input: CompilePassesInput): CompiledPass[] {
                   startFrame: entry.frame!.file,
                   frameArtifact: { id: entry.frame!.artifactId, hash: entry.frame!.hash },
                 }
-              : {}),
+              : entry.previousFrame !== undefined
+                ? {
+                    // The take and the still this clip opened on (issue 3450). The picture itself
+                    // is the first of `references`; this is what arrival keeps on the take, so a
+                    // later reader can tell when the shot before has accepted another take since.
+                    openedOn: openedOnParam(entry.previousFrame),
+                  }
+                : {}),
           ...(askedSec !== undefined ? { durationSec: askedSec, dispatchTiming: {
             slotSource: entry.slot?.source ?? "shot-duration", slotDurationSec: resolvedAuthoredDuration(entry.shot), requestedDurationSec: askedSec,
             providerDurationMode: "requested", providerPaddingSec: Math.max(0, askedSec-resolvedAuthoredDuration(entry.shot)),
@@ -467,7 +500,7 @@ export function compilePasses(input: CompilePassesInput): CompiledPass[] {
           provenance,
         },
         references: continued || framed ? [] : compiledReferences(entry.bound, world.sheets),
-        ...(framed ? { frame: entry.frame! } : {}),
+        ...(framed ? { frame: entry.frame! } : entry.previousFrame !== undefined ? { frame: frameOf(entry.previousFrame) } : {}),
         ...(continued || carried ? { continuation: entry.continuation! } : {}),
         ...(askedSec !== undefined ? { askedSec } : {}),
         estimatedMicroUsd: entry.estimatedMicroUsd,
@@ -516,14 +549,19 @@ export function compilePasses(input: CompilePassesInput): CompiledPass[] {
     // Each beat cites the picture of its place it is sent with, where the pass sends a view its
     // shots named (issue 3367): the number is the bound one, said as this model reads a number,
     // and a chained pass sends no picture to cite.
-    const citeImage = (index: number) => (model.limits.referenceSyntax === undefined ? `image ${index}` : `@Image ${index}`);
     const where = (shot: import("./scene.js").Shot) => chained ? "" : (passReferencePlan.views ?? [])
       .filter((view) => view.shotIds.includes(shot.id))
       .map((view) => {
         const bound = passReferencePlan.bound.find((reference) => reference.file === view.file);
-        return viewBeatClause(view.place, view.view, bound === undefined ? null : citeImage(bound.index));
+        return viewBeatClause(view.place, view.view, bound === undefined ? null : citeImage(model, bound.index));
       })
       .join("");
+    // The pass's first shot says it carries on from the last frame of the shot before, where that
+    // frame rides as its first picture (issue 3450). A chained pass opens on a true first frame
+    // and says so in its preamble; it is never both.
+    const previousFrame = chained ? undefined : passReferencePlan.previousFrame;
+    const opening = (shot: import("./scene.js").Shot) =>
+      previousFrame !== undefined && shot.id === pass.plan[0]?.shotId ? previousFrameWords(1, citeImage(model, 1)).opening : "";
     const passBlocks = assemblePassBlocks({
       world: world.meta,
       sheets: world.sheets as Sheet[],
@@ -533,6 +571,7 @@ export function compilePasses(input: CompilePassesInput): CompiledPass[] {
       carriedSheetIds: new Set(passReferencePlan.bound.map((reference) => reference.sheetId)),
       capability: model.capability,
       where,
+      opening,
     });
     const passBody = [
       passBlocks.summary,
@@ -584,6 +623,8 @@ export function compilePasses(input: CompilePassesInput): CompiledPass[] {
         ...(passReferencePlan.audioReferences && (passReferencePlan.audioReferences.disabled || passReferencePlan.audioReferences.references.length) ? { audioReferences: passReferencePlan.audioReferences } : {}),
         artDirection: styleSource(false),
         references,
+        // The take and the still the clip opened on (issue 3450), as a single shot records it.
+        ...(previousFrame !== undefined ? { openedOn: openedOnParam(previousFrame) } : {}),
         durationSec: passSeconds,
         // A chained pass's frame mode may lock the aspect (issue 389) — the picture decides the
         // shape, exactly as the per-shot framed branch already enforces. Spreading unfiltered
@@ -602,6 +643,7 @@ export function compilePasses(input: CompilePassesInput): CompiledPass[] {
         provenance,
       },
       references: chained ? [] : compiledReferences(passReferencePlan.bound, world.sheets),
+      ...(previousFrame !== undefined ? { frame: frameOf(previousFrame) } : {}),
       askedSec: passSeconds,
       // Priced at the same size and the same length the job runs at. Recomputing it without
       // either queued a 1080p pass carrying a 720p figure, priced a pass of stills as if it

@@ -103,8 +103,11 @@ export const SKILLS: readonly Skill[] = [
     // v3 (issue 3449): what does not move is said of props, never of people; a shot with a person
     // in it says how it is played; and a person's picture gives its stance and its face to every
     // shot. Midnight Kitchen's shots pinned hands and looks, and its takes stood still.
+    // v4 (issue 3450): how one clip follows another. A run's first clip is made from the pictures
+    // alone; a clip that must match the one before opens on its last frame, from another angle,
+    // once that clip is accepted. A chapter's clips each started from nothing and jumped at nine joins.
     id: "wan-scene-drafting",
-    version: 3,
+    version: 4,
     family: "wan",
     purpose: "scene-drafting",
     bodyPath: "wan-scene-drafting.md",

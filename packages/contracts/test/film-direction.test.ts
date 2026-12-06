@@ -45,6 +45,12 @@ describe("the film direction craft", () => {
     assert.match(FILM_DIRECTION_CRAFT, /continuity\.clipsFrom references/);
   });
 
+  it("opens a shot on the one before from another angle, never the same set-up (issue 3450)", () => {
+    // It used to ask for the frame exactly where two shots shared a set-up, which is the join the owner saw on 2026-11-27.
+    assert.match(FILM_DIRECTION_CRAFT, /When a shot must match the one before it, set its continuity\.openOnPrevious so it opens on that shot's last frame, from a different view or camera set-up; the same set-up shows the join\./);
+    assert.doesNotMatch(FILM_DIRECTION_CRAFT, /two shots in a row come from the same set-up, set the second shot's continuity\.openOnPrevious/);
+  });
+
   it("keeps bodies and faces to the pictures, and every person seen named", () => {
     assert.match(FILM_DIRECTION_CRAFT, /never what their body or face is like/);
     assert.match(FILM_DIRECTION_CRAFT, /Every person who is seen is @mentioned/);

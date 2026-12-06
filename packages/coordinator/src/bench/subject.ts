@@ -9,15 +9,21 @@ import {
   boardPromptFor,
   benchSubjectTitle,
   benchTokenFor,
+  clipFromReferences,
   designatedVoiceSample,
   effectiveFraming,
   resolvedShotStaging,
   hasOwnFrame,
+  isPreviousFrameTile,
   mappedReferenceKinds,
   modelForCapability,
+  opensOnPreviousAsReference,
   orderedShots,
   packBoards,
   packShotsFor,
+  PREVIOUS_FRAME_ROLE,
+  previousFrameFor,
+  previousFrameWords,
   viewPicturesOf,
   productionAspect,
   productionStyleFor,
@@ -50,7 +56,10 @@ import {
   type BenchSubject,
   type ManifestModel,
   type ModelManifest,
+  type OpenedOn,
   type PlacePicture,
+  type PreviousFramePlan,
+  type PreviousFrameState,
   type ProductionBundle,
   type ReferenceKind,
   type SceneRecord,
@@ -224,6 +233,8 @@ async function sheetTokens(
   });
   const tokenOf = new Map<string, string>();
   for (const bound of bindReferences(decisions, world.sheets)) {
+    // Only a sheet's pictures are bound here; the last frame of the shot before is a tile of its own.
+    if (bound.mode === "previous-frame") continue;
     const sheet = world.sheets.find((candidate) => candidate.id === bound.sheetId)!;
     const view = decisions.find((decision) => decision.sheetId === bound.sheetId && decision.file === bound.file)?.view;
     const entry = await sourceToken(
@@ -378,8 +389,112 @@ async function voiceTokens(
   return references;
 }
 
-/** The scene's location plate as a Bench tile, Image 1; null when there is none, it is set not to ride, or its file is gone. */
-function plateToken(scene: SceneRecord, world: WorldBundle): BenchReferenceToken | null {
+/**
+ * The last frame of the shot before a subject's first shot, where that shot opens on it as a
+ * reference (issue 3450): the still, or why there is none. Undefined where the shot does not ask,
+ * or is its scene's first. One reading for the prefill, the dispatch gate and the take's record.
+ */
+function subjectPreviousFrame(production: ProductionBundle, scene: SceneRecord, world: WorldBundle, opening: Shot | undefined): PreviousFrameState | undefined {
+  if (opening === undefined || !opensOnPreviousAsReference(production.meta, opening)) return undefined;
+  return previousFrameFor({ shots: orderedShots(scene), shotId: opening.id, selections: production.selections, artifacts: world.artifacts, productionId: production.meta.id });
+}
+
+/** That still as a Bench tile: the first picture, named for the shot it closes. */
+function previousFrameToken(frame: PreviousFramePlan): BenchReferenceToken {
+  return {
+    token: benchTokenFor("image", 1),
+    kind: "image",
+    source: { source: "artifact", artifactId: frame.artifactId as never, hash: frame.hash as never },
+    label: `Shot ${frame.fromShotNumber} · last frame`,
+    detail: PREVIOUS_FRAME_ROLE,
+    ride: "when-supported",
+    subjectRole: "reference",
+  };
+}
+
+/**
+ * The prefill's own refusal where the route it opens on would leave that frame behind (issue
+ * 3450): a model that takes no pictures. Said before a Bench opens or a card is priced, never
+ * answered with a clip made from the words alone. With no model chosen nothing rides yet, and
+ * dispatch asks again.
+ */
+function previousFrameLeftBehind(
+  opening: Shot,
+  state: PreviousFrameState | undefined,
+  tile: BenchReferenceToken | null,
+  routing: Pick<BenchComposer, "activeTokens">,
+  model: ManifestModel | null,
+): string | null {
+  if (state === undefined || !("frame" in state) || tile === null || model === null || routing.activeTokens.includes(tile.token)) return null;
+  return capitalised(`shot ${opening.number} opens on shot ${state.frame.fromShotNumber}'s last frame, and ${model.displayName} cannot carry it · choose a model that takes pictures`);
+}
+
+/**
+ * Why a subject's request cannot go as it stands, where its first shot opens on the last frame of
+ * the shot before (issue 3450), or null. The prefill puts the still on the request, but a session
+ * outlives its prefill: the shot before can accept another take, the shot can start asking after
+ * the session opened, and a person can take the picture off. Each would send a clip that opens
+ * on nothing, or on footage that is no longer the scene, so dispatch asks again of what is
+ * going. A request sent as frames is not asked: the frame lane takes no other picture.
+ */
+export function subjectPreviousFrameProblem(
+  world: WorldBundle,
+  subject: Exclude<BenchSubject, { kind: "production" }>,
+  riding: readonly BenchReferenceToken[],
+  rerun: boolean,
+): string | null {
+  const production = world.productions.find((candidate) => candidate.meta.id === subject.productionId);
+  const scene = production?.scenes.find((candidate) => candidate.id === subject.sceneId);
+  if (production === undefined || scene === undefined) return null;
+  const openingId = subject.kind === "shot" ? subject.shotId : subject.members[0]?.shotId;
+  const state = subjectPreviousFrame(production, scene, world, orderedShots(scene).find((shot) => shot.id === openingId));
+  if (state === undefined) return null;
+  if ("unavailable" in state) return capitalised(state.unavailable);
+  const tiles = riding.filter(isPreviousFrameTile);
+  // The still going is judged by what it was cut from, not by being the one the shelf prefers
+  // now: accepting the same take again cuts a second still of the same end, and a session that
+  // holds the first is as current as it was. Only another take, or another cut point in the
+  // same footage, makes it the wrong picture.
+  const end = world.artifacts.find((candidate) => candidate.id === state.frame.artifactId)?.boundaryExtraction;
+  const sameEnd = (tile: BenchReferenceToken): boolean => {
+    if (tile.source.source !== "artifact") return false;
+    const artifactId = tile.source.artifactId;
+    if (artifactId === state.frame.artifactId) return true;
+    const cut = world.artifacts.find((candidate) => candidate.id === artifactId && candidate.kind === "image")?.boundaryExtraction;
+    return cut !== undefined && end !== undefined && cut.sourceTakeId === end.sourceTakeId && cut.mediaTakeId === end.mediaTakeId && cut.atSec === end.atSec;
+  };
+  if (tiles.some(sameEnd)) return null;
+  const opens = `shot ${orderedShots(scene).find((shot) => shot.id === openingId)!.number} opens on shot ${state.frame.fromShotNumber}'s last frame`;
+  // A still of another take: that shot has chosen again since, and this request shows the old end.
+  if (tiles.length > 0) {
+    return capitalised(rerun
+      ? `${opens}, and shot ${state.frame.fromShotNumber} has accepted another take since this one · generate a current take instead`
+      : `${opens}, and shot ${state.frame.fromShotNumber} has accepted another take since · rebuild the session`);
+  }
+  return capitalised(rerun
+    ? `${opens}, and this take was made without it · generate a current take instead`
+    : `${opens}, which is not attached · rebuild the session`);
+}
+
+/**
+ * The take and the still a request opened on (issue 3450), for the take's record: read off the
+ * tile that carried the frame and the still's own account of what it was cut from. Undefined
+ * where no such tile rode.
+ */
+export function openedOnOf(world: Pick<WorldBundle, "artifacts" | "productions">, productionId: string | undefined, riding: readonly BenchReferenceToken[]): OpenedOn | undefined {
+  const tile = riding.find(isPreviousFrameTile);
+  if (tile === undefined || tile.source.source !== "artifact") return undefined;
+  const artifactId = tile.source.artifactId;
+  const artifact = world.artifacts.find((candidate) => candidate.id === artifactId);
+  const cut = artifact?.boundaryExtraction;
+  if (artifact === undefined || cut === undefined) return undefined;
+  const take = world.productions.find((candidate) => candidate.meta.id === productionId)?.takes.find((candidate) => candidate.id === cut.sourceTakeId);
+  const shotId = take?.coversShots[0];
+  return { takeId: cut.sourceTakeId, ...(shotId !== undefined ? { shotId } : {}), artifact: { id: artifact.id, hash: artifact.hash }, atSec: cut.atSec };
+}
+
+/** The scene's location plate as a Bench tile, the first picture unless one rides ahead of it; null when there is none, it is set not to ride, or its file is gone. */
+function plateToken(scene: SceneRecord, world: WorldBundle, at = 1): BenchReferenceToken | null {
   const plate = scene.blocking?.plate;
   if (plate === undefined || plate.rides === false) return null;
   if (plate.source.source === "artifact") {
@@ -387,7 +502,7 @@ function plateToken(scene: SceneRecord, world: WorldBundle): BenchReferenceToken
     if (!world.artifacts.some((candidate) => candidate.id === artifactId && candidate.kind === "image")) return null;
   }
   return {
-    token: benchTokenFor("image", 1),
+    token: benchTokenFor("image", at),
     kind: "image",
     source: plate.source.source === "artifact"
       ? { source: "artifact", artifactId: plate.source.artifactId, hash: plate.source.hash }
@@ -606,7 +721,10 @@ export async function prepareBenchSubject(
     productionId: string;
     sceneId: string;
     subject: { kind: "shot"; shotId: string } | { kind: "board"; memberShotIds: string[] };
-    /** A shot opens in image mode unless the Stage asks for the clip (SPEC-036 R-23). */
+    /**
+     * A shot opens in image mode unless the Stage asks for the clip (SPEC-036 R-23). A board is a
+     * clip whatever this says; `image` marks one read only to make its members' stills.
+     */
     mode?: "image" | "video";
     /** How closely a staged clip follows its playblast; a rebuild keeps the session's choice. */
     follow?: "camera-action" | "camera";
@@ -629,11 +747,20 @@ export async function prepareBenchSubject(
     if (shot === undefined) return { ok: false, reason: "That shot is no longer in this scene." };
     const mode = input.mode ?? "image";
     const model = subjectModelFor(production, mode, input.settings, input.manifest);
-    // A staged clip's location plate rides first (issue 1818, design turn 229h): the picture the
-    // set was built from, so the generator sees the place the blockout moves through.
-    const plate = mode === "video" && shot.staging !== undefined ? plateToken(scene, world) : null;
-    const placed = await sheetTokens([shot], world, production, scene, input.sources, mode, plate === null ? 1 : 2);
-    const references = [...(plate === null ? [] : [plate]), ...placed.references];
+    // A clip made from references that opens on the shot before sends that shot's last frame as
+    // its first picture (issue 3450), ahead of the plate and everyone's pictures. A still asks
+    // nothing of the shot before.
+    const opensOn = mode === "video" ? subjectPreviousFrame(production, scene, world, shot) : undefined;
+    if (opensOn !== undefined && "unavailable" in opensOn) return { ok: false, reason: capitalised(opensOn.unavailable) };
+    const lastFrame = opensOn === undefined ? null : previousFrameToken(opensOn.frame);
+    let next = lastFrame === null ? 1 : 2;
+    // A staged clip's location plate rides first of the place's pictures (issue 1818, design turn
+    // 229h): the picture the set was built from, so the generator sees the place the blockout
+    // moves through.
+    const plate = mode === "video" && shot.staging !== undefined ? plateToken(scene, world, next) : null;
+    if (plate !== null) next += 1;
+    const placed = await sheetTokens([shot], world, production, scene, input.sources, mode, next);
+    const references = [...(lastFrame === null ? [] : [lastFrame]), ...(plate === null ? [] : [plate]), ...placed.references];
     const staging = mode === "video" ? shot.staging : undefined;
     const shown = {
       durationSec: shot.durationSec ?? DEFAULT_SHOT_SEC,
@@ -655,8 +782,10 @@ export async function prepareBenchSubject(
       ? undefined
       : world.artifacts.find((candidate) => candidate.id === frameArtifactId);
     // A current blockout stands for the shot's composition, so the storyboard frame stays out of
-    // that handoff, as it did while the opening frame stood for it.
-    if (playblast === null && hasOwnFrame(selection, world.artifacts) && frameArtifact?.kind === "image") {
+    // that handoff, as it did while the opening frame stood for it. So does a shot that opens on
+    // the last frame of the shot before (issue 3450): on a first-frame route its own frame would
+    // take the request, and every picture with it, the frame it asked to open on among them.
+    if (playblast === null && lastFrame === null && hasOwnFrame(selection, world.artifacts) && frameArtifact?.kind === "image") {
       references.push({
         token: benchTokenFor("image", references.length + 1),
         kind: "image",
@@ -684,10 +813,14 @@ export async function prepareBenchSubject(
     const cited = references
       .filter((entry) => riding.has(entry.token) && (entry.sheetId !== undefined || entry.kind === "video" || entry.detail === STAGE_PLATE_DETAIL))
       .map((entry) => `@${entry.token} ${entry.kind === "video" ? "the blockout" : entry.detail === STAGE_PLATE_DETAIL ? scenePlateName(scene.blocking!.plate!) : nameOf(entry.sheetId!)}`);
+    // The shot says at its head that it carries on from that frame (issue 3450). With no model
+    // chosen nothing rides yet and the frame is cited all the same, as a view is: dispatch
+    // refuses by name if the route then leaves it behind.
+    const said = lastFrame === null ? prompt : `${previousFrameWords(1, `@${lastFrame.token}`).opening}\n\n${prompt}`;
     const brief = staging === undefined
-      ? prompt
+      ? said
       : [
-          prompt,
+          said,
           cited.length === 0 ? null : `References: ${cited.join(" · ")}.`,
           stagingPromptClause(resolvedShotStaging(scene, staging), nameOf, shown.durationSec, {
             aspect,
@@ -711,6 +844,8 @@ export async function prepareBenchSubject(
     const routing = subjectReferenceRouting(references, subject, model);
     const viewRefusal = subjectViewRefusal([shot], scene, world, placed.views, references, routing, model);
     if (viewRefusal !== null) return { ok: false, reason: viewRefusal };
+    const frameRefusal = previousFrameLeftBehind(shot, opensOn, lastFrame, routing, model);
+    if (frameRefusal !== null) return { ok: false, reason: frameRefusal };
     return {
       ok: true,
       prefill: {
@@ -749,18 +884,35 @@ export async function prepareBenchSubject(
   );
   if (board === null) return { ok: false, reason: "That board no longer matches the current scene." };
   const members = board.memberShotIds.map((id) => shots.find((candidate) => candidate.id === id)!);
-  // A board with a current animatic rides it as one reference video, with the plate first, as a
-  // staged shot does with its playblast (issue 1824, design turn 229h).
+  // A board opens where its first shot opens. Where that shot's clip is made from references and
+  // it opens on the shot before, that shot's last frame is the board's first picture (issue
+  // 3450), ahead of the plate and everyone's pictures: the shot before is the last of the board
+  // before, and the frame is the end of its own segment of that board's accepted take. A board
+  // read for its members' stills (`mode: "image"`) is not asked: a still opens on nothing.
+  const opensOn = input.mode === "image" ? undefined : subjectPreviousFrame(production, scene, world, members[0]);
+  if (opensOn !== undefined && "unavailable" in opensOn) return { ok: false, reason: capitalised(opensOn.unavailable) };
+  const lastFrame = opensOn === undefined ? null : previousFrameToken(opensOn.frame);
+  let first = lastFrame === null ? 1 : 2;
+  // A board with a current animatic rides it as one reference video, with the plate first of the
+  // place's pictures, as a staged shot does with its playblast (issue 1824, design turn 229h).
   const animatic = animaticToken(scene, world, board.memberShotIds, aspect, board.letter);
-  const plate = animatic === null ? null : plateToken(scene, world);
-  const placed = await sheetTokens(members, world, production, scene, input.sources, "video", plate === null ? 1 : 2);
-  const sheets = [...(plate === null ? [] : [plate]), ...placed.references];
+  const plate = animatic === null ? null : plateToken(scene, world, first);
+  if (plate !== null) first += 1;
+  const placed = await sheetTokens(members, world, production, scene, input.sources, "video", first);
+  const sheets = [...(lastFrame === null ? [] : [lastFrame]), ...(plate === null ? [] : [plate]), ...placed.references];
   const frames: BenchReferenceToken[] = [];
   let nextImage = sheets.length + 1;
-  for (const shot of members) {
+  // A board that opens on the last frame of the shot before sends no frames of its members (issue
+  // 3450), as a shot that opens on it sends none of its own: a full set of them takes the keyframe
+  // lane, and the request with it, the cast's pictures and that frame among them.
+  for (const shot of lastFrame === null ? members : []) {
     const selection = production.selections[shot.id];
     const artifactId = selection?.startFrameArtifactId;
     const artifact = artifactId ? world.artifacts.find((candidate) => candidate.id === artifactId) : undefined;
+    // A still chained onto a shot whose clip is made from references is not a frame of that shot:
+    // it is the end of the shot before, which that clip opens on only where it asks. As a keyframe
+    // it rode unasked and unexplained, the one picture the words said nothing of.
+    if (artifact?.boundaryExtraction !== undefined && clipFromReferences(production.meta, shot)) continue;
     if (artifact?.kind === "image") {
       frames.push({
         token: benchTokenFor("image", nextImage++),
@@ -818,7 +970,12 @@ export async function prepareBenchSubject(
   const routing = subjectReferenceRouting(references, subject, model);
   const viewRefusal = subjectViewRefusal(members, scene, world, placed.views, references, routing, model);
   if (viewRefusal !== null) return { ok: false, reason: viewRefusal };
+  const frameRefusal = previousFrameLeftBehind(members[0]!, opensOn, lastFrame, routing, model);
+  if (frameRefusal !== null) return { ok: false, reason: frameRefusal };
   const riding = new Set(routing.activeTokens);
+  // The board's first shot says at its head that it carries on from that frame (issue 3450),
+  // cited by its tile as a view is.
+  const opening = lastFrame === null ? "" : previousFrameWords(1, `@${lastFrame.token}`).opening;
   // Each beat cites the picture of its place it is sent with, where the board sends a view a
   // shot named (issue 3367). With no model chosen nothing rides yet, and the beat cites the view
   // it asks for, which dispatch refuses by name if the route then leaves it behind.
@@ -828,8 +985,10 @@ export async function prepareBenchSubject(
     .join("");
   // A board opens here to be made as one clip, so its brief is the clip's: shots with their seconds,
   // moves, beats and lines. The still's words stay with the sheet of frames (frame-run).
-  const written = authoredPrompt ??
-    assembleBoardPrompt({
+  // A board prompt written by hand owns every word of its own, so the opening stands ahead of it.
+  const written = authoredPrompt !== null
+    ? [opening, authoredPrompt].filter((part) => part.length > 0).join("\n\n")
+    : assembleBoardPrompt({
       world: world.meta,
       sheets: world.sheets,
       scene: sceneUnderLook(scene, production.meta.look),
@@ -840,6 +999,7 @@ export async function prepareBenchSubject(
       ...(model?.family === "wan" ? { cuts: "hard-cut-times" as const } : {}),
       ...(style !== undefined ? { artDirection: style } : {}),
       ...(placed.views.length > 0 ? { where } : {}),
+      ...(opening.length > 0 ? { opening: (shot: Shot) => (shot.id === members[0]!.id ? opening : "") } : {}),
     });
   // A staged board reads out as one timed cut list on the board's clock (issue 1824), with the
   // same opening citation and follow line a staged shot has, and nothing cited that is not riding.

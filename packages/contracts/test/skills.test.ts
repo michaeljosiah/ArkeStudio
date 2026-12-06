@@ -114,6 +114,23 @@ describe("what the wan document teaches", () => {
     assert.match(body, /give each shot the view its camera faces/);
   });
 
+  it("says how one clip follows another (issue 3450)", () => {
+    // A chapter's clips each started from the pictures alone, and people and props jumped at nine joins of sixteen.
+    const body = skillFor("scene-drafting", "wan")!.body;
+    assert.match(body, /\*\*From one clip to the next\.\*\*/);
+    assert.match(body, /The first clip of a run, and any\s+clip at a new place or a new time, is made from the pictures alone/);
+    assert.match(body, /A clip that must match the one before sets\s+`continuity\.openOnPrevious` on its first shot/);
+    assert.match(body, /sent as\s+one more picture, beside everyone's pictures, the place and the voices/);
+    assert.match(body, /Give that shot a different view of the place, or a different camera set-up, from the shot before/);
+    assert.match(body, /Have the clip before watched and accepted first/);
+    assert.match(body, /a fault in that take passes to every clip made after it/);
+    // The hand test of 2026-12-06: the carried clip opened on a wide of its own for 0.9 s and dissolved in.
+    assert.match(body, /may still open on a shot of its own for about a second/);
+    assert.match(body, /Trim its head in the cut to where that framing begins/);
+    assert.match(body, /time its first line a second and a half in/);
+    assert.equal(skillFor("scene-drafting", "wan")!.version, 4, "the body changed, so the version did");
+  });
+
   it("pins props and never people, and says how a shot is played (issue 3449)", () => {
     // "Say what does not move" was read as said of people too: a chapter's shots pinned hands and looks,
     // and its takes stood still.

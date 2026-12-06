@@ -804,6 +804,47 @@ describe("higgsfield drives the CLI (issue #137)", () => {
       }
     });
 
+    /*
+     * Issue 3450. A board that opens on the board before sends that board's last frame as its
+     * first picture, beside everything else, so it is the first file that goes up and @Image1 in
+     * the words. What the take keeps of it (`openedOn`) is the Studio's, and never a flag.
+     */
+    it("sends the last frame of the board before as the first picture, and keeps its record home", async () => {
+      const uploads: Array<{ name: string; bytes: number[] }> = [];
+      const calls: string[][] = [];
+      const run: CommandRunner = async (args) => {
+        calls.push([...args]);
+        if (args[1] === "cost") return { code: 0, stdout: JSON.stringify({ credits: 18 }), stderr: "" };
+        if (args[0] === "upload") {
+          uploads.push({ name: args[2]!.replace(/^.*[\\/]/, ""), bytes: [...await readFile(args[2]!)] });
+          return { code: 0, stdout: JSON.stringify({ id: `up-${uploads.length}` }), stderr: "" };
+        }
+        return { code: 0, stdout: JSON.stringify(["job-f"]), stderr: "" };
+      };
+      const carried = board({
+        params: {
+          ...board().params,
+          prompt: "@Image1: the last frame of the shot before this clip. Carries on from @Image1 at the same moment. Ade, the man in @Image3, says \"Good evening.\" in the timbre of @Audio1.",
+          references: ["artifacts/boundary-sh_14-000000f1.png", "plates/wide.png", "references/ade/smile.png"],
+          openedOn: { takeId: "tk_01J8G0000000000000000000S3", shotId: "sh_13", artifact: { id: "ar_01J8G0000000000000000000F1", hash: "sha256:0011223344556677" }, atSec: 10 },
+        },
+        imageReferences: [
+          { name: "boundary.png", contentType: "image/png", data: new Uint8Array([9]) },
+          { name: "wide.png", contentType: "image/png", data: new Uint8Array([1]) },
+          { name: "smile.png", contentType: "image/png", data: new Uint8Array([2]) },
+        ],
+      });
+      await new HiggsfieldClient(run, unreachableFetch, toMp3).submit("", carried);
+      assert.deepEqual(uploads.map((upload) => [upload.name, upload.bytes]),
+        [["reference-1.png", [9]], ["reference-2.png", [1]], ["reference-3.png", [2]], ["voice-1.mp3", [7, 7, 7, 7]]], "the frame first, then every picture and the voice");
+      const create = creates(calls)[0]!;
+      assert.deepEqual(create.flatMap((arg, at) => (arg === "--image-references" ? [create[at + 1]!] : [])), ["up-1", "up-2", "up-3"]);
+      assert.equal(flagValue(create, "--audio-references"), "up-4");
+      assert.match(flagValue(create, "--prompt")!, /^@Image1: the last frame of the shot before this clip\./);
+      assert.ok(!create.some((arg) => /openedOn|taskMode|startFrame|frameArtifact/.test(arg)), "it is a picture among the pictures: no flag says otherwise");
+      assert.ok(!calls[0]!.some((arg) => arg.includes("openedOn")), "nor is the price asked with it");
+    });
+
     it("reads the length as the Bench files it, the route's own word, for the job and its price (Codex on PR 3362)", async () => {
       const { run, calls } = fakeExec([
         { match: /generate cost wan3_0/, stdout: JSON.stringify({ credits: 18 }) },
@@ -1478,6 +1519,37 @@ describe("which account the provider bills (issue 137)", () => {
 
 describe("fal frame task modes (issue 305 §3; SPEC-019 T-1)", () => {
   const frame = (name: string) => ({ name, contentType: "image/png" as const, data: new Uint8Array([1, 2, 3]) });
+
+  /*
+   * Issue 3450. Where a clip is made from references, the last frame of the shot before is one
+   * more reference picture and the first of them, on the reference route, never a first frame.
+   * What the take keeps of it is ours: fal forwards any field it is handed.
+   */
+  it("carries the last frame of the shot before as the first reference picture, and nothing of its record", async () => {
+    let url = "";
+    let sent: Record<string, unknown> = {};
+    const fetchImpl: FetchLike = async (u, init) => {
+      url = String(u);
+      sent = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      return new Response(JSON.stringify({ request_id: "req-1" }), { status: 200 });
+    };
+    await new FalClient(fetchImpl).submit("k", {
+      model: "seedance-2.0",
+      capability: "video",
+      params: {
+        prompt: "Carries on from @Image1 at the same moment.",
+        references: ["artifacts/boundary-sh_14-000000f1.png", "references/maren-kest/model-sheet-v4.png"],
+        openedOn: { takeId: "tk_01J8G0000000000000000000S3", shotId: "sh_13", artifact: { id: "ar_01J8G0000000000000000000F1", hash: "sha256:0011223344556677" }, atSec: 10 },
+        durationSec: 5,
+      },
+      imageReferences: [{ name: "boundary.png", contentType: "image/png", data: new Uint8Array([9]) }, frame("model-sheet-v4.png")],
+    });
+    assert.ok(url.endsWith("/reference-to-video"), url);
+    const pictures = Object.values(sent).find((value): value is string[] => Array.isArray(value) && value.length === 2 && String(value[0]).startsWith("data:image/png"));
+    assert.deepEqual(pictures, ["data:image/png;base64,CQ==", "data:image/png;base64,AQID"], "the frame first");
+    assert.ok(!("image_url" in sent), "not the first-frame route's field");
+    assert.ok(!("openedOn" in sent), "ours, not fal's");
+  });
 
   it("dispatches to the mode's own route and names the frames the route's way", async () => {
     // Field names read from the route's published schema: image-to-video takes `image_url`

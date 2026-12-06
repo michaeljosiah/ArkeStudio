@@ -1,4 +1,4 @@
-import { BEFORE_SHOT_NAMES, beforeShotChecks, hasOwnFrame, orderedShots, recordedLineSec, type BeforeShotCheckId, type WorldBundle } from "@arke-studio/contracts";
+import { BEFORE_SHOT_NAMES, beforeShotChecks, hasOwnFrame, orderedShots, recordedLineSec, shotViewChoice, type BeforeShotCheckId, type WorldBundle } from "@arke-studio/contracts";
 
 /** A still only needs its people cited and its light named: the rest is a clip's. */
 const IMAGE_ITEMS: ReadonlySet<BeforeShotCheckId> = new Set(["named", "light"]);
@@ -26,6 +26,8 @@ export function beforeShotNotes(bundle: WorldBundle, productionId: string, scene
       clipsFrom: shot.continuity?.clipsFrom ?? production.meta.clipsFrom ?? "frames",
       hasFrame: hasOwnFrame(selection, bundle.artifacts) || accepted?.kind === "frame" || accepted?.kind === "still",
       characters, board: null, lineSec: recordedLineSec(production, shot),
+      // The shot before it and the view it names, for its angle where it opens on that shot (issue 3450).
+      previous: shots[index - 1], viewName: shotViewChoice(scene, shot, bundle.sheets, bundle.referenceKits)?.name ?? undefined,
     }).filter((item) => item.result === "fix" && (mode === "video" || IMAGE_ITEMS.has(item.id)));
     // The shot's own number, as the scene and Arke's reads name it, not its place in the list.
     return fixes.length === 0 ? [] : [`Shot ${shot.number} before it is made: ${fixes.map((item) => `${BEFORE_SHOT_NAMES[item.id].toLowerCase()} ${item.says}`).join("; ")}.`];

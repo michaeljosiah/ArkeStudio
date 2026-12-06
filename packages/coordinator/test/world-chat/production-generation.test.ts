@@ -232,6 +232,65 @@ describe("quoted production take generation (SPEC-051 R-4..7, R-11..12)", () => 
     const plan = (await h.quotes().validate(action, id)).inputs[0]!.params.audioReferences as { references: Array<{ characterName: string; label: string }> };
     assert.deepEqual(plan.references.map(ref => [ref.characterName, ref.label]), [["Maren Kest", "@Audio1"]]);
   });
+  /*
+   * Arke's card for a board that opens on the board before (issue 3450). A chapter's boards were
+   * each made from the same pictures and their own words, and people and props jumped at nine of
+   * sixteen joins. The card now carries the last frame of the board before as its first picture,
+   * with every other picture, and the job says which take and still that was.
+   */
+  it("offers a Wan 3.0 board the last frame of the board before, first, and says what it opened on", async () => {
+    const PASS = "tk_01J8G0000000000000000000P1", SEG_12 = "tk_01J8G0000000000000000000S2", SEG_13 = "tk_01J8G0000000000000000000S3";
+    const STILL = "ar_01J8G0000000000000000000F1", png = encodePng(solidImage(4, 4, [20, 40, 60, 255]));
+    const hash = `sha256:${createHash("sha256").update(png).digest("hex").slice(0, 16)}`;
+    const h = await setup(async (dir) => {
+      const production = join(dir, "productions/saltlight");
+      // The production makes its clips from references; scene 4 is two boards, and the second opens on the first.
+      await writeFile(join(production, "production.json"), JSON.stringify({ ...JSON.parse(await readFile(join(production, "production.json"), "utf8")), clipsFrom: "references" }));
+      const scenePath = join(production, "scenes/04-the-verse-rises.json");
+      const scene = JSON.parse(await readFile(scenePath, "utf8")) as { shots: Array<{ id: string }>; boards?: unknown };
+      scene.boards = { splits: ["sh_14"], merges: [] };
+      // Maren is in the shot too: hers are the only cast pictures this world holds, and they have to ride beside the frame.
+      scene.shots = scene.shots.map((shot) => (shot.id === "sh_14"
+        ? { ...shot, description: "@maren-kest faces @bray-half-hitch on the stair, his story dying in his mouth.", continuity: { openOnPrevious: true } } : shot));
+      await writeFile(scenePath, JSON.stringify(scene));
+      // Board A's accepted take: one clip, and a segment of it a shot.
+      const take = (id: string, coversShots: string[], rest: object) => ({ id, coversShots, kind: "clip", provider: "higgsfield", model: "wan3_0",
+        provenance: { canonRevision: 42, sheets: {} }, prompt: "board A", references: [], params: { durationSec: 10 },
+        cost: { estimatedMicroUsd: 0, actualMicroUsd: null }, dispatchedAt: AT, completedAt: AT, ...rest });
+      for (const record of [take(PASS, ["sh_12", "sh_13"], { media: "clip.mp4" }), take(SEG_12, ["sh_12"], { segment: { passTakeId: PASS, inSec: 0, outSec: 4 } }),
+        take(SEG_13, ["sh_13"], { segment: { passTakeId: PASS, inSec: 4, outSec: 10 } })]) {
+        await mkdir(join(production, "takes", record.id), { recursive: true });
+        await writeFile(join(production, "takes", record.id, "take.json"), JSON.stringify(record));
+      }
+      await writeFile(join(production, "takes", PASS, "clip.mp4"), mp4());
+      await writeFile(join(production, "selections.json"), JSON.stringify({ sh_12: { acceptedTakeId: SEG_12 }, sh_13: { acceptedTakeId: SEG_13 }, sh_14: { startFrameArtifactId: STILL } }));
+      // The still that accept cut: the end of shot 13's own segment of the board's clip.
+      await writeFile(join(dir, "artifacts/boundary-sh_14-000000f1.png"), png);
+      await writeFile(join(dir, "artifacts/boundary-sh_14-000000f1.png.json"), JSON.stringify({ id: STILL, kind: "image", file: "boundary-sh_14-000000f1.png", hash,
+        origin: { by: "system", producedBy: `boundary-frame:${SEG_13}` }, links: ["saltlight", "sh_14", SEG_13], production: "saltlight",
+        boundaryExtraction: { sourceTakeId: SEG_13, mediaTakeId: PASS, atSec: 10, method: "ffmpeg-frame/1" }, created: AT }));
+    });
+    h.manifest.models.push(structuredClone(SHIPPED_MANIFEST.models.find(row => row.provider === "higgsfield" && row.id === "wan3_0")!));
+    const { instruction: _said, ...asked } = videoAction();
+    const action = { ...asked, modelId: "wan3_0", target: { kind: "board" as const, memberShotIds: ["sh_14", "sh_15"] } };
+    const id = newId("act");
+    const body = await h.quotes().prepare(action, id, AT);
+    assert.equal(body.references[0]?.role, "Shot 13 · last frame", JSON.stringify(body.references));
+    assert.match(body.prompt, /^Reference assets, by upload order:\n@Image1: the last frame of the shot before this clip\. The scene as it stands at this moment: /);
+    assert.match(body.prompt, /Shot 1, 0\.0 to 5\.0 seconds: Carries on from @Image1 at the same moment, seen from a different camera position\./);
+    assert.match(body.prompt, /The clip opens directly on this framing: no wider shot first and no dissolve\./);
+    const params = (await h.quotes().validate(action, id)).inputs[0]!.params;
+    assert.equal((params.references as string[])[0], "artifacts/boundary-sh_14-000000f1.png");
+    assert.ok((params.references as string[]).slice(1).some(path => path.startsWith("references/maren-kest/")), `and the cast's pictures still ride: ${JSON.stringify(params.references)}`);
+    assert.deepEqual(params.openedOn, { takeId: SEG_13, shotId: "sh_13", artifact: { id: STILL, hash }, atSec: 10 });
+    assert.equal(params.taskMode, undefined, "a picture among pictures, never a first frame");
+
+    // Shot 13 loses its take: the card is refused with what to do, never priced for a clip made from the pictures alone.
+    await writeFile(join(h.dir, "productions/saltlight/selections.json"), JSON.stringify({ sh_12: { acceptedTakeId: SEG_12 } }));
+    await h.store.reload();
+    await assert.rejects(h.quotes().prepare(action, newId("act"), AT), /Shot 14 opens on shot 13's last frame · accept a take of shot 13 first\./);
+  });
+
   it("omits cast audio clearance and acknowledgement on a first-frame route", async () => {
     const h = await setup();
     h.manifest.models[1]!.id = "seedance-2.0";

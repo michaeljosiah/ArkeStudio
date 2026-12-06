@@ -59,6 +59,17 @@ describe("the shot's checks before it is made", () => {
     assert.equal(anyway, 1, "camera is hard, so the press can be passed over");
   });
 
+  it("lists a new angle for a shot that opens on the one before, and holds the press on the same one (issue 3450)", async () => {
+    const fixed: string[] = [];
+    const container = await mount([{ id: "frame", result: "pass", says: "set" }, { id: "angle", result: "fix", says: "same angle as the shot before" }], { onFix: (item) => fixed.push(item.id) });
+    await press(container, "Checks · 1 of 2");
+    const rows = [...container.querySelectorAll(".fy-takechecks__row")].map((row) => [row.querySelector(".fy-takechecks__label")!.textContent, row.querySelector(".fy-takechecks__result")!.textContent]);
+    assert.deepEqual(rows, [["First frame", "set"], ["New angle", "same angle as the shot before"]]);
+    assert.equal([...container.querySelectorAll("button")].some((b) => b.textContent === "Open anyway"), true, "it is a hard item");
+    await press(container, "Fix");
+    assert.deepEqual(fixed, ["angle"]);
+  });
+
   it("lists how the shot is played and anyone told to be still, each to fix and each holding the press (issue 3449)", async () => {
     const fixed: string[] = [];
     const acting: BeforeShotCheck[] = [

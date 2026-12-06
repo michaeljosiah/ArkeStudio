@@ -89,6 +89,9 @@ const INTERNAL_PARAMS = new Set([
   "framesField",
   "startFrame",
   "frameArtifact",
+  // The take and the still a clip opened on as a reference (issue 3450): the picture itself is
+  // the first of `references`, and so the first file uploaded.
+  "openedOn",
   "planId",
   "passIndex",
   "sound",

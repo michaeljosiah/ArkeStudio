@@ -364,6 +364,9 @@ export class FalClient implements ProviderClient {
       // itself already travelled as the mode's image field.
       "startFrame",
       "frameArtifact",
+      // Ours, not fal's: the take and the still a clip made from references opened on (issue
+      // 3450) — recorded on the take; the picture itself travelled first among the references.
+      "openedOn",
       // Ours, not fal's: which authorization spent this (SPEC-024 R-26) — recorded on the take,
       // never sent to a provider.
       "planId",
