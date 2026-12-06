@@ -12,9 +12,12 @@ import { untilAsync } from "./wait.js";
 it("holds the GPU until its native batch process exits, strips credentials, and can run another batch", { timeout: 120_000 }, async () => {
   const root = await tempDir("ming-native-");
   const worker = join(root, "worker.mjs"), output = join(root, "ready.json");
-  await writeFile(worker, `import {writeFileSync} from 'node:fs';
+  // Renamed into place: writeFileSync creates the file and then fills it, and a poll that landed
+  // between the two parsed an empty ready.json on windows-latest (issue 3491).
+  await writeFile(worker, `import {writeFileSync,renameSync} from 'node:fs';
 console.error('native worker diagnostic');
-writeFileSync(process.argv[2], JSON.stringify({pid:process.pid, key:process.env.OPENAI_API_KEY, offline:process.env.HF_HUB_OFFLINE, temp:process.env.TEMP, cwd:process.cwd()}));
+writeFileSync(process.argv[2]+'.tmp', JSON.stringify({pid:process.pid, key:process.env.OPENAI_API_KEY, offline:process.env.HF_HUB_OFFLINE, temp:process.env.TEMP, cwd:process.cwd()}));
+renameSync(process.argv[2]+'.tmp', process.argv[2]);
 if(process.argv[3]!=='once') setInterval(()=>{},1000);`);
   const ledger = new ChildLedger(join(root, "children.json"));
   // Exercise the same native lifecycle on CI without requiring Python or a downloaded model.
@@ -96,7 +99,8 @@ it("settles failed cancellation while retaining the native process and GPU for c
 
 it("a completed Ming parent retains its ordinary helper and the GPU until the helper actually exits", { timeout: 120_000 }, async () => {
   const root = await tempDir("ming-helper-"), worker = join(root, "worker.mjs"), ready = join(root, "helper.json"), finish = join(root, "finish");
-  const helper = `const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(ready)},JSON.stringify({pid:process.pid}));const timer=setInterval(()=>{if(fs.existsSync(${JSON.stringify(finish)})){clearInterval(timer);process.exit(0)}},20)`;
+  // Renamed into place, as the first worker's file is: the wait below parses it the moment it can be read.
+  const helper = `const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(ready + ".tmp")},JSON.stringify({pid:process.pid}));fs.renameSync(${JSON.stringify(ready + ".tmp")},${JSON.stringify(ready)});const timer=setInterval(()=>{if(fs.existsSync(${JSON.stringify(finish)})){clearInterval(timer);process.exit(0)}},20)`;
   await writeFile(worker, `import {spawn} from 'node:child_process';const child=spawn(process.execPath,['-e',${JSON.stringify(helper)}],{stdio:'ignore',detached:process.platform==='win32'});child.once('spawn',()=>process.exit(0));child.once('error',()=>process.exit(9));`);
   const owner = new MingProcess(undefined, { prepareCommand: (command, args) => ({ command, args: args.slice(1) }) });
   const gpu = new LocalGpu((engine, signal) => engine === "Ming" ? owner.unload(signal) : Promise.resolve(), ["Ollama", "ComfyUI", "Ming"]);
