@@ -105,8 +105,13 @@ const MOVING_CAMERA = /\bhand-?held\b|\bshaky\b|\bshoulder-?mounted\b/i;
  * "the pot stays on the hob" and "the glasses stay folded" match nothing.
  */
 const HANDS_AT_SIDES = /\b(?:hands?|arms?)\b[^.;:!?\n,]{0,24}?\b(?:at|by)\s+(?:his|her|their|your|my)\s+(?:own\s+)?sides?\b/giu;
-/** Not "moves" with an object: "she does not move the pot" leaves a prop where it is. Their own hands are no object. */
-const NOTHING_MOVED = String.raw`(?!\s+(?:the|a|an|this|that|these|those|it|them|its|any|either|(?:his|her|their|your|my)\s+(?!hands?\b|arms?\b|head\b|body\b|eyes\b|feet\b|fingers\b|shoulders\b)))`;
+/**
+ * Not "moves" with an object, nor "moves" somewhere: "she does not move the pot" leaves a prop
+ * where it is, and "she does not move away" is what she does about him. Their own hands are no
+ * object, and neither is "a muscle". Each is a whole word: read as the head of one, "a" was found
+ * in "at" and "and", and "she does not move at all" passed as nobody held still.
+ */
+const NOTHING_MOVED = String.raw`(?!\s+(?:(?:the|this|that|these|those|it|its|them|him|any|away|aside|back|closer|nearer|towards?|to)\b|an?\s+(?!muscle\b|inch\b|finger\b|limb\b)|(?:his|her|their|your|my)\b(?!\s+(?:hands?|arms?|head|body|eyes|feet|fingers|shoulders)\b)))`;
 /** Said of the noun after them when one follows: "a motionless figure", "the motionless pot". */
 const STILL_ADJECTIVES: readonly RegExp[] = [
   /\b(?:perfectly|completely|utterly|absolutely|stock|dead)[\s-]+still\b/giu,

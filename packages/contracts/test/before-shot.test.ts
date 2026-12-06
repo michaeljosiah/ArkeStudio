@@ -69,6 +69,14 @@ describe("a shot read before it is made", () => {
       ["@ade holds his gaze on @tunde.", "holds his gaze"],
       ["@ade listens to @tunde without moving.", "without moving"],
       ["@ade sets the glass down and does not move.", "does not move"],
+      // What follows is no object: "a" is not the head of "at", "and" or "afterwards".
+      ["@ade watches @tunde. She does not move at all.", "does not move"],
+      ["@ade hears @tunde out. He does not move and does not answer.", "does not move"],
+      ["@ade and @tunde face each other. Neither moves afterwards.", "Neither moves"],
+      ["@ade hears @tunde out without moving a muscle.", "without moving"],
+      ["@ade watches @tunde and does not move her hands.", "does not move"],
+      ["@ade watches @tunde. She does not move then, or after.", "does not move"],
+      ["@ade watches @tunde. She does not move either.", "does not move"],
     ] as const) {
       assert.deepEqual(still({ description }), { id: "stillness", result: "fix", says: words }, description);
     }
@@ -93,6 +101,10 @@ describe("a shot read before it is made", () => {
       "@ade lifts his flute to @tunde while the other flute stays perfectly still.",
       "@ade reaches past @tunde. The pot is on the hob. It does not move.",
       "@ade talks to @tunde and does not move the pot.",
+      "@ade talks to @tunde and does not move a glass.",
+      "@ade talks to @tunde without moving his chair.",
+      // Where she goes, not whether she is still.
+      "@ade steps in to @tunde, who does not move away.",
       "@ade and @tunde talk across the motionless pot.",
       "@ade is still holding the spoon when @tunde laughs.",
     ]) assert.deepEqual(still(description), passes, description);
