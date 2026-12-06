@@ -187,7 +187,8 @@ export function ProductionDashboardScreen() {
           </div>
           <div className="fy-threadcard__actions">
             <Button variant="primary" onClick={() => navigate(inHand ? `/w/${worldId}/p/${prodId}/story/chapters/${encodeURIComponent(inHand.id)}` : `/w/${worldId}/p/${prodId}/story`)}>
-              {inHand ? totalWords === 0 ? "Open chapter" : "Continue chapter" : chapters.length === 0 ? "Develop with Arke" : "Open Production Chat"}
+              {/* The chapter in hand is the first with no words, so it is continued only once it has some. */}
+              {inHand ? (inHand.words ?? 0) > 0 ? "Continue chapter" : "Open chapter" : chapters.length === 0 ? "Develop with Arke" : "Open Production Chat"}
             </Button>
           </div>
         </div>
