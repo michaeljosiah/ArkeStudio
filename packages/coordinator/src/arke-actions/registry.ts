@@ -1,4 +1,4 @@
-import { AgentSetupInstallActionSchema, WorldChatChapterReviewActionSchema, WorldChatProductionVoicePinsActionSchema } from "@arke-studio/contracts";
+import { AgentSettingsChangeActionSchema, AgentSetupInstallActionSchema, WorldChatChapterReviewActionSchema, WorldChatProductionVoicePinsActionSchema } from "@arke-studio/contracts";
 import { ProductionAudioStudioProposeModelActionSchema, WorldChatAudioStudioProposalActionSchema, ProductionPicturesProposeModelActionSchema, WorldChatPictureProposalActionSchema } from "@arke-studio/contracts";
 import { ProductionTimelineModelActionSchema, WorldChatProductionTimelineActionSchema, WorldChatProductionTimelineTranscribeActionSchema,
   ProductionTransitionsProposeModelActionSchema, WorldChatTransitionProposalActionSchema, ProductionEffectsProposeModelActionSchema, WorldChatEffectProposalActionSchema } from "@arke-studio/contracts";
@@ -1081,6 +1081,10 @@ const WORLD_CHAT_ACTION_REGISTRY = {
     schema: AgentSetupInstallActionSchema,
     ...action("world", "setup", "setup", "external-network-action", []),
   },
+  // A paired agent's change to one of the Studio's settings (SPEC-067 R-33; application/agent-settings-card.ts).
+  // Two kinds for one card, because a kind has one permission reason and image inspection's is privacy.
+  "agent-settings-change": { kind: "agent-settings-change", schema: AgentSettingsChangeActionSchema, ...action("world", "command", "settings", "settings-change", []) },
+  "agent-privacy-settings-change": { kind: "agent-privacy-settings-change", schema: AgentSettingsChangeActionSchema, ...action("world", "command", "settings", "privacy-sensitive", []) },
   "world-chat-proposal": {
     kind: "world-chat-proposal",
     schema: WorldChatProposalActionSchema,
