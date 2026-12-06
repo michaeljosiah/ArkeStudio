@@ -164,6 +164,19 @@ export function takeLookWords(shot: Shot): { performance: string; description: s
 }
 
 /**
+ * The frame places are held against where the shot says no whereabouts: the last frame of the shot
+ * before, when its clip opens on it, as that shot's chosen take plays it. Null where the shot says
+ * its whereabouts, does not open on the shot before, or has none before it.
+ */
+export function takeLookOpensOn(production: Pick<ProductionBundle, "selections">, scene: SceneRecord, shot: Shot): { shot: Shot; takeId: string | null } | null {
+  if (shot.whereabouts?.opens?.trim() || shot.whereabouts?.ends?.trim() || shot.continuity?.openOnPrevious !== true) return null;
+  let shots: Shot[];
+  try { shots = orderedShots(scene); } catch { return null; }
+  const before = shots[shots.findIndex((candidate) => candidate.id === shot.id) - 1];
+  return before === undefined ? null : { shot: before, takeId: production.selections[before.id]?.acceptedTakeId ?? null };
+}
+
+/**
  * A take's look key: sixteen hex digits of what a look at it judged. The picture is the take's
  * media, its range of a pass, and the trim it plays from, so a trim that leaves out the first two
  * seconds makes it another look: a person missing from those seconds is no longer missing. The
@@ -172,12 +185,18 @@ export function takeLookWords(shot: Shot): { performance: string; description: s
  * everyone named was in, stood after the shot's camera words or its cast were changed, for words
  * nobody had held the take against (review of PR 3495). Null for a take whose picture the checks
  * cannot find (a still, a pass of several shots).
+ *
+ * Where places are held against the shot before's last frame (`takeLookOpensOn`), that shot and its
+ * chosen take are in the key too: reordered or retaken, the frame is another, and a look that found
+ * everyone as placed against the old one no longer says so (review of PR 3497).
  */
 export function takeLookKey(production: Production, take: Take): string | null {
   const source = takeCheckSource(production.takes, take), place = source === null ? null : takeLookShot(production, take);
   if (source === null || place === null) return null;
+  const opensOn = takeLookOpensOn(production, place.scene, place.shot);
   return `tl_${sha256Hex(canonicalJson({ takeId: take.id, hash: source.hash, startSec: source.startSec, endSec: source.endSec,
-    trimInSec: takeLookTrim(production, take), words: takeLookWords(place.shot) })).slice(0, 16)}`;
+    trimInSec: takeLookTrim(production, take), words: takeLookWords(place.shot),
+    ...(opensOn === null ? {} : { opensOn: { shotId: opensOn.shot.id, takeId: opensOn.takeId } }) })).slice(0, 16)}`;
 }
 
 /** A take's look, when one was filed for the take as it stands. */

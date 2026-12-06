@@ -226,7 +226,9 @@ const HELD_PLACES = new Set(["seat", "chair", "stool", "armchair", "sofa", "couc
 const OWNING = new Set(["his", "her", "their", "my", "your", "its"]);
 const ARTICLES = new Set(["the", "a", "an"]);
 /** Words that put the camera somewhere, which end a place phrase on its left. */
-const AT = new Set(["in", "into", "inside", "from", "at", "on", "behind", "through", "over", "beside", "by", "to", "of"]);
+const AT = new Set(["in", "into", "inside", "from", "at", "on", "behind", "through", "over", "beside", "by", "to", "of", "between", "under", "above", "past", "near"]);
+/** The ones of them that put the camera in the place itself, rather than next to it. */
+const OCCUPYING = new Set(["in", "into", "inside", "from", "at", "on"]);
 /** Sentences of a shot's other words that are the camera's own. */
 const CAMERA_SENTENCE = /\b(?:camera|lens|pov|point of view)\b/iu;
 
@@ -270,6 +272,8 @@ function cameraInAPlace(shot: Shot, characters: BeforeShotInput["characters"]): 
   const text = [shot.camera ?? "", shot.framing?.movement ?? "", own(shot.description), own(clipWords)].join("\n");
   const theirs = (character: BeforeShotInput["characters"][number]) => new Set([...character.id.split("-"), ...namesOf(character).parts.map((part) => part.toLowerCase())]);
   for (const { phrase, before, at } of cameraPlaces(text)) {
+    // Behind, beside or over a seat is where a camera can stand, and what the craft says to do (review of PR 3497).
+    if (at !== undefined && !OCCUPYING.has(at)) continue;
     const noun = phrase.at(-1)!, owner = phrase.length === 2 && phrase[0]!.endsWith("'s") ? phrase[0]!.slice(0, -2) : undefined;
     for (const { character, says } of held) {
       const who = calledBy(character);

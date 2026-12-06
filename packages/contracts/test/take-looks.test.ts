@@ -105,4 +105,17 @@ describe("a take's look at places", () => {
     assert.notEqual(takeLookKey(placed({ opens: "@maren-kest in the passenger seat" }), clip), opens, "edited, the look is of other words");
     assert.notEqual(takeLookKey(placed({ opens: "@maren-kest in the driver's seat, behind the wheel", ends: "@maren-kest out of the car" }), clip), opens);
   });
+
+  it("is held to the shot before's last frame where it opens on it and says no whereabouts, and goes stale when that frame does (review of PR 3497)", () => {
+    const shotOf = (id: string, number: number, over: object = {}) => ({ id, number, title: `Shot ${number}`, description: "@maren-kest at the wheel.", performance: "She wants to leave.", ...over });
+    const carried = shotOf("sh_12", 12, { continuity: { openOnPrevious: true } });
+    const inOrder = (shots: object[], selections: object = {}) => production({ scenes: [{ id: "sc_04", shots }], selections } as unknown as Partial<Production>);
+    const key = takeLookKey(inOrder([shotOf("sh_10", 10), carried]), clip)!;
+    assert.notEqual(takeLookKey(inOrder([shotOf("sh_11", 11), carried]), clip), key, "another shot before it is another frame");
+    assert.notEqual(takeLookKey(inOrder([shotOf("sh_10", 10), carried], { sh_10: { acceptedTakeId: "tk_01M8OTHER0000000000000001" } }), clip), key, "another take of it is another frame");
+    // Its own whereabouts, or no shot before it, leave no frame to hold it to.
+    const placedKey = takeLookKey(inOrder([shotOf("sh_10", 10), { ...carried, whereabouts: { opens: "@maren-kest at the wheel" } }]), clip);
+    assert.equal(takeLookKey(inOrder([shotOf("sh_11", 11), { ...carried, whereabouts: { opens: "@maren-kest at the wheel" } }]), clip), placedKey);
+    assert.equal(takeLookKey(inOrder([carried]), clip), takeLookKey(inOrder([shotOf("sh_12", 12)]), clip));
+  });
 });

@@ -335,6 +335,9 @@ describe("a shot read before it is made", () => {
     it("stays silent where the camera stands somewhere nobody is, or where nobody's place is written", () => {
       assert.equal(place({ camera: "From the back seat, behind the passenger, over Ife's near shoulder." }), undefined);
       assert.equal(place({ camera: "Medium on Ade in the driver's seat." }), undefined, "the words say where Ade is, not the camera");
+      // Next to a seat is where a camera can stand, as the craft says (review of PR 3497).
+      for (const camera of ["Camera behind the driver's seat, at his headrest.", "Camera beside the driver's seat.", "Over his left shoulder, toward Ife.",
+        "Camera between the seats, low.", "Camera behind Ade's seat."]) assert.equal(place({ camera }), undefined, camera);
       assert.equal(place({ camera: "Camera holds in place, then eases closer." }), undefined, "no one's place");
       assert.equal(place({ description: "@ade waits in the driver's seat." }), undefined, "the description's own words place people");
       assert.equal(item(beforeShotChecks(input({ shot: shot({ camera: "Camera in the driver's seat." }) })), "place"), undefined, "no whereabouts, nothing to read");

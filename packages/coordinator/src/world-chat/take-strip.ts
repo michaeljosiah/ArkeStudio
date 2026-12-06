@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { AGENT_SHEET_LIMITS, AGENT_TAKE_STRIP_LIMITS, currentTakeChecks, currentTakeLook, orderedShots, parseMentions, takeCheckSource, takeLookKey, takeLookShot, takeLookTrim,
+import { AGENT_SHEET_LIMITS, AGENT_TAKE_STRIP_LIMITS, currentTakeChecks, currentTakeLook, parseMentions, takeCheckSource, takeLookKey, takeLookOpensOn, takeLookShot, takeLookTrim,
   takeLookWords, TAKE_LOOK_ITEMS, type TakeCheck, type TakeLookRecord, type TakeStripArgs } from "@arke-studio/contracts";
 import { parseStreamRate, type AgentMediaTools } from "../media/agent-media-tools.js";
 import { composeSheetPage, tileLabel } from "../media/contact-sheet.js";
@@ -108,13 +108,9 @@ export async function takeStripInWorld(store: WorldStore, tools: AgentMediaTools
   const camera = [words.camera, words.movement].filter(Boolean).join(" · ");
   // A clip that opens on the shot before's last frame carries everyone in that frame's places, which
   // is what places are held against where the shot's own whereabouts say nothing.
-  let opensOn: string | null = null;
-  if (words.opens === undefined && words.ends === undefined && place.shot.continuity?.openOnPrevious === true) {
-    let shots: ReturnType<typeof orderedShots> = [];
-    try { shots = orderedShots(place.scene); } catch { /* A scene whose order cannot be read has no shot before to name. */ }
-    const before = shots[shots.findIndex(row => row.id === place.shot.id) - 1];
-    if (before !== undefined) opensOn = `shot ${before.number}'s last frame`;
-  }
+  // The key holds the same shot and its chosen take (`takeLookOpensOn`), so a reorder or a retake stales the look.
+  const before = takeLookOpensOn(production, place.scene, place.shot);
+  const opensOn = before === null ? null : `shot ${before.shot.number}'s last frame${before.takeId === null ? "" : `, take ${before.takeId}`}`;
   const strip: TakeStrip = {
     productionId: production.meta.id, takeId: take.id, key,
     shot: { id: place.shot.id, number: place.shot.number, title: place.shot.title.slice(0, 160), sceneId: place.scene.id },
