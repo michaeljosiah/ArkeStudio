@@ -401,6 +401,16 @@ export const ReferenceKitSchema = z
     /** Optional exploration; never dispatches unless attached to a production or scene. */
     looks: z.array(CharacterLookSchema).optional(),
     /**
+     * The one look that stands for this character's body (issue 3473): its id among `looks`. A
+     * main photo is a face, so a model asked for a new look invented the figure under it: Ife was
+     * drawn lean in a high-neck top from a head-and-shoulders photo, while the picture her owner
+     * had chosen for her figure sat in the kit as one look among many. Named here, it rides on
+     * every new look after the main photo. Optional, so a kit from before it reads as it did, and
+     * never checked against `looks` here: a pointer whose look is gone reads as none
+     * (`bodyReferenceLook`) rather than refusing the whole kit.
+     */
+    bodyReference: z.string().min(1).optional(),
+    /**
      * The one audio asset that represents this character's voice (SPEC-019 R-45, D31).
      *
      * SPEC-011 assigns a provider voice *identity* to the sheet (R-11) and produces a voice take
@@ -582,6 +592,31 @@ export function mainPhotoFor(kit: ReferenceKit): MainPhoto | null {
     source: "legacy",
     ...(tile?.sheetVersion ? { sheetVersion: tile.sheetVersion } : {}),
   };
+}
+
+/**
+ * The look a kit names as the character's body reference (issue 3473), or null: none is named, or
+ * the look it named is no longer in the kit. A place's plate (`view`) is never one.
+ */
+export function bodyReferenceLook(kit: Pick<ReferenceKit, "bodyReference" | "looks"> | null | undefined): CharacterLook | null {
+  if (kit?.bodyReference === undefined) return null;
+  return kit.looks?.find((look) => look.id === kit.bodyReference && look.kind !== "view") ?? null;
+}
+
+/**
+ * The kit's own pictures a new look is drawn from, in the order they are sent (issue 3473): the
+ * main photo, then the body reference. Files within the kit directory. The coordinator builds the
+ * request from this and the dialog shows it before the press, so the two cannot disagree.
+ *
+ * `rides` is false on a model that takes one picture: the face is never displaced, so the body
+ * reference stays behind and the dialog says so. The body reference is absent when it is the main
+ * photo itself (a look promoted to it keeps its entry), which is sent once and needs no telling
+ * apart.
+ */
+export function lookCarries(kit: ReferenceKit | null | undefined, budget: number): { main: string | null; body: { look: CharacterLook; rides: boolean } | null } {
+  const main = kit ? (mainPhotoFor(kit)?.file ?? null) : null;
+  const look = bodyReferenceLook(kit);
+  return { main, body: look === null || look.file === main ? null : { look, rides: main !== null && budget >= 2 } };
 }
 
 export function mainPhotoGate(kit: ReferenceKit | null): { ready: boolean; outstanding: string } {

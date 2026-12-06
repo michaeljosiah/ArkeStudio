@@ -10,6 +10,7 @@ import { JobQueue } from "../../src/queue/dispatcher.js";
 import { readContainedImageReferences } from "../../src/world/reference-files.js";
 import { stagedReferenceDir } from "../../src/references/master-look.js";
 import { recordReferenceTake } from "../../src/references/takes.js";
+import { acceptCharacterLook, setBodyReference } from "../../src/references/kit.js";
 import { createProp, addPropState } from "../../src/references/props.js";
 import { closeOnCleanup } from "../tmp.js";
 import { makeTempWorld } from "../world/helpers.js";
@@ -248,6 +249,33 @@ describe("durable generation quotes (SPEC-050 R-11..20)", () => {
     }
     assert.equal(h.queue.listJobs().length, 0);
     assert.equal(h.fake.submitCount, 0);
+  });
+
+  // A look Arke proposes is drawn from the pictures one made on More looks is (issue 3473): the
+  // card lists the body reference among what will be sent, and the request says which is which.
+  it("quotes a look with the kit's body reference riding second, as More looks sends it", async () => {
+    // A quote reads what it will send, so the look's picture is on disk as an accepted look's is.
+    const h = await setup(async dir => {
+      await mkdir(join(dir, "references/maren-kest/takes/figure"), { recursive: true });
+      await writeFile(join(dir, "references/maren-kest/takes/figure/full.png"), pngBytes());
+    });
+    await acceptCharacterLook(h.store, "maren-kest", { id: "figure", kind: "costume", file: "takes/figure/full.png", prompt: "A plain grey dress", takeId: "tk_01J8E0000000000000000000T3", artDirectionVersion: 3 });
+    const quote = async () => {
+      const id = newId("act");
+      const body = await h.quotes().prepare({ kind: "reference-generation", modelId: MODEL.id, checkReceiptIds: [newId("check")],
+        request: { operation: "character-looks", sheetId: "maren-kest", lookKind: "costume", mode: "stay-close", prompt: "Blue jacket", count: 1 } }, id, AT);
+      const frozen = JSON.parse(await readFile(join(h.dir, ".history/world/prepared", `${id}.generation.json`), "utf8")) as { inputs: Array<{ params: { references: string[]; prompt: string } }> };
+      return { roles: body.references.map(reference => reference.role), sent: frozen.inputs[0]!.params.references, prompt: frozen.inputs[0]!.params.prompt };
+    };
+    const before = await quote();
+    assert.deepEqual(before.roles, ["identity"]);
+    assert.equal(before.sent.length, 1);
+    await setBodyReference(h.store, "maren-kest", "figure");
+    const named = await quote();
+    assert.deepEqual(named.roles, ["identity", "body"]);
+    assert.deepEqual(named.sent, [before.sent[0], "references/maren-kest/takes/figure/full.png"]);
+    assert.match(named.prompt, /Use the second reference picture for the body shape and proportions only/);
+    assert.equal(h.queue.listJobs().length, 0, "quoted, never dispatched");
   });
 });
 

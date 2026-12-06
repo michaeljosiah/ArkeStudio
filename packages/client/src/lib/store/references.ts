@@ -418,6 +418,11 @@ export function attachCharacterLook(
   send({ kind: "attach-character-look", worldId, sheetId, lookId, scope });
 }
 
+/** The look that stands for this character's body (issue 3473); null names none. */
+export function setCharacterBodyReference(worldId: string, sheetId: string, lookId: string | null): void {
+  send({ kind: "set-character-body-reference", worldId, sheetId, lookId });
+}
+
 export function setStyleOverride(worldId: string, sheetId: string, style: string | null): void {
   send({ kind: "set-style-override", worldId, sheetId, style });
 }

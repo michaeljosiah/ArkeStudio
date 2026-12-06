@@ -2014,6 +2014,15 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
       expectedName: z.string().min(1).max(60).nullable(),
     })
     .strict(),
+  /** Issue 3473: one accepted look named as the character's body reference; null names none. */
+  z
+    .object({
+      kind: z.literal("set-character-body-reference"),
+      worldId: UlidSchema,
+      sheetId: SlugSchema,
+      lookId: z.string().min(1).nullable(),
+    })
+    .strict(),
   z
     .object({
       kind: z.literal("reject-reference-take"),

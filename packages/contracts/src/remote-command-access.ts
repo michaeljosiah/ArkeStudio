@@ -117,7 +117,7 @@ export const REMOTE_COMMAND_ACCESS = {
   "clear-character-voice-sample": "studio", "withdraw-character-voice-sample": "studio", "generate-character-voice-sample": "studio",
   "generate-character-sheet": "studio", "accept-character-sheet": "studio", "generate-character-looks": "studio",
   "accept-character-look": "studio", "rename-character-look": "studio", "reject-reference-take": "studio", "promote-character-look": "studio",
-  "attach-character-look": "studio", "lock-tile": "studio", "generate-missing-tiles": "studio",
+  "attach-character-look": "studio", "set-character-body-reference": "studio", "lock-tile": "studio", "generate-missing-tiles": "studio",
   "regenerate-tile": "studio", "compile-grid": "studio", "designate-compilation": "studio",
   "set-style-override": "studio", "voice-candidates": "studio", "voice-catalogue": "studio",
   "voice-line": "studio", "voice-preview": "studio", "transcribe-dictation": "studio",
