@@ -10,7 +10,8 @@ import { JobQueue } from "../../src/queue/dispatcher.js";
 import { readContainedImageReferences } from "../../src/world/reference-files.js";
 import { stagedReferenceDir } from "../../src/references/master-look.js";
 import { recordReferenceTake } from "../../src/references/takes.js";
-import { acceptCharacterLook, setBodyReference } from "../../src/references/kit.js";
+import { acceptCharacterLook, acceptLocationView, setBodyReference } from "../../src/references/kit.js";
+import { encodePng, solidImage } from "../../src/references/png.js";
 import { createProp, addPropState } from "../../src/references/props.js";
 import { closeOnCleanup } from "../tmp.js";
 import { makeTempWorld } from "../world/helpers.js";
@@ -275,6 +276,61 @@ describe("durable generation quotes (SPEC-050 R-11..20)", () => {
     assert.deepEqual(named.roles, ["identity", "body"]);
     assert.deepEqual(named.sent, [before.sent[0], "references/maren-kest/takes/figure/full.png"]);
     assert.match(named.prompt, /Use the second reference picture for the body shape and proportions only/);
+    assert.equal(h.queue.listJobs().length, 0, "quoted, never dispatched");
+  });
+
+  // A view Arke proposes is drawn from the pictures one made on Add a view is (issue 3456): the
+  // card shows another place's picture beside the place's own, each with what it is there for,
+  // and names the one the model has no room for.
+  it("quotes a view with another place's picture riding beside its own, as Add a view sends it", async () => {
+    const h = await setup();
+    const accept = async (sheetId: string, n: number) => {
+      const sheet = h.store.getBundle().sheets.find(sheet => sheet.id === sheetId)!;
+      const takeId = `tk_01J8E0000000000000000000V${n}` as const, file = `takes/${takeId}/view.png`;
+      await mkdir(join(h.dir, "references", sheetId, "takes", takeId), { recursive: true });
+      await writeFile(join(h.dir, "references", sheetId, file), Buffer.from(encodePng(solidImage(640, 360, [40 * n, 60, 120, 255]))));
+      await acceptLocationView(h.store, sheet, { id: `lv_${n}`, name: "Establishing", file, takeId, sheetVersion: sheet.version, artDirectionVersion: 3 });
+      return `references/${sheetId}/${file}`;
+    };
+    const vigil = await accept("the-vigil", 1), market = await accept("the-saltmarket", 2);
+    await h.store.reload();
+    const quote = async (references?: Array<{ file: string; gives: string }>) => {
+      const id = newId("act");
+      const body = await h.quotes().prepare({ kind: "reference-generation", modelId: MODEL.id, checkReceiptIds: [newId("check")],
+        request: { operation: "location-view", sheetId: "the-vigil", name: "From the stair", count: 1, ...(references ? { references } : {}) } }, id, AT);
+      const frozen = JSON.parse(await readFile(join(h.dir, ".history/world/prepared", `${id}.generation.json`), "utf8")) as
+        { inputs: Array<{ params: { references: string[]; referenceRoles: unknown[]; prompt: string } }> };
+      const shown = await h.quotes().project({ actionId: id, worldId: h.store.worldId, shown: { body } } as ConversationActionCard);
+      return { body, params: frozen.inputs[0]!.params, media: shown!.media.map(media => ({ path: media.path, role: media.role })) };
+    };
+    const gives = "the stalls and the light";
+    const before = await quote();
+    assert.deepEqual(before.params.references, [vigil]);
+    assert.deepEqual(before.params.referenceRoles, [{ file: vigil, role: "environment" }]);
+    assert.deepEqual(before.body.references.map(reference => reference.role), ["environment"]);
+    assert.equal(before.body.exclusions, undefined);
+
+    const named = await quote([{ file: market, gives }]);
+    assert.deepEqual(named.params.references, [vigil, market]);
+    assert.deepEqual(named.params.referenceRoles, [{ file: vigil, role: "environment" }, { file: market, role: "borrowed", gives }]);
+    assert.deepEqual(named.body.references.map(reference => reference.role), ["environment", `borrowed · ${gives}`]);
+    assert.deepEqual(named.media, [{ path: vigil, role: "environment" }, { path: market, role: `borrowed · ${gives}` }], "the card shows both pictures");
+    assert.equal(named.params.prompt, before.params.prompt.replace(
+      " The reference image is this same place; keep its architecture, materials, light and time of day, and show it from the stated angle.",
+      ` The first reference picture is this same place: keep its architecture, materials, light and time of day. The second reference picture is not this place: use it only for ${gives}. Show this place from the stated angle.`));
+    assert.ok(named.body.prompt.includes(`The second reference picture is not this place: use it only for ${gives}.`), "the card's words are the request's");
+    assert.equal(named.body.exclusions, undefined);
+
+    // A model with room for one keeps the place's own view, and the card says what stays behind.
+    h.manifest.models[0] = { ...MODEL, accepts: { ...MODEL.accepts, referenceImages: 1 } };
+    const tight = await quote([{ file: market, gives }]);
+    assert.deepEqual(tight.params.references, [vigil]);
+    assert.equal(tight.params.prompt, before.params.prompt);
+    assert.deepEqual(tight.body.exclusions, ["The Saltmarket · Establishing: not sent · Test Image carries 1 image"]);
+    assert.deepEqual(tight.media, [{ path: vigil, role: "environment" }]);
+    h.manifest.models[0] = structuredClone(MODEL);
+
+    await assert.rejects(quote([{ file: "references/the-saltmarket/gone.png", gives }]), /references\/the-saltmarket\/gone\.png is not a picture in this world/);
     assert.equal(h.queue.listJobs().length, 0, "quoted, never dispatched");
   });
 });

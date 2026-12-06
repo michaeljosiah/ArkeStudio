@@ -619,6 +619,95 @@ export function lookCarries(kit: ReferenceKit | null | undefined, budget: number
   return { main, body: look === null || look.file === main ? null : { look, rides: main !== null && budget >= 2 } };
 }
 
+/**
+ * A card that names a view's references raises the world to this (issue 3456): the card's quote
+ * and its preparation keep the action strictly, and a build before the field reads neither, so it
+ * would lose the pending card. A view asked for with none raises nothing. (172 follows 171, a
+ * body reference; 168 and 169 are PRs 3448's and 3462's. Renumber at merge if another branch lands
+ * first.)
+ */
+export const VIEW_REFERENCES_SCHEMA_VERSION = 172;
+
+/** Most pictures a new view names: the bound a main photo's identity references already have. */
+export const MAX_VIEW_REFERENCES = 4;
+
+/**
+ * A picture a new view of a place names to be drawn from, and what it gives (issue 3456). A view
+ * carried the place's own establishing view and nothing else, and its words called that picture
+ * "this same place" whose light and time of day were to be kept. A car parked beside a creek is
+ * two places: the car's pictures are wanted for the car alone, taken as they were on a lit road,
+ * and the creek's for what is outside the glass and for the light.
+ *
+ * `file` is world-relative and one of `viewReferencePictures`. `gives` is the author's own few
+ * words, sent as they are: `the setting and the light`, `the car alone`.
+ */
+export const ViewReferenceSchema = z
+  .object({
+    file: z.string().min(1).max(400),
+    gives: z.string().trim().min(1).max(120).regex(/[\p{L}\p{N}]/u, "say what the picture gives"),
+  })
+  .strict();
+export type ViewReference = z.infer<typeof ViewReferenceSchema>;
+
+/** A view's named pictures as a frame or a card carries them: each picture once. */
+export const ViewReferencesSchema = z
+  .array(ViewReferenceSchema)
+  .min(1)
+  .max(MAX_VIEW_REFERENCES)
+  .refine((references) => new Set(references.map((reference) => reference.file)).size === references.length, "name each picture once");
+
+/** One picture a new view is drawn from (`viewCarries`). */
+export interface ViewCarry {
+  /** World-relative. */
+  file: string;
+  /** A picture of this same place, from its own kit; false for one borrowed from anywhere else. */
+  place: boolean;
+  /**
+   * What the picture gives, as the request's words say it. Absent only on the establishing view
+   * nobody named, which is kept whole as it always was.
+   */
+  gives?: string;
+  /** False when the model has no room left for it: it stays behind, and the dialog and the card say so. */
+  rides: boolean;
+}
+
+/**
+ * The pictures a new view is drawn from, in the order they are sent (issue 3456): the place's own
+ * establishing view, then the pictures the request names. The coordinator builds the request from
+ * this, the card says what is left behind from it and the dialog shows it before the press, so the
+ * three cannot disagree.
+ *
+ * The establishing view is never displaced: it goes first whether or not it is named, and naming
+ * it only says what it gives. The rest ride in the order named, in the room the model has after
+ * it. `anchorFile` is within the kit directory, as a view's `file` is; absent for the establishing
+ * view itself, which is then drawn from the named pictures alone.
+ */
+export function viewCarries(sheetId: string, anchorFile: string | undefined, named: readonly ViewReference[] | undefined, budget: number): ViewCarry[] {
+  const own = `references/${sheetId}/`;
+  // The words are the author's; only what would break the sentence they are put in is taken off.
+  const gives = (reference: ViewReference | undefined) => {
+    const words = reference?.gives.replace(/\s+/g, " ").trim().replace(/[.\s]+$/, "");
+    return words === undefined || words === "" ? {} : { gives: words };
+  };
+  const anchor = anchorFile === undefined ? undefined : `${own}${anchorFile}`;
+  const ordered: Array<Omit<ViewCarry, "rides">> = anchor === undefined ? [] : [{ file: anchor, place: true, ...gives(named?.find((reference) => reference.file === anchor)) }];
+  for (const reference of named ?? []) {
+    if (ordered.some((carry) => carry.file === reference.file)) continue;
+    ordered.push({ file: reference.file, place: reference.file.startsWith(own), ...gives(reference) });
+  }
+  return ordered.map((carry, index) => ({ ...carry, rides: index < budget }));
+}
+
+/**
+ * A reference's recorded role as a card says it (issue 3456): the role, then what the picture
+ * gives where the request said. An entry from before the words, or with none, reads as its role
+ * alone, which is what a card showed.
+ */
+export function referenceRoleLabel(entry: { role?: unknown; gives?: unknown } | undefined): string | undefined {
+  if (typeof entry?.role !== "string") return undefined;
+  return typeof entry.gives === "string" && entry.gives !== "" ? `${entry.role} · ${entry.gives}` : entry.role;
+}
+
 export function mainPhotoGate(kit: ReferenceKit | null): { ready: boolean; outstanding: string } {
   return {
     ready: kit !== null && mainPhotoFor(kit) !== null,

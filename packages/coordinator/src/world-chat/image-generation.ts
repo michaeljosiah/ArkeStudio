@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import {
-  characterImageEstimateIsUsable, estimateMicroUsd, imageOutputFor, imageConstraintSuffix, stagedReferenceKey, stagedWorldImage, orderedLocationViews,
+  characterImageEstimateIsUsable, estimateMicroUsd, imageOutputFor, imageConstraintSuffix, stagedReferenceKey, stagedWorldImage, orderedLocationViews, referenceRoleLabel,
   type AppSettings, type ArkeGenerationBody, type ModelManifest, type ModelWorldChatAction,
 } from "@arke-studio/contracts";
 import type { EnqueueInput } from "../queue/dispatcher.js";
 import type { WorldStore } from "../world/store.js";
 import { readKit } from "../references/kit.js";
 import { mainPhotoRequests, characterSheetRequest, characterLookRequests, establishRequests,
-  locationViewRequests, tileRequest, missingTileAngles, imageModelFor } from "../references/generate.js";
+  locationViewRequests, tileRequest, missingTileAngles, imageModelFor, unknownViewReference, viewReferencesLeftBehind } from "../references/generate.js";
 import { masterLookRequest, stagedFor } from "../references/master-look.js";
 import { worldImageRequest } from "../references/world-image.js";
 import { assembleKeyArt, keyArtComposition, readKeyArtBrief } from "../references/key-art-references.js";
@@ -27,6 +27,8 @@ export function imageGenerationSource(store: WorldStore, ports: {
     if (!model) throw new Error("No image model resolves. Choose an image model in Settings.");
     const request = action.request;
     let inputs: EnqueueInput[];
+    // What the request leaves behind, said on the card (issue 3456): a named picture the model has no room for.
+    let exclusions: string[] = [];
     if (action.kind === "reference-generation") {
       const req = action.request;
       const sheet = bundle.sheets.find(sheet => sheet.id === req.sheetId);
@@ -58,10 +60,15 @@ export function imageGenerationSource(store: WorldStore, ports: {
           .map((request, index) => ({ ...request.input, landing: { ...request.input.landing!, name: `candidate-${actionId}-${index + 1}.png` } })); break;
         case "location-view": {
           const establishing = kit ? orderedLocationViews(kit)[0] : undefined;
+          const anchorFile = req.establishing ? undefined : establishing?.file;
+          // The same check and the same builder the Add a view dialog's command uses (issue 3456).
+          const unknown = unknownViewReference(bundle, req.references);
+          if (unknown !== null) throw new Error(`${unknown} is not a picture in this world. Name a picture by its viewImage file from list_references.`);
           inputs = locationViewRequests(bundle.meta, bundle.artDirection, sheet, kit, model,
-            { name: req.name, prompt: req.prompt, count: req.count, generationKey: actionId,
-              anchorFile: req.establishing ? undefined : establishing?.file,
-              staged: stagedWorldImage(bundle, stagedReferenceKey("location-view", sheet.id)) }).map(request => request.input); break;
+            { name: req.name, prompt: req.prompt, count: req.count, generationKey: actionId, anchorFile,
+              ...(req.references !== undefined ? { references: req.references } : {}),
+              staged: stagedWorldImage(bundle, stagedReferenceKey("location-view", sheet.id)) }).map(request => request.input);
+          exclusions = viewReferencesLeftBehind(bundle, model, sheet.id, anchorFile, req.references); break;
         }
         case "regenerate-tile": inputs = [tileRequest(bundle.meta, sheet, kit, model, req.angle, bundle.artDirection).input]; break;
         case "missing-tiles": {
@@ -112,11 +119,11 @@ export function imageGenerationSource(store: WorldStore, ports: {
       ...(input.provider === "comfyui" ? { seed: createHash("sha256").update(`${actionId}/${index}`).digest().readUInt32BE(0) % 0x7fffffff } : {}),
     } }));
     const references = [...new Map(inputs.flatMap(input => (input.params.references as string[] | undefined ?? []).map(file =>
-      [file, { id: `ref_${createHash("sha256").update(file).digest("hex").slice(0, 24)}`, role: (input.params.referenceRoles as Array<{ file: string; role: string }> | undefined)?.find(ref => ref.file === file)?.role ?? "identity" }] as const))).values()];
+      [file, { id: `ref_${createHash("sha256").update(file).digest("hex").slice(0, 24)}`, role: referenceRoleLabel((input.params.referenceRoles as Array<{ file: string; role: string; gives?: string }> | undefined)?.find(ref => ref.file === file)) ?? "identity" }] as const))).values()];
     const prompts = [...new Set(inputs.map(input => String(input.params.prompt)))];
     const body: ArkeGenerationBody = { family: "generation", medium: "image", purpose: request.operation.replaceAll("-", " "),
       prompt: prompts.map((prompt, index) => prompts.length === 1 ? prompt : `${index + 1}. ${prompt}`).join("\n\n"),
-      references, provider: model.provider, model: model.id, quantity: inputs.length, output: "New pictures to choose from", cost: "Pending quote",
+      references, ...(exclusions.length > 0 ? { exclusions } : {}), provider: model.provider, model: model.id, quantity: inputs.length, output: "New pictures to choose from", cost: "Pending quote",
       options: [{ label: "Model choice", value: action.modelId ? "Named in this request" : bundle.meta.models?.image ? "World image default" : "Settings image routing default" },
         ...(model.limits.providerSelectedSize ? [{ label: "Dimensions", value: "Provider-selected" }] : []),
         ...inputs.flatMap((input, index) => Object.entries(input.params).filter(([key]) => !(model.limits.providerSelectedSize && key === "output") && !["prompt", "references", "referenceRoles", "provenance", "characterName", "generationQuotePendingSelection"].includes(key))

@@ -7,7 +7,7 @@ import {
   CODEX_IMAGE_PLAN_LABEL, usesCodexImagePlan,
   type ArkeGenerationBody, type ConversationActionCard, type ModelWorldChatAction, type WorldBundle,
   SceneIdSchema, SlugSchema, CHAT_SEQUENCING_SCHEMA_VERSION, CLIP_STORYBOARD_SCHEMA_VERSION,
-  CharacterAudioPlanSchema, ReferenceMediaBindingsSchema, referenceAudioMediaPath,
+  CharacterAudioPlanSchema, ReferenceMediaBindingsSchema, referenceAudioMediaPath, referenceRoleLabel,
 } from "@arke-studio/contracts";
 import type { EnqueueInput } from "../queue/dispatcher.js";
 import { filedSound } from "../productions/audio-drama-sound.js";
@@ -107,9 +107,10 @@ export class GenerationQuotes {
         if (!Array.isArray(paths)) continue;
         for (const path of paths) {
           if (typeof path !== "string" || media.some(value => value.path === path)) continue;
-          const roles = Array.isArray(input.params.referenceRoles) ? input.params.referenceRoles as { file?: string; role?: string }[] : [];
+          const roles = Array.isArray(input.params.referenceRoles) ? input.params.referenceRoles as { file?: string; role?: string; gives?: string }[] : [];
           const reference = quote.body.references.find(value => value.id === path || value.id === `ref_${createHash("sha256").update(path).digest("hex").slice(0, 24)}`);
-          const role = roles.find(value => value.file === path)?.role ?? reference?.role ?? (kind === "image" ? "Image reference" : "Video reference");
+          // A picture a view borrowed says what it gives under it (issue 3456), as the request's words do.
+          const role = referenceRoleLabel(roles.find(value => value.file === path)) ?? reference?.role ?? (kind === "image" ? "Image reference" : "Video reference");
           addMedia(kind, path, role);
         }
       }

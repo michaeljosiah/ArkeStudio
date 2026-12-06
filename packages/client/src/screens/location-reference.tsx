@@ -22,6 +22,7 @@ import { GenerationDialog } from "../components/generation-dialog.js";
 import { ImageDialog } from "../components/image-dialog.js";
 import { PageSheet } from "../components/page-sheet.js";
 import { ReferencePickerBody, type PickerSource } from "../components/reference-picker.js";
+import { NO_VIEW_REFERENCES, ViewReferencePicker, ViewReferenceRows, viewReferenceAsk, type ViewReferenceDraft } from "../components/view-references.js";
 import { Button, Callout, cx } from "../components/ui.js";
 import { ImageMark, Upload } from "../components/icons.js";
 import { Loading } from "../components/loading.js";
@@ -225,6 +226,10 @@ export function LocationReferenceScreen() {
   const [typedAngleName, setAngleName] = useState<string | null>(null);
   const [choice, setChoice] = useState<{ modelId?: string; tier?: SizeTier }>({});
   const [count, setCount] = useState(2);
+  // What the new view is drawn from besides the place's own view (issue 3456), and whether its
+  // picker has the dialog's frame.
+  const [drawn, setDrawn] = useState<ViewReferenceDraft>(NO_VIEW_REFERENCES);
+  const [choosingReference, setChoosingReference] = useState(false);
   const addRef = useRef<HTMLButtonElement>(null);
   // The scene dialog's `Add a plate` door lands here with the scene named (SPEC-044 R-18): each
   // view then offers one press that makes it that scene's plate, the same attachment the dialog's
@@ -267,6 +272,12 @@ export function LocationReferenceScreen() {
   // the lack of one (issue 3165); as a value it is the name sent, and emptying it still asks.
   // Every later angle opens empty for a name of its own.
   const angleName = typedAngleName ?? (establishing ? "Establishing view" : "");
+  // What the request will carry, by the rule the coordinator builds it with (`viewCarries`): the
+  // establishing view first, unless this view is to be the establishing one.
+  const viewModel = resolveModel(state, "image", choice.modelId, worldModel(state, "image")).model;
+  const anchorFile = establishing || replacingEstablishing ? undefined : views[0]?.file;
+  const stagedView = world.stagedReferences[stagedReferenceKey("location-view", sheetId)] ?? null;
+  const ask = viewReferenceAsk(drawn, sheetId, anchorFile, viewModel, stagedView);
 
   return (
     <div data-screen="location-reference">
@@ -530,6 +541,7 @@ export function LocationReferenceScreen() {
             onClose={() => {
               setAdding(false);
               setReplacingEstablishing(false);
+              setChoosingReference(false);
             }}
             returnFocus={addRef}
             title={establishing || replacingEstablishing ? "Generate the establishing view" : "Add a view"}
@@ -547,35 +559,55 @@ export function LocationReferenceScreen() {
             promptOptional
             promptHint="Optional. The place, its look and the angle's name are sent whether or not you write here."
             worldSlug={world.meta.slug}
-            reference={world.stagedReferences[stagedReferenceKey("location-view", sheetId)] ?? null}
-            referenceTarget={{ worldId: world.meta.worldId, key: stagedReferenceKey("location-view", sheetId), origin: world.stagedReferenceOrigins[world.stagedReferences[stagedReferenceKey("location-view", sheetId)] ?? ""]?.worldName }}
+            reference={stagedView}
+            referenceTarget={{ worldId: world.meta.worldId, key: stagedReferenceKey("location-view", sheetId), origin: world.stagedReferenceOrigins[stagedView ?? ""]?.worldName }}
             referenceHint="Optional. A photograph or a plate of the place to work from. The establishing view goes first, so this rides only where the model has room for a second image."
+            {...(ask.stagedDropped !== undefined ? { referenceDropped: ask.stagedDropped } : {})}
             onAttachReference={() => pickStagedReference(worldId, stagedReferenceKey("location-view", sheetId))}
-            worldReferences={{ world, model: resolveModel(state, "image", choice.modelId, worldModel(state, "image")).model, onChoose: (file) => pickStagedReference(worldId, stagedReferenceKey("location-view", sheetId), file) }}
+            worldReferences={{ world, model: viewModel, onChoose: (file) => pickStagedReference(worldId, stagedReferenceKey("location-view", sheetId), file) }}
             onClearReference={() => clearStagedReference(worldId, stagedReferenceKey("location-view", sheetId))}
             extra={
-              <label className="fy-locref__namefield">
-                <span>What is this angle called?</span>
-                <input
-                  type="text"
-                  value={angleName}
-                  maxLength={80}
-                  {...(establishing ? {} : { placeholder: "Reverse angle" })}
-                  onChange={(event) => setAngleName(event.target.value)}
-                />
-              </label>
+              <>
+                <label className="fy-locref__namefield">
+                  <span>What is this angle called?</span>
+                  <input
+                    type="text"
+                    value={angleName}
+                    maxLength={80}
+                    {...(establishing ? {} : { placeholder: "Reverse angle" })}
+                    onChange={(event) => setAngleName(event.target.value)}
+                  />
+                </label>
+                {/*
+                  What rides, before the press (issue 3456). The dialog said only "anchored to the
+                  establishing view", and a view that needed a second place's picture, with the
+                  words for what each one was there for, could not be asked for at all.
+                */}
+                <ViewReferenceRows world={world} sheetId={sheetId} anchorFile={anchorFile} model={viewModel} staged={stagedView}
+                  draft={drawn} onDraft={setDrawn} onAdd={() => setChoosingReference(true)} />
+              </>
             }
+            {...(choosingReference
+              ? {
+                  panel: <ViewReferencePicker world={world} sheetId={sheetId} anchorFile={anchorFile} draft={drawn}
+                    onChoose={(file) => { setDrawn({ ...drawn, named: [...drawn.named, { file, gives: "" }] }); setChoosingReference(false); }}
+                    onClose={() => setChoosingReference(false)} />,
+                  onPanelClose: () => setChoosingReference(false),
+                }
+              : {})}
             workflow="location-view"
-            referenceImages={establishing || replacingEstablishing ? 0 : 1}
+            referenceImages={ask.carried}
             count={count}
             onCount={setCount}
             choice={choice}
             onChoice={setChoice}
             submitLabel="Generate"
-            submitDisabled={angleName.trim() === ""}
+            submitDisabled={angleName.trim() === "" || ask.incomplete}
             {...(angleName.trim() === ""
               ? { why: "An angle needs a name — it is what the view is called once you accept it." }
-              : {})}
+              : ask.incomplete
+                ? { why: "Each picture needs what it gives." }
+                : {})}
             onSubmit={() => {
               generateLocationView(
                 worldId,
@@ -585,6 +617,7 @@ export function LocationReferenceScreen() {
                   ...(angle.trim() ? { prompt: angle.trim() } : {}),
                   count,
                   ...(establishing || replacingEstablishing ? { establishing: true } : {}),
+                  ...(ask.references !== undefined ? { references: ask.references } : {}),
                 },
                 { ...(choice.modelId ? { modelId: choice.modelId } : {}), ...(choice.tier ? { tier: choice.tier } : {}) },
               );
@@ -592,6 +625,7 @@ export function LocationReferenceScreen() {
               setReplacingEstablishing(false);
               setAngle("");
               setAngleName(null);
+              setDrawn(NO_VIEW_REFERENCES);
             }}
           />
 

@@ -11,6 +11,8 @@ import {
   modelForCapability,
   nativeResolution,
   neutralClothing,
+  viewCarries,
+  viewReferencePictures,
   type AppSettings,
   type Capability,
   type CharacterImageWorkflow,
@@ -21,6 +23,9 @@ import {
   type ResolvedArtDirection,
   type SizeTier,
   type Sheet,
+  type ViewCarry,
+  type ViewReference,
+  type WorldBundle,
   type WorldMeta,
 } from "@arke-studio/contracts";
 import type { EnqueueInput } from "../queue/dispatcher.js";
@@ -563,6 +568,31 @@ function locationDescription(sheet: Sheet): string {
   return look.replace(/\s+/g, " ").trim();
 }
 
+const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth"];
+
+/**
+ * The words that tell a view's reference pictures apart (issue 3456), or null when the request
+ * names none that rides: then the one sentence a view has always carried stands, to the byte.
+ *
+ * That sentence called the reference "this same place" and asked for its light and time of day,
+ * which is wrong twice once a second place rides. A car parked beside a creek was wanted from the
+ * car's two pictures for the car alone, taken as they were on a lit road, and from the creek's for
+ * what is outside the glass and for the light; and the creek's picture is not the place at all.
+ * So each picture is told by its position: whether it is this same place, and what it is there
+ * for in the author's own words. Nothing about the scene is added here: the place's Look and the
+ * angle say that.
+ */
+function viewPictureWords(carries: readonly ViewCarry[], sent: number): string | null {
+  const riding = carries.filter((carry) => carry.rides);
+  if (!riding.some((carry) => carry.gives !== undefined)) return null;
+  const sentences = riding.map((carry, index) => {
+    const picture = sent === 1 ? "The reference picture" : `The ${ORDINALS[index] ?? `${index + 1}th`} reference picture`;
+    if (!carry.place) return `${picture} is not this place: use it only for ${carry.gives}.`;
+    return `${picture} is this same place: ${carry.gives !== undefined ? `use it for ${carry.gives}` : "keep its architecture, materials, light and time of day"}.`;
+  });
+  return ` ${sentences.join(" ")}${riding.some((carry) => carry.place) ? " Show this place from the stated angle." : ""}`;
+}
+
 /**
  * Generate one or more candidate views of a place (#243).
  *
@@ -573,6 +603,11 @@ function locationDescription(sheet: Sheet): string {
  *
  * A model that cannot take a reference image is therefore refused for additional views by name,
  * rather than quietly producing an unanchored angle nobody asked for.
+ *
+ * A view may also name pictures to be drawn from (issue 3456), in `viewCarries`' order: the
+ * establishing view first and never displaced, then the named ones in the room the model has
+ * left, then the staged picture. One that does not fit stays behind and is not a refusal: the
+ * dialog and the card say which before the press.
  */
 export function locationViewRequests(
   world: WorldMeta,
@@ -592,6 +627,8 @@ export function locationViewRequests(
     tier?: SizeTier;
     /** An image the author attached for this generation only (design 67). */
     staged?: StagedImage;
+    /** Pictures this view names to be drawn from, each with what it gives (issue 3456). World-relative. */
+    references?: readonly ViewReference[];
   },
 ): CharacterGenerationRequest[] {
   if (sheet.type !== "location") {
@@ -609,19 +646,26 @@ export function locationViewRequests(
   // handing that path to the dispatcher unchanged asked it for a file that does not exist from
   // the world root — so every anchored angle failed with "an image reference is missing" while
   // the unanchored establishing view, which carries no reference at all, worked fine.
-  const { references, referenceRoles } = withStaged(
-    input.anchorFile !== undefined ? [`references/${sheet.id}/${input.anchorFile}`] : [],
-    "environment",
-    input.staged,
-    model,
-  );
+  const carries = viewCarries(sheet.id, input.anchorFile, input.references, budget);
+  const riding = carries.filter((carry) => carry.rides);
+  const staged = withStaged(riding.map((carry) => carry.file), "environment", input.staged, model);
+  const references = staged.references;
+  // Recorded on the take as a staged picture's role is, so what a view was drawn from, and what
+  // each picture was there for, can be read back. The place's own view nobody named keeps the
+  // entry it always had.
+  const referenceRoles = staged.referenceRoles.map((entry) => {
+    const carry = riding.find((candidate) => candidate.file === entry.file);
+    if (carry?.gives === undefined) return entry;
+    return { ...entry, ...(carry.place ? {} : { role: "borrowed" }), gives: carry.gives };
+  });
   const tier = tierFor(model, input.tier);
   const estimatedMicroUsd = pricedCharacterImage(model, "location-view", references.length, tier);
 
   const anchored =
-    input.anchorFile !== undefined
+    viewPictureWords(carries, references.length) ??
+    (input.anchorFile !== undefined
       ? " The reference image is this same place; keep its architecture, materials, light and time of day, and show it from the stated angle."
-      : "";
+      : "");
   const angle = input.prompt !== undefined && input.prompt.trim().length > 0 ? ` ${input.prompt.trim()}.` : "";
 
   // One job per candidate, for the reason main photos fan out: a failure that took every
@@ -654,4 +698,34 @@ export function locationViewRequests(
       },
     },
   }));
+}
+
+/**
+ * The first picture a view names that the world does not hold as one (issue 3456), or null. The
+ * dialog's command and Arke's card both ask before they build, so a path that is not an accepted
+ * picture is refused by name before anything is priced, and never reaches the dispatcher as a
+ * file to read.
+ */
+export function unknownViewReference(world: WorldBundle, references: readonly ViewReference[] | undefined): string | null {
+  if (references === undefined) return null;
+  const pictures = new Set(viewReferencePictures(world).map((picture) => picture.file));
+  return references.find((reference) => !pictures.has(reference.file))?.file ?? null;
+}
+
+/**
+ * The named pictures a view's request leaves behind, as its card says them (issue 3456): by the
+ * picture's own name, with the model's room. Read off `viewCarries`, as the request is.
+ */
+export function viewReferencesLeftBehind(
+  world: WorldBundle,
+  model: ManifestModel,
+  sheetId: string,
+  anchorFile: string | undefined,
+  references: readonly ViewReference[] | undefined,
+): string[] {
+  const budget = referenceBudgetFor(model);
+  const names = new Map(viewReferencePictures(world).map((picture) => [picture.file, picture.name]));
+  return viewCarries(sheetId, anchorFile, references, budget)
+    .filter((carry) => !carry.rides)
+    .map((carry) => `${names.get(carry.file) ?? carry.file}: not sent · ${model.displayName} carries ${budget} image${budget === 1 ? "" : "s"}`);
 }

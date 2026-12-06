@@ -244,8 +244,9 @@ function readInstructions(kind: ModelActionKind): string | undefined {
   const shotScene = SHOT_SCENE_TAKES_READS[kind];
   if (shotScene !== undefined) return shotScene;
   if (!KIT_REFERENCE_KINDS.has(kind)) return undefined;
-  return `Read list_references with sheetId set to ${kind === "reference-review" ? "the take's sheet" : "this action's sheetId"} and follow every page: its final complete receipt stands for the references read of that kit alone, so the whole library is not needed.${
-    kind === "reference-generation" ? " A main photo whose identityReferenceIds name another sheet's takes needs the whole list_references." : ""}`;
+  // Said in fewer words than it was, eight times over, so a view's named references (issue 3456) fit under the guide's budget.
+  return `Read list_references with sheetId set to ${kind === "reference-review" ? "the take's sheet" : "this action's sheetId"}, to its last page: that receipt is the references read; the whole library is not needed.${
+    kind === "reference-generation" ? " A main photo whose identityReferenceIds name another sheet's takes needs the whole list_references. A location view naming another kit's picture reads that kit too." : ""}`;
 }
 
 function compactEntry(entry: ActionGuideEntry): string {

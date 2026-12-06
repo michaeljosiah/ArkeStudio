@@ -80,6 +80,26 @@ export function worldImageReferences(world: WorldBundle): WorldImageReference[] 
 }
 
 /**
+ * The pictures a new view of a place may name (issue 3456): everything the picker's catalogue
+ * lists, and each prop state's accepted reference, which that catalogue has never carried. The
+ * Add a view dialog offers these and the coordinator refuses a file that is not one of them, for
+ * the dialog and for Arke's card alike.
+ */
+export function viewReferencePictures(world: WorldBundle): WorldImageReference[] {
+  const rows = worldImageReferences(world);
+  const listed = new Set(rows.map((row) => row.file));
+  for (const prop of world.props) {
+    for (const state of prop.states) {
+      const file = state.reference === undefined ? undefined : `references/${prop.id}/${state.reference.file}`;
+      if (file === undefined || !isWorldImagePath(file) || listed.has(file)) continue;
+      listed.add(file);
+      rows.push({ file, name: `${prop.name} · ${state.name}`, group: "This world", role: "style" });
+    }
+  }
+  return rows;
+}
+
+/**
  * The picture that stands for a sheet where a prompt cites it (design turn 191, SPEC-047 R-99): a
  * character's accepted main photo, a place's establishing view (else its first view, else a main
  * photo it was given before views). Null where the sheet has none — a prompt then carries the
