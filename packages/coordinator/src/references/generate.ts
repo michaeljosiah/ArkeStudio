@@ -7,7 +7,9 @@ import {
   estimateCharacterImageMicroUsd,
   headGate,
   lockedTiles,
+  bodyReferenceLook,
   lookCarries,
+  lookReferenceCarries,
   modelForCapability,
   nativeResolution,
   neutralClothing,
@@ -16,6 +18,7 @@ import {
   type AppSettings,
   type Capability,
   type CharacterImageWorkflow,
+  type LookCarry,
   type ManifestModel,
   type ModelManifest,
   type ReferenceAngle,
@@ -373,6 +376,8 @@ export function characterLookRequests(
     closeOf?: { file: string; takeId?: string; lookId?: string };
     /** The request that asked for these candidates: how a sheet finds its own among the kit's pending looks. */
     batch?: string;
+    /** Pictures this look names to be drawn from after the face and the body, each with what it gives (issue 3464). World-relative. */
+    references?: readonly ViewReference[];
   },
 ): CharacterGenerationRequest[] {
   if (referenceBudgetFor(model) === 0) {
@@ -381,6 +386,7 @@ export function characterLookRequests(
   const photo = kit.mainPhoto?.file ?? kit.anchor;
   if (!photo) throw new Error("looks need an accepted main photo");
   if (input.framing === "close" && input.closeOf === undefined) throw new Error("a close view is made from a look");
+  if (input.framing === "close" && (input.references?.length ?? 0) > 0) throw new Error("a close view is made from its look alone");
   const style = kit.styleOverride ?? direction.description;
   // The body reference rides second, after the face and before anything staged (issue 3473): a
   // main photo is a head and shoulders, and from it alone the model invented Ife's figure. On a
@@ -389,15 +395,26 @@ export function characterLookRequests(
   // it is a closer view of, the body reference's own when it is the close of that look.
   const body = input.framing === "close" ? null : lookCarries(kit, referenceBudgetFor(model)).body;
   const bodyFile = body?.rides === true ? `references/${sheet.id}/${body.look.file}` : undefined;
+  // The pictures the request names ride after those two, in the room the model has left, and
+  // before anything staged (issue 3464). With none named this is the face and the body alone.
+  const carries = input.framing === "close" ? [] : lookReferenceCarries(sheet.id, kit, input.references, referenceBudgetFor(model));
   const carried = [
     `references/${sheet.id}/${photo}`,
     ...(bodyFile !== undefined ? [bodyFile] : []),
     ...(input.framing === "close" && input.closeOf !== undefined ? [input.closeOf.file] : []),
+    ...carries.filter((carry) => carry.part === "named" && carry.rides).map((carry) => carry.file),
   ];
   const staged = withStaged(carried, "identity", input.staged, model);
   const identityReferences = staged.references;
-  // Recorded on the take as a staged picture's role is, so what a look was drawn from can be read back.
-  const referenceRoles = staged.referenceRoles.map((entry) => (entry.file === bodyFile ? { ...entry, role: "body" } : entry));
+  // Recorded on the take as a staged picture's role is, so what a look was drawn from can be read
+  // back, and what a named picture was there for: a picture borrowed for what it gives, as a
+  // view's is (issue 3464). With none named every entry is the one it always was.
+  const referenceRoles = staged.referenceRoles.map((entry) => {
+    const carry = carries.find((candidate) => candidate.rides && candidate.file === entry.file);
+    const said = carry?.gives === undefined ? {} : { gives: carry.gives };
+    if (entry.file === bodyFile) return { ...entry, role: "body", ...said };
+    return carry?.part === "named" ? { ...entry, role: "borrowed", ...said } : { ...entry, ...said };
+  });
   const tier = tierFor(model, input.tier);
   const estimatedMicroUsd = pricedCharacterImage(model, "character-look", identityReferences.length, tier);
   // The two framings say what the picture is for (R-118, R-112): a figure whose clothes can be read
@@ -422,9 +439,9 @@ export function characterLookRequests(
   // overshoot the picture of it, and a request that described one was refused by the safety check
   // (`neutralClothing`). The body reference is a look, so it arrives dressed; the words say its
   // clothes are not the ones to draw.
-  const pictures = bodyFile === undefined
+  const pictures = lookPictureWords(carries, identityReferences.length) ?? (bodyFile === undefined
     ? ""
-    : " Use the first reference picture for the face. Use the second reference picture for the body shape and proportions only: dress the figure in the clothes these words name, not the clothes in that picture.";
+    : " Use the first reference picture for the face. Use the second reference picture for the body shape and proportions only: dress the figure in the clothes these words name, not the clothes in that picture.");
   return Array.from({ length: input.count }, (_, index) => ({
     estimatedMicroUsd,
     input: {
@@ -594,6 +611,27 @@ function viewPictureWords(carries: readonly ViewCarry[], sent: number): string |
 }
 
 /**
+ * The words that tell a look's pictures apart once the request says what one gives (issue 3464), or
+ * null: then the words a look has always carried stand, to the byte. Each picture is told by its
+ * position, as a view's are: the face, the figure, and what a named one is there for in the
+ * author's own words, only that. A body reference the author names for what it gives is no longer
+ * told to leave its clothes, since the author may have named it for them; the figure is still
+ * dressed in the clothes the words name.
+ */
+function lookPictureWords(carries: readonly LookCarry[], sent: number): string | null {
+  const riding = carries.filter((carry) => carry.rides);
+  if (!riding.some((carry) => carry.gives !== undefined)) return null;
+  return riding.map((carry, index) => {
+    const picture = sent === 1 ? "the reference picture" : `the ${ORDINALS[index] ?? `${index + 1}th`} reference picture`;
+    if (carry.part === "named") return ` Use ${picture} only for ${carry.gives}.`;
+    if (carry.part === "face") return ` Use ${picture} for the face${carry.gives !== undefined ? `, and for ${carry.gives}` : ""}.`;
+    return carry.gives !== undefined
+      ? ` Use ${picture} for the body shape and proportions, and for ${carry.gives}: dress the figure in the clothes these words name.`
+      : ` Use ${picture} for the body shape and proportions only: dress the figure in the clothes these words name, not the clothes in that picture.`;
+  }).join("");
+}
+
+/**
  * Generate one or more candidate views of a place (#243).
  *
  * The establishing view is generated from the location's own Look and nothing else. Every later
@@ -712,6 +750,11 @@ export function unknownViewReference(world: WorldBundle, references: readonly Vi
   return references.find((reference) => !pictures.has(reference.file))?.file ?? null;
 }
 
+/** A picture a request leaves behind, as a card says it: by name, with the model's room. */
+function notSent(name: string, model: ManifestModel, budget: number): string {
+  return `${name}: not sent · ${model.displayName} carries ${budget} image${budget === 1 ? "" : "s"}`;
+}
+
 /**
  * The named pictures a view's request leaves behind, as its card says them (issue 3456): by the
  * picture's own name, with the model's room. Read off `viewCarries`, as the request is.
@@ -727,5 +770,47 @@ export function viewReferencesLeftBehind(
   const names = new Map(viewReferencePictures(world).map((picture) => [picture.file, picture.name]));
   return viewCarries(sheetId, anchorFile, references, budget)
     .filter((carry) => !carry.rides)
-    .map((carry) => `${names.get(carry.file) ?? carry.file}: not sent · ${model.displayName} carries ${budget} image${budget === 1 ? "" : "s"}`);
+    .map((carry) => notSent(names.get(carry.file) ?? carry.file, model, budget));
+}
+
+/**
+ * What a look's card says it is drawn from (issue 3464): each picture the request sends, in order,
+ * by name and what it is there for; what "stay close" and "push it" are measured against; and the
+ * pictures the model has no room for. Asked for one costume, Arke could not say whether a look
+ * would be drawn from the main photo alone or from an existing look as well, nor what "stay close"
+ * stays close to, without reading the whole kit, and the card did not say either. Read off the
+ * built request's pictures and `lookReferenceCarries`, so the card cannot say other than is sent.
+ */
+export function lookDrawnFrom(
+  world: WorldBundle,
+  model: ManifestModel,
+  sheetId: string,
+  kit: ReferenceKit,
+  mode: "stay-close" | "push-it",
+  references: readonly ViewReference[] | undefined,
+  sent: readonly string[],
+): { options: Array<{ label: string; value: string }>; leftBehind: string[] } {
+  const budget = referenceBudgetFor(model);
+  const carries = lookReferenceCarries(sheetId, kit, references, budget);
+  const names = new Map(viewReferencePictures(world).map((picture) => [picture.file, picture.name]));
+  const body = bodyReferenceLook(kit);
+  const name = (carry: LookCarry) => carry.part === "face" ? "Main photo"
+    : carry.part === "body" ? `Body reference${body?.name !== undefined ? ` "${body.name}"` : ""}`
+    : names.get(carry.file) ?? carry.file;
+  const part = (carry: LookCarry) => carry.part === "named" ? carry.gives
+    : `${carry.part === "face" ? "the face" : "the figure"}${carry.gives !== undefined ? `, ${carry.gives}` : ""}`;
+  const drawn = sent.map((file) => {
+    const carry = carries.find((candidate) => candidate.rides && candidate.file === file);
+    return carry === undefined ? `Staged: ${names.get(file) ?? file}` : `${name(carry)} (${part(carry)})`;
+  });
+  const figure = carries.some((carry) => carry.part === "body" && carry.rides);
+  return {
+    options: [
+      { label: "Drawn from", value: drawn.join("; ") },
+      mode === "stay-close"
+        ? { label: "Stay close", value: `to the face in the main photo${figure ? " and the figure in the body reference" : ""}` }
+        : { label: "Push it", value: "the styling, keeping the face in the main photo" },
+    ],
+    leftBehind: carries.filter((carry) => !carry.rides).map((carry) => notSent(name(carry), model, budget)),
+  };
 }

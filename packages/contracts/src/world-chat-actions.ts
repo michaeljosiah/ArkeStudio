@@ -376,6 +376,13 @@ const ReferenceGenerationSchema = z.discriminatedUnion("operation", [
       mode: z.enum(["stay-close", "push-it"]),
       prompt: z.string().trim().min(1).max(2_000),
       count: z.number().int().min(1).max(8),
+      /**
+       * Pictures the look is drawn from after the main photo and the body reference, each with
+       * what it gives (issue 3464): a coat worn in another look, a prop, a place. A card that
+       * carries them raises the world to `LOOK_REFERENCES_SCHEMA_VERSION`; one without is the card
+       * it always was.
+       */
+      references: ViewReferencesSchema.optional(),
     })
     .strict(),
   z.object({ operation: z.literal("missing-tiles"), sheetId: SlugSchema, group: z.enum(["head", "body"]) }).strict(),

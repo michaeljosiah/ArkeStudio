@@ -218,11 +218,27 @@ describe("the action guide", () => {
     assert.match(entry, /Read list_references with sheetId set to this action's sheetId/);
     for (const budget of [HUGE, 1_000]) {
       assert.match(renderActionGuide(["world", "production"], budget).text,
-        /An action on one character's or location's kit \(a look, a location view, .+\) reads list_references with that sheetId, not the whole library/);
+        /An action on one character's or location's kit \(a look, a location view, .+\) reads list_references with that sheetId and detail brief, not the whole library/);
     }
     const tool = TARGET_READ_TOOLS.find(one => one.name === "list_references")!;
     assert.ok("sheetId" in tool.inputSchema.properties);
     assert.match(tool.description, /sheetId reads only that character's or location's kit.+copyable view_image source \(viewImage\)/);
+  });
+
+  // A kit of 401 entries could not be read in a turn, so Arke put up no look (issue 3464). Every
+  // kit card is told the brief read, which is fenced as the whole one, and a look's entry says what
+  // the look is drawn from and what its two modes keep.
+  it("tells every kit card the brief kit read, and a look what it is drawn from", () => {
+    for (const kind of ["reference-generation", "reference-import", "reference-result-use", "reference-review", "reference-change", "reference-tile-lock", "reference-compile", "reference-style"]) {
+      assert.match(describeAction(kind)!.readInstructions!, /Read list_references with sheetId set to .+ and detail brief, to its last page/, kind);
+    }
+    assert.match(describeAction("reference-generation")!.readInstructions!, /A look or view naming another kit's picture reads that kit too/);
+    const look = describeAction("reference-generation")!.description;
+    assert.match(look, /A look is drawn from the main photo \(the face\), then the body reference \(the figure\) if the model has room; stay-close keeps both, push-it pushes the styling, keeping the face/);
+    assert.match(look, /A look or location view may name references: up to 4 more pictures/);
+    const detail = (TARGET_READ_TOOLS.find(one => one.name === "list_references")!.inputSchema.properties as Record<string, { enum?: string[]; description?: string }>)["detail"]!;
+    assert.deepEqual(detail.enum, ["brief"]);
+    assert.match(detail.description!, /fenced exactly as the whole read, so any kit card may cite it/);
   });
 
   // Told only "list_takes", Arke began the production's 805 rows, reached 380 and put up no video
