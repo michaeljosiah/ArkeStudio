@@ -2,7 +2,7 @@ import { readToolsFor } from "./action-guide.js";
 import { beforeShotNotes } from "./before-shot.js";
 import { DEFAULT_AUDIO_DRAMA_PLAN, WorldChatChapterReviewActionSchema } from "@arke-studio/contracts";
 import { productionCardPreview } from "./production-card-preview.js";
-import { previewCarriesShotView, SHOT_VIEW_SCHEMA_VERSION } from "../productions/scene-record.js";
+import { previewCarriesShotPerformance, previewCarriesShotView, SHOT_PERFORMANCE_SCHEMA_VERSION, SHOT_VIEW_SCHEMA_VERSION } from "../productions/scene-record.js";
 import { PRODUCTION_CARD_PREVIEW_SCHEMA_VERSION, PRODUCTION_TIMELINE_CARD_SCHEMA_VERSION, SHEET_CREATION_CARD_REVIEW_SCHEMA_VERSION } from "@arke-studio/contracts";
 import { CUT_RANGE_SCHEMA_VERSION, SEND_COPY_SCHEMA_VERSION, sendCopyRate } from "@arke-studio/contracts";
 import { WorldChatProductionTimelineActionSchema, WorldChatProductionTimelineTranscribeActionSchema, PRODUCTION_TIMELINE_CHAT_SCHEMA_VERSION } from "@arke-studio/contracts";
@@ -2080,6 +2080,7 @@ async function proposalProjection(
   const productionPreview = scenePreview ? { kind: "scene" as const, ...scenePreview } : undefined;
   if (productionPreview) await store.ensureSchemaVersion(PRODUCTION_CARD_PREVIEW_SCHEMA_VERSION, "production-card-preview");
   if (previewCarriesShotView(productionPreview)) await store.ensureSchemaVersion(SHOT_VIEW_SCHEMA_VERSION, "shot-view");
+  if (previewCarriesShotPerformance(productionPreview)) await store.ensureSchemaVersion(SHOT_PERFORMANCE_SCHEMA_VERSION, "shot-performance");
   const fields = review.targets.flatMap((target) =>
     // A script's JSON is the review's, for the changes its lines do not show; on the card it was
     // printed whole beside the readable script and the draft in the score (issue 1888).
@@ -4552,6 +4553,8 @@ async function sharedResourceProjection(
     await store.ensureSchemaVersion(productionPreview.kind === "export" ? PRODUCTION_TIMELINE_CARD_SCHEMA_VERSION : PRODUCTION_CARD_PREVIEW_SCHEMA_VERSION, "production-card-preview");
     // A shot's view in the card's scene is the field's first write (issue 3367).
     if (previewCarriesShotView(productionPreview)) await store.ensureSchemaVersion(SHOT_VIEW_SCHEMA_VERSION, "shot-view");
+    // And a shot's performance note, which Arke writes on its shot cards (issue 3449).
+    if (previewCarriesShotPerformance(productionPreview)) await store.ensureSchemaVersion(SHOT_PERFORMANCE_SCHEMA_VERSION, "shot-performance");
     shown = { ...shown, productionPreview };
   }
   await writePreparation(store, "world", intent.actionId, payload);

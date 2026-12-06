@@ -50,7 +50,10 @@ Check each of these in the last frames of the shot going out and the first frame
 - **Leave room to split the cut.** Write each dialogue shot to open on the speaker listening for a beat
   before the line, and to hold their face for a beat after it. Those beats are what the cut runs the other
   person's words over (the sound-and-pace skill says how). A shot that starts on its first word and stops on
-  its last can only be cut straight.
+  its last can only be cut straight. The beat either side of a line is material for the cut, not part of
+  the scene: trim it there to what the moment needs (the sound-and-pace skill's "Cut the waiting"). Left in,
+  it plays as dead air. The person goes on with what they were doing through both beats; a beat is room to
+  cut in, never a held look (the directing-performance skill).
 - **Keep a spoken line on the speaker's face.** While a person speaks, their head stays towards the one they
   talk to and the camera stays on them. A look away is the eyes only, and it goes in a pause: never "turns to"
   or "towards the room" during words, which the model reads as a camera move. A grin, a sip or a straight face

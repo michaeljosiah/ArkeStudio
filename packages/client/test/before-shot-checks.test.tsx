@@ -70,6 +70,22 @@ describe("the shot's checks before it is made", () => {
     assert.deepEqual(fixed, ["angle"]);
   });
 
+  it("lists how the shot is played and anyone told to be still, each to fix and each holding the press (issue 3449)", async () => {
+    const fixed: string[] = [];
+    const acting: BeforeShotCheck[] = [
+      { id: "named", result: "pass", says: "Ade, Ife" },
+      { id: "performance", result: "fix", says: "none" },
+      { id: "stillness", result: "fix", says: "hands at his sides" },
+    ];
+    const container = await mount(acting, { onFix: (item) => fixed.push(item.id) });
+    await press(container, "Checks · 1 of 3");
+    const rows = [...container.querySelectorAll(".fy-takechecks__row")].map((row) => [row.querySelector(".fy-takechecks__label")!.textContent, row.querySelector(".fy-takechecks__result")!.textContent]);
+    assert.deepEqual(rows, [["Named", "Ade, Ife"], ["Performance", "none"], ["Stillness", "hands at his sides"]]);
+    assert.ok([...container.querySelectorAll("button")].some((b) => b.textContent === "Open anyway"), "both are hard");
+    await press(container, "Fix", 1);
+    assert.deepEqual(fixed, ["stillness"]);
+  });
+
   it("offers no way past when nothing hard is left, and nothing at all with no items", async () => {
     const container = await mount([{ id: "light", result: "fix", says: "none named" }], { onFix: () => {} });
     await press(container, "Checks · 0 of 1");

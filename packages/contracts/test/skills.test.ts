@@ -128,7 +128,22 @@ describe("what the wan document teaches", () => {
     assert.match(body, /may still open on a shot of its own for about a second/);
     assert.match(body, /Trim its head in the cut to where that framing begins/);
     assert.match(body, /time its first line a second and a half in/);
-    assert.equal(skillFor("scene-drafting", "wan")!.version, 3, "the body changed, so the version did");
+    assert.equal(skillFor("scene-drafting", "wan")!.version, 4, "the body changed, so the version did");
+  });
+
+  it("pins props and never people, and says how a shot is played (issue 3449)", () => {
+    // "Say what does not move" was read as said of people too: a chapter's shots pinned hands and looks,
+    // and its takes stood still.
+    const body = skillFor("scene-drafting", "wan")!.body;
+    assert.match(body, /say what does not\s+move: "the other flute stays on its own napkin\." That is for props only/);
+    assert.match(body, /A person is never pinned/);
+    assert.match(body, /\*\*How it is played\.\*\*/);
+    assert.match(body, /what each person\s+wants in this beat, what they feel and how that changes, and what the body does on which words/);
+    assert.match(body, /Say\s+what the listener does while the other speaks/);
+    assert.match(body, /The directing-performance skill has the rest/);
+    // The pictures: the stance and the face come back with the clothes.
+    assert.match(body, /A person's picture gives its stance\s+and its face to every shot it rides in/);
+    assert.match(body, /a picture that smiles makes every line smile/);
   });
 
   it("does not tell an author to write a reference number it cannot know", () => {

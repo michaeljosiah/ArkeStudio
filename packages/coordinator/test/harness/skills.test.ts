@@ -3,7 +3,7 @@ import { it } from "node:test";
 import { writeFile, copyFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { join, sep } from "node:path";
-import { CRAFT_SKILLS, sessionSkillForAgent, agentPromptFor } from "@arke-studio/contracts";
+import { CRAFT_SKILLS, craftSkill, sessionSkillForAgent, agentPromptFor } from "@arke-studio/contracts";
 import { loadCraftSkill, loadSkillBodies } from "../../src/harness/skills.js";
 import { writeSessionFiles } from "../../src/harness/session-files.js";
 import { tempDir } from "../tmp.js";
@@ -58,7 +58,8 @@ it("ships every craft skill the brief names, and reads none it does not (design 
   }
   assert.equal(await loadCraftSkill("../seedance-storyboard"), null, "an id is looked up, never used as a path");
   const dir = await tempDir("arke-craft-skills-");
-  await assert.rejects(loadCraftSkill("continuity-across-cuts", pathToFileURL(dir + sep)), new RegExp(`continuity-across-cuts@v${CRAFT_SKILLS[0]!.version}`), "a registered skill that is missing is a fault, not an absence");
+  // The skill's own version, by its id: read off the list's first entry, it matched "@v1" inside "@v16" once another skill came first.
+  await assert.rejects(loadCraftSkill("continuity-across-cuts", pathToFileURL(dir + sep)), new RegExp(`continuity-across-cuts@v${craftSkill("continuity-across-cuts")!.version}\\b`), "a registered skill that is missing is a fault, not an absence");
 });
 
 it("the continuity skill holds the cut to the standard the test on the film showed it needed", async () => {
@@ -225,7 +226,7 @@ it("the skills say whose scene it is, and how long a reply waits (a cut watched 
 it("the craft skills hold general craft only, nothing of any one story (the owner, 2026-11-26)", async () => {
   // A skill is read for every production. The owner found one production's characters, lines and shots in them:
   // "The Arke skill should not have anything specific to" the story it was learned on.
-  for (const id of ["continuity-across-cuts", "local-h3-video", "sound-and-pace", "board-seams", "takes-and-revisions", "reference-plates"]) {
+  for (const id of ["continuity-across-cuts", "local-h3-video", "sound-and-pace", "board-seams", "takes-and-revisions", "reference-plates", "directing-performance"]) {
     const body = (await loadCraftSkill(id))!.body;
     assert.doesNotMatch(body, /\bon the film\b|\bthe film's\b/i, id);
     assert.doesNotMatch(body, /\bthe owner\b/i, id);
@@ -358,4 +359,56 @@ it("the board skill names the read, the length and each seam command Arke can se
   for (const term of [/get_scene_boards/, /set-board-target/, /move-board-boundary/, /set-board-override/, /target length/, /Only consecutive shots/]) {
     assert.match(body, term);
   }
+});
+
+it("the performance skill says how a shot is played, and never pins a person (issue 3449)", async () => {
+  // A chapter's seventy-five shots said where hands stayed and who held a look, never what anyone wanted, and its
+  // takes stood still; its two costume pictures were catalogue poses, and the takes copied the stance and the face.
+  const acting = (await loadCraftSkill("directing-performance"))!.body;
+  assert.match(acting, /Read this before you write or revise any shot with a\s+person in it/);
+  assert.match(acting, /what they want in this beat, what they feel and how that\s+changes, and what the body does on which words/);
+  assert.match(acting, /It goes in the shot's `performance`,\s+on `insert-shot`'s shot or `edit-shot`'s change/, "the field the note is written in, by the names the command takes");
+  assert.match(acting, /A mood word alone gives a still face/);
+  assert.match(acting, /Say what the eyes, the hands, the breath and the weight do, and on which words/);
+  assert.match(acting, /Never tell a person to be still/);
+  for (const pinned of ["hands at his sides", "neither moves", "holds her look", "stays\\s+still"]) assert.match(acting, new RegExp(`"${pinned}"`));
+  assert.match(acting, /Pin props, not people/);
+  assert.match(acting, /A held look is one beat, once, where the scene turns on it/);
+  assert.match(acting, /The shot says what the look is holding\s+back/);
+  assert.match(acting, /Say what the listener does while the other speaks/);
+  assert.match(acting, /Give each person business that belongs to the place/);
+  assert.match(acting, /the takes that played\s+all had business: food, a spoon, a tap/);
+  assert.match(acting, /A shot where nothing changes is a photograph/);
+  assert.match(acting, /Name the turn/);
+  assert.match(acting, /After the take, judge the acting before anything else/);
+  assert.match(acting, /A smile on a hurt line is a failed take, not a note for the edit/);
+  // The pictures: a stance and a face ride with every shot.
+  assert.match(acting, /A person's picture gives its stance and its face to every shot it rides in/);
+  assert.match(acting, /Draw a person's costume picture at ease and doing something/);
+  assert.match(acting, /never facing the camera with their arms\s+at their sides, and with a relaxed, neutral face/);
+  assert.match(acting, /send a second picture with another expression/);
+  // A route that speaks what it reads would say a feeling written as a sentence someone could say.
+  assert.match(acting, /Write it about them, never as words they could say/);
+  assert.match(acting, /A prompt written by hand owns its words/);
+});
+
+it("the other skills carry the chapter's lessons where their own subject meets them (issue 3449)", async () => {
+  const boards = (await loadCraftSkill("board-seams"))!.body;
+  assert.match(boards, /Plan a scene in beats before you plan its shots/);
+  assert.match(boards, /Each beat is one continuous take,\*\* with both faces in the frame where the listener matters/);
+  assert.match(boards, /Never one shot a line/);
+  assert.match(boards, /Make a scene's clips one at a time, and watch each before the next is made/);
+  const continuity = (await loadCraftSkill("continuity-across-cuts"))!.body;
+  assert.match(continuity, /The beat either side of a line is material for the cut/);
+  assert.match(continuity, /the sound-and-pace skill's "Cut the waiting"/);
+  assert.match(continuity, /Left in,\s+it plays as dead air/);
+  assert.match((await loadCraftSkill("sound-and-pace"))!.body, /\*\*Cut the waiting\.\*\*/, "the bullet it names is there");
+  const plates = (await loadCraftSkill("reference-plates"))!.body;
+  assert.match(plates, /Draw a costume picture at ease and doing something/);
+  assert.match(plates, /Never facing the camera with the arms at the\s+sides, and with a relaxed, neutral face/);
+  assert.match(plates, /send a second picture with another expression/);
+  const wan = (await loadSkillBodies({ skillFamily: "wan" }))["wan-scene-drafting"]!;
+  assert.match(wan, /A person's picture gives its stance\s+and its face to every shot it rides in/);
+  assert.match(wan, /That is for props only\. A person is never pinned/);
+  assert.match(wan, /The directing-performance skill has the rest/);
 });

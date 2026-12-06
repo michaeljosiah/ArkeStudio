@@ -18,6 +18,7 @@ import {
   type WorldChangeCandidate,
 } from "@arke-studio/contracts";
 import { ProposalManager } from "../../src/gate/proposals.js";
+import { SHOT_PERFORMANCE_SCHEMA_VERSION } from "../../src/productions/scene-record.js";
 import { describeEntryContext } from "../../src/world-chat/entry-context.js";
 import { evaluateReadiness } from "../../src/world-chat/readiness.js";
 import {
@@ -325,6 +326,31 @@ describe("production-scoped threads (issue 400)", () => {
       assert.equal(shot.description, live.description);
       assert.equal(shot.number, live.number, "the number is not the conversation's to move");
       assert.equal(shot.id, live.id);
+    });
+
+    it("settles how a shot is played, and the note lands on the shot alone (issue 3449)", async () => {
+      const w = await world();
+      const note = "Maren wants to be wrong: her grip eases on \"first\", then her head comes up and she stops breathing to listen.";
+      const before = orderedShots(w.store.getBundle().productions.find((p) => p.meta.id === "saltlight")!.scenes.find((s) => s.id === "sc_04")!).find((s) => s.id === "sh_12")!;
+      const seq = await withCandidates(w.log, [
+        candidate({
+          classification: "development.shot",
+          target: { kind: "shot", productionId: "saltlight", sceneId: "sc_04", shotId: "sh_12" },
+          title: "How she hears it",
+          draft: { performance: note },
+        } as Partial<WorldChangeCandidate>),
+      ]);
+      await wrapUp({ store: w.store, gate: w.gate, conversationId: w.conversationId, requestId: "req-shot-performance", expectedConversationSeq: seq, now: NOW });
+      const staged = (await w.gate.listOpen()).find((p) => p.kind === "scene-edit");
+      assert.ok(staged);
+      assert.equal(accepted(await w.gate.accept(staged.id)), "accepted");
+      const after = await scanWorld(w.dir);
+      const shots = orderedShots(after.bundle.productions.find((p) => p.meta.id === "saltlight")!.scenes.find((s) => s.id === "sc_04")!);
+      const shot = shots.find((s) => s.id === "sh_12")!;
+      assert.equal(shot.performance, note);
+      assert.equal(shot.description, before.description, "and what nobody mentioned is untouched");
+      assert.ok(shots.filter((s) => s.id !== "sh_12").every((s) => s.performance === undefined));
+      assert.equal(after.bundle.meta.schemaVersion, SHOT_PERFORMANCE_SCHEMA_VERSION, "the scene that carries it raises the world");
     });
 
     it("amends a graph-backed shot through canonical order without replacing flow identities", async () => {

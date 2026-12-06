@@ -100,11 +100,14 @@ export const SKILLS: readonly Skill[] = [
     // where Wan 2.7 on fal differs (four pictures, no voices) rather than leaving it with none.
     // v2 (issue 3367): a shot names the view of its place it faces, so a reverse in the same room
     // is sent with its own side. Chapter 2's kitchen is one place seen from the doorway and the hob.
-    // v3 (issue 3450): how one clip follows another. A run's first clip is made from the pictures
+    // v3 (issue 3449): what does not move is said of props, never of people; a shot with a person
+    // in it says how it is played; and a person's picture gives its stance and its face to every
+    // shot. Midnight Kitchen's shots pinned hands and looks, and its takes stood still.
+    // v4 (issue 3450): how one clip follows another. A run's first clip is made from the pictures
     // alone; a clip that must match the one before opens on its last frame, from another angle,
     // once that clip is accepted. A chapter's clips each started from nothing and jumped at nine joins.
     id: "wan-scene-drafting",
-    version: 3,
+    version: 4,
     family: "wan",
     purpose: "scene-drafting",
     bodyPath: "wan-scene-drafting.md",

@@ -370,6 +370,30 @@ it("details only the thread's prioritised kinds and keeps the rest discoverable 
   for (const refused of ACTION_GUIDE_ENTRIES.filter(item => item.unavailable !== null)) assert.ok(production.text.includes(refused.unavailable!));
 });
 
+it("tells Arke a shot says how it is played, on the fields a scene command takes (issue 3449)", () => {
+  const entry = describeAction("production-scene-command")!;
+  assert.match(entry.description, /A shot's performance says how its people play it: what each wants in the beat, what they feel and how it changes, what the body does on which words/);
+  assert.match(entry.description, /Every shot with a person in it has one; clear \["performance"\] removes it/);
+  assert.ok("fields" in entry);
+  const fields = entry.fields.join("\n");
+  // On a new shot and on an edit, and clearable as its other optional words are.
+  assert.equal(fields.match(/intent: string\?, performance: string\?, beats:/g)?.length, 2, "insert-shot's shot and edit-shot's change");
+  assert.match(fields, /clear: array<[^>]*"intent" \| "performance" \| "beats"/);
+});
+
+it("names each alternative of a field once (issue 3449)", () => {
+  // A shot named by its id or by another card's ref is two strings, and read "string | string" at every
+  // shot target: words that said nothing, in a guide two characters under its share of a large window.
+  for (const entry of ACTION_GUIDE_ENTRIES) {
+    for (const field of entry.fields) {
+      assert.doesNotMatch(field, /\b(string|number|boolean|object) \| \1\b/, `${entry.kind}: ${field.slice(0, 80)}`);
+    }
+  }
+  const scene = describeAction("production-scene-command")!;
+  assert.ok("fields" in scene);
+  assert.match(scene.fields.join("\n"), /move-shot \{kind: "move-shot", shotId: string, to: object\}/);
+});
+
 it("tells Arke where a new shot can go and how several go in order on one card (issue 3084)", () => {
   const entry = describeAction("production-scene-command")!;
   assert.match(entry.description, /\{"atStart":true\}, \{"after":shotId\} or \{"before":shotId\}, nothing else: there is no end or index/);

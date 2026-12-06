@@ -12,6 +12,7 @@ import {
 import { WorldChatRunner, type RunDeps } from "../../src/world-chat/run.js";
 import { EditorRequestRefused } from "../../src/productions/editor-requests.js";
 import { SceneEditRefused } from "../../src/productions/scene-edits.js";
+import { SHOT_PERFORMANCE_SCHEMA_VERSION } from "../../src/productions/scene-record.js";
 import { describeEntryContext } from "../../src/world-chat/entry-context.js";
 import { conversationDir, WorldChatStore } from "../../src/world-chat/store.js";
 import { WorldChatInputJournal } from "../../src/world-chat/input-journal.js";
@@ -441,6 +442,36 @@ describe("taking a turn", () => {
     const meta = await restarted.readMeta(), view = foldConversation(meta!.id,meta!.createdAt,(await restarted.read()).events).view;
     assert.deepEqual(view.productionPlans?.[durable.event.message.id],plan); assert.deepEqual(view.actions,[]);
   });
+  it("raises the world before recording a shot proposition that says how the shot is played (issue 3449)", async () => {
+    // The proposition is kept in the log in a strict shape: a build before the note would fail to read the conversation.
+    const raised: number[] = [], said = "She should ease her grip on the rail when she hears it first.", quote = "ease her grip on the rail";
+    const proposes = (shotId: string, title: string, draft: Record<string, unknown>) => async () => {
+      const messageId = (await h.view()).messages.filter(m => m.role === "user").at(-1)!.id, start = said.indexOf(quote);
+      return JSON.stringify({ reply: "Noted.", groupOperations: [], candidateOperations: [{ op: "create", temporaryId: "t1", candidate: {
+        classification: "development.shot", target: { kind: "shot", productionId: "saltlight", sceneId: "sc_04", shotId },
+        title, rationale: "They asked for it.", settledness: "settled", checkReceiptIds: [],
+        evidence: [{ kind: "message", messageId, quote, start, end: start + quote.length, purpose: "intent" }], draft } }] });
+    };
+    // The first renames its shot: a shot proposition is told from another by the title its draft carries, and
+    // two with none read as one proposition replaced, which wants the first read back.
+    const h = await setup(fakeAdapter([proposes("sh_14", "A longer look down the rail", { title: "Down the rail", durationSec: 5 }),
+      proposes("sh_12", "How she hears it", { performance: "Maren wants to be wrong: her grip eases on the word, then her head comes up." })]), {
+      entryContext: { kind: "scene", productionId: "saltlight", sceneId: "sc_04" },
+      raiseSchemaBoundary: async version => {
+        assert.equal((await h.store.read()).events.filter(e => e.event.type === "turn.completed").length, raised.length === 0 ? 1 : 2, "before this turn is recorded");
+        raised.push(version);
+      },
+    });
+    const first = await h.runner.send(h.store, h.conversationId, said);
+    assert.equal(first.status, "completed", JSON.stringify(first));
+    assert.deepEqual(raised, [], "a shot proposition with no note leaves the world where it is");
+    const second = await h.runner.send(h.store, h.conversationId, said);
+    assert.equal(second.status, "completed", JSON.stringify(second));
+    assert.deepEqual(raised, [SHOT_PERFORMANCE_SCHEMA_VERSION]);
+    const kept = (await h.view()).candidates.at(-1)!;
+    assert.equal(kept.classification === "development.shot" ? kept.draft.performance : null, "Maren wants to be wrong: her grip eases on the word, then her head comes up.");
+  });
+
   it("a turn held to a passage, or to a reply, fences the world and writes its constraints before the words (codex on PR 903, round three)", async () => {
     const raised: number[] = [];
     const reply = JSON.stringify({ reply: "Noted.", candidateOperations: [], groupOperations: [] });
