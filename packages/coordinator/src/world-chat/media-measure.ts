@@ -1,6 +1,7 @@
 import { AGENT_QUALITY_LIMITS, AGENT_REVIEW_LIMITS, AGENT_SCAN_LIMITS, AGENT_SHEET_LIMITS, AGENT_SYNC_LIMITS, AgentClipQualitySchema, AgentExportReviewSchema, AgentSongMapSchema, AgentSyncMeasurementSchema, EFFECT_ANALYSIS_PROFILE, SONG_SECTION_PROFILE,
   basePictureTrack, buildRenderPlan, createEffectPcmAnalyzer, defaultExportPreset, findSongSections, productionExportFingerprint, type AgentClipQuality, type AgentContactSheet, type AgentExportReview, type AgentFrameScan, type AgentMediaInventory, type AgentMediaSource, type TimelineClip,
   type AgentSongMap, type AgentSyncMeasurement, type ClipQualityArgs, type MeasureSyncArgs, type RenderPlan, type SongMapArgs } from "@arke-studio/contracts";
+import { currentJoinVerdict, cutJoins, cutRangeOfFingerprint, orderedTrackClips, type JoinVerdict } from "@arke-studio/contracts";
 import { hashContainedProductionMedia, withContainedProductionMedia } from "../world/reference-files.js";
 import { parseStreamRate, regionGeometry, type AgentMediaTools } from "../media/agent-media-tools.js";
 import { cadenceFromSteps, droppedFromSteps, measureCadence, measureDetail } from "../media/clip-quality.js";
@@ -14,7 +15,7 @@ import { SONG_MAP_PROFILE, songBeats, stepLevels, voiceIntervals } from "../medi
 import { RetrievalError } from "./retrieval.js";
 import type { InspectionSource } from "./media-inspection.js";
 import { AGENT_REVIEW_SPEECH_LIMITS, orderedShots, type Shot } from "@arke-studio/contracts";
-import { filmWordFindings, filmWordsAgainstScript, scriptLines, type FilmLine, type ScriptLine } from "../media/film-words.js";
+import { filmTurnsFinding, filmWordFindings, filmWordsAgainstScript, scriptLines, type FilmLine, type ScriptLine } from "../media/film-words.js";
 import { castNames, lineOf, type HeardWord } from "../takes/checks.js";
 import { laidKinds, levelProfileRefusal, mixBlocks, reviewSound, type LongDecode } from "./review-sound.js";
 
@@ -221,6 +222,53 @@ async function pictureShots(tools: AgentMediaTools, film: { path: string; stream
   return bounds.slice(1).map((end, i) => ({ startSec: bounds[i]!, endSec: end, label: null, clipId: null }));
 }
 
+/** A join as its page's table gives it: the number under its pair, its time, its two clips, the key a verdict names it by, and the verdict it has now. */
+export interface SheetJoin {
+  shot: number; atSec: number; key: string;
+  before: { clipId: string; label: string }; after: { clipId: string; label: string };
+  verdict: JoinVerdict | null; note?: string;
+}
+
+/**
+ * The joins an export's window holds and the stretches they divide it into (issue 3451). Which of
+ * a film's cuts lies between two made clips is in its timeline, not its picture: a chapter of
+ * seventeen boards has some fifty cuts, and the sixteen to be judged are told apart only by the
+ * clips either side of them. So the export has to be of the cut as it stands, whole or one
+ * stretch of it (issue 3427), whose frames say where in it a join of the cut falls. A film the cut
+ * has moved on from shows joins a verdict could not be filed for, and is refused.
+ *
+ * Each stretch between two joins stands as one shot of the page's table, named for the clip it
+ * opens on: that keeps the receipt a page of cuts as every build reads one, with a cut for each
+ * shot after the first.
+ */
+async function exportJoins(store: WorldStore, source: AgentMediaSource, from: number, to: number):
+  Promise<{ productionId: string; shots: SheetShot[]; joins: Array<Omit<SheetJoin, "shot" | "atSec">> }> {
+  if (source.kind !== "export") throw new RetrievalError("bad-argument", "Joins are read from an export of a production's cut: name one by its id from list_exports.");
+  const record = (await readCompletedExports(store)).find(row => row.id === source.exportId), bundle = store.getBundle();
+  const production = bundle.productions.find(row => row.meta.id === record?.productionId);
+  const stretch = cutRangeOfFingerprint(record?.sourceFingerprint);
+  if (!record || record.episodeId || !production || production.timeline?.status !== "ready" ||
+    productionExportFingerprint(bundle, production) !== (stretch?.productionFingerprint ?? record.sourceFingerprint)) {
+    throw new RetrievalError("bad-argument", "This export is not of the cut as it stands, so its joins cannot be told from its other cuts. Export the cut again, then ask for its joins.");
+  }
+  const timeline = production.timeline.timeline, rate = timeline.frameRate, firstFrame = stretch?.range.startFrame ?? 0;
+  const at = (frame: number) => (frame - firstFrame) / rate;
+  const found = cutJoins(production, timeline).map(join => ({ join, atSec: at(join.cutFrame) })).filter(({ atSec }) => atSec > from + 1e-6 && atSec < to - 1e-6);
+  if (found.length === 0) throw new RetrievalError("bad-argument", "This window holds no join between two made clips. Ask with seams alone to see its cuts.");
+  const base = basePictureTrack(timeline);
+  const opening = (base ? orderedTrackClips(base) : []).find(clip => at(clip.startFrame + clip.durationFrames) > from + 1e-6);
+  const bounds = [from, ...found.map(entry => entry.atSec), to];
+  const shots = bounds.slice(1).map((endSec, i) => {
+    const opens = i === 0 ? { label: opening?.source.label ?? found[0]!.join.before.label, clipId: opening?.id ?? found[0]!.join.before.clipId } : found[i - 1]!.join.after;
+    return { startSec: bounds[i]!, endSec, label: opens.label.slice(0, 160), clipId: opens.clipId };
+  });
+  return { productionId: production.meta.id, shots, joins: found.map(({ join }) => {
+    const verdict = currentJoinVerdict(production, join);
+    return { key: join.key, before: { clipId: join.before.clipId, label: join.before.label }, after: { clipId: join.after.clipId, label: join.after.label },
+      verdict: verdict?.verdict ?? null, ...(verdict?.note !== undefined ? { note: verdict.note } : {}) };
+  }) };
+}
+
 /** How far before and after a found cut's time the film's own frames are read to place it on them. */
 const FOUND_CUT_BEFORE_SEC = .3, FOUND_CUT_AFTER_SEC = .1;
 
@@ -250,12 +298,14 @@ async function foundCutFrames(grayFrames: NonNullable<AgentMediaTools["grayFrame
  * shots are on the source's own clock (its view), as every receipt's times are.
  */
 export async function contactSheetInSnapshot(store: WorldStore, tools: AgentMediaTools, signal: AbortSignal,
-  film: { path: string; stream: Stream; startSec: number; endSec: number; viewStartSec: number }, source: AgentMediaSource, seams = false):
-  Promise<{ sheet: Omit<AgentContactSheet, "pages">; pages: Array<{ bytes: Uint8Array; firstShot: number; lastShot: number }> }> {
+  film: { path: string; stream: Stream; startSec: number; endSec: number; viewStartSec: number }, source: AgentMediaSource, seams = false, joins = false):
+  Promise<{ sheet: Omit<AgentContactSheet, "pages">; pages: Array<{ bytes: Uint8Array; firstShot: number; lastShot: number }>; joins?: SheetJoin[] }> {
   const { tile, grayFrames } = tools;
   if (!tile || !grayFrames) throw new RetrievalError("unavailable", "Local contact sheets are unavailable on this host.");
   const from = film.viewStartSec, to = film.viewStartSec + (film.endSec - film.startSec), decodeAt = (view: number) => film.startSec + (view - film.viewStartSec);
-  const timeline = await timelineShots(store, source, from, to);
+  // Asked for its joins alone, the page's shots are the stretches between them, which follow one another by their making.
+  const joined = seams && joins ? await exportJoins(store, source, from, to) : null;
+  const timeline = joined ?? await timelineShots(store, source, from, to);
   /*
    * A page of cuts needs shots that follow one another. A cut with a second Picture track lists
    * every clip of every track, and two of those can start together or lie one over the other:
@@ -269,7 +319,7 @@ export async function contactSheetInSnapshot(store: WorldStore, tools: AgentMedi
    */
   const follow = (shots: readonly SheetShot[]) => shots.every((shot, i) => Math.abs(shot.startSec - (i === 0 ? from : shots[i - 1]!.endSec)) <= (i === 0 ? .05 : 1e-6)) &&
     Math.abs(shots[shots.length - 1]!.endSec - to) <= .05;
-  const fromTimeline = timeline && (!seams || follow(timeline.shots)) ? timeline : null;
+  const fromTimeline = joined ?? (timeline && (!seams || follow(timeline.shots)) ? timeline : null);
   let shots: SheetShot[] = fromTimeline?.shots ?? await pictureShots(tools, film, from, to, signal);
   if (shots.length > AGENT_SHEET_LIMITS.maxShots) throw new RetrievalError("bad-argument", `This window holds ${shots.length} shots, more than a sheet shows (${AGENT_SHEET_LIMITS.maxShots}); name a shorter window.`);
   const round = (value: number) => Math.round(value * 1000) / 1000, { seamsPerPage, maxPages } = AGENT_SHEET_LIMITS;
@@ -277,7 +327,7 @@ export async function contactSheetInSnapshot(store: WorldStore, tools: AgentMedi
   let lastBefore: number[] | null = null;
   if (seams) {
     if (shots.length < 2) throw new RetrievalError("bad-argument", "This window is one shot: it has no cut to show.");
-    if (shots.length - 1 > seamsPerPage * maxPages) throw new RetrievalError("bad-argument", `This window holds ${shots.length - 1} cuts, more than its pages show (${seamsPerPage * maxPages}); name a shorter window.`);
+    if (shots.length - 1 > seamsPerPage * maxPages) throw new RetrievalError("bad-argument", `This window holds ${shots.length - 1} ${joined ? "joins" : "cuts"}, more than its pages show (${seamsPerPage * maxPages}); name a shorter window.`);
     if (!fromTimeline) {
       const placed = await inParallel(shots.slice(1), signal, (shot, each) => foundCutFrames(grayFrames, film, shot.startSec, each));
       shots = shots.map((shot, i) => ({ ...shot, startSec: i ? placed[i - 1]!.atSec : shot.startSec, endSec: i < placed.length ? placed[i]!.atSec : shot.endSec }));
@@ -309,7 +359,8 @@ export async function contactSheetInSnapshot(store: WorldStore, tools: AgentMedi
         after: await tile(film.path, film.stream, frameAt(cut.afterSec), size, each), label: tileLabel(cut.shot, cut.atSec) }));
       pages.push({ bytes: await encodePngAsync(composeSeamPage(pairs), {}, signal), firstShot: group[0]!.shot, lastShot: group[group.length - 1]!.shot });
     }
-    return { sheet: { ...about, seams: cuts }, pages };
+    return { sheet: { ...about, seams: cuts }, pages,
+      ...(joined ? { joins: joined.joins.map((join, i) => ({ shot: cuts[i]!.shot, atSec: cuts[i]!.atSec, ...join })) } : {}) };
   }
   for (let first = 0; first < numbered.length; first += AGENT_SHEET_LIMITS.perPage) {
     const group = numbered.slice(first, first + AGENT_SHEET_LIMITS.perPage);
@@ -323,6 +374,12 @@ export const SEAM_LIMITATIONS = [
   "Two still frames a cut, the last before it and the first after it: the movement across a cut, sound and sync were not reviewed.",
   "Shots are the production's picture clips when its cut is unchanged since this export and no two of them overlap; otherwise cuts found where the picture jumps, which misses dissolves and slow fades. A found cut is placed on the film's own frames, at the largest change within a few tenths of a second of where it was found.",
   "Each pair is labelled with the number of the shot the cut leads into and the cut's time; clip names are in the shot table.",
+];
+
+export const JOIN_LIMITATIONS = [
+  "Two still frames a join, the last before it and the first after it: the movement across a join, sound and sync were not reviewed.",
+  "Only the joins are shown: where one made clip ends and another begins on the cut's base Picture track. A cut inside one take, a cut to or from black, a title and a file placed from the shelf are not joins and are not on these pages; a clip laid over a join on an upper track is what its pair shows, and the join's key is of the pair as shown, so a verdict stops counting once that clip is changed or taken away.",
+  "The shot table lists the stretches between joins, each named for the clip it opens on. Each pair is labelled with the number of the stretch it leads into and the join's time.",
 ];
 
 export const SCAN_LIMITATIONS = [
@@ -422,7 +479,7 @@ export const REVIEW_LIMITATIONS = [
   "Signal measurement: length, stream format, EBU R128 loudness, repeated frames per shot, and for each clip whose own sound is muted in the cut, that sound against the film's mix.",
   "Shots and their clips come from the production's timeline only when its cut is unchanged since this export; otherwise cuts are found in the picture and no clip's sync can be measured.",
   "A muted clip's sound is set against the whole mix: a sung take that follows the song is in step; a clip whose sound is not meant to be heard (a film shot's own ambience) will show as not following, which is expected.",
-  "Lines are set against recognised words: a recogniser can mishear, and how a line is said (its delivery, its accent, whether a name is said right) was not judged.",
+  "Lines are set against recognised words: a recogniser can mishear, and how a line is said (its delivery, its accent, whether a name is said right) was not judged. A turn's wait runs from the measured end of one line's last word to the first word of the next line, by another speaker of the same scene; a pause the scene means counts like one it does not.",
   "A named script's lines inside its action are read from its quotes: a quote taken for speech that is not (a text read off a phone) shows as a line not heard, and speech taken for a title as words nobody wrote.",
   "Sound levels are RMS over both channels, 0.4 s either side of a join. A film with no cut record is measured as its one mix, with its joins found in the picture: its dialogue, room and music cannot be told apart in it. A cut's own kinds of sound are measured as laid, from their sources: gain, level, fades and gate, without speech's dip and before the limiter.",
   "Captions, colour, faces, likeness, the mix's balance and the meaning of the film were not reviewed.",
@@ -569,6 +626,9 @@ export async function reviewInSnapshot(store: WorldStore, tools: AgentMediaTools
         const layered = reviewed.some((shot, i) => i > 0 && shot.startSec < reviewed[i - 1]!.endSec - 1e-6);
         const shotAt = held.from === "cut" && !layered ? (seconds: number) => { const at = reviewed.findIndex(shot => seconds >= shot.startSec && seconds < shot.endSec); return at < 0 ? null : at + 1; } : undefined;
         const said = filmWordFindings(lines, kept, shotAt);
+        // Turns (issue 3451): the waits between a line and its reply, which no take's check hears. After the lines' own findings, which say what was not heard at all.
+        const turns = filmTurnsFinding(lines, kept.lines);
+        if (turns) said.push(turns);
         if (keptLines.length === 0) said.push("None of the scene's lines is heard in this part of the film.");
         if (!whole) said.push(`Words were read for the first ${Math.round(heard.readSec)} s of this window; name a later window for the rest.`);
         findings.unshift(...said);
@@ -644,14 +704,14 @@ function filmLines(store: WorldStore, productionId: string | null, shots: Readon
     const spoken = planned.length > written.length ? planned : written;
     // More lines than a review sets beside a film. Cut short at the limit, the lines past it were read as words nobody wrote (codex on PR 3333).
     if (spoken.length > most) return { from: "script", lines: [], over: spoken.length };
-    const lines = spoken.map((line, i) => ({ number: i + 1, shot: null, text: line.text, speaker: line.speaker }));
+    const lines = spoken.map((line, i) => ({ number: i + 1, shot: null, text: line.text, speaker: line.speaker, scene: scene.id }));
     return lines.length ? { from: "script", lines } : null;
   }
   const production = bundle.productions.find(row => row.meta.id === productionId);
   if (!production) return null;
-  const story = new Map<string, Shot>();
+  const story = new Map<string, Shot>(), sceneOf = new Map<string, string>();
   for (const scene of production.scenes) {
-    try { for (const shot of orderedShots(scene)) story.set(shot.id, shot); } catch { /* a scene whose flow will not order has no shots to take lines from */ }
+    try { for (const shot of orderedShots(scene)) { story.set(shot.id, shot); sceneOf.set(shot.id, scene.id); } } catch { /* a scene whose flow will not order has no shots to take lines from */ }
   }
   const lines: FilmLine[] = [], said = new Map<string, FilmLine>();
   for (const [i, entry] of shots.entries()) {
@@ -663,7 +723,7 @@ function filmLines(store: WorldStore, productionId: string | null, shots: Readon
     const before = said.get(shot.id);
     if (before) { before.shots = [...(before.shots ?? [before.shot!]), i + 1]; continue; }
     if (lines.length >= most) continue;
-    const held: FilmLine = { number: lines.length + 1, shot: i + 1, text: line, speaker: shot.audio?.speaker ?? null };
+    const held: FilmLine = { number: lines.length + 1, shot: i + 1, text: line, speaker: shot.audio?.speaker ?? null, scene: sceneOf.get(shot.id)! };
     lines.push(held); said.set(shot.id, held);
   }
   return lines.length ? { from: "cut", lines } : null;

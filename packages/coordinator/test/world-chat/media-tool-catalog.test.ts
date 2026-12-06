@@ -70,6 +70,34 @@ it("the speech tools name the three ways a stretch is read, and that a refused o
   assert.match(transcribe, /Every media result and refusal says what remains of the run's speech, media, listening and image budgets/);
 });
 
+/*
+ * A chapter of seventeen clips made apart was shown with people or props jumping at nine of its
+ * sixteen joins and one person's hair three colours (issue 3451). A page of every cut did not say
+ * which were joins, no read set one person's shots side by side, and clips made apart had left
+ * air between lines that no finding counted.
+ */
+it("the contact sheet gives the joins alone, each with the key its verdict is filed by", () => {
+  const sheet = describe("cut_contact_sheet");
+  assert.match(sheet, /For the joins alone, ask an export of the cut as it stands \(the whole cut, or one stretch of it\) with seams and joins true/);
+  assert.match(sheet, /not the cuts inside a take nor a cut to black/);
+  assert.match(sheet, /file what each pair shows with production-join-verdicts, by its key/);
+  const inputs = AGENT_MEDIA_TOOL_CATALOG.find((tool) => tool.name === "cut_contact_sheet")!.inputSchema.properties as Record<string, unknown>;
+  assert.deepEqual(inputs["joins"], { type: "boolean", default: false });
+});
+
+it("the people sheet sets one person's shots side by side after their sheet picture, and says it detects nothing", () => {
+  const sheet = describe("people_sheet");
+  assert.match(sheet, /a frame from the middle of every shot that cites the character, from its accepted take or else its newest clip, in the scene's order/);
+  assert.match(sheet, /after the character's own sheet picture, all at one size on one page image/);
+  assert.match(sheet, /names the shots that have no clip to show, which are not on the page/);
+  assert.match(sheet, /Nothing is detected, measured or cropped/);
+  assert.deepEqual(AGENT_MEDIA_TOOL_CATALOG.find((tool) => tool.name === "people_sheet")!.inputSchema.required, ["productionId", "sceneId", "sheetId"]);
+});
+
+it("the export review counts the replies that wait, and says which lines it measures between", () => {
+  assert.match(describe("review_export"), /A finding named Turns counts the replies that start more than 1\.2 s after the line before them ended \(the next line, by another named speaker, in the same scene\) and gives the longest wait and its time/);
+});
+
 it("video sampling says it samples what the image budget has left, and refuses without a media call when it has none", () => {
   assert.match(describe("sample_video"), /with fewer images left than asked for it samples as many as are left across the interval and says so, and with none left it refuses without using a media call/);
 });

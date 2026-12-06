@@ -177,6 +177,7 @@ export * from "./take-feedback.js";
 export * from "./take-checks.js";
 export * from "./board-segments.js";
 export * from "./before-shot.js";
+export * from "./join-verdicts.js";
 export * from "./cut-checks.js";
 export { referencePrompt } from "./reference-prompt.js";
 

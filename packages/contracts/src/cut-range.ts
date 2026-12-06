@@ -76,3 +76,13 @@ export function cutRangeFingerprint(productionFingerprint: string, range: CutRan
 export function isCutRangeFingerprint(fingerprint: string | undefined): boolean {
   return fingerprint !== undefined && CUT_RANGE_FINGERPRINT.test(fingerprint);
 }
+
+/**
+ * The stretch a stretch's export was made of and the fingerprint of the cut it was cut from, or
+ * null for a whole production's. A chapter's export is the natural thing to look at a chapter's
+ * joins on (issue 3451), and its frames are how a join of the cut is found in it.
+ */
+export function cutRangeOfFingerprint(fingerprint: string | undefined): { productionFingerprint: string; range: CutRange } | null {
+  const found = fingerprint === undefined ? null : /^(.*)#frames:(\d+)-(\d+)$/s.exec(fingerprint);
+  return found === null ? null : { productionFingerprint: found[1]!, range: { startFrame: Number(found[2]), endFrame: Number(found[3]) } };
+}

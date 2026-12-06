@@ -245,12 +245,39 @@ export const CutContactSheetArgsSchema = z.object({
   streamIndex: AgentMediaStreamIndexSchema.optional(),
   /** The cuts instead of the shots: the frame either side of each. */
   seams: z.boolean().optional(),
+  /**
+   * Of the cuts, only the joins (issue 3451): where one made clip ends and another begins. A
+   * page of every cut of a chapter of seventeen boards holds some fifty pairs, and the sixteen
+   * that had to be judged were not told apart from the cuts each board made inside itself.
+   */
+  joins: z.boolean().optional(),
   /** A frame every this many seconds over the window instead of one a shot: a frame scan. */
   stepSec: z.number().finite().min(AGENT_SCAN_LIMITS.minStepSec).max(AGENT_SCAN_LIMITS.maxStepSec).optional(),
 }).strict().superRefine((args, context) => {
   if (args.seams === true && args.stepSec !== undefined) context.addIssue({ code: z.ZodIssueCode.custom, message: "A sheet shows its cuts or a scan at a step, not both" });
+  if (args.joins === true && args.seams !== true) context.addIssue({ code: z.ZodIssueCode.custom, message: "The joins are asked of a page of cuts: seams true" });
 });
 export type CutContactSheetArgs = z.infer<typeof CutContactSheetArgsSchema>;
+
+/**
+ * One person across a scene (issue 3451): a frame from the middle of every shot that cites them,
+ * beside their sheet's picture. A film's third chapter was shown with one man's hair black, then
+ * greying, then grey, and his vest dark for one shot: each take held his face against his sheet,
+ * and nothing held him against himself two shots on. It was found by cropping him out of every
+ * shot with a script outside the Studio. No face is found or cropped here; the tiles are whole
+ * frames at one size, and Arke looks.
+ *
+ * A sheet is one page, as a contact sheet's page is: the sheet's picture, then twenty-nine shots.
+ * A scene with more asks for its next page.
+ */
+export const AGENT_PEOPLE_SHEET_LIMITS = Object.freeze({ shotsPerPage: AGENT_SHEET_LIMITS.perPage - 1, maxPage: 20 });
+export const PeopleSheetArgsSchema = z.object({
+  productionId: SlugSchema, sceneId: SceneIdSchema,
+  /** The character's sheet. */
+  sheetId: SlugSchema,
+  page: z.number().int().min(1).max(AGENT_PEOPLE_SHEET_LIMITS.maxPage).optional(),
+}).strict();
+export type PeopleSheetArgs = z.infer<typeof PeopleSheetArgsSchema>;
 export const AgentSheetShotSchema = z.object({
   number: z.number().int().min(1), startSec: agentMediaTime, endSec: agentMediaTime, frameSec: agentMediaTime,
   /** The clip's name in the cut; null for a shot found in the picture. */

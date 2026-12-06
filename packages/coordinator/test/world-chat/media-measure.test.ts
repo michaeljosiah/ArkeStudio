@@ -3,10 +3,11 @@ import { test } from "node:test";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, MEASURED_WORD_TIMING_ENGINE, newId, productionExportFingerprint, storyTimelineFingerprint, WorldChatCheckReceiptSchema, type AgentMediaInventory, type AgentMediaRegion, type HarnessAdapter, type TimelineClipCommand } from "@arke-studio/contracts";
+import { AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, CHAT_IMAGES_SCHEMA_VERSION, MEASURED_WORD_TIMING_ENGINE, cutRangeFingerprint, newId, productionExportFingerprint, storyTimelineFingerprint, WorldChatCheckReceiptSchema, type AgentMediaInventory, type AgentMediaRegion, type HarnessAdapter, type TimelineClipCommand } from "@arke-studio/contracts";
 import { encodePng, solidImage } from "../../src/references/png.js";
 import { readSpeechWav, writeSpeechWav } from "../../src/audio/speech-wav.js";
 import { recordCompletedExport } from "../../src/productions/export-receipts.js";
+import { fileJoinVerdicts, savedCutJoins } from "../../src/productions/join-verdicts.js";
 import { applyHumanTimelineCommand } from "../../src/productions/timeline.js";
 import { WorldStore } from "../../src/world/store.js";
 import { WorldChatStore, conversationDir } from "../../src/world-chat/store.js";
@@ -521,6 +522,134 @@ test("a page of cuts of an export with a hole between two clips finds its cuts i
   assert.equal(sheet.shotsFrom, "picture"); assert.equal(sheet.productionId, null);
 });
 
+/*
+ * The joins alone (issue 3451). A chapter of seventeen clips made apart has some fifty cuts, and
+ * the sixteen where one made clip meets another are where people and props jumped. A page of every
+ * cut does not say which those are; this page shows only them, each with the key its verdict is
+ * filed by.
+ */
+const RAIL_TAKE = "tk_01J8F0000000000000000000B2", LAMPS_TAKE = "tk_01J8D0000000000000000000D4";
+/** Shot 12's take, a second clip of that take, then shot 13's take: two cuts, one of them a join. Exported whole, or as the stretch given. */
+async function joinedCutAndExport(h: Awaited<ReturnType<typeof harness>>, id: string, range?: { startFrame: number; endFrame: number }) {
+  const production = h.store.getBundle().productions.find(row => row.meta.id === "saltlight")!;
+  const take = (clipId: `cl_${string}`, takeId: string, startFrame: number, durationFrames: number, sourceInFrames: number, label: string): TimelineClipCommand => ({ kind: "place", trackId: "tr_picture",
+    clip: { id: clipId, startFrame, durationFrames, sourceInFrames, source: { kind: "take", takeId: takeId as never, label } } });
+  await applyHumanTimelineCommand(h.store, "saltlight", { kind: "commands", baseRevision: null, sourceFingerprint: storyTimelineFingerprint(production),
+    commands: [take("cl_rail", RAIL_TAKE, 0, 48, 0, "Maren at the rail"), take("cl_rail_on", RAIL_TAKE, 48, 24, 48, "Maren at the rail"), take("cl_lamps", LAMPS_TAKE, 72, 72, 0, "The lamps answer")] });
+  const current = h.store.getBundle().productions.find(row => row.meta.id === "saltlight")!, whole = productionExportFingerprint(h.store.getBundle(), current);
+  await mkdir(join(h.store.dir, "exports"), { recursive: true }); await writeFile(join(h.store.dir, "exports", `${id}.mp4`), EXPORT);
+  await recordCompletedExport(h.store, { worldId: h.store.worldId, productionId: "saltlight", status: "done", createdAt: "2026-12-06T00:00:00Z", deliveryKind: "video",
+    id, output: `exports/${id}.mp4`, sourceFingerprint: range ? cutRangeFingerprint(whole, range) : whole });
+  return { key: savedCutJoins(current)[0]!.key };
+}
+type JoinRow = { shot: number; atSec: number; key: string; before: { clipId: string; label: string }; after: { clipId: string; label: string }; verdict: string | null; note?: string };
+
+test("cut_contact_sheet with seams and joins: only where one made clip meets another, each with its two clips, its time, its key and its verdict", async () => {
+  const h = await harness(), { key } = await joinedCutAndExport(h, "ex_joins"), source = { kind: "export" as const, exportId: "ex_joins" };
+  // Every cut: the one inside shot 12's take at 2 s, and the join at 3 s.
+  const every = (await h.retrieval.call(h.lease.token, "cut_contact_sheet", { source, seams: true })).receipt.media!.sheet!;
+  assert.deepEqual(every.seams!.map(seam => seam.atSec), [2, 3]);
+  const outcome = await h.retrieval.call(h.lease.token, "cut_contact_sheet", { source, seams: true, joins: true });
+  const sheet = outcome.receipt.media!.sheet!, joins = (outcome.result as { joins: JoinRow[] }).joins;
+  assert.deepEqual(joins, [{ shot: 2, atSec: 3, key, before: { clipId: "cl_rail_on", label: "Maren at the rail" }, after: { clipId: "cl_lamps", label: "The lamps answer" }, verdict: null }]);
+  // The receipt is a page of cuts as every build reads one: the stretches between joins are its shots, and nothing is added to its shape.
+  assert.deepEqual(sheet.seams!.map(seam => [seam.shot, seam.atSec, seam.afterSec]), [[2, 3, 3]]);
+  assert.deepEqual(sheet.shots.map(shot => [shot.number, shot.startSec, shot.endSec, shot.label, shot.clipId]), [[1, 0, 3, "Maren at the rail", "cl_rail"], [2, 3, 6, "The lamps answer", "cl_lamps"]]);
+  assert.equal(sheet.shotsFrom, "timeline"); assert.equal("joins" in outcome.receipt.media!, false);
+  assert.equal(WorldChatCheckReceiptSchema.safeParse(outcome.receipt).success, true);
+  assert.match(outcome.receipt.querySummary!, /^Page of joins: export:ex_joins$/); assert.match(outcome.receipt.media!.limitations.join(" "), /Only the joins are shown/);
+  assert.match(sheet.pages[0]!.image.id, /:joins:2-2$/); assert.equal(outcome.imageContent!.length, 1);
+  assert.equal(h.store.getBundle().meta.schemaVersion, AGENT_SEAM_SCHEMA_VERSION, "no boundary past a page of cuts'");
+  // A verdict filed for the join is on its next page, and filing one does not make the export another cut's.
+  await fileJoinVerdicts(h.store, "saltlight", [{ key, verdict: "does-not-hold", note: "her coat is open, then buttoned" }], { by: "test", requestId: "rq_page" });
+  const again = (await h.retrieval.call(h.lease.token, "cut_contact_sheet", { source, seams: true, joins: true })).result as { joins: JoinRow[] };
+  assert.deepEqual(again.joins.map(row => [row.key, row.verdict, row.note]), [[key, "does-not-hold", "her coat is open, then buttoned"]]);
+  // The cut moves on: this film's joins are no longer the cut's, and a verdict on them could not be filed.
+  const current = h.store.getBundle().productions.find(row => row.meta.id === "saltlight")!;
+  await applyHumanTimelineCommand(h.store, "saltlight", { kind: "commands", baseRevision: (current.timeline as { timeline: { revision: number } }).timeline.revision,
+    sourceFingerprint: storyTimelineFingerprint(current), commands: [{ kind: "trim", clipId: "cl_lamps", edge: "end", deltaFrames: -12 }] });
+  await assert.rejects(h.retrieval.call(h.lease.token, "cut_contact_sheet", { source, seams: true, joins: true }), /not of the cut as it stands, so its joins cannot be told from its other cuts\. Export the cut again/);
+});
+
+test("the joins of a stretch's export are found on the stretch's own clock; a film with no join, or no cut behind it, has none to show", async () => {
+  // Frames 48 to 144 of the cut: the join at frame 72 is one second into the stretch, which opens inside shot 12's second clip.
+  const h = await harness(), { key } = await joinedCutAndExport(h, "ex_stretch", { startFrame: 48, endFrame: 144 });
+  const outcome = await h.retrieval.call(h.lease.token, "cut_contact_sheet", { source: { kind: "export", exportId: "ex_stretch" }, seams: true, joins: true });
+  assert.deepEqual((outcome.result as { joins: JoinRow[] }).joins.map(row => [row.atSec, row.key, row.before.clipId, row.after.clipId]), [[1, key, "cl_rail_on", "cl_lamps"]]);
+  assert.deepEqual(outcome.receipt.media!.sheet!.shots.map(shot => [shot.startSec, shot.endSec, shot.clipId]), [[0, 1, "cl_rail_on"], [1, 6, "cl_lamps"]]);
+  // A window that ends on the join holds none.
+  await assert.rejects(h.retrieval.call(h.lease.token, "cut_contact_sheet", { source: { kind: "export", exportId: "ex_stretch" }, seams: true, joins: true, window: { startSec: 0, endSec: 1 } }), /holds no join between two made clips/);
+  await assert.rejects(h.retrieval.call(h.lease.token, "cut_contact_sheet", { source: h.film, seams: true, joins: true }), /Joins are read from an export of a production's cut/);
+  await assert.rejects(h.retrieval.call(h.lease.token, "cut_contact_sheet", { source: h.film, joins: true }), /joins is asked only with seams true/);
+  // Two files from the shelf laid back to back are a cut, and no join: neither is a made take.
+  const shelf = await harness(); await cutAndExport(shelf, "ex_shelf");
+  await assert.rejects(shelf.retrieval.call(shelf.lease.token, "cut_contact_sheet", { source: { kind: "export", exportId: "ex_shelf" }, seams: true, joins: true }), /holds no join between two made clips\. Ask with seams alone/);
+});
+
+/*
+ * A people sheet (issue 3451). One person's hair was black in one shot of a chapter, greying in
+ * the next and grey in a third, and each clip had passed alone: the drift shows only with the
+ * shots side by side, beside the sheet they were made from.
+ */
+test("people_sheet: a frame from the middle of every shot that names a character, after their sheet picture, and the shots with no clip named", async () => {
+  const h = await harness(), dir = h.store.dir, before = h.store.getBundle().meta.schemaVersion;
+  const scenePath = "productions/saltlight/scenes/04-the-verse-rises.json", sceneRaw = await readFile(join(dir, scenePath)), scene = JSON.parse(sceneRaw.toString("utf8"));
+  // Shots 13, 14 and 15 name her too.
+  scene.shots = scene.shots.map((shot: { id: string; description: string }) => (shot.id === "sh_12" ? shot : { ...shot, description: `${shot.description} @maren-kest watches.` }));
+  const base = JSON.parse(await readFile(join(dir, "productions/saltlight/takes/tk_01J8C0000000000000000000C3/take.json"), "utf8")), { media: _media, ...unfiled } = base;
+  const rail = Buffer.from("RAIL clip"), lamps = Buffer.from("LAMPS clip"), board = Buffer.from("BOARD clip");
+  const id = (n: number) => `tk_01M8SHEET${"0".repeat(16)}${n}`, ids = { rail: id(1), lamps: id(2), board: id(3), cut: id(4) };
+  const selectionsRaw = await readFile(join(dir, "productions/saltlight/selections.json")), selections = JSON.parse(selectionsRaw.toString("utf8"));
+  const file = (takeId: string, take: object, bytes?: Buffer) => [
+    { path: `productions/saltlight/takes/${takeId}/take.json`, action: "create" as const, baseHash: null, content: JSON.stringify(take) },
+    ...(bytes ? [{ path: `productions/saltlight/takes/${takeId}/clip.mp4`, action: "create" as const, baseHash: null, encoding: "base64" as const, content: bytes.toString("base64") }] : [])];
+  await h.store.commit({ kind: "media-fixture", source: "test", files: [
+    // Shot 12's accepted take, used from one second in.
+    ...file(ids.rail, { ...base, id: ids.rail, coversShots: ["sh_12"], mediaHash: hash(rail) }, rail),
+    // Shot 13: an older clip of its own, and a newer one cut from a board of shots 13 and 14 at 2 to 6 s. Neither is accepted.
+    ...file(ids.lamps, { ...base, id: ids.lamps, coversShots: ["sh_13"], mediaHash: hash(lamps), completedAt: "2026-07-30T14:10:00Z" }, lamps),
+    ...file(ids.board, { ...base, id: ids.board, coversShots: ["sh_13", "sh_14"], mediaHash: hash(board) }, board),
+    ...file(ids.cut, { ...unfiled, id: ids.cut, coversShots: ["sh_13"], segment: { passTakeId: ids.board, inSec: 2, outSec: 6 }, completedAt: "2026-07-30T15:00:00Z" }),
+    { path: "productions/saltlight/selections.json", action: "replace", baseHash: hash(selectionsRaw), content: JSON.stringify({ ...selections, sh_12: { ...selections.sh_12, acceptedTakeId: ids.rail, trimInSec: 1 } }) },
+    { path: scenePath, action: "replace", baseHash: hash(sceneRaw), content: JSON.stringify(scene, null, 2) },
+  ] });
+  const ask = { productionId: "saltlight", sceneId: "sc_04", sheetId: "maren-kest" };
+  const outcome = await h.retrieval.call(h.lease.token, "people_sheet", ask);
+  const result = outcome.result as { character: object; scene: object; picture: string | null; page: number; pages: number; tiles: object[]; noTake: object[]; limitations: string[]; remaining: { images: number; mediaCalls: number } };
+  assert.deepEqual([result.character, result.scene, result.picture, result.page, result.pages],
+    [{ sheetId: "maren-kest", name: "Maren Kest" }, { id: "sc_04", number: 4, title: "The verse rises" }, "references/maren-kest/head-front.png", 1, 1]);
+  assert.deepEqual(result.tiles, [
+    // The middle of what the shot uses of its accepted take: one second in, to its end at six.
+    { shot: 12, shotId: "sh_12", title: "Maren at the rail, listening", takeId: ids.rail, accepted: true, atSec: 3.5 },
+    // The newest clip where none is accepted: the middle of its range of the board, on the take's own clock.
+    { shot: 13, shotId: "sh_13", title: "The lamps answer", takeId: ids.cut, accepted: false, atSec: 2 }]);
+  assert.deepEqual(result.noTake, [
+    { shot: 14, shotId: "sh_14", title: "Bray stops mid-story", why: "Only in a clip of several shots that is not cut into its shots" },
+    { shot: 15, shotId: "sh_15", title: "The harbour holds its breath", why: "No clip made" }]);
+  // The sheet picture, then each shot's frame: every one fitted to one tile size by the decoder.
+  assert.deepEqual(h.calls.filter(call => call.what === "tile").map(call => call.startSec), [0, 3.5, 4]);
+  // One picture of several sources is recorded as a picture looked at, which every build reads: no media receipt, and no boundary past view_image's.
+  assert.equal(outcome.receipt.tool, "view-image"); assert.equal(outcome.receipt.media, undefined);
+  assert.deepEqual([outcome.receipt.image!.id, outcome.receipt.image!.label, outcome.receipt.image!.width], ["people:saltlight:sc_04:maren-kest:1", "People sheet: Maren Kest in scene 4", 1488]);
+  assert.equal(WorldChatCheckReceiptSchema.safeParse(outcome.receipt).success, true);
+  assert.equal(outcome.imageContent!.length, 1); assert.deepEqual([result.remaining.images, result.remaining.mediaCalls], [23, 15]);
+  assert.equal(h.store.getBundle().meta.schemaVersion, Math.max(before, CHAT_IMAGES_SCHEMA_VERSION));
+  assert.match(result.limitations.join(" "), /Nothing was detected/);
+  assert.ok((await h.loaded())!.imageReceipts!.some(receipt => receipt.id === outcome.receipt.id), "the receipt is kept with the conversation");
+
+  // A clip that cannot be read is one shot named, and the rest of the sheet still made.
+  await writeFile(join(dir, "productions/saltlight/takes", ids.rail, "clip.mp4"), "replaced by hand");
+  const partly = (await h.retrieval.call(h.lease.token, "people_sheet", ask)).result as typeof result;
+  assert.deepEqual([partly.tiles.map(tile => (tile as { shot: number }).shot), partly.noTake[0]], [[13], { shot: 12, shotId: "sh_12", title: "Maren at the rail, listening", why: "Its clip could not be read" }]);
+
+  // Asked of what it cannot show.
+  await assert.rejects(h.retrieval.call(h.lease.token, "people_sheet", { ...ask, page: 2 }), /this sheet has 1 page\./);
+  await assert.rejects(h.retrieval.call(h.lease.token, "people_sheet", { ...ask, sheetId: "the-vigil" }), /not a character of this world/);
+  await assert.rejects(h.retrieval.call(h.lease.token, "people_sheet", { ...ask, sceneId: "sc_99" }), /that scene is not in that production/);
+  await assert.rejects(h.retrieval.call(h.lease.token, "people_sheet", { ...ask, sheetId: "bray-half-hitch" }), /the one shot of this scene that names Bray Half-Hitch has no clip of its own to show yet/);
+  await assert.rejects(h.retrieval.call(h.lease.token, "people_sheet", { productionId: "saltlight", sceneId: "sc_04" }), /people_sheet: name a production, one of its scenes and a character's sheet/);
+});
+
 test("review_export: length against the cut, format, loudness, the shots that repeat frames and the clip 120 ms late, in findings; its join's levels raise schema 160", async () => {
   const h = await harness(), { rate } = await cutAndExport(h, "ex_review");
   const outcome = await h.retrieval.call(h.lease.token, "review_export", { source: { kind: "export", exportId: "ex_review" } });
@@ -632,6 +761,9 @@ test("review_export hears the film: every line of the cut's shots heard under it
   assert.deepEqual(review.speech, { linesFrom: "cut", unwritten: 0, misplaced: 0, readSec: 6,
     lines: [{ number: 1, shot: 1, said: "as-written", startSec: .5 }, { number: 2, shot: 2, said: "as-written", startSec: 4.3 }] });
   assert.deepEqual(review.findings.filter(line => /^Line |^Words nobody|words could not/.test(line)), [], review.findings.join(" | "));
+  // Turns (issue 3451): Maren's line ends at 1.9 s and Bray's reply, in the same scene, starts at 4.3 s.
+  assert.deepEqual(review.findings.filter(line => line.startsWith("Turns:")),
+    ["Turns: 1 reply starts more than 1.2 s after the line before it ended; the longest wait is 2.4 s, before line 2 at 0:04.3. Listen to it."]);
   assert.deepEqual(h.calls.filter(call => call.what === "speech").map(call => [call.startSec, call.endSec]), [[0, 6]], "read once, a minute at a time");
   assert.equal(WorldChatCheckReceiptSchema.safeParse(outcome.receipt).success, true);
   // Past speech's boundary, since the review carries its join's levels as well.

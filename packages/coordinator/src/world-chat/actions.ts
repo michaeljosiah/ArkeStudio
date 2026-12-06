@@ -13,6 +13,9 @@ import { WorldChatProductionAudioGenerationActionSchema, WorldChatProductionPerf
 import { freezeProductionPerformance, productionPerformanceBody, executeProductionPerformance } from "./production-performance.js";
 import { freezeProductionAudioCue, productionAudioCueBody, executeProductionAudioCue } from "./production-audio-cue.js";
 import { WorldChatProductionMusicActionSchema } from "@arke-studio/contracts";
+import { JOIN_VERDICT_NAMES, WorldChatProductionJoinVerdictsActionSchema } from "@arke-studio/contracts";
+import { fileJoinVerdicts, JOIN_CHANGED, joinsNamed } from "../productions/join-verdicts.js";
+import { clockLabel } from "../media/contact-sheet.js";
 import { CLIP_IMPORT_FIELDS } from "@arke-studio/contracts";
 import { executeProductionMusic, musicAlbumCard } from "./production-music.js";
 import { frameRunReadRows, performanceReadRows, voiceSampleReadRows, audioCutReadRows, editorRequestReadRows, productionReadFence } from "./production-reads.js";
@@ -626,6 +629,8 @@ const WORLD_ACTION_REQUIREMENTS: Record<ModelWorldChatAction["kind"], readonly A
   "production-shot-frame-clear": ["scenes", "takes"],
   "production-take-review": ["takes"],
   "production-take-trim": ["takes"],
+  // Fenced on its joins' own keys, which only a page of them gives (issue 3451): no read of the cut says more.
+  "production-join-verdicts": [],
   "production-stage-playblast": ["scenes"],
   "production-stage-construct": ["scenes"],
   "audio-spine-command": ["spine"],
@@ -1084,6 +1089,8 @@ function productionActionTargets(
 /** Receipts of looking at pictures or reading a craft skill: never a target read, never cause to refuse a citation. */
 const LOOK_RECEIPT_TOOLS: ReadonlySet<string> = new Set([
   "read-skill", "sample-video", "inspect-media", "cut-contact-sheet", "review-export", "clip-quality", "measure-sync",
+  // A picture looked at, a people sheet among them (issue 3451): what a join's verdict is judged from, cited beside its page of joins.
+  "view-image",
 ]);
 
 function worldActionObservations(
@@ -1326,6 +1333,7 @@ function preparedWorldPayload(
     case "production-take-generation": return WorldChatProductionTakeGenerationActionSchema.parse({ kind: "world-chat-production-take-generation", ...common });
     case "production-take-review": return WorldChatProductionTakeReviewActionSchema.parse({ kind: "world-chat-production-take-review", ...common });
     case "production-take-trim": return WorldChatProductionTakeTrimActionSchema.parse({ kind: "world-chat-production-take-trim", ...common });
+    case "production-join-verdicts": return WorldChatProductionJoinVerdictsActionSchema.parse({ kind: "world-chat-production-join-verdicts", ...common });
     case "production-stage-construct": return WorldChatProductionStageConstructActionSchema.parse({ kind: "world-chat-production-stage-construct", ...common });
     case "production-stage-playblast": return WorldChatProductionStagePlayblastActionSchema.parse({ kind: "world-chat-production-stage-playblast", ...common });
     case "audio-spine-command": return WorldChatAudioSpineActionSchema.parse({ kind: "world-chat-audio-spine-command", ...common });
@@ -1743,6 +1751,7 @@ function worldActionTargets(
       { kind: "canon", id: fallbackId, label: action.title },
     ];
     case "production-interactive-export":
+    case "production-join-verdicts":
     case "production-cut-export": return [{ kind: "production", id: action.productionId, label: action.productionId }];
     case "production-export-cancel": return [{ kind: "export", id: action.exportId, label: action.exportId }];
     case "bench-keep":
@@ -1813,6 +1822,10 @@ export function prepareWorldChatActions(
   for (const action of turn.actions) {
     const refusal = actionPolicyRefusal(store, action);
     if (refusal) throw new Error(refusal);
+    // A verdict is of the join its page showed (issue 3451). Refused here, before any card is made,
+    // Arke hears why in the turn it can still ask for the page again in.
+    if (action.kind === "production-join-verdicts" &&
+      joinsNamed(store.getBundle().productions.find((production) => production.meta.id === action.productionId), action.verdicts) === null) throw new Error(JOIN_CHANGED);
   }
   const contextProductionId = productionOfContext(turn.entryContext) ?? undefined;
   // Reviewed as their executor records them (`world-chat:<conversation>`), so a card waiting on take
@@ -4171,6 +4184,35 @@ async function sharedResourceProjection(
       };
       break;
     }
+    case "world-chat-production-join-verdicts": {
+      // What a page of joins showed (issue 3451). Each line names its join as the cut has it now,
+      // so a card whose join was edited on either side is refused here, and stale at approval.
+      authority = { kind: "take-review", id: intent.actionId };
+      const production = bundle.productions.find((candidate) => candidate.meta.id === payload.action.productionId);
+      const joins = joinsNamed(production, payload.action.verdicts);
+      if (production?.timeline?.status !== "ready" || joins === null) throw new Error(JOIN_CHANGED);
+      const rate = production.timeline.timeline.frameRate, verdicts = payload.action.verdicts;
+      const counted = (["holds", "does-not-hold", "deliberate"] as const).flatMap((verdict) => {
+        const count = verdicts.filter((one) => one.verdict === verdict).length;
+        return count === 0 ? [] : [`${count} ${verdict === "holds" ? (count === 1 ? "holds" : "hold") : verdict === "does-not-hold" ? (count === 1 ? "does not hold" : "do not hold") : "deliberate"}`];
+      });
+      shown = {
+        title: `File ${verdicts.length} join verdict${verdicts.length === 1 ? "" : "s"}`,
+        consequence: "Records what was seen at each join beside the cut. The cut is not changed, and a verdict stops counting once either side of its join is edited.",
+        affectedTargets: [...intent.targets],
+        ripples: [],
+        permissionReason: "authored-change",
+        body: {
+          family: "command",
+          // The time is the page's own label for the pair, so a line can be found on the page it was judged from.
+          commands: verdicts.map((verdict, i) => ({ label: `${clockLabel(joins[i]!.cutFrame / rate)} · ${joins[i]!.before.label} → ${joins[i]!.after.label}`.slice(0, 200),
+            detail: `${JOIN_VERDICT_NAMES[verdict.verdict]}${verdict.note !== undefined ? ` · ${verdict.note}` : ""}` })),
+          expectedResult: counted.join(" · "),
+          undoAvailable: false,
+        },
+      };
+      break;
+    }
     case "world-chat-production-stage-construct": {
       authority = { kind: "scene-store", id: intent.actionId };
       const production = bundle.productions.find(p => p.meta.id === payload.action.productionId);
@@ -5303,6 +5345,14 @@ async function executeSharedResource(
       }, options);
       return { status: "completed", receipt: { kind: "take-trim", id: payload.action.shotId, summary: "The selected take's trim-in was updated." } };
     }
+    case "world-chat-production-join-verdicts": {
+      // Checked again inside the write: an edit between approval and here makes the card stale, and nothing is filed.
+      // The receipt counts the card's verdicts, which is what the record holds once this returns: a run after one
+      // cut short files only the lines that one lost.
+      const { verdicts, productionId } = payload.action;
+      await fileJoinVerdicts(store, productionId, verdicts, { by: `world-chat:${action.conversationId}`, requestId: action.actionId, precondition });
+      return { status: "completed", receipt: { kind: "join-verdicts", id: productionId, summary: `${verdicts.length} join verdict${verdicts.length === 1 ? "" : "s"} filed beside the cut.` } };
+    }
     case "world-chat-production-stage-construct": return { status: "awaiting-host", detail: "Waiting for the Stage construction surface." };
     case "world-chat-production-stage-playblast": {
       return { status: "awaiting-host", detail: "Waiting for the desktop renderer to record the Stage." };
@@ -6353,6 +6403,7 @@ export function worldChatActionAdapters(
     "world-chat-production-shot-frame-clear",
     "world-chat-production-take-review",
     "world-chat-production-take-trim",
+    "world-chat-production-join-verdicts",
     "world-chat-production-stage-playblast",
     "world-chat-production-stage-construct",
     "world-chat-audio-spine-command",
