@@ -367,6 +367,25 @@ describe("a clip made from references opens on the last frame of the shot before
     ]);
   });
 
+  it("heads an unbroken take with the words, where the shot that opens the board shares its set-up with the next (issue 3455)", async () => {
+    // Shot 15 holds shot 14's set-up, so the board is one take: it opens on the frame before, from another angle, and runs on.
+    const held = shots().map((shot) => (shot.id === "sh_15" ? { ...shot, camera: "MS over Bray's shoulder · handheld" } : shot));
+    const { world } = worldWith(await fixture(), held);
+    const prepared = await boardB(world);
+    assert.ok(prepared.ok, prepared.ok ? "" : prepared.reason);
+    if (!prepared.ok) return;
+    const going = dispatch(world, prepared.prefill);
+    assert.ok(going.ok, going.ok ? "" : going.reason);
+    if (!going.ok) return;
+    const wire = String(going.inputs[0]!.params.prompt);
+    assert.ok(wire.includes(`Shot 1, 0.0 to 9.0 seconds, one unbroken take with no cut inside it: ${OPENING}\nCAMERA ANCHOR\nMS over Bray's shoulder · handheld\n0.0 to 5.0 seconds: Maren Kest faces Bray Half-Hitch on the stair of The Vigil.`), wire);
+    assert.match(wire, /^5\.0 to 9\.0 seconds: Bray Half-Hitch looks past her at the water\.$/m);
+    assert.equal(wire.split(OPENING).length, 2, "said once, at the head of the take");
+    assert.ok(!wire.includes("Hard cut"), "one take has no cut to place");
+    assert.equal((going.inputs[0]!.params.references as string[])[0], STILL_FILE, "and the frame still rides first");
+    assert.deepEqual(going.inputs[0]!.params.openedOn, OPENED_ON);
+  });
+
   it("leaves a route that opens on a true first frame as it was", async () => {
     const framed: ManifestModel = {
       id: "seedance-like", provider: "fal", capability: "video", displayName: "Seedance-like",

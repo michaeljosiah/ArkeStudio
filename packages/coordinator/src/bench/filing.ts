@@ -14,6 +14,7 @@ import {
   type Take,
   type TakeCost,
   orderedShots,
+  takesAskedFor,
 } from "@arke-studio/contracts";
 import { applyTakeAcceptance } from "../takes/review.js";
 import { boardSegmentBounds, type BoardCuts, type BoardCutsMeasure } from "../takes/board-cuts.js";
@@ -528,7 +529,12 @@ async function fileBenchSubjectTakeUnserialised(
   // Each member cut where the clip's picture cuts for it, as a landed board is (issue 3410); the
   // cuts stand only for the bytes being filed, and a board of one shot has no edge to move.
   const several = filing.members.length > 1;
-  const bounds = boardSegmentBounds(filing.members.map((member) => ({ shotId: member.shotId, inSec: member.startSec, outSec: member.endSec })),
+  // A member the clip was asked to play on from the one before it has no cut to find at its start
+  // (issue 3455). Read from the request's own words and plan, which were fixed when the take was
+  // made, and never from the scene: a shot's camera changed since then passes every check above,
+  // and would have had the take's inner boundary looked for among the picture's cuts (codex on PR 3489).
+  const playsOn = takesAskedFor(take.request.brief, filing.members);
+  const bounds = boardSegmentBounds(filing.members.map((member, index) => ({ shotId: member.shotId, inSec: member.startSec, outSec: member.endSec, playsOn: playsOn[index] === true })),
     several && options.measured?.hash === `sha256:${fullHash}` ? options.measured.cuts : null);
   const children = filing.members.map((member, index): Take => {
     const last = index === filing.members.length - 1;

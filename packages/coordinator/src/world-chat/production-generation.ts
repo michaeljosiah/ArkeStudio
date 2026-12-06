@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   attachmentFor, castSampleRiding, characterAudioRoute, characterImageEstimateIsUsable, clipStoryboard, foldBenchSession, keyframePlan, orderedShots, resolveCast, scenePlaceApplies, sceneUnderLook,
+  takesAskedFor,
   type AppSettings, type ArkeGenerationBody, type ModelManifest,
 } from "@arke-studio/contracts";
 import { resolveSubjectCastVoices } from "../audio/reference-inputs.js";
@@ -133,7 +134,10 @@ export function productionGenerationSource(store: WorldStore, ports: {
             if (rows.length > 0 && rows.length <= 60) storyboard = rows;
           }
           const coversShots = filing.kind === "shot" ? [filing.shotId] : filing.members.map(m => m.shotId);
-          const shotPlan = filing.kind === "board" ? filing.members.map(({ shotId, number, startSec, endSec }) => ({ shotId, number, startSec, endSec })) : undefined;
+          // A shot the prompt gives as playing on from the one before it, in one take, says so in the plan the
+          // clip is cut by, so no cut is looked for at its start (issue 3455). Read off the prompt being sent.
+          const playsOn = filing.kind === "board" ? takesAskedFor(String(input.params.prompt ?? ""), filing.members) : [];
+          const shotPlan = filing.kind === "board" ? filing.members.map(({ shotId, number, startSec, endSec }, at) => ({ shotId, number, startSec, endSec, ...(playsOn[at] ? { playsOn: true } : {}) })) : undefined;
           // These are direct shot/pass jobs; Bench reservation names are not their identity.
           const { productionWork: _benchWork, ...providerParams } = input.params;
           inputs.push(ports.freeze({ ...input, productionId: action.productionId,

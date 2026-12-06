@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFile, mkdir, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { CLIP_STORYBOARD_SCHEMA_VERSION, newId, type ManifestModel, type ModelManifest, type ModelWorldChatAction, type ConversationActionCard, type LedgerEntry } from "@arke-studio/contracts";
+import { CLIP_STORYBOARD_SCHEMA_VERSION, newId, segmentCutOf, type ManifestModel, type ModelManifest, type ModelWorldChatAction, type ConversationActionCard, type LedgerEntry } from "@arke-studio/contracts";
 import { productionGenerationSource } from "../../src/world-chat/production-generation.js";
 import { GenerationQuotes } from "../../src/world-chat/generation-quotes.js";
 import { WorldStore } from "../../src/world/store.js";
@@ -289,6 +289,41 @@ describe("quoted production take generation (SPEC-051 R-4..7, R-11..12)", () => 
     await writeFile(join(h.dir, "productions/saltlight/selections.json"), JSON.stringify({ sh_12: { acceptedTakeId: SEG_12 } }));
     await h.store.reload();
     await assert.rejects(h.quotes().prepare(action, newId("act"), AT), /Shot 14 opens on shot 13's last frame · accept a take of shot 13 first\./);
+  });
+
+  /*
+   * Arke's card for a board whose shots share a set-up (issue 3455). A board cut hard at every
+   * shot, and a shot holds one line, so two people could not talk in one take. The card now asks
+   * for the shots on one set-up as one take, and says in the plan its clip is cut by which shots
+   * play on, so the clip that lands is cut only where a cut was asked for.
+   */
+  it("asks for a board's shots on one set-up as one take, and looks for no cut inside it when the clip lands", async () => {
+    const h = await setup(async (dir) => {
+      const scenePath = join(dir, "productions/saltlight/scenes/04-the-verse-rises.json");
+      const scene = JSON.parse(await readFile(scenePath, "utf8")) as { shots: Array<{ id: string }> };
+      // The lamps answer on the set-up Bray is then held on.
+      scene.shots = scene.shots.map((shot) => (shot.id === "sh_13" ? { ...shot, camera: "MS · handheld" } : shot));
+      await writeFile(scenePath, JSON.stringify(scene));
+    });
+    const action = { ...videoAction(), target: { kind: "board" as const, memberShotIds: ["sh_12", "sh_13", "sh_14", "sh_15"] } };
+    const id = newId("act");
+    const body = await h.quotes().prepare(action, id, AT);
+    assert.match(body.prompt, /One continuous clip: 19\.5s, 16:9, 3 shots\./);
+    // The board's last shot is in another place, so each says where it is: the take says it once, with its camera.
+    assert.match(body.prompt, /\[shots 13–14 · 11s, one unbroken take with no cut inside it\] CAMERA ANCHOR\nMS · handheld\nAt The Vigil\.\n0–6s: /);
+    assert.match(body.prompt, /^6–11s: .*Bray Half-Hitch, dialogue: "…tell you the rest after\."$/m);
+    // The card still reads out a row a shot, each with its own seconds of the clip.
+    assert.deepEqual(body.storyboard?.map(shot => [shot.shotId, shot.startSec]), [["sh_12", 0], ["sh_13", 4], ["sh_14", 10], ["sh_15", 15]]);
+    const plan = (await h.quotes().validate(action, id)).inputs[0]!.params.shotPlan as Array<{ shotId: string; playsOn?: boolean }>;
+    assert.deepEqual(plan.map(entry => [entry.shotId, entry.playsOn ?? false]), [["sh_12", false], ["sh_13", false], ["sh_14", true], ["sh_15", false]]);
+    await h.quotes().dispatch(action, id);
+    await until(() => h.queue.listJobs().length === 1 && h.queue.listJobs()[0]!.finalization?.status === "complete", "board filing", 30_000);
+    await h.store.reload();
+    const production = h.store.getBundle().productions.find(p => p.meta.id === "saltlight")!;
+    const segments = production.takes.filter(t => t.jobId === h.queue.listJobs()[0]!.id && t.segment).sort((a, b) => a.segment!.inSec - b.segment!.inSec);
+    // No picture was read here, so each cut sits on the plan and says so; the take's inner second is no cut to miss.
+    assert.deepEqual(segments.map(t => [t.coversShots[0], t.segment!.inSec, segmentCutOf(t)?.in ?? null, segmentCutOf(t)?.out ?? null]),
+      [["sh_12", 0, null, "plan"], ["sh_13", 4, "plan", "take"], ["sh_14", 10, "take", "plan"], ["sh_15", 15, "plan", null]]);
   });
 
   it("omits cast audio clearance and acknowledgement on a first-frame route", async () => {

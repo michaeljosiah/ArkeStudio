@@ -20,11 +20,23 @@ board target, split or merge its boards, or plan its video.
   between the people in it: something is asked and refused, a joke lands, what someone wants turns. The
   shots and the boards come from the beats, not from the script's lines.
 - **Each beat is one continuous take,** with both faces in the frame where the listener matters, so a line
-  and what it does to the one who hears it are in the same shot.
-- **Never one shot a line.** A chapter of a feature planned that way was seventy-five shots for six and a
-  half minutes, each line alone in its shot with a look held before it and after. It played as people
-  waiting their turn to speak.
-- **A board holds whole beats.** Its seams fall between them, never inside one.
+  and what it does to the one who hears it are in the same take.
+- **A line keeps its own shot.** A shot holds one speaker's line, with its speaker and its seconds, so an
+  exchange is several shots. That does not make it several cuts.
+- **Shots that share a set-up play as one take.** To hold a take through an exchange, give the next
+  line's shot the same view of the place and exactly the same camera words as the shot before. A board
+  sends consecutive shots that share a set-up as one unbroken take: their lines in order on one clock,
+  and no cut between them. Each shot still keeps its own span of the clip, its own line and its own
+  checks. The camera has to be named: shots that say nothing of their camera keep their cuts, and so
+  does a shot blocked on the Stage or one with a prompt written by hand.
+- **Change the view or the camera where a cut is wanted,** and only there: to a single as a line lands,
+  to the listener's face, to an insert. Where a route cuts only so many shots in one clip, a take counts
+  as one of them, however many lines it holds.
+- **Never a cut a line.** A chapter of a feature planned that way was seventy-five shots for six and a
+  half minutes, each line alone in its own set-up with a look held before it and after. It played as
+  people waiting their turn to speak.
+- **A board holds whole beats.** Its seams fall between them, never inside one: a take cannot run on from
+  one clip into the next.
 
 ## 3 · Set a length
 

@@ -10,6 +10,7 @@ import {
   benchSubjectTitle,
   benchTokenFor,
   clipFromReferences,
+  cutToASong,
   designatedVoiceSample,
   effectiveFraming,
   resolvedShotStaging,
@@ -997,6 +998,8 @@ export async function prepareBenchSubject(
       capability: "video",
       // Wan cuts close to the seconds it is told, in the wording the film's boards used (issue 3350).
       ...(model?.family === "wan" ? { cuts: "hard-cut-times" as const } : {}),
+      // Shots that share a set-up play as one take (issue 3455), except in a film cut to a song, where a jump is the style.
+      ...(cutToASong(production) ? { cutEveryShot: true } : {}),
       ...(style !== undefined ? { artDirection: style } : {}),
       ...(placed.views.length > 0 ? { where } : {}),
       ...(opening.length > 0 ? { opening: (shot: Shot) => (shot.id === members[0]!.id ? opening : "") } : {}),
