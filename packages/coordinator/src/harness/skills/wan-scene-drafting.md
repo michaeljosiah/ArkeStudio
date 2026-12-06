@@ -65,6 +65,11 @@ the person's main photo before it is carried, and make it again if one is only c
 person's main photo with every clip of the run, the first included: a costume picture alone gives
 a face near theirs, not theirs. Where everyone's own pictures ride, the carried clip is told to
 take each face from them, not from the frame.
+The street outside passes too. A carried frame with a road in a window often makes a parked car
+drive: the kerb and the houses slide past while the people inside talk as if parked, however the
+words say it is parked. For a parked vehicle, prefer a fresh clip from the pictures to a carried
+frame, and frame it tighter, so the side windows leave the frame. Check every take for a world
+that moves, at its windows and behind the action.
 A clip carried from the one before may still open on a shot of its own for about a second, then
 dissolve to the framing it was asked for. Trim its head in the cut to where that framing begins,
 and time its first line a second and a half in, so no word falls in the part that is trimmed.

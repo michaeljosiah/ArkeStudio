@@ -528,15 +528,17 @@ function takeRows(production: ProductionBundle | undefined, share?: TakeShare, u
  * read's cut is: a look is a judgement of the take, not a change to the takes a card acts on, and
  * fenced, filing one would turn an accept put up beside it stale. A take nobody looked at keeps its row.
  *
- * Places and likeness ride where the look answered them (issues 3496 and 3498): a take's likeness is
- * what says whether its faces can be carried into the next shot, and it is read here before that shot is made.
+ * Places, likeness and the set ride where the look answered them (issues 3496, 3498 and 3500): a
+ * take's likeness says whether its faces can be carried into the next shot, and its set whether its
+ * world can, and both are read here before that shot is made.
  */
 function withLook(production: ProductionBundle | undefined, row: Row, kits: TakeLookKits): Row {
   const value = row.value as { kind?: unknown; take?: Take };
   const look = production !== undefined && value.kind === "take" && value.take !== undefined ? currentTakeLook(production, value.take, kits) : null;
   if (look === null) return row;
-  const seen: Pick<TakeLookRecord, "ts" | "performance" | "presence" | "places" | "likeness" | "light" | "camera"> = { ts: look.ts, performance: look.performance, presence: look.presence,
-    ...(look.places !== undefined ? { places: look.places } : {}), ...(look.likeness !== undefined ? { likeness: look.likeness } : {}), light: look.light, camera: look.camera };
+  const seen: Pick<TakeLookRecord, "ts" | "performance" | "presence" | "places" | "likeness" | "set" | "light" | "camera"> = { ts: look.ts, performance: look.performance, presence: look.presence,
+    ...(look.places !== undefined ? { places: look.places } : {}), ...(look.likeness !== undefined ? { likeness: look.likeness } : {}),
+    ...(look.set !== undefined ? { set: look.set } : {}), light: look.light, camera: look.camera };
   return { key: row.key, value: { ...value, look: seen } };
 }
 

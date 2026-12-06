@@ -290,8 +290,14 @@ export type PeopleSheetArgs = z.infer<typeof PeopleSheetArgsSchema>;
  * The page opens on the main photo of each person the shot names, one row of them at most (issue
  * 3498), so a face is judged beside the face it should be; they take the frames' tiles, and the
  * page stays the one page it was.
+ *
+ * It ends on a band a row of tiles high (issue 3500): the same two regions of the frame, about one
+ * picture a second, `bandCrops` at most each side, so scenery sliding past a parked car's windows
+ * shows at a glance. The band takes a row of the frames' tiles too: a ten-second take naming four
+ * people or fewer loses no frame, and a longer one has its frames a little further apart.
  */
-export const AGENT_TAKE_STRIP_LIMITS = Object.freeze({ frames: AGENT_SHEET_LIMITS.perPage, stepSec: .5, photos: AGENT_SHEET_LIMITS.columns });
+export const AGENT_TAKE_STRIP_LIMITS = Object.freeze({ frames: AGENT_SHEET_LIMITS.perPage, stepSec: .5, photos: AGENT_SHEET_LIMITS.columns,
+  band: AGENT_SHEET_LIMITS.columns, bandCrops: 8, bandStepSec: 1 });
 export const TakeStripArgsSchema = z.object({ productionId: SlugSchema, takeId: TakeIdSchema }).strict();
 export type TakeStripArgs = z.infer<typeof TakeStripArgsSchema>;
 export const AgentSheetShotSchema = z.object({

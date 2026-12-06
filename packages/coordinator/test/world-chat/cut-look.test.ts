@@ -123,7 +123,8 @@ describe("a join's verdict needs a page of that cut's joins in the same turn (is
  */
 describe("a take's look needs that take's strip in the same turn (issue 3452)", () => {
   const KEY = "tl_0f3a9c5e7b1d2468", OTHER = "tl_1f3a9c5e7b1d2468";
-  const answers = { performance: { answer: "plays" }, presence: { answer: "throughout" }, places: { answer: "as-placed" }, likeness: { answer: "matches" }, light: { answer: "holds" }, camera: { answer: "as-written" } };
+  const answers = { performance: { answer: "plays" }, presence: { answer: "throughout" }, places: { answer: "as-placed" }, likeness: { answer: "matches" }, set: { answer: "holds" },
+    light: { answer: "holds" }, camera: { answer: "as-written" } };
   const file = (...keys: string[]) => ({ kind: "production-take-looks", productionId: "saltlight", looks: keys.map(key => ({ key, ...answers })), checkReceiptIds: [] }) as unknown as ModelWorldChatAction;
   const strip = (id: string, tool = "view-image") => ({ ...receipt(tool, "Take strip: shot 12"), id: `check_${id}`, image: { id } }) as unknown as WorldChatCheckReceipt;
 

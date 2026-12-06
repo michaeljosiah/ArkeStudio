@@ -21,8 +21,12 @@ export interface AgentMediaTools {
    */
   loudness?(path: string, stream: AgentMediaInventory["streams"][number], startSec: number, endSec: number, signal: AbortSignal, as?: "film", gain?: string): Promise<{
     integratedLufs: number | null; rangeLu: number | null; truePeakDbtp: number | null; shortTermMaxLufs: number | null }>;
-  /** One frame fitted, letterboxed, into exactly width x height of RGBA, for a contact sheet's tile. */
-  tile?(path: string, stream: AgentMediaInventory["streams"][number], atSec: number, size: { width: number; height: number }, signal: AbortSignal): Promise<Uint8Array>;
+  /**
+   * One frame fitted, letterboxed, into exactly width x height of RGBA, for a contact sheet's tile;
+   * of a box in the picture when `region` is given, cut at the source's resolution (a take strip's band, issue 3500).
+   */
+  tile?(path: string, stream: AgentMediaInventory["streams"][number], atSec: number, size: { width: number; height: number }, signal: AbortSignal,
+    region?: AgentMediaRegion): Promise<Uint8Array>;
   audio(path: string, stream: AgentMediaInventory["streams"][number], startSec: number, endSec: number, signal: AbortSignal): Promise<AudioSignal>;
   speechAudio?(path: string, stream: AgentMediaInventory["streams"][number], startSec: number, endSec: number, signal: AbortSignal): Promise<{ bytes: Uint8Array; durationSec: number }>;
   /** A mono derivative at `rate` for measurement (#3070); like the speech derivative, never original-channel QC. */
@@ -74,6 +78,13 @@ export function regionGeometry(width: number, height: number, region: AgentMedia
   const x = Math.min(width - cropWidth, Math.max(0, Math.round(width * box.x))), y = Math.min(height - cropHeight, Math.max(0, Math.round(height * box.y)));
   const scale = Math.min(1, edge / Math.max(cropWidth, cropHeight));
   return { cropWidth, cropHeight, x, y, outWidth: even(cropWidth * scale), outHeight: even(cropHeight * scale) };
+}
+/** The crop filter of a box in the picture, ahead of the scale; empty without one. A box that is not inside the picture is refused. */
+function regionCrop(region: AgentMediaRegion | undefined, refusal: string): string {
+  if (!region) return "";
+  if (![region.x, region.y, region.width, region.height].every(value => Number.isFinite(value) && value >= 0 && value <= 1) ||
+    region.width < .02 || region.height < .02 || region.x + region.width > 1.000001 || region.y + region.height > 1.000001) throw new Error(refusal);
+  return `crop=iw*${region.width.toFixed(6)}:ih*${region.height.toFixed(6)}:iw*${region.x.toFixed(6)}:ih*${region.y.toFixed(6)},`;
 }
 const FORMATS = "mov,matroska,webm,wav,mp3,ogg,flac,aac,gif,image2,png_pipe,jpeg_pipe,webp_pipe";
 const finite = (value: unknown): number | null => {
@@ -143,10 +154,8 @@ export function createAgentMediaTools(runner: MediaProcessRunner): AgentMediaToo
     },
     async frame(path, streamIndex, atSec, endSec, signal, region) {
       if (!Number.isInteger(streamIndex) || streamIndex < 0 || streamIndex > 255 || !Number.isFinite(atSec) || atSec < 0 || !Number.isFinite(endSec) || endSec <= atSec) throw new Error("Invalid video sample interval");
-      if (region && ![region.x, region.y, region.width, region.height].every(value => Number.isFinite(value) && value >= 0 && value <= 1) ||
-        region && (region.width < .02 || region.height < .02 || region.x + region.width > 1.000001 || region.y + region.height > 1.000001)) throw new Error("Invalid video sample region");
       // A box in the picture at the source's own resolution, cut before the scale so its detail survives.
-      const crop = region ? `crop=iw*${region.width.toFixed(6)}:ih*${region.height.toFixed(6)}:iw*${region.x.toFixed(6)}:ih*${region.y.toFixed(6)},` : "";
+      const crop = regionCrop(region, "Invalid video sample region");
       // copyts + start_at_zero preserves media-relative PTS through input seeking:
       // https://ffmpeg.org/ffmpeg.html#Advanced-options ; showinfo reports the decoded PTS.
       const result = await run("ffmpeg", ["-hide_banner", "-loglevel", "info", "-threads", "1", "-copyts", "-start_at_zero",
@@ -214,13 +223,13 @@ export function createAgentMediaTools(runner: MediaProcessRunner): AgentMediaToo
         signal, 4096, MEASURE_TIMEOUT_MS, Math.ceil(duration * 2400) + 65_536);
       return parseLoudness(result.stderr);
     },
-    async tile(path, stream, atSec, size, signal) {
+    async tile(path, stream, atSec, size, signal, region) {
       if (stream.kind !== "video" || !Number.isFinite(atSec) || atSec < 0 || !Number.isInteger(size.width) || !Number.isInteger(size.height) ||
         size.width < 16 || size.height < 16 || size.width > 640 || size.height > 640 || size.width % 2 || size.height % 2) throw new Error("Invalid contact sheet tile");
-      const bytes = size.width * size.height * 4;
+      const bytes = size.width * size.height * 4, crop = regionCrop(region, "Invalid contact sheet tile region");
       const result = await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-threads", "1", "-ss", String(atSec), "-protocol_whitelist", "file,pipe", "-format_whitelist", FORMATS,
         "-i", path, "-map", `0:${stream.index}`, "-an", "-sn", "-frames:v", "1", "-map_metadata", "-1",
-        "-vf", `scale=${size.width}:${size.height}:force_original_aspect_ratio=decrease:flags=area,pad=${size.width}:${size.height}:(ow-iw)/2:(oh-ih)/2:color=black,format=rgba`,
+        "-vf", `${crop}scale=${size.width}:${size.height}:force_original_aspect_ratio=decrease:flags=area,pad=${size.width}:${size.height}:(ow-iw)/2:(oh-ih)/2:color=black,format=rgba`,
         "-f", "rawvideo", "pipe:1"], signal, bytes);
       if (result.stdout.length !== bytes) throw new Error("No frame exists at that time");
       return result.stdout;

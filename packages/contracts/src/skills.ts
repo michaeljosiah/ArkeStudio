@@ -110,8 +110,11 @@ export const SKILLS: readonly Skill[] = [
     // one set-up are sent as one unbroken take, and count as one of the six shots a board is kept to.
     // v6 (issue 3498): a run's first clip decides every face after it, so its faces are held to each
     // person's main photo before it is carried, and each main photo rides with every clip of the run.
+    // v7 (issue 3500): a carried frame with a road in a window often makes a parked car drive, so a
+    // parked vehicle is a fresh clip from the pictures, framed tighter, and every take is checked for
+    // a world that moves.
     id: "wan-scene-drafting",
-    version: 6,
+    version: 7,
     family: "wan",
     purpose: "scene-drafting",
     bodyPath: "wan-scene-drafting.md",

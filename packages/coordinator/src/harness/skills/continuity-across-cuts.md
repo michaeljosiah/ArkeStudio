@@ -93,6 +93,11 @@ Check each of these in the last frames of the shot going out and the first frame
   them on. Before you carry a take, hold each face in it to the person's main photo, and make it again if a
   face is only close to theirs. Send each person's main photo with every take of the chain, the first
   included: a costume picture alone gives a face near theirs, not theirs.
+- **A carried frame with a road in a window can drive a parked car away.** The frame carries what is
+  outside the glass as well as who is inside, and a model often reads a road there as a drive: the kerb
+  and the houses slide past while the people talk as if parked, whatever the words say. For a parked
+  vehicle, prefer a fresh shot made from the references to a carried frame, and frame it tighter, so the
+  side windows leave the frame or show little of the street.
 - **Say how the seats face.** When you ask for a view of a place where people sit together, say how the
   seats stand: "two benches facing each other across one low table". Left unsaid, the picture chooses, and
   the next view of the same seats chooses differently.
@@ -136,6 +141,10 @@ Words that match prove nothing about the pictures. When shots have takes, look a
 - **Hold each face to the person's main photo, in each take.** `take_strip` opens on the photo of everyone
   the shot names. Is each face in the frames theirs, not one close to it? File it as the take's likeness,
   and say whose face it is and what differs.
+- **Check every take for a world that moves.** `take_strip` ends on a band: the same two boxes of the
+  frame about a second apart, a vehicle's side windows or the frame's edges. A parked car's kerb, lamp
+  posts or houses sliding past, or a room drifting behind the action, is the set moving: file the take's
+  set as `moves`, with what moved and when. Traffic passing a parked car is not the set moving.
 - **A contact sheet shows no cut.** `cut_contact_sheet` takes one frame from the middle of each shot. Use it
   to find where the shots are. To see the cuts, ask it for them (`seams` true): a page of pairs, the last
   frame before each cut beside the first frame after it, twelve cuts to a page.

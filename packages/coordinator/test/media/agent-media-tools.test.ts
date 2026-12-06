@@ -99,6 +99,29 @@ test("native measurement audio is the named window, mixed to mono at the asked r
   assert.ok((await tools.monoAudio!(wav, stream, 0, 1, 16000, signal())).subarray(0, 14400).every(value => Math.abs(value) < .001), "the silent first second was not decoded");
   await assert.rejects(tools.monoAudio!(wav, stream, 1.5, 3, 16000, signal()), /cover/);
 });
+/* A take strip's band (issue 3500): a side window of every frame about a second apart, cut at the clip's own resolution. */
+test("a tile of a box in the picture is cut ahead of the scale, a whole frame's is as it was, and a box outside the picture is refused", async () => {
+  let asked: readonly string[] = [];
+  const fake = createAgentMediaTools({ run: async (_tool, args) => { asked = args; return { code: 0, stdout: Buffer.alloc(84 * 162 * 4), stderr: "", timedOut: false, cancelled: false, outputLimitExceeded: false }; } });
+  const stream = { index: 0, kind: "video" as const, codec: "h264", width: 1280, height: 720, durationSec: 6, startTimeSec: 0 };
+  await fake.tile!("source", stream, 2, { width: 84, height: 162 }, signal(), { x: .75, y: 0, width: .25, height: .6 });
+  assert.match(asked[asked.indexOf("-vf") + 1]!, /^crop=iw\*0\.250000:ih\*0\.600000:iw\*0\.750000:ih\*0\.000000,scale=84:162:force_original_aspect_ratio=decrease/);
+  await fake.tile!("source", stream, 2, { width: 84, height: 162 }, signal());
+  assert.match(asked[asked.indexOf("-vf") + 1]!, /^scale=84:162:force_original_aspect_ratio=decrease/);
+  await assert.rejects(fake.tile!("source", stream, 2, { width: 84, height: 162 }, signal(), { x: .9, y: 0, width: .25, height: .6 }), /region/);
+});
+test("native: a tile of a box is that box of the frame, fitted to the tile", { skip: !available }, async () => {
+  const folder = await tempDir("arke-tile-box-"), video = join(folder, "halves.mkv");
+  // Red on the left half, blue on the right.
+  await generate(["-f", "lavfi", "-i", "color=c=red:s=160x90:d=1:r=10", "-f", "lavfi", "-i", "color=c=blue:s=160x90:d=1:r=10", "-filter_complex", "[0][1]hstack", "-c:v", "ffv1", video]);
+  const stream = (await tools.probe(video, signal())).streams[0]!;
+  const right = await tools.tile!(video, stream, .5, { width: 32, height: 36 }, signal(), { x: .75, y: 0, width: .25, height: .6 });
+  const left = await tools.tile!(video, stream, .5, { width: 32, height: 36 }, signal(), { x: 0, y: 0, width: .25, height: .6 });
+  // The middle of each tile, clear of any letterbox: blue from the right box, red from the left.
+  const middle = (rgba: Uint8Array) => Array.from(rgba.subarray((18 * 32 + 16) * 4, (18 * 32 + 16) * 4 + 3));
+  assert.ok(middle(right)[2]! > 200 && middle(right)[0]! < 60, middle(right).join());
+  assert.ok(middle(left)[0]! > 200 && middle(left)[2]! < 60, middle(left).join());
+});
 test("native measurement frames are the box at the asked rate and size", { skip: !available }, async () => {
   const folder = await tempDir("arke-measure-frames-"), video = join(folder, "box.mkv");
   await generate(["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:duration=2", "-c:v", "ffv1", video]);

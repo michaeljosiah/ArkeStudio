@@ -40,7 +40,8 @@ async function twoTakes() {
 }
 
 const look = (key: string, performance: TakeLookInput["performance"] = { answer: "does-not-play", note: "smiles through the hurt line" }): TakeLookInput =>
-  ({ key, performance, presence: { answer: "not-throughout", note: "she fades in at 1.6 s" }, places: { answer: "as-placed" }, likeness: { answer: "matches" }, light: { answer: "holds" }, camera: { answer: "as-written" } });
+  ({ key, performance, presence: { answer: "not-throughout", note: "she fades in at 1.6 s" }, places: { answer: "as-placed" }, likeness: { answer: "matches" },
+    set: { answer: "holds" }, light: { answer: "holds" }, camera: { answer: "as-written" } });
 
 test("a filed look stands beside its take, and stops counting once the take is trimmed again or its performance note changes", async () => {
   const { store } = await twoTakes();
@@ -110,7 +111,7 @@ test("a look stops counting once the camera words or who the shot names change, 
 test("a look files a person out of place, stops counting when the whereabouts change, and an older look reads unanswered", async () => {
   const { store, file } = await twoTakes();
   // A line as a build before places filed it, for the shot as it stood then: read, with no places answer.
-  const before = takeLookKey(saltlight(store), takeOf(store, RAIL))!, { places: _, likeness: __, ...older } = look(before);
+  const before = takeLookKey(saltlight(store), takeOf(store, RAIL))!, { places: _, likeness: __, set: ___, ...older } = look(before);
   await writeFile(file, `${JSON.stringify({ schemaVersion: 1, ts: "2026-12-06T12:00:00.000Z", takeId: RAIL, shotId: "sh_12",
     sourceHash: takeOf(store, RAIL).mediaHash, trimInSec: 0, ...older, by: "test", requestId: "rq_older" })}\n`);
   await store.close();
@@ -138,8 +139,8 @@ test("a look files a person out of place, stops counting when the whereabouts ch
  */
 test("a look files a face that is not its person's with whose and what differs, and an older look reads unanswered for it", async () => {
   const { store, file } = await twoTakes();
-  const key = takeLookKey(saltlight(store), takeOf(store, RAIL))!, { likeness: _, ...older } = look(key);
-  // A line as PR 3497's build filed it: places answered, likeness not yet asked.
+  const key = takeLookKey(saltlight(store), takeOf(store, RAIL))!, { likeness: _, set: __, ...older } = look(key);
+  // A line as PR 3497's build filed it: places answered, likeness and the set not yet asked.
   await writeFile(file, `${JSON.stringify({ schemaVersion: 1, ts: "2026-12-06T12:00:00.000Z", takeId: RAIL, shotId: "sh_12",
     sourceHash: takeOf(store, RAIL).mediaHash, trimInSec: 0, ...older, by: "test", requestId: "rq_places_only" })}\n`);
   await store.close();
@@ -156,6 +157,34 @@ test("a look files a face that is not its person's with whose and what differs, 
   assert.deepEqual(currentTakeLook(saltlight(reopened), takeOf(reopened, RAIL), reopened.getBundle())?.likeness, unlike);
   // Filed with the photo each face was held against: the strip's, as the kit names it.
   assert.deepEqual(currentTakeLook(saltlight(reopened), takeOf(reopened, RAIL))?.likenessPhotos, { "maren-kest": "head-front.png" });
+});
+
+/*
+ * The set (issue 3500): a dozen takes in a car parked by a creek, and about half of those carried from
+ * the take before came back with the street sliding past the side windows while the two inside talked
+ * as if parked. A look now says whether the world outside a window or behind the action stays put, and
+ * a look filed before reads as not having answered.
+ */
+test("a look files a world that moves with what moved and when, and an older look reads unanswered for it", async () => {
+  const { store, file } = await twoTakes();
+  const key = takeLookKey(saltlight(store), takeOf(store, RAIL))!, { set: _, ...older } = look(key);
+  // A line as PR 3499's build filed it: likeness answered against her photo, the set not yet asked.
+  await writeFile(file, `${JSON.stringify({ schemaVersion: 1, ts: "2026-12-06T12:00:00.000Z", takeId: RAIL, shotId: "sh_12",
+    sourceHash: takeOf(store, RAIL).mediaHash, trimInSec: 0, ...older, likenessPhotos: { "maren-kest": "head-front.png" }, by: "test", requestId: "rq_likeness_only" })}\n`);
+  await store.close();
+  const reopened = await WorldStore.open(store.dir); closeOnCleanup(() => reopened.close());
+  const old = currentTakeLook(saltlight(reopened), takeOf(reopened, RAIL), reopened.getBundle())!;
+  assert.deepEqual([old.set, old.likeness?.answer], [undefined, "matches"], "it stands, with the set unanswered");
+  assert.deepEqual(reopened.getBundle().problems.filter(problem => problem.path.endsWith("take-looks.jsonl")), []);
+
+  // Looked at again with the band under the frames: the street slides past, and the newest line for the key stands.
+  const moved = { answer: "moves" as const, note: "kerb, lamp posts and houses slide past the side windows from 1.5 s" };
+  await assert.rejects(fileTakeLooks(reopened, "saltlight", [{ ...look(key), set: { answer: "moves" } } as TakeLookInput], { by: "test", requestId: "rq_no_note" }),
+    /what moved outside or behind the action, and when/);
+  assert.deepEqual(await fileTakeLooks(reopened, "saltlight", [{ ...look(key), set: moved }], { by: "test", requestId: "rq_set" }), { filed: 1 });
+  assert.deepEqual(currentTakeLook(saltlight(reopened), takeOf(reopened, RAIL), reopened.getBundle())?.set, moved);
+  const lines = (await readFile(file, "utf8")).trim().split("\n");
+  assert.deepEqual([lines.length, JSON.parse(lines[1]!).set], [2, moved], "a line beside the older one, never over it");
 });
 
 /*

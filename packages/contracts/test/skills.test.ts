@@ -143,8 +143,19 @@ describe("what the wan document teaches", () => {
     const added = body.slice(body.indexOf("A cut comes"), body.search(/Give a\s+reverse angle/));
     assert.ok(added.length > 200 && added.length < 600, `${added.length} characters added`);
     assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bTunde\b|\bkitchen\b|\bthe film\b|\bthe owner\b/i);
-    // v6 since (issue 3498): the faces a run's first clip passes on.
-    assert.equal(skillFor("scene-drafting", "wan")!.version, 6, "the body changed, so the version did");
+    // v6 since (issue 3498): the faces a run's first clip passes on; v7 (issue 3500): the street outside a window.
+    assert.equal(skillFor("scene-drafting", "wan")!.version, 7, "the body changed, so the version did");
+  });
+
+  it("says a carried frame with a road in a window can drive a parked car, and how to keep it parked (issue 3500)", () => {
+    // Half the carried takes in a parked car came back with the kerb and the houses sliding past its side windows.
+    const body = skillFor("scene-drafting", "wan")!.body;
+    assert.match(body, /A carried frame with a road in a window often makes a parked car\s+drive/);
+    assert.match(body, /For a parked vehicle, prefer a fresh clip from the pictures to a carried\s+frame, and frame it tighter, so the side windows leave the frame/);
+    assert.match(body, /Check every take for a world\s+that moves/);
+    const added = body.slice(body.indexOf("The street outside passes too"), body.indexOf("A clip carried from the one before"));
+    assert.ok(added.length > 200 && added.length < 600, `${added.length} characters added`);
+    assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bTunde\b|\bcreek\b|\bthe film\b|\bthe owner\b/i);
   });
 
   it("pins props and never people, and says how a shot is played (issue 3449)", () => {

@@ -102,6 +102,15 @@ it("the take strip opens on each named person's photo, and asks whether each fac
   assert.match(strip, /is each face its person's, against their photo/);
 });
 
+/* A parked car drove off past its side windows in half the takes carried from the one before, and nothing asked (issue 3500). */
+it("the take strip ends on a band of a vehicle's windows or the frame's edges, and asks whether the world stays put", () => {
+  const strip = describe("take_strip");
+  assert.match(strip, /thirty tiles at most with the photos and the band/);
+  assert.match(strip, /ends on a band: the same two boxes of the frame about a second apart, L then R, each crop numbered with its frame, a vehicle's side windows where the shot's place is one, else the frame's edges/);
+  assert.match(strip, /does the world outside a window or behind the action stay put \(a parked car's street sliding past is not\)/);
+  assert.match(strip, /the band's boxes are fixed/);
+});
+
 it("the export review counts the replies that wait, and says which lines it measures between", () => {
   assert.match(describe("review_export"), /A finding named Turns counts the replies that start more than 1\.2 s after the line before them ended \(the next line, by another named speaker, in the same scene\) and gives the longest wait and its time/);
 });
