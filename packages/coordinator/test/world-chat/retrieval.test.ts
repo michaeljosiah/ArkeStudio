@@ -20,6 +20,8 @@ import {
   type WorldBundle,
   chapterCalled,
   CRAFT_SKILLS,
+  cutJoins,
+  JoinVerdictRecordSchema,
 } from "@arke-studio/contracts";
 import { WorldIndex } from "../../src/index-db/world-index.js";
 import { WorldQueryServer } from "../../src/harness/world-query.js";
@@ -1051,6 +1053,36 @@ describe("leased retrieval", () => {
     assert.equal(page.observedRevisionOrDigest, fence);
     production.meta.look = { sound: { roomTonePerPlace: false } };
     assert.equal(timelineFence(production, h.bundle.artifacts), fence);
+    h.index?.close();
+  });
+
+  // Two takes made apart, back to back: nothing in either's record says the person and the place are the same on both sides.
+  it("reads the cut's joins with its other checks, by the verdict filed, which does not move the edit's fence (issue 3451)", async () => {
+    const h = await harness({ withIndex: false });
+    const production = h.bundle.productions.find((entry) => entry.meta.id === "saltlight")!;
+    const take = (id: `cl_${string}`, takeId: string, startFrame: number, label: string) => ({ id, startFrame, durationFrames: 72, sourceInFrames: 0,
+      source: { kind: "take" as const, takeId: takeId as never, label } });
+    const timeline: ProductionTimeline = {
+      schemaVersion: 1, revision: 1, frameRate: 24, history: { undo: [], redo: [] },
+      mix: { speechFirst: true, duckingDb: -9, lookAheadMs: 80, releaseMs: 400, limiterCeilingDb: -1 }, library: [],
+      tracks: [{ id: "tr_story", kind: "picture", name: "Picture", order: 0, muted: false,
+        clips: [take("cl_rail", "tk_01J8F0000000000000000000B2", 0, "Maren at the rail"), take("cl_lamps", "tk_01J8D0000000000000000000D4", 72, "The lamps answer")] }],
+    };
+    production.timeline = { status: "ready", timeline };
+    const read = async () => {
+      const page = (await h.retrieval.call(h.mint().token, "get_timeline", { productionId: "saltlight", limit: 20 })).result as
+        { items: Array<{ kind: string; items?: Array<{ id: string }> }>; observedRevisionOrDigest: string };
+      return { joins: page.items.find((item) => item.kind === "cut-checks")?.items?.find((item) => item.id === "joins"), fence: page.observedRevisionOrDigest };
+    };
+    const unseen = await read();
+    assert.deepEqual(unseen.joins, { id: "joins", name: "Joins", result: "fix", says: "1 of 1 not looked at", clipIds: ["cl_lamps"] });
+    const [join] = cutJoins(production, timeline), side = (value: { clipId: string; takeId: string; frameSec: number }) => ({ clipId: value.clipId, takeId: value.takeId, frameSec: value.frameSec });
+    production.joinVerdicts = { [join!.key]: JoinVerdictRecordSchema.parse({ schemaVersion: 1, ts: "2026-12-06T00:00:00.000Z", key: join!.key,
+      before: side(join!.before), after: side(join!.after), verdict: "holds", by: "test" }) };
+    const seen = await read();
+    assert.deepEqual(seen.joins, { id: "joins", name: "Joins", result: "pass", says: "1 holds" });
+    // A verdict lies beside the cut: filing one must not make an edit prepared before it stale.
+    assert.equal(seen.fence, unseen.fence);
     h.index?.close();
   });
 });

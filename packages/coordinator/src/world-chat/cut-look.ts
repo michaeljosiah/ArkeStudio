@@ -32,6 +32,11 @@ type SceneCommandAction = Extract<ModelWorldChatAction, { kind: "production-scen
 type SceneCommand = NonNullable<SceneCommandAction["command"]>;
 
 export const CUT_LOOK_SKILL = "continuity-across-cuts";
+/** Said to the model when a turn files join verdicts it was shown no page for; the person is told what happened in fewer words (`personLine`). */
+export const JOIN_LOOK_PROBLEM = "A join's verdict is a judgement of its two frames. Before filing verdicts, call cut_contact_sheet on an export of the cut as it stands (list_exports) with seams and joins true, judge each pair the page shows, and file each by the key the page gives. Do not rely on an earlier turn's look.";
+
+/** How a page of joins' receipt begins its summary: the one mark that tells it from a page of every cut, whose shape it shares. */
+export const JOINS_PAGE_SUMMARY = "Page of joins";
 
 export function cutLookProblem(
   bundle: WorldBundle,
@@ -40,14 +45,14 @@ export function cutLookProblem(
 ): string | null {
   /*
    * A join's verdict is a judgement of two frames (issue 3451), so the turn that files one must
-   * have been shown a page of that production's cuts. A key from an earlier turn's page is still
+   * have been shown a page of that production's joins. A key from an earlier turn's page is still
    * of the join it names, but what was seen there is not in front of Arke now, and a verdict
-   * written from what it remembers saying is how a wrong reading outlives its turn.
+   * written from what it remembers saying is how a wrong reading outlives its turn. A page of
+   * every cut will not do: it gives no keys, so a turn with only that is filing from memory too.
    */
-  const filed = actions.find((action) => action.kind === "production-join-verdicts");
-  if (filed && !receipts.some((r) => r.tool === "cut-contact-sheet" && r.status === "complete" && r.media?.sheet?.seams !== undefined && r.media.sheet.productionId === filed.productionId)) {
-    return "A join's verdict is a judgement of its two frames. Before filing verdicts, call cut_contact_sheet on an export of the cut as it stands (list_exports) with seams and joins true, judge each pair the page shows, and file each by the key the page gives. Do not rely on an earlier turn's look.";
-  }
+  const shownJoinsOf = (productionId: string) => receipts.some((r) => r.tool === "cut-contact-sheet" && r.status === "complete" && (r.querySummary ?? "").startsWith(JOINS_PAGE_SUMMARY) &&
+    r.media?.sheet?.seams !== undefined && r.media.sheet.productionId === productionId);
+  if (actions.some((action) => action.kind === "production-join-verdicts" && !shownJoinsOf(action.productionId))) return JOIN_LOOK_PROBLEM;
   const read = receipts.some((r) => r.tool === "read-skill" && r.status === "complete" && (r.querySummary ?? "").startsWith(CUT_LOOK_SKILL));
   const looked = receipts.some((r) => r.tool === "sample-video" && r.status === "complete");
   if (read && looked) return null;

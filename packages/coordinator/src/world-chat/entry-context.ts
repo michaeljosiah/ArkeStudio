@@ -30,9 +30,11 @@ const EPISODE_RUN = 8;
 
 /**
  * The checks on the cut (design turn 288d), for the place the cut is made. Read from the saved
- * timeline each time it is read, so an edit's effect on them is in the next read.
+ * timeline each time it is read, so an edit's effect on them is in the next read. Joins (issue
+ * 3451) is the one a look answers and not an edit: its pairs are frames of an export, so the line
+ * says to export first, or "answer a fix before you export" would leave it unanswerable.
  */
-const CUT_CHECKS_LINE = "get_timeline's cut-checks row says what was read of the cut as it stands; answer a fix there before you show the cut or export it, and read it again after your edit lands: a line under another shot's picture has lost its place, a room tone used twice or with a gap is heard, and two shots in a row from one camera position read as a jump. They are read from the timeline, not heard or seen: a cut that passes them has still to be watched and listened to.";
+const CUT_CHECKS_LINE = "get_timeline's cut-checks row says what was read of the cut as it stands; answer a fix there before you show the cut or export it, and read it again after your edit lands: a line under another shot's picture has lost its place, a room tone used twice or with a gap is heard, and two shots in a row from one camera position read as a jump. Joins is the one answered after an export: it stands at fix until every place two made clips meet has a verdict, so export the cut, look at that export's joins (cut_contact_sheet with seams and joins true) and file what each pair shows with production-join-verdicts; an edit to either side of a join puts it back. The others are read from the timeline, not heard or seen: a cut that passes them has still to be watched and listened to.";
 
 /**
  * The checks after a take (design turn 287), for the places takes are judged. Measured when a

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ModelWorldChatAction, WorldBundle, WorldChatCheckReceipt } from "@arke-studio/contracts";
-import { cutLookProblem } from "../../src/world-chat/cut-look.js";
+import { cutLookProblem, JOIN_LOOK_PROBLEM } from "../../src/world-chat/cut-look.js";
 import { personLine } from "../../src/world-chat/turn-result.js";
 import { scanWorld } from "../../src/world/scan.js";
 import { FIXTURE_WORLD } from "../world/helpers.js";
@@ -80,5 +80,38 @@ describe("a change to a shot beside a take needs a look at the cut first (design
     const problem = cutLookProblem(await world(), [scene({ kind: "edit-shot", shotId: "sh_06", change: { description: "x" } })],
       [receipt("read-skill", "some-other-skill@v1"), receipt("sample-video")]);
     assert.match(problem!, /read_skill/);
+  });
+});
+
+/*
+ * A join's verdict (issue 3451) is a judgement of two frames. Told to look at every cut, Arke had
+ * said which held from what it remembered of an earlier turn; a verdict that is kept and counted
+ * has to come from a page the turn was shown.
+ */
+describe("a join's verdict needs a page of that cut's joins in the same turn (issue 3451)", () => {
+  const file = { kind: "production-join-verdicts", productionId: "saltlight", verdicts: [{ key: "jn_0f3a9c5e7b1d2468", verdict: "holds" }], checkReceiptIds: [] } as unknown as ModelWorldChatAction;
+  const page = (productionId: string | null, summary = "Page of joins: export:ex_1", seams = true) =>
+    ({ ...receipt("cut-contact-sheet", summary), media: { sheet: { productionId, ...(seams ? { seams: [] } : {}) } } }) as unknown as WorldChatCheckReceipt;
+
+  it("refuses verdicts filed with no page of joins shown, and says how to look", async () => {
+    const bundle = await world();
+    assert.equal(cutLookProblem(bundle, [file], []), JOIN_LOOK_PROBLEM);
+    assert.match(JOIN_LOOK_PROBLEM, /call cut_contact_sheet on an export of the cut as it stands \(list_exports\) with seams and joins true/);
+    // A page of every cut gives no keys, and a sheet of middle frames shows no cut; another production's page, and a film whose cut is not the production's, show other joins.
+    for (const shown of [page("saltlight", "Contact sheet: export:ex_1"), page("saltlight", "Contact sheet: export:ex_1", false), page("the-ledger-of-nights"), page(null)]) {
+      assert.equal(cutLookProblem(bundle, [file], [shown, ...LOOKED]), JOIN_LOOK_PROBLEM);
+    }
+  });
+
+  it("lets them through once the turn was shown a page of that production's joins, and holds each production's verdicts to its own page", async () => {
+    const bundle = await world();
+    assert.equal(cutLookProblem(bundle, [file], [page("saltlight")]), null);
+    const other = { ...file, productionId: "the-ledger-of-nights" } as unknown as ModelWorldChatAction;
+    assert.equal(cutLookProblem(bundle, [file, other], [page("saltlight")]), JOIN_LOOK_PROBLEM);
+    assert.equal(cutLookProblem(bundle, [file, other], [page("saltlight"), page("the-ledger-of-nights")]), null);
+  });
+
+  it("tells the person what happened in its own words", () => {
+    assert.equal(personLine([{ code: "cut-look", safeMessage: JOIN_LOOK_PROBLEM }]), "it judged a join of the cut without first looking at it");
   });
 });

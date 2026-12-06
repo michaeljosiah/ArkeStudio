@@ -222,6 +222,26 @@ it("the skills say whose scene it is, and how long a reply waits (a cut watched 
   assert.match(sound, /A sound the page names is not owed to the screen/);
 });
 
+it("a cut is not shown until its joins have filed verdicts, each person is read across the scene and the whole cut is scanned (issue 3451)", async () => {
+  // A chapter of seventeen clips made apart was shown with one place seen four ways, one person's hair three colours,
+  // and people or props jumping at nine of its sixteen joins. Every clip looked right alone, and "look at every cut"
+  // had been in the skill all along: nothing kept what was seen, and nothing set one person's shots side by side.
+  const continuity = (await loadCraftSkill("continuity-across-cuts"))!.body;
+  assert.match(continuity, /Before a cut is shown to anyone, three looks/);
+  assert.match(continuity, /Every join gets a verdict, and the verdict is filed/);
+  assert.match(continuity, /`cut_contact_sheet` for that export's joins \(`seams` and `joins` true\)/);
+  assert.match(continuity, /`production-join-verdicts`: `holds`, `does-not-hold` with what changed/);
+  assert.match(continuity, /trim or swap either side and it no\s+longer counts/);
+  assert.match(continuity, /One person across the whole scene/);
+  assert.match(continuity, /`people_sheet` puts a frame from every shot that names a character/);
+  assert.match(continuity, /hold it to one material, one\s+colour, one size and one position/);
+  assert.match(continuity, /A frame scan of the whole cut, read in order/);
+  assert.match(continuity, /A cut whose Joins check is at fix is not ready to show/);
+  // Clips made apart leave air between a line and its answer; the export's review counts the long waits.
+  const sound = (await loadCraftSkill("sound-and-pace"))!.body;
+  assert.match(sound, /its Turns finding\s+says how many replies start more than 1\.2 s after the line before them ended/);
+});
+
 it("the craft skills hold general craft only, nothing of any one story (the owner, 2026-11-26)", async () => {
   // A skill is read for every production. The owner found one production's characters, lines and shots in them:
   // "The Arke skill should not have anything specific to" the story it was learned on.

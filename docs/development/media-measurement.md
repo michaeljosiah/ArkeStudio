@@ -247,6 +247,81 @@ a second before the picture.
 
 Receipts with `sound` raise the world to schema 160.
 
+## The joins alone, and a verdict on each (#3451)
+
+A film's third chapter was seventeen clips made apart and placed back to back. It was shown with
+people or props jumping at nine of its sixteen joins. A page of every cut does not say which cuts
+lie between two made clips, and nothing kept what anyone saw at one.
+
+**A join** is a place on the cut's base Picture track where one clip ends on the frame the next
+begins and the two play different made takes (contracts `src/join-verdicts.ts`, `cutJoins`). A cut
+inside one take is not a join; nor is a hole, which the film fills with black; nor a title, a still
+or a file from the shelf, which play no made take. A segment counts as the pass it was cut from, so
+two segments of one board are one take.
+
+**Input:** `cut_contact_sheet` with `seams` and `joins` true, on an export of the cut as it stands:
+the whole cut, or one stretch of it. Which cuts are joins is in the timeline, not the picture, so an
+export the cut has moved on from is refused, as is a window that holds no join.
+
+**Output:**
+- **Pages:** the joins alone, twelve to a page: the last frame before each beside the first after
+  it, labelled with a number and the join's time. The page's font draws digits only, so the clips'
+  names are in the table.
+- **`joins`:** for each number, its time, its two clips (id and name), its key, and the verdict it has
+  now, with its note.
+- The receipt is a page of cuts as every build reads one: the stretches between joins stand as its
+  shots, each named for the clip it opens on. Nothing new is recorded and no schema is raised.
+
+**A verdict** is `holds`, `does-not-hold` with a note of what changed, or `deliberate`. Arke files
+them by key through one card (`production-join-verdicts`), which a person approves. A turn that
+files verdicts without having been shown a page of that production's joins is refused once and told
+how to look (`world-chat/cut-look.ts`); a page of every cut gives no keys and does not count. Verdicts are lines of `productions/<id>/join-verdicts.jsonl`,
+appended and flushed inside the world's own write (`src/productions/join-verdicts.ts`). The newest
+line for a key stands. The scan reads the file into the production (`joinVerdicts`) and never lists
+it in its manifest, so a build from before it opens the world and sees no file removed by hand.
+
+**A key** is sixteen hex digits of the two clips' ids, the takes they play and the frame of each
+that the join shows, on the take's own clock. Trim the edge of either clip that meets the other,
+slip either, play another take in either, or change a shot's accepted take or its trim, and the
+cut has another join there with no verdict. Moving both clips together, or trimming their far ends,
+leaves the two frames that meet as they were, and the verdict stands. A card approved after such an
+edit is stale and files nothing.
+
+**The cut's Joins check** (contracts `src/cut-checks.ts`) is at fix while a join has no verdict or
+has one that does not hold, and names the clip each such join leads into. It passes with the count.
+A cut with no join has no such item.
+
+## `people_sheet`: one person across a scene (#3451)
+
+The same chapter showed one person's hair three colours across its shots. Each shot looked right
+alone; nothing set that person's shots side by side.
+
+**Input:** a production, one of its scenes and a character's sheet id; `page` past the first.
+
+**Output:** one page image. The character's own sheet picture comes first (the kit's main photo),
+then a frame from the middle of every shot of the scene that cites the character in its description
+or its lines, in story order, each stamped with its shot's number, all at one size. A shot shows its
+accepted take, or else its newest clip; an accepted take's middle is taken past its trim. The table
+lists each tile's shot, take and time, and names the shots that have no clip to show: none made, or
+only a clip of several shots that is not cut into its shots.
+
+Nothing is detected, measured or cropped: a tile is a whole frame, and what it shows is for whoever
+reads the page. Twenty-nine shots to a page. The page goes through `view_image`'s pipeline and is
+recorded as an image receipt, so it shares that budget, privacy check and disclosure, and raises no
+schema of its own. It shows the takes a scene has, not what a cut plays: for that, scan the export.
+
+## Turns: how long a reply waits (#3451)
+
+Clips made apart leave air between a line and its answer. Where `review_export` hears the film, it
+adds one finding: how many replies start more than 1.2 s after the line before them ended, and the
+longest wait with its time.
+
+A wait runs from the measured end of one line's last word to the first word of the script's next
+line, when another named speaker says it in the same scene and both words were heard as written. A
+line whose last word was not heard, or was heard only where words could not be placed in time, is not
+measured from: its end would be a word too early, and the wait too long. A pause the scene means
+counts like one it does not, so the finding says where to listen and judges nothing.
+
 ## Dissolves inside a take (#3358)
 
 Wan's walk retake joined its first two shots with a dissolve the model made, 4.30 to 4.63 s, and the

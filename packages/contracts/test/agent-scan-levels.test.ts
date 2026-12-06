@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AgentExportReviewSchema, AgentFrameScanSchema, CutContactSheetArgsSchema, PeopleSheetArgsSchema, ReviewExportArgsSchema } from "../src/agent-measure.js";
 import { AgentMediaObservationSchema } from "../src/agent-media.js";
+import { cutRangeFingerprint, cutRangeOfFingerprint } from "../src/cut-range.js";
 import { WorldChatCheckReceiptSchema } from "../src/world-chat.js";
 
 /*
@@ -39,6 +40,11 @@ test("the joins are asked of a page of cuts, and a people sheet of one scene and
   for (const broken of [{ ...sheet, page: 0 }, { ...sheet, sceneId: "06" }, { productionId: "saltlight", sceneId: "sc_06" }, { ...sheet, takeId: "tk_x" }]) {
     assert.equal(PeopleSheetArgsSchema.safeParse(broken).success, false, JSON.stringify(broken));
   }
+  // A chapter's export names its frames in its fingerprint, which is how a join of the cut is found in it.
+  const range = { startFrame: 6123, endFrame: 17900 };
+  assert.deepEqual(cutRangeOfFingerprint(cutRangeFingerprint("production-export-v1:abc", range)), { productionFingerprint: "production-export-v1:abc", range });
+  assert.equal(cutRangeOfFingerprint("production-export-v1:abc"), null);
+  assert.equal(cutRangeOfFingerprint(undefined), null);
 });
 
 test("a scan's frames are a step apart from its window's start, each inside the shot it names, laid out once on its pages", () => {
