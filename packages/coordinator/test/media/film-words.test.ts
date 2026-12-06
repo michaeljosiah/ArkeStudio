@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { filmWordFindings, filmWordsAgainstScript, scriptLines, type FilmLine } from "../../src/media/film-words.js";
+import { filmTurnsFinding, filmWordFindings, filmWordsAgainstScript, scriptLines, type FilmLine } from "../../src/media/film-words.js";
 
 /*
  * A finished film's words against its script (2026-11-26). Gold on Gold's scene was shown with
@@ -251,5 +251,54 @@ describe("a scene's script read for its lines", () => {
     const before = filmWordsAgainstScript(held(blocks.filter((block) => block.kind === "dialogue")), heard, NAMES)!;
     assert.deepEqual(before.lines.map((line) => [line.said, line.startSec]), [["as-written", .5], ["as-written", 5.5]]);
     assert.deepEqual(before.unwritten.map((run) => run.atSec), [3.5, 6]);
+  });
+});
+
+/*
+ * Turns (issue 3451). A chapter of clips made apart played each line inside its own clip, with
+ * the clip's lead-in before it and its tail after, and the air that left between a line and its
+ * answer was measured by nobody: a take's check hears one line, and the wait is between two.
+ */
+describe("a film's turns: how long a reply waits", () => {
+  // Words with a measured end, a fifth of a second each, as the measured reader gives them.
+  const timed = (text: string, from: number, step = .3) => text.split(" ").map((word, i) => ({ text: word, startSec: from + i * step, endSec: from + i * step + .2, probability: .9 }));
+  const TALK: FilmLine[] = [
+    { number: 1, shot: 1, text: "It is not possible.", speaker: "first", scene: "sc_01" },
+    { number: 2, shot: 2, text: "I am telling you.", speaker: "second", scene: "sc_01" },
+    { number: 3, shot: 3, text: "The goat was in the boot.", speaker: "first", scene: "sc_01" },
+    { number: 4, shot: 4, text: "Go and greet her.", speaker: "second", scene: "sc_01" },
+  ];
+  type Heard = Parameters<typeof filmWordsAgainstScript>[1];
+  const turns = (lines: FilmLine[], heard: Heard) => filmTurnsFinding(lines, filmWordsAgainstScript(lines, heard)!.lines);
+  // Line 1 ends at 1.3 s; lines 2 and 3 end 1.1 s and 1.7 s after they start.
+  const talk = (second: number, third: number, fourth: number): Heard => [...timed("It is not possible", .2), ...timed("I am telling you", second), ...timed("The goat was in the boot", third), ...timed("Go and greet her", fourth)];
+
+  it("counts the replies that start more than 1.2 s after the line before them ended, and gives the longest wait and its time", () => {
+    assert.equal(turns(TALK, talk(3, 4.6, 9)), "Turns: 2 replies start more than 1.2 s after the line before them ended; the longest wait is 2.7 s, before line 4 at 0:09.0. Listen to them.");
+    assert.equal(turns(TALK, talk(3, 4.6, 6.8)), "Turns: 1 reply starts more than 1.2 s after the line before it ended; the longest wait is 1.7 s, before line 2 at 0:03.0. Listen to it.");
+    assert.equal(turns(TALK, talk(1.8, 3.4, 5.6)), null, "half a second is talk");
+    // A wait of exactly 1.2 s is not more than 1.2 s: line 1's last word ends at 1.3.
+    assert.equal(turns(TALK, talk(2.5, 4.1, 6.3)), null);
+  });
+
+  it("is a reply only between two known speakers of one scene: a voice going on, an unnamed line and the next scene are not", () => {
+    const late = talk(3, 7, 11);
+    const as = (change: (line: FilmLine) => FilmLine) => turns(TALK.map(change), late);
+    assert.match(turns(TALK, late)!, /^Turns: 3 replies/);
+    assert.equal(as((line) => ({ ...line, speaker: "first" })), null, "one voice going on after a breath");
+    assert.equal(as((line) => ({ ...line, speaker: null })), null, "whose an unnamed line is is not guessed");
+    assert.match(as((line) => (line.number === 2 ? { ...line, speaker: null } : line))!, /^Turns: 1 reply starts .* before line 4 /, "lines 1 to 2 and 2 to 3 have an unnamed side");
+    assert.match(as((line) => (line.number > 2 ? { ...line, scene: "sc_02" } : line))!, /^Turns: 2 replies/, "the wait across two scenes is not a turn");
+  });
+
+  it("measures from a last word's measured end only: a line cut short, a word with no end and a line not heard give no wait", () => {
+    // "possible" not heard: the line's last heard word ends before the line does, and a wait from there would read long.
+    assert.equal(turns(TALK.slice(0, 2), [...timed("It is not", .2), ...timed("I am telling you", 4)]), null);
+    // The reader gave no end for the words: where the first line stopped is not known.
+    assert.equal(turns(TALK.slice(0, 2), film(say("It is not possible", .2), say("I am telling you", 4))), null);
+    // Line 2 is not heard: lines 1 and 3 are not a line and its reply.
+    assert.equal(turns(TALK.slice(0, 3), [...timed("It is not possible", .2), ...timed("The goat was in the boot", 6)]), null);
+    const heard = filmWordsAgainstScript(TALK.slice(0, 2), [...timed("It is not possible", .2), ...timed("I am telling you", 4)])!.lines;
+    assert.deepEqual(heard.map((line) => [line.firstWordSec, line.lastWordEndSec]), [[.2, 1.3], [4, 5.1]]);
   });
 });

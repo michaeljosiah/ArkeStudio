@@ -3,7 +3,7 @@ import { ProductionSetupOriginSchema } from "@arke-studio/contracts";
 import { ComicPageRecordSchema, ComicScriptSchema, ComicSettingsSchema, type ComicPageRecord, type ComicScript } from "@arke-studio/contracts";
 import { parseDesignedVoices, type WorldDesignedVoice } from "@arke-studio/contracts";
 import { isWorldImagePath } from "@arke-studio/contracts";
-import { BorrowedImageOriginSchema, type BorrowedImageOrigin, TakeDialogueFeedbackSchema, type TakeDialogueFeedback, TakeChecksRecordSchema } from "@arke-studio/contracts";
+import { BorrowedImageOriginSchema, type BorrowedImageOrigin, TakeDialogueFeedbackSchema, type TakeDialogueFeedback, TakeChecksRecordSchema, JoinVerdictRecordSchema } from "@arke-studio/contracts";
 import { RehearsalSessionSchema, deriveRehearsalLines, PerformanceBibleEventSchema, foldPerformanceBible } from "@arke-studio/contracts";
 import { PerformanceReviewDecisionSchema, PerformanceSelectionsSchema } from "@arke-studio/contracts";
 import { PerformanceRecordSchema } from "@arke-studio/contracts";
@@ -1175,6 +1175,30 @@ export async function scanWorld(
       if (raw && !raw.endsWith("\n")) problems.push({ path: checksPath, message: "Incomplete take checks tail. Repair before more takes are checked." });
       return takeChecks;
     });
+    /*
+     * What was said of the cut's joins once they were looked at (issue 3451), the newest line for
+     * each join's key. Read here and kept out of the manifest: a build from before this file does
+     * not read it, and a path its scan does not find in the state a newer build left behind is
+     * taken for a file somebody deleted by hand, which holds every write until it is adopted.
+     */
+    const verdictsPath = `productions/${id}/join-verdicts.jsonl`;
+    const joinVerdicts: NonNullable<ProductionBundle["joinVerdicts"]> = {};
+    if (await exists(join(pdir, "join-verdicts.jsonl"))) {
+      try {
+        const raw = await read(join(pdir, "join-verdicts.jsonl"));
+        raw.split("\n").forEach((line, index) => {
+          if (!line.trim()) return;
+          try {
+            const record = JoinVerdictRecordSchema.parse(JSON.parse(line));
+            joinVerdicts[record.key] = record;
+          } catch { problems.push({ path: verdictsPath, message: `Malformed join verdict at line ${index + 1}. Valid records remain available.` }); }
+        });
+        if (raw && !raw.endsWith("\n")) problems.push({ path: verdictsPath, message: "Incomplete join verdicts tail. Repair before more joins are filed." });
+      } catch (err) {
+        signal?.throwIfAborted();
+        problems.push({ path: verdictsPath, message: (err as Error).message.slice(0, 500) });
+      }
+    }
     const performanceReviewPath = `productions/${id}/performance-reviews.jsonl`;
     const performanceSelectionPath = `productions/${id}/performance-selections.json`;
     const performanceReviews = (await exists(join(pdir, "performance-reviews.jsonl"))) ? await tryParse(performanceReviewPath, raw => {
@@ -1279,6 +1303,7 @@ export async function scanWorld(
       editorRequestState,
       takeMediaInfo,
       ...(Object.keys(takeChecks).length > 0 ? { takeChecks } : {}),
+      ...(Object.keys(joinVerdicts).length > 0 ? { joinVerdicts } : {}),
     });
   }
 

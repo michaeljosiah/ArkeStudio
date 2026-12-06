@@ -1,4 +1,4 @@
-import { AgentSetupInstallActionSchema, WorldChatChapterReviewActionSchema, WorldChatProductionVoicePinsActionSchema } from "@arke-studio/contracts";
+import { AgentSetupInstallActionSchema, WorldChatChapterReviewActionSchema, WorldChatProductionJoinVerdictsActionSchema, WorldChatProductionVoicePinsActionSchema } from "@arke-studio/contracts";
 import { ProductionAudioStudioProposeModelActionSchema, WorldChatAudioStudioProposalActionSchema, ProductionPicturesProposeModelActionSchema, WorldChatPictureProposalActionSchema } from "@arke-studio/contracts";
 import { ProductionTimelineModelActionSchema, WorldChatProductionTimelineActionSchema, WorldChatProductionTimelineTranscribeActionSchema,
   ProductionTransitionsProposeModelActionSchema, WorldChatTransitionProposalActionSchema, ProductionEffectsProposeModelActionSchema, WorldChatEffectProposalActionSchema } from "@arke-studio/contracts";
@@ -460,6 +460,9 @@ const CLIENT_COMMAND_METADATA = {
   "reject-reference-take": action("world", "take-review", "take-review", "authored-change", ["sheets", "takes"]),
   "promote-character-look": action("world", "authored-diff", "reference-kit", "authored-change", ["sheets", "references"]),
   "attach-character-look": action("world", "authored-diff", "reference-kit", "authored-change", ["sheets", "references", "production-metadata", "scenes"]),
+  // No model action yet: the person names the body reference on More looks (issue 3473). Arke
+  // reads it in list_references, and a look it proposes rides it as one made on the page does.
+  "set-character-body-reference": action("world", "authored-diff", "reference-kit", "authored-change", ["sheets", "references"]),
   "lock-tile": action("world", "take-review", "reference-kit", "authored-change", ["sheets", "references"]),
   "generate-missing-tiles": action("world", "generation", "job-queue", "spend-and-compute", ["sheets", "art-direction", "references"]),
   "regenerate-tile": action("world", "generation", "job-queue", "spend-and-compute", ["sheets", "art-direction", "references"]),
@@ -1449,6 +1452,12 @@ const WORLD_CHAT_ACTION_REGISTRY = {
     kind: "world-chat-production-take-trim",
     schema: WorldChatProductionTakeTrimActionSchema,
     ...action("production", "command", "take-review", "authored-change", ["takes"]),
+  },
+  // What a page of joins showed (issue 3451): a judgement a person approves, with nothing made
+  // and nothing spent. It names no read: a join's key is given only by the page it was looked at on.
+  "world-chat-production-join-verdicts": {
+    kind: "world-chat-production-join-verdicts", schema: WorldChatProductionJoinVerdictsActionSchema,
+    ...action("production", "command", "take-review", "authored-change", []),
   },
   "world-chat-production-stage-construct": {
     kind: "world-chat-production-stage-construct", schema: WorldChatProductionStageConstructActionSchema,

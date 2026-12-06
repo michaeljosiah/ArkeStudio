@@ -13,5 +13,6 @@ export const UNDERSONG_RELEASE: StoryDownload = {
   bytes: 5157822882,
   unpackedBytes: 5483399755,
   version: "2026-10-22-r1",
-  summary: "23 novel chapters · 290 illustrations · single-narrator Gemini audiobook. Includes the current portable player, EPUB, M4B, editable world, retained media and authored history. Full listening qualification pending. Video paused unfinished at the owner's request: 4 of 15 picture shots accepted, covering 27 of 117 seconds; no finished episode.",
+  // Read by the person installing it, so it says what they get and what is unfinished, in plain words.
+  summary: "23 chapters · 290 pictures · a narrated audiobook. Comes with its player, EPUB and M4B, and the whole world to edit. The audiobook's listening check and its film are unfinished.",
 };

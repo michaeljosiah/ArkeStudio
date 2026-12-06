@@ -53,3 +53,12 @@ it("names a look separately from its generation and requires a fenced rename ack
   assert.equal(ClientMessageSchema.safeParse({ ...rename, expectedName: undefined }).success, false);
   assert.ok(DomainEventSchema.safeParse({ at: "2026-10-10T10:10:10.000Z", type: "reference.look-renamed", worldId: WORLD, sheetId: "maren-kest", lookId: TAKE, requestId: REQ, error: "This look was renamed elsewhere." }).success);
 });
+
+it("names one look the character's body reference, or none (issue 3473)", () => {
+  const name = { kind: "set-character-body-reference", worldId: WORLD, sheetId: "maren-kest" };
+  assert.ok(ClientMessageSchema.safeParse({ ...name, lookId: TAKE }).success);
+  assert.ok(ClientMessageSchema.safeParse({ ...name, lookId: null }).success, "null names none");
+  assert.equal(ClientMessageSchema.safeParse(name).success, false, "it names the look or null");
+  assert.equal(ClientMessageSchema.safeParse({ ...name, lookId: "" }).success, false);
+  assert.equal(ClientMessageSchema.safeParse({ ...name, lookId: TAKE, also: "second" }).success, false, "one per character");
+});

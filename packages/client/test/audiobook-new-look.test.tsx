@@ -297,6 +297,17 @@ describe("the close view's price (2026-10-04)", () => {
     assert.match(text(bodyAll('[data-testid="new-look-fixed"]')[0]), /Close view · ~\$0\.26/, "53,000 for the picture and 100,000 for each of its two references");
     assert.match(text(bodyAll('[data-testid="new-look-price"]')[0]), /3 candidates · ~\$0\.46 · close view ~\$0\.26/);
   });
+
+  // A kit that names a body reference sends it after the main photo on every full-body candidate
+  // (issue 3473), so each is two reference pictures; the close view is drawn from what it was.
+  it("prices each candidate from two pictures when the kit names a body reference", async () => {
+    const state = real();
+    const named = { ...state, world: { ...state.world!, referenceKits: state.world!.referenceKits.map((kit) => (kit.sheetId === "maren-kest"
+      ? { ...kit, looks: [{ id: "figure", file: "looks/figure.png", kind: "costume" as const, prompt: "A plain grey dress", acceptedAt: AT }], bodyReference: "figure" } : kit)) } };
+    await mount(named);
+    assert.match(text(bodyAll('[data-testid="new-look-price"]')[0]), /3 candidates · ~\$0\.76 · close view ~\$0\.26/, "three pictures and six references");
+    assert.equal(text(bodyAll('[data-testid="new-look-make"]')[0]), "Make · ~$0.76");
+  });
 });
 
 it("returns from saved looks with the New look draft and candidates intact", async () => {

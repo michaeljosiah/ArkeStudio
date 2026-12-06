@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import {
+  bodyReferenceLook,
   compilationIsStale,
   designatedCompilation,
+  lookCarries,
   mainPhotoFor,
   MAX_IMAGE_PREVIEWS,
   stagedReferenceKey,
@@ -18,12 +20,13 @@ import {
 import { resolveModel, worldModel } from "../components/dispatch-bar.js";
 import { authoredPrompt, GenerationDialog } from "../components/generation-dialog.js";
 import { Portrait, sheetPortraitPath } from "../components/portrait.js";
-import { Button, Callout, IconButton, cx } from "../components/ui.js";
+import { Button, Callout, Checkbox, IconButton, cx } from "../components/ui.js";
 import { ImageMark, Upload } from "../components/icons.js";
 import { Loading } from "../components/loading.js";
 import { ImageDialog } from "../components/image-dialog.js";
 import { ImageDownload } from "../components/image-actions.js";
 import { CharacterLookImport } from "../components/character-look-import.js";
+import { LookCompare } from "../components/look-compare.js";
 import { DropTarget, useFileDrop } from "../components/file-drop.js";
 import { StudioPictureSheet, StudioPicturePicker } from "../components/staged-reference-picker.js";
 import { useOpenWorldGuard, useSheet } from "../lib/selectors.js";
@@ -51,6 +54,7 @@ import {
   promoteCharacterLook,
   rejectReferenceTake,
   renameSavedLook,
+  setCharacterBodyReference,
   subscribeLookRename,
   subscribeQueueResults,
   useCharacterSheetAcceptance,
@@ -1222,6 +1226,14 @@ export function CharacterLooksScreen() {
   const kit = world.referenceKits.find((candidate) => candidate.sheetId === sheetId);
   const photo = kit ? mainPhotoFor(kit) : null;
   const chosenModel = shownImageModel(state, choice.modelId);
+  // What a new look is drawn from besides its words (issue 3473), read by the rule the coordinator
+  // sends it with: the main photo, then the body reference on a model with room for a second
+  // picture. The dialog shows both before the press, and counts both in what it prices.
+  const budget = referenceBudget(chosenModel);
+  const carries = lookCarries(kit, budget);
+  const carried = 1 + (carries.body?.rides === true ? 1 : 0);
+  const stagedLook = world.stagedReferences[stagedReferenceKey("look", sheetId)] ?? null;
+  const bodyLook = bodyReferenceLook(kit);
   const images = lookGallery(kit, world.referenceTakes, world.referenceReviews, sheetId);
   // The window is presentation only: the newest lead, and the rest — money already spent,
   // still promotable — expand in place rather than falling off the end of a slice.
@@ -1277,10 +1289,10 @@ export function CharacterLooksScreen() {
                 : "Years later, soaked through, after the fight…"
           }
           worldSlug={world.meta.slug}
-          reference={world.stagedReferences[stagedReferenceKey("look", sheetId)] ?? null}
-          referenceTarget={{ worldId: world.meta.worldId, key: stagedReferenceKey("look", sheetId), origin: world.stagedReferenceOrigins[world.stagedReferences[stagedReferenceKey("look", sheetId)] ?? ""]?.worldName }}
+          reference={stagedLook}
+          referenceTarget={{ worldId: world.meta.worldId, key: stagedReferenceKey("look", sheetId), origin: world.stagedReferenceOrigins[stagedLook ?? ""]?.worldName }}
           referenceHint="Optional. A garment, a pose, a photograph."
-          {...(droppedReference(chosenModel, 1) !== undefined ? { referenceDropped: droppedReference(chosenModel, 1)! } : {})}
+          {...(droppedReference(chosenModel, carried) !== undefined ? { referenceDropped: droppedReference(chosenModel, carried)! } : {})}
           onAttachReference={() => pickStagedReference(world.meta.worldId, stagedReferenceKey("look", sheetId))}
           worldReferences={{ world, model: chosenModel, onChoose: (file) => pickStagedReference(world.meta.worldId, stagedReferenceKey("look", sheetId), file) }}
           onClearReference={() => clearStagedReference(world.meta.worldId, stagedReferenceKey("look", sheetId))}
@@ -1320,10 +1332,36 @@ export function CharacterLooksScreen() {
                   Push it
                 </button>
               </div>
+              {/*
+                What rides, before the press (issue 3473). A look was drawn from the main photo
+                and nothing on the dialog said so, nor that the figure under the face was the
+                model's to invent. On a model with room for one picture the face keeps it, and
+                the one clause owed is that the body reference stays behind.
+              */}
+              {photo && (
+                <>
+                  <div className="fy-gendialog__label">Drawn from</div>
+                  <div className="fy-lookrides">
+                    <figure>
+                      <Portrait worldSlug={world.meta.slug} path={`references/${sheetId}/${photo.file}`} label="Main photo" radius={6} />
+                      <figcaption>Main photo</figcaption>
+                    </figure>
+                    {carries.body !== null && (
+                      <figure data-left-behind={carries.body.rides ? undefined : true}>
+                        <Portrait worldSlug={world.meta.slug} path={`references/${sheetId}/${carries.body.look.file}`} label="Body reference" radius={6} />
+                        <figcaption>Body reference</figcaption>
+                      </figure>
+                    )}
+                  </div>
+                  {carries.body !== null && !carries.body.rides && chosenModel !== null && budget > 0 && (
+                    <p className="fy-gendialog__dropped" role="status">{chosenModel.displayName} carries 1 image. The body reference is not sent.</p>
+                  )}
+                </>
+              )}
             </>
           }
           workflow="character-look"
-          referenceImages={1}
+          referenceImages={carried + (stagedLook !== null && carried < budget ? 1 : 0)}
           count={count}
           onCount={setCount}
           choice={choice}
@@ -1358,6 +1396,8 @@ export function CharacterLooksScreen() {
               <div className="fy-looks-results__grid" ref={resultsRef}>
                 {visible.map((image) => {
                   const attachment = lookAttachmentLabel(image.look, world.productions);
+                  // The body reference is read on its tile as an attachment is, in the one pill.
+                  const marks = [image.look !== undefined && image.look.id === bodyLook?.id ? "Body reference" : null, attachment].filter((mark): mark is string => mark !== null);
                   return (
                     /* The cell, not the choice: selecting a look and saving a copy of one are two
                        controls, and neither may sit inside the other (issue 478). The selected
@@ -1373,7 +1413,7 @@ export function CharacterLooksScreen() {
                         onClick={() => setSelected(image.key)}
                       >
                         <Portrait worldSlug={world.meta.slug} path={image.path} label={image.label} radius={12} />
-                        {attachment && <span className="fy-looks-results__inuse">{attachment}</span>}
+                        {marks.length > 0 && <span className="fy-looks-results__inuse">{marks.join(" · ")}</span>}
                         <span>{image.label}</span>
                       </button>
                       <ImageDownload worldSlug={world.meta.slug} path={image.path} name={image.label} />
@@ -1414,6 +1454,10 @@ export function CharacterLooksScreen() {
             )}
             </div>
             <div className="fy-looks-footer__actions">
+            {/* With the controls that decide, so the yes is given with the reference in view (issue 3474). */}
+            {selectedImage && (
+              <LookCompare worldSlug={world.meta.slug} kit={kit} picture={{ path: selectedImage.path, label: selectedTake ? "Candidate" : "Look" }} />
+            )}
             {selectedTake && (
               <Button className="fy-looks-accept" onClick={() => acceptCharacterLook(world.meta.worldId, sheetId, selectedTake.id)}>
                 Accept look
@@ -1486,6 +1530,19 @@ export function CharacterLooksScreen() {
                     Use in scene {preset.number}
                   </Button>
                 ) : null}
+                {/*
+                  One look stands for the figure (issue 3473): ticked here it rides second on every
+                  new look, and ticking another look moves it, since the kit names one. A box
+                  rather than a button because it is a state of this look, read as well as set.
+                */}
+                {selectedLook.kind !== "view" && (
+                  <Checkbox
+                    className="fy-looks-body"
+                    label="Body reference"
+                    checked={bodyLook?.id === selectedLook.id}
+                    onChange={(event) => setCharacterBodyReference(world.meta.worldId, sheetId, event.target.checked ? selectedLook.id : null)}
+                  />
+                )}
                 <Button
                   variant="ghost"
                   onClick={() => promoteCharacterLook(world.meta.worldId, sheetId, selectedLook.id)}

@@ -11,6 +11,7 @@ import { AdapterLibraryStateSchema } from "./adapters.js";
 import { BorrowedImageOriginSchema } from "./take.js";
 import { TakeDialogueFeedbackSchema } from "./take-feedback.js";
 import { TakeChecksRecordSchema } from "./take-checks.js";
+import { JoinKeySchema, JoinVerdictRecordSchema } from "./join-verdicts.js";
 import { RehearsalSessionSchema } from "./rehearsal.js";
 import { PerformanceBibleStateSchema } from "./performance-bible.js";
 import { PerformanceRecordSchema, PerformanceReviewStateSchema, emptyPerformanceReviewState } from "./performance.js";
@@ -261,6 +262,12 @@ export const ProductionBundleSchema = valueSchema(z
      * of carries none.
      */
     takeChecks: z.record(TakeIdSchema, TakeChecksRecordSchema).optional(),
+    /**
+     * Each join's newest verdict (issue 3451), read from `join-verdicts.jsonl` and keyed by the
+     * join's key; `currentJoinVerdict` finds the one for a join as the cut has it now. Optional,
+     * as the checks are: a production nobody has looked at a join of carries none.
+     */
+    joinVerdicts: z.record(JoinKeySchema, JoinVerdictRecordSchema).optional(),
   })
   .strict());
 export type ProductionBundle = z.infer<typeof ProductionBundleSchema>;

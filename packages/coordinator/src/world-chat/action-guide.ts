@@ -88,7 +88,7 @@ export interface ActionGuideEntry {
   readonly reads: readonly ArkeTargetReadTool[];
   /** Null when the action can be prepared and approved; otherwise the refusal, said once. */
   readonly unavailable: string | null;
-  /** Payload fields other than `kind` and `checkReceiptIds`, which every entry shares. */
+  /** Payload fields other than `kind`, and `checkReceiptIds`, `ref` and `after`, which every entry shares. */
   readonly fields: readonly string[];
   readonly example: ModelWorldChatAction;
 }
@@ -114,6 +114,9 @@ function unavailableReason(kind: ModelActionKind): string | null {
   return null;
 }
 
+/** Fields every action carries, said once in the guide's head and not again on each entry. */
+const SAID_ONCE: ReadonlySet<string> = new Set(["checkReceiptIds", "ref", "after"]);
+
 function buildEntries(): readonly ActionGuideEntry[] {
   return ModelWorldChatActionSchema.options.map((option) => {
     const kind = kindOf(option);
@@ -127,8 +130,11 @@ function buildEntries(): readonly ActionGuideEntry[] {
       reads: readToolsFor(descriptor.requiredReads),
       unavailable: unavailableReason(kind),
       fields: modelActionFields(option)
-        // A comic draft's read is the studio's, never Arke's to send (SPEC-064 R-64).
-        .filter((field) => field.name !== "checkReceiptIds" && !(kind === "production-comic-script" && field.name === "read"))
+        // A comic draft's read is the studio's, never Arke's to send (SPEC-064 R-64). ref and after
+        // are every action's, and the guide's head says so once: printed on each of ninety-odd
+        // entries they were three thousand characters of a guide two short of its share of the turn,
+        // which left no room for one more kind (issue 3451).
+        .filter((field) => !SAID_ONCE.has(field.name) && !(kind === "production-comic-script" && field.name === "read"))
         .map((field) => `${field.name}${field.optional ? "?" : ""}: ${field.type}`),
       example: WORLD_CHAT_SHAPE_EXAMPLES.worldActions[kind],
     };
@@ -182,7 +188,7 @@ function fullEntry(entry: ActionGuideEntry): string {
     head,
     `  ${entry.description}`,
     ...(reads ? [`  ${reads}`] : []),
-    `  fields: ${entry.fields.join("; ")}`,
+    `  fields: ${entry.fields.join("; ") || "none"}`,
     `  example: ${JSON.stringify(entry.example)}`,
   ].join("\n");
 }
@@ -299,7 +305,7 @@ export function renderActionGuide(
     stage: ["production-stage-construct", "production-scene-command", "production-take-generation"],
     takes: ["production-take-review", "production-take-trim", "production-take-generation"],
     generate: ["production-frame-run-start", "production-scene-dispatch", "production-frame-run-resume", "production-frame-run-retry-step", "production-frame-run-retry-cell", "production-frame-run-pause", "production-frame-run-cancel", "production-plan-cancel"],
-    cut: ["production-timeline-operation", "production-audio-generation", "production-performance-command", "production-audio-cue", "production-audio-edit", "audio-spine-command", "production-cut-export"],
+    cut: ["production-timeline-operation", "production-audio-generation", "production-performance-command", "production-audio-cue", "production-audio-edit", "audio-spine-command", "production-cut-export", "production-join-verdicts"],
   };
   priorities.bench = ["bench-generation", "bench-keep", "bench-select", "bench-discard"];
   const first = priorities[context?.kind ?? "world"] ?? [];

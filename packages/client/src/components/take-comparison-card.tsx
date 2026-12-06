@@ -1,7 +1,8 @@
-import type { ConversationActionCard, WorldBundle, ProductionBundle } from "@arke-studio/contracts";
+import { mainPhotoFor, type ConversationActionCard, type WorldBundle, type ProductionBundle } from "@arke-studio/contracts";
 import { useWorld } from "../lib/store.js";
 import { takeMediaView } from "../lib/take-presentation.js";
 import { mediaUrl } from "../lib/media.js";
+import { LookCompare } from "./look-compare.js";
 import { PosterVideo } from "./player.js";
 
 /** Seconds to the hundredth, with no trailing zeros: 4, 5.13, 9.97. */
@@ -31,6 +32,14 @@ export function TakeComparisonCard({ action }: { action: ConversationActionCard 
   const body = action.shown.body;
   if (body.family !== "take-review" || world?.meta.worldId !== action.worldId) return null;
   const production = world.productions.find(p => p.meta.id === action.productionId);
+  // A look put up for acceptance is a reference take, which the cells below cannot find: the card
+  // read "Media unavailable" and the yes was given blind. It gets the page's Compare row (issue
+  // 3474): the main photo, the candidate, and the body reference when the kit names one.
+  const look = world.referenceTakes.find(t => t.id === body.mediaId && t.kind === "look");
+  const kit = look?.reference ? world.referenceKits.find(k => k.sheetId === look.reference!.sheetId) : undefined;
+  if (look?.reference && kit && mainPhotoFor(kit) !== null) {
+    return <LookCompare worldSlug={world.meta.slug} kit={kit} picture={{ path: `references/${look.reference.sheetId}/takes/${look.id}/${look.media}`, label: "Candidate" }} />;
+  }
   // Nothing chosen yet is nothing to compare with.
   const cells = [...(body.currentSelection === null ? [] : [{ id: body.currentSelection, label: "Current selection" }]), { id: body.mediaId, label: "Candidate" }];
   return <div className="fy-generation-card__grid" aria-label="Take comparison">{cells.map(({ id, label }) => <TakeMediaFigure key={label} world={world} {...(production ? { production } : {})} id={id} label={label}

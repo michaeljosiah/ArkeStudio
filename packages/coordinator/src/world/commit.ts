@@ -686,6 +686,14 @@ export const DRAMA_HEARD_SCHEMA_VERSION = 98;
 /** Optional look names are strict kit fields; older readers must refuse instead of dropping the kit. */
 export const LOOK_NAMES_SCHEMA_VERSION = 72;
 /**
+ * Issue 3473: a kit's body reference is a strict kit field. A build before it reads the kit that
+ * carries one as unreadable and opens the character with no main photo, no sheet and no looks, so
+ * the world is raised with the first kit written carrying it. Clearing it leaves the world where
+ * it is. (171 follows 170, a shot's performance note; 169 is PR 3462's. Renumber at merge if
+ * another branch lands first.)
+ */
+export const BODY_REFERENCE_SCHEMA_VERSION = 171;
+/**
  * Procedural effects and their protection/history are strict timeline fields (SPEC-053 R-21).
  * Fence their first transaction, including an adopted file or a record holding only an inverse,
  * so older readers refuse the world instead of discarding its editor state.
@@ -782,8 +790,9 @@ function sidecarBoundary(files: ReadonlyArray<{ path: string; newContent?: strin
       if (/^productions\/[^/]+\/editor-requests\.json$/.test(file.path) && JSON.parse(file.newContent)?.schemaVersion === 2)
         boundary = Math.max(boundary, EDITOR_EFFECT_PROPOSALS_SCHEMA_VERSION);
       if (/^references\/[^/]+\/kit\.json$/.test(file.path)) {
-        const kit = JSON.parse(file.newContent) as { looks?: Array<{ name?: unknown }> };
+        const kit = JSON.parse(file.newContent) as { looks?: Array<{ name?: unknown }>; bodyReference?: unknown };
         if (kit.looks?.some((look) => look.name !== undefined)) boundary = Math.max(boundary, LOOK_NAMES_SCHEMA_VERSION);
+        if (kit.bodyReference !== undefined) boundary = Math.max(boundary, BODY_REFERENCE_SCHEMA_VERSION);
       }
       // A place's plan (design turn 285): a file a build before it never looks for, so the set and
       // positions a person made there would simply not be in the world it opened.

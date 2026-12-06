@@ -1,11 +1,13 @@
 import { AGENT_EXPORT_MEDIA_SCHEMA_VERSION, AGENT_PERFORMANCE_MEDIA_SCHEMA_VERSION, PerformanceRecordBaseSchema, AGENT_LISTENING_SCHEMA_VERSION, AGENT_LISTENING_LIMITS, ListenAudioArgsSchema, AGENT_SPEECH_STRETCHES_SCHEMA_VERSION, AGENT_TRANSCRIPT_LIMITS, AGENT_MEDIA_LIMITS, AGENT_MEDIA_PROFILE, AGENT_MEDIA_SCHEMA_VERSION, AgentMediaObservationSchema, AnalyzeAudioArgsSchema,
   InspectMediaArgsSchema, SampleVideoArgsSchema, ReviewAudioContentArgsSchema, MeasureSyncArgsSchema, AGENT_SYNC_SCHEMA_VERSION, newId,
   SongMapArgsSchema, AGENT_SONG_SCHEMA_VERSION, AGENT_SONG_LIMITS, ClipQualityArgsSchema, AGENT_QUALITY_SCHEMA_VERSION,
-  CutContactSheetArgsSchema, AGENT_SHEET_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SHEET_LIMITS, ReviewExportArgsSchema, AGENT_REVIEW_SCHEMA_VERSION, AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_REVIEW_SPEECH_LIMITS, AGENT_REVIEW_LIMITS, type ReviewExportArgs,
+  CutContactSheetArgsSchema, PeopleSheetArgsSchema, CHAT_IMAGES_SCHEMA_VERSION, AGENT_SHEET_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SHEET_LIMITS, ReviewExportArgsSchema, AGENT_REVIEW_SCHEMA_VERSION, AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_REVIEW_SPEECH_LIMITS, AGENT_REVIEW_LIMITS, type ReviewExportArgs,
   type AgentListeningFocus, type AgentMediaObservation, type AgentMediaSource, type ClipQualityArgs, type CutContactSheetArgs, type MeasureSyncArgs, type AgentMediaRegion,
   type SongMapArgs, type WorldChatCheckReceipt } from "@arke-studio/contracts";
-import { contactSheetInSnapshot, frameScanInSnapshot, measureSyncInSnapshot, qualityInSnapshot, reviewInSnapshot, scanRoomRefusal, songMapInSnapshot, soundStopsAt, type FilmHearing, QUALITY_LIMITATIONS, REVIEW_LIMITATIONS, SCAN_LIMITATIONS, SEAM_LIMITATIONS,
+import { contactSheetInSnapshot, frameScanInSnapshot, measureSyncInSnapshot, qualityInSnapshot, reviewInSnapshot, scanRoomRefusal, songMapInSnapshot, soundStopsAt, type FilmHearing, JOIN_LIMITATIONS, QUALITY_LIMITATIONS, REVIEW_LIMITATIONS, SCAN_LIMITATIONS, SEAM_LIMITATIONS,
   SHEET_LIMITATIONS, SONG_LIMITATIONS, SYNC_LIMITATIONS } from "./media-measure.js";
+import { peopleSheetInWorld, PEOPLE_SHEET_LIMITATIONS } from "./people-sheet.js";
+import { JOINS_PAGE_SUMMARY } from "./cut-look.js";
 import { readBenchSession } from "../bench/chat-reads.js";
 import { resolveTakeSource } from "../bench/service.js";
 import { hashContainedProductionMedia, withContainedProductionMedia } from "../world/reference-files.js";
@@ -22,11 +24,13 @@ import { listenToAgentAudio, type AgentAudioListener } from "../media/agent-list
 import { VoxaCancelledError, VoxaTimeoutError, wordTimingRefusalReason } from "@arke-studio/voice";
 
 export const MEDIA_INSPECTION_NAMES = ["inspect_media", "sample_video", "analyze_audio_signal", "transcribe_audio", "review_audio_content", "listen_audio",
-  "measure_sync", "song_map", "clip_quality", "cut_contact_sheet", "review_export"] as const;
+  "measure_sync", "song_map", "clip_quality", "cut_contact_sheet", "review_export", "people_sheet"] as const;
 export type MediaInspectionName = typeof MEDIA_INSPECTION_NAMES[number];
 const TOOLS = { inspect_media: "inspect-media", sample_video: "sample-video", analyze_audio_signal: "analyze-audio-signal",
   transcribe_audio: "transcribe-audio", review_audio_content: "review-audio-content", listen_audio: "listen-audio", measure_sync: "measure-sync",
-  song_map: "song-map", clip_quality: "clip-quality", cut_contact_sheet: "cut-contact-sheet", review_export: "review-export" } as const;
+  song_map: "song-map", clip_quality: "clip-quality", cut_contact_sheet: "cut-contact-sheet", review_export: "review-export",
+  // A people sheet is recorded as a picture looked at: see peopleSheet below.
+  people_sheet: "view-image" } as const;
 export type InspectionSource = { id: string; path: string; expectedHash: string; startSec: number; endSec: number | null };
 /** Catalogue identities are the authority. There is no path-shaped or mutable-selection input. */
 export async function agentMediaSource(store: WorldStore, source: AgentMediaSource): Promise<InspectionSource> {
@@ -147,9 +151,48 @@ export class ConversationMediaInspection {
     });
     this.tail = result.then(() => {}, () => {}); return result;
   }
+  /**
+   * A people sheet (issue 3451) is one picture made of a sheet picture and a frame of each of
+   * several takes. The media receipt is evidence of one source, and its strict shape has no room
+   * for a page of many: a new shape there would be one a build from before it refuses the
+   * conversation over. So the page is recorded as any picture Arke looked at is, by view_image's
+   * receipt, which every build reads; its source hash is a digest of what the page was made of.
+   * It is one media call and one image of the run's budgets.
+   */
+  private async peopleSheet(lease: QueryLease, signal: AbortSignal, tools: AgentMediaTools, input: Record<string, unknown>): Promise<RetrievalOutcome> {
+    const name = "people_sheet" as const;
+    if (!tools.tile) throw new RetrievalError("unavailable", "Local contact sheets are unavailable on this host.");
+    const parsed = PeopleSheetArgsSchema.safeParse(input);
+    if (!parsed.success) throw new RetrievalError("bad-argument", "people_sheet: name a production, one of its scenes and a character's sheet, each by its id; page is 1 to 20.");
+    const count = this.counts.get(lease.runId) ?? 0;
+    if (count >= AGENT_MEDIA_LIMITS.calls) throw new RetrievalError("budget-exhausted", "This run has reached its media inspection call budget.");
+    if (!this.deps.images.remaining(lease.runId)) throw new RetrievalError("unavailable", "people_sheet: this run has reached its 24-image inspection limit.");
+    this.access(lease, name);
+    this.counts.set(lease.runId, count + 1);
+    await this.deps.images.validate(lease);
+    const { sheet, bytes, sourceHash } = await peopleSheetInWorld(this.store, tools, signal, parsed.data);
+    this.access(lease, name);
+    const prepared = await this.deps.images.prepareFrame(lease, { id: `people:${sheet.productionId}:${sheet.scene.id}:${sheet.character.sheetId}:${sheet.page}`,
+      label: `People sheet: ${sheet.character.name} in scene ${sheet.scene.number}${sheet.pages > 1 ? `, page ${sheet.page} of ${sheet.pages}` : ""}`, sourceHash, bytes });
+    const receipt: WorldChatCheckReceipt = { id: newId("check"), runId: lease.runId, tool: TOOLS[name], status: "complete", consulted: [],
+      image: prepared.image, querySummary: prepared.image.label.slice(0, 300), at: new Date().toISOString() };
+    await this.store.raiseSchemaBoundary(CHAT_IMAGES_SCHEMA_VERSION, "conversation-images");
+    await this.store.ownedWrite(async () => {
+      this.access(lease, name);
+      const chat = new WorldChatStore(conversationDir(this.store.dir, lease.conversationId));
+      const disclosure = await this.deps.images.frameDisclosure(lease, [prepared.image], receipt.at);
+      this.access(lease, name);
+      if (disclosure) await chat.append({ type: "image.disclosed", disclosure });
+      await chat.append({ type: "image.receipt", receipt });
+    });
+    await this.deps.publish?.(lease.conversationId); this.access(lease, name);
+    await this.deps.images.validate(lease);
+    return { result: { image: prepared.image, ...sheet, limitations: PEOPLE_SHEET_LIMITATIONS, remaining: this.remaining(lease.runId) }, receipt, imageContent: [prepared.content] };
+  }
   private async readOnce(lease: QueryLease, name: MediaInspectionName, input: Record<string, unknown>): Promise<RetrievalOutcome> {
     const signal = this.access(lease, name), tools = this.deps.tools;
     if (!tools) throw new RetrievalError("unavailable", "Local media inspection tools are unavailable on this host.");
+    if (name === "people_sheet") return this.peopleSheet(lease, signal, tools, input);
     const speechRead = name === "transcribe_audio" || name === "review_audio_content";
     const listeningRead = name === "listen_audio";
     if (listeningRead && (!tools.speechAudio || !this.deps.listener)) throw new RetrievalError("unavailable", "Local audio listening is not configured; no cloud fallback was used.");
@@ -168,7 +211,7 @@ export class ConversationMediaInspection {
       ? "measure_sync: name an immutable take and a bounded interval, a reference source with its start, and a region round the mouth for the mouth method."
       : songRead ? "song_map: name an immutable audio source, and a window of at most 15 minutes when it is longer."
       : qualityRead ? "clip_quality: name an immutable clip and a bounded interval; a compared clip's range runs as long."
-      : sheetRead ? "cut_contact_sheet: name a film (an export by its id, a take or a video on the shelf), and a window of at most 15 minutes when it is longer; seams is true or false; stepSec is 0.1 to 60 seconds, and not asked with seams."
+      : sheetRead ? "cut_contact_sheet: name a film (an export by its id, a take or a video on the shelf), and a window of at most 15 minutes when it is longer; seams is true or false, and joins is asked only with seams true; stepSec is 0.1 to 60 seconds, and not asked with seams."
       : reviewRead ? "review_export: name a film (an export by its id, a take or a video on the shelf), and a window of at most 15 minutes when it is longer; levels' stepSec is 0.05 to 60 seconds."
       : `${name}: name an immutable source and a bounded, valid interval.`);
     const count = this.counts.get(lease.runId) ?? 0;
@@ -278,7 +321,7 @@ export class ConversationMediaInspection {
           this.access(lease, name);
           return { observation: base, frames: [], scan };
         }
-        const sheet = await contactSheetInSnapshot(this.store, tools, signal, film, args.source, sheetArgs.seams === true);
+        const sheet = await contactSheetInSnapshot(this.store, tools, signal, film, args.source, sheetArgs.seams === true, sheetArgs.joins === true);
         this.access(lease, name);
         return { observation: base, frames: [], sheet };
       }
@@ -385,9 +428,10 @@ export class ConversationMediaInspection {
     const pages: Prepared[] = [];
     const sheetPrepared = "sheet" in prepared ? prepared.sheet : undefined;
     if (sheetPrepared) for (const page of sheetPrepared.pages) {
-      const cuts = sheetPrepared.sheet.seams !== undefined;
-      pages.push(await this.deps.images.prepareFrame(lease, { id: `${source.id}:${cuts ? "cuts" : "sheet"}:${page.firstShot}-${page.lastShot}`,
-        label: `${cuts ? "Cuts into" : "Contact sheet,"} shots ${page.firstShot} to ${page.lastShot}${cuts ? "" : ","} of ${source.id}`, sourceHash: prepared.observation.sourceHash, bytes: page.bytes }));
+      const cuts = sheetPrepared.sheet.seams !== undefined, joins = sheetPrepared.joins !== undefined;
+      // A page of joins is its own image: its pairs are not the pairs of the same shots on a page of every cut.
+      pages.push(await this.deps.images.prepareFrame(lease, { id: `${source.id}:${joins ? "joins" : cuts ? "cuts" : "sheet"}:${page.firstShot}-${page.lastShot}`,
+        label: `${joins ? "Joins into stretches" : cuts ? "Cuts into shots" : "Contact sheet, shots"} ${page.firstShot} to ${page.lastShot}${cuts ? "" : ","} of ${source.id}`, sourceHash: prepared.observation.sourceHash, bytes: page.bytes }));
     }
     // A scan's pages likewise; named by their first frame's time, so two scans of one film at two steps are two images.
     const scanPrepared = "scan" in prepared ? prepared.scan : undefined;
@@ -400,7 +444,7 @@ export class ConversationMediaInspection {
     const asked = "asked" in prepared ? prepared.asked ?? 0 : 0;
     const observation: AgentMediaObservation = sheetPrepared ? AgentMediaObservationSchema.parse({ ...prepared.observation, coverage: "contact-sheet",
       sheet: { ...sheetPrepared.sheet, pages: sheetPrepared.pages.map((page, i) => ({ image: pages[i]!.image, firstShot: page.firstShot, lastShot: page.lastShot })) },
-      limitations: sheetPrepared.sheet.seams !== undefined ? SEAM_LIMITATIONS : SHEET_LIMITATIONS })
+      limitations: sheetPrepared.joins !== undefined ? JOIN_LIMITATIONS : sheetPrepared.sheet.seams !== undefined ? SEAM_LIMITATIONS : SHEET_LIMITATIONS })
       : scanPrepared ? AgentMediaObservationSchema.parse({ ...prepared.observation, coverage: "frame-scan",
         scan: { ...scanPrepared.scan, pages: scanPrepared.pages.map((page, i) => ({ image: pages[i]!.image, firstFrame: page.firstFrame, lastFrame: page.lastFrame })) },
         limitations: SCAN_LIMITATIONS })
@@ -412,7 +456,7 @@ export class ConversationMediaInspection {
         "No continuous motion, flicker, audio performance or audiovisual sync assessment was made.",
         ...(asked > pixels.length ? [`Asked for ${asked} frames; ${pixels.length} were sampled, all the run's 24-image budget had left.`] : [])] }) : prepared.observation as AgentMediaObservation;
     const receipt: WorldChatCheckReceipt = { id: newId("check"), runId: lease.runId, tool: TOOLS[name], status: "complete", consulted: [],
-      media: observation, querySummary: `${listeningRead ? "Local audio-model listening" : speechRead ? "Recognized speech content" : name === "inspect_media" ? "Media metadata" : name === "sample_video" ? "Sampled video frames" : syncRead ? "Lip sync measured" : songRead ? "Song mapped" : qualityRead ? "Clip quality measured" : scanPrepared ? "Frame scan" : sheetRead ? "Contact sheet" : reviewRead ? "Film reviewed" : "Audio sample measurements"}: ${source.id}`.slice(0, 300), at: new Date().toISOString() };
+      media: observation, querySummary: `${listeningRead ? "Local audio-model listening" : speechRead ? "Recognized speech content" : name === "inspect_media" ? "Media metadata" : name === "sample_video" ? "Sampled video frames" : syncRead ? "Lip sync measured" : songRead ? "Song mapped" : qualityRead ? "Clip quality measured" : scanPrepared ? "Frame scan" : sheetPrepared?.joins !== undefined ? JOINS_PAGE_SUMMARY : sheetRead ? "Contact sheet" : reviewRead ? "Film reviewed" : "Audio sample measurements"}: ${source.id}`.slice(0, 300), at: new Date().toISOString() };
     this.access(lease, name);
     // A measurement is newer than every source kind it can name, so its own boundary covers them; so is a sampled frame's box,
     // and a transcript's stretches, which come first: an export's or a performance's own boundary would raise a speech read too little.
@@ -447,6 +491,9 @@ export class ConversationMediaInspection {
     if (observation.transcript?.stretches?.length) this.speechCounts.set(lease.runId, (this.speechCounts.get(lease.runId) ?? 0) + 1);
     if (images.length) await this.deps.images.validate(lease);
     // The receipt keeps the evidence alone; what is left to ask for is said to the model, beside it.
-    return { result: { ...observation, remaining: this.remaining(lease.runId) }, receipt, ...(contents.length ? { imageContent: contents } : {}) };
+    // So are a page of joins' keys (issue 3451): a verdict names its join by one, and the page that
+    // shows the join is the only place a key is given, so none is filed for a join nobody was shown.
+    return { result: { ...observation, ...(sheetPrepared?.joins !== undefined ? { joins: sheetPrepared.joins } : {}), remaining: this.remaining(lease.runId) },
+      receipt, ...(contents.length ? { imageContent: contents } : {}) };
   }
 }

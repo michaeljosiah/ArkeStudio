@@ -17,6 +17,7 @@ import {
   ShotIdSchema,
   SlugSchema,
   STAGED_REFERENCE_KEY,
+  bodyReferenceLook,
   isWorldImagePath,
   orderedShots,
   packBoards,
@@ -295,7 +296,10 @@ function kitPictureRows(kit: ReferenceKit): Row[] {
     listed.add(path);
     rows.push({ key: `picture:${padded(rows.length)}`, value: { kind: "picture", label, viewImage: { kind: "reference", file: path } } });
   };
-  const look = (entry: CharacterLook) => `Look ${entry.name ? `"${entry.name}" ` : ""}(${entry.kind}, ${entry.id})`;
+  // The body reference is said on its picture (issue 3473): the kit's record names it by id, and
+  // the picture is what Arke opens to see the figure a new look will be drawn with.
+  const body = bodyReferenceLook(kit);
+  const look = (entry: CharacterLook) => `Look ${entry.name ? `"${entry.name}" ` : ""}(${entry.kind}, ${entry.id}${entry.id === body?.id ? ", body reference" : ""})`;
   add(kit.mainPhoto?.file, "Main photo");
   add(kit.anchor, "Anchor");
   for (const entry of kit.looks ?? []) {

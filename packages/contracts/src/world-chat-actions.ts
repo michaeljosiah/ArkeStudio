@@ -15,6 +15,7 @@ import { MusicSequenceSchema, MusicTrackEditSchema } from "./music.js";
 import { BibleEditSchema } from "./bible.js";
 import { DialogueTimingIntentSchema, ExportPresetSchema } from "./cut.js";
 import { CutRangeSchema } from "./cut-range.js";
+import { JoinVerdictInputSchema, MAX_JOIN_VERDICTS } from "./join-verdicts.js";
 import { FitsInMbSchema } from "./send-copy.js";
 import { CadencePlanObjectSchema } from "./cadence.js";
 import { PerformanceIdSchema } from "./performance.js";
@@ -1150,6 +1151,20 @@ const ProductionTakeTrimModelActionSchema = z
     checkReceiptIds: CompleteReadIdsSchema,
   })
   .strict();
+/**
+ * What a page of joins showed (issue 3451): each join by the key the page gave it, and whether it
+ * holds. Only a page gives a key, so a verdict cannot be filed for a join nobody was shown, and a
+ * key is of the join as it stood: edit either side and the key names nothing in the cut.
+ */
+const ProductionJoinVerdictsModelActionSchema = z
+  .object({
+    kind: z.literal("production-join-verdicts"),
+    productionId: SlugSchema,
+    verdicts: z.array(JoinVerdictInputSchema).min(1).max(MAX_JOIN_VERDICTS)
+      .refine((verdicts) => new Set(verdicts.map((verdict) => verdict.key)).size === verdicts.length, "A join is given one verdict"),
+    checkReceiptIds: CompleteReadIdsSchema,
+  })
+  .strict();
 const ProductionStageConstructModelActionSchema = z.object({
   kind: z.literal("production-stage-construct"), productionId: SlugSchema, sceneId: SceneIdSchema, shotId: ShotIdSchema,
   instruction: z.string().max(4000), preserve: z.enum(["blocking", "camera", "none"]), checkReceiptIds: CompleteReadIdsSchema,
@@ -1603,6 +1618,7 @@ export const ModelWorldChatActionSchema = z.discriminatedUnion("kind", [
   ProductionShotFrameClearModelActionSchema.extend(ActionSequencingShape),
   ProductionTakeReviewModelActionSchema.extend(ActionSequencingShape),
   ProductionTakeTrimModelActionSchema.extend(ActionSequencingShape),
+  ProductionJoinVerdictsModelActionSchema.extend(ActionSequencingShape),
   ProductionStagePlayblastModelActionSchema.extend(ActionSequencingShape),
   ProductionStageConstructModelActionSchema.extend(ActionSequencingShape),
   AudioSpineModelActionSchema.extend(ActionSequencingShape),
@@ -1745,6 +1761,7 @@ export const WorldChatProductionTakeFileActionSchema = preparedAction("world-cha
 export const WorldChatProductionShotFrameClearActionSchema = preparedAction("world-chat-production-shot-frame-clear", ProductionShotFrameClearModelActionSchema);
 export const WorldChatProductionTakeReviewActionSchema = preparedAction("world-chat-production-take-review", ProductionTakeReviewModelActionSchema);
 export const WorldChatProductionTakeTrimActionSchema = preparedAction("world-chat-production-take-trim", ProductionTakeTrimModelActionSchema);
+export const WorldChatProductionJoinVerdictsActionSchema = preparedAction("world-chat-production-join-verdicts", ProductionJoinVerdictsModelActionSchema);
 export const WorldChatProductionStageConstructActionSchema = preparedAction("world-chat-production-stage-construct", ProductionStageConstructModelActionSchema);
 export const WorldChatProductionStagePlayblastActionSchema = preparedAction("world-chat-production-stage-playblast", ProductionStagePlayblastModelActionSchema);
 export const WorldChatAudioSpineActionSchema = preparedAction("world-chat-audio-spine-command", AudioSpineModelActionSchema);
@@ -1850,6 +1867,7 @@ export type WorldChatProductionTakeFileAction = z.infer<typeof WorldChatProducti
 export type WorldChatProductionShotFrameClearAction = z.infer<typeof WorldChatProductionShotFrameClearActionSchema>;
 export type WorldChatProductionTakeReviewAction = z.infer<typeof WorldChatProductionTakeReviewActionSchema>;
 export type WorldChatProductionTakeTrimAction = z.infer<typeof WorldChatProductionTakeTrimActionSchema>;
+export type WorldChatProductionJoinVerdictsAction = z.infer<typeof WorldChatProductionJoinVerdictsActionSchema>;
 export type WorldChatProductionStagePlayblastAction = z.infer<typeof WorldChatProductionStagePlayblastActionSchema>;
 export type WorldChatAudioSpineAction = z.infer<typeof WorldChatAudioSpineActionSchema>;
 export type WorldChatProductionRoutingAction = z.infer<typeof WorldChatProductionRoutingActionSchema>;
@@ -2012,6 +2030,7 @@ export const WorldChatPreparedActionSchema = z.discriminatedUnion("kind", [
   WorldChatProductionShotFrameClearActionSchema,
   WorldChatProductionTakeReviewActionSchema,
   WorldChatProductionTakeTrimActionSchema,
+  WorldChatProductionJoinVerdictsActionSchema,
   WorldChatProductionStagePlayblastActionSchema,
   WorldChatProductionStageConstructActionSchema,
   WorldChatAudioSpineActionSchema,

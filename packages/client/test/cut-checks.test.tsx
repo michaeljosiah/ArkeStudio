@@ -57,6 +57,18 @@ describe("the cut's checks beside Export", () => {
     assert.equal(container.querySelector(".fy-takechecks__panel"), null, "the list closes on the way to the clip");
   });
 
+  // Joins (issue 3451) is answered by a look, not read from the cut: the row gives the count, and Show goes to the clip the first join leads into.
+  it("counts the joins not looked at and those that do not hold, and shows the first", async () => {
+    const shown: string[] = [];
+    const container = await mount([{ id: "joins", result: "fix", says: "3 of 16 not looked at · 2 do not hold", clipIds: ["cl_b", "cl_f"] }], (clipId) => shown.push(clipId));
+    await press(container, "Checks · 0 of 1");
+    const row = container.querySelector(".fy-takechecks__row")!;
+    assert.deepEqual([row.querySelector(".fy-takechecks__label")!.textContent, row.querySelector(".fy-takechecks__result")!.textContent, row.getAttribute("data-result")],
+      ["Joins", "3 of 16 not looked at · 2 do not hold", "fix"]);
+    await press(container, "Show");
+    assert.deepEqual(shown, ["cl_b"]);
+  });
+
   it("is green when everything passes, and is not there at all with nothing to read", async () => {
     const container = await mount([{ id: "room", result: "pass", says: "no gap, none repeated" }]);
     assert.ok(container.querySelector(".fy-takechecks__count .fy-dot--ok"));

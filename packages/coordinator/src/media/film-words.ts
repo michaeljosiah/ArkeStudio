@@ -39,6 +39,8 @@ export interface FilmLine {
    * like any other, and no finding is made on a guess at whose it is.
    */
   speaker?: string | null;
+  /** The scene the line is of, where the film's lines are of more than one: a turn is two lines of one scene. */
+  scene?: string;
 }
 
 export interface FilmLineHeard {
@@ -53,6 +55,14 @@ export interface FilmLineHeard {
    */
   startSec: number | null;
   endSec: number | null;
+  /**
+   * What a wait between two lines is measured from (issue 3451): when the line's first word starts
+   * and when its last word ends, each as the reader measured it, and null when that word was not
+   * heard as written or carries no such time. `endSec` will not do for the end: it is the last
+   * word's middle, and a wait measured from there is longer than the one that was left.
+   */
+  firstWordSec: number | null;
+  lastWordEndSec: number | null;
   /** How many words the line has, and how many of them were heard, as written or by sound. */
   words: number;
   heardWords: number;
@@ -174,10 +184,13 @@ export function filmWordsAgainstScript(lines: readonly FilmLine[], heard: readon
     const last = heardAt.reduce<{ startSec: number; endSec: number | null } | null>((latest, word) => (latest === null || word.startSec > latest.startSec ? word : latest), null);
     const missing = own.filter((i) => !said.has(i)).map((i) => script[i]!.text);
     const share = own.length === 0 ? 1 : (own.length - missing.length) / own.length;
+    const opens = own.length > 0 && exact.has(own[0]!) ? spoken[exact.get(own[0]!)!]! : null, closes = own.length > 0 && exact.has(own[own.length - 1]!) ? spoken[exact.get(own[own.length - 1]!)!]! : null;
     return { number: line.number, shot: line.shot,
       said: share === 1 ? (own.some((i) => sound.line.has(i)) ? "by-sound" : "as-written") : share >= .6 ? "partly" : "not-heard",
       startSec: last ? milli(Math.min(...heardAt.map((word) => word.startSec))) : null,
       endSec: last ? milli(last.endSec === null || last.endSec < last.startSec ? last.startSec : (last.startSec + last.endSec) / 2) : null,
+      firstWordSec: opens === null || opens.startSec === null ? null : milli(opens.startSec),
+      lastWordEndSec: closes === null || closes.startSec === null || closes.endSec === null || closes.endSec < closes.startSec ? null : milli(closes.endSec),
       words: own.length, heardWords: own.length - missing.length, missing, unclearNames: [...new Set(missing.filter((word) => names.has(word)))] };
   });
 
@@ -268,6 +281,42 @@ export function filmWordFindings(lines: readonly FilmLine[], words: FilmWords, s
   }
   for (const run of words.unwritten) findings.push(`Words nobody wrote${at(run.atSec)}: ${quoted(run.text)}.`);
   return findings.map((finding) => (finding.length > FINDING_MOST ? `${finding.slice(0, FINDING_MOST - 1)}…` : finding));
+}
+
+/** A reply that starts this long after the line before it ended is a turn to listen to. */
+export const TURN_WAIT_SEC = 1.2;
+
+/**
+ * Turns (issue 3451): the replies that start more than 1.2 s after the line before them ended, as
+ * one finding with their count and the longest wait; null when there is none.
+ *
+ * A film's chapter of clips made apart and laid back to back played each line inside its own
+ * clip, with the clip's lead-in before it and its tail after: two people talking left a second
+ * and more of air between every question and its answer, and nothing measured it. A take's check
+ * hears one line; the wait is between two.
+ *
+ * A reply is the next line of the script, by another speaker, in the same scene. Both lines'
+ * speakers have to be known, as the script or the shot names them: the same voice going on after
+ * a breath is no reply, and whose an unnamed line is is not guessed. The wait runs from the earlier
+ * line's last word, where the reader measured its end, to the later line's first: a line whose last
+ * word was not heard would be measured from a word before its end, and read as a longer wait than
+ * was left. A pause the scene means counts like one it does not, which is why this says listen.
+ */
+export function filmTurnsFinding(lines: readonly FilmLine[], heard: readonly FilmLineHeard[]): string | null {
+  const told = new Map(lines.map((line) => [line.number, line]));
+  let count = 0, longest: { waitSec: number; number: number; atSec: number } | null = null;
+  for (let i = 1; i < heard.length; i++) {
+    const before = heard[i - 1]!, reply = heard[i]!, first = told.get(before.number), second = told.get(reply.number);
+    if (!first || !second || reply.number !== before.number + 1 || !first.speaker || !second.speaker || first.speaker === second.speaker || first.scene !== second.scene) continue;
+    if (before.lastWordEndSec === null || reply.firstWordSec === null) continue;
+    const waitSec = reply.firstWordSec - before.lastWordEndSec;
+    if (waitSec <= TURN_WAIT_SEC + 1e-6) continue;
+    count++;
+    if (longest === null || waitSec > longest.waitSec) longest = { waitSec, number: reply.number, atSec: reply.firstWordSec };
+  }
+  if (longest === null) return null;
+  return `Turns: ${count} ${count === 1 ? "reply starts" : "replies start"} more than ${TURN_WAIT_SEC} s after the line before ${count === 1 ? "it" : "them"} ended; ` +
+    `the longest wait is ${longest.waitSec.toFixed(1)} s, before line ${longest.number} at ${clock(longest.atSec)}. Listen to ${count === 1 ? "it" : "them"}.`;
 }
 
 /*

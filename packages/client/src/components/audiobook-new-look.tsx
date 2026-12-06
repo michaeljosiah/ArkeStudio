@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { chapterLooksOf, estimateCharacterImageMicroUsd, mainPhotoFor, priceLabel, type Take } from "@arke-studio/contracts";
+import { chapterLooksOf, estimateCharacterImageMicroUsd, lookCarries, mainPhotoFor, priceLabel, type Take } from "@arke-studio/contracts";
 import { resolveModel, worldModel } from "./dispatch-bar.js";
 import { ChapterLookSheet } from "./chapter-look-sheet.js";
 import { SavedLookCollection } from "./saved-look-collection.js";
@@ -96,9 +96,12 @@ export function NewLookSheet({ open, onClose, onActivity, worldId, productionId,
 
   const plan = model?.pricing.kind === "included-plan" ? "included-plan" : undefined;
   const priceOf = (images: number, references: number): string => (model === null ? "" : priceLabel(estimateCharacterImageMicroUsd(model, "character-look", images, references), plan));
-  const manyCost = priceOf(LOOK_CANDIDATES, LOOK_CANDIDATES);
+  // A full-body candidate is drawn from the main photo, and from the body reference after it when
+  // the kit names one and the model has room (issue 3473): two pictures each, and priced as two.
+  const each = lookCarries(kit, model === null || model.unverified === true ? 0 : model.accepts.referenceImages).body?.rides === true ? 2 : 1;
+  const manyCost = priceOf(LOOK_CANDIDATES, LOOK_CANDIDATES * each);
   const closeCost = priceOf(1, 2);
-  const againCost = model === null ? "" : priceLabel(estimateCharacterImageMicroUsd(model, "character-look", LOOK_CANDIDATES, LOOK_CANDIDATES) + (closeOn ? estimateCharacterImageMicroUsd(model, "character-look", 1, 2) : 0), plan);
+  const againCost = model === null ? "" : priceLabel(estimateCharacterImageMicroUsd(model, "character-look", LOOK_CANDIDATES, LOOK_CANDIDATES * each) + (closeOn ? estimateCharacterImageMicroUsd(model, "character-look", 1, 2) : 0), plan);
 
   const askClose = (takeId: string, again = false) => {
     if (asked[takeId] !== undefined && !again) return;

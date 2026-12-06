@@ -68,7 +68,11 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // v17: the beat either side of a line is material for the cut and is trimmed there, and the person goes on with
     // what they were doing through it (issue 3449: every line of a chapter sat alone in its shot with a look held
     // before and after it, and the beats were left in at full length).
-    version: 17,
+    // v18: before a cut is shown, every join gets a filed verdict, each person is read across the scene on a
+    // people sheet beside their sheet picture, each prop and place likewise, and a frame scan of the whole cut is
+    // read in order (issue 3451: a chapter of clips made apart went out with a place in four positions, one
+    // person's hair three colours and a prop two materials, each clip having passed alone).
+    version: 18,
     title: "Continuity across cuts",
     when: "before you plan, review or change a shot beside one that has a take, and before you review a cut",
     bodyPath: "continuity-across-cuts.md",
@@ -122,8 +126,10 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // "Ades response is a second or so too late"; measured, 1.4 to 2.9 s, each take's ready second left in); the
     // room's music may come up a little on a wordless shot of the room; and a sound the page names is not owed to
     // the screen (the owner on a laid effect for a sound the book describes: "It does not work as an adaption").
+    // v9: `review_export` counts the replies that wait more than 1.2 s, as its Turns finding (issue 3451: the
+    // waits were measured by hand, line by line, on one scene and on no other).
     id: "sound-and-pace",
-    version: 8,
+    version: 9,
     title: "Sound and pace in the cut",
     when: "before you change the Cut's music, mix or effects, or where a clip starts and ends, and before you show anyone a cut or an export",
     bodyPath: "sound-and-pace.md",

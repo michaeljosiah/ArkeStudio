@@ -142,7 +142,7 @@ export {
   acceptLocationView, importLocationViewCandidate, importLocationViewFromArtifact, useLocationViewUpload, clearLocationViewUpload,
   changePlacePlan, generateCharacterLooks, acceptCharacterLook, makeChapterLook, acceptChapterLook,
   readAudiobookLooks, chooseAudiobookLook, rejectReferenceTake, promoteCharacterLook,
-  attachCharacterLook, setStyleOverride, createProp, addPropState, importPropStateCandidate,
+  attachCharacterLook, setCharacterBodyReference, setStyleOverride, createProp, addPropState, importPropStateCandidate,
   acceptPropState,
 } from "./store/references.js";
 export type { StudioPicture } from "./store/references.js";

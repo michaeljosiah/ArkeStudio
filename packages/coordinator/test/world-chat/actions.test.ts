@@ -1,4 +1,6 @@
 import { freezeProductionTimeline, productionTimelineBody } from "../../src/world-chat/production-timeline.js";
+import { savedCutJoins } from "../../src/productions/join-verdicts.js";
+import { cutChecks, type JoinVerdictInput, type TimelineClipCommand } from "@arke-studio/contracts";
 import { saveComicScript } from "../../src/productions/graphic-novel.js";
 import { CHAPTER_WORD_COUNT_LABEL, chapterWordTotal, countWords, measuredChapterWords, proposedBatchWords, proposedChapterWords } from "@arke-studio/contracts";
 import { assembleContext } from "../../src/world-chat/context.js";
@@ -5924,5 +5926,92 @@ describe("a film's sound reads only the generation routes (issue 3409)", () => {
       actions: [ModelWorldChatActionSchema.parse({ kind: "production-audio-generation", productionId: PRODUCTION, request: { operation: "voice-line", shotId: "sh_12" },
         checkReceiptIds: [routes.id] })] }), w.actionDeps),
       /requires a complete current scenes read\..*requires a complete current sheets read\..*requires a complete current voices read\./s);
+  });
+});
+
+/*
+ * A cut's joins get their verdicts through one card (issue 3451). A chapter of clips made apart
+ * went to its owner with people or props jumping at nine of sixteen joins, and nothing kept which
+ * joins anyone had looked at. The card files what a page of joins showed, beside the cut, and is
+ * refused once either side of a join it names has been edited: the two frames it judged are no
+ * longer the two that meet.
+ */
+describe("a cut's join verdicts are filed by one card (issue 3451)", () => {
+  const context = { kind: "production" as const, productionId: PRODUCTION };
+  type World = Awaited<ReturnType<typeof setup>>;
+  const production = (w: World) => w.store.getBundle().productions.find(p => p.meta.id === PRODUCTION)!;
+  const timeline = (w: World) => { const state = production(w).timeline; if (state?.status !== "ready") throw new Error("Missing timeline"); return state.timeline; };
+  const joinsCheck = (w: World) => cutChecks({ production: production(w), timeline: timeline(w), artifacts: w.store.getBundle().artifacts }).find(item => item.id === "joins");
+  const edit = (w: World, commands: TimelineClipCommand[]) => applyTimelineCommand(w.store, PRODUCTION, { kind: "commands", commands,
+    baseRevision: production(w).timeline?.status === "ready" ? timeline(w).revision : null, sourceFingerprint: storyTimelineFingerprint(production(w)) });
+  /** Shot 12's take and shot 13's, back to back: one join between two made clips. */
+  async function cut(w: World) {
+    const take = (id: `cl_${string}`, takeId: string, startFrame: number, label: string): TimelineClipCommand => ({ kind: "place", trackId: "tr_picture",
+      clip: { id, startFrame, durationFrames: 72, sourceInFrames: 0, source: { kind: "take", takeId: takeId as never, label } } });
+    await edit(w, [take("cl_rail", "tk_01J8F0000000000000000000B2", 0, "Maren at the rail"), take("cl_lamps", "tk_01J8D0000000000000000000D4", 72, "The lamps answer")]);
+    return savedCutJoins(production(w))[0]!;
+  }
+  const file = (verdicts: JoinVerdictInput[], checkReceiptIds: string[]) =>
+    ModelWorldChatActionSchema.parse({ kind: "production-join-verdicts", productionId: PRODUCTION, verdicts, checkReceiptIds });
+  /** A picture the turn was shown, as a people sheet is recorded: what a verdict cites, a look and never a read of a target. */
+  const looked = () => ({ id: newId("check"), runId: newId("run"), tool: "view-image", status: "complete", consulted: [], at: AT, querySummary: "People sheet: Maren Kest in scene 4",
+    image: { id: `people:${PRODUCTION}:sc_04:maren-kest:1`, label: "People sheet: Maren Kest in scene 4", sourceHash: `sha256:${"b".repeat(64)}`, renditionHash: `sha256:${"c".repeat(64)}`,
+      width: 1024, height: 768, posterOnly: false } }) as WorldChatCheckReceipt;
+  async function card(w: World, verdicts: JoinVerdictInput[]) {
+    const receipts = [looked()];
+    const one = turn(w.conversationId, context, { receipts, actions: [file(verdicts, receipts.map(receipt => receipt.id))] });
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, one);
+    await appendTurn(w.log, one, prepared);
+    await bindAll(w.lifecycle, prepared);
+    return (await loaded(w.log)).actions.find(action => action.actionId === prepared[0]!.intent.actionId)!;
+  }
+
+  it("names each join by its time and its two clips, files on approval, and changes neither the cut nor the world's schema", async () => {
+    const w = await setup(context), join = await cut(w);
+    const before = { schema: w.store.getBundle().meta.schemaVersion, revision: timeline(w).revision };
+    // The people sheet it cites as its grounds is left out of the card's reads, not refused as one that read no target.
+    const shown = await card(w, [{ key: join.key, verdict: "does-not-hold", note: "her coat is open, then buttoned" }]);
+    assert.equal(shown.actionKind, "world-chat-production-join-verdicts");
+    assert.equal(shown.shown.title, "File 1 join verdict");
+    assert.deepEqual(shown.shown.affectedTargets.map(target => [target.kind, target.id]), [["production", PRODUCTION]]);
+    assert.deepEqual(shown.baseObservations, [], "a verdict is held by the join it names, not by a read");
+    if (shown.shown.body.family !== "command") throw new Error("Wrong family");
+    assert.deepEqual(shown.shown.body.commands, [{ label: "0:03.0 · Maren at the rail → The lamps answer", detail: "Does not hold · her coat is open, then buttoned" }]);
+    assert.deepEqual([shown.shown.body.expectedResult, shown.shown.body.undoAvailable], ["1 does not hold", false]);
+    assert.equal(production(w).joinVerdicts, undefined, "nothing is filed before approval");
+    assert.equal(joinsCheck(w)?.says, "1 of 1 not looked at");
+
+    assert.equal((await decide(w.lifecycle, w.log, shown)).status, "completed");
+    const done = (await loaded(w.log)).actions.find(action => action.actionId === shown.actionId)!;
+    assert.deepEqual([done.receipt?.kind, done.receipt?.summary], ["join-verdicts", "1 join verdict filed beside the cut."]);
+    const filed = production(w).joinVerdicts?.[join.key];
+    assert.deepEqual([filed?.verdict, filed?.note, filed?.by, filed?.requestId], ["does-not-hold", "her coat is open, then buttoned", `world-chat:${w.conversationId}`, shown.actionId]);
+    assert.deepEqual(joinsCheck(w), { id: "joins", result: "fix", says: "1 does not hold", clipIds: ["cl_lamps"] });
+    assert.deepEqual({ schema: w.store.getBundle().meta.schemaVersion, revision: timeline(w).revision }, before, "an older build still opens the world, and the cut is the cut");
+  });
+
+  it("is refused once either side of its join was edited: stale at approval, and never prepared for a join the cut no longer has", async () => {
+    const w = await setup(context), join = await cut(w);
+    const pending = await card(w, [{ key: join.key, verdict: "holds" }]);
+    // The clip coming in loses its first half second and is closed up: another first frame meets the same last one.
+    await edit(w, [{ kind: "trim", clipId: "cl_lamps", edge: "start", deltaFrames: 12 }, { kind: "move-to-frame", clipId: "cl_lamps", startFrame: 72 }]);
+    const [now] = savedCutJoins(production(w));
+    assert.notEqual(now!.key, join.key);
+    assert.equal((await decide(w.lifecycle, w.log, pending)).status, "stale");
+    assert.equal(production(w).joinVerdicts, undefined, "nothing was filed for two frames that no longer meet");
+    const late = looked();
+    assert.throws(() => prepareWorldChatActions(w.store, w.lifecycle, turn(w.conversationId, context, { receipts: [late], actions: [file([{ key: join.key, verdict: "holds" }], [late.id])] })),
+      /A join named here is not in the cut as it stands: either side of it was edited after its page was made\./);
+    // Judged again from a page of the cut as it stands, the join's verdict is filed.
+    const again = await card(w, [{ key: now!.key, verdict: "deliberate" }]);
+    assert.equal((await decide(w.lifecycle, w.log, again)).status, "completed");
+    assert.deepEqual(joinsCheck(w), { id: "joins", result: "pass", says: "1 deliberate" });
+  });
+
+  it("a join that does not hold says what changed, a key is one a page gave, and a verdict cites what it was judged from", () => {
+    const seen = [newId("check")];
+    assert.throws(() => file([{ key: "jn_0f3a9c5e7b1d2468", verdict: "does-not-hold" }], seen), /A join that does not hold says what changed\./);
+    assert.throws(() => file([{ key: "the join at 0:03", verdict: "holds" }], seen), /expected a join's key from the page of joins/);
+    assert.throws(() => file([{ key: "jn_0f3a9c5e7b1d2468", verdict: "holds" }], []), /checkReceiptIds/);
   });
 });

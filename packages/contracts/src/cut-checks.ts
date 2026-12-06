@@ -1,6 +1,7 @@
 import type { ArtifactSidecar } from "./artifact.js";
 import type { ProductionBundle } from "./client-state.js";
 import { SOUND_REPEAT_SEC } from "./editor-room-beds.js";
+import { currentJoinVerdict, cutJoins } from "./join-verdicts.js";
 import { audibleTracks } from "./render-plan.js";
 import { orderedShots, type SceneRecord } from "./scene-flow.js";
 import type { Shot } from "./scene.js";
@@ -22,11 +23,15 @@ import {
  * film's sound and picture (the words heard in each shot, the lips under a laid line, the room's
  * level from shot to shot) is the measured pass over an export. An item with nothing to read is
  * left out, never passed, as the shot's list leaves its own out.
+ *
+ * Joins is the one looked item (issue 3451). What two clips look like either side of a join is
+ * Arke's to see, on a page of joins; what is read here is the record of that look, and whether
+ * it is still of the join as the cut has it.
  */
-export const CUT_CHECKS = ["lines", "room", "set-ups"] as const;
+export const CUT_CHECKS = ["lines", "room", "set-ups", "joins"] as const;
 export type CutCheckId = typeof CUT_CHECKS[number];
 
-export const CUT_CHECK_NAMES: Readonly<Record<CutCheckId, string>> = { lines: "Lines", room: "Room tone", "set-ups": "Set-ups" };
+export const CUT_CHECK_NAMES: Readonly<Record<CutCheckId, string>> = { lines: "Lines", room: "Room tone", "set-ups": "Set-ups", joins: "Joins" };
 
 export interface CutCheck {
   id: CutCheckId;
@@ -56,7 +61,35 @@ const more = (count: number) => (count > 1 ? ` · ${count - 1} more` : "");
 
 /** The cut's checks, or none when the cut cannot be read (a flow that will not order, a record half written). */
 export function cutChecks(input: CutChecksInput): CutCheck[] {
-  try { return read(input); } catch { return []; }
+  try {
+    const joins = joinsCheck(input);
+    return joins === null ? read(input) : [...read(input), joins];
+  } catch { return []; }
+}
+
+/*
+ * Joins. Where one made clip ends and the next begins, the two were made apart, and neither's
+ * record says the place, a person's hair or what a hand holds is the same on both sides: a film's
+ * third chapter was shown with people or props jumping at nine of its sixteen joins, and each of
+ * its clips had passed alone. A join is looked at, so what is read is whether it was: a verdict
+ * filed for these two clips, their takes and the frames either side. One with none is to fix as
+ * one that does not hold is, since nobody has seen it. It is read apart from the story's shots:
+ * a cut of boards placed whole has no one shot under a clip, and its joins are the most it has.
+ */
+function joinsCheck({ production, timeline }: CutChecksInput): CutCheck | null {
+  const joins = cutJoins(production, timeline);
+  if (joins.length === 0) return null;
+  const verdicts = joins.map((join) => currentJoinVerdict(production, join)?.verdict);
+  const unseen = verdicts.filter((verdict) => verdict === undefined).length, failing = verdicts.filter((verdict) => verdict === "does-not-hold").length;
+  if (unseen + failing > 0) {
+    return { id: "joins", result: "fix",
+      says: [unseen > 0 ? `${unseen} of ${joins.length} not looked at` : null, failing > 0 ? `${failing} ${failing === 1 ? "does" : "do"} not hold` : null].filter((part) => part !== null).join(" · "),
+      // The clip each join leads into: the playhead at its first frame is on the join.
+      clipIds: joins.filter((_, i) => verdicts[i] === undefined || verdicts[i] === "does-not-hold").map((join) => join.after.clipId) };
+  }
+  const deliberate = verdicts.filter((verdict) => verdict === "deliberate").length, holding = joins.length - deliberate;
+  return { id: "joins", result: "pass",
+    says: [holding > 0 ? `${holding} ${holding === 1 ? "holds" : "hold"}` : null, deliberate > 0 ? `${deliberate} deliberate` : null].filter((part) => part !== null).join(" · ") };
 }
 
 function read({ production, timeline, artifacts = [] }: CutChecksInput): CutCheck[] {

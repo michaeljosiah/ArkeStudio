@@ -128,6 +128,30 @@ Words that match prove nothing about the pictures. When shots have takes, look a
   a cut in doubt.
 - Say which cuts you looked at, by their shots and times.
 
+Before a cut is shown to anyone, three looks. Each finds what the others cannot:
+
+- **Every join gets a verdict, and the verdict is filed.** A join is where one made clip ends and another
+  begins. Two clips made apart agree only by luck, and each looks right alone. Export the cut, then ask
+  `cut_contact_sheet` for that export's joins (`seams` and `joins` true): the pairs are the joins alone, each
+  with its two clips, its time and its key. Judge every pair against section 2 and file each by its key with
+  `production-join-verdicts`: `holds`, `does-not-hold` with what changed (a place, a prop, clothes, hair, a
+  face, the set, the light), or `deliberate`. The cut's Joins check stays at fix while a join is not looked
+  at or does not hold. A verdict is of the join as it was looked at: trim or swap either side and it no
+  longer counts, so look at that join again.
+- **One person across the whole scene.** `people_sheet` puts a frame from every shot that names a character
+  side by side, after the character's own sheet picture. Ask for one for each person the scene holds and read
+  along the rows against the sheet picture: hair (its colour, its length, how grey), age, face, skin,
+  clothes, what they wear and on which side. A person who is right in every shot alone can be three people
+  across ten shots. Then do the same for each prop and each part of the place the scene handles more than
+  once (a glass, a bag, a door, a car): find every shot that shows it and hold it to one material, one
+  colour, one size and one position.
+- **A frame scan of the whole cut, read in order.** `cut_contact_sheet` with `stepSec` over the whole export
+  (1.5 for a scene), every page, first frame to last, as an audience meets it: who is where, what each hand
+  holds, what the place looks like each time the cut returns to it. A place seen four times is one place
+  four times. Never skip a page because the joins either side of it hold.
+
+Say what each of the three found. A cut whose Joins check is at fix is not ready to show.
+
 How to judge:
 
 - **Two still frames cannot show movement.** A pose, a hand, a prop or a room that differs across a matched
@@ -141,7 +165,7 @@ How to judge:
   figures for a shot that changes too little between frames to measure, and slow movement in a dark room can
   read that way. Never say a shot does not move from that alone: look at its first and last frames.
 - Name each cut by its two shots ("shot 4 to shot 5") and say, for each, matched and holds, matched and
-  does not hold, or deliberate.
+  does not hold, or deliberate. For a join between two made clips, file that verdict as well as saying it.
 
 ## 6 · Fix it in the edit first
 

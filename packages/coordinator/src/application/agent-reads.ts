@@ -43,7 +43,7 @@ const AMBIENT = ["search_canon", "get_entry", "get_sheet", "list_entities", "rel
 const GUIDANCE = ["describe_action", "read_skill"];
 /**
  * Measurements that answer in numbers and name their media by id, never by path (R-13). The
- * inspections that return pixels or heard words — view_image, sample_video, cut_contact_sheet,
+ * inspections that return pixels or heard words — view_image, sample_video, cut_contact_sheet, people_sheet,
  * transcribe_audio, review_audio_content, listen_audio, review_export — wait for a disclosure an
  * outside agent can be held to, as do attachments and fetching pages.
  */
