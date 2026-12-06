@@ -13,7 +13,7 @@ import { wav } from "../audio/helpers.js";
 import { benchReadRows } from "../../src/bench/chat-reads.js";
 import { productionReadFence } from "../../src/world-chat/production-reads.js";
 import { stageReferenceFrames } from "@arke-studio/contracts";
-import { CUT_RANGE_NEEDS_TIMELINE, CUT_RANGE_SCHEMA_VERSION, PRODUCTION_TIMELINE_CARD_SCHEMA_VERSION, SEND_COPY_SCHEMA_VERSION, VIEW_REFERENCES_SCHEMA_VERSION, type ModelWorldChatAction } from "@arke-studio/contracts";
+import { CUT_RANGE_NEEDS_TIMELINE, CUT_RANGE_SCHEMA_VERSION, LOOK_REFERENCES_SCHEMA_VERSION, PRODUCTION_TIMELINE_CARD_SCHEMA_VERSION, SEND_COPY_SCHEMA_VERSION, VIEW_REFERENCES_SCHEMA_VERSION, type ModelWorldChatAction } from "@arke-studio/contracts";
 import { GenerationQuotes } from "../../src/world-chat/generation-quotes.js";
 import { productionGenerationSource } from "../../src/world-chat/production-generation.js";
 import { productionAudioGenerationSource } from "../../src/world-chat/production-audio-generation.js";
@@ -65,7 +65,7 @@ import { castLines, readVoices, setVoicePins } from "../../src/productions/voice
 import { addMusicTrack, editMusicTrack, ensureMusicSession, musicRecordFence, readMusicRecord } from "../../src/productions/music.js";
 import { bookAuthoringRefusal } from "../../src/world-chat/production-authoring.js";
 import { SceneCommandRefused, applySceneCommand } from "../../src/productions/scene-commands.js";
-import { acceptCharacterLook, commitReferenceRecord, setStyleOverride } from "../../src/references/kit.js";
+import { acceptCharacterLook, acceptLocationView, commitReferenceRecord, setStyleOverride } from "../../src/references/kit.js";
 import { SHOT_PERFORMANCE_SCHEMA_VERSION, SHOT_VIEW_SCHEMA_VERSION } from "../../src/productions/scene-record.js";
 import { productionRecord } from "../../src/world-chat/production-record.js";
 import { applyProductionSpineCommand } from "../../src/productions/spine.js";
@@ -420,6 +420,73 @@ describe("a look or a place picture from one kit's read (issue 3295)", () => {
     const second = await w.prepare(view(face), [await kit("the-saltmarket"), await kit("maren-kest"), sheets, art]);
     await setStyleOverride(w.store, "maren-kest", "Ink and wash");
     assert.equal((await decide(w.lifecycle, w.log, second)).status, "stale", "a change to the kit it borrowed from refuses it");
+    assert.equal(w.queued(), 1);
+  });
+
+  // Asked for one costume, Arke could not finish the read a look card cites: the character's kit
+  // held 401 entries, each look take with its whole prompt (issue 3464). The brief read of a kit of
+  // four hundred such takes is a few pages, stands for the kit, and the card says what the look
+  // will be drawn from; a card citing no read of the kit is refused as it was.
+  it("puts up a look citing the brief read of a kit of four hundred long takes, and says what it is drawn from", async () => {
+    const w = await library();
+    const [sheets, art] = [(await w.read("list_sheets")).receipt, (await w.read("get_art_direction")).receipt];
+    const long = "Tide-caller of the salt quarter, who keeps the bells and reads the weather off the slack water. ".repeat(40);
+    for (let n = 0; n < 400; n++) {
+      w.store.getBundle().referenceTakes.push({ id: newId("tk") as Take["id"], coversShots: [], kind: "look", reference: { sheetId: "maren-kest" }, provider: "fal", model: "test-image",
+        provenance: { canonRevision: 104, sheets: { "maren-kest": 4 } }, prompt: long, references: ["references/maren-kest/head-front.png"], params: { prompt: long, lookPrompt: `Coat ${n}` },
+        cost: { estimatedMicroUsd: 40_000, actualMicroUsd: 40_000 }, dispatchedAt: AT, media: "look.png" });
+    }
+    assert.ok((await w.firstPage("list_references", { sheetId: "maren-kest", limit: 20 })).total > 1_000, "the whole kit runs to a thousand rows and more");
+    const brief = await w.read("list_references", { sheetId: "maren-kest", detail: "brief", limit: 20 });
+    assert.ok(brief.pages <= 8, `the brief read took ${brief.pages} pages`);
+    assert.deepEqual(brief.receipt.target, { requirement: "references", id: "sheet:maren-kest" });
+
+    assert.throws(() => w.intents(look("A dark wrapper."), [sheets, art]), /A reference-generation action requires a complete current references read/);
+    const card = await w.prepare(look("A cream-gold evening dress.", 2), [brief.receipt, sheets, art]);
+    assert.ok(card.shown.body.family === "generation");
+    assert.deepEqual(card.shown.body.options!.slice(0, 2), [
+      { label: "Drawn from", value: "Main photo (the face)" },
+      { label: "Stay close", value: "to the face in the main photo" },
+    ]);
+    assert.ok(w.store.getBundle().meta.schemaVersion < LOOK_REFERENCES_SCHEMA_VERSION, "a look that names none raises nothing");
+    assert.equal((await decide(w.lifecycle, w.log, card)).status, "queued");
+    assert.equal(w.queued(), 2);
+  });
+
+  // A look names pictures to be drawn from as a view does (issue 3464): one of its own kit's needs
+  // no other read, one of another kit's reads that kit too, and the world's schema rises with the
+  // first card that carries the names.
+  it("lets a look name pictures from its own kit and from a kit it has read", async () => {
+    const w = await library();
+    const [sheets, art] = [(await w.read("list_sheets")).receipt, (await w.read("get_art_direction")).receipt];
+    const market = w.store.getBundle().sheets.find(sheet => sheet.id === "the-saltmarket")!;
+    const takeId = "tk_01J8E0000000000000000000V2" as const, file = `takes/${takeId}/view.png`;
+    await mkdir(join(w.store.dir, "references", "the-saltmarket", "takes", takeId), { recursive: true });
+    await writeFile(join(w.store.dir, "references", "the-saltmarket", file), Buffer.from(encodePng(solidImage(64, 36, [80, 60, 120, 255]))));
+    await acceptLocationView(w.store, market, { id: "lv_1", name: "Establishing", file, takeId, sheetVersion: market.version, artDirectionVersion: w.store.getBundle().artDirection.version });
+    await w.store.reload();
+    const kit = async (sheetId: string) => (await w.read("list_references", { sheetId, detail: "brief" })).receipt;
+    const named = (references: Array<{ file: string; gives: string }>) => ({ kind: "reference-generation", modelId: "test-image",
+      request: { operation: "character-looks", sheetId: "maren-kest", lookKind: "costume", mode: "push-it", prompt: "A market coat", count: 1, references } });
+    const boots = { file: "references/maren-kest/body-full.png", gives: "the boots" };
+    const light = { file: `references/the-saltmarket/${file}`, gives: "the light of the market" };
+
+    const [maren, saltmarket] = [await kit("maren-kest"), await kit("the-saltmarket")];
+    assert.equal(w.intents(named([boots]), [maren, sheets, art]).length, 1, "a picture of its own kit needs no other read");
+    assert.throws(() => w.intents(named([boots, light]), [maren, sheets, art]),
+      /This look names a picture of the-saltmarket, whose kit is not read\. Read list_references with sheetId the-saltmarket, or the complete inventory/);
+    assert.throws(() => w.intents(named([light]), [saltmarket, sheets, art]), /This look's own kit is not read\. Read list_references with sheetId maren-kest/);
+
+    const card = await w.prepare(named([boots, light]), [await kit("maren-kest"), await kit("the-saltmarket"), sheets, art]);
+    assert.equal(w.store.getBundle().meta.schemaVersion, LOOK_REFERENCES_SCHEMA_VERSION, "a build before the names would refuse the card's record");
+    assert.ok(card.shown.body.family === "generation");
+    assert.deepEqual(card.shown.body.references.map(reference => reference.role), ["identity", "borrowed · the boots", "borrowed · the light of the market"]);
+    assert.ok(card.shown.body.prompt.includes("A market coat. Use the first reference picture for the face. Use the second reference picture only for the boots. Use the third reference picture only for the light of the market. Push the styling"));
+    assert.deepEqual(card.shown.body.options!.slice(0, 2), [
+      { label: "Drawn from", value: "Main photo (the face); Maren Kest · body-full (the boots); The Saltmarket · Establishing (the light of the market)" },
+      { label: "Push it", value: "the styling, keeping the face in the main photo" },
+    ]);
+    assert.equal((await decide(w.lifecycle, w.log, card)).status, "queued");
     assert.equal(w.queued(), 1);
   });
 });

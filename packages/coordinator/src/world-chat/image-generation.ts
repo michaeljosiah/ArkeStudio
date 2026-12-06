@@ -6,7 +6,7 @@ import {
 import type { EnqueueInput } from "../queue/dispatcher.js";
 import type { WorldStore } from "../world/store.js";
 import { readKit } from "../references/kit.js";
-import { mainPhotoRequests, characterSheetRequest, characterLookRequests, establishRequests,
+import { mainPhotoRequests, characterSheetRequest, characterLookRequests, establishRequests, lookDrawnFrom,
   locationViewRequests, tileRequest, missingTileAngles, imageModelFor, unknownViewReference, viewReferencesLeftBehind } from "../references/generate.js";
 import { masterLookRequest, stagedFor } from "../references/master-look.js";
 import { worldImageRequest } from "../references/world-image.js";
@@ -29,6 +29,7 @@ export function imageGenerationSource(store: WorldStore, ports: {
     let inputs: EnqueueInput[];
     // What the request leaves behind, said on the card (issue 3456): a named picture the model has no room for.
     let exclusions: string[] = [];
+    let lookRows: Array<{ label: string; value: string }> = [];
     if (action.kind === "reference-generation") {
       const req = action.request;
       const sheet = bundle.sheets.find(sheet => sheet.id === req.sheetId);
@@ -51,11 +52,21 @@ export function imageGenerationSource(store: WorldStore, ports: {
           if (!kit) throw new Error("Accept a main photo before generating a character sheet.");
           inputs = [characterSheetRequest(bundle.meta, bundle.artDirection, sheet, kit, model, actionId,
             req.styleOverride, undefined, stagedWorldImage(bundle, stagedReferenceKey("character-sheet", sheet.id))).input]; break;
-        case "character-looks":
+        case "character-looks": {
           if (!kit) throw new Error("Accept a main photo before generating character looks.");
+          // A look's named pictures are held to the world's own, as a view's are (issue 3464).
+          const unknown = unknownViewReference(bundle, req.references);
+          if (unknown !== null) throw new Error(`${unknown} is not a picture in this world. Name a picture by its viewImage file from list_references.`);
           inputs = characterLookRequests(bundle.meta, bundle.artDirection, sheet, kit, model,
             { kind: req.lookKind, mode: req.mode, prompt: req.prompt, count: req.count, generationKey: actionId,
-              staged: stagedWorldImage(bundle, stagedReferenceKey("look", sheet.id)) }).map(request => request.input); break;
+              ...(req.references !== undefined ? { references: req.references } : {}),
+              staged: stagedWorldImage(bundle, stagedReferenceKey("look", sheet.id)) }).map(request => request.input);
+          // What the look is drawn from and measured against, said on the card (issue 3464).
+          const drawn = lookDrawnFrom(bundle, model, sheet.id, kit, req.mode, req.references, inputs[0]?.params.references as string[] | undefined ?? []);
+          exclusions = drawn.leftBehind;
+          lookRows = drawn.options;
+          break;
+        }
         case "establish-look": inputs = establishRequests(bundle.meta, sheet, kit, model, req.count, bundle.artDirection)
           .map((request, index) => ({ ...request.input, landing: { ...request.input.landing!, name: `candidate-${actionId}-${index + 1}.png` } })); break;
         case "location-view": {
@@ -124,7 +135,7 @@ export function imageGenerationSource(store: WorldStore, ports: {
     const body: ArkeGenerationBody = { family: "generation", medium: "image", purpose: request.operation.replaceAll("-", " "),
       prompt: prompts.map((prompt, index) => prompts.length === 1 ? prompt : `${index + 1}. ${prompt}`).join("\n\n"),
       references, ...(exclusions.length > 0 ? { exclusions } : {}), provider: model.provider, model: model.id, quantity: inputs.length, output: "New pictures to choose from", cost: "Pending quote",
-      options: [{ label: "Model choice", value: action.modelId ? "Named in this request" : bundle.meta.models?.image ? "World image default" : "Settings image routing default" },
+      options: [...lookRows, { label: "Model choice", value: action.modelId ? "Named in this request" : bundle.meta.models?.image ? "World image default" : "Settings image routing default" },
         ...(model.limits.providerSelectedSize ? [{ label: "Dimensions", value: "Provider-selected" }] : []),
         ...inputs.flatMap((input, index) => Object.entries(input.params).filter(([key]) => !(model.limits.providerSelectedSize && key === "output") && !["prompt", "references", "referenceRoles", "provenance", "characterName", "generationQuotePendingSelection"].includes(key))
           .map(([label, value]) => ({ label: inputs.length === 1 ? label : `${index + 1}: ${label}`, value: typeof value === "string" ? value : JSON.stringify(value) })))],

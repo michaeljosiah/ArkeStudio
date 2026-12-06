@@ -655,6 +655,12 @@ export const ViewReferencesSchema = z
   .max(MAX_VIEW_REFERENCES)
   .refine((references) => new Set(references.map((reference) => reference.file)).size === references.length, "name each picture once");
 
+/** What a named picture gives, as a request's words say it. The words are the author's; only what would break the sentence they are put in is taken off. */
+function givesOf(reference: ViewReference | undefined): { gives?: string } {
+  const words = reference?.gives.replace(/\s+/g, " ").trim().replace(/[.\s]+$/, "");
+  return words === undefined || words === "" ? {} : { gives: words };
+}
+
 /** One picture a new view is drawn from (`viewCarries`). */
 export interface ViewCarry {
   /** World-relative. */
@@ -683,18 +689,61 @@ export interface ViewCarry {
  */
 export function viewCarries(sheetId: string, anchorFile: string | undefined, named: readonly ViewReference[] | undefined, budget: number): ViewCarry[] {
   const own = `references/${sheetId}/`;
-  // The words are the author's; only what would break the sentence they are put in is taken off.
-  const gives = (reference: ViewReference | undefined) => {
-    const words = reference?.gives.replace(/\s+/g, " ").trim().replace(/[.\s]+$/, "");
-    return words === undefined || words === "" ? {} : { gives: words };
-  };
   const anchor = anchorFile === undefined ? undefined : `${own}${anchorFile}`;
-  const ordered: Array<Omit<ViewCarry, "rides">> = anchor === undefined ? [] : [{ file: anchor, place: true, ...gives(named?.find((reference) => reference.file === anchor)) }];
+  const ordered: Array<Omit<ViewCarry, "rides">> = anchor === undefined ? [] : [{ file: anchor, place: true, ...givesOf(named?.find((reference) => reference.file === anchor)) }];
   for (const reference of named ?? []) {
     if (ordered.some((carry) => carry.file === reference.file)) continue;
-    ordered.push({ file: reference.file, place: reference.file.startsWith(own), ...gives(reference) });
+    ordered.push({ file: reference.file, place: reference.file.startsWith(own), ...givesOf(reference) });
   }
   return ordered.map((carry, index) => ({ ...carry, rides: index < budget }));
+}
+
+/**
+ * A card that names a look's references raises the world to this (issue 3464), for the reason a
+ * view's does (`VIEW_REFERENCES_SCHEMA_VERSION`): the card's quote and its preparation keep the
+ * action strictly. A look asked for with none raises nothing.
+ */
+export const LOOK_REFERENCES_SCHEMA_VERSION = 173;
+
+/** One picture a new look is drawn from (`lookReferenceCarries`). */
+export interface LookCarry {
+  /** World-relative. */
+  file: string;
+  /** What the picture is there for: the main photo's face, the body reference's figure, or what a picture the request names gives. */
+  part: "face" | "body" | "named";
+  /** What the picture gives, as the request's words say it. Absent on a face or a body nobody named. */
+  gives?: string;
+  /** False when the model has no room left for it: it stays behind, and the card says so. */
+  rides: boolean;
+}
+
+/**
+ * The pictures a new look is drawn from, in the order they are sent (issue 3464): the main photo
+ * for the face, the body reference for the figure where the kit names one (`lookCarries`), then the
+ * pictures the request names, each for what it gives. A look was drawn from those first two and
+ * nothing else, so a costume worn in another picture, or a prop, could only be described; and Arke,
+ * asked for one, could not say what the look would be drawn from without reading the whole kit.
+ *
+ * Neither the face nor the body is displaced: they go first whether or not they are named, and
+ * naming one only says what more it gives. The rest ride in the order named, in the room the model
+ * has after them. The coordinator builds the request from this and the card says what it is drawn
+ * from and what is left behind from it, so the two cannot disagree.
+ */
+export function lookReferenceCarries(sheetId: string, kit: ReferenceKit | null | undefined, named: readonly ViewReference[] | undefined, budget: number): LookCarry[] {
+  const own = `references/${sheetId}/`;
+  const { main, body } = lookCarries(kit, budget);
+  const said = (file: string) => givesOf(named?.find((reference) => reference.file === file));
+  const ordered: LookCarry[] = [
+    ...(main === null ? [] : [{ file: `${own}${main}`, part: "face" as const, ...said(`${own}${main}`), rides: budget >= 1 }]),
+    ...(body === null ? [] : [{ file: `${own}${body.look.file}`, part: "body" as const, ...said(`${own}${body.look.file}`), rides: body.rides }]),
+  ];
+  let room = budget - ordered.filter((carry) => carry.rides).length;
+  for (const reference of named ?? []) {
+    if (ordered.some((carry) => carry.file === reference.file)) continue;
+    ordered.push({ file: reference.file, part: "named", ...givesOf(reference), rides: room > 0 });
+    room -= 1;
+  }
+  return ordered;
 }
 
 /**

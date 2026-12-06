@@ -548,6 +548,26 @@ function briefTakeRow(row: Row): Row {
   return { key: row.key, value: { ...value, take, ...(segmentCut !== undefined ? { segmentCut } : {}), omitted: ["prompt", "params"] } };
 }
 
+/** What a reference take keeps in a brief read (issue 3464): which take it is and when it was made; its picture is the row's viewImage. */
+const BRIEF_REFERENCE_TAKE: ReadonlySet<string> = new Set(["id", "kind", "media", "dispatchedAt"]);
+
+/**
+ * A reference take with only what tells it apart (issue 3464). Every look take holds its whole
+ * prompt, which repeats the character's sheet, and again in its request, so a kit of 401 entries
+ * read as some four hundred pages: asked for one costume, Arke read a tenth of it and put up no
+ * card. Leaving out the prompt and request alone, as a scene's takes do, still left four hundred
+ * takes at fifty pages. A card on a kit names a take by its id and sees it by its picture, so the
+ * brief row keeps those and says by name what it left out.
+ */
+function briefReferenceTakeRow(row: Row): Row {
+  const value = row.value as { kind?: unknown; take?: Record<string, unknown> };
+  if (value.kind !== "take" || value.take === undefined) return row;
+  const fields = Object.entries(value.take);
+  return { key: row.key, value: { ...value,
+    take: Object.fromEntries(fields.filter(([field]) => BRIEF_REFERENCE_TAKE.has(field))),
+    omitted: fields.flatMap(([field]) => BRIEF_REFERENCE_TAKE.has(field) ? [] : [field]) } };
+}
+
 export function takesFence(production: ProductionBundle | undefined): string {
   return fence(takeRows(production).map((row) => row.value));
 }
@@ -991,6 +1011,17 @@ function boundedLimit(raw: unknown): number {
   return Math.min(Math.max(1, value), MAX_LIMIT);
 }
 
+/**
+ * A brief kit page's rows (issue 3464): as many as its size allows unless fewer are asked for. Every
+ * other read stops at twenty, and Arke asks for twenty to mean the most a page gives, so twenty or
+ * more is read as this read's most.
+ */
+const BRIEF_KIT_LIMIT = 100;
+function briefLimit(raw: unknown): number {
+  const value = typeof raw === "number" && Number.isFinite(raw) ? Math.trunc(raw) : BRIEF_KIT_LIMIT;
+  return value >= MAX_LIMIT ? BRIEF_KIT_LIMIT : Math.max(1, value);
+}
+
 function requireString(args: Record<string, unknown>, name: string): string {
   const value = args[name];
   if (typeof value !== "string" || value.trim() === "") throw new TargetReadError(`${name} must be a non-empty string`);
@@ -1264,8 +1295,10 @@ export class WorldChatTargetReads {
         revisionOrDigest = artDirectionFence(bundle);
         break;
       case "list_references": {
-        assertArgs(args, ["propId", "sheetId"]);
+        assertArgs(args, ["propId", "sheetId", "detail"]);
         if (args["propId"] !== undefined && args["sheetId"] !== undefined) throw new TargetReadError("Give propId or sheetId, not both.");
+        if (args["detail"] !== undefined && args["detail"] !== "brief") throw new TargetReadError("detail may only be brief.");
+        briefTakes = args["detail"] === "brief";
         // One character's or location's kit (issue 3295, SPEC-041 R-117): the whole library had
         // grown past 1,300 rows, twenty at a time, and a look or a location view needs only its kit.
         if (args["sheetId"] !== undefined) {
@@ -1799,10 +1832,12 @@ export class WorldChatTargetReads {
     }
 
     // A brief takes read shows less of each take, never fewer takes, and keeps the whole read's
-    // fence: what a card cites is the takes, not how much of them was shown (issue 3406).
-    if (briefTakes) rows = rows.map(briefTakeRow);
+    // fence: what a card cites is the takes, not how much of them was shown (issue 3406). A kit's
+    // brief read is the same promise for its reference takes (issue 3464).
+    const briefKit = briefTakes && tool === "list_references";
+    if (briefTakes) rows = rows.map(briefKit ? briefReferenceTakeRow : briefTakeRow);
     const inventory = tool === "list_references" || tool === "list_artifacts";
-    return this.page(lease, args, readTarget, revisionOrDigest, inventory ? inventoryRows(rows) : pageableRows(rows), cursorFence, inventory);
+    return this.page(lease, args, readTarget, revisionOrDigest, inventory ? inventoryRows(rows) : pageableRows(rows), cursorFence, inventory, briefKit);
   }
 
   private page(
@@ -1813,6 +1848,7 @@ export class WorldChatTargetReads {
     rows: readonly Row[],
     cursorFence = revisionOrDigest,
     inventory = false,
+    briefKit = false,
   ): TargetReadOutcome {
     const cursor = args["cursor"] as string | undefined;
     let start = 0;
@@ -1833,8 +1869,10 @@ export class WorldChatTargetReads {
       start = found + 1;
     }
 
-    const limit = boundedLimit(args["limit"]);
-    const budget = inventory ? INVENTORY_PAGE_CHARS : TARGET_READ_PAGE_CHARS;
+    // A brief kit's rows are a few lines each, so its page is filled by size, as any other read's
+    // is: twenty to a page still took four hundred takes and their reviews to thirty-odd pages.
+    const limit = briefKit ? briefLimit(args["limit"]) : boundedLimit(args["limit"]);
+    const budget = inventory && !briefKit ? INVENTORY_PAGE_CHARS : TARGET_READ_PAGE_CHARS;
     const selected: Row[] = [];
     for (const row of rows.slice(start, start + limit)) {
       // Reserve room for the target, digest, cursor and separate citation block. A page always

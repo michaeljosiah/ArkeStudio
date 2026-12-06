@@ -4,7 +4,7 @@ import { DEFAULT_AUDIO_DRAMA_PLAN, WorldChatChapterReviewActionSchema } from "@a
 import { productionCardPreview } from "./production-card-preview.js";
 import { previewCarriesShotPerformance, previewCarriesShotView, SHOT_PERFORMANCE_SCHEMA_VERSION, SHOT_VIEW_SCHEMA_VERSION } from "../productions/scene-record.js";
 import { PRODUCTION_CARD_PREVIEW_SCHEMA_VERSION, PRODUCTION_TIMELINE_CARD_SCHEMA_VERSION, SHEET_CREATION_CARD_REVIEW_SCHEMA_VERSION } from "@arke-studio/contracts";
-import { CUT_RANGE_SCHEMA_VERSION, SEND_COPY_SCHEMA_VERSION, VIEW_REFERENCES_SCHEMA_VERSION, sendCopyRate } from "@arke-studio/contracts";
+import { CUT_RANGE_SCHEMA_VERSION, LOOK_REFERENCES_SCHEMA_VERSION, SEND_COPY_SCHEMA_VERSION, VIEW_REFERENCES_SCHEMA_VERSION, sendCopyRate } from "@arke-studio/contracts";
 import { WorldChatProductionTimelineActionSchema, WorldChatProductionTimelineTranscribeActionSchema, PRODUCTION_TIMELINE_CHAT_SCHEMA_VERSION } from "@arke-studio/contracts";
 import { compileProductionTimelineRequest, historyDigestFromCommitSource, discardProductionTranscriptionQuote, productionHistoryDigest, freezeProductionTimeline, productionTimelineBody, executeProductionTimeline } from "./production-timeline.js";
 import type { TranscriptionPorts } from "../productions/transcription.js";
@@ -709,10 +709,11 @@ function referenceKitOf(store: WorldStore, action: ModelWorldChatAction): string
  * view drawn with another place's picture, or a person's, reads those kits too, and their kit
  * reads stand beside its own in place of the whole library, which in the owner's world no turn
  * can finish. A picture that is in no sheet's kit (a prop's, one on the shelf) is held by the
- * card's quote, which pins its bytes, and asks for no read of its own.
+ * card's quote, which pins its bytes, and asks for no read of its own. A new look that names
+ * another kit's picture is held the same way (issue 3464).
  */
 function borrowedKitsOf(store: WorldStore, action: ModelWorldChatAction): string[] {
-  if (action.kind !== "reference-generation" || action.request.operation !== "location-view") return [];
+  if (action.kind !== "reference-generation" || (action.request.operation !== "location-view" && action.request.operation !== "character-looks")) return [];
   const own = action.request.sheetId;
   const sheets = new Set(store.getBundle().sheets.map((sheet) => sheet.id));
   const named = (action.request.references ?? []).flatMap((reference) => {
@@ -1184,15 +1185,17 @@ function worldActionObservations(
   // complete inventory: one prop and its image for a prop binding, one kit for an action on that
   // kit alone (issue 3295, SPEC-041 R-118). Whole-inventory receipts remain supported.
   const kit = referenceKitOf(store, action);
-  // A view that names another kit's picture reads that kit beside its own (issue 3456).
+  // A view that names another kit's picture reads that kit beside its own (issue 3456), and so
+  // does a look (issue 3464).
   const borrowedKits = borrowedKitsOf(store, action);
   const readsKit = (sheetId: string) => observations.some((observation) => observation.requirement === "references" &&
     (observation.target === store.worldId || observation.target === referenceKitTargetId(sheetId)));
   if (kit !== null && borrowedKits.length > 0) {
+    const made = action.kind === "reference-generation" && action.request.operation === "character-looks" ? "look" : "view";
     for (const sheetId of [kit, ...borrowedKits]) {
       if (!readsKit(sheetId)) receiptProblems.push(sheetId === kit
-        ? `This view's own kit is not read. Read list_references with sheetId ${sheetId}, or the complete inventory.`
-        : `This view names a picture of ${sheetId}, whose kit is not read. Read list_references with sheetId ${sheetId}, or the complete inventory.`);
+        ? `This ${made}'s own kit is not read. Read list_references with sheetId ${sheetId}, or the complete inventory.`
+        : `This ${made} names a picture of ${sheetId}, whose kit is not read. Read list_references with sheetId ${sheetId}, or the complete inventory.`);
     }
   }
   for (const observation of observations) {
@@ -2186,6 +2189,8 @@ async function writePreparation(store: WorldStore, authority: "bible" | "scene" 
   if (payload.kind === "world-chat-production-cut-export" && payload.action.scope.kind === "range") await store.ensureSchemaVersion(CUT_RANGE_SCHEMA_VERSION, "cut-range");
   // A view that names its references (issue 3456): a build before the field cannot read the card. A view with none raises nothing.
   if (payload.kind === "world-chat-reference-generation" && payload.action.request.operation === "location-view" && payload.action.request.references !== undefined) await store.ensureSchemaVersion(VIEW_REFERENCES_SCHEMA_VERSION, "view-references");
+  // And a look that names its references (issue 3464). A look with none raises nothing.
+  if (payload.kind === "world-chat-reference-generation" && payload.action.request.operation === "character-looks" && payload.action.request.references !== undefined) await store.ensureSchemaVersion(LOOK_REFERENCES_SCHEMA_VERSION, "look-references");
   if ((payload.kind === "world-chat-production-scene-command" && payload.scenePlan) || ("dependencyPreview" in payload && payload.dependencyPreview)) {
     await store.ensureSchemaVersion(CHAT_SEQUENCING_SCHEMA_VERSION, "world-chat-sequencing");
     // A prepared payload under .history: ownership and order, never a world rescan (issue 2780).

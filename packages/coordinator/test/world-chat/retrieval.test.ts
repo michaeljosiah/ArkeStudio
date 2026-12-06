@@ -385,6 +385,94 @@ describe("bounded inventory reads", () => {
     assert.deepEqual(await labels(), { looks: ['Look "Grey dress" (costume, lk_figure, body reference)', 'Look "Gold on gold" (costume, lk_gold)'], named: "lk_figure" });
   });
 
+  // Asked for one costume, Arke had to read the character's whole kit for the look card, and the
+  // kit held 401 entries: every look take keeps its whole prompt, which repeats the character's
+  // sheet, and again in its request, so each take ran to three or four record chunks. Arke read a
+  // tenth and put up no card (issue 3464). Here four hundred such takes, three hundred of them
+  // turned down, beside a dozen saved looks: the whole read is some 4.8 million characters over
+  // four hundred pages, the brief one some 315 thousand over eleven.
+  it("reads a kit of four hundred long takes brief, in a few pages, fenced exactly as the whole read", async () => {
+    const h = await harness({ withIndex: false }), token = h.mint().token;
+    const sheet = "The tide-caller of the salt quarter, who keeps the bells and reads the weather off the slack water; tall, braided, grey-eyed, a scar along the left jaw. ".repeat(30);
+    const kit = h.bundle.referenceKits.find(entry => entry.sheetId === "maren-kest")!;
+    const main = "references/maren-kest/head-front.png", figure = "references/maren-kest/looks/look-0.png";
+    kit.looks = Array.from({ length: 12 }, (_, n) => ({ id: `lk_${n}`, file: `looks/look-${n}.png`, kind: "costume" as const, name: `Look ${n}`, prompt: "A long grey coat over a linen shift.", acceptedAt: NOW() }));
+    kit.bodyReference = "lk_0";
+    const takes: Take[] = Array.from({ length: 400 }, (_, n) => {
+      const prompt = `Painterly, tidal, restrained. Maren Kest — ${sheet}. Look ${n}: a coat for the council.`;
+      return { id: newId("tk") as Take["id"], jobId: newId("job") as Take["jobId"], coversShots: [], kind: "look", reference: { sheetId: "maren-kest" }, provider: "fal", model: "fal-ai/gpt-image-2/edit",
+        provenance: { canonRevision: 412, sheets: { "maren-kest": 14 }, artDirectionVersion: 3 }, prompt, references: [main, figure],
+        params: { prompt, references: [main, figure], referenceRoles: [{ file: main, role: "identity" }, { file: figure, role: "body" }],
+          output: { width: 1024, height: 1536, aspect: "2:3" }, lookKind: "costume", lookPrompt: `Look ${n}: a coat for the council`, artDirection: { version: 3, source: "world", transport: "text", identityTransport: "image" },
+          provenance: { canonRevision: 412, sheets: { "maren-kest": 14 }, artDirectionVersion: 3, anchorFile: "head-front.png" } },
+        cost: { estimatedMicroUsd: 40_000, actualMicroUsd: 40_000 }, dispatchedAt: NOW(), completedAt: NOW(), media: "image-1.png" };
+    });
+    h.bundle.referenceTakes = takes;
+    h.bundle.referenceReviews = takes.slice(0, 300).map(take => ({ ts: NOW(), takeId: take.id, decision: "reject" as const, by: "author" }));
+    // As Arke reads: twenty to a page, every cursor followed, each page as the harness hands it on.
+    const read = async (detail?: "brief") => {
+      const items: Array<Record<string, unknown>> = [];
+      let cursor: string | undefined, pages = 0, chars = 0, last;
+      do {
+        last = await h.retrieval.call(token, "list_references", { sheetId: "maren-kest", limit: 20, ...(detail ? { detail } : {}), ...(cursor ? { cursor } : {}) });
+        items.push(...((last.result as ArkeTargetReadPage).items as Array<Record<string, unknown>>));
+        chars += JSON.stringify(last.result, null, 2).length;
+        cursor = last.receipt.nextCursor ?? undefined;
+        pages++;
+      } while (cursor);
+      return { items, pages, chars, receipt: last.receipt };
+    };
+    // The whole read is not followed here: four hundred pages of it take the suite twenty seconds.
+    // Its first page says how many rows it runs to, each take cut into record chunks.
+    const whole = await h.retrieval.call(token, "list_references", { sheetId: "maren-kest", limit: 20 });
+    assert.ok((whole.result as ArkeTargetReadPage).total > 1_500, "three or four rows a take");
+    const brief = await read("brief");
+    assert.ok(brief.pages <= 12, `the brief read took ${brief.pages} pages`);
+    assert.ok(brief.chars <= 330_000, `the brief read: ${brief.chars} characters`);
+
+    // The same kit, fenced as the whole read, so a look or view card may cite either.
+    assert.equal(brief.receipt.complete, true);
+    assert.deepEqual(brief.receipt.target, whole.receipt.target);
+    assert.equal(brief.receipt.observedRevisionOrDigest, whole.receipt.observedRevisionOrDigest);
+    assert.equal(brief.receipt.observedRevisionOrDigest, referenceKitFence(h.bundle, "maren-kest"));
+    // Every take, in the order the whole read gives them.
+    const briefTakes = brief.items.filter(item => item.kind === "take");
+    assert.deepEqual(briefTakes.map(item => (item.take as Take).id), takes.map(take => take.id).sort(), "the same takes, less of each");
+    // Each says which take it is and how to see it, and names what it left out.
+    const first = briefTakes[0]!, take = takes.find(one => one.id === (first.take as Take).id)!;
+    assert.deepEqual(first.take, { id: take.id, kind: "look", dispatchedAt: NOW(), media: "image-1.png" });
+    assert.deepEqual(first.viewImage, { kind: "reference", file: `references/maren-kest/takes/${take.id}/image-1.png` });
+    assert.deepEqual(first.omitted, ["jobId", "coversShots", "reference", "provider", "model", "provenance", "prompt", "references", "params", "cost", "completedAt"]);
+    assert.ok(briefTakes.every(item => Object.keys(item.take as object).every(field => ["id", "kind", "media", "dispatchedAt"].includes(field)) &&
+      (item.omitted as string[]).includes("prompt") && (item.omitted as string[]).includes("params")));
+    assert.ok(brief.items.some(item => item.kind === "picture" && String(item.label).includes("body reference")));
+    assert.equal(brief.items.filter(item => item.kind === "review").length, 300);
+
+    // The pictures, the kit's record, its reviews and the rest are the whole read's, row for row,
+    // here on a kit of six takes the whole read can follow cheaply.
+    h.bundle.referenceTakes = takes.slice(0, 6);
+    h.bundle.referenceReviews = h.bundle.referenceReviews.slice(0, 2);
+    const [small, smallBrief] = [await read(), await read("brief")];
+    const takeChunk = (item: Record<string, unknown>) => item.kind === "record-chunk" && String(item.recordKey).startsWith("take:");
+    assert.deepEqual(smallBrief.items.filter(item => item.kind !== "take"), small.items.filter(item => !takeChunk(item) && item.kind !== "take"));
+    assert.deepEqual(smallBrief.items.filter(item => item.kind === "take").map(item => (item.take as Take).id),
+      [...new Set(small.items.flatMap(item => takeChunk(item) ? [String(item.recordKey).slice("take:".length)] : []))]);
+    assert.equal(smallBrief.receipt.observedRevisionOrDigest, small.receipt.observedRevisionOrDigest);
+
+    // A brief page is filled by its size: twenty, or none, asks for the most it holds; fewer is honoured.
+    const page = async (args: Record<string, unknown>) => (await h.retrieval.call(token, "list_references", { sheetId: "maren-kest", detail: "brief", ...args })).result as ArkeTargetReadPage;
+    assert.equal((await page({})).items.length, (await page({ limit: 20 })).items.length);
+    assert.ok((await page({})).items.length > 20);
+    assert.equal((await page({ limit: 3 })).items.length, 3);
+    // A cursor from a brief page carries on in that read.
+    const next = (await page({ limit: 3 })).nextCursor!;
+    assert.equal((await page({ limit: 3, cursor: next })).items.length, 3);
+    // The whole library reads brief too, and keeps its own fence.
+    const library = await h.retrieval.call(token, "list_references", { detail: "brief", limit: 1 });
+    assert.equal(library.receipt.observedRevisionOrDigest, (await h.retrieval.call(token, "list_references", { limit: 1 })).receipt.observedRevisionOrDigest);
+    await assert.rejects(h.retrieval.call(token, "list_references", { sheetId: "maren-kest", detail: "full" }), /detail may only be brief/);
+  });
+
   // The owner's film had 805 rows of takes, and past the reviews and choices every row is a take
   // with its whole prompt: no turn could finish the read (issue 3380, SPEC-041 R-129, R-131). A card
   // on one scene reads that scene's share, here beside another scene's three hundred long takes.
