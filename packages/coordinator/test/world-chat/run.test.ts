@@ -12,7 +12,7 @@ import {
 import { WorldChatRunner, type RunDeps } from "../../src/world-chat/run.js";
 import { EditorRequestRefused } from "../../src/productions/editor-requests.js";
 import { SceneEditRefused } from "../../src/productions/scene-edits.js";
-import { SHOT_PERFORMANCE_SCHEMA_VERSION } from "../../src/productions/scene-record.js";
+import { SHOT_PERFORMANCE_SCHEMA_VERSION, SHOT_WHEREABOUTS_SCHEMA_VERSION } from "../../src/productions/scene-record.js";
 import { describeEntryContext } from "../../src/world-chat/entry-context.js";
 import { conversationDir, WorldChatStore } from "../../src/world-chat/store.js";
 import { WorldChatInputJournal } from "../../src/world-chat/input-journal.js";
@@ -470,6 +470,28 @@ describe("taking a turn", () => {
     assert.deepEqual(raised, [SHOT_PERFORMANCE_SCHEMA_VERSION]);
     const kept = (await h.view()).candidates.at(-1)!;
     assert.equal(kept.classification === "development.shot" ? kept.draft.performance : null, "Maren wants to be wrong: her grip eases on the word, then her head comes up.");
+  });
+  it("raises the world before recording a shot proposition that says where everyone is (issue 3453)", async () => {
+    const raised: number[] = [], said = "She should still have the lamp in her hand when the next shot opens.", quote = "the lamp in her hand";
+    const whereabouts = { opens: "@maren-kest at the rail, the lamp in her hand" };
+    const h = await setup(fakeAdapter([async () => {
+      const messageId = (await h.view()).messages.filter(m => m.role === "user").at(-1)!.id, start = said.indexOf(quote);
+      return JSON.stringify({ reply: "Noted.", groupOperations: [], candidateOperations: [{ op: "create", temporaryId: "t1", candidate: {
+        classification: "development.shot", target: { kind: "shot", productionId: "saltlight", sceneId: "sc_04", shotId: "sh_13" },
+        title: "Where she is", rationale: "They asked for it.", settledness: "settled", checkReceiptIds: [],
+        evidence: [{ kind: "message", messageId, quote, start, end: start + quote.length, purpose: "intent" }], draft: { whereabouts } } }] });
+    }]), {
+      entryContext: { kind: "scene", productionId: "saltlight", sceneId: "sc_04" },
+      raiseSchemaBoundary: async version => {
+        assert.equal((await h.store.read()).events.filter(e => e.event.type === "turn.completed").length, 0, "before the turn is recorded");
+        raised.push(version);
+      },
+    });
+    const sent = await h.runner.send(h.store, h.conversationId, said);
+    assert.equal(sent.status, "completed", JSON.stringify(sent));
+    assert.deepEqual(raised, [SHOT_WHEREABOUTS_SCHEMA_VERSION]);
+    const kept = (await h.view()).candidates.at(-1)!;
+    assert.deepEqual(kept.classification === "development.shot" ? kept.draft.whereabouts : null, whereabouts);
   });
 
   it("a turn held to a passage, or to a reply, fences the world and writes its constraints before the words (codex on PR 903, round three)", async () => {

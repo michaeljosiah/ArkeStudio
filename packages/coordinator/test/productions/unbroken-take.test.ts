@@ -235,6 +235,9 @@ describe("a board's shots that share a set-up, as its clip is asked for (issue 3
     assert.deepEqual(takes(shots({ third: { promptOverride: { text: "Bray, a still written by hand.", capability: "image", sheetVersions: {} } } })), [[12], [13, 14], [15]], "one written for its still does not");
     assert.deepEqual(takes(shots({ third: { staging: {} as NonNullable<Shot["staging"]> } })), apart, "a staged shot's camera is the Stage's");
     assert.deepEqual(takes(shots(), true), apart, "a film cut to a song cuts at every shot");
+    // Issue 3453: a cut marked as a jump in time or place keeps its cut, whatever the set-up.
+    assert.deepEqual(takes(shots({ third: { whereabouts: { jump: true } } })), apart, "a jump on purpose is a cut");
+    assert.deepEqual(takes(shots({ second: { whereabouts: { jump: true } } })), [[12], [13, 14], [15]], "the jump is into its own shot, not out of it");
     // Three in a row are one take; a set-up come back to after another is a new one.
     const back = shots();
     back[3] = { ...back[3]!, camera: TWO_SHOT };
@@ -302,6 +305,13 @@ describe("a board's unbroken take, where the clip that comes back is cut (issue 
     assert.deepEqual(takesAskedFor(clip(scene, false), plan.map((shot) => ({ ...shot, number: shot.number + 10 }))), none);
     // What keeps its cut is settled when the words are written: a film cut to a song is given no take to read.
     assert.deepEqual(takesAskedFor(clip(scene, true, true), plan), none);
+    // And a cut marked as a jump in time or place (issue 3453): its clip is not asked for as one take, and the
+    // cut the filing looks for is where the jump is, in both wordings.
+    const jumped = worldWith(world, shots({ third: { whereabouts: { jump: true } } })).scene;
+    for (const cuts of [true, false]) {
+      assert.ok(!clip(jumped, cuts).includes(UNBROKEN_TAKE), clip(jumped, cuts));
+      assert.deepEqual(takesAskedFor(clip(jumped, cuts), plan), none);
+    }
     // A board prompt written by hand says its own cuts; it asks for a take only in the words a take is asked in.
     assert.deepEqual(takesAskedFor(`Written by hand: the two of them talk in ${UNBROKEN_TAKE}.`, plan), none);
   });

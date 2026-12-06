@@ -711,6 +711,16 @@ export function boardClipTakes(input: { scene: SceneRecord; shots: readonly Shot
 }
 
 /**
+ * Whether a shot plays on from the shot before it as one take of the clip both are made in
+ * (`boardClipTakes`): no cut between them, so nothing for the checks before the shot to look
+ * across (issue 3453). Ask it only of two shots made in one clip: two made apart are two clips,
+ * however alike their set-ups.
+ */
+export function playsOnFromPrevious(input: { scene: SceneRecord; previous: Shot; shot: Shot; sheets: readonly Sheet[]; cutEveryShot?: boolean | undefined }): boolean {
+  return boardClipTakes({ scene: input.scene, shots: [input.previous, input.shot], sheets: input.sheets, cutEveryShot: input.cutEveryShot }).length === 1;
+}
+
+/**
  * One board prompt: shared scene context, then the ordered beats it must hold together.
  *
  * A board is made two ways and asked for in two sets of words. As a sheet of stills (the default)

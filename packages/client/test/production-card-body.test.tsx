@@ -90,6 +90,20 @@ it("shows how a shot card says each shot is played, on the row it is approved fr
   assert.equal(items[0]!.querySelector("p")?.textContent, "At the rail · 4s · Changed");
 });
 
+it("shows where a shot card says everyone is as each shot opens and ends, and a jump, by name (issue 3453)", () => {
+  __setStateForTest(state);
+  const shots = (whereabouts?: { opens?: string; ends?: string; jump?: boolean }) => migrateLegacyScene({ ...scene, shots: [
+    { id: "sh_1", number: 1, title: "At the rail", description: "@maren-kest grips the rail.", durationSec: 4 },
+    { id: "sh_2", number: 2, title: "Below", description: "@maren-kest at the chart table.", durationSec: 4, ...(whereabouts ? { whereabouts } : {}) },
+  ] });
+  const after = shots({ opens: "@maren-kest at the chart table\nthe lamp on the chart", ends: "@maren-kest leaning in", jump: true });
+  const { document } = parseHTML(renderToString(<MemoryRouter><ProductionCardBody action={card()} preview={{ kind: "scene", before: shots(), after }} /></MemoryRouter>));
+  const items = [...document.querySelectorAll('[aria-label="Resulting shot list"] > li')];
+  const said = (li: Element) => [...li.querySelectorAll("[data-whereabouts]")].map((p) => p.textContent);
+  assert.deepEqual(said(items[1]!), ["Jumps in time or place", "Opens: Maren Kest at the chart table; the lamp on the chart", "Ends: Maren Kest leaning in"]);
+  assert.deepEqual(said(items[0]!), [], "a shot with none says nothing of them");
+});
+
 const few = (ids: number[]) => migrateLegacyScene({ id: "sc_review", slug: "review", number: 1, order: 1, title: "Review", status: "draft", version: 1,
   shots: ids.map((id, i) => ({ id: `sh_${id}`, number: i + 1, title: `Picture ${id}`, description: "Maren waits by the gate.", durationSec: 4 })) });
 const rows = (document: Document, label: string) => [...document.querySelectorAll(`[aria-label="${label}"] > li`)].map(li => [li.getAttribute("value"), li.textContent]);
