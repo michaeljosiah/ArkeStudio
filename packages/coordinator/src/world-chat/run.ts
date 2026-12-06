@@ -36,7 +36,7 @@ import type { ModelEditorRequest, ModelSceneEdit, ModelWorldChatAction, WorldCha
 import { mergeAttachmentRanges, type AttachmentRange } from "./attachments.js";
 import { BibleEditError, BibleStaleError } from "../world/bible.js";
 import { AUDIO_DRAMA_SCHEMA_VERSION, TURN_CONSTRAINTS_SCHEMA_VERSION } from "../world/commit.js";
-import { SHOT_PERFORMANCE_SCHEMA_VERSION } from "../productions/scene-record.js";
+import { SHOT_PERFORMANCE_SCHEMA_VERSION, SHOT_WHEREABOUTS_SCHEMA_VERSION } from "../productions/scene-record.js";
 import { SceneEditRefused } from "../productions/scene-edits.js";
 import { AUTH_FAILURE_REASON, isAuthShapedFailure } from "../harness/vendor-auth.js";
 import { assembleContext, budgetFor, type ContextAttachment } from "./context.js";
@@ -1355,6 +1355,10 @@ export class WorldChatRunner {
     // recorded, or a build before the note fails to read the conversation.
     if (revalidated.some((candidate) => candidate.classification === "development.shot" && candidate.draft.performance !== undefined)) {
       await this.deps.raiseSchemaBoundary?.(SHOT_PERFORMANCE_SCHEMA_VERSION);
+    }
+    // And one that says where everyone is as the shot opens and ends (issue 3453), for the same reason.
+    if (revalidated.some((candidate) => candidate.classification === "development.shot" && candidate.draft.whereabouts !== undefined)) {
+      await this.deps.raiseSchemaBoundary?.(SHOT_WHEREABOUTS_SCHEMA_VERSION);
     }
     const completedRun = runFrom(events, runId);
     let actions: readonly PreparedWorldChatAction[] = [];

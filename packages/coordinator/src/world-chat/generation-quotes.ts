@@ -40,18 +40,33 @@ const InputSchema = JobSchema.pick({
   worldId: true, productionId: true, target: true, capability: true, provider: true, model: true,
   params: true, estimatedMicroUsd: true, landing: true, recipe: true, engine: true,
 }).extend({ voiceReference: z.boolean().optional(), voiceUploadConfirmedFor: z.string().optional() }).strict();
-const QuoteSchema = z.object({
+const QuoteInputSchema = InputSchema.extend({ idempotencyKey: JobSchema.shape.idempotencyKey });
+const QuoteScopeSchema = z.object({ conversationId: ConversationIdSchema,
+  sceneDependencies: z.array(z.object({ productionId: SlugSchema, sceneId: SceneIdSchema }).strict()).min(1).max(24).optional(),
+}).strict();
+/**
+ * A card's quote as it is kept. Named, not inferred: inferred, its type wrote every action's shape
+ * out in full, and a shot's whereabouts (issue 3453) took it past what the engine's declaration
+ * build will write (TS7056), with typecheck and every test green.
+ */
+interface Quote {
+  action: ModelWorldChatAction; actionDigest: string; createdAt: string; fingerprint: string;
+  body: ArkeGenerationBody;
+  inputs: Array<z.infer<typeof QuoteInputSchema>>;
+  dispatchStarted: boolean; admissionComplete: boolean;
+  admissionIndex?: number | undefined;
+  scope?: z.infer<typeof QuoteScopeSchema> | undefined;
+  materialization?: unknown;
+}
+const QuoteSchema: z.ZodType<Quote, z.ZodTypeDef, unknown> = z.object({
   action: ModelWorldChatActionSchema, actionDigest: z.string(), createdAt: z.string(), fingerprint: z.string(),
   body: ArkeGenerationBodySchema,
-  inputs: z.array(InputSchema.extend({ idempotencyKey: JobSchema.shape.idempotencyKey })),
+  inputs: z.array(QuoteInputSchema),
   dispatchStarted: z.boolean().default(false), admissionComplete: z.boolean().default(false),
   admissionIndex: z.number().int().min(0).optional(),
-  scope: z.object({ conversationId: ConversationIdSchema,
-    sceneDependencies: z.array(z.object({ productionId: SlugSchema, sceneId: SceneIdSchema }).strict()).min(1).max(24).optional(),
-  }).strict().optional(),
+  scope: QuoteScopeSchema.optional(),
   materialization: z.unknown().optional(),
 }).strict();
-type Quote = z.infer<typeof QuoteSchema>;
 function sealedDigest(quote: Quote): string {
   const { quoteDigest: _quoteDigest, ...body } = quote.body;
   return conversationActionDigest({ action: quote.action, fingerprint: quote.fingerprint, inputs: quote.inputs,
@@ -180,7 +195,7 @@ export class GenerationQuotes {
       if (existing.actionDigest !== conversationActionDigest(action) || existing.fingerprint !== compiled.fingerprint || existing.body.quoteDigest !== sealedDigest(existing)) throw new Error("Generation inputs changed. Prepare a fresh card.");
       return existing.body;
     }
-    const quote: Quote = { ...(scope ? { scope: QuoteSchema.shape.scope.parse(scope) } : {}), action, actionDigest: conversationActionDigest(action), createdAt: at, fingerprint: compiled.fingerprint,
+    const quote: Quote = { ...(scope ? { scope: QuoteScopeSchema.parse(scope) } : {}), action, actionDigest: conversationActionDigest(action), createdAt: at, fingerprint: compiled.fingerprint,
       body: compiled.body, inputs: compiled.inputs.map(input => ({ ...input, idempotencyKey: input.idempotencyKey ?? ulid() })), materialization: compiled.materialization, dispatchStarted: false, admissionComplete: false };
     quote.body.quoteDigest = sealedDigest(quote);
     await this.write(id, quote);

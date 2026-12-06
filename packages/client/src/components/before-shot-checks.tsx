@@ -35,7 +35,8 @@ export function BeforeShotChecks({ items, onFix, onBoard, onAnyway }: {
               <div key={item.id} className="fy-takechecks__row" data-result={item.result}>
                 <span className={`fy-dot fy-dot--${item.result === "pass" ? "ok" : "warn"}`} />
                 <span className="fy-takechecks__label">{BEFORE_SHOT_NAMES[item.id]}</span>
-                <span className="fy-takechecks__result">{item.says}</span>
+                {/* Whole on hover: a move across a cut names a person and two places (issue 3453). */}
+                <span className="fy-takechecks__result" title={item.says}>{item.says}</span>
                 {item.result === "fix" && item.id === "board" && onBoard
                   ? <Button variant="outline" size="sm" onClick={() => { setOpen(false); onBoard(); }}>Make the board</Button>
                   : item.result === "fix" && item.id !== "board" && onFix

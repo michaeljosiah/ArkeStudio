@@ -155,7 +155,9 @@ it("the speech service removes its retained inputs after the real original worke
   batchSpace = new MingBatchStorage(storage, "ming_fixture");
   worker = join(root, "worker.mjs");
   const ready = join(root, "ready");
-  await writeFile(worker, `import {writeFileSync} from 'node:fs'; writeFileSync(${JSON.stringify(ready)},String(process.pid));setInterval(()=>{},1000);`);
+  // Renamed into place: read between writeFileSync's create and its write, the file is empty and
+  // the pid 0, which process.kill answers for the test itself (issue 3491).
+  await writeFile(worker, `import {writeFileSync,renameSync} from 'node:fs'; writeFileSync(${JSON.stringify(ready + ".tmp")},String(process.pid));renameSync(${JSON.stringify(ready + ".tmp")},${JSON.stringify(ready)});setInterval(()=>{},1000);`);
   const abort = new AbortController();
   try {
     const reading = service.synthesize(input, abort.signal);

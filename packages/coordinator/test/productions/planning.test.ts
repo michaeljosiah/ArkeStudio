@@ -1789,6 +1789,8 @@ describe("SPEC-019 skills on the draft they shaped (R-19, R-20)", () => {
     assert.match(draft.instruction, /Where a person is in the shot, write its `performance`: what each person wants in this beat, what they feel and how it changes, and what the body does on which words/);
     assert.match(draft.instruction, /never a person told to stay still/);
     assert.match(draft.instruction, /Describe motion, how each person in it plays the shot, camera movement/);
+    // Issue 3453: and where everyone is as each shot opens and ends, which the checks hold across each cut.
+    assert.match(draft.instruction, /Write its `whereabouts` too: .*a shot opens in the words the shot before ends in, unless the cut jumps in time or place, and then set `jump`: true\./);
     await store.close();
   });
 });

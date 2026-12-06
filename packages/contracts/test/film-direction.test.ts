@@ -51,6 +51,14 @@ describe("the film direction craft", () => {
     assert.ok(continuity.shape.clipsFrom.unwrap().options.includes("references"));
     assert.match(FILM_DIRECTION_CRAFT, /continuity\.openOnPrevious/);
     assert.match(FILM_DIRECTION_CRAFT, /continuity\.clipsFrom references/);
+    const whereabouts = ShotSchema.shape.whereabouts.unwrap();
+    assert.ok("opens" in whereabouts.shape && "ends" in whereabouts.shape && "jump" in whereabouts.shape);
+    assert.match(FILM_DIRECTION_CRAFT, /each shot's whereabouts/);
+  });
+
+  it("writes down where everyone is as each shot opens and ends (issue 3453)", () => {
+    // "Carry them from shot to shot" was all it said, and a chapter's plan moved a person across the room at a cut.
+    assert.match(FILM_DIRECTION_CRAFT, /Name the props and where they are, and write it all in each shot's whereabouts: an opening repeats the last ending unless the cut jumps\./);
   });
 
   it("opens a shot on the one before from another angle, never the same set-up (issue 3450)", () => {
@@ -87,6 +95,7 @@ describe("the film direction craft", () => {
     // first written, before any skill is read, so they ride here (about 230 characters).
     // 2,900 until 2026-12-06, when it stood at 2,875: how two people share a take has to be known when the
     // shots are first written, and the words that said to cut on every line were here (about 190 characters).
+    // Held at 3,100 on 2026-12-06 (issue 3453): the whereabouts sentence was paid for in this text's own words.
     assert.ok(FILM_DIRECTION_CRAFT.length < 3100, `${FILM_DIRECTION_CRAFT.length} characters`);
   });
 });

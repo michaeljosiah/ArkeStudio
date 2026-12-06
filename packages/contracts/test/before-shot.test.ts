@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { beforeShotChecks, beforeShotCount, recordedLineSec, type BeforeShotInput, type Shot } from "../src/index.js";
+import { beforeShotChecks, beforeShotCount, recordedLineSec, whereaboutsIn, type BeforeShotInput, type Shot } from "../src/index.js";
 
 /*
  * A shot read before it is made (design turns 287 and 288b), each item the fault Gold on Gold's
@@ -238,6 +238,77 @@ describe("a shot read before it is made", () => {
       assert.equal(item(opens({}, { previous: undefined }), "angle"), undefined);
       assert.equal(item(beforeShotChecks(input()), "angle"), undefined, "and the list a shot always had is unchanged");
     });
+  });
+
+  /*
+   * Issue 3453. A chapter's plan left a woman leaning on a man's arm at the hob at the end of one
+   * clip, and opened the next on her across the room, setting her clutch down at the far end of the
+   * island. Each shot says where everyone is as it opens and ends, and the cut's two sides are held
+   * to each other before either clip is made.
+   */
+  describe("where everyone is across the cut from the shot before", () => {
+    const hob = shot({ id: "sh_4", number: 4, description: "@ife leans on @ade's arm at the hob.",
+      whereabouts: { ends: "@ife at the hob, leaning on @ade's arm\n@ade at the hob, the spoon in his hand." } });
+    const played = "Ife wants him to see she is leaving: she puts the clutch down hard and does not look at him.";
+    const next = (whereabouts: Shot["whereabouts"], over: Partial<Shot> = {}) => shot({ id: "sh_5", number: 5, performance: played,
+      description: "@ife sets her clutch down at the far end of the island; @ade watches her.", ...(whereabouts ? { whereabouts } : {}), ...over });
+    const across = (whereabouts: Shot["whereabouts"], over: Partial<Shot> = {}, rest: Partial<BeforeShotInput> = {}) =>
+      beforeShotChecks(input({ previous: hob, shot: next(whereabouts, over), ...rest }));
+    const moved = { opens: "@ife at the far end of the island, setting her clutch down\n@ade at the hob, the spoon in his hand" };
+
+    it("names the person and both places where a clip opens with someone where the one before did not leave them", () => {
+      const checks = across(moved);
+      assert.deepEqual(item(checks, "continuity"), { id: "continuity", result: "fix", says: "Ife at the hob, leaning on Ade's arm → at the far end of the island, setting her clutch down" });
+      assert.equal(beforeShotCount(checks).hardToFix, 1, "it holds the press: every take of these words moves her");
+      assert.deepEqual(checks.map((check) => check.id), ["line", "named", "performance", "stillness", "camera", "light", "beats", "frame", "continuity"], "listed after the angle and before the board");
+    });
+
+    it("passes an opening in the words the shot before ends in, case, stops and line breaks aside", () => {
+      const same = { opens: "@ade at the hob; the spoon in his hand\n@ife at the hob, Leaning on @ade's arm" };
+      assert.deepEqual(item(across(same), "continuity"), { id: "continuity", result: "pass", says: "as shot 4 ends" });
+      // Someone who comes in is not someone who moved: only those named on both sides are held.
+      assert.deepEqual(item(across({ opens: "@tunde in the doorway" }), "continuity"), { id: "continuity", result: "pass", says: "no one in both" });
+    });
+
+    it("leaves a cut marked as a jump in time or place alone", () => {
+      const checks = across({ ...moved, jump: true });
+      assert.deepEqual(item(checks, "continuity"), { id: "continuity", result: "pass", says: "jumps on purpose" });
+      assert.equal(beforeShotCount(checks).hardToFix, 0);
+    });
+
+    it("carries everyone across where the shot opens on the last frame of the one before, unless its own words move someone", () => {
+      assert.deepEqual(item(across(undefined, { continuity: { openOnPrevious: true } }), "continuity"), { id: "continuity", result: "pass", says: "opens on shot 4's last frame" });
+      assert.deepEqual(item(across(undefined, { continuity: { continuesPrevious: true } }), "continuity")?.result, "pass", "a shot carried on from its footage too");
+      assert.equal(item(across(moved, { continuity: { openOnPrevious: true } }), "continuity")?.result, "fix", "the words put her across the room all the same");
+    });
+
+    it("looks for no cut inside one take, and says nothing of a scene's first shot", () => {
+      assert.equal(item(across(moved, {}, { playsOn: true }), "continuity"), undefined);
+      assert.equal(item(beforeShotChecks(input({ shot: next(moved) })), "continuity"), undefined);
+    });
+
+    it("says where neither side is stated, and holds nothing for it: a plan from before the notes", () => {
+      const unstated = beforeShotChecks(input({ previous: shot({ id: "sh_4", number: 4 }), shot: next(undefined) }));
+      assert.deepEqual(item(unstated, "continuity"), { id: "continuity", result: "fix", says: "not stated", soft: true });
+      assert.equal(beforeShotCount(unstated).hardToFix, 0, "said, not held");
+      // One side alone is not a comparison either.
+      assert.equal(item(across(undefined), "continuity")?.says, "not stated");
+      assert.equal(item(beforeShotChecks(input({ previous: shot({ id: "sh_4", number: 4 }), shot: next(moved) })), "continuity")?.says, "not stated");
+      // A cut between two shots with nobody in either has nothing to carry.
+      const empty = (id: string, number: number): Shot => ({ id, number, title: "The room", description: "Rain on the window.", durationSec: 3 });
+      assert.equal(item(beforeShotChecks(input({ previous: empty("sh_4", 4), shot: empty("sh_5", 5) })), "continuity"), undefined);
+    });
+  });
+
+  it("reads each person and prop of a note from the mention its line opens on", () => {
+    assert.deepEqual(whereaboutsIn("@ade and @ife at the hob\nthe pot on the back ring; @clutch on the island, shut.\nBoth tired."), [
+      { sheet: "ade", says: "at the hob; the pot on the back ring" },
+      { sheet: "ife", says: "at the hob; the pot on the back ring" },
+      { sheet: "clutch", says: "on the island, shut.; Both tired." },
+    ]);
+    assert.deepEqual(whereaboutsIn("Everyone where they were."), [], "words ahead of any mention name nobody");
+    assert.deepEqual(whereaboutsIn(undefined), []);
+    assert.deepEqual(whereaboutsIn("@ife's hand on the rail"), [{ sheet: "ife", says: "'s hand on the rail" }]);
   });
 
   it("says when the shot's board holds others, so it can be made with them", () => {

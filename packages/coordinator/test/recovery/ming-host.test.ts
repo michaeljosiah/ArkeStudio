@@ -17,7 +17,9 @@ import { until, untilAsync } from "../wait.js";
 for (const audit of ["available", "unavailable"] as const) it(`the authenticated production host reviews original Ming cleanup with ${audit} recovery audit and no replay`, { timeout: 120_000 }, async () => {
   const root = await tempDir("ming-recovery-host-"), worker = join(root, "worker.mjs"), ready = join(root, "ready"), creative = join(root, "creative.txt");
   await writeFile(creative, "original creative bytes");
-  await writeFile(worker, `import {writeFileSync,appendFileSync} from 'node:fs';writeFileSync(process.argv[2],String(process.pid));appendFileSync(process.argv[2]+'.starts','started\\n');setInterval(()=>{},1000);`);
+  // Renamed into place: read between writeFileSync's create and its write, the file is empty and
+  // the pid 0, which process.kill answers for the test itself (issue 3491).
+  await writeFile(worker, `import {writeFileSync,renameSync,appendFileSync} from 'node:fs';writeFileSync(process.argv[2]+'.tmp',String(process.pid));renameSync(process.argv[2]+'.tmp',process.argv[2]);appendFileSync(process.argv[2]+'.starts','started\\n');setInterval(()=>{},1000);`);
   let refuse = true, terminations = 0; const native = new NativeSetupProcessJob(), ledger = new ChildLedger(join(root, "children.json"));
   const owner = new MingProcess(ledger, { prepareCommand: (command, args) => ({ command, args: args.slice(1) }), job: {
     bind: (pid, signal) => native.bind(pid, signal), active: (pid, signal) => native.active(pid, signal),
