@@ -701,9 +701,10 @@ export function viewCarries(sheetId: string, anchorFile: string | undefined, nam
 /**
  * A card that names a look's references raises the world to this (issue 3464), for the reason a
  * view's does (`VIEW_REFERENCES_SCHEMA_VERSION`): the card's quote and its preparation keep the
- * action strictly. A look asked for with none raises nothing.
+ * action strictly. A look asked for with none raises nothing. 173 is taken by a shot's whereabouts
+ * (issue 3453), written at the same time.
  */
-export const LOOK_REFERENCES_SCHEMA_VERSION = 173;
+export const LOOK_REFERENCES_SCHEMA_VERSION = 174;
 
 /** One picture a new look is drawn from (`lookReferenceCarries`). */
 export interface LookCarry {
