@@ -76,6 +76,20 @@ it("shows the view of its place a shot card sends it with, or that the choice is
   assert.deepEqual(views, ["View: From the rail", "View: Old rail · replaced", null]);
 });
 
+it("shows how a shot card says each shot is played, on the row it is approved from (issue 3449)", () => {
+  __setStateForTest(state);
+  const shots = (note?: string) => migrateLegacyScene({ ...scene, shots: [
+    { id: "sh_1", number: 1, title: "At the rail", description: "@maren-kest grips the rail.", durationSec: 4, ...(note ? { performance: note } : {}) },
+    { id: "sh_2", number: 2, title: "The lamps", description: "The lamps flare down the rail.", durationSec: 4 },
+  ] });
+  const note = "She wants to be wrong: her grip eases on \"first\".";
+  const { document } = parseHTML(renderToString(<MemoryRouter><ProductionCardBody action={card()} preview={{ kind: "scene", before: shots(), after: shots(` ${note} `) }} /></MemoryRouter>));
+  const items = [...document.querySelectorAll('[aria-label="Resulting shot list"] > li')];
+  assert.deepEqual(items.map((li) => li.querySelector("[data-performance]")?.textContent ?? null), [`Performance: ${note}`, null]);
+  // A card that only wrote the note showed "Changed" and nothing of what changed.
+  assert.equal(items[0]!.querySelector("p")?.textContent, "At the rail · 4s · Changed");
+});
+
 const few = (ids: number[]) => migrateLegacyScene({ id: "sc_review", slug: "review", number: 1, order: 1, title: "Review", status: "draft", version: 1,
   shots: ids.map((id, i) => ({ id: `sh_${id}`, number: i + 1, title: `Picture ${id}`, description: "Maren waits by the gate.", durationSec: 4 })) });
 const rows = (document: Document, label: string) => [...document.querySelectorAll(`[aria-label="${label}"] > li`)].map(li => [li.getAttribute("value"), li.textContent]);

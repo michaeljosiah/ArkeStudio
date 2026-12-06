@@ -36,6 +36,7 @@ import type { ModelEditorRequest, ModelSceneEdit, ModelWorldChatAction, WorldCha
 import { mergeAttachmentRanges, type AttachmentRange } from "./attachments.js";
 import { BibleEditError, BibleStaleError } from "../world/bible.js";
 import { AUDIO_DRAMA_SCHEMA_VERSION, TURN_CONSTRAINTS_SCHEMA_VERSION } from "../world/commit.js";
+import { SHOT_PERFORMANCE_SCHEMA_VERSION } from "../productions/scene-record.js";
 import { SceneEditRefused } from "../productions/scene-edits.js";
 import { AUTH_FAILURE_REASON, isAuthShapedFailure } from "../harness/vendor-auth.js";
 import { assembleContext, budgetFor, type ContextAttachment } from "./context.js";
@@ -1348,6 +1349,12 @@ export class WorldChatRunner {
     if (outcome.turn.productionPlan || this.deps.receiptsFor(runId).some(r => r.target?.requirement === "readiness")) {
       if (!this.deps.raiseSchemaBoundary) return { ok: false, problems: [{ code: "production-plan", safeMessage: "This host cannot preserve readiness receipts. Answer without a readiness read or plan." }] };
       await this.deps.raiseSchemaBoundary(PRODUCTION_READINESS_SCHEMA_VERSION);
+    }
+    // A shot proposition that says how the shot is played (issue 3449) is kept in this log in a
+    // strict shape, so it is the note's first write: the world is raised before the turn is
+    // recorded, or a build before the note fails to read the conversation.
+    if (revalidated.some((candidate) => candidate.classification === "development.shot" && candidate.draft.performance !== undefined)) {
+      await this.deps.raiseSchemaBoundary?.(SHOT_PERFORMANCE_SCHEMA_VERSION);
     }
     const completedRun = runFrom(events, runId);
     let actions: readonly PreparedWorldChatAction[] = [];

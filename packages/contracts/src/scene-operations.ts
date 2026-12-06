@@ -67,6 +67,7 @@ export const CLEARABLE_SHOT_FIELDS = [
   "audio",
   "durationSec",
   "intent",
+  "performance",
   "beats",
   "framing",
   "continuity",

@@ -48,8 +48,13 @@ const TAKE_CHECKS_LINE = "Each clip's checks in list_takes say what was measured
  * the video model takes a board as its reference, so shots made together hold each other's faces
  * and light; Gold on Gold's shots were made one by one and drifted. The how of seams and targets is
  * the board-seams skill; this is the when, said with the craft in every video production's thread.
+ *
+ * The performance note and nobody held still joined the list with issue 3449. Midnight Kitchen's
+ * shots said where hands stayed and that "neither moves", and nothing of what anyone wanted: said
+ * here, in every thread, because the directing-performance skill is read only once a shot is
+ * being written, and a shot with no note is the one nobody thought to read it for.
  */
-const BEFORE_SHOT_LINE = "Before preparing a clip, check each shot as the bench's before-the-shot list does and fix a failure on a card first: its line the script's word for word with its speaker; everyone seen @mentioned and no words about a body's build; camera words matching the production's look (never locked off in a handheld film); its light named; a beat before and after its line; a start frame where clips come from frames. Make video as boards, not shot by shot: consecutive shots in one place with the same people go in one board of about ten seconds, often three shots, made as one clip (production-take-generation with a board target) so faces, light and grade hold across them. Make a shot alone only when it must stand alone: longer than the board's target, a sung slice of the song, a deliberate jump, or a remake of that one shot. Read the board-seams skill before setting a target or moving a seam.";
+const BEFORE_SHOT_LINE = "Before preparing a clip, check each shot as the bench's before-the-shot list does and fix a failure on a card first: its line the script's word for word with its speaker; everyone seen @mentioned and no words about a body's build; a performance note on every shot with a person in it (what each wants in the beat, what they feel and how it changes, what the body does on which words); nobody told to stay still, hold a look or keep their hands at their sides (pin props, never people); camera words matching the production's look (never locked off in a handheld film); its light named; a beat before and after its line; a start frame where clips come from frames. Make video as boards, not shot by shot: consecutive shots in one place with the same people go in one board of about ten seconds, often three shots, made as one clip (production-take-generation with a board target) so faces, light and grade hold across them. Make a shot alone only when it must stand alone: longer than the board's target, a sung slice of the song, a deliberate jump, or a remake of that one shot. Read the board-seams skill before setting a target or moving a seam.";
 
 /**
  * What the conversation was opened about, in a sentence the model can use (#70 phase 6).

@@ -1784,6 +1784,11 @@ describe("SPEC-019 skills on the draft they shaped (R-19, R-20)", () => {
     assert.equal(productionShape(production.meta).medium, "video", "the fixture's production is a film");
     const draft = await draftSceneSkeleton(store, gate, { productionId: production.meta.id, brief: "Two men talk at a table", skill: null });
     assert.ok(draft.instruction.includes(FILM_DIRECTION_CRAFT));
+    // Issue 3449: the agent that writes the shots says how each is played, in the shot's own field and
+    // in the prompt it authors, which owns its words.
+    assert.match(draft.instruction, /Where a person is in the shot, write its `performance`: what each person wants in this beat, what they feel and how it changes, and what the body does on which words/);
+    assert.match(draft.instruction, /never a person told to stay still/);
+    assert.match(draft.instruction, /Describe motion, how each person in it plays the shot, camera movement/);
     await store.close();
   });
 });
@@ -2247,6 +2252,32 @@ describe("the shot's cinematic intent, timing, structured camera, negatives and 
     });
     assert.match(blocks.direction, /infer unset camera choices from this/);
     assert.ok(!blocks.direction.includes("Shot timing"), "one still cannot depict a temporal sequence");
+    await store.close();
+  });
+
+  it("says how the shot is played after the camera and before its timing, in a clip and never a still (issue 3449)", async () => {
+    const { store } = await open();
+    const bundle = store.getBundle();
+    const s: Shot = {
+      ...shot(1, 6, "@maren-kest grips the rail"),
+      intent: "Held, not slow",
+      camera: "slow push-in, medium close-up",
+      performance: "  Maren wants to be wrong: her grip eases on \"first\"  ",
+      beats: [{ span: "0–2s", text: "Her grip eases" }],
+    };
+    // No place, so no camera anchor is raised: the direction is read in the order it is said.
+    const placeless: Scene = { ...scene([s]), inherits: { timeOfDay: "night" } };
+    const blocks = assembleBlocks({ world: bundle.meta, sheets: bundle.sheets, scene: placeless, shot: s, capability: "video" });
+    assert.equal(
+      blocks.direction,
+      "Cinematic intent (infer unset camera choices from this; explicit camera settings win): Held, not slow. " +
+        "slow push-in, medium close-up. Performance: Maren wants to be wrong: her grip eases on \"first\". " +
+        "Shot timing 0–2s: Her grip eases.",
+    );
+    const still = assembleBlocks({ world: bundle.meta, sheets: bundle.sheets, scene: placeless, shot: s, capability: "image" });
+    assert.ok(!still.direction.includes("Performance"), "what a body does on which words is a change, and a still cannot play one");
+    const blank = assembleBlocks({ world: bundle.meta, sheets: bundle.sheets, scene: placeless, shot: { ...s, performance: "   " }, capability: "video" });
+    assert.ok(!blank.direction.includes("Performance"), "a note of spaces says nothing");
     await store.close();
   });
 

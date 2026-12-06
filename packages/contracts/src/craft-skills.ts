@@ -65,11 +65,14 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // matched and every line was heard, yet the room was never shown, the talker held 53% of the picture, a look
     // was never followed by the face that looked, the turn was cut from its cause to the action already begun, and
     // the one gesture the scene needed sat a sixth of the frame high behind dancers).
-    // v17: before a cut is shown, every join gets a filed verdict, each person is read across the scene on a
+    // v17: the beat either side of a line is material for the cut and is trimmed there, and the person goes on with
+    // what they were doing through it (issue 3449: every line of a chapter sat alone in its shot with a look held
+    // before and after it, and the beats were left in at full length).
+    // v18: before a cut is shown, every join gets a filed verdict, each person is read across the scene on a
     // people sheet beside their sheet picture, each prop and place likewise, and a frame scan of the whole cut is
     // read in order (issue 3451: a chapter of clips made apart went out with a place in four positions, one
     // person's hair three colours and a prop two materials, each clip having passed alone).
-    version: 17,
+    version: 18,
     title: "Continuity across cuts",
     when: "before you plan, review or change a shot beside one that has a take, and before you review a cut",
     bodyPath: "continuity-across-cuts.md",
@@ -135,8 +138,11 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // The owner's question (2026-11-25): whether Arke could choose which shots go into each clip, aimed at
     // a length shorter than the route's cap. The packer filled every board to the cap and cut wherever
     // the seconds ran out, in the middle of an exchange as often as not.
+    // v2 (issue 3449): a scene is planned in beats, each one continuous take with both faces in the frame where
+    // the listener matters, never one shot a line; and its clips are made one at a time, each watched before the
+    // next. Midnight Kitchen was seventy-five shots for six and a half minutes, made as seventeen clips at once.
     id: "board-seams",
-    version: 1,
+    version: 2,
     title: "Boards and their seams",
     when: "before you set a scene's board target, split or merge its boards, or plan its video",
     bodyPath: "board-seams.md",
@@ -162,11 +168,27 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // plates hold off the even exposure models drift to, a person's sheet is got in one or two generations
     // because each edit softens it, and a short look line rides every shot. What the film had shown already
     // agrees: a person picture's pose, expression and hair came back over the words until the picture changed.
+    // v2 (issue 3449): a costume picture is drawn at ease and doing something, with a relaxed, neutral face, and a
+    // second picture rides where a scene asks a range. Midnight Kitchen's two costume pictures were catalogue
+    // poses, square to the camera with the arms hanging, one scowling and one smiling, and nearly every take
+    // copied the stance and the face, a hurt line played smiling among them.
     id: "reference-plates",
-    version: 1,
+    version: 2,
     title: "Reference plates: lens, light and faces",
     when: "before you draw a place, light or person picture that a clip will take as a reference, or write a scene's look into its prompts",
     bodyPath: "reference-plates.md",
+  },
+  {
+    // Issue 3449. Midnight Kitchen, a feature's third chapter, was made as seventeen Wan clips from seventy-five
+    // shots, and the owner's verdict was that it looked like a real film and the acting was incredibly poor. The
+    // shots had asked for it: "hands at his sides" twenty-one times, "neither moves" twenty-four, a third of their
+    // timed beats a look, a wait or a hold, and nothing of what anyone wanted or felt. The takes that played all
+    // had business in the room. A shot now carries a performance note, and this is how one is written and judged.
+    id: "directing-performance",
+    version: 1,
+    title: "Directing performance",
+    when: "before you write or revise a shot with a person in it, and when you judge a take of one",
+    bodyPath: "directing-performance.md",
   },
 ];
 
