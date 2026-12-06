@@ -460,6 +460,9 @@ const CLIENT_COMMAND_METADATA = {
   "reject-reference-take": action("world", "take-review", "take-review", "authored-change", ["sheets", "takes"]),
   "promote-character-look": action("world", "authored-diff", "reference-kit", "authored-change", ["sheets", "references"]),
   "attach-character-look": action("world", "authored-diff", "reference-kit", "authored-change", ["sheets", "references", "production-metadata", "scenes"]),
+  // No model action yet: the person names the body reference on More looks (issue 3473). Arke
+  // reads it in list_references, and a look it proposes rides it as one made on the page does.
+  "set-character-body-reference": action("world", "authored-diff", "reference-kit", "authored-change", ["sheets", "references"]),
   "lock-tile": action("world", "take-review", "reference-kit", "authored-change", ["sheets", "references"]),
   "generate-missing-tiles": action("world", "generation", "job-queue", "spend-and-compute", ["sheets", "art-direction", "references"]),
   "regenerate-tile": action("world", "generation", "job-queue", "spend-and-compute", ["sheets", "art-direction", "references"]),

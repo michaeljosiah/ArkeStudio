@@ -366,6 +366,23 @@ describe("bounded inventory reads", () => {
     await assert.rejects(h.retrieval.call(token, "list_references", { sheetId: "../maren-kest" }), /sheetId must be/);
   });
 
+  // A look Arke proposes rides the pictures one made on the page does (issue 3473), so its read of
+  // the kit says which look stands for the body: on the record, and on the picture it would open.
+  it("reads a kit's body reference on its record and on that look's picture", async () => {
+    const h = await harness({ withIndex: false }), token = h.mint().token;
+    const kit = h.bundle.referenceKits.find(entry => entry.sheetId === "maren-kest")!;
+    kit.looks = [{ id: "lk_figure", file: "looks/figure.png", kind: "costume", name: "Grey dress", prompt: "A plain grey dress.", acceptedAt: NOW() },
+      { id: "lk_gold", file: "looks/gold.png", kind: "costume", name: "Gold on gold", prompt: "Gold silk to the floor.", acceptedAt: NOW() }];
+    const labels = async () => {
+      const items = ((await h.retrieval.call(token, "list_references", { sheetId: "maren-kest", limit: 50 })).result as ArkeTargetReadPage).items as Array<Record<string, unknown>>;
+      return { looks: items.filter(item => item.kind === "picture").map(item => String(item.label)).filter(label => label.startsWith("Look ")),
+        named: (items.find(item => item.kind === "kit")!.kit as { bodyReference?: string }).bodyReference };
+    };
+    assert.deepEqual(await labels(), { looks: ['Look "Grey dress" (costume, lk_figure)', 'Look "Gold on gold" (costume, lk_gold)'], named: undefined }, "a kit from before the field reads as it did");
+    kit.bodyReference = "lk_figure";
+    assert.deepEqual(await labels(), { looks: ['Look "Grey dress" (costume, lk_figure, body reference)', 'Look "Gold on gold" (costume, lk_gold)'], named: "lk_figure" });
+  });
+
   // The owner's film had 805 rows of takes, and past the reviews and choices every row is a take
   // with its whole prompt: no turn could finish the read (issue 3380, SPEC-041 R-129, R-131). A card
   // on one scene reads that scene's share, here beside another scene's three hundred long takes.

@@ -531,6 +531,22 @@ export async function renameCharacterLook(store: WorldStore, sheetId: string, lo
   await writeKit(store, sheetId, { ...loaded.kit, looks: loaded.kit.looks!.map((entry) => entry.id === lookId ? renamed : entry) }, loaded.raw, undefined, options);
 }
 
+/**
+ * Names one accepted look as the character's body reference, or none with null (issue 3473). The
+ * pointer is the kit's, so there is one per character and naming another look moves it. The look
+ * itself is not touched: its picture, words, name and where it is used stay as they were. The
+ * committer raises the world with the first kit that carries the field (`BODY_REFERENCE_SCHEMA_VERSION`).
+ */
+export async function setBodyReference(store: WorldStore, sheetId: string, lookId: string | null, options: ReferenceMutationOptions = {}): Promise<void> {
+  const loaded = await readKit(store, sheetId);
+  const look = lookId === null ? undefined : loaded?.kit.looks?.find((entry) => entry.id === lookId);
+  // A place's plate is a look in the record and nobody's body.
+  if (loaded === null || (lookId !== null && (look === undefined || look.kind === "view"))) throw new Error("This saved look is no longer available.");
+  if ((loaded.kit.bodyReference ?? null) === lookId) return;
+  const { bodyReference: _was, ...rest } = loaded.kit;
+  await writeKit(store, sheetId, lookId === null ? rest : { ...rest, bodyReference: lookId }, loaded.raw, undefined, options);
+}
+
 export async function promoteCharacterLook(
   store: WorldStore,
   sheet: Sheet,

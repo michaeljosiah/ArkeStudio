@@ -7,6 +7,7 @@ import {
   estimateCharacterImageMicroUsd,
   headGate,
   lockedTiles,
+  lookCarries,
   modelForCapability,
   nativeResolution,
   neutralClothing,
@@ -376,8 +377,22 @@ export function characterLookRequests(
   if (!photo) throw new Error("looks need an accepted main photo");
   if (input.framing === "close" && input.closeOf === undefined) throw new Error("a close view is made from a look");
   const style = kit.styleOverride ?? direction.description;
-  const carried = [`references/${sheet.id}/${photo}`, ...(input.framing === "close" && input.closeOf !== undefined ? [input.closeOf.file] : [])];
-  const { references: identityReferences, referenceRoles } = withStaged(carried, "identity", input.staged, model);
+  // The body reference rides second, after the face and before anything staged (issue 3473): a
+  // main photo is a head and shoulders, and from it alone the model invented Ife's figure. On a
+  // model that takes one picture it stays behind, since the face is never displaced. A close view
+  // carries the look it is the close of and nothing more: that picture already holds the figure
+  // it is a closer view of, the body reference's own when it is the close of that look.
+  const body = input.framing === "close" ? null : lookCarries(kit, referenceBudgetFor(model)).body;
+  const bodyFile = body?.rides === true ? `references/${sheet.id}/${body.look.file}` : undefined;
+  const carried = [
+    `references/${sheet.id}/${photo}`,
+    ...(bodyFile !== undefined ? [bodyFile] : []),
+    ...(input.framing === "close" && input.closeOf !== undefined ? [input.closeOf.file] : []),
+  ];
+  const staged = withStaged(carried, "identity", input.staged, model);
+  const identityReferences = staged.references;
+  // Recorded on the take as a staged picture's role is, so what a look was drawn from can be read back.
+  const referenceRoles = staged.referenceRoles.map((entry) => (entry.file === bodyFile ? { ...entry, role: "body" } : entry));
   const tier = tierFor(model, input.tier);
   const estimatedMicroUsd = pricedCharacterImage(model, "character-look", identityReferences.length, tier);
   // The two framings say what the picture is for (R-118, R-112): a figure whose clothes can be read
@@ -398,6 +413,13 @@ export function characterLookRequests(
   const clothing = input.framing === undefined ? input.prompt : neutralClothing(input.prompt);
   // The sheet's own words ride in the same request, and can say the same things (codex on PR 1559).
   const described = input.framing === undefined ? sheetDescription(sheet) : neutralClothing(sheetDescription(sheet));
+  // Which picture is which, and nothing about the body itself (issue 3473): words about a figure
+  // overshoot the picture of it, and a request that described one was refused by the safety check
+  // (`neutralClothing`). The body reference is a look, so it arrives dressed; the words say its
+  // clothes are not the ones to draw.
+  const pictures = bodyFile === undefined
+    ? ""
+    : " Use the first reference picture for the face. Use the second reference picture for the body shape and proportions only: dress the figure in the clothes these words name, not the clothes in that picture.";
   return Array.from({ length: input.count }, (_, index) => ({
     estimatedMicroUsd,
     input: {
@@ -407,7 +429,7 @@ export function characterLookRequests(
       provider: model.provider,
       model: model.id,
       params: {
-        prompt: `${style}. ${sheet.name} — ${described}. ${clothing}.${framed} ${input.mode === "stay-close" ? "Stay close to the accepted identity and proportions." : "Push the styling while preserving the accepted identity."} Optional ${input.kind.replace("-", " ")} exploration; do not redefine identity.${imageConstraintSuffix(direction)}`,
+        prompt: `${style}. ${sheet.name} — ${described}. ${clothing}.${framed}${pictures} ${input.mode === "stay-close" ? "Stay close to the accepted identity and proportions." : "Push the styling while preserving the accepted identity."} Optional ${input.kind.replace("-", " ")} exploration; do not redefine identity.${imageConstraintSuffix(direction)}`,
         references: identityReferences,
         referenceRoles,
         output: characterImageOutput(model, "character-look", tier),
