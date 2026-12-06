@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { currentTakeLook, takeLookKey, takeLookPassed, TakeLookInputSchema, TakeLookRecordSchema, type ProductionBundle, type Take, type TakeLookRecord } from "../src/index.js";
+import { canonicalJson, currentTakeLook, sha256Hex, takeLookKey, takeLookPassed, TakeLookInputSchema, TakeLookRecordSchema, type ProductionBundle, type Take, type TakeLookRecord } from "../src/index.js";
 
 /*
  * What was seen of a take's acting (issue 3452): a man stood motionless for seven seconds and a hurt
@@ -15,7 +15,7 @@ const scene = (performance?: string) => ({ id: "sc_04", shots: [{ id: "sh_12", n
 type Production = Pick<ProductionBundle, "takes" | "scenes" | "selections" | "takeLooks">;
 const production = (over: Partial<Production> = {}): Production =>
   ({ takes: [clip, pass, segment], scenes: [scene("She wants him to stay and will not ask.")], selections: {}, ...over }) as unknown as Production;
-const answers = { performance: { answer: "does-not-play", note: "smiles through the hurt line" }, presence: { answer: "throughout" }, light: { answer: "holds" }, camera: { answer: "as-written" } } as const;
+const answers = { performance: { answer: "does-not-play", note: "smiles through the hurt line" }, presence: { answer: "throughout" }, places: { answer: "as-placed" }, light: { answer: "holds" }, camera: { answer: "as-written" } } as const;
 
 describe("a take's look", () => {
   it("is keyed by the take as its shot plays it and the shot's words it is held against", () => {
@@ -48,12 +48,12 @@ describe("a take's look", () => {
     assert.equal(currentTakeLook(production({ takeLooks: { [key]: record } }), clip), record);
     assert.equal(currentTakeLook(production(), clip), null);
     assert.equal(currentTakeLook(production({ takeLooks: { [key]: record }, selections: { sh_12: { acceptedTakeId: clip.id, trimInSec: 1 } } as Production["selections"] }), clip), null);
-    assert.equal(takeLookPassed(record), 3);
+    assert.equal(takeLookPassed(record), 4);
   });
 
   it("says what was seen when the answer is no, and is filed by a key a strip gave", () => {
     assert.ok(TakeLookInputSchema.safeParse({ key: "tl_0f3a9c5e7b1d2468", ...answers }).success);
-    for (const [item, answer, said] of [["performance", "does-not-play", /what it plays instead/], ["presence", "not-throughout", /who is not in the take throughout/],
+    for (const [item, answer, said] of [["performance", "does-not-play", /what it plays instead/], ["presence", "not-throughout", /who is not in the take throughout/], ["places", "not-as-placed", /who is not where the shot puts them/],
       ["light", "changes", /when the light changes/], ["camera", "not-as-written", /what the camera does instead/]] as const) {
       const parsed = TakeLookInputSchema.safeParse({ key: "tl_0f3a9c5e7b1d2468", ...answers, [item]: { answer } });
       assert.equal(parsed.success, false);
@@ -62,5 +62,60 @@ describe("a take's look", () => {
     assert.ok(TakeLookInputSchema.safeParse({ key: "tl_0f3a9c5e7b1d2468", ...answers, light: { answer: "cannot-tell" } }).success, "a strip that does not show it says so, and owes no note");
     assert.equal(TakeLookInputSchema.safeParse({ key: "jn_0f3a9c5e7b1d2468", ...answers }).success, false);
     assert.equal(TakeLookInputSchema.safeParse({ key: "tl_0f3a9c5e7b1d2468", ...answers, performance: { answer: "yes" } }).success, false);
+  });
+});
+
+/*
+ * Places (issue 3496): a driver carried in behind the wheel sat in the new take in front of the
+ * dashboard, facing backwards, and "everyone in" was right: he was in. The look now holds each
+ * person to where the shot puts them.
+ */
+describe("a take's look at places", () => {
+  const placed = (whereabouts?: object) => production({ scenes: [{ ...scene("He wants her to say it first."), shots: [{ ...scene("He wants her to say it first.").shots[0]!, ...(whereabouts ? { whereabouts } : {}) }] }] } as Partial<Production>);
+
+  it("answers not-as-placed only with who and where they are instead", () => {
+    const wrong = { key: "tl_0f3a9c5e7b1d2468", ...answers, places: { answer: "not-as-placed", note: "Maren sits on the dashboard, facing back" } };
+    const parsed = TakeLookInputSchema.parse(wrong);
+    assert.deepEqual(parsed.places, { answer: "not-as-placed", note: "Maren sits on the dashboard, facing back" });
+    assert.equal(takeLookPassed(parsed), 3, "a wrong place is not what the shot asked");
+    assert.equal(TakeLookInputSchema.safeParse({ ...wrong, places: { answer: "not-as-placed" } }).success, false);
+    assert.equal(TakeLookInputSchema.safeParse({ ...wrong, places: undefined }).success, false, "a look filed now answers places");
+  });
+
+  it("reads a look filed before places were asked as not having answered them", () => {
+    const key = takeLookKey(placed(), clip)!;
+    const { places: _, ...before } = answers;
+    const record = TakeLookRecordSchema.parse({ schemaVersion: 1, ts: "2026-12-06T12:00:00.000Z", key, takeId: clip.id, shotId: "sh_12",
+      sourceHash: "sha256:0123456789abcdef", trimInSec: 0, ...before, by: "world-chat:cv_test", requestId: "act_1" });
+    assert.equal(record.places, undefined);
+    assert.equal(takeLookPassed(record), 3, "an unanswered item passes nothing");
+    assert.equal(currentTakeLook(production({ ...placed(), takeLooks: { [key]: record } }), clip), record, "it still stands for a shot with no whereabouts");
+  });
+
+  it("goes stale when the shot's whereabouts change, and not before it has any", () => {
+    // A shot with no whereabouts keeps the key it had before they were read, so its earlier look still stands:
+    // the key as PR 3495 made it, of the four words it held then.
+    const before = `tl_${sha256Hex(canonicalJson({ takeId: clip.id, hash: "sha256:0123456789abcdef", startSec: 0, endSec: null, trimInSec: 0,
+      words: { performance: "He wants her to say it first.", description: "@maren-kest at the rail.", camera: "", movement: "" } })).slice(0, 16)}`;
+    assert.equal(takeLookKey(placed(), clip), before);
+    assert.equal(takeLookKey(placed(), clip), takeLookKey(placed({ jump: true }), clip));
+    assert.equal(takeLookKey(placed(), clip), takeLookKey(placed({ opens: "  " }), clip));
+    const opens = takeLookKey(placed({ opens: "@maren-kest in the driver's seat, behind the wheel" }), clip);
+    assert.notEqual(opens, takeLookKey(placed(), clip));
+    assert.notEqual(takeLookKey(placed({ opens: "@maren-kest in the passenger seat" }), clip), opens, "edited, the look is of other words");
+    assert.notEqual(takeLookKey(placed({ opens: "@maren-kest in the driver's seat, behind the wheel", ends: "@maren-kest out of the car" }), clip), opens);
+  });
+
+  it("is held to the shot before's last frame where it opens on it and says no whereabouts, and goes stale when that frame does (review of PR 3497)", () => {
+    const shotOf = (id: string, number: number, over: object = {}) => ({ id, number, title: `Shot ${number}`, description: "@maren-kest at the wheel.", performance: "She wants to leave.", ...over });
+    const carried = shotOf("sh_12", 12, { continuity: { openOnPrevious: true } });
+    const inOrder = (shots: object[], selections: object = {}) => production({ scenes: [{ id: "sc_04", shots }], selections } as unknown as Partial<Production>);
+    const key = takeLookKey(inOrder([shotOf("sh_10", 10), carried]), clip)!;
+    assert.notEqual(takeLookKey(inOrder([shotOf("sh_11", 11), carried]), clip), key, "another shot before it is another frame");
+    assert.notEqual(takeLookKey(inOrder([shotOf("sh_10", 10), carried], { sh_10: { acceptedTakeId: "tk_01M8OTHER0000000000000001" } }), clip), key, "another take of it is another frame");
+    // Its own whereabouts, or no shot before it, leave no frame to hold it to.
+    const placedKey = takeLookKey(inOrder([shotOf("sh_10", 10), { ...carried, whereabouts: { opens: "@maren-kest at the wheel" } }]), clip);
+    assert.equal(takeLookKey(inOrder([shotOf("sh_11", 11), { ...carried, whereabouts: { opens: "@maren-kest at the wheel" } }]), clip), placedKey);
+    assert.equal(takeLookKey(inOrder([carried]), clip), takeLookKey(inOrder([shotOf("sh_12", 12)]), clip));
   });
 });

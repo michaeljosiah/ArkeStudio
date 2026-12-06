@@ -4273,7 +4273,7 @@ async function sharedResourceProjection(
       });
       shown = {
         title: `File ${looks.length} take look${looks.length === 1 ? "" : "s"}`,
-        consequence: "Records what was seen of each take's acting beside it. The take is not changed, and a look stops counting once the take is trimmed again or its shot's note, description or camera words change.",
+        consequence: "Records what was seen of each take's acting beside it. The take is not changed, and a look stops counting once the take is trimmed again or its shot's note, description, camera words or whereabouts change.",
         affectedTargets: [...intent.targets],
         ripples: [],
         permissionReason: "authored-change",

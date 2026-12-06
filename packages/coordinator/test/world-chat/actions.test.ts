@@ -6167,7 +6167,7 @@ describe("a take's look is filed by one card (issue 3452)", () => {
       { path: `productions/${PRODUCTION}/selections.json`, action: "replace", baseHash: sha(selectionsRaw), content: JSON.stringify({ ...selections, sh_12: { ...selections.sh_12, acceptedTakeId: TAKE } }) }] });
     return takeLookKey(production(w), take(w))!;
   }
-  const answers = { performance: { answer: "does-not-play", note: "smiles through the hurt line" }, presence: { answer: "throughout" }, light: { answer: "holds" }, camera: { answer: "as-written" } } as const;
+  const answers = { performance: { answer: "does-not-play", note: "smiles through the hurt line" }, presence: { answer: "throughout" }, places: { answer: "as-placed" }, light: { answer: "holds" }, camera: { answer: "as-written" } } as const;
   const file = (looks: TakeLookInput[], checkReceiptIds: string[]) => ModelWorldChatActionSchema.parse({ kind: "production-take-looks", productionId: PRODUCTION, looks, checkReceiptIds });
   /** The take's strip, as take_strip records it: a picture looked at, named by the key. */
   const strip = (key: string) => ({ id: newId("check"), runId: newId("run"), tool: "view-image", status: "complete", consulted: [], at: AT, querySummary: "Take strip: shot 12",
@@ -6182,7 +6182,7 @@ describe("a take's look is filed by one card (issue 3452)", () => {
     return (await loaded(w.log)).actions.find(action => action.actionId === prepared[0]!.intent.actionId)!;
   }
 
-  it("shows each take's four answers, files on approval beside the take, and changes neither the take nor the world's schema", async () => {
+  it("shows each take's five answers, files on approval beside the take, and changes neither the take nor the world's schema", async () => {
     const w = await setup(context), key = await landedTake(w), schema = w.store.getBundle().meta.schemaVersion;
     const shown = await card(w, key);
     assert.equal(shown.actionKind, "world-chat-production-take-looks");
@@ -6190,7 +6190,7 @@ describe("a take's look is filed by one card (issue 3452)", () => {
     assert.deepEqual(shown.baseObservations, [], "a look is held by the take its key names, not by a read");
     if (shown.shown.body.family !== "command") throw new Error("Wrong family");
     assert.deepEqual(shown.shown.body.commands, [{ label: `Shot 12 · Maren at the rail, listening · ${TAKE}`,
-      detail: "Performance: Does not play it (smiles through the hurt line) · Everyone in: Throughout · Light: Holds · Camera: As written" }]);
+      detail: "Performance: Does not play it (smiles through the hurt line) · Everyone in: Throughout · Places: As placed · Light: Holds · Camera: As written" }]);
     assert.deepEqual([shown.shown.body.expectedResult, shown.shown.body.undoAvailable], ["1 does not play it", false]);
     assert.equal(currentTakeLook(production(w), take(w)), null, "nothing is filed before approval");
 

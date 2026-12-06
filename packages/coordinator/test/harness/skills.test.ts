@@ -255,6 +255,23 @@ it("every shot writes down where everyone is as it opens and ends, and a jump is
   assert.match(continuity, /Mend the shot\s+before's `ends` to what the take shows/);
 });
 
+it("each person is held to their place in every take, and the camera stands where it can (issue 3496)", async () => {
+  // A take carried in on a driver behind the wheel sat him in front of the dashboard facing backwards, its
+  // camera written into his own seat; every line and face was right, and nothing looked at where he was.
+  const continuity = (await loadCraftSkill("continuity-across-cuts"))!.body;
+  assert.match(continuity, /Check every person against the set's fixed things, in each take/);
+  assert.match(continuity, /Place the camera where a camera can stand\.\*\* Never in a seat or a spot someone holds/);
+  assert.match(continuity, /An over-the-shoulder is over the shoulder nearer the other person/);
+  assert.match(continuity, /File it as the take's places \(`production-take-looks`\)/);
+  const acting = (await loadCraftSkill("directing-performance"))!.body;
+  assert.match(acting, /Each person is where the shot puts them/);
+  assert.match(acting, /answer places `not-as-placed`, with who and where they are instead/);
+  assert.match(acting, /Never write the camera into a seat or a spot a person holds/);
+  assert.match(acting, /An over-the-shoulder is over the shoulder nearer the other person/);
+  assert.equal(craftSkill("continuity-across-cuts")!.version, 20);
+  assert.equal(craftSkill("directing-performance")!.version, 3);
+});
+
 it("the craft skills hold general craft only, nothing of any one story (the owner, 2026-11-26)", async () => {
   // A skill is read for every production. The owner found one production's characters, lines and shots in them:
   // "The Arke skill should not have anything specific to" the story it was learned on.

@@ -25,12 +25,15 @@ import { whereaboutsIn, whereaboutsMoved } from "./whereabouts.js";
  * Where everyone is at the cut came a film later again (issue 3453), read from what each shot says
  * of it in its `whereabouts`: one clip left a woman at the hob and the next found her across the
  * room, and that was in the plan's words before either was made.
+ *
+ * Where the camera stands came with it (issue 3496): a car's take was written with the camera in
+ * the driver's own seat, over his shoulder, and the model moved the driver to make room for it.
  */
-export const BEFORE_SHOT_CHECKS = ["line", "named", "performance", "stillness", "camera", "light", "beats", "frame", "angle", "continuity", "board"] as const;
+export const BEFORE_SHOT_CHECKS = ["line", "named", "performance", "stillness", "camera", "place", "light", "beats", "frame", "angle", "continuity", "board"] as const;
 export type BeforeShotCheckId = typeof BEFORE_SHOT_CHECKS[number];
 
 export const BEFORE_SHOT_NAMES: Readonly<Record<BeforeShotCheckId, string>> = {
-  line: "Line", named: "Named", performance: "Performance", stillness: "Stillness", camera: "Camera", light: "Light",
+  line: "Line", named: "Named", performance: "Performance", stillness: "Stillness", camera: "Camera", place: "Camera place", light: "Light",
   beats: "Beat around the line", frame: "First frame", angle: "New angle", continuity: "Continuity", board: "Board",
 };
 
@@ -217,6 +220,72 @@ function movedSays(move: { sheet: string; ends: string; opens: string }, charact
   return `${clip(from, 60)} → ${clip(own(who, opens) || "nothing said", 60)}`;
 }
 
+/** A place a person sits or stands in that a camera cannot share with them. */
+const HELD_PLACES = new Set(["seat", "chair", "stool", "armchair", "sofa", "couch", "bench", "saddle", "bunk", "spot", "place"]);
+/** Words a place phrase opens on: the possessive ones are part of the place ("her seat"), the articles are not. */
+const OWNING = new Set(["his", "her", "their", "my", "your", "its"]);
+const ARTICLES = new Set(["the", "a", "an"]);
+/** Words that put the camera somewhere, which end a place phrase on its left. */
+const AT = new Set(["in", "into", "inside", "from", "at", "on", "behind", "through", "over", "beside", "by", "to", "of", "between", "under", "above", "past", "near"]);
+/** The ones of them that put the camera in the place itself, rather than next to it. */
+const OCCUPYING = new Set(["in", "into", "inside", "from", "at", "on"]);
+/** Sentences of a shot's other words that are the camera's own. */
+const CAMERA_SENTENCE = /\b(?:camera|lens|pov|point of view)\b/iu;
+
+/**
+ * The seats and spots the camera's words put it in, each with the word before it: "from the
+ * driver's seat" is `driver's seat`, "from her seat" is `her seat`. A bare "the seat" or "in
+ * place" names no one's place, so it is not read. Plain words, as whereabouts are compared.
+ */
+function cameraPlaces(text: string): Array<{ phrase: string[]; before: string | undefined; at: string | undefined }> {
+  const found: Array<{ phrase: string[]; before: string | undefined; at: string | undefined }> = [];
+  const said = words(text);
+  said.forEach((word, index) => {
+    if (!HELD_PLACES.has(word)) return;
+    let start = index;
+    while (start > 0 && index - start < 2 && !AT.has(said[start - 1]!) && !ARTICLES.has(said[start - 1]!) && !OWNING.has(said[start - 1]!)) start--;
+    const head = said[start - 1];
+    const phrase = head !== undefined && OWNING.has(head) ? said.slice(start - 1, index + 1) : said.slice(start, index + 1);
+    if (phrase.length < 2) return;
+    // The word ahead of "in the driver's seat", past its article and its "in": whose place it is said to be, when it is a person's.
+    let at = start - (head !== undefined && OWNING.has(head) ? 1 : 0) - 1, preposition: string | undefined;
+    if (at >= 0 && ARTICLES.has(said[at]!)) at--;
+    if (at >= 0 && AT.has(said[at]!)) preposition = said[at--];
+    found.push({ phrase, before: at >= 0 ? said[at] : undefined, at: preposition });
+  });
+  return found;
+}
+
+/**
+ * A place the camera's words put it in that a named person's whereabouts hold (issue 3496): the
+ * person, by their name, and the place. "On Ade in the driver's seat" says where Ade is, not the
+ * camera, so a place that person's name stands just before is theirs and not read; "on Ade from
+ * the driver's seat" is still where the camera is. A seat called by its person's name ("from Ade's
+ * seat") is theirs wherever their whereabouts put them in one.
+ */
+function cameraInAPlace(shot: Shot, characters: BeforeShotInput["characters"]): string | null {
+  const held = [...whereaboutsIn(shot.whereabouts?.opens), ...whereaboutsIn(shot.whereabouts?.ends)]
+    .flatMap((entry) => { const character = characters.find((candidate) => candidate.id === entry.sheet); return character ? [{ character, says: ` ${words(entry.says).join(" ")} ` }] : []; });
+  if (held.length === 0) return null;
+  const own = (text: string) => text.split(/(?<=[.!?\n])/u).filter((sentence) => CAMERA_SENTENCE.test(sentence)).join("\n");
+  const clipWords = shot.promptOverride && shot.promptOverride.capability !== "image" ? shot.promptOverride.text : "";
+  const text = [shot.camera ?? "", shot.framing?.movement ?? "", own(shot.description), own(clipWords)].join("\n");
+  const theirs = (character: BeforeShotInput["characters"][number]) => new Set([...character.id.split("-"), ...namesOf(character).parts.map((part) => part.toLowerCase())]);
+  for (const { phrase, before, at } of cameraPlaces(text)) {
+    // Behind, beside or over a seat is where a camera can stand, and what the craft says to do (review of PR 3497).
+    if (at !== undefined && !OCCUPYING.has(at)) continue;
+    const noun = phrase.at(-1)!, owner = phrase.length === 2 && phrase[0]!.endsWith("'s") ? phrase[0]!.slice(0, -2) : undefined;
+    for (const { character, says } of held) {
+      const who = calledBy(character);
+      if (owner !== undefined && theirs(character).has(owner) && says.includes(` ${noun} `)) return `${who}'s own ${noun}`;
+      if (!says.includes(` ${phrase.join(" ")} `)) continue;
+      if (at !== "from" && before !== undefined && theirs(character).has(before.replace(/'s$/u, ""))) continue;
+      return `${who} holds ${OWNING.has(phrase[0]!) ? "" : "the "}${phrase.join(" ")}`;
+    }
+  }
+  return null;
+}
+
 /**
  * Whose stillness a phrase is, from the words before it: the nearest clause of its sentence that
  * names anyone or anything. A clause that opens on a noun is about that noun ("the other flute
@@ -317,6 +386,14 @@ export function beforeShotChecks(input: BeforeShotInput): BeforeShotCheck[] {
   } else if (movement) {
     items.push({ id: "camera", result: "pass", says: clip(movement) });
   }
+
+  /*
+   * The camera put in a seat or spot someone's whereabouts hold (issue 3496): a model makes room
+   * for a camera by moving the person. Said only when it is found, and never held: plain words
+   * are a guess at where a camera stands, and a shot with no whereabouts has nobody's place to read.
+   */
+  const taken = cameraInAPlace(shot, input.characters);
+  if (taken !== null) items.push({ id: "place", result: "fix", says: clip(taken), soft: true });
 
   // Its light named: every frame says where its light comes from (owner's rule, the Juju film).
   const lighting = shot.framing?.lighting ?? input.scene.defaults?.lighting ?? lookFraming(input.look).lighting;

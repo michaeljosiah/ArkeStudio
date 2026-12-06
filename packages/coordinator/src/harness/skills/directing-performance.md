@@ -98,5 +98,18 @@ his arms hanging, and a hurt line was said smiling. Everything below is a lesson
   part of the picture held still; it cannot see someone who is still from the first frame to the last.
 - **Everyone the shot names is in it from the first frame to the last.** A person who fades in after the take
   begins costs the cut its opening beat.
+- **Each person is where the shot puts them.** Hold everyone against the set's fixed things in each take,
+  every frame of the strip: the seat, the wheel, the counter, the door, and which way they face it. Hold them
+  to the shot's whereabouts, or where it has none and opens on the last frame of the shot before, to that
+  frame. Someone in the wrong seat, or turned round in the right one, is a failed take however right the lines
+  are: answer places `not-as-placed`, with who and where they are instead.
 - **A light that changes with nothing in the shot to change it is a fault,** and so is a camera that does what
   the shot's words said it must not. Say when, from the strip's times.
+
+## 9 · Put the camera where it can stand
+
+- **Never write the camera into a seat or a spot a person holds.** A model makes room for the camera by
+  moving the person out of it. Put the camera beside, behind or across from them, named by the place's fixed
+  things, and leave their seat to them.
+- **An over-the-shoulder is over the shoulder nearer the other person,** from behind the one in the
+  foreground, so their shoulder frames the face they are talking to.
