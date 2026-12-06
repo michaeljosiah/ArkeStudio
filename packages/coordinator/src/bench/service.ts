@@ -5,7 +5,7 @@ import { compileLine, type CompiledLine } from "../voice/direction.js";
 import { stageArtifactProblem } from "../productions/stage-playblast.js";
 import { planCastCharacterAudio, planSubjectCharacterAudio, characterAudioInstructions, referencePrompt, referenceInputProblem, stageBriefFollows, type FrozenPerformanceAudio } from "@arke-studio/contracts";
 import { castNameFor, referenceRouteModel, referenceSheetId, referenceRouteRefusal, referenceSubjectLines, whoFor, REFERENCE_ROUTE } from "@arke-studio/contracts";
-import { shotViewRefusal, staleShotViews, type Shot } from "@arke-studio/contracts";
+import { isPreviousFrameTile, PREVIOUS_FRAME_ROLE, shotViewRefusal, staleShotViews, type Shot } from "@arke-studio/contracts";
 import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -67,7 +67,7 @@ import {
 } from "@arke-studio/contracts";
 import { toExtendedLength } from "../world/paths.js";
 import { BenchStore, sessionDir, sessionMediaDir, sessionsDir } from "./store.js";
-import { boardSubjectIsCurrent, subjectViewsLeftOut } from "./subject.js";
+import { boardSubjectIsCurrent, openedOnOf, subjectPreviousFrameProblem, subjectViewsLeftOut } from "./subject.js";
 
 /**
  * The bench's commands (issue 305 §6): everything between a client message and the session log.
@@ -916,7 +916,18 @@ export function planBenchDispatch(
       const said = left.map(shotViewRefusal).join(" · ");
       return { ok: false, reason: `${said[0]!.toUpperCase()}${said.slice(1)}.` };
     }
+    // So is the last frame of the shot before, where the subject's first shot opens on it (issue
+    // 3450): the still going must be the end of the take that shot uses now. A session opened
+    // before that shot chose again, or before this one asked, would send a clip that starts from
+    // footage no longer in the scene, or from nothing.
+    if (composer.mode === "video") {
+      const unopened = subjectPreviousFrameProblem(bundle, session.subject, references, options.fromTake !== undefined);
+      if (unopened !== null) return { ok: false, reason: unopened };
+    }
   }
+  // What the take keeps of the frame it opened on (issue 3450), read off the tile that carries it.
+  const openedOn = composer.mode === "video" && frame === null && session.subject !== undefined && session.subject.kind !== "production"
+    ? openedOnOf(bundle, session.subject.productionId, references) : undefined;
 
   // Mentions (issue 476): a brief may cite an attached reference by name — "@Image 1". What it
   // cites has to still be riding. A stale mention is refused with the name in it rather than
@@ -948,6 +959,13 @@ export function planBenchDispatch(
   for (const { entry, resolved } of resolvedRefs) {
     if (entry.kind !== "image") continue;
     imageIndex += 1;
+    // The last frame of the shot before is nobody's picture (issue 3450): it is numbered where it
+    // rides and has a line of its own, which says what it is.
+    if (isPreviousFrameTile(entry)) {
+      bound.push({ index: imageIndex, sheetId: entry.token, subject: entry.label ?? entry.token, file: resolved.path, kind: "image",
+        rolePhrase: PREVIOUS_FRAME_ROLE, mode: "previous-frame", sameSubjectAs: null });
+      continue;
+    }
     if (entry.productionBinding === undefined || entry.sheetId === undefined) continue;
     const first = bound.find((candidate) => candidate.sheetId === entry.sheetId);
     bound.push({
@@ -1325,6 +1343,7 @@ export function planBenchDispatch(
                   : {}),
                 ...(referencePaths.length > 0 ? { references: referencePaths } : {}),
                 ...(model.limits.durationFromAudio ? { referenceHashes: resolvedRefs.filter(({ resolved }) => resolved.kind === "image").map(({ entry }) => entry.source.hash) } : {}),
+                ...(openedOn !== undefined ? { openedOn } : {}),
                 ...(videoPaths.length > 0 ? { videoReferences: videoPaths } : {}),
                 ...(referenceRoute !== undefined
                   ? { recipeRoute: referenceRoute.route, referenceHashes: referenceRoute.pictures.map((picture) => picture.hash) }

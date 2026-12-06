@@ -36,6 +36,22 @@ describe("a generation card's before-the-shot notes", () => {
     assert.match(note ?? "", /light none named/);
   });
 
+  it("says when a shot that opens on the one before, as a reference, is seen from that shot's own set-up (issue 3450)", async () => {
+    // The card carries what the bench's list would hold the press for: the second shot is read against the first.
+    const scanned = (await scanWorld(FIXTURE_WORLD)).bundle;
+    const scene = scanned.productions.find((candidate) => candidate.meta.id === "saltlight")!.scenes.find((candidate) => orderedShots(candidate).length > 1)!;
+    const firstCamera = (orderedShots(scene)[0] as { camera?: string }).camera;
+    const same = await world((shot) => ({ ...shot, camera: firstCamera, continuity: { openOnPrevious: true, clipsFrom: "references" } }));
+    const [note] = beforeShotNotes(same.bundle, "saltlight", same.sceneId, [same.second], "video");
+    assert.match(note ?? "", /new angle same angle as the shot before/);
+    assert.doesNotMatch(beforeShotNotes(same.bundle, "saltlight", same.sceneId, [same.second], "image")[0] ?? "", /new angle/, "a still opens on nothing");
+    const other = await world((shot) => ({ ...shot, camera: "From behind her, over her shoulder", continuity: { openOnPrevious: true, clipsFrom: "references" } }));
+    assert.doesNotMatch(beforeShotNotes(other.bundle, "saltlight", other.sceneId, [other.second], "video")[0] ?? "", /new angle/);
+    // A clip that opens on a true first frame is that frame, from that set-up: nothing to ask.
+    const framed = await world((shot) => ({ ...shot, camera: firstCamera, continuity: { openOnPrevious: true } }));
+    assert.doesNotMatch(beforeShotNotes(framed.bundle, "saltlight", framed.sceneId, [framed.second], "video")[0] ?? "", /new angle/);
+  });
+
   it("says a clip's shot has no performance note, or tells someone to be still, and says neither of a still (issue 3449)", async () => {
     // A person in it, nothing of how they play it, and words that pin them where they stand.
     const pinned = (shot: Record<string, unknown>) => ({ ...shot, description: "@maren-kest at the rail. Her hands stay at her sides; she does not move." });

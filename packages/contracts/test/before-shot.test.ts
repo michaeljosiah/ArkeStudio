@@ -196,6 +196,50 @@ describe("a shot read before it is made", () => {
     assert.equal(item(beforeShotChecks(input({ clipsFrom: "references", hasFrame: false })), "frame"), undefined);
   });
 
+  /*
+   * Issue 3450. A clip made from references that opens on the last frame of the shot before is
+   * seen from somewhere else: the owner saw the join on 2026-11-27, where a clip carried on the
+   * same set-up from a last frame.
+   */
+  describe("a new angle, where it opens on the shot before as a reference", () => {
+    const before = shot({ id: "sh_12", number: 12, camera: "Two-shot across the table · handheld", framing: { size: "medium" }, view: { location: "the-club", viewId: "lv_booth" } });
+    const opens = (over: Partial<Shot> = {}, rest: Partial<BeforeShotInput> = {}) => beforeShotChecks(input({
+      clipsFrom: "references", previous: before,
+      shot: shot({ camera: before.camera, framing: { size: "medium" }, view: before.view, continuity: { openOnPrevious: true }, ...over }), ...rest,
+    }));
+
+    it("holds the same view and camera set-up as the shot before", () => {
+      const checks = opens();
+      assert.deepEqual(item(checks, "angle"), { id: "angle", result: "fix", says: "same angle as the shot before" });
+      assert.equal(beforeShotCount(checks).hardToFix, 1, "it holds the press");
+      // The set-up is named by its camera words: case, spacing and stops aside, they are the same words.
+      assert.equal(item(opens({ camera: "two-shot across the table, HANDHELD" }), "angle")?.result, "fix");
+      // Neither shot naming a view is one view too: both are sent with the place's own.
+      const plain = shot({ id: "sh_12", number: 12, camera: "MCU" });
+      assert.equal(item(beforeShotChecks(input({ clipsFrom: "references", previous: plain, shot: shot({ camera: "MCU", continuity: { openOnPrevious: true } }) })), "angle")?.result, "fix");
+      // A size the scene gives both of them is the same size.
+      const scene = { script, defaults: { lighting: "purple from above", size: "close-up" } };
+      assert.equal(item(beforeShotChecks(input({ scene, clipsFrom: "references", previous: shot({ id: "sh_12", number: 12, camera: "over Ade" }),
+        shot: shot({ camera: "over Ade", framing: { size: "close-up" }, continuity: { openOnPrevious: true } }) })), "angle")?.result, "fix");
+    });
+
+    it("passes another view, other camera words, or another size or angle of frame, naming what it is seen from", () => {
+      assert.deepEqual(item(opens({ view: { location: "the-club", viewId: "lv_bar" } }, { viewName: "From the bar" }), "angle"), { id: "angle", result: "pass", says: "From the bar" });
+      assert.deepEqual(item(opens({ camera: "Over Tunde's shoulder, on Ade" }), "angle"), { id: "angle", result: "pass", says: "Over Tunde's shoulder, on Ade" });
+      assert.deepEqual(item(opens({ framing: { size: "close-up" } }), "angle"), { id: "angle", result: "pass", says: "Two-shot across the table · handheld" });
+      assert.equal(item(opens({ framing: { size: "medium", angle: "low" } }), "angle")?.result, "pass");
+      // A lens or a move alone is the same place to stand.
+      assert.equal(item(opens({ framing: { size: "medium", lens: "85mm", movement: "slow push" } }), "angle")?.result, "fix");
+    });
+
+    it("asks nothing where the shot does not open on the one before, opens on a true first frame, or is the scene's first", () => {
+      assert.equal(item(opens({ continuity: {} }), "angle"), undefined);
+      assert.equal(item(opens({}, { clipsFrom: "frames" }), "angle"), undefined, "a first frame is that frame, from that set-up");
+      assert.equal(item(opens({}, { previous: undefined }), "angle"), undefined);
+      assert.equal(item(beforeShotChecks(input()), "angle"), undefined, "and the list a shot always had is unchanged");
+    });
+  });
+
   it("says when the shot's board holds others, so it can be made with them", () => {
     assert.deepEqual(item(beforeShotChecks(input({ board: { numbers: [12, 13, 14], seconds: 9.5 } })), "board"),
       { id: "board", result: "fix", says: "with 12–14 · 9.5 s" });

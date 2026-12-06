@@ -7,6 +7,7 @@ import { useActivityPanel } from "../lib/activity-panel.js";
 import { useCompact } from "../lib/media-query.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { PageSheet } from "./page-sheet.js";
+import { WorldCleanupButton } from "./world-cleanup.js";
 import { Button, IconButton } from "./ui.js";
 import { Cpu, TriangleAlert, X } from "./icons.js";
 
@@ -66,6 +67,8 @@ export function SystemStatusView({ app, now, connected, remote = false, refresh,
         const warning = fresh && warnings.some(finding => finding.occurrence === capacity?.volumeId);
         return <div className="fy-system-drive" key={key}><div className="fy-system-row"><b>{[...new Set(roots.map(row => labels[row.role]))].join(" · ")}</b><span className={warning ? "fy-system-warning-text" : undefined}>{available === null || available === undefined ? "Unavailable" : `${fresh ? "" : "Last: "}${bytes(available)} free`}</span></div><div className="fy-system-row fy-system-detail"><span>{fresh && capacity ? `Checked ${age(capacity.measuredAt, now)}${unavailable ? ` · ${unavailable} destination${unavailable === 1 ? "" : "s"} stale or unavailable` : ""}` : capacity ? `Stale · ${age(capacity.measuredAt, now)}` : root.state === "unsupported" ? "Unsupported on this host" : "No current reading"}{roots.some(row => row.limitations.includes("quota-unavailable")) ? " · Quota limit unknown" : ""}</span>{total ? <span>of {bytes(total)}</span> : null}</div><Meter value={fresh && total && available !== null && available !== undefined ? (total - available) / total * 100 : null} warning={!!warning} /></div>;
       })}</div>
+      {/* Before, only the Studio assistant's storage answer offered it, which nobody short of space would find. */}
+      <WorldCleanupButton />
       <SectionTitle title="Local AI" detail="" />
       <div className="fy-system-services">
         <Service label="Ollama" value={localState(app.ollama?.state)} />

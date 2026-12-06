@@ -17,6 +17,7 @@ import {
   modelCapabilityCopy,
   orderedShots,
   productionAspect,
+  shotViewChoice,
   takeMediaFacts,
   type BeforeShotCheck,
   type BeforeShotCheckId,
@@ -37,6 +38,7 @@ const FIX_ASKS: Record<BeforeShotCheckId, string> = {
   light: "Name its light: where it comes from and on which side.",
   beats: "Give it a beat before and after the line, or make the shot longer.",
   frame: "It needs a start frame before its clip is made.",
+  angle: "It opens on the last frame of the shot before, so give it a different view of the place or a different camera set-up from that shot.",
   board: "Make it with the other shots of its board, as one clip.",
 };
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -265,6 +267,9 @@ export function GenerateScreen() {
     characters: world.sheets.filter((sheet) => sheet.type === "character").map((sheet) => ({ id: sheet.id, name: sheet.name, ...(sheet.aliases ? { aliases: sheet.aliases } : {}) })),
     board: shotBoard ? { numbers: shotBoard.memberShotIds.map(shotNumber), seconds: shotBoard.durationSec } : null,
     lineSec: recordedLineSec(production, shot),
+    // The shot before it and the view it names, for its angle where it opens on that shot (issue 3450).
+    previous: prevShot ?? undefined,
+    viewName: shotViewChoice(found, shot, world.sheets, world.referenceKits)?.name ?? undefined,
   }) : [];
   const held = beforeShotCount(shotChecks).hardToFix;
   // Fix hands Arke the item as the person would say it, in the composer for them to send.

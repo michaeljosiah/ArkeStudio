@@ -7,6 +7,7 @@ import {
   type ArtifactSidecar,
   type BenchSession,
   type BenchTake,
+  type OpenedOn,
   type ProductionBundle,
   type ReviewDecision,
   type Selections,
@@ -24,7 +25,7 @@ import { hashMedia } from "../world/scan.js";
 import { sha256 } from "../world/text-files.js";
 import type { WorldStore, WorldStatePrecondition } from "../world/store.js";
 import { sessionMediaDir } from "./store.js";
-import { boardSubjectIsCurrent } from "./subject.js";
+import { boardSubjectIsCurrent, openedOnOf } from "./subject.js";
 
 export interface SubjectFilingOutcome {
   productionTakeIds: string[];
@@ -93,6 +94,8 @@ function baseTake(
   coversShots: string[],
   kind: "frame" | "clip",
   references: string[],
+  /** The take and the still the clip opened on as a reference (issue 3450), which a job's own take keeps in its params. */
+  openedOn?: OpenedOn,
 ): Take {
   if (take.request.productionProvenance === undefined) throw new Error("the Bench take has no production provenance");
   return {
@@ -109,7 +112,11 @@ function baseTake(
     },
     prompt: take.request.brief,
     references,
-    params: { ...take.request.params, ...(take.request.audioReferences ? { audioReferences: take.request.audioReferences } : {}) },
+    params: {
+      ...take.request.params,
+      ...(take.request.audioReferences ? { audioReferences: take.request.audioReferences } : {}),
+      ...(openedOn !== undefined ? { openedOn } : {}),
+    },
     cost: costOf(take),
     dispatchedAt: take.createdAt,
     ...(take.completedAt !== undefined ? { completedAt: take.completedAt } : {}),
@@ -411,6 +418,11 @@ async function fileBenchSubjectTakeUnserialised(
     filing.productionTakeId,
   );
 
+  // A clip that opened on the last frame of the shot before says which take and still (issue
+  // 3450), as the same clip made from a plan or a card does. A filed take is written from the
+  // Bench's request, and the request holds the tile, not the take the still was cut from.
+  const openedOn = openedOnOf(store.getBundle(), filing.productionId, take.request.references);
+
   const reviewsPath = `productions/${filing.productionId}/reviews.jsonl`;
   const selectionsPath = `productions/${filing.productionId}/selections.json`;
   const reviews = await readOr(store, reviewsPath, "");
@@ -504,7 +516,7 @@ async function fileBenchSubjectTakeUnserialised(
   }
 
   const parent = {
-    ...baseTake(take, filing.productionTakeId, filing.members.map((member) => member.shotId), "clip", referencePaths),
+    ...baseTake(take, filing.productionTakeId, filing.members.map((member) => member.shotId), "clip", referencePaths, openedOn),
     media: mediaName,
     mediaHash: `sha256:${fullHash}`,
   } satisfies Take;
@@ -532,7 +544,7 @@ async function fileBenchSubjectTakeUnserialised(
           : Math.floor((actualCharge * durationSec) / totalSec);
     allocatedEstimate += estimatedShare;
     allocatedActual += actualShare ?? 0;
-    const made = baseTake(take, member.takeId, [member.shotId], "clip", referencePaths), bound = bounds[index]!;
+    const made = baseTake(take, member.takeId, [member.shotId], "clip", referencePaths, openedOn), bound = bounds[index]!;
     return {
       ...made,
       ...(several ? { params: { ...made.params, segmentCut: bound.cut } } : {}),

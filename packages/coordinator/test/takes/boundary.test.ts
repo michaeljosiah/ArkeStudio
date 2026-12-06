@@ -6,6 +6,7 @@ import { ArtifactSidecarSchema, SelectionsSchema, type ProductionBundle, type Ta
 import {
   BOUNDARY_METHOD,
   boundaryFrameArgs,
+  chainAcceptedTake,
   chainBoundaryFrame,
   clearShotFrame,
   createBoundaryFrameMaker,
@@ -359,6 +360,88 @@ describe("boundary-frame extraction (issue 154)", () => {
     assert.ok(filedId !== undefined);
     const files = await import("node:fs/promises").then((fs) => fs.readdir(join(dir, "artifacts")));
     assert.equal(files.some((file) => file.startsWith("boundary-sh_05-")), false);
+  });
+
+  /*
+   * Issue 3450. A clip made from references opens on the shot before by that shot's last frame,
+   * sent as a picture, and finds the still by the take it was cut from. Two accepts left it none:
+   * one onto a shot that had been drawn first, which the chain rightly never overwrites, and
+   * every accept made from Arke's card, which cut nothing at all.
+   */
+  describe("the still a clip made from references opens on (issue 3450)", () => {
+    const ACCEPTED = "tk_01J8F0000000000000000000B2"; // the fixture's accepted clip of shot 12
+
+    /** The fixture making its clips from references, with shot 13 asking to open on shot 12. */
+    async function openAsking(): Promise<{ dir: string; store: WorldStore }> {
+      const dir = await makeTempWorld();
+      const productionPath = join(dir, "productions", "saltlight", "production.json");
+      await writeFile(productionPath, JSON.stringify({ ...JSON.parse(await readFile(productionPath, "utf8")), clipsFrom: "references" }, null, 2));
+      const scenePath = join(dir, "productions", "saltlight", "scenes", "04-the-verse-rises.json");
+      const scene = JSON.parse(await readFile(scenePath, "utf8")) as { shots: Array<{ id: string; continuity?: unknown }> };
+      scene.shots = scene.shots.map((shot) => (shot.id === "sh_13" ? { ...shot, continuity: { openOnPrevious: true } } : shot));
+      await writeFile(scenePath, JSON.stringify(scene, null, 2));
+      const store = await WorldStore.open(dir, { clock: CLOCK });
+      closeOnCleanup(() => store.close());
+      return { dir, store };
+    }
+    const saltlight = (store: WorldStore) => store.getBundle().productions.find((candidate) => candidate.meta.id === "saltlight")!;
+    const stillsOf = (store: WorldStore) => store.getBundle().artifacts.filter((artifact) => artifact.boundaryExtraction?.sourceTakeId === ACCEPTED);
+
+    async function drawFrame(dir: string, store: WorldStore, shotId: string): Promise<string> {
+      const drawn = take("tk_01J8E0000000000000000000D7", { kind: "frame", media: "frame.png", coversShots: [shotId] });
+      const takeDir = join(dir, "productions", "saltlight", "takes", drawn.id);
+      await mkdir(takeDir, { recursive: true });
+      await writeFile(join(takeDir, "frame.png"), encodePng(solidImage(4, 4, [0, 255, 0, 255])));
+      const filed = await fileDrawnFrame(store, saltlight(store), { take: drawn, shotId, producedBy: "test:drawn" });
+      assert.ok(filed.ok && !("superseded" in filed), JSON.stringify(filed));
+      return saltlight(store).selections[shotId]!.startFrameArtifactId!;
+    }
+
+    it("is filed beside a frame the shot was given, and that frame stays where it is", async () => {
+      const { dir, store } = await openAsking();
+      const drawnId = await drawFrame(dir, store, "sh_13");
+      const calls: Array<{ input: string; atSec: number | null }> = [];
+      const result = await chainAcceptedTake(store, "saltlight", "sh_12", fakeMaker(calls));
+      assert.ok(result?.ok && "filed" in result && result.filed === "beside-own-frame", JSON.stringify(result));
+      assert.equal(calls.length, 1, "the end of the accepted take was cut");
+      assert.equal(saltlight(store).selections["sh_13"]?.startFrameArtifactId, drawnId, "the drawn frame is not overwritten (SPEC-036 R-20)");
+      const [still] = stillsOf(store);
+      assert.equal(still?.kind, "image");
+      assert.equal(still?.id, "filed" in result ? result.artifactId : undefined);
+      // Accepted again, the same still answers: no second cut, no second file.
+      const again = await chainAcceptedTake(store, "saltlight", "sh_12", fakeMaker(calls));
+      assert.ok(again?.ok && "filed" in again && again.artifactId === still!.id);
+      assert.equal(calls.length, 1);
+      assert.equal(stillsOf(store).length, 1);
+    });
+
+    it("is still not cut for a drawn shot that does not ask, or with no picture tools", async () => {
+      const dir = await makeTempWorld();
+      const store = await WorldStore.open(dir, { clock: CLOCK });
+      closeOnCleanup(() => store.close());
+      await drawFrame(dir, store, "sh_13");
+      const calls: Array<{ input: string; atSec: number | null }> = [];
+      const result = await chainAcceptedTake(store, "saltlight", "sh_12", fakeMaker(calls));
+      assert.ok(result?.ok && "skipped" in result && result.skipped === "following-shot-has-own-frame");
+      assert.equal(calls.length, 0, "the drew-the-frames-first path still pays for no extraction");
+      // Asked for, on a host that cannot cut one: the reason, and nothing written.
+      const asking = await openAsking();
+      await drawFrame(asking.dir, asking.store, "sh_13");
+      assert.deepEqual(await chainAcceptedTake(asking.store, "saltlight", "sh_12", undefined), { ok: false, reason: "not-configured" });
+      assert.equal(stillsOf(asking.store).length, 0);
+    });
+
+    it("an accept that holds only its shot chains the shot after it, and asks nothing of a still or a last shot", async () => {
+      const { store } = await openAsking();
+      const calls: Array<{ input: string; atSec: number | null }> = [];
+      const result = await chainAcceptedTake(store, "saltlight", "sh_12", fakeMaker(calls));
+      assert.ok(result?.ok && "artifactId" in result && !("filed" in result), JSON.stringify(result));
+      assert.equal(calls[0]?.atSec, null, "a clip's own last frame");
+      assert.ok(calls[0]!.input.endsWith(join("takes", ACCEPTED, "clip.mp4")));
+      assert.equal(saltlight(store).selections["sh_13"]?.startFrameArtifactId, stillsOf(store)[0]?.id, "with no frame of its own, the slot points at it as it always did");
+      assert.equal(await chainAcceptedTake(store, "saltlight", "sh_13", fakeMaker(calls)), undefined, "a shot with no accepted clip owes nothing");
+      assert.equal(await chainAcceptedTake(store, "nowhere", "sh_12", fakeMaker(calls)), undefined);
+    });
   });
 
   /*

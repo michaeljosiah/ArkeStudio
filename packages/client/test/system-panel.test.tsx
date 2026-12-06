@@ -49,6 +49,11 @@ it("groups destinations by measured volume without adding capacity, and uses the
   assert(quota.querySelector('.fy-system-drive')?.textContent?.includes('Quota limit unknown'));
 });
 
+it("offers Clean up world under Storage while a world is open", () => {
+  __setStateForTest(FIXTURE_STATE);
+  assert(view(app).toString().includes("Clean up world"));
+});
+
 const dom = parseHTML("<!doctype html><html><body></body></html>");
 Object.assign(globalThis, { window: dom.window, document: dom.document, HTMLElement: dom.HTMLElement, Node: dom.Node, Element: dom.Element, Event: dom.Event, IS_REACT_ACT_ENVIRONMENT: true });
 Object.defineProperty(dom.document, 'activeElement', { value: null, writable: true, configurable: true });

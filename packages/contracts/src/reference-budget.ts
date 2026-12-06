@@ -85,9 +85,15 @@ function referenceLabel(candidate: BudgetCandidate): string {
 /**
  * Deterministic selection under the model's accepted count (R-15). Candidates without a
  * reference to carry never consume budget; existing sheet prose still remains in the prompt.
+ *
+ * `held` is a picture that rides whatever the sheets ask for (issue 3450): the last frame of the
+ * shot before, which a clip made from references opens on. It takes its slot before anything is
+ * ranked, so it is never the one dropped, and the notice names it first among what is carried.
+ * The caller holds it only on a model that takes a picture at all.
  */
-export function referenceBudget(candidates: BudgetCandidate[], model: ManifestModel): BudgetResult {
-  const accepted = model.accepts.referenceImages;
+export function referenceBudget(candidates: BudgetCandidate[], model: ManifestModel, held?: { label: string }): BudgetResult {
+  const limit = model.accepts.referenceImages;
+  const accepted = held !== undefined && limit > 0 ? limit - 1 : limit;
   const primaries = candidates
     .filter((c) => c.hasReference)
     .map((candidate) => ({ ...candidate, referenceRole: "primary" as const }))
@@ -96,7 +102,7 @@ export function referenceBudget(candidates: BudgetCandidate[], model: ManifestMo
     .filter((candidate) => candidate.hasSecondaryReference === true)
     .map((candidate) => ({ ...candidate, referenceRole: "secondary" as const }));
   const carriable = [...primaries, ...secondaries];
-  if (accepted === 0) {
+  if (limit === 0) {
     return {
       carried: [],
       dropped: carriable,
@@ -131,9 +137,10 @@ export function referenceBudget(candidates: BudgetCandidate[], model: ManifestMo
     reliableTo !== undefined && subjects > reliableTo ? { carried: subjects, reliableTo } : null;
   const truncationNotice =
     dropped.length > 0
-      ? `${model.displayName} accepts ${accepted} reference${accepted === 1 ? "" : "s"}: carrying ${carried
-          .map(referenceLabel)
-          .join(", ")} — dropping ${dropped.map(referenceLabel).join(", ")}`
+      ? `${model.displayName} accepts ${limit} reference${limit === 1 ? "" : "s"}: carrying ${[
+          ...(held !== undefined ? [held.label] : []),
+          ...carried.map(referenceLabel),
+        ].join(", ")} — dropping ${dropped.map(referenceLabel).join(", ")}`
       : null;
   const rangeNotice = subjectsOverRange
     ? `${subjects} subjects is past the ${reliableTo} ${model.displayName} holds apart reliably — all ${subjects} are carried and the take may be less stable`

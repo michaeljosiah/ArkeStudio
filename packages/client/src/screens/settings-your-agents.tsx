@@ -119,12 +119,11 @@ function HostYourAgents() {
     </div>}
     {(error || status?.reason) && <p role="alert">{error || status?.reason}</p>}
     {status && <>
-      {AGENT_CLIENT_ROWS.map(row => <FactRow key={row.kind} what={row.label}>
+      {/* Claude Desktop connects only through its .mcpb bundle (SPEC-067 R-53), which is not built yet: until it
+          is, the row stays off the page rather than showing a press that can do nothing. */}
+      {AGENT_CLIENT_ROWS.filter(row => row.connect !== null || AGENT_BUNDLE_READY).map(row => <FactRow key={row.kind} what={row.label}>
         {row.connect === null
-          // The .mcpb bundle (SPEC-067 R-53) is not built yet; until it is, the press says so
-          // rather than opening nothing.
-          ? <div className="fy-default"><Button disabled={!AGENT_BUNDLE_READY}
-            title={AGENT_BUNDLE_READY ? "Opens Claude Desktop’s extension installer" : "Not available yet"}>Get the bundle</Button></div>
+          ? <div className="fy-default"><Button title="Opens Claude Desktop’s extension installer">Get the bundle</Button></div>
           : <ConnectLine command={status.command} client={row.label} id={row.connect} copied={copied === row.connect}
             field={element => { if (element) fields.current.set(row.connect!, element); else fields.current.delete(row.connect!); }}
             onCopy={() => void copy(row.connect!)} />}
