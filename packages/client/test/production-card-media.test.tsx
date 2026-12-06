@@ -3,7 +3,7 @@ import { it, afterEach } from "node:test";
 import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { parseHTML } from "linkedom";
-import { newId, ulid, type ConversationActionCard, type Job, type ManifestModel } from "@arke-studio/contracts";
+import { newId, ulid, type ConversationActionCard, type Job, type ManifestModel, type Take } from "@arke-studio/contracts";
 import { generationCardView } from "../src/lib/generation-card-view.js";
 import { generationResultUses } from "../src/lib/generation-result-use.js";
 import { GenerationReferences, GenerationResults } from "../src/components/generation-card-body.js";
@@ -186,6 +186,26 @@ it("shows the candidate alone when nothing is chosen yet (issue 2732)", () => {
   assert.equal(document.querySelectorAll("figure").length, 1);
   assert.match(document.querySelector("img")?.getAttribute("src") ?? "", /incoming\/world-image\/candidate\.png/);
   assert.doesNotMatch(document.toString(), /Media unavailable|None/);
+});
+
+it("sets a look Arke puts up beside the main photo, and the body reference when the kit names one (issue 3474)", () => {
+  const copy = structuredClone(state), kit = copy.world!.referenceKits.find(k => k.sheetId === "maren-kest")!;
+  const look: Take = { id: "tk_01J8F000000000000000000042", coversShots: [], kind: "look", reference: { sheetId: "maren-kest" }, provider: "openai", model: "gpt-image-2",
+    provenance: { canonRevision: 42, sheets: { "maren-kest": 4 } }, prompt: "A red wrapper", references: ["references/maren-kest/head-front.png"], params: { lookPrompt: "A red wrapper" },
+    cost: { estimatedMicroUsd: 40000, actualMicroUsd: null }, dispatchedAt: "2026-08-01T11:00:00Z", completedAt: "2026-08-01T11:01:00Z", media: "look.png" };
+  copy.world!.referenceTakes = [look];
+  kit.looks = [{ id: "look-agbada", file: "looks/agbada.png", kind: "costume", prompt: "A dark blue agbada", acceptedAt: "2026-08-01T10:00:00Z" }];
+  const action = card(); action.productionId = undefined as never;
+  action.shown.body = { family: "take-review", mediaKind: "image", mediaId: look.id, destination: "maren-kest reference kit", currentSelection: "tk_01J8F000000000000000000001" };
+  const drawn = () => { __setStateForTest(copy); return parseHTML(renderToString(<MemoryRouter><TakeComparisonCard action={action} /></MemoryRouter>)).document; };
+  const shown = () => [...drawn().querySelectorAll(".fy-lookcompare figure")].map(figure => [figure.querySelector("figcaption")?.textContent, figure.querySelector("img")?.getAttribute("src")?.replace(/^.*\/references\//, "")]);
+  assert.deepEqual(shown(), [["Main photo", "maren-kest/head-front.png"], ["Candidate", `maren-kest/takes/${look.id}/look.png`]]);
+  assert.doesNotMatch(drawn().toString(), /Media unavailable/, "the cells that could not find a reference take are not drawn under it");
+  kit.bodyReference = "look-agbada";
+  assert.deepEqual(shown(), [["Main photo", "maren-kest/head-front.png"], ["Candidate", `maren-kest/takes/${look.id}/look.png`], ["Body reference", "maren-kest/looks/agbada.png"]]);
+  // No main photo: no row, and the card is what it was.
+  delete kit.mainPhoto; delete kit.anchor;
+  assert.equal(drawn().querySelector(".fy-lookcompare"), null);
 });
 
 it("keeps non-shot Bench use in its existing approval workflow, including retained results", () => {

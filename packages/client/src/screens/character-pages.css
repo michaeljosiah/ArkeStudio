@@ -10,6 +10,24 @@
 /* A look is a complete costume/pose reference. Keep the master's cells, but show the whole
    image when its aspect ratio differs — cover can remove the face before it is chosen. */
 .fy-looks-results__grid .fy-portrait { object-fit: contain; }
+/* Compare (issue 3474) sits with the controls that decide, so the footer that was one 58px row
+   wraps once a picture is chosen and the row takes its first line. Each picture whole, all at
+   one height: a crop or two sizes is the comparison from memory this row replaces. */
+.fy-looks-results > footer.fy-looks-footer--chosen { height: auto; min-height: 58px; flex-wrap: wrap; row-gap: 10px; padding-top: 12px; }
+.fy-lookcompare { order: -1; flex: 0 0 100%; min-width: 0; display: grid; gap: 6px; }
+.fy-lookcompare > h3 { font: var(--type-meta); font-family: var(--font-mono); color: var(--muted-foreground); text-transform: uppercase; letter-spacing: 0.04em; }
+.fy-lookcompare__row { display: flex; gap: 10px; }
+.fy-lookcompare figure { flex: 1 1 0; min-width: 0; margin: 0; display: grid; gap: 4px; }
+.fy-lookcompare figure > :is(.fy-portrait, .fy-portrait--fallback) { height: 220px; object-fit: contain; }
+.fy-lookcompare figcaption { font: var(--type-meta); color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-check.fy-looks-body { align-items: center; }
+/* What a new look is drawn from (issue 3473): small, above the optional slot, the one left
+   behind on a one-picture model dimmed under the clause that says so. */
+.fy-lookrides { display: flex; gap: 10px; margin-top: 7px; }
+.fy-lookrides figure { width: 88px; margin: 0; display: grid; gap: 4px; }
+.fy-lookrides figure > :is(.fy-portrait, .fy-portrait--fallback) { height: 74px; object-fit: contain; border: 1px solid var(--border); }
+.fy-lookrides figure[data-left-behind] > :is(.fy-portrait, .fy-portrait--fallback) { opacity: .4; }
+.fy-lookrides figcaption { font: var(--type-meta); color: var(--muted-foreground); }
 
 @media (max-width: 1099px) {
   .fy-character-head { padding: 26px 48px 0; gap: 12px; flex-wrap: nowrap; }
@@ -52,6 +70,8 @@
   .fy-looks-results__grid > .fy-imghost > button:not(.fy-imgdl) { position: absolute; inset: 0; border-radius: 12px; }
   .fy-looks-results__grid button.is-selected:not(.fy-imgdl) { border: 0; outline: 2px solid var(--foreground); outline-offset: 2px; }
   .fy-looks-results__grid button:not(.fy-imgdl) > span { left: 8px; bottom: 8px; right: 8px; max-width: none; font: var(--type-meta); }
+  /* The mark at the top keeps to its words: stretched like the caption it ran under the save button. */
+  .fy-looks-results__grid button:not(.fy-imgdl) > span.fy-looks-results__inuse { right: auto; max-width: calc(100% - 56px); }
   .fy-looks-results > footer { height: auto; min-height: 58px; flex-wrap: wrap; padding-top: 12px; }
   .fy-looks-footer .ui-btn, .fy-looks-footer select, .fy-looks-results__older, .fy-looks-results__fresh { min-height: 44px; }
   .fy-looks-attach { min-width: 0; }
@@ -128,6 +148,14 @@
   .fy-looks-results > footer select.fy-looks-attach__select { flex: 1; width: 0; height: 42px; min-height: 42px; border: 0; box-shadow: none; font: var(--type-ui); background: transparent; }
   .fy-looks-name > .fy-looks-name__input { flex: 1; width: 0; height: 42px; border: 0; box-shadow: none; font: var(--type-ui); background: transparent; }
   .fy-looks-grid:has(.fy-looks-footer--chosen .fy-looks-name) { padding-bottom: calc(244px + env(safe-area-inset-bottom, 0px)); }
+  /* The sheet grew by the body reference's row and by Compare: the page clears each, and a
+     sheet taller than a short phone scrolls inside itself rather than covering the bar above. */
+  .fy-looks-footer--chosen .fy-looks-footer__actions { max-height: 70dvh; overflow-y: auto; }
+  .fy-looks-footer__actions > .fy-looks-body { flex-basis: 100%; min-height: 44px; }
+  .fy-lookcompare figure > :is(.fy-portrait, .fy-portrait--fallback) { height: 104px; }
+  .fy-looks-grid:has(.fy-looks-footer--chosen .fy-looks-body) { padding-bottom: calc(300px + env(safe-area-inset-bottom, 0px)); }
+  .fy-looks-grid:has(.fy-looks-footer--chosen .fy-lookcompare) { padding-bottom: calc(250px + env(safe-area-inset-bottom, 0px)); }
+  .fy-looks-grid:has(.fy-looks-footer--chosen .fy-looks-body):has(.fy-lookcompare) { padding-bottom: calc(450px + env(safe-area-inset-bottom, 0px)); }
   .fy-voicepage { padding: 14px 20px calc(24px + env(safe-area-inset-bottom, 0px)); gap: 14px; }
   .fy-voicepage__orphans { padding: 0 20px 24px; }
   .fy-voicehero { grid-template-columns: 1fr; }
