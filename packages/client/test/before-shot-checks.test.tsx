@@ -104,6 +104,14 @@ describe("the shot's checks before it is made", () => {
     assert.ok([...unstated.querySelectorAll("button")].some((b) => b.textContent === "Fix"), "and still Arke's to fix");
   });
 
+  it("says when the take a shot opens on has faces nobody checked, and never holds the press for it (issue 3498)", async () => {
+    const container = await mount([{ id: "angle", result: "pass", says: "Over Tunde's shoulder" }, { id: "faces", result: "fix", says: "carries a take whose faces are not checked", soft: true }], { onFix: () => {} });
+    await press(container, "Checks · 1 of 2");
+    const row = container.querySelectorAll(".fy-takechecks__row")[1]!;
+    assert.deepEqual([row.querySelector(".fy-takechecks__label")!.textContent, row.querySelector(".fy-takechecks__result")!.textContent], ["Faces", "carries a take whose faces are not checked"]);
+    assert.equal([...container.querySelectorAll("button")].some((b) => b.textContent === "Open anyway"), false, "said, never held");
+  });
+
   it("offers no way past when nothing hard is left, and nothing at all with no items", async () => {
     const container = await mount([{ id: "light", result: "fix", says: "none named" }], { onFix: () => {} });
     await press(container, "Checks · 0 of 1");

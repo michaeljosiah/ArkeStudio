@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AGENT_SHEET_LIMITS, AgentContactSheetSchema } from "@arke-studio/contracts";
 import { setTimeout as delay } from "node:timers/promises";
-import { clockLabel, composeSeamPage, composeSheetPage, findCuts, tileLabel } from "../../src/media/contact-sheet.js";
+import { clockLabel, composeSeamPage, composeSheetPage, findCuts, nameLabel, tileLabel } from "../../src/media/contact-sheet.js";
 import { inParallel } from "../../src/world-chat/media-measure.js";
 
 test("the decode pool stops at the first failure, tells the decodes in flight to stop, and answers only once they have", async () => {
@@ -51,6 +51,18 @@ test("a page lays tiles five to a row with their labels drawn beneath", () => {
   let lit = 0;
   for (let y = 8 + h + 4; y < 8 + h + 18; y++) for (let x = 10; x < 120; x++) if (page.pixels[(y * page.width + x) * 4]! > 200) lit++;
   assert.ok(lit > 40, String(lit));
+});
+
+/* A take's strip opens on each named person's photo, labelled with their name (issue 3498). */
+test("a person's name labels their photo in capitals the font can draw, no wider than the tile", () => {
+  assert.equal(nameLabel("Maren Kest"), "MAREN KEST");
+  assert.equal(nameLabel("Ifẹ́ Adéyẹmí-O'Brien"), "IFE ADEYEMI-O'BRIEN", "accents off, a hyphen and an apostrophe kept");
+  assert.equal(nameLabel("Adeyemi \"Ade\" Akinola"), "ADEYEMI ADE AKINOLA", "what it has no glyph for is a space");
+  assert.equal(nameLabel("Bartholomew Fitzwilliam-Montgomery"), "BARTHOLOMEW FITZWILLIAM", "twenty-three letters fit under a tile");
+  const { tileWidth: w, tileHeight: h } = AGENT_SHEET_LIMITS, page = composeSheetPage([{ rgba: new Uint8Array(w * h * 4), label: nameLabel("Maren Kest") }]);
+  let lit = 0;
+  for (let y = 8 + h + 4; y < 8 + h + 18; y++) for (let x = 10; x < 8 + w; x++) if (page.pixels[(y * page.width + x) * 4]! > 200) lit++;
+  assert.ok(lit > 100, `the letters are drawn: ${lit}`);
 });
 
 test("a page of cuts lays the frame before and the frame after each cut side by side, two cuts to a row", () => {

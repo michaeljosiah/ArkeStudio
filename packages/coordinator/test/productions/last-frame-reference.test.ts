@@ -104,6 +104,17 @@ function vigilKit(): ReferenceKit {
   } as ReferenceKit;
 }
 
+/**
+ * Bray with a main photo of his own (issue 3498). The fixture gives him none, so in every case
+ * above this one Bray's face has only the frame to come from, and the words keep it there.
+ */
+function brayKit(): ReferenceKit {
+  return {
+    sheetId: "bray-half-hitch", tiles: [], compilations: [],
+    mainPhoto: { file: "main-photo.png", sheetVersion: 1, acceptedAt: "2026-08-01T12:00:00.000Z", source: "upload" },
+  } as unknown as ReferenceKit;
+}
+
 /** `voice` gives Maren her designated sample with its cloud right, so her line in shot 14 sends her voice on Wan 3.0. */
 async function fixture(voice = true): Promise<WorldBundle> {
   const store = await WorldStore.open(await makeTempWorld(), { clock: CLOCK });
@@ -183,7 +194,10 @@ const VIGIL = "references/the-vigil/takes/tk_stair/view.png";
 const WORDS = previousFrameWords(1, "@Image1");
 const LIST_LINE = "@Image1: the last frame of the shot before this clip. The scene as it stands at this moment: every person's place, clothes and hair, what is in each hand, every prop and the light.";
 // The last sentence came of the hand test of 2026-12-06: the clip had opened on a wide of its own and dissolved in.
+// These are the words where someone the clip names has no picture of their own riding: the frame is their only face.
 const OPENING = "Carries on from @Image1 at the same moment, seen from a different camera position. Keep every person, their place, clothes and hair, what each hand holds, every prop and the light exactly as in @Image1. The framing is this shot's own, not @Image1's. The clip opens directly on this framing: no wider shot first and no dissolve.";
+// And where everyone's own pictures ride (issue 3498): the frame holds where they are, not their faces.
+const OWN_FACES = "Carries on from @Image1 at the same moment, seen from a different camera position. Keep every person's place, pose, clothes and hair, what each hand holds, every prop and the light exactly as in @Image1. Take each person's face from their own reference pictures, not from @Image1. The framing is this shot's own, not @Image1's. The clip opens directly on this framing: no wider shot first and no dissolve.";
 const OPENED_ON = { takeId: SEG_13, shotId: "sh_13", artifact: { id: STILL_ID, hash: "sha256:0011223344556677" }, atSec: 10 };
 
 describe("a clip made from references opens on the last frame of the shot before (issue 3450)", () => {
@@ -191,6 +205,71 @@ describe("a clip made from references opens on the last frame of the shot before
     // Tuned after a test, in one function: the list line as a generated binding, the opening as cited.
     assert.equal(previousFrameWords(1).reference.replace("Image 1", "@Image1"), LIST_LINE);
     assert.equal(WORDS.opening, OPENING);
+    assert.equal(previousFrameWords(1, "@Image1", true).opening, OWN_FACES);
+    assert.equal(previousFrameWords(1, "@Image1", true).reference, WORDS.reference, "the list line never spoke of faces");
+  });
+
+  /*
+   * Issue 3498. A chapter's three takes in a car were chained this way. The first, drawn from a
+   * woman's costume picture alone, gave her a face close to hers and not hers, and every take after
+   * it, her photo riding too, came back with that face: "keep every person exactly as in" the frame
+   * outranked her own pictures. Where everyone's own pictures ride, the frame keeps where they are
+   * and their faces come from those pictures.
+   */
+  it("leaves each face to the person's own pictures where everyone's ride, and keeps the frame's where one does not", async () => {
+    const bundle = await fixture();
+    const own = worldWith(bundle, shots(), (_production, world) => { world.referenceKits = [...world.referenceKits.filter((kit) => kit.sheetId !== "bray-half-hitch"), brayKit()]; });
+    const BRAY = "references/bray-half-hitch/main-photo.png";
+
+    // Plan video: board B names Maren and Bray, and both have a picture riding beside the frame.
+    const [, pass] = compiled(own.world, own.scene, "whole-scene");
+    assert.ok((pass!.params.references as string[]).includes(BRAY), "Bray's own picture rides");
+    const prompt = String(pass!.params.prompt);
+    assert.ok(prompt.includes(`[shot 14 · 5s] ${OWN_FACES}\nCAMERA ANCHOR\nMS over Bray's shoulder · handheld`), prompt);
+    assert.equal(prompt.split(OWN_FACES).length, 2, "said once");
+    assert.ok(!prompt.includes(OPENING));
+    assert.ok(prompt.includes(`Reference assets, by upload order:\n${LIST_LINE}\n`), "the list line is as it was");
+    // One shot on its own.
+    const single = String(compiled(own.world, own.scene, "per-shot").find((request) => request.target.id === "sh_14")!.params.prompt);
+    assert.ok(single.includes(`\n\n${OWN_FACES}\n\n`), single);
+
+    // Render board, and Arke's card: the brief and what goes on the wire.
+    const prepared = await boardB(own.world);
+    assert.ok(prepared.ok, prepared.ok ? "" : prepared.reason);
+    if (!prepared.ok) return;
+    assert.ok(prepared.prefill.composer.brief.includes(`Shot 1, 0.0 to 5.0 seconds: ${previousFrameWords(1, "@Image 1", true).opening}\nCAMERA ANCHOR`), prepared.prefill.composer.brief);
+    const going = dispatch(own.world, prepared.prefill);
+    assert.ok(going.ok, going.ok ? "" : going.reason);
+    if (!going.ok) return;
+    assert.ok(String(going.inputs[0]!.params.prompt).includes(`Shot 1, 0.0 to 5.0 seconds: ${OWN_FACES}\nCAMERA ANCHOR`), String(going.inputs[0]!.params.prompt));
+    const alone = await subject(own.world, { kind: "shot", shotId: "sh_14" });
+    assert.ok(alone.ok && alone.prefill.composer.brief.startsWith(`${previousFrameWords(1, "@Image 1", true).opening}\n\n`), alone.ok ? alone.prefill.composer.brief : alone.reason);
+    // A session outlives its prefill: Bray's picture taken off, the words that go keep his face the frame's.
+    const bray = prepared.prefill.references.find((reference) => reference.sheetId === "bray-half-hitch")!;
+    const without = dispatch(own.world, prepared.prefill, WAN, prepared.prefill.composer.activeTokens.filter((token) => token !== bray.token));
+    assert.ok(without.ok, without.ok ? "" : without.reason);
+    if (!without.ok) return;
+    assert.ok(!(without.inputs[0]!.params.references as string[]).includes(BRAY));
+    assert.ok(String(without.inputs[0]!.params.prompt).includes(`Shot 1, 0.0 to 5.0 seconds: ${OPENING}\nCAMERA ANCHOR`), String(without.inputs[0]!.params.prompt));
+
+    // A board that plays as one unbroken take heads the take with them (issue 3455's board prompt).
+    const held = worldWith(bundle, shots().map((shot) => (shot.id === "sh_15" ? { ...shot, camera: "MS over Bray's shoulder · handheld" } : shot)),
+      (_production, world) => { world.referenceKits = [...world.referenceKits.filter((kit) => kit.sheetId !== "bray-half-hitch"), brayKit()]; });
+    const take = await boardB(held.world);
+    assert.ok(take.ok, take.ok ? "" : take.reason);
+    if (!take.ok) return;
+    const wire = dispatch(held.world, take.prefill);
+    assert.ok(wire.ok && String(wire.inputs[0]!.params.prompt).includes(`Shot 1, 0.0 to 9.0 seconds, one unbroken take with no cut inside it: ${OWN_FACES}\nCAMERA ANCHOR`),
+      wire.ok ? String(wire.inputs[0]!.params.prompt) : wire.reason);
+
+    // Bray with no picture of his own: the frame is his only face, and the words keep it, byte for byte.
+    const plain = worldWith(bundle, shots());
+    assert.ok(String(compiled(plain.world, plain.scene, "whole-scene")[1]!.params.prompt).includes(`[shot 14 · 5s] ${OPENING}\n`));
+    // Nor where the route has no room for his picture: it gives way, and the words keep the frame's face.
+    const two: ManifestModel = { ...WAN, displayName: "Wan Two", accepts: { ...WAN.accepts, referenceImages: 2 } };
+    const tight = compiled(own.world, own.scene, "whole-scene", two)[1]!;
+    assert.ok(!(tight.params.references as string[]).includes(BRAY), "his picture gave way");
+    assert.ok(String(tight.params.prompt).includes(`[shot 14 · 5s] ${OPENING}\n`), String(tight.params.prompt));
   });
 
   it("a board sends the last frame of the board before first, with every picture and the voice it had, and says what it is", async () => {

@@ -40,7 +40,7 @@ async function twoTakes() {
 }
 
 const look = (key: string, performance: TakeLookInput["performance"] = { answer: "does-not-play", note: "smiles through the hurt line" }): TakeLookInput =>
-  ({ key, performance, presence: { answer: "not-throughout", note: "she fades in at 1.6 s" }, places: { answer: "as-placed" }, light: { answer: "holds" }, camera: { answer: "as-written" } });
+  ({ key, performance, presence: { answer: "not-throughout", note: "she fades in at 1.6 s" }, places: { answer: "as-placed" }, likeness: { answer: "matches" }, light: { answer: "holds" }, camera: { answer: "as-written" } });
 
 test("a filed look stands beside its take, and stops counting once the take is trimmed again or its performance note changes", async () => {
   const { store } = await twoTakes();
@@ -110,7 +110,7 @@ test("a look stops counting once the camera words or who the shot names change, 
 test("a look files a person out of place, stops counting when the whereabouts change, and an older look reads unanswered", async () => {
   const { store, file } = await twoTakes();
   // A line as a build before places filed it, for the shot as it stood then: read, with no places answer.
-  const before = takeLookKey(saltlight(store), takeOf(store, RAIL))!, { places: _, ...older } = look(before);
+  const before = takeLookKey(saltlight(store), takeOf(store, RAIL))!, { places: _, likeness: __, ...older } = look(before);
   await writeFile(file, `${JSON.stringify({ schemaVersion: 1, ts: "2026-12-06T12:00:00.000Z", takeId: RAIL, shotId: "sh_12",
     sourceHash: takeOf(store, RAIL).mediaHash, trimInSec: 0, ...older, by: "test", requestId: "rq_older" })}\n`);
   await store.close();
@@ -129,6 +129,31 @@ test("a look files a person out of place, stops counting when the whereabouts ch
   const placed = takeLookKey(saltlight(reopened), takeOf(reopened, RAIL))!;
   await fileTakeLooks(reopened, "saltlight", [{ ...look(placed), places: { answer: "not-as-placed", note: "Maren is at the wheelhouse door, not the rail" } }], { by: "test", requestId: "rq_places" });
   assert.deepEqual(currentTakeLook(saltlight(reopened), takeOf(reopened, RAIL))?.places, { answer: "not-as-placed", note: "Maren is at the wheelhouse door, not the rail" });
+});
+
+/*
+ * Likeness (issue 3498): a chain of takes, each opening on the last frame of the one before, carried
+ * the first take's face, close to the woman's and not hers, into every take after it. A look now says
+ * whether each face is its person's, and a look filed before reads as not having answered.
+ */
+test("a look files a face that is not its person's with whose and what differs, and an older look reads unanswered for it", async () => {
+  const { store, file } = await twoTakes();
+  const key = takeLookKey(saltlight(store), takeOf(store, RAIL))!, { likeness: _, ...older } = look(key);
+  // A line as PR 3497's build filed it: places answered, likeness not yet asked.
+  await writeFile(file, `${JSON.stringify({ schemaVersion: 1, ts: "2026-12-06T12:00:00.000Z", takeId: RAIL, shotId: "sh_12",
+    sourceHash: takeOf(store, RAIL).mediaHash, trimInSec: 0, ...older, by: "test", requestId: "rq_places_only" })}\n`);
+  await store.close();
+  const reopened = await WorldStore.open(store.dir); closeOnCleanup(() => reopened.close());
+  const old = currentTakeLook(saltlight(reopened), takeOf(reopened, RAIL))!;
+  assert.deepEqual([old.likeness, old.places?.answer], [undefined, "as-placed"], "it stands, with likeness unanswered");
+  assert.deepEqual(reopened.getBundle().problems.filter(problem => problem.path.endsWith("take-looks.jsonl")), []);
+
+  // Looked at again with the person's photo beside the frames: the newest line for the key stands.
+  const unlike = { answer: "does-not-match" as const, note: "Maren's jaw is wider and her eyes set closer than her photo" };
+  await assert.rejects(fileTakeLooks(reopened, "saltlight", [{ ...look(key), likeness: { answer: "does-not-match" } } as TakeLookInput], { by: "test", requestId: "rq_no_note" }),
+    /whose face is not their main photo's/);
+  assert.deepEqual(await fileTakeLooks(reopened, "saltlight", [{ ...look(key), likeness: unlike }], { by: "test", requestId: "rq_likeness" }), { filed: 1 });
+  assert.deepEqual(currentTakeLook(saltlight(reopened), takeOf(reopened, RAIL))?.likeness, unlike);
 });
 
 test("a card run again files only the looks whose own lines are missing", async () => {

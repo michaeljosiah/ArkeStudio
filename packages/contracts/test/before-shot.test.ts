@@ -241,6 +241,40 @@ describe("a shot read before it is made", () => {
   });
 
   /*
+   * Issue 3498. Three takes in a car were chained, each opening on the last frame of the one before,
+   * and the first take's face, close to the woman's and not hers, was carried into every take after
+   * it. What the look at the carried take found of its faces is said before the next is made.
+   */
+  describe("the faces a carried frame brings", () => {
+    const before = shot({ id: "sh_12", number: 12, camera: "Two-shot across the table · handheld" });
+    const carried = (likeness: BeforeShotInput["carriedLikeness"], over: Partial<Shot> = {}, rest: Partial<BeforeShotInput> = {}) => beforeShotChecks(input({
+      clipsFrom: "references", previous: before, carriedLikeness: likeness,
+      shot: shot({ camera: "Over Tunde's shoulder, on Ade", continuity: { openOnPrevious: true }, ...over }), ...rest,
+    }));
+
+    it("says so where the take it opens on has no look at its faces, or one that found a face not theirs, and never holds the press", () => {
+      assert.deepEqual(item(carried(null), "faces"), { id: "faces", result: "fix", says: "carries a take whose faces are not checked", soft: true });
+      assert.deepEqual(item(carried("does-not-match"), "faces"), { id: "faces", result: "fix", says: "carries a take whose faces do not match", soft: true });
+      assert.equal(beforeShotCount(carried("does-not-match")).hardToFix, 0, "it never holds the press");
+      // A first frame carries the faces too, whatever the route.
+      assert.equal(item(carried(null, {}, { clipsFrom: "frames" }), "faces")?.says, "carries a take whose faces are not checked");
+      // Listed after the angle, before continuity and the board.
+      const ids = carried(null).map((check) => check.id);
+      assert.ok(ids.indexOf("faces") === ids.indexOf("angle") + 1 && ids.indexOf("faces") < ids.indexOf("continuity"), ids.join(", "));
+    });
+
+    it("is silent once the look found the faces theirs or could not tell, and where nothing is carried", () => {
+      assert.equal(item(carried("matches"), "faces"), undefined);
+      assert.equal(item(carried("cannot-tell"), "faces"), undefined, "a look that answered is a look");
+      assert.equal(item(carried(undefined), "faces"), undefined, "the shot before has no chosen take to carry");
+      assert.equal(item(carried(null, { continuity: {} }), "faces"), undefined, "the shot does not open on the one before");
+      assert.equal(item(carried(null, {}, { previous: undefined }), "faces"), undefined, "the scene's first shot");
+      assert.equal(item(carried(null, {}, { playsOn: true }), "faces"), undefined, "one take with the shot before: no frame between them");
+      assert.equal(item(beforeShotChecks(input()), "faces"), undefined, "and the list a shot always had is unchanged");
+    });
+  });
+
+  /*
    * Issue 3453. A chapter's plan left a woman leaning on a man's arm at the hob at the end of one
    * clip, and opened the next on her across the room, setting her clutch down at the far end of the
    * island. Each shot says where everyone is as it opens and ends, and the cut's two sides are held

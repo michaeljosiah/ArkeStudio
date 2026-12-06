@@ -1804,9 +1804,10 @@ See [media measurement](media-measurement.md).
 A take's acting (issue 3452) is measured and looked at. Stillness is the `stillness` item of the take
 checks (`src/takes/checks.ts`, `stillHolds`: parts of the picture with the room's move taken out, never
 people); checks from before it owe it (contracts `takeChecksOwed`) and are completed alone
-(`completeTakeChecks`, `check-take` with `owed`). The look is contracts `src/take-looks.ts` (the five
-answers, `takeLookKey` of a take's media, range, trim and the shot's words, the record);
-`src/world-chat/take-strip.ts` is `take_strip` (the take's
+(`completeTakeChecks`, `check-take` with `owed`). The look is contracts `src/take-looks.ts` (the six
+answers, `takeLookKey` of a take's media, range, trim and the shot's words, the record, and
+`carriedLikeness`, what the before-shot list says of the faces a carried take brings);
+`src/world-chat/take-strip.ts` is `take_strip` (each named person's main photo, then the take's
 frames through its shot, an image receipt named by the key), coordinator `src/productions/take-looks.ts`
 files looks in `productions/<id>/take-looks.jsonl`, read outside the manifest by `world/scan.ts`, and the
 card is `production-take-looks` in `world-chat/actions.ts`, held to a strip by `world-chat/cut-look.ts`.

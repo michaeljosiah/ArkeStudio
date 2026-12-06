@@ -143,7 +143,8 @@ describe("what the wan document teaches", () => {
     const added = body.slice(body.indexOf("A cut comes"), body.search(/Give a\s+reverse angle/));
     assert.ok(added.length > 200 && added.length < 600, `${added.length} characters added`);
     assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bTunde\b|\bkitchen\b|\bthe film\b|\bthe owner\b/i);
-    assert.equal(skillFor("scene-drafting", "wan")!.version, 5, "the body changed, so the version did");
+    // v6 since (issue 3498): the faces a run's first clip passes on.
+    assert.equal(skillFor("scene-drafting", "wan")!.version, 6, "the body changed, so the version did");
   });
 
   it("pins props and never people, and says how a shot is played (issue 3449)", () => {

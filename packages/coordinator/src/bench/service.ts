@@ -67,7 +67,7 @@ import {
 } from "@arke-studio/contracts";
 import { toExtendedLength } from "../world/paths.js";
 import { BenchStore, sessionDir, sessionMediaDir, sessionsDir } from "./store.js";
-import { boardSubjectIsCurrent, openedOnOf, subjectPreviousFrameProblem, subjectViewsLeftOut } from "./subject.js";
+import { boardSubjectIsCurrent, openedOnOf, subjectFacesBrief, subjectPreviousFrameProblem, subjectViewsLeftOut } from "./subject.js";
 
 /**
  * The bench's commands (issue 305 §6): everything between a client message and the session log.
@@ -953,7 +953,10 @@ export function planBenchDispatch(
   // the words the model reads and the pictures it is given cannot drift apart once a reference
   // has been removed or restored in another order (raised on review, issue 476). The snapshot
   // keeps the author's own words, which is what makes a re-run reproduce this same arithmetic.
-  const body = briefForProvider(composer.brief, frame !== null ? keyframes : references);
+  // A brief that leaves faces to everyone's own pictures goes with the frame's words where one of them is not going (issue 3498).
+  const said = frame === null && composer.mode === "video" && session.subject !== undefined && session.subject.kind !== "production"
+    ? subjectFacesBrief(bundle, session.subject, references, composer.brief) : composer.brief;
+  const body = briefForProvider(said, frame !== null ? keyframes : references);
   let imageIndex = 0;
   const bound: BoundReference[] = [];
   for (const { entry, resolved } of resolvedRefs) {

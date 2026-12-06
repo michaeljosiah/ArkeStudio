@@ -108,8 +108,10 @@ export const SKILLS: readonly Skill[] = [
     // once that clip is accepted. A chapter's clips each started from nothing and jumped at nine joins.
     // v5 (issue 3455): a cut comes from a change of set-up, not from a new line. Consecutive shots on
     // one set-up are sent as one unbroken take, and count as one of the six shots a board is kept to.
+    // v6 (issue 3498): a run's first clip decides every face after it, so its faces are held to each
+    // person's main photo before it is carried, and each main photo rides with every clip of the run.
     id: "wan-scene-drafting",
-    version: 5,
+    version: 6,
     family: "wan",
     purpose: "scene-drafting",
     bodyPath: "wan-scene-drafting.md",

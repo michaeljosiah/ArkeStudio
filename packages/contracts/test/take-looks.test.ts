@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { canonicalJson, currentTakeLook, sha256Hex, takeLookKey, takeLookPassed, TakeLookInputSchema, TakeLookRecordSchema, type ProductionBundle, type Take, type TakeLookRecord } from "../src/index.js";
+import { canonicalJson, carriedLikeness, currentTakeLook, sha256Hex, takeLookKey, takeLookPassed, TakeLookInputSchema, TakeLookRecordSchema, type ProductionBundle, type Take, type TakeLookRecord } from "../src/index.js";
 
 /*
  * What was seen of a take's acting (issue 3452): a man stood motionless for seven seconds and a hurt
@@ -15,7 +15,8 @@ const scene = (performance?: string) => ({ id: "sc_04", shots: [{ id: "sh_12", n
 type Production = Pick<ProductionBundle, "takes" | "scenes" | "selections" | "takeLooks">;
 const production = (over: Partial<Production> = {}): Production =>
   ({ takes: [clip, pass, segment], scenes: [scene("She wants him to stay and will not ask.")], selections: {}, ...over }) as unknown as Production;
-const answers = { performance: { answer: "does-not-play", note: "smiles through the hurt line" }, presence: { answer: "throughout" }, places: { answer: "as-placed" }, light: { answer: "holds" }, camera: { answer: "as-written" } } as const;
+const answers = { performance: { answer: "does-not-play", note: "smiles through the hurt line" }, presence: { answer: "throughout" }, places: { answer: "as-placed" },
+  likeness: { answer: "matches" }, light: { answer: "holds" }, camera: { answer: "as-written" } } as const;
 
 describe("a take's look", () => {
   it("is keyed by the take as its shot plays it and the shot's words it is held against", () => {
@@ -48,13 +49,13 @@ describe("a take's look", () => {
     assert.equal(currentTakeLook(production({ takeLooks: { [key]: record } }), clip), record);
     assert.equal(currentTakeLook(production(), clip), null);
     assert.equal(currentTakeLook(production({ takeLooks: { [key]: record }, selections: { sh_12: { acceptedTakeId: clip.id, trimInSec: 1 } } as Production["selections"] }), clip), null);
-    assert.equal(takeLookPassed(record), 4);
+    assert.equal(takeLookPassed(record), 5);
   });
 
   it("says what was seen when the answer is no, and is filed by a key a strip gave", () => {
     assert.ok(TakeLookInputSchema.safeParse({ key: "tl_0f3a9c5e7b1d2468", ...answers }).success);
     for (const [item, answer, said] of [["performance", "does-not-play", /what it plays instead/], ["presence", "not-throughout", /who is not in the take throughout/], ["places", "not-as-placed", /who is not where the shot puts them/],
-      ["light", "changes", /when the light changes/], ["camera", "not-as-written", /what the camera does instead/]] as const) {
+      ["likeness", "does-not-match", /whose face is not their main photo's, and what differs/], ["light", "changes", /when the light changes/], ["camera", "not-as-written", /what the camera does instead/]] as const) {
       const parsed = TakeLookInputSchema.safeParse({ key: "tl_0f3a9c5e7b1d2468", ...answers, [item]: { answer } });
       assert.equal(parsed.success, false);
       assert.match(parsed.error!.issues[0]!.message, said);
@@ -77,17 +78,18 @@ describe("a take's look at places", () => {
     const wrong = { key: "tl_0f3a9c5e7b1d2468", ...answers, places: { answer: "not-as-placed", note: "Maren sits on the dashboard, facing back" } };
     const parsed = TakeLookInputSchema.parse(wrong);
     assert.deepEqual(parsed.places, { answer: "not-as-placed", note: "Maren sits on the dashboard, facing back" });
-    assert.equal(takeLookPassed(parsed), 3, "a wrong place is not what the shot asked");
+    assert.equal(takeLookPassed(parsed), 4, "a wrong place is not what the shot asked");
     assert.equal(TakeLookInputSchema.safeParse({ ...wrong, places: { answer: "not-as-placed" } }).success, false);
     assert.equal(TakeLookInputSchema.safeParse({ ...wrong, places: undefined }).success, false, "a look filed now answers places");
   });
 
   it("reads a look filed before places were asked as not having answered them", () => {
     const key = takeLookKey(placed(), clip)!;
-    const { places: _, ...before } = answers;
+    // As PR 3495 filed it: neither places nor likeness was asked yet.
+    const { places: _, likeness: __, ...before } = answers;
     const record = TakeLookRecordSchema.parse({ schemaVersion: 1, ts: "2026-12-06T12:00:00.000Z", key, takeId: clip.id, shotId: "sh_12",
       sourceHash: "sha256:0123456789abcdef", trimInSec: 0, ...before, by: "world-chat:cv_test", requestId: "act_1" });
-    assert.equal(record.places, undefined);
+    assert.deepEqual([record.places, record.likeness], [undefined, undefined]);
     assert.equal(takeLookPassed(record), 3, "an unanswered item passes nothing");
     assert.equal(currentTakeLook(production({ ...placed(), takeLooks: { [key]: record } }), clip), record, "it still stands for a shot with no whereabouts");
   });
@@ -117,5 +119,63 @@ describe("a take's look at places", () => {
     const placedKey = takeLookKey(inOrder([shotOf("sh_10", 10), { ...carried, whereabouts: { opens: "@maren-kest at the wheel" } }]), clip);
     assert.equal(takeLookKey(inOrder([shotOf("sh_11", 11), { ...carried, whereabouts: { opens: "@maren-kest at the wheel" } }]), clip), placedKey);
     assert.equal(takeLookKey(inOrder([carried]), clip), takeLookKey(inOrder([shotOf("sh_12", 12)]), clip));
+  });
+});
+
+/*
+ * Likeness (issue 3498): three takes in a car were chained, each opening on the last frame of the one
+ * before, and the first had drawn a woman with a face close to hers but not hers. Every take after it
+ * carried that face, and no look asked whether a face was the person's.
+ */
+describe("a take's look at likeness", () => {
+  const record = (key: string, over: object = {}) => TakeLookRecordSchema.parse({ schemaVersion: 1, ts: "2026-12-06T12:00:00.000Z", key, takeId: clip.id, shotId: "sh_12",
+    sourceHash: "sha256:0123456789abcdef", trimInSec: 0, ...answers, by: "world-chat:cv_test", requestId: "act_1", ...over });
+
+  it("answers does-not-match only with whose face and what differs", () => {
+    const wrong = { key: "tl_0f3a9c5e7b1d2468", ...answers, likeness: { answer: "does-not-match", note: "Maren's jaw is wider and her eyes set closer than her photo" } };
+    const parsed = TakeLookInputSchema.parse(wrong);
+    assert.deepEqual(parsed.likeness, { answer: "does-not-match", note: "Maren's jaw is wider and her eyes set closer than her photo" });
+    assert.equal(takeLookPassed(parsed), 4, "a face that is not hers is not what the shot asked");
+    assert.equal(TakeLookInputSchema.safeParse({ ...wrong, likeness: { answer: "does-not-match" } }).success, false);
+    assert.equal(TakeLookInputSchema.safeParse({ ...wrong, likeness: undefined }).success, false, "a look filed now answers likeness");
+    assert.ok(TakeLookInputSchema.safeParse({ ...wrong, likeness: { answer: "cannot-tell" } }).success, "a face too small to judge owes no note");
+    // As the record keeps it, read back.
+    assert.deepEqual(record(takeLookKey(production(), clip)!, { likeness: parsed.likeness }).likeness, parsed.likeness);
+  });
+
+  it("reads a look filed before likeness was asked as not having answered it, and leaves its key alone", () => {
+    const key = takeLookKey(production(), clip)!;
+    // As PR 3497 filed it: places answered, likeness not yet asked.
+    const { likeness: _, ...before } = answers;
+    const older = TakeLookRecordSchema.parse({ schemaVersion: 1, ts: "2026-12-06T12:00:00.000Z", key, takeId: clip.id, shotId: "sh_12",
+      sourceHash: "sha256:0123456789abcdef", trimInSec: 0, ...before, by: "world-chat:cv_test", requestId: "act_1" });
+    assert.equal(older.likeness, undefined);
+    assert.equal(older.places?.answer, "as-placed");
+    assert.equal(takeLookPassed(older), 4, "an unanswered item passes nothing");
+    // Likeness is judged against what the strip shows, not against words: the key a look was filed by is unchanged.
+    assert.equal(key, `tl_${sha256Hex(canonicalJson({ takeId: clip.id, hash: "sha256:0123456789abcdef", startSec: 0, endSec: null, trimInSec: 0,
+      words: { performance: "She wants him to stay and will not ask.", description: "@maren-kest at the rail.", camera: "", movement: "" } })).slice(0, 16)}`);
+    assert.equal(currentTakeLook(production({ takeLooks: { [key]: older } }), clip), older, "it still stands");
+  });
+
+  it("is carried with the last frame: a shot that opens on the shot before reads that take's likeness", () => {
+    const rail = { id: "sh_12", number: 12, title: "At the rail", description: "@maren-kest at the rail.", performance: "She wants him to stay and will not ask." };
+    const turn = { id: "sh_13", number: 13, title: "She turns", description: "@maren-kest turns from the rail.", continuity: { openOnPrevious: true } };
+    const chosen = { sh_12: { acceptedTakeId: clip.id, trimInSec: 0 } } as Production["selections"];
+    const scene13 = { id: "sc_04", shots: [rail, turn] } as unknown as Production["scenes"][number];
+    const of = (looks?: Production["takeLooks"], selections = chosen, shots: object[] = [rail, turn]) => {
+      const made = production({ scenes: [{ id: "sc_04", shots }], selections, ...(looks ? { takeLooks: looks } : {}) } as unknown as Partial<Production>);
+      return carriedLikeness(made, made.scenes[0]!, (shots as typeof turn[]).find((shot) => shot.id === "sh_13") as never);
+    };
+    const key = takeLookKey(production({ scenes: [scene13], selections: chosen } as unknown as Partial<Production>), clip)!;
+    assert.equal(of(), null, "a carried take nobody looked at");
+    const { likeness: _, ...before } = answers;
+    assert.equal(of({ [key]: record(key, { likeness: undefined, ...before }) }), null, "nor one looked at before likeness was asked");
+    assert.equal(of({ [key]: record(key) }), "matches");
+    assert.equal(of({ [key]: record(key, { likeness: { answer: "does-not-match", note: "Maren's face rounder" } }) }), "does-not-match");
+    // Nothing is carried: the shot does not ask, the shot before has no chosen take, or there is none before it.
+    assert.equal(of({ [key]: record(key) }, chosen, [rail, { ...turn, continuity: {} }]), undefined);
+    assert.equal(of(undefined, {} as Production["selections"]), undefined);
+    assert.equal(of(undefined, chosen, [turn]), undefined);
   });
 });

@@ -22,6 +22,7 @@ import { WorldChatRetrieval } from "../../src/world-chat/retrieval.js";
 import { WorldChatAttachmentStore } from "../../src/world-chat/attachments.js";
 import { WorldQueryServer } from "../../src/harness/world-query.js";
 import { regionGeometry, type AgentMediaTools } from "../../src/media/agent-media-tools.js";
+import { nameLabel } from "../../src/media/contact-sheet.js";
 import { frameScanInSnapshot } from "../../src/world-chat/media-measure.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { closeOnCleanup } from "../tmp.js";
@@ -663,7 +664,7 @@ test("take_strip: the take from where its shot plays it to its last frame, with 
   const note = "She wants him to stay and will not ask; on 'listen' her hands stop on the rail.";
   scene.shots = scene.shots.map((shot: { id: string }) => (shot.id === "sh_12" ? { ...shot, performance: note, whereabouts: { opens: "@maren-kest at the rail, both hands on it" } } : shot));
   const base = JSON.parse(await readFile(join(dir, "productions/saltlight/takes/tk_01J8C0000000000000000000C3/take.json"), "utf8"));
-  const rail = Buffer.from("RAIL clip"), board = Buffer.from("BOARD clip"), id = `tk_01M8STR1P${"0".repeat(16)}1`, boardId = `tk_01M8STR1P${"0".repeat(16)}2`;
+  const rail = Buffer.from("RAIL clip"), board = Buffer.from("BOARD clip"), id = `tk_01M8STR1P${"0".repeat(16)}1`, boardId = `tk_01M8STR1P${"0".repeat(16)}2`, longId = `tk_01M8STR1P${"0".repeat(16)}3`;
   const selectionsRaw = await readFile(join(dir, "productions/saltlight/selections.json")), selections = JSON.parse(selectionsRaw.toString("utf8"));
   const file = (takeId: string, take: object, bytes: Buffer) => [
     { path: `productions/saltlight/takes/${takeId}/take.json`, action: "create" as const, baseHash: null, content: JSON.stringify(take) },
@@ -671,6 +672,8 @@ test("take_strip: the take from where its shot plays it to its last frame, with 
   await h.store.commit({ kind: "media-fixture", source: "test", files: [
     ...file(id, { ...base, id, coversShots: ["sh_12"], mediaHash: hash(rail), prompt: "Maren at the rail. Handheld, no push-in." }, rail),
     ...file(boardId, { ...base, id: boardId, coversShots: ["sh_12", "sh_13"], mediaHash: hash(board) }, board),
+    // Another take of shot 12, twenty seconds long: more half seconds than a page has tiles.
+    ...file(longId, { ...base, id: longId, coversShots: ["sh_12"], mediaHash: hash(FILM) }, FILM),
     // Chosen, and played from one second in.
     { path: "productions/saltlight/selections.json", action: "replace", baseHash: hash(selectionsRaw), content: JSON.stringify({ ...selections, sh_12: { ...selections.sh_12, acceptedTakeId: id, trimInSec: 1 } }) },
     { path: scenePath, action: "replace", baseHash: hash(sceneRaw), content: JSON.stringify(scene, null, 2) },
@@ -679,7 +682,8 @@ test("take_strip: the take from where its shot plays it to its last frame, with 
   const before = h.store.getBundle().meta.schemaVersion;
   const outcome = await h.retrieval.call(h.lease.token, "take_strip", { productionId: "saltlight", takeId: id });
   const strip = outcome.result as { key: string; accepted: boolean; trimInSec: number; shot: { number: number; id: string }; frames: Array<{ number: number; atSec: number }>;
-    asked: { performance: string | null; description: string; prompt: string | null; named: string[]; whereabouts: object; opensOn: string | null }; checks: unknown; look: unknown; limitations: string[]; remaining: { images: number } };
+    asked: { performance: string | null; description: string; prompt: string | null; named: string[]; whereabouts: object; opensOn: string | null };
+    photos: Array<{ sheetId: string; name: string; picture: string | null }>; checks: unknown; look: unknown; limitations: string[]; remaining: { images: number } };
   assert.equal(strip.key, takeLookKey(production, take));
   assert.deepEqual([strip.accepted, strip.trimInSec, strip.shot.number, strip.asked.performance, strip.asked.prompt, strip.checks, strip.look],
     [true, 1, 12, note, "Maren at the rail. Handheld, no push-in.", null, null]);
@@ -687,10 +691,14 @@ test("take_strip: the take from where its shot plays it to its last frame, with 
   assert.deepEqual([strip.asked.named, strip.asked.description], [["Maren Kest"], "@maren-kest grips the rail of @the-vigil, head tilted. She hears it first."]);
   // Where the shot puts everyone, to hold places against (issue 3496); it says where they are, so no last frame is named.
   assert.deepEqual([strip.asked.whereabouts, strip.asked.opensOn], [{ opens: "@maren-kest at the rail, both hands on it", ends: null }, null]);
+  // The page opens on the main photo of each person the shot names (issue 3498), so a face is judged beside the face it should be.
+  assert.deepEqual(strip.photos, [{ sheetId: "maren-kest", name: "Maren Kest", picture: "references/maren-kest/head-front.png" }]);
   // From the trim to the take's last frame at 30 fps, every half second or closer: ten frames, the first and last among them.
   assert.equal(strip.frames.length, 10);
   assert.deepEqual([strip.frames[0], strip.frames[9]], [{ number: 1, atSec: 1 }, { number: 10, atSec: 5.967 }]);
-  assert.equal(h.calls.filter(call => call.what === "tile").length, 10);
+  const tiles = h.calls.filter(call => call.what === "tile");
+  assert.deepEqual([tiles.length, tiles[0]!.startSec], [11, 0], "the photo, then the frames");
+  assert.equal(nameLabel("Maren Kest"), "MAREN KEST", "the label under it");
   // Recorded as a picture looked at, named by the key a look is filed by, with no boundary past view_image's.
   assert.equal(outcome.receipt.tool, "view-image"); assert.equal(outcome.receipt.media, undefined);
   assert.deepEqual([outcome.receipt.image!.id, outcome.receipt.image!.label], [`strip:saltlight:${strip.key}`, `Take strip: shot 12, take ${id}`]);
@@ -698,13 +706,21 @@ test("take_strip: the take from where its shot plays it to its last frame, with 
   assert.equal(outcome.imageContent!.length, 1); assert.equal(strip.remaining.images, 23);
   assert.equal(h.store.getBundle().meta.schemaVersion, Math.max(before, CHAT_IMAGES_SCHEMA_VERSION));
   assert.match(strip.limitations.join(" "), /Nothing was detected or cropped/);
+  assert.match(strip.limitations.join(" "), /The tiles named in capitals open the page: the main photo of each person in photos/);
+
+  // A take longer than a page holds: the photo takes a frame's tile, and the page stays one page of thirty.
+  const long = (await h.retrieval.call(h.lease.token, "take_strip", { productionId: "saltlight", takeId: longId })).result as typeof strip;
+  assert.deepEqual([long.photos.length, long.frames.length], [1, 29]);
+  assert.deepEqual([long.frames[0]!.atSec, long.frames[28]!.atSec], [0, 19.967], "the first and last frames still among them");
 
   // A look filed by the key rides with the take where Arke reads takes, and on its next strip.
-  const answers = { performance: { answer: "does-not-play", note: "smiles through the line" }, presence: { answer: "throughout" }, places: { answer: "as-placed" }, light: { answer: "holds" }, camera: { answer: "as-written" } } as const;
+  const answers = { performance: { answer: "does-not-play", note: "smiles through the line" }, presence: { answer: "throughout" }, places: { answer: "as-placed" },
+    likeness: { answer: "does-not-match", note: "Maren's jaw wider than her photo" }, light: { answer: "holds" }, camera: { answer: "as-written" } } as const;
   await fileTakeLooks(h.store, "saltlight", [{ key: strip.key, ...answers }], { by: "test", requestId: "rq_strip" });
   const read = await h.retrieval.call(h.lease.token, "list_takes", { productionId: "saltlight", shotId: "sh_12" });
-  const rows = (read.result as { items: Array<{ kind: string; take?: { id: string }; look?: { performance: object } }> }).items;
-  assert.deepEqual(rows.find(row => row.kind === "take" && row.take!.id === id)?.look?.performance, answers.performance);
+  const rows = (read.result as { items: Array<{ kind: string; take?: { id: string }; look?: { performance: object; places?: object; likeness?: object } }> }).items;
+  const row = rows.find(candidate => candidate.kind === "take" && candidate.take!.id === id);
+  assert.deepEqual([row?.look?.performance, row?.look?.places, row?.look?.likeness], [answers.performance, answers.places, answers.likeness], "what says whether its faces can be carried");
   assert.equal(rows.some(row => row.kind === "take" && row.take!.id !== id && row.look !== undefined), false, "a take nobody looked at keeps the row it had");
   assert.deepEqual(((await h.retrieval.call(h.lease.token, "take_strip", { productionId: "saltlight", takeId: id })).result as { look: object }).look,
     { ...answers, performance: { ...answers.performance } });

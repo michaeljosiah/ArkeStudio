@@ -60,6 +60,11 @@ A new clip never matches the frame exactly, and from the same set-up the eye see
 another angle it reads as a cut. The check before the shot holds it until it has one.
 Have the clip before watched and accepted first. Its last frame is cut from the take that was
 accepted, and a fault in that take passes to every clip made after it.
+Its faces pass too: the first clip of a run decides every face after it. Hold each face in it to
+the person's main photo before it is carried, and make it again if one is only close. Send each
+person's main photo with every clip of the run, the first included: a costume picture alone gives
+a face near theirs, not theirs. Where everyone's own pictures ride, the carried clip is told to
+take each face from them, not from the frame.
 A clip carried from the one before may still open on a shot of its own for about a second, then
 dissolve to the framing it was asked for. Trim its head in the cut to where that framing begins,
 and time its first line a second and a half in, so no word falls in the part that is trimmed.

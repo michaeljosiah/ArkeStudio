@@ -286,8 +286,12 @@ export type PeopleSheetArgs = z.infer<typeof PeopleSheetArgsSchema>;
  * passed checks that measured words, cuts, the camera, the light and sync. Frames every half
  * second at least, thirty at most, first and last always among them: a person who fades in a second
  * and a half into a take, or a light that comes up at seven, is between two tiles, not lost.
+ *
+ * The page opens on the main photo of each person the shot names, one row of them at most (issue
+ * 3498), so a face is judged beside the face it should be; they take the frames' tiles, and the
+ * page stays the one page it was.
  */
-export const AGENT_TAKE_STRIP_LIMITS = Object.freeze({ frames: AGENT_SHEET_LIMITS.perPage, stepSec: .5 });
+export const AGENT_TAKE_STRIP_LIMITS = Object.freeze({ frames: AGENT_SHEET_LIMITS.perPage, stepSec: .5, photos: AGENT_SHEET_LIMITS.columns });
 export const TakeStripArgsSchema = z.object({ productionId: SlugSchema, takeId: TakeIdSchema }).strict();
 export type TakeStripArgs = z.infer<typeof TakeStripArgsSchema>;
 export const AgentSheetShotSchema = z.object({

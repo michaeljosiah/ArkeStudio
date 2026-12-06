@@ -84,6 +84,8 @@ his arms hanging, and a hurt line was said smiling. Everything below is a lesson
   at their sides, and with a relaxed, neutral face.
 - **Where a scene asks a range of someone, send a second picture with another expression,** or their
   sheet's expressions. The reference-plates skill says how the pictures are made.
+- **Send each person's main photo on every take,** beside any costume picture. A costume picture alone
+  gives a face near theirs, not theirs, and a take that opens on the last frame of that one carries it on.
 
 ## 8 · Judge the acting first
 
@@ -103,6 +105,10 @@ his arms hanging, and a hurt line was said smiling. Everything below is a lesson
   to the shot's whereabouts, or where it has none and opens on the last frame of the shot before, to that
   frame. Someone in the wrong seat, or turned round in the right one, is a failed take however right the lines
   are: answer places `not-as-placed`, with who and where they are instead.
+- **Each face is the person's own.** The strip opens on the main photo of everyone the shot names: hold each
+  face in the frames to it. A face close to theirs is not theirs: answer likeness `does-not-match`, with whose
+  face and what differs. The first take of a chain decides every face after it, so check it before anything
+  opens on its last frame.
 - **A light that changes with nothing in the shot to change it is a fault,** and so is a camera that does what
   the shot's words said it must not. Say when, from the strip's times.
 

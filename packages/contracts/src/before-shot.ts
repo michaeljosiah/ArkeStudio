@@ -28,13 +28,17 @@ import { whereaboutsIn, whereaboutsMoved } from "./whereabouts.js";
  *
  * Where the camera stands came with it (issue 3496): a car's take was written with the camera in
  * the driver's own seat, over his shoulder, and the model moved the driver to make room for it.
+ *
+ * The faces a carried frame brings came next (issue 3498): a chain of takes each opening on the
+ * last frame of the one before copied the first take's face, which was not quite the woman's,
+ * into every take after it. It is read from the look at that take, not from words.
  */
-export const BEFORE_SHOT_CHECKS = ["line", "named", "performance", "stillness", "camera", "place", "light", "beats", "frame", "angle", "continuity", "board"] as const;
+export const BEFORE_SHOT_CHECKS = ["line", "named", "performance", "stillness", "camera", "place", "light", "beats", "frame", "angle", "faces", "continuity", "board"] as const;
 export type BeforeShotCheckId = typeof BEFORE_SHOT_CHECKS[number];
 
 export const BEFORE_SHOT_NAMES: Readonly<Record<BeforeShotCheckId, string>> = {
   line: "Line", named: "Named", performance: "Performance", stillness: "Stillness", camera: "Camera", place: "Camera place", light: "Light",
-  beats: "Beat around the line", frame: "First frame", angle: "New angle", continuity: "Continuity", board: "Board",
+  beats: "Beat around the line", frame: "First frame", angle: "New angle", faces: "Faces", continuity: "Continuity", board: "Board",
 };
 
 /**
@@ -81,6 +85,11 @@ export interface BeforeShotInput {
   playsOn?: boolean | undefined;
   /** The name of the view of its place the shot names, where that place's kit still holds it. */
   viewName?: string | undefined;
+  /**
+   * What the look at the take the shot opens on says of its faces (`carriedLikeness`, issue 3498):
+   * null where that take has no look with likeness answered. Undefined where nothing is carried.
+   */
+  carriedLikeness?: "matches" | "does-not-match" | "cannot-tell" | null | undefined;
 }
 
 /** Just what `recordedLineSec` reads of a production, so the client's and the coordinator's both fit. */
@@ -429,6 +438,17 @@ export function beforeShotChecks(input: BeforeShotInput): BeforeShotCheck[] {
     items.push(sameSetUp(shot, input.previous, scene.defaults)
       ? { id: "angle", result: "fix", says: "same angle as the shot before" }
       : { id: "angle", result: "pass", says: clip(own) });
+  }
+
+  /*
+   * The faces in the frame a shot opens on (issue 3498): the shot before's chosen take, carried in
+   * whatever its route, and down every clip chained after it. Said where nobody has looked at that
+   * take's faces against each person's main photo, or the look found one that is not theirs; never
+   * held, since a look is a judgement the press cannot make, and silent once the look has answered.
+   */
+  const likeness = input.carriedLikeness;
+  if (shot.continuity?.openOnPrevious === true && input.previous !== undefined && input.playsOn !== true && (likeness === null || likeness === "does-not-match")) {
+    items.push({ id: "faces", result: "fix", says: likeness === null ? "carries a take whose faces are not checked" : "carries a take whose faces do not match", soft: true });
   }
 
   /*

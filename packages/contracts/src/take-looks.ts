@@ -26,8 +26,13 @@ import type { Take } from "./take.js";
  * a car's wheel sat in the new take in front of the dashboard, facing backwards, with every line
  * right and every face its sheet's. "Everyone in" asks whether each person is there, not whether
  * they are where the shot puts them, so the look holds each person against the shot's whereabouts.
+ *
+ * Likeness came after (issue 3498): three takes in a car were chained, each opening on the last
+ * frame of the one before, and the first had drawn a woman with a face close to hers but not hers.
+ * Every take after it carried that face, and nothing asked whether a face was the person's. The
+ * look holds each face against the person's main photo, which the strip shows beside the frames.
  */
-export const TAKE_LOOK_ITEMS = ["performance", "presence", "places", "light", "camera"] as const;
+export const TAKE_LOOK_ITEMS = ["performance", "presence", "places", "likeness", "light", "camera"] as const;
 export type TakeLookItemId = typeof TAKE_LOOK_ITEMS[number];
 
 /** Each item's answers: what the shot asked, what it did not, and a strip that does not show it. */
@@ -35,23 +40,28 @@ export const TAKE_LOOK_ANSWERS = {
   performance: ["plays", "does-not-play", "cannot-tell"],
   presence: ["throughout", "not-throughout", "cannot-tell"],
   places: ["as-placed", "not-as-placed", "cannot-tell"],
+  likeness: ["matches", "does-not-match", "cannot-tell"],
   light: ["holds", "changes", "cannot-tell"],
   camera: ["as-written", "not-as-written", "cannot-tell"],
 } as const;
 
+/** One item's answer. */
+export type TakeLookAnswer<T extends TakeLookItemId> = typeof TAKE_LOOK_ANSWERS[T][number];
+
 /** The items as the take's panel labels them. */
-export const TAKE_LOOK_NAMES: Readonly<Record<TakeLookItemId, string>> = { performance: "Performance", presence: "Everyone in", places: "Places", light: "Light", camera: "Camera" };
+export const TAKE_LOOK_NAMES: Readonly<Record<TakeLookItemId, string>> = { performance: "Performance", presence: "Everyone in", places: "Places", likeness: "Likeness", light: "Light", camera: "Camera" };
 
 /** An answer as a card's line or the panel says it. */
 export const TAKE_LOOK_ANSWER_NAMES: Readonly<Record<string, string>> = {
   plays: "Plays it", "does-not-play": "Does not play it", "cannot-tell": "Cannot tell",
   throughout: "Throughout", "not-throughout": "Not throughout",
   "as-placed": "As placed", "not-as-placed": "Not as placed",
+  matches: "Matches", "does-not-match": "Does not match",
   holds: "Holds", changes: "Changes",
   "as-written": "As written", "not-as-written": "Not as written",
 };
 
-/** What the panel says of an item a look never answered: places, on a look filed before it was asked. */
+/** What the panel says of an item a look never answered: places or likeness, on a look filed before it was asked. */
 export const TAKE_LOOK_UNANSWERED = "Not answered";
 
 /** A take's look key, as its strip gives it and a look names it. */
@@ -66,6 +76,7 @@ const NOTE_OWED: ReadonlyArray<{ item: TakeLookItemId; answer: string; message: 
   { item: "performance", answer: "does-not-play", message: "A take that does not play its note says what it plays instead." },
   { item: "presence", answer: "not-throughout", message: "Say who is not in the take throughout, and when." },
   { item: "places", answer: "not-as-placed", message: "Say who is not where the shot puts them, and where they are instead." },
+  { item: "likeness", answer: "does-not-match", message: "Say whose face is not their main photo's, and what differs." },
   { item: "light", answer: "changes", message: "Say when the light changes, and how." },
   { item: "camera", answer: "not-as-written", message: "Say what the camera does instead." },
 ];
@@ -82,10 +93,10 @@ const owesNotes = (value: Answered, ctx: z.RefinementCtx) => {
 const lookItem = <T extends TakeLookItemId>(item: T, note: z.ZodString) =>
   z.object({ answer: z.enum(TAKE_LOOK_ANSWERS[item]), note: note.optional() }).strict();
 
-/** The five items, with the note as a card takes it or as the record keeps it. */
+/** The six items, with the note as a card takes it or as the record keeps it. */
 function lookItems(note: z.ZodString) {
   return { performance: lookItem("performance", note), presence: lookItem("presence", note), places: lookItem("places", note),
-    light: lookItem("light", note), camera: lookItem("camera", note) };
+    likeness: lookItem("likeness", note), light: lookItem("light", note), camera: lookItem("camera", note) };
 }
 
 /** A look as Arke files it: the take by the key its strip gave, and what was seen. Every item is answered. */
@@ -119,6 +130,8 @@ export const TakeLookRecordSchema = z
      * answered it rather than as wrong; the record is the read path, so the older line still reads.
      */
     places: lookItem("places", z.string().min(1).max(TAKE_LOOK_NOTE_MAX)).optional(),
+    /** Absent on a look filed before likeness was asked (issue 3498), read the same way as places. */
+    likeness: lookItem("likeness", z.string().min(1).max(TAKE_LOOK_NOTE_MAX)).optional(),
     /** Who filed it: the conversation whose card a person approved. */
     by: z.string().min(1).max(200),
     /** The card that filed it, so a card run twice files once. */
@@ -204,6 +217,25 @@ export function currentTakeLook(production: Production & Pick<ProductionBundle, 
   if (production.takeLooks === undefined) return null;
   const key = takeLookKey(production, take);
   return key === null ? null : production.takeLooks[key] ?? null;
+}
+
+/**
+ * What the look of the take a shot opens on says of its faces (issue 3498): the likeness answer of
+ * the shot before's chosen take, where the shot opens on that take's last frame. Its faces are in
+ * that frame, and go on down a chain of carried clips, so a face that is not the person's has to be
+ * found before it is carried. Null where that take has no look as it stands, or one filed before
+ * likeness was asked. Undefined where nothing is carried: the shot does not open on the shot
+ * before, has none before it, or that shot has no chosen take yet.
+ */
+export function carriedLikeness(production: Production & Pick<ProductionBundle, "takeLooks">, scene: SceneRecord, shot: Shot): TakeLookAnswer<"likeness"> | null | undefined {
+  if (shot.continuity?.openOnPrevious !== true) return undefined;
+  let shots: Shot[];
+  try { shots = orderedShots(scene); } catch { return undefined; }
+  const before = shots[shots.findIndex((candidate) => candidate.id === shot.id) - 1];
+  const takeId = before === undefined ? undefined : production.selections[before.id]?.acceptedTakeId ?? undefined;
+  const take = takeId === undefined ? undefined : production.takes.find((candidate) => candidate.id === takeId);
+  if (take === undefined) return undefined;
+  return currentTakeLook(production, take)?.likeness?.answer ?? null;
 }
 
 /** How many of a look's items answered what the shot asked. An item it never answered is not among them. */

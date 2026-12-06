@@ -52,6 +52,20 @@ describe("a generation card's before-the-shot notes", () => {
     assert.doesNotMatch(beforeShotNotes(framed.bundle, "saltlight", framed.sceneId, [framed.second], "video")[0] ?? "", /new angle/);
   });
 
+  it("says when a shot opens on a take whose faces nobody has checked (issue 3498)", async () => {
+    // The first shot given a chosen take nobody has looked at: a clip that opens on its last frame carries faces nobody held to anyone's photo.
+    const chosen = (made: Awaited<ReturnType<typeof world>>): WorldBundle => ({ ...made.bundle, productions: made.bundle.productions.map((candidate) => candidate.meta.id !== "saltlight" ? candidate
+      : { ...candidate, selections: { ...candidate.selections, [made.first]: { acceptedTakeId: candidate.takes.find((take) => take.kind === "clip")!.id, trimInSec: 0 } } }) });
+    const carried = await world((shot) => ({ ...shot, camera: "From behind her, over her shoulder", continuity: { openOnPrevious: true, clipsFrom: "references" } }));
+    const [note] = beforeShotNotes(chosen(carried), "saltlight", carried.sceneId, [carried.second], "video");
+    assert.match(note ?? "", /faces carries a take whose faces are not checked/);
+    assert.doesNotMatch(beforeShotNotes(chosen(carried), "saltlight", carried.sceneId, [carried.second], "image")[0] ?? "", /faces/, "a still opens on nothing");
+    // With no take chosen on the shot before there is nothing to carry yet, and a shot that does not open on it carries nothing.
+    assert.doesNotMatch(beforeShotNotes(carried.bundle, "saltlight", carried.sceneId, [carried.second], "video")[0] ?? "", /faces/);
+    const alone = await world((shot) => ({ ...shot, camera: "From behind her, over her shoulder" }));
+    assert.doesNotMatch(beforeShotNotes(chosen(alone), "saltlight", alone.sceneId, [alone.second], "video")[0] ?? "", /faces/, "a shot that carries nothing");
+  });
+
   it("says a clip's shot has no performance note, or tells someone to be still, and says neither of a still (issue 3449)", async () => {
     // A person in it, nothing of how they play it, and words that pin them where they stand.
     const pinned = (shot: Record<string, unknown>) => ({ ...shot, description: "@maren-kest at the rail. Her hands stay at her sides; she does not move." });

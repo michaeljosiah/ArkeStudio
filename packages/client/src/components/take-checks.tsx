@@ -109,7 +109,7 @@ export function TakeChecks({ worldId, production, take }: { worldId: string; pro
           ) : (
             <div className="fy-takechecks__list fy-takechecks__list--two" style={columns(TAKE_LOOK_ITEMS.length)}>
               {TAKE_LOOK_ITEMS.map((item) => {
-                // A look filed before places were asked (issue 3496) has no answer for them, which is not a "no".
+                // A look filed before places (issue 3496) or likeness (issue 3498) were asked has no answer for them, which is not a "no".
                 const given = look[item];
                 if (given === undefined) {
                   return (

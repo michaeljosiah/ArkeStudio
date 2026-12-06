@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { AGENT_SHEET_LIMITS, AGENT_TAKE_STRIP_LIMITS, currentTakeChecks, currentTakeLook, parseMentions, takeCheckSource, takeLookKey, takeLookOpensOn, takeLookShot, takeLookTrim,
+import { AGENT_SHEET_LIMITS, AGENT_TAKE_STRIP_LIMITS, currentTakeChecks, currentTakeLook, mainPhotoFor, parseMentions, takeCheckSource, takeLookKey, takeLookOpensOn, takeLookShot, takeLookTrim,
   takeLookWords, TAKE_LOOK_ITEMS, type TakeCheck, type TakeLookRecord, type TakeStripArgs } from "@arke-studio/contracts";
 import { parseStreamRate, type AgentMediaTools } from "../media/agent-media-tools.js";
-import { composeSheetPage, tileLabel } from "../media/contact-sheet.js";
+import { composeSheetPage, nameLabel, tileLabel } from "../media/contact-sheet.js";
 import { encodePngAsync } from "../references/png-runner.js";
 import { withContainedProductionMedia } from "../world/reference-files.js";
 import type { WorldStore } from "../world/store.js";
@@ -20,6 +20,10 @@ import { RetrievalError } from "./retrieval.js";
  *
  * Nothing is detected or cropped: the tiles are whole frames, and a face in a wide shot is small.
  * Arke looks closer with sample_video and a region.
+ *
+ * The page opens on the main photo of each person the shot names (issue 3498). Three takes chained
+ * from one another's last frames each carried the first take's face, which was close to the
+ * woman's and not hers, and a look with no picture of her beside it had nothing to hold it to.
  */
 
 /** The longest the words the take was made from are given at: a board's prompt holds every shot of it. */
@@ -47,7 +51,13 @@ export interface TakeStrip {
    */
   asked: { performance: string | null; description: string; prompt: string | null; camera: string | null; named: string[];
     whereabouts: { opens: string | null; ends: string | null }; opensOn: string | null };
-  /** The page's frames in order, each on the take's own clock. */
+  /**
+   * Each person the shot names, in `named`'s order, and the main photo the page opens on for them,
+   * labelled with their name; null where none is on it (no main photo, one that could not be read,
+   * or past the page's one row of them).
+   */
+  photos: Array<{ sheetId: string; name: string; picture: string | null }>;
+  /** The page's frames in order, after the photos, each on the take's own clock. */
   frames: Array<{ number: number; atSec: number }>;
   /** The take's measured checks, stillness among them, while they are of its media. */
   checks: TakeCheck[] | null;
@@ -59,8 +69,11 @@ export const TAKE_STRIP_LIMITATIONS = [
   "Still frames only, from where the shot plays the take to its last frame, every half second or closer, thirty at most, the first and last always among them: what happens between two tiles, sound and sync were not seen.",
   "Nothing was detected or cropped: these are whole frames, and a face in a wide frame is small. Look closer with sample_video and a region.",
   "The performance note, description, camera words and whereabouts are the shot's now, and a look filed by this key stops counting if any of them changes; who the shot names is its description's @mentions. The prompt is the words the take was made from, which for a board's segment holds the board's other shots too.",
-  "Places are held against the whereabouts, else against the frame opensOn names (take_strip that shot's take to see it), else cannot-tell. A look with no places answer was filed before places were asked.",
+  "Places are held against the whereabouts, else against the frame opensOn names (take_strip that shot's take to see it), else cannot-tell.",
+  "The tiles named in capitals open the page: the main photo of each person in photos. Likeness is each face in the frames against its person's photo; a person with no photo is cannot-tell for them. A look with no places or likeness answer was filed before it was asked.",
 ];
+
+const plainFile = (file: string) => !/[\\/:]/.test(file) && !file.includes("\0") && ![".", ".."].includes(file);
 
 export async function takeStripInWorld(store: WorldStore, tools: AgentMediaTools, signal: AbortSignal, args: TakeStripArgs):
   Promise<{ strip: TakeStrip; bytes: Uint8Array; sourceHash: string }> {
@@ -72,10 +85,35 @@ export async function takeStripInWorld(store: WorldStore, tools: AgentMediaTools
   const source = takeCheckSource(production.takes, take), place = takeLookShot(production, take), key = takeLookKey(production, take);
   if (source === null) throw new RetrievalError("bad-argument", "take_strip: that take is not a clip of one shot whose picture can be read: a still, a voice or a clip of several shots has no strip. A board is cut into its shots' own takes first.");
   if (place === null || key === null) throw new RetrievalError("bad-argument", "take_strip: the shot that take was made for is not in the production's scenes.");
-  if (/[\\/:]/.test(source.media) || source.media.includes("\0") || [".", ".."].includes(source.media)) throw new RetrievalError("unavailable", "take_strip: that take's media is unavailable.");
+  if (!plainFile(source.media)) throw new RetrievalError("unavailable", "take_strip: that take's media is unavailable.");
   const trimInSec = takeLookTrim(production, take);
   const path = `productions/${production.meta.id}/takes/${source.mediaTakeId}/${source.media}`;
   const size = { width: AGENT_SHEET_LIMITS.tileWidth, height: AGENT_SHEET_LIMITS.tileHeight };
+  /*
+   * Only the words the key holds (`takeLookWords`), so a look stops counting when any of them
+   * changes. Who the shot names is its description's @mentions of a character, which the
+   * before-the-shot list asks of everyone seen; the scene's lines are not among them.
+   */
+  const words = takeLookWords(place.shot), mentioned = new Set(parseMentions(words.description));
+  const people = bundle.sheets.filter(sheet => sheet.type === "character" && mentioned.has(sheet.id));
+  /*
+   * Each person's main photo first (issue 3498), one row at most, each in the tile a frame would
+   * have had. A kit's files carry no landed hash to hold them to, so the file is hashed as it is
+   * snapshotted, as people_sheet's picture is; one that cannot be read leaves that person without a
+   * photo on the page rather than refusing the strip.
+   */
+  const photos: Array<{ sheetId: string; rgba: Uint8Array; hash: string; picture: string; name: string }> = [];
+  for (const person of people.slice(0, AGENT_TAKE_STRIP_LIMITS.photos)) {
+    const kit = bundle.referenceKits.find(row => row.sheetId === person.id), photo = kit ? mainPhotoFor(kit) : null;
+    if (!photo || !plainFile(photo.file)) continue;
+    const picture = `references/${person.id}/${photo.file}`;
+    const read = await withContainedProductionMedia(store.dir, picture, "sha256:", signal, async snapshot => {
+      const pictures = (await tools.probe(snapshot.path, signal)).streams.filter(stream => stream.kind === "video");
+      if (pictures.length !== 1) throw new Error("The main photo is not one picture");
+      return { rgba: await tile(snapshot.path, pictures[0]!, 0, size, signal), hash: snapshot.sourceHash };
+    }).catch((error: unknown) => { if (signal.aborted) throw error; return null; });
+    if (read) photos.push({ sheetId: person.id, ...read, picture, name: person.name });
+  }
   const read = await withContainedProductionMedia(store.dir, path, source.hash, signal, async snapshot => {
     const inventory = await tools.probe(snapshot.path, signal), pictures = inventory.streams.filter(stream => stream.kind === "video");
     if (pictures.length !== 1) throw new RetrievalError("unavailable", "take_strip: that take's clip is not one picture.");
@@ -84,25 +122,23 @@ export async function takeStripInWorld(store: WorldStore, tools: AgentMediaTools
     const frame = 1 / (parseStreamRate(stream.frameRate) ?? 24), first = source.startSec + trimInSec;
     if (end === null || end - source.startSec <= frame) throw new RetrievalError("unavailable", "take_strip: that take's clip has no length to show.");
     const last = Math.max(source.startSec, end - frame), from = Math.min(first, last);
-    const { frames: most, stepSec } = AGENT_TAKE_STRIP_LIMITS, count = Math.max(2, Math.min(most, Math.floor((last - from) / stepSec) + 1));
+    // The photos take frames' tiles, so the page is no bigger for them.
+    const { frames: tiles, stepSec } = AGENT_TAKE_STRIP_LIMITS, most = tiles - photos.length;
+    const count = Math.max(2, Math.min(most, Math.floor((last - from) / stepSec) + 1));
     // Asked for a hair before a frame's time, the decoder's next frame is that frame, whatever rounding did to the time.
-    const times = Array.from({ length: count }, (_, i) => Math.max(source.startSec, from + (last - from) * i / (count - 1) - .001));
+    const wanted = Array.from({ length: count }, (_, i) => from + (last - from) * i / (count - 1));
+    const times = wanted.map(atSec => Math.max(source.startSec, atSec - .001));
     const rgba = await inParallel(times, signal, (atSec, each) => tile(snapshot.path, stream, atSec, size, each));
-    return { rgba, times, hash: snapshot.sourceHash };
+    return { rgba, times, wanted, hash: snapshot.sourceHash };
   }).catch((error: unknown) => {
     if (signal.aborted || error instanceof RetrievalError) throw error;
     throw new RetrievalError("unavailable", "take_strip: that take's clip could not be read.");
   });
   const round = (value: number) => Math.round(value * 1000) / 1000;
-  const frames = read.times.map((atSec, i) => ({ number: i + 1, atSec: round(Math.max(0, atSec + .001 - source.startSec)) }));
+  // Labelled with the time asked for: a take's first frame, asked for at its start, read 0.001.
+  const frames = read.wanted.map((atSec, i) => ({ number: i + 1, atSec: round(Math.max(0, atSec - source.startSec)) }));
   const selection = production.selections[place.shot.id], checks = currentTakeChecks(production, take), look = currentTakeLook(production, take);
-  /*
-   * Only the words the key holds (`takeLookWords`), so a look stops counting when any of them
-   * changes. Who the shot names is its description's @mentions of a character, which the
-   * before-the-shot list asks of everyone seen; the scene's lines are not among them.
-   */
-  const words = takeLookWords(place.shot), mentioned = new Set(parseMentions(words.description));
-  const named = bundle.sheets.filter(sheet => sheet.type === "character" && mentioned.has(sheet.id)).map(sheet => sheet.name);
+  const named = people.map(sheet => sheet.name);
   const pass = take.segment === undefined ? undefined : production.takes.find(row => row.id === take.segment!.passTakeId);
   const prompt = take.prompt ?? pass?.prompt;
   const camera = [words.camera, words.movement].filter(Boolean).join(" · ");
@@ -117,14 +153,18 @@ export async function takeStripInWorld(store: WorldStore, tools: AgentMediaTools
     accepted: selection?.acceptedTakeId === take.id, trimInSec,
     asked: { performance: words.performance || null, description: words.description.slice(0, PROMPT_CHARS), prompt: prompt ? prompt.slice(0, PROMPT_CHARS) : null, camera: camera || null, named,
       whereabouts: { opens: words.opens?.slice(0, PROMPT_CHARS) ?? null, ends: words.ends?.slice(0, PROMPT_CHARS) ?? null }, opensOn },
+    photos: people.map(person => ({ sheetId: person.id, name: person.name, picture: photos.find(photo => photo.sheetId === person.id)?.picture ?? null })),
     frames,
     checks: checks?.items ?? null,
     look: look === null ? null : Object.fromEntries(TAKE_LOOK_ITEMS.flatMap(item => (look[item] === undefined ? [] : [[item, look[item]]]))) as TakeStrip["look"],
   };
+  const page = [...photos.map(photo => ({ rgba: photo.rgba, label: nameLabel(photo.name) })),
+    ...read.rgba.map((rgba, i) => ({ rgba, label: tileLabel(i + 1, frames[i]!.atSec) }))];
   return {
     strip,
-    bytes: await encodePngAsync(composeSheetPage(read.rgba.map((rgba, i) => ({ rgba, label: tileLabel(i + 1, frames[i]!.atSec) }))), {}, signal),
-    // What the page was made of: the take's media, its key and each frame's time. A trim or another take is another image.
-    sourceHash: `sha256:${createHash("sha256").update(JSON.stringify([key, read.hash, read.times])).digest("hex")}`,
+    bytes: await encodePngAsync(composeSheetPage(page), {}, signal),
+    // What the page was made of: the take's media, its key and each frame's time, and each photo's file. A trim, another take or a new photo is another image.
+    sourceHash: `sha256:${createHash("sha256").update(JSON.stringify(photos.length === 0 ? [key, read.hash, read.times]
+      : [key, read.hash, read.times, photos.map(photo => [photo.sheetId, photo.hash])])).digest("hex")}`,
   };
 }
