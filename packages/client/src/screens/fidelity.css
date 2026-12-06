@@ -5947,6 +5947,9 @@ span.fy-bench__who { border-bottom: 0; }
 .fy-typedclip__gain { flex: none; font: 500 7.5px var(--font-mono); letter-spacing: .06em; color: var(--neutral-400); border: 1px solid var(--border); border-radius: 3px; padding: 1px 3px; }
 .fy-mixpanel { margin-top: 14px; }
 .fy-mixpanel > .fy-takepick__use { margin-top: 8px; }
+/* A sound's name is no label: in the 72 px label column a long one ran down five lines. */
+.fy-mixpanel .fy-cutinspect__row > .fy-mixpanel__bed { width: auto; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fy-mixpanel .fy-cutinspect__row:has(> .fy-mixpanel__bed) > strong { flex: none; }
 /* A track's rides on its lane (SPEC-038 R-84): a band over the frames each covers, its slopes the ramps, up for a rise and hanging down for a dip.
    It takes no pointer, so the clip under it is still what a press moves. */
 .fy-ride { position: absolute; top: 0; height: 11px; box-sizing: border-box; pointer-events: none; z-index: 3; display: flex; align-items: flex-start; justify-content: center; }

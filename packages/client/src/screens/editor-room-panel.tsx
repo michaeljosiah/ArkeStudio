@@ -64,7 +64,7 @@ export function LayRoomPanel({ timeline, artifacts, frameRate, playheadFrame, di
           {beds.map((bed) => {
             const on = chosen.includes(bed.id), seconds = bed.mediaInfo?.durationSec;
             return <div key={bed.id} className="fy-cutinspect__row">
-              <span>{nameOf(bed)}{seconds !== undefined ? ` · ${seconds.toFixed(1)}s` : ""}</span>
+              <span className="fy-mixpanel__bed" title={nameOf(bed)}>{nameOf(bed)}{seconds !== undefined ? ` · ${seconds.toFixed(1)}s` : ""}</span>
               <strong>
                 <button type="button" className="fy-takepick__use" aria-pressed={on} aria-label={`${on ? "Leave out" : "Use"} ${nameOf(bed)}`} disabled={disabled}
                   onClick={() => setChosen((current) => on ? current.filter((id) => id !== bed.id) : [...current, bed.id])}>
