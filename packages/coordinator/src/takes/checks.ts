@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
-  orderedShots, referenceAudioMediaPath, sceneUnderLook, segmentPlanEdges, shotCast, takeCheckSource, takeIsCheckable, TAKE_CHECKS, TakeChecksRecordSchema,
+  currentTakeChecks, orderedShots, referenceAudioMediaPath, sceneUnderLook, segmentPlanEdges, shotCast, takeCheckSource, takeChecksOwed, takeIsCheckable, TAKE_CHECKS, TakeChecksRecordSchema,
   type AcousticWord, type AgentMediaInventory, type CharacterAudioPlan, type ProductionBundle, type SceneRecord,
   type Shot, type Take, type TakeCheck, type TakeCheckSkip, type TakeChecksRecord,
 } from "@arke-studio/contracts";
@@ -697,6 +697,60 @@ async function edgeLevel(store: WorldStore, tools: AgentMediaTools, source: Sour
   }).catch(() => null);
 }
 
+/** Across a cut or a dissolve there is no move to find, only another picture: the steps of the camera's path that cross one. */
+function acrossOf(cuts: readonly number[], dissolves: ReadonlyArray<{ startSec: number; endSec: number }>): Set<number> {
+  const across = new Set(cuts.map(at => Math.round(at * FPS) - 1));
+  for (const dissolve of dissolves) for (let k = Math.floor(dissolve.startSec * FPS) - 1; k <= Math.ceil(dissolve.endSec * FPS); k++) across.add(k);
+  return across;
+}
+
+/** The camera's path over a take's frames, with the steps across a cut or a dissolve left out. */
+function pathAcross(picture: { frames: Uint8Array[]; width: number; height: number }, across: ReadonlySet<number>): Array<{ dx: number; dy: number }> {
+  return cameraPath(picture.frames, picture.width, picture.height).map((step, i) => (across.has(i) ? { dx: 0, dy: 0 } : step));
+}
+
+/** The window of a take's clip its checks read: its own range, a minute at most. */
+function checkedWindow(source: Source, durationSec: number): { start: number; stop: number } {
+  const start = Math.min(source.startSec, durationSec);
+  return { start, stop: Math.min(durationSec, source.endSec ?? durationSec, start + MAX_SEC) };
+}
+
+/**
+ * What a take's checks owe and nothing else (issue 3452): the items added since they were made,
+ * measured and laid into the record they complete. Stillness, the one there is, needs the picture
+ * alone: no speech is recognised, no sync read and no neighbour opened again, so a world's checked
+ * takes complete as the bench shows them for one decode each. The cuts and dissolves it leaves out
+ * are the ones the tenths find; the full measure places a dissolve on the clip's own frames first,
+ * which moves its edges by a frame or two. Null when the take has no current checks to complete,
+ * or owes something only the full measure makes; the record itself when it owes nothing.
+ */
+export async function completeTakeChecks(store: WorldStore, productionId: string, takeId: string, ports: TakeCheckPorts, signal: AbortSignal): Promise<TakeChecksRecord | null> {
+  const { tools } = ports;
+  const production = store.getBundle().productions.find(p => p.meta.id === productionId);
+  const take = production?.takes.find(candidate => candidate.id === takeId);
+  const record = production && take ? currentTakeChecks(production, take) : null;
+  const source = production && take ? sourceOf(production, take) : null;
+  if (!production || !take || !record || !source || !tools.grayFrames) return null;
+  const owed = takeChecksOwed(record);
+  if (owed.length === 0) return record;
+  if (owed.some(id => id !== "stillness")) return null;
+  const place = placeOf(production, take.coversShots[0]!);
+  if (!place) return null;
+  const named = shotCast(place.scene, place.shot, store.getBundle().sheets).length > 0;
+  const stillness = !named ? null : await withContainedProductionMedia(store.dir, source.path, source.hash, signal, async snapshot => {
+    const { video, durationSec } = await streamsOf(tools, snapshot.path, signal);
+    if (!video || durationSec === null || durationSec <= 0) throw new Error("The take has no picture to measure.");
+    const { start, stop } = checkedWindow(source, durationSec);
+    if (stop - start <= .2) throw new Error("The take's range of its clip is too short to measure.");
+    const picture = await tools.grayFrames!(snapshot.path, video, start, stop, { fps: FPS, edge: EDGE }, signal);
+    const dissolves = findDissolves(picture.frames, picture.width, picture.height, FPS);
+    const across = acrossOf(outsideDissolves(findCuts([...frameMotion(picture.frames)], FPS), dissolves), dissolves);
+    return judgeStillness(stillHolds(picture.frames, picture.width, picture.height, pathAcross(picture, across), across));
+  });
+  const items = stillness === null ? record.items : [...record.items, stillness].sort((a, b) => TAKE_CHECKS.indexOf(a.id) - TAKE_CHECKS.indexOf(b.id));
+  return TakeChecksRecordSchema.parse({ ...record, ts: ports.now(), items, skipped: stillness === null ? [...record.skipped, { id: "stillness", reason: "no-person" }] : record.skipped });
+}
+
 /**
  * Measure one take. Null when it is not one the checks measure (a still, a voice, a pass covering
  * several shots) or the host has no picture tools; otherwise every item measured or skipped with a
@@ -724,7 +778,7 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
   await withContainedProductionMedia(store.dir, source.path, source.hash, signal, async snapshot => {
     const { video, audio, durationSec } = await streamsOf(tools, snapshot.path, signal);
     if (!video || durationSec === null || durationSec <= 0) throw new Error("The take has no picture to measure.");
-    const start = Math.min(source.startSec, durationSec), stop = Math.min(durationSec, source.endSec ?? durationSec, start + MAX_SEC);
+    const { start, stop } = checkedWindow(source, durationSec);
     if (stop - start <= .2) throw new Error("The take's range of its clip is too short to measure.");
     const end = stop - start;
     const quietly = <T,>(read: Promise<T>) => read.catch((error: unknown) => { if (signal.aborted) throw error; return null; });
@@ -746,10 +800,7 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
     }
     items.push(judgeCuts(cuts, end, dissolves, segmentPlanEdges(production.takes, take)));
     const movement = place.shot.framing?.movement ?? sceneUnderLook(place.scene, production.meta.look).defaults?.movement;
-    // Across a cut or a dissolve there is no move to find, only another picture: those steps are left out of the camera's path.
-    const across = new Set(cuts.map(at => Math.round(at * FPS) - 1));
-    for (const dissolve of dissolves) for (let k = Math.floor(dissolve.startSec * FPS) - 1; k <= Math.ceil(dissolve.endSec * FPS); k++) across.add(k);
-    const steps = cameraPath(picture.frames, picture.width, picture.height).map((step, i) => (across.has(i) ? { dx: 0, dy: 0 } : step));
+    const across = acrossOf(cuts, dissolves), steps = pathAcross(picture, across);
     items.push(judgeCamera(steps, picture.width, askedCamera(movement)));
     if (named) items.push(judgeStillness(stillHolds(picture.frames, picture.width, picture.height, steps, across)));
     const first = picture.frames[0], last = picture.frames[picture.frames.length - 1];
@@ -836,12 +887,20 @@ const queues = new WeakMap<WorldStore, Promise<unknown>>();
 
 /**
  * Measure a take and record what was found, one take at a time in a world: each is a decode of a
- * clip's picture and sound, and a scene's takes landing together must not decode at once.
+ * clip's picture and sound, and a scene's takes landing together must not decode at once. With
+ * `owed`, only what its checks are from before is measured and laid into them, and a take with no
+ * checks to complete is measured whole; nothing is written for checks that owe nothing.
  */
-export function checkTake(store: WorldStore, productionId: string, takeId: string, ports: TakeCheckPorts, signal: AbortSignal): Promise<"checked" | "not-checkable" | "changed"> {
+export function checkTake(store: WorldStore, productionId: string, takeId: string, ports: TakeCheckPorts, signal: AbortSignal,
+  options: { owed?: boolean } = {}): Promise<"checked" | "not-checkable" | "changed"> {
   const run = (queues.get(store) ?? Promise.resolve()).then(async () => {
     signal.throwIfAborted();
-    const record = await measureTake(store, productionId, takeId, ports, signal);
+    if (options.owed) {
+      const production = store.getBundle().productions.find(p => p.meta.id === productionId), take = production?.takes.find(candidate => candidate.id === takeId);
+      const current = production && take ? currentTakeChecks(production, take) : null;
+      if (current !== null && takeChecksOwed(current).length === 0) return "checked" as const;
+    }
+    const record = (options.owed ? await completeTakeChecks(store, productionId, takeId, ports, signal) : null) ?? await measureTake(store, productionId, takeId, ports, signal);
     if (record === null) return "not-checkable" as const;
     signal.throwIfAborted();
     return await recordTakeChecks(store, productionId, record) ? "checked" as const : "changed" as const;

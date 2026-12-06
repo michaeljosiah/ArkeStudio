@@ -40,7 +40,7 @@ const RECORD: TakeChecksRecord = {
     { id: "cuts-inside", result: "pass", says: "none" },
     { id: "camera", result: "pass", says: "handheld · 7 px" },
   ],
-  skipped: [{ id: "lip-sync", reason: "no-voice-sent" }],
+  skipped: [{ id: "lip-sync", reason: "no-voice-sent" }, { id: "stillness", reason: "no-person" }],
 };
 
 async function mount(production: ProductionBundle, take: Take) {
@@ -80,7 +80,7 @@ describe("a take's checks on the bench (design turn 288c)", () => {
 
   it("counts and lists a check that could not be made, so a take is never all green with one missing (2026-11-26)", async () => {
     const unread: TakeChecksRecord = { ...RECORD, items: [{ id: "cuts-inside", result: "pass", says: "none" }, { id: "camera", result: "pass", says: "handheld · 7 px" }],
-      skipped: [{ id: "words", reason: "unavailable" }, { id: "unwritten-voice", reason: "unavailable" }, { id: "lip-sync", reason: "no-voice-sent" }] };
+      skipped: [{ id: "words", reason: "unavailable" }, { id: "unwritten-voice", reason: "unavailable" }, { id: "lip-sync", reason: "no-voice-sent" }, { id: "stillness", reason: "no-person" }] };
     const { container } = await mount({ ...SALTLIGHT, takeChecks: { [CLIP.id]: unread } }, CLIP);
     const count = container.querySelector(".fy-takechecks__count")!;
     assert.equal(count.textContent, "Checks · 2 of 4", "it read 2 of 2");
@@ -109,8 +109,23 @@ describe("a take's checks on the bench (design turn 288c)", () => {
     assert.equal(asked(again.sent).length, 0);
   });
 
+  it("counts checks from before stillness as owing it, lists it as not checked, and asks for it alone, once (review of PR 3495)", async () => {
+    const before: TakeChecksRecord = { ...RECORD, skipped: [{ id: "lip-sync", reason: "no-voice-sent" }] };
+    const production = { ...SALTLIGHT, takeChecks: { [CLIP.id]: before } };
+    const { container, sent } = await mount(production, CLIP);
+    const count = container.querySelector(".fy-takechecks__count")!;
+    assert.equal(count.textContent, "Checks · 3 of 5", "it read 3 of 4, all it had passed but one, and no stillness at all");
+    const asked = (messages: ClientMessage[]) => messages.filter((message) => message.kind === "check-take");
+    assert.deepEqual(asked(sent), [{ kind: "check-take", worldId: FIXTURE_WORLD_ID, productionId: "saltlight", takeId: CLIP.id, owed: true }], "only what it owes, on sight");
+    await click(count);
+    assert.deepEqual([...measured(container)].map((row) => [row.querySelector(".fy-takechecks__label")!.textContent, row.querySelector(".fy-takechecks__result")!.textContent]).at(-1),
+      ["Stillness", "not checked"]);
+    await act(async () => root!.unmount()); root = null;
+    assert.equal(asked((await mount(production, CLIP)).sent).length, 0, "asked once a window");
+  });
+
   it("lists stillness with the take's other checks, and says it is of parts of the picture (issue 3452)", async () => {
-    const record: TakeChecksRecord = { ...RECORD, items: [...RECORD.items, { id: "stillness", result: "fix", says: "held 5.0 s from 1.5 s · right" }] };
+    const record: TakeChecksRecord = { ...RECORD, items: [...RECORD.items, { id: "stillness", result: "fix", says: "held 5.0 s from 1.5 s · right" }], skipped: [{ id: "lip-sync", reason: "no-voice-sent" }] };
     const { container } = await mount({ ...SALTLIGHT, takeChecks: { [CLIP.id]: record } }, CLIP);
     await click(container.querySelector(".fy-takechecks__count"));
     const still = [...measured(container)].find((row) => row.querySelector(".fy-takechecks__label")!.textContent === "Stillness")!;

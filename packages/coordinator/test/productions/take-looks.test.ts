@@ -77,6 +77,31 @@ test("a filed look stands beside its take, and stops counting once the take is t
   assert.equal(currentTakeLook(saltlight(store), takeOf(store, RAIL))?.performance.answer, "plays");
 });
 
+/*
+ * The strip gives the shot's camera words and who it names to judge the camera and presence by. Keyed
+ * on the note alone, "As written" stood after the camera words were changed, and a card put up before
+ * the edit still filed it (review of PR 3495).
+ */
+test("a look stops counting once the camera words or who the shot names change, and a card put up before is stale", async () => {
+  const { store } = await twoTakes();
+  const key = takeLookKey(saltlight(store), takeOf(store, RAIL))!;
+  await fileTakeLooks(store, "saltlight", [look(key)], { by: "test", requestId: "rq_camera" });
+  const edit = async (change: Record<string, unknown>) => {
+    const raw = await readFile(join(store.dir, SCENE)), scene = JSON.parse(raw.toString("utf8"));
+    scene.shots = scene.shots.map((shot: { id: string }) => (shot.id === "sh_12" ? { ...shot, ...change } : shot));
+    await store.commit({ kind: "media-fixture", source: "test", files: [{ path: SCENE, action: "replace", baseHash: sha(raw), content: JSON.stringify(scene, null, 2) }] });
+  };
+  await edit({ camera: "Locked off, through the windscreen; no push-in." });
+  assert.equal(currentTakeLook(saltlight(store), takeOf(store, RAIL)), null, "the camera is held to other words now");
+  assert.equal(takesLooked(saltlight(store), [look(key)]), null);
+  await assert.rejects(fileTakeLooks(store, "saltlight", [look(key)], { by: "test", requestId: "rq_stale" }),
+    (error: unknown) => error instanceof WorldStateStaleError && error.message === TAKE_LOOK_CHANGED);
+  const camera = takeLookKey(saltlight(store), takeOf(store, RAIL))!;
+  await fileTakeLooks(store, "saltlight", [look(camera)], { by: "test", requestId: "rq_camera_again" });
+  await edit({ description: "@maren-kest and @bray-half-hitch at the rail of @the-vigil." });
+  assert.equal(currentTakeLook(saltlight(store), takeOf(store, RAIL)), null, "someone else is named now");
+});
+
 test("a card run again files only the looks whose own lines are missing", async () => {
   const { store, file } = await twoTakes();
   const keys = [RAIL, LAMPS].map(id => takeLookKey(saltlight(store), takeOf(store, id))!);

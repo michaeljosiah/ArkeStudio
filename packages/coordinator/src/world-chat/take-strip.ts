@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { AGENT_SHEET_LIMITS, AGENT_TAKE_STRIP_LIMITS, currentTakeChecks, currentTakeLook, shotCast, takeCheckSource, takeLookKey, takeLookShot, takeLookTrim,
-  TAKE_LOOK_ITEMS, type TakeCheck, type TakeLookRecord, type TakeStripArgs } from "@arke-studio/contracts";
+import { AGENT_SHEET_LIMITS, AGENT_TAKE_STRIP_LIMITS, currentTakeChecks, currentTakeLook, parseMentions, takeCheckSource, takeLookKey, takeLookShot, takeLookTrim,
+  takeLookWords, TAKE_LOOK_ITEMS, type TakeCheck, type TakeLookRecord, type TakeStripArgs } from "@arke-studio/contracts";
 import { parseStreamRate, type AgentMediaTools } from "../media/agent-media-tools.js";
 import { composeSheetPage, tileLabel } from "../media/contact-sheet.js";
 import { encodePngAsync } from "../references/png-runner.js";
@@ -40,8 +40,8 @@ export interface TakeStrip {
   /** Whether the take is its shot's choice, and where in it the shot plays from. */
   accepted: boolean;
   trimInSec: number;
-  /** What the take is held against. */
-  asked: { performance: string | null; prompt: string | null; camera: string | null; named: string[] };
+  /** What the take is held against: the shot's words its look key holds, and the take's own prompt. */
+  asked: { performance: string | null; description: string; prompt: string | null; camera: string | null; named: string[] };
   /** The page's frames in order, each on the take's own clock. */
   frames: Array<{ number: number; atSec: number }>;
   /** The take's measured checks, stillness among them, while they are of its media. */
@@ -53,7 +53,7 @@ export interface TakeStrip {
 export const TAKE_STRIP_LIMITATIONS = [
   "Still frames only, from where the shot plays the take to its last frame, every half second or closer, thirty at most, the first and last always among them: what happens between two tiles, sound and sync were not seen.",
   "Nothing was detected or cropped: these are whole frames, and a face in a wide frame is small. Look closer with sample_video and a region.",
-  "The performance note is the shot's now; the prompt is the words the take was made from, which for a board's segment holds the board's other shots too.",
+  "The performance note, description and camera words are the shot's now, and a look filed by this key stops counting if any of them changes; who the shot names is its description's @mentions. The prompt is the words the take was made from, which for a board's segment holds the board's other shots too.",
 ];
 
 export async function takeStripInWorld(store: WorldStore, tools: AgentMediaTools, signal: AbortSignal, args: TakeStripArgs):
@@ -90,15 +90,21 @@ export async function takeStripInWorld(store: WorldStore, tools: AgentMediaTools
   const round = (value: number) => Math.round(value * 1000) / 1000;
   const frames = read.times.map((atSec, i) => ({ number: i + 1, atSec: round(Math.max(0, atSec + .001 - source.startSec)) }));
   const selection = production.selections[place.shot.id], checks = currentTakeChecks(production, take), look = currentTakeLook(production, take);
-  const named = shotCast(place.scene, place.shot, bundle.sheets).map(id => bundle.sheets.find(sheet => sheet.id === id)?.name ?? id);
+  /*
+   * Only the words the key holds (`takeLookWords`), so a look stops counting when any of them
+   * changes. Who the shot names is its description's @mentions of a character, which the
+   * before-the-shot list asks of everyone seen; the scene's lines are not among them.
+   */
+  const words = takeLookWords(place.shot), mentioned = new Set(parseMentions(words.description));
+  const named = bundle.sheets.filter(sheet => sheet.type === "character" && mentioned.has(sheet.id)).map(sheet => sheet.name);
   const pass = take.segment === undefined ? undefined : production.takes.find(row => row.id === take.segment!.passTakeId);
   const prompt = take.prompt ?? pass?.prompt;
-  const camera = [place.shot.camera, place.shot.framing?.movement].filter((said): said is string => typeof said === "string" && said.trim().length > 0).join(" · ");
+  const camera = [words.camera, words.movement].filter(Boolean).join(" · ");
   const strip: TakeStrip = {
     productionId: production.meta.id, takeId: take.id, key,
     shot: { id: place.shot.id, number: place.shot.number, title: place.shot.title.slice(0, 160), sceneId: place.scene.id },
     accepted: selection?.acceptedTakeId === take.id, trimInSec,
-    asked: { performance: place.shot.performance?.trim() || null, prompt: prompt ? prompt.slice(0, PROMPT_CHARS) : null, camera: camera || null, named },
+    asked: { performance: words.performance || null, description: words.description.slice(0, PROMPT_CHARS), prompt: prompt ? prompt.slice(0, PROMPT_CHARS) : null, camera: camera || null, named },
     frames,
     checks: checks?.items ?? null,
     look: look === null ? null : Object.fromEntries(TAKE_LOOK_ITEMS.map(item => [item, look[item]])) as TakeStrip["look"],

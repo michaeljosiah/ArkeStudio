@@ -1175,8 +1175,8 @@ const ProductionJoinVerdictsModelActionSchema = z
 /**
  * What a take's strip showed of its acting (issue 3452): each take by the key its strip gave, and
  * the four answers. Only a strip gives a key, so nothing is filed for a take nobody looked at, and
- * a key is of the take as it stood: trim it, or change its shot's performance note, and the key
- * names no take.
+ * a key is of the take as it stood: trim it, or change the shot's words it was judged against, and
+ * the key names no take.
  */
 const ProductionTakeLooksModelActionSchema = z
   .object({

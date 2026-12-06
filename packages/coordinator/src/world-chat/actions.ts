@@ -1862,7 +1862,7 @@ export function prepareWorldChatActions(
     // Arke hears why in the turn it can still ask for the page again in.
     if (action.kind === "production-join-verdicts" &&
       joinsNamed(store.getBundle().productions.find((production) => production.meta.id === action.productionId), action.verdicts) === null) throw new Error(JOIN_CHANGED);
-    // So is a take's look of the take its strip showed (issue 3452): trimmed since, or its shot's note changed, the key names no take.
+    // So is a take's look of the take its strip showed (issue 3452): trimmed since, or its shot's words changed, the key names no take.
     if (action.kind === "production-take-looks" &&
       takesLooked(store.getBundle().productions.find((production) => production.meta.id === action.productionId), action.looks) === null) throw new Error(TAKE_LOOK_CHANGED);
   }
@@ -4256,7 +4256,7 @@ async function sharedResourceProjection(
     }
     case "world-chat-production-take-looks": {
       // What a take's strip showed of its acting (issue 3452). Each line names its take as it stands,
-      // so a card whose take was trimmed, or whose shot's note changed, is refused here and stale at approval.
+      // so a card whose take was trimmed, or whose shot's words changed, is refused here and stale at approval.
       authority = { kind: "take-review", id: intent.actionId };
       const production = bundle.productions.find((candidate) => candidate.meta.id === payload.action.productionId);
       const takes = takesLooked(production, payload.action.looks), looks = payload.action.looks;
@@ -4267,7 +4267,7 @@ async function sharedResourceProjection(
       });
       shown = {
         title: `File ${looks.length} take look${looks.length === 1 ? "" : "s"}`,
-        consequence: "Records what was seen of each take's acting beside it. The take is not changed, and a look stops counting once the take is trimmed again or its shot's performance note changes.",
+        consequence: "Records what was seen of each take's acting beside it. The take is not changed, and a look stops counting once the take is trimmed again or its shot's note, description or camera words change.",
         affectedTargets: [...intent.targets],
         ripples: [],
         permissionReason: "authored-change",

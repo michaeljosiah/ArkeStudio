@@ -1,4 +1,4 @@
-import { currentTakeChecks, takeChecksCount, takeChecksUnchecked, takeIsCheckable, TAKE_CHECK_NAMES, type ProductionBundle, type Take } from "@arke-studio/contracts";
+import { currentTakeChecks, takeChecksCount, takeChecksOwed, takeChecksUnchecked, takeIsCheckable, TAKE_CHECK_NAMES, type ProductionBundle, type Take } from "@arke-studio/contracts";
 import { currentTakeLook, TAKE_LOOK_ANSWER_NAMES, TAKE_LOOK_ANSWERS, TAKE_LOOK_ITEMS, TAKE_LOOK_NAMES } from "@arke-studio/contracts";
 import { useEffect, useState } from "react";
 import { checkTake, recutBoard, subscribeCommandFailures } from "../lib/store.js";
@@ -50,6 +50,17 @@ export function TakeChecks({ worldId, production, take }: { worldId: string; pro
     checkedOnSight.add(take.id);
     setChecking(checkTake(worldId, production.meta.id, take.id));
   }, [unchecked, take.id, worldId, production.meta.id]);
+  /*
+   * Checks from before an item was added (stillness, issue 3452) owe it, and are completed the
+   * same way, once a window: that item alone is measured into them, and the rest is not run again.
+   */
+  const owing = checkable && record !== null && takeChecksOwed(record).length > 0;
+  useEffect(() => {
+    const key = `${take.id}:owed`;
+    if (!owing || isRemoteSession() || checkedOnSight.has(key)) return;
+    checkedOnSight.add(key);
+    setChecking(checkTake(worldId, production.meta.id, take.id, true));
+  }, [owing, take.id, worldId, production.meta.id]);
   if (!checkable) return null;
   const check = () => setChecking(checkTake(worldId, production.meta.id, take.id));
   if (!record) {

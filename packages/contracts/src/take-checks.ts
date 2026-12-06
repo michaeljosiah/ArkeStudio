@@ -30,6 +30,15 @@ export const TAKE_CHECK_NAMES: Readonly<Record<TakeCheckId, string>> = {
   stillness: "Stillness",
 };
 
+/**
+ * The items added after take checks were first recorded. A record from before one says nothing of
+ * it, so it owes it: listed and counted as not checked until it is measured, and measured alone,
+ * laid into the record it completes. Read as the record it was, a take checked before stillness
+ * showed all its checks passed with no stillness at all, and the bench checks on sight only a take
+ * with no record (review of PR 3495).
+ */
+export const LATER_TAKE_CHECKS: ReadonlySet<TakeCheckId> = new Set(["stillness"]);
+
 /** The items a take is not used with (turn 287's hard items); camera, light and stillness are advice. */
 export const HARD_TAKE_CHECKS: ReadonlySet<TakeCheckId> = new Set(["lip-sync", "words", "unwritten-voice", "cuts-inside"]);
 
@@ -117,8 +126,9 @@ export function currentTakeChecks(production: { takeChecks?: Readonly<Record<str
  * The count beside the take: how many items passed, of how many the take has to be measured on.
  * An item the host could not measure counts, and as not passed. It used to be left out, so a take
  * whose words could not be read showed "3 of 3" in green with the one check that mattered missing
- * from the list. An item the take has nothing for (no line, no sound, a sung shot, no read sent,
- * no neighbour, nobody named) is not owed and is not counted.
+ * from the list. So does an item the record is from before, until it is measured. An item the take
+ * has nothing for (no line, no sound, a sung shot, no read sent, no neighbour, nobody named) is not
+ * owed and is not counted.
  */
 export function takeChecksCount(record: TakeChecksRecord): { passed: number; of: number; hardToFix: number; unchecked: number } {
   const passed = record.items.filter(item => item.result === "pass").length;
@@ -127,8 +137,13 @@ export function takeChecksCount(record: TakeChecksRecord): { passed: number; of:
   return { passed, of: record.items.length + unchecked, hardToFix, unchecked };
 }
 
-/** The items a take should have been measured on and was not, in the list's order. */
+/** The items a take should have been measured on and was not, in the list's order: the host could not, or the record is from before them. */
 export function takeChecksUnchecked(record: TakeChecksRecord): TakeCheckId[] {
-  const unavailable = new Set(record.skipped.filter(item => item.reason === "unavailable").map(item => item.id));
-  return TAKE_CHECKS.filter(id => unavailable.has(id));
+  const unavailable = new Set(record.skipped.filter(item => item.reason === "unavailable").map(item => item.id)), owed = new Set(takeChecksOwed(record));
+  return TAKE_CHECKS.filter(id => unavailable.has(id) || owed.has(id));
+}
+
+/** The later items a record says nothing of, measured nor skipped: it was made before them (`LATER_TAKE_CHECKS`). */
+export function takeChecksOwed(record: Pick<TakeChecksRecord, "items" | "skipped">): TakeCheckId[] {
+  return TAKE_CHECKS.filter(id => LATER_TAKE_CHECKS.has(id) && !record.items.some(item => item.id === id) && !record.skipped.some(item => item.id === id));
 }

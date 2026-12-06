@@ -133,19 +133,29 @@ export function takeLookTrim(production: Pick<ProductionBundle, "selections">, t
 }
 
 /**
+ * The shot's words a look is judged against, as its strip gives them: the performance note, the
+ * description (whose @mentions are who the shot names), and the camera's words. The take's own
+ * prompt is given beside them and does not change.
+ */
+export function takeLookWords(shot: Shot): { performance: string; description: string; camera: string; movement: string } {
+  return { performance: shot.performance?.trim() ?? "", description: shot.description, camera: shot.camera?.trim() ?? "", movement: shot.framing?.movement?.trim() ?? "" };
+}
+
+/**
  * A take's look key: sixteen hex digits of what a look at it judged. The picture is the take's
  * media, its range of a pass, and the trim it plays from, so a trim that leaves out the first two
  * seconds makes it another look: a person missing from those seconds is no longer missing. The
- * words are the shot's performance note, which the acting is held against, and which a person can
- * change before a remake. The rest of what the take was asked is its own prompt, which does not
- * change. Null for a take whose picture the checks cannot find (a still, a pass of several shots).
+ * words are every one of the shot's its strip gives as what the take is held against
+ * (`takeLookWords`). Keyed on the note alone, a look that the camera did as written, or that
+ * everyone named was in, stood after the shot's camera words or its cast were changed, for words
+ * nobody had held the take against (review of PR 3495). Null for a take whose picture the checks
+ * cannot find (a still, a pass of several shots).
  */
 export function takeLookKey(production: Production, take: Take): string | null {
   const source = takeCheckSource(production.takes, take), place = source === null ? null : takeLookShot(production, take);
   if (source === null || place === null) return null;
-  const performance = place.shot.performance?.trim() ?? "";
   return `tl_${sha256Hex(canonicalJson({ takeId: take.id, hash: source.hash, startSec: source.startSec, endSec: source.endSec,
-    trimInSec: takeLookTrim(production, take), performance })).slice(0, 16)}`;
+    trimInSec: takeLookTrim(production, take), words: takeLookWords(place.shot) })).slice(0, 16)}`;
 }
 
 /** A take's look, when one was filed for the take as it stands. */

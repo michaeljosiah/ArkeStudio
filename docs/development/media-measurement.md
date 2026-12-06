@@ -395,6 +395,11 @@ moves reads as the room, as does someone who stops at a cut; a push, a zoom or a
 not taken out and reads as movement, which can hide a hold but not make one. The take's panel says the
 item is of parts of the picture, not people. A 60 s take costs about a second.
 
+Checks recorded before stillness say nothing of it, and owe it (`LATER_TAKE_CHECKS`, `takeChecksOwed`):
+listed and counted as not checked, and asked for on sight by the bench (`check-take` with `owed`), which
+measures stillness alone from one read of the picture and lays it into the record
+(`completeTakeChecks`). Speech, sync and the neighbours' light are not read again.
+
 On the owner's generated clips (fifteen takes of people, three to seven seconds each, and the first
 minute of a trailer cut from such takes, 23 cuts) it flagged one: a man resting his head on a woman's
 shoulder, still from 0.3 to 4.6 s. The rest held for at most 3 s. None was longer than seven seconds,
@@ -403,10 +408,11 @@ so a long two-shot is still to be measured.
 **A take's strip, looked at** (`src/world-chat/take-strip.ts`): `take_strip` gives the take from where
 its shot plays it (the trim, when it is the chosen take) to its last frame, every half second or closer,
 thirty at most, as one page recorded as an image receipt (no schema of its own), with the shot's
-performance note, the take's own prompt, the shot's camera words, who it names, the measured checks and
-the look the take has now. Its image is named `strip:<production>:<key>`, where the key (contracts
-`src/take-looks.ts`, `takeLookKey`) is of the take's media, its range of a board, its trim and the shot's
-performance note.
+performance note, its description and the characters it @mentions, its camera words, the take's own
+prompt, the measured checks and the look the take has now. Its image is named `strip:<production>:<key>`,
+where the key (contracts `src/take-looks.ts`, `takeLookKey`) is of the take's media, its range of a board,
+its trim, and every word of the shot the strip gives to judge by (`takeLookWords`: the note, the
+description, the camera words and movement).
 
 **The look, filed** (`production-take-looks`, coordinator `src/productions/take-looks.ts`): for each
 take, performance against the note (plays, does not play with what it plays instead), everyone named in

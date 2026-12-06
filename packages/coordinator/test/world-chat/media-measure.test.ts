@@ -679,11 +679,12 @@ test("take_strip: the take from where its shot plays it to its last frame, with 
   const before = h.store.getBundle().meta.schemaVersion;
   const outcome = await h.retrieval.call(h.lease.token, "take_strip", { productionId: "saltlight", takeId: id });
   const strip = outcome.result as { key: string; accepted: boolean; trimInSec: number; shot: { number: number; id: string }; frames: Array<{ number: number; atSec: number }>;
-    asked: { performance: string | null; prompt: string | null; named: string[] }; checks: unknown; look: unknown; limitations: string[]; remaining: { images: number } };
+    asked: { performance: string | null; description: string; prompt: string | null; named: string[] }; checks: unknown; look: unknown; limitations: string[]; remaining: { images: number } };
   assert.equal(strip.key, takeLookKey(production, take));
   assert.deepEqual([strip.accepted, strip.trimInSec, strip.shot.number, strip.asked.performance, strip.asked.prompt, strip.checks, strip.look],
     [true, 1, 12, note, "Maren at the rail. Handheld, no push-in.", null, null]);
-  assert.ok(strip.asked.named.includes("Maren Kest"), "who the shot names");
+  // Who the shot names is its description's @mentions of a character: the ship it also mentions is no one.
+  assert.deepEqual([strip.asked.named, strip.asked.description], [["Maren Kest"], "@maren-kest grips the rail of @the-vigil, head tilted. She hears it first."]);
   // From the trim to the take's last frame at 30 fps, every half second or closer: ten frames, the first and last among them.
   assert.equal(strip.frames.length, 10);
   assert.deepEqual([strip.frames[0], strip.frames[9]], [{ number: 1, atSec: 1 }, { number: 10, atSec: 5.967 }]);

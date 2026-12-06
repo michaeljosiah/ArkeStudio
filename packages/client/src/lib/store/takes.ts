@@ -22,9 +22,12 @@ export function acceptTake(worldId: string, productionId: string, takeId: string
   send({ kind: "accept-take", worldId, productionId, takeId, shotId });
 }
 
-/** Measure a take as on arrival (design turn 287); false when the frame could not be sent. */
-export function checkTake(worldId: string, productionId: string, takeId: string): boolean {
-  return send({ kind: "check-take", worldId, productionId, takeId });
+/**
+ * Measure a take as on arrival (design turn 287); false when the frame could not be sent. Owed, only
+ * what its checks are from before is measured, into them (issue 3452).
+ */
+export function checkTake(worldId: string, productionId: string, takeId: string, owed = false): boolean {
+  return send({ kind: "check-take", worldId, productionId, takeId, ...(owed ? { owed: true as const } : {}) });
 }
 
 /** Cut a landed board again where its picture cuts (issue 3410), from its clip or any of its segments; false when the frame could not be sent. */

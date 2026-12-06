@@ -3,9 +3,9 @@ import { describe, it } from "node:test";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { currentTakeChecks, MEASURED_WORD_TIMING_ENGINE, takeChecksCount, type AgentMediaInventory } from "@arke-studio/contracts";
+import { currentTakeChecks, MEASURED_WORD_TIMING_ENGINE, takeChecksCount, takeChecksOwed, type AgentMediaInventory } from "@arke-studio/contracts";
 import {
-  alike, askedCamera, cameraPath, castNames, checkTake, judgeCamera, judgeCuts, judgeLight, judgeStillness, judgeSync, judgeWords, spokenWords, stillHolds,
+  alike, askedCamera, cameraPath, castNames, checkTake, judgeCamera, judgeCuts, judgeLight, judgeStillness, judgeSync, judgeWords, recordTakeChecks, spokenWords, stillHolds,
 } from "../../src/takes/checks.js";
 import type { AgentMediaTools } from "../../src/media/agent-media-tools.js";
 import { writeSpeechWav } from "../../src/audio/speech-wav.js";
@@ -406,6 +406,49 @@ describe("a take checked when it lands", () => {
     const record = currentTakeChecks(store.getBundle().productions.find(p => p.meta.id === "saltlight")!, take)!;
     assert.deepEqual(record.items.map(item => item.id), ["cuts-inside", "camera", "light", "stillness"]);
     assert.deepEqual(record.skipped.filter(item => item.id !== "lip-sync"), [{ id: "words", reason: "sung" }, { id: "unwritten-voice", reason: "sung" }]);
+  });
+
+  /*
+   * A world checked before stillness keeps its checks, which said nothing of it: read as they were,
+   * every take showed all it had passed and the bench checked on sight only takes with none (review
+   * of PR 3495). The bench asks for what they owe, which is measured alone and laid into them.
+   */
+  it("completes checks from before stillness with stillness alone: one read of the picture, no speech, the rest as it was", async () => {
+    const { store, take, tools, ports, takeId } = await landed();
+    const signal = new AbortController().signal, production = () => store.getBundle().productions.find(p => p.meta.id === "saltlight")!;
+    assert.equal(await checkTake(store, "saltlight", takeId, ports, signal), "checked");
+    const whole = currentTakeChecks(production(), take)!;
+    // The record as a build from before stillness wrote it, newest for the take.
+    const before = { ...whole, ts: "2026-11-30T12:00:00.000Z", items: whole.items.filter(item => item.id !== "stillness") };
+    assert.equal(await recordTakeChecks(store, "saltlight", before), true);
+    assert.deepEqual(takeChecksOwed(currentTakeChecks(production(), take)!), ["stillness"]);
+    let pictures = 0, heard = 0;
+    const counted = { ...ports, speech: async () => { heard++; throw new Error("no speech is read"); }, tools: { ...tools,
+      grayFrames: (...args: Parameters<NonNullable<AgentMediaTools["grayFrames"]>>) => { pictures++; return tools.grayFrames!(...args); },
+      speechAudio: async () => { heard++; throw new Error("no speech is read"); } } };
+    assert.equal(await checkTake(store, "saltlight", takeId, counted, signal, { owed: true }), "checked");
+    const completed = currentTakeChecks(production(), take)!;
+    assert.deepEqual([completed.items.filter(item => item.id !== "stillness"), completed.skipped], [before.items, before.skipped], "the rest as it was");
+    assert.deepEqual(completed.items.at(-1), whole.items.find(item => item.id === "stillness"), "the stillness a whole check measures, last in the list");
+    assert.deepEqual([pictures, heard], [1, 0]);
+    // Owing nothing, it writes nothing.
+    const file = join(store.dir, "productions/saltlight/take-checks.jsonl"), lines = async () => (await readFile(file, "utf8")).split("\n").filter(Boolean).length, had = await lines();
+    assert.equal(await checkTake(store, "saltlight", takeId, counted, signal, { owed: true }), "checked");
+    assert.deepEqual([await lines(), pictures], [had, 1]);
+    // A take never checked is checked whole, owed or not.
+    const view = { ...take, id: "tk_01M8CHECK0000000000000000W", coversShots: ["sh_13"] };
+    await store.commit({ kind: "media-fixture", source: "test", files: [
+      { path: `productions/saltlight/takes/${view.id}/take.json`, action: "create", baseHash: null, content: JSON.stringify(view) },
+      { path: `productions/saltlight/takes/${view.id}/clip.mp4`, action: "create", baseHash: null, encoding: "base64", content: Buffer.from("CLIP fixture").toString("base64") }] });
+    assert.equal(await checkTake(store, "saltlight", view.id, ports, signal, { owed: true }), "checked");
+    const viewed = currentTakeChecks(production(), production().takes.find(row => row.id === view.id)!)!;
+    assert.ok(viewed.items.some(item => item.id === "cuts-inside"), "measured whole");
+    // And one whose shot names nobody owes only its skip, made with nothing read.
+    await recordTakeChecks(store, "saltlight", { ...viewed, skipped: viewed.skipped.filter(item => item.id !== "stillness") });
+    pictures = 0;
+    assert.equal(await checkTake(store, "saltlight", view.id, counted, signal, { owed: true }), "checked");
+    assert.deepEqual(currentTakeChecks(production(), production().takes.find(row => row.id === view.id)!)!.skipped.at(-1), { id: "stillness", reason: "no-person" });
+    assert.equal(pictures, 0);
   });
 
   it("does not measure stillness on a shot that names nobody: a view that holds still is a view (issue 3452)", async () => {

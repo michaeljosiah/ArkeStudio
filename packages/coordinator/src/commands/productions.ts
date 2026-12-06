@@ -33,7 +33,7 @@ export function productionCommands(ctx: CommandContext, deps: {
   songSections(store: WorldStore, productionId: string): Promise<SongSectionsResult>;
   worldChat: () => ClientState["worldChat"];
   setWorldChat(worldChat: ClientState["worldChat"]): void;
-  checkTake(store: WorldStore, productionId: string, takeId: string): Promise<"checked" | "not-checkable" | "changed">;
+  checkTake(store: WorldStore, productionId: string, takeId: string, options?: { owed?: boolean }): Promise<"checked" | "not-checkable" | "changed">;
   recutBoard(store: WorldStore, productionId: string, takeId: string, requestId?: string): Promise<void>;
 }) {
   return {
@@ -42,7 +42,8 @@ export function productionCommands(ctx: CommandContext, deps: {
       async handle(msg, store) {
         // Design turn 287: the take's checks, run again or for a take that landed without them (one
         // filed from the Bench). A refusal throws to the router, which says it under the take's press.
-        const status = await deps.checkTake(store, msg.productionId, msg.takeId);
+        // Owed, only the items its checks are from before (issue 3452).
+        const status = await deps.checkTake(store, msg.productionId, msg.takeId, msg.owed ? { owed: true } : {});
         if (status === "not-checkable") throw new Error("Only a clip of one shot is checked.");
         if (status === "changed") throw new Error("The take changed while it was checked. Check it again.");
       },

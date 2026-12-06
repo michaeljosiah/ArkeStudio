@@ -5,7 +5,7 @@ import { currentTakeLook, takeLookKey, takeLookPassed, TakeLookInputSchema, Take
 /*
  * What was seen of a take's acting (issue 3452): a man stood motionless for seven seconds and a hurt
  * line was played smiling, after every take had passed checks that measured everything but a body
- * and a face. A look is keyed by the take as its shot plays it and the note it was held against.
+ * and a face. A look is keyed by the take as its shot plays it and the shot's words it was held against.
  */
 
 const clip = { id: "tk_01M8VEWS0000000000000000R1", kind: "clip", media: "clip.mp4", mediaHash: "sha256:0123456789abcdef", coversShots: ["sh_12"] } as unknown as Take;
@@ -18,7 +18,7 @@ const production = (over: Partial<Production> = {}): Production =>
 const answers = { performance: { answer: "does-not-play", note: "smiles through the hurt line" }, presence: { answer: "throughout" }, light: { answer: "holds" }, camera: { answer: "as-written" } } as const;
 
 describe("a take's look", () => {
-  it("is keyed by the take as its shot plays it and the note it is held against", () => {
+  it("is keyed by the take as its shot plays it and the shot's words it is held against", () => {
     const key = takeLookKey(production(), clip)!;
     assert.match(key, /^tl_[0-9a-f]{16}$/);
     assert.equal(takeLookKey(production(), clip), key, "the same take, the same key");
@@ -28,6 +28,12 @@ describe("a take's look", () => {
     // A trim of another take is not this take's.
     assert.equal(takeLookKey(production({ selections: { sh_12: { acceptedTakeId: pass.id, trimInSec: 2 } } as Production["selections"] }), clip), key);
     assert.notEqual(takeLookKey(production({ scenes: [scene("She wants him gone.")] } as Partial<Production>), clip), key, "a new note asks something else");
+    // So do the other words a strip gives to judge by: who the shot names, and what the camera is told (review of PR 3495).
+    const edited = (change: object) => production({ scenes: [{ ...scene("She wants him to stay and will not ask."), shots: [{ ...scene("She wants him to stay and will not ask.").shots[0]!, ...change }] }] } as Partial<Production>);
+    assert.notEqual(takeLookKey(edited({ camera: "No push-in; through the windscreen." }), clip), key);
+    assert.notEqual(takeLookKey(edited({ framing: { movement: "slow push in" } }), clip), key);
+    assert.notEqual(takeLookKey(edited({ description: "@maren-kest and @bray-half-hitch at the rail." }), clip), key);
+    assert.equal(takeLookKey(edited({ title: "The rail, at night" }), clip), key, "a title is no word a look is judged against");
     assert.notEqual(takeLookKey(production(), { ...clip, mediaHash: "sha256:fedcba9876543210" } as Take), key, "other media is another take");
     // A board's segment is its range of the board's clip; the board itself is no one shot's take.
     assert.match(takeLookKey(production(), segment)!, /^tl_/);

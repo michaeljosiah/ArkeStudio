@@ -13,7 +13,7 @@ import { WorldStateStaleError, type WorldStatePrecondition, type WorldStore } fr
  */
 
 /** Said when a look names a take as it no longer stands: what its strip showed is not what plays. */
-export const TAKE_LOOK_CHANGED = "A take named here is not as its strip showed it: the take, its trim or its shot's performance note changed after the strip was made. Ask take_strip for it again and judge what it shows.";
+export const TAKE_LOOK_CHANGED = "A take named here is not as its strip showed it: the take, its trim, or the shot's words it was judged against (its performance note, description or camera words) changed after the strip was made. Ask take_strip for it again and judge what it shows.";
 
 /** The take each look names, as the production has it now, or null when any one of them is gone. */
 export function takesLooked(production: ProductionBundle | undefined, looks: readonly Pick<TakeLookInput, "key">[]): Take[] | null {
@@ -28,8 +28,8 @@ export function takesLooked(production: ProductionBundle | undefined, looks: rea
 
 /**
  * File a card's looks: one line a take, appended and flushed together. Every look must still be of
- * a take as its strip showed it, checked inside the write, so a card approved after a trim or a new
- * performance note is refused as stale and files nothing. A card run a second time files only the
+ * a take as its strip showed it, checked inside the write, so a card approved after a trim, or an
+ * edit to the shot's words it was judged against, is refused as stale and files nothing. A card run a second time files only the
  * looks whose own lines are not in the record, as a join's verdicts are (`fileJoinVerdicts`): an
  * append cut short can end on a whole line, so one line of a card is not the whole card.
  */
