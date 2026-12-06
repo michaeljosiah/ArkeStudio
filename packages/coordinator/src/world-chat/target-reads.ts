@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { dramaSoundRows } from "./drama-sound-reads.js";
-import { currentTakeLook, type TakeLookRecord } from "@arke-studio/contracts";
+import { currentTakeLook, type TakeLookKits, type TakeLookRecord } from "@arke-studio/contracts";
 import {
   currentPassSegments,
   currentTakeChecks,
@@ -524,15 +524,19 @@ function takeRows(production: ProductionBundle | undefined, share?: TakeShare, u
 
 /**
  * A take row with what was seen of its acting (issue 3452), where a look stands for the take as it
- * is: the four answers and when they were filed. Added after the read's fence is taken, as a brief
+ * is: its answers and when they were filed. Added after the read's fence is taken, as a brief
  * read's cut is: a look is a judgement of the take, not a change to the takes a card acts on, and
  * fenced, filing one would turn an accept put up beside it stale. A take nobody looked at keeps its row.
+ *
+ * Places and likeness ride where the look answered them (issues 3496 and 3498): a take's likeness is
+ * what says whether its faces can be carried into the next shot, and it is read here before that shot is made.
  */
-function withLook(production: ProductionBundle | undefined, row: Row): Row {
+function withLook(production: ProductionBundle | undefined, row: Row, kits: TakeLookKits): Row {
   const value = row.value as { kind?: unknown; take?: Take };
-  const look = production !== undefined && value.kind === "take" && value.take !== undefined ? currentTakeLook(production, value.take) : null;
+  const look = production !== undefined && value.kind === "take" && value.take !== undefined ? currentTakeLook(production, value.take, kits) : null;
   if (look === null) return row;
-  const seen: Pick<TakeLookRecord, "ts" | "performance" | "presence" | "light" | "camera"> = { ts: look.ts, performance: look.performance, presence: look.presence, light: look.light, camera: look.camera };
+  const seen: Pick<TakeLookRecord, "ts" | "performance" | "presence" | "places" | "likeness" | "light" | "camera"> = { ts: look.ts, performance: look.performance, presence: look.presence,
+    ...(look.places !== undefined ? { places: look.places } : {}), ...(look.likeness !== undefined ? { likeness: look.likeness } : {}), light: look.light, camera: look.camera };
   return { key: row.key, value: { ...value, look: seen } };
 }
 
@@ -1864,7 +1868,7 @@ export class WorldChatTargetReads {
     // A brief takes read shows less of each take, never fewer takes, and keeps the whole read's
     // fence: what a card cites is the takes, not how much of them was shown (issue 3406). A kit's
     // brief read is the same promise for its reference takes (issue 3464).
-    if (lookedAt !== undefined) rows = rows.map((row) => withLook(lookedAt, row));
+    if (lookedAt !== undefined) rows = rows.map((row) => withLook(lookedAt, row, bundle));
     const briefKit = briefTakes && tool === "list_references";
     if (briefTakes) rows = rows.map(briefKit ? briefReferenceTakeRow : briefTakeRow);
     const inventory = tool === "list_references" || tool === "list_artifacts";

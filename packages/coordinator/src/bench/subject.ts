@@ -20,6 +20,7 @@ import {
   modelForCapability,
   opensOnPreviousAsReference,
   orderedShots,
+  ownFacesRide,
   packBoards,
   packShotsFor,
   PREVIOUS_FRAME_ROLE,
@@ -398,6 +399,35 @@ async function voiceTokens(
 function subjectPreviousFrame(production: ProductionBundle, scene: SceneRecord, world: WorldBundle, opening: Shot | undefined): PreviousFrameState | undefined {
   if (opening === undefined || !opensOnPreviousAsReference(production.meta, opening)) return undefined;
   return previousFrameFor({ shots: orderedShots(scene), shotId: opening.id, selections: production.selections, artifacts: world.artifacts, productionId: production.meta.id });
+}
+
+/**
+ * Whether everyone a subject's shots name has a picture of their own going with the last frame of
+ * the shot before (issue 3498), so its words leave their faces to those pictures. With no model
+ * chosen nothing rides yet, and a person's tile counts where it is placed, as a view is cited.
+ */
+function subjectFacesRide(shots: readonly Shot[], world: WorldBundle, placed: readonly BenchReferenceToken[], riding: ReadonlySet<string>, model: ManifestModel | null): boolean {
+  const going = placed.flatMap((entry) => (entry.kind === "image" && entry.sheetId !== undefined && (model === null || riding.has(entry.token)) ? [entry.sheetId] : []));
+  return ownFacesRide(shots, world.sheets, new Set(going));
+}
+
+/**
+ * The brief as what goes can bear it (issue 3498). The prefill leaves faces to everyone's own
+ * pictures only where all of them were going, but a session outlives its prefill: a person's tile
+ * taken off, or a new route that leaves it behind, would send words telling the model to take a
+ * face from a picture it never gets. Then the frame's words go as they were, and that face stays
+ * the frame's. Only the words sent change; the session keeps the brief as written.
+ */
+export function subjectFacesBrief(world: WorldBundle, subject: Exclude<BenchSubject, { kind: "production" }>, riding: readonly BenchReferenceToken[], brief: string): string {
+  const frame = riding.find(isPreviousFrameTile);
+  if (frame === undefined) return brief;
+  const own = previousFrameWords(1, `@${frame.token}`, true).opening;
+  if (!brief.includes(own)) return brief;
+  const scene = world.productions.find((candidate) => candidate.meta.id === subject.productionId)?.scenes.find((candidate) => candidate.id === subject.sceneId);
+  const ids = subject.kind === "shot" ? [subject.shotId] : subject.members.map((member) => member.shotId);
+  const shots = scene === undefined ? [] : orderedShots(scene).filter((shot) => ids.includes(shot.id));
+  const going = new Set(riding.flatMap((entry) => (entry.kind === "image" && entry.sheetId !== undefined ? [entry.sheetId] : [])));
+  return ownFacesRide(shots, world.sheets, going) ? brief : brief.split(own).join(previousFrameWords(1, `@${frame.token}`).opening);
 }
 
 /** That still as a Bench tile: the first picture, named for the shot it closes. */
@@ -817,7 +847,8 @@ export async function prepareBenchSubject(
     // The shot says at its head that it carries on from that frame (issue 3450). With no model
     // chosen nothing rides yet and the frame is cited all the same, as a view is: dispatch
     // refuses by name if the route then leaves it behind.
-    const said = lastFrame === null ? prompt : `${previousFrameWords(1, `@${lastFrame.token}`).opening}\n\n${prompt}`;
+    const said = lastFrame === null ? prompt
+      : `${previousFrameWords(1, `@${lastFrame.token}`, subjectFacesRide([shot], world, placed.references, riding, model)).opening}\n\n${prompt}`;
     const brief = staging === undefined
       ? said
       : [
@@ -975,8 +1006,8 @@ export async function prepareBenchSubject(
   if (frameRefusal !== null) return { ok: false, reason: frameRefusal };
   const riding = new Set(routing.activeTokens);
   // The board's first shot says at its head that it carries on from that frame (issue 3450),
-  // cited by its tile as a view is.
-  const opening = lastFrame === null ? "" : previousFrameWords(1, `@${lastFrame.token}`).opening;
+  // cited by its tile as a view is, and leaves faces to everyone's own pictures where all of them go (issue 3498).
+  const opening = lastFrame === null ? "" : previousFrameWords(1, `@${lastFrame.token}`, subjectFacesRide(members, world, placed.references, riding, model)).opening;
   // Each beat cites the picture of its place it is sent with, where the board sends a view a
   // shot named (issue 3367). With no model chosen nothing rides yet, and the beat cites the view
   // it asks for, which dispatch refuses by name if the route then leaves it behind.

@@ -4,7 +4,7 @@ import { AGENT_PEOPLE_SHEET_LIMITS, AGENT_SHEET_LIMITS, mainPhotoFor, orderedSho
 import type { AgentMediaTools } from "../media/agent-media-tools.js";
 import { composeSheetPage } from "../media/contact-sheet.js";
 import { encodePngAsync } from "../references/png-runner.js";
-import { withContainedProductionMedia } from "../world/reference-files.js";
+import { kitFilePath, withContainedProductionMedia } from "../world/reference-files.js";
 import type { WorldStore } from "../world/store.js";
 import { inParallel } from "./media-measure.js";
 import { RetrievalError } from "./retrieval.js";
@@ -101,7 +101,8 @@ export async function peopleSheetInWorld(store: WorldStore, tools: AgentMediaToo
    * hashed as it is snapshotted and the decoder sees the snapshot alone, as with a take.
    */
   const kit = bundle.referenceKits.find(row => row.sheetId === character.id), photo = kit ? mainPhotoFor(kit) : null;
-  const picturePath = photo && plainFile(photo.file) ? `references/${character.id}/${photo.file}` : null;
+  // A main photo accepted from a take sits in the kit's own folder (`takes/<take>/<file>`), as a strip's does (review of PR 3499).
+  const picturePath = photo ? kitFilePath(character.id, photo.file) : null;
   const first = picturePath === null ? null : await unread(() => withContainedProductionMedia(store.dir, picturePath, "sha256:", signal, async snapshot => {
     const stream = picture((await tools.probe(snapshot.path, signal)).streams);
     if (!stream) throw new Error("The sheet picture is not one picture");

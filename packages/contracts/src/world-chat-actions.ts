@@ -16,7 +16,7 @@ import { BibleEditSchema } from "./bible.js";
 import { DialogueTimingIntentSchema, ExportPresetSchema } from "./cut.js";
 import { CutRangeSchema } from "./cut-range.js";
 import { JoinVerdictInputSchema, MAX_JOIN_VERDICTS } from "./join-verdicts.js";
-import { MAX_TAKE_LOOKS, TakeLookInputSchema } from "./take-looks.js";
+import { MAX_TAKE_LOOKS, TakeLookInputSchema, TakeLookKeySchema, TakeLookPhotosSchema } from "./take-looks.js";
 import { FitsInMbSchema } from "./send-copy.js";
 import { CadencePlanObjectSchema } from "./cadence.js";
 import { PerformanceIdSchema } from "./performance.js";
@@ -1792,7 +1792,15 @@ export const WorldChatProductionShotFrameClearActionSchema = preparedAction("wor
 export const WorldChatProductionTakeReviewActionSchema = preparedAction("world-chat-production-take-review", ProductionTakeReviewModelActionSchema);
 export const WorldChatProductionTakeTrimActionSchema = preparedAction("world-chat-production-take-trim", ProductionTakeTrimModelActionSchema);
 export const WorldChatProductionJoinVerdictsActionSchema = preparedAction("world-chat-production-join-verdicts", ProductionJoinVerdictsModelActionSchema);
-export const WorldChatProductionTakeLooksActionSchema = preparedAction("world-chat-production-take-looks", ProductionTakeLooksModelActionSchema);
+/*
+ * The photos each look's faces were held against, by its key, as the strip the turn was shown
+ * opened on them (issue 3498; review of PR 3499). Frozen when the card is made, so a photo replaced
+ * before approval makes the card stale rather than being filed as if it had been compared.
+ * Optional, so a card made before it reads as it did.
+ */
+export const WorldChatProductionTakeLooksActionSchema = preparedAction("world-chat-production-take-looks", ProductionTakeLooksModelActionSchema).extend({
+  photos: z.record(TakeLookKeySchema, TakeLookPhotosSchema).optional(),
+});
 export const WorldChatProductionStageConstructActionSchema = preparedAction("world-chat-production-stage-construct", ProductionStageConstructModelActionSchema);
 export const WorldChatProductionStagePlayblastActionSchema = preparedAction("world-chat-production-stage-playblast", ProductionStagePlayblastModelActionSchema);
 export const WorldChatAudioSpineActionSchema = preparedAction("world-chat-audio-spine-command", AudioSpineModelActionSchema);

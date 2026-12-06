@@ -6,7 +6,8 @@ import type { RgbaImage } from "../references/png.js";
  * row, numbered and timed under each tile. The music video's every review round began from a sheet
  * like this, made outside the Studio; with it Arke can see the whole film at once and cite a shot
  * by number. Clip names go in the receipt's table, not on the picture: the tile's own words are
- * digits only, drawn from a small built-in font so nothing depends on a typeface.
+ * digits, or a person's name in capitals under their photo, drawn from a small built-in font so
+ * nothing depends on a typeface.
  */
 
 /** A cut is a step this many grey levels at least, and this many times the steps around it. */
@@ -34,7 +35,31 @@ const GLYPHS: Record<string, string[]> = {
   "8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"], "9": ["01110", "10001", "10001", "01111", "00001", "00010", "01100"],
   ":": ["00000", "00100", "00100", "00000", "00100", "00100", "00000"], ".": ["00000", "00000", "00000", "00000", "00000", "01100", "01100"],
   " ": ["00000", "00000", "00000", "00000", "00000", "00000", "00000"],
+  // Capitals for a person's name under their photo on a take's strip (issue 3498).
+  "-": ["00000", "00000", "00000", "11111", "00000", "00000", "00000"], "'": ["00100", "00100", "01000", "00000", "00000", "00000", "00000"],
+  A: ["01110", "10001", "10001", "11111", "10001", "10001", "10001"], B: ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
+  C: ["01110", "10001", "10000", "10000", "10000", "10001", "01110"], D: ["11100", "10010", "10001", "10001", "10001", "10010", "11100"],
+  E: ["11111", "10000", "10000", "11110", "10000", "10000", "11111"], F: ["11111", "10000", "10000", "11110", "10000", "10000", "10000"],
+  G: ["01110", "10001", "10000", "10111", "10001", "10001", "01111"], H: ["10001", "10001", "10001", "11111", "10001", "10001", "10001"],
+  I: ["01110", "00100", "00100", "00100", "00100", "00100", "01110"], J: ["00111", "00010", "00010", "00010", "00010", "10010", "01100"],
+  K: ["10001", "10010", "10100", "11000", "10100", "10010", "10001"], L: ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
+  M: ["10001", "11011", "10101", "10101", "10001", "10001", "10001"], N: ["10001", "10001", "11001", "10101", "10011", "10001", "10001"],
+  O: ["01110", "10001", "10001", "10001", "10001", "10001", "01110"], P: ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
+  Q: ["01110", "10001", "10001", "10001", "10101", "10010", "01101"], R: ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
+  S: ["01111", "10000", "10000", "01110", "00001", "00001", "11110"], T: ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
+  U: ["10001", "10001", "10001", "10001", "10001", "10001", "01110"], V: ["10001", "10001", "10001", "10001", "10001", "01010", "00100"],
+  W: ["10001", "10001", "10001", "10101", "10101", "10101", "01010"], X: ["10001", "10001", "01010", "00100", "01010", "10001", "10001"],
+  Y: ["10001", "10001", "10001", "01010", "00100", "00100", "00100"], Z: ["11111", "00001", "00010", "00100", "01000", "10000", "11111"],
 };
+
+/**
+ * A person's name as the label under their photo (issue 3498): in capitals, accents taken off,
+ * anything the font has no glyph for a space, and no longer than a tile is wide.
+ */
+export function nameLabel(name: string): string {
+  const fits = Math.floor((AGENT_SHEET_LIMITS.tileWidth - 2) / 12);
+  return name.normalize("NFD").replace(/\p{M}/gu, "").toUpperCase().replace(/[^A-Z0-9 '.-]/g, " ").replace(/\s+/g, " ").trim().slice(0, fits).trimEnd();
+}
 
 /**
  * "12  2:56.6": the shot's number and its start, minutes and tenths. A frame scan's tile gives its

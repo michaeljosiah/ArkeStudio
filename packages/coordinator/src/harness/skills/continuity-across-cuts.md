@@ -88,6 +88,11 @@ Check each of these in the last frames of the shot going out and the first frame
 - **Carry the state forward.** When a take is accepted, write its end into the next shot: who is where and
   how, where each person looks, what each hand holds, what is on the table and where. Mend the shot
   before's `ends` to what the take shows, and the next shot's `opens` with it.
+- **The first take of a chain decides every face after it.** A clip that opens on the last frame of the
+  shot before carries that frame's faces as well as its places, and every clip chained after it carries
+  them on. Before you carry a take, hold each face in it to the person's main photo, and make it again if a
+  face is only close to theirs. Send each person's main photo with every take of the chain, the first
+  included: a costume picture alone gives a face near theirs, not theirs.
 - **Say how the seats face.** When you ask for a view of a place where people sit together, say how the
   seats stand: "two benches facing each other across one low table". Left unsaid, the picture chooses, and
   the next view of the same seats chooses differently.
@@ -128,6 +133,9 @@ Words that match prove nothing about the pictures. When shots have takes, look a
   is each person where the shot's whereabouts, or the last frame it opens on, put them, facing the way they
   face there? A take can get every line, voice and face right and still have someone in the wrong seat or
   turned round. File it as the take's places (`production-take-looks`), and say who and where they are.
+- **Hold each face to the person's main photo, in each take.** `take_strip` opens on the photo of everyone
+  the shot names. Is each face in the frames theirs, not one close to it? File it as the take's likeness,
+  and say whose face it is and what differs.
 - **A contact sheet shows no cut.** `cut_contact_sheet` takes one frame from the middle of each shot. Use it
   to find where the shots are. To see the cuts, ask it for them (`seams` true): a page of pairs, the last
   frame before each cut beside the first frame after it, twelve cuts to a page.

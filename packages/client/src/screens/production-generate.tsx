@@ -10,6 +10,7 @@ import {
   BEFORE_SHOT_NAMES,
   beforeShotChecks,
   beforeShotCount,
+  carriedLikeness,
   recordedLineSec,
   frameDispatchFor,
   LOOK_PRESET_NAMES,
@@ -40,6 +41,7 @@ const FIX_ASKS: Record<BeforeShotCheckId, string> = {
   beats: "Give it a beat before and after the line, or make the shot longer.",
   frame: "It needs a start frame before its clip is made.",
   angle: "It opens on the last frame of the shot before, so give it a different view of the place or a different camera set-up from that shot.",
+  faces: "It opens on the last frame of the shot before, and carries that take's faces. Look at that take with take_strip, each face beside the person's main photo, and file its likeness; where a face is not theirs, remake that take before this one is made.",
   continuity: "Write where each person and prop is as the shot before ends and as this one opens, in its whereabouts, the opening in the ending's words; where someone moves across the cut, make the words agree or show the move, and where the cut jumps in time or place on purpose, mark it a jump.",
   board: "Make it with the other shots of its board, as one clip.",
 };
@@ -274,6 +276,8 @@ export function GenerateScreen() {
     viewName: shotViewChoice(found, shot, world.sheets, world.referenceKits)?.name ?? undefined,
     // Where everyone is across the cut from it (issue 3453) is always asked here: this press makes the
     // shot alone, a clip of its own, however its board would play it. The board has its own press.
+    // The faces of the take it opens on, as that take's look found them (issue 3498).
+    carriedLikeness: carriedLikeness(production, found, shot, world),
   }) : [];
   const held = beforeShotCount(shotChecks).hardToFix;
   // Fix hands Arke the item as the person would say it, in the composer for them to send.
@@ -525,7 +529,7 @@ export function GenerateScreen() {
             <div className="fy-bench__wallactions">
               <span style={{ flex: 1 }} />
               {/* Design turn 288c: the take's checks beside its verdicts. */}
-              {worldId && production && <TakeChecks worldId={worldId} production={production} take={take} />}
+              {worldId && production && <TakeChecks worldId={worldId} production={production} take={take} {...(world ? { kits: world } : {})} />}
               <Button
                 variant="outline"
                 disabled={

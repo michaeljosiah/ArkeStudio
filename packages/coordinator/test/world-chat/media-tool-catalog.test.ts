@@ -94,6 +94,14 @@ it("the people sheet sets one person's shots side by side after their sheet pict
   assert.deepEqual(AGENT_MEDIA_TOOL_CATALOG.find((tool) => tool.name === "people_sheet")!.inputSchema.required, ["productionId", "sceneId", "sheetId"]);
 });
 
+/* A chain of takes carried the first take's face, close to the woman's and not hers, and no look had her photo beside it (issue 3498). */
+it("the take strip opens on each named person's photo, and asks whether each face is theirs", () => {
+  const strip = describe("take_strip");
+  assert.match(strip, /on one page image that opens on the main photo of each person the shot names, labelled with their name/);
+  assert.match(strip, /thirty tiles at most with the photos/);
+  assert.match(strip, /is each face its person's, against their photo/);
+});
+
 it("the export review counts the replies that wait, and says which lines it measures between", () => {
   assert.match(describe("review_export"), /A finding named Turns counts the replies that start more than 1\.2 s after the line before them ended \(the next line, by another named speaker, in the same scene\) and gives the longest wait and its time/);
 });

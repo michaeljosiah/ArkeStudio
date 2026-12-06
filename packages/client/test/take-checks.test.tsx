@@ -142,16 +142,18 @@ describe("a take's checks on the bench (design turn 288c)", () => {
     const withLook = { ...production, takes: [...production.takes.filter((take) => take.id !== CLIP.id), CLIP], takeLooks: { [key]: look } };
     const { container } = await mount(withLook, CLIP);
     await click(container.querySelector(".fy-takechecks__count"));
-    // Filed before places were asked (issue 3496), it never answered them: said so, and not as a "no".
+    // Filed before places (issue 3496) and likeness (issue 3498) were asked, it never answered them: said so, and not as a "no".
     assert.deepEqual(looked(container), [["Performance", "Does not play it · smiles through the hurt line", "fix"], ["Everyone in", "Throughout", "pass"],
-      ["Places", "Not answered", "none"], ["Light", "Holds", "pass"], ["Camera", "Cannot tell", "fix"]]);
+      ["Places", "Not answered", "none"], ["Likeness", "Not answered", "none"], ["Light", "Holds", "pass"], ["Camera", "Cannot tell", "fix"]]);
     assert.equal(container.querySelectorAll(".fy-takechecks__list")[1]!.querySelector(".fy-takechecks__row")!.getAttribute("title"), "smiles through the hurt line");
-    // A look that found someone out of their place says who and where, beside the others.
+    // A look that found someone out of their place, or a face not theirs, says who and what, beside the others.
     await act(async () => root!.unmount()); root = null;
-    const misplaced = { ...look, places: { answer: "not-as-placed" as const, note: "Maren at the wheelhouse door" } };
+    const misplaced = { ...look, places: { answer: "not-as-placed" as const, note: "Maren at the wheelhouse door" },
+      likeness: { answer: "does-not-match" as const, note: "Maren's face rounder than her photo" } };
     const placed = await mount({ ...withLook, takeLooks: { [key]: misplaced } }, CLIP);
     await click(placed.container.querySelector(".fy-takechecks__count"));
-    assert.deepEqual(looked(placed.container)[2], ["Places", "Not as placed · Maren at the wheelhouse door", "fix"]);
+    assert.deepEqual(looked(placed.container).slice(2, 4), [["Places", "Not as placed · Maren at the wheelhouse door", "fix"],
+      ["Likeness", "Does not match · Maren's face rounder than her photo", "fix"]]);
     // Chosen and played from two seconds in, it is another take to look at.
     await act(async () => root!.unmount()); root = null;
     const trimmed = await mount({ ...withLook, selections: { ...withLook.selections, [CLIP.coversShots[0]!]: { acceptedTakeId: CLIP.id, trimInSec: 2 } } }, CLIP);

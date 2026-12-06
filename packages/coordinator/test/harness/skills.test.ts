@@ -3,7 +3,7 @@ import { it } from "node:test";
 import { writeFile, copyFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { join, sep } from "node:path";
-import { CRAFT_SKILLS, craftSkill, sessionSkillForAgent, agentPromptFor } from "@arke-studio/contracts";
+import { CRAFT_SKILLS, craftSkill, sessionSkillForAgent, skillFor, agentPromptFor } from "@arke-studio/contracts";
 import { loadCraftSkill, loadSkillBodies } from "../../src/harness/skills.js";
 import { writeSessionFiles } from "../../src/harness/session-files.js";
 import { tempDir } from "../tmp.js";
@@ -268,8 +268,34 @@ it("each person is held to their place in every take, and the camera stands wher
   assert.match(acting, /answer places `not-as-placed`, with who and where they are instead/);
   assert.match(acting, /Never write the camera into a seat or a spot a person holds/);
   assert.match(acting, /An over-the-shoulder is over the shoulder nearer the other person/);
-  assert.equal(craftSkill("continuity-across-cuts")!.version, 20);
-  assert.equal(craftSkill("directing-performance")!.version, 3);
+});
+
+it("the first take of a chain decides every face after it, so its faces are checked and each main photo rides (issue 3498)", async () => {
+  // Three takes chained from one another's last frames each carried the first take's face, drawn from a
+  // costume picture alone: close to the woman's, and not hers.
+  const continuity = (await loadCraftSkill("continuity-across-cuts"))!.body;
+  assert.match(continuity, /The first take of a chain decides every face after it\.\*\*/);
+  assert.match(continuity, /Before you carry a take, hold each face in it to the\s+person's main photo/);
+  assert.match(continuity, /Send each person's main photo with every take of the chain, the first\s+included: a costume picture alone gives a face near theirs, not theirs/);
+  assert.match(continuity, /Hold each face to the person's main photo, in each take\.\*\*/);
+  assert.match(continuity, /File it as the take's likeness/);
+  const acting = (await loadCraftSkill("directing-performance"))!.body;
+  assert.match(acting, /Send each person's main photo on every take,\*\* beside any costume picture/);
+  assert.match(acting, /answer likeness `does-not-match`, with whose\s+face and what differs/);
+  assert.match(acting, /The first take of a chain decides every face after it, so check it before anything\s+opens on its last frame/);
+  const wan = (await loadSkillBodies({ skillFamily: "wan", skillModelId: "wan3_0" }))["wan-scene-drafting"]!;
+  assert.match(wan, /Its faces pass too: the first clip of a run decides every face after it/);
+  assert.match(wan, /Send each\s+person's main photo with every clip of the run, the first included/);
+  // Craft for any production: nothing of the story it was learned on.
+  for (const added of [continuity.slice(continuity.indexOf("**The first take of a chain"), continuity.indexOf("**Say how the seats face.**")),
+    wan.slice(wan.indexOf("Its faces pass too"), wan.indexOf("A clip carried from the one before")),
+    acting.slice(acting.indexOf("**Each face is the person's own.**"), acting.indexOf("**A light that changes"))]) {
+    assert.ok(added.length > 200, added);
+    assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bTunde\b|\bJuju\b|\bcar\b|\bthe film\b|\bthe owner\b/i);
+  }
+  assert.equal(craftSkill("continuity-across-cuts")!.version, 21);
+  assert.equal(craftSkill("directing-performance")!.version, 4);
+  assert.equal(skillFor("scene-drafting", "wan")!.version, 6);
 });
 
 it("the craft skills hold general craft only, nothing of any one story (the owner, 2026-11-26)", async () => {

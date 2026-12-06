@@ -16,9 +16,11 @@ import {
   composePrompt,
   DEFAULT_SHOT_SEC,
   openedOnParam,
+  ownFacesRide,
   passStructure,
   previousFrameWords,
   REFERENCES_NOT_FRAMES_LINE,
+  sheetsRiding,
   shotViewRefusal,
   START_FRAME_PREAMBLE,
   viewBeatClause,
@@ -560,8 +562,10 @@ export function compilePasses(input: CompilePassesInput): CompiledPass[] {
     // frame rides as its first picture (issue 3450). A chained pass opens on a true first frame
     // and says so in its preamble; it is never both.
     const previousFrame = chained ? undefined : passReferencePlan.previousFrame;
-    const opening = (shot: import("./scene.js").Shot) =>
-      previousFrame !== undefined && shot.id === pass.plan[0]?.shotId ? previousFrameWords(1, citeImage(model, 1)).opening : "";
+    // Faces are left to each person's own pictures where everyone the pass names has one riding (issue 3498).
+    const carried = previousFrame === undefined ? ""
+      : previousFrameWords(1, citeImage(model, 1), ownFacesRide(shotsInPass.map((entry) => entry.shot), world.sheets as Sheet[], sheetsRiding(passReferencePlan.bound))).opening;
+    const opening = (shot: import("./scene.js").Shot) => (shot.id === pass.plan[0]?.shotId ? carried : "");
     const passBlocks = assemblePassBlocks({
       world: world.meta,
       sheets: world.sheets as Sheet[],

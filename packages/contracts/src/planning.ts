@@ -2689,12 +2689,40 @@ export function citeImage(model: Pick<ManifestModel, "limits">, index: number): 
  * `cite` is how the opening names the picture. Left out, it is the bare form a list line uses,
  * for words that pass through the route's translation of generated bindings; in a shot's own
  * words it is the route's citation (`citeImage`) or a Bench token.
+ *
+ * `ownFaces` keeps faces out of the carry (issue 3498), and is set only where every person the
+ * clip names has a picture of their own riding beside the frame (`ownFacesRide`). A chapter's
+ * three takes in a car were chained this way: the first drawn from a costume picture alone came
+ * back with a face close to hers but not hers, and every take after it, her photo riding too,
+ * came back with that same face. "Keep every person exactly as in" the frame outranked the
+ * person's own pictures, so the first take's face was copied down the chain. Where someone's
+ * pictures do not ride, the frame is the only face they have, and the words stay as they were.
  */
-export function previousFrameWords(index: number, cite = `image ${index}`): { reference: string; opening: string } {
+export function previousFrameWords(index: number, cite = `image ${index}`, ownFaces = false): { reference: string; opening: string } {
+  const kept = ownFaces
+    ? `Keep every person's place, pose, clothes and hair, what each hand holds, every prop and the light exactly as in ${cite}. Take each person's face from their own reference pictures, not from ${cite}.`
+    : `Keep every person, their place, clothes and hair, what each hand holds, every prop and the light exactly as in ${cite}.`;
   return {
     reference: `Image ${index}: the last frame of the shot before this clip. The scene as it stands at this moment: every person's place, clothes and hair, what is in each hand, every prop and the light.`,
-    opening: `Carries on from ${cite} at the same moment, seen from a different camera position. Keep every person, their place, clothes and hair, what each hand holds, every prop and the light exactly as in ${cite}. The framing is this shot's own, not ${cite}'s. The clip opens directly on this framing: no wider shot first and no dissolve.`,
+    opening: `Carries on from ${cite} at the same moment, seen from a different camera position. ${kept} The framing is this shot's own, not ${cite}'s. The clip opens directly on this framing: no wider shot first and no dissolve.`,
   };
+}
+
+/**
+ * Whether every person a clip's shots name has a picture of their own riding with it (issue 3498),
+ * which is when the last frame of the shot before can leave their faces to those pictures
+ * (`previousFrameWords`). A person is a character the shots' descriptions @mention, as the cast is
+ * read for the references; `riding` holds the sheets whose pictures go, the frame aside. A clip
+ * naming nobody has no faces to leave, and keeps the words as they were.
+ */
+export function ownFacesRide(shots: ReadonlyArray<Pick<Shot, "description">>, sheets: Sheet[], riding: ReadonlySet<string>): boolean {
+  const people = new Set(shots.flatMap((shot) => resolveCast(shot.description, sheets).cast).filter((entry) => entry.sheet.type === "character").map((entry) => entry.sheet.id));
+  return people.size > 0 && [...people].every((id) => riding.has(id));
+}
+
+/** The sheets a request's numbered pictures are of, the last frame of the shot before aside: what `ownFacesRide` reads. */
+export function sheetsRiding(bound: readonly BoundReference[]): Set<string> {
+  return new Set(bound.filter((reference) => reference.mode !== "previous-frame").map((reference) => reference.sheetId));
 }
 
 /** What a screen calls the picture, and what it is for in a compiled reference's own words. */
@@ -3321,7 +3349,9 @@ export function planScene(input: ScenePlanInput, mode: "per-shot" | "whole-scene
       // The shot that opens on the last frame of the shot before says so at its head (issue
       // 3450), ahead of whatever the body is, an override included: the words cite what is sent,
       // as the preamble does, and are composed here so no override has to carry them.
-      body: previousFrame !== undefined ? `${previousFrameWords(1, citeImage(model, 1)).opening}\n\n${prompt.text}` : prompt.text,
+      body: previousFrame !== undefined
+        ? `${previousFrameWords(1, citeImage(model, 1), ownFacesRide([shot], sheets, sheetsRiding(bound))).opening}\n\n${prompt.text}`
+        : prompt.text,
       negatives: derivedNegatives({
         capability: model.capability,
         shot,

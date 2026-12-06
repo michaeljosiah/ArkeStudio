@@ -5,6 +5,7 @@ import {
   type WorldBundle,
   type WorldChatCheckReceipt,
 } from "@arke-studio/contracts";
+import { takeLookPhotosByKey } from "../productions/take-looks.js";
 import { takeStripImageId } from "./take-strip.js";
 
 /**
@@ -61,8 +62,14 @@ export function cutLookProblem(
    * a turn files must have had its strip shown in the same run, as the take stands, which its key
    * says. A strip of the take before a trim gives another key, and is no look at what plays now.
    */
-  const shownStrip = (productionId: string, key: string) => receipts.some((r) => r.tool === "view-image" && r.status === "complete" && r.image?.id === takeStripImageId(productionId, key));
-  if (actions.some((action) => action.kind === "production-take-looks" && action.looks.some((look) => !shownStrip(action.productionId, look.key)))) return TAKE_LOOK_PROBLEM;
+  // Its strip names the main photos it opened on (issue 3498): one shown before a photo was replaced is no look at the faces against it.
+  const shownStrip = (productionId: string, key: string, photos: Readonly<Record<string, string>>) =>
+    receipts.some((r) => r.tool === "view-image" && r.status === "complete" && r.image?.id === takeStripImageId(productionId, key, photos));
+  if (actions.some((action) => {
+    if (action.kind !== "production-take-looks") return false;
+    const photos = takeLookPhotosByKey(bundle, bundle.productions.find((production) => production.meta.id === action.productionId), action.looks);
+    return action.looks.some((look) => !shownStrip(action.productionId, look.key, photos?.[look.key] ?? {}));
+  })) return TAKE_LOOK_PROBLEM;
   const read = receipts.some((r) => r.tool === "read-skill" && r.status === "complete" && (r.querySummary ?? "").startsWith(CUT_LOOK_SKILL));
   const looked = receipts.some((r) => r.tool === "sample-video" && r.status === "complete");
   if (read && looked) return null;

@@ -1,5 +1,5 @@
 import { currentTakeChecks, takeChecksCount, takeChecksOwed, takeChecksUnchecked, takeIsCheckable, TAKE_CHECK_NAMES, type ProductionBundle, type Take } from "@arke-studio/contracts";
-import { currentTakeLook, TAKE_LOOK_ANSWER_NAMES, TAKE_LOOK_ANSWERS, TAKE_LOOK_ITEMS, TAKE_LOOK_NAMES, TAKE_LOOK_UNANSWERED } from "@arke-studio/contracts";
+import { currentTakeLook, TAKE_LOOK_ANSWER_NAMES, TAKE_LOOK_ANSWERS, TAKE_LOOK_ITEMS, TAKE_LOOK_NAMES, TAKE_LOOK_UNANSWERED, type TakeLookKits } from "@arke-studio/contracts";
 import { useEffect, useState } from "react";
 import { checkTake, recutBoard, subscribeCommandFailures } from "../lib/store.js";
 import { isRemoteSession } from "../lib/remote-session.js";
@@ -17,8 +17,11 @@ const columns = (rows: number) => (rows > 3 ? { gridTemplateRows: `repeat(${Math
  * chips are, and the list it opens over the take. A take with none, or with checks of other media,
  * is checked the first time it is shown, and has Check if that did not come back. The list labels
  * and gives its figure; it explains nothing.
+ *
+ * `kits` are the world's people and their kits: a likeness answer judged against a main photo
+ * since replaced is listed as not answered (issue 3498).
  */
-export function TakeChecks({ worldId, production, take }: { worldId: string; production: ProductionBundle; take: Take }) {
+export function TakeChecks({ worldId, production, take, kits }: { worldId: string; production: ProductionBundle; take: Take; kits?: TakeLookKits }) {
   const record = currentTakeChecks(production, take);
   // The toolbar's popover: open on the count, closed by Escape or a press outside both.
   const { open, setOpen, press, panel } = usePopover();
@@ -70,7 +73,7 @@ export function TakeChecks({ worldId, production, take }: { worldId: string; pro
   // What could not be measured is listed with what was: left out, the list read as all passed.
   const notChecked = takeChecksUnchecked(record), rows = record.items.length + notChecked.length;
   // What was seen of the acting (issue 3452), while the take is as it was looked at.
-  const look = currentTakeLook(production, take);
+  const look = currentTakeLook(production, take, kits);
   return (
     <span className="fy-takechecks">
       <button ref={press} type="button" className={`fy-takechip fy-takechecks__count${open ? " fy-takechip--on" : ""}`} aria-expanded={open}
@@ -109,7 +112,7 @@ export function TakeChecks({ worldId, production, take }: { worldId: string; pro
           ) : (
             <div className="fy-takechecks__list fy-takechecks__list--two" style={columns(TAKE_LOOK_ITEMS.length)}>
               {TAKE_LOOK_ITEMS.map((item) => {
-                // A look filed before places were asked (issue 3496) has no answer for them, which is not a "no".
+                // A look filed before places (issue 3496) or likeness (issue 3498) were asked has no answer for them, which is not a "no".
                 const given = look[item];
                 if (given === undefined) {
                   return (

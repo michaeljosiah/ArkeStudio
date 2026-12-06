@@ -1,4 +1,4 @@
-import { BEFORE_SHOT_NAMES, beforeShotChecks, cutToASong, hasOwnFrame, orderedShots, playsOnFromPrevious, recordedLineSec, shotViewChoice, type BeforeShotCheckId, type WorldBundle } from "@arke-studio/contracts";
+import { BEFORE_SHOT_NAMES, beforeShotChecks, carriedLikeness, cutToASong, hasOwnFrame, orderedShots, playsOnFromPrevious, recordedLineSec, shotViewChoice, type BeforeShotCheckId, type WorldBundle } from "@arke-studio/contracts";
 
 /** A still only needs its people cited and its light named: the rest is a clip's. */
 const IMAGE_ITEMS: ReadonlySet<BeforeShotCheckId> = new Set(["named", "light"]);
@@ -33,6 +33,8 @@ export function beforeShotNotes(bundle: WorldBundle, productionId: string, scene
       // they play as one take. A shot the card makes without the one before it is a clip of its own.
       playsOn: previous !== undefined && shotIds.includes(previous.id)
         && playsOnFromPrevious({ scene, previous, shot, sheets: bundle.sheets, cutEveryShot: cutToASong(production) }),
+      // The faces of the take it opens on, as that take's look found them (issue 3498).
+      carriedLikeness: carriedLikeness(production, scene, shot, bundle),
     }).filter((item) => item.result === "fix" && (mode === "video" || IMAGE_ITEMS.has(item.id)));
     // The shot's own number, as the scene and Arke's reads name it, not its place in the list.
     return fixes.length === 0 ? [] : [`Shot ${shot.number} before it is made: ${fixes.map((item) => `${BEFORE_SHOT_NAMES[item.id].toLowerCase()} ${item.says}`).join("; ")}.`];

@@ -78,7 +78,10 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // v20: check each person against the set's fixed things in every take, place the camera where it can stand,
     // and take an over-the-shoulder over the nearer shoulder (issue 3496: a camera written into a driver's seat
     // moved the driver out from behind the wheel, with every line and face right).
-    version: 20,
+    // v21: the first take of a chain decides every face after it, so each face is held to the person's main photo
+    // before it is carried and filed as the take's likeness, and each main photo rides on every take (issue 3498:
+    // three takes chained from one another's last frames all carried the first take's face, close and not hers).
+    version: 21,
     title: "Continuity across cuts",
     when: "before you plan, review or change a shot beside one that has a take, and before you review a cut",
     bodyPath: "continuity-across-cuts.md",
@@ -199,8 +202,10 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // up by itself and a camera push through a windscreen it was told to stay in front of, and no check saw them.
     // v3 (issue 3496): each person is held to where the shot puts them in every take, and filed as the look's
     // places; and the camera goes where a camera can stand, an over-the-shoulder over the nearer shoulder.
+    // v4 (issue 3498): each face is held to the person's main photo and filed as the look's likeness, the first
+    // take of a chain checked before anything opens on it, and each main photo sent on every take.
     id: "directing-performance",
-    version: 3,
+    version: 4,
     title: "Directing performance",
     when: "before you write or revise a shot with a person in it, and when you judge a take of one",
     bodyPath: "directing-performance.md",

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { ModelWorldChatAction, WorldBundle, WorldChatCheckReceipt } from "@arke-studio/contracts";
+import { takeLookKey, type ModelWorldChatAction, type Take, type WorldBundle, type WorldChatCheckReceipt } from "@arke-studio/contracts";
 import { cutLookProblem, JOIN_LOOK_PROBLEM, TAKE_LOOK_PROBLEM } from "../../src/world-chat/cut-look.js";
+import { takeStripImageId } from "../../src/world-chat/take-strip.js";
 import { personLine } from "../../src/world-chat/turn-result.js";
 import { scanWorld } from "../../src/world/scan.js";
 import { FIXTURE_WORLD } from "../world/helpers.js";
@@ -122,7 +123,7 @@ describe("a join's verdict needs a page of that cut's joins in the same turn (is
  */
 describe("a take's look needs that take's strip in the same turn (issue 3452)", () => {
   const KEY = "tl_0f3a9c5e7b1d2468", OTHER = "tl_1f3a9c5e7b1d2468";
-  const answers = { performance: { answer: "plays" }, presence: { answer: "throughout" }, places: { answer: "as-placed" }, light: { answer: "holds" }, camera: { answer: "as-written" } };
+  const answers = { performance: { answer: "plays" }, presence: { answer: "throughout" }, places: { answer: "as-placed" }, likeness: { answer: "matches" }, light: { answer: "holds" }, camera: { answer: "as-written" } };
   const file = (...keys: string[]) => ({ kind: "production-take-looks", productionId: "saltlight", looks: keys.map(key => ({ key, ...answers })), checkReceiptIds: [] }) as unknown as ModelWorldChatAction;
   const strip = (id: string, tool = "view-image") => ({ ...receipt(tool, "Take strip: shot 12"), id: `check_${id}`, image: { id } }) as unknown as WorldChatCheckReceipt;
 
@@ -145,5 +146,17 @@ describe("a take's look needs that take's strip in the same turn (issue 3452)", 
 
   it("tells the person what happened in its own words", () => {
     assert.equal(personLine([{ code: "cut-look", safeMessage: TAKE_LOOK_PROBLEM }]), "it judged a take's acting without first looking at it");
+  });
+
+  /* Review of PR 3499: a strip shown before a main photo was replaced is no look at the faces against the photo there now. */
+  it("holds a take whose shot names someone with a main photo to a strip that opened on that photo", async () => {
+    const scanned = await world(), clip = { ...scanned.productions.find(p => p.meta.id === "saltlight")!.takes[0]!, id: "tk_01M8CUTL00K0000000000000C1", kind: "clip",
+      coversShots: ["sh_12"], media: "clip.mp4", mediaHash: "sha256:0123456789abcdef", segment: undefined } as Take;
+    const bundle = { ...scanned, productions: scanned.productions.map(p => p.meta.id !== "saltlight" ? p : { ...p, takes: [...p.takes, clip] }) } as WorldBundle;
+    const key = takeLookKey(bundle.productions.find(p => p.meta.id === "saltlight")!, clip)!;
+    const photo = { "maren-kest": "head-front.png" };
+    assert.equal(cutLookProblem(bundle, [file(key)], [strip(takeStripImageId("saltlight", key, photo))]), null);
+    assert.equal(cutLookProblem(bundle, [file(key)], [strip(`strip:saltlight:${key}`)]), TAKE_LOOK_PROBLEM, "a strip named without her photo");
+    assert.equal(cutLookProblem(bundle, [file(key)], [strip(takeStripImageId("saltlight", key, { "maren-kest": "takes/tk_1/old.png" }))]), TAKE_LOOK_PROBLEM, "nor one of the photo she had");
   });
 });
