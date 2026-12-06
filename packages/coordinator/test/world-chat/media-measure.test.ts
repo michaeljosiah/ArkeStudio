@@ -24,6 +24,7 @@ import { WorldQueryServer } from "../../src/harness/world-query.js";
 import { regionGeometry, type AgentMediaTools } from "../../src/media/agent-media-tools.js";
 import { nameLabel } from "../../src/media/contact-sheet.js";
 import { kitFilePath } from "../../src/world/reference-files.js";
+import { takeStripImageId } from "../../src/world-chat/take-strip.js";
 import { frameScanInSnapshot } from "../../src/world-chat/media-measure.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { closeOnCleanup } from "../tmp.js";
@@ -702,7 +703,9 @@ test("take_strip: the take from where its shot plays it to its last frame, with 
   assert.equal(nameLabel("Maren Kest"), "MAREN KEST", "the label under it");
   // Recorded as a picture looked at, named by the key a look is filed by, with no boundary past view_image's.
   assert.equal(outcome.receipt.tool, "view-image"); assert.equal(outcome.receipt.media, undefined);
-  assert.deepEqual([outcome.receipt.image!.id, outcome.receipt.image!.label], [`strip:saltlight:${strip.key}`, `Take strip: shot 12, take ${id}`]);
+  // Named by its key and the photo it opens on (review of PR 3499): shown before her photo was replaced, it is another page.
+  assert.deepEqual([outcome.receipt.image!.id, outcome.receipt.image!.label], [takeStripImageId("saltlight", strip.key, { "maren-kest": "head-front.png" }), `Take strip: shot 12, take ${id}`]);
+  assert.match(outcome.receipt.image!.id, new RegExp(`^strip:saltlight:${strip.key}:[0-9a-f]{16}$`));
   assert.equal(WorldChatCheckReceiptSchema.safeParse(outcome.receipt).success, true);
   assert.equal(outcome.imageContent!.length, 1); assert.equal(strip.remaining.images, 23);
   assert.equal(h.store.getBundle().meta.schemaVersion, Math.max(before, CHAT_IMAGES_SCHEMA_VERSION));

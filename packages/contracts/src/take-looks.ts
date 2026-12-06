@@ -71,6 +71,8 @@ export const TAKE_LOOK_UNANSWERED = "Not answered";
 export const TakeLookKeySchema = z.string().regex(/^tl_[0-9a-f]{16}$/, "expected a take's key from take_strip: tl_ and 16 hex digits");
 /** What it plays instead, who is missing and when, what the light or the camera does: a few words. */
 export const TAKE_LOOK_NOTE_MAX = 200;
+/** The main photo each person's face is held against, by sheet: the kit's file (`takeLookPhotos`). */
+export const TakeLookPhotosSchema = z.record(z.string().min(1).max(200), z.string().min(1).max(400));
 /** One card files the takes a run looked at: a strip is one of its 24 pictures. */
 export const MAX_TAKE_LOOKS = 24;
 
@@ -141,7 +143,7 @@ export const TakeLookRecordSchema = z
      * so the likeness answer stops counting and the rest of the look stands (review of PR 3499).
      * Absent beside an answer filed without it, which stands as it was read.
      */
-    likenessPhotos: z.record(z.string().min(1).max(200), z.string().min(1).max(400)).optional(),
+    likenessPhotos: TakeLookPhotosSchema.optional(),
     /** Who filed it: the conversation whose card a person approved. */
     by: z.string().min(1).max(200),
     /** The card that filed it, so a card run twice files once. */

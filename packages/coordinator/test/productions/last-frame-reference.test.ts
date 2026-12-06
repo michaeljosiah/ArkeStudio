@@ -9,6 +9,7 @@ import {
   previousFrameWords,
   type ArtifactSidecar,
   type BenchSession,
+  type BenchTake,
   type Job,
   type ManifestModel,
   type ModelManifest,
@@ -190,6 +191,15 @@ function dispatch(world: WorldBundle, prefill: Prefill, model: ManifestModel = W
   return planBenchDispatch(session, world, manifestOf(model), { worldId: world.meta.worldId, requestId: "board-b", at: CLOCK() });
 }
 
+/** A take of that session made again, as Re-run asks: its own words and pictures. */
+function rerun(world: WorldBundle, prefill: Prefill, take: BenchTake, model: ManifestModel = WAN) {
+  const session = {
+    schemaVersion: 1, id: "sess_01J8F3K2QW9VZX4N7M0RTYB6HC", ...prefill, tokenRegistry: prefill.references, subjectTokens: prefill.references.map((reference) => reference.token),
+    nextToken: { image: 9, audio: 2, video: 1 }, nextTake: 2, takes: [take], createdAt: CLOCK(), updatedAt: CLOCK(),
+  } as BenchSession;
+  return planBenchDispatch(session, world, manifestOf(model), { worldId: world.meta.worldId, requestId: "board-b-again", at: CLOCK(), fromTake: take });
+}
+
 const VIGIL = "references/the-vigil/takes/tk_stair/view.png";
 const WORDS = previousFrameWords(1, "@Image1");
 const LIST_LINE = "@Image1: the last frame of the shot before this clip. The scene as it stands at this moment: every person's place, clothes and hair, what is in each hand, every prop and the light.";
@@ -242,6 +252,15 @@ describe("a clip made from references opens on the last frame of the shot before
     assert.ok(going.ok, going.ok ? "" : going.reason);
     if (!going.ok) return;
     assert.ok(String(going.inputs[0]!.params.prompt).includes(`Shot 1, 0.0 to 5.0 seconds: ${OWN_FACES}\nCAMERA ANCHOR`), String(going.inputs[0]!.params.prompt));
+    // A re-run sends the words its take first sent (review of PR 3499): Ines, with no picture, named in shot 14 since,
+    // does not turn them, and the pictures are the take's own.
+    const made = { ...going.reserved[0]!, status: "succeeded", disposition: "open", createdAt: CLOCK() } as BenchTake;
+    assert.equal(made.request.brief, prepared.prefill.composer.brief, "the take keeps the words that went");
+    const named = worldWith(bundle, shots({ description: "@maren-kest faces @bray-half-hitch on the stair of @the-vigil; @ines-half-hitch watches from below." }),
+      (_production, world) => { world.referenceKits = [...world.referenceKits.filter((kit) => kit.sheetId !== "bray-half-hitch"), brayKit()]; });
+    const again = rerun(named.world, prepared.prefill, made);
+    assert.ok(again.ok, again.ok ? "" : again.reason);
+    if (again.ok) assert.ok(String(again.inputs[0]!.params.prompt).includes(`Shot 1, 0.0 to 5.0 seconds: ${OWN_FACES}\nCAMERA ANCHOR`), String(again.inputs[0]!.params.prompt));
     const alone = await subject(own.world, { kind: "shot", shotId: "sh_14" });
     assert.ok(alone.ok && alone.prefill.composer.brief.startsWith(`${previousFrameWords(1, "@Image 1", true).opening}\n\n`), alone.ok ? alone.prefill.composer.brief : alone.reason);
     // A session outlives its prefill: Bray's picture taken off, the words that go keep his face the frame's.
@@ -251,6 +270,11 @@ describe("a clip made from references opens on the last frame of the shot before
     if (!without.ok) return;
     assert.ok(!(without.inputs[0]!.params.references as string[]).includes(BRAY));
     assert.ok(String(without.inputs[0]!.params.prompt).includes(`Shot 1, 0.0 to 5.0 seconds: ${OPENING}\nCAMERA ANCHOR`), String(without.inputs[0]!.params.prompt));
+    // That take keeps the frame's words it sent, and a re-run sends them again.
+    const kept = { ...without.reserved[0]!, status: "succeeded", disposition: "open", createdAt: CLOCK() } as BenchTake;
+    assert.ok(kept.request.brief.includes(`${previousFrameWords(1, "@Image 1").opening}\nCAMERA ANCHOR`), kept.request.brief);
+    const once = rerun(own.world, prepared.prefill, kept);
+    assert.ok(once.ok && String(once.inputs[0]!.params.prompt).includes(`Shot 1, 0.0 to 5.0 seconds: ${OPENING}\nCAMERA ANCHOR`), once.ok ? String(once.inputs[0]!.params.prompt) : once.reason);
 
     // A board that plays as one unbroken take heads the take with them (issue 3455's board prompt).
     const held = worldWith(bundle, shots().map((shot) => (shot.id === "sh_15" ? { ...shot, camera: "MS over Bray's shoulder · handheld" } : shot)),

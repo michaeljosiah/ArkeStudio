@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { AGENT_SHEET_LIMITS, AGENT_TAKE_STRIP_LIMITS, currentTakeChecks, currentTakeLook, parseMentions, takeCheckSource, takeLookKey, takeLookOpensOn, takeLookPhotos, takeLookShot, takeLookTrim,
-  takeLookWords, TAKE_LOOK_ITEMS, type TakeCheck, type TakeLookRecord, type TakeStripArgs } from "@arke-studio/contracts";
+import { AGENT_SHEET_LIMITS, AGENT_TAKE_STRIP_LIMITS, canonicalJson, currentTakeChecks, currentTakeLook, parseMentions, sha256Hex, takeCheckSource, takeLookKey, takeLookOpensOn, takeLookPhotos,
+  takeLookShot, takeLookTrim, takeLookWords, TAKE_LOOK_ITEMS, type TakeCheck, type TakeLookRecord, type TakeStripArgs } from "@arke-studio/contracts";
 import { parseStreamRate, type AgentMediaTools } from "../media/agent-media-tools.js";
 import { composeSheetPage, nameLabel, tileLabel } from "../media/contact-sheet.js";
 import { encodePngAsync } from "../references/png-runner.js";
@@ -31,9 +31,13 @@ const PROMPT_CHARS = 4000;
 
 /**
  * A strip's image, named by the look key a card files by: among the pictures a run looked at, the
- * one mark that says this take, as it stands, was shown (`takeLookProblem`).
+ * one mark that says this take, as it stands, was shown (`takeLookProblem`). Where the page opens
+ * on main photos it names them too (issue 3498; review of PR 3499): a strip shown before a photo
+ * was replaced is no look at the faces against the photo there now. A strip with none is named as
+ * it was.
  */
-export const takeStripImageId = (productionId: string, key: string) => `strip:${productionId}:${key}`;
+export const takeStripImageId = (productionId: string, key: string, photos: Readonly<Record<string, string>> = {}) =>
+  Object.keys(photos).length === 0 ? `strip:${productionId}:${key}` : `strip:${productionId}:${key}:${sha256Hex(canonicalJson(photos)).slice(0, 16)}`;
 
 export interface TakeStrip {
   productionId: string;
@@ -76,7 +80,7 @@ export const TAKE_STRIP_LIMITATIONS = [
 const plainFile = (file: string) => !/[\\/:]/.test(file) && !file.includes("\0") && ![".", ".."].includes(file);
 
 export async function takeStripInWorld(store: WorldStore, tools: AgentMediaTools, signal: AbortSignal, args: TakeStripArgs):
-  Promise<{ strip: TakeStrip; bytes: Uint8Array; sourceHash: string }> {
+  Promise<{ strip: TakeStrip; imageId: string; bytes: Uint8Array; sourceHash: string }> {
   const tile = tools.tile;
   if (!tile) throw new RetrievalError("unavailable", "Local contact sheets are unavailable on this host.");
   const bundle = store.getBundle(), production = bundle.productions.find(row => row.meta.id === args.productionId);
@@ -103,8 +107,8 @@ export async function takeStripInWorld(store: WorldStore, tools: AgentMediaTools
    * picture is; one that cannot be read leaves that person without a photo on the page rather than
    * refusing the strip.
    */
-  const photos: Array<{ sheetId: string; rgba: Uint8Array; hash: string; picture: string; name: string }> = [];
-  for (const [sheetId, file] of Object.entries(takeLookPhotos(bundle, place.shot))) {
+  const photos: Array<{ sheetId: string; rgba: Uint8Array; hash: string; picture: string; name: string }> = [], comparedWith = takeLookPhotos(bundle, place.shot);
+  for (const [sheetId, file] of Object.entries(comparedWith)) {
     const picture = kitFilePath(sheetId, file), person = people.find(sheet => sheet.id === sheetId);
     if (picture === null || person === undefined) continue;
     const read = await withContainedProductionMedia(store.dir, picture, "sha256:", signal, async snapshot => {
@@ -162,6 +166,8 @@ export async function takeStripInWorld(store: WorldStore, tools: AgentMediaTools
     ...read.rgba.map((rgba, i) => ({ rgba, label: tileLabel(i + 1, frames[i]!.atSec) }))];
   return {
     strip,
+    // The page's name: its key, and the photos its faces are held against (`takeStripImageId`).
+    imageId: takeStripImageId(production.meta.id, key, comparedWith),
     bytes: await encodePngAsync(composeSheetPage(page), {}, signal),
     // What the page was made of: the take's media, its key and each frame's time, and each photo's file. A trim, another take or a new photo is another image.
     sourceHash: `sha256:${createHash("sha256").update(JSON.stringify(photos.length === 0 ? [key, read.hash, read.times]

@@ -2,6 +2,7 @@ import { freezeProductionTimeline, productionTimelineBody } from "../../src/worl
 import { savedCutJoins } from "../../src/productions/join-verdicts.js";
 import { cutChecks, type JoinVerdictInput, type TimelineClipCommand } from "@arke-studio/contracts";
 import { currentTakeLook, takeLookKey, type TakeLookInput } from "@arke-studio/contracts";
+import { takeStripImageId } from "../../src/world-chat/take-strip.js";
 import { setTrim } from "../../src/takes/review.js";
 import { saveComicScript } from "../../src/productions/graphic-novel.js";
 import { CHAPTER_WORD_COUNT_LABEL, chapterWordTotal, countWords, measuredChapterWords, proposedBatchWords, proposedChapterWords } from "@arke-studio/contracts";
@@ -6170,12 +6171,12 @@ describe("a take's look is filed by one card (issue 3452)", () => {
   const answers = { performance: { answer: "does-not-play", note: "smiles through the hurt line" }, presence: { answer: "throughout" }, places: { answer: "as-placed" },
     likeness: { answer: "does-not-match", note: "her face rounder than her photo" }, light: { answer: "holds" }, camera: { answer: "as-written" } } as const;
   const file = (looks: TakeLookInput[], checkReceiptIds: string[]) => ModelWorldChatActionSchema.parse({ kind: "production-take-looks", productionId: PRODUCTION, looks, checkReceiptIds });
-  /** The take's strip, as take_strip records it: a picture looked at, named by the key. */
-  const strip = (key: string) => ({ id: newId("check"), runId: newId("run"), tool: "view-image", status: "complete", consulted: [], at: AT, querySummary: "Take strip: shot 12",
-    image: { id: `strip:${PRODUCTION}:${key}`, label: "Take strip: shot 12", sourceHash: `sha256:${"b".repeat(64)}`, renditionHash: `sha256:${"c".repeat(64)}`,
+  /** The take's strip, as take_strip records it: a picture looked at, named by the key and the photo it opens on (Maren's). */
+  const strip = (key: string, photo = "head-front.png") => ({ id: newId("check"), runId: newId("run"), tool: "view-image", status: "complete", consulted: [], at: AT, querySummary: "Take strip: shot 12",
+    image: { id: takeStripImageId(PRODUCTION, key, { "maren-kest": photo }), label: "Take strip: shot 12", sourceHash: `sha256:${"b".repeat(64)}`, renditionHash: `sha256:${"c".repeat(64)}`,
       width: 1488, height: 1160, posterOnly: true } }) as WorldChatCheckReceipt;
-  async function card(w: World, key: string) {
-    const receipts = [strip(key)];
+  async function card(w: World, key: string, photo?: string) {
+    const receipts = [strip(key, photo)];
     const one = turn(w.conversationId, context, { receipts, actions: [file([{ key, ...answers }], receipts.map(receipt => receipt.id))] });
     const prepared = prepareWorldChatActions(w.store, w.lifecycle, one);
     await appendTurn(w.log, one, prepared);
@@ -6216,6 +6217,23 @@ describe("a take's look is filed by one card (issue 3452)", () => {
     const again = await card(w, takeLookKey(production(w), take(w))!);
     assert.equal((await decide(w.lifecycle, w.log, again)).status, "completed");
     assert.ok(currentTakeLook(production(w), take(w)));
+  });
+
+  /* Review of PR 3499: a photo replaced between the strip and approval was filed as if the faces had been held against it. */
+  it("freezes the photo the strip opened on, and goes stale when it is replaced before approval", async () => {
+    const w = await setup(context), key = await landedTake(w);
+    const shown = strip(key), [made] = prepareWorldChatActions(w.store, w.lifecycle, turn(w.conversationId, context, { receipts: [shown], actions: [file([{ key, ...answers }], [shown.id])] }));
+    assert.deepEqual(made!.payload.kind === "world-chat-production-take-looks" && made!.payload.photos, { [key]: { "maren-kest": "head-front.png" } }, "the card freezes the photo its strip opened on");
+    const pending = await card(w, key);
+    const raw = await readFile(join(w.store.dir, "references/maren-kest/kit.json")), kit = JSON.parse(raw.toString("utf8"));
+    await w.store.commit({ kind: "media-fixture", source: "test", files: [{ path: "references/maren-kest/kit.json", action: "replace",
+      baseHash: `sha256:${createHash("sha256").update(raw).digest("hex")}`, content: JSON.stringify({ ...kit, mainPhoto: { ...kit.mainPhoto, file: "takes/tk_01M8PH0T0000000000000000P1/main-photo-1.png" } }) }] });
+    assert.equal((await decide(w.lifecycle, w.log, pending)).status, "stale");
+    assert.equal(currentTakeLook(production(w), take(w)), null, "nothing was filed against a photo nobody compared");
+    // Looked at again beside the photo she has now, it files (a strip of the old one is refused by the turn's look check: cut-look.test.ts).
+    const again = await card(w, key, "takes/tk_01M8PH0T0000000000000000P1/main-photo-1.png");
+    assert.equal((await decide(w.lifecycle, w.log, again)).status, "completed");
+    assert.deepEqual(currentTakeLook(production(w), take(w))?.likenessPhotos, { "maren-kest": "takes/tk_01M8PH0T0000000000000000P1/main-photo-1.png" });
   });
 
   it("a no answer says what was seen, a key is one a strip gave, and a look cites what it was judged from", () => {

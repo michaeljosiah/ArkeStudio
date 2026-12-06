@@ -954,7 +954,9 @@ export function planBenchDispatch(
   // has been removed or restored in another order (raised on review, issue 476). The snapshot
   // keeps the author's own words, which is what makes a re-run reproduce this same arithmetic.
   // A brief that leaves faces to everyone's own pictures goes with the frame's words where one of them is not going (issue 3498).
-  const said = frame === null && composer.mode === "video" && session.subject !== undefined && session.subject.kind !== "production"
+  // The take keeps the words that went, and a re-run sends them again: read against the shot's cast as it is now, a person
+  // mentioned since could change them while the pictures stay the take's own (review of PR 3499).
+  const said = options.fromTake === undefined && frame === null && composer.mode === "video" && session.subject !== undefined && session.subject.kind !== "production"
     ? subjectFacesBrief(bundle, session.subject, references, composer.brief) : composer.brief;
   const body = briefForProvider(said, frame !== null ? keyframes : references);
   let imageIndex = 0;
@@ -1093,7 +1095,7 @@ export function planBenchDispatch(
   const snapshotBase: Omit<BenchRequestSnapshot, "params"> = {
     ...(audioReferences ? { audioReferences } : {}),
     mode: composer.mode,
-    brief: composer.brief,
+    brief: said,
     references,
     keyframes,
     provider: model.provider,

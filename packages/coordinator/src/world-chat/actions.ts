@@ -16,7 +16,7 @@ import { WorldChatProductionMusicActionSchema } from "@arke-studio/contracts";
 import { JOIN_VERDICT_NAMES, WorldChatProductionJoinVerdictsActionSchema } from "@arke-studio/contracts";
 import { fileJoinVerdicts, JOIN_CHANGED, joinsNamed } from "../productions/join-verdicts.js";
 import { TAKE_LOOK_ANSWER_NAMES, TAKE_LOOK_ANSWERS, TAKE_LOOK_ITEMS, TAKE_LOOK_NAMES, takeLookShot, WorldChatProductionTakeLooksActionSchema } from "@arke-studio/contracts";
-import { fileTakeLooks, TAKE_LOOK_CHANGED, takesLooked } from "../productions/take-looks.js";
+import { fileTakeLooks, TAKE_LOOK_CHANGED, takeLookPhotosByKey, takesLooked } from "../productions/take-looks.js";
 import { clockLabel } from "../media/contact-sheet.js";
 import { CLIP_IMPORT_FIELDS } from "@arke-studio/contracts";
 import { executeProductionMusic, musicAlbumCard } from "./production-music.js";
@@ -1371,7 +1371,11 @@ function preparedWorldPayload(
     case "production-take-review": return WorldChatProductionTakeReviewActionSchema.parse({ kind: "world-chat-production-take-review", ...common });
     case "production-take-trim": return WorldChatProductionTakeTrimActionSchema.parse({ kind: "world-chat-production-take-trim", ...common });
     case "production-join-verdicts": return WorldChatProductionJoinVerdictsActionSchema.parse({ kind: "world-chat-production-join-verdicts", ...common });
-    case "production-take-looks": return WorldChatProductionTakeLooksActionSchema.parse({ kind: "world-chat-production-take-looks", ...common });
+    // The photos each look's faces were held against, frozen with the card (issue 3498): its strip was named by them.
+    case "production-take-looks": {
+      const photos = takeLookPhotosByKey(store.getBundle(), store.getBundle().productions.find((production) => production.meta.id === action.productionId), action.looks);
+      return WorldChatProductionTakeLooksActionSchema.parse({ kind: "world-chat-production-take-looks", ...common, ...(photos !== null ? { photos } : {}) });
+    }
     case "production-stage-construct": return WorldChatProductionStageConstructActionSchema.parse({ kind: "world-chat-production-stage-construct", ...common });
     case "production-stage-playblast": return WorldChatProductionStagePlayblastActionSchema.parse({ kind: "world-chat-production-stage-playblast", ...common });
     case "audio-spine-command": return WorldChatAudioSpineActionSchema.parse({ kind: "world-chat-audio-spine-command", ...common });
@@ -5435,7 +5439,8 @@ async function executeSharedResource(
     case "world-chat-production-take-looks": {
       // Checked again inside the write, as a join's verdicts are: a trim or a new note between approval and here files nothing.
       const { looks, productionId } = payload.action;
-      await fileTakeLooks(store, productionId, looks, { by: `world-chat:${action.conversationId}`, requestId: action.actionId, precondition });
+      // So is a main photo replaced since the card was made: the faces were held against the photos it froze.
+      await fileTakeLooks(store, productionId, looks, { by: `world-chat:${action.conversationId}`, requestId: action.actionId, precondition, photos: payload.photos });
       return { status: "completed", receipt: { kind: "take-looks", id: productionId, summary: `${looks.length} take look${looks.length === 1 ? "" : "s"} filed beside the takes.` } };
     }
     case "world-chat-production-stage-construct": return { status: "awaiting-host", detail: "Waiting for the Stage construction surface." };

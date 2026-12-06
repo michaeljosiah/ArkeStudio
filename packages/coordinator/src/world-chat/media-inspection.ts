@@ -7,7 +7,7 @@ import { AGENT_EXPORT_MEDIA_SCHEMA_VERSION, AGENT_PERFORMANCE_MEDIA_SCHEMA_VERSI
 import { contactSheetInSnapshot, frameScanInSnapshot, measureSyncInSnapshot, qualityInSnapshot, reviewInSnapshot, scanRoomRefusal, songMapInSnapshot, soundStopsAt, type FilmHearing, JOIN_LIMITATIONS, QUALITY_LIMITATIONS, REVIEW_LIMITATIONS, SCAN_LIMITATIONS, SEAM_LIMITATIONS,
   SHEET_LIMITATIONS, SONG_LIMITATIONS, SYNC_LIMITATIONS } from "./media-measure.js";
 import { peopleSheetInWorld, PEOPLE_SHEET_LIMITATIONS } from "./people-sheet.js";
-import { takeStripImageId, takeStripInWorld, TAKE_STRIP_LIMITATIONS } from "./take-strip.js";
+import { takeStripInWorld, TAKE_STRIP_LIMITATIONS } from "./take-strip.js";
 import { JOINS_PAGE_SUMMARY } from "./cut-look.js";
 import { readBenchSession } from "../bench/chat-reads.js";
 import { resolveTakeSource } from "../bench/service.js";
@@ -176,8 +176,8 @@ export class ConversationMediaInspection {
     const parsed = TakeStripArgsSchema.safeParse(input);
     if (!parsed.success) throw new RetrievalError("bad-argument", "take_strip: name a production and one of its takes, each by its id.");
     return this.pageLooked(lease, "take_strip", tools, async () => {
-      const { strip, bytes, sourceHash } = await takeStripInWorld(this.store, tools, signal, parsed.data);
-      return { id: takeStripImageId(strip.productionId, strip.key), label: `Take strip: shot ${strip.shot.number}, take ${strip.takeId}`, sourceHash, bytes,
+      const { strip, imageId, bytes, sourceHash } = await takeStripInWorld(this.store, tools, signal, parsed.data);
+      return { id: imageId, label: `Take strip: shot ${strip.shot.number}, take ${strip.takeId}`, sourceHash, bytes,
         result: { ...strip, limitations: TAKE_STRIP_LIMITATIONS } };
     });
   }
