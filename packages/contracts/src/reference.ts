@@ -622,9 +622,8 @@ export function lookCarries(kit: ReferenceKit | null | undefined, budget: number
 /**
  * A card that names a view's references raises the world to this (issue 3456): the card's quote
  * and its preparation keep the action strictly, and a build before the field reads neither, so it
- * would lose the pending card. A view asked for with none raises nothing. (172 follows 171, a
- * body reference; 168 and 169 are PRs 3448's and 3462's. Renumber at merge if another branch lands
- * first.)
+ * would lose the pending card. A view asked for with none raises nothing, and neither does the
+ * Add a view dialog: its command is transient and a take's params are free-form.
  */
 export const VIEW_REFERENCES_SCHEMA_VERSION = 172;
 

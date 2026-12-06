@@ -128,7 +128,7 @@ export function ViewReferenceRows({ world, sheetId, anchorFile, model, staged, d
           );
         })}
         {draft.named.length < room && (
-          <Button variant="outline" size="sm" className="fy-viewrefs__add" onClick={onAdd}>
+          <Button variant="outline" size="sm" onClick={onAdd}>
             <Plus size={14} />
             Add a picture
           </Button>
@@ -169,7 +169,8 @@ export function ViewReferencePicker({ world, sheetId, anchorFile, draft, onChoos
         meta: source.role, group: source.group, durationSec: 0,
         pick: { source: "world-file", path: source.file },
       }))}
-      {...(offered.length === 0 ? { note: "No pictures in this world" } : {})}
+      // The picker's own line says one picture rides with the brief, which here is one of several.
+      note={offered.length === 0 ? "No pictures in this world" : "One picture at a time"}
       onChoose={(pick) => { if (pick.source === "world-file") onChoose(pick.path); }}
       onClose={onClose}
     />
