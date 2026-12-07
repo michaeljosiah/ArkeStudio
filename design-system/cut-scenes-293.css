@@ -1,0 +1,67 @@
+/* Turn 293 · the Cut by scene. What the turn adds to screens that are otherwise the app's own, which
+   cut-scenes-293.app.css styles (the client's rules, scoped to .app293): a scene picker in the Cut's
+   title, the scene bands drawn as a strip of scenes, the scene's neighbours and its panel when a scene
+   is open, a trim's mark, a scene's shots waiting to be laid out, and Open in Cut on a scene's page.
+   A press is ui-btn, a figure the app's mono, a result its dot. Type through the tokens only
+   (check-master's rule from turn 139). */
+
+/* ---------- The title is the picker: the cut, or the scene it is open on ---------- */
+.app293 .cs293-pick{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:0;border:0;background:none;color:var(--foreground);cursor:pointer}
+.app293 .cs293-pick h1{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app293 .cs293-pick svg{flex:none;color:var(--muted-foreground)}
+.app293 .cs293-pick[aria-expanded="true"] svg{color:var(--foreground)}
+.app293 .cs293-up{padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+/* Import media keeps its icon, as the Library's upload press does, so the title has the room. */
+.app293 .cs293-import{flex:none;width:28px;justify-content:center;padding:0}
+/* The head keeps its presses on one line; the title gives way first, as it does today. */
+.app293 .fy-cuthead > :not(.fy-cuthead__title):not(.fy-h1row__push){flex:none;white-space:nowrap}
+.app293 .fy-cuthead__title.cs293-title{min-width:0;flex:1 1 auto;overflow:hidden}
+.app293 .cs293-title .fy-cuthead__meta{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ---------- The picker, open ---------- */
+.app293 .cs293-menu{position:absolute;z-index:50;box-sizing:border-box;width:340px;padding:6px;border:1px solid var(--border);border-radius:10px;background:var(--popover);box-shadow:var(--shadow-md);color:var(--foreground)}
+.app293 .cs293-menu__row{display:grid;grid-template-columns:56px minmax(0,1fr) auto;align-items:center;gap:10px;width:100%;min-height:40px;padding:4px 6px;border:0;border-radius:6px;background:none;color:inherit;font:var(--type-ui);text-align:left;cursor:pointer}
+.app293 .cs293-menu__row img{width:56px;height:32px;object-fit:cover;border-radius:4px}
+.app293 .cs293-menu__row--hover{background:var(--muted)}
+.app293 .cs293-menu__row--film{min-height:32px}
+.app293 .cs293-menu__mark{display:inline-flex;justify-content:center;width:56px;color:var(--foreground)}
+.app293 .cs293-menu__name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app293 .cs293-menu__name b{display:inline-block;min-width:14px;margin-right:6px;font-weight:600}
+.app293 .cs293-menu__meta{color:var(--muted-foreground);font-size:var(--text-2xs);white-space:nowrap}
+.app293 .cs293-menu__rule{height:1px;margin:4px 2px;background:var(--border)}
+
+/* ---------- The strip: each scene a band with its picture, its name and its length ---------- */
+.app293 .fy-scenes.cs293-strip{height:40px}
+.app293 .cs293-band{display:flex;align-items:center;gap:6px;box-sizing:border-box;top:2px;bottom:2px;height:auto;overflow:hidden;padding:2px 6px 2px 2px;border:1px solid var(--border);border-radius:6px;background:var(--card);color:var(--foreground);font:var(--type-ui);text-align:left;cursor:pointer}
+.app293 .cs293-band img{flex:none;height:100%;aspect-ratio:16/9;object-fit:cover;border-radius:4px}
+.app293 .cs293-band__name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--text-2xs)}
+.app293 .cs293-band__name b{margin-right:4px;font-weight:600}
+.app293 .cs293-band__len{flex:none;margin-left:auto;color:var(--muted-foreground);font-size:var(--text-2xs)}
+.app293 .cs293-band--on{border-color:var(--foreground);box-shadow:inset 0 0 0 1px var(--foreground)}
+
+/* ---------- A scene open: its neighbours at the two ends ---------- */
+.app293 .fy-scenes.cs293-caps{display:flex;align-items:center;gap:8px;height:28px;padding:0 2px}
+.app293 .cs293-cap{display:inline-flex;align-items:center;gap:6px;flex:none;height:22px;padding:0 8px;border:1px dashed var(--neutral-400);border-radius:6px;background:repeating-linear-gradient(135deg,var(--muted) 0 4px,transparent 4px 8px);color:var(--muted-foreground);font:var(--type-ui);font-size:var(--text-2xs);cursor:pointer}
+.app293 .cs293-cap img{height:16px;aspect-ratio:16/9;object-fit:cover;border-radius:3px}
+.app293 .cs293-caps__here{flex:1;text-align:center;color:var(--foreground);font:600 var(--text-xs)/1 var(--font-sans)}
+
+/* ---------- The scene's own panel, over the film's ---------- */
+.app293 .cs293-scene .fy-dot{margin-right:6px}
+.app293 .cs293-scene-actions{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 16px}
+.app293 .cs293-film-eyebrow{padding-top:12px;border-top:1px solid var(--border)}
+
+/* ---------- A trim, and what it does to the film ---------- */
+.app293 .cs293-sel{outline:2px solid var(--primary);outline-offset:-2px;z-index:2}
+.app293 .cs293-trimtag{position:absolute;top:3px;right:3px;padding:1px 5px;border-radius:5px;background:var(--primary);color:var(--primary-foreground);font-size:var(--text-2xs)}
+.app293 .cs293-ripple{margin-left:12px;color:var(--foreground);font-size:var(--text-2xs)}
+
+/* ---------- A scene's shots, waiting to be laid out ---------- */
+.app293 .fy-pictlane{position:relative}
+.app293 .cs293-ghost{position:absolute;top:4px;bottom:4px;box-sizing:border-box;overflow:hidden;border:1px dashed var(--neutral-400);border-radius:6px;opacity:.6}
+.app293 .cs293-ghost img{width:100%;height:100%;object-fit:cover;filter:grayscale(.7)}
+.app293 .cs293-ghost__tag{position:absolute;left:4px;right:4px;bottom:3px;overflow:hidden;color:#fff;font-size:var(--text-2xs);text-overflow:ellipsis;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.8)}
+
+/* ---------- Open in Cut, on a scene's page ---------- */
+.app293 .cs293-open{gap:6px}
+/* The notice's own rule draws its press as plain text; Lay out is the scene's one action, so it is a press. */
+.app293 .fy-cutnotice .ui-btn.cs293-layout{height:28px;padding:0 12px;border-radius:8px;background:var(--primary);color:var(--primary-foreground);font:var(--type-ui);font-weight:600}
