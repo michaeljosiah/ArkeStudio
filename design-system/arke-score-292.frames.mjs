@@ -169,10 +169,81 @@ const bench = () => {
   return html;
 };
 
+// ---------- From scratch: a new scene, and Arke's adaptation of a chapter ----------
+
+const CHAPTERS = [['1', 'Gold on Gold'], ['2', 'Suya at Midnight', true], ['3', 'Ofada for Two']];
+const emptyScene = () => {
+  let html = screens.empty.html;
+  html = once(html, STORYBOARD_ON, '<button type="button" role="radio" aria-checked="true" class="fy-sw__tab" data-on="true">Score</button><button type="button" role="radio" aria-checked="false" class="fy-sw__tab">Storyboard</button>', 'the Storyboard tab');
+  const [a] = region(html, '<button type="button" class="fy-sw__boards-toggle"', 'button');
+  const [, b] = region(html, '<div class="fy-sw__layouts"', 'div');
+  html = html.slice(0, a) + '<span class="fy-mono sc292-meta">No Score yet</span>' + html.slice(b);
+  // The empty page gains Adapt a chapter, first, with the book's chapters in its menu.
+  html = swap(html, '<div class="fy-sw__empty">', 'div', `<div class="fy-sw__empty"><div><h2>Build this scene</h2><div class="sc292-startrow"><span class="sc292-adapt"><button type="button" class="ui-btn ui-btn--primary ui-btn--sm">${icon(I.spark, 14)}Adapt a chapter${icon(I.down, 14)}</button><div class="sc292-menu" role="listbox"><div class="sc292-menuhead">Na Love or Juju · the book</div>${CHAPTERS.map(([n, t, on]) => `<button type="button" class="sc292-menurow${on ? ' is-active' : ''}"><span class="sc292-num">${n}</span>${esc(t)}</button>`).join('')}</div></span><button type="button" class="ui-btn ui-btn--outline ui-btn--sm">Talk to Arke</button><button type="button" class="ui-btn ui-btn--outline ui-btn--sm">Add first shot</button></div></div></div>`);
+  return html;
+};
+const ADAPT_DOCK = `<div class="fy-chat__turn fy-chat__turn--user"><div class="fy-chat__bubble">Adapt the creek from Suya at Midnight.</div></div>
+<div class="fy-chat__turn fy-chat__turn--studio fy-chat__turn--action"><div class="fy-chat__bubble">Every line the book quotes is kept, word for word. The talk it only reports is spoken, marked +. Eleven beats, each with its shots.</div>
+<article class="fy-actioncard" data-status="pending"><div class="fy-actioncard__head"><div><h3>Adapt scene 4 from Suya at Midnight</h3></div><span class="fy-actioncard__status">Needs your decision</span></div>
+<div class="sc292-cardstrip">${['C', 'D', 'E', 'F'].map(k => `<span><img alt="" src="${STILL[k]}"><b>${k}</b></span>`).join('')}</div>
+<div class="fy-actioncard__body">${[['Book lines', '52 of 52'], ['Added', '14, marked +'], ['Beats', '11'], ['Shots', '9 on 4 set-ups']].map(([k, v]) => `<div class="fy-actioncard__line"><strong>${k}</strong><span>${esc(v)}</span></div>`).join('')}</div><div class="fy-actioncard__actions"><button type="button" class="ui-btn ui-btn--primary ui-btn--default">Approve</button><button type="button" class="ui-btn ui-btn--ghost ui-btn--default">Deny</button></div></article></div>`;
+
+// ---------- A shot's own Direction: the story editor, writing the shot in the Score's form ----------
+
+const SHOT_SEC = 6;
+const sat = (start, end) => `left:${(start / SHOT_SEC * 100).toFixed(2)}%;width:${((end - start) / SHOT_SEC * 100).toFixed(2)}%`;
+const stave = (svg, label, text, cls = '') => `<div class="sc292-stave${cls}"><span class="sc292-stavelabel">${icon(svg, 13)}${label}</span><span class="sc292-stavetext">${text}</span></div>`;
+const docLine = ({ who, words, act, at: time, staves }) => `<div class="sc292-dline">${who ? `<div class="sc292-dhead">${face(who, 20)}<b>${PEOPLE[who].name.toUpperCase()}</b><span class="sc292-off">off screen</span><span class="fy-mono sc292-time">${time}</span></div><p class="sc292-dwords">${esc(words)}</p>` : `<div class="sc292-dhead"><span class="sc292-acttag">Action</span><span class="fy-mono sc292-time">${time}</span></div><p class="sc292-dact">${esc(act)}</p>`}${staves.join('')}</div>`;
+const shotDoc = ({ retake }) => `<div class="sc292-doc">
+<div class="sc292-dsetup"><span class="sc292-sentsetup sc292-dthumb"><img alt="" src="${STILL.E}"><b>E</b></span><div><b>Ade’s close, from beside her seat</b><span class="fy-mono">85 mm · very shallow · handheld, almost still · 6 s</span></div><span class="sc292-beatlink"><span class="sc292-num">9</span>Wait.</span></div>
+<div class="sc292-dgoing"><span class="sc292-stavelabel">Going in</span><span>She has just heard that his father died when he was seventeen. The car has gone quiet.</span></div>
+${retake ? `<div class="sc292-note">${icon(I.spark, 14)}<span class="sc292-notetext">Retake: the glance comes too late. Put it on the stroke, not after.</span><span class="fy-mono">1 stave changed</span></div>` : ''}
+${docLine({ act: 'Her thumb touches the corner of his mouth and moves slowly, with almost no pressure, across his lower lip.', at: '0–1.8 s', staves: [
+  stave(I.hand, 'Body', 'Ade completely still; lips part a fraction; breath held'),
+  retake ? `${stave(I.eye, 'Eyes', '<span class="sc292-look">Ade</span> down to her hand; ↑ to her face <s>at 1.8 s, after the stroke</s>', ' sc292-stave--old')}${stave(I.eye, 'Eyes', '<span class="sc292-look">Ade</span> down to her hand; ↑ to her face at 1.2 s, as she glances on the stroke', ' sc292-stave--ghost')}`
+    : stave(I.eye, 'Eyes', '<span class="sc292-look">Ade</span> down to her hand; ↑ to her face at 1.8 s, as she glances')] })}
+${docLine({ who: 'ife', words: 'You have something on your lips.', at: '2.4 s', staves: [
+  stave(I.pulse, 'Playing', 'To make it ordinary'),
+  stave(I.eye, 'Eyes', '<span class="sc292-look">Ade</span> on her thumb')] })}
+${docLine({ act: 'Her hand leaves the frame. His hand tightens on the bottle until the plastic cracks.', at: '5.2 s', staves: [
+  stave(I.hand, 'Body', 'The only thing in him that moves'),
+  retake ? '' : stave(I.eye, 'Eyes', '<span class="sc292-look">Ade</span> holds on her; does not look away', ' sc292-stave--ghost')] })}
+${retake ? '' : `<div class="sc292-dline sc292-typing"><span class="sc292-caret">/ey</span>
+<div class="fy-slash sc292-slash" role="listbox"><div class="fy-slash__group">Direction</div><button type="button" class="fy-slash__row is-active"><span class="fy-slash__icon">${icon(I.eye, 15)}</span>Eyes</button><div class="fy-slash__group">Arke</div><button type="button" class="fy-slash__row"><span class="fy-slash__icon">${icon(I.spark, 15)}</span>Direct the eyes</button></div></div>`}
+</div>`;
+
+const shotRail = ({ retake }) => `<aside class="sc292-rail">
+${retake ? `<div class="sc292-take"><span class="sc292-takepic"><img alt="" src="${STILL.E}"><span class="sc292-play"></span><b>Take 1 · 6 s</b></span>
+<div class="sc292-checks">${[['Words', 'ok'], ['Lip sync', 'ok'], ['Camera', 'ok'], ['Outside', 'ok'], ['Stillness', 'ok'], ['Glance', 'warn', '2.0 s · late']].map(([k, tone, says]) => `<span class="sc292-check"><span class="fy-dot fy-dot--${tone}"></span>${k}${says ? `<span class="fy-mono">${says}</span>` : ''}</span>`).join('')}</div>
+<div class="sc292-takeacts"><button type="button" class="ui-btn ui-btn--outline ui-btn--sm">Accept take</button><button type="button" class="ui-btn ui-btn--primary ui-btn--sm">Retake · 9 credits</button></div></div>` : ''}
+<div class="sc292-railbox"><div class="sc292-railhead">This shot<span class="fy-mono">6 s</span></div>
+<div class="sc292-mini">
+<div class="sc292-lane sc292-lane--ruler"><span class="sc292-lanelabel"></span><div class="sc292-track"><div class="sc292-ruler">${[0, 2, 4, 6].map(t => `<span style="left:${(t / SHOT_SEC * 100).toFixed(2)}%">${t}s</span>`).join('')}</div></div></div>
+<div class="sc292-lane sc292-lane--words"><span class="sc292-lanelabel">Lines</span><div class="sc292-track"><span class="sc292-block sc292-block--act" style="${sat(0, 1.8)}"></span><span class="sc292-block sc292-block--ife" style="${sat(2.4, 3.6)}"></span><span class="sc292-block sc292-block--act sc292-block--tell" style="${sat(5.0, 5.6)}"></span></div></div>
+<div class="sc292-lane sc292-lane--eyes sc292-lane--ife"><span class="sc292-lanelabel">${face('ade', 16)}${icon(I.eye, 12)}</span><div class="sc292-track"><span class="sc292-gaze sc292-gaze--ade" style="${sat(0, retake ? 1.2 : 1.8)}"></span><span class="sc292-gaze sc292-gaze--ade" style="${sat(retake ? 1.2 : 1.8, 6)}"></span><span class="sc292-glancemark" style="left:${((retake ? 1.2 : 1.8) / SHOT_SEC * 100).toFixed(2)}%">↑ ${retake ? '1.2 s' : '1.8 s'}</span></div></div>
+</div>
+<div class="sc292-raillocks">${LOCKS.slice(0, 3).map(([svg, text]) => `<span class="sc292-lock">${icon(svg, 13)}${esc(text)}</span>`).join('')}</div></div>
+${retake ? '' : `<div class="sc292-railbox sc292-make"><div class="sc292-railhead"><span><span class="fy-dot fy-dot--ok"></span> Checks · 7 of 7</span></div><button type="button" class="sc292-showprompt sc292-showprompt--inline">${icon(I.down, 13)}Show prompt</button><div class="sc292-makerow"><span class="fy-modelchip">Wan 3.0<span class="fy-mono">720p · 6 s</span></span><button type="button" class="ui-btn ui-btn--primary ui-btn--default">Make take · 9 credits</button></div></div>`}
+</aside>`;
+
+const shotPage = ({ retake }) => {
+  let html = screens.shot.html;
+  html = once(html, '<button type="button" role="radio" aria-checked="true" class="fy-sw__tab" data-on="true">Shot</button><button type="button" role="radio" aria-checked="false" class="fy-sw__tab">Stage</button>',
+    '<button type="button" role="radio" aria-checked="false" class="fy-sw__tab">Shot</button><button type="button" role="radio" aria-checked="true" class="fy-sw__tab" data-on="true">Direction</button><button type="button" role="radio" aria-checked="false" class="fy-sw__tab">Stage</button>', 'the shot tabs');
+  html = swap(html, '<div class="fy-shot__body">', 'div', `<div class="sc292-direction">${shotDoc({ retake })}${shotRail({ retake })}</div>`);
+  // Scrolled: the shot's head and its strip have gone up past the titlebar.
+  html = once(html, '<header class="fy-sw__head">', '<header class="fy-sw__head" style="margin-top:-326px">', 'the shot head');
+  return html;
+};
+
 const root = (scope, letter, html) => `<div class="${scope} sc292f-${letter}">${html}</div>`;
 export const FRAMES = [
   ['a', 'The Score, Read: the scene as a screenplay, each line beside the set-up it plays on, each beat with its cut', 1360, 850, root('app292', 'a', scenePage({ view: 'read', body: READ }))],
   ['b', 'The Score, Direct: beat 9 on its clock: the cut, the lines, where each looks and the sound; a chosen line opens its staves', 1360, 850, root('app292', 'b', scenePage({ view: 'direct', body: direct(), scroll: 282 }))],
   ['c', 'A beat’s intent, in the person’s words, and Arke’s score for it on a card', 1360, 850, root('app292', 'c', scenePage({ view: 'direct', body: direct({ proposed: true }), scroll: 282, dock: DOCK }))],
   ['d', 'The take on the bench with what it was sent, and its prompt one press away', 1360, 850, root('app292', 'd', bench())],
+  ['e', 'A new scene: the Score is empty, and Adapt a chapter comes first', 1360, 850, root('app292', 'e', emptyScene())],
+  ['f', 'Arke adapts the chapter: the whole Score proposed on one card, every book line kept', 1360, 850, root('app292', 'f', scenePage({ view: 'read', body: READ.replace('<div class="sc292-pane sc292-read">', '<div class="sc292-pane sc292-read" data-proposed="true">'), dock: ADAPT_DOCK }))],
+  ['g', 'A shot’s Direction: the story editor writing the shot in the Score’s form, Arke’s suggestion in grey, the shot on its clock, and Make take', 1360, 850, root('app292', 'g', shotPage({ retake: false }))],
+  ['h', 'The take comes back to the shot: its checks, and a retake with a note that changes one stave', 1360, 850, root('app292', 'h', shotPage({ retake: true }))],
 ];

@@ -3,7 +3,7 @@
 //   node design-system/arke-score-292.shoot.mjs --master [output folder]    from the design master itself, light
 // --master serves this folder on a loopback port of its own, checks that the master it is served
 // holds turn 292, waits for the dc runtime to draw it (which needs the network once, for React),
-// and writes 292a.png … 292d.png at full size. Nothing but design-system is served.
+// and writes 292a.png … 292h.png at full size. Nothing but design-system is served.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, relative, resolve, isAbsolute } from 'node:path';
@@ -67,12 +67,12 @@ try {
     const served = await (await fetch(`${origin}/Arke%20Studio.dc.html`)).text();
     if (!served.includes('<section class="dv-turn" id="t292">')) throw new Error('the master this server holds has no turn 292');
     await cdp('Page.navigate', { url: `${origin}/Arke%20Studio.dc.html` });
-    await until(() => js(`(() => { const all = [...document.querySelectorAll('.sc-host [data-screen-label^="292"]')]; return all.length === 4 && all.every(el => el.getBoundingClientRect().width > 0); })()`), { ms: 120_000, what: 'the master to draw turn 292' });
+    await until(() => js(`(() => { const all = [...document.querySelectorAll('.sc-host [data-screen-label^="292"]')]; return all.length === 8 && all.every(el => el.getBoundingClientRect().width > 0); })()`), { ms: 120_000, what: 'the master to draw turn 292' });
     await new Promise(r => setTimeout(r, 2500));
     await js(faces);
     await until(() => js(`[...document.querySelectorAll('[data-screen-label^="292"] img')].every(img => img.complete)`), { ms: 30_000, what: 'the pictures' });
     await js(`(() => { const s = document.createElement('style'); s.textContent = '*{animation:none!important;transition:none!important}.dv-theme{display:none!important}'; document.head.append(s); })()`);
-    for (const letter of 'abcd') {
+    for (const letter of 'abcdefgh') {
       const selector = `.sc-host [data-screen-label^="292${letter} "]`;
       const box = await clipOf(selector);
       await new Promise(r => setTimeout(r, 400));

@@ -132,3 +132,73 @@
 .app292 .sc292-sentline .sc292-face+.sc292-face{margin-left:-4px}
 .app292 .sc292-sentline svg{color:var(--muted-foreground)}
 .app292 .sc292-showprompt{display:flex;align-items:center;gap:6px;width:100%;padding:8px 12px;border:0;border-top:1px solid var(--border);border-radius:0 0 10px 10px;background:none;color:var(--muted-foreground);font:var(--type-label);cursor:pointer;text-align:left}
+
+/* ---------- From scratch: Adapt a chapter, and the adaptation proposed ---------- */
+.app292 .sc292-startrow{display:flex;gap:8px;justify-content:center;align-items:flex-start}
+.app292 .sc292-adapt{position:relative}
+.app292 .sc292-adapt>.ui-btn{display:inline-flex;align-items:center;gap:6px}
+.app292 .sc292-menu{position:absolute;left:0;top:calc(100% + 6px);z-index:5;min-width:240px;padding:6px;border:1px solid var(--border);border-radius:10px;background:var(--card);box-shadow:var(--shadow-lg);text-align:left}
+.app292 .sc292-menuhead{padding:6px 8px 4px;font:var(--type-label);color:var(--muted-foreground)}
+.app292 .sc292-menurow{display:flex;align-items:center;gap:10px;width:100%;padding:7px 8px;border:0;border-radius:7px;background:none;color:var(--foreground);font:var(--type-ui);text-align:left}
+.app292 .sc292-menurow.is-active{background:var(--muted)}
+.app292 .sc292-menurow .sc292-num{min-width:22px;height:22px}
+.app292 .sc292-read[data-proposed]{box-shadow:inset 0 0 0 1.5px var(--neutral-400);background-image:repeating-linear-gradient(135deg,color-mix(in srgb,var(--foreground) 3%,transparent) 0 6px,transparent 6px 12px);border-style:dashed}
+
+/* ---------- A shot's Direction: the editor and the shot on its clock ---------- */
+.app292 .sc292-direction{display:grid;grid-template-columns:minmax(0,1fr) 318px;gap:18px;align-items:start;margin-top:2px}
+.app292 .sc292-doc{position:relative;padding:20px 24px 26px;border:1px solid var(--border);border-radius:var(--radius-card);background:var(--card)}
+.app292 .sc292-dsetup{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:12px;align-items:center;padding-bottom:12px;border-bottom:1px solid var(--border)}
+.app292 .sc292-dsetup>div{display:grid;gap:2px;font:var(--type-ui)}
+.app292 .sc292-dsetup .fy-mono{font-size:var(--text-2xs);color:var(--muted-foreground)}
+.app292 .sc292-dthumb{width:96px}
+.app292 .sc292-beatlink{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 3px;border-radius:999px;background:var(--muted);font:var(--type-label)}
+.app292 .sc292-beatlink .sc292-num{min-width:20px;height:20px}
+.app292 .sc292-dgoing{display:grid;grid-template-columns:78px 1fr;gap:10px;margin:12px 0 4px;font:var(--type-ui);font-weight:var(--weight-regular);color:var(--muted-foreground)}
+.app292 .sc292-note{display:flex;align-items:center;gap:8px;margin:10px 0 2px;padding:9px 12px;border-radius:9px;background:color-mix(in srgb,var(--sc-ife) 10%,var(--muted));box-shadow:inset 3px 0 0 var(--sc-ife);font:var(--type-ui)}
+.app292 .sc292-note>svg{color:var(--sc-ife);flex:none}
+.app292 .sc292-notetext{flex:1}
+.app292 .sc292-note .fy-mono{color:var(--muted-foreground);white-space:nowrap}
+.app292 .sc292-dline{padding:12px 0 4px}
+.app292 .sc292-dhead{display:flex;align-items:center;gap:8px;font:var(--type-label);letter-spacing:.06em}
+.app292 .sc292-off{font:var(--type-meta);letter-spacing:0;color:var(--muted-foreground)}
+.app292 .sc292-time{margin-left:auto;font-size:var(--text-2xs);color:var(--muted-foreground)}
+.app292 .sc292-acttag{font:var(--type-label);letter-spacing:.06em;text-transform:uppercase;color:var(--muted-foreground)}
+.app292 .sc292-dwords{margin:4px 0 6px 28px;font:var(--type-h3)}
+.app292 .sc292-dact{margin:4px 0 6px;font:var(--type-body);font-style:italic}
+.app292 .sc292-stave{display:grid;grid-template-columns:96px 1fr;gap:10px;margin:2px 0 2px 28px;padding:3px 0;font:var(--type-ui);font-weight:var(--weight-regular)}
+.app292 .sc292-stavelabel{display:inline-flex;align-items:center;gap:6px;font:var(--type-label);color:var(--muted-foreground)}
+/* Arke's suggestion, kept or not, in the story editor's own ghost (chapter-room.css .fy-ch__ghost). */
+.app292 .sc292-stave--ghost .sc292-stavetext,.app292 .sc292-stave--ghost .sc292-stavelabel{color:color-mix(in srgb,var(--foreground) 46%,transparent)}
+.app292 .sc292-stave--ghost .sc292-look{color:inherit}
+.app292 .sc292-stave--old .sc292-stavetext{color:var(--muted-foreground)}
+.app292 .sc292-stave--old s{text-decoration-thickness:1.5px}
+.app292 .sc292-typing{position:relative;padding-left:28px}
+.app292 .sc292-caret{font:var(--type-body);border-right:1.5px solid var(--foreground);padding-right:1px}
+/* The block menu filters as it is typed: "/ey" leaves the eyes, and Arke's offer to direct them. */
+.app292 .fy-slash.sc292-slash{position:absolute;left:28px;top:32px;z-index:5;min-width:220px}
+
+.app292 .sc292-rail{display:grid;gap:12px}
+.app292 .sc292-railbox{padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius-card);background:var(--card)}
+.app292 .sc292-railhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;font:var(--type-label)}
+.app292 .sc292-railhead .fy-mono{color:var(--muted-foreground)}
+.app292 .sc292-railhead>span{display:inline-flex;align-items:center;gap:6px}
+.app292 .sc292-mini{display:grid;gap:6px;padding:8px;border-radius:9px;background:var(--muted)}
+.app292 .sc292-mini .sc292-lane{grid-template-columns:44px 1fr}
+.app292 .sc292-mini .sc292-lane--words .sc292-track{height:16px}
+.app292 .sc292-mini .sc292-block{padding:0}
+.app292 .sc292-raillocks{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px}
+.app292 .sc292-raillocks .sc292-lock{padding:3px 8px;font:var(--weight-medium) var(--text-2xs)/1.3 var(--font-sans)}
+.app292 .sc292-showprompt--inline{border:0;border-top:1px solid var(--border);border-radius:0;padding:9px 0;margin:4px 0 0}
+.app292 .sc292-makerow{display:grid;gap:8px;margin-top:6px}
+.app292 .sc292-makerow .fy-modelchip{justify-self:start}
+.app292 .sc292-make .ui-btn{width:100%}
+.app292 .sc292-take{display:grid;gap:10px;padding:12px;border:1px solid var(--border);border-radius:var(--radius-card);background:var(--card)}
+.app292 .sc292-takepic{position:relative;display:block;aspect-ratio:16/9;overflow:hidden;border-radius:8px}
+.app292 .sc292-takepic img{width:100%;height:100%;object-fit:cover;display:block}
+.app292 .sc292-takepic b{position:absolute;left:6px;top:6px;padding:1px 6px;border-radius:5px;background:var(--media-overlay-bg);color:var(--media-overlay-fg);font:var(--type-label)}
+.app292 .sc292-play{position:absolute;left:50%;top:50%;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:999px;background:var(--media-overlay-bg)}
+.app292 .sc292-play::after{content:"";position:absolute;left:16px;top:12px;border-left:12px solid var(--media-overlay-fg);border-top:8px solid transparent;border-bottom:8px solid transparent}
+.app292 .sc292-checks{display:flex;flex-wrap:wrap;gap:5px}
+.app292 .sc292-check{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;background:var(--muted);font:var(--weight-medium) var(--text-2xs)/1.3 var(--font-sans)}
+.app292 .sc292-check .fy-mono{font-size:var(--text-2xs);color:var(--muted-foreground)}
+.app292 .sc292-takeacts{display:grid;grid-template-columns:1fr 1fr;gap:8px}

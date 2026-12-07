@@ -95,7 +95,8 @@ ${await clientStyles()}
 const plan = ${JSON.stringify(fixture)};
 const AT = '2026-12-07T09:00:00Z';
 const id26 = (prefix, n, k) => prefix + '_01JA' + '0'.repeat(19) + String(n).padStart(2, '0') + k;
-// variant: 'scene' (every shot made and accepted), 'take' (shot 4's first take back, not yet judged).
+// variant: 'scene' (every shot made and accepted), 'take' (shot 4's first take back, not yet judged),
+// 'empty' (the scene just made: its place and cast chosen, no script and no shots).
 function sample(variant) {
   const state = structuredClone(FIXTURE_STATE);
   const world = state.world;
@@ -122,10 +123,10 @@ function sample(variant) {
     camera: shot.setup + ' · ' + plan.SETUPS[shot.setup],
     covers: shot.covers.map(id => ({ blockId: id, textDigest: blockOf(id).digest })),
     ...(shot.speaker ? { audio: { kind: 'dialogue', speaker: shot.speaker } } : {}) }));
-  production.scenes = [{ id: 'sc_04', number: plan.SCENE.number, slug: 'the-creek', title: plan.SCENE.title, status: 'accepted', version: 9,
+  production.scenes = [{ id: 'sc_04', number: plan.SCENE.number, slug: 'the-creek', title: plan.SCENE.title, status: variant === 'empty' ? 'draft' : 'accepted', version: variant === 'empty' ? 1 : 9,
     inherits: { location: plan.PLACE.id, timeOfDay: 'night' }, cast: { ade: { added: AT }, ife: { added: AT } },
-    script: { blocks: plan.BLOCKS.map(({ digest: _, ...block }) => block) }, shots }];
-  const made = variant === 'take' ? plan.SHOTS.filter(shot => shot.n !== 4) : plan.SHOTS;
+    ...(variant === 'empty' ? {} : { script: { blocks: plan.BLOCKS.map(({ digest: _, ...block }) => block) } }), shots: variant === 'empty' ? [] : shots }];
+  const made = variant === 'empty' ? [] : variant === 'take' ? plan.SHOTS.filter(shot => shot.n !== 4) : plan.SHOTS;
   const take = (shot, k, done) => ({ id: id26('tk', shot.n, k), jobId: id26('jb', shot.n, k), coversShots: ['sh_' + String(shot.n).padStart(2, '0')], kind: 'clip', provider: 'higgsfield', model: 'wan-3.0',
     provenance: { canonRevision: 42, sheets: { ade: 3, ife: 3 } }, prompt: shot.title, references: [], params: { aspect: '16:9', durationSec: shot.sec },
     cost: { estimatedMicroUsd: Math.round(shot.sec * 150000), actualMicroUsd: Math.round(shot.sec * 150000), actualSource: 'provider-reported' },
@@ -322,6 +323,9 @@ const KIT_WORK = `<button type="button" class="ui-btn ui-btn--primary ui-btn--de
 // Arke's card in the dock, as ConversationActionBody draws one (290's kit): the turn draws the
 // translation of a beat's intent into one.
 const KIT_CARD = `<article class="fy-actioncard" data-status="pending"><div class="fy-actioncard__head"><div><h3>a</h3></div><span class="fy-actioncard__status">a</span></div><p class="fy-actioncard__consequence">a</p><div class="fy-actioncard__body"><strong>a</strong><ul><li>a</li></ul><div class="fy-actioncard__line"><strong>a</strong><span>a</span></div><div class="fy-actioncard__record"><h4>a</h4><div class="fy-actioncard__change fy-actioncard__change--new"><strong>a</strong><span>a</span></div></div><p>a</p></div><p class="fy-actioncard__notice">a</p><div class="fy-actioncard__actions"><button type="button" class="ui-btn ui-btn--primary ui-btn--default">a</button><button type="button" class="ui-btn ui-btn--ghost ui-btn--default">a</button></div></article><div class="fy-chat__turn fy-chat__turn--user"><div class="fy-chat__bubble">a</div></div><div class="fy-chat__turn fy-chat__turn--studio fy-chat__turn--action"><div class="fy-chat__bubble">a</div></div>`;
+// The story editor's block menu (components/editor/slash-menu.tsx), so a Direction drawn as that editor
+// takes the menu's own rules.
+const KIT_SLASH = `<div class="fy-slash" role="listbox"><div class="fy-slash__group">a</div><button type="button" class="fy-slash__row is-active"><span class="fy-slash__icon">a</span>a</button><button type="button" class="fy-slash__row"><span class="fy-slash__icon">a</span>a</button></div>`;
 const press = selector => `document.querySelector(${JSON.stringify(selector)})?.click()`;
 // (A step may also be { press: script returning {x, y} }: a real pointer press there, through CDP.)
 const SCREENS = [
@@ -329,9 +333,12 @@ const SCREENS = [
   { name: 'scene', route: '/p/the-film/scenes/sc_04', variant: 'scene', kit: ['.fy-arke__log .fy-chat__transcript', KIT_WORK + KIT_CARD] },
   // Generate on the bench lens with shot 4's first take back: where a take's prompt is read.
   { name: 'take', route: '/p/the-film/generate?view=bench&shot=sh_04', variant: 'take', kit: ['.fy-gen', KIT_WORK] },
+  // Shot 4's own page, where its Direction is drawn; the story editor's block menu rides in the kit.
+  { name: 'shot', route: '/p/the-film/scenes/sc_04/shots/sh_04', variant: 'take', kit: ['.fy-prodwrap', KIT_WORK + KIT_SLASH] },
+  // The scene just made: its place and cast chosen, nothing written and no shots.
+  { name: 'empty', route: '/p/the-film/scenes/sc_04', variant: 'empty', kit: ['.fy-sw', KIT_WORK] },
   ...(look ? [
     { name: 'scene-list', route: '/p/the-film/scenes/sc_04', variant: 'scene', steps: [press('.fy-sw__layouts button:nth-child(2)')] },
-    { name: 'shot', route: '/p/the-film/scenes/sc_04/shots/sh_04', variant: 'scene' },
   ] : []),
 ];
 const SIZE = [1360, 850, 'app292'];
