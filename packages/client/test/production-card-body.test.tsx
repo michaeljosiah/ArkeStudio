@@ -272,3 +272,21 @@ it("shows the frozen target Stage before host approval and only the correlated c
   assert.equal(render({ ...complete, worldId: ulid() }).querySelector("video"), null);
 });
 function orderedStageShot() { return { id: "sh_stage", number: 1, title: "Stage shot", description: "A room", durationSec: 4 }; }
+
+it("shows what a Score card writes, pictures first, before it is approved (epic 3511; codex on PR 3515)", () => {
+  __setStateForTest(state);
+  const blocks = [{ id: "blk_wait", kind: "dialogue" as const, speaker: "maren-kest", text: "Wait." }, { id: "blk_added-hm", kind: "dialogue" as const, speaker: "maren-kest", text: "Hm?" }];
+  const before = migrateLegacyScene({ ...scene, script: { blocks }, shots: [{ id: "sh_1", number: 1, title: "Gate", description: "@maren-kest waits by the gate.", camera: "two-shot", durationSec: 4 }] });
+  const scored = { ...before, score: { beats: [{ id: "bt_wait", from: "blk_wait", turn: "talk → touch", feel: "held breath", nots: ["a stare", "a smile"] }],
+    lines: { blk_wait: { playing: "to stop him", eyes: "on his mouth", looks: [{ who: "maren-kest", at: "his eyes", glance: true }] } } } };
+  const beat = parseHTML(renderToString(<MemoryRouter><ProductionCardBody action={card()} preview={{ kind: "scene", before, after: scored }} /></MemoryRouter>)).document;
+  const rows = (doc: Document) => [...doc.querySelectorAll('[data-testid="score-card"] dl > div')].map((row) => [row.querySelector("dt")?.textContent, row.querySelector("dd")?.textContent]);
+  assert.deepEqual(rows(beat), [["Turn", "talk → touch"], ["Feel", "held breath"], ["Looks", "1 named · 1 glance"], ["Not", "2"]], "a beat scored from its intent");
+  assert.equal(beat.querySelectorAll('[data-testid="score-card"] .fy-scorecard__strip b').length, 1, "its set-ups, as pictures");
+  // An adaptation: the script and its Score on one card.
+  const adapted = parseHTML(renderToString(<MemoryRouter><ProductionCardBody action={card()} preview={{ kind: "scene", before: { ...before, script: { blocks: [] } }, after: scored }} /></MemoryRouter>)).document;
+  assert.deepEqual(rows(adapted), [["Book lines", "1"], ["Added", "1, marked +"], ["Beats", "1"], ["Shots", "1 on 1 set-up"]]);
+  // A card that leaves the Score as it was says nothing of one.
+  const plain = parseHTML(renderToString(<MemoryRouter><ProductionCardBody action={card()} preview={{ kind: "scene", before, after: before }} /></MemoryRouter>)).document;
+  assert.equal(plain.querySelector('[data-testid="score-card"]'), null);
+});

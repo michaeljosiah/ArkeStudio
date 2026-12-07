@@ -241,8 +241,9 @@ export function sceneScore(input: {
     groups.forEach((group, index) => group.lines.forEach((line) => { if (line.blockId !== undefined) beatOfLine.set(line.blockId, index); }));
     let current = 0;
     for (const shot of shots) {
-      const first = (shot.covers ?? []).map((cover) => beatOfLine.get(cover.blockId)).find((index) => index !== undefined);
-      if (first !== undefined) current = first;
+      // The beat of its earliest line in the script, whatever order its citations are in.
+      const beats = (shot.covers ?? []).flatMap((cover) => { const index = beatOfLine.get(cover.blockId); return index === undefined ? [] : [index]; });
+      if (beats.length > 0) current = Math.min(...beats);
       groups[current]?.shotIds.push(shot.id);
     }
   } else {

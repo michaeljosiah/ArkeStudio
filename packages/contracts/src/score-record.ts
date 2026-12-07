@@ -268,8 +268,9 @@ export function applyScorePatch(current: SceneScoreRecord | undefined, patch: Sc
   if (patch.lines !== undefined) {
     const lines: Record<string, ScoreStaves> = { ...current?.lines };
     for (const [blockId, change] of Object.entries(patch.lines)) {
-      block(blockId, "a line's staves");
+      // A line's staves can always be let go of, its block gone or not: only a stave set must have one.
       if (change === null) { delete lines[blockId]; continue; }
+      block(blockId, "a line's staves");
       const merged = mergeFields<ScoreStaves>(lines[blockId], change);
       if (merged === undefined) delete lines[blockId]; else lines[blockId] = merged;
     }

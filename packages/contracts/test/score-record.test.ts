@@ -10,6 +10,7 @@ import {
   ScorePatchRefused,
   ScorePatchSchema,
   SceneSchema,
+  orderedShots,
   type SceneRecord,
   type Shot,
 } from "../src/index.js";
@@ -92,6 +93,22 @@ describe("a Score patch", () => {
     assert.equal(ScorePatchSchema.safeParse({ beats: { "beat 9": { from: "blk_reach" } } }).success, false, "a beat id is bt_<slug>");
     assert.equal(ScorePatchSchema.safeParse({ setUps: { c: { camera: "two-shot" } } }).success, false, "a set-up is a capital letter");
     assert.ok(SceneSchema.parse({ ...scene(), score: { goingIn: "x".repeat(5000) } }));
+  });
+});
+
+describe("a Score's orphans and a shot's beat (codex on PR 3515)", () => {
+  it("lets go of a line's staves whose block the script no longer holds, and still refuses to set one", () => {
+    const orphaned = { lines: { blk_gone: { playing: "to go" }, blk_wait: { playing: "to stop him" } } };
+    assert.deepEqual(applyScorePatch(orphaned, { lines: { blk_gone: null } }, blocks), { lines: { blk_wait: { playing: "to stop him" } } });
+    assert.throws(() => applyScorePatch(orphaned, { lines: { blk_gone: { body: "still" } } }, blocks), ScorePatchRefused);
+  });
+
+  it("puts a shot in the beat of its earliest line in the script, whatever order its citations are in", () => {
+    const record = scene({ beats: [{ id: "bt_reach", from: "blk_reach" }, { id: "bt_lips", from: "blk_lips" }] });
+    const shots = orderedShots(record);
+    const shuffled = { ...record, shots: [{ ...shots[0]!, covers: [{ blockId: "blk_lips", textDigest: digest }, { blockId: "blk_reach", textDigest: digest }] }] } as SceneRecord;
+    const view = sceneScore({ scene: shuffled, beats: [], defaults: undefined, nameOf: () => undefined });
+    assert.deepEqual(view.beats.map((beat) => beat.shotIds), [["sh_1"], []]);
   });
 });
 
