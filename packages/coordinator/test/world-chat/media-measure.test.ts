@@ -669,6 +669,8 @@ test("take_strip: the take from where its shot plays it to its last frame, with 
   const scenePath = "productions/saltlight/scenes/04-the-verse-rises.json", sceneRaw = await readFile(join(dir, scenePath)), scene = JSON.parse(sceneRaw.toString("utf8"));
   const note = "She wants him to stay and will not ask; on 'listen' her hands stop on the rail.";
   scene.shots = scene.shots.map((shot: { id: string }) => (shot.id === "sh_12" ? { ...shot, performance: note, whereabouts: { opens: "@maren-kest at the rail, both hands on it" } } : shot));
+  // The scene's Score holds a lock the look is held to (epic 3511 slice 7); it records no beat, so no intent.
+  scene.score = { locks: [{ kind: "light", text: "The lamps the only light" }] };
   const base = JSON.parse(await readFile(join(dir, "productions/saltlight/takes/tk_01J8C0000000000000000000C3/take.json"), "utf8"));
   const rail = Buffer.from("RAIL clip"), board = Buffer.from("BOARD clip"), id = `tk_01M8STR1P${"0".repeat(16)}1`, boardId = `tk_01M8STR1P${"0".repeat(16)}2`, longId = `tk_01M8STR1P${"0".repeat(16)}3`;
   const selectionsRaw = await readFile(join(dir, "productions/saltlight/selections.json")), selections = JSON.parse(selectionsRaw.toString("utf8"));
@@ -688,7 +690,7 @@ test("take_strip: the take from where its shot plays it to its last frame, with 
   const before = h.store.getBundle().meta.schemaVersion;
   const outcome = await h.retrieval.call(h.lease.token, "take_strip", { productionId: "saltlight", takeId: id });
   const strip = outcome.result as { key: string; accepted: boolean; trimInSec: number; shot: { number: number; id: string }; frames: Array<{ number: number; atSec: number }>;
-    asked: { performance: string | null; description: string; prompt: string | null; named: string[]; whereabouts: object; opensOn: string | null };
+    asked: { performance: string | null; description: string; prompt: string | null; named: string[]; whereabouts: object; opensOn: string | null; intent: string | null; locks: string[] };
     photos: Array<{ sheetId: string; name: string; picture: string | null }>; band: { of: string; frames: number[] }; checks: unknown; look: unknown; limitations: string[]; remaining: { images: number } };
   assert.equal(strip.key, takeLookKey(production, take));
   assert.deepEqual([strip.accepted, strip.trimInSec, strip.shot.number, strip.asked.performance, strip.asked.prompt, strip.checks, strip.look],
@@ -697,6 +699,8 @@ test("take_strip: the take from where its shot plays it to its last frame, with 
   assert.deepEqual([strip.asked.named, strip.asked.description], [["Maren Kest"], "@maren-kest grips the rail of @the-vigil, head tilted. She hears it first."]);
   // Where the shot puts everyone, to hold places against (issue 3496); it says where they are, so no last frame is named.
   assert.deepEqual([strip.asked.whereabouts, strip.asked.opensOn], [{ opens: "@maren-kest at the rail, both hands on it", ends: null }, null]);
+  // What the scene's Score asks of it: its beat's intent (none recorded) and its locks (epic 3511 slice 7).
+  assert.deepEqual([strip.asked.intent, strip.asked.locks], [null, ["The lamps the only light"]]);
   // The page opens on the main photo of each person the shot names (issue 3498), so a face is judged beside the face it should be.
   assert.deepEqual(strip.photos, [{ sheetId: "maren-kest", name: "Maren Kest", picture: "references/maren-kest/head-front.png" }]);
   // From the trim to the take's last frame at 30 fps, every half second or closer: ten frames, the first and last among them.

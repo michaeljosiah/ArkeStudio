@@ -34,6 +34,7 @@ export * from "./arke-score.js";
 export * from "./score-clock.js";
 export * from "./shot-direction.js";
 export * from "./score-prompt.js";
+export * from "./score-checks.js";
 export * from "./whereabouts.js";
 export * from "./stage-board.js";
 export * from "./boards.js";

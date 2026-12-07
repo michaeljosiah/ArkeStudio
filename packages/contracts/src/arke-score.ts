@@ -293,6 +293,17 @@ export function goingInFor(scene: SceneRecord, beat: Pick<ScoreViewBeat, "goingI
   return beat?.goingIn ?? scene.score?.goingIn;
 }
 
+/**
+ * What a take's look is held to of its scene's Score (design turn 291 rule 14): the intent of the
+ * beat the shot is in, in the person's own words, and the scene's locks. Null for a scene with no
+ * Score, which asks nothing of a take.
+ */
+export function scoreLookAsk(scene: SceneRecord, shotId: string): { intent: string | null; locks: string[] } | null {
+  if (scene.score === undefined) return null;
+  const beat = sceneScore({ scene, beats: [], defaults: undefined, nameOf: () => undefined }).beats.find((candidate) => candidate.shotIds.includes(shotId));
+  return { intent: beat?.intent ?? null, locks: (scene.score.locks ?? []).map((lock) => lock.text) };
+}
+
 /** What a write says of one beat. */
 export type ScoreBeatChange = Exclude<NonNullable<ScorePatch["beats"]>[string], null>;
 

@@ -3,6 +3,7 @@ import { parseMentions } from "./planning.js";
 import type { ScriptBlock, Shot, ShotFraming } from "./scene.js";
 import { comparedWords as words, sameSetUp } from "./set-up.js";
 import { whereaboutsIn, whereaboutsMoved } from "./whereabouts.js";
+import { scoreBeforeChecks, type ShotScoreAsk } from "./score-checks.js";
 
 /**
  * What is read of a shot before it is made (design turns 287 and 288b): the checks a director runs
@@ -33,12 +34,14 @@ import { whereaboutsIn, whereaboutsMoved } from "./whereabouts.js";
  * last frame of the one before copied the first take's face, which was not quite the woman's,
  * into every take after it. It is read from the look at that take, not from words.
  */
-export const BEFORE_SHOT_CHECKS = ["line", "named", "performance", "stillness", "camera", "place", "light", "beats", "frame", "angle", "faces", "continuity", "board"] as const;
+export const BEFORE_SHOT_CHECKS = ["line", "named", "performance", "stillness", "camera", "place", "light", "beats", "frame", "angle", "faces", "continuity", "board", "staves", "turn", "looks", "lock"] as const;
 export type BeforeShotCheckId = typeof BEFORE_SHOT_CHECKS[number];
 
 export const BEFORE_SHOT_NAMES: Readonly<Record<BeforeShotCheckId, string>> = {
   line: "Line", named: "Named", performance: "Performance", stillness: "Stillness", camera: "Camera", place: "Camera place", light: "Light",
   beats: "Beat around the line", frame: "First frame", angle: "New angle", faces: "Faces", continuity: "Continuity", board: "Board",
+  // The Score's own (epic 3511 slice 7, `score-checks.ts`), asked only of a scene that has one.
+  staves: "Staves", turn: "Turn", looks: "Looks", lock: "Locks",
 };
 
 /**
@@ -48,7 +51,7 @@ export const BEFORE_SHOT_NAMES: Readonly<Record<BeforeShotCheckId, string>> = {
  * never the fix. `continuity` is the same (issue 3453): a person the words move across a cut is
  * moved in every take. An item marked `soft` says and does not hold, whatever its id.
  */
-export const HARD_BEFORE_SHOT: ReadonlySet<BeforeShotCheckId> = new Set(["line", "named", "performance", "stillness", "camera", "frame", "angle", "continuity"]);
+export const HARD_BEFORE_SHOT: ReadonlySet<BeforeShotCheckId> = new Set(["line", "named", "performance", "stillness", "camera", "frame", "angle", "continuity", "lock"]);
 
 export interface BeforeShotCheck {
   id: BeforeShotCheckId;
@@ -90,6 +93,12 @@ export interface BeforeShotInput {
    * null where that take has no look with likeness answered. Undefined where nothing is carried.
    */
   carriedLikeness?: "matches" | "does-not-match" | "cannot-tell" | null | undefined;
+  /**
+   * What of the scene's Score the shot is held to (`shotScoreAsk`, epic 3511): its lines with their
+   * staves, its beat and the scene's locks. Absent for a scene with no Score, which is asked nothing
+   * of one.
+   */
+  score?: ShotScoreAsk | undefined;
 }
 
 /** Just what `recordedLineSec` reads of a production, so the client's and the coordinator's both fit. */
@@ -478,6 +487,8 @@ export function beforeShotChecks(input: BeforeShotInput): BeforeShotCheck[] {
     const numbers = input.board.numbers, span = `${numbers[0]}–${numbers[numbers.length - 1]}`;
     items.push({ id: "board", result: "fix", says: `with ${span} · ${input.board.seconds.toFixed(1)} s` });
   }
+  // What the Score asks of the shot (turn 291 rule 14): its staves, its beat's turn and looks, its locks.
+  if (input.score !== undefined) items.push(...scoreBeforeChecks(input.score, shot));
   return items;
 }
 

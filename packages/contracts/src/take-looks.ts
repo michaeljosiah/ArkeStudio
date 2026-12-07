@@ -7,6 +7,7 @@ import { parseMentions, shotPlaceId } from "./planning.js";
 import { mainPhotoFor, type ReferenceKit } from "./reference.js";
 import type { Shot } from "./scene.js";
 import { orderedShots, type SceneRecord } from "./scene-flow.js";
+import { scoreLookAsk } from "./arke-score.js";
 import { sha256Hex } from "./sha256.js";
 import { takeCheckSource } from "./take-checks.js";
 import type { Take } from "./take.js";
@@ -263,9 +264,13 @@ export function takeLookKey(production: Production, take: Take): string | null {
   const source = takeCheckSource(production.takes, take), place = source === null ? null : takeLookShot(production, take);
   if (source === null || place === null) return null;
   const opensOn = takeLookOpensOn(production, place.scene, place.shot);
+  const asked = scoreLookAsk(place.scene, place.shot.id);
   return `tl_${sha256Hex(canonicalJson({ takeId: take.id, hash: source.hash, startSec: source.startSec, endSec: source.endSec,
     trimInSec: takeLookTrim(production, take), words: takeLookWords(place.shot),
-    ...(opensOn === null ? {} : { opensOn: { shotId: opensOn.shot.id, takeId: opensOn.takeId } }) })).slice(0, 16)}`;
+    ...(opensOn === null ? {} : { opensOn: { shotId: opensOn.shot.id, takeId: opensOn.takeId } }),
+    // A look judged against the Score's intent and locks is stale once they change (epic 3511); a
+    // scene with neither keys its looks as it always has.
+    ...(asked === null || (asked.intent === null && asked.locks.length === 0) ? {} : { score: asked }) })).slice(0, 16)}`;
 }
 
 /** The world's people and their kits, which a likeness answer is held to. */

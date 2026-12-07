@@ -48,6 +48,15 @@ describe("a take's look", () => {
     assert.equal(takeLookKey(production({ scenes: [] } as Partial<Production>), clip), null, "a take whose shot is gone has no look");
   });
 
+  it("is held to the Score's intent and locks where the scene has them, and keys as before where it has none (epic 3511)", () => {
+    const scored = (score: object) => production({ scenes: [{ ...scene("She wants him to stay and will not ask."), score }] } as Partial<Production>);
+    const key = takeLookKey(production(), clip)!;
+    assert.equal(takeLookKey(scored({ people: { "maren-kest": { want: "to stay" } } }), clip), key, "a Score with no intent or lock asks the look nothing new");
+    const locked = takeLookKey(scored({ locks: [{ kind: "light", text: "The lamps, even" }] }), clip)!;
+    assert.notEqual(locked, key);
+    assert.notEqual(takeLookKey(scored({ locks: [{ kind: "light", text: "The lamps, flickering" }] }), clip), locked, "a lock changed, the look is stale");
+  });
+
   it("is the take's only while its key is the take's", () => {
     const key = takeLookKey(production(), clip)!;
     const record: TakeLookRecord = TakeLookRecordSchema.parse({ schemaVersion: 1, ts: "2026-12-06T12:00:00.000Z", key, takeId: clip.id, shotId: "sh_12",
