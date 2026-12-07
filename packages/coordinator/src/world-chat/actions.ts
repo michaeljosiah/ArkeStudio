@@ -330,6 +330,8 @@ import {
   sceneScriptFence,
   scenesFence,
   SCENE_ORDER_TARGET_SUFFIX,
+  SCRIPT_AGAINST_CHAPTER_SUFFIX,
+  scriptAgainstChapterFence,
   seasonFence,
   seriesFence,
   sheetsFence,
@@ -849,8 +851,12 @@ export function currentWorldObservation(
     }
     case "scenes": {
       const targetId = target ?? store.worldId;
-      const [productionId, sceneId, suffix] = targetId.split(":");
+      const [productionId, sceneId, suffix, ...chapter] = targetId.split(":");
       const production = bundle.productions.find((candidate) => candidate.meta.id === productionId);
+      // A scene's script held to a chapter (issue 3509), on the script's fence and the chapter's.
+      if (productionId && sceneId && suffix === SCRIPT_AGAINST_CHAPTER_SUFFIX && chapter.length === 2) {
+        return { target: targetId, fence: scriptAgainstChapterFence(bundle, productionId, sceneId, chapter[0]!, chapter[1]!) };
+      }
       if (sceneId && suffix === "script") return { target: targetId, fence: sceneScriptFence(production, sceneId) };
       if (sceneId && suffix === undefined) return { target: targetId, fence: sceneFence(production, sceneId) };
       // A one-scene card's scene-order fence (issue 3149); never a read's target.

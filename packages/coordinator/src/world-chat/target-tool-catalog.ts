@@ -77,6 +77,13 @@ export const TARGET_READ_TOOLS: readonly TargetReadToolDefinition[] = [
   tool("list_scenes", "Read the complete scene identity and summary index; use get_scene for each full record.", PRODUCTION, ["productionId"]),
   tool("get_scene", "Read one complete scene record.", SCENE, ["productionId", "sceneId"]),
   tool("get_scene_script", "Read one scene's whole ordered script block list.", SCENE, ["productionId", "sceneId"]),
+  tool("get_script_against_chapter", "Hold one scene's script to the chapter it was adapted from, before re-adapting it (read the screen-dialogue skill). A scene does not record its chapter: name it in chapter, by the book's productionId and its chapterId (list_chapters). Returns counts of the chapter's quoted lines found word for word, changed (most of it there) and missing in the script's blocks, action and dialogue alike; then each changed or missing line in the chapter's order, with its paragraph (numbered from 1) cut short, the block a changed line is in, and for a missing line the blocks of the book lines found either side of where it goes (after, before; null at the script's start or end); then each sentence of narration that reports talk (asked whether, told her about, talked about, said that), which nobody says on screen unless the script speaks it. Found lines are counted, not listed. Matching is loose: case, punctuation, curly quotes and dashes are ignored, and a line of six words or more is changed when about 70% of its four-word runs are in the script. A script card still needs get_scene_script or get_scene.", {
+    ...SCENE,
+    chapter: { type: "object", description: "The chapter the scene was adapted from", properties: {
+      productionId: { type: "string", description: "The production the chapter is in (the book's)" },
+      chapterId: { type: "string", description: "Chapter id or file stem" },
+    }, required: ["productionId", "chapterId"], additionalProperties: false },
+  }, ["productionId", "sceneId", "chapter"]),
   tool("get_scene_shots", "Read every shot in one scene in canonical order.", SCENE, ["productionId", "sceneId"]),
   tool("get_scene_stage", "Read scene blocking and all shot staging in one scene.", SCENE, ["productionId", "sceneId"]),
   tool("get_scene_boards", "Read one scene's boards: the authored controls (hand splits, merges, targetSec), packed (each board's shots, seconds and why it starts, for the production's video route and its cap), the compiled board and the storyboard.", SCENE, ["productionId", "sceneId"]),

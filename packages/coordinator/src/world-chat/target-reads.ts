@@ -68,6 +68,7 @@ import { conversationActionDigest } from "../arke-actions/digest.js";
 import type { QueryLease } from "./lease.js";
 import type { DispatchPlanReadRecord } from "../productions/plans.js";
 import { isBackingPass } from "../takes/review.js";
+import { scriptAgainstChapter, type BookLine, type ScriptAgainstChapter } from "../productions/script-against-chapter.js";
 
 import { audioCutReadRows, editorRequestReadRows, performanceReadRows, voiceSampleReadRows, productionReadFence, type ProductionReadRow } from "./production-reads.js";
 import { effectReadRows } from "./effect-proposal-reads.js";
@@ -197,6 +198,18 @@ export const conversationCandidateFence = (candidate: WorldChangeCandidate, grou
 export function sceneScriptFence(production: ProductionBundle | undefined, sceneId: string): string {
   const scene = production?.scenes.find((entry) => entry.id === sceneId);
   return fence(scene?.script?.blocks ?? [], scene ? scene.version : "absent");
+}
+
+/**
+ * A scene's script held to a chapter (issue 3509): `production:scene:against:book:chapter`, fenced on
+ * the script and the chapter both, so a card that cites it is checked again as get_scene_script's
+ * and get_chapter's are. Its own suffix, so it never stands for the script's read.
+ */
+export const SCRIPT_AGAINST_CHAPTER_SUFFIX = "against";
+export const scriptAgainstChapterTargetId = (productionId: string, sceneId: string, bookId: string, chapterId: string): string =>
+  `${sceneTargetId(productionId, sceneId)}:${SCRIPT_AGAINST_CHAPTER_SUFFIX}:${bookId}:${chapterId}`;
+export function scriptAgainstChapterFence(bundle: WorldBundle, productionId: string, sceneId: string, bookId: string, chapterId: string): string {
+  return fence({ script: sceneScriptFence(productionOf(bundle, productionId), sceneId), chapter: chapterFence(productionOf(bundle, bookId), chapterId) });
 }
 
 /**
@@ -477,6 +490,22 @@ function stageRows(scene: SceneRecord | undefined): Row[] {
     { key: "blocking", value: { kind: "scene-blocking", blocking: scene.blocking ?? null } },
     ...orderedShots(scene).map((shot, index) => ({ key: `shot:${padded(index)}:${shot.id}`, value: { kind: "shot-staging", shotId: shot.id, staging: shot.staging ?? null } })),
   ] : [];
+}
+
+/** The read of a scene's script against a chapter (issue 3509): counts, the lines changed or missing, then the reported talk. */
+function scriptAgainstChapterRows(scene: SceneRecord, productionId: string, bookId: string, chapter: ChapterSummary, measure: ScriptAgainstChapter): Row[] {
+  const blocks = scene.script?.blocks ?? [];
+  const count = (status: BookLine["status"]) => measure.lines.filter((line) => line.status === status).length;
+  return [
+    { key: "0:counts", value: { kind: "counts",
+      scene: { productionId, sceneId: scene.id, title: scene.title, blocks: blocks.length, added: blocks.filter((block) => block.id.startsWith("blk_added-")).length },
+      chapter: { productionId: bookId, chapterId: chapter.id, title: chapter.title },
+      bookLines: measure.lines.length, found: count("found"), changed: count("changed"), missing: count("missing"), reportedTalk: measure.reported.length } },
+    ...measure.lines.filter((line) => line.status !== "found").map(({ status, ...line }) => ({ key: `1:${padded(line.number)}`, value: {
+      kind: "book-line", status, number: line.number, text: line.text, paragraph: line.paragraph, context: line.context,
+      ...(status === "changed" ? { blockId: line.blockId, share: line.share } : { after: line.after ?? null, before: line.before ?? null }) } })),
+    ...measure.reported.map((talk, index) => ({ key: `2:${padded(index)}`, value: { kind: "reported-talk", ...talk } })),
+  ];
 }
 
 export function stageFence(production: ProductionBundle | undefined, sceneId: string): string {
@@ -1645,6 +1674,34 @@ export class WorldChatTargetReads {
         readTarget = target("scenes", sceneScriptTargetId(productionId, sceneId));
         rows = (scene?.script?.blocks ?? []).map((block, index) => ({ key: `${padded(index)}:${block.id}`, value: block }));
         revisionOrDigest = sceneScriptFence(production, sceneId);
+        break;
+      }
+      case "get_script_against_chapter": {
+        /*
+         * A scene's script held to the chapter it was adapted from (issue 3509). A scene does not
+         * record its chapter, so the chapter is named, by the book's production and its id. Compact,
+         * as a chapter's beats are: counts, then only the lines changed or missing, each with its
+         * paragraph cut short, then the narration that reports talk. Found lines are counted: a
+         * re-adaptation keeps them, and the script read already shows where.
+         */
+        assertArgs(args, ["productionId", "sceneId", "chapter"]);
+        const productionId = requireString(args, "productionId");
+        const sceneId = requireString(args, "sceneId");
+        const named = args["chapter"] as Record<string, unknown> | null | undefined;
+        const bookId = named?.["productionId"], chapterId = named?.["chapterId"];
+        if (typeof named !== "object" || named === null || Array.isArray(named) || Object.keys(named).some((key) => key !== "productionId" && key !== "chapterId") ||
+          typeof bookId !== "string" || !bookId.trim() || typeof chapterId !== "string" || !chapterId.trim()) {
+          throw new TargetReadError("chapter must name the chapter, by the book's production and its own id: { productionId, chapterId }");
+        }
+        const scene = sceneOf(productionOf(bundle, productionId), sceneId);
+        const chapter = productionOf(bundle, bookId)?.chapters.find((entry) => entry.id === chapterId || entry.file === chapterId);
+        // The receipt names the chapter by its id whichever spelling was asked for, as get_chapter's does.
+        readTarget = target("scenes", scriptAgainstChapterTargetId(productionId, sceneId, bookId, chapter?.id ?? chapterId));
+        revisionOrDigest = scriptAgainstChapterFence(bundle, productionId, sceneId, bookId, chapter?.id ?? chapterId);
+        if (!scene || !chapter) { rows = []; break; }
+        const body = this.deps.getChapterBody ? await this.deps.getChapterBody(bookId, chapter.file) : null;
+        if (body === null) throw new TargetReadError("The chapter's prose could not be read.");
+        rows = scriptAgainstChapterRows(scene, productionId, bookId, chapter, scriptAgainstChapter(body, scene.script?.blocks ?? []));
         break;
       }
       case "get_scene_shots": {
