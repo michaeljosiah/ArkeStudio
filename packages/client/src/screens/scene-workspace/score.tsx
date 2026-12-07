@@ -14,6 +14,7 @@ import {
   type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../../lib/media.js";
+import { Pulse } from "../../components/icons.js";
 import { shotFramePath, type WorkspaceBoardPack } from "./boards.js";
 import { sceneCast } from "./cast-picker.js";
 
@@ -139,6 +140,8 @@ export function SceneScoreRead({
           <header className="fy-score__beathead">
             <span className="fy-score__num">{beat.number}</span>
             <strong className="fy-score__beatname">{beat.name}</strong>
+            {beat.turn === undefined ? null : <span className="fy-score__turn" title={beat.turn}>{beat.turn}</span>}
+            {beat.feel === undefined ? null : <span className="fy-score__feel" title={beat.feel}><Pulse size={13} />{beat.feel}</span>}
             {beat.shotIds.length === 0 ? null : <span className="fy-score__strip">{beat.shotIds.map((shotId) => <span key={shotId}>{still(shotId, "strip")}</span>)}</span>}
           </header>
           <ol className="fy-score__lines">{beat.lines.map(line)}</ol>

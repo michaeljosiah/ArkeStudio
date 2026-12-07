@@ -1,4 +1,4 @@
-import { clearBoardOverride, clearBoardPrompt, deleteShot, duplicateShot, editScene, editShot, insertShot, moveShot, moveBoardBoundary, nextShotIdIn, setBoardTarget, SceneOperationRefused, setBoardOverride, setBoardPrompt, type SceneDefaultsPatch, type ShotAnchor } from "./scene-operations.js";
+import { clearBoardOverride, clearBoardPrompt, deleteShot, duplicateShot, editScene, editScore, editShot, insertShot, moveShot, moveBoardBoundary, nextShotIdIn, setBoardTarget, SceneOperationRefused, setBoardOverride, setBoardPrompt, type SceneDefaultsPatch, type ShotAnchor } from "./scene-operations.js";
 import { orderedShots, type GraphScene, type SceneRecord } from "./scene-flow.js";
 import { parseMentions, shotLookIn, shotPlaceId, shotPlaces } from "./planning.js";
 import { stageProblems, resolvedShotStaging, stagingRetimed } from "./staging.js";
@@ -6,6 +6,7 @@ import { stageReframed } from "./stage-framing.js";
 import { effectiveFraming, ScriptBlockSchema } from "./scene.js";
 import type { SceneBlocking, SceneCastMember, Shot, ShotStageEdit } from "./scene.js";
 import type { WorldBundle } from "./client-state.js";
+import type { ScorePatch } from "./score-record.js";
 import { resolveProductionArtifact } from "./artifact-access.js";
 
 export type SemanticSceneCommand =
@@ -30,7 +31,8 @@ export type SemanticSceneCommand =
   | { kind: "set-board-target"; targetSec: number | null }
   | { kind: "move-board-boundary"; fromShotId: string; toShotId: string }
   | { kind: "set-board-prompt"; members: string[]; text: string }
-  | { kind: "clear-board-prompt"; members: string[] };
+  | { kind: "clear-board-prompt"; members: string[] }
+  | { kind: "set-score"; score: ScorePatch };
 
 
 /**
@@ -277,6 +279,8 @@ export function sceneCommandCandidate(bundle: WorldBundle, productionId: string,
       return setBoardPrompt(record, command);
     case "clear-board-prompt":
       return clearBoardPrompt(record, command);
+    case "set-score":
+      return editScore(record, command.score);
   }
 }
 

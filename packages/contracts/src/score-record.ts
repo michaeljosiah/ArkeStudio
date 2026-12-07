@@ -1,0 +1,340 @@
+import { z } from "zod";
+import { SlugSchema } from "./ids.js";
+
+/*
+ * What a scene's Score holds that nothing else in the scene did (design turns 291 and 292, epic
+ * 3511 slice 2; SPEC-012 R-8's scene, as amended): the moment before, what each person wants and
+ * hides, the beats with their turn, feel, tempo, tell and the person's own intent, each line's
+ * staves, the camera set-ups with the lines they cover, the locks, and the sound.
+ *
+ * It lives on the scene record (`score`), beside the script and the shots it directs, because the
+ * scene's Score and each shot's Direction are one record: a stave written on a shot's page is the
+ * beat's stave, read back on the scene's. A second file would be a second place a line's direction
+ * exists, and a direction written twice drifts. Lines are keyed by their script block's id, which
+ * survives edits and reorders (SPEC-023 R-13); beats run from a block to the next beat's.
+ *
+ * These schemas are the read path and are not bounded; `ScorePatchSchema` below, what the wire
+ * carries, is. Every field is optional, so a Score written in part reads, and a scene from before
+ * it parses unchanged.
+ */
+
+const words = z.string();
+
+/** When a line comes in: on the cue, over the other's last words, or after a pause. */
+export const SCORE_CUES = ["straight-in", "overlap", "after"] as const;
+export type ScoreCue = (typeof SCORE_CUES)[number];
+
+/** A beat's tempo, slowest last: the measure the Direct view draws as bars. */
+export const SCORE_TEMPOS = ["quick", "easy", "slowing", "slow", "held"] as const;
+export type ScoreTempo = (typeof SCORE_TEMPOS)[number];
+
+/**
+ * Where someone looks while a line plays, and when (turn 291 rule 7: eyes are named). `atSec` is
+ * from the line's start; a look with none holds for the line. A glance is a look given once.
+ */
+export const ScoreLookSchema = z
+  .object({
+    who: SlugSchema.describe("The person looking, by sheet id."),
+    at: words.min(1).describe("What they look at, in a few words: \"his mouth\", \"the creek\"."),
+    atSec: z.number().min(0).max(120).optional().describe("Seconds from the line's start the look begins; leave it out for the whole line."),
+    glance: z.boolean().optional().describe("A look given once and taken back: true. A held look leaves it out."),
+  })
+  .strict();
+export type ScoreLook = z.infer<typeof ScoreLookSchema>;
+
+/**
+ * A line's staves (turn 291 rule 6): how it is played, as a director actions it. `playing` is a verb
+ * done to the other person, never an adjective; `body` what the eyes, hands, breath and weight do
+ * on which words; `eyes` where each looks, in words, with `looks` the same on the clock; `listener`
+ * what the other does meanwhile; and the timing. An action line carries how long it takes in `sec`.
+ */
+export const ScoreStavesSchema = z
+  .object({
+    playing: words.optional(),
+    body: words.optional(),
+    eyes: words.optional(),
+    looks: z.array(ScoreLookSchema).optional(),
+    listener: words.optional(),
+    cue: z.enum(SCORE_CUES).optional(),
+    pauseSec: z.number().min(0).max(60).optional(),
+    sec: z.number().positive().max(120).optional(),
+  })
+  .strict();
+export type ScoreStaves = z.infer<typeof ScoreStavesSchema>;
+
+/** What a person wants from the other and hides, for the scene or from a beat on. */
+export const ScorePersonSchema = z
+  .object({ want: words.optional(), hide: words.optional(), comesIn: words.optional() })
+  .strict();
+export type ScorePerson = z.infer<typeof ScorePersonSchema>;
+
+/** A beat id: `bt_` and a slug, stable across edits as a block's is. */
+export const ScoreBeatIdSchema = z.string().regex(/^bt_[a-z0-9-]+$/, "expected bt_<slug>");
+
+/**
+ * A beat (turn 291 rule 5): a stretch in which one thing changes between the people in it. It runs
+ * from its first block to the next beat's. `intent` is the person's own words, kept as written;
+ * `nots` are what would make the beat obvious (a held stare, a bitten lip), and travel with it.
+ */
+export const ScoreBeatSchema = z
+  .object({
+    id: ScoreBeatIdSchema,
+    from: z.string().min(1).describe("The script block the beat begins on."),
+    name: words.optional(),
+    turn: words.optional(),
+    feel: words.optional(),
+    tempo: z.enum(SCORE_TEMPOS).optional(),
+    tell: words.optional(),
+    intent: words.optional(),
+    goingIn: words.optional(),
+    people: z.record(SlugSchema, ScorePersonSchema).optional(),
+    nots: z.array(words.min(1)).optional(),
+    /** What the sound does in this beat: what drops away, what is heard close. */
+    sound: words.optional(),
+  })
+  .strict();
+export type ScoreBeat = z.infer<typeof ScoreBeatSchema>;
+
+/**
+ * A camera set-up (turn 291 rule 8), named once by its letter, with the lines it covers. A shot is
+ * on a set-up when its camera words are the set-up's (`sameSetUp`'s comparison); a line can be
+ * covered from several set-ups, and the edit chooses.
+ */
+export const ScoreSetUpSchema = z
+  .object({
+    letter: z.string().regex(/^[A-Z]{1,3}$/, "expected a capital letter, A to ZZZ"),
+    name: words.optional(),
+    camera: words.min(1).describe("The set-up in camera words: size, angle, side, height, as a shot's camera says it."),
+    lens: words.optional(),
+    focus: words.optional(),
+    movement: words.optional(),
+    lines: z.array(z.string().min(1)).optional(),
+  })
+  .strict();
+export type ScoreSetUp = z.infer<typeof ScoreSetUpSchema>;
+
+/** What a lock holds, which decides its mark on the page. */
+export const SCORE_LOCK_KINDS = ["still", "sides", "light", "props", "costume", "seats", "other"] as const;
+export type ScoreLockKind = (typeof SCORE_LOCK_KINDS)[number];
+
+/**
+ * What holds through the scene and every take must keep (turn 291 rule 9): the fixed world (parked,
+ * engine off), who and what is on which side, the light's source, the props and their state,
+ * costume, who sits where. Written once; it rides in every prompt it bears on and is checked after
+ * every take.
+ */
+export const ScoreLockSchema = z
+  .object({ kind: z.enum(SCORE_LOCK_KINDS), text: words.min(1) })
+  .strict();
+export type ScoreLock = z.infer<typeof ScoreLockSchema>;
+
+/** A sound at a line: an off-screen event, a crack, a car passing. */
+export const ScoreCueSchema = z.object({ blockId: z.string().min(1), text: words.min(1) }).strict();
+
+/** The scene's sound (turn 291 rule 10): its bed, its music or none, and what happens in it. */
+export const ScoreSoundSchema = z
+  .object({ bed: words.optional(), music: words.optional(), cues: z.array(ScoreCueSchema).optional() })
+  .strict();
+export type ScoreSound = z.infer<typeof ScoreSoundSchema>;
+
+export const SceneScoreRecordSchema = z
+  .object({
+    goingIn: words.optional(),
+    people: z.record(SlugSchema, ScorePersonSchema).optional(),
+    beats: z.array(ScoreBeatSchema).optional(),
+    lines: z.record(z.string().min(1), ScoreStavesSchema).optional(),
+    setUps: z.array(ScoreSetUpSchema).optional(),
+    locks: z.array(ScoreLockSchema).optional(),
+    sound: ScoreSoundSchema.optional(),
+  })
+  .strict();
+export type SceneScoreRecord = z.infer<typeof SceneScoreRecordSchema>;
+
+// ---------------------------------------------------------------------------------------------
+// The wire: one bounded patch. A value sets, null clears, absent leaves.
+// ---------------------------------------------------------------------------------------------
+
+const PATCH_TEXT = 2000;
+const said = z.string().trim().min(1).max(PATCH_TEXT);
+const settable = said.nullable().optional();
+
+const StavesPatchSchema = z
+  .object({
+    playing: settable.describe("A verb the speaker does to the other person: to test, to tease, to disarm. Never an adjective."),
+    body: settable.describe("What the eyes, hands, breath and weight do, on which words."),
+    eyes: settable.describe("Where each person looks and when, by target: \"her eyes on his mouth; one glance up to his eyes on the last half of the stroke\"."),
+    looks: z.array(ScoreLookSchema.extend({ at: said })).max(12).nullable().optional(),
+    listener: settable.describe("What the other person does while the line is said."),
+    cue: z.enum(SCORE_CUES).nullable().optional(),
+    pauseSec: z.number().min(0).max(60).nullable().optional(),
+    sec: z.number().positive().max(120).nullable().optional(),
+  })
+  .strict();
+
+const PersonPatchSchema = z.object({ want: settable, hide: settable, comesIn: settable }).strict();
+
+const BeatPatchSchema = z
+  .object({
+    from: z.string().min(1).optional(),
+    name: settable,
+    turn: settable.describe("What changes between the people, in a sentence."),
+    feel: settable.describe("What the audience should feel: held breath, she is winning."),
+    tempo: z.enum(SCORE_TEMPOS).nullable().optional(),
+    tell: settable.describe("The one visible thing the beat turns on."),
+    intent: settable.describe("The person's own words for the beat, kept exactly as they wrote them."),
+    goingIn: settable,
+    people: z.record(SlugSchema, PersonPatchSchema.nullable()).optional(),
+    nots: z.array(said).max(12).nullable().optional(),
+    sound: settable,
+  })
+  .strict();
+
+const SetUpPatchSchema = z
+  .object({
+    name: settable,
+    camera: said.optional(),
+    lens: settable,
+    focus: settable,
+    movement: settable,
+    lines: z.array(z.string().min(1)).max(200).nullable().optional(),
+  })
+  .strict();
+
+export const ScorePatchSchema = z
+  .object({
+    goingIn: settable.describe("What has just happened and what each person knows, in a sentence or two."),
+    people: z.record(SlugSchema, PersonPatchSchema.nullable()).optional(),
+    beats: z.record(ScoreBeatIdSchema, BeatPatchSchema.nullable()).optional(),
+    lines: z.record(z.string().min(1), StavesPatchSchema.nullable()).optional(),
+    setUps: z.record(ScoreSetUpSchema.shape.letter, SetUpPatchSchema.nullable()).optional(),
+    locks: z.array(ScoreLockSchema.extend({ text: said })).max(24).nullable().optional(),
+    sound: z
+      .object({ bed: settable, music: settable, cues: z.array(ScoreCueSchema.extend({ text: said })).max(48).nullable().optional() })
+      .strict()
+      .nullable()
+      .optional(),
+  })
+  .strict();
+export type ScorePatch = z.infer<typeof ScorePatchSchema>;
+
+/** Why a patch cannot be applied, said the way the scene writer says a refusal. */
+export class ScorePatchRefused extends Error {
+  constructor(readonly reasons: string[]) {
+    super(reasons.join("; "));
+  }
+}
+
+/** Fields of an object patch merged: a value sets, null clears, absent leaves; an emptied object is absent. */
+function mergeFields<T extends Record<string, unknown>>(current: T | undefined, patch: Record<string, unknown>): T | undefined {
+  const next: Record<string, unknown> = { ...current };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) continue;
+    // An emptied list is cleared as null is: the Score never holds an empty `nots` or `looks`.
+    if (value === null || (Array.isArray(value) && value.length === 0)) delete next[key];
+    else next[key] = value;
+  }
+  return Object.keys(next).length === 0 ? undefined : (next as T);
+}
+
+function mergePeople(current: Record<string, ScorePerson> | undefined, patch: Record<string, z.infer<typeof PersonPatchSchema> | null> | undefined): Record<string, ScorePerson> | undefined {
+  if (patch === undefined) return current;
+  const next: Record<string, ScorePerson> = { ...current };
+  for (const [who, change] of Object.entries(patch)) {
+    if (change === null) { delete next[who]; continue; }
+    const merged = mergeFields<ScorePerson>(next[who], change);
+    if (merged === undefined) delete next[who];
+    else next[who] = merged;
+  }
+  return Object.keys(next).length === 0 ? undefined : next;
+}
+
+/**
+ * The Score after a patch, against the scene's script: every line and every beat's first block must
+ * be a block of the script, and every cue's. Beats are kept in the script's order. A Score emptied
+ * by the patch is absent, so a scene that never had one and one that lost it read the same.
+ */
+export function applyScorePatch(current: SceneScoreRecord | undefined, patch: ScorePatch, blockIds: readonly string[]): SceneScoreRecord | undefined {
+  const known = new Set(blockIds);
+  const refused: string[] = [];
+  const block = (id: string, what: string) => { if (!known.has(id)) refused.push(`${what}: ${id} is not a line of this scene's script`); };
+  let next: Record<string, unknown> = { ...current };
+
+  if (patch.goingIn !== undefined) next = mergeFields({ ...next }, { goingIn: patch.goingIn }) ?? {};
+  if (patch.people !== undefined) {
+    const people = mergePeople(current?.people, patch.people);
+    if (people === undefined) delete next.people; else next.people = people;
+  }
+
+  if (patch.lines !== undefined) {
+    const lines: Record<string, ScoreStaves> = { ...current?.lines };
+    for (const [blockId, change] of Object.entries(patch.lines)) {
+      // A line's staves can always be let go of, its block gone or not: only a stave set must have one.
+      if (change === null) { delete lines[blockId]; continue; }
+      block(blockId, "a line's staves");
+      const merged = mergeFields<ScoreStaves>(lines[blockId], change);
+      if (merged === undefined) delete lines[blockId]; else lines[blockId] = merged;
+    }
+    if (Object.keys(lines).length === 0) delete next.lines; else next.lines = lines;
+  }
+
+  if (patch.beats !== undefined) {
+    const beats = new Map((current?.beats ?? []).map((beat) => [beat.id, beat]));
+    for (const [id, change] of Object.entries(patch.beats)) {
+      if (change === null) { beats.delete(id); continue; }
+      const before = beats.get(id);
+      const from = change.from ?? before?.from;
+      if (from === undefined) { refused.push(`beat ${id} names no line it begins on`); continue; }
+      block(from, `beat ${id}`);
+      const { people: peoplePatch, ...rest } = change;
+      const base: Record<string, unknown> = { ...before };
+      delete base.id;
+      delete base.people;
+      const merged = mergeFields<Record<string, unknown>>(base, { ...rest, from }) ?? { from };
+      const people = mergePeople(before?.people, peoplePatch);
+      beats.set(id, { id, ...merged, ...(people === undefined ? {} : { people }) } as ScoreBeat);
+    }
+    const order = new Map(blockIds.map((id, index) => [id, index]));
+    const list = [...beats.values()].sort((a, b) => (order.get(a.from) ?? 0) - (order.get(b.from) ?? 0));
+    const starts = new Set<string>();
+    for (const beat of list) {
+      if (starts.has(beat.from)) refused.push(`two beats begin on ${beat.from}`);
+      starts.add(beat.from);
+    }
+    if (list.length === 0) delete next.beats; else next.beats = list;
+  }
+
+  if (patch.setUps !== undefined) {
+    const setUps = new Map((current?.setUps ?? []).map((setUp) => [setUp.letter, setUp]));
+    for (const [letter, change] of Object.entries(patch.setUps)) {
+      if (change === null) { setUps.delete(letter); continue; }
+      const before = setUps.get(letter);
+      const camera = change.camera ?? before?.camera;
+      if (camera === undefined) { refused.push(`set-up ${letter} has no camera`); continue; }
+      for (const id of change.lines ?? []) block(id, `set-up ${letter}`);
+      const base: Record<string, unknown> = { ...before };
+      delete base.letter;
+      const merged = mergeFields<Record<string, unknown>>(base, { ...change, camera }) ?? { camera };
+      setUps.set(letter, { letter, ...merged } as ScoreSetUp);
+    }
+    const list = [...setUps.values()].sort((a, b) => a.letter.length - b.letter.length || a.letter.localeCompare(b.letter));
+    if (list.length === 0) delete next.setUps; else next.setUps = list;
+  }
+
+  if (patch.locks !== undefined) {
+    if (patch.locks === null || patch.locks.length === 0) delete next.locks; else next.locks = patch.locks;
+  }
+
+  if (patch.sound !== undefined) {
+    if (patch.sound === null) delete next.sound;
+    else {
+      for (const cue of patch.sound.cues ?? []) block(cue.blockId, "a sound");
+      const sound = mergeFields<ScoreSound>(current?.sound, patch.sound);
+      if (sound === undefined) delete next.sound;
+      else next.sound = sound;
+    }
+  }
+
+  if (refused.length > 0) throw new ScorePatchRefused(refused);
+  const score = SceneScoreRecordSchema.parse(next);
+  return Object.keys(score).length === 0 ? undefined : score;
+}

@@ -1,3 +1,4 @@
+import { ScoreCardSummary, scoreChanged } from "./score-card.js";
 import { useMemo } from "react";
 import { effectiveFraming, namedWithoutCitation, resolveCast, orderedShots, shotChanges, shotLookId, shotLookIn, shotViewChoice, shotViewLabel, type ProductionCardPreview, type ConversationActionCard } from "@arke-studio/contracts";
 import { lookTileLabel } from "../screens/character-reference.js";
@@ -123,6 +124,8 @@ export function ProductionCardBody({ preview, action, onSelectShot, live = false
   const pack = world && production ? boardsForScene({ scene, production, sheets: world.sheets, artifacts: world.artifacts, capSec: 60 }) : null;
   return <div className="fy-production-preview" aria-label="Resulting scene">
     <h4>{scene.title}</h4>
+    {/* Arke's Score, pictures first (design turn 292c, 292f): what Approve writes, in a word or two each. */}
+    {scoreChanged(preview.before, scene) && <ScoreCardSummary world={home} production={production} before={preview.before} after={scene} />}
     {blocks.length + removedBlocks.length > 0 && <section className="fy-production-preview__script" aria-label="Resulting screenplay">
       {blocks.map(block => {
         const old = beforeBlocks.get(block.id);

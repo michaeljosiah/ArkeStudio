@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ShotIdSchema, SlugSchema } from "./ids.js";
+import { applyScorePatch, ScorePatchRefused, ScorePatchSchema, type SceneScoreRecord, type ScorePatch } from "./score-record.js";
 import { SceneAtmosphereSchema, SceneBlockingSchema, SceneCastMemberSchema, ScenePlateSchema, ScriptBlockSchema, ShotSchema, StageLightSchema, ShotStageEditSchema, type SceneBlocking, type SceneCastMember, type Shot, type ShotFraming } from "./scene.js";
 import {
   isGraphScene,
@@ -210,6 +211,12 @@ export const SceneCommandSchema = z.discriminatedUnion("kind", [
       members: z.array(ShotIdSchema).min(1),
     })
     .strict(),
+  /**
+   * The scene's Score, as a patch (design turns 291 and 292, epic 3511): a value sets, null
+   * clears, absent leaves; beats, lines and set-ups patch by their id, block and letter. One
+   * command for the whole Score, because a shot's Direction and the scene's Score are one record.
+   */
+  z.object({ kind: z.literal("set-score"), score: ScorePatchSchema }).strict(),
 ]);
 export type SceneCommand = z.infer<typeof SceneCommandSchema>;
 
@@ -672,6 +679,25 @@ export function clearBoardOverride(
  * where that is shorter than the route allows. Every seam the target makes is derived, so a
  * changed target repacks the scene; the hand splits and merges stay where they were authored.
  */
+/**
+ * The scene's Score after a patch (epic 3511): checked against the scene's own script, so a stave
+ * or a beat never names a line the scene does not hold. A patch that changes nothing is refused,
+ * as every other operation's no-op is, so a write never versions a scene for nothing.
+ */
+export function editScore(record: SceneRecord, patch: ScorePatch): GraphScene {
+  const shots = shotsOf(record);
+  let score: SceneScoreRecord | undefined;
+  try {
+    score = applyScorePatch(record.score, patch, (record.script?.blocks ?? []).map((block) => block.id));
+  } catch (error) {
+    if (error instanceof ScorePatchRefused) throw new SceneOperationRefused(error.reasons);
+    throw error;
+  }
+  if (JSON.stringify(score) === JSON.stringify(record.score)) throw new SceneOperationRefused(["the Score already reads this way"]);
+  const { score: _old, ...rest } = complete(record, shots);
+  return score === undefined ? rest : { ...rest, score };
+}
+
 export function setBoardTarget(record: SceneRecord, input: { targetSec: number | null }): GraphScene {
   const shots = shotsOf(record);
   const boards: Boards = record.boards ?? { splits: [], merges: [] };

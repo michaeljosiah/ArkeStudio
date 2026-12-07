@@ -576,6 +576,28 @@ export function previewCarriesShotWhereabouts(preview: ProductionCardPreview | u
 }
 
 /**
+ * A scene's Score (design turns 291 and 292, epic 3511) is a strict scene field, as a shot's
+ * whereabouts are: a build before it fails to parse the scene and drops it on scan, so the world is
+ * raised with the first scene written carrying one. A Score cleared leaves the world where it is.
+ * (175 follows 174, a look's references.)
+ */
+export const SCENE_SCORE_SCHEMA_VERSION = 175;
+export function carriesSceneScore(raw: string): boolean {
+  try { return parseSceneRecord(raw).score !== undefined; }
+  catch { return false; }
+}
+
+/**
+ * A card's preview holds the scene it would write, read back as strictly as the scene itself, so a
+ * Score Arke proposes on a card is the field's first write: the world is raised before the card is
+ * kept, or a build before the Score fails to read the conversation.
+ */
+export function previewCarriesSceneScore(preview: ProductionCardPreview | undefined): boolean {
+  if (preview?.kind !== "scene") return false;
+  return [preview.before, preview.after].some((scene) => scene !== null && scene !== undefined && scene.score !== undefined);
+}
+
+/**
  * A shot that names the place's position its camera started from (design turn 285, issue 2302)
  * carries a strict staging field a build before the Plan drops the whole scene over, so the world
  * is raised with the first scene written carrying one. The boundary is the plan file's own.
