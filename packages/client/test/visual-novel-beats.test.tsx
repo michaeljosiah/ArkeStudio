@@ -10,6 +10,7 @@ import { __applyEventForTest, __connectionStatusForTest, __setBridgeForTest, __s
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
+import { openScenesOnStoryboard } from "./scene-opens-on-storyboard.js";
 
 /**
  * A visual novel's scene page (design turn 174, 174b–174c): the storyboard reads as beats — each
@@ -19,6 +20,7 @@ import { FIXTURE_STATE } from "./fixture-state.js";
  */
 
 const dom = parseHTML("<!doctype html><html><body></body></html>");
+openScenesOnStoryboard(dom.window);
 Object.assign(dom.window, { getComputedStyle: () => ({ direction: "ltr" }), innerWidth: 1024, innerHeight: 768 });
 Object.assign(Object.getPrototypeOf(dom.document.createElement("video")), { pause() {}, play: () => Promise.resolve() });
 Object.assign(globalThis, {
@@ -577,7 +579,8 @@ describe("a visual novel's scene reads as beats (turn 174)", () => {
     const sent: ClientMessage[] = [];
     __setBridgeForTest(capture(sent));
     const mounted = await mountState(FIXTURE_STATE, SCENE_PATH);
-    assert.deepEqual(all(mounted, ".fy-sw__tab").map((tab) => tab.textContent), ["Storyboard", "Flow", "Plan", "Preview"]);
+    // A film's row gains its Score first (turn 292); a visual novel's has none.
+    assert.deepEqual(all(mounted, ".fy-sw__tab").map((tab) => tab.textContent), ["Score", "Storyboard", "Flow", "Plan", "Preview"]);
     assert.equal(q(mounted, '[data-testid="beat-lines"]'), null);
     assert.equal(q(mounted, ".fy-swvoice"), null);
     assert.equal(sent.some((message) => message.kind === "plan-table-read"), false, "nothing asks a film's table read on the storyboard");

@@ -52,6 +52,14 @@ describe("the Score read from a scene", () => {
     assert.equal(score.setUpOf.get("sh_3"), "A");
   });
 
+  it("keeps the script's order where a shot covers lines either side of another board's (codex on PR 3512)", () => {
+    const shots = [shot("sh_1", 1, two, ["blk_sorry", "blk_wait"]), shot("sh_2", 2, "Insert", ["blk_added-long-ago"])];
+    const score = sceneScore({ scene: scene(shots), beats: [["sh_1"], ["sh_2"]], defaults: undefined, nameOf });
+    const order = score.beats.flatMap((beat) => beat.lines.map((line) => line.key));
+    assert.deepEqual(order, blocks.map((block) => block.id), "the screenplay reads as the script does");
+    assert.equal(score.beats[1]!.lines.find((line) => line.key === "blk_wait")?.shotId, "sh_1", "beside its own shot's picture");
+  });
+
   it("puts a shot in no run in a beat of its own, in the scene's order", () => {
     const shots = [shot("sh_1", 1, two, ["blk_sorry"]), shot("sh_2", 2, two, ["blk_wait"]), shot("sh_3", 3, two, ["blk_lips"])];
     const score = sceneScore({ scene: scene(shots), beats: [["sh_2", "sh_3"]], defaults: undefined, nameOf });

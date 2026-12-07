@@ -73,6 +73,7 @@ export function SceneScoreRead({
   scene,
   score,
   artifacts,
+  newShotIds,
   onOpenShot,
 }: {
   world: WorldBundle;
@@ -80,6 +81,8 @@ export function SceneScoreRead({
   scene: SceneRecord;
   score: SceneScore;
   artifacts: readonly ArtifactSidecar[];
+  /** Shots a staged proposal adds: not yet in the scene, so they have no page to open. */
+  newShotIds: ReadonlySet<string>;
   onOpenShot: (shotId: string) => void;
 }) {
   const colours = useMemo(() => scoreColours(scene, world.sheets), [scene, world.sheets]);
@@ -91,8 +94,12 @@ export function SceneScoreRead({
   };
   const still = (shotId: string | undefined, size: "line" | "strip") => {
     if (shotId === undefined) return <span className={`fy-score__still fy-score__still--${size}`} data-empty="true" aria-hidden="true" />;
-    const src = picture(shotId);
     const letter = score.setUpOf.get(shotId);
+    // A shot a proposal adds is drawn as the storyboard draws it, staged: nothing to open until it is kept.
+    if (newShotIds.has(shotId)) {
+      return <span className={`fy-score__still fy-score__still--${size}`} data-empty="true" data-staged="true" title="Proposed">{size === "line" && letter !== undefined ? <b>{letter}</b> : null}</span>;
+    }
+    const src = picture(shotId);
     return (
       <button
         type="button"

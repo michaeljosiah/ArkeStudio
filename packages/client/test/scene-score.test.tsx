@@ -4,7 +4,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter } from "react-router";
-import type { ClientState, SceneRecord } from "@arke-studio/contracts";
+import { sceneScore, type ClientState, type SceneRecord } from "@arke-studio/contracts";
+import { SceneScoreRead } from "../src/screens/scene-workspace/score.js";
 import { App } from "../src/App.js";
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
@@ -118,6 +119,24 @@ describe("the Score tab", () => {
     const m = await mount(withScript());
     await click(all(m, ".fy-score__line")[3]!.querySelector("button.fy-score__still") as HTMLElement);
     assert.ok(q(m, ".fy-shot__state") ?? q(m, '[data-screen="shot"]') ?? q(m, ".fy-shot__crumb"), "the shot's page is open");
+  });
+
+  it("draws a shot a proposal adds as staged, with no page to open yet (codex on PR 3512)", async () => {
+    const state = withScript();
+    const production = state.world!.productions.find((candidate) => candidate.meta.id === "saltlight")!;
+    const scene = production.scenes[0]!;
+    const container = dom.document.createElement("div") as unknown as HTMLElement;
+    dom.document.body.append(container);
+    const root = createRoot(container);
+    const opened: string[] = [];
+    const score = sceneScore({ scene, beats: [], defaults: undefined, nameOf: () => undefined });
+    await act(async () => root.render(<SceneScoreRead world={state.world!} production={production} scene={scene} score={score}
+      artifacts={state.world!.artifacts} newShotIds={new Set(["sh_13"])} onOpenShot={(shotId) => opened.push(shotId)} />));
+    const staged = [...container.querySelectorAll(".fy-score__still[data-staged]")];
+    assert.ok(staged.length > 0, "the proposed shot's picture is staged");
+    assert.ok(staged.every((still) => still.tagName === "SPAN"), "and is not a button");
+    await act(async () => root.unmount());
+    container.remove();
   });
 
   it("reads a scene with no script from its shots", async () => {

@@ -21,6 +21,7 @@
 .fy-score__still--strip { width: 46px; height: 26px; border-radius: 4px; }
 .fy-score__still[data-empty] { cursor: default; box-shadow: inset 0 0 0 1px var(--border); }
 button.fy-score__still[data-empty] { cursor: pointer; }
+.fy-score__still[data-staged] { box-shadow: none; outline: 1.5px dashed var(--neutral-400); outline-offset: -1.5px; }
 .fy-score__still b { position: absolute; left: 4px; top: 4px; display: grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; box-sizing: border-box; border-radius: 4px; background: var(--media-overlay-bg); color: var(--media-overlay-fg); font: var(--type-label); }
 
 /* A screenplay: the name over the words, set in from the margin; action across the page. */

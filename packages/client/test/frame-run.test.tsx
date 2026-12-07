@@ -37,8 +37,10 @@ import {
 import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
 import { quoteChange } from "../src/screens/scene-workspace/frame-run.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
+import { openScenesOnStoryboard } from "./scene-opens-on-storyboard.js";
 
 const dom = parseHTML("<!doctype html><html><body></body></html>");
+openScenesOnStoryboard(dom.window);
 Object.assign(dom.window, { getComputedStyle: () => ({ direction: "ltr" }) });
 // An accepted start opens the editor (SPEC-039 R-44), whose playback engine pauses its <video>
 // on mount. linkedom's media element has no pause or play, so the navigation would throw.

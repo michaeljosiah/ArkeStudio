@@ -719,6 +719,7 @@ export function SceneWorkspace({
               scene={workingScene}
               score={score}
               artifacts={artifacts}
+              newShotIds={newShotIds}
               onOpenShot={(shotId) => navigate(shotPage(shotId))}
             />
           ) : view === "storyboard" || view === "score" ? (

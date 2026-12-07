@@ -156,7 +156,10 @@ export function sceneScore(input: {
     let current = 0;
     for (const block of blocks) {
       const shotId = shotOf.get(block.id);
-      if (shotId !== undefined) current = beatOf.get(shotId) ?? current;
+      // The screenplay keeps the script's order: a line whose shot sits in an earlier run (a shot
+      // moved, or one covering lines either side of another's) stays where the script has it,
+      // beside its own picture, rather than reading back into a beat already passed.
+      if (shotId !== undefined) current = Math.max(current, beatOf.get(shotId) ?? current);
       const line: ScoreLine = {
         key: block.id,
         kind: block.kind,
@@ -168,7 +171,7 @@ export function sceneScore(input: {
       };
       // A scene with a script and no shots yet still reads as one run of lines.
       if (lines.length === 0) lines.push([]);
-      lines[shotId === undefined ? current : beatOf.get(shotId) ?? current]!.push(line);
+      lines[current]!.push(line);
     }
   } else {
     // No script: each shot's own words are its lines, what it shows and then what is said in it.
