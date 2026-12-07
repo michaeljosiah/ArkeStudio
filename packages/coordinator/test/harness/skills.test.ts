@@ -6,6 +6,7 @@ import { join, sep } from "node:path";
 import { CRAFT_SKILLS, craftSkill, sessionSkillForAgent, skillFor, agentPromptFor } from "@arke-studio/contracts";
 import { loadCraftSkill, loadSkillBodies } from "../../src/harness/skills.js";
 import { writeSessionFiles } from "../../src/harness/session-files.js";
+import { TARGET_READ_TOOL_NAMES } from "../../src/world-chat/target-tool-catalog.js";
 import { tempDir } from "../tmp.js";
 
 it("captures shipped guidance at preparation with the same narrowed identity and fixed confinement", async () => {
@@ -472,6 +473,39 @@ it("a book's dialogue becomes talk: its lines word for word, the reported talk a
   assert.match(CRAFT_SKILLS.find(one => one.id === "screen-dialogue")!.when, /script from a book or chapter/);
   // Craft for any production: nothing of the story it was learned on.
   assert.doesNotMatch(body, /\bAde\b|\bIfe\b|\bTunde\b|\bsuya\b|\bcreek\b|\bthe owner\b/i);
+});
+
+it("a scene with a script is re-adapted from its chapter against the measure, keeping what is made (issue 3509)", async () => {
+  // A scripted chapter had dropped six book lines and the question that opened a drive, and never spoke the
+  // talk its narration reported; each was found by eye or by a script outside the Studio, after the scenes were made.
+  const skill = (await loadCraftSkill("screen-dialogue"))!;
+  assert.equal(skill.skill.version, 2);
+  const body = skill.body;
+  assert.match(body, /## 7 · Re-adapting a scene that already has a script/);
+  // The measure first, for the chapter Arke names, since a scene records none.
+  assert.match(body, /Read the measure first\.\*\* Call `get_script_against_chapter` with the scene and the chapter it was\s+adapted from/);
+  assert.match(body, /A scene does not record its chapter/);
+  // Beats placed, every missing line restored where the measure says, word for word.
+  assert.match(body, /List the chapter's beats, and place each in the script/);
+  assert.match(body, /a stretch where something\s+changes between the people/);
+  assert.match(body, /say plainly that the script is\s+missing it/);
+  assert.match(body, /Restore every missing book line in its place, word for word\*\*, between the blocks `after` and\s+`before` name/);
+  // The reported talk spoken and marked as added; a restored line is the book's, not a join.
+  assert.match(body, /Speak the reported talk\*\*[\s\S]+mark each of those\s+lines as added \(`blk_added-`\)/);
+  assert.match(body, /its new id does not begin `blk_added-`/);
+  // What is made stays current: a shot cites a block by id and digest.
+  assert.match(body, /Keep every block you do not change exactly as it is, id and words/);
+  assert.match(body, /A shot cites a block by its\s+id and a digest of its words/);
+  assert.match(body, /Never\s+renumber, rename or reorder a block a shot cites without saying so/);
+  // One card for the whole of it, quoting what it restores and what it adds.
+  assert.match(body, /Offer the whole re-adaptation as one script card\*\* \(`production-scene`, operation\s+`replace-script`\)/);
+  assert.match(body, /quote every restored line and every added one/);
+  // Asked in plain words, the brief's line for the skill is the trigger.
+  const when = CRAFT_SKILLS.find(one => one.id === "screen-dialogue")!.when;
+  assert.match(when, /re-adapt a scene from its chapter \("re-adapt this scene from <chapter>"\)/);
+  assert.match(when, /script from a book or chapter/);
+  // The reads it names are real ones.
+  for (const read of body.matchAll(/`(get_[a-z_]+|list_[a-z_]+)`/g)) assert.ok((TARGET_READ_TOOL_NAMES as readonly string[]).includes(read[1]!), read[1]);
 });
 
 it("the board skill names the read, the length and each seam command Arke can send (2026-11-25)", async () => {

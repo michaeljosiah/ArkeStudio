@@ -1,8 +1,9 @@
 # Dialogue for the screen
 
 How to write a scene's spoken words from a book so the scene plays as people talking, not as quoted
-lines taking turns. Read this before you write or revise a scene's script from a book or chapter, and
-before you add or cut a line of dialogue.
+lines taking turns. Read this before you write or revise a scene's script from a book or chapter,
+before you re-adapt a scene that already has a script (section 7), and before you add or cut a line of
+dialogue.
 
 ## 1 · Why a book's quoted lines alone play as sound bites
 
@@ -79,3 +80,37 @@ The question was reported, so it is spoken. "That hard?" is a turn the narration
   reply wait no longer than the thought takes (`sound-and-pace`).
 - In a prompt for a video model, list every line in speaking order, the added ones included, each with
   how it is said and how it lands on the listener.
+
+## 7 · Re-adapting a scene that already has a script
+
+Asked to re-adapt a scene from its chapter ("re-adapt this scene from <chapter>"), you are changing a
+script that shots and takes may already be made from. Bring it back to the book, and keep what is made.
+
+1. **Read the measure first.** Call `get_script_against_chapter` with the scene and the chapter it was
+   adapted from. A scene does not record its chapter: use the one the person names, find it with
+   `list_chapters` when they name it loosely, and ask when two could be it. The measure lists every
+   line the chapter quotes that the script has changed or dropped, each with its paragraph and where it
+   goes back (`after` and `before`: the blocks of the book lines either side), and every sentence of
+   narration that reports talk. Then read the chapter (`get_chapter`) and the script
+   (`get_scene_script`) whole: the measure finds words, not beats.
+2. **List the chapter's beats, and place each in the script.** A beat is a stretch where something
+   changes between the people: one learns, asks, offers, refuses, comes closer or pulls away. Where the
+   chapter was grouped by beats for its audiobook, `get_chapter` with section `beats` names them; judge
+   them as a scene's. For each beat, name the blocks that play it, or say plainly that the script is
+   missing it. A beat can be dropped with no quoted line in it: a question the narration reports, a
+   look the talk turns on.
+3. **Restore every missing book line in its place, word for word**, between the blocks `after` and
+   `before` name, with its speaker. A changed line goes back to the book's words. A restored line is
+   the book's, so its new id does not begin `blk_added-`.
+4. **Speak the reported talk** in the people's own voices, as section 3 says, and mark each of those
+   lines as added (`blk_added-`).
+5. **Keep every block you do not change exactly as it is, id and words.** A shot cites a block by its
+   id and a digest of its words, and a block that keeps both keeps that shot's takes current. Never
+   renumber, rename or reorder a block a shot cites without saying so in your reply, and say which shots
+   it touches.
+6. **Offer the whole re-adaptation as one script card** (`production-scene`, operation
+   `replace-script`), not a card a line. In your reply, quote every restored line and every added one,
+   say where each goes, and name any beat you could not place.
+
+Nothing here asks for more lines than the book gives: a re-adaptation restores what the book has and
+speaks what it reports, and section 4 still holds.

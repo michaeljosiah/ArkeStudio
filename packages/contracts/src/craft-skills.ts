@@ -220,10 +220,16 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // Nothing said how a book's dialogue becomes talk, so the book's lines stay word for word, the reported talk
     // and the small turns between them are written in the people's own voices, and every added line is marked
     // for the author to keep or strike.
+    // v2 (issue 3509): re-adapting a scene that already has a script. Its author asked how to bring a scripted
+    // chapter back to the book without losing a beat: six book lines and the question opening a drive had been
+    // dropped, and the talk the narration reports was never spoken, each found by eye or by a script outside the
+    // Studio. Read get_script_against_chapter first, place each of the chapter's beats, restore every dropped line
+    // in its place, speak the reported talk, keep every unchanged block's id so its shots stay current, and offer
+    // the whole of it as one script card.
     id: "screen-dialogue",
-    version: 1,
+    version: 2,
     title: "Dialogue for the screen",
-    when: "before you write or revise a scene's script from a book or chapter, and before you add or cut a line of dialogue",
+    when: "before you write or revise a scene's script from a book or chapter, when asked to re-adapt a scene from its chapter (\"re-adapt this scene from <chapter>\"), and before you add or cut a line of dialogue",
     bodyPath: "screen-dialogue.md",
   },
 ];
