@@ -359,6 +359,17 @@ describe("the checks after a take: the view outside", () => {
     assert.equal(askedPlaceStill(["The car pulls away across the bridge", "tracking alongside"]), false);
     assert.equal(askedPlaceStill(["Ade does not move", "the camera is locked off and does not move"]), false);
   });
+
+  it("reads stationary and stopped only of a vehicle, never of a fixed camera or a person (codex on PR 3507)", () => {
+    // A camera fixed inside a car that drives shows the street going by: advice, not a fix.
+    assert.equal(askedPlaceStill(["The car drives across the bridge", "The camera is stationary inside the cabin"]), false);
+    assert.equal(askedPlaceStill(["Ade has stopped talking; the city lights slide by"]), false);
+    assert.equal(askedPlaceStill(["Ade waits at the kerb", "the camera stopped on her face"]), false);
+    assert.equal(askedPlaceStill(["The car is stationary at the kerb"]), true);
+    assert.equal(askedPlaceStill(["A stopped taxi under the bridge lights"]), true);
+    assert.equal(askedPlaceStill(["The van has come to a stop outside the shop"]), true);
+    assert.equal(askedPlaceStill(["Ife's car sits at the curb"]), true);
+  });
 });
 
 const sha = (bytes: Uint8Array) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;

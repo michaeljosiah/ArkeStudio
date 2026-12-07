@@ -846,14 +846,25 @@ export function outsideSlides(frames: readonly Uint8Array[], width: number, heig
   return slides.sort((a, b) => b.endSec - b.startSec - (a.endSec - a.startSec) || b.speed - a.speed || a.startSec - b.startSec);
 }
 
-/** Words that say the place stands still: a car parked or stopped, its engine off, at the kerb. */
-const PLACE_STILL = /\b(?:parked|stopped|stationary|engine(?:['’]s|\s+is|\s+turned|\s+switched)?\s+off|at the (?:kerb|curb))\b/i;
-/** And a vehicle that does not move or stands still. "He does not move" is a person's, and "the camera does not move" the camera's. */
-const VEHICLE_STILL = /\b(?:car|van|taxi|cab|bus|truck|lorry|jeep|suv|vehicle|boat|train)\s+(?:(?:does not|doesn['’]t|never|will not|won['’]t)\s+move|(?:stands|stays|sits|is|holds|remains)\s+still)\b/i;
+/** What a shot's words can say stands still: a vehicle. "It" is left out: it has stopped raining, and it is the camera as often as the car. */
+const VEHICLE = String.raw`(?:car|van|taxi|cab|bus|truck|lorry|jeep|suv|vehicle|boat|train)`;
+/** Words nothing but a vehicle is said to be: parked, its engine off. */
+const ONLY_A_VEHICLE = /\b(?:parked|engine(?:['’]s|\s+is|\s+turned|\s+switched|\s+cut)?\s+off)\b/i;
+/**
+ * Words a camera or a person is said to be as well, which count only of a vehicle (codex on PR
+ * 3507): "the camera is stationary inside the cabin" is a fixed camera in a car that may drive, and
+ * "Ade has stopped talking" stops nothing. A stationary or stopped car, a car stationary, stopped or
+ * at the kerb, one come to a stop, and one that does not move or stands still.
+ */
+const VEHICLE_STILL = new RegExp([
+  String.raw`\b(?:stationary|stopped|halted)\s+(?:\w+\s+)?${VEHICLE}\b`,
+  String.raw`\b${VEHICLE}(?:['’]s)?\s+(?:(?:is|are|was|has|have|had|been|now|sits|stands|stays|remains|waits|just|already|fully|(?:comes|came|come)\s+to\s+a)\s+){0,3}(?:stationary|stopped|halted|stop|at\s+the\s+(?:kerb|curb))\b`,
+  String.raw`\b${VEHICLE}\s+(?:(?:does not|doesn['’]t|never|will not|won['’]t)\s+move|(?:stands|stays|sits|is|holds|remains)\s+still)\b`,
+].join("|"), "i");
 
 /** Whether the shot's words say the place stands still, from its description and its camera's words, as `askedCamera` reads movement. */
 export function askedPlaceStill(words: ReadonlyArray<string | undefined>): boolean {
-  return words.some(text => text !== undefined && (PLACE_STILL.test(text) || VEHICLE_STILL.test(text)));
+  return words.some(text => text !== undefined && (ONLY_A_VEHICLE.test(text) || VEHICLE_STILL.test(text)));
 }
 
 /**

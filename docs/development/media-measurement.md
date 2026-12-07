@@ -472,9 +472,10 @@ Nothing finds a window.
   is not read.
 - The item is the longest slide: `slides 23 px/s left from 1.0 s · right` (its speed, its way, from when,
   and where its part is in the frame), or `holds`. It is a fix only where the shot's words say the place
-  stands still (`askedPlaceStill` over the description, the camera words and the movement: parked,
-  stopped, stationary, engine off, at the kerb, or a car that does not move or stands still; a person or
-  a camera that does not move is not the place); elsewhere it passes with its figure, so a driving shot
+  stands still (`askedPlaceStill` over the description, the camera words and the movement: parked or
+  engine off, words only a vehicle takes, or a car, van or the like that is stationary, stopped, at the
+  kerb, come to a stop, does not move or stands still; a camera or a person that is stationary, stopped or
+  does not move is not the place); elsewhere it passes with its figure, so a driving shot
   shows its street going by. It is advice, not a hard item: a fix is confirmed on the strip.
 
 What it cannot see: a camera that moves through a parked car slides the cabin against the far view by
