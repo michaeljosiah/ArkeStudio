@@ -135,7 +135,7 @@ it("the continuity skill covers a scene from more than one angle, rides a parked
     assert.ok(added.length > 200, added);
     assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bTunde\b|\bJuju\b|\bcreek\b|\bthe film\b|\bthe owner\b/i);
   }
-  assert.equal(craftSkill("continuity-across-cuts")!.version, 23);
+  assert.ok(craftSkill("continuity-across-cuts")!.version >= 23);
 });
 
 it("the local route's skill knows a face the start frame hides comes out a stranger (shot 5, 2026-11-23)", async () => {
@@ -313,7 +313,7 @@ it("the first take of a chain decides every face after it, so its faces are chec
     assert.ok(added.length > 200, added);
     assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bTunde\b|\bJuju\b|\bcar\b|\bthe film\b|\bthe owner\b/i);
   }
-  assert.equal(craftSkill("directing-performance")!.version, 4);
+  assert.equal(craftSkill("directing-performance")!.version, 5);
 });
 
 it("a carried frame with a road in a window can drive a parked car away, so every take is checked for a world that moves (issue 3500)", async () => {
@@ -606,4 +606,27 @@ it("the other skills carry the chapter's lessons where their own subject meets t
   assert.match(wan, /A person's picture gives its stance\s+and its face to every shot it rides in/);
   assert.match(wan, /That is for props only\. A person is never pinned/);
   assert.match(wan, /The directing-performance skill has the rest/);
+});
+
+it("teaches the Score: a beat's staves written once with set-score, an intent turned into what a camera sees, and the locks (epic 3511)", async () => {
+  // A night of a feature's second chapter had its direction in a dozen places and nowhere together: a
+  // seduction played as a stare, the water on the wrong side of a parked car, a sweep that read as the car leaving.
+  const acting = (await loadCraftSkill("directing-performance"))!.body;
+  assert.match(acting, /## 10 · Score the beat/);
+  assert.match(acting, /write\s+the direction there, with `set-score`/);
+  assert.match(acting, /`playing` is a verb done to the other person/);
+  assert.match(acting, /Write `looks` as `\{ who, at, atSec, glance \}`/);
+  assert.match(acting, /keep the intent on the\s+beat as written/);
+  assert.match(acting, /the `nots` that would make it obvious/);
+  const continuity = (await loadCraftSkill("continuity-across-cuts"))!.body;
+  assert.match(continuity, /## The Score's locks/);
+  assert.match(continuity, /A lock rides in every clip's prompt\s+of the scene/);
+  assert.match(continuity, /Name a scene's camera set-ups in its Score by letter/);
+  // Craft for any production: nothing of the story it was learned on.
+  for (const added of [acting.slice(acting.indexOf("## 10 · Score the beat")), continuity.slice(continuity.indexOf("## The Score's locks"))]) {
+    assert.ok(added.length > 400, added);
+    assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bJuju\b|\bcreek\b|\bbangles?\b|\bthe film\b|\bthe owner\b/i);
+  }
+  assert.equal(craftSkill("directing-performance")!.version, 5);
+  assert.equal(craftSkill("continuity-across-cuts")!.version, 24);
 });

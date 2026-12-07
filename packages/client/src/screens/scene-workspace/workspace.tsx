@@ -24,6 +24,7 @@ import {
   type WorldBundle,
   type WorldChatSubject,
   tableReadPlanNote,
+  UNTITLED_SHOT,
 } from "@arke-studio/contracts";
 import { productionModel, resolveModel } from "../../components/dispatch-bar.js";
 import { initials, seconds } from "../../lib/format.js";
@@ -63,7 +64,8 @@ import { LazyScenePlan } from "../../components/lazy-plan.js";
 import { PlansPanel } from "./plans.js";
 import { stagedShotChanges, useSceneWriter } from "./scene-writer.js";
 import { rememberedLayout, rememberLayout, rememberedSceneView, rememberSceneView } from "../../lib/storyboard-layout.js";
-import { SceneScoreRead, scoreDataLine, useSceneScore } from "./score.js";
+import { SceneScoreRead, ScoreStart, scoreDataLine, useSceneScore, type ScoreBook } from "./score.js";
+import { pendingScoreProposal } from "../../lib/score-proposal.js";
 import { SceneScoreDirect } from "./score-direct.js";
 
 
@@ -249,7 +251,22 @@ export function SceneWorkspace({
     [workingScene, production, artifacts, world.sheets, capSec, panelCap, newShotIds],
   );
   // The Score reads the scene as it would stand, a proposal staged over it included, as the rows do.
-  const score = useSceneScore({ scene: workingScene, production, sheets: world.sheets, boardPack });
+  // Arke's Score for this scene, waiting on its card, is drawn where it would stand, on a dashed,
+  // hatched ground, until the card is decided (turn 292c, 292f); a staged adaptation is already
+  // the working scene, and reads the same way.
+  const scoreProposal = pendingScoreProposal(state?.worldChat, production.meta.id, scene.id);
+  // Whether a card waits is a dependency of its own: one that would clear the Score reads the same,
+  // as JSON, as no card at all (codex on PR 3530).
+  const scoreScene = useMemo(() => (scoreProposal === null ? workingScene : { ...workingScene, score: scoreProposal.score }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [workingScene, scoreProposal === null, JSON.stringify(scoreProposal?.score)]);
+  const scoreProposed = scoreProposal !== null || staged !== undefined;
+  const score = useSceneScore({ scene: scoreScene, production, sheets: world.sheets, boardPack });
+  // The books a scene can be adapted from: the world's productions that have chapters (turn 292e).
+  const books = useMemo((): ScoreBook[] => (state?.world?.productions ?? [])
+    .filter((candidate) => candidate.meta.id !== production.meta.id && candidate.chapters.length > 0)
+    .map((candidate) => ({ productionId: candidate.meta.id, title: candidate.meta.title, chapters: candidate.chapters.map(({ id, order, title }) => ({ id, order, title })) })),
+  [state?.world?.productions, production.meta.id]);
   // Read is the screenplay, Direct one beat on its clock (turn 292b); a beat chosen in Read opens there.
   // A shot's beat chip opens its beat here, on its clock: `?view=score&beat=9`, read once as the view is.
   const askedBeat = Number.parseInt(searchParams.get("beat") ?? "", 10);
@@ -295,6 +312,17 @@ export function SceneWorkspace({
   const shotLabel = (shotId: string) => {
     const shot = workingShots.find((candidate) => candidate.id === shotId);
     return shot === undefined ? shotId : `shot ${shot.number}`;
+  };
+  // Words for Arke, put in the composer for the person to send; the dock opens to show them.
+  const askArke = (text: string) => {
+    setFull(false);
+    const surface = globalChat?.forPage();
+    if (globalChat && surface) {
+      globalChat.setValue(surface.key, "draft", text);
+      globalChat.open(surface);
+      return;
+    }
+    setDock(true);
   };
   const talkToArke = () => {
     // The dock sits beneath full screen; a pinned dock nobody can see is nothing.
@@ -734,20 +762,31 @@ export function SceneWorkspace({
             <SceneScoreDirect
               world={world}
               production={production}
-              scene={workingScene}
+              scene={scoreScene}
               score={score}
               artifacts={artifacts}
               newShotIds={newShotIds}
               beatIndex={directBeat}
               onBeat={setDirectBeat}
-              locked={staged !== undefined || sceneFile === undefined || commandPending}
+              locked={scoreProposed || sceneFile === undefined || commandPending}
+              proposed={scoreProposed}
               onScore={(patch) => write({ kind: "set-score", score: patch })}
+              onScoreBeat={(beat) => askArke(`Score beat ${beat.number}, "${beat.name}", from its intent${beat.intent === undefined ? "" : `: "${beat.intent}"`}. Write its turn, feel, tempo and tell; each line's playing, body and eyes, every look with its moment and a glance given once on its word; the listener; and the nots that would make it obvious. Propose it as one set-score card; don't make anything.`)}
+            />
+          ) : view === "score" && score.beats.length === 0 && shots.length === 0 ? (
+            <ScoreStart
+              books={books}
+              locked={staged !== undefined || sceneFile === undefined || commandPending}
+              onAdapt={(book, chapter) => askArke(`Adapt scene ${scene.number}, "${scene.title}", from chapter ${chapter.order}, "${chapter.title}", of ${book.title}: read get_script_against_chapter and the chapter, and write the script with screen-dialogue, every line the book quotes word for word and the talk it reports spoken, marked as added. Put its Score on the same card, as replace-script with score: the beats from the chapter's, each line's playing, body and eyes, the locks and the sound. Then propose its shots on their set-ups. Don't make anything.`)}
+              onTalkToArke={talkToArke}
+              onAddFirstShot={() => write({ kind: "insert-shot", at: { atStart: true }, shot: { title: UNTITLED_SHOT, description: "" } })}
             />
           ) : view === "score" && score.beats.length > 0 ? (
             <SceneScoreRead
               world={world}
               production={production}
-              scene={workingScene}
+              proposed={scoreProposed}
+              scene={scoreScene}
               score={score}
               artifacts={artifacts}
               newShotIds={newShotIds}

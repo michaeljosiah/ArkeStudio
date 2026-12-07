@@ -2,6 +2,9 @@ import { readFile, readdir } from "node:fs/promises";
 import { highestChapterRank, withImpliedIds } from "../productions/ops.js";
 import { join } from "node:path";
 import {
+  applyScorePatch,
+  ScorePatchRefused,
+  scoreWithin,
   ChapterFrontmatterSchema,
   ComicScriptSchema,
   DraftComicPageSchema,
@@ -924,8 +927,20 @@ export async function stageWorldChatProductionAuthoredAction(
       ) throw refuse(`edited script block ${oldBlock.id} must keep its stable id`);
     }
   }
+  // An adaptation's Score rides with its script (epic 3511 slice 8): what the new script no longer
+  // holds is let go of, and the card's patch is written over the new blocks, refused by the line.
+  let score = graph.score;
+  if (change.operation === "replace-script") {
+    const kept = new Set(change.blocks.map((block) => block.id));
+    score = scoreWithin(score, kept);
+    if (change.score !== undefined) {
+      try { score = applyScorePatch(score, change.score, change.blocks.map((block) => block.id)); }
+      catch (error) { if (error instanceof ScorePatchRefused) throw refuse(error.reasons.join("; ")); throw error; }
+    }
+  }
+  const { score: _was, ...unscored } = graph;
   const record = change.operation === "replace-script"
-    ? SceneRecordSchema.parse({ ...graph, script: { blocks: change.blocks } })
+    ? SceneRecordSchema.parse({ ...unscored, ...(score === undefined ? {} : { score }), script: { blocks: change.blocks } })
     : SceneRecordSchema.parse(withoutCleared(graph, sceneEditChanges(graph, change.changes)));
   return gate.stage({
     kind: "scene-edit",

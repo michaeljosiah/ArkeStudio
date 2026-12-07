@@ -14,7 +14,9 @@ import {
   type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../../lib/media.js";
-import { Pulse } from "../../components/icons.js";
+import { ChevronDown, Pulse, Sparkle } from "../../components/icons.js";
+import { Button } from "../../components/ui.js";
+import { usePopover } from "../../components/menu.js";
 import { shotPicturePath, type WorkspaceBoardPack } from "./boards.js";
 import { sceneCast } from "./cast-picker.js";
 
@@ -77,6 +79,7 @@ export function SceneScoreRead({
   newShotIds,
   onOpenShot,
   onOpenBeat,
+  proposed = false,
 }: {
   world: WorldBundle;
   production: ProductionBundle;
@@ -88,6 +91,8 @@ export function SceneScoreRead({
   onOpenShot: (shotId: string) => void;
   /** Opens a beat on its clock, in Direct. */
   onOpenBeat?: (index: number) => void;
+  /** Arke's Score, waiting on its card: drawn on a dashed, hatched ground (turn 292f). */
+  proposed?: boolean;
 }) {
   const colours = useMemo(() => scoreColours(scene, world.sheets), [scene, world.sheets]);
   const labels = useMemo(() => characterLabels(world.sheets), [world.sheets]);
@@ -136,7 +141,7 @@ export function SceneScoreRead({
     );
   };
   return (
-    <section className="fy-score" aria-label="Score" data-testid="scene-score" data-view="read">
+    <section className="fy-score" aria-label="Score" data-testid="scene-score" data-view="read" data-proposed={proposed || undefined}>
       {heading === null ? null : <p className="fy-score__slug">{heading}</p>}
       {score.beats.map((beat, index) => (
         <section key={beat.number} className="fy-score__beat" aria-label={`Beat ${beat.number}`}>
@@ -153,5 +158,55 @@ export function SceneScoreRead({
         </section>
       ))}
     </section>
+  );
+}
+
+/** A book the scene can be adapted from: a production of the world that has chapters. */
+export interface ScoreBook { productionId: string; title: string; chapters: ReadonlyArray<{ id: string; order: number; title: string }> }
+
+/**
+ * A new scene's Score (design turn 292e): Build this scene, as the storyboard's empty page says it,
+ * with Adapt a chapter first. Its menu opens the world's books and their chapters, numbered; a
+ * chapter chosen asks Arke, in the scene's dock, to adapt it, and Arke answers with one card.
+ */
+export function ScoreStart({ books, locked, onAdapt, onTalkToArke, onAddFirstShot }: {
+  books: readonly ScoreBook[];
+  locked: boolean;
+  onAdapt: (book: ScoreBook, chapter: ScoreBook["chapters"][number]) => void;
+  onTalkToArke: () => void;
+  onAddFirstShot: () => void;
+}) {
+  const { open, setOpen, press, panel } = usePopover();
+  return (
+    <div className="fy-sw__empty" data-testid="workspace-empty" tabIndex={-1}>
+      <div>
+        <h2>Build this scene</h2>
+        <div className="fy-score__start">
+          {books.length === 0 ? null : (
+            <span className="fy-score__adapt">
+              <Button ref={press} variant="primary" size="sm" aria-expanded={open} aria-haspopup="listbox" onClick={() => setOpen((was) => !was)}>
+                <Sparkle size={14} />Adapt a chapter<ChevronDown size={14} />
+              </Button>
+              {open ? (
+                <div ref={panel} className="fy-score__menu" role="listbox" aria-label="Chapters">
+                  {books.map((book) => (
+                    <div key={book.productionId}>
+                      <div className="fy-score__menuhead">{book.title}</div>
+                      {[...book.chapters].sort((a, b) => a.order - b.order).map((chapter) => (
+                        <button key={chapter.id} type="button" role="option" aria-selected={false} className="fy-score__menurow" onClick={() => { setOpen(false); onAdapt(book, chapter); }}>
+                          <span className="fy-score__num">{chapter.order}</span>{chapter.title}
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </span>
+          )}
+          <Button variant={books.length === 0 ? "primary" : "outline"} size="sm" onClick={onTalkToArke}>Talk to Arke</Button>
+          <Button variant="outline" size="sm" disabled={locked} onClick={onAddFirstShot}>Add first shot</Button>
+        </div>
+      </div>
+    </div>
   );
 }

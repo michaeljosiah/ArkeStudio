@@ -88,7 +88,9 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // car's set-ups too), rig the camera to a parked car, and send only pictures that wear the scene's clothes
     // (issue 3513: a remade scene ran seven cuts from one windscreen two-shot, drifted a handheld camera 65 px
     // in a parked car so it read as driving, and dressed her from a costume picture in another top).
-    version: 23,
+    // v24 (epic 3511): what every take must keep is written once as the Score's locks, by kind, said in every
+    // clip's prompt and held before and after each take; set-ups are named by letter.
+    version: 24,
     title: "Continuity across cuts",
     when: "before you plan, review or change a shot beside one that has a take, and before you review a cut",
     bodyPath: "continuity-across-cuts.md",
@@ -211,8 +213,11 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // places; and the camera goes where a camera can stand, an over-the-shoulder over the nearer shoulder.
     // v4 (issue 3498): each face is held to the person's main photo and filed as the look's likeness, the first
     // take of a chain checked before anything opens on it, and each main photo sent on every take.
+    // v5 (epic 3511): where a scene has a Score, its direction is written there with set-score, a beat's intent
+    // turned into staves (turn 291 rule 13): a verb a line, every look with its moment, the nots that would make it
+    // obvious. A night of a feature's second chapter played a seduction as a stare.
     id: "directing-performance",
-    version: 4,
+    version: 5,
     title: "Directing performance",
     when: "before you write or revise a shot with a person in it, and when you judge a take of one",
     bodyPath: "directing-performance.md",

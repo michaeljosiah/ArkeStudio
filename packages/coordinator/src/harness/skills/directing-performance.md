@@ -119,3 +119,37 @@ his arms hanging, and a hurt line was said smiling. Everything below is a lesson
   things, and leave their seat to them.
 - **An over-the-shoulder is over the shoulder nearer the other person,** from behind the one in the
   foreground, so their shoulder frames the face they are talking to.
+
+## 10 · Score the beat
+
+A scene can hold its direction in its Score: the moment before (`goingIn`), what each person wants and
+hides, its beats, each line's staves, its set-ups, its locks and its sound. Where a scene has a Score, write
+the direction there, with `set-score`, not into each shot's notes: the Score is the one record the shot's
+clip is made from, by code, and a stave written once is said in every take of every shot that plays the line.
+Read `get_scene` first; the Score is in its metadata.
+
+- **A beat runs from a line to the next beat's.** Give it a `turn` (what changes between them, a few words:
+  "talk → touch"), a `feel` (what the audience should feel: held breath, she is winning), a `tempo` (quick,
+  easy, slowing, slow, held), its `tell` (the one visible thing it turns on), and, where the person wrote
+  one, their `intent`, kept word for word.
+- **People want and hide.** For each person, what they `want` from the other, a want they can play, and what
+  they `hide`. Give a beat its own where a want turns.
+- **Each line has its staves.** `playing` is a verb done to the other person (to stop them, to make it
+  ordinary), never an adjective; `body` is what the voice, hands, breath and weight do, on which words;
+  `eyes` is where each looks and when; `listener` is what the other does meanwhile; `cue` and `pauseSec`
+  are when it comes in. An action line gets `body` and how long it takes, `sec`.
+- **Name the eyes, with their moments.** A model's habit is two people holding each other's eyes, and a look
+  held too long reads as a stare. Write `looks` as `{ who, at, atSec, glance }`: one person's eyes on the
+  other's mouth, and a single glance up to their eyes at the moment the gesture ends, `glance: true`. In an
+  intimate or tense beat, every line names its looks; the check before the shot asks.
+
+**Turning an intent into staves.** Asked to score a beat from what a person wants it to feel ("a moment of
+seduction: one curious and slightly surprised, the other seductive but not obvious"), keep the intent on the
+beat as written, then translate it into what a camera can see: the turn; what each wants and hides; a verb for
+each line; every look with its moment, the glance given once on its word; the tempo; the camera for the feel
+(closer, a longer lens, less in focus as a moment narrows to two faces; a push only on a turn); what the sound
+drops; and the `nots` that would make it obvious (a held stare, a bitten lip, a slow smile, a look to camera,
+leaning in, slow motion). Offer it as one `set-score` card for the beat. Concrete, timed, physical direction
+plays; mood words come back as staring or mugging. Where the beat turns on something small, a glance on a
+word or a breath held, plan it in short shots the edit can time (the touch, one face, the other's
+glance), each its own set-up, and expect two to four takes of it.
