@@ -91,11 +91,13 @@ describe("the Score tab", () => {
     assert.deepEqual(all(m, ".fy-sw__tab").map((candidate) => candidate.textContent), ["Score", "Storyboard", "Flow", "Plan", "Preview"]);
     assert.equal(tab(m, "Score").getAttribute("aria-checked"), "true");
     assert.ok(q(m, '[data-testid="scene-score"]'), "the Score is shown");
-    assert.equal(q(m, '[data-testid="workspace-rows"]'), null, "and the storyboard is not");
+    assert.equal(q(m, '[data-testid="workspace-rows"]') === null, true, "and the storyboard is not");
     // Its data line stands where the storyboard's controls do: the version, the beats and the set-ups.
     assert.equal(q(m, '[data-testid="score-data-line"]')?.textContent, "v2 · 1 beat · 2 set-ups");
-    assert.equal(q(m, ".fy-sw__boards-toggle"), null, "the boards toggle is the storyboard's");
-    assert.equal(q(m, ".fy-sw__layouts"), null, "so is Grid and List");
+    // Booleans, not elements: a failing assertion on a linkedom node prints the whole document.
+    assert.equal(q(m, ".fy-sw__boards-toggle") === null, true, "the boards toggle is the storyboard's");
+    assert.equal(q(m, '.fy-sw__layouts[aria-label="Storyboard layout"]') === null, true, "so is Grid and List");
+    assert.deepEqual(all(m, '.fy-sw__layouts[aria-label="Score view"] button').map((button) => button.textContent), ["Read", "Direct"], "the Score's own: Read and Direct");
   });
 
   it("reads as a screenplay with pictures: the heading, each line in order with its speaker, the book's lines apart from the joins", async () => {
@@ -127,7 +129,7 @@ describe("the Score tab", () => {
     assert.deepEqual(beats.map((beat) => beat.querySelector(".fy-score__beatname")?.textContent), ["The verse, under the…", "The lamps answer"]);
     assert.equal(beats[0]!.querySelector(".fy-score__turn")?.textContent, "dread → doubt");
     assert.equal(beats[0]!.querySelector(".fy-score__feel")?.textContent, "held breath");
-    assert.equal(beats[1]!.querySelector(".fy-score__turn"), null, "a beat says only what it records");
+    assert.equal(beats[1]!.querySelector(".fy-score__turn") === null, true, "a beat says only what it records");
     assert.equal(q(m, '[data-testid="score-data-line"]')?.textContent, "v2 · 2 beats · 2 set-ups");
   });
 

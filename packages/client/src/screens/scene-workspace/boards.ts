@@ -4,6 +4,7 @@ import {
   orderedShots,
   packBoards,
   packShotsFor,
+  posterNameFor,
   resolveCast,
   type ArtifactSidecar,
   type PackedBoard,
@@ -53,6 +54,19 @@ export function shotFramePath(
       ? null
       : `productions/${production.meta.id}/takes/${legacyStill.id}/${legacyStill.media}`;
   return { path, hasFrame, pointer, artifact };
+}
+
+/**
+ * The picture a shot shows on the Score (design turn 292): its frame, else the picture of its
+ * accepted take, a clip's poster beside it. A film whose takes are all clips made from references
+ * has no frames at all, and its Score read as a page of blank tiles where every line's set-up is.
+ */
+export function shotPicturePath(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], shotId: string): string | null {
+  const frame = shotFramePath(production, artifacts, shotId).path;
+  if (frame !== null) return frame;
+  const accepted = production.selections[shotId]?.acceptedTakeId;
+  const take = accepted === undefined ? undefined : production.takes.find((candidate) => candidate.id === accepted);
+  return typeof take?.media === "string" ? `productions/${production.meta.id}/takes/${take.id}/${posterNameFor(take.media)}` : null;
 }
 
 export type WorkspaceBoardPack = { ok: true; boards: PackedBoard[] } | { ok: false; reason: string };

@@ -7,7 +7,7 @@ import {
   type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../lib/media.js";
-import { shotFramePath } from "../screens/scene-workspace/boards.js";
+import { shotPicturePath } from "../screens/scene-workspace/boards.js";
 
 /*
  * Arke's Score on its card (design turn 292c, 292f; epic 3511 slice 8): pictures first, the set-ups
@@ -34,7 +34,7 @@ export function ScoreCardSummary({ world, production, before, after }: {
   const scriptChanged = JSON.stringify(before?.script?.blocks) !== JSON.stringify(after.script?.blocks);
   const picture = (shotId: string): string | null => {
     if (world === undefined || production === undefined || world.meta.slug === undefined) return null;
-    const path = shotFramePath(production, world.artifacts, shotId).path;
+    const path = shotPicturePath(production, world.artifacts, shotId);
     return path === null ? null : mediaUrl(world.meta.slug, path);
   };
   const strip = score.setUps.slice(0, 4).map((setUp) => ({ letter: setUp.letter, src: setUp.shotIds[0] === undefined ? null : picture(setUp.shotIds[0]) }));

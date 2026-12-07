@@ -31,6 +31,7 @@ export * from "./production-look.js";
 export * from "./set-up.js";
 export * from "./score-record.js";
 export * from "./arke-score.js";
+export * from "./score-clock.js";
 export * from "./whereabouts.js";
 export * from "./stage-board.js";
 export * from "./boards.js";
