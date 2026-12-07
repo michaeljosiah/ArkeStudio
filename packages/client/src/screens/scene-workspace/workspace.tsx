@@ -255,9 +255,11 @@ export function SceneWorkspace({
   // hatched ground, until the card is decided (turn 292c, 292f); a staged adaptation is already
   // the working scene, and reads the same way.
   const scoreProposal = pendingScoreProposal(state?.worldChat, production.meta.id, scene.id);
+  // Whether a card waits is a dependency of its own: one that would clear the Score reads the same,
+  // as JSON, as no card at all (codex on PR 3530).
   const scoreScene = useMemo(() => (scoreProposal === null ? workingScene : { ...workingScene, score: scoreProposal.score }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [workingScene, JSON.stringify(scoreProposal?.score)]);
+    [workingScene, scoreProposal === null, JSON.stringify(scoreProposal?.score)]);
   const scoreProposed = scoreProposal !== null || staged !== undefined;
   const score = useSceneScore({ scene: scoreScene, production, sheets: world.sheets, boardPack });
   // The books a scene can be adapted from: the world's productions that have chapters (turn 292e).

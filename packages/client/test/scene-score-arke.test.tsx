@@ -139,6 +139,14 @@ describe("Arke writes Scores", () => {
     assert.equal((q(m, ".fy-score__intenttext") as HTMLButtonElement).disabled, true, "nothing is written over a proposal");
   });
 
+  it("follows a card that would clear the Score as it comes and goes (codex on PR 3530)", async () => {
+    const kept = scripted(structuredClone(FIXTURE_STATE), { beats: [{ id: "bt_rail", from: "blk_rail", name: "The verse", turn: "doubt → dread" }] });
+    const m = await mount(pending(kept, undefined));
+    assert.equal(q(m, ".fy-score__turn") === null, true, "the card would leave no turn");
+    await act(async () => __setStateForTest(kept));
+    assert.equal(q(m, ".fy-score__turn")?.textContent, "doubt → dread", "denied, the Score as it stands is back");
+  });
+
   it("asks Arke to score a beat from its intent, from the beat's head", async () => {
     const m = await mount(scripted(structuredClone(FIXTURE_STATE), { beats: [{ id: "bt_rail", from: "blk_rail", intent: "She hears it and will not say so." }] }));
     await click(all(m, '[aria-label="Score view"] button').find((button) => button.textContent === "Direct")!);
