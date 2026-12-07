@@ -12,6 +12,7 @@ import type { ArkeBridge } from "../src/arke-bridge.js";
 import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
 import { PLAN_SETS, SOUTH_WORDS, planScene, planState, vigilPlan } from "./scene-plan-fixture.js";
+import { openScenesOnStoryboard } from "./scene-opens-on-storyboard.js";
 
 /**
  * The Plan on a scene (design turn 285, issue 2302).
@@ -23,6 +24,7 @@ import { PLAN_SETS, SOUTH_WORDS, planScene, planState, vigilPlan } from "./scene
  */
 
 const dom = parseHTML("<!doctype html><html><body></body></html>");
+openScenesOnStoryboard(dom.window);
 let width = 1360;
 Object.assign(dom.window, {
   getComputedStyle: () => ({ direction: "ltr" }), innerWidth: 1024, innerHeight: 768,
@@ -107,13 +109,13 @@ const snapshot = async (state: ClientState): Promise<void> => { await act(async 
 describe("the Plan is the place's (design turn 285)", () => {
   it("is a view after Flow and before Preview, offered only to a scene with a place", async () => {
     await mount(planState());
-    assert.deepEqual(tabs(), ["Storyboard", "Flow", "Plan", "Preview"]);
+    assert.deepEqual(tabs(), ["Score", "Storyboard", "Flow", "Plan", "Preview"]);
     assert.equal(q('[data-testid="workspace-plan"]'), null, "Storyboard is still the view the page opens on");
 
     const placeless = planState();
     delete planScene(placeless).inherits;
     await snapshot(placeless);
-    assert.deepEqual(tabs(), ["Storyboard", "Flow", "Preview"], "a scene with no place has no Plan");
+    assert.deepEqual(tabs(), ["Score", "Storyboard", "Flow", "Preview"], "a scene with no place has no Plan");
   });
 
   it("goes back to the storyboard when the place is taken away under it", async () => {
@@ -458,7 +460,7 @@ describe("a place with nothing to draw", () => {
 describe("the Plan on a phone (285f)", () => {
   it("is a view between Storyboard and Preview: numbers only, then one list", async () => {
     await mount(planState({ second: "north" }), 390);
-    assert.deepEqual(tabs(), ["Storyboard", "Plan", "Preview"]);
+    assert.deepEqual(tabs(), ["Score", "Storyboard", "Plan", "Preview"]);
     await openPlan();
     const view = q('[data-testid="workspace-plan"]')!;
     assert.deepEqual([...view.querySelectorAll(".pl-plan__head")].map((head) => [...head.querySelectorAll("span")].map((span) => span.textContent)), [

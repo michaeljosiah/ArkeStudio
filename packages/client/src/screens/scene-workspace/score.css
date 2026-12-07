@@ -1,0 +1,48 @@
+/* The Score · design turns 291 and 292 (issue 3511). After workspace.css and plan.css. Type through
+   the tokens only; each person's colour arrives as --who from the Plan's palette, set where the
+   person is drawn, so nothing here names a colour of its own. */
+
+.fy-score { box-sizing: border-box; margin: 4px 0 20px; padding: 22px 26px 26px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--card); color: var(--foreground); animation: fy-fade-up .4s var(--ease-out) both; }
+.fy-score__slug { margin: 0 0 14px; font: var(--type-mono); text-transform: uppercase; letter-spacing: .04em; color: var(--muted-foreground); }
+
+/* A beat on its rule: its number, its name, and its cut as a strip of pictures. */
+.fy-score__beat + .fy-score__beat, .fy-score__slug + .fy-score__beat { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--border); }
+.fy-score__beathead { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; font: var(--type-ui); }
+.fy-score__num { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; background: var(--foreground); color: var(--background); font: var(--type-label); }
+.fy-score__beatname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fy-score__strip { display: flex; gap: 3px; margin-left: auto; flex: none; }
+
+/* A set-up's picture: beside a line, or small in a beat's strip. A shot with no picture yet is its
+   set-up's tile; a line nothing plays yet has an empty one. */
+.fy-score__still { position: relative; display: block; flex: none; overflow: hidden; padding: 0; border: 0; border-radius: 6px; background: var(--muted); cursor: pointer; }
+.fy-score__still img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.fy-score__still:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.fy-score__still--line { width: 76px; height: 43px; }
+.fy-score__still--strip { width: 46px; height: 26px; border-radius: 4px; }
+.fy-score__still[data-empty] { cursor: default; box-shadow: inset 0 0 0 1px var(--border); }
+button.fy-score__still[data-empty] { cursor: pointer; }
+.fy-score__still[data-staged] { box-shadow: none; outline: 1.5px dashed var(--neutral-400); outline-offset: -1.5px; }
+.fy-score__still b { position: absolute; left: 4px; top: 4px; display: grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; box-sizing: border-box; border-radius: 4px; background: var(--media-overlay-bg); color: var(--media-overlay-fg); font: var(--type-label); }
+
+/* A screenplay: the name over the words, set in from the margin; action across the page. */
+.fy-score__lines { margin: 0; padding: 0; list-style: none; }
+.fy-score__line { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 16px; align-items: center; margin: 8px 0; }
+.fy-score__line p { margin: 0; }
+.fy-score__who { margin: 0 0 1px 24%; font: var(--type-label); text-transform: uppercase; letter-spacing: .08em; color: var(--foreground); }
+.fy-score__who::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 999px; background: var(--who, var(--border)); vertical-align: 1px; }
+.fy-score__added { margin-left: 6px; color: var(--muted-foreground); }
+.fy-score__words { margin: 0 18% 0 16%; font: var(--type-body); text-wrap: pretty; }
+.fy-score__act { font: var(--type-body); font-style: italic; color: var(--muted-foreground); text-wrap: pretty; }
+.fy-score__line[data-unmade] .fy-score__words, .fy-score__line[data-unmade] .fy-score__act { opacity: .72; }
+
+/* The tab row's data line, where the storyboard's own controls stand. */
+.fy-score__meta { font: var(--type-meta); font-family: var(--font-mono); color: var(--muted-foreground); white-space: nowrap; }
+
+@media (max-width: 599px) {
+  .fy-score { padding: 16px 14px 20px; }
+  .fy-score__line { grid-template-columns: 56px minmax(0, 1fr); gap: 10px; }
+  .fy-score__still--line { width: 56px; height: 32px; }
+  .fy-score__who { margin-left: 0; }
+  .fy-score__words { margin: 0; }
+  .fy-score__strip { display: none; }
+}

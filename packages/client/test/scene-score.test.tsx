@@ -1,0 +1,174 @@
+import assert from "node:assert/strict";
+import { afterEach, describe, it } from "node:test";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { parseHTML } from "linkedom";
+import { MemoryRouter } from "react-router";
+import { sceneScore, type ClientState, type SceneRecord } from "@arke-studio/contracts";
+import { SceneScoreRead } from "../src/screens/scene-workspace/score.js";
+import { App } from "../src/App.js";
+import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
+import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
+import { FIXTURE_STATE } from "./fixture-state.js";
+
+/*
+ * The Score tab (design turns 291 and 292, issue 3511): a film's scene opens on its Score, a
+ * screenplay with pictures read from what the scene holds, unless the person last chose the
+ * Storyboard; a visual novel has no Score.
+ */
+
+const dom = parseHTML("<!doctype html><html><body></body></html>");
+Object.assign(dom.window, { getComputedStyle: () => ({ direction: "ltr" }), innerWidth: 1280, innerHeight: 800 });
+Object.assign(globalThis, {
+  window: dom.window,
+  document: dom.document,
+  HTMLElement: dom.HTMLElement,
+  Node: dom.Node,
+  Event: dom.Event,
+  IS_REACT_ACT_ENVIRONMENT: true,
+  requestAnimationFrame: (cb: (t: number) => void) => setTimeout(() => cb(0), 0),
+});
+
+const SCENE_PATH = `/w/${FIXTURE_WORLD_ID}/p/saltlight/scenes/sc_04`;
+const store = new Map<string, string>();
+Object.defineProperty(dom.window, "localStorage", {
+  configurable: true,
+  value: { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => { store.set(key, value); } },
+});
+
+interface Mounted { container: HTMLElement; root: Root }
+const open: Mounted[] = [];
+
+async function mount(state: ClientState = FIXTURE_STATE, path = SCENE_PATH): Promise<Mounted> {
+  const container = dom.document.createElement("div") as unknown as HTMLElement;
+  dom.document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => {
+    __setStateForTest(state);
+    root.render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
+  });
+  const mounted = { container, root };
+  open.push(mounted);
+  return mounted;
+}
+
+afterEach(async () => {
+  for (const mounted of open.splice(0)) {
+    await act(async () => mounted.root.unmount());
+    mounted.container.remove();
+  }
+  dom.document.body.replaceChildren();
+  store.clear();
+  __setStateForTest(FIXTURE_STATE);
+  __setBridgeForTest(null);
+});
+
+const q = (m: Mounted, selector: string) => m.container.querySelector(selector) as HTMLElement | null;
+const all = (m: Mounted, selector: string) => [...m.container.querySelectorAll(selector)] as unknown as HTMLElement[];
+const tab = (m: Mounted, name: string) => all(m, ".fy-sw__tab").find((candidate) => candidate.textContent === name)!;
+const click = async (element: HTMLElement) => { await act(async () => element.click()); };
+
+/** The fixture's scene with the creek's lines: a script, and its shots covering it. */
+function withScript(): ClientState {
+  const state = structuredClone(FIXTURE_STATE);
+  const production = state.world!.productions.find((candidate) => candidate.meta.id === "saltlight")!;
+  const scene = production.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+  scene.script = { blocks: [
+    { id: "blk_rail", kind: "action", text: "@maren-kest grips the rail." },
+    { id: "blk_verse", kind: "dialogue", speaker: "maren-kest", text: "The verse, under the water." },
+    { id: "blk_added-hear", kind: "dialogue", speaker: "maren-kest", text: "Do you hear it?" },
+    { id: "blk_lamps", kind: "action", text: "The lamps flare and settle." },
+  ] };
+  const digest = `sha256:${"a".repeat(64)}` as never;
+  scene.shots[0]!.covers = [{ blockId: "blk_rail", textDigest: digest }, { blockId: "blk_verse", textDigest: digest }];
+  scene.shots[1]!.covers = [{ blockId: "blk_lamps", textDigest: digest }];
+  return state;
+}
+
+describe("the Score tab", () => {
+  it("is a film's first tab, and its scene opens on it", async () => {
+    const m = await mount(withScript());
+    assert.deepEqual(all(m, ".fy-sw__tab").map((candidate) => candidate.textContent), ["Score", "Storyboard", "Flow", "Plan", "Preview"]);
+    assert.equal(tab(m, "Score").getAttribute("aria-checked"), "true");
+    assert.ok(q(m, '[data-testid="scene-score"]'), "the Score is shown");
+    assert.equal(q(m, '[data-testid="workspace-rows"]'), null, "and the storyboard is not");
+    // Its data line stands where the storyboard's controls do: the version, the beats and the set-ups.
+    assert.equal(q(m, '[data-testid="score-data-line"]')?.textContent, "v2 · 1 beat · 2 set-ups");
+    assert.equal(q(m, ".fy-sw__boards-toggle"), null, "the boards toggle is the storyboard's");
+    assert.equal(q(m, ".fy-sw__layouts"), null, "so is Grid and List");
+  });
+
+  it("reads as a screenplay with pictures: the heading, each line in order with its speaker, the book's lines apart from the joins", async () => {
+    const m = await mount(withScript());
+    assert.equal(q(m, ".fy-score__slug")?.textContent, "The Vigil · night");
+    const lines = all(m, ".fy-score__line");
+    assert.deepEqual(lines.map((line) => line.dataset.kind), ["action", "dialogue", "dialogue", "action"]);
+    assert.equal(lines[0]!.querySelector(".fy-score__act")?.textContent, "Maren grips the rail.", "a mention reads as the name the cast goes by");
+    assert.equal(lines[0]!.querySelector(".fy-score__still b")?.textContent, "A", "beside the picture of the set-up it plays on");
+    assert.equal(lines[1]!.querySelector(".fy-score__who")?.textContent, "Maren");
+    assert.equal(lines[1]!.querySelector(".fy-score__words")?.textContent, "The verse, under the water.");
+    assert.equal(lines[2]!.dataset.added, "true", "an adaptation's join is marked");
+    assert.equal(lines[2]!.dataset.unmade, "true", "a line no shot covers yet is in the Score, made or not");
+    assert.equal(lines[2]!.querySelector(".fy-score__still")?.tagName, "SPAN", "with no picture to open");
+    assert.ok(lines[1]!.querySelector(".fy-score__say")?.getAttribute("style")?.includes("--who"), "the speaker in the Plan's colour");
+    assert.equal(all(m, ".fy-score__beat").length, 1);
+    assert.equal(all(m, ".fy-score__strip .fy-score__still").length, 2, "the beat's cut, one picture a shot");
+  });
+
+  it("opens a shot's page from the picture beside its line", async () => {
+    const m = await mount(withScript());
+    await click(all(m, ".fy-score__line")[3]!.querySelector("button.fy-score__still") as HTMLElement);
+    assert.ok(q(m, ".fy-shot__state") ?? q(m, '[data-screen="shot"]') ?? q(m, ".fy-shot__crumb"), "the shot's page is open");
+  });
+
+  it("draws a shot a proposal adds as staged, with no page to open yet (codex on PR 3512)", async () => {
+    const state = withScript();
+    const production = state.world!.productions.find((candidate) => candidate.meta.id === "saltlight")!;
+    const scene = production.scenes[0]!;
+    const container = dom.document.createElement("div") as unknown as HTMLElement;
+    dom.document.body.append(container);
+    const root = createRoot(container);
+    const opened: string[] = [];
+    const score = sceneScore({ scene, beats: [], defaults: undefined, nameOf: () => undefined });
+    await act(async () => root.render(<SceneScoreRead world={state.world!} production={production} scene={scene} score={score}
+      artifacts={state.world!.artifacts} newShotIds={new Set(["sh_13"])} onOpenShot={(shotId) => opened.push(shotId)} />));
+    const staged = [...container.querySelectorAll(".fy-score__still[data-staged]")];
+    assert.ok(staged.length > 0, "the proposed shot's picture is staged");
+    assert.ok(staged.every((still) => still.tagName === "SPAN"), "and is not a button");
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it("reads a scene with no script from its shots", async () => {
+    const m = await mount();
+    const lines = all(m, ".fy-score__line");
+    assert.deepEqual(lines.map((line) => [line.dataset.kind, line.querySelector(".fy-score__words, .fy-score__act")?.textContent]), [
+      ["action", "Maren grips the rail of The Vigil."],
+      ["dialogue", "the verse, under the water"],
+      ["action", "The lamps flare and settle."],
+    ]);
+  });
+
+  it("remembers the Storyboard once chosen, and the Score once chosen back", async () => {
+    const first = await mount(withScript());
+    await click(tab(first, "Storyboard"));
+    assert.equal(store.get("arke.scene.view"), "storyboard");
+    assert.ok(q(first, '[data-testid="workspace-rows"]'));
+    await act(async () => first.root.unmount());
+    first.container.remove();
+    open.splice(open.indexOf(first), 1);
+    const second = await mount(withScript());
+    assert.equal(tab(second, "Storyboard").getAttribute("aria-checked"), "true", "the choice outlives the scene");
+    await click(tab(second, "Score"));
+    assert.equal(store.get("arke.scene.view"), "score");
+  });
+
+  it("opens an empty scene on Build this scene", async () => {
+    const state = structuredClone(FIXTURE_STATE);
+    const scene = state.world!.productions.find((candidate) => candidate.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    scene.shots = [];
+    const m = await mount(state);
+    assert.equal(q(m, '[data-testid="score-data-line"]')?.textContent, "No Score yet");
+    assert.equal(q(m, '[data-testid="workspace-empty"] h2')?.textContent, "Build this scene");
+  });
+});

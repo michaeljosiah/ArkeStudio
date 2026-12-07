@@ -62,7 +62,8 @@ import { ScenePreview } from "./preview.js";
 import { LazyScenePlan } from "../../components/lazy-plan.js";
 import { PlansPanel } from "./plans.js";
 import { stagedShotChanges, useSceneWriter } from "./scene-writer.js";
-import { rememberedLayout, rememberLayout } from "../../lib/storyboard-layout.js";
+import { rememberedLayout, rememberLayout, rememberedSceneView, rememberSceneView } from "../../lib/storyboard-layout.js";
+import { SceneScoreRead, scoreDataLine, useSceneScore } from "./score.js";
 
 
 /**
@@ -76,6 +77,9 @@ import { rememberedLayout, rememberLayout } from "../../lib/storyboard-layout.js
  * (T-18). A per-view selection is unmounted with its view; that is not a bug you can patch
  * inside either view, so the state is hoisted rather than synchronised.
  */
+/** The scene page's tabs (turn 292 put the Score first). */
+type SceneView = "score" | "storyboard" | "flow" | "plan" | "preview";
+
 export function SceneWorkspace({
   world,
   production,
@@ -92,13 +96,24 @@ export function SceneWorkspace({
   const state = useClientState();
   const connection = useStore().connection;
   const digests = useBlockDigests(scene);
-  // `?view=preview` is the shot page's Play from here (turn 145): the address opens the view once
-  // and the choice stays a choice, never a bookmark.
+  // `?view=preview` is the shot page's Play from here (turn 145), and `?view=score` or
+  // `?view=storyboard` a link into either: the address opens the view once and the choice stays a
+  // choice, never a bookmark. A film opens on its Score (turn 292) unless this person last chose the
+  // Storyboard; a visual novel has no Score, and opens on its beats.
   const fold = useMediaQuery(FOLD_QUERY);
-  const [view, setView] = useState<"storyboard" | "flow" | "plan" | "preview">(() => (searchParams.get("view") === "preview" ? "preview" : "storyboard"));
+  const [view, setView] = useState<SceneView>(() => {
+    const asked = searchParams.get("view");
+    if (asked === "preview" || asked === "storyboard") return asked;
+    if (productionShape(production.meta).playsAsBeats) return "storyboard";
+    return asked === "score" ? "score" : rememberedSceneView();
+  });
+  const chooseView = (next: SceneView) => {
+    setView(next);
+    if (next === "score" || next === "storyboard") rememberSceneView(next);
+  };
   useEffect(() => {
     // Read once, then taken out of the address: a Back to this entry must not reopen Preview.
-    if (searchParams.get("view") !== "preview") return;
+    if (!["preview", "score", "storyboard"].includes(searchParams.get("view") ?? "")) return;
     const params = new URLSearchParams(searchParams);
     params.delete("view");
     setSearchParams(params, { replace: true });
@@ -231,6 +246,8 @@ export function SceneWorkspace({
     () => boardsForScene({ scene: workingScene, production, artifacts, sheets: world.sheets, capSec, ...(panelCap !== undefined ? { panelCap } : {}), stagedShotIds: newShotIds }),
     [workingScene, production, artifacts, world.sheets, capSec, panelCap, newShotIds],
   );
+  // The Score reads the scene as it would stand, a proposal staged over it included, as the rows do.
+  const score = useSceneScore({ scene: workingScene, production, sheets: world.sheets, boardPack });
   const stagedBoards =
     JSON.stringify(scene.boards) !== JSON.stringify(workingScene.boards) ||
     JSON.stringify(acceptedBoardPack) !== JSON.stringify(boardPack);
@@ -246,7 +263,7 @@ export function SceneWorkspace({
   // A production that becomes a visual novel while Flow is open has no Flow to show: the page
   // moves to its beats rather than staying on a view with no tab (codex round 14).
   useEffect(() => {
-    if (playsAsBeats && view === "flow") setView("storyboard");
+    if (playsAsBeats && (view === "flow" || view === "score")) setView("storyboard");
   }, [playsAsBeats, view]);
   const beatLines = useMemo(
     () => (playsAsBeats ? deriveRehearsalLines(scene, world.sheets, { narration: true }) : []),
@@ -602,7 +619,8 @@ export function SceneWorkspace({
           <div className="fy-sw__toolbar">
             <div className="fy-sw__tabs" role="radiogroup" aria-label="View">
               {/* A visual novel has no motion to lay out, so Flow is a film's (turn 174). */}
-              {(["storyboard", "flow", "plan", "preview"] as const).filter((candidate) => (candidate !== "flow" || !(playsAsBeats || phone)) && (candidate !== "plan" || hasPlan)).map((candidate) => (
+              {/* The Score is a film's first tab (turn 292); a visual novel reads as its beats. */}
+              {(["score", "storyboard", "flow", "plan", "preview"] as const).filter((candidate) => (candidate !== "score" || !playsAsBeats) && (candidate !== "flow" || !(playsAsBeats || phone)) && (candidate !== "plan" || hasPlan)).map((candidate) => (
                 <button
                   key={candidate}
                   type="button"
@@ -610,9 +628,9 @@ export function SceneWorkspace({
                   aria-checked={view === candidate}
                   className="fy-sw__tab"
                   data-on={view === candidate ? "true" : undefined}
-                  onClick={() => setView(candidate)}
+                  onClick={() => chooseView(candidate)}
                 >
-                  {candidate === "storyboard" ? (playsAsBeats ? "Beats" : "Storyboard") : candidate === "flow" ? "Flow" : candidate === "plan" ? "Plan" : "Preview"}
+                  {candidate === "score" ? "Score" : candidate === "storyboard" ? (playsAsBeats ? "Beats" : "Storyboard") : candidate === "flow" ? "Flow" : candidate === "plan" ? "Plan" : "Preview"}
                 </button>
               ))}
             </div>
@@ -632,6 +650,8 @@ export function SceneWorkspace({
                 // run that put down nothing has nothing to review.
                 {...(reviewShotId === null || frameRun === null ? {} : { onReview: () => { setReviewingRun({ id: frameRun.run.id, shots: producedShotIds }); setLightboxShotId(reviewShotId); } })}
               />
+            ) : view === "score" ? (
+              <span className="fy-score__meta" data-testid="score-data-line">{scoreDataLine(workingScene, score)}</span>
             ) : shots.length === 0 ? null : (
               <span className="fy-sw__coverage" data-ready={framed > 0 || undefined}>
                 <span aria-hidden="true" />{framed} of {shots.length} {playsAsBeats ? "pictures" : "frames"} ready
@@ -649,7 +669,7 @@ export function SceneWorkspace({
               />
             ) : null}
             {/* Boards pack shots into a clip's length; a visual novel renders no clips. */}
-            {!playsAsBeats && (frameRun === null || frameRun.status === "completed") ? (
+            {!playsAsBeats && view !== "score" && (frameRun === null || frameRun.status === "completed") ? (
               <button
                 type="button"
                 className="fy-sw__boards-toggle"
@@ -692,7 +712,18 @@ export function SceneWorkspace({
             />
           )}
 
-          {view === "storyboard" ? (
+          {view === "score" && score.beats.length > 0 ? (
+            <SceneScoreRead
+              world={world}
+              production={production}
+              scene={workingScene}
+              score={score}
+              artifacts={artifacts}
+              newShotIds={newShotIds}
+              onOpenShot={(shotId) => navigate(shotPage(shotId))}
+            />
+          ) : view === "storyboard" || view === "score" ? (
+            // An empty Score is the storyboard's empty page, Build this scene (turn 292e).
             <StoryboardRows
               layout={phone ? "grid" : boardsVisible ? "list" : storyboardLayout}
               scene={workingScene}
@@ -760,7 +791,7 @@ export function SceneWorkspace({
               onShowBoards={() => {
                 setFull(false);
                 setShowBoards(true);
-                setView("storyboard");
+                chooseView("storyboard");
               }}
               onRenderBoard={(memberShotIds) => openGenerator({ kind: "board", memberShotIds })}
               onTalkToArke={talkToArke}

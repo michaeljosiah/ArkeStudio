@@ -10,6 +10,7 @@ import { __applyEventForTest, __connectionStatusForTest, __setBridgeForTest, __s
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
+import { openScenesOnStoryboard } from "./scene-opens-on-storyboard.js";
 
 /**
  * The shot as a page (design turn 145, 145b–145e): the route 97's Advanced sheet used, now the
@@ -18,6 +19,7 @@ import { FIXTURE_STATE } from "./fixture-state.js";
  */
 
 const dom = parseHTML("<!doctype html><html><body></body></html>");
+openScenesOnStoryboard(dom.window);
 Object.assign(dom.window, { getComputedStyle: () => ({ direction: "ltr" }), innerWidth: 1024, innerHeight: 768 });
 Object.assign(Object.getPrototypeOf(dom.document.createElement("video")), {
   pause() {},

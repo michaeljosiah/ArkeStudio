@@ -1,0 +1,149 @@
+import { useMemo, type CSSProperties } from "react";
+import {
+  STAGE_CAST_COLOURS,
+  characterLabels,
+  planCast,
+  sceneScore,
+  sceneUnderLook,
+  type ArtifactSidecar,
+  type ProductionBundle,
+  type SceneRecord,
+  type SceneScore,
+  type ScoreLine,
+  type Sheet,
+  type WorldBundle,
+} from "@arke-studio/contracts";
+import { mediaUrl } from "../../lib/media.js";
+import { shotFramePath, type WorkspaceBoardPack } from "./boards.js";
+import { sceneCast } from "./cast-picker.js";
+
+/*
+ * The Score tab (design turns 291 and 292, issue 3511): the scene as a director reads it on a set.
+ * Read is a screenplay with pictures: each beat on a rule with the strip of its cut, and each line
+ * beside the picture of the set-up it plays on. Everything here is read from what the scene holds
+ * (`sceneScore`); nothing is written from it yet.
+ */
+
+/** A colour from the cast palette as CSS: the Plan's numbers, never a literal in the source. */
+const colourOf = (colour: number): string => `#${colour.toString(16).padStart(6, "0")}`;
+
+/**
+ * Each person's colour, as the Plan gives it (turn 285): by their place in the scene's blocking,
+ * then, for anyone the blocking does not hold, by the order the header shows the cast in. One
+ * person reads in one colour on the Plan, the Stage and the Score.
+ */
+export function scoreColours(scene: SceneRecord, sheets: readonly Sheet[]): Map<string, string> {
+  const order: string[] = planCast(scene).map((figure) => figure.sheetId);
+  for (const sheetId of sceneCast(scene, sheets)) if (!order.includes(sheetId)) order.push(sheetId);
+  return new Map(order.map((sheetId, index) => [sheetId, colourOf(STAGE_CAST_COLOURS[index % STAGE_CAST_COLOURS.length]!)]));
+}
+
+/** The scene's Score, with the beats its boards plan it in. */
+export function useSceneScore(input: { scene: SceneRecord; production: ProductionBundle; sheets: readonly Sheet[]; boardPack: WorkspaceBoardPack }): SceneScore {
+  const { scene, production, sheets, boardPack } = input;
+  return useMemo(() => {
+    const names = new Map(sheets.map((sheet) => [sheet.id, sheet.name]));
+    for (const [id, { label }] of characterLabels(sheets)) names.set(id, label);
+    return sceneScore({
+      scene,
+      beats: boardPack.ok ? boardPack.boards.map((board) => board.memberShotIds) : [],
+      defaults: sceneUnderLook(scene, production.meta.look).defaults,
+      nameOf: (sheetId) => names.get(sheetId),
+    });
+  }, [scene, production.meta.look, sheets, boardPack]);
+}
+
+/** The line the Score's tab row carries where the storyboard's controls stand: `v14 · 11 beats · 4 set-ups`. */
+export function scoreDataLine(scene: SceneRecord, score: SceneScore): string {
+  if (score.beats.length === 0) return "No Score yet";
+  const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  return `v${scene.version} · ${count(score.beats.length, "beat")} · ${count(score.setUps.length, "set-up")}`;
+}
+
+/** The scene heading: where and when, as the screenplay sets it. */
+function sceneHeading(world: WorldBundle, scene: SceneRecord): string | null {
+  const place = scene.inherits?.location === undefined ? undefined : world.sheets.find((sheet) => sheet.id === scene.inherits?.location)?.name;
+  const parts = [place, scene.inherits?.timeOfDay].filter((part): part is string => part !== undefined && part.trim() !== "");
+  return parts.length === 0 ? null : parts.join(" · ");
+}
+
+export function SceneScoreRead({
+  world,
+  production,
+  scene,
+  score,
+  artifacts,
+  newShotIds,
+  onOpenShot,
+}: {
+  world: WorldBundle;
+  production: ProductionBundle;
+  scene: SceneRecord;
+  score: SceneScore;
+  artifacts: readonly ArtifactSidecar[];
+  /** Shots a staged proposal adds: not yet in the scene, so they have no page to open. */
+  newShotIds: ReadonlySet<string>;
+  onOpenShot: (shotId: string) => void;
+}) {
+  const colours = useMemo(() => scoreColours(scene, world.sheets), [scene, world.sheets]);
+  const labels = useMemo(() => characterLabels(world.sheets), [world.sheets]);
+  const heading = sceneHeading(world, scene);
+  const picture = (shotId: string): string | null => {
+    const path = shotFramePath(production, artifacts, shotId).path;
+    return path === null || world.meta.slug === undefined ? null : mediaUrl(world.meta.slug, path);
+  };
+  const still = (shotId: string | undefined, size: "line" | "strip") => {
+    if (shotId === undefined) return <span className={`fy-score__still fy-score__still--${size}`} data-empty="true" aria-hidden="true" />;
+    const letter = score.setUpOf.get(shotId);
+    // A shot a proposal adds is drawn as the storyboard draws it, staged: nothing to open until it is kept.
+    if (newShotIds.has(shotId)) {
+      return <span className={`fy-score__still fy-score__still--${size}`} data-empty="true" data-staged="true" title="Proposed">{size === "line" && letter !== undefined ? <b>{letter}</b> : null}</span>;
+    }
+    const src = picture(shotId);
+    return (
+      <button
+        type="button"
+        className={`fy-score__still fy-score__still--${size}`}
+        data-empty={src === null || undefined}
+        title={letter === undefined ? "Open shot" : `Set-up ${letter} · open shot`}
+        aria-label={letter === undefined ? "Open shot" : `Set-up ${letter}, open shot`}
+        onClick={() => onOpenShot(shotId)}
+      >
+        {src === null ? null : <img src={src} alt="" draggable={false} loading="lazy" />}
+        {size === "line" && letter !== undefined ? <b>{letter}</b> : null}
+      </button>
+    );
+  };
+  const line = (entry: ScoreLine) => {
+    const speaker = entry.speaker === undefined ? undefined : labels.get(entry.speaker)?.label ?? world.sheets.find((sheet) => sheet.id === entry.speaker)?.name ?? entry.speaker;
+    const colour = entry.speaker === undefined ? undefined : colours.get(entry.speaker);
+    return (
+      <li key={entry.key} className="fy-score__line" data-kind={entry.kind} data-added={entry.added || undefined} data-unmade={entry.shotId === undefined || undefined}>
+        {still(entry.shotId, "line")}
+        {entry.kind === "dialogue" ? (
+          <div className="fy-score__say" style={colour === undefined ? undefined : ({ "--who": colour } as CSSProperties)}>
+            <p className="fy-score__who">{speaker ?? "Line"}{entry.added ? <span className="fy-score__added" title="Added to the book's words">+</span> : null}</p>
+            <p className="fy-score__words">{entry.text}</p>
+          </div>
+        ) : (
+          <p className="fy-score__act">{entry.text}</p>
+        )}
+      </li>
+    );
+  };
+  return (
+    <section className="fy-score" aria-label="Score" data-testid="scene-score" data-view="read">
+      {heading === null ? null : <p className="fy-score__slug">{heading}</p>}
+      {score.beats.map((beat) => (
+        <section key={beat.number} className="fy-score__beat" aria-label={`Beat ${beat.number}`}>
+          <header className="fy-score__beathead">
+            <span className="fy-score__num">{beat.number}</span>
+            <strong className="fy-score__beatname">{beat.name}</strong>
+            {beat.shotIds.length === 0 ? null : <span className="fy-score__strip">{beat.shotIds.map((shotId) => <span key={shotId}>{still(shotId, "strip")}</span>)}</span>}
+          </header>
+          <ol className="fy-score__lines">{beat.lines.map(line)}</ol>
+        </section>
+      ))}
+    </section>
+  );
+}

@@ -9,9 +9,11 @@ import { App } from "../src/App.js";
 import { __applyEventForTest, __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { generateLayoutFixture, generateQuote } from "./generate-layout-fixture.js";
+import { openScenesOnStoryboard } from "./scene-opens-on-storyboard.js";
 
 
 const dom = parseHTML("<!doctype html><html><body></body></html>");
+openScenesOnStoryboard(dom.window);
 let width = 390;
 const listeners = new Set<() => void>();
 Object.assign(dom.window, {

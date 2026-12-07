@@ -10,6 +10,7 @@ import { __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
+import { openScenesOnStoryboard } from "./scene-opens-on-storyboard.js";
 
 /**
  * The storyboard row, band and divider as the design draws them (SPEC-036 R-6..R-8, R-11; turn
@@ -19,6 +20,7 @@ import { FIXTURE_STATE } from "./fixture-state.js";
  */
 
 const dom = parseHTML("<!doctype html><html><body></body></html>");
+openScenesOnStoryboard(dom.window);
 Object.assign(dom.window, { getComputedStyle: () => ({ direction: "ltr" }), innerWidth: 1024, innerHeight: 768 });
 Object.assign(Object.getPrototypeOf(dom.document.createElement("video")), {
   pause() {},
@@ -169,11 +171,7 @@ describe("Storyboard rows follow the design's row anatomy (SPEC-036 R-6..R-8)", 
   });
 
   it("remembers the layout per person: the List once chosen, the Grid again once chosen back", async () => {
-    const store = new Map<string, string>();
-    Object.defineProperty(dom.window, "localStorage", {
-      configurable: true,
-      value: { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => { store.set(key, value); } },
-    });
+    const store = openScenesOnStoryboard(dom.window);
     try {
       const first = await mountState();
       await click(byText(q(first, ".fy-sw__layouts")!, "List"));
@@ -186,7 +184,7 @@ describe("Storyboard rows follow the design's row anatomy (SPEC-036 R-6..R-8)", 
       await click(byText(q(second, ".fy-sw__layouts")!, "Grid"));
       assert.equal(store.get("arke.storyboard.layout"), "grid");
     } finally {
-      Reflect.deleteProperty(dom.window, "localStorage");
+      openScenesOnStoryboard(dom.window);
     }
   });
 

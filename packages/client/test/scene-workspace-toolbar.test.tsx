@@ -22,6 +22,7 @@ import type { ArkeBridge } from "../src/arke-bridge.js";
 import { __applyEventForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
+import { openScenesOnStoryboard } from "./scene-opens-on-storyboard.js";
 
 /*
  * The toolbar row, the generate dialog and the board sheet against the scene-workspace design
@@ -30,6 +31,7 @@ import { FIXTURE_STATE } from "./fixture-state.js";
  */
 
 const dom = parseHTML("<!doctype html><html><body></body></html>");
+openScenesOnStoryboard(dom.window);
 Object.assign(dom.window, { getComputedStyle: () => ({ direction: "ltr" }) });
 Object.assign(globalThis, {
   window: dom.window,

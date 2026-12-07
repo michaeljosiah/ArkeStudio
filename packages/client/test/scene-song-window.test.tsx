@@ -12,6 +12,7 @@ import { sceneSongLine, sectionsFromScenes, songWindowLabel } from "../src/lib/s
 import { CutScreen } from "../src/screens/cut.js";
 import { ScenesScreen } from "../src/screens/production-story.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
+import { openScenesOnStoryboard } from "./scene-opens-on-storyboard.js";
 
 /**
  * A scene's place in the song (issues 3100 and 3101). A music video's scene covered sixteen
@@ -20,6 +21,7 @@ import { FIXTURE_STATE } from "./fixture-state.js";
  * offers the scenes' windows as the song's sections with one press.
  */
 const dom = parseHTML("<!doctype html><html><body></body></html>");
+openScenesOnStoryboard(dom.window);
 // linkedom has no layout: the Cut reads its breakpoints, and the app's shell listens for them to change.
 Object.assign(dom.window, { getComputedStyle: () => ({ direction: "ltr" }), innerWidth: 1024, innerHeight: 768,
   matchMedia: (media: string) => ({ matches: false, media, addEventListener() {}, removeEventListener() {} }) });
