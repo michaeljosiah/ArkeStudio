@@ -22,6 +22,7 @@ import {
   type Take,
 } from "@arke-studio/contracts";
 import { BeforeShotChecks } from "../components/before-shot-checks.js";
+import { ScoreSent } from "../components/score-sent.js";
 import { FIX_ASKS, shotBeforeChecks, shotBoardOf } from "../lib/shot-checks.js";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -407,6 +408,11 @@ export function GenerateScreen() {
             </span>
           )}
         </div>
+        {/* Design turn 292d: what the take was sent, where the scene's Score directs it. */}
+        {shot && found && production && world ? (
+          <ScoreSent world={world} production={production} scene={found} shot={shot} take={take ?? null} family={model?.family ?? ""}
+            onOpenScore={(beat) => navigate(`/w/${worldId}/p/${prodId}/scenes/${found.id}?view=score${beat === null ? "" : `&beat=${beat}`}`)} />
+        ) : null}
         {/* Design turn 288b: the count beside the press it holds. */}
         <div className="fy-gen__cta fy-gen__cta--press">
           <span className="fy-h1row__push" />

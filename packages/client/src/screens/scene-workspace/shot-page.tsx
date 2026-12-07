@@ -6,6 +6,10 @@ import { Navigate, useNavigate, useParams, useSearchParams } from "react-router"
 import {
   BEFORE_SHOT_NAMES,
   DEFAULT_SHOT_SEC,
+  productionStyleFor,
+  promptFor,
+  sceneUnderLook,
+  scorePromptFor,
   beatPictureShotId,
   orderedShots,
   productionAspect,
@@ -265,6 +269,11 @@ function ShotWorkspace({
   const globalChat = useGlobalChat();
   // Arke's Score for this scene, waiting on its card in the shot's conversation: shown in grey (turn 292g).
   const scoreProposal = view === "direction" ? pendingScoreProposal(state?.worldChat, production.meta.id, scene.id) : null;
+  // The prompt a take of the shot would be sent: the Score's, translated by code (turn 291 rule 12),
+  // else the shot's own words assembled, or written by hand, as the bench sends them.
+  const directionPrompt = view !== "direction" ? null
+    : scorePromptFor({ sheets: world.sheets, look: production.meta.look, scene: pageScene, shot, family: videoModel?.family ?? "", aspect })
+      ?? promptFor(world.meta, world.sheets, sceneUnderLook(pageScene, production.meta.look), shot, productionStyleFor(production.meta, world.artDirection.description), undefined, "video").text;
   // Words for Arke, put in the composer for the person to send; the dock opens to show them.
   const askArke = (text: string) => {
     const surface = globalChat?.forPage();
@@ -631,7 +640,7 @@ function ShotWorkspace({
               onMakeTake={() => openGenerator("video")}
               makeTakePending={generatorPending}
               onOpenBeat={(index) => navigate(`${scenePath}?view=score&beat=${index + 1}`)}
-              prompt={null}
+              prompt={directionPrompt}
               proposal={scoreProposal === null ? null : {
                 score: scoreProposal.score,
                 onKeep: () => { decideConversationAction(scoreProposal.worldId, scoreProposal.conversationId, scoreProposal.actionId, scoreProposal.seq, scoreProposal.status, "approve"); },

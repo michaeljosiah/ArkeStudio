@@ -30,6 +30,7 @@ import {
   productionAspect,
   productionStyleFor,
   promptFor,
+  scorePromptFor,
   groupLookId,
   resolveCast,
   scenePlaceApplies,
@@ -831,7 +832,13 @@ export async function prepareBenchSubject(
     const nameOf = (sheetId: string) => world.sheets.find((sheet) => sheet.id === sheetId)?.name ?? sheetId;
     // The production's look lies beneath the scene's camera here as in the plan (design turn 287).
     const plannedPrompt = promptFor(world.meta, world.sheets, sceneUnderLook(scene, production.meta.look), shot, style, undefined, mode);
-    const prompt = plannedPrompt.text;
+    // A clip whose scene has a Score is sent the Score, translated by code (design turn 291 rule 12,
+    // epic 3511): its going in, its locks, where everyone is, its camera, each line on its clock with
+    // how it is played, and the dialogue as one list. A prompt written by hand still owns its words.
+    const scored = mode === "video"
+      ? scorePromptFor({ sheets: world.sheets, look: production.meta.look, scene, shot, family: model?.family ?? "", aspect })
+      : null;
+    const prompt = scored ?? plannedPrompt.text;
     const routedSubject: BenchSubject = { kind: "shot", ...subjectContext(production, scene), promptSheetVersions: {}, shotId: shot.id, shotNumber: shot.number, shotTitle: shot.title, durationSec: shown.durationSec, aspect };
     const riding = new Set(subjectReferenceRouting(references, routedSubject, model).activeTokens);
     // The blockout reaches the model as words it can use (issue 1817): an opening line citing
