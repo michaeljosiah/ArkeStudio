@@ -11,6 +11,11 @@
 .fy-score__num { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; background: var(--foreground); color: var(--background); font: var(--type-label); }
 .fy-score__beatname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fy-score__strip { display: flex; gap: 3px; margin-left: auto; flex: none; }
+/* A beat's turn and feel, as chips: the turn as written, the feel in the colour a feeling takes. */
+.fy-score__turn, .fy-score__feel { display: inline-flex; align-items: center; gap: 5px; max-width: 22ch; padding: 3px 10px; overflow: hidden; border-radius: 999px; font: var(--type-label); white-space: nowrap; text-overflow: ellipsis; flex: none; }
+.fy-score__turn { display: inline-block; background: var(--muted); color: var(--foreground); }
+.fy-score__feel { background: color-mix(in srgb, var(--destructive) 10%, transparent); color: var(--foreground); }
+.fy-score__feel svg { flex: none; color: var(--destructive); }
 
 /* A set-up's picture: beside a line, or small in a beat's strip. A shot with no picture yet is its
    set-up's tile; a line nothing plays yet has an empty one. */

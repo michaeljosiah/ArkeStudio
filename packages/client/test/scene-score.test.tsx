@@ -115,6 +115,22 @@ describe("the Score tab", () => {
     assert.equal(all(m, ".fy-score__strip .fy-score__still").length, 2, "the beat's cut, one picture a shot");
   });
 
+  it("reads the Score's own beats where it records them, each with its turn and feel (slice 2)", async () => {
+    const state = withScript();
+    const scene = state.world!.productions.find((candidate) => candidate.meta.id === "saltlight")!.scenes[0]!;
+    scene.score = { beats: [
+      { id: "bt_rail", from: "blk_rail", turn: "dread → doubt", feel: "held breath", tempo: "slow" },
+      { id: "bt_lamps", from: "blk_lamps", name: "The lamps answer" },
+    ] };
+    const m = await mount(state);
+    const beats = all(m, ".fy-score__beat");
+    assert.deepEqual(beats.map((beat) => beat.querySelector(".fy-score__beatname")?.textContent), ["The verse, under the…", "The lamps answer"]);
+    assert.equal(beats[0]!.querySelector(".fy-score__turn")?.textContent, "dread → doubt");
+    assert.equal(beats[0]!.querySelector(".fy-score__feel")?.textContent, "held breath");
+    assert.equal(beats[1]!.querySelector(".fy-score__turn"), null, "a beat says only what it records");
+    assert.equal(q(m, '[data-testid="score-data-line"]')?.textContent, "v2 · 2 beats · 2 set-ups");
+  });
+
   it("opens a shot's page from the picture beside its line", async () => {
     const m = await mount(withScript());
     await click(all(m, ".fy-score__line")[3]!.querySelector("button.fy-score__still") as HTMLElement);

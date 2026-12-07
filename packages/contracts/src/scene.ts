@@ -4,6 +4,7 @@ import { ArtifactIdSchema, IsoDateTimeSchema, prefixedIdSchema, SceneIdSchema, S
 import { FullSha256Schema } from "./audio.js";
 import { PropIdSchema, PropStateIdSchema } from "./prop.js";
 import { SongWindowSchema } from "./spine.js";
+import { SceneScoreRecordSchema } from "./score-record.js";
 
 /**
  * A scene-script block (SPEC-023 R-13): the smallest stable thing a shot can cite. Block ids
@@ -952,6 +953,14 @@ export const SceneBaseShape = {
       })
       .strict()
       .optional(),
+    /**
+     * The scene's Score (design turns 291 and 292, epic 3511; `score-record.ts`): the moment
+     * before, what each person wants and hides, the beats, each line's staves keyed by its block,
+     * the set-ups, the locks and the sound. On the scene because a shot's Direction is the same
+     * record: a stave written on a shot is the beat's. Optional, and absent means nothing has been
+     * directed yet; this schema is a read path, and every scene written before it parses unchanged.
+     */
+    score: SceneScoreRecordSchema.optional(),
 } as const;
 
 /**
