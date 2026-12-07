@@ -322,7 +322,7 @@ it("a carried frame with a road in a window can drive a parked car away, so ever
 it("the craft skills hold general craft only, nothing of any one story (the owner, 2026-11-26)", async () => {
   // A skill is read for every production. The owner found one production's characters, lines and shots in them:
   // "The Arke skill should not have anything specific to" the story it was learned on.
-  for (const id of ["continuity-across-cuts", "local-h3-video", "sound-and-pace", "board-seams", "takes-and-revisions", "reference-plates", "directing-performance"]) {
+  for (const id of ["continuity-across-cuts", "local-h3-video", "sound-and-pace", "board-seams", "takes-and-revisions", "reference-plates", "directing-performance", "screen-dialogue"]) {
     const body = (await loadCraftSkill(id))!.body;
     assert.doesNotMatch(body, /\bon the film\b|\bthe film's\b/i, id);
     assert.doesNotMatch(body, /\bthe owner\b/i, id);
@@ -448,6 +448,30 @@ it("Wan's drafting skill says how one clip follows another, in general words (is
   // What it adds is craft for any production: nothing of the story it was learned on.
   const added = body.slice(body.indexOf("**From one clip to the next.**"), body.indexOf("**Lines.**"));
   assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bTunde\b|\bkitchen\b|\bhob\b|\bthe film\b|\bthe owner\b/i);
+});
+
+it("a book's dialogue becomes talk: its lines word for word, the reported talk and the turns added and marked (issue 3504)", async () => {
+  // A chapter scripted from the book's quoted lines alone played "far too abrupt", as cuts from the book: the
+  // narration that reports and answers half of every conversation never reached the screen.
+  const skill = (await loadCraftSkill("screen-dialogue"))!;
+  const body = skill.body;
+  assert.match(body, /Every line the book quotes, word for word, in its order, with its speaker/);
+  assert.match(body, /An added line carries no fact, plot turn, history, name, place or feeling the book\s+does not give/);
+  assert.match(body, /Reported talk, made spoken/);
+  assert.match(body, /The small turns/);
+  assert.match(body, /A silence the book holds/);
+  assert.match(body, /Give every added line an id that begins `blk_added-`/);
+  assert.match(body, /quote each added line/);
+  assert.match(body, /A line the author strikes is not added\s+back in other words/);
+  // A script can be talk and still play as sound bites if every line sits alone in its shot.
+  assert.match(body, /`board-seams`/);
+  assert.match(body, /`sound-and-pace`/);
+  // An added line's id is still a block id the scene accepts.
+  assert.match("blk_added-1", /^blk_[a-z0-9-]+$/);
+  // The brief that every video thread carries tells Arke when to read it.
+  assert.match(CRAFT_SKILLS.find(one => one.id === "screen-dialogue")!.when, /script from a book or chapter/);
+  // Craft for any production: nothing of the story it was learned on.
+  assert.doesNotMatch(body, /\bAde\b|\bIfe\b|\bTunde\b|\bsuya\b|\bcreek\b|\bthe owner\b/i);
 });
 
 it("the board skill names the read, the length and each seam command Arke can send (2026-11-25)", async () => {

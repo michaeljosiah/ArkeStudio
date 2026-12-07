@@ -213,6 +213,19 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     when: "before you write or revise a shot with a person in it, and when you judge a take of one",
     bodyPath: "directing-performance.md",
   },
+  {
+    // Issue 3504. A feature's second chapter was scripted from the book's quoted lines alone, each kept word for
+    // word, and its author found the scenes "far too abrupt", as if they were just cuts from the book: a novel's
+    // narration reports half of every conversation and answers its lines, and none of that reached the screen.
+    // Nothing said how a book's dialogue becomes talk, so the book's lines stay word for word, the reported talk
+    // and the small turns between them are written in the people's own voices, and every added line is marked
+    // for the author to keep or strike.
+    id: "screen-dialogue",
+    version: 1,
+    title: "Dialogue for the screen",
+    when: "before you write or revise a scene's script from a book or chapter, and before you add or cut a line of dialogue",
+    bodyPath: "screen-dialogue.md",
+  },
 ];
 
 export function craftSkill(id: string): CraftSkill | null {
