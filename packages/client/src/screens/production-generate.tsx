@@ -8,43 +8,22 @@ import { ModelsCard } from "../components/models-card.js";
 import { downloadMedia } from "../lib/download.js";
 import {
   BEFORE_SHOT_NAMES,
-  beforeShotChecks,
   beforeShotCount,
-  carriedLikeness,
-  recordedLineSec,
   frameDispatchFor,
   LOOK_PRESET_NAMES,
   lookLine,
   modelCapabilityCopy,
   orderedShots,
   productionAspect,
-  shotViewChoice,
   takeMediaFacts,
   type BeforeShotCheck,
-  type BeforeShotCheckId,
   type CompiledPass,
   type TakeMediaMeasurements,
   type Take,
 } from "@arke-studio/contracts";
 import { BeforeShotChecks } from "../components/before-shot-checks.js";
-import { boardsForScene, shotHasFrame } from "./scene-workspace/boards.js";
+import { FIX_ASKS, shotBeforeChecks, shotBoardOf } from "../lib/shot-checks.js";
 
-/** What Fix asks Arke for, an item at a time: the change, in the words the person would use. */
-const FIX_ASKS: Record<BeforeShotCheckId, string> = {
-  line: "Make its line the script's, word for word, said by its speaker.",
-  named: "Cite everyone seen with their @mention, and take out any words about a body's build.",
-  performance: "Write its performance note: what each person wants in this beat, what they feel and how it changes, and what the body does on which words.",
-  stillness: "Take out the words that tell a person to be still, and say what they do instead; a prop may stay where it is.",
-  camera: "Write its camera as the film's look says; never locked off in a handheld film.",
-  place: "Put its camera where a camera can stand, not in a seat or spot someone's whereabouts hold; an over-the-shoulder is over the shoulder nearer the other person.",
-  light: "Name its light: where it comes from and on which side.",
-  beats: "Give it a beat before and after the line, or make the shot longer.",
-  frame: "It needs a start frame before its clip is made.",
-  angle: "It opens on the last frame of the shot before, so give it a different view of the place or a different camera set-up from that shot.",
-  faces: "It opens on the last frame of the shot before, and carries that take's faces. Look at that take with take_strip, each face beside the person's main photo, and file its likeness; where a face is not theirs, remake that take before this one is made.",
-  continuity: "Write where each person and prop is as the shot before ends and as this one opens, in its whereabouts, the opening in the ending's words; where someone moves across the cut, make the words agree or show the move, and where the cut jumps in time or place on purpose, mark it a jump.",
-  board: "Make it with the other shots of its board, as one clip.",
-};
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { productionModel } from "../components/dispatch-bar.js";
@@ -256,29 +235,9 @@ export function GenerateScreen() {
    * film's look and its board for the production's video route. Hard items hold the press until
    * they are fixed or passed over with Open anyway.
    */
-  const shotBoard = (() => {
-    if (!shot || !found || !production || !world) return null;
-    const pack = boardsForScene({ scene: found, production, artifacts: world.artifacts, sheets: world.sheets, capSec: model?.limits.maxDurationSec ?? 10,
-      ...(model?.limits.storyboardPanels !== undefined ? { panelCap: model.limits.storyboardPanels } : {}) });
-    const board = pack.ok ? pack.boards.find((candidate) => candidate.memberShotIds.includes(shot.id)) : undefined;
-    return board && board.memberShotIds.length > 1 ? board : null;
-  })();
+  const shotBoard = shot && found && production && world ? shotBoardOf({ world, production, scene: found, shotId: shot.id, model }) : null;
   const shotNumber = (id: string) => shotNumberOf(production, id) ?? 0;
-  const shotChecks = shot && found && production && world ? beforeShotChecks({
-    scene: found, shot, look: production.meta.look,
-    clipsFrom: shot.continuity?.clipsFrom ?? production.meta.clipsFrom ?? "frames",
-    hasFrame: shotHasFrame(production, world.artifacts, shot.id),
-    characters: world.sheets.filter((sheet) => sheet.type === "character").map((sheet) => ({ id: sheet.id, name: sheet.name, ...(sheet.aliases ? { aliases: sheet.aliases } : {}) })),
-    board: shotBoard ? { numbers: shotBoard.memberShotIds.map(shotNumber), seconds: shotBoard.durationSec } : null,
-    lineSec: recordedLineSec(production, shot),
-    // The shot before it and the view it names, for its angle where it opens on that shot (issue 3450).
-    previous: prevShot ?? undefined,
-    viewName: shotViewChoice(found, shot, world.sheets, world.referenceKits)?.name ?? undefined,
-    // Where everyone is across the cut from it (issue 3453) is always asked here: this press makes the
-    // shot alone, a clip of its own, however its board would play it. The board has its own press.
-    // The faces of the take it opens on, as that take's look found them (issue 3498).
-    carriedLikeness: carriedLikeness(production, found, shot, world),
-  }) : [];
+  const shotChecks = shot && found && production && world ? shotBeforeChecks({ world, production, scene: found, shot, model }) : [];
   const held = beforeShotCount(shotChecks).hardToFix;
   // Fix hands Arke the item as the person would say it, in the composer for them to send.
   const fixWithArke = (item: BeforeShotCheck) => {

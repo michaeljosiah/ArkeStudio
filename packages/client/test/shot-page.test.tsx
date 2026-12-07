@@ -160,7 +160,7 @@ function sceneOf(state: ClientState): SceneShape {
 }
 
 describe("the shot page (design turn 145)", () => {
-  it("holds the shot: the breadcrumb to the scene, the title, the filmstrip, Shot · Stage, the sections in order, and the dock about the shot", async () => {
+  it("holds the shot: the breadcrumb to the scene, the title, the filmstrip, Shot · Direction · Stage, the sections in order, and the dock about the shot", async () => {
     const mounted = await mountState();
     const page = q(mounted, '[data-testid="shot-page"]')!;
     assert.ok(page, "the route lands on the page, not the old sheet");
@@ -171,7 +171,8 @@ describe("the shot page (design turn 145)", () => {
     assert.deepEqual(thumbs.map((thumb) => thumb.getAttribute("aria-label")), ["Shot 12 · Maren at the rail, listening", "Shot 13 · The lamps answer"]);
     assert.equal(thumbs[0]!.getAttribute("aria-current"), "true", "the open shot is ringed");
     assert.equal(q(mounted, ".fy-shot__count")?.textContent, "Shot 1 of 2");
-    assert.deepEqual(all(mounted, ".fy-sw__tab").map((tab) => tab.textContent), ["Shot", "Stage"]);
+    // A film's shot is directed in the Score's form between its fields and its Stage (turn 292g).
+    assert.deepEqual(all(mounted, ".fy-sw__tab").map((tab) => tab.textContent), ["Shot", "Direction", "Stage"]);
     assert.equal(q(mounted, '.fy-sw__tab[data-on="true"]')?.textContent, "Shot");
     // Turn 145's eight, and Performance above Notes (issue 3449): how the shot is acted, beside its script.
     assert.deepEqual(

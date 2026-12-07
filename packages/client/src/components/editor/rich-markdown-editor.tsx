@@ -95,6 +95,11 @@ interface RichMarkdownEditorProps {
   extraCommands?: readonly SlashCommand[];
   /** Ctrl+Enter with nothing selected (D-7): Continue at the caret. */
   onContinue?: () => void;
+  /**
+   * `/` offers the screen's commands alone, without the editor's own blocks: a shot's Direction is
+   * written in the Score's form (turn 292g), and a table or a heading there is nothing it can read.
+   */
+  onlyExtraCommands?: boolean;
   /** A review's notes to mark in the prose, and which is open (R-29). */
   reviewMarks?: { marks: readonly ReviewMark[]; current: number | null };
 }
@@ -145,6 +150,7 @@ export function RichMarkdownEditor({
   extraCommands,
   onContinue,
   reviewMarks,
+  onlyExtraCommands = false,
 }: RichMarkdownEditorProps) {
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
@@ -172,10 +178,15 @@ export function RichMarkdownEditor({
   extraRef.current = extraCommands;
   const onContinueRef = useRef(onContinue);
   onContinueRef.current = onContinue;
-  // Arke's group heads the menu (R-19); anything else the screen adds follows the editor's own.
+  // Arke's group heads the menu (R-19), after a Direction's staves where a screen adds them
+  // (turn 292g); anything else the screen adds follows the editor's own.
+  const onlyExtraRef = useRef(onlyExtraCommands);
+  onlyExtraRef.current = onlyExtraCommands;
   const allCommands = (): SlashCommand[] => {
     const extra = extraRef.current ?? [];
-    return [...extra.filter((command) => command.group === "Arke"), ...SLASH_COMMANDS, ...extra.filter((command) => command.group !== "Arke")];
+    const lead = [...extra.filter((command) => command.group === "Direction"), ...extra.filter((command) => command.group === "Arke")];
+    if (onlyExtraRef.current) return lead;
+    return [...lead, ...SLASH_COMMANDS, ...extra.filter((command) => command.group !== "Arke" && command.group !== "Direction")];
   };
   const [commands, setCommands] = useState<SlashCommand[]>(SLASH_COMMANDS);
   const [selected, setSelected] = useState(0);

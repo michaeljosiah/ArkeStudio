@@ -4,6 +4,7 @@ import { FOLD_QUERY, useMediaQuery, usePhone } from "../../lib/media-query.js";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import {
+  BEFORE_SHOT_NAMES,
   DEFAULT_SHOT_SEC,
   beatPictureShotId,
   orderedShots,
@@ -27,7 +28,7 @@ import { EmptyState, Screen } from "../../components/layout.js";
 import { Button } from "../../components/ui.js";
 import { ChevronLeft, ChevronRight, ImageMark, Maximize2, More, Pencil } from "../../components/icons.js";
 import { mediaUrl } from "../../lib/media.js";
-import { acceptTake, clearShotFrame, frameRunCommand, importShotFrame, sendBenchOpenSubject, subscribeBenchSubjectOpened, useClientState, useStore } from "../../lib/store.js";
+import { acceptTake, clearShotFrame, decideConversationAction, frameRunCommand, importShotFrame, sendBenchOpenSubject, subscribeBenchSubjectOpened, useClientState, useStore } from "../../lib/store.js";
 import { acceptedTakeId, takesForShot, useProduction } from "../../lib/selectors.js";
 import { useBlockDigests } from "../storyboard.js";
 import { boardsForScene, shotFramePath } from "./boards.js";
@@ -39,6 +40,11 @@ import { stagedShotChanges, useSceneWriter, type SceneWriter } from "./scene-wri
 import { BodyLayer } from "../../components/body-layer.js";
 import { SelectionProvider, type WorkspaceSubject } from "./selection.js";
 import { ShotFields } from "./shot-fields.js";
+import { ShotDirection } from "./shot-direction.js";
+import { useSceneScore } from "./score.js";
+import { FIX_ASKS, shotBeforeChecks } from "../../lib/shot-checks.js";
+import { pendingScoreProposal } from "../../lib/score-proposal.js";
+import { useGlobalChat } from "../../components/global-chat-context.js";
 import { SceneStage } from "./stage.js";
 
 function canPickFiles(): boolean {
@@ -103,6 +109,8 @@ function SceneShots({
 }
 
 type PendingGenerator = { requestId: string; sceneKey: string };
+/** The shot page's views: the shot, its Direction (turn 292g) and the Stage (turn 145). */
+type ShotView = "shot" | "direction" | "stage";
 
 function ShotWorkspace({
   world,
@@ -146,14 +154,17 @@ function ShotWorkspace({
   const scenePath = `/w/${world.meta.worldId}/p/${production.meta.id}/scenes/${scene.id}`;
   // The view rides in the address, so a filmstrip press keeps it and a link can open the Stage
   // of a shot directly; it is still not a setting.
-  const view: "shot" | "stage" = searchParams.get("view") === "stage" ? "stage" : "shot";
-  const setView = (target: "shot" | "stage") => {
+  // A film's shot has its Direction between Shot and Stage (design turn 292g); a beat of a visual novel has none.
+  const directs = !productionShape(production.meta).playsAsBeats;
+  const asked = searchParams.get("view");
+  const view: ShotView = asked === "stage" ? "stage" : asked === "direction" && directs ? "direction" : "shot";
+  const setView = (target: ShotView) => {
     const params = new URLSearchParams(searchParams);
-    if (target === "stage") params.set("view", "stage");
-    else params.delete("view");
+    if (target === "shot") params.delete("view");
+    else params.set("view", target);
     setSearchParams(params, { replace: true });
   };
-  const shotPath = (target: string, targetView: "shot" | "stage" = view) => `${scenePath}/shots/${target}${targetView === "stage" ? "?view=stage" : ""}`;
+  const shotPath = (target: string, targetView: ShotView = view) => `${scenePath}/shots/${target}${targetView === "shot" ? "" : `?view=${targetView}`}`;
   const goTo = (target: string) => navigate(shotPath(target));
 
   // Full screen (SPEC-044 R-37, R-38): session state, never written. The Stage stays where it
@@ -245,6 +256,25 @@ function ShotWorkspace({
     const board = pack.ok ? pack.boards.find((candidate) => candidate.memberShotIds.includes(shot.id)) : undefined;
     return board === undefined || board.memberShotIds.length < 2 ? null : { letter: board.letter, memberShotIds: board.memberShotIds, capSec: boardCap };
   }, [pageScene, production, artifacts, world.sheets, boardCap, boardPanels, shot.id]);
+  // The Score the shot's Direction reads (turn 292g): the scene as it would stand, its beats from its
+  // boards until it records its own, as the scene page reads it.
+  const directionBoards = useMemo(() => boardsForScene({ scene: pageScene, production, artifacts, sheets: world.sheets, capSec: boardCap, ...(boardPanels !== undefined ? { panelCap: boardPanels } : {}) }),
+    [pageScene, production, artifacts, world.sheets, boardCap, boardPanels]);
+  const directionScore = useSceneScore({ scene: pageScene, production, sheets: world.sheets, boardPack: directionBoards });
+  const directionChecks = view === "direction" ? shotBeforeChecks({ world, production, scene: pageScene, shot, model: videoModel }) : [];
+  const globalChat = useGlobalChat();
+  // Arke's Score for this scene, waiting on its card in the shot's conversation: shown in grey (turn 292g).
+  const scoreProposal = view === "direction" ? pendingScoreProposal(state?.worldChat, production.meta.id, scene.id) : null;
+  // Words for Arke, put in the composer for the person to send; the dock opens to show them.
+  const askArke = (text: string) => {
+    const surface = globalChat?.forPage();
+    if (globalChat && surface) {
+      globalChat.setValue(surface.key, "draft", text);
+      globalChat.open(surface);
+      return;
+    }
+    setDock(true);
+  };
   const sceneRuns = [...(state?.frameRuns ?? [])]
     .filter((candidate) => candidate.worldId === world.meta.worldId && candidate.productionId === production.meta.id && candidate.run.sceneId === scene.id && candidate.run.dismissed !== true)
     .sort((left, right) => right.run.createdAt.localeCompare(left.run.createdAt));
@@ -355,7 +385,7 @@ function ShotWorkspace({
   const episode = production.episodes.find((candidate) => candidate.scenes.includes(scene.id));
   const viewSwitch = (
     <div className="fy-sw__tabs" role="radiogroup" aria-label="View">
-      {(["shot", "stage"] as const).map((candidate) => (
+      {(["shot", "direction", "stage"] as const).filter((candidate) => candidate !== "direction" || directs).map((candidate) => (
         <button
           key={candidate}
           type="button"
@@ -365,7 +395,7 @@ function ShotWorkspace({
           data-on={view === candidate ? "true" : undefined}
           onClick={() => setView(candidate)}
         >
-          {candidate === "shot" ? playsAsBeats ? "Beat" : "Shot" : "Stage"}
+          {candidate === "shot" ? playsAsBeats ? "Beat" : "Shot" : candidate === "direction" ? "Direction" : "Stage"}
         </button>
       ))}
     </div>
@@ -487,7 +517,7 @@ function ShotWorkspace({
           {workspace ? null : <div className="fy-sw__toolbar">
             {viewSwitch}
             <span className="fy-sw__spacer" />
-            {view === "shot" ? (
+            {view !== "stage" ? (
               <span className="fy-shot__state" data-tone={stateWord.tone} role="status">
                 <span aria-hidden="true" />{stateWord.word}
               </span>
@@ -585,6 +615,29 @@ function ShotWorkspace({
                 />
               </div>
             </div>
+          ) : view === "direction" ? (
+            <ShotDirection
+              world={world}
+              production={production}
+              scene={pageScene}
+              shot={shot}
+              score={directionScore}
+              model={videoModel}
+              checks={directionChecks}
+              locked={disabled}
+              onScore={(patch) => write({ kind: "set-score", score: patch })}
+              onAskArke={askArke}
+              onFix={(item) => askArke(`Before shot ${shot.number}, "${shot.title}", is made: ${BEFORE_SHOT_NAMES[item.id].toLowerCase()} — ${item.says}. ${FIX_ASKS[item.id]} Propose the change; don't make anything.`)}
+              onMakeTake={() => openGenerator("video")}
+              makeTakePending={generatorPending}
+              onOpenBeat={(index) => navigate(`${scenePath}?view=score&beat=${index + 1}`)}
+              prompt={null}
+              proposal={scoreProposal === null ? null : {
+                score: scoreProposal.score,
+                onKeep: () => { decideConversationAction(scoreProposal.worldId, scoreProposal.conversationId, scoreProposal.actionId, scoreProposal.seq, scoreProposal.status, "approve"); },
+                onDiscard: () => { decideConversationAction(scoreProposal.worldId, scoreProposal.conversationId, scoreProposal.actionId, scoreProposal.seq, scoreProposal.status, "deny"); },
+              }}
+            />
           ) : (
             <SceneStage
               head={workspace}

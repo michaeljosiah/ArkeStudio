@@ -9,7 +9,8 @@ import type { Editor } from "@tiptap/core";
  * function taking strings, which is most of it.
  */
 
-export type SlashGroup = "Arke" | "Structure" | "Lists" | "Blocks";
+/** "Direction" is a shot's Direction's own (design turn 292g): the Score's staves, before Arke's. */
+export type SlashGroup = "Direction" | "Arke" | "Structure" | "Lists" | "Blocks";
 
 export interface SlashCommand {
   id: string;
