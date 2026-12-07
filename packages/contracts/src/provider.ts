@@ -139,7 +139,8 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
   },
   higgsfield: {
     displayName: "Higgsfield",
-    capabilities: ["image", "video"],
+    // Scene audio is Seed Audio 1.5, a script performed from the characters' voice clips (issue 3519).
+    capabilities: ["image", "video", "scene-audio"],
     local: false,
     credential: "external",
     // Voice samples ride with Wan 3.0's pictures (issue 3348): the client hands each to the CLI as
