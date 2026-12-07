@@ -33,7 +33,7 @@ const RULES = [
 ];
 const NEXT = '“draw the Score on the scene page” · “a beat’s intent and Arke’s translation” · “the prompt beside a take”';
 
-const turn = `<section class="dv-turn" id="t291"><div class="dv-thd"><a class="dv-tid" href="#t291">291</a><span class="dv-tname">Arke Score &#183; a scene written as a director runs a set: the words, the acting, the camera and the sound on one clock, translated for the model (extends <a class="dv-oid" href="#t286">286</a> and <a class="dv-oid" href="#t287">287</a>)</span></div><p class="dv-next">7 December 2026 · Approved by the owner · A decision turn: no frames. <a href="arke-score-291.notes.md">Notes</a> · <a href="arke-score-291.sample.html">A sample beat</a></p>
+const turn = `<section class="dv-turn" id="t291"><div class="dv-thd"><a class="dv-tid" href="#t291">291</a><span class="dv-tname">Arke Score &#183; a scene written as a director runs a set: the words, the acting, the camera and the sound on one clock, translated for the model (extends <a class="dv-oid" href="#t286">286</a> and <a class="dv-oid" href="#t287">287</a>)</span></div><p class="dv-next">7 December 2026 · Approved by the owner · A decision turn: no frames; drawn in <a class="dv-oid" href="#t292">292</a>. <a href="arke-score-291.notes.md">Notes</a> · <a href="arke-score-291.sample.html">A sample beat</a></p>
 ${RULES.map(([title, text], i) => `<p class="dv-rule"><b>${i + 1} · ${esc(title)}.</b> ${body(text)}</p>`).join('\n')}<p class="dv-next">Try next: ${esc(NEXT)}</p></section>\n`;
 
 // The section is balanced before it goes in: walked tag by tag, <div> and <section> come back to zero.
