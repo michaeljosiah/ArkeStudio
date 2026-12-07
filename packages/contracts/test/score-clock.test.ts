@@ -56,6 +56,22 @@ describe("a beat on its clock", () => {
     assert.deepEqual(clock.looks.filter((look) => look.who === "ade").map((look) => [look.at, look.start, look.end]), [["her hand", 0, 6]], "a look with no other after it holds to the end");
   });
 
+  it("starts an overlap under the line before it, never before its shot (codex on PR 3518)", () => {
+    const clock = scoreClock({ shots: [{ id: "sh_1", durationSec: 6 }, { id: "sh_2", durationSec: 4 }], lines: [
+      line("a", { shotId: "sh_1" }),
+      line("b", { shotId: "sh_1", staves: { cue: "overlap" } }),
+      line("c", { shotId: "sh_2", staves: { cue: "overlap" } }),
+    ] });
+    assert.deepEqual(clock.lines.map((span) => [span.key, span.start]), [["a", 0], ["b", 0.4], ["c", 6]]);
+  });
+
+  it("ends a look at the same person's next one in time, whatever order the line lists them in (codex on PR 3518)", () => {
+    const clock = scoreClock({ shots: [{ id: "sh_1", durationSec: 6 }], lines: [
+      line("a", { kind: "action", text: "She looks up.", shotId: "sh_1", staves: { sec: 4, looks: [{ who: "ife", at: "the door", atSec: 2 }, { who: "ife", at: "her cup" }] } }),
+    ] });
+    assert.deepEqual(clock.looks.map((look) => [look.at, look.start, look.end]), [["her cup", 0, 2], ["the door", 2, 6]]);
+  });
+
   it("places a sound at the line it is cued on", () => {
     const clock = scoreClock({
       shots: [{ id: "sh_1", durationSec: 4 }],

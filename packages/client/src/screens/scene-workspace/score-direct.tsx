@@ -4,19 +4,20 @@ import {
   orderedShots,
   parseMentions,
   personIn,
+  scoreBeatPatch,
   scoreClock,
   type ArtifactSidecar,
   type Clock,
   type ProductionBundle,
   type SceneRecord,
   type SceneScore,
+  type ScoreBeatChange,
   type ScoreLine,
   type ScoreLock,
   type ScoreLockKind,
   type ScorePatch,
   type ScoreStaves,
   type ScoreTempo,
-  type ScoreViewBeat,
   type Sheet,
   type WorldBundle,
 } from "@arke-studio/contracts";
@@ -182,14 +183,6 @@ const STAVES: ReadonlyArray<readonly [keyof Pick<ScoreStaves, "playing" | "body"
   ["playing", "Playing"], ["body", "Body"], ["eyes", "Eyes"], ["listener", "Listener"],
 ];
 
-/** The id a beat read from the boards is recorded under, the first time something is written on it. */
-function newBeatId(beat: ScoreViewBeat, taken: readonly string[]): string {
-  const stem = beat.name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32) || `beat-${beat.number}`;
-  let id = `bt_${stem}`;
-  for (let n = 2; taken.includes(id); n++) id = `bt_${stem}-${n}`;
-  return id;
-}
-
 export function SceneScoreDirect({
   world, production, scene, score, artifacts, newShotIds, beatIndex, onBeat, locked, onScore,
 }: {
@@ -225,18 +218,22 @@ export function SceneScoreDirect({
   for (const line of beat.lines) if (line.speaker !== undefined) inBeat.add(line.speaker);
   for (const shotId of beat.shotIds) for (const slug of parseMentions(shotsById.get(shotId)?.description ?? "")) inBeat.add(slug);
   for (const look of clock.looks) inBeat.add(look.who);
-  const people = sceneCast(scene, world.sheets).filter((id) => inBeat.has(id)).flatMap((id) => world.sheets.filter((sheet) => sheet.id === id && sheet.type === "character"));
+  // The header's order first, then anyone the beat names whom the cast does not hold yet: a script
+  // with no shots has no cast, and its speakers still want, hide and look (codex on PR 3518).
+  const cast = sceneCast(scene, world.sheets);
+  const people = [...cast.filter((id) => inBeat.has(id)), ...[...inBeat].filter((id) => !cast.includes(id))]
+    .flatMap((id) => world.sheets.filter((sheet) => sheet.id === id && sheet.type === "character"));
   const picture = (shotId: string): string | null => {
     if (newShotIds.has(shotId) || world.meta.slug === undefined) return null;
     const path = shotPicturePath(production, artifacts, shotId);
     return path === null ? null : mediaUrl(world.meta.slug, path);
   };
-  const firstBlock = beat.lines.find((line) => line.blockId !== undefined)?.blockId;
-  // A beat read from the boards is recorded the first time something is written on it, from its first line.
-  const beatId = beat.id ?? (firstBlock === undefined ? undefined : newBeatId(beat, (scene.score?.beats ?? []).map((one) => one.id)));
-  const writeBeat = (change: NonNullable<ScorePatch["beats"]>[string]) => {
-    if (beatId === undefined || change === null) return false;
-    return onScore({ beats: { [beatId]: beat.id === undefined ? { from: firstBlock!, ...change } : change } });
+  // A beat read from the boards is recorded the first time something is written on it, from its first
+  // line, the scene's other beats with it (`scoreBeatPatch`); one with no line of the script cannot be.
+  const writable = beat.id !== undefined || beat.lines.some((line) => line.blockId !== undefined);
+  const writeBeat = (change: ScoreBeatChange) => {
+    const patch = scoreBeatPatch(scene, score, index, change);
+    return patch === null ? false : onScore(patch);
   };
   const tempo = beat.tempo;
   const nots = beat.nots ?? [];
@@ -300,7 +297,7 @@ export function SceneScoreDirect({
             }}
           />
         ) : (
-          <button type="button" className="fy-score__intenttext" data-empty={beat.intent === undefined || undefined} disabled={locked || beatId === undefined} onClick={() => setIntentOpen(true)}>
+          <button type="button" className="fy-score__intenttext" data-empty={beat.intent === undefined || undefined} disabled={locked || !writable} onClick={() => setIntentOpen(true)}>
             {beat.intent ?? "What should this moment feel like?"}
           </button>
         )}

@@ -690,7 +690,9 @@ export function SceneWorkspace({
             {view === "score" && score.beats.length > 0 ? (
               <div className="fy-sw__layouts" role="group" aria-label="Score view">
                 {(["read", "direct"] as const).map((candidate) => (
-                  <button key={candidate} type="button" aria-pressed={scoreView === candidate} onPointerDown={(event) => event.preventDefault()} onClick={() => setScoreView(candidate)}>
+                  // Unlike Grid and List, these take focus: leaving Direct unmounts its editors, so an
+                  // intent or stave being written is saved on the blur first (codex on PR 3518).
+                  <button key={candidate} type="button" aria-pressed={scoreView === candidate} onClick={() => setScoreView(candidate)}>
                     {candidate === "read" ? "Read" : "Direct"}
                   </button>
                 ))}

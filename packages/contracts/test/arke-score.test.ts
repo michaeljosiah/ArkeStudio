@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { isAddedBlock, namedMentions, sceneScore, sceneSetUps, setUpLetter, type SceneRecord, type Shot } from "../src/index.js";
+import { applyScorePatch, isAddedBlock, namedMentions, sceneScore, sceneSetUps, scoreBeatPatch, setUpLetter, type SceneRecord, type Shot } from "../src/index.js";
 
 /*
  * The Score as a view over what a scene holds (design turns 291 and 292, issue 3511): the creek,
@@ -58,6 +58,24 @@ describe("the Score read from a scene", () => {
     const order = score.beats.flatMap((beat) => beat.lines.map((line) => line.key));
     assert.deepEqual(order, blocks.map((block) => block.id), "the screenplay reads as the script does");
     assert.equal(score.beats[1]!.lines.find((line) => line.key === "blk_wait")?.shotId, "sh_1", "beside its own shot's picture");
+  });
+
+  it("records every beat the boards give the first time one is written on, so a note folds none into another (codex on PR 3518)", () => {
+    const shots = [shot("sh_1", 1, two, ["blk_sorry"]), shot("sh_2", 2, two, ["blk_added-long-ago"]), shot("sh_3", 3, two, ["blk_wait"]), shot("sh_4", 4, two, ["blk_thumb"])];
+    const read = (record: SceneRecord) => sceneScore({ scene: record, beats: [["sh_1", "sh_2"], ["sh_3", "sh_4"]], defaults: undefined, nameOf });
+    const before = scene(shots);
+    const patch = scoreBeatPatch(before, read(before), 0, { intent: "She is sorry and he lets her off." })!;
+    assert.deepEqual(patch, { beats: {
+      "bt_oh-i-m-sorry": { from: "blk_sorry", intent: "She is sorry and he lets her off." },
+      bt_wait: { from: "blk_wait" },
+    } });
+    const after = { ...before, score: applyScorePatch(before.score, patch, blocks.map((block) => block.id)) } as SceneRecord;
+    const beats = read(after).beats;
+    assert.deepEqual(beats.map((beat) => [beat.id, beat.lines.map((line) => line.key), beat.shotIds]), [
+      ["bt_oh-i-m-sorry", ["blk_sorry", "blk_added-long-ago"], ["sh_1", "sh_2"]],
+      ["bt_wait", ["blk_wait", "blk_thumb", "blk_lips", "blk_water"], ["sh_3", "sh_4"]],
+    ], "the beats stand where the boards had them");
+    assert.deepEqual(scoreBeatPatch(after, read(after), 1, { turn: "teasing → touch" }), { beats: { bt_wait: { turn: "teasing → touch" } } }, "a recorded beat is written alone");
   });
 
   it("puts a shot in no run in a beat of its own, in the scene's order", () => {

@@ -1,7 +1,7 @@
 import { parseMentions } from "./planning.js";
 import { orderedShots, type SceneRecord } from "./scene-flow.js";
 import { UNTITLED_SHOT, type ScriptBlock, type Shot, type ShotFraming } from "./scene.js";
-import type { ScoreBeat, ScorePerson, ScoreStaves, ScoreTempo } from "./score-record.js";
+import type { ScoreBeat, ScorePatch, ScorePerson, ScoreStaves, ScoreTempo } from "./score-record.js";
 import { comparedWords, sameSetUp } from "./set-up.js";
 
 /*
@@ -291,6 +291,44 @@ export function sceneScore(input: {
 /** The Score's going in for a beat: the beat's own, else the scene's. */
 export function goingInFor(scene: SceneRecord, beat: Pick<ScoreViewBeat, "goingIn"> | undefined): string | undefined {
   return beat?.goingIn ?? scene.score?.goingIn;
+}
+
+/** What a write says of one beat. */
+export type ScoreBeatChange = Exclude<NonNullable<ScorePatch["beats"]>[string], null>;
+
+/** The id a beat read from the boards is recorded under: from its name, made unique among `taken`. */
+function newBeatId(beat: Pick<ScoreViewBeat, "name" | "number">, taken: readonly string[]): string {
+  const stem = beat.name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32) || `beat-${beat.number}`;
+  let id = `bt_${stem}`;
+  for (let n = 2; taken.includes(id); n++) id = `bt_${stem}-${n}`;
+  return id;
+}
+
+/**
+ * The patch writing `change` on the Score's beat at `index`. A beat read from the boards is recorded
+ * the first time anything is written on it, from its first line of the script, and every other beat
+ * read from them is recorded with it, each from its own first line: once any beat is recorded the
+ * Score reads its beats from the record alone, so recording only the one written on folded every
+ * beat after it into it (codex on PR 3518). Null where the beat has no line of the script to begin
+ * from.
+ */
+export function scoreBeatPatch(scene: SceneRecord, score: Pick<SceneScore, "beats">, index: number, change: ScoreBeatChange): ScorePatch | null {
+  const beat = score.beats[index];
+  if (beat === undefined) return null;
+  if (beat.id !== undefined) return { beats: { [beat.id]: change } };
+  const taken = (scene.score?.beats ?? []).map((one) => one.id);
+  const beats: Record<string, ScoreBeatChange> = {};
+  let own = false;
+  score.beats.forEach((candidate, at) => {
+    if (candidate.id !== undefined) return;
+    const from = candidate.lines.find((line) => line.blockId !== undefined)?.blockId;
+    if (from === undefined) return;
+    const id = newBeatId(candidate, taken);
+    taken.push(id);
+    beats[id] = at === index ? { from, ...change } : { from };
+    if (at === index) own = true;
+  });
+  return own ? { beats } : null;
 }
 
 /** What a person wants and hides in a beat: the beat's word for them over the scene's, field by field. */

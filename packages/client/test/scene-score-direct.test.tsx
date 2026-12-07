@@ -159,6 +159,16 @@ describe("the Score's Direct view", () => {
     assert.deepEqual(change, { from: "blk_rail", intent: "Dread, held under." });
   });
 
+  it("shows each person the beat names, though no shot casts them yet (codex on PR 3518)", async () => {
+    const state = scored({ people: { "maren-kest": { want: "to be wrong" } } });
+    const scene = state.world!.productions.find((candidate) => candidate.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    scene.shots = [];
+    delete (scene as { cast?: unknown }).cast;
+    const m = await mount(state);
+    await click(byText(m, '[aria-label="Score view"] button', "Direct"));
+    assert.match(q(m, ".fy-score__person")?.textContent ?? "", /wants to be wrong/);
+  });
+
   it("steps between beats, and a beat chosen in Read opens on its clock", async () => {
     const m = await mount(scored({ beats: [{ id: "bt_rail", from: "blk_rail", name: "The verse" }, { id: "bt_lamps", from: "blk_lamps", name: "The lamps answer" }] }));
     await click(q(m, '[aria-label="Direct beat 2"]')!);

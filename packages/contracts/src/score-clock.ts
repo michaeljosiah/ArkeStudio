@@ -26,7 +26,7 @@ export function lineSec(line: Pick<ScoreLine, "kind" | "text" | "staves">): numb
   return line.kind === "action" ? Math.min(4, Math.max(1, spokenSec(line.text))) : spokenSec(line.text);
 }
 
-/** The pause before a line: its stave's, or none on the cue and for an overlap. */
+/** The pause before a line: its stave's, a second after a beat, none on the cue; an overlap starts under the line before. */
 function pauseBefore(line: Pick<ScoreLine, "staves">): number {
   if (line.staves?.cue === "overlap") return -0.3;
   return line.staves?.pauseSec ?? (line.staves?.cue === "after" ? 1 : 0);
@@ -73,38 +73,45 @@ export function scoreClock(input: {
   for (const span of cut) {
     const own = byShot.get(span.shotId) ?? [];
     if (own.length === 0) continue;
-    const natural = own.map((line) => ({ line, pause: Math.max(0, pauseBefore(line)), sec: lineSec(line) }));
-    const total = natural.reduce((sum, entry) => sum + entry.pause + entry.sec, 0);
+    // Laid out at their own lengths from the shot's start, an overlap starting under the line before
+    // it (never before the shot), then pressed to fit the shot if they run past it.
+    let t = 0;
+    let total = 0;
+    const natural = own.map((line) => {
+      const start = Math.max(0, t + pauseBefore(line));
+      const end = start + lineSec(line);
+      t = end;
+      total = Math.max(total, end);
+      return { line, start, end };
+    });
     const room = span.end - span.start;
     const scale = total > room ? room / total : 1;
-    let t = span.start;
-    for (const entry of natural) {
-      t += entry.pause * scale;
-      placed.push({ key: entry.line.key, start: round(t), end: round(t + entry.sec * scale) });
-      t += entry.sec * scale;
-    }
+    for (const entry of natural) placed.push({ key: entry.line.key, start: round(span.start + entry.start * scale), end: round(span.start + entry.end * scale) });
   }
   // Lines with no shot on this clock follow its end, in the script's order.
   let tail = at;
+  let last = at;
   for (const line of input.lines) {
     if (line.shotId !== undefined && spanOf.has(line.shotId)) continue;
-    tail += Math.max(0, pauseBefore(line));
-    const sec = lineSec(line);
-    placed.push({ key: line.key, start: round(tail), end: round(tail + sec) });
-    tail += sec;
+    const start = Math.max(at, tail + pauseBefore(line));
+    const end = start + lineSec(line);
+    placed.push({ key: line.key, start: round(start), end: round(end) });
+    tail = end;
+    last = Math.max(last, end);
   }
   const order = new Map(input.lines.map((line, index) => [line.key, index]));
   placed.sort((a, b) => order.get(a.key)! - order.get(b.key)!);
-  const lengthSec = round(Math.max(at, tail));
+  const lengthSec = round(last);
 
   // A look holds from its moment until the same person looks somewhere else, across lines, or to the
-  // clock's end; a glance is given once and held a short while.
+  // clock's end; a glance is given once and held a short while. The moments are taken in time order:
+  // a line's looks need not be listed in it (codex on PR 3518).
   const lineOf = new Map(input.lines.map((line) => [line.key, line]));
   const moments = placed.flatMap((span) => (lineOf.get(span.key)!.staves?.looks ?? []).map((look) => ({
     look, lineKey: span.key, start: Math.min(span.end, span.start + (look.atSec ?? 0)),
-  })));
+  }))).sort((a, b) => a.start - b.start);
   const looks: ClockLook[] = moments.map((moment, index) => {
-    const next = moments.slice(index + 1).find((later) => later.look.who === moment.look.who && later.start >= moment.start);
+    const next = moments.slice(index + 1).find((later) => later.look.who === moment.look.who);
     const until = next?.start ?? lengthSec;
     const end = moment.look.glance === true ? Math.min(until, moment.start + 0.6) : until;
     return { who: moment.look.who, at: moment.look.at, glance: moment.look.glance === true, lineKey: moment.lineKey, start: round(moment.start), end: round(Math.max(end, moment.start + 0.2)) };
