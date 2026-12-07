@@ -10,6 +10,7 @@ import {
   promptFor,
   sceneUnderLook,
   scorePromptFor,
+  takeMediaFacts,
   beatPictureShotId,
   orderedShots,
   productionAspect,
@@ -45,6 +46,8 @@ import { BodyLayer } from "../../components/body-layer.js";
 import { SelectionProvider, type WorkspaceSubject } from "./selection.js";
 import { ShotFields } from "./shot-fields.js";
 import { ShotDirection } from "./shot-direction.js";
+import { TakeChecks } from "../../components/take-checks.js";
+import { takeMediaView } from "../../lib/take-presentation.js";
 import { useSceneScore } from "./score.js";
 import { FIX_ASKS, shotBeforeChecks } from "../../lib/shot-checks.js";
 import { pendingScoreProposal } from "../../lib/score-proposal.js";
@@ -269,6 +272,13 @@ function ShotWorkspace({
   const globalChat = useGlobalChat();
   // Arke's Score for this scene, waiting on its card in the shot's conversation: shown in grey (turn 292g).
   const scoreProposal = view === "direction" ? pendingScoreProposal(state?.worldChat, production.meta.id, scene.id) : null;
+  // The take come back to the shot's page (turn 292h): its newest clip, played and accepted from here.
+  // Only a take with its media: one still being made, or that failed, has nothing to play or accept.
+  // A board's take is a segment of the board's clip, its bytes the board's (codex on PR 3524).
+  const clipTakes = takes.filter((candidate) => candidate.kind === "clip" && takeMediaView(production, candidate) !== null).sort((a, b) => a.dispatchedAt.localeCompare(b.dispatchedAt));
+  const directionTake = clipTakes.at(-1);
+  const directionTakeView = directionTake === undefined ? null : takeMediaView(production, directionTake);
+  const directionTakePoster = directionTakeView === null || slug === undefined ? null : mediaUrl(slug, directionTakeView.posterPath);
   // The prompt a take of the shot would be sent: the Score's, translated by code (turn 291 rule 12),
   // else the shot's own words assembled, or written by hand, as the bench sends them.
   const directionPrompt = view !== "direction" ? null
@@ -626,6 +636,8 @@ function ShotWorkspace({
             </div>
           ) : view === "direction" ? (
             <ShotDirection
+              // One shot's document, note and retake: another shot's page starts its own.
+              key={shot.id}
               world={world}
               production={production}
               scene={pageScene}
@@ -641,6 +653,16 @@ function ShotWorkspace({
               makeTakePending={generatorPending}
               onOpenBeat={(index) => navigate(`${scenePath}?view=score&beat=${index + 1}`)}
               prompt={directionPrompt}
+              take={directionTake === undefined ? null : {
+                number: clipTakes.length,
+                picture: directionTakePoster,
+                durationSec: takeMediaFacts(directionTake).durationSec,
+                accepted: accepted === directionTake.id,
+                // With the world's photos, so a likeness found before a main photo changed reads as unanswered, as on Generate.
+                checks: <TakeChecks worldId={world.meta.worldId} production={production} take={directionTake} kits={world} />,
+                onOpen: () => navigate(`/w/${world.meta.worldId}/p/${production.meta.id}/generate?shot=${shot.id}`),
+                onAccept: () => acceptTake(world.meta.worldId, production.meta.id, directionTake.id, shot.id),
+              }}
               proposal={scoreProposal === null ? null : {
                 score: scoreProposal.score,
                 onKeep: () => { decideConversationAction(scoreProposal.worldId, scoreProposal.conversationId, scoreProposal.actionId, scoreProposal.seq, scoreProposal.status, "approve"); },

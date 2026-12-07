@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   DEFAULT_SHOT_SEC,
   characterLabels,
@@ -29,7 +29,7 @@ import { RichMarkdownEditor } from "../../components/editor/rich-markdown-editor
 import type { SlashCommand } from "../../components/editor/slash-commands.js";
 import { BeforeShotChecks } from "../../components/before-shot-checks.js";
 import { Button } from "../../components/ui.js";
-import { ChevronDown, ChevronRight } from "../../components/icons.js";
+import { ChevronDown, ChevronRight, Sparkle, X } from "../../components/icons.js";
 import { mediaUrl } from "../../lib/media.js";
 import { shotPicturePath } from "./boards.js";
 import { sceneCast } from "./cast-picker.js";
@@ -155,7 +155,7 @@ export function takePrice(model: ManifestModel | null | undefined, durationSec: 
 }
 
 export function ShotDirection({
-  world, production, scene, shot, score, model, checks, locked, onScore, onAskArke, onFix, onMakeTake, makeTakePending, onOpenBeat, prompt, proposal,
+  world, production, scene, shot, score, model, checks, locked, onScore, onAskArke, onFix, onMakeTake, makeTakePending, onOpenBeat, prompt, proposal, take,
 }: {
   world: WorldBundle;
   production: ProductionBundle;
@@ -177,6 +177,11 @@ export function ShotDirection({
   prompt: string | null;
   /** Arke's Score for the scene, waiting on its card, and the two ways to decide it. */
   proposal?: { score: SceneScoreRecord | undefined; onKeep: () => void; onDiscard: () => void } | null;
+  /**
+   * The shot's latest take, come back to the page (turn 292h): its number and length, its checks,
+   * whether it is the accepted one, and the ways to play it and accept it.
+   */
+  take?: { number: number; picture: string | null; durationSec?: number | undefined; accepted: boolean; checks: ReactNode; onOpen: () => void; onAccept: () => void } | null;
 }) {
   const names = useMemo(() => new Map([...characterLabels(world.sheets)].map(([id, { label }]) => [id, label])), [world.sheets]);
   const colours = useMemo(() => scoreColours(scene, world.sheets), [scene, world.sheets]);
@@ -246,6 +251,16 @@ export function ShotDirection({
     .flatMap((id) => world.sheets.filter((sheet) => sheet.id === id && sheet.type === "character"));
   const price = takePrice(model, durationSec);
   const [promptOpen, setPromptOpen] = useState(false);
+  // A retake starts from a note (turn 292h): said once at the top of the Direction, it asks Arke to
+  // change only the staves it is about, and stands there while Arke's staves wait in grey.
+  const [note, setNote] = useState<string | null>(null);
+  // Once Arke's card for it is decided, the note has done its work and the line asks for the next.
+  const hadProposal = useRef(false);
+  useEffect(() => {
+    const has = proposal !== null && proposal !== undefined;
+    if (hadProposal.current && !has) setNote(null);
+    hadProposal.current = has;
+  }, [proposal]);
   const ask = (what: "direct" | "subtler" | "book") => {
     const named = `shot ${shot.number}, "${shot.title}"`;
     onAskArke(what === "direct"
@@ -289,6 +304,26 @@ export function ShotDirection({
             }}
           />
         </div>
+        {take === null || take === undefined ? null : note === null ? (
+          <form className="fy-direction__retake" onSubmit={(event) => {
+            event.preventDefault();
+            const said = (new FormData(event.currentTarget).get("note") as string | null)?.trim() ?? "";
+            if (said === "") return;
+            setNote(said);
+            onAskArke(`Retake shot ${shot.number}, "${shot.title}": ${said}. Change only the staves this note is about and keep every other stave as it is, on one Score card. Don't make anything.`);
+          }}>
+            <Sparkle size={14} />
+            <input name="note" aria-label="Retake note" placeholder="Retake…" disabled={locked} autoComplete="off" />
+          </form>
+        ) : (
+          <div className="fy-direction__note" data-testid="retake-note">
+            <Sparkle size={14} />
+            <span className="fy-direction__notetext">Retake: {note}</span>
+            {proposal === null || proposal === undefined ? null : <span className="fy-mono">{`${changedStaves(lines, proposal.score)} stave${changedStaves(lines, proposal.score) === 1 ? "" : "s"} changed`}</span>}
+            {/* An ask never sent, or one Arke answered with no card, is let go of here (codex on PR 3524). */}
+            <button type="button" className="fy-direction__noteclear" title="Clear note" aria-label="Clear note" onClick={() => setNote(null)}><X size={13} /></button>
+          </div>
+        )}
         {lines.length === 0 ? (
           <p className="fy-direction__none">No lines in this shot.</p>
         ) : proposal !== null && proposal !== undefined && changedStaves(lines, proposal.score) > 0 ? (
@@ -319,6 +354,22 @@ export function ShotDirection({
         )}
       </div>
       <aside className="fy-direction__rail">
+        {take === null || take === undefined ? null : (
+          <section className="fy-direction__box fy-direction__take" aria-label="Take" data-testid="direction-take">
+            <button type="button" className="fy-direction__takepic" data-empty={take.picture === null || undefined} onClick={take.onOpen} aria-label={`Play take ${take.number}`}>
+              {take.picture === null ? null : <img src={take.picture} alt="" draggable={false} />}
+              <span className="fy-direction__play" aria-hidden="true" />
+              <b>{`Take ${take.number}${take.durationSec === undefined ? "" : ` · ${take.durationSec} s`}`}</b>
+            </button>
+            {take.checks}
+            <div className="fy-direction__takeacts">
+              <Button variant="outline" size="sm" disabled={take.accepted || locked} onClick={take.onAccept}>{take.accepted ? "Accepted" : "Accept take"}</Button>
+              <Button variant="primary" size="sm" disabled={locked || makeTakePending || model === null || model === undefined} onClick={onMakeTake}>
+                {price === null ? "Retake" : `Retake · ${price}`}
+              </Button>
+            </div>
+          </section>
+        )}
         <section className="fy-direction__box" aria-label="This shot">
           <div className="fy-direction__boxhead">This shot<span>{durationSec} s</span></div>
           <ScoreLanes clock={clock} lines={lines} people={people} colours={colours} names={names} world={world} compact />
