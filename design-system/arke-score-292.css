@@ -2,56 +2,133 @@
    arke-score-292.app.css styles (the client's rules, scoped to .app292). The tabs, the Read and Direct
    control (the storyboard's layouts control), Arke's card and the bench are the app's markup; these rules
    draw the Score's page, which the app has no part for yet. Type through the tokens only (check-master's
-   rule from turn 139); colour through the app's own variables. */
+   rule from turn 139); colour through the app's own variables, and each person in the colour the Plan
+   gives them (turn 285: Ade #2f7fd8, Ife #d6336c), so a person reads the same on every screen. */
 
+.app292{--sc-ife:#d6336c;--sc-ade:#2f7fd8}
 .app292 .sc292-meta{color:var(--muted-foreground);white-space:nowrap}
+.app292 .sc292-pane{box-sizing:border-box;margin:4px 0 0;padding:22px 26px 26px;border:1px solid var(--border);border-radius:var(--radius-card);background:var(--card);color:var(--foreground)}
+.app292 .sc292-num{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 6px;box-sizing:border-box;border-radius:999px;background:var(--foreground);color:var(--background);font:var(--type-label)}
+.app292 .sc292-turnchip{padding:3px 10px;border-radius:999px;background:var(--muted);font:var(--type-label);color:var(--foreground);white-space:nowrap}
+.app292 .sc292-feel{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;background:color-mix(in srgb,var(--sc-ife) 12%,transparent);color:var(--foreground);font:var(--type-label);white-space:nowrap}
+.app292 .sc292-feel svg{color:var(--sc-ife)}
+.app292 .sc292-face{flex:none;border-radius:999px;object-fit:cover;box-shadow:0 0 0 2px var(--card),0 0 0 3.5px var(--who,var(--border))}
+.app292 .sc292-face--ife{--who:var(--sc-ife)}
+.app292 .sc292-face--ade{--who:var(--sc-ade)}
 
-/* ---------- The Score's page: where the storyboard's rows were ---------- */
-.app292 .sc292-pane{box-sizing:border-box;margin:4px 0 0;padding:28px 36px 40px;border:1px solid var(--border);border-radius:var(--radius-card);background:var(--card);color:var(--foreground)}
+/* ---------- Read: a screenplay with pictures ---------- */
+.app292 .sc292-slug{margin:0 0 14px;font:var(--type-mono);text-transform:uppercase;letter-spacing:.04em;color:var(--muted-foreground)}
+.app292 .sc292-beat{display:flex;align-items:center;gap:10px;margin:18px 0 8px;padding-top:12px;border-top:1px solid var(--border);font:var(--type-ui)}
+.app292 .sc292-strip{display:flex;gap:3px;margin-left:auto}
+.app292 .sc292-strip img{width:46px;height:26px;border-radius:4px;object-fit:cover}
+.app292 .sc292-rline{display:grid;grid-template-columns:76px 1fr;gap:16px;align-items:center;margin:8px 0}
+.app292 .sc292-thumb{width:76px;height:43px;border-radius:6px;object-fit:cover}
+.app292 .sc292-read .sc292-who{margin:0 0 1px 24%;font:var(--type-label);text-transform:uppercase;letter-spacing:.08em}
+.app292 .sc292-read .sc292-words{margin:0 18% 0 16%;font:var(--type-body)}
+.app292 .sc292-act{margin:0;font:var(--type-body);font-style:italic;color:var(--muted-foreground)}
 
-/* Read: a screenplay. Names and lines on a narrow column, action the width of the page. */
-.app292 .sc292-slug{margin:0 0 18px;font:var(--type-mono);text-transform:uppercase;letter-spacing:.04em}
-.app292 .sc292-beat{display:flex;align-items:baseline;gap:10px;margin:22px 0 10px;padding-top:10px;border-top:1px solid var(--border);font:var(--type-label);color:var(--foreground)}
-.app292 .sc292-beat .fy-mono{color:var(--muted-foreground)}
-.app292 .sc292-turn{font:var(--type-meta);color:var(--muted-foreground)}
-.app292 .sc292-say{margin:12px 0}
-.app292 .sc292-read .sc292-who{margin:0 0 1px 30%;font:var(--type-label);text-transform:uppercase;letter-spacing:.08em}
-.app292 .sc292-read .sc292-words{margin:0 22% 0 20%;font:var(--type-body)}
-.app292 .sc292-act{margin:10px 0;font:var(--type-body);font-style:italic}
-
-/* Direct: the beat's head, then each line with its staves, then the beat's foot. */
-.app292 .sc292-beathead{margin:0 0 18px;padding:16px 18px;border-radius:10px;background:var(--muted)}
-.app292 .sc292-beattitle{display:flex;align-items:center;gap:10px;margin:0 0 12px;font:var(--type-h3)}
-.app292 .sc292-beattitle .fy-mono{color:var(--muted-foreground)}
-.app292 .sc292-setups{display:flex;gap:4px;margin-left:6px}
+/* ---------- Direct: the beat on its clock ---------- */
+.app292 .sc292-head{display:grid;gap:12px;margin:0 0 12px}
+.app292 .sc292-headline{display:flex;align-items:center;gap:10px}
+.app292 .sc292-name{font:var(--type-h3)}
+.app292 .sc292-tempo{display:inline-flex;align-items:center;gap:2px;font:var(--type-label);color:var(--muted-foreground)}
+.app292 .sc292-tempo i{display:inline-block;width:4px;height:12px;margin-right:1px;border-radius:2px;background:var(--border)}
+.app292 .sc292-tempo i[data-on]{background:var(--foreground)}
+.app292 .sc292-tempo i:last-of-type{margin-right:5px}
 .app292 .sc292-len{margin-left:auto;color:var(--muted-foreground)}
-.app292 .sc292-proposed{margin-left:8px}
-.app292 .sc292-facts{display:grid;grid-template-columns:92px 1fr;gap:5px 14px;margin:0}
-.app292 .sc292-facts dt,.app292 .sc292-staves dt,.app292 .sc292-foot dt{padding-top:2px;font:var(--type-label);text-transform:uppercase;letter-spacing:.06em;color:var(--muted-foreground)}
-.app292 .sc292-facts dd,.app292 .sc292-staves dd,.app292 .sc292-foot dd{margin:0;font:var(--type-ui);font-weight:var(--weight-regular)}
-.app292 .sc292-intent{font-style:italic}
-.app292 .sc292-setup{display:inline-grid;place-items:center;box-sizing:border-box;min-width:22px;height:22px;padding:0 5px;border:1px solid var(--border);border-radius:6px;background:var(--background);font:var(--type-mono);color:var(--foreground)}
-.app292 .sc292-row{display:grid;grid-template-columns:56px 1fr;gap:14px;padding:12px 0;border-top:1px solid var(--border)}
-.app292 .sc292-rowsetups{display:flex;gap:4px;align-items:flex-start}
-.app292 .sc292-line .sc292-who{margin:0;font:var(--type-label);text-transform:uppercase;letter-spacing:.08em}
-.app292 .sc292-line .sc292-words{margin:0;font:var(--type-body)}
-.app292 .sc292-line .sc292-act{margin:0}
-.app292 .sc292-staves{display:grid;grid-template-columns:78px 1fr;gap:3px 12px;margin:8px 0 0}
-/* A named look is the stave a model most often gets wrong, so it is the one that stands out. */
+.app292 .sc292-proposed{display:inline-flex;align-items:center;gap:5px}
+.app292 .sc292-people{display:flex;gap:22px}
+.app292 .sc292-person{display:flex;align-items:center;gap:9px;font:var(--type-ui)}
+.app292 .sc292-person>div{display:grid;line-height:1.35}
+.app292 .sc292-want,.app292 .sc292-hide{font:var(--type-meta);color:var(--muted-foreground)}
+.app292 .sc292-want em,.app292 .sc292-hide em{font-style:normal;color:var(--foreground)}
+.app292 .sc292-tell{margin-left:auto}
+.app292 .sc292-tell>svg{color:var(--warning)}
+
+.app292 .sc292-intent{display:flex;gap:10px;align-items:flex-start;margin:0 0 14px;padding:10px 14px;border-radius:10px;background:var(--muted);font:var(--type-ui);font-style:italic}
+.app292 .sc292-intent>svg{flex:none;margin-top:2px;color:var(--muted-foreground)}
+.app292 .sc292-intent q{quotes:none;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.app292 .sc292-intent--open{background:color-mix(in srgb,var(--sc-ife) 10%,var(--muted));box-shadow:inset 3px 0 0 var(--sc-ife)}
+.app292 .sc292-intent--open q{-webkit-line-clamp:3}
+
+.app292 .sc292-score{display:grid;gap:4px;padding:10px 12px 12px;border-radius:12px;background:var(--muted)}
+.app292 .sc292-lane{display:grid;grid-template-columns:78px 1fr;align-items:center;gap:8px}
+.app292 .sc292-lanelabel{display:inline-flex;align-items:center;gap:5px;font:var(--type-label);color:var(--muted-foreground)}
+.app292 .sc292-track{position:relative;height:24px}
+.app292 .sc292-track>*{position:absolute;top:0;bottom:0;box-sizing:border-box}
+.app292 .sc292-lane--ruler .sc292-track{height:14px}
+.app292 .sc292-ruler{position:absolute;inset:0}
+.app292 .sc292-ruler span{position:absolute;top:0;transform:translateX(-50%);font:var(--weight-regular) var(--text-2xs)/1 var(--font-mono);color:var(--muted-foreground)}
+.app292 .sc292-ruler span:first-child{transform:none}
+.app292 .sc292-ruler span:last-child{transform:translateX(-100%)}
+/* The cut: each stretch of the clock is the picture of the set-up it is seen from. */
+.app292 .sc292-lane--cut .sc292-track{height:58px}
+.app292 .sc292-clip{overflow:hidden;border-radius:6px;box-shadow:0 0 0 1.5px var(--muted)}
+.app292 .sc292-clip img{width:100%;height:100%;object-fit:cover;display:block}
+.app292 .sc292-clip b{position:absolute;left:5px;top:5px;display:grid;place-items:center;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:5px;background:var(--media-overlay-bg);color:var(--media-overlay-fg);font:var(--type-label)}
+/* Lines in the speaker's colour; action in grey italic; the tell marked. */
+.app292 .sc292-lane--words .sc292-track{height:34px}
+/* A block wraps to two lines rather than cutting a line short: the words are the point of it. */
+.app292 .sc292-block{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;padding:3px 7px;overflow:hidden;border-radius:7px;font:var(--weight-medium) var(--text-2xs)/1.25 var(--font-sans)}
+.app292 .sc292-block--ife{background:var(--sc-ife);color:#fff}
+.app292 .sc292-block--ade{background:var(--sc-ade);color:#fff}
+.app292 .sc292-block--act{background:var(--card);color:var(--muted-foreground);font-style:italic;box-shadow:inset 0 0 0 1px var(--border)}
+.app292 .sc292-block--tell{color:var(--foreground);box-shadow:inset 0 0 0 1.5px var(--warning)}
+.app292 .sc292-block--chosen{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--foreground)}
+/* Where each looks: a line in the person's colour under what they look at; a glance stands out. */
+.app292 .sc292-lane--eyes .sc292-track{height:22px}
+/* Her lane holds the glance's mark above its line, so it is taller than his. */
+.app292 .sc292-lane--ife .sc292-track{height:34px}
+.app292 .sc292-gaze{display:flex;align-items:flex-end;padding:0 4px 4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-bottom:3px solid var(--g);font:var(--weight-regular) var(--text-2xs)/1 var(--font-sans);color:var(--muted-foreground)}
+.app292 .sc292-gaze--ife{--g:color-mix(in srgb,var(--sc-ife) 55%,transparent)}
+.app292 .sc292-gaze--ade{--g:color-mix(in srgb,var(--sc-ade) 55%,transparent)}
+.app292 .sc292-gaze--glance{--g:var(--sc-ife)}
+.app292 .sc292-glancemark{top:0!important;bottom:auto!important;transform:translateX(-50%);padding:1px 7px;border-radius:999px;background:var(--sc-ife);color:#fff;white-space:nowrap;font:var(--weight-semibold) var(--text-2xs)/1.3 var(--font-sans);z-index:1}
+/* The sound: the room's bed under the beat, and what happens in it, at its time. */
+.app292 .sc292-lane--sound .sc292-track{height:22px}
+.app292 .sc292-bed{display:flex;align-items:center;justify-content:center;padding:0 8px;border-radius:6px;background:repeating-linear-gradient(90deg,color-mix(in srgb,var(--foreground) 9%,transparent) 0 2px,transparent 2px 6px);font:var(--weight-regular) var(--text-2xs)/1 var(--font-sans);color:var(--muted-foreground)}
+.app292 .sc292-cue{width:auto!important;padding:0 6px;display:flex;align-items:center;transform:translateX(-50%);border-radius:999px;background:var(--foreground);color:var(--background);font:var(--weight-medium) var(--text-2xs)/1 var(--font-sans)}
+
+/* Arke's score, waiting on its card: every lane on a dashed edge until the card is decided. */
+.app292 .sc292-score[data-proposed]{background:transparent;box-shadow:inset 0 0 0 1.5px var(--neutral-400);background-image:repeating-linear-gradient(135deg,color-mix(in srgb,var(--foreground) 3%,transparent) 0 6px,transparent 6px 12px)}
+.app292 .sc292-score[data-proposed] .sc292-block,.app292 .sc292-score[data-proposed] .sc292-clip{outline:1.5px dashed var(--neutral-400);outline-offset:1px}
+
+/* The chosen line's staves: the one place its direction is words. */
+.app292 .sc292-detail{display:grid;grid-template-columns:200px 1fr;gap:16px;margin:12px 0 0;padding:12px 14px;border:1px solid var(--border);border-radius:10px}
+.app292 .sc292-detailhead{display:flex;align-items:center;gap:10px}
+.app292 .sc292-detailhead>div{display:grid}
+.app292 .sc292-detailwho{font:var(--type-meta);color:var(--muted-foreground)}
+.app292 .sc292-detailwords{font:var(--type-h3)}
+.app292 .sc292-staves{display:grid;grid-template-columns:64px 1fr;gap:3px 12px;margin:0}
+.app292 .sc292-staves dt{padding-top:2px;font:var(--type-label);color:var(--muted-foreground)}
+.app292 .sc292-staves dd{margin:0;font:var(--type-ui);font-weight:var(--weight-regular)}
 .app292 .sc292-look{font-weight:var(--weight-semibold)}
-.app292 .sc292-foot{display:grid;grid-template-columns:92px 1fr;gap:6px 14px;margin:6px 0 0;padding-top:14px;border-top:1px solid var(--border)}
-.app292 .sc292-foot ul{margin:0;padding-left:18px}
-.app292 .sc292-foot .sc292-setup{margin-right:2px}
 
-/* Arke's staves, waiting on its card: the same page, each stave on a dashed rule until the card is approved. */
-.app292 .sc292-direct[data-proposed] .sc292-facts dd,
-.app292 .sc292-direct[data-proposed] .sc292-staves dd{padding-left:8px;border-left:2px dashed var(--neutral-400)}
-/* The intent is the person's own words: never Arke's, so never on the proposal's rule. */
-.app292 .sc292-direct[data-proposed] .sc292-facts dd.sc292-own{padding-left:0;border-left:0}
+/* The beat's locks as icons, and what must not happen, in a row. */
+.app292 .sc292-foot{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0}
+.app292 .sc292-lock,.app292 .sc292-not{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font:var(--type-label);white-space:nowrap}
+.app292 .sc292-lock{background:var(--muted);color:var(--foreground)}
+.app292 .sc292-not{box-shadow:inset 0 0 0 1px var(--border);color:var(--muted-foreground)}
+.app292 .sc292-footgap{flex-basis:100%;height:0}
 
-/* ---------- The take's prompt, on the bench ---------- */
-.app292 .sc292-prompt{margin:14px 0 10px;border:1px solid var(--border);border-radius:10px;background:var(--card)}
-.app292 .sc292-prompthead{display:flex;align-items:baseline;gap:8px;padding:9px 12px 7px;border-bottom:1px solid var(--border)}
-.app292 .sc292-prompthead .fy-mono{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted-foreground)}
-.app292 .sc292-prompthead .fy-linkbtn{margin-left:auto;white-space:nowrap}
-.app292 .sc292-prompttext{box-sizing:border-box;max-height:300px;margin:0;padding:10px 12px;overflow:hidden;white-space:pre-wrap;font:var(--weight-regular) var(--text-xs)/1.55 var(--font-mono);color:var(--foreground)}
+/* ---------- Arke's card: its set-ups, as pictures ---------- */
+.app292 .sc292-cardstrip{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:8px 0 6px}
+.app292 .sc292-cardstrip span{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:5px}
+.app292 .sc292-cardstrip img{width:100%;height:100%;object-fit:cover;display:block}
+.app292 .sc292-cardstrip b{position:absolute;left:3px;top:3px;padding:0 4px;border-radius:4px;background:var(--media-overlay-bg);color:var(--media-overlay-fg);font:var(--type-label)}
+
+/* ---------- The bench: what the take was sent ---------- */
+.app292 .sc292-sent{margin:14px 0 10px;border:1px solid var(--border);border-radius:10px;background:var(--card)}
+.app292 .sc292-senthead{display:flex;align-items:baseline;gap:8px;padding:9px 12px 7px}
+.app292 .sc292-senthead .fy-mono{color:var(--muted-foreground)}
+.app292 .sc292-senthead .fy-linkbtn{margin-left:auto;white-space:nowrap}
+.app292 .sc292-sentbody{display:grid;grid-template-columns:150px 1fr;gap:12px;padding:0 12px 10px}
+.app292 .sc292-sentsetup{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:7px}
+.app292 .sc292-sentsetup img{width:100%;height:100%;object-fit:cover;display:block}
+.app292 .sc292-sentsetup b{position:absolute;left:5px;top:5px;padding:0 5px;border-radius:5px;background:var(--media-overlay-bg);color:var(--media-overlay-fg);font:var(--type-label)}
+.app292 .sc292-sentfacts{display:grid;align-content:center;gap:5px}
+.app292 .sc292-sentline{display:flex;align-items:center;gap:7px;font:var(--type-ui);font-weight:var(--weight-regular)}
+.app292 .sc292-sentline .sc292-face{box-shadow:0 0 0 2px var(--card),0 0 0 3px var(--who)}
+.app292 .sc292-sentline .sc292-face+.sc292-face{margin-left:-4px}
+.app292 .sc292-sentline svg{color:var(--muted-foreground)}
+.app292 .sc292-showprompt{display:flex;align-items:center;gap:6px;width:100%;padding:8px 12px;border:0;border-top:1px solid var(--border);border-radius:0 0 10px 10px;background:none;color:var(--muted-foreground);font:var(--type-label);cursor:pointer;text-align:left}

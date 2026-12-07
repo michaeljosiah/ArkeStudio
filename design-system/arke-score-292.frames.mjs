@@ -3,6 +3,12 @@
 // Storyboard, its Read and Direct views where the storyboard's rows were, Arke's card in the scene's dock, and
 // the take's prompt on the bench. Everything outside the Score is the app's own markup, untouched; the Score's
 // parts are the turn's, styled in arke-score-292.css through the tokens.
+//
+// Second draw (the owner, 2026-12-07: "more visual and less text heavy … modern, visually stunning with complexity
+// available when needed but mostly driven by the agent"). The first draw set every stave as a labelled sentence.
+// This one shows what can be shown: the beat on a clock, the cut as a filmstrip of its set-ups' pictures, each
+// line a block in its speaker's colour, where each person looks as marks on the clock, the sound as a lane, the
+// locks as icons. A line's staves open when the line is chosen, and the prompt opens on Show prompt.
 import { screens } from './arke-score-292.app.mjs';
 
 export const esc = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -25,61 +31,102 @@ const region = (html, open, tag) => {
 };
 const swap = (html, open, tag, put) => { const [a, b] = region(html, open, tag); return html.slice(0, a) + put + html.slice(b); };
 
-// ---------- The beat, as turn 291's notes score it ----------
+// ---------- Icons: lucide, at the client's stroke (components/icons.tsx draws the same set) ----------
+const icon = (paths, size = 14) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const I = {
+  car: '<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"></path><circle cx="7" cy="17" r="2"></circle><path d="M9 17h6"></path><circle cx="17" cy="17" r="2"></circle>',
+  waves: '<path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"></path><path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"></path><path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"></path>',
+  bulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"></path><path d="M9 18h6"></path><path d="M10 22h4"></path>',
+  hand: '<path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"></path><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"></path><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"></path><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"></path>',
+  eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"></path><circle cx="12" cy="12" r="3"></circle>',
+  sound: '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"></path><path d="M16 9a5 5 0 0 1 0 6"></path>',
+  film: '<rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M7 3v18"></path><path d="M3 7.5h4"></path><path d="M3 12h18"></path><path d="M3 16.5h4"></path><path d="M17 3v18"></path><path d="M17 7.5h4"></path><path d="M17 16.5h4"></path>',
+  pulse: '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"></path>',
+  ban: '<circle cx="12" cy="12" r="10"></circle><path d="m4.9 4.9 14.2 14.2"></path>',
+  quote: '<path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"></path><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"></path>',
+  spark: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"></path>',
+  down: '<path d="m6 9 6 6 6-6"></path>',
+};
 
-const SETUP = { C: 'Two-shot through the windscreen, tight', D: 'Insert: his mouth and her thumb, profile', E: 'Ade’s close, from beside her seat', F: 'Ife’s close, from beside his seat' };
-// [set-ups, who (null for action), words, staves]; a look named in a stave is wrapped in [[ ]].
-const LINES = [
-  ['C', null, 'He reaches for his water.', [['Body', 'Near hand to the door pocket; [[eyes on the bottle]]'], ['Listener', 'Ife [[watches his mouth]]'], ['Timing', '0.8 s']]],
-  ['C', 'Ife', 'Wait.', [['Playing', 'To stop him; to claim the moment'], ['Body', 'Low, nearly under her breath. Her hand comes up before he understands. [[Eyes on his mouth, not his eyes.]]'], ['Listener', 'Stops mid-reach, the bottle half out; [[his eyes to her face]]; a small frown'], ['Timing', 'Straight in']]],
-  ['D E', null, 'Her thumb across his lower lip.', [['Body', 'Slowly, almost no pressure, corner to corner. [[Her eyes follow her thumb; one glance up to his eyes on the last half, then down.]]'], ['Listener', 'Completely still. [[Eyes drop to her hand, lift as she glances.]] Lips part a fraction; breath held.'], ['Timing', '1.8 s']]],
-  ['F', 'Ife', 'You have something on your lips.', [['Playing', 'To make it ordinary'], ['Body', 'Matter-of-fact, quiet. Shows him the pepper, [[looking at the thumb, not at him.]]'], ['Listener', '[[His eyes on her thumb]]'], ['Timing', 'Straight in']]],
-  ['D E', null, 'Her thumb to her mouth.', [['Body', 'Draws it out slowly; [[eyes down on the paper on her knee]]'], ['Listener', 'His hand tightens on the bottle until it cracks'], ['Timing', '2 s']]],
-  ['F', 'Ife', 'More water?', [['Playing', 'To hand him back his composure'], ['Body', 'Light. [[A glance at the bottle, not him.]] The corner of her mouth, gone at once.'], ['Timing', 'After 1 s']]],
-  ['E', 'Ade', 'No.', [['Playing', 'To hold on'], ['Body', 'Barely voiced. [[Eyes to the windscreen.]] Then drinks anyway.'], ['Listener', '[[Ife looks out at the creek]]'], ['Timing', 'Straight in']]],
+// ---------- The beat, as turn 291's notes score it, on its clock ----------
+
+const SEC = 12;
+const at = (start, end) => `left:${(start / SEC * 100).toFixed(2)}%;width:${((end - start) / SEC * 100).toFixed(2)}%`;
+const STILL = { C: 'assets/arke-score-292-c.jpg', D: 'assets/arke-score-292-d.jpg', E: 'assets/arke-score-292-e.jpg', F: 'assets/arke-score-292-f.jpg' };
+const SETUP = { C: 'Two-shot', D: 'Her thumb', E: 'Ade', F: 'Ife' };
+// The cut: the set-up each stretch of the clock is seen from, in the order the beat is cut.
+const CUT = [['C', 0, 1.6], ['D', 1.6, 3.4], ['E', 3.4, 4.4], ['F', 4.4, 6.2], ['D', 6.2, 7.4], ['E', 7.4, 8.6], ['F', 8.6, 10.4], ['E', 10.4, 12]];
+// Words and action on the clock: [who (null for action), text, start, end, chosen].
+const WORDS = [
+  [null, 'reaches', 0, 0.8], ['ife', 'Wait.', 0.9, 1.5, true], [null, 'thumb across his lip', 1.6, 3.4], ['ife', 'You have something on your lips.', 4.5, 6.1],
+  [null, 'thumb to her mouth', 6.2, 7.6], [null, 'bottle cracks', 7.9, 8.5, false, true], ['ife', 'More water?', 9.2, 10.1], ['ade', 'No.', 10.7, 11.3],
 ];
+// Where each person looks: [target, start, end, a glance].
+const EYES = {
+  ife: [['his mouth', 0.8, 3.0], ['his eyes', 3.0, 3.4, true], ['her thumb', 3.4, 6.1], ['the paper', 6.2, 9.0], ['bottle', 9.2, 10.1], ['the creek', 10.5, 12]],
+  ade: [['bottle', 0, 0.9], ['her face', 0.9, 1.6], ['her hand', 1.6, 3.0], ['her face', 3.0, 4.5], ['her thumb', 4.5, 6.2], ['her', 6.2, 10.6], ['windscreen', 10.6, 12]],
+};
+const PEOPLE = {
+  ife: { name: 'Ife', photo: 'assets/juju-ife.jpg', want: 'see what he does', hide: 'she means it' },
+  ade: { name: 'Ade', photo: 'assets/juju-ade.jpg', want: 'for it not to stop', hide: 'everything' },
+};
 const INTENT = 'A moment of seduction. The camera raises the tension. Ade curious, slightly surprised, subtle. Ife seductive but not obvious: not staring into his eyes, just a slight glance.';
-const FACTS = [
-  ['Going in', 'She has just heard that his father died when he was seventeen, and that nobody has called him Yemi since. She did not ask how.'],
-  ['Intent', null],
-  ['Turn', 'She crosses from talk to touch, and makes it look like tidying. He goes from composed to undone.'],
-  ['Feel', 'Held breath'], ['Tempo', 'Slows to half'], ['Tell', 'The bottle cracks in his hand'],
-  ['Ife', 'Wants to see what he does when she crosses the line. Hides that she means it.'],
-  ['Ade', 'Wants it not to stop. Hides everything. Holds still so as not to break it.'],
-  ['Camera', 'Closer than any shot so far, and slower. The push to the touch is a cut. Longer lens; focus falls off past their faces.'],
-];
-const LOCKS = ['Parked, engine off; nothing passes the windows', 'Creek behind her; road and trees behind him', 'Roof light on, warm, even', 'Her bangles on her near wrist · the paper on her knee · his bottle in the driver’s door'];
+const LOCKS = [[I.car, 'Parked · engine off'], [I.waves, 'Creek on her side'], [I.bulb, 'Roof light, even'], [I.hand, 'Bangles · paper · bottle']];
+const NOT = ['Holding his eyes', 'Bitten lip', 'Slow smile', 'Look to camera', 'Leaning in', 'Slow motion'];
 
-const looks = text => esc(text).replace(/\[\[(.+?)\]\]/g, '<span class="sc292-look">$1</span>');
-const say = (who, words) => who
-  ? `<div class="sc292-say"><p class="sc292-who">${esc(who)}</p><p class="sc292-words">${esc(words)}</p></div>`
-  : `<p class="sc292-act">${esc(words)}</p>`;
+const face = (who, size = 26) => `<img class="sc292-face sc292-face--${who}" alt="${PEOPLE[who].name}" src="${PEOPLE[who].photo}" style="width:${size}px;height:${size}px">`;
+const ruler = `<div class="sc292-ruler">${Array.from({ length: SEC / 2 + 1 }, (_, i) => `<span style="left:${(i * 2 / SEC * 100).toFixed(2)}%">${i * 2}s</span>`).join('')}</div>`;
 
-// Read: the Score as a screenplay, from the end of beat 8 into beat 9.
-const READ = `<div class="sc292-pane sc292-read">
-<p class="sc292-slug">Int. Ade’s Land Cruiser · Five Cowries Creek · night</p>
-<p class="sc292-beat"><span class="fy-mono">8</span>His father<span class="sc292-turn">he says what nobody calls him now</span></p>
-${say('Ife', 'Oh. I’m sorry.')}
-${say('Ade', 'It was a long time ago.')}
-${say('Ade', 'Nobody has called me that since.')}
-${say(null, 'She looks at him. He reaches for his water.')}
-<p class="sc292-beat"><span class="fy-mono">9</span>Wait.<span class="sc292-turn">she crosses from talk to touch</span></p>
-${say('Ife', 'Wait.')}
-${say(null, 'Her thumb touches the corner of his mouth and moves slowly, with almost no pressure, across his lower lip.')}
-${say('Ife', 'You have something on your lips.')}
-${say(null, 'She puts her thumb in her mouth. His hand tightens on the bottle until the plastic cracks.')}
-${say('Ife', 'More water?')}
-${say('Ade', 'No.')}
+// The beat's head: its number and name, its turn, its feel, its tempo and its length; then each person, face first.
+const beatHead = ({ proposed }) => `<div class="sc292-head">
+<div class="sc292-headline"><span class="sc292-num">9</span><strong class="sc292-name">Wait.</strong><span class="sc292-turnchip">talk <span aria-hidden="true">→</span> touch</span>
+<span class="sc292-feel">${icon(I.pulse)}Held breath</span><span class="sc292-tempo" title="Tempo"><i data-on></i><i></i><i></i><i></i>Slow</span><span class="fy-mono sc292-len">12 s</span>${proposed ? `<span class="fy-takechip sc292-proposed">${icon(I.spark, 12)}Proposed · Arke</span>` : ''}</div>
+<div class="sc292-people">${['ife', 'ade'].map(who => `<div class="sc292-person">${face(who, 30)}<div><b>${PEOPLE[who].name}</b><span class="sc292-want">wants <em>${esc(PEOPLE[who].want)}</em></span><span class="sc292-hide">hides <em>${esc(PEOPLE[who].hide)}</em></span></div></div>`).join('')}
+<div class="sc292-person sc292-tell">${icon(I.spark, 16)}<div><b>Tell</b><span class="sc292-want"><em>the bottle cracks</em></span></div></div></div>
 </div>`;
 
-// Direct: beat 9 with every stave open. `proposed` marks the staves as Arke's, waiting on its card.
-const direct = ({ proposed = false } = {}) => `<div class="sc292-pane sc292-direct"${proposed ? ' data-proposed="true"' : ''}>
-<div class="sc292-beathead">
-<div class="sc292-beattitle"><span class="fy-mono">9</span><strong>Wait.</strong><span class="sc292-setups">${Object.keys(SETUP).map(k => `<span class="sc292-setup" title="${esc(SETUP[k])}">${k}</span>`).join('')}</span><span class="fy-mono sc292-len">12 s</span>${proposed ? '<span class="fy-takechip sc292-proposed"><span class="fy-dot fy-dot--sketch"></span>Proposed · Arke</span>' : ''}</div>
-<dl class="sc292-facts">${FACTS.map(([k, v]) => (k === 'Intent' ? `<dt>${esc(k)}</dt><dd class="sc292-own"><q class="sc292-intent">${esc(INTENT)}</q></dd>` : `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`)).join('')}</dl>
-</div>
-${LINES.map(([setups, who, words, staves]) => `<div class="sc292-row"><span class="sc292-rowsetups">${setups.split(' ').map(k => `<span class="sc292-setup">${k}</span>`).join('')}</span><div class="sc292-line">${who ? `<p class="sc292-who">${esc(who)}</p><p class="sc292-words">${esc(words)}</p>` : `<p class="sc292-act">${esc(words)}</p>`}<dl class="sc292-staves">${staves.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${looks(v)}</dd>`).join('')}</dl></div></div>`).join('\n')}
-<dl class="sc292-foot"><dt>Set-ups</dt><dd>${Object.entries(SETUP).map(([k, v]) => `<span class="sc292-setup">${k}</span> ${esc(v)}`).join(' · ')}</dd><dt>Cut</dt><dd class="fy-mono">C → D → E → F → D → E → F → E</dd><dt>Locks</dt><dd><ul>${LOCKS.map(l => `<li>${esc(l)}</li>`).join('')}</ul></dd><dt>Sound</dt><dd>The room drops away: engine ticking, water on the stones. Her “Wait” close and quiet. The bottle’s small crack. No music.</dd><dt>Not</dt><dd>She holds his eyes · a bitten lip · a slow smile · a look to camera · he grins or leans in · slow motion · the stroke past 2 s</dd></dl>
+const lanes = ({ proposed }) => `<div class="sc292-score"${proposed ? ' data-proposed="true"' : ''}>
+<div class="sc292-lane sc292-lane--ruler"><span class="sc292-lanelabel"></span><div class="sc292-track">${ruler}</div></div>
+<div class="sc292-lane sc292-lane--cut"><span class="sc292-lanelabel">${icon(I.film)}Cut</span><div class="sc292-track">${CUT.map(([k, s, e]) => `<span class="sc292-clip" style="${at(s, e)}"><img alt="" src="${STILL[k]}"><b>${k}</b></span>`).join('')}</div></div>
+<div class="sc292-lane sc292-lane--words"><span class="sc292-lanelabel">Lines</span><div class="sc292-track">${WORDS.map(([who, text, s, e, chosen, tell]) => `<span class="sc292-block${who ? ` sc292-block--${who}` : ' sc292-block--act'}${chosen ? ' sc292-block--chosen' : ''}${tell ? ' sc292-block--tell' : ''}" style="${at(s, e)}">${esc(text)}</span>`).join('')}</div></div>
+${['ife', 'ade'].map(who => `<div class="sc292-lane sc292-lane--eyes sc292-lane--${who}"><span class="sc292-lanelabel">${face(who, 18)}${icon(I.eye, 13)}</span><div class="sc292-track">${EYES[who].map(([target, s, e, glance]) => glance
+  // A glance is a mark above the line, at its moment; the line under it is the look's colour at full strength.
+  ? `<span class="sc292-gaze sc292-gaze--${who} sc292-gaze--glance" style="${at(s, e)}"></span><span class="sc292-glancemark" style="left:${(((s + e) / 2) / SEC * 100).toFixed(2)}%">↑ ${esc(target)}</span>`
+  // A look under a second long keeps its line and gives up its label: the label would sit on the next.
+  : `<span class="sc292-gaze sc292-gaze--${who}" style="${at(s, e)}">${e - s >= 1 ? esc(target) : ''}</span>`).join('')}</div></div>`).join('')}
+<div class="sc292-lane sc292-lane--sound"><span class="sc292-lanelabel">${icon(I.sound)}Sound</span><div class="sc292-track"><span class="sc292-bed" style="${at(0, 12)}">engine ticking · water on stones</span><span class="sc292-cue" style="left:${(0.9 / SEC * 100).toFixed(2)}%">close</span><span class="sc292-cue" style="left:${(8.1 / SEC * 100).toFixed(2)}%">crack</span></div></div>
+</div>`;
+
+// The chosen line opens its staves: the one place a line's direction is read as words.
+const chosen = `<div class="sc292-detail"><div class="sc292-detailhead">${face('ife', 28)}<div><span class="sc292-detailwho">Ife · C · 0.9 s</span><span class="sc292-detailwords">Wait.</span></div></div>
+<dl class="sc292-staves"><dt>Playing</dt><dd>To stop him; to claim the moment</dd><dt>Body</dt><dd>Low, nearly under her breath; her hand comes up before he understands</dd><dt>Eyes</dt><dd><span class="sc292-look">On his mouth, not his eyes</span></dd><dt>Listener</dt><dd>He stops mid-reach, the bottle half out; <span class="sc292-look">his eyes to her face</span></dd></dl></div>`;
+
+const foot = `<div class="sc292-foot">${LOCKS.map(([svg, text]) => `<span class="sc292-lock">${icon(svg)}${esc(text)}</span>`).join('')}<span class="sc292-footgap"></span>${NOT.map(text => `<span class="sc292-not">${icon(I.ban, 12)}${esc(text)}</span>`).join('')}</div>`;
+
+const intentCard = ({ open }) => `<div class="sc292-intent${open ? ' sc292-intent--open' : ''}">${icon(I.quote, 16)}<q>${esc(INTENT)}</q></div>`;
+
+const direct = ({ proposed = false } = {}) => `<div class="sc292-pane sc292-direct">
+${beatHead({ proposed })}
+${intentCard({ open: proposed })}
+${lanes({ proposed })}
+${chosen}
+${foot}
+</div>`;
+
+// Read: the Score as a screenplay, each line beside a picture of the set-up it plays on.
+const sayRead = (setup, who, words) => `<div class="sc292-rline"><img class="sc292-thumb" alt="" src="${STILL[setup]}"><div>${who ? `<p class="sc292-who">${esc(who)}</p><p class="sc292-words">${esc(words)}</p>` : `<p class="sc292-act">${esc(words)}</p>`}</div></div>`;
+const beatRule = (n, name, turn, feel, cut) => `<div class="sc292-beat"><span class="sc292-num">${n}</span><strong>${esc(name)}</strong><span class="sc292-turnchip">${turn}</span><span class="sc292-feel">${icon(I.pulse)}${esc(feel)}</span><span class="sc292-strip">${cut.map(k => `<img alt="" src="${STILL[k]}">`).join('')}</span></div>`;
+const READ = `<div class="sc292-pane sc292-read">
+<p class="sc292-slug">Int. Ade’s Land Cruiser · Five Cowries Creek · night</p>
+${beatRule(8, 'His father', 'jokes <span aria-hidden="true">→</span> grief', 'Quiet', ['C', 'E', 'F', 'C'])}
+${sayRead('F', 'Ife', 'Oh. I’m sorry.')}
+${sayRead('E', 'Ade', 'It was a long time ago.')}
+${sayRead('C', 'Ade', 'Nobody has called me that since.')}
+${beatRule(9, 'Wait.', 'talk <span aria-hidden="true">→</span> touch', 'Held breath', CUT.map(([k]) => k))}
+${sayRead('C', 'Ife', 'Wait.')}
+${sayRead('D', null, 'Her thumb touches the corner of his mouth and moves slowly, with almost no pressure, across his lower lip.')}
+${sayRead('F', 'Ife', 'You have something on your lips.')}
+${sayRead('E', null, 'She puts her thumb in her mouth. His hand tightens on the bottle until the plastic cracks.')}
 </div>`;
 
 // ---------- The scene page with the Score in it ----------
@@ -102,35 +149,30 @@ const scenePage = ({ view, body, scroll = 0, dock = null }) => {
   return html;
 };
 
+// Arke's card: the beat it scored, as pictures first (the cut's set-ups), then what it decided, in a word or two each.
 const DOCK = `<div class="fy-chat__turn fy-chat__turn--user"><div class="fy-chat__bubble">Make beat 9 a moment of seduction. Ade curious, slightly surprised, subtle. Ife seductive but not obvious: no staring, just a slight glance.</div></div>
-<div class="fy-chat__turn fy-chat__turn--studio fy-chat__turn--action"><div class="fy-chat__bubble">Scored. Her eyes stay on his mouth, with one glance up on the stroke; he holds still and it shows only in his eyes. Four set-ups, so the cut can place the glance.</div>
-<article class="fy-actioncard" data-status="pending"><div class="fy-actioncard__head"><div><h3>Score beat 9</h3></div><span class="fy-actioncard__status">Needs your decision</span></div><p class="fy-actioncard__consequence">Scene 4 · v14 → v15</p><div class="fy-actioncard__body">${[['Intent', 'kept as written'], ['Turn', 'talk to touch'], ['Feel', 'held breath'], ['Looks', '9 named'], ['Set-ups', 'C D E F'], ['Not', '7']].map(([k, v]) => `<div class="fy-actioncard__line"><strong>${k}</strong><span>${esc(v)}</span></div>`).join('')}</div><div class="fy-actioncard__actions"><button type="button" class="ui-btn ui-btn--primary ui-btn--default">Approve</button><button type="button" class="ui-btn ui-btn--ghost ui-btn--default">Deny</button></div></article></div>`;
+<div class="fy-chat__turn fy-chat__turn--studio fy-chat__turn--action"><div class="fy-chat__bubble">Scored. One glance, on the stroke; he lets it show only in his eyes. Four set-ups so the cut can place it.</div>
+<article class="fy-actioncard" data-status="pending"><div class="fy-actioncard__head"><div><h3>Score beat 9</h3></div><span class="fy-actioncard__status">Needs your decision</span></div>
+<div class="sc292-cardstrip">${['C', 'D', 'E', 'F'].map(k => `<span><img alt="" src="${STILL[k]}"><b>${k}</b></span>`).join('')}</div>
+<div class="fy-actioncard__body">${[['Turn', 'talk → touch'], ['Feel', 'held breath'], ['Looks', '9 named · 1 glance'], ['Not', '6']].map(([k, v]) => `<div class="fy-actioncard__line"><strong>${k}</strong><span>${esc(v)}</span></div>`).join('')}</div><div class="fy-actioncard__actions"><button type="button" class="ui-btn ui-btn--primary ui-btn--default">Approve</button><button type="button" class="ui-btn ui-btn--ghost ui-btn--default">Deny</button></div></article></div>`;
 
-// ---------- The bench, with the take's prompt ----------
+// ---------- The bench, with what the take was sent ----------
 
-const PROMPT = `CAMERA: a close shot of Ade’s face from beside her seat, at his eye height, her hand soft in the near foreground. 85 mm, very shallow focus. Handheld and almost still.
-
-WHAT HAPPENS, AND HOW IT IS PLAYED:
-0 to 1.8 s: the thumb of her near hand touches the corner of his mouth and moves slowly across his lower lip. Ade is completely still. His eyes go down to her hand; his lips part a fraction.
-1.8 to 2.4 s: his eyes lift to her face, because she has glanced up at him.
-2.4 s: Ife, off screen, quietly: “You have something on your lips.”
-5.2 s: his hand tightens on the bottle until the plastic cracks.
-
-PERFORMANCE: he is undone and hides it: curious, a little surprised, utterly still.
-Not: a grin; leaning in; slow motion; a change in the light; anything passing the window.`;
 const bench = () => {
   let html = screens.take.html;
-  // The take's prompt sits under the press: what the take was asked, and which Score it was made from.
-  html = once(html, '<div class="fy-gen__cta fy-gen__cta--press">', find => `<div class="sc292-prompt"><div class="sc292-prompthead"><span class="fy-gen__label">Prompt</span><span class="fy-mono">Score v15 · beat 9 · set-up E · lines 3–5</span><button type="button" class="fy-linkbtn">Open in Score</button></div><pre class="sc292-prompttext">${esc(PROMPT)}</pre></div>` + find, 'the bench press row');
-  // The frames section gives its room to the prompt: the start frame is still sent, so it stays.
+  // What the take was sent, shown, with the prompt one press away.
+  html = once(html, '<div class="fy-gen__cta fy-gen__cta--press">', find => `<div class="sc292-sent"><div class="sc292-senthead"><span class="fy-gen__label">Sent</span><span class="fy-mono">Score v15 · beat 9</span><button type="button" class="fy-linkbtn">Open in Score</button></div>
+<div class="sc292-sentbody"><span class="sc292-sentsetup"><img alt="" src="${STILL.E}"><b>E</b></span><div class="sc292-sentfacts"><span class="sc292-sentline">${face('ade', 20)}${face('ife', 20)}<span class="fy-mono">2 people · 9 refs</span></span><span class="sc292-sentline">${icon(I.eye, 13)}<span>4 looks · 1 glance</span></span><span class="sc292-sentline">${icon(I.car, 13)}<span>Parked · creek on her side</span></span><span class="sc292-sentline">${icon(I.ban, 13)}<span>6 nots</span></span></div></div>
+<button type="button" class="sc292-showprompt">${icon(I.down, 13)}Show prompt</button></div>` + find, 'the bench press row');
+  // The frames section gives its room to what was sent: the start frame is still sent, so it stays.
   html = swap(html, '<div class="fy-worldlook-line">', 'div', '');
   return html;
 };
 
 const root = (scope, letter, html) => `<div class="${scope} sc292f-${letter}">${html}</div>`;
 export const FRAMES = [
-  ['a', 'The Score, Read: the scene as a screenplay, beat by beat, in a tab beside Storyboard', 1360, 850, root('app292', 'a', scenePage({ view: 'read', body: READ }))],
-  ['b', 'The Score, Direct: beat 9 with every stave open, its set-ups, locks and sound', 1360, 850, root('app292', 'b', scenePage({ view: 'direct', body: direct(), scroll: 282 }))],
-  ['c', 'A beat’s intent, in the person’s words, and Arke’s staves for it on a card', 1360, 850, root('app292', 'c', scenePage({ view: 'direct', body: direct({ proposed: true }), scroll: 282, dock: DOCK }))],
-  ['d', 'The take on the bench with the prompt it was made from, and the Score it came from', 1360, 850, root('app292', 'd', bench())],
+  ['a', 'The Score, Read: the scene as a screenplay, each line beside the set-up it plays on, each beat with its cut', 1360, 850, root('app292', 'a', scenePage({ view: 'read', body: READ }))],
+  ['b', 'The Score, Direct: beat 9 on its clock: the cut, the lines, where each looks and the sound; a chosen line opens its staves', 1360, 850, root('app292', 'b', scenePage({ view: 'direct', body: direct(), scroll: 282 }))],
+  ['c', 'A beat’s intent, in the person’s words, and Arke’s score for it on a card', 1360, 850, root('app292', 'c', scenePage({ view: 'direct', body: direct({ proposed: true }), scroll: 282, dock: DOCK }))],
+  ['d', 'The take on the bench with what it was sent, and its prompt one press away', 1360, 850, root('app292', 'd', bench())],
 ];

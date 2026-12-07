@@ -29,10 +29,10 @@ const TOKENS = "_ds/specone-design-system-b87656f3-7e74-4657-8cc8-d1409352969e/t
  */
 const SCREENS = [
   // BEGIN ARKE SCORE 292
-  { group: "Arke Score · turn 292", screen: "The Score, Read: the scene as a screenplay, beat by beat, in a tab beside Storyboard", frame: "292a", route: "Production / Scenes / a scene / Score, Read", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026 from turn 291. Awaiting the owner. Not built."] },
-  { group: "Arke Score · turn 292", screen: "The Score, Direct: beat 9 with every stave open, its set-ups, locks and sound", frame: "292b", route: "Production / Scenes / a scene / Score, Direct", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026 from turn 291. Awaiting the owner. Not built."] },
-  { group: "Arke Score · turn 292", screen: "A beat’s intent, in the person’s words, and Arke’s staves for it on a card", frame: "292c", route: "Production / Scenes / a scene / Score, Direct, with Arke’s card in the dock", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026 from turn 291. Awaiting the owner. Not built."] },
-  { group: "Arke Score · turn 292", screen: "The take on the bench with the prompt it was made from, and the Score it came from", frame: "292d", route: "Production / Generate (bench) / a take", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026 from turn 291. Awaiting the owner. Not built."] },
+  { group: "Arke Score · turn 292", screen: "The Score, Read: the scene as a screenplay, each line beside the set-up it plays on, each beat with its cut", frame: "292a", route: "Production / Scenes / a scene / Score, Read", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026 from turn 291. Awaiting the owner. Not built."] },
+  { group: "Arke Score · turn 292", screen: "The Score, Direct: beat 9 on its clock: the cut, the lines, where each looks and the sound; a chosen line opens its staves", frame: "292b", route: "Production / Scenes / a scene / Score, Direct", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026 from turn 291. Awaiting the owner. Not built."] },
+  { group: "Arke Score · turn 292", screen: "A beat’s intent, in the person’s words, and Arke’s score for it on a card", frame: "292c", route: "Production / Scenes / a scene / Score, Direct, with Arke’s card in the dock", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026 from turn 291. Awaiting the owner. Not built."] },
+  { group: "Arke Score · turn 292", screen: "The take on the bench with what it was sent, and its prompt one press away", frame: "292d", route: "Production / Generate (bench) / a take", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026 from turn 291. Awaiting the owner. Not built."] },
   // END ARKE SCORE 292
 
   // BEGIN AGENT APPROVALS 290
