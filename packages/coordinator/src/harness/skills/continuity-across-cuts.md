@@ -30,6 +30,34 @@ Check each of these in the last frames of the shot going out and the first frame
   keeps their side of the frame. Crossing it swaps their sides and turns the room over.
 - **The angle.** Two shots in a row of the same person change the camera's angle by about 30 degrees or
   more, and the size by a clear step: wide to medium, medium to close. Less than that reads as a jump.
+- **Never cut between two shots of the same people from one angle.** When the same people are in frame
+  either side of a cut, the camera moves to a new position, not only a new size. Over her shoulder onto
+  him, then over his onto her; a single of each; the wide; an insert of hands or food. If one angle carries
+  the talk line after line, the scene looks like a single shot that keeps jumping. Where a stretch truly
+  plays from one angle, make it one take with no cut in it (a board's shots from one set-up are one take),
+  or cut away from it and back.
+- **Cover the scene, then cut it.** Plan a scene's set-ups before its shots, as a crew covers a scene:
+  - the wide that holds the place and everyone in it;
+  - the two-shot;
+  - over the shoulder each way;
+  - a single of each, from the same side of the line;
+  - inserts (hands, food, a phone);
+  - what each person sees.
+
+  Give each moment to the set-up it is about. The wide and the two-shot show where they are and the turns
+  between them. The over-the-shoulders carry the exchange, and the singles the lines that land. The
+  listener's single shows what the words do to them. Sizes step in as the scene tightens and step back
+  out at its turns.
+- **In a car, a crew has these set-ups:**
+  - through the windscreen: a two-shot, or a single of each;
+  - over the shoulder each way, across the cabin;
+  - a single of each through their own side window, from outside;
+  - from the back seat, past one front seat onto the other person, or between both;
+  - the rear-view mirror, or a side mirror;
+  - what one of them sees through the windscreen;
+  - the car from outside, in its place.
+
+  A scene in a car seen only through the windscreen has one angle.
 - **Keep where they look for someone.** Decide once where the person being watched is, from where the watcher
   sits, and keep it for the whole scene: the watcher turns the same way and as far every time, to the same side
   of the frame in their own shots. Put what they watch where a turn of the head reaches it, not at their back,
@@ -77,6 +105,19 @@ Check each of these in the last frames of the shot going out and the first frame
   cut inside the shot") and keep the handheld. Never write "locked off" or "does not move" to do it: clips made
   that way drift a few pixels and never breathe. Hold the camera still only where stillness is the point: a
   composed wide, an empty room, a screen to be read.
+- **In a parked car the camera rides with the car.** A crew rigs the camera to the car: on the bonnet, on
+  a door, between the front seats or in the back. The cabin and the people keep their place in the frame,
+  and only the people move. A handheld camera in a car drifts against the cabin. Against the windows, that
+  drift reads as the car moving, however still the street is: takes asked to be "handheld, almost still"
+  drifted up to 65 pixels in 20 seconds, and read as the car pulling away. Write the camera as rigged to
+  the car, and say where ("rigged to the bonnet, looking in through the windscreen"). Keep the breathing
+  camera for the shots outside the car.
+- **Every picture of a person wears the scene's clothes.** A picture in other clothes puts the person in
+  those clothes, whatever the words say. In one case a full-length costume picture in a high-necked vest
+  was sent with a head sheet in a thin-strapped camisole. Every shot whose set-up picture showed nobody
+  came back in the vest; only the shots that carried a frame of her came back in the camisole. Send only
+  pictures that wear what the scene wears. If the costume picture does not, send a frame of the person
+  from an accepted take of the scene in its place. Name the clothes in the same words in every shot.
 - **Write down where everyone is at every cut.** Each shot with a person in it says, in its whereabouts,
   where each person and prop is as it opens (`opens`) and as it ends (`ends`): a line each, opening on the
   @mention, then where they are and what they hold ("@name at the hob, the spoon in her hand"). Write a
@@ -202,6 +243,8 @@ How to judge:
 - **A measurement that finds no motion is not a still.** `review_export` and `clip_quality` give no motion
   figures for a shot that changes too little between frames to measure, and slow movement in a dark room can
   read that way. Never say a shot does not move from that alone: look at its first and last frames.
+- **Name each cut's two set-ups.** Two shots either side of a cut from one angle, with the same people in
+  frame, is a jump. Move one of them, or cut something between them.
 - Name each cut by its two shots ("shot 4 to shot 5") and say, for each, matched and holds, matched and
   does not hold, or deliberate. For a join between two made clips, file that verdict as well as saying it.
 

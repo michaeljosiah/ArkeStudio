@@ -119,6 +119,25 @@ it("shot 7's lessons reach the continuity skill: the Cut's end of a clip, and a 
   assert.match(continuity, /Name a hand by what it wears/);
 });
 
+it("the continuity skill covers a scene from more than one angle, rides a parked car, and dresses from the scene (issue 3513)", async () => {
+  // A remade scene in a parked car cut seven times between one windscreen two-shot, a handheld camera drifted
+  // until the car read as driving, and a costume picture in another top dressed her in it.
+  const continuity = (await loadCraftSkill("continuity-across-cuts"))!.body;
+  assert.match(continuity, /Never cut between two shots of the same people from one angle/);
+  assert.match(continuity, /Cover the scene, then cut it/);
+  assert.match(continuity, /In a car, a crew has these set-ups/);
+  assert.match(continuity, /In a parked car the camera rides with the car/);
+  assert.match(continuity, /Every picture of a person wears the scene's clothes/);
+  assert.match(continuity, /Name each cut's two set-ups/);
+  // Craft for any production: nothing of the story it was learned on.
+  for (const added of [continuity.slice(continuity.indexOf("**Never cut between two shots"), continuity.indexOf("- **Keep where they look")),
+    continuity.slice(continuity.indexOf("**In a parked car the camera"), continuity.indexOf("- **Write down where everyone is"))]) {
+    assert.ok(added.length > 200, added);
+    assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bTunde\b|\bJuju\b|\bcreek\b|\bthe film\b|\bthe owner\b/i);
+  }
+  assert.equal(craftSkill("continuity-across-cuts")!.version, 23);
+});
+
 it("the local route's skill knows a face the start frame hides comes out a stranger (shot 5, 2026-11-23)", async () => {
   const route = (await loadCraftSkill("local-h3-video"))!.body;
   assert.match(route, /So does a face the start frame hides/);
@@ -316,7 +335,7 @@ it("a carried frame with a road in a window can drive a parked car away, so ever
     assert.ok(added.length > 200, added);
     assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bTunde\b|\bJuju\b|\bcreek\b|\bthe film\b|\bthe owner\b/i);
   }
-  assert.equal(craftSkill("continuity-across-cuts")!.version, 22);
+  assert.ok(craftSkill("continuity-across-cuts")!.version >= 22);
   assert.equal(skillFor("scene-drafting", "wan")!.version, 7);
 });
 
