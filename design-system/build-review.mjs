@@ -28,6 +28,13 @@ const TOKENS = "_ds/specone-design-system-b87656f3-7e74-4657-8cc8-d1409352969e/t
  * (drawn, not built). `checked` dates the notes — a note is as good as its date.
  */
 const SCREENS = [
+  // BEGIN ARKE SCORE 292
+  { group: "Arke Score · turn 292", screen: "The Score, Read: the scene as a screenplay, beat by beat, in a tab beside Storyboard", frame: "292a", route: "Production / Scenes / a scene / Score, Read", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026 from turn 291. Awaiting the owner. Not built."] },
+  { group: "Arke Score · turn 292", screen: "The Score, Direct: beat 9 with every stave open, its set-ups, locks and sound", frame: "292b", route: "Production / Scenes / a scene / Score, Direct", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026 from turn 291. Awaiting the owner. Not built."] },
+  { group: "Arke Score · turn 292", screen: "A beat’s intent, in the person’s words, and Arke’s staves for it on a card", frame: "292c", route: "Production / Scenes / a scene / Score, Direct, with Arke’s card in the dock", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026 from turn 291. Awaiting the owner. Not built."] },
+  { group: "Arke Score · turn 292", screen: "The take on the bench with the prompt it was made from, and the Score it came from", frame: "292d", route: "Production / Generate (bench) / a take", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026 from turn 291. Awaiting the owner. Not built."] },
+  // END ARKE SCORE 292
+
   // BEGIN AGENT APPROVALS 290
   { group: "Approving an agent's cards · turn 290", screen: "One card waiting. A window 420 wide, bottom right of the screen, above other windows: the client and Your agent, the card whole with its Approve and Deny, Open in Arke, and an X that is Decide later.", frame: "290a", route: "Desktop (outside the app’s window) / approval window", status: "built", checked: "2026-12-01", controls: ["Approve", "Deny", "Open in Arke"], notes: ["Drawn 30 November 2026. Approved by the owner 1 December 2026. Built 1 December 2026: client screens/agent-approval.tsx, in a second Electron window that desktop agent-approval.ts raises."] },
   { group: "Approving an agent's cards · turn 290", screen: "A card that costs money. The same window holding a generation card: what is asked for, the model, how many, the price, Approve and Deny.", frame: "290b", route: "Desktop (outside the app’s window) / approval window / a spend card", status: "built", checked: "2026-12-01", controls: ["Approve", "Deny", "Open in Arke"], notes: ["Drawn 30 November 2026. Approved by the owner 1 December 2026. Built 1 December 2026: client screens/agent-approval.tsx, in a second Electron window that desktop agent-approval.ts raises."] },
@@ -1228,6 +1235,7 @@ const SCREENS = [
 
 /** Standalone pages in this folder and where they stand. Listed here so it is findable at all. */
 const PAGES = [
+  { file: "arke-score-292.review.html", what: "Turn 292: Arke Score, drawn. The Score as the first tab of a film's scene page, in Read (a screenplay) and Direct (each beat's going in, intent, turn, feel, tempo, tell and camera; each line's set-ups and its playing, body, listener and timing; set-ups, cut, locks, sound and don'ts), a beat's intent turned into staves on Arke's card, and the bench showing the prompt a take was made from.", state: "drafted 7 December 2026; awaiting the owner" },
   { file: "arke-score-291.sample.html", what: "Turn 291: Arke Score. One beat of a scene written as a director runs a set, three ways: Read (a screenplay), Direct (every line with its playing, body, listener and timing; the beat’s going in, intent, turn, feel, tempo and tell; set-ups, locks and sound) and what the model is told for one set-up, made from the Score.", state: "approved 7 December 2026; not built" },
   { file: "agent-approvals-290.review.html", what: "Turn 290: approving an agent's cards in Arke. The small approval window the Studio raises above other windows when a paired client's card must be decided in the Studio (one card, a card that costs money, several waiting), and the setup card that installs a managed component, on the agent's thread (what it adds, sizes, free space, hardware, licence; blocked; a closure of two).", state: "approved 1 December 2026; built" },
   { file: "your-agents-289.review.html", what: "Turn 289: Your agents. A Settings page after Remote access where a person connects their own agent client (Claude Code, Claude Desktop, Codex, OpenCode) with one arke connect line, approves its pairing against the code in the terminal, revokes it, and reads the last decisions; and the terminal run that pairs it.", state: "awaiting the owner; not built" },
@@ -1478,6 +1486,8 @@ const page = `<!doctype html>
 <link rel="stylesheet" href="your-agents-289.css">
 <link rel="stylesheet" href="agent-approvals-290.app.css">
 <link rel="stylesheet" href="agent-approvals-290.css">
+<link rel="stylesheet" href="arke-score-292.app.css">
+<link rel="stylesheet" href="arke-score-292.css">
 <link rel="stylesheet" href="${TOKENS}/fonts.css">
 <link rel="stylesheet" href="${TOKENS}/colors.css">
 <link rel="stylesheet" href="${TOKENS}/typography.css">

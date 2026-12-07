@@ -1,0 +1,57 @@
+/* Turn 292 · Arke Score, drawn. What the turn adds to screens that are otherwise the app's own, which
+   arke-score-292.app.css styles (the client's rules, scoped to .app292). The tabs, the Read and Direct
+   control (the storyboard's layouts control), Arke's card and the bench are the app's markup; these rules
+   draw the Score's page, which the app has no part for yet. Type through the tokens only (check-master's
+   rule from turn 139); colour through the app's own variables. */
+
+.app292 .sc292-meta{color:var(--muted-foreground);white-space:nowrap}
+
+/* ---------- The Score's page: where the storyboard's rows were ---------- */
+.app292 .sc292-pane{box-sizing:border-box;margin:4px 0 0;padding:28px 36px 40px;border:1px solid var(--border);border-radius:var(--radius-card);background:var(--card);color:var(--foreground)}
+
+/* Read: a screenplay. Names and lines on a narrow column, action the width of the page. */
+.app292 .sc292-slug{margin:0 0 18px;font:var(--type-mono);text-transform:uppercase;letter-spacing:.04em}
+.app292 .sc292-beat{display:flex;align-items:baseline;gap:10px;margin:22px 0 10px;padding-top:10px;border-top:1px solid var(--border);font:var(--type-label);color:var(--foreground)}
+.app292 .sc292-beat .fy-mono{color:var(--muted-foreground)}
+.app292 .sc292-turn{font:var(--type-meta);color:var(--muted-foreground)}
+.app292 .sc292-say{margin:12px 0}
+.app292 .sc292-read .sc292-who{margin:0 0 1px 30%;font:var(--type-label);text-transform:uppercase;letter-spacing:.08em}
+.app292 .sc292-read .sc292-words{margin:0 22% 0 20%;font:var(--type-body)}
+.app292 .sc292-act{margin:10px 0;font:var(--type-body);font-style:italic}
+
+/* Direct: the beat's head, then each line with its staves, then the beat's foot. */
+.app292 .sc292-beathead{margin:0 0 18px;padding:16px 18px;border-radius:10px;background:var(--muted)}
+.app292 .sc292-beattitle{display:flex;align-items:center;gap:10px;margin:0 0 12px;font:var(--type-h3)}
+.app292 .sc292-beattitle .fy-mono{color:var(--muted-foreground)}
+.app292 .sc292-setups{display:flex;gap:4px;margin-left:6px}
+.app292 .sc292-len{margin-left:auto;color:var(--muted-foreground)}
+.app292 .sc292-proposed{margin-left:8px}
+.app292 .sc292-facts{display:grid;grid-template-columns:92px 1fr;gap:5px 14px;margin:0}
+.app292 .sc292-facts dt,.app292 .sc292-staves dt,.app292 .sc292-foot dt{padding-top:2px;font:var(--type-label);text-transform:uppercase;letter-spacing:.06em;color:var(--muted-foreground)}
+.app292 .sc292-facts dd,.app292 .sc292-staves dd,.app292 .sc292-foot dd{margin:0;font:var(--type-ui);font-weight:var(--weight-regular)}
+.app292 .sc292-intent{font-style:italic}
+.app292 .sc292-setup{display:inline-grid;place-items:center;box-sizing:border-box;min-width:22px;height:22px;padding:0 5px;border:1px solid var(--border);border-radius:6px;background:var(--background);font:var(--type-mono);color:var(--foreground)}
+.app292 .sc292-row{display:grid;grid-template-columns:56px 1fr;gap:14px;padding:12px 0;border-top:1px solid var(--border)}
+.app292 .sc292-rowsetups{display:flex;gap:4px;align-items:flex-start}
+.app292 .sc292-line .sc292-who{margin:0;font:var(--type-label);text-transform:uppercase;letter-spacing:.08em}
+.app292 .sc292-line .sc292-words{margin:0;font:var(--type-body)}
+.app292 .sc292-line .sc292-act{margin:0}
+.app292 .sc292-staves{display:grid;grid-template-columns:78px 1fr;gap:3px 12px;margin:8px 0 0}
+/* A named look is the stave a model most often gets wrong, so it is the one that stands out. */
+.app292 .sc292-look{font-weight:var(--weight-semibold)}
+.app292 .sc292-foot{display:grid;grid-template-columns:92px 1fr;gap:6px 14px;margin:6px 0 0;padding-top:14px;border-top:1px solid var(--border)}
+.app292 .sc292-foot ul{margin:0;padding-left:18px}
+.app292 .sc292-foot .sc292-setup{margin-right:2px}
+
+/* Arke's staves, waiting on its card: the same page, each stave on a dashed rule until the card is approved. */
+.app292 .sc292-direct[data-proposed] .sc292-facts dd,
+.app292 .sc292-direct[data-proposed] .sc292-staves dd{padding-left:8px;border-left:2px dashed var(--neutral-400)}
+/* The intent is the person's own words: never Arke's, so never on the proposal's rule. */
+.app292 .sc292-direct[data-proposed] .sc292-facts dd.sc292-own{padding-left:0;border-left:0}
+
+/* ---------- The take's prompt, on the bench ---------- */
+.app292 .sc292-prompt{margin:14px 0 10px;border:1px solid var(--border);border-radius:10px;background:var(--card)}
+.app292 .sc292-prompthead{display:flex;align-items:baseline;gap:8px;padding:9px 12px 7px;border-bottom:1px solid var(--border)}
+.app292 .sc292-prompthead .fy-mono{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted-foreground)}
+.app292 .sc292-prompthead .fy-linkbtn{margin-left:auto;white-space:nowrap}
+.app292 .sc292-prompttext{box-sizing:border-box;max-height:300px;margin:0;padding:10px 12px;overflow:hidden;white-space:pre-wrap;font:var(--weight-regular) var(--text-xs)/1.55 var(--font-mono);color:var(--foreground)}
