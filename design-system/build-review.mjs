@@ -29,12 +29,12 @@ const TOKENS = "_ds/specone-design-system-b87656f3-7e74-4657-8cc8-d1409352969e/t
  */
 const SCREENS = [
   // BEGIN CUT SCENES 293
-  { group: "The Cut by scene · turn 293", screen: "The whole film, each scene a band", frame: "293a", route: "Production / Cut", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026 for the owner's review. Not built."] },
-  { group: "The Cut by scene · turn 293", screen: "Choosing a scene", frame: "293b", route: "Production / Cut", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026 for the owner's review. Not built."] },
-  { group: "The Cut by scene · turn 293", screen: "The creek, open in the Cut", frame: "293c", route: "Production / Cut / a scene", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026 for the owner's review. Not built."] },
-  { group: "The Cut by scene · turn 293", screen: "A trim inside the scene", frame: "293d", route: "Production / Cut / a scene", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026 for the owner's review. Not built."] },
-  { group: "The Cut by scene · turn 293", screen: "A scene not yet laid out", frame: "293e", route: "Production / Cut / a scene", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026 for the owner's review. Not built."] },
-  { group: "The Cut by scene · turn 293", screen: "From the scene’s page", frame: "293f", route: "Production / Scene", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026 for the owner's review. Not built."] },
+  { group: "The Cut by scene · turn 293", screen: "The whole film, each scene a band", frame: "293a", route: "Production / Cut", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026. Approved by the owner. Not built."] },
+  { group: "The Cut by scene · turn 293", screen: "Choosing a scene", frame: "293b", route: "Production / Cut", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026. Approved by the owner. Not built."] },
+  { group: "The Cut by scene · turn 293", screen: "The creek, open in the Cut", frame: "293c", route: "Production / Cut / a scene", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026. Approved by the owner. Not built."] },
+  { group: "The Cut by scene · turn 293", screen: "A trim inside the scene", frame: "293d", route: "Production / Cut / a scene", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026. Approved by the owner. Not built."] },
+  { group: "The Cut by scene · turn 293", screen: "A scene not yet laid out", frame: "293e", route: "Production / Cut / a scene", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026. Approved by the owner. Not built."] },
+  { group: "The Cut by scene · turn 293", screen: "From the scene’s page", frame: "293f", route: "Production / Scene", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026. Approved by the owner. Not built."] },
   // END CUT SCENES 293
 
   // BEGIN ARKE SCORE 292
@@ -1248,7 +1248,7 @@ const SCREENS = [
 
 /** Standalone pages in this folder and where they stand. Listed here so it is findable at all. */
 const PAGES = [
-  { file: "cut-scenes-293.review.html", what: "Turn 293: the Cut by scene. A scene picker in the Cut and a strip of scenes over its picture track; a scene chosen opens alone with its shots, its neighbours at the ends and its own panel, its edits the film’s; a scene not yet laid out waits as ghosts with Lay out; Open in Cut on a scene’s page.", state: "drafted 7 December 2026; not built" },
+  { file: "cut-scenes-293.review.html", what: "Turn 293: the Cut by scene. A scene picker in the Cut and a strip of scenes over its picture track; a scene chosen opens alone with its shots, its neighbours at the ends and its own panel, its edits the film’s; a scene not yet laid out waits as ghosts with Lay out; Open in Cut on a scene’s page.", state: "approved 7 December 2026; not built" },
   { file: "arke-score-292.review.html", what: "Turn 292: Arke Score, drawn. The Score as the first tab of a film's scene page, in Read (a screenplay) and Direct (each beat's going in, intent, turn, feel, tempo, tell and camera; each line's set-ups and its playing, body, listener and timing; set-ups, cut, locks, sound and don'ts), a beat's intent turned into staves on Arke's card, and the bench showing the prompt a take was made from.", state: "approved 7 December 2026; not built" },
   { file: "arke-score-291.sample.html", what: "Turn 291: Arke Score. One beat of a scene written as a director runs a set, three ways: Read (a screenplay), Direct (every line with its playing, body, listener and timing; the beat’s going in, intent, turn, feel, tempo and tell; set-ups, locks and sound) and what the model is told for one set-up, made from the Score.", state: "approved 7 December 2026; not built" },
   { file: "agent-approvals-290.review.html", what: "Turn 290: approving an agent's cards in Arke. The small approval window the Studio raises above other windows when a paired client's card must be decided in the Studio (one card, a card that costs money, several waiting), and the setup card that installs a managed component, on the agent's thread (what it adds, sizes, free space, hardware, licence; blocked; a closure of two).", state: "approved 1 December 2026; built" },
