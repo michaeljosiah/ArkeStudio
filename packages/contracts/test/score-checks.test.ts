@@ -51,6 +51,14 @@ describe("a shot held to its Score", () => {
     assert.equal(scoreBeforeChecks({ lines: [], locks: still }, { description: "@ade drove off without her." }).at(-1)?.result, "fix");
   });
 
+  it("holds what the shot enacts, not what is said or denied, and a sweep wherever the move is written (codex on PR 3529)", () => {
+    const still = [{ kind: "still" as const, text: "Parked, engine off" }];
+    const light = [{ kind: "light" as const, text: "The roof light, even" }];
+    assert.equal(scoreBeforeChecks({ lines: [played({ text: "He drove off yesterday." })], locks: still }, words).at(-1)?.result, "pass", "a drive told of in a line");
+    assert.equal(scoreBeforeChecks({ lines: [played({ staves: { body: "still; the roof light never flickers" } })], locks: light }, words).at(-1)?.result, "pass", "a flicker denied");
+    assert.equal(scoreBeforeChecks({ lines: [], locks: still, movement: "a slow sweep round the car" }, { description: "@ade and @ife." }).at(-1)?.result, "fix", "a sweep in the shot's move");
+  });
+
   it("is asked of a scene with a Score, and holds the press only for a lock", () => {
     const shot: Shot = { id: "sh_e" as Shot["id"], number: 2, title: "Ade's close", description: "@ade drives on, @ife beside him.", durationSec: 4,
       covers: [{ blockId: "blk_wait", textDigest: `sha256:${"a".repeat(64)}` as never }] };

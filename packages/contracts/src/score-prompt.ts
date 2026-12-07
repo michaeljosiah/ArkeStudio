@@ -265,9 +265,15 @@ export function shotScoreAsk(scene: SceneRecord, shot: Shot): ShotScoreAsk | und
   if (scene.score === undefined) return undefined;
   const score = sceneScore({ scene, beats: [], defaults: undefined, nameOf: () => undefined });
   const beat = score.beats.find((candidate) => candidate.shotIds.includes(shot.id));
+  // The camera's move as the shot is made: its own over its set-up's over the scene's, as the
+  // translator says it, so a sweep written there is held too (codex on PR 3529).
+  const letter = score.setUpOf.get(shot.id);
+  const recorded = scene.score.setUps?.find((candidate) => candidate.letter === letter);
+  const movement = shot.framing?.movement ?? recorded?.movement ?? scene.defaults?.movement;
   return {
     lines: takeLines(score, [shot]),
     ...(beat?.id === undefined ? {} : { beat: { turn: beat.turn, feel: beat.feel, tempo: beat.tempo } }),
     locks: scene.score.locks ?? [],
+    ...(movement === undefined ? {} : { movement }),
   };
 }

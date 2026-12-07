@@ -20,6 +20,8 @@ export interface ShotScoreAsk {
   /** The beat the shot is in, where the Score records it. */
   beat?: { turn?: string | undefined; feel?: string | undefined; tempo?: ScoreTempo | undefined } | undefined;
   locks: readonly ScoreLock[];
+  /** The camera's move as the shot is made, where its framing, set-up or scene names one. */
+  movement?: string | undefined;
 }
 
 export type ScoreCheckId = "staves" | "turn" | "looks" | "lock";
@@ -45,6 +47,22 @@ const SWEEPS = /\b(sweep\w*|whip[- ]?pan\w*|swoop\w*|crane\w*|fly[- ]?through|tr
 const LIGHT_CHANGES = /\b(flicker\w*|strob\w*|(light|lights|lamp|lamps) (change|changes|changing|dims?|dimming|go(es)? (out|off|on)|cuts? out|fades?)|goes dark|plunged into darkness)\b/i;
 
 const quote = (match: RegExpExecArray | null) => (match === null ? "" : `"${match[0].toLowerCase()}"`);
+
+/** Words that turn what follows them around: "the light never flickers", "he does not pull away". */
+const NEGATED = /\b(not|never|no|nothing|without|won't|doesn't|don't|isn't|didn't|nor)\b[^.;:!?]*$/i;
+
+/**
+ * The first match in `text` that is enacted, not denied: a match whose own clause says not, never or
+ * without before it is the lock kept, not broken (codex on PR 3529).
+ */
+function enacted(pattern: RegExp, text: string): RegExpExecArray | null {
+  const global = new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`);
+  for (const match of text.matchAll(global)) {
+    const before = text.slice(Math.max(0, match.index - 60), match.index);
+    if (!NEGATED.test(before)) return match as unknown as RegExpExecArray;
+  }
+  return null;
+}
 
 /** The Score's items before a shot is made, from its lines, its beat, its locks and its own words. */
 export function scoreBeforeChecks(ask: ShotScoreAsk, shotWords: { description: string; camera?: string | undefined; performance?: string | undefined }): ScoreCheck[] {
@@ -76,10 +94,13 @@ export function scoreBeforeChecks(ask: ShotScoreAsk, shotWords: { description: s
   // A lock the shot's own words break holds the press: a model plays the words over the lock.
   const still = ask.locks.filter((lock) => lock.kind === "still"), light = ask.locks.filter((lock) => lock.kind === "light");
   if (still.length > 0 || light.length > 0) {
-    const text = [shotWords.description, shotWords.performance ?? "", ...ask.lines.flatMap((line) => [line.text, line.staves?.body ?? ""])].join("\n");
-    const moves = still.length > 0 ? MOVES.exec(text) : null;
-    const sweeps = still.length > 0 ? SWEEPS.exec(shotWords.camera ?? "") : null;
-    const changes = light.length > 0 ? LIGHT_CHANGES.exec(text) : null;
+    // What the shot enacts: its words, its actions and how each line is played; never the words a
+    // person says, which can tell of a drive or a flicker that does not happen here (codex on PR 3529).
+    const text = [shotWords.description, shotWords.performance ?? "", ...ask.lines.flatMap((line) => [line.kind === "dialogue" ? "" : line.text, line.staves?.body ?? ""])].join("\n");
+    const moves = still.length > 0 ? enacted(MOVES, text) : null;
+    // The camera as the shot is made: its words and its move, wherever the move is written.
+    const sweeps = still.length > 0 ? enacted(SWEEPS, [shotWords.camera ?? "", ask.movement ?? ""].join("\n")) : null;
+    const changes = light.length > 0 ? enacted(LIGHT_CHANGES, text) : null;
     const broken = moves !== null ? `${quote(moves)} against "${still[0]!.text}"`
       : sweeps !== null ? `camera ${quote(sweeps)} against "${still[0]!.text}"`
       : changes !== null ? `${quote(changes)} against "${light[0]!.text}"` : null;

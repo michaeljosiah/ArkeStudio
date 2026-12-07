@@ -193,7 +193,7 @@ export async function takeStripInWorld(store: WorldStore, tools: AgentMediaTools
     accepted: selection?.acceptedTakeId === take.id, trimInSec,
     asked: { performance: words.performance || null, description: words.description.slice(0, PROMPT_CHARS), prompt: prompt ? prompt.slice(0, PROMPT_CHARS) : null, camera: camera || null, named,
       whereabouts: { opens: words.opens?.slice(0, PROMPT_CHARS) ?? null, ends: words.ends?.slice(0, PROMPT_CHARS) ?? null }, opensOn,
-      intent: scored?.intent?.slice(0, PROMPT_CHARS) ?? null, locks: (scored?.locks ?? []).map((lock) => lock.slice(0, 200)) },
+      intent: scored?.intent?.slice(0, PROMPT_CHARS) ?? null, locks: scored?.locks ?? [] },
     photos: people.map(person => ({ sheetId: person.id, name: person.name, picture: photos.find(photo => photo.sheetId === person.id)?.picture ?? null })),
     frames,
     band: { of: band.of, place: band.place?.slice(0, 160) ?? null, left: boxes.left, right: boxes.right, frames: read.at.map(i => i + 1) },
