@@ -15,7 +15,7 @@ import {
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../../lib/media.js";
 import { Pulse } from "../../components/icons.js";
-import { shotFramePath, type WorkspaceBoardPack } from "./boards.js";
+import { shotPicturePath, type WorkspaceBoardPack } from "./boards.js";
 import { sceneCast } from "./cast-picker.js";
 
 /*
@@ -76,6 +76,7 @@ export function SceneScoreRead({
   artifacts,
   newShotIds,
   onOpenShot,
+  onOpenBeat,
 }: {
   world: WorldBundle;
   production: ProductionBundle;
@@ -85,12 +86,14 @@ export function SceneScoreRead({
   /** Shots a staged proposal adds: not yet in the scene, so they have no page to open. */
   newShotIds: ReadonlySet<string>;
   onOpenShot: (shotId: string) => void;
+  /** Opens a beat on its clock, in Direct. */
+  onOpenBeat?: (index: number) => void;
 }) {
   const colours = useMemo(() => scoreColours(scene, world.sheets), [scene, world.sheets]);
   const labels = useMemo(() => characterLabels(world.sheets), [world.sheets]);
   const heading = sceneHeading(world, scene);
   const picture = (shotId: string): string | null => {
-    const path = shotFramePath(production, artifacts, shotId).path;
+    const path = shotPicturePath(production, artifacts, shotId);
     return path === null || world.meta.slug === undefined ? null : mediaUrl(world.meta.slug, path);
   };
   const still = (shotId: string | undefined, size: "line" | "strip") => {
@@ -135,10 +138,12 @@ export function SceneScoreRead({
   return (
     <section className="fy-score" aria-label="Score" data-testid="scene-score" data-view="read">
       {heading === null ? null : <p className="fy-score__slug">{heading}</p>}
-      {score.beats.map((beat) => (
+      {score.beats.map((beat, index) => (
         <section key={beat.number} className="fy-score__beat" aria-label={`Beat ${beat.number}`}>
           <header className="fy-score__beathead">
-            <span className="fy-score__num">{beat.number}</span>
+            {onOpenBeat === undefined ? <span className="fy-score__num">{beat.number}</span> : (
+              <button type="button" className="fy-score__num fy-score__open" title="Direct" aria-label={`Direct beat ${beat.number}`} onClick={() => onOpenBeat(index)}>{beat.number}</button>
+            )}
             <strong className="fy-score__beatname">{beat.name}</strong>
             {beat.turn === undefined ? null : <span className="fy-score__turn" title={beat.turn}>{beat.turn}</span>}
             {beat.feel === undefined ? null : <span className="fy-score__feel" title={beat.feel}><Pulse size={13} />{beat.feel}</span>}

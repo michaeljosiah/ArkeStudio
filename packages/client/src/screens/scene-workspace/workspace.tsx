@@ -64,6 +64,7 @@ import { PlansPanel } from "./plans.js";
 import { stagedShotChanges, useSceneWriter } from "./scene-writer.js";
 import { rememberedLayout, rememberLayout, rememberedSceneView, rememberSceneView } from "../../lib/storyboard-layout.js";
 import { SceneScoreRead, scoreDataLine, useSceneScore } from "./score.js";
+import { SceneScoreDirect } from "./score-direct.js";
 
 
 /**
@@ -116,6 +117,7 @@ export function SceneWorkspace({
     if (!["preview", "score", "storyboard"].includes(searchParams.get("view") ?? "")) return;
     const params = new URLSearchParams(searchParams);
     params.delete("view");
+    params.delete("beat");
     setSearchParams(params, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -248,6 +250,11 @@ export function SceneWorkspace({
   );
   // The Score reads the scene as it would stand, a proposal staged over it included, as the rows do.
   const score = useSceneScore({ scene: workingScene, production, sheets: world.sheets, boardPack });
+  // Read is the screenplay, Direct one beat on its clock (turn 292b); a beat chosen in Read opens there.
+  // A shot's beat chip opens its beat here, on its clock: `?view=score&beat=9`, read once as the view is.
+  const askedBeat = Number.parseInt(searchParams.get("beat") ?? "", 10);
+  const [scoreView, setScoreView] = useState<"read" | "direct">(() => (Number.isInteger(askedBeat) && askedBeat > 0 ? "direct" : "read"));
+  const [directBeat, setDirectBeat] = useState(() => (Number.isInteger(askedBeat) && askedBeat > 0 ? askedBeat - 1 : 0));
   const stagedBoards =
     JSON.stringify(scene.boards) !== JSON.stringify(workingScene.boards) ||
     JSON.stringify(acceptedBoardPack) !== JSON.stringify(boardPack);
@@ -680,6 +687,15 @@ export function SceneWorkspace({
                 {showBoards ? "Boards on" : "Show boards"}
               </button>
             ) : null}
+            {view === "score" && score.beats.length > 0 ? (
+              <div className="fy-sw__layouts" role="group" aria-label="Score view">
+                {(["read", "direct"] as const).map((candidate) => (
+                  <button key={candidate} type="button" aria-pressed={scoreView === candidate} onPointerDown={(event) => event.preventDefault()} onClick={() => setScoreView(candidate)}>
+                    {candidate === "read" ? "Read" : "Direct"}
+                  </button>
+                ))}
+              </div>
+            ) : null}
             {view === "storyboard" ? (
               <div className="fy-sw__layouts" role="group" aria-label="Storyboard layout">
                 {(["grid", "list"] as const).map((layout) => (
@@ -712,7 +728,20 @@ export function SceneWorkspace({
             />
           )}
 
-          {view === "score" && score.beats.length > 0 ? (
+          {view === "score" && score.beats.length > 0 && scoreView === "direct" ? (
+            <SceneScoreDirect
+              world={world}
+              production={production}
+              scene={workingScene}
+              score={score}
+              artifacts={artifacts}
+              newShotIds={newShotIds}
+              beatIndex={directBeat}
+              onBeat={setDirectBeat}
+              locked={staged !== undefined || sceneFile === undefined || commandPending}
+              onScore={(patch) => write({ kind: "set-score", score: patch })}
+            />
+          ) : view === "score" && score.beats.length > 0 ? (
             <SceneScoreRead
               world={world}
               production={production}
@@ -721,6 +750,7 @@ export function SceneWorkspace({
               artifacts={artifacts}
               newShotIds={newShotIds}
               onOpenShot={(shotId) => navigate(shotPage(shotId))}
+              onOpenBeat={(index) => { setDirectBeat(index); setScoreView("direct"); }}
             />
           ) : view === "storyboard" || view === "score" ? (
             // An empty Score is the storyboard's empty page, Build this scene (turn 292e).

@@ -62,3 +62,103 @@ button.fy-score__still[data-empty] { cursor: pointer; }
 .fy-scorecard__rows > div { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 8px; font: var(--type-ui); }
 .fy-scorecard__rows dt { font-weight: var(--weight-semibold); }
 .fy-scorecard__rows dd { margin: 0; font-weight: var(--weight-regular); }
+/* ---------- Direct: a beat on its clock (turn 292b) ---------- */
+.fy-score--direct { padding-top: 18px; }
+.fy-score__dhead { display: grid; gap: 12px; margin: 0 0 12px; }
+.fy-score__headline { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fy-score__step { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--muted-foreground); cursor: pointer; }
+.fy-score__step:hover:not(:disabled) { background: var(--accent); color: var(--foreground); }
+.fy-score__step:disabled { opacity: .35; cursor: default; }
+.fy-score__dname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--type-h3); }
+.fy-score__tempo { display: inline-flex; align-items: center; gap: 2px; font: var(--type-label); color: var(--muted-foreground); white-space: nowrap; }
+.fy-score__tempo i { display: inline-block; width: 4px; height: 12px; margin-right: 1px; border-radius: 2px; background: var(--border); }
+.fy-score__tempo i[data-on] { background: var(--foreground); }
+.fy-score__tempo i:last-of-type { margin-right: 5px; }
+.fy-score__len { margin-left: auto; font: var(--type-meta); font-family: var(--font-mono); color: var(--muted-foreground); white-space: nowrap; }
+.fy-score__people { display: flex; flex-wrap: wrap; gap: 10px 22px; }
+.fy-score__person { display: flex; align-items: center; gap: 9px; font: var(--type-ui); }
+.fy-score__person > div { display: grid; line-height: 1.35; }
+.fy-score__want { font: var(--type-meta); color: var(--muted-foreground); }
+.fy-score__want em { font-style: normal; color: var(--foreground); }
+.fy-score__tell { margin-left: auto; }
+.fy-score__tell > svg { color: var(--warning); }
+.fy-score__face { position: relative; display: inline-grid; place-items: center; flex: none; width: 30px; height: 30px; overflow: hidden; border-radius: 999px; background: var(--muted); font: var(--type-label); box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--who, var(--border)); }
+.fy-score__face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.fy-score__face--big { width: 34px; height: 34px; }
+.fy-score__face--small { width: 18px; height: 18px; box-shadow: 0 0 0 1.5px var(--card), 0 0 0 2.5px var(--who, var(--border)); }
+
+/* The person's intent, in their words: one line until it is opened. */
+.fy-score__intent { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 14px; padding: 10px 14px; border-radius: 10px; background: var(--muted); }
+.fy-score__intent > svg { flex: none; margin-top: 2px; color: var(--muted-foreground); }
+.fy-score__intent[data-open] { background: color-mix(in srgb, var(--destructive) 8%, var(--muted)); box-shadow: inset 3px 0 0 var(--destructive); }
+.fy-score__intenttext { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--foreground); font: var(--type-ui); font-style: italic; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: text; }
+.fy-score__intenttext[data-empty] { color: var(--muted-foreground); font-weight: var(--weight-regular); }
+.fy-score__intenttext:disabled { cursor: default; }
+.fy-score__intentedit { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--foreground); font: var(--type-ui); font-style: italic; resize: none; outline: none; field-sizing: content; }
+
+/* The lanes: every row on one ruler. */
+.fy-score__lanes { display: grid; gap: 4px; padding: 10px 12px 12px; border-radius: 12px; background: var(--muted); }
+.fy-score__lanes[data-proposed] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--neutral-400); background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--foreground) 3%, transparent) 0 6px, transparent 6px 12px); }
+.fy-score__lanes[data-proposed] .fy-score__block, .fy-score__lanes[data-proposed] .fy-score__clip { outline: 1.5px dashed var(--neutral-400); outline-offset: 1px; }
+.fy-score__lane { display: grid; grid-template-columns: 78px minmax(0, 1fr); align-items: center; gap: 8px; }
+.fy-score__lanes[data-compact] .fy-score__lane { grid-template-columns: 44px minmax(0, 1fr); }
+.fy-score__lanelabel { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; font: var(--type-label); color: var(--muted-foreground); white-space: nowrap; }
+.fy-score__track { position: relative; height: 24px; }
+.fy-score__track > * { position: absolute; top: 0; bottom: 0; box-sizing: border-box; }
+.fy-score__lane--ruler .fy-score__track { height: 14px; }
+.fy-score__tick { transform: translateX(-50%); font: var(--weight-regular) var(--text-2xs)/1 var(--font-mono); color: var(--muted-foreground); }
+.fy-score__tick:first-child { transform: none; }
+.fy-score__tick:last-child { transform: translateX(-100%); }
+.fy-score__lane--cut .fy-score__track { height: 58px; }
+.fy-score__clip { overflow: hidden; border-radius: 6px; background: var(--card); box-shadow: 0 0 0 1.5px var(--muted); }
+.fy-score__clip img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.fy-score__clip b { position: absolute; left: 5px; top: 5px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 5px; background: var(--media-overlay-bg); color: var(--media-overlay-fg); font: var(--type-label); }
+.fy-score__lane--lines .fy-score__track { height: 34px; }
+.fy-score__lanes[data-compact] .fy-score__lane--lines .fy-score__track { height: 18px; }
+/* A line wraps to two lines rather than cutting short: the words are the point of it. */
+.fy-score__block { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; padding: 3px 7px; overflow: hidden; border: 0; border-radius: 7px; background: var(--who, var(--foreground)); color: var(--background); font: var(--weight-medium) var(--text-2xs)/1.25 var(--font-sans); text-align: left; cursor: pointer; }
+.fy-score__block[data-kind="action"] { background: var(--card); color: var(--muted-foreground); font-style: italic; box-shadow: inset 0 0 0 1px var(--border); }
+.fy-score__block[data-unmade] { opacity: .55; }
+.fy-score__block[data-chosen] { box-shadow: 0 0 0 2px var(--muted), 0 0 0 4px var(--foreground); }
+.fy-score__block:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+/* Where each looks: a line in the person's colour under what they look at; a glance stands out. */
+.fy-score__lane--eyes .fy-score__track { height: 30px; }
+.fy-score__gaze { display: flex; align-items: flex-end; padding: 0 4px 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border-bottom: 3px solid color-mix(in srgb, var(--who, var(--foreground)) 55%, transparent); font: var(--weight-regular) var(--text-2xs)/1 var(--font-sans); color: var(--muted-foreground); }
+.fy-score__glance { top: 0 !important; bottom: auto !important; transform: translateX(-50%); padding: 1px 7px; border-radius: 999px; background: var(--who, var(--foreground)); color: var(--background); white-space: nowrap; font: var(--weight-semibold) var(--text-2xs)/1.3 var(--font-sans); z-index: 1; }
+.fy-score__lane--sound .fy-score__track { height: 22px; }
+.fy-score__bed { border-radius: 6px; background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--foreground) 9%, transparent) 0 2px, transparent 2px 6px); }
+.fy-score__cue { width: auto !important; padding: 0 6px; display: flex; align-items: center; transform: translateX(-50%); border-radius: 999px; background: var(--foreground); color: var(--background); font: var(--weight-medium) var(--text-2xs)/1 var(--font-sans); white-space: nowrap; }
+
+/* The chosen line's staves: the one place its direction is words. */
+.fy-score__detail { display: grid; grid-template-columns: minmax(150px, 200px) minmax(0, 1fr); gap: 16px; margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; }
+.fy-score__detailhead { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.fy-score__detailhead > div { display: grid; min-width: 0; }
+.fy-score__detailwho { font: var(--type-meta); color: var(--muted-foreground); }
+.fy-score__detailwords { font: var(--type-h3); }
+.fy-score__detailact { font: var(--type-ui); font-style: italic; color: var(--muted-foreground); }
+.fy-score__staves { display: grid; gap: 2px; margin: 0; }
+.fy-score__stave { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; align-items: baseline; }
+.fy-score__stave dt { font: var(--type-label); color: var(--muted-foreground); }
+.fy-score__stave dd { margin: 0; min-width: 0; }
+.fy-score__stavetext { display: block; width: 100%; padding: 2px 4px; margin: 0 -4px; border: 0; border-radius: 5px; background: none; color: var(--foreground); font: var(--type-ui); font-weight: var(--weight-regular); text-align: left; cursor: text; }
+.fy-score__stavetext:hover:not(:disabled) { background: var(--accent); }
+.fy-score__stavetext[data-empty] { color: var(--muted-foreground); }
+.fy-score__stavetext:disabled { cursor: default; }
+.fy-score__staveedit { display: block; width: 100%; box-sizing: border-box; padding: 2px 4px; margin: 0 -4px; border: 1px solid var(--ring); border-radius: 5px; background: var(--background); color: var(--foreground); font: var(--type-ui); font-weight: var(--weight-regular); resize: none; field-sizing: content; outline: none; }
+
+/* The beat's locks as icons, and what must not happen, in a row. */
+.fy-score__foot { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; }
+.fy-score__lock, .fy-score__not { display: inline-flex; align-items: center; gap: 6px; max-width: 34ch; padding: 4px 10px; overflow: hidden; border-radius: 999px; font: var(--type-label); white-space: nowrap; text-overflow: ellipsis; }
+.fy-score__lock { background: var(--muted); color: var(--foreground); }
+.fy-score__lock svg, .fy-score__not svg { flex: none; }
+.fy-score__not { box-shadow: inset 0 0 0 1px var(--border); color: var(--muted-foreground); }
+.fy-score__footgap { flex-basis: 100%; height: 0; }
+
+/* Read and Direct, in the layouts control's markup. */
+.fy-score__views { display: inline-flex; }
+
+@media (max-width: 599px) {
+  .fy-score__lane { grid-template-columns: 52px minmax(0, 1fr); }
+  .fy-score__detail { grid-template-columns: minmax(0, 1fr); }
+}
+.fy-score__open { border: 0; cursor: pointer; } .fy-score__open:hover { box-shadow: 0 0 0 3px var(--accent); }
