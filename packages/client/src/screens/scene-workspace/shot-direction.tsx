@@ -199,14 +199,19 @@ export function ShotDirection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [lines, clock.lines, names, shot.description]);
 
-  // What is typed is read back when the editor is left, as one write: a scene versions on each.
+  // What is typed is read back when the editor is left, as one write: a scene versions on each. A write
+  // the page refuses because another of its writes is still landing (Going in, saved on the same blur)
+  // is held and made once the page can write again, rather than lost (codex on PR 3520).
   const typed = useRef<string | null>(null);
+  const held = useRef<string | null>(null);
   const [unreadable, setUnreadable] = useState(false);
   const flush = () => {
-    const text = typed.current;
+    const text = typed.current ?? held.current;
     typed.current = null;
+    held.current = null;
     if (text === null || text === markdown || locked) return;
-    const read = readDirection(text, lines.length);
+    // Each line is read back by its words, so lines moved by hand are refused, not swapped.
+    const read = readDirection(text, lines.map((line) => line.text));
     setUnreadable(read === null);
     if (read === null) return;
     const patch = directionPatch({
@@ -214,11 +219,18 @@ export function ShotDirection({
       // A beat read from the boards is recorded with the scene's others, as Direct records it.
       beat: beat === undefined ? undefined : { nots: beat.nots ?? [], write: (change) => scoreBeatPatch(scene, score, beatIndex, change) },
     });
-    if (patch !== null) onScore(patch);
+    if (patch !== null && !onScore(patch)) held.current = text;
   };
   const flushRef = useRef(flush);
   flushRef.current = flush;
   useEffect(() => () => flushRef.current(), []);
+  // Once the page can write again a held write is made, unless the person is typing again: their
+  // next leaving of the editor writes it with the rest.
+  useEffect(() => { if (!locked && held.current !== null && typed.current === null) flushRef.current(); }, [locked]);
+  // A scene with no script has no line to hold a stave: its lines are read from its shots' words, and
+  // what was typed under them could not be kept, so the document is read, not written (codex on PR 3520).
+  const scripted = lines.every((line) => line.blockId !== undefined);
+  const readOnly = locked || !scripted;
 
   const setUpLetter = score.setUpOf.get(shot.id);
   const setUp = score.setUps.find((candidate) => candidate.letter === setUpLetter);
@@ -289,18 +301,19 @@ export function ShotDirection({
             onDiscard={proposal.onDiscard}
           />
         ) : (
-          <div className="fy-direction__editor" data-unreadable={unreadable || undefined}>
+          <div className="fy-direction__editor" data-unreadable={unreadable || undefined} data-unscripted={!scripted || undefined}>
+            {scripted ? null : <span className="fy-direction__unscripted">No script yet</span>}
             {richEditorHost() ? (
               <RichMarkdownEditor
                 value={markdown}
                 ariaLabel={`Direction for shot ${shot.number}`}
-                readOnly={locked}
+                readOnly={readOnly}
                 onChange={(next) => { typed.current = next; }}
                 extraCommands={commands}
                 onlyExtraCommands
               />
             ) : (
-              <DirectionSource key={markdown} value={markdown} label={`Direction for shot ${shot.number}`} readOnly={locked} onChange={(next) => { typed.current = next; }} />
+              <DirectionSource key={markdown} value={markdown} label={`Direction for shot ${shot.number}`} readOnly={readOnly} onChange={(next) => { typed.current = next; }} />
             )}
           </div>
         )}

@@ -18,11 +18,15 @@ export interface ScoreProposal {
 
 export function pendingScoreProposal(
   workspace: { conversationId: string; actions: readonly ConversationActionCard[]; seq: number } | null | undefined,
+  productionId: string,
   sceneId: string,
 ): ScoreProposal | null {
   if (workspace === null || workspace === undefined) return null;
   for (const action of [...workspace.actions].reverse()) {
     if (action.status !== "pending") continue;
+    // A scene's id is its production's own: another production's conversation, still open, can hold
+    // a card for a scene of the same id (codex on PR 3520).
+    if (action.productionId !== productionId) continue;
     const preview = action.shown.productionPreview;
     if (preview?.kind !== "scene") continue;
     const after = preview.after as SceneRecord | null | undefined;

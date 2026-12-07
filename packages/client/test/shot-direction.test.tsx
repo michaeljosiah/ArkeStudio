@@ -173,6 +173,26 @@ describe("a shot's Direction", () => {
     assert.equal(decided.decision, "approve");
   });
 
+  it("shows no card of another production's scene of the same id (codex on PR 3520)", async () => {
+    const { state } = proposing(scored());
+    const card = (state.worldChat as unknown as { actions: Array<{ productionId: string }> }).actions[0]!;
+    card.productionId = "another-production";
+    const m = await mount(state);
+    assert.equal(q(m, '[data-testid="direction-proposal"]') === null, true);
+    assert.ok(q(m, ".fy-direction__editor"), "the shot's own document stands");
+  });
+
+  it("reads a scene with no script, and writes nothing under lines it cannot keep (codex on PR 3520)", async () => {
+    const state = scored();
+    const scene = state.world!.productions.find((candidate) => candidate.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+    delete (scene as { script?: unknown }).script;
+    for (const shot of scene.shots) delete (shot as { covers?: unknown }).covers;
+    const m = await mount(state);
+    assert.equal(q(m, ".fy-direction__unscripted")?.textContent, "No script yet");
+    const source = q(m, ".fy-direction__source")! as unknown as Record<string, { readOnly?: boolean }>;
+    assert.equal(source[Object.keys(source).find((key) => key.startsWith("__reactProps$"))!]!.readOnly, true, "its document is read, not written");
+  });
+
   it("opens its beat on the scene's clock from the beat chip", async () => {
     const m = await mount(scored());
     await click(q(m, ".fy-direction__beat")!);

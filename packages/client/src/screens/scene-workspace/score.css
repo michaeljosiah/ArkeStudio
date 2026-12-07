@@ -183,6 +183,8 @@ button.fy-score__still[data-empty] { cursor: pointer; }
 /* The document: a line's head small and spaced, its words large, its staves as a list under it. */
 .fy-direction__editor { margin-top: 8px; }
 .fy-direction__editor[data-unreadable] { box-shadow: inset 3px 0 0 var(--warning); padding-left: 10px; }
+/* A scene with no script: its lines are read, not directed, until it has one. */
+.fy-direction__unscripted { display: block; margin: 0 0 6px; font: var(--type-label); letter-spacing: .06em; color: var(--muted-foreground); }
 .fy-direction__editor h3 { margin: 16px 0 4px; font: var(--type-label); letter-spacing: .06em; color: var(--muted-foreground); }
 /* A line's words, set apart from a stave's: a spoken line large under its speaker, an action in italic. */
 .fy-direction__editor :not(li) > p:has(> strong:only-child) { margin: 4px 0 6px 28px; font: var(--type-h3); }

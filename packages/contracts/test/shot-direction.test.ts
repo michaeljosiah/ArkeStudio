@@ -74,4 +74,18 @@ describe("a shot's Direction document", () => {
     assert.equal(readDirection(doc().replace("### IFE · off screen · 2.4 s\n", ""), LINES.length), null);
     assert.equal(readDirection(`${doc()}\n\n### A line of my own`, LINES.length), null);
   });
+
+  it("reads each line by its words, so two lines swapped by hand are refused rather than given each other's staves (codex on PR 3520)", () => {
+    const words = LINES.map((line) => line.text);
+    assert.ok(readDirection(doc(), words), "the document as written reads back");
+    const [thumb, lips, crack] = doc().split("\n\n### ");
+    assert.equal(readDirection([thumb, crack, lips].join("\n\n### "), words), null);
+  });
+
+  it("leaves a note alone whose first word only begins like a stave (codex on PR 3520)", () => {
+    const typed = doc().replace("*His hand tightens on the bottle until the plastic cracks.*", "*His hand tightens on the bottle until the plastic cracks.*\n\n- Bodyguard at the door\n- Nothing passes the windows\n- Locksmith's van outside\n- Body: still");
+    const read = readDirection(typed, LINES.length)!;
+    assert.deepEqual(read.staves[2], { body: "still" }, "a label in bold or followed by a mark is a stave");
+    assert.deepEqual([read.locks, read.nots], [[], []]);
+  });
 });

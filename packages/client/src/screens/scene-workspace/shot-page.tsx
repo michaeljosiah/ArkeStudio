@@ -264,7 +264,7 @@ function ShotWorkspace({
   const directionChecks = view === "direction" ? shotBeforeChecks({ world, production, scene: pageScene, shot, model: videoModel }) : [];
   const globalChat = useGlobalChat();
   // Arke's Score for this scene, waiting on its card in the shot's conversation: shown in grey (turn 292g).
-  const scoreProposal = view === "direction" ? pendingScoreProposal(state?.worldChat, scene.id) : null;
+  const scoreProposal = view === "direction" ? pendingScoreProposal(state?.worldChat, production.meta.id, scene.id) : null;
   // Words for Arke, put in the composer for the person to send; the dock opens to show them.
   const askArke = (text: string) => {
     const surface = globalChat?.forPage();

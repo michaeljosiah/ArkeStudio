@@ -61,25 +61,44 @@ export interface ReadDirection {
   nots: string[];
 }
 
-const BULLET = /^\s*[-*+]\s+(?:\*\*|__)?\s*(Playing|Body|Eyes|Listener|Pause|Lock|Not)\s*(?:\*\*|__)?\s*[:·—-]?\s*(.*)$/i;
+/**
+ * A stave's bullet: its label set in bold (`- **Body** …`), as the `/` menu writes it, or followed by a
+ * mark (`- Body: …`). A bare word is the person's own note: `- Bodyguard at the door` is no Body, and
+ * `- Nothing passes` no Not (codex on PR 3520).
+ */
+const LABELS = "Playing|Body|Eyes|Listener|Pause|Lock|Not";
+const BULLET = new RegExp(`^\\s*[-*+]\\s+(?:(?:\\*\\*|__)\\s*(${LABELS})\\s*[:·—-]?\\s*(?:\\*\\*|__)\\s*[:·—-]?|(${LABELS})\\s*[:·—-])\\s*(.*)$`, "i");
 const canonical = (label: string): DirectionStave => DIRECTION_STAVES.find((stave) => stave.toLowerCase() === label.toLowerCase())!;
+
+/** A line's words as compared: letters and numbers alone, so the editor's escapes and marks do not count. */
+const compared = (text: string) => text.replace(/\\(.)/g, "$1").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 /**
  * Read a Direction back: its `###` sections in order, one a line, each section's stave bullets.
  * Null where the sections no longer match the shot's lines one for one, so nothing is read onto
- * the wrong line. A bullet that names no stave is the person's own note and is left alone.
+ * the wrong line: given the lines' words, each section's own words must be its line's, so two lines
+ * cut and pasted into each other's places are refused rather than given each other's staves (codex
+ * on PR 3520). A bullet that names no stave is the person's own note and is left alone.
  */
-export function readDirection(markdown: string, lineCount: number): ReadDirection | null {
+export function readDirection(markdown: string, lines: number | readonly string[]): ReadDirection | null {
   const sections = markdown.replace(/\r\n/g, "\n").split(/^###\s+/m).slice(1);
-  if (sections.length !== lineCount) return null;
+  if (sections.length !== (typeof lines === "number" ? lines : lines.length)) return null;
+  if (typeof lines !== "number") {
+    const matches = sections.every((section, index) => {
+      // The section's words: the first line under its heading that is not a stave or a note.
+      const words = section.split("\n").slice(1).find((row) => row.trim() !== "" && !/^\s*[-*+]\s/.test(row));
+      return words !== undefined && compared(words) === compared(lines[index]!);
+    });
+    if (!matches) return null;
+  }
   const read: ReadDirection = { staves: [], locks: [], nots: [] };
   for (const section of sections) {
     const staves: ReadDirection["staves"][number] = {};
     for (const raw of section.split("\n")) {
       const match = BULLET.exec(raw);
       if (match === null) continue;
-      const stave = canonical(match[1]!);
-      const text = match[2]!.replace(/\\([*_[\]()#`>~-])/g, "$1").trim();
+      const stave = canonical((match[1] ?? match[2])!);
+      const text = match[3]!.replace(/\\([*_[\]()#`>~-])/g, "$1").trim();
       if (text === "") continue;
       if (stave === "Pause") {
         const sec = Number.parseFloat(text.replace(",", "."));
