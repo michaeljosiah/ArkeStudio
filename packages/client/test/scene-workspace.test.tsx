@@ -20,6 +20,7 @@ import { FIXTURE_STATE } from "./fixture-state.js";
 import { SceneFlow } from "../src/screens/scene-workspace/flow.js";
 import { fitPreviewStage, scenePreviewSpans } from "../src/screens/scene-workspace/preview.js";
 import { stagePathPoint } from "../src/screens/scene-workspace/stage-viewport.js";
+import { openScenesOnStoryboard } from "./scene-opens-on-storyboard.js";
 
 /**
  * The scene workspace (SPEC-029 R-21..R-29; T-18, T-19, T-20).
@@ -30,6 +31,7 @@ import { stagePathPoint } from "../src/screens/scene-workspace/stage-viewport.js
  */
 
 const dom = parseHTML("<!doctype html><html><body></body></html>");
+openScenesOnStoryboard(dom.window);
 // linkedom has no layout and no frame loop; the app-wide toaster asks for both before it draws.
 Object.assign(dom.window, { getComputedStyle: () => ({ direction: "ltr" }), innerWidth: 1024, innerHeight: 768 });
 Object.assign(Object.getPrototypeOf(dom.document.createElement("video")), {
@@ -175,11 +177,11 @@ describe("scene detail owns the workspace", () => {
     assert.ok(q(mounted, '[data-testid="scene-workspace"]'));
     assert.ok(q(mounted, ".fy-prodrail--folded"), "the production rail keeps its compact main-menu form");
     assert.equal(q(mounted, '[data-testid="workspace-index"]'), null, "the retired scene index is not mounted");
-    assert.ok(q(mounted, '[data-testid="workspace-rows"]'), "Storyboard is the default (R-21)");
+    assert.ok(q(mounted, '[data-testid="workspace-rows"]'), "the Storyboard, as this person last chose (R-21; the Score is turn 292's first tab)");
     assert.equal(q(mounted, '[data-testid="workspace-flow"]'), null, "and Flow is not mounted yet");
     assert.ok(q(mounted, ".fy-arke"), "the real production conversation is docked beside the work");
     assert.equal(q(mounted, ".fy-cx__placeholder")?.textContent, "Ask Arke about this scene…", "the dock names its current subject");
-    assert.deepEqual(all(mounted, ".fy-sw__tab").map((tab) => tab.textContent), ["Storyboard", "Flow", "Plan", "Preview"], "the Stage is the shot page's (turn 145); the Plan is the scene's place's (turn 285)");
+    assert.deepEqual(all(mounted, ".fy-sw__tab").map((tab) => tab.textContent), ["Score", "Storyboard", "Flow", "Plan", "Preview"], "the Score first (turn 292); the Stage is the shot page's (turn 145); the Plan is the scene's place's (turn 285)");
   });
 
   it("opens the Stage on the selected shot, offers to stage it, and keeps the selection shared", async () => {

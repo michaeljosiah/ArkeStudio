@@ -12,6 +12,7 @@ import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
 import { SceneFlow } from "../src/screens/scene-workspace/flow.js";
 import { boardsForScene } from "../src/screens/scene-workspace/boards.js";
+import { openScenesOnStoryboard } from "./scene-opens-on-storyboard.js";
 
 /**
  * Flow's cards, hover toolbar and context menus (the prototype's §11.1, §11.5 and §11.6).
@@ -22,6 +23,7 @@ import { boardsForScene } from "../src/screens/scene-workspace/boards.js";
  */
 
 const dom = parseHTML("<!doctype html><html><body></body></html>");
+openScenesOnStoryboard(dom.window);
 // linkedom has no layout and no frame loop; the app-wide toaster asks for both before it draws.
 Object.assign(dom.window, { getComputedStyle: () => ({ direction: "ltr" }), innerWidth: 1024, innerHeight: 768 });
 Object.assign(Object.getPrototypeOf(dom.document.createElement("video")), {

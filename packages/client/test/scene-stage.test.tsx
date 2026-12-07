@@ -9,8 +9,10 @@ import { SceneStage, keysLensWords } from "../src/screens/scene-workspace/stage.
 import { sameLine } from "../src/screens/scene-workspace/stage-inspector.js";
 import { SelectionProvider } from "../src/screens/scene-workspace/selection.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
+import { openScenesOnStoryboard } from "./scene-opens-on-storyboard.js";
 
 const dom = parseHTML("<!doctype html><html><body></body></html>");
+openScenesOnStoryboard(dom.window);
 const frames = new Map<number, FrameRequestCallback>();
 let frameId = 0;
 Object.assign(globalThis, {

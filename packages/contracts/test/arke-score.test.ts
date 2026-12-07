@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { isAddedBlock, namedMentions, sceneScore, sceneSetUps, setUpLetter, type SceneRecord, type Shot } from "../src/index.js";
+
+/*
+ * The Score as a view over what a scene holds (design turns 291 and 292, issue 3511): the creek,
+ * beat 8 into beat 9, as the book's lines and an adaptation's joins, played on four set-ups.
+ */
+
+const blocks = [
+  { id: "blk_sorry", kind: "dialogue" as const, speaker: "ife", text: "Oh. I'm sorry." },
+  { id: "blk_added-long-ago", kind: "dialogue" as const, speaker: "ade", text: "It was a long time ago." },
+  { id: "blk_wait", kind: "dialogue" as const, speaker: "ife", text: "Wait." },
+  { id: "blk_thumb", kind: "action" as const, text: "Her thumb touches the corner of @ade's mouth." },
+  { id: "blk_lips", kind: "dialogue" as const, speaker: "ife", text: "You have something on your lips." },
+  { id: "blk_water", kind: "dialogue" as const, speaker: "ife", text: "More water?" },
+];
+const shot = (id: string, number: number, camera: string, covers: string[], over: Partial<Shot> = {}): Shot => ({
+  id: id as Shot["id"], number, title: `Shot ${number}`, description: "@ade and @ife in the car.", camera, durationSec: 2,
+  covers: covers.map((blockId) => ({ blockId, textDigest: `sha256:${"a".repeat(64)}` as never })), ...over,
+});
+const two = "Two-shot through the windscreen, tight, chests up";
+const scene = (shots: Shot[], script = true): SceneRecord => ({
+  id: "sc_04" as never, number: 4, slug: "the-creek", title: "The creek", status: "accepted", version: 14,
+  ...(script ? { script: { blocks } } : {}), shots,
+});
+const names: Record<string, string> = { ade: "Ade", ife: "Ife" };
+const nameOf = (id: string) => names[id];
+
+describe("the Score read from a scene", () => {
+  it("reads every line in the script's order, each with the shot it plays in, gathered into the scene's runs", () => {
+    const shots = [
+      shot("sh_1", 1, two, ["blk_sorry"]),
+      shot("sh_2", 2, "Ade's close, from beside her seat", ["blk_added-long-ago"]),
+      shot("sh_3", 3, two, ["blk_wait"]),
+      shot("sh_4", 4, "Insert: his mouth and her thumb", ["blk_thumb"]),
+    ];
+    const score = sceneScore({ scene: scene(shots), beats: [["sh_1", "sh_2"], ["sh_3", "sh_4"]], defaults: undefined, nameOf });
+    assert.deepEqual(score.beats.map((beat) => [beat.number, beat.name, beat.shotIds, beat.lines.map((line) => [line.key, line.shotId ?? null])]), [
+      [1, "Oh. I'm sorry.", ["sh_1", "sh_2"], [["blk_sorry", "sh_1"], ["blk_added-long-ago", "sh_2"]]],
+      // Lines nothing covers yet stay where the script has them, with the beat before: made or not.
+      [2, "Wait.", ["sh_3", "sh_4"], [["blk_wait", "sh_3"], ["blk_thumb", "sh_4"], ["blk_lips", null], ["blk_water", null]]],
+    ]);
+    const thumb = score.beats[1]!.lines[1]!;
+    assert.equal(thumb.text, "Her thumb touches the corner of Ade's mouth.", "a mention reads as the person's name");
+    assert.equal(thumb.kind, "action");
+    assert.equal(score.beats[0]!.lines[1]!.added, true, "an adaptation's join is marked (screen-dialogue v1)");
+    assert.equal(score.beats[0]!.lines[0]!.added, false);
+    assert.equal(score.spoken, 5);
+    // The two-shot is one set-up wherever it is used; each other camera is its own.
+    assert.deepEqual(score.setUps, [{ letter: "A", shotIds: ["sh_1", "sh_3"] }, { letter: "B", shotIds: ["sh_2"] }, { letter: "C", shotIds: ["sh_4"] }]);
+    assert.equal(score.setUpOf.get("sh_3"), "A");
+  });
+
+  it("puts a shot in no run in a beat of its own, in the scene's order", () => {
+    const shots = [shot("sh_1", 1, two, ["blk_sorry"]), shot("sh_2", 2, two, ["blk_wait"]), shot("sh_3", 3, two, ["blk_lips"])];
+    const score = sceneScore({ scene: scene(shots), beats: [["sh_2", "sh_3"]], defaults: undefined, nameOf });
+    assert.deepEqual(score.beats.map((beat) => beat.shotIds), [["sh_1"], ["sh_2", "sh_3"]]);
+    assert.deepEqual(score.beats[0]!.lines.map((line) => line.key), ["blk_sorry", "blk_added-long-ago"]);
+  });
+
+  it("reads a script with no shots yet as one run of lines, and an empty scene as no Score", () => {
+    const lines = sceneScore({ scene: scene([]), beats: [], defaults: undefined, nameOf });
+    assert.equal(lines.beats.length, 1);
+    assert.equal(lines.beats[0]!.lines.length, blocks.length);
+    assert.equal(lines.beats[0]!.name, "Oh. I'm sorry.");
+    assert.deepEqual(sceneScore({ scene: scene([], false), beats: [], defaults: undefined, nameOf }).beats, []);
+  });
+
+  it("reads a scene with no script from its shots: what each shows, then what is said in it", () => {
+    const shots = [
+      shot("sh_1", 1, two, [], { description: "@ife reaches for @ade's mouth.", audio: { kind: "dialogue", speaker: "ife", line: "Wait." } }),
+      shot("sh_2", 2, two, [], { description: "The creek, black under the moon.", audio: { kind: "sfx", line: "water on stones" } }),
+    ];
+    const score = sceneScore({ scene: scene(shots, false), beats: [["sh_1", "sh_2"]], defaults: undefined, nameOf });
+    assert.deepEqual(score.beats[0]!.lines.map((line) => [line.kind, line.speaker ?? null, line.text, line.shotId]), [
+      ["action", null, "Ife reaches for Ade's mouth.", "sh_1"],
+      ["dialogue", "ife", "Wait.", "sh_1"],
+      // An effect is the shot's sound, not a line anyone says.
+      ["action", null, "The creek, black under the moon.", "sh_2"],
+    ]);
+  });
+
+  it("letters only cameras named in words together: a shot that says nothing of its camera is a set-up of its own", () => {
+    const shots = [shot("sh_1", 1, "", []), shot("sh_2", 2, "", []), shot("sh_3", 3, "wide, static", []), shot("sh_4", 4, "Wide, static.", [])];
+    assert.deepEqual(sceneSetUps(shots, undefined).setUps.map((setUp) => setUp.shotIds), [["sh_1"], ["sh_2"], ["sh_3", "sh_4"]]);
+    assert.deepEqual([0, 1, 25, 26, 27, 52].map(setUpLetter), ["A", "B", "Z", "AA", "AB", "BA"]);
+  });
+
+  it("names a beat by its first spoken words, cut at four", () => {
+    const long = [{ id: "blk_long", kind: "dialogue" as const, speaker: "ade", text: "Nobody has called me that since, not once." }];
+    const score = sceneScore({ scene: { ...scene([]), script: { blocks: long } }, beats: [], defaults: undefined, nameOf });
+    assert.equal(score.beats[0]!.name, "Nobody has called me…");
+  });
+
+  it("reads mentions as names, the longer slug first, and a slug with no sheet as its words", () => {
+    assert.equal(namedMentions("@ade-akinola and @ade by @five-cowries-creek.", (slug) => ({ ade: "Ade", "ade-akinola": "Adeyemi" })[slug]),
+      "Adeyemi and Ade by five cowries creek.");
+    assert.equal(isAddedBlock("blk_added-x"), true);
+    assert.equal(isAddedBlock("blk_x"), false);
+    assert.equal(isAddedBlock(undefined), false);
+  });
+});

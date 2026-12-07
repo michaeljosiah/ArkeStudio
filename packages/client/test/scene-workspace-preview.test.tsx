@@ -12,6 +12,7 @@ import type { ClientMessage, ClientState } from "@arke-studio/contracts";
 import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
 import { ShotLightbox } from "../src/screens/scene-workspace/lightbox.js";
+import { openScenesOnStoryboard } from "./scene-opens-on-storyboard.js";
 
 /**
  * The Preview tab's transport and its lightbox (SPEC-036 R-1, R-19, R-28, R-29).
@@ -21,6 +22,7 @@ import { ShotLightbox } from "../src/screens/scene-workspace/lightbox.js";
  */
 
 const dom = parseHTML("<!doctype html><html><body></body></html>");
+openScenesOnStoryboard(dom.window);
 Object.assign(dom.window, { getComputedStyle: () => ({ direction: "ltr" }), innerWidth: 1024, innerHeight: 768 });
 Object.assign(Object.getPrototypeOf(dom.document.createElement("video")), {
   pause() {},

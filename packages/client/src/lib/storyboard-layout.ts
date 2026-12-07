@@ -24,3 +24,28 @@ export function rememberLayout(layout: StoryboardLayout): void {
     // The session keeps the choice; nothing else to do.
   }
 }
+
+const VIEW_KEY = "arke.scene.view";
+
+/**
+ * Which tab a film's scene opens on (design turn 292, issue 3511): the Score, its first tab, unless
+ * this person chose the Storyboard last time. Remembered as the layout is, per person and never in
+ * the world: someone who works from the storyboard is not sent to the Score on every scene.
+ */
+export type SceneOpening = "score" | "storyboard";
+
+export function rememberedSceneView(): SceneOpening {
+  try {
+    return window.localStorage?.getItem(VIEW_KEY) === "storyboard" ? "storyboard" : "score";
+  } catch {
+    return "score";
+  }
+}
+
+export function rememberSceneView(view: SceneOpening): void {
+  try {
+    window.localStorage?.setItem(VIEW_KEY, view);
+  } catch {
+    // The session keeps the choice; nothing else to do.
+  }
+}
