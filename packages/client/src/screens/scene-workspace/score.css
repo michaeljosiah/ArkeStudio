@@ -259,3 +259,5 @@ button.fy-score__still[data-empty] { cursor: pointer; }
 .fy-direction__note > svg { flex: none; color: var(--destructive); }
 .fy-direction__notetext { flex: 1; min-width: 0; }
 .fy-direction__note .fy-mono { color: var(--muted-foreground); white-space: nowrap; }
+.fy-direction__noteclear { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 6px; background: none; color: var(--muted-foreground); cursor: pointer; }
+.fy-direction__noteclear:hover { background: var(--muted); color: var(--foreground); }

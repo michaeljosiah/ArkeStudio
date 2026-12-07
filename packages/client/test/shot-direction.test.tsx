@@ -223,6 +223,22 @@ describe("a shot's Direction", () => {
     assert.ok([...take.querySelectorAll("button")].some((button) => button.textContent?.startsWith("Retake")), "and Retake beside it");
   });
 
+  it("brings back a board's take, the segment of the board's clip, with the board's picture (codex on PR 3524)", async () => {
+    const state = scored();
+    const production = state.world!.productions.find((candidate) => candidate.meta.id === "saltlight")!;
+    const first = production.takes.find((take) => take.kind === "clip")!;
+    const { media: _media, ...unmade } = first;
+    production.takes.push(
+      { ...first, id: "tk_01J8F0000000000000000000P1" as never, jobId: "jb_01J8E0000000000000000000P1" as never, coversShots: ["sh_99" as never], media: "board.mp4", dispatchedAt: "2026-07-30T17:00:00Z" },
+      { ...unmade, id: "tk_01J8F0000000000000000000S1" as never, jobId: "jb_01J8E0000000000000000000P1" as never, dispatchedAt: "2026-07-30T17:00:01Z",
+        segment: { passTakeId: "tk_01J8F0000000000000000000P1", inSec: 0, outSec: 4 } } as never,
+    );
+    const m = await mount(state);
+    const take = q(m, '[data-testid="direction-take"]')!;
+    assert.match(take.textContent ?? "", /Take 2/, "the segment is the shot's newest take");
+    assert.match(take.querySelector("img")?.getAttribute("src") ?? "", /tk_01J8F0000000000000000000P1/, "its picture is the board clip's");
+  });
+
   it("starts a retake from a note, which stands at the top while Arke's card waits", async () => {
     const m = await mount(scored());
     const form = q(m, ".fy-direction__retake")!;
@@ -233,6 +249,10 @@ describe("a shot's Direction", () => {
     await act(async () => (props(form).onSubmit as (event: unknown) => void)({ preventDefault: () => {}, currentTarget: form }));
     assert.equal(q(m, '[data-testid="retake-note"] .fy-direction__notetext')?.textContent, "Retake: the glance comes too late");
     assert.equal(q(m, ".fy-direction__retake") === null, true, "the line has become the note");
+    // An ask never sent, or answered with no card, is let go of, and the line asks again (codex on PR 3524).
+    await click(q(m, ".fy-direction__noteclear")!);
+    assert.equal(q(m, '[data-testid="retake-note"]') === null, true);
+    assert.ok(q(m, ".fy-direction__retake"), "the line asks for a note again");
   });
 
   it("opens its beat on the scene's clock from the beat chip", async () => {

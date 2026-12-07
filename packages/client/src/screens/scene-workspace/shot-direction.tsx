@@ -29,7 +29,7 @@ import { RichMarkdownEditor } from "../../components/editor/rich-markdown-editor
 import type { SlashCommand } from "../../components/editor/slash-commands.js";
 import { BeforeShotChecks } from "../../components/before-shot-checks.js";
 import { Button } from "../../components/ui.js";
-import { ChevronDown, ChevronRight, Sparkle } from "../../components/icons.js";
+import { ChevronDown, ChevronRight, Sparkle, X } from "../../components/icons.js";
 import { mediaUrl } from "../../lib/media.js";
 import { shotPicturePath } from "./boards.js";
 import { sceneCast } from "./cast-picker.js";
@@ -320,6 +320,8 @@ export function ShotDirection({
             <Sparkle size={14} />
             <span className="fy-direction__notetext">Retake: {note}</span>
             {proposal === null || proposal === undefined ? null : <span className="fy-mono">{`${changedStaves(lines, proposal.score)} stave${changedStaves(lines, proposal.score) === 1 ? "" : "s"} changed`}</span>}
+            {/* An ask never sent, or one Arke answered with no card, is let go of here (codex on PR 3524). */}
+            <button type="button" className="fy-direction__noteclear" title="Clear note" aria-label="Clear note" onClick={() => setNote(null)}><X size={13} /></button>
           </div>
         )}
         {lines.length === 0 ? (
