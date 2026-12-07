@@ -100,8 +100,9 @@ script that shots and takes may already be made from. Bring it back to the book,
    missing it. A beat can be dropped with no quoted line in it: a question the narration reports, a
    look the talk turns on.
 3. **Restore every missing book line in its place, word for word**, between the blocks `after` and
-   `before` name, with its speaker. A changed line goes back to the book's words. A restored line is
-   the book's, so its new id does not begin `blk_added-`.
+   `before` name, with its speaker. A changed line goes back to the book's words, keeping its block's
+   id; a shot that covers that block then covers words that changed, so name the shot. A restored
+   line is the book's, so its new id does not begin `blk_added-`.
 4. **Speak the reported talk** in the people's own voices, as section 3 says, and mark each of those
    lines as added (`blk_added-`).
 5. **Keep every block you do not change exactly as it is, id and words.** A shot cites a block by its
