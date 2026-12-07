@@ -1,3 +1,4 @@
+import { ScorePatchSchema } from "./score-record.js";
 import { TraversalEvidenceSchema, UnavailableChoiceSchema } from "./routing.js";
 import { StoryFactSchema, StoryPredicateSchema, StoryEffectSchema, StoryPresentationSchema, StoryEndingSchema } from "./story-state-schema.js";
 import { z } from "zod";
@@ -888,7 +889,14 @@ const ProductionSceneModelActionSchema = z
         })
         .strict(),
       z
-        .object({ operation: z.literal("replace-script"), sceneId: SceneIdSchema, blocks: ScriptBlocksSchema })
+        .object({
+          operation: z.literal("replace-script"),
+          sceneId: SceneIdSchema,
+          blocks: ScriptBlocksSchema,
+          // The scene's Score over the new blocks (epic 3511 slice 8): an adaptation's script and
+          // its direction land on one card, and are approved together.
+          score: ScorePatchSchema.optional().describe("The scene's Score as a set-score patch over these blocks: beats from a block, each line's staves by block id, set-ups, locks, sound."),
+        })
         .strict(),
     ]),
     checkReceiptIds: CompleteReadIdsSchema,

@@ -2658,6 +2658,59 @@ describe("World Chat authority adapters", () => {
     assert.equal(card.status, "pending", "preview validation grants no execution permission");
   });
 
+  it("adapts a scene's script and its Score on one card, the Score kept to the new blocks (epic 3511 slice 8)", async () => {
+    const w = await setup();
+    const production = w.store.getBundle().productions.find((candidate) => candidate.meta.id === PRODUCTION)!;
+    const scene = production.scenes[0]!;
+    const sceneFile = production.sceneFiles[scene.id]!;
+    const path = join(w.store.dir, "productions", PRODUCTION, "scenes", `${sceneFile}.json`);
+    const record = JSON.parse(await readFile(path, "utf8"));
+    // A line the adaptation lets go of, with a stave on it that must not outlive it.
+    record.script = { blocks: [{ id: "blk_old", kind: "dialogue", speaker: "maren-kest", text: "Is it the bell?" }] };
+    record.score = { lines: { blk_old: { playing: "to ask" } } };
+    // Written as a scene write would be, a version on: its history is the version before.
+    record.version += 1;
+    await w.store.ownedWrite(() => writeFile(path, `${JSON.stringify(record, null, 2)}\n`));
+    const context = { kind: "scene" as const, productionId: PRODUCTION, sceneId: scene.id };
+    const script = currentReceipt(w.store, "scenes", `${PRODUCTION}:${scene.id}:script`);
+    const blocks = [
+      { id: "blk_ledger", kind: "action" as const, text: "Maren opens the ledger to the 14th." },
+      { id: "blk_added-bells", kind: "dialogue" as const, speaker: "maren-kest", text: "Six bells. Not seven." },
+    ];
+    const score = {
+      goingIn: "The bells have stopped.",
+      beats: { bt_ledger: { from: "blk_ledger", turn: "doubt → dread", feel: "held breath" } },
+      lines: { "blk_added-bells": { playing: "to deny it", body: "low, to herself" } },
+      locks: [{ kind: "light" as const, text: "The lamp the only light" }],
+    };
+    const adapt = turn(w.conversationId, context, { receipts: [script], actions: [{
+      kind: "production-scene" as const, productionId: PRODUCTION, checkReceiptIds: [script.id],
+      change: { operation: "replace-script" as const, sceneId: scene.id, blocks, score },
+    }] });
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, adapt);
+    await appendTurn(w.log, adapt, prepared); await bindAll(w.lifecycle, prepared);
+    const card = (await loaded(w.log)).actions.find(one => one.actionId === prepared[0]!.intent.actionId)!;
+    if (card.shown.productionPreview?.kind !== "scene") assert.fail("expected the adapted scene on the card");
+    assert.deepEqual(card.shown.productionPreview.after.score?.beats, [{ id: "bt_ledger", from: "blk_ledger", turn: "doubt → dread", feel: "held breath" }]);
+    const decided = await decide(w.lifecycle, w.log, card);
+    assert.equal(decided.status, "completed");
+    const written = w.store.getBundle().productions.find((candidate) => candidate.meta.id === PRODUCTION)!.scenes.find((candidate) => candidate.id === scene.id)!;
+    assert.deepEqual(written.script?.blocks.map((block) => block.id), ["blk_ledger", "blk_added-bells"]);
+    assert.deepEqual(written.score?.lines, { "blk_added-bells": { playing: "to deny it", body: "low, to herself" } });
+    assert.equal(written.score?.goingIn, "The bells have stopped.");
+    assert.ok(w.store.getBundle().meta.schemaVersion >= 175, "the world is raised past builds that would drop the scene");
+
+    // A stave for a line the new script does not hold is refused by the line, and nothing is written.
+    const after = currentReceipt(w.store, "scenes", `${PRODUCTION}:${scene.id}:script`);
+    const wrong = turn(w.conversationId, context, { receipts: [after], actions: [{
+      kind: "production-scene" as const, productionId: PRODUCTION, checkReceiptIds: [after.id],
+      change: { operation: "replace-script" as const, sceneId: scene.id, blocks, score: { lines: { blk_gone: { playing: "to go" } } } },
+    }] });
+    const refused = prepareWorldChatActions(w.store, w.lifecycle, wrong);
+    await appendTurn(w.log, wrong, refused);
+    await assert.rejects(bindAll(w.lifecycle, refused), /blk_gone is not a line of this scene's script/);
+  });
+
   it("clears a scene's location alone, keeping its time of day and tone (issue 3153)", async () => {
     const w = await setup();
     const production = w.store.getBundle().productions.find((candidate) => candidate.meta.id === PRODUCTION)!;

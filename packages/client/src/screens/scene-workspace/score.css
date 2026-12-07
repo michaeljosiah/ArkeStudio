@@ -261,3 +261,26 @@ button.fy-score__still[data-empty] { cursor: pointer; }
 .fy-direction__note .fy-mono { color: var(--muted-foreground); white-space: nowrap; }
 .fy-direction__noteclear { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 6px; background: none; color: var(--muted-foreground); cursor: pointer; }
 .fy-direction__noteclear:hover { background: var(--muted); color: var(--foreground); }
+
+/* ---------- Arke's Score on its card (turn 292c, 292f) ---------- */
+.fy-scorecard { margin: 6px 0 8px; }
+.fy-scorecard__strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 0 0 6px; }
+.fy-scorecard__strip span { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 5px; background: var(--muted); }
+.fy-scorecard__strip img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.fy-scorecard__strip b { position: absolute; left: 3px; top: 3px; padding: 0 4px; border-radius: 4px; background: var(--media-overlay-bg); color: var(--media-overlay-fg); font: var(--type-label); }
+.fy-scorecard__rows { display: grid; gap: 3px; margin: 0; }
+.fy-scorecard__rows > div { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 8px; font: var(--type-ui); }
+.fy-scorecard__rows dt { font-weight: var(--weight-semibold); }
+.fy-scorecard__rows dd { margin: 0; font-weight: var(--weight-regular); }
+/* Arke's Score on the page while its card waits: every lane on a dashed, hatched ground. */
+.fy-score[data-proposed] { border-style: dashed; background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--foreground) 3%, transparent) 0 6px, transparent 6px 12px); }
+.fy-score__proposed { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--border); background: var(--card); font: var(--type-label); white-space: nowrap; }
+.fy-score__scoreit { display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 999px; background: var(--card); color: var(--foreground); cursor: pointer; box-shadow: inset 0 0 0 1px var(--border); } .fy-score__scoreit:hover { background: var(--accent); }
+.fy-score__start { display: flex; gap: 8px; margin-top: 6px; justify-content: center; align-items: flex-start; }
+.fy-score__adapt { position: relative; }
+.fy-score__adapt > .ui-btn { display: inline-flex; align-items: center; gap: 6px; }
+.fy-score__menu { position: absolute; left: 0; top: calc(100% + 6px); z-index: 5; min-width: 240px; max-height: 320px; overflow: auto; padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); box-shadow: var(--shadow-lg); text-align: left; }
+.fy-score__menuhead { padding: 6px 8px 4px; font: var(--type-label); color: var(--muted-foreground); }
+.fy-score__menurow { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 0; border-radius: 7px; background: none; color: var(--foreground); font: var(--type-ui); text-align: left; cursor: pointer; }
+.fy-score__menurow:hover, .fy-score__menurow:focus-visible { background: var(--muted); }
+.fy-score__menurow .fy-score__num { min-width: 22px; height: 22px; }

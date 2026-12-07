@@ -318,3 +318,18 @@ about, and check that the picture is on it.
   shot, or have a sharp take enlarged (about two times holds on a draft).
 - **Look through the takes' unused seconds before asking for a shot.** The second before a line and the
   seconds after it often hold what a scene is missing: a listener's face, a look away, a head turning back.
+
+## The Score's locks
+
+Where a scene has a Score, write what every take must keep as its `locks`, once, with `set-score`, each with
+its kind: `still` (the fixed world: a vehicle parked with its engine off, nothing passing its windows),
+`sides` (who and what is on which side of the frame: the water behind one person, the road behind the other),
+`light` (its source, and that it does not change), `props` (each prop and its state: a bracelet on a near
+wrist, a folded paper on a knee), `costume`, and `seats` (who sits where). A lock rides in every clip's prompt
+of the scene, said the same way each time, and is held after every take; a shot whose own words break one (a
+parked vehicle pulls away, a camera sweep across a still set, a light that flickers) is held before it is made.
+Write a lock where a take has once got it wrong: takes put the water on the wrong side of the frame, and a
+sweep at the head of a take read as a parked vehicle driving off.
+
+Name a scene's camera set-ups in its Score by letter, `setUps`, with the camera in words and the lines each
+covers: a shot is on a set-up when its camera words are the set-up's. Give a reverse its sides in its words.

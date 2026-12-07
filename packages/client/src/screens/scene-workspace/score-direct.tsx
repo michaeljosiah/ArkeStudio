@@ -18,6 +18,7 @@ import {
   type ScorePatch,
   type ScoreStaves,
   type ScoreTempo,
+  type ScoreViewBeat,
   type Sheet,
   type WorldBundle,
 } from "@arke-studio/contracts";
@@ -184,7 +185,7 @@ const STAVES: ReadonlyArray<readonly [keyof Pick<ScoreStaves, "playing" | "body"
 ];
 
 export function SceneScoreDirect({
-  world, production, scene, score, artifacts, newShotIds, beatIndex, onBeat, locked, onScore,
+  world, production, scene, score, artifacts, newShotIds, beatIndex, onBeat, locked, onScore, proposed = false, onScoreBeat,
 }: {
   world: WorldBundle;
   production: ProductionBundle;
@@ -197,6 +198,10 @@ export function SceneScoreDirect({
   locked: boolean;
   /** Writes a patch to the scene's Score; false where the page cannot write now. */
   onScore: (patch: ScorePatch) => boolean;
+  /** Arke's Score, waiting on its card: drawn dashed and hatched, Proposed · Arke in the head (turn 292c). */
+  proposed?: boolean;
+  /** Asks Arke to score the beat from its intent (turn 292c): the agent leads. */
+  onScoreBeat?: (beat: ScoreViewBeat) => void;
 }) {
   const index = Math.max(0, Math.min(beatIndex, score.beats.length - 1));
   const beat = score.beats[index];
@@ -243,7 +248,7 @@ export function SceneScoreDirect({
   const chosenSpan = chosenLine === undefined ? undefined : clock.lines.find((span) => span.key === chosenLine.key);
   const speaker = chosenLine?.speaker === undefined ? undefined : world.sheets.find((sheet) => sheet.id === chosenLine.speaker);
   return (
-    <section className="fy-score fy-score--direct" aria-label="Score" data-testid="scene-score" data-view="direct">
+    <section className="fy-score fy-score--direct" aria-label="Score" data-testid="scene-score" data-view="direct" data-proposed={proposed || undefined}>
       <header className="fy-score__dhead">
         <div className="fy-score__headline">
           <button type="button" className="fy-score__step" aria-label="Beat before" disabled={index === 0} onClick={() => { setChosen(null); onBeat(index - 1); }}><ChevronLeft size={14} /></button>
@@ -256,6 +261,7 @@ export function SceneScoreDirect({
             <span className="fy-score__tempo" title="Tempo">{[0, 1, 2, 3].map((bar) => <i key={bar} data-on={bar < TEMPO_BARS[tempo] || undefined} />)}{TEMPO_WORDS[tempo]}</span>
           )}
           <span className="fy-score__len">{Math.round(clock.lengthSec * 10) / 10} s</span>
+          {proposed ? <span className="fy-score__proposed"><Sparkle size={12} />Proposed · Arke</span> : null}
         </div>
         {people.length === 0 && tell === undefined ? null : (
           <div className="fy-score__people">
@@ -301,9 +307,13 @@ export function SceneScoreDirect({
             {beat.intent ?? "What should this moment feel like?"}
           </button>
         )}
+        {onScoreBeat === undefined || beat.intent === undefined || intentOpen || proposed ? null : (
+          <button type="button" className="fy-score__scoreit" title="Score it with Arke" aria-label="Score it with Arke" onClick={() => onScoreBeat(beat)}><Sparkle size={14} /></button>
+        )}
       </div>
       <ScoreLanes
         world={world}
+        proposed={proposed}
         clock={clock}
         lines={beat.lines}
         people={people}

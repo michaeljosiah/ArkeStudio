@@ -399,3 +399,36 @@ export function applyScorePatch(current: SceneScoreRecord | undefined, patch: Sc
   const score = SceneScoreRecordSchema.parse(next);
   return Object.keys(score).length === 0 ? undefined : score;
 }
+
+/**
+ * A Score kept to the blocks a script still holds: a line's staves, a beat that begins on a block,
+ * a set-up's line and a sound's cue on a block the script let go of are let go of with it, so a
+ * re-adapted scene never keeps direction for words it no longer says.
+ */
+export function scoreWithin(score: SceneScoreRecord | undefined, blockIds: ReadonlySet<string>): SceneScoreRecord | undefined {
+  if (score === undefined) return undefined;
+  const next: Record<string, unknown> = { ...score };
+  if (score.lines !== undefined) {
+    const lines = Object.fromEntries(Object.entries(score.lines).filter(([blockId]) => blockIds.has(blockId)));
+    if (Object.keys(lines).length === 0) delete next.lines; else next.lines = lines;
+  }
+  if (score.beats !== undefined) {
+    const beats = score.beats.filter((beat) => blockIds.has(beat.from));
+    if (beats.length === 0) delete next.beats; else next.beats = beats;
+  }
+  if (score.setUps !== undefined) {
+    next.setUps = score.setUps.map((setUp) => {
+      if (setUp.lines === undefined) return setUp;
+      const lines = setUp.lines.filter((blockId) => blockIds.has(blockId));
+      const { lines: _lines, ...rest } = setUp;
+      return lines.length === 0 ? rest : { ...rest, lines };
+    });
+  }
+  if (score.sound?.cues !== undefined) {
+    const cues = score.sound.cues.filter((cue) => blockIds.has(cue.blockId));
+    const { cues: _cues, ...rest } = score.sound;
+    const sound = cues.length === 0 ? rest : { ...rest, cues };
+    if (Object.keys(sound).length === 0) delete next.sound; else next.sound = sound;
+  }
+  return Object.keys(next).length === 0 ? undefined : (next as SceneScoreRecord);
+}
