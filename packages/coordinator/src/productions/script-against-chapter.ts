@@ -96,17 +96,17 @@ function quotedLines(paragraph: string): string[] {
  */
 const SOMEONE = String.raw`(?:him|her|them|me|us|you|everyone|everybody|the\s+\p{L}+|\p{Lu}\p{L}+)`;
 const REPORTS_TALK: readonly RegExp[] = [
-  new RegExp(String.raw`\b(?:ask|asks|asked|asking)(?:\s+${SOMEONE})?\s+(?:whether|if|about|what|why|how|when|where|who|which|for|to|a\s+question|another\s+question)\b`, "u"),
-  new RegExp(String.raw`\b(?:tell|tells|told|telling)\s+${SOMEONE}\s+(?:about|that|how|what|why|where|when|who|of|everything|the\s+story)\b`, "u"),
+  new RegExp(String.raw`\b(?:ask|asks|asked|asking)(?:\s+${SOMEONE})?\s+(?:whether|if|about|what|why|how|when|where|who|which|for|to|a\s+question|another\s+question)\b`, "gu"),
+  new RegExp(String.raw`\b(?:tell|tells|told|telling)\s+${SOMEONE}\s+(?:about|that|how|what|why|where|when|who|of|everything|the\s+story)\b`, "gu"),
   // "He told her." with what he told in the sentences after it.
-  /\b(?:tells|told)\s+(?:him|her|them)\s*[.:;]/u,
-  /\b(?:talk|talks|talked|talking|spoke|speak|speaks|speaking|chat|chats|chatted|chatting|argue|argues|argued|arguing|discuss|discusses|discussed|discussing|gossiped)\s+(?:about|of|over|until)\b/u,
-  /\b(?:said|says|saying|admitted|mentioned|repl(?:ies|ied)|answered|promised|insisted|complain|complains|complained|confessed|agreed|announced|warned|swore|claimed|joked|added)\s+that\b/u,
-  /\b(?:explain|explains|explained|explaining)\s+(?:why|how|what)\b/u,
+  /\b(?:tells|told)\s+(?:him|her|them)\s*[.:;]/gu,
+  /\b(?:talk|talks|talked|talking|spoke|speak|speaks|speaking|chat|chats|chatted|chatting|argue|argues|argued|arguing|discuss|discusses|discussed|discussing|gossiped)\s+(?:about|of|over|until)\b/gu,
+  /\b(?:said|says|saying|admitted|mentioned|repl(?:ies|ied)|answered|promised|insisted|complain|complains|complained|confessed|agreed|announced|warned|swore|claimed|joked|added)\s+that\b/gu,
+  /\b(?:explain|explains|explained|explaining)\s+(?:why|how|what)\b/gu,
   // "said she knew", "said this was": the "that" left out.
-  /\b(?:says|said)\s+(?:he|she|they|it|this|I|we|you|there)\s+(?:was|were|is|are|had|has|would|could|should|might|must|will|did|knew|thought|wanted|needed|liked|loved|hated|felt|meant|believed|remembered)\b/u,
-  /\b(?:says|said)\s+about\b/u,
-  /\b(?:gave|give|gives|giving)\s+(?:him|her|them)\s+(?:the\s+)?(?:facts|news|details|directions|answer|address)\b/u,
+  /\b(?:says|said)\s+(?:he|she|they|it|this|I|we|you|there)\s+(?:was|were|is|are|had|has|would|could|should|might|must|will|did|knew|thought|wanted|needed|liked|loved|hated|felt|meant|believed|remembered)\b/gu,
+  /\b(?:says|said)\s+about\b/gu,
+  /\b(?:gave|give|gives|giving)\s+(?:him|her|them)\s+(?:the\s+)?(?:facts|news|details|directions|answer|address)\b/gu,
 ];
 /**
  * Words just before a verb of talk that say it is not said here: not, never, without; only wanted,
@@ -129,10 +129,9 @@ function reportedTalk(paragraph: string): string[] {
     const narration = masked.slice(from, end).replace(/\uE000+/g, " … ");
     const sentence = fold(paragraph.slice(from, end));
     from = end;
-    const said = REPORTS_TALK.some((pattern) => {
-      const hit = pattern.exec(narration);
-      return hit !== null && !UNSAID.test(narration.slice(0, hit.index));
-    });
+    // Every match of each, not only the first: "He did not tell her about the fire, but told her about
+    // the storm" reports talk in its second (codex on PR 3510).
+    const said = REPORTS_TALK.some((pattern) => [...narration.matchAll(pattern)].some((hit) => !UNSAID.test(narration.slice(0, hit.index))));
     if (said && sentence) found.push(sentence.length > SENTENCE_CHARS ? `${sentence.slice(0, SENTENCE_CHARS - 1).trimEnd()}…` : sentence);
   }
   return found;
@@ -157,62 +156,80 @@ export function scriptAgainstChapter(body: string, blocks: readonly BlockLike[])
     if (i + RUN <= words.length) place(runs, words.slice(i, i + RUN).join(" "), i);
   }
   /*
-   * The script's words a book line has already been placed on. A line is placed on words no other
-   * line holds, so a short line the chapter says three times ("Good morning.") and the script once
-   * is found once and missing twice; and it is looked for after the last line placed first, so each
-   * time it is said it is placed where the chapter's order puts it. A line the script moved is still
-   * found where it went.
+   * Each book line is placed on script words no other line holds, so a short line the chapter says
+   * three times ("Good morning.") and the script once is found once and missing twice.
+   *
+   * The longest lines are placed first. Placed in the chapter's order, a line the script holds only
+   * inside a longer one took that one's words, and the longer line read as missing though the script
+   * has it whole (codex on PR 3510). Each line is placed between the lines placed either side of it in
+   * the chapter where it can be, so a line said twice lands where the chapter's order puts it; a line
+   * the script moved is still found where it went. Lines placed word for word go before lines placed
+   * in part, so a changed line never takes the words of one the script has exactly.
    */
   const claimed = new Set<number>();
   const free = (at: number, length: number) => { for (let k = 0; k < length; k++) if (claimed.has(at + k)) return false; return true; };
   const claim = (at: number, length: number) => { for (let k = 0; k < length; k++) claimed.add(at + k); };
   const runAt = (line: readonly string[], at: number) => free(at, line.length) && line.every((word, k) => words[at + k] === word);
-  const blockId = (at: number) => blocks[script[at]!.at]!.id;
+  const blockAt = (at: number) => blocks[script[at]!.at]!.id;
 
-  const lines: BookLine[] = [], reported: ReportedTalk[] = [];
-  let cursor = 0;
+  const quotes: Array<Omit<BookLine, "status" | "blockId"> & { words: string[] }> = [], reported: ReportedTalk[] = [];
   chapterParagraphs(body).forEach((paragraph, index) => {
     for (const sentence of reportedTalk(paragraph)) reported.push({ paragraph: index + 1, sentence });
     for (const text of quotedLines(paragraph)) {
       const line = spokenWords(text);
-      if (line.length === 0) continue;
-      const base = { number: lines.length + 1, paragraph: index + 1, text, context: contextOf(paragraph, text) };
-      const candidates = starts.get(line[0]!) ?? [];
-      const at = candidates.find((start) => start >= cursor && runAt(line, start)) ?? candidates.find((start) => runAt(line, start));
-      if (at !== undefined) {
-        claim(at, line.length);
-        if (at >= cursor) cursor = at + line.length;
-        lines.push({ ...base, status: "found", blockId: blockId(at) });
-        continue;
-      }
-      if (line.length >= CHANGED_FROM_WORDS) {
-        // Each of the line's runs the script has on words no line holds, after the cursor where it can be.
-        const placed: number[] = [];
-        for (let i = 0; i + RUN <= line.length; i++) {
-          const where = (runs.get(line.slice(i, i + RUN).join(" ")) ?? []).filter((start) => free(start, RUN));
-          if (where.length > 0) placed.push(where.find((start) => start >= cursor) ?? where[0]!);
-        }
-        const total = line.length - RUN + 1;
-        if (placed.length >= CHANGED_SHARE * total) {
-          // The block holding most of it; of two holding as much, the first.
-          const counts = new Map<number, number>();
-          for (const start of placed) counts.set(script[start]!.at, (counts.get(script[start]!.at) ?? 0) + 1);
-          const block = [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]![0];
-          for (const start of placed) claim(start, RUN);
-          const later = placed.filter((start) => start >= cursor);
-          if (later.length > 0) cursor = Math.max(...later) + RUN;
-          lines.push({ ...base, status: "changed", blockId: blocks[block]!.id, share: Math.round(placed.length / total * 100) / 100 });
-          continue;
-        }
-      }
-      lines.push({ ...base, status: "missing", blockId: null });
+      if (line.length > 0) quotes.push({ number: quotes.length + 1, paragraph: index + 1, text, context: contextOf(paragraph, text), words: line });
     }
   });
-  // Where each missing line goes back: between the blocks of the book lines found either side of it.
+  // The script words each line holds, from its first to past its last; null where it is not placed.
+  const placed: Array<{ start: number; end: number } | null> = quotes.map(() => null);
+  const nearestBefore = (index: number) => { for (let j = index - 1; j >= 0; j--) if (placed[j]) return placed[j]!; return null; };
+  const nearestAfter = (index: number) => { for (let j = index + 1; j < quotes.length; j++) if (placed[j]) return placed[j]!; return null; };
+
+  const longestFirst = quotes.map((_, index) => index).sort((a, b) => quotes[b]!.words.length - quotes[a]!.words.length || a - b);
+  for (const index of longestFirst) {
+    const line = quotes[index]!.words, from = nearestBefore(index)?.end ?? 0, to = nearestAfter(index)?.start ?? words.length;
+    const candidates = (starts.get(line[0]!) ?? []).filter((start) => runAt(line, start));
+    const at = candidates.find((start) => start >= from && start + line.length <= to) ?? candidates[0];
+    if (at === undefined) continue;
+    claim(at, line.length);
+    placed[index] = { start: at, end: at + line.length };
+  }
+
+  const changed = new Map<number, { block: number; share: number }>();
+  for (const [index, quote] of quotes.entries()) {
+    if (placed[index] || quote.words.length < CHANGED_FROM_WORDS) continue;
+    // Each of the line's runs the script has on words no line holds, after the line before it where it can be.
+    const from = nearestBefore(index)?.end ?? 0, held: number[] = [];
+    for (let i = 0; i + RUN <= quote.words.length; i++) {
+      const where = (runs.get(quote.words.slice(i, i + RUN).join(" ")) ?? []).filter((start) => free(start, RUN));
+      if (where.length > 0) held.push(where.find((start) => start >= from) ?? where[0]!);
+    }
+    const total = quote.words.length - RUN + 1;
+    if (held.length < CHANGED_SHARE * total) continue;
+    // The block holding most of it; of two holding as much, the first.
+    const counts = new Map<number, number>();
+    for (const start of held) counts.set(script[start]!.at, (counts.get(script[start]!.at) ?? 0) + 1);
+    const block = [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]![0];
+    for (const start of held) claim(start, RUN);
+    placed[index] = { start: Math.min(...held), end: Math.max(...held) + RUN };
+    changed.set(index, { block, share: Math.round(held.length / total * 100) / 100 });
+  }
+
+  const lines: BookLine[] = quotes.map(({ words: _words, ...quote }, index) => {
+    const at = placed[index], change = changed.get(index);
+    if (!at) return { ...quote, status: "missing", blockId: null };
+    return change ? { ...quote, status: "changed", blockId: blocks[change.block]!.id, share: change.share } : { ...quote, status: "found", blockId: blockAt(at.start) };
+  });
+  /*
+   * Where each missing line goes back: after the last block of the nearest line placed before it,
+   * and before the first block of the nearest after it. A line can run over two blocks, and the line
+   * after it goes after the second (codex on PR 3510).
+   */
   for (const [index, line] of lines.entries()) {
     if (line.status !== "missing") continue;
-    line.after = lines.slice(0, index).findLast((other) => other.blockId !== null)?.blockId ?? null;
-    line.before = lines.slice(index + 1).find((other) => other.blockId !== null)?.blockId ?? null;
+    const previous = nearestBefore(index), next = nearestAfter(index);
+    line.after = previous ? blockAt(previous.end - 1) : null;
+    line.before = next ? blockAt(next.start) : null;
   }
   return { lines, reported };
 }

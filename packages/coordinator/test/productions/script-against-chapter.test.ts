@@ -77,6 +77,39 @@ describe("a scene's script against its chapter", () => {
     assert.deepEqual(scriptAgainstChapter(CHAPTER, []).lines.map((line) => [line.status, line.after, line.before]).at(0), ["missing", null, null]);
   });
 
+  it("gives a line the script holds whole its words, though a shorter line said first is inside it (codex on PR 3510)", () => {
+    // Placed in the chapter's order, the shorter line took the longer one's words and the longer read as missing.
+    const measure = scriptAgainstChapter("“I am going home now,” he said.\n\n“I am going home now and you cannot stop me.”", [
+      block("blk_door", "He stops at the door.", "action"),
+      block("blk_home", "I am going home now and you cannot stop me."),
+    ]);
+    assert.deepEqual(measure.lines.map((line) => [line.number, line.status, line.blockId, line.after ?? null, line.before ?? null]), [
+      [1, "missing", null, null, "blk_home"],
+      [2, "found", "blk_home", null, null],
+    ]);
+    // A line found word for word keeps its words from a changed line that would hold them too.
+    const kept = scriptAgainstChapter("“I am going home now and nobody in this house can stop me.”\n\n“Nobody in this house can stop me.”", [
+      block("blk_home", "I am going home now and nobody can stop me."),
+      block("blk_house", "Nobody in this house can stop me."),
+    ]);
+    assert.deepEqual(kept.lines.map((line) => [line.status, line.blockId]), [["missing", null], ["found", "blk_house"]]);
+  });
+
+  it("puts a missing line after the last block of a line that runs over two (codex on PR 3510)", () => {
+    const measure = scriptAgainstChapter("“I will come back tomorrow.”\n\n“Wait for me.”\n\n“Goodbye, then.”", [
+      block("blk_a", "I will come"),
+      block("blk_b", "back tomorrow."),
+      block("blk_c", "Goodbye, then."),
+    ]);
+    assert.deepEqual(measure.lines.map((line) => [line.status, line.blockId, line.after ?? null, line.before ?? null]), [
+      // Found where it begins.
+      ["found", "blk_a", null, null],
+      // And what came after it goes back after where it ends.
+      ["missing", null, "blk_b", "blk_c"],
+      ["found", "blk_c", null, null],
+    ]);
+  });
+
   it("lists the narration that reports talk, and not talk the book says was not said", () => {
     const measure = scriptAgainstChapter([
       CHAPTER,
@@ -86,6 +119,8 @@ describe("a scene's script against its chapter", () => {
       "“You talked about the pier all night,” she said.",
       "She said she knew three people who would have sold it.",
       "A radio on the sill was talking about the weather.",
+      // A verb of talk said not to happen, then one that did (codex on PR 3510).
+      "He did not tell her about the fire, but told her about the storm.",
     ].join("\n\n"), []);
     assert.deepEqual(measure.reported, [
       { paragraph: 6, sentence: "They talked about the harbour until the light came." },
@@ -94,6 +129,7 @@ describe("a scene's script against its chapter", () => {
       { paragraph: 12, sentence: "She said she knew three people who would have sold it." },
       // Talk is talk, a radio's too: what the scene speaks is the adapter's to decide.
       { paragraph: 13, sentence: "A radio on the sill was talking about the weather." },
+      { paragraph: 14, sentence: "He did not tell her about the fire, but told her about the storm." },
     ]);
   });
 
