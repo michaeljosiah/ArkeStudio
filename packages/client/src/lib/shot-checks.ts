@@ -3,6 +3,7 @@ import {
   carriedLikeness,
   orderedShots,
   recordedLineSec,
+  shotScoreAsk,
   shotViewChoice,
   type BeforeShotCheck,
   type BeforeShotCheckId,
@@ -30,6 +31,10 @@ export const FIX_ASKS: Record<BeforeShotCheckId, string> = {
   faces: "It opens on the last frame of the shot before, and carries that take's faces. Look at that take with take_strip, each face beside the person's main photo, and file its likeness; where a face is not theirs, remake that take before this one is made.",
   continuity: "Write where each person and prop is as the shot before ends and as this one opens, in its whereabouts, the opening in the ending's words; where someone moves across the cut, make the words agree or show the move, and where the cut jumps in time or place on purpose, mark it a jump.",
   board: "Make it with the other shots of its board, as one clip.",
+  staves: "In the Score, give each of its lines a playing (a verb done to the other person, never an adjective) and a body (what the eyes, hands and breath do, on which words), with set-score.",
+  turn: "In the Score, give its beat a turn: what changes between the people in it, in a few words.",
+  looks: "Its beat is intimate or tense: in the Score, name every look in it, by what each person looks at and when, a glance given once on the word it belongs to.",
+  lock: "Its words break one of the scene's locks: change the words so the lock holds, or change the lock if the scene has moved on.",
 };
 
 /**
@@ -68,6 +73,8 @@ export function shotBeforeChecks(input: {
     viewName: shotViewChoice(scene, shot, world.sheets, world.referenceKits)?.name ?? undefined,
     // The faces of the take it opens on, as that take's look found them (issue 3498).
     carriedLikeness: carriedLikeness(production, scene, shot, world),
+    // What the scene's Score asks of it (epic 3511 slice 7): its staves, its beat's turn and looks, its locks.
+    score: shotScoreAsk(scene, shot),
   });
 }
 

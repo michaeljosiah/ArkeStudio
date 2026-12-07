@@ -6,6 +6,7 @@ import { orderedShots, type SceneRecord } from "./scene-flow.js";
 import { DEFAULT_SHOT_SEC, effectiveFraming, type Shot } from "./scene.js";
 import { scoreClock, type Clock } from "./score-clock.js";
 import type { ScoreLock } from "./score-record.js";
+import type { ShotScoreAsk } from "./score-checks.js";
 
 /*
  * The translator (design turn 291 rule 12, epic 3511 slice 5): a shot's Score made into the prompt
@@ -253,4 +254,20 @@ export function scorePromptFor(input: {
     aspect: input.aspect,
     family: input.family,
   }).text;
+}
+
+/**
+ * What of its scene's Score a shot is held to before it is made (`scoreBeforeChecks`): the lines it
+ * plays with their staves, its beat as the Score records it, and the scene's locks. Undefined for a
+ * scene with no Score, which is asked nothing of one.
+ */
+export function shotScoreAsk(scene: SceneRecord, shot: Shot): ShotScoreAsk | undefined {
+  if (scene.score === undefined) return undefined;
+  const score = sceneScore({ scene, beats: [], defaults: undefined, nameOf: () => undefined });
+  const beat = score.beats.find((candidate) => candidate.shotIds.includes(shot.id));
+  return {
+    lines: takeLines(score, [shot]),
+    ...(beat?.id === undefined ? {} : { beat: { turn: beat.turn, feel: beat.feel, tempo: beat.tempo } }),
+    locks: scene.score.locks ?? [],
+  };
 }

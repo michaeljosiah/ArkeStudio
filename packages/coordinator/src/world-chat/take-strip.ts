@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { AGENT_SHEET_LIMITS, AGENT_TAKE_STRIP_LIMITS, canonicalJson, currentTakeChecks, currentTakeLook, parseMentions, sha256Hex, takeCheckSource, takeLookBand, takeLookKey, takeLookOpensOn,
+import { AGENT_SHEET_LIMITS, AGENT_TAKE_STRIP_LIMITS, canonicalJson, currentTakeChecks, currentTakeLook, parseMentions, scoreLookAsk, sha256Hex, takeCheckSource, takeLookBand, takeLookKey, takeLookOpensOn,
   takeLookPhotos, takeLookShot, takeLookTrim, takeLookWords, TAKE_LOOK_ITEMS, TAKE_STRIP_BANDS, type AgentMediaRegion, type TakeCheck, type TakeLookRecord, type TakeStripArgs } from "@arke-studio/contracts";
 import { parseStreamRate, type AgentMediaTools } from "../media/agent-media-tools.js";
 import { bandCellWidth, composeSheetPage, nameLabel, tileLabel } from "../media/contact-sheet.js";
@@ -62,7 +62,13 @@ export interface TakeStrip {
    * says neither, `opensOn` names the shot whose last frame a carried clip opens on, to hold places against.
    */
   asked: { performance: string | null; description: string; prompt: string | null; camera: string | null; named: string[];
-    whereabouts: { opens: string | null; ends: string | null }; opensOn: string | null };
+    whereabouts: { opens: string | null; ends: string | null }; opensOn: string | null;
+    /**
+     * What the scene's Score asks of the take (design turn 291 rule 14, epic 3511): the beat's
+     * intent in the person's own words, its performance looked at against it; and the scene's locks,
+     * its set, light and places looked at against them. Null and empty for a scene with no Score.
+     */
+    intent: string | null; locks: string[] };
   /**
    * Each person the shot names, in `named`'s order, and the main photo the page opens on for them,
    * labelled with their name; null where none is on it (no main photo, one that could not be read,
@@ -179,12 +185,15 @@ export async function takeStripInWorld(store: WorldStore, tools: AgentMediaTools
   // The key holds the same shot and its chosen take (`takeLookOpensOn`), so a reorder or a retake stales the look.
   const before = takeLookOpensOn(production, place.scene, place.shot);
   const opensOn = before === null ? null : `shot ${before.shot.number}'s last frame${before.takeId === null ? "" : `, take ${before.takeId}`}`;
+  // The Score's intent for the beat the shot is in, and the scene's locks, for the look to hold the take to.
+  const scored = scoreLookAsk(place.scene, place.shot.id);
   const strip: TakeStrip = {
     productionId: production.meta.id, takeId: take.id, key,
     shot: { id: place.shot.id, number: place.shot.number, title: place.shot.title.slice(0, 160), sceneId: place.scene.id },
     accepted: selection?.acceptedTakeId === take.id, trimInSec,
     asked: { performance: words.performance || null, description: words.description.slice(0, PROMPT_CHARS), prompt: prompt ? prompt.slice(0, PROMPT_CHARS) : null, camera: camera || null, named,
-      whereabouts: { opens: words.opens?.slice(0, PROMPT_CHARS) ?? null, ends: words.ends?.slice(0, PROMPT_CHARS) ?? null }, opensOn },
+      whereabouts: { opens: words.opens?.slice(0, PROMPT_CHARS) ?? null, ends: words.ends?.slice(0, PROMPT_CHARS) ?? null }, opensOn,
+      intent: scored?.intent?.slice(0, PROMPT_CHARS) ?? null, locks: (scored?.locks ?? []).map((lock) => lock.slice(0, 200)) },
     photos: people.map(person => ({ sheetId: person.id, name: person.name, picture: photos.find(photo => photo.sheetId === person.id)?.picture ?? null })),
     frames,
     band: { of: band.of, place: band.place?.slice(0, 160) ?? null, left: boxes.left, right: boxes.right, frames: read.at.map(i => i + 1) },
