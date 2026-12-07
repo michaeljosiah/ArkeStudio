@@ -13,7 +13,10 @@ import { fileURLToPath } from "node:url";
 
 // Raised 2026-11-25 for the Plan (PR 3270) and the production's look (PR 3302): main stood at 3,660,474 B
 // (104.4%), the Plan adds 23 KB that start-up shares with its own chunk, and the owner chose to merge both.
-const BUDGET = { script: 3_683_551, stylesheet: 1_255_621 };
+// The stylesheet raised 2026-12-07 for the Arke Score (epic 3511, approved by the owner): its eight slices
+// bring the scene page's Score, Direct, a shot's Direction and the Sent box, 29.6 KB of `score.css`, and
+// start-up stood at 1,321,295 B with all eight built.
+const BUDGET = { script: 3_683_551, stylesheet: 1_321_295 };
 const TOLERANCE = 1.05;
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
