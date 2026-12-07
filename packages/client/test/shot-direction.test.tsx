@@ -19,6 +19,13 @@ import { FIXTURE_STATE } from "./fixture-state.js";
 
 const dom = parseHTML("<!doctype html><html><body></body></html>");
 Object.assign(dom.window, { getComputedStyle: () => ({ direction: "ltr" }), innerWidth: 1280, innerHeight: 800 });
+// The composer writes a line handed to it through innerText, which linkedom only reads.
+Object.defineProperty(dom.HTMLElement.prototype, "innerText", {
+  get(this: HTMLElement) { return this.textContent ?? ""; },
+  set(this: HTMLElement, value: string) { this.textContent = value; },
+  configurable: true,
+});
+Object.assign(dom.HTMLElement.prototype, { focus() {}, scrollIntoView() {} });
 Object.assign(globalThis, {
   window: dom.window,
   document: dom.document,
@@ -191,6 +198,41 @@ describe("a shot's Direction", () => {
     assert.equal(q(m, ".fy-direction__unscripted")?.textContent, "No script yet");
     const source = q(m, ".fy-direction__source")! as unknown as Record<string, { readOnly?: boolean }>;
     assert.equal(source[Object.keys(source).find((key) => key.startsWith("__reactProps$"))!]!.readOnly, true, "its document is read, not written");
+  });
+
+  it("brings the shot's newest take back to its rail, its own picture, to accept or retake (turn 292h)", async () => {
+    const sent: ClientMessage[] = [];
+    __setBridgeForTest(capture(sent));
+    const state = scored();
+    const production = state.world!.productions.find((candidate) => candidate.meta.id === "saltlight")!;
+    const first = production.takes.find((take) => take.kind === "clip")!;
+    const { media: _media, ...unmade } = first;
+    production.takes.push(
+      { ...first, id: "tk_01J8F0000000000000000000B3" as never, jobId: "jb_01J8E0000000000000000000J3" as never, dispatchedAt: "2026-07-30T15:00:00Z" },
+      // A take still being made has nothing to play or accept: it is not the take come back.
+      { ...unmade, id: "tk_01J8F0000000000000000000B4" as never, jobId: "jb_01J8E0000000000000000000J4" as never, dispatchedAt: "2026-07-30T16:00:00Z" },
+    );
+    const m = await mount(state);
+    const take = q(m, '[data-testid="direction-take"]')!;
+    assert.match(take.textContent ?? "", /Take 2/);
+    assert.match(take.querySelector("img")?.getAttribute("src") ?? "", /tk_01J8F0000000000000000000B3/, "the take's own picture");
+    const accept = [...take.querySelectorAll("button")].find((button) => button.textContent === "Accept take") as HTMLElement;
+    await click(accept);
+    const accepted = sent.findLast((message) => message.kind === "accept-take") as Extract<ClientMessage, { kind: "accept-take" }>;
+    assert.equal(accepted.takeId, "tk_01J8F0000000000000000000B3");
+    assert.ok([...take.querySelectorAll("button")].some((button) => button.textContent?.startsWith("Retake")), "and Retake beside it");
+  });
+
+  it("starts a retake from a note, which stands at the top while Arke's card waits", async () => {
+    const m = await mount(scored());
+    const form = q(m, ".fy-direction__retake")!;
+    const props = (element: HTMLElement) => (element as unknown as Record<string, Record<string, unknown>>)[Object.keys(element).find((key) => key.startsWith("__reactProps$"))!]!;
+    const input = form.querySelector("input") as unknown as HTMLInputElement;
+    input.value = "the glance comes too late";
+    Object.assign(globalThis, { FormData: class { constructor(private readonly target: HTMLElement) {} get(name: string) { return (this.target.querySelector(`[name="${name}"]`) as HTMLInputElement | null)?.value ?? null; } } });
+    await act(async () => (props(form).onSubmit as (event: unknown) => void)({ preventDefault: () => {}, currentTarget: form }));
+    assert.equal(q(m, '[data-testid="retake-note"] .fy-direction__notetext')?.textContent, "Retake: the glance comes too late");
+    assert.equal(q(m, ".fy-direction__retake") === null, true, "the line has become the note");
   });
 
   it("opens its beat on the scene's clock from the beat chip", async () => {

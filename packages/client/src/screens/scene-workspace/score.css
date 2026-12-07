@@ -241,3 +241,21 @@ button.fy-score__still[data-empty] { cursor: pointer; }
 .fy-scoresent__line .fy-score__face + .fy-score__face { margin-left: -4px; }
 .fy-scoresent__show { display: flex; align-items: center; gap: 6px; width: 100%; padding: 8px 12px; border: 0; border-top: 1px solid var(--border); border-radius: 0 0 10px 10px; background: none; color: var(--muted-foreground); font: var(--type-label); cursor: pointer; text-align: left; }
 .fy-scoresent__prompt { max-height: 360px; margin: 0; padding: 10px 12px 12px; overflow: auto; border-top: 1px solid var(--border); font: var(--type-meta); font-family: var(--font-mono); white-space: pre-wrap; }
+
+/* ---------- The take, come back to the shot (turn 292h) ---------- */
+.fy-direction__take { display: grid; gap: 10px; }
+.fy-direction__takepic { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0; overflow: hidden; border: 0; border-radius: 8px; background: var(--media-overlay-bg); cursor: pointer; }
+.fy-direction__takepic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.fy-direction__takepic b { position: absolute; left: 6px; top: 6px; padding: 1px 6px; border-radius: 5px; background: var(--media-overlay-bg); color: var(--media-overlay-fg); font: var(--type-label); }
+.fy-direction__play { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 999px; background: var(--media-overlay-bg); }
+.fy-direction__play::after { content: ""; position: absolute; left: 16px; top: 12px; border-left: 12px solid var(--media-overlay-fg); border-top: 8px solid transparent; border-bottom: 8px solid transparent; }
+.fy-direction__takeacts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fy-direction__takeacts .ui-btn { width: 100%; }
+/* A retake starts from a note at the top of the Direction. */
+.fy-direction__retake { display: flex; align-items: center; gap: 8px; margin: 10px 0 2px; padding: 6px 12px; border-radius: 9px; background: var(--muted); }
+.fy-direction__retake > svg { flex: none; color: var(--muted-foreground); }
+.fy-direction__retake input { flex: 1; min-width: 0; padding: 4px 0; border: 0; background: none; color: var(--foreground); font: var(--type-ui); outline: none; }
+.fy-direction__note { display: flex; align-items: center; gap: 8px; margin: 10px 0 2px; padding: 9px 12px; border-radius: 9px; background: color-mix(in srgb, var(--destructive) 10%, var(--muted)); box-shadow: inset 3px 0 0 var(--destructive); font: var(--type-ui); }
+.fy-direction__note > svg { flex: none; color: var(--destructive); }
+.fy-direction__notetext { flex: 1; min-width: 0; }
+.fy-direction__note .fy-mono { color: var(--muted-foreground); white-space: nowrap; }
