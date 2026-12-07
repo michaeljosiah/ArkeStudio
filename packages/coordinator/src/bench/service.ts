@@ -521,10 +521,16 @@ function productionProvenanceFor(
     const version = reference.sheetVersion ?? bundle.sheets.find((sheet) => sheet.id === reference.sheetId)?.version;
     if (version !== undefined) sheets[reference.sheetId] = version;
   }
+  // The scene a shot's or board's take is made for, at the version it stood (issue 3525): frozen with
+  // the rest, so what a take was sent, its Score included, can be named after the scene moves on.
+  const subject = session.subject;
+  const scene = subject.kind === "production" ? undefined
+    : bundle.productions.find((production) => production.meta.id === subject.productionId)?.scenes.find((candidate) => candidate.id === subject.sceneId);
   return {
     canonRevision: bundle.meta.canonRevision,
     sheets,
     artDirectionVersion: bundle.artDirection.version,
+    ...(scene === undefined ? {} : { sceneId: scene.id, sceneVersion: scene.version }),
   };
 }
 

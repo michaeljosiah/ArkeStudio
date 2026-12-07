@@ -240,6 +240,9 @@ describe("production subject preparation (SPEC-036 R-23, R-25)", () => {
     assert.equal(snapshot.productionProvenance?.sheets["maren-kest"], 5);
     assert.equal(snapshot.productionProvenance?.sheets["bray-half-hitch"], brayVersion);
     assert.equal(snapshot.productionProvenance?.sheets["the-vigil"], locationVersion);
+    // The scene it was made for, at the version it stood, so what it was sent can be named later (issue 3525).
+    const madeFor = world.productions.find((production) => production.meta.id === "saltlight")!.scenes.find((scene) => scene.id === "sc_04")!;
+    assert.deepEqual([snapshot.productionProvenance?.sceneId, snapshot.productionProvenance?.sceneVersion], ["sc_04", madeFor.version]);
     assert.match(String(plan.inputs[0]!.params.prompt), /Reference assets, by upload order:/);
     assert.match(String(plan.inputs[0]!.params.prompt), /Image 1: Maren Kest/);
 
