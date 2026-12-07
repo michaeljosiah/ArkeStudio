@@ -62,7 +62,8 @@ export function ScoreSent({ world, production, scene, shot, take, family, onOpen
   // the prompt as it went (codex on PR 3522). Before a take they are what one would be sent.
   const sentAsNow = take !== null && translated !== null && (take.prompt ?? "").includes(translated);
   const label = byHand ? "Sent" : take === null ? "To send" : sentAsNow ? "Sent" : "Score now";
-  const version = scene.version;
+  // The version a take was sent, where it recorded one (issue 3525); else the Score as it stands.
+  const version = sentAsNow ? take.provenance.sceneVersion ?? scene.version : scene.version;
   return (
     <div className="fy-scoresent" data-testid="score-sent">
       <div className="fy-scoresent__head">

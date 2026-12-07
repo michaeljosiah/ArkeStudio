@@ -89,13 +89,15 @@ describe("what a take was sent", () => {
     const before = await render(setup);
     assert.equal(before.querySelector(".fy-gen__label")?.textContent, "To send", "no take yet");
     const translated = scorePromptFor({ sheets: setup.world.sheets, look: setup.production.meta.look, scene: setup.scene, shot: setup.shot, family: "wan", aspect: setup.production.meta.aspect ?? "16:9" })!;
-    const take = { ...setup.production.takes.find((candidate) => candidate.kind === "clip")!, prompt: `@Image1 Ade.\n\n${translated}` };
+    const clip = setup.production.takes.find((candidate) => candidate.kind === "clip")!;
+    const take = { ...clip, prompt: `@Image1 Ade.\n\n${translated}`, provenance: { ...clip.provenance, sceneVersion: 1 } };
     const container = dom.document.createElement("div") as unknown as HTMLElement;
     dom.document.body.append(container);
     const root = createRoot(container);
     open.push({ container, root });
     await act(async () => root.render(<ScoreSent {...setup} take={take} family="wan" onOpenScore={() => {}} />));
     assert.equal(container.querySelector(".fy-gen__label")?.textContent, "Sent");
+    assert.match(container.textContent ?? "", /Score v1 · beat 1/, "the version the take was sent, as it recorded it (issue 3525)");
     assert.equal(container.querySelector(".fy-scoresent__show")?.textContent, "Prompt sent");
     await act(async () => root.render(<ScoreSent {...setup} take={{ ...take, prompt: "An older Score's prompt." }} family="wan" onOpenScore={() => {}} />));
     assert.equal(container.querySelector(".fy-gen__label")?.textContent, "Score now", "the facts are today's, beside the prompt as it went");
