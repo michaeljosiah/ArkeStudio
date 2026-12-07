@@ -57,11 +57,16 @@ export function ScoreSent({ world, production, scene, shot, take, family, onOpen
   const frame = shotPicturePath(production, world.artifacts, shot.id);
   const picture = frame === null || world.meta.slug === undefined ? null : mediaUrl(world.meta.slug, frame);
   const letter = score.setUpOf.get(shot.id);
-  const version = take?.provenance.sceneVersion ?? scene.version;
+  // What the facts are of: the Score as it stands. They are what the take was sent only where its
+  // prompt carries today's translation; after the Score changes they are labelled as now, beside
+  // the prompt as it went (codex on PR 3522). Before a take they are what one would be sent.
+  const sentAsNow = take !== null && translated !== null && (take.prompt ?? "").includes(translated);
+  const label = byHand ? "Sent" : take === null ? "To send" : sentAsNow ? "Sent" : "Score now";
+  const version = scene.version;
   return (
     <div className="fy-scoresent" data-testid="score-sent">
       <div className="fy-scoresent__head">
-        <span className="fy-gen__label">Sent</span>
+        <span className="fy-gen__label">{label}</span>
         <span className="fy-mono">{byHand ? "Written by hand" : [`Score v${version}`, beat?.id === undefined ? null : `beat ${beat.number}`].filter(Boolean).join(" · ")}</span>
         <button type="button" className="fy-linkbtn" onClick={() => onOpenScore(beat?.id === undefined ? null : beat.number)}>Open in Score</button>
       </div>
@@ -91,7 +96,7 @@ export function ScoreSent({ world, production, scene, shot, take, family, onOpen
       {prompt === null || prompt === undefined ? null : (
         <>
           <button type="button" className="fy-scoresent__show" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
-            {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}Show prompt
+            {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}{take?.prompt === undefined ? "Show prompt" : "Prompt sent"}
           </button>
           {open ? <pre className="fy-scoresent__prompt" data-testid="score-sent-prompt">{prompt}</pre> : null}
         </>

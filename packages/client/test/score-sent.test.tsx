@@ -3,7 +3,7 @@ import { afterEach, describe, it } from "node:test";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
-import type { SceneRecord } from "@arke-studio/contracts";
+import { scorePromptFor, type SceneRecord } from "@arke-studio/contracts";
 import { ScoreSent } from "../src/components/score-sent.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
 
@@ -82,6 +82,23 @@ describe("what a take was sent", () => {
     assert.match(prompt, /DIALOGUE, spoken in exactly this order/);
     await act(async () => ([...container.querySelectorAll("button")].find((button) => button.textContent === "Open in Score") as HTMLElement).click());
     assert.deepEqual(opened, [1], "Open in Score names the beat");
+  });
+
+  it("says Sent only where the take carried today's Score, and Score now once it has changed (codex on PR 3522)", async () => {
+    const setup = setUp(SCORE);
+    const before = await render(setup);
+    assert.equal(before.querySelector(".fy-gen__label")?.textContent, "To send", "no take yet");
+    const translated = scorePromptFor({ sheets: setup.world.sheets, look: setup.production.meta.look, scene: setup.scene, shot: setup.shot, family: "wan", aspect: setup.production.meta.aspect ?? "16:9" })!;
+    const take = { ...setup.production.takes.find((candidate) => candidate.kind === "clip")!, prompt: `@Image1 Ade.\n\n${translated}` };
+    const container = dom.document.createElement("div") as unknown as HTMLElement;
+    dom.document.body.append(container);
+    const root = createRoot(container);
+    open.push({ container, root });
+    await act(async () => root.render(<ScoreSent {...setup} take={take} family="wan" onOpenScore={() => {}} />));
+    assert.equal(container.querySelector(".fy-gen__label")?.textContent, "Sent");
+    assert.equal(container.querySelector(".fy-scoresent__show")?.textContent, "Prompt sent");
+    await act(async () => root.render(<ScoreSent {...setup} take={{ ...take, prompt: "An older Score's prompt." }} family="wan" onOpenScore={() => {}} />));
+    assert.equal(container.querySelector(".fy-gen__label")?.textContent, "Score now", "the facts are today's, beside the prompt as it went");
   });
 
   it("reads Written by hand for a prompt written by hand, and shows that prompt", async () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { sceneScore, scoreDirects, scoreShotPrompt, takeLines, type SceneRecord, type Shot } from "../src/index.js";
+import { sceneScore, scoreDirects, scorePromptFor, scoreShotPrompt, takeLines, type SceneRecord, type Shot } from "../src/index.js";
 
 /*
  * The translator (design turn 291 rule 12, epic 3511 slice 5): set-up E of the creek, the thumb,
@@ -69,7 +69,7 @@ WHAT HAPPENS, AND HOW IT IS PLAYED:
 5.4 s: His hand tightens on the bottle until the plastic gives a small sharp crack. The only part of him that moves.
 5.4 s: The bottle's small crack.
 
-PERFORMANCE: Ade wants it not to stop and hides everything. Ife wants to see what he does when she crosses the line and hides that she means it. The moment is held breath; it is in the eyes and the breath, never in a smile or a lean. It turns on the bottle cracking in his hand. Nobody looks at the camera.
+PERFORMANCE: Ade wants it not to stop and hides everything. Ife wants to see what he does when she crosses the line and hides that she means it. The moment is held breath. It turns on the bottle cracking in his hand. Nobody looks at the camera.
 Not: a grin; leaning in; slow motion; a change in the light; anything passing the window.
 
 DIALOGUE, spoken in exactly this order, each line once:
@@ -104,5 +104,46 @@ No background music.`);
     assert.equal(scoreDirects(scene, score, [shotE]), true);
     const { score: _none, ...bare } = scene;
     assert.equal(scoreDirects(bare as SceneRecord, sceneScore({ scene: bare as SceneRecord, beats: [], defaults: undefined, nameOf: () => undefined }), [shotE]), false);
+    // A Score of people alone directs; a shot that plays none of the script is left its own words (codex on PR 3522).
+    const people: SceneRecord = { ...scene, score: { people: { ade: { want: "to leave" } } } };
+    const read = (record: SceneRecord) => sceneScore({ scene: record, beats: [], defaults: undefined, nameOf: (id) => names[id] });
+    assert.equal(scoreDirects(people, read(people), [shotE]), true);
+    const unlinked = { ...shotE, id: "sh_u" as Shot["id"], covers: [] };
+    const withUnlinked: SceneRecord = { ...scene, shots: [shotC, shotE, unlinked] };
+    assert.equal(scoreDirects(withUnlinked, read(withUnlinked), [unlinked]), false);
+  });
+
+  it("says the camera as the shot is made, its inherited lens included, and a held look where the line's eyes are silent (codex on PR 3522)", () => {
+    const plain = { ...shotE, framing: undefined, camera: "Ade's close" } as Shot;
+    const looking: SceneRecord = { ...scene, defaults: { lens: "50 mm", size: "close-up" }, shots: [shotC, plain],
+      score: { ...scene.score, lines: { ...scene.score!.lines, blk_lips: { looks: [{ who: "ade", at: "her thumb", atSec: 0.5 }] } } } };
+    const text = scoreShotPrompt({ scene: looking, shots: [plain], score: sceneScore({ scene: looking, beats: [], defaults: undefined, nameOf: (id) => names[id] }),
+      nameOf: (id) => names[id], characters: new Set(["ade", "ife"]), aspect: "16:9", family: "wan" }).text;
+    assert.match(text, /CAMERA: Ade's close\. Close-up\. 50 mm\./);
+    assert.match(text, /Ade looks at her thumb from \d+(\.\d)? s\./);
+  });
+
+  it("counts whom the shot confirms on screen over whom its words cite (codex on PR 3522)", () => {
+    const confirmed = { ...shotC, visualFacts: { composition: "Ife alone through the windscreen", onScreenCharacters: [{ characterId: "ife", presentation: "face", depth: "foreground" }] } } as unknown as Shot;
+    const text = compile([confirmed]).text;
+    assert.match(text, /WHERE EVERYONE IS: exactly one person, each once\. Ife is in the shot\./);
+  });
+
+  it("sets the take in the place its shot cites, not the scene's (codex on PR 3522)", () => {
+    const sheets = [
+      { id: "ade", type: "character", name: "Ade" }, { id: "ife", type: "character", name: "Ife" },
+      { id: "the-car", type: "location", name: "The car" }, { id: "the-creek", type: "location", name: "The creek bank" },
+    ] as never;
+    const outside = { ...shotE, description: "@ade stands on @the-creek, looking back at the car." };
+    const inCar: SceneRecord = { ...scene, inherits: { location: "the-car" }, shots: [shotC, outside] } as SceneRecord;
+    const text = scorePromptFor({ sheets, look: undefined, scene: inCar, shot: outside, family: "wan", aspect: "16:9" })!;
+    assert.match(text, /\n\nThe creek bank\. /);
+  });
+
+  it("names no ban the Score does not hold, and lets a Score play to the lens (codex on PR 3522)", () => {
+    const toLens: SceneRecord = { ...scene, score: { ...scene.score, lines: { ...scene.score!.lines, blk_lips: { eyes: "straight into the camera" } } } };
+    const text = scoreShotPrompt({ scene: toLens, shots: [shotE], score: sceneScore({ scene: toLens, beats: [], defaults: undefined, nameOf: (id) => names[id] }),
+      nameOf: (id) => names[id], characters: new Set(["ade", "ife"]), aspect: "16:9", family: "wan" }).text;
+    assert.doesNotMatch(text, /Nobody looks at the camera|never in a smile/);
   });
 });

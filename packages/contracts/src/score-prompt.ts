@@ -1,9 +1,9 @@
 import { goingInFor, namedMentions, personIn, sceneScore, type SceneScore, type ScoreLine, type ScoreViewBeat } from "./arke-score.js";
 import { sceneUnderLook, type ProductionLook } from "./production-look.js";
 import { characterLabels, type Sheet } from "./world.js";
-import { parseMentions } from "./planning.js";
+import { parseMentions, shotPlaceId } from "./planning.js";
 import { orderedShots, type SceneRecord } from "./scene-flow.js";
-import { DEFAULT_SHOT_SEC, type Shot } from "./scene.js";
+import { DEFAULT_SHOT_SEC, effectiveFraming, type Shot } from "./scene.js";
 import { scoreClock, type Clock } from "./score-clock.js";
 import type { ScoreLock } from "./score-record.js";
 
@@ -60,12 +60,19 @@ export function takeLines(score: SceneScore, shots: readonly Shot[]): ScoreLine[
     .map((line) => ({ ...line, shotId: line.blockId !== undefined ? covered.get(line.blockId)! : line.shotId! }));
 }
 
-/** Whether a scene's Score says anything a take of these shots would be told. */
+/**
+ * Whether a scene's Score says anything a take of these shots would be told. A take that plays no
+ * line of the Score (a shot of a scripted scene that covers none of it) is left to the shot's own
+ * words, which the translation would otherwise drop (codex on PR 3522).
+ */
 export function scoreDirects(scene: SceneRecord, score: SceneScore, shots: readonly Shot[]): boolean {
   const record = scene.score;
   if (record === undefined) return false;
-  if (takeLines(score, shots).some((line) => line.staves !== undefined)) return true;
-  return record.goingIn !== undefined || (record.locks?.length ?? 0) > 0 || record.sound !== undefined || (record.beats?.length ?? 0) > 0;
+  const lines = takeLines(score, shots);
+  if (lines.length === 0) return false;
+  if (lines.some((line) => line.staves !== undefined)) return true;
+  return record.goingIn !== undefined || (record.locks?.length ?? 0) > 0 || record.sound !== undefined || (record.beats?.length ?? 0) > 0
+    || Object.keys(record.people ?? {}).length > 0 || (record.setUps?.length ?? 0) > 0;
 }
 
 /** The beat a take's first shot is in. */
@@ -89,7 +96,11 @@ export function scoreShotPrompt(input: ScorePromptInput): { text: string; clock:
   const clock = scoreClock({ shots, lines, setUpOf: score.setUpOf, ...(scene.score?.sound === undefined ? {} : { sound: scene.score.sound }) });
   const beat = beatOf(score, shots);
   const length = shots.reduce((sum, shot) => sum + (shot.durationSec ?? DEFAULT_SHOT_SEC), 0);
-  const cited = [...new Set(shots.flatMap((shot) => parseMentions(shot.description)).filter((id) => input.characters.has(id)))];
+  // Who is seen: the shot's confirmed on-screen cast where it has one, else whom its words cite. A
+  // person cited but confirmed off screen is heard, not seen (codex on PR 3522).
+  const cited = [...new Set(shots.flatMap((shot) => shot.visualFacts !== undefined
+    ? shot.visualFacts.onScreenCharacters.map((character) => character.characterId)
+    : parseMentions(shot.description)).filter((id) => input.characters.has(id)))];
   const seen = new Set(cited);
   const sections: string[] = [];
 
@@ -114,12 +125,21 @@ export function scoreShotPrompt(input: ScorePromptInput): { text: string; clock:
   const setUpLetter = shots[0] === undefined ? undefined : score.setUpOf.get(shots[0].id);
   const setUp = score.setUps.find((candidate) => candidate.letter === setUpLetter);
   const recorded = scene.score?.setUps?.find((candidate) => candidate.letter === setUpLetter);
-  const framing = shots[0]?.framing;
+  // The camera as the shot is made: its own framing over its set-up's, over the scene's camera and
+  // the production's look beneath it (`effectiveFraming`), so a Score never drops a lens the shot
+  // inherits (codex on PR 3522).
+  const setUpFraming = recorded === undefined ? {} : Object.fromEntries((["lens", "focus", "movement"] as const).flatMap((field) => (recorded[field] === undefined ? [] : [[field, recorded[field]]])));
+  const framing = effectiveFraming(scene, { framing: { ...setUpFraming, ...shots[0]?.framing } });
   const camera = [
     shots[0]?.camera ?? recorded?.camera ?? setUp?.camera,
-    recorded?.lens ?? framing?.lens,
-    recorded?.focus ?? (framing?.focus === undefined ? undefined : `${framing.focus} focus`),
-    recorded?.movement ?? framing?.movement,
+    framing.size,
+    framing.angle,
+    framing.lens,
+    framing.focus === undefined || /focus/i.test(framing.focus) ? framing.focus : `${framing.focus} focus`,
+    framing.movement,
+    framing.pace,
+    framing.lighting,
+    framing.grade,
   ].filter((part): part is string => part !== undefined && part.trim() !== "").map((part) => sentence(namedMentions(part, input.nameOf)));
   if (camera.length > 0) sections.push(`CAMERA: ${camera.join(" ")}`);
 
@@ -141,10 +161,12 @@ export function scoreShotPrompt(input: ScorePromptInput): { text: string; clock:
       if (staves.body !== undefined) parts.push(sentence(namedMentions(staves.body, input.nameOf)));
     }
     if (staves.eyes !== undefined) parts.push(sentence(namedMentions(staves.eyes, input.nameOf)));
-    for (const look of staves.looks ?? []) {
-      if (look.glance !== true) continue;
-      // At its moment on the clock, which holds a glance within its line as Direct draws it.
-      parts.push(sentence(`at ${secs(Math.min(at.end, at.start + (look.atSec ?? 0)))} s ${name(look.who)} glances to ${look.at}, once, then away`));
+    // Each look at its moment on the clock, as Direct draws it: a glance always, a held look where
+    // the line's eyes do not already say it (codex on PR 3522).
+    for (const look of clock.looks.filter((one) => one.lineKey === line.key)) {
+      const at2 = namedMentions(look.at, input.nameOf);
+      if (look.glance) parts.push(sentence(`at ${secs(look.start)} s ${name(look.who)} glances to ${at2}, once, then away`));
+      else if (staves.eyes === undefined) parts.push(sentence(`${name(look.who)} looks at ${at2}${look.start > at.start + 0.05 ? ` from ${secs(look.start)} s` : ""}`));
     }
     if (staves.listener !== undefined) parts.push(sentence(namedMentions(staves.listener, input.nameOf)));
     happens.push(`${span(at.start, at.end)}: ${parts.join(" ")}`);
@@ -159,9 +181,13 @@ export function scoreShotPrompt(input: ScorePromptInput): { text: string; clock:
     if (person?.want !== undefined) performance.push(sentence(`${name(id)} wants ${person.want.trim()}${person.hide === undefined ? "" : ` and hides ${person.hide.trim()}`}`));
     else if (person?.hide !== undefined) performance.push(sentence(`${name(id)} hides ${person.hide.trim()}`));
   }
-  if (beat?.feel !== undefined) performance.push(sentence(`the moment is ${beat.feel.trim()}; it is in the eyes and the breath, never in a smile or a lean`));
+  // Only what the Score says: what the moment must not be is the beat's own nots, never a ban the
+  // translator adds, which could forbid the very acting a Score asks for (codex on PR 3522).
+  if (beat?.feel !== undefined) performance.push(sentence(`the moment is ${beat.feel.trim()}`));
   if (beat?.tell !== undefined) performance.push(sentence(`it turns on ${beat.tell.trim()}`));
-  performance.push("Nobody looks at the camera.");
+  // A film's people do not look into the lens, unless the Score has someone play to it.
+  const toCamera = lines.some((line) => /\bcamera\b|\blens\b/i.test([line.staves?.eyes, line.staves?.body, ...(line.staves?.looks ?? []).map((look) => look.at)].join(" ")));
+  if (!toCamera) performance.push("Nobody looks at the camera.");
   const nots = beat?.nots ?? [];
   sections.push([`PERFORMANCE: ${performance.join(" ")}`, ...(nots.length === 0 ? [] : [`Not: ${nots.map((not) => not.trim().replace(/[.;]$/, "")).join("; ")}.`])].join("\n"));
 
@@ -209,12 +235,16 @@ export function scorePromptFor(input: {
   const names = new Map(input.sheets.map((sheet) => [sheet.id, sheet.name]));
   for (const [id, { label }] of characterLabels(input.sheets)) names.set(id, label);
   const nameOf = (id: string) => names.get(id);
-  const score = sceneScore({ scene: input.scene, beats: [], defaults: sceneUnderLook(input.scene, input.look).defaults, nameOf });
-  if (!scoreDirects(input.scene, score, [input.shot])) return null;
-  const location = input.scene.inherits?.location === undefined ? undefined : input.sheets.find((sheet) => sheet.id === input.scene.inherits?.location)?.name;
+  // The scene with the production's look beneath its camera, as the shot is made (`effectiveFraming`).
+  const scene = sceneUnderLook(input.scene, input.look);
+  const score = sceneScore({ scene, beats: [], defaults: scene.defaults, nameOf });
+  if (!scoreDirects(scene, score, [input.shot])) return null;
+  // The shot's own place where it cites one, as the planner resolves it (codex on PR 3522).
+  const placeId = shotPlaceId(scene, input.shot, input.sheets);
+  const location = placeId === undefined ? undefined : input.sheets.find((sheet) => sheet.id === placeId)?.name;
   const place = [location, input.scene.inherits?.timeOfDay].filter((part): part is string => part !== undefined && part.trim() !== "").join(", ");
   return scoreShotPrompt({
-    scene: input.scene,
+    scene,
     shots: [input.shot],
     score,
     nameOf,
