@@ -1,4 +1,4 @@
-import { currentTakeChecks, takeChecksCount, takeChecksOwed, takeChecksUnchecked, takeIsCheckable, TAKE_CHECK_NAMES, type ProductionBundle, type Take } from "@arke-studio/contracts";
+import { currentTakeChecks, takeChecksCount, takeChecksOwed, takeChecksUnchecked, takeIsCheckable, TAKE_CHECK_NAMES, type ProductionBundle, type Take, type TakeCheckId } from "@arke-studio/contracts";
 import { currentTakeLook, TAKE_LOOK_ANSWER_NAMES, TAKE_LOOK_ANSWERS, TAKE_LOOK_ITEMS, TAKE_LOOK_NAMES, TAKE_LOOK_UNANSWERED, type TakeLookKits } from "@arke-studio/contracts";
 import { useEffect, useState } from "react";
 import { checkTake, recutBoard, subscribeCommandFailures } from "../lib/store.js";
@@ -11,6 +11,12 @@ const checkedOnSight = new Set<string>();
 
 /** Two columns down, however many rows: seven checks laid three to a column ran the panel three wide. */
 const columns = (rows: number) => (rows > 3 ? { gridTemplateRows: `repeat(${Math.ceil(rows / 2)}, auto)` } : undefined);
+
+/** What a measured row is of, on hover, where its label alone would claim more than it measures. */
+const ROW_TITLES: Partial<Record<TakeCheckId, string>> = {
+  stillness: "Parts of the picture, not people",
+  outside: "Parts of the picture that slide while the room holds",
+};
 
 /**
  * A take's checks (design turns 287 and 288c): the count beside its verdicts, drawn as the shot
@@ -54,8 +60,9 @@ export function TakeChecks({ worldId, production, take, kits }: { worldId: strin
     setChecking(checkTake(worldId, production.meta.id, take.id));
   }, [unchecked, take.id, worldId, production.meta.id]);
   /*
-   * Checks from before an item was added (stillness, issue 3452) owe it, and are completed the
-   * same way, once a window: that item alone is measured into them, and the rest is not run again.
+   * Checks from before an item was added (stillness, issue 3452; the outside, issue 3502) owe it,
+   * and are completed the same way, once a window: those items alone are measured into them, and
+   * the rest is not run again.
    */
   const owing = checkable && record !== null && takeChecksOwed(record).length > 0;
   useEffect(() => {
@@ -86,8 +93,8 @@ export function TakeChecks({ worldId, production, take, kits }: { worldId: strin
           <div className="fy-takechecks__head">After the take</div>
           <div className={`fy-takechecks__list${rows > 3 ? " fy-takechecks__list--two" : ""}`} style={columns(rows)}>
             {record.items.map((item) => (
-              // Stillness is of parts of the picture: a person still from first frame to last reads as the room.
-              <div key={item.id} className="fy-takechecks__row" data-result={item.result} title={item.id === "stillness" ? "Parts of the picture, not people" : undefined}>
+              // Stillness and the outside are of parts of the picture: a person still from first frame to last reads as the room, and no window is found.
+              <div key={item.id} className="fy-takechecks__row" data-result={item.result} title={ROW_TITLES[item.id]}>
                 <span className={`fy-dot fy-dot--${item.result === "pass" ? "ok" : "warn"}`} />
                 <span className="fy-takechecks__label">{TAKE_CHECK_NAMES[item.id]}</span>
                 <span className="fy-takechecks__result">{item.says}</span>

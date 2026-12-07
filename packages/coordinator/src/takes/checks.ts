@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import {
   currentTakeChecks, orderedShots, referenceAudioMediaPath, sceneUnderLook, segmentPlanEdges, shotCast, takeCheckSource, takeChecksOwed, takeIsCheckable, TAKE_CHECKS, TakeChecksRecordSchema,
   type AcousticWord, type AgentMediaInventory, type CharacterAudioPlan, type ProductionBundle, type SceneRecord,
-  type Shot, type Take, type TakeCheck, type TakeCheckSkip, type TakeChecksRecord,
+  type Shot, type Take, type TakeCheck, type TakeCheckId, type TakeCheckSkip, type TakeChecksRecord,
 } from "@arke-studio/contracts";
 import type { AgentMediaTools } from "../media/agent-media-tools.js";
 import { findCuts } from "../media/contact-sheet.js";
@@ -581,6 +581,303 @@ export function judgeStillness(holds: readonly StillHold[]): TakeCheck {
   return { id: "stillness", result: "fix", says: longest.where === "whole" ? `nothing moves ${figure}` : `held ${figure} · ${longest.where}` };
 }
 
+// ---------- The view outside ----------
+
+/*
+ * Whether the world seen through a window slides past a cabin that holds (issue 3502). In a film's
+ * second chapter the car moved in shots where it is parked and two people eat in it, and every
+ * check passed: they measure the camera, the light, cuts, words, voices, sync and stillness, and
+ * none the view through the glass. Pictures a second apart did not show it either. A slit-scan did
+ * (one line of pixels a frame, stacked): a parked car leaves straight streaks, a rolling one leaves
+ * diagonals in the window's parts alone.
+ *
+ * Nothing finds a window. The picture is cut into small parts, each part is found again half a
+ * second on, and the room's move is fitted to them all: a shift, a push or zoom (the edges moving
+ * apart in proportion to how far they are from the middle) and a turn, the one most parts follow,
+ * since the cabin is most of a frame. Taking out the shift alone left every push-in and every hand
+ * on the camera as movement at the edges, and a prototype that did so flagged nearly every second.
+ * What is left in a part is its own move. A slide is a region, two parts side by side at least,
+ * whose own move keeps one way, sideways, at one speed, for over two seconds while the room holds:
+ * the view through a window moves as one. People move parts too, but they turn back, speed up and
+ * slow down, and move one part of a head unlike the next; a pan moves cabin and view alike.
+ *
+ * What it cannot tell: the room has to hold. A camera that moves through a parked car moves the
+ * cabin against the far view (parallax: near things cross the frame faster than far ones), and so
+ * does a push in, at the roof and the dashboard. So a slide is looked for only where the room's own
+ * shift over those seconds is small beside the slide and the room neither pushes nor turns; a car
+ * that rolls under a moving camera is not seen. A slow dissolve the cuts are not found by changes
+ * every part at once, and those seconds are not read. A roll of under two seconds, a creep in a
+ * take's last second, is not flagged. Advice, as the camera's is, unless the shot says it is parked.
+ */
+
+/** The size of a part, in pixels of the check's frames: a window holds several, and each has enough in it to be found by. */
+const OUTSIDE_PART = 16;
+/** Each part is found again this many frames on (half a second): a slow slide adds up over it, and a decoder's noise does not. */
+const OUTSIDE_LAG = 5;
+/**
+ * How far a part is looked for either way from the camera's path, in pixels of the half-size picture:
+ * up to eight at full size in a half second, about 120 px/s of a 1920-wide frame. A view going by faster
+ * than that (a lamp past a moving car) is out of reach and not read; a roll, which starts slow, is in it.
+ */
+const OUTSIDE_REACH = 4;
+/** A part whose grey levels spread less than this has nothing in it to find it by: a black sky, a flat roof lining. */
+const OUTSIDE_TEXTURE = 4;
+/** A part within this many pixels of the room's move is the room's: a decoder and a fraction of a pixel. */
+const ROOM_FIT = .75;
+/** A half second's push or turn larger than these is not a camera's: two parts that happen to fit it are not the room. */
+const ROOM_MOST_PUSH = .15, ROOM_MOST_TURN = .08;
+/**
+ * A slide is at least this fast, in pixels a second of a 1920-wide frame. The parked car that rolled
+ * slid its skyline at 17 to 23; a head turned slowly over three seconds in a kept take moved 12.
+ */
+const SLIDE_SPEED = 15;
+/** Over two seconds (issue 3502): five half seconds running, four of which agree; one may be a lamp or a head crossing the glass. */
+const SLIDE_WINDOWS = 5, SLIDE_AGREE = 4;
+/** One speed: each half second within a fifth of the slide's speed of it, and a decoder's third of a pixel. */
+const SLIDE_STEADY = .2, SLIDE_NOISE = .3;
+/**
+ * The room holds while the view slides: its shift over those seconds is under this many pixels of a
+ * 1920-wide frame and under half the slide's own, and it pushes or turns by under a hundredth. A
+ * camera sweeping a parked car, or pushing in, moved its roof and dashboard steadily against the
+ * rest at 10 to 60 px/s, with the room's shift 35 to 110 pixels or its push 2 to 13%.
+ */
+const ROOM_HOLDS = 22, ROOM_HOLDS_SHARE = .5, ROOM_STILL_PUSH = .01;
+/**
+ * A half second whose parts match this many times worse than the take's usual is the picture
+ * changing, not moving: a slow dissolve slid every part a little, and none of it was a world.
+ */
+const PICTURE_CHANGING = 2, USUAL_MATCH_FLOOR = .1;
+
+export interface OutsideSlide { startSec: number; endSec: number; speed: number; toward: "left" | "right"; where: "left" | "centre" | "right" }
+
+/** Where a part is, from the middle of the frame, and its box. */
+interface OutsidePart { x0: number; x1: number; y0: number; y1: number; cx: number; cy: number; column: number; row: number }
+/** The room's move over half a second: a shift, a push (a share of the distance from the middle) and a turn. */
+interface RoomMove { dx: number; dy: number; push: number; turn: number }
+const roomAt = (room: RoomMove, part: OutsidePart) => ({ u: room.dx + room.push * part.cx - room.turn * part.cy, v: room.dy + room.turn * part.cx + room.push * part.cy });
+
+/** Mean absolute difference of a box of `a` against `b` shifted by (sx, sy); infinite where the shift takes most of it out of the frame. */
+function boxCost(a: Uint8Array, b: Uint8Array, width: number, height: number, x0: number, x1: number, y0: number, y1: number, sx: number, sy: number): number {
+  let sum = 0, count = 0;
+  for (let y = y0; y < y1; y++) {
+    const qy = y + sy;
+    if (qy < 0 || qy >= height) continue;
+    const row = y * width, shifted = qy * width + sx;
+    for (let x = Math.max(x0, -sx); x < Math.min(x1, width - sx); x++) { sum += Math.abs(a[row + x]! - b[shifted + x]!); count++; }
+  }
+  return count * 2 < (x1 - x0) * (y1 - y0) ? Infinity : sum / count;
+}
+
+/** How far a box's grey levels spread about their mean. */
+function boxSpread(frame: Uint8Array, width: number, part: OutsidePart): number {
+  let sum = 0, squares = 0, count = 0;
+  for (let y = part.y0; y < part.y1; y++) for (let x = part.x0; x < part.x1; x++) { const value = frame[y * width + x]!; sum += value; squares += value * value; count++; }
+  return count === 0 ? 0 : Math.sqrt(Math.max(0, squares / count - (sum / count) ** 2));
+}
+
+/**
+ * Where a part of `a` is in `b`: looked for on the half-size pictures within reach of the camera's
+ * path, then at full size, then between pixels. Null where the part has nothing to find it by, or
+ * its best place is at the edge of the reach, which says only that it is further.
+ */
+function findPart(a: Uint8Array, b: Uint8Array, ha: Uint8Array, hb: Uint8Array, width: number, height: number, part: OutsidePart, path: { dx: number; dy: number }):
+  { u: number; v: number; cost: number; spread: number } | null {
+  const spreadOf = boxSpread(a, width, part);
+  if (spreadOf < OUTSIDE_TEXTURE) return null;
+  const hw = width >> 1, hh = height >> 1, gx = Math.round(path.dx / 2), gy = Math.round(path.dy / 2);
+  let coarse = { sx: gx, sy: gy, cost: Infinity };
+  for (let sy = gy - OUTSIDE_REACH; sy <= gy + OUTSIDE_REACH; sy++) for (let sx = gx - OUTSIDE_REACH; sx <= gx + OUTSIDE_REACH; sx++) {
+    const cost = boxCost(ha, hb, hw, hh, part.x0 >> 1, part.x1 >> 1, part.y0 >> 1, part.y1 >> 1, sx, sy);
+    if (cost < coarse.cost - 1e-9) coarse = { sx, sy, cost };
+  }
+  if (coarse.cost === Infinity || Math.abs(coarse.sx - gx) === OUTSIDE_REACH || Math.abs(coarse.sy - gy) === OUTSIDE_REACH) return null;
+  const costs = new Map<number, number>(), at = (sx: number, sy: number) => {
+    const key = (sy + 512) * 1024 + sx + 512; let cost = costs.get(key);
+    if (cost === undefined) { cost = boxCost(a, b, width, height, part.x0, part.x1, part.y0, part.y1, sx, sy); costs.set(key, cost); }
+    return cost;
+  };
+  let fine = { sx: 2 * coarse.sx, sy: 2 * coarse.sy, cost: at(2 * coarse.sx, 2 * coarse.sy) };
+  for (let sy = 2 * coarse.sy - 2; sy <= 2 * coarse.sy + 2; sy++) for (let sx = 2 * coarse.sx - 2; sx <= 2 * coarse.sx + 2; sx++) {
+    const cost = at(sx, sy);
+    if (cost < fine.cost - 1e-9) fine = { sx, sy, cost };
+  }
+  if (fine.cost === Infinity) return null;
+  const vertex = (left: number, middle: number, right: number) => { const curve = left - 2 * middle + right; return Number.isFinite(curve) && curve > 1e-9 ? Math.max(-.5, Math.min(.5, (left - right) / (2 * curve))) : 0; };
+  return { u: fine.sx + vertex(at(fine.sx - 1, fine.sy), fine.cost, at(fine.sx + 1, fine.sy)), v: fine.sy + vertex(at(fine.sx, fine.sy - 1), fine.cost, at(fine.sx, fine.sy + 1)),
+    cost: fine.cost, spread: spreadOf };
+}
+
+/** Every this many of a part's later neighbours in the list is paired with it to propose a move: the list's whole spread, a ninth of the pairs. */
+const ROOM_PAIR_STRIDE = 9;
+
+/**
+ * The room's move: of the moves two parts agree on (and every part's own shift alone), the one
+ * the most parts follow, then fitted to those parts. Null where too few parts follow any one move
+ * for it to be the room's. Pairs are taken a stride apart: every pair of a hundred and forty parts,
+ * each tried against all of them, was two seconds of a half-minute take, and the room is most parts,
+ * so one pair in nine still holds it many times over.
+ */
+function fitRoom(found: ReadonlyArray<{ part: OutsidePart; u: number; v: number }>): RoomMove | null {
+  if (found.length < 3) return null;
+  const total = found.length, xs = new Float64Array(total), ys = new Float64Array(total), us = new Float64Array(total), vs = new Float64Array(total);
+  found.forEach(({ part, u, v }, i) => { xs[i] = part.cx; ys[i] = part.cy; us[i] = u; vs[i] = v; });
+  const limit = ROOM_FIT * ROOM_FIT;
+  const count = (room: RoomMove) => {
+    let fits = 0;
+    for (let i = 0; i < total; i++) {
+      const du = us[i]! - (room.dx + room.push * xs[i]! - room.turn * ys[i]!), dv = vs[i]! - (room.dy + room.turn * xs[i]! + room.push * ys[i]!);
+      if (du * du + dv * dv <= limit) fits++;
+    }
+    return fits;
+  };
+  const follows = (room: RoomMove) => found.filter(({ part, u, v }) => { const at = roomAt(room, part); return Math.hypot(u - at.u, v - at.v) <= ROOM_FIT; });
+  let best: { room: RoomMove; count: number; size: number } | null = null;
+  const consider = (room: RoomMove) => {
+    if (Math.abs(room.push) > ROOM_MOST_PUSH || Math.abs(room.turn) > ROOM_MOST_TURN) return;
+    const fits = count(room), size = Math.abs(room.push) + Math.abs(room.turn);
+    // The plainest move wins a tie: a shift before a push, so a still picture is not read as zooming.
+    if (!best || fits > best.count || (fits === best.count && size < best.size)) best = { room, count: fits, size };
+  };
+  for (let i = 0; i < found.length; i++) {
+    const a = found[i]!;
+    consider({ dx: a.u, dy: a.v, push: 0, turn: 0 });
+    for (let j = i + 1; j < found.length; j += ROOM_PAIR_STRIDE) {
+      const b = found[j]!, dX = b.part.cx - a.part.cx, dY = b.part.cy - a.part.cy, du = b.u - a.u, dv = b.v - a.v, across = dX * dX + dY * dY;
+      if (across < 1) continue;
+      const push = (du * dX + dv * dY) / across, turn = (dv * dX - du * dY) / across;
+      consider({ push, turn, dx: a.u - push * a.part.cx + turn * a.part.cy, dy: a.v - turn * a.part.cx - push * a.part.cy });
+    }
+  }
+  const chosen = best as { room: RoomMove; count: number } | null;
+  if (!chosen || chosen.count < Math.max(3, found.length * .4)) return null;
+  // Least squares over the parts that follow it.
+  const room = follows(chosen.room), n = room.length;
+  const mx = room.reduce((t, f) => t + f.part.cx, 0) / n, my = room.reduce((t, f) => t + f.part.cy, 0) / n;
+  const mu = room.reduce((t, f) => t + f.u, 0) / n, mv = room.reduce((t, f) => t + f.v, 0) / n;
+  let across = 0, pushed = 0, turned = 0;
+  for (const { part, u, v } of room) { const X = part.cx - mx, Y = part.cy - my, U = u - mu, V = v - mv; across += X * X + Y * Y; pushed += U * X + V * Y; turned += V * X - U * Y; }
+  const push = across > 0 ? pushed / across : 0, turn = across > 0 ? turned / across : 0;
+  return { push, turn, dx: mu - push * mx + turn * my, dy: mv - turn * mx - push * my };
+}
+
+const middleOf = (values: readonly number[]) => {
+  const sorted = [...values].sort((a, b) => a - b), n = sorted.length;
+  return n === 0 ? NaN : n % 2 ? sorted[(n - 1) / 2]! : (sorted[n / 2 - 1]! + sorted[n / 2]!) / 2;
+};
+
+/**
+ * The parts of a take's picture that slid one way while the room held, longest first. `frames`
+ * are grey at `FPS`, `steps` the camera's shift between each frame and the next, and `breaks` the
+ * steps across a cut or a dissolve, across which nothing is compared. Seconds are from the first
+ * frame; speeds are a 1920-wide frame's pixels a second.
+ */
+export function outsideSlides(frames: readonly Uint8Array[], width: number, height: number, steps: ReadonlyArray<{ dx: number; dy: number }>,
+  breaks: ReadonlySet<number> = new Set()): OutsideSlide[] {
+  const windows = Math.floor((frames.length - 1) / OUTSIDE_LAG), columns = Math.round(width / OUTSIDE_PART), rows = Math.round(height / OUTSIDE_PART);
+  if (windows < SLIDE_WINDOWS || columns < 3 || rows < 3) return [];
+  const scale = REPORT_WIDTH / width, perSecond = FPS / OUTSIDE_LAG;
+  const x = [0], y = [0];
+  for (let i = 0; i < frames.length - 1; i++) { x.push(x[i]! + (steps[i]?.dx ?? 0)); y.push(y[i]! + (steps[i]?.dy ?? 0)); }
+  const parts: OutsidePart[] = [];
+  for (let row = 0; row < rows; row++) for (let column = 0; column < columns; column++) {
+    const x0 = Math.floor(column * width / columns), x1 = Math.floor((column + 1) * width / columns), y0 = Math.floor(row * height / rows), y1 = Math.floor((row + 1) * height / rows);
+    parts.push({ x0, x1, y0, y1, cx: (x0 + x1) / 2 - width / 2, cy: (y0 + y1) / 2 - height / 2, column, row });
+  }
+  const halves = new Map<number, Uint8Array>(), halfOf = (i: number) => { let found = halves.get(i); if (!found) { found = half(frames[i]!, width, height).frame; halves.set(i, found); } return found; };
+  const flat = frames.map(frame => spread(frame) < FLAT);
+  // Per window: the room's move (null where it is not known), and each part's own move and how well it matched.
+  const rooms: Array<RoomMove | null> = [], own: Array<Array<{ u: number; v: number } | null>> = parts.map(() => []), match: number[] = [];
+  for (let w = 0; w < windows; w++) {
+    const i = w * OUTSIDE_LAG, j = i + OUTSIDE_LAG;
+    let broken = flat[i]! || flat[j]!;
+    for (let k = i; k < j && !broken; k++) broken = breaks.has(k);
+    const path = { dx: x[j]! - x[i]!, dy: y[j]! - y[i]! };
+    const found = broken ? [] : parts.map(part => ({ part, at: findPart(frames[i]!, frames[j]!, halfOf(i), halfOf(j), width, height, part, path) }));
+    const room = broken ? null : fitRoom(found.flatMap(({ part, at }) => (at ? [{ part, u: at.u, v: at.v }] : [])));
+    rooms.push(room);
+    match.push(room ? middleOf(found.flatMap(({ at }) => (at ? [at.cost / Math.max(at.spread, 1)] : []))) : NaN);
+    parts.forEach((part, p) => {
+      const at = found[p]?.at;
+      if (!room || !at) { own[p]!.push(null); return; }
+      const expected = roomAt(room, part);
+      own[p]!.push({ u: at.u - expected.u, v: at.v - expected.v });
+    });
+  }
+  const usual = Math.max(USUAL_MATCH_FLOOR, middleOf(match.filter(Number.isFinite)));
+  const changing = match.map(value => Number.isFinite(value) && value > PICTURE_CHANGING * usual);
+  // Per part and span of SLIDE_WINDOWS starting at each window: the slide it holds, or null.
+  const least = SLIDE_SPEED / scale / perSecond, holds = ROOM_HOLDS / scale;
+  const spans = parts.map((_, p) => Array.from({ length: windows - SLIDE_WINDOWS + 1 }, (_, w) => {
+    const known = own[p]!.slice(w, w + SLIDE_WINDOWS).filter((move): move is { u: number; v: number } => move !== null);
+    if (known.length < SLIDE_AGREE || changing.slice(w, w + SLIDE_WINDOWS).some(Boolean) || rooms.slice(w, w + SLIDE_WINDOWS).some(room => room === null)) return null;
+    const u = middleOf(known.map(move => move.u)), v = middleOf(known.map(move => move.v)), speed = Math.hypot(u, v);
+    // Sideways: a car on the level carries its street past the glass, not up or down it.
+    if (speed < least || Math.abs(u) < Math.abs(v)) return null;
+    const tolerance = SLIDE_STEADY * speed + SLIDE_NOISE;
+    const agree = known.filter(move => Math.abs((move.u * u + move.v * v) / speed - speed) <= tolerance && Math.abs(move.u * v - move.v * u) / speed <= tolerance).length;
+    if (agree < SLIDE_AGREE) return null;
+    let dx = 0, dy = 0, push = 0, turn = 0;
+    for (const room of rooms.slice(w, w + SLIDE_WINDOWS)) { dx += room!.dx; dy += room!.dy; push += room!.push; turn += room!.turn; }
+    if (Math.hypot(dx, dy) > Math.min(holds, ROOM_HOLDS_SHARE * speed * SLIDE_WINDOWS) || Math.hypot(push, turn) > ROOM_STILL_PUSH) return null;
+    return { u, v, speed };
+  }));
+  const alike = (a: { u: number; v: number; speed: number }, b: { u: number; v: number; speed: number }) => Math.hypot(a.u - b.u, a.v - b.v) <= SLIDE_STEADY * Math.max(a.speed, b.speed) + SLIDE_NOISE;
+  const slides: OutsideSlide[] = [];
+  parts.forEach((part, p) => {
+    let run: { from: number; to: number; u: number; speeds: number[] } | null = null;
+    const close = () => {
+      if (!run) return;
+      const where = part.cx + width / 2 < width / 3 ? "left" : part.cx + width / 2 > width * 2 / 3 ? "right" : "centre";
+      slides.push({ startSec: round1(run.from * OUTSIDE_LAG / FPS), endSec: round1(run.to * OUTSIDE_LAG / FPS), speed: Math.round(middleOf(run.speeds) * perSecond * scale),
+        toward: run.u < 0 ? "left" : "right", where });
+      run = null;
+    };
+    for (let w = 0; w < spans[p]!.length; w++) {
+      const here = spans[p]![w] ?? null;
+      // A region, not a part: a neighbour sliding with it, as the parts of one window do and the parts of a turning head do not.
+      const region = here !== null && parts.some((other, q) => q !== p && Math.abs(other.column - part.column) <= 1 && Math.abs(other.row - part.row) <= 1 &&
+        spans[q]![w] != null && alike(here, spans[q]![w]!));
+      if (region && run && run.to >= w && Math.sign(run.u) === Math.sign(here.u)) { run.to = w + SLIDE_WINDOWS; run.speeds.push(here.speed); continue; }
+      if (run && (region || run.to <= w)) close();
+      if (region) run = { from: w, to: w + SLIDE_WINDOWS, u: here.u, speeds: [here.speed] };
+    }
+    close();
+  });
+  return slides.sort((a, b) => b.endSec - b.startSec - (a.endSec - a.startSec) || b.speed - a.speed || a.startSec - b.startSec);
+}
+
+/** What a shot's words can say stands still: a vehicle. "It" is left out: it has stopped raining, and it is the camera as often as the car. */
+const VEHICLE = String.raw`(?:car|van|taxi|cab|bus|truck|lorry|jeep|suv|vehicle|boat|train)`;
+/** Words nothing but a vehicle is said to be: parked, its engine off. */
+const ONLY_A_VEHICLE = /\b(?:parked|engine(?:['’]s|\s+is|\s+turned|\s+switched|\s+cut)?\s+off)\b/i;
+/**
+ * Words a camera or a person is said to be as well, which count only of a vehicle (codex on PR
+ * 3507): "the camera is stationary inside the cabin" is a fixed camera in a car that may drive, and
+ * "Ade has stopped talking" stops nothing. A stationary or stopped car, a car stationary, stopped or
+ * at the kerb, one come to a stop, and one that does not move or stands still.
+ */
+const VEHICLE_STILL = new RegExp([
+  String.raw`\b(?:stationary|stopped|halted)\s+(?:\w+\s+)?${VEHICLE}\b`,
+  String.raw`\b${VEHICLE}(?:['’]s)?\s+(?:(?:is|are|was|has|have|had|been|now|sits|stands|stays|remains|waits|just|already|fully|(?:comes|came|come)\s+to\s+a)\s+){0,3}(?:stationary|stopped|halted|stop|at\s+the\s+(?:kerb|curb))\b`,
+  String.raw`\b${VEHICLE}\s+(?:(?:does not|doesn['’]t|never|will not|won['’]t)\s+move|(?:stands|stays|sits|is|holds|remains)\s+still)\b`,
+].join("|"), "i");
+
+/** Whether the shot's words say the place stands still, from its description and its camera's words, as `askedCamera` reads movement. */
+export function askedPlaceStill(words: ReadonlyArray<string | undefined>): boolean {
+  return words.some(text => text !== undefined && (ONLY_A_VEHICLE.test(text) || VEHICLE_STILL.test(text)));
+}
+
+/**
+ * The longest slide, with its speed, its way, from when and where in the frame. A fix only where
+ * the shot's words say the place stands still; elsewhere the figure is advice, so a car that
+ * drives shows its street going by and one that does not shows that too.
+ */
+export function judgeOutside(slides: readonly OutsideSlide[], placeStill: boolean): TakeCheck {
+  const longest = slides[0];
+  if (!longest) return { id: "outside", result: "pass", says: "holds" };
+  return { id: "outside", result: placeStill ? "fix" : "pass", says: `slides ${longest.speed} px/s ${longest.toward} from ${sec(longest.startSec)} · ${longest.where}` };
+}
+
 // ---------- Lip sync ----------
 
 /** Within this, the take's voice follows the read it was sent; the laid lines of Gold on Gold that read as off sat 60 to 120 ms away. */
@@ -684,17 +981,23 @@ async function streamsOf(tools: AgentMediaTools, path: string, signal: AbortSign
     audio: inventory.streams.find(stream => stream.kind === "audio") ?? null, durationSec: inventory.durationSec };
 }
 
+/**
+ * A clip's frame at the start or end of its range, as one grey level: how a neighbour's light is
+ * read, by the bench and by `scripts/check-clip.mts` (issue 3503).
+ */
+export async function clipEdgeLevel(tools: AgentMediaTools, path: string, range: { startSec: number; endSec: number | null }, edge: "first" | "last", signal: AbortSignal): Promise<number | null> {
+  const { video, durationSec } = await streamsOf(tools, path, signal);
+  if (!video || durationSec === null || !tools.grayFrames) return null;
+  const start = range.startSec, end = Math.min(durationSec, range.endSec ?? durationSec);
+  if (end - start <= .1) return null;
+  const from = edge === "first" ? start : Math.max(start, end - .3), read = await tools.grayFrames(path, video, from, Math.min(end, from + .3), { fps: FPS, edge: 64 }, signal);
+  const frame = edge === "first" ? read.frames[0] : read.frames[read.frames.length - 1];
+  return frame ? meanLevel(frame) : null;
+}
+
 /** A neighbour's frame at its start or end, as one grey level. */
 async function edgeLevel(store: WorldStore, tools: AgentMediaTools, source: Source, edge: "first" | "last", signal: AbortSignal): Promise<number | null> {
-  return withContainedProductionMedia(store.dir, source.path, source.hash, signal, async snapshot => {
-    const { video, durationSec } = await streamsOf(tools, snapshot.path, signal);
-    if (!video || durationSec === null) return null;
-    const start = source.startSec, end = Math.min(durationSec, source.endSec ?? durationSec);
-    if (end - start <= .1) return null;
-    const from = edge === "first" ? start : Math.max(start, end - .3), read = await tools.grayFrames!(snapshot.path, video, from, Math.min(end, from + .3), { fps: FPS, edge: 64 }, signal);
-    const frame = edge === "first" ? read.frames[0] : read.frames[read.frames.length - 1];
-    return frame ? meanLevel(frame) : null;
-  }).catch(() => null);
+  return withContainedProductionMedia(store.dir, source.path, source.hash, signal, snapshot => clipEdgeLevel(tools, snapshot.path, source, edge, signal)).catch(() => null);
 }
 
 /** Across a cut or a dissolve there is no move to find, only another picture: the steps of the camera's path that cross one. */
@@ -709,20 +1012,86 @@ function pathAcross(picture: { frames: Uint8Array[]; width: number; height: numb
   return cameraPath(picture.frames, picture.width, picture.height).map((step, i) => (across.has(i) ? { dx: 0, dy: 0 } : step));
 }
 
-/** The window of a take's clip its checks read: its own range, a minute at most. */
-function checkedWindow(source: Source, durationSec: number): { start: number; stop: number } {
-  const start = Math.min(source.startSec, durationSec);
-  return { start, stop: Math.min(durationSec, source.endSec ?? durationSec, start + MAX_SEC) };
+/** The window of a clip its checks read: from where its range starts, to its end or its range's, a minute at most. */
+export function checkedWindow(range: { startSec: number; endSec: number | null }, durationSec: number): { start: number; stop: number } {
+  const start = Math.min(range.startSec, durationSec);
+  return { start, stop: Math.min(durationSec, range.endSec ?? durationSec, start + MAX_SEC) };
+}
+
+/** What the shot asks that a take's picture is judged by. */
+export interface PictureAsk {
+  /** The camera's movement words, as `askedCamera` reads them. */
+  movement: string | undefined;
+  /** Whether the shot names anyone: stillness is of people (issue 3452), and a view may hold still. */
+  named: boolean;
+  /** Whether its words say the place stands still (`askedPlaceStill`): the outside is then a fix (issue 3502). */
+  placeStill: boolean;
+  /** Which edges of a board's segment are where its plan put them rather than where its picture cuts (issue 3410). */
+  planEdges?: { start: boolean; end: boolean };
+}
+
+/** The items the picture answers alone, when only some are wanted: a record completed measures what it owes. */
+const PICTURE_ONLY: ReadonlySet<TakeCheckId> = new Set(["stillness", "outside"]);
+
+/**
+ * The checks a take's picture answers alone: cuts and dissolves inside, the camera, stillness where
+ * the shot names someone and the view outside, with the grey level of its first and last frames,
+ * which the light is judged by. One read of the picture, ten frames a second; a dissolve found in it
+ * is then placed on the clip's own frames (#3358), and a read of those that fails leaves it where
+ * the tenths found it. With `only` (stillness, the outside or both) those alone are judged and
+ * nothing more is read: the cuts and dissolves they leave out are the ones the tenths find, a frame
+ * or two from where the full measure places a dissolve.
+ *
+ * A take landing, a record completed and `scripts/check-clip.mts` (issue 3503), which checks a clip
+ * the Studio did not make, all measure the picture here, so they measure it alike. Times are from
+ * `startSec`.
+ */
+export async function measurePicture(tools: AgentMediaTools, path: string, video: Stream, startSec: number, stopSec: number, ask: PictureAsk, signal: AbortSignal,
+  only?: ReadonlySet<TakeCheckId>): Promise<{ items: TakeCheck[]; level: { first: number; last: number } | null }> {
+  if (!tools.grayFrames) throw new Error("The host cannot read the picture.");
+  const wanted = (id: TakeCheckId) => only === undefined || only.has(id), end = stopSec - startSec;
+  const picture = await tools.grayFrames(path, video, startSec, stopSec, { fps: FPS, edge: EDGE }, signal);
+  const coarse = findDissolves(picture.frames, picture.width, picture.height, FPS);
+  const cuts = outsideDissolves(findCuts([...frameMotion(picture.frames)], FPS), coarse);
+  const dissolves: Array<{ startSec: number; endSec: number }> = [];
+  for (const found of coarse) {
+    if (only !== undefined) { dissolves.push(found); continue; }
+    /*
+     * A dissolve the model made between two of its shots (#3358), placed on the take's own frames:
+     * every frame from a fifth of a second before it to a fifth after. A step of a dissolve between
+     * two still, sharp pictures can be as large as a cut's: a cut inside one is the dissolve.
+     */
+    const from = Math.max(0, found.startSec - .2), to = Math.min(end, found.endSec + .2);
+    const own = await tools.grayFrames(path, video, startSec + from, startSec + to, { fps: null, edge: EDGE, times: true }, signal)
+      .catch((error: unknown) => { if (signal.aborted) throw error; return null; });
+    const placed = own?.times ? placeDissolve(own.frames, own.times, own.width, own.height) : null;
+    dissolves.push(placed ? { startSec: from + placed.startSec, endSec: from + placed.endSec } : found);
+  }
+  const items: TakeCheck[] = [];
+  if (wanted("cuts-inside")) items.push(judgeCuts(cuts, end, dissolves, ask.planEdges));
+  const across = acrossOf(cuts, dissolves), steps = pathAcross(picture, across);
+  if (wanted("camera")) items.push(judgeCamera(steps, picture.width, askedCamera(ask.movement)));
+  if (wanted("stillness") && ask.named) items.push(judgeStillness(stillHolds(picture.frames, picture.width, picture.height, steps, across)));
+  if (wanted("outside")) items.push(judgeOutside(outsideSlides(picture.frames, picture.width, picture.height, steps, across), ask.placeStill));
+  const first = picture.frames[0], last = picture.frames[picture.frames.length - 1];
+  return { items, level: first && last ? { first: meanLevel(first), last: meanLevel(last) } : null };
+}
+
+/** What the shot asks of the picture, from its words, its scene's look and its cast. */
+function pictureAsk(store: WorldStore, production: ProductionBundle, take: Take, scene: SceneRecord, shot: Shot): PictureAsk {
+  const movement = shot.framing?.movement ?? sceneUnderLook(scene, production.meta.look).defaults?.movement;
+  return { movement, named: shotCast(scene, shot, store.getBundle().sheets).length > 0, placeStill: askedPlaceStill([shot.description, shot.camera, movement]),
+    planEdges: segmentPlanEdges(production.takes, take) };
 }
 
 /**
  * What a take's checks owe and nothing else (issue 3452): the items added since they were made,
- * measured and laid into the record they complete. Stillness, the one there is, needs the picture
- * alone: no speech is recognised, no sync read and no neighbour opened again, so a world's checked
- * takes complete as the bench shows them for one decode each. The cuts and dissolves it leaves out
- * are the ones the tenths find; the full measure places a dissolve on the clip's own frames first,
- * which moves its edges by a frame or two. Null when the take has no current checks to complete,
- * or owes something only the full measure makes; the record itself when it owes nothing.
+ * measured and laid into the record they complete. Stillness and the outside (issue 3502), the
+ * ones there are, need the picture alone: no speech is recognised, no sync read and no neighbour
+ * opened again, so a world's checked takes complete as the bench shows them for one decode each,
+ * and none for stillness alone on a shot that names nobody. Null when the take has no current
+ * checks to complete, or owes something only the full measure makes; the record itself when it
+ * owes nothing.
  */
 export async function completeTakeChecks(store: WorldStore, productionId: string, takeId: string, ports: TakeCheckPorts, signal: AbortSignal): Promise<TakeChecksRecord | null> {
   const { tools } = ports;
@@ -733,22 +1102,22 @@ export async function completeTakeChecks(store: WorldStore, productionId: string
   if (!production || !take || !record || !source || !tools.grayFrames) return null;
   const owed = takeChecksOwed(record);
   if (owed.length === 0) return record;
-  if (owed.some(id => id !== "stillness")) return null;
+  if (owed.some(id => !PICTURE_ONLY.has(id))) return null;
   const place = placeOf(production, take.coversShots[0]!);
   if (!place) return null;
-  const named = shotCast(place.scene, place.shot, store.getBundle().sheets).length > 0;
-  const stillness = !named ? null : await withContainedProductionMedia(store.dir, source.path, source.hash, signal, async snapshot => {
+  const ask = pictureAsk(store, production, take, place.scene, place.shot);
+  // Stillness owed on a shot that names nobody is its skip, which needs no picture.
+  const measure = new Set(owed.filter(id => id !== "stillness" || ask.named));
+  const measured = measure.size === 0 ? [] : await withContainedProductionMedia(store.dir, source.path, source.hash, signal, async snapshot => {
     const { video, durationSec } = await streamsOf(tools, snapshot.path, signal);
     if (!video || durationSec === null || durationSec <= 0) throw new Error("The take has no picture to measure.");
     const { start, stop } = checkedWindow(source, durationSec);
     if (stop - start <= .2) throw new Error("The take's range of its clip is too short to measure.");
-    const picture = await tools.grayFrames!(snapshot.path, video, start, stop, { fps: FPS, edge: EDGE }, signal);
-    const dissolves = findDissolves(picture.frames, picture.width, picture.height, FPS);
-    const across = acrossOf(outsideDissolves(findCuts([...frameMotion(picture.frames)], FPS), dissolves), dissolves);
-    return judgeStillness(stillHolds(picture.frames, picture.width, picture.height, pathAcross(picture, across), across));
+    return (await measurePicture(tools, snapshot.path, video, start, stop, ask, signal, measure)).items;
   });
-  const items = stillness === null ? record.items : [...record.items, stillness].sort((a, b) => TAKE_CHECKS.indexOf(a.id) - TAKE_CHECKS.indexOf(b.id));
-  return TakeChecksRecordSchema.parse({ ...record, ts: ports.now(), items, skipped: stillness === null ? [...record.skipped, { id: "stillness", reason: "no-person" }] : record.skipped });
+  const items = [...record.items, ...measured].sort((a, b) => TAKE_CHECKS.indexOf(a.id) - TAKE_CHECKS.indexOf(b.id));
+  const skipped: TakeCheckSkip[] = owed.includes("stillness") && !ask.named ? [...record.skipped, { id: "stillness", reason: "no-person" }] : record.skipped;
+  return TakeChecksRecordSchema.parse({ ...record, ts: ports.now(), items, skipped });
 }
 
 /**
@@ -768,9 +1137,9 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
   const items: TakeCheck[] = [], skipped: TakeCheckSkip[] = [];
   const line = lineOf(place.shot);
   const names = castNames(store.getBundle().sheets);
+  const ask = pictureAsk(store, production, take, place.scene, place.shot);
   // Stillness is of people (issue 3452): a shot that names nobody is a view, and a view may hold still.
-  const named = shotCast(place.scene, place.shot, store.getBundle().sheets).length > 0;
-  if (!named) skipped.push({ id: "stillness", reason: "no-person" });
+  if (!ask.named) skipped.push({ id: "stillness", reason: "no-person" });
   const sync = syncReference(take);
   // Set inside the read below; cast so the checker does not keep them at their first null.
   let level = null as { first: number; last: number } | null;
@@ -780,31 +1149,10 @@ export async function measureTake(store: WorldStore, productionId: string, takeI
     if (!video || durationSec === null || durationSec <= 0) throw new Error("The take has no picture to measure.");
     const { start, stop } = checkedWindow(source, durationSec);
     if (stop - start <= .2) throw new Error("The take's range of its clip is too short to measure.");
-    const end = stop - start;
     const quietly = <T,>(read: Promise<T>) => read.catch((error: unknown) => { if (signal.aborted) throw error; return null; });
-    const picture = await tools.grayFrames!(snapshot.path, video, start, stop, { fps: FPS, edge: EDGE }, signal);
-    /*
-     * A dissolve the model made between two of its shots (#3358), found on the same frames and then
-     * placed on the take's own: every frame from a fifth of a second before it to a fifth after.
-     * A read of those that fails leaves the dissolve where the tenths found it. A step of a dissolve
-     * between two still, sharp pictures can be as large as a cut's: a cut inside one is the dissolve.
-     */
-    const coarse = findDissolves(picture.frames, picture.width, picture.height, FPS);
-    const cuts = outsideDissolves(findCuts([...frameMotion(picture.frames)], FPS), coarse);
-    const dissolves: Array<{ startSec: number; endSec: number }> = [];
-    for (const found of coarse) {
-      const from = Math.max(0, found.startSec - .2), to = Math.min(end, found.endSec + .2);
-      const own = await quietly(tools.grayFrames!(snapshot.path, video, start + from, start + to, { fps: null, edge: EDGE, times: true }, signal));
-      const placed = own?.times ? placeDissolve(own.frames, own.times, own.width, own.height) : null;
-      dissolves.push(placed ? { startSec: from + placed.startSec, endSec: from + placed.endSec } : found);
-    }
-    items.push(judgeCuts(cuts, end, dissolves, segmentPlanEdges(production.takes, take)));
-    const movement = place.shot.framing?.movement ?? sceneUnderLook(place.scene, production.meta.look).defaults?.movement;
-    const across = acrossOf(cuts, dissolves), steps = pathAcross(picture, across);
-    items.push(judgeCamera(steps, picture.width, askedCamera(movement)));
-    if (named) items.push(judgeStillness(stillHolds(picture.frames, picture.width, picture.height, steps, across)));
-    const first = picture.frames[0], last = picture.frames[picture.frames.length - 1];
-    if (first && last) level = { first: meanLevel(first), last: meanLevel(last) };
+    const picture = await measurePicture(tools, snapshot.path, video, start, stop, ask, signal);
+    items.push(...picture.items);
+    level = picture.level;
     // The sound is read only as far as it runs: a clip with six seconds of picture and four of
     // sound had its reads refused, and the refusal took the picture's checks with it (codex on
     // PR 3306). A read of the sound that fails leaves those checks as they are, the sound's skipped.

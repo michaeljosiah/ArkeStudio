@@ -419,9 +419,10 @@ behind a wheel or a windscreen) the boxes are the side windows, the outer quarte
 middle; otherwise the frame's outer fifth each side. Nothing finds the glass: a window elsewhere in
 the frame is not in a box, and a head can be. The band takes a row of the frames' tiles, so a
 ten-second take naming four people or fewer loses no frame and a longer one has its frames a little
-further apart. Nothing measures it: a drift of the view against the room was weighed and left out,
-since the boxes often hold a head, a handheld camera moves everything, passing traffic drifts one way
-too and a dark interior gives compression noise more than picture. It comes with the shot's
+further apart. The band's boxes are not measured: a drift of a box against the room was weighed and
+left out, since the boxes often hold a head, a handheld camera moves everything, passing traffic drifts
+one way too and a dark interior gives compression noise more than picture. The view outside is
+measured over the whole picture instead, as the `outside` check (#3502, below). It comes with the shot's
 performance note, its description and the characters it @mentions, its camera words, its whereabouts
 (or, where it has none and opens on the last frame of the shot before, that shot), the take's own
 prompt, the measured checks and the look the take has now. Its image is named `strip:<production>:<key>`,
@@ -443,6 +444,78 @@ moves with what moved and when; a look filed before the set reads as not answeri
 that changes with nothing in the shot to change it, and the camera against its words; any may be cannot tell. It is a line of `productions/<id>/take-looks.jsonl`,
 read outside the manifest like the joins' verdicts, and counts only while the take has the key it was
 filed by. A turn that files one must have been shown that take's strip in the same run (`cut-look.ts`).
+
+## The view outside, and the checks on any clip (#3502, #3503)
+
+In a film's second chapter the car moved in shots where it is parked and two people eat in it. Every
+take check passed, pictures a second apart did not show it, and a slit-scan did: one line of pixels a
+frame, stacked, leaves straight streaks where a car is parked and diagonals in the window's parts where
+it rolls. A prototype that took out only the median shift flagged nearly every second, since a push-in
+moves the edges apart and a hand on the camera moves everything.
+
+**The outside, measured** (`src/takes/checks.ts`, `outsideSlides` and `judgeOutside`), from the take
+check's own frames (ten a second, 256 px), so it costs no decode of its own: about 0.4 s for a 28 s take.
+Nothing finds a window.
+- The picture is cut into parts of about 16 px (16 by 9 on a wide frame). Each is found again half a
+  second on, within eight pixels of the camera's path (about 120 px/s of a 1920-wide frame; a view going
+  by faster is out of reach): on the half-size picture, then at full size, then between pixels. A part with a grey spread under 4 has nothing to be found by.
+- The room's move is fitted to every part: a shift, a push or zoom (the edges move apart in proportion to
+  their distance from the middle) and a turn. Of the moves a pair of parts agrees on, the one most parts
+  follow within 0.75 px is the room's, fitted again to those parts; it must hold at least 40% of them.
+  What is left in a part is its own move.
+- A slide is five half seconds running (over 2 s), four of which agree on one sideways move: each within
+  a fifth of the slide's speed of it plus 0.3 px. It is at least 15 px/s of a 1920-wide frame, and an
+  adjoining part slides with it, since the view through a window moves as one and the parts of a turning
+  head do not. The room holds meanwhile: its shift over those seconds is under 22 px (1920 wide) and
+  under half the slide's, and its push or turn under 1%. A half second whose parts match more than twice
+  as badly as the take's usual is the picture changing (a slow dissolve the cuts are not found by), and
+  is not read.
+- The item is the longest slide: `slides 23 px/s left from 1.0 s · right` (its speed, its way, from when,
+  and where its part is in the frame), or `holds`. It is a fix only where the shot's words say the place
+  stands still (`askedPlaceStill` over the description, the camera words and the movement: parked or
+  engine off, words only a vehicle takes, or a car, van or the like that is stationary, stopped, at the
+  kerb, come to a stop, does not move or stands still; a camera or a person that is stationary, stopped or
+  does not move is not the place); elsewhere it passes with its figure, so a driving shot
+  shows its street going by. It is advice, not a hard item: a fix is confirmed on the strip.
+
+What it cannot see: a camera that moves through a parked car slides the cabin against the far view by
+itself (parallax), and a push in does at the roof and dashboard, so a slide is looked for only while the
+room holds, and a car that rolls under a moving camera is not seen. A creep of under two seconds, as at
+the very end of an untrimmed take, is not flagged. People who move a region steadily one way for over two
+seconds at more than 15 px/s would be; none of the kept takes did.
+
+Checks from before the outside owe it (`LATER_TAKE_CHECKS`), as checks from before stillness owe
+stillness, and `completeTakeChecks` measures whichever of the two a record owes from one read of the
+picture (`measurePicture` with `only`).
+
+**On the second chapter's takes** (`scripts/check-clip.mts` with `--still`, so a slide reads as a fix):
+
+| Take | Known | Outside |
+| --- | --- | --- |
+| 8d-ofada take 1 | rolled: skyline slides, a lamp crosses at ~5 s | fix · slides 23 px/s left from 1.0 s · right |
+| 8e1b take 2 | rolled (diagonals in the slit-scan) | fix · slides 66 px/s left from 0.5 s · centre |
+| 8e1b take 1 | straight streaks in its slit-scan | holds |
+| 8e1b take 3 | unclear: fast light streaks either side | holds |
+| 8c takes 1–3, 8b take 1 | rejected, roll not confirmed by slit-scan | holds |
+| 6b-pickup take 1 (untrimmed) | creeps forward after ~14.8 s, to its end at 16 s | holds (under 2 s) |
+| 8d-ofada take 2 | parked; camera arcs for all 7 s | holds |
+| 8c-redo (to 15 s) | parked; camera sweeps for ~7 s | holds |
+| 8e2 | parked; push-in at the start | holds |
+| 8a-redo (from 1.7 s), 8f, 8e3, 8d (from 6.2 s) | parked | holds |
+| 9-driveback | driving across a bridge | slides 26 px/s left from 5.5 s · right (advice without `--still`) |
+
+The nearest a kept take came was a head turned slowly over three seconds in 8e2 at about 12 px/s, under
+the 15 px/s line; the rolled skyline slid at 17 to 23.
+
+**Any clip, checked as the bench checks it** (`scripts/check-clip.mts`, #3503): a film made on another
+site's tools had none of the Studio's checks, because they run only on takes the Studio made.
+`npx tsx scripts/check-clip.mts <clip> [--camera "<movement words>"] [--still] [--nobody] [--line "<words>"]
+[--from S] [--to S] [--before <clip>] [--after <clip>]` reads the clip with the bench's own media tools and
+runs `measurePicture` (cuts and dissolves inside, the camera, stillness unless `--nobody`, the outside) and,
+given a clip either side, `judgeLight` against their edges, printing each item as the panel lists it. It
+uses the installed app's FFmpeg and ffprobe when they are there (`--ffmpeg` names another). The words, a
+voice nobody wrote and lip sync are printed as not measured: the bench hears a take with the app's local
+recogniser, a Voxa process it starts and holds a private key to, which a script cannot reach.
 
 ## `review_export`: a finished film checked before it is shared (#3073)
 

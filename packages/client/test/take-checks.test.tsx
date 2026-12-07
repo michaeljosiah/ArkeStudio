@@ -39,6 +39,7 @@ const RECORD: TakeChecksRecord = {
     { id: "unwritten-voice", result: "fix", says: "at 7.6 s", endAtSec: 7.5 },
     { id: "cuts-inside", result: "pass", says: "none" },
     { id: "camera", result: "pass", says: "handheld · 7 px" },
+    { id: "outside", result: "pass", says: "holds" },
   ],
   skipped: [{ id: "lip-sync", reason: "no-voice-sent" }, { id: "stillness", reason: "no-person" }],
 };
@@ -69,25 +70,27 @@ describe("a take's checks on the bench (design turn 288c)", () => {
   it("counts what passed beside the take and opens the list, labels and figures only", async () => {
     const { container } = await mount({ ...SALTLIGHT, takeChecks: { [CLIP.id]: RECORD } }, CLIP);
     const count = container.querySelector(".fy-takechecks__count")!;
-    assert.equal(count.textContent, "Checks · 3 of 4");
+    assert.equal(count.textContent, "Checks · 4 of 5");
     assert.ok(count.querySelector(".fy-dot--warn"), "one to fix");
     assert.equal(container.querySelector(".fy-takechecks__panel"), null);
     await click(count);
     const rows = [...measured(container)].map((row) => [row.querySelector(".fy-takechecks__label")!.textContent, row.querySelector(".fy-takechecks__result")!.textContent, row.getAttribute("data-result")]);
-    assert.deepEqual(rows, [["Words", "as written", "pass"], ["Voice nobody wrote", "at 7.6 s", "fix"], ["Cuts inside", "none", "pass"], ["Camera", "handheld · 7 px", "pass"]]);
+    assert.deepEqual(rows, [["Words", "as written", "pass"], ["Voice nobody wrote", "at 7.6 s", "fix"], ["Cuts inside", "none", "pass"], ["Camera", "handheld · 7 px", "pass"],
+      ["Outside", "holds", "pass"]]);
     assert.equal(container.querySelector(".fy-takechecks__panel small, .fy-takechecks__panel p"), null, "no caption");
   });
 
   it("counts and lists a check that could not be made, so a take is never all green with one missing (2026-11-26)", async () => {
-    const unread: TakeChecksRecord = { ...RECORD, items: [{ id: "cuts-inside", result: "pass", says: "none" }, { id: "camera", result: "pass", says: "handheld · 7 px" }],
+    const unread: TakeChecksRecord = { ...RECORD, items: [{ id: "cuts-inside", result: "pass", says: "none" }, { id: "camera", result: "pass", says: "handheld · 7 px" },
+      { id: "outside", result: "pass", says: "holds" }],
       skipped: [{ id: "words", reason: "unavailable" }, { id: "unwritten-voice", reason: "unavailable" }, { id: "lip-sync", reason: "no-voice-sent" }, { id: "stillness", reason: "no-person" }] };
     const { container } = await mount({ ...SALTLIGHT, takeChecks: { [CLIP.id]: unread } }, CLIP);
     const count = container.querySelector(".fy-takechecks__count")!;
-    assert.equal(count.textContent, "Checks · 2 of 4", "it read 2 of 2");
+    assert.equal(count.textContent, "Checks · 3 of 5", "it read 2 of 2");
     assert.ok(count.querySelector(".fy-dot--warn"));
     await click(count);
     const rows = [...measured(container)].map((row) => [row.querySelector(".fy-takechecks__label")!.textContent, row.querySelector(".fy-takechecks__result")!.textContent]);
-    assert.deepEqual(rows, [["Cuts inside", "none"], ["Camera", "handheld · 7 px"], ["Words", "not checked"], ["Voice nobody wrote", "not checked"]],
+    assert.deepEqual(rows, [["Cuts inside", "none"], ["Camera", "handheld · 7 px"], ["Outside", "holds"], ["Words", "not checked"], ["Voice nobody wrote", "not checked"]],
       "what the take has nothing for (no read sent) is not listed");
   });
 
@@ -109,17 +112,17 @@ describe("a take's checks on the bench (design turn 288c)", () => {
     assert.equal(asked(again.sent).length, 0);
   });
 
-  it("counts checks from before stillness as owing it, lists it as not checked, and asks for it alone, once (review of PR 3495)", async () => {
-    const before: TakeChecksRecord = { ...RECORD, skipped: [{ id: "lip-sync", reason: "no-voice-sent" }] };
+  it("counts checks from before stillness as owing it and the outside, lists them as not checked, and asks for them alone, once (review of PR 3495, issue 3502)", async () => {
+    const before: TakeChecksRecord = { ...RECORD, items: RECORD.items.filter((item) => item.id !== "outside"), skipped: [{ id: "lip-sync", reason: "no-voice-sent" }] };
     const production = { ...SALTLIGHT, takeChecks: { [CLIP.id]: before } };
     const { container, sent } = await mount(production, CLIP);
     const count = container.querySelector(".fy-takechecks__count")!;
-    assert.equal(count.textContent, "Checks · 3 of 5", "it read 3 of 4, all it had passed but one, and no stillness at all");
+    assert.equal(count.textContent, "Checks · 3 of 6", "it read 3 of 4, all it had passed but one, and no stillness at all");
     const asked = (messages: ClientMessage[]) => messages.filter((message) => message.kind === "check-take");
     assert.deepEqual(asked(sent), [{ kind: "check-take", worldId: FIXTURE_WORLD_ID, productionId: "saltlight", takeId: CLIP.id, owed: true }], "only what it owes, on sight");
     await click(count);
-    assert.deepEqual([...measured(container)].map((row) => [row.querySelector(".fy-takechecks__label")!.textContent, row.querySelector(".fy-takechecks__result")!.textContent]).at(-1),
-      ["Stillness", "not checked"]);
+    assert.deepEqual([...measured(container)].map((row) => [row.querySelector(".fy-takechecks__label")!.textContent, row.querySelector(".fy-takechecks__result")!.textContent]).slice(-2),
+      [["Stillness", "not checked"], ["Outside", "not checked"]]);
     await act(async () => root!.unmount()); root = null;
     assert.equal(asked((await mount(production, CLIP)).sent).length, 0, "asked once a window");
   });
@@ -131,6 +134,16 @@ describe("a take's checks on the bench (design turn 288c)", () => {
     const still = [...measured(container)].find((row) => row.querySelector(".fy-takechecks__label")!.textContent === "Stillness")!;
     assert.deepEqual([still.querySelector(".fy-takechecks__result")!.textContent, still.getAttribute("data-result"), still.getAttribute("title")],
       ["held 5.0 s from 1.5 s · right", "fix", "Parts of the picture, not people"]);
+  });
+
+  it("lists the view outside with its figure, and says it is of parts of the picture (issue 3502)", async () => {
+    const rolled: TakeChecksRecord = { ...RECORD, items: RECORD.items.map((item) => (item.id === "outside" ? { id: "outside", result: "fix", says: "slides 23 px/s left from 1.0 s · right" } : item)) };
+    const { container } = await mount({ ...SALTLIGHT, takeChecks: { [CLIP.id]: rolled } }, CLIP);
+    assert.equal(container.querySelector(".fy-takechecks__count")!.textContent, "Checks · 3 of 5");
+    await click(container.querySelector(".fy-takechecks__count"));
+    const view = [...measured(container)].find((row) => row.querySelector(".fy-takechecks__label")!.textContent === "Outside")!;
+    assert.deepEqual([view.querySelector(".fy-takechecks__result")!.textContent, view.getAttribute("data-result"), view.getAttribute("title")],
+      ["slides 23 px/s left from 1.0 s · right", "fix", "Parts of the picture that slide while the room holds"]);
   });
 
   it("shows what was seen of the acting under the checks, and nothing once the take is trimmed (issue 3452)", async () => {

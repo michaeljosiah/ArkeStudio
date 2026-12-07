@@ -5,7 +5,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { currentTakeChecks, MEASURED_WORD_TIMING_ENGINE, takeChecksCount, takeChecksOwed, type AgentMediaInventory } from "@arke-studio/contracts";
 import {
-  alike, askedCamera, cameraPath, castNames, checkTake, judgeCamera, judgeCuts, judgeLight, judgeStillness, judgeSync, judgeWords, recordTakeChecks, spokenWords, stillHolds,
+  alike, askedCamera, askedPlaceStill, cameraPath, castNames, checkTake, judgeCamera, judgeCuts, judgeLight, judgeOutside, judgeStillness, judgeSync, judgeWords, outsideSlides,
+  recordTakeChecks, spokenWords, stillHolds,
 } from "../../src/takes/checks.js";
 import type { AgentMediaTools } from "../../src/media/agent-media-tools.js";
 import { writeSpeechWav } from "../../src/audio/speech-wav.js";
@@ -290,6 +291,87 @@ describe("the checks after a take: stillness", () => {
   });
 });
 
+/*
+ * The view outside (issue 3502): a parked car rolled, its skyline slid past the window while the
+ * cabin held, and every check passed. A cabin as grey frames at ten a second, its own texture still,
+ * with a window on the right whose view slides past; the camera pans, zooms or sways across all of
+ * it as asked, and a person-like patch on the left can sway back and forth.
+ */
+const CABIN_W = 256, CABIN_H = 144, WINDOW = { x0: 176, x1: 250, y0: 18, y1: 72 };
+type Cabin = { slide?: number; pan?: number; zoom?: number; sway?: number; person?: boolean };
+const cabinFrame = (t: number, cabin: Cabin) => {
+  const frame = new Uint8Array(CABIN_W * CABIN_H);
+  const zoom = 1 + (cabin.zoom ?? 0) * t * 10, pan = (cabin.pan ?? 0) * t * 10 + (cabin.sway ?? 0) * Math.sin(2 * Math.PI * t / 1.1);
+  for (let y = 0; y < CABIN_H; y++) for (let x = 0; x < CABIN_W; x++) {
+    // Where in the world the camera sees through this pixel: zoomed about the middle, panned across.
+    const u = (x - CABIN_W / 2) / zoom + CABIN_W / 2 + pan, v = (y - CABIN_H / 2) / zoom + CABIN_H / 2;
+    let value = 128 + 40 * Math.sin(u * .23) * Math.cos(v * .19) + 20 * Math.sin(u * .07 + v * .05) + 15 * Math.cos(u * .41 - v * .13);
+    // The view through the glass, slid by `slide` pixels a frame.
+    if (u >= WINDOW.x0 && u < WINDOW.x1 && v >= WINDOW.y0 && v < WINDOW.y1) {
+      const w = u + (cabin.slide ?? 0) * t * 10;
+      value = 110 + 50 * Math.sin(w * .37 + v * .11) * Math.sin(v * .29) + 25 * Math.cos(w * .13 - v * .21);
+    }
+    if (cabin.person) {
+      const local = u - 70 - 8 * Math.sin(2 * Math.PI * t / 1.6);
+      if (Math.abs(local) <= 22 && v >= 30 && v <= 130) value = 128 + 70 * Math.sin(local * .5) * Math.sin(v * .4);
+    }
+    frame[y * CABIN_W + x] = Math.max(0, Math.min(255, Math.round(value)));
+  }
+  return frame;
+};
+const outside = (cabin: Cabin, placeStill = true) => {
+  const frames = Array.from({ length: 80 }, (_, i) => cabinFrame(i / 10, cabin));
+  return judgeOutside(outsideSlides(frames, CABIN_W, CABIN_H, cameraPath(frames, CABIN_W, CABIN_H)), placeStill);
+};
+
+describe("the checks after a take: the view outside", () => {
+  it("flags a window whose view slides past a cabin that holds, with its speed, its way, from when and where", () => {
+    // Half a pixel a frame of a 256-wide picture is 37.5 pixels a second of a 1920-wide one.
+    assert.deepEqual(outside({ slide: .5 }), { id: "outside", result: "fix", says: "slides 37 px/s left from 0.0 s · right" });
+    // A third of a pixel a frame is 22.5; found between pixels, it reads a little short.
+    assert.deepEqual(outside({ slide: -.3 }), { id: "outside", result: "fix", says: "slides 21 px/s right from 0.0 s · right" });
+    // A hand on the camera moves cabin and view alike: the slide is still the view's.
+    assert.deepEqual(outside({ slide: .5, sway: 2 }), { id: "outside", result: "fix", says: "slides 36 px/s left from 0.0 s · right" });
+    // With a person swaying in front of the camera beside it.
+    assert.equal(outside({ slide: .5, person: true }).result, "fix");
+  });
+
+  it("is advice where the shot does not say the place stands still: the figure, as for a car that drives", () => {
+    assert.deepEqual(outside({ slide: .5 }, false), { id: "outside", result: "pass", says: "slides 37 px/s left from 0.0 s · right" });
+  });
+
+  it("passes a pan, a zoom, a person swaying and a view that holds: the room's own move is taken out", () => {
+    for (const cabin of [{}, { pan: 1 }, { zoom: .004 }, { person: true }, { sway: 2, person: true }] satisfies Cabin[]) {
+      assert.deepEqual(outside(cabin), { id: "outside", result: "pass", says: "holds" }, JSON.stringify(cabin));
+    }
+    // Under 15 px/s it is a decoder's or a slow head's, not a slide.
+    assert.deepEqual(outside({ slide: .1 }), { id: "outside", result: "pass", says: "holds" });
+  });
+
+  it("does not look for a slide while the camera moves: a pan carries the cabin against the view as a moving car would (parallax)", () => {
+    assert.deepEqual(outside({ slide: .5, pan: 1 }), { id: "outside", result: "pass", says: "holds" });
+  });
+
+  it("reads the place standing still from the shot's words, never from the camera's or a person's", () => {
+    assert.equal(askedPlaceStill(["Ade and Ife eat suya in the parked car", undefined]), true);
+    assert.equal(askedPlaceStill(["They sit at the kerb, engine off"]), true);
+    assert.equal(askedPlaceStill(["", "static", "The car does not move; only the steam does"]), true);
+    assert.equal(askedPlaceStill(["The car pulls away across the bridge", "tracking alongside"]), false);
+    assert.equal(askedPlaceStill(["Ade does not move", "the camera is locked off and does not move"]), false);
+  });
+
+  it("reads stationary and stopped only of a vehicle, never of a fixed camera or a person (codex on PR 3507)", () => {
+    // A camera fixed inside a car that drives shows the street going by: advice, not a fix.
+    assert.equal(askedPlaceStill(["The car drives across the bridge", "The camera is stationary inside the cabin"]), false);
+    assert.equal(askedPlaceStill(["Ade has stopped talking; the city lights slide by"]), false);
+    assert.equal(askedPlaceStill(["Ade waits at the kerb", "the camera stopped on her face"]), false);
+    assert.equal(askedPlaceStill(["The car is stationary at the kerb"]), true);
+    assert.equal(askedPlaceStill(["A stopped taxi under the bridge lights"]), true);
+    assert.equal(askedPlaceStill(["The van has come to a stop outside the shop"]), true);
+    assert.equal(askedPlaceStill(["Ife's car sits at the curb"]), true);
+  });
+});
+
 const sha = (bytes: Uint8Array) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 const W = 256, H = 144, CUT_AT = 3;
 /**
@@ -375,7 +457,7 @@ describe("a take checked when it lands", () => {
     const record = currentTakeChecks(store.getBundle().productions.find(p => p.meta.id === "saltlight")!, take)!;
     assert.ok(record, "the scan read the record back, current for the take's media");
     const by = Object.fromEntries(record.items.map(item => [item.id, item]));
-    assert.deepEqual(record.items.map(item => item.id), ["words", "unwritten-voice", "cuts-inside", "camera", "light", "stillness"], "in the list's order");
+    assert.deepEqual(record.items.map(item => item.id), ["words", "unwritten-voice", "cuts-inside", "camera", "light", "stillness", "outside"], "in the list's order");
     assert.equal(by["words"]!.says, "as written");
     assert.equal(by["unwritten-voice"]!.result, "fix");
     assert.equal(by["unwritten-voice"]!.says, "at 4.8 s");
@@ -385,6 +467,8 @@ describe("a take checked when it lands", () => {
     assert.deepEqual(by["light"], { id: "light", result: "fix", says: "brighter than shot 2" });
     // The camera sways over a room nobody moves in: the sway is taken out, and the picture holds still either side of its cut, three seconds each.
     assert.deepEqual(by["stillness"], { id: "stillness", result: "pass", says: "longest 3.0 s" });
+    // Nothing in it slides past the room the hand sways across.
+    assert.deepEqual(by["outside"], { id: "outside", result: "pass", says: "holds" });
     assert.deepEqual(record.skipped, [{ id: "lip-sync", reason: "no-voice-sent" }]);
     // A clip that is not a take of one shot is passed over.
     assert.equal(await checkTake(store, "saltlight", "tk_01J8A0000000000000000000A1", { tools, now: () => "2026-11-25T12:00:00.000Z" }, new AbortController().signal), "not-checkable");
@@ -404,7 +488,7 @@ describe("a take checked when it lands", () => {
     const { store, take, ports, takeId } = await landed({ soundKind: "music" });
     assert.equal(await checkTake(store, "saltlight", takeId, ports, new AbortController().signal), "checked");
     const record = currentTakeChecks(store.getBundle().productions.find(p => p.meta.id === "saltlight")!, take)!;
-    assert.deepEqual(record.items.map(item => item.id), ["cuts-inside", "camera", "light", "stillness"]);
+    assert.deepEqual(record.items.map(item => item.id), ["cuts-inside", "camera", "light", "stillness", "outside"]);
     assert.deepEqual(record.skipped.filter(item => item.id !== "lip-sync"), [{ id: "words", reason: "sung" }, { id: "unwritten-voice", reason: "sung" }]);
   });
 
@@ -413,28 +497,34 @@ describe("a take checked when it lands", () => {
    * every take showed all it had passed and the bench checked on sight only takes with none (review
    * of PR 3495). The bench asks for what they owe, which is measured alone and laid into them.
    */
-  it("completes checks from before stillness with stillness alone: one read of the picture, no speech, the rest as it was", async () => {
+  it("completes checks from before stillness and the outside with those alone: one read of the picture, no speech, the rest as it was", async () => {
     const { store, take, tools, ports, takeId } = await landed();
     const signal = new AbortController().signal, production = () => store.getBundle().productions.find(p => p.meta.id === "saltlight")!;
     assert.equal(await checkTake(store, "saltlight", takeId, ports, signal), "checked");
     const whole = currentTakeChecks(production(), take)!;
-    // The record as a build from before stillness wrote it, newest for the take.
-    const before = { ...whole, ts: "2026-11-30T12:00:00.000Z", items: whole.items.filter(item => item.id !== "stillness") };
+    // The record as a build from before stillness wrote it, newest for the take: it says nothing of the outside either (issue 3502).
+    const later = new Set(["stillness", "outside"]);
+    const before = { ...whole, ts: "2026-11-30T12:00:00.000Z", items: whole.items.filter(item => !later.has(item.id)) };
     assert.equal(await recordTakeChecks(store, "saltlight", before), true);
-    assert.deepEqual(takeChecksOwed(currentTakeChecks(production(), take)!), ["stillness"]);
+    assert.deepEqual(takeChecksOwed(currentTakeChecks(production(), take)!), ["stillness", "outside"]);
     let pictures = 0, heard = 0;
     const counted = { ...ports, speech: async () => { heard++; throw new Error("no speech is read"); }, tools: { ...tools,
       grayFrames: (...args: Parameters<NonNullable<AgentMediaTools["grayFrames"]>>) => { pictures++; return tools.grayFrames!(...args); },
       speechAudio: async () => { heard++; throw new Error("no speech is read"); } } };
     assert.equal(await checkTake(store, "saltlight", takeId, counted, signal, { owed: true }), "checked");
     const completed = currentTakeChecks(production(), take)!;
-    assert.deepEqual([completed.items.filter(item => item.id !== "stillness"), completed.skipped], [before.items, before.skipped], "the rest as it was");
-    assert.deepEqual(completed.items.at(-1), whole.items.find(item => item.id === "stillness"), "the stillness a whole check measures, last in the list");
+    assert.deepEqual([completed.items.filter(item => !later.has(item.id)), completed.skipped], [before.items, before.skipped], "the rest as it was");
+    assert.deepEqual(completed.items.slice(-2), whole.items.filter(item => later.has(item.id)), "what a whole check measures, last in the list");
     assert.deepEqual([pictures, heard], [1, 0]);
+    // One from the build with stillness and not the outside owes the outside alone, read the same way.
+    await recordTakeChecks(store, "saltlight", { ...completed, items: completed.items.filter(item => item.id !== "outside") });
+    assert.deepEqual(takeChecksOwed(currentTakeChecks(production(), take)!), ["outside"]);
+    assert.equal(await checkTake(store, "saltlight", takeId, counted, signal, { owed: true }), "checked");
+    assert.deepEqual([currentTakeChecks(production(), take)!.items, pictures, heard], [whole.items, 2, 0]);
     // Owing nothing, it writes nothing.
     const file = join(store.dir, "productions/saltlight/take-checks.jsonl"), lines = async () => (await readFile(file, "utf8")).split("\n").filter(Boolean).length, had = await lines();
     assert.equal(await checkTake(store, "saltlight", takeId, counted, signal, { owed: true }), "checked");
-    assert.deepEqual([await lines(), pictures], [had, 1]);
+    assert.deepEqual([await lines(), pictures], [had, 2]);
     // A take never checked is checked whole, owed or not.
     const view = { ...take, id: "tk_01M8CHECK0000000000000000W", coversShots: ["sh_13"] };
     await store.commit({ kind: "media-fixture", source: "test", files: [
@@ -449,6 +539,12 @@ describe("a take checked when it lands", () => {
     assert.equal(await checkTake(store, "saltlight", view.id, counted, signal, { owed: true }), "checked");
     assert.deepEqual(currentTakeChecks(production(), production().takes.find(row => row.id === view.id)!)!.skipped.at(-1), { id: "stillness", reason: "no-person" });
     assert.equal(pictures, 0);
+    // Owing the outside as well, that is read and the stillness still skipped.
+    const nobody = currentTakeChecks(production(), production().takes.find(row => row.id === view.id)!)!;
+    await recordTakeChecks(store, "saltlight", { ...nobody, items: nobody.items.filter(item => item.id !== "outside"), skipped: nobody.skipped.filter(item => item.id !== "stillness") });
+    assert.equal(await checkTake(store, "saltlight", view.id, counted, signal, { owed: true }), "checked");
+    const both = currentTakeChecks(production(), production().takes.find(row => row.id === view.id)!)!;
+    assert.deepEqual([both.items.at(-1)?.id, both.skipped.at(-1), pictures], ["outside", { id: "stillness", reason: "no-person" }, 1]);
   });
 
   it("does not measure stillness on a shot that names nobody: a view that holds still is a view (issue 3452)", async () => {
@@ -562,7 +658,7 @@ describe("a take checked when it lands", () => {
     const refused = { ...ports, tools: { ...tools, speechAudio: async () => { throw new Error("decoder refused"); } } };
     assert.equal(await checkTake(store, "saltlight", takeId, refused, new AbortController().signal), "checked");
     const record = currentTakeChecks(store.getBundle().productions.find(p => p.meta.id === "saltlight")!, take)!;
-    assert.deepEqual(record.items.map(item => item.id), ["cuts-inside", "camera", "light", "stillness"]);
+    assert.deepEqual(record.items.map(item => item.id), ["cuts-inside", "camera", "light", "stillness", "outside"]);
     assert.ok(record.skipped.some(item => item.id === "words" && item.reason === "unavailable"));
   });
 

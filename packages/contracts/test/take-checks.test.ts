@@ -7,9 +7,11 @@ const record: TakeChecksRecord = {
   schemaVersion: 1, kind: "after-take", ts: "2026-11-25T12:00:00.000Z", takeId: "tk_01M8CHECK00000000000000001", shotId: "sh_12",
   sourceHash: "sha256:0123456789abcdef",
   items: [{ id: "words", result: "pass", says: "as written" }, { id: "cuts-inside", result: "fix", says: "at 3.0 s", endAtSec: 2.9 },
-    { id: "camera", result: "fix", says: "still · asked handheld" }],
+    { id: "camera", result: "fix", says: "still · asked handheld" }, { id: "outside", result: "pass", says: "holds" }],
   skipped: [{ id: "lip-sync", reason: "no-voice-sent" }, { id: "stillness", reason: "no-person" }],
 };
+/** The record's items as a build from before the view outside (issue 3502) measured them. */
+const beforeOutside = record.items.filter(item => item.id !== "outside");
 
 describe("a take's checks", () => {
   it("holds an item measured or skipped, once", () => {
@@ -27,38 +29,44 @@ describe("a take's checks", () => {
     assert.equal(currentTakeChecks({ takes: [clip] }, clip), null);
   });
 
-  it("counts what passed, and the hard items to fix: a cut inside is, the camera is advice", () => {
-    assert.deepEqual(takeChecksCount(record), { passed: 1, of: 3, hardToFix: 1, unchecked: 0 });
+  it("counts what passed, and the hard items to fix: a cut inside is, the camera and the outside are advice", () => {
+    assert.deepEqual(takeChecksCount(record), { passed: 2, of: 4, hardToFix: 1, unchecked: 0 });
+    const rolled: TakeChecksRecord = { ...record, items: record.items.map(item => (item.id === "outside" ? { id: "outside", result: "fix", says: "slides 23 px/s left from 1.0 s · right" } : item)) };
+    assert.deepEqual(takeChecksCount(TakeChecksRecordSchema.parse(rolled)), { passed: 1, of: 4, hardToFix: 1, unchecked: 0 });
   });
 
   it("counts an item the host could not measure as owed and not passed, never as nothing (2026-11-26)", () => {
     // A take whose words could not be read used to show "2 of 2" in green: the list left the words out.
-    const unread: TakeChecksRecord = { ...record, items: [{ id: "cuts-inside", result: "pass", says: "none" }, { id: "camera", result: "pass", says: "handheld · 7 px" }],
+    const unread: TakeChecksRecord = { ...record, items: [{ id: "cuts-inside", result: "pass", says: "none" }, { id: "camera", result: "pass", says: "handheld · 7 px" },
+      { id: "outside", result: "pass", says: "holds" }],
       skipped: [{ id: "unwritten-voice", reason: "unavailable" }, { id: "words", reason: "unavailable" }, { id: "lip-sync", reason: "no-voice-sent" }, { id: "light", reason: "no-neighbour" },
         { id: "stillness", reason: "no-person" }] };
-    assert.deepEqual(takeChecksCount(unread), { passed: 2, of: 4, hardToFix: 0, unchecked: 2 });
+    assert.deepEqual(takeChecksCount(unread), { passed: 3, of: 5, hardToFix: 0, unchecked: 2 });
     assert.deepEqual(takeChecksUnchecked(unread), ["words", "unwritten-voice"], "in the list's order; what the take has nothing for is not owed");
     assert.deepEqual(takeChecksUnchecked(record), []);
   });
 
-  it("reads a record from before stillness, which owes it: not checked until it is measured (issue 3452, review of PR 3495)", () => {
+  it("reads a record from before stillness, which owes it and the outside: not checked until they are measured (issue 3452, review of PR 3495, issue 3502)", () => {
     // A line of take-checks.jsonl as 0.5.174 wrote it, every item of its day measured or skipped.
-    const before = JSON.parse(JSON.stringify({ ...record, items: [...record.items, { id: "unwritten-voice", result: "pass", says: "none" }, { id: "light", result: "pass", says: "as shot 11" }],
+    const before = JSON.parse(JSON.stringify({ ...record, items: [...beforeOutside, { id: "unwritten-voice", result: "pass", says: "none" }, { id: "light", result: "pass", says: "as shot 11" }],
       skipped: [{ id: "lip-sync", reason: "no-voice-sent" }] }));
     const parsed = TakeChecksRecordSchema.parse(before);
     assert.deepEqual(parsed, before, "it parses as it was written");
     assert.equal(currentTakeChecks({ takes: [clip], takeChecks: { [record.takeId]: parsed } }, clip), parsed, "and is still the take's");
-    // Read as it was, every check it had passed but one and it said nothing of stillness: it owes it.
-    assert.deepEqual(takeChecksOwed(parsed), ["stillness"]);
-    assert.deepEqual(takeChecksUnchecked(parsed), ["stillness"]);
-    assert.deepEqual(takeChecksCount(parsed), { passed: 3, of: 6, hardToFix: 1, unchecked: 1 });
+    // Read as it was, every check it had passed but one and it said nothing of stillness or the outside: it owes them.
+    assert.deepEqual(takeChecksOwed(parsed), ["stillness", "outside"]);
+    assert.deepEqual(takeChecksUnchecked(parsed), ["stillness", "outside"]);
+    assert.deepEqual(takeChecksCount(parsed), { passed: 3, of: 7, hardToFix: 1, unchecked: 2 });
+    // A record from the build with stillness and not the outside owes the outside alone.
+    const stilled = TakeChecksRecordSchema.parse({ ...parsed, items: [...parsed.items, { id: "stillness", result: "fix", says: "held 5.0 s from 1.5 s · right" }] });
+    assert.deepEqual(takeChecksOwed(stilled), ["outside"]);
     // Measured, or skipped where the shot names nobody, it owes nothing.
-    const now: TakeChecksRecord = { ...parsed, items: [...parsed.items, { id: "stillness", result: "fix", says: "held 5.0 s from 1.5 s · right" }] };
-    assert.deepEqual([takeChecksOwed(now), takeChecksCount(TakeChecksRecordSchema.parse(now))], [[], { passed: 3, of: 6, hardToFix: 1, unchecked: 0 }], "stillness is advice, not a hard item");
-    const nobody = TakeChecksRecordSchema.parse({ ...parsed, skipped: [...parsed.skipped, { id: "stillness", reason: "no-person" }] });
-    assert.deepEqual([takeChecksOwed(nobody), takeChecksCount(nobody).of], [[], 5]);
+    const now: TakeChecksRecord = { ...stilled, items: [...stilled.items, { id: "outside", result: "fix", says: "slides 23 px/s left from 1.0 s · right" }] };
+    assert.deepEqual([takeChecksOwed(now), takeChecksCount(TakeChecksRecordSchema.parse(now))], [[], { passed: 3, of: 7, hardToFix: 1, unchecked: 0 }], "stillness and the outside are advice, not hard items");
+    const nobody = TakeChecksRecordSchema.parse({ ...parsed, items: [...parsed.items, { id: "outside", result: "pass", says: "holds" }], skipped: [...parsed.skipped, { id: "stillness", reason: "no-person" }] });
+    assert.deepEqual([takeChecksOwed(nobody), takeChecksCount(nobody).of], [[], 6]);
     // An item a record never had to say (one of the first) is not owed: those it always measured or skipped.
-    assert.deepEqual(takeChecksOwed({ items: [], skipped: [{ id: "stillness", reason: "no-person" }] }), []);
+    assert.deepEqual(takeChecksOwed({ items: [{ id: "outside", result: "pass", says: "holds" }], skipped: [{ id: "stillness", reason: "no-person" }] }), []);
   });
 
   it("measures a clip of one shot, its own or its range of a pass, and nothing else", () => {
