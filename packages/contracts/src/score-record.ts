@@ -158,7 +158,69 @@ const PATCH_TEXT = 2000;
 const said = z.string().trim().min(1).max(PATCH_TEXT);
 const settable = said.nullable().optional();
 
-const StavesPatchSchema = z
+/*
+ * The patch's types are named, not inferred (issue 3527). It rides inside the scene command and the
+ * chat action unions, and written out in full there it took their inferred types past the length the
+ * engine's declaration build will serialize (TS7056), as a timeline did in PR 2980 and the action
+ * registry in PR 3305. Named, each union refers to it once.
+ */
+
+/** A line's staves as a patch. */
+export interface ScoreStavesPatch {
+  playing?: string | null | undefined;
+  body?: string | null | undefined;
+  eyes?: string | null | undefined;
+  looks?: ScoreLook[] | null | undefined;
+  listener?: string | null | undefined;
+  cue?: ScoreCue | null | undefined;
+  pauseSec?: number | null | undefined;
+  sec?: number | null | undefined;
+}
+
+/** What a person wants and hides, as a patch. */
+export interface ScorePersonPatch {
+  want?: string | null | undefined;
+  hide?: string | null | undefined;
+  comesIn?: string | null | undefined;
+}
+
+/** A beat as a patch; `from` names its first block, and only a new beat needs it. */
+export interface ScoreBeatPatch {
+  from?: string | undefined;
+  name?: string | null | undefined;
+  turn?: string | null | undefined;
+  feel?: string | null | undefined;
+  tempo?: ScoreTempo | null | undefined;
+  tell?: string | null | undefined;
+  intent?: string | null | undefined;
+  goingIn?: string | null | undefined;
+  people?: Record<string, ScorePersonPatch | null> | undefined;
+  nots?: string[] | null | undefined;
+  sound?: string | null | undefined;
+}
+
+/** A camera set-up as a patch, by its letter. */
+export interface ScoreSetUpPatch {
+  name?: string | null | undefined;
+  camera?: string | undefined;
+  lens?: string | null | undefined;
+  focus?: string | null | undefined;
+  movement?: string | null | undefined;
+  lines?: string[] | null | undefined;
+}
+
+/** The Score as one bounded patch: a value sets, null clears, absent leaves. */
+export interface ScorePatch {
+  goingIn?: string | null | undefined;
+  people?: Record<string, ScorePersonPatch | null> | undefined;
+  beats?: Record<string, ScoreBeatPatch | null> | undefined;
+  lines?: Record<string, ScoreStavesPatch | null> | undefined;
+  setUps?: Record<string, ScoreSetUpPatch | null> | undefined;
+  locks?: ScoreLock[] | null | undefined;
+  sound?: { bed?: string | null | undefined; music?: string | null | undefined; cues?: Array<{ blockId: string; text: string }> | null | undefined } | null | undefined;
+}
+
+const StavesPatchSchema: z.ZodType<ScoreStavesPatch, z.ZodTypeDef, ScoreStavesPatch> = z
   .object({
     playing: settable.describe("A verb the speaker does to the other person: to test, to tease, to disarm. Never an adjective."),
     body: settable.describe("What the eyes, hands, breath and weight do, on which words."),
@@ -171,9 +233,9 @@ const StavesPatchSchema = z
   })
   .strict();
 
-const PersonPatchSchema = z.object({ want: settable, hide: settable, comesIn: settable }).strict();
+const PersonPatchSchema: z.ZodType<ScorePersonPatch, z.ZodTypeDef, ScorePersonPatch> = z.object({ want: settable, hide: settable, comesIn: settable }).strict();
 
-const BeatPatchSchema = z
+const BeatPatchSchema: z.ZodType<ScoreBeatPatch, z.ZodTypeDef, ScoreBeatPatch> = z
   .object({
     from: z.string().min(1).optional(),
     name: settable,
@@ -189,7 +251,7 @@ const BeatPatchSchema = z
   })
   .strict();
 
-const SetUpPatchSchema = z
+const SetUpPatchSchema: z.ZodType<ScoreSetUpPatch, z.ZodTypeDef, ScoreSetUpPatch> = z
   .object({
     name: settable,
     camera: said.optional(),
@@ -200,7 +262,7 @@ const SetUpPatchSchema = z
   })
   .strict();
 
-export const ScorePatchSchema = z
+export const ScorePatchSchema: z.ZodType<ScorePatch, z.ZodTypeDef, ScorePatch> = z
   .object({
     goingIn: settable.describe("What has just happened and what each person knows, in a sentence or two."),
     people: z.record(SlugSchema, PersonPatchSchema.nullable()).optional(),
@@ -215,7 +277,6 @@ export const ScorePatchSchema = z
       .optional(),
   })
   .strict();
-export type ScorePatch = z.infer<typeof ScorePatchSchema>;
 
 /** Why a patch cannot be applied, said the way the scene writer says a refusal. */
 export class ScorePatchRefused extends Error {
@@ -225,9 +286,9 @@ export class ScorePatchRefused extends Error {
 }
 
 /** Fields of an object patch merged: a value sets, null clears, absent leaves; an emptied object is absent. */
-function mergeFields<T extends Record<string, unknown>>(current: T | undefined, patch: Record<string, unknown>): T | undefined {
+function mergeFields<T extends Record<string, unknown>>(current: T | undefined, patch: object): T | undefined {
   const next: Record<string, unknown> = { ...current };
-  for (const [key, value] of Object.entries(patch)) {
+  for (const [key, value] of Object.entries(patch as Record<string, unknown>)) {
     if (value === undefined) continue;
     // An emptied list is cleared as null is: the Score never holds an empty `nots` or `looks`.
     if (value === null || (Array.isArray(value) && value.length === 0)) delete next[key];
