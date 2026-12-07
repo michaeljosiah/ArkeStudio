@@ -224,3 +224,20 @@ button.fy-score__still[data-empty] { cursor: pointer; }
 .fy-direction__pline li[data-stave="ghost"] { color: color-mix(in srgb, var(--foreground) 46%, transparent); }
 .fy-direction__proposal .fy-pageheld { margin-top: 14px; }
 .fy-direction__source { display: block; width: 100%; box-sizing: border-box; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--foreground); font: var(--type-mono); resize: vertical; }
+
+/* ---------- The bench: what a take was sent (turn 292d) ---------- */
+.fy-scoresent { margin: 14px 0 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+.fy-scoresent__head { display: flex; align-items: baseline; gap: 8px; padding: 9px 12px 7px; }
+.fy-scoresent__head .fy-mono { color: var(--muted-foreground); }
+.fy-scoresent__head .fy-linkbtn { margin-left: auto; white-space: nowrap; }
+.fy-scoresent__body { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; padding: 0 12px 10px; }
+.fy-scoresent__setup { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 7px; background: var(--muted); }
+.fy-scoresent__setup img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.fy-scoresent__setup b { position: absolute; left: 5px; top: 5px; padding: 0 5px; border-radius: 5px; background: var(--media-overlay-bg); color: var(--media-overlay-fg); font: var(--type-label); }
+.fy-scoresent__facts { display: grid; align-content: center; gap: 5px; min-width: 0; }
+.fy-scoresent__line { display: flex; align-items: center; gap: 7px; min-width: 0; font: var(--type-ui); font-weight: var(--weight-regular); }
+.fy-scoresent__line > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fy-scoresent__line svg { flex: none; color: var(--muted-foreground); }
+.fy-scoresent__line .fy-score__face + .fy-score__face { margin-left: -4px; }
+.fy-scoresent__show { display: flex; align-items: center; gap: 6px; width: 100%; padding: 8px 12px; border: 0; border-top: 1px solid var(--border); border-radius: 0 0 10px 10px; background: none; color: var(--muted-foreground); font: var(--type-label); cursor: pointer; text-align: left; }
+.fy-scoresent__prompt { max-height: 360px; margin: 0; padding: 10px 12px 12px; overflow: auto; border-top: 1px solid var(--border); font: var(--type-meta); font-family: var(--font-mono); white-space: pre-wrap; }
