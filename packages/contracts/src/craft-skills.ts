@@ -84,7 +84,11 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // v22: a carried frame with a road in a window can drive a parked car away, so a parked vehicle is made fresh
     // from references and framed tighter, and every take is checked for a world that moves and filed as the look's
     // set (issue 3500: half the carried takes in a parked car came back with the street sliding past its windows).
-    version: 22,
+    // v23: never cut between two shots of the same people from one angle, cover a scene before cutting it (the
+    // car's set-ups too), rig the camera to a parked car, and send only pictures that wear the scene's clothes
+    // (issue 3513: a remade scene ran seven cuts from one windscreen two-shot, drifted a handheld camera 65 px
+    // in a parked car so it read as driving, and dressed her from a costume picture in another top).
+    version: 23,
     title: "Continuity across cuts",
     when: "before you plan, review or change a shot beside one that has a take, and before you review a cut",
     bodyPath: "continuity-across-cuts.md",
