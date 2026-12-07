@@ -13,9 +13,10 @@ import type { Take } from "./take.js";
  * hands, the joins, the production's own lines) are Arke's, with the continuity skill and the
  * frames, until a later slice makes them checks too. How a take is acted is half of each (issue
  * 3452): stillness is measured here, and the look at the acting is filed beside it
- * (`take-looks.ts`).
+ * (`take-looks.ts`). So is the world outside a window (issue 3502): a parked car that rolls slides
+ * its street past a cabin that holds, which the outside measures and the look's set answer sees.
  */
-export const TAKE_CHECKS = ["lip-sync", "words", "unwritten-voice", "cuts-inside", "camera", "light", "stillness"] as const;
+export const TAKE_CHECKS = ["lip-sync", "words", "unwritten-voice", "cuts-inside", "camera", "light", "stillness", "outside"] as const;
 export const TakeCheckIdSchema = z.enum(TAKE_CHECKS);
 export type TakeCheckId = z.infer<typeof TakeCheckIdSchema>;
 
@@ -28,6 +29,7 @@ export const TAKE_CHECK_NAMES: Readonly<Record<TakeCheckId, string>> = {
   camera: "Camera",
   light: "Light",
   stillness: "Stillness",
+  outside: "Outside",
 };
 
 /**
@@ -35,11 +37,17 @@ export const TAKE_CHECK_NAMES: Readonly<Record<TakeCheckId, string>> = {
  * it, so it owes it: listed and counted as not checked until it is measured, and measured alone,
  * laid into the record it completes. Read as the record it was, a take checked before stillness
  * showed all its checks passed with no stillness at all, and the bench checks on sight only a take
- * with no record (review of PR 3495).
+ * with no record (review of PR 3495). The outside (issue 3502) is owed the same way.
  */
-export const LATER_TAKE_CHECKS: ReadonlySet<TakeCheckId> = new Set(["stillness"]);
+export const LATER_TAKE_CHECKS: ReadonlySet<TakeCheckId> = new Set(["stillness", "outside"]);
 
-/** The items a take is not used with (turn 287's hard items); camera, light and stillness are advice. */
+/**
+ * The items a take is not used with (turn 287's hard items); camera, light, stillness and the
+ * outside are advice. The outside is a fix only where the shot's words say the place stands still,
+ * and even then it is measured over parts of the picture, not a window found in it: a camera that
+ * moves through a parked car moves the cabin against the view, and the look at the take is where
+ * a fix is confirmed before the take is put aside.
+ */
 export const HARD_TAKE_CHECKS: ReadonlySet<TakeCheckId> = new Set(["lip-sync", "words", "unwritten-voice", "cuts-inside"]);
 
 export const TakeCheckSchema = z

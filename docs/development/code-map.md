@@ -1814,7 +1814,11 @@ an image receipt named by the key), coordinator `src/productions/take-looks.ts`
 files looks in `productions/<id>/take-looks.jsonl`, read outside the manifest by `world/scan.ts`, and the
 card is `production-take-looks` in `world-chat/actions.ts`, held to a strip by `world-chat/cut-look.ts`.
 `list_takes` carries a take's look (`world-chat/target-reads.ts`), and client `components/take-checks.tsx`
-shows it under the checks. Neither raises the world's schema.
+shows it under the checks. Neither raises the world's schema. The view outside (issue 3502) is the
+`outside` item (`outsideSlides`: parts that slide one way while the room's shift, push and turn are
+taken out; `askedPlaceStill` reads whether the shot says the place is parked), owed and completed as
+stillness is. `measurePicture` is every check the picture answers alone, shared by a take landing,
+a record completed and root `scripts/check-clip.mts` (issue 3503), which runs them on any clip.
 Contracts `src/agent-listening.ts` owns subjective listening evidence (schema 81). Coordinator
 `media/agent-listening.ts` validates canonical audio and deadlines; `local-audio-listener.ts`
 owns bounded offline native execution; `local-audio-listener.py` passes actual PCM to Qwen2-Audio.
