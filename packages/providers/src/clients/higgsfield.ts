@@ -7,7 +7,9 @@ import {
   artifactTransferLimits,
   CharacterAudioPlanSchema,
   characterAudioRoute,
+  ReferenceMediaBindingsSchema,
   referenceAudioAsset,
+  referenceInputProblem,
   type CapabilityProbe,
   type ClientDeclarations,
 } from "@arke-studio/contracts";
@@ -123,7 +125,9 @@ function pricedCredits(request: SubmitRequest): number | null {
   const row = SHIPPED_MANIFEST.models.find((entry) => entry.provider === "higgsfield" && entry.id === request.model);
   const pricing = row?.pricing;
   if (pricing?.kind === "perSecond") {
-    const seconds = jobSeconds(request.model, request.params);
+    // A scene's length is the model's to choose from its script, so it is priced at the row's
+    // ceiling, as its estimate and its admission are (prompt-directed timing).
+    const seconds = row?.capability === "scene-audio" ? (row.limits.maxDurationSec ?? null) : jobSeconds(request.model, request.params);
     if (seconds === null) return null;
     const resolution = typeof request.params["resolution"] === "string" ? request.params["resolution"] : undefined;
     const rate = (resolution !== undefined ? pricing.byResolution?.[resolution] : undefined) ?? pricing.microUsdPerSecond;
@@ -161,6 +165,8 @@ function extensionFor(contentType: string): string {
   if (type === "image/webp") return "webp";
   if (type === "image/png") return "png";
   if (type === "video/mp4") return "mp4";
+  if (type === "audio/wav" || type === "audio/x-wav" || type === "audio/wave") return "wav";
+  if (type === "audio/mpeg") return "mp3";
   return "bin";
 }
 
@@ -229,6 +235,7 @@ export class HiggsfieldClient implements ProviderClient {
     const unavailable = (reason: string): CapabilityProbe[] => [
       { capability: "image", available: false, reason },
       { capability: "video", available: false, reason },
+      { capability: "scene-audio", available: false, reason },
     ];
     let body: unknown;
     try {
@@ -248,6 +255,7 @@ export class HiggsfieldClient implements ProviderClient {
     return [
       { capability: "image", available: true },
       { capability: "video", available: true },
+      { capability: "scene-audio", available: true },
     ];
   }
 
@@ -276,6 +284,8 @@ export class HiggsfieldClient implements ProviderClient {
   // read as an uncertain submit — Higgsfield takes no idempotency key — and the queue held the
   // job for the person to say whether it had been made, over the reason it had not (issue 3348).
   async submit(_key: string, request: SubmitRequest): Promise<SubmitResult> {
+    const row = SHIPPED_MANIFEST.models.find((entry) => entry.provider === "higgsfield" && entry.id === request.model);
+    if (row?.capability === "scene-audio" || request.capability === "scene-audio") return this.submitSceneAudio(request);
     const durable = request.params["references"];
     const withReferences = Array.isArray(durable) && durable.length > 0;
     const prepared = request.imageReferences ?? [];
@@ -345,32 +355,91 @@ export class HiggsfieldClient implements ProviderClient {
           args.push("--audio-references", await this.upload(await this.asMp3(file, voice.contentType, request.signal), request.signal));
         }
       }
-      // A cancel that landed while the price was asked or the files written aborts this signal
-      // and nothing else: the CLI runs take none. Unchecked, the clip was made after it.
-      request.signal?.throwIfAborted();
-      let body: unknown;
-      try {
-        body = await this.json("submit", args);
-      } catch (err) {
-        // Higgsfield refuses a job past the plan's concurrent limit with rate_limit_reached before
-        // making anything. From inside the create it read as an uncertain submit, and Board 10 was
-        // held for the person to reconcile though no job existed (issue 3401): a busy account is
-        // waited out, as any witnessed refusal of a full lane is.
-        if (err instanceof Error && /"error_type"\s*:\s*"rate_limit_reached"/.test(err.message)) {
-          const limit = /"concurrent_jobs_limit"\s*:\s*(\d+)/.exec(err.message)?.[1];
-          throw new ProviderBusyError(`higgsfield: the account is already running ${limit ?? "its limit of"} jobs; this one waits`, { witnessed: true });
-        }
-        throw err;
+      return await this.create(args, request.signal);
+    } finally {
+      if (dir !== null) await rm(dir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  /** `generate create`, once its media are up: the job id, or the reason nothing was made. */
+  private async create(args: readonly string[], signal?: AbortSignal): Promise<SubmitResult> {
+    // A cancel that landed while the price was asked or the files written aborts this signal
+    // and nothing else: the CLI runs take none. Unchecked, the clip was made after it.
+    signal?.throwIfAborted();
+    let body: unknown;
+    try {
+      body = await this.json("submit", args);
+    } catch (err) {
+      // Higgsfield refuses a job past the plan's concurrent limit with rate_limit_reached before
+      // making anything. From inside the create it read as an uncertain submit, and Board 10 was
+      // held for the person to reconcile though no job existed (issue 3401): a busy account is
+      // waited out, as any witnessed refusal of a full lane is.
+      if (err instanceof Error && /"error_type"\s*:\s*"rate_limit_reached"/.test(err.message)) {
+        const limit = /"concurrent_jobs_limit"\s*:\s*(\d+)/.exec(err.message)?.[1];
+        throw new ProviderBusyError(`higgsfield: the account is already running ${limit ?? "its limit of"} jobs; this one waits`, { witnessed: true });
       }
-      // A single create returns one job; the CLI wraps batches in an array. Its current answer is
-      // an array of bare job ids (`["<id>"]`, every create of 2026-11-28 and 29, issue 3348), where
-      // older releases sent job objects; both are read, or every job dies here unsubmitted.
-      const first = Array.isArray(body) ? body[0] : body;
-      const jobId = typeof first === "string" ? first : (first as HiggsfieldJob | null)?.id;
-      if (typeof jobId !== "string" || jobId.length === 0) {
-        throw new Error("higgsfield: submit returned no job id");
+      throw err;
+    }
+    // A single create returns one job; the CLI wraps batches in an array. Its current answer is
+    // an array of bare job ids (`["<id>"]`, every create of 2026-11-28 and 29, issue 3348), where
+    // older releases sent job objects; both are read, or every job dies here unsubmitted.
+    const first = Array.isArray(body) ? body[0] : body;
+    const jobId = typeof first === "string" ? first : (first as HiggsfieldJob | null)?.id;
+    if (typeof jobId !== "string" || jobId.length === 0) {
+      throw new Error("higgsfield: submit returned no job id");
+    }
+    return { remoteId: jobId, acceptedAt: new Date().toISOString() };
+  }
+
+  /**
+   * Seed Audio 1.5's scene (issue 3519): a script performed with its sound, from up to six of the
+   * characters' voice clips, as fal's text-to-audio performs it. The clips are the reviewed ones,
+   * checked byte for byte and second for second against their bindings before any goes up, as
+   * fal's client checks them. Higgsfield's route takes no picture, so a scene with one is refused.
+   *
+   * The CLI checks its own flags, and on Seed Audio its defaults fail that check: a create without
+   * `--dialogue_enhancement` set was refused with "dubbing settings are only supported for
+   * translation" (2026-12-07), at every combination of script, voices and clip. The setting belongs
+   * to translation, so it goes out as off, with the mode said out loud.
+   */
+  private async submitSceneAudio(request: SubmitRequest): Promise<SubmitResult> {
+    const row = SHIPPED_MANIFEST.models.find((entry) => entry.provider === "higgsfield" && entry.id === request.model);
+    if (row?.capability !== "scene-audio" || request.capability !== "scene-audio") {
+      throw new ProviderRequestRejectedError("higgsfield: incompatible scene audio model");
+    }
+    const problem = referenceInputProblem(row, request.params);
+    if (problem) throw new ProviderRequestRejectedError(`higgsfield: ${problem}`);
+    if ((request.imageReferences?.length ?? 0) > 0 || (request.videoReferences?.length ?? 0) > 0 || request.videoSource ||
+        (request.audioReferences?.length ?? 0) > 0 || request.voiceReference || request.audioSource || (request.audioInputs?.length ?? 0) > 0) {
+      throw new ProviderRequestRejectedError("higgsfield: scene audio takes only a script and its reviewed voice clips");
+    }
+    const bindings = ReferenceMediaBindingsSchema.parse(request.params["referenceMedia"] ?? []).filter((ref) => ref.kind === "audio");
+    const clips = request.mediaAudioReferences ?? [];
+    if (clips.length !== bindings.length) throw new ProviderRequestRejectedError("higgsfield: incomplete scene voice clips");
+    for (const [index, clip] of clips.entries()) {
+      const binding = bindings[index]!;
+      if (!["audio/mpeg", "audio/wav", "audio/x-wav"].includes(clip.contentType) || clip.data.byteLength > 15_000_000 ||
+          !createHash("sha256").update(clip.data).digest("hex").startsWith(binding.hash.replace(/^sha256:/, "")) ||
+          !Number.isFinite(clip.durationSec) || clip.durationSec < (row.limits.minReferenceAudioFileSec ?? 0) ||
+          clip.durationSec > (row.limits.maxReferenceAudioFileSec ?? Infinity) || Math.abs(clip.durationSec - binding.durationSec) > 0.15) {
+        throw new ProviderRequestRejectedError("higgsfield: voice clip bytes do not match the reviewed binding");
       }
-      return { remoteId: jobId, acceptedAt: new Date().toISOString() };
+    }
+    if (this.voiceToMp3 === undefined && clips.some((clip) => clip.contentType !== "audio/mpeg")) {
+      throw new ProviderRequestRejectedError("higgsfield: voice samples go up as MP3, and this host has no encoder for them");
+    }
+    const args = ["generate", "create", request.model, "--prompt", request.params["prompt"] as string,
+      "--mode", "generate", "--format", "wav", "--dialogue_enhancement", "off"];
+    await this.checkPrice(request, args);
+    const dir = clips.length > 0 ? await mkdtemp(join(tmpdir(), "arke-higgsfield-")) : null;
+    try {
+      // In the order they were reviewed, so the script's "reference 1" is the first clip sent.
+      for (const [index, clip] of clips.entries()) {
+        const file = join(dir!, `voice-${index + 1}.${clip.contentType === "audio/mpeg" ? "mp3" : "wav"}`);
+        await writeFile(file, clip.data);
+        args.push("--audio-references", await this.upload(await this.asMp3(file, clip.contentType, request.signal), request.signal));
+      }
+      return await this.create(args, request.signal);
     } finally {
       if (dir !== null) await rm(dir, { recursive: true, force: true }).catch(() => {});
     }

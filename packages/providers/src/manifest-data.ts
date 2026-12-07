@@ -203,6 +203,31 @@ export const SHIPPED_MANIFEST: ModelManifest = ModelManifestSchema.parse({
       family: "wan",
       speechVideo: "verified",
     },
+    // ---- scene audio ------------------------------------------------------
+    // Seed Audio 1.5 through Higgsfield (issue 3519): the same model fal serves as `seed-audio-1.5`,
+    // for the account the film's boards are paid from. A script performed with its sound, from up
+    // to six voice clips (`model get seed_audio_1_5`); no picture. Priced from Higgsfield's own
+    // quotes on 2026-12-07: 0.476 credits a second, whether a 28-second clip was re-voiced (13.32)
+    // or a script was read at the length Higgsfield expects of it (9.52 for 20 s), each credit at
+    // HIGGSFIELD_MICRO_USD_PER_CREDIT. A scene's length is the model's to choose, so like fal's row
+    // it is estimated and admitted at its six-minute ceiling.
+    {
+      id: "seed_audio_1_5",
+      provider: "higgsfield",
+      capability: "scene-audio",
+      displayName: "Seed Audio 1.5",
+      accepts: { referenceImages: 0, referenceAudio: 6, startFrame: false, endFrame: false },
+      limits: {
+        maxPromptChars: 2048,
+        maxDurationSec: 360,
+        audioFormat: "wav",
+        referenceAudioField: "audio_references",
+        minReferenceAudioFileSec: 2,
+        maxReferenceAudioFileSec: 30,
+        maxReferenceAudioSec: 180,
+      },
+      pricing: { kind: "perSecond", microUsdPerSecond: 0.476 * HIGGSFIELD_MICRO_USD_PER_CREDIT },
+    },
     {
       id: "gpt-image-2",
       provider: "openai",
