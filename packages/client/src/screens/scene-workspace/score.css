@@ -162,3 +162,63 @@ button.fy-score__still[data-empty] { cursor: pointer; }
   .fy-score__detail { grid-template-columns: minmax(0, 1fr); }
 }
 .fy-score__open { border: 0; cursor: pointer; } .fy-score__open:hover { box-shadow: 0 0 0 3px var(--accent); }
+
+/* ---------- A shot's Direction (turn 292g): the story editor in the Score's form, and its rail ---------- */
+.fy-direction { display: grid; grid-template-columns: minmax(0, 1fr) 318px; gap: 18px; align-items: start; margin: 2px 0 20px; }
+.fy-direction__doc { position: relative; min-width: 0; padding: 20px 24px 26px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--card); }
+.fy-direction__setup { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.fy-direction__setup > div { display: grid; gap: 2px; min-width: 0; font: var(--type-ui); }
+.fy-direction__setup > div > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fy-direction__setupwords { font: var(--type-meta); font-family: var(--font-mono); color: var(--muted-foreground); }
+.fy-direction__thumb { position: relative; display: block; width: 96px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 7px; background: var(--muted); }
+.fy-direction__thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.fy-direction__thumb b { position: absolute; left: 5px; top: 5px; padding: 0 5px; border-radius: 5px; background: var(--media-overlay-bg); color: var(--media-overlay-fg); font: var(--type-label); }
+.fy-direction__beat { display: inline-flex; align-items: center; gap: 6px; max-width: 18ch; padding: 3px 10px 3px 3px; border: 0; border-radius: 999px; background: var(--muted); color: var(--foreground); font: var(--type-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.fy-direction__beat:hover { background: var(--accent); }
+.fy-direction__beat .fy-score__num { min-width: 20px; height: 20px; flex: none; }
+.fy-direction__going { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 10px; align-items: baseline; margin: 12px 0 4px; }
+.fy-direction__going .fy-score__stavetext { color: var(--muted-foreground); }
+.fy-direction__label { font: var(--type-label); color: var(--muted-foreground); }
+.fy-direction__none { margin: 16px 0 0; font: var(--type-ui); color: var(--muted-foreground); }
+/* The document: a line's head small and spaced, its words large, its staves as a list under it. */
+.fy-direction__editor { margin-top: 8px; }
+.fy-direction__editor[data-unreadable] { box-shadow: inset 3px 0 0 var(--warning); padding-left: 10px; }
+.fy-direction__editor h3 { margin: 16px 0 4px; font: var(--type-label); letter-spacing: .06em; color: var(--muted-foreground); }
+/* A line's words, set apart from a stave's: a spoken line large under its speaker, an action in italic. */
+.fy-direction__editor :not(li) > p:has(> strong:only-child) { margin: 4px 0 6px 28px; font: var(--type-h3); }
+.fy-direction__editor :not(li) > p:has(> em:only-child) { margin: 4px 0 6px; font: var(--type-body); }
+/* The story editor's own frame steps aside: the Direction's card is its page. */
+.fy-direction__editor .fy-rme { border: 0; box-shadow: none; background: none; padding: 0; }
+.fy-direction__editor ul { margin: 2px 0 4px 28px; padding: 0; list-style: none; }
+.fy-direction__editor li { margin: 2px 0; font: var(--type-ui); font-weight: var(--weight-regular); }
+.fy-direction__editor li strong { display: inline-block; min-width: 88px; font: var(--type-label); color: var(--muted-foreground); }
+
+.fy-direction__rail { display: grid; gap: 12px; }
+.fy-direction__box { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--card); }
+.fy-direction__box .fy-score__lock { margin: 8px 5px 0 0; padding: 3px 8px; font: var(--weight-medium) var(--text-2xs)/1.3 var(--font-sans); }
+.fy-direction__boxhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font: var(--type-label); }
+.fy-direction__boxhead > span { font-family: var(--font-mono); color: var(--muted-foreground); }
+.fy-direction__make { display: grid; gap: 8px; }
+.fy-direction__showprompt { display: flex; align-items: center; gap: 6px; width: 100%; padding: 8px 0; border: 0; border-top: 1px solid var(--border); background: none; color: var(--muted-foreground); font: var(--type-label); cursor: pointer; text-align: left; }
+.fy-direction__prompt { max-height: 320px; margin: 0; padding: 10px; overflow: auto; border-radius: 8px; background: var(--muted); font: var(--type-meta); font-family: var(--font-mono); white-space: pre-wrap; }
+.fy-direction__makerow { display: grid; gap: 8px; }
+.fy-direction__makerow .fy-modelchip { justify-self: start; }
+.fy-direction__makerow .ui-btn { width: 100%; }
+
+@media (max-width: 899px) {
+  .fy-direction { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Arke's staves waiting on its card, in the story editor's grey (chapter-room.css .fy-ch__ghost). */
+.fy-direction__proposal { margin-top: 8px; }
+.fy-direction__pline h3 { margin: 16px 0 4px; font: var(--type-label); letter-spacing: .06em; color: var(--muted-foreground); }
+.fy-direction__pwords { margin: 4px 0 6px 28px; font: var(--type-h3); }
+.fy-direction__pact { margin: 4px 0 6px; font: var(--type-body); font-style: italic; }
+.fy-direction__pline ul { margin: 2px 0 4px 28px; padding: 0; list-style: none; }
+.fy-direction__pline li { margin: 2px 0; font: var(--type-ui); font-weight: var(--weight-regular); }
+.fy-direction__pline li strong { display: inline-block; min-width: 88px; font: var(--type-label); color: var(--muted-foreground); }
+.fy-direction__pline li[data-stave="old"] { color: var(--muted-foreground); }
+.fy-direction__pline li[data-stave="old"] s { text-decoration-thickness: 1.5px; }
+.fy-direction__pline li[data-stave="ghost"] { color: color-mix(in srgb, var(--foreground) 46%, transparent); }
+.fy-direction__proposal .fy-pageheld { margin-top: 14px; }
+.fy-direction__source { display: block; width: 100%; box-sizing: border-box; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--foreground); font: var(--type-mono); resize: vertical; }

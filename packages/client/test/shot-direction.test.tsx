@@ -1,0 +1,182 @@
+import assert from "node:assert/strict";
+import { afterEach, describe, it } from "node:test";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { parseHTML } from "linkedom";
+import { MemoryRouter } from "react-router";
+import type { ClientMessage, ClientState, ConversationActionCard, SceneRecord } from "@arke-studio/contracts";
+import { App } from "../src/App.js";
+import type { ArkeBridge } from "../src/arke-bridge.js";
+import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
+import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
+import { FIXTURE_STATE } from "./fixture-state.js";
+
+/*
+ * A shot's Direction (design turn 292g, epic 3511 slice 4): the tab between Shot and Stage, the shot
+ * written in the Score's form beside the shot on its clock, its locks, its checks and Make take;
+ * Arke's staves in grey until its card is kept.
+ */
+
+const dom = parseHTML("<!doctype html><html><body></body></html>");
+Object.assign(dom.window, { getComputedStyle: () => ({ direction: "ltr" }), innerWidth: 1280, innerHeight: 800 });
+Object.assign(globalThis, {
+  window: dom.window,
+  document: dom.document,
+  HTMLElement: dom.HTMLElement,
+  Node: dom.Node,
+  Event: dom.Event,
+  IS_REACT_ACT_ENVIRONMENT: true,
+  requestAnimationFrame: (cb: (t: number) => void) => setTimeout(() => cb(0), 0),
+});
+
+const SHOT_PATH = `/w/${FIXTURE_WORLD_ID}/p/saltlight/scenes/sc_04/shots/sh_12`;
+interface Mounted { container: HTMLElement; root: Root }
+const open: Mounted[] = [];
+
+async function mount(state: ClientState, path = `${SHOT_PATH}?view=direction`): Promise<Mounted> {
+  const container = dom.document.createElement("div") as unknown as HTMLElement;
+  dom.document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => {
+    __setStateForTest(state);
+    root.render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
+  });
+  const mounted = { container, root };
+  open.push(mounted);
+  return mounted;
+}
+
+afterEach(async () => {
+  for (const mounted of open.splice(0)) {
+    await act(async () => mounted.root.unmount());
+    mounted.container.remove();
+  }
+  dom.document.body.replaceChildren();
+  __setStateForTest(FIXTURE_STATE);
+  __setBridgeForTest(null);
+});
+
+const capture = (sent: ClientMessage[]): ArkeBridge => ({
+  appVersion: "test", platform: "test", connect: () => {}, subscribe: () => {},
+  send: (json: string) => sent.push(JSON.parse(json) as ClientMessage),
+} as unknown as ArkeBridge);
+const q = (m: Mounted, selector: string) => m.container.querySelector(selector) as HTMLElement | null;
+const all = (m: Mounted, selector: string) => [...m.container.querySelectorAll(selector)] as unknown as HTMLElement[];
+const click = async (element: HTMLElement) => { await act(async () => element.click()); };
+
+const LINES: NonNullable<SceneRecord["score"]>["lines"] = {
+  blk_rail: { body: "her grip on the rail tightens", eyes: "on the water" },
+  blk_verse: { playing: "to deny it", eyes: "on the lamps" },
+};
+
+/** The fixture's scene with a script its first shot plays, and a Score for it. */
+function scored(score: SceneRecord["score"] = { lines: LINES, beats: [{ id: "bt_verse", from: "blk_rail", name: "The verse", goingIn: "The bells have stopped." }],
+  locks: [{ kind: "light", text: "The lamps the only light" }] }): ClientState {
+  const state = structuredClone(FIXTURE_STATE);
+  const scene = state.world!.productions.find((candidate) => candidate.meta.id === "saltlight")!.scenes[0] as Extract<SceneRecord, { shots: unknown }>;
+  scene.script = { blocks: [
+    { id: "blk_rail", kind: "action", text: "@maren-kest grips the rail." },
+    { id: "blk_verse", kind: "dialogue", speaker: "maren-kest", text: "The verse, under the water." },
+    { id: "blk_lamps", kind: "action", text: "The lamps flare and settle." },
+  ] };
+  const digest = `sha256:${"a".repeat(64)}` as never;
+  scene.shots[0]!.covers = [{ blockId: "blk_rail", textDigest: digest }, { blockId: "blk_verse", textDigest: digest }];
+  scene.shots[1]!.covers = [{ blockId: "blk_lamps", textDigest: digest }];
+  scene.score = score;
+  return state;
+}
+
+/** Arke's card proposing new staves for the shot's line. */
+function proposing(state: ClientState): { state: ClientState; actionId: string } {
+  const scene = state.world!.productions.find((candidate) => candidate.meta.id === "saltlight")!.scenes[0]!;
+  const after = { ...scene, version: scene.version + 1, score: { ...scene.score, lines: { ...LINES, blk_verse: { playing: "to deny it to herself", eyes: "on the lamps" } } } };
+  const actionId = "act_01J8F0000000000000000000A1";
+  const card = {
+    actionId, conversationId: "cv_01J8F0000000000000000000C1", turnId: "turn_01J8F0000000000000000000T1", worldId: state.world!.meta.worldId,
+    productionId: "saltlight", actorId: "local-user", scope: "world", actionKind: "world-chat-production-scene-command",
+    authorityKind: "scene-store", cardFamily: "command", targets: [{ kind: "scene", id: scene.id }], payloadDigest: "a".repeat(64),
+    baseObservations: [], dependencies: [], createdAt: "2026-12-07T12:00:00Z", authority: { kind: "scene-store", id: "scene" }, authorityRevision: scene.version,
+    previewDigest: "b".repeat(64), shown: { title: "Score shot 12", consequence: "Edit scene", affectedTargets: [{ kind: "scene", id: scene.id }],
+      ripples: [], permissionReason: "authored-change", body: { family: "command", commands: [{ label: "set score" }], expectedResult: "Scene updated", undoAvailable: true },
+      productionPreview: { kind: "scene", before: scene, after } }, status: "pending", preparedAt: "2026-12-07T12:00:00Z", availableDecisions: ["approve", "deny"],
+  } as unknown as ConversationActionCard;
+  return {
+    actionId,
+    state: { ...state, worldChat: { conversationId: card.conversationId, status: "open", initiative: "collaborate", hasMore: false, runStatus: null, runStartedAt: null,
+      retrievalUnavailable: false, attachments: [], seq: 7, actions: [card], messages: [], points: [] } } as unknown as ClientState,
+  };
+}
+
+describe("a shot's Direction", () => {
+  it("is a film's shot's tab between Shot and Stage", async () => {
+    const m = await mount(scored(), SHOT_PATH);
+    assert.deepEqual(all(m, ".fy-sw__tab").map((tab) => tab.textContent), ["Shot", "Direction", "Stage"]);
+    await click(all(m, ".fy-sw__tab").find((tab) => tab.textContent === "Direction")!);
+    assert.ok(q(m, '[data-testid="shot-direction"]'));
+  });
+
+  it("heads the document with its set-up and its beat, then the beat's going in", async () => {
+    const m = await mount(scored());
+    assert.equal(q(m, ".fy-direction__thumb b")?.textContent, "A");
+    assert.equal(q(m, ".fy-direction__setup b + span")?.textContent ?? q(m, ".fy-direction__setupwords")?.textContent, "4 s");
+    assert.match(q(m, ".fy-direction__beat")?.textContent ?? "", /^1The verse$/);
+    assert.equal(q(m, ".fy-direction__going .fy-score__stavetext")?.textContent, "The bells have stopped.");
+  });
+
+  it("holds the shot on its clock, its locks, and Make take on its route", async () => {
+    const sent: ClientMessage[] = [];
+    __setBridgeForTest(capture(sent));
+    const m = await mount(scored());
+    assert.equal(q(m, '[aria-label="This shot"] .fy-direction__boxhead')?.textContent, "This shot4 s");
+    assert.equal(all(m, '[aria-label="This shot"] .fy-score__block').length, 2, "its two lines on its clock");
+    assert.deepEqual(all(m, '[aria-label="This shot"] .fy-score__lock').map((lock) => lock.textContent), ["The lamps the only light"]);
+    const make = all(m, ".fy-direction__makerow button").find((button) => button.textContent?.startsWith("Make take"))!;
+    assert.ok(make, "Make take");
+    await click(make);
+    const opened = sent.find((message) => message.kind === "bench-open-subject") as Extract<ClientMessage, { kind: "bench-open-subject" }> | undefined;
+    if (!make.hasAttribute("disabled")) {
+      assert.deepEqual(opened?.subject, { kind: "shot", shotId: "sh_12" });
+      assert.equal(opened?.mode, "video");
+    }
+  });
+
+  it("writes what is typed back to the Score when the document is left, as one write", async () => {
+    const sent: ClientMessage[] = [];
+    __setBridgeForTest(capture(sent));
+    const m = await mount(scored());
+    const source = q(m, ".fy-direction__source") as HTMLTextAreaElement;
+    const props = (element: HTMLElement) => (element as unknown as Record<string, Record<string, unknown>>)[Object.keys(element).find((key) => key.startsWith("__reactProps$"))!]!;
+    const value = props(source).value as string;
+    assert.match(value, /### MAREN · /, "the line's heading names its speaker");
+    assert.match(value, /- \*\*Playing\*\* to deny it/);
+    const typed = value.replace("- **Playing** to deny it", "- **Playing** to deny it to herself").replace("- **Eyes** on the water\n", "");
+    await act(async () => (props(source).onChange as (event: unknown) => void)({ currentTarget: { value: typed } }));
+    assert.equal(sent.some((message) => message.kind === "scene-command"), false, "nothing is written while typing");
+    const doc = q(m, ".fy-direction__doc")!;
+    await act(async () => (props(doc).onBlur as (event: unknown) => void)({ currentTarget: { contains: () => false }, relatedTarget: null }));
+    const command = sent.findLast((message) => message.kind === "scene-command") as Extract<ClientMessage, { kind: "scene-command" }>;
+    assert.deepEqual(command.command, { kind: "set-score", score: { lines: { blk_rail: { eyes: null }, blk_verse: { playing: "to deny it to herself" } } } });
+  });
+
+  it("shows Arke's staves in grey, the old struck, until its card is kept", async () => {
+    const sent: ClientMessage[] = [];
+    __setBridgeForTest(capture(sent));
+    const { state, actionId } = proposing(scored());
+    const m = await mount(state);
+    assert.ok(q(m, '[data-testid="direction-proposal"]'), "the proposal stands where the editor was");
+    assert.equal(q(m, '[data-stave="old"] s')?.textContent, "to deny it");
+    assert.equal(q(m, '[data-stave="ghost"]')?.textContent, "Playingto deny it to herself");
+    assert.match(q(m, '[data-testid="page-held-bar"]')?.textContent ?? "", /1 stave changed/);
+    await click(all(m, '[data-testid="page-held-bar"] button').find((button) => button.textContent === "Keep")!);
+    const decided = sent.findLast((message) => message.kind === "conversation-action-decide") as Extract<ClientMessage, { kind: "conversation-action-decide" }>;
+    assert.equal(decided.actionId, actionId);
+    assert.equal(decided.decision, "approve");
+  });
+
+  it("opens its beat on the scene's clock from the beat chip", async () => {
+    const m = await mount(scored());
+    await click(q(m, ".fy-direction__beat")!);
+    assert.equal(q(m, '[data-testid="scene-score"]')?.dataset.view, "direct");
+    assert.equal(q(m, ".fy-score__dname")?.textContent, "The verse");
+  });
+});

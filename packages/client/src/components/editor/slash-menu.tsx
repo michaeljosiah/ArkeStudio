@@ -12,6 +12,14 @@ import {
   TextMark,
   Message,
   Users,
+  Pulse,
+  Hand,
+  Eye,
+  Timer,
+  Lock,
+  Ban,
+  Sparkle,
+  BookOpen,
 } from "../icons.js";
 import { cx } from "../ui.js";
 import { runSlashCommand, type SlashCommand, type SlashMenuState } from "./slash-commands.js";
@@ -37,6 +45,17 @@ const ICONS: Record<string, typeof TextMark> = {
   "arke-continue": Message,
   "arke-describe": ImageMark,
   "arke-dialogue": Users,
+  // A shot's Direction (turn 292g): each stave by its mark on the Score, and Arke's three.
+  "stave-playing": Pulse,
+  "stave-body": Hand,
+  "stave-eyes": Eye,
+  "stave-listener": Users,
+  "stave-pause": Timer,
+  "stave-lock": Lock,
+  "stave-not": Ban,
+  "arke-direct": Sparkle,
+  "arke-subtler": Sparkle,
+  "arke-book": BookOpen,
 };
 
 interface SlashMenuProps {
