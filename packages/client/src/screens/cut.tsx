@@ -40,6 +40,7 @@ import {
   cueAtSec,
   type ArtifactSidecar,
   orderedShots,
+  rippledEdit,
   effectPresetDefinition,
   defaultExportPreset,
   PRESETS,
@@ -282,6 +283,22 @@ export function songPlacementCommands(timeline: ProductionTimeline, master: Arti
   commands.push({ kind: "place", trackId, clip: { id: clipId, startFrame: 0, durationFrames: frames, sourceInFrames: 0,
     source: { kind: "artifact", artifactId: master.id, label: master.file.split("/").pop() ?? master.file }, gainDb: 0, role: "music" } });
   return commands;
+}
+
+/**
+ * What a rippled edit in a scene did to the film (design turn 293d): the scenes after it, how far
+ * they moved, and the film's length now. "Scenes 5–7 move up 1.4 s · film 4:27".
+ */
+export function rippleLine(note: { deltaFrames: number; scenes: readonly number[] }, frameRate: FrameRate, filmSec: number): string {
+  const numbers = [...note.scenes].sort((a, b) => a - b);
+  const run = numbers.every((n, index) => index === 0 || n === numbers[index - 1]! + 1);
+  const which = numbers.length === 0 ? null : numbers.length === 1 ? `Scene ${numbers[0]}`
+    : run ? `Scenes ${numbers[0]}–${numbers[numbers.length - 1]}` : `Scenes ${numbers.join(", ")}`;
+  const frames = Math.abs(note.deltaFrames);
+  // A few frames are said as frames: a tenth of a second rounds them away.
+  const by = frames * 10 < frameRate ? `${frames} frame${frames === 1 ? "" : "s"}` : `${(frames / frameRate).toFixed(1)} s`;
+  const film = `film ${clock(filmSec)}`;
+  return which === null ? film : `${which} ${numbers.length === 1 ? "moves" : "move"} ${note.deltaFrames < 0 ? "up" : "back"} ${by} · ${film}`;
 }
 
 export function CutScreen() {
@@ -605,6 +622,8 @@ function CutEditorScreen() {
   const totalSec = canvasSec;
   /** Where play stops: a scene open in the Cut plays to its own last frame (design turn 293c). */
   const sceneStop = useRef<number | null>(null);
+  /** What the last rippled edit in a scene moved (293d): the scenes after it and by how much, said once it lands. */
+  const [rippleNote, setRippleNote] = useState<{ revision: number | null; deltaFrames: number; scenes: number[] } | null>(null);
   const transport = useCutTransport(filmSec, sceneStop);
   const touchLanes = useTouchLanes({ phone, transport, totalSec, zoom, setZoom });
   useEffectReviewPosition(effectReview, { ownerKey: `${worldId}/${prodId}`, frameRate, transport, canvas: touchLanes.canvas, selected, onSelect: setSelected });
@@ -697,6 +716,8 @@ function CutEditorScreen() {
   sceneStop.current = sceneRange?.endSec ?? null;
   const openSceneById = (sceneId: string) => setSearchParams((params) => { params.set("scene", sceneId); return params; });
   const openWholeFilm = () => setSearchParams((params) => { params.delete("scene"); return params; });
+  useEffect(() => { setRippleNote(null); }, [sceneParam, worldId, prodId]);
+  useEffect(() => { if (timelineCommandError !== null) setRippleNote(null); }, [timelineCommandError]);
   // A scene opened with the playhead elsewhere brings it to the scene's top.
   const openStart = openStretch?.startFrame ?? null, openEnd = openStretch?.endFrame ?? null;
   useEffect(() => {
@@ -913,8 +934,16 @@ function CutEditorScreen() {
     if (commandsDisabled || !worldId || !prodId || !production || fence === null) return;
     setTimelineCommandError(null);
     effectDraft.preview(null);
+    // Inside a scene a trim or a ripple delete is the film's edit, and the scenes after it move with it (293d).
+    const batch = openStretch !== null && editableTimeline !== null ? rippledEdit(editableTimeline, commands as TimelineClipCommand[]) as TimelineCommand[] : commands;
+    const ripple = batch.find((command): command is Extract<TimelineCommand, { kind: "ripple" }> => command.kind === "ripple");
+    setRippleNote(ripple === undefined || openScene === null ? null : {
+      revision: timelineRevision,
+      deltaFrames: ripple.deltaFrames,
+      scenes: scenes.filter((scene) => scene.stretch !== null && scene.sceneId !== openScene.sceneId && scene.stretch.startFrame >= ripple.atFrame).map((scene) => scene.number),
+    });
     setInFlight({ revision: timelineRevision, since: Date.now() });
-    sendTimelineCommands(worldId, prodId, commands, timelineRevision, fence, label);
+    sendTimelineCommands(worldId, prodId, batch, timelineRevision, fence, label);
   };
   const importMedia = (destination: MediaDestination, files?: File[]) => {
     if (remote || commandsDisabled || !worldId || !prodId || !fence) return;
@@ -1053,6 +1082,7 @@ function CutEditorScreen() {
     catch (error) { setTimelineCommandError(error instanceof Error ? error.message : String(error)); }
   };
   const sendHistory = (action: "undo" | "redo") => {
+    setRippleNote(null);
     if (pictureReview.active) { pictureReview.operate({ kind: "history", ref: pictureReview.active.ref, direction: action }); return; }
     if (transitionReview.active) { transitionReview.operate({ kind: "history", ref: transitionReview.active.ref, direction: action }); return; }
     if (effectReview.active) { if (effectCommandsDisabled) return; effectDraft.preview(null); effectReview.history(action); return; }
@@ -2043,6 +2073,7 @@ function CutEditorScreen() {
                       : <SceneStrip scenes={scenes} totalFrames={totalFrames} frameRate={frameRate} slug={slug} openId={openScene?.sceneId ?? null} onScene={phone ? null : openSceneById} />)
                       : showScenes && <SceneBands views={views} totalFrames={totalFrames} names={compact ? new Map(production.scenes.map(scene => [scene.number, scene.title])) : undefined} />}
                     <PictureTrack
+                      ripple={openStretch !== null}
                       production={production ?? undefined}
                       artifacts={world?.artifacts ?? []}
                       onFileDrop={(files, frame) => importMedia(frame, files)}
@@ -2152,6 +2183,9 @@ function CutEditorScreen() {
                     ? `${cut.covered} of ${storyShotCount(production)} shots placed · ${cut.gaps} gap${cut.gaps === 1 ? "" : "s"}`
                     : ""}
             </span>
+            {rippleNote !== null && rippleNote.revision !== timelineRevision && (
+              <span className="fy-mono fy-cutfoot__ripple" role="status">{rippleLine(rippleNote, frameRate, filmSec)}</span>
+            )}
             <span className="fy-h1row__push" />
             {/* How the cut differs from the story is the film's to say, not one scene's. */}
             {openScene === null && drift && (drift.reordered || drift.missing.length > 0 || drift.repeated.length > 0) && (

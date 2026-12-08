@@ -51,13 +51,15 @@ export function pictureDragCommand(
   gesture: PictureGesture,
   deltaFrames: number,
   sourceLength: SourceLengthFrames = () => undefined,
+  /** A scene open in the Cut ripples its trims (design turn 293d): the neighbours move, so they bound nothing. */
+  ripple = false,
 ): TimelineClipCommand | null {
   const ordered = orderedTrackClips({ clips: [...clips] });
   const index = ordered.findIndex((clip) => clip.id === clipId);
   if (index < 0 || deltaFrames === 0) return null;
   const clip = ordered[index]!;
-  const previous = ordered[index - 1];
-  const following = ordered[index + 1];
+  const previous = ripple ? undefined : ordered[index - 1];
+  const following = ripple ? undefined : ordered[index + 1];
   if (gesture === "move") {
     const centre = clip.startFrame + clip.durationFrames / 2 + deltaFrames;
     const others = ordered.filter((candidate) => candidate.id !== clipId);
@@ -70,7 +72,8 @@ export function pictureDragCommand(
   const after = available === undefined ? Number.MAX_SAFE_INTEGER : available - clip.sourceInFrames - clip.durationFrames;
   const [headRoom, tailRoom] = clip.reverse ? [after, clip.sourceInFrames] : [clip.sourceInFrames, after];
   if (gesture === "trim-start") {
-    const earliest = -Math.min(headRoom, clip.startFrame - (previous ? previous.startFrame + previous.durationFrames : 0));
+    // Rippled, a longer head moves the film after it later, so only the source bounds it.
+    const earliest = -Math.min(headRoom, ripple ? Number.MAX_SAFE_INTEGER : clip.startFrame - (previous ? previous.startFrame + previous.durationFrames : 0));
     const delta = clamp(deltaFrames, earliest, clip.durationFrames - 1);
     return delta === 0 ? null : { kind: "trim", clipId, edge: "start", deltaFrames: delta };
   }

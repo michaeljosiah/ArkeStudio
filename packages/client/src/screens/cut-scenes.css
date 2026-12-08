@@ -67,3 +67,6 @@ button.fy-sceneband:focus-visible { outline: 2px solid var(--ring); outline-offs
 
 /* ---------- Open in Cut, on a scene's page (293f) ---------- */
 .fy-sw__opencut { gap: 6px; }
+
+/* ---------- What a trim inside a scene did to the film (293d) ---------- */
+.fy-cutfoot__ripple { margin-left: 12px; color: var(--foreground); }

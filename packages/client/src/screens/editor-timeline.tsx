@@ -11,6 +11,7 @@ import {
   formatFrames,
   orderedShots,
   orderedTrackClips,
+  rippledEdit,
   type FrameRate,
   type ProductionBundle,
   type ProductionTimeline,
@@ -238,7 +239,13 @@ export function PictureTrack({
   onFileDrop,
   onOpenScene,
   reviewMarks,
+  ripple = false,
 }: {
+  /**
+   * A scene open in the Cut (design turn 293d): a trim moves the film after its edge with it,
+   * so the neighbours bound nothing and the draft shows the scenes after it moving.
+   */
+  ripple?: boolean;
   production?: ProductionBundle;
   artifacts?: readonly ArtifactSidecar[];
   timeline: ProductionTimeline;
@@ -372,8 +379,8 @@ export function PictureTrack({
           setDrag(update);
           return;
         }
-        command = pictureDragCommand(clips, clipId, gesture, update.deltaFrames, sourceLength);
-        onPreview(command === null ? null : previewTimeline(timeline, [command], sourceLength));
+        command = pictureDragCommand(clips, clipId, gesture, update.deltaFrames, sourceLength, ripple);
+        onPreview(command === null ? null : previewTimeline(timeline, ripple ? rippledEdit(timeline, [command]) : [command], sourceLength));
         setDrag(update);
         // The frame at the edge in hand, in the record as it stands: a head trim shows its new
         // first frame, a tail trim its new last one. The viewer resolves the same draft so an
@@ -392,9 +399,10 @@ export function PictureTrack({
         }
         // From the release itself, not the last move: the pointer can land elsewhere between
         // the two, and Alt can change what snaps. A click that only selected sends nothing.
-        const trim = pictureDragCommand(clips, clipId, gesture, final.deltaFrames, sourceLength);
-        if (trim !== null && previewTimeline(timeline, [trim], sourceLength) !== null) {
-          onCommands([trim], `Trim clip ${gesture === "trim-start" ? "head" : "tail"}`);
+        const trim = pictureDragCommand(clips, clipId, gesture, final.deltaFrames, sourceLength, ripple);
+        const batch = trim === null ? [] : ripple ? rippledEdit(timeline, [trim]) : [trim];
+        if (trim !== null && previewTimeline(timeline, batch, sourceLength) !== null) {
+          onCommands(batch, `Trim clip ${gesture === "trim-start" ? "head" : "tail"}`);
           // Parked on the edge the cut now has, where the reference leaves it.
           const delta = trim.kind === "trim" ? trim.deltaFrames : 0;
           onScrub?.(gesture === "trim-start" ? clip.startFrame + delta : Math.max(clip.startFrame, clip.startFrame + clip.durationFrames + delta - 1));
