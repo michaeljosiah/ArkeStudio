@@ -6,6 +6,7 @@ import {
   applyTimelineCommands,
   assembleSceneCommands,
   clipSceneIds,
+  defaultEffectClip,
   genericEditorRequestRefusal,
   orderedTrackClips,
   sceneInsertionFrame,
@@ -149,6 +150,19 @@ describe("the ripple", () => {
     assert.equal(later.tracks.find((track) => track.id === "tr_audio-1")!.rides![0]!.startFrame, 175, "a whole ride after the frame moves");
   });
 
+  it("moves an effect after the frame with its beat corrections, which are on the film's sound clock", () => {
+    const { timeline } = film();
+    const effected = applyTimelineCommands(timeline, [
+      { kind: "add-track", trackId: "tr_effects", trackKind: "effect", name: "Atmosphere" },
+      { kind: "effect-create", trackId: "tr_effects", effect: { ...defaultEffectClip({ id: "cl_dust", lineageId: "ef_dust", startFrame: 200, durationFrames: 50, seed: 9 }),
+        cueOverrides: [{ id: "ec_hit", frame: 220, strength: 0.5, durationFrames: 4, kind: "accent" }] } },
+    ], { effectAuthority: "human" });
+    const moved = applyTimelineCommands(effected, [{ kind: "ripple", atFrame: 150, deltaFrames: 30 }], { effectAuthority: "human" });
+    const dust = moved.tracks.find((track) => track.id === "tr_effects")!.effects![0]!;
+    assert.deepEqual([dust.startFrame, dust.cueOverrides[0]!.frame], [230, 250]);
+    assert.throws(() => applyTimelineCommands(effected, [{ kind: "ripple", atFrame: 220, deltaFrames: -40 }], { effectAuthority: "human" }), /effect/);
+  });
+
   it("is a command Arke's cards may carry, and is named in its vocabulary", () => {
     const { timeline } = film();
     const request = ModelEditorRequestSchema.parse({ summary: "Make room", commands: [{ kind: "ripple", atFrame: 100, deltaFrames: 50 }] });
@@ -212,6 +226,18 @@ describe("a scene laid out between its neighbours", () => {
     assert.ok(entry.kind === "change" && (entry.notes ?? []).some((note) => /Laid out Scene 2 again/.test(note)));
     const refused = assembleSceneCommands({ production: bundle, timeline: seedEmptyPictureTimeline(bundle), sceneId: "sc_two", artifacts: [], again: true });
     assert.ok("refused" in refused && /not on the timeline/.test(refused.refused));
+  });
+
+  it("lays a scene out again where it stands, whatever order the film is in", () => {
+    const bundle = production();
+    let timeline = seedEmptyPictureTimeline(bundle);
+    for (const sceneId of ["sc_three", "sc_one"]) {
+      const assembly = assembleSceneCommands({ production: bundle, timeline, sceneId, artifacts: [], place: "end" });
+      assert.ok(!("refused" in assembly));
+      timeline = applyTimelineCommands(timeline, assembly.commands);
+    }
+    const trimmed = applyTimelineCommands(timeline, [{ kind: "trim", clipId: "cl_sh-5", edge: "end", deltaFrames: -10 }, { kind: "ripple", atFrame: 100, deltaFrames: -10 }]);
+    assert.deepEqual(picture(assemble(bundle, trimmed, "sc_three", true)), picture(timeline), "scene three stays first, as the story has it");
   });
 
   it("puts the rest of a scene partly on the timeline at that scene's own end", () => {

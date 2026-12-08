@@ -1219,11 +1219,14 @@ export function assembleSceneCommands(input: {
     lead.push(ripple);
     return null;
   };
+  /** Where a scene laid out again stood: it goes back there, whatever order the film is in (codex on PR 3532). */
+  let againAt: number | null = null;
   if (input.again === true) {
     const stretch = sceneStretches(production, timeline).get(sceneId);
     if (stretch === undefined) return { refused: `${scene.title} is not on the timeline yet` };
     const refused = step({ kind: "ripple", atFrame: stretch.endFrame, deltaFrames: stretch.startFrame - stretch.endFrame });
     if (refused !== null) return { refused };
+    againAt = stretch.startFrame;
   }
   const shotKey = (shotId: string, sceneNumber: number, shotNumber: number) => `${sceneNumber}:${shotNumber}:${shotId}`;
   const onTimeline = new Set(
@@ -1236,7 +1239,7 @@ export function assembleSceneCommands(input: {
   const fresh = shots.filter((shot) => !onTimeline.has(shotKey(shot.id, scene.number, shot.number)));
   if (fresh.length === 0) return { refused: `${scene.title} is already on the timeline` };
   const own = sceneStretches(production, timeline).get(sceneId);
-  const at = input.place === "end" ? endOfBase(timeline)
+  const at = input.place === "end" ? endOfBase(timeline) : againAt !== null ? { frame: againAt, ripple: true }
     : own !== undefined ? { frame: own.endFrame, ripple: true } : sceneInsertionFrame(production, timeline, sceneId);
   const length = fresh.reduce((sum, shot) => sum + shotDurationFrames(shot.durationSec, frameRate), 0);
   let moved = false;
@@ -1245,7 +1248,13 @@ export function assembleSceneCommands(input: {
     if (refused !== null) return { refused };
     moved = true;
   }
-  const existingIds = new Set(timeline.tracks.flatMap((track) => track.clips.map((clip) => clip.id)));
+  /*
+   * A clip id taken out above may come back only on the track it left: a batch that removes an id
+   * from one track and places it on another is refused (`touch`). The scene's shots return to the
+   * Picture track they left; a bed or a cue may land on another lane, so their old ids stay taken.
+   */
+  const existingIds = new Set([...timeline.tracks, ...input.timeline.tracks.filter((track) => track.id !== PICTURE_TRACK_ID)]
+    .flatMap((track) => track.clips.map((clip) => clip.id)));
   let cursor = at.frame;
   const startFrame = cursor;
   const commands: SceneAssembly["commands"] = [];
@@ -1321,7 +1330,8 @@ export function assembleSceneCommands(input: {
     if (subtitles === undefined) {
       commands.push({ kind: "add-subtitle-track", trackId, name: sameLanguage.length > 0 ? `Subtitles ${sameLanguage.length + 1}` : "Subtitles", language });
     }
-    const taken = new Set((subtitles?.cues ?? []).map((cue) => cue.id));
+    // Every cue id the film holds or held at the start of this batch, but on the track the cues go to.
+    const taken = new Set([...(subtitles?.cues ?? []), ...input.timeline.tracks.filter((track) => track.id !== trackId).flatMap((track) => track.cues ?? [])].map((cue) => cue.id));
     for (const cue of cues) {
       let cueId: SubtitleCueId = cue.id;
       for (let n = 2; taken.has(cueId); n += 1) cueId = `${cue.id}-${n}`;
@@ -1810,9 +1820,19 @@ function applyRipple(working: Working, at: number, delta: number): void {
     if (effects !== undefined) {
       effects = effects.map((effect) => {
         const fate = rippleFate(effect.startFrame, effect.startFrame + effect.durationFrames, at, delta);
-        if (fate.kind === "keep") return effect;
-        if (fate.kind !== "move") throw new TimelineOperationRefused(`an effect on ${track.name} runs into the frames this takes out; move or remove the effect first`);
-        return moveEffect(effect, effect.startFrame + delta);
+        if (fate.kind !== "keep" && fate.kind !== "move") throw new TimelineOperationRefused(`an effect on ${track.name} runs into the frames this takes out; move or remove the effect first`);
+        /*
+         * An effect's beat corrections are on the film's sound clock, which a move of the effect
+         * alone leaves where it was (`moveEffect`). A ripple moves the sound too, so a correction
+         * after the frame moves with it, and one on frames taken out goes with them (codex on PR 3532).
+         */
+        const cueOverrides = effect.cueOverrides.flatMap((cue) => {
+          const cueFate = rippleFate(cue.frame, cue.frame + cue.durationFrames, at, delta);
+          return cueFate.kind === "keep" ? [cue] : cueFate.kind === "move" ? [{ ...cue, frame: cue.frame + delta }] : [];
+        });
+        const retimed = cueOverrides.some((cue, index) => cue !== effect.cueOverrides[index]) || cueOverrides.length !== effect.cueOverrides.length;
+        const placed = fate.kind === "move" ? moveEffect(effect, effect.startFrame + delta) : effect;
+        return retimed ? EffectClipSchema.parse({ ...placed, cueOverrides }) : placed;
       });
     }
     if (endFrame !== track.endFrame || rides !== track.rides) {
