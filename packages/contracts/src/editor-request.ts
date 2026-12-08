@@ -142,8 +142,11 @@ export function genericEditorRequestRefusal(base: ProductionTimeline, commands: 
     if (!genericEditorCommandKinds.has(command.kind)) return "Effects require Review in timeline and Apply reviewed version; generic Accept cannot apply effects or release protection.";
     if (command.kind === "place" && (command.clip.visual || command.clip.visualOriginId)) return "Picture appearance requires Review in timeline and Apply reviewed version. Place the clip first, then propose its appearance.";
     if (command.kind === "add-track" && command.trackKind === "effect") return "Effect tracks require the effects arrangement review flow.";
-    if (command.kind === "ripple" && base.tracks.some(track => (track.effects ?? []).some(effect => command.deltaFrames > 0
-      ? effect.startFrame >= command.atFrame : effect.startFrame + effect.durationFrames > command.atFrame + command.deltaFrames))) {
+    // A ripple reaches an effect it moves, and one whose beat corrections it moves with the sound after the frame.
+    const reach = command.kind === "ripple" ? Math.min(command.atFrame, command.atFrame + command.deltaFrames) : 0;
+    if (command.kind === "ripple" && base.tracks.some(track => (track.effects ?? []).some(effect => (command.deltaFrames > 0
+      ? effect.startFrame >= command.atFrame : effect.startFrame + effect.durationFrames > reach)
+      || effect.cueOverrides.some(cue => cue.frame + cue.durationFrames > reach)))) {
       return "Effect tracks require the effects arrangement review flow.";
     }
     if ("trackId" in command && base.tracks.some(track => track.id === command.trackId && track.kind === "effect")) {

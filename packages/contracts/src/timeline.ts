@@ -1782,6 +1782,8 @@ function rippleFate(start: number, end: number, at: number, delta: number): Ripp
 function applyRipple(working: Working, at: number, delta: number): void {
   if (at + delta < 0) throw new TimelineOperationRefused("the film cannot move before its first frame");
   const from = at + delta;
+  // What the ripple does to each clip, read before any is changed: an effect's beat corrections follow the clip they are set on.
+  const clipFates = new Map(working.tracks.flatMap((track) => track.clips.map((clip) => [clip.id as string, rippleFate(clip.startFrame, clipEnd(clip), at, delta)] as const)));
   // The tracks as they stood: each is replaced below, never changed in place.
   for (const track of working.tracks) {
     const clips: TimelineClip[] = [];
@@ -1824,9 +1826,15 @@ function applyRipple(working: Working, at: number, delta: number): void {
         /*
          * An effect's beat corrections are on the film's sound clock, which a move of the effect
          * alone leaves where it was (`moveEffect`). A ripple moves the sound too, so a correction
-         * after the frame moves with it, and one on frames taken out goes with them (codex on PR 3532).
+         * moves with the sound it was set on, and one on frames taken out goes with them (codex
+         * on PR 3532). An effect that hears one clip follows that clip, moved or left whole; one
+         * that hears a track or the mix hears whatever plays at each frame.
          */
+        const input = effect.audioInput;
+        const heard = input?.kind === "audio-clip" || input?.kind === "video-sound" ? clipFates.get(input.clipId) : undefined;
         const cueOverrides = effect.cueOverrides.flatMap((cue) => {
+          if (heard?.kind === "keep") return [cue];
+          if (heard?.kind === "move") return [{ ...cue, frame: cue.frame + delta }];
           const cueFate = rippleFate(cue.frame, cue.frame + cue.durationFrames, at, delta);
           return cueFate.kind === "keep" ? [cue] : cueFate.kind === "move" ? [{ ...cue, frame: cue.frame + delta }] : [];
         });
