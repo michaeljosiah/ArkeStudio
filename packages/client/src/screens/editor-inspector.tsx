@@ -85,6 +85,7 @@ export function CutInspector({
   text,
   playheadFrame = 0,
   scene,
+  ripple = false,
 }: {
   worldId: string | undefined;
   prodId: string | undefined;
@@ -115,6 +116,8 @@ export function CutInspector({
    * does, over the film's own settings, which stay the film's.
    */
   scene?: React.ReactNode;
+  /** Inside a scene a picture clip's trims ripple (design turn 293d, SPEC-037 R-48). */
+  ripple?: boolean;
   mintClipId: () => TimelineClipId;
   /** Measured source lengths, so a typed Out stops where the source does. */
   sourceLength: SourceLengthFrames;
@@ -195,7 +198,7 @@ export function CutInspector({
           )}
         </div>
         {measurement}
-        <PictureClipTiming clip={selectedClip} clips={selectedTrack?.clips ?? [selectedClip]} frameRate={frameRate} disabled={commandsDisabled} onCommands={onCommands} onScrub={onScrub} sourceLength={sourceLength} timeline={timeline} sourceTimes={compact} />
+        <PictureClipTiming clip={selectedClip} clips={selectedTrack?.clips ?? [selectedClip]} frameRate={frameRate} disabled={commandsDisabled} onCommands={onCommands} onScrub={onScrub} sourceLength={sourceLength} timeline={timeline} ripple={ripple} sourceTimes={compact} />
         {AUDIO_TRACK_KINDS.has(selectedTrack.kind) && <ClipGain clip={selectedClip} disabled={commandsDisabled} onCommands={onCommands} />}
         {AUDIO_TRACK_KINDS.has(selectedTrack.kind) && <ClipSoundMeasure key={`measure-${selectedClip.id}`} clip={selectedClip} disabled={commandsDisabled} onCommands={onCommands} />}
         {AUDIO_TRACK_KINDS.has(selectedTrack.kind) && <ClipSoundFade key={`fade-${selectedClip.id}`} clip={selectedClip} frameRate={frameRate} disabled={commandsDisabled} onCommands={onCommands} resetToken={timeline?.revision} />}
@@ -224,7 +227,7 @@ export function CutInspector({
           {/* A switch, not a statement (SPEC-038 R-90): muted without detaching it; a clip at another speed plays none either way (SPEC-037 R-41). */}
           {artifact?.kind === "video" && artifact.mediaInfo?.hasAudio !== false && <PictureOwnSound clip={selectedClip} disabled={commandsDisabled} onCommands={onCommands} />}
         </div>
-        <PictureClipTiming clip={selectedClip} clips={selectedTrack?.clips ?? [selectedClip]} frameRate={frameRate} disabled={commandsDisabled} onCommands={onCommands} onScrub={onScrub} sourceLength={sourceLength} timeline={timeline} sourceTimes={pictureSourceTimes} />
+        <PictureClipTiming clip={selectedClip} clips={selectedTrack?.clips ?? [selectedClip]} frameRate={frameRate} disabled={commandsDisabled} onCommands={onCommands} onScrub={onScrub} sourceLength={sourceLength} timeline={timeline} ripple={ripple} sourceTimes={pictureSourceTimes} />
         {measurement}
         {artifact?.kind === "video" && <ClipSpeedInspector key={`speed-${selectedClip.id}`} clip={selectedClip} disabled={commandsDisabled} onCommands={onCommands} resetToken={timeline?.revision} />}
         <PictureMotionInspector key={`motion-${selectedClip.id}`} clip={selectedClip} still={transitionStill(selectedClip, artifacts)} frameRate={frameRate} disabled={commandsDisabled} onCommands={onCommands} resetToken={timeline?.revision} />
@@ -273,7 +276,7 @@ export function CutInspector({
         </div>
         {measurement}
         {selectedClip && (<>
-          <PictureClipTiming clip={selectedClip} clips={selectedTrack?.clips ?? [selectedClip]} frameRate={frameRate} disabled={commandsDisabled} onCommands={onCommands} onScrub={onScrub} sourceLength={sourceLength} timeline={timeline} sourceTimes={pictureSourceTimes} />
+          <PictureClipTiming clip={selectedClip} clips={selectedTrack?.clips ?? [selectedClip]} frameRate={frameRate} disabled={commandsDisabled} onCommands={onCommands} onScrub={onScrub} sourceLength={sourceLength} timeline={timeline} ripple={ripple} sourceTimes={pictureSourceTimes} />
         {selectedTrack?.kind === "picture" && <ClipSpeedInspector key={`speed-${selectedClip.id}`} clip={selectedClip} disabled={commandsDisabled} onCommands={onCommands} resetToken={timeline?.revision} />}
         {selectedTrack?.kind === "picture" && <PictureMotionInspector key={`motion-${selectedClip.id}`} clip={selectedClip} still={false} frameRate={frameRate} disabled={commandsDisabled} onCommands={onCommands} resetToken={timeline?.revision} />}
         {selectedTrack?.kind === "picture" && <PictureReframeInspector key={`reframe-${selectedClip.id}`} clip={selectedClip} disabled={commandsDisabled} onCommands={onCommands} resetToken={timeline?.revision} />}

@@ -2320,6 +2320,7 @@ function CutEditorScreen() {
               selectedTexts={shownTexts}
               text={textContext}
               playheadFrame={playheadFrame}
+              ripple={openStretch !== null}
               {...(openScene !== null && production ? { scene: <ScenePanel scene={openScene}
                 facts={sceneFacts({ production, timeline: editableTimeline, scene: openScene, scenes, frameRate })}
                 disabled={commandsDisabled}

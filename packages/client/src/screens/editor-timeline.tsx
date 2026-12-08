@@ -386,7 +386,8 @@ export function PictureTrack({
         // first frame, a tail trim its new last one. The viewer resolves the same draft so an
         // outward extension can show picture where the committed plan still has a gap.
         const delta = command !== null && command.kind === "trim" ? command.deltaFrames : 0;
-        scrub(gesture === "trim-start" ? clip.startFrame + delta : clip.startFrame + clip.durationFrames + delta - 1);
+        // Rippled, a head trim keeps the clip's first frame where it was, and that is the new first frame (codex on PR 3535).
+        scrub(gesture === "trim-start" ? clip.startFrame + (ripple ? 0 : delta) : clip.startFrame + clip.durationFrames + delta - 1);
       },
       onEnd: (final) => {
         setDrag(null);
@@ -405,7 +406,7 @@ export function PictureTrack({
           onCommands(batch, `Trim clip ${gesture === "trim-start" ? "head" : "tail"}`);
           // Parked on the edge the cut now has, where the reference leaves it.
           const delta = trim.kind === "trim" ? trim.deltaFrames : 0;
-          onScrub?.(gesture === "trim-start" ? clip.startFrame + delta : Math.max(clip.startFrame, clip.startFrame + clip.durationFrames + delta - 1));
+          onScrub?.(gesture === "trim-start" ? clip.startFrame + (ripple ? 0 : delta) : Math.max(clip.startFrame, clip.startFrame + clip.durationFrames + delta - 1));
         }
       },
     });
@@ -848,7 +849,13 @@ export function PictureClipTiming({
   timeline = null,
   sourceTimes = false,
   sourceIn = true,
+  ripple = false,
 }: {
+  /**
+   * A scene open in the Cut (design turn 293d): a trim of a clip on the base Picture track moves
+   * the film after it, so its neighbour bounds nothing, and it is checked and sent as that batch.
+   */
+  ripple?: boolean;
   clip: TimelineClip;
   /** The clip's track, so a typed edge stops where its neighbours and its source do. */
   clips: readonly TimelineClip[];
@@ -864,10 +871,13 @@ export function PictureClipTiming({
   sourceIn?: boolean;
 }) {
   const end = clip.startFrame + clip.durationFrames;
+  // Only a clip on the base Picture track ripples: what is laid over it moves with the film, not the film with it.
+  const rippling = ripple && timeline !== null && (basePictureTrack(timeline)?.clips.some((candidate) => candidate.id === clip.id) ?? false);
   /** Where the viewer goes after a command: the edge it moved, in the record it will produce. */
   const follow = (command: TimelineClipCommand) => {
     if (command.kind === "trim") {
-      onScrub?.(command.edge === "start" ? clip.startFrame + command.deltaFrames : Math.max(clip.startFrame, end + command.deltaFrames - 1));
+      // Rippled, a head trim keeps the clip's first frame where it was (codex on PR 3535).
+      onScrub?.(command.edge === "start" ? clip.startFrame + (rippling ? 0 : command.deltaFrames) : Math.max(clip.startFrame, end + command.deltaFrames - 1));
     } else if (command.kind === "move-to-frame") {
       onScrub?.(command.startFrame);
     }
@@ -875,8 +885,9 @@ export function PictureClipTiming({
   const send = (command: TimelineClipCommand, label: string) => {
     // A step the algebra would refuse — a tail past its source, an edge into a neighbour, a move
     // onto another clip — sends nothing and moves the viewer nowhere; the row keeps the record.
-    if (timeline !== null && previewTimeline(timeline, [command], sourceLength) === null) return;
-    onCommands([command], label);
+    const batch = rippling && timeline !== null ? rippledEdit(timeline, [command]) : [command];
+    if (timeline !== null && previewTimeline(timeline, batch, sourceLength) === null) return;
+    onCommands(batch, label);
     follow(command);
   };
   const typed = (field: TimingField, label: string) => (text: string) => {
@@ -885,7 +896,7 @@ export function PictureClipTiming({
       if (frames === null) return;
       text = formatFrames(frames + clip.startFrame - clip.sourceInFrames, frameRate);
     }
-    const command = timingEntryCommand(clips, clip.id, field, text, frameRate, sourceLength);
+    const command = timingEntryCommand(clips, clip.id, field, text, frameRate, sourceLength, rippling);
     if (command !== null) send(command, label);
   };
   const trimEnd = (delta: number) => send({ kind: "trim", clipId: clip.id, edge: "end", deltaFrames: delta }, "Trim clip tail");

@@ -144,6 +144,8 @@ export function timingEntryCommand(
   text: string,
   frameRate: FrameRate,
   sourceLength: SourceLengthFrames = () => undefined,
+  /** A scene open in the Cut ripples its trims (design turn 293d), so the neighbours bound nothing. */
+  ripple = false,
 ): TimelineClipCommand | null {
   const clip = clips.find((candidate) => candidate.id === clipId);
   const frames = timecodeFrames(text, frameRate);
@@ -152,11 +154,11 @@ export function timingEntryCommand(
     case "position":
       return frames === clip.startFrame ? null : { kind: "move-to-frame", clipId, startFrame: frames };
     case "in":
-      return pictureDragCommand(clips, clipId, "trim-start", frames - clip.startFrame, sourceLength);
+      return pictureDragCommand(clips, clipId, "trim-start", frames - clip.startFrame, sourceLength, ripple);
     case "out":
-      return pictureDragCommand(clips, clipId, "trim-end", frames - (clip.startFrame + clip.durationFrames), sourceLength);
+      return pictureDragCommand(clips, clipId, "trim-end", frames - (clip.startFrame + clip.durationFrames), sourceLength, ripple);
     case "duration":
-      return pictureDragCommand(clips, clipId, "trim-end", frames - clip.durationFrames, sourceLength);
+      return pictureDragCommand(clips, clipId, "trim-end", frames - clip.durationFrames, sourceLength, ripple);
   }
 }
 
