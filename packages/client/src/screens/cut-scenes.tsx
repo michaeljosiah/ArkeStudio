@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import {
+  basePictureTrack,
+  clipSceneIds,
   deriveCut,
   orderedShots,
   sceneStretches,
@@ -49,11 +51,19 @@ export function cutScenes(production: ProductionBundle, timeline: ProductionTime
   const stretches = timeline === null ? new Map<string, SceneStretch>() : sceneStretches(production, timeline);
   const posters = new Map(views.map((view) => [view.clip.id as string, view.poster]));
   const takes = new Map(production.takes.map((take) => [take.id as string, take]));
-  // What is on the base track, as the shots it shows: a shot's own clip or every shot a take covers.
-  const onTimeline = new Set(views.flatMap((view) => {
-    const source = view.clip.source;
-    return source.kind === "shot" || source.kind === "performance" ? [source.shotId]
+  /*
+   * What is on the base track, as the scene and shots it shows: a shot's own clip or every shot a
+   * take covers, each under the scene its clip is of. Two scenes can hold one shot id (issue 718), and
+   * placing it in one places nothing of the other (codex on PR 3533).
+   */
+  const ofScene = timeline === null ? new Map<string, string>() : clipSceneIds(production, timeline);
+  const base = timeline === null ? null : basePictureTrack(timeline);
+  const onTimeline = new Set((base?.clips ?? []).flatMap((clip) => {
+    const sceneId = ofScene.get(clip.id), source = clip.source;
+    if (sceneId === undefined) return [];
+    const shots = source.kind === "shot" || source.kind === "performance" ? [source.shotId]
       : source.kind === "take" ? (takes.get(source.takeId)?.coversShots ?? []) : [];
+    return shots.map((shotId) => `${sceneId}:${shotId}`);
   }));
   // The derived cut names each story shot's accepted take, so a scene not laid out still has its pictures.
   const stills = new Map(deriveCut(production).entries.flatMap((entry) => (entry.media ? [[entry.shot.id, posterize(entry.media.path)] as const] : [])));
@@ -71,7 +81,7 @@ export function cutScenes(production: ProductionBundle, timeline: ProductionTime
       stretch,
       frames: stretch === null ? planned.reduce((sum, shot) => sum + shot.frames, 0) : stretch.endFrame - stretch.startFrame,
       shots: shots.length,
-      placed: shots.filter((shot) => onTimeline.has(shot.id)).length,
+      placed: shots.filter((shot) => onTimeline.has(`${scene.id}:${shot.id}`)).length,
       picture: (first !== undefined ? posters.get(first) : null) ?? planned.find((shot) => shot.picture !== null)?.picture ?? null,
       planned,
     };

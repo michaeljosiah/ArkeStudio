@@ -9,6 +9,7 @@ import { App } from "../src/App.js";
 import { __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { playFrom, viewerClock } from "../src/lib/viewer-range.js";
+import { cutScenes } from "../src/screens/cut-scenes.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
 
 /*
@@ -114,6 +115,18 @@ it("opens a scene not laid out on its shots as ghosts, and lays it out with Arke
   await click(layOut);
   const assemble = sent.find(message => message.kind === "timeline-assemble");
   assert.ok(assemble && assemble.kind === "timeline-assemble" && assemble.sceneId === "sc_05" && assemble.again === undefined);
+});
+
+it("counts a shot placed only for the scene its clip is of, when two scenes hold one shot id", () => {
+  const state = fixture();
+  const production = state.world!.productions[0]!;
+  const ebb = production.scenes.find(scene => scene.id === "sc_05")!;
+  if (!("shots" in ebb)) throw new Error("Expected shot fixture");
+  ebb.shots[0] = { ...ebb.shots[0]!, id: "sh_06" };
+  if (production.timeline?.status !== "ready") assert.fail("the fixture saves a timeline");
+  const scenes = cutScenes(production, production.timeline.timeline, [], 24);
+  assert.equal(scenes.find(scene => scene.sceneId === "sc_03")!.placed, 2);
+  assert.equal(scenes.find(scene => scene.sceneId === "sc_05")!.placed, 0, "the harbour's sh_06 is not the ebb's");
 });
 
 it("plays a scene from its top to its own last frame, and reads its time from its first", () => {
