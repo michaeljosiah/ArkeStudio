@@ -160,16 +160,23 @@ export function referenceAudioMediaPath(ref: CharacterAudioPlan["references"][nu
  * own ceiling of ten and five; the fifteen seconds of voice in all is Alibaba's. Performance sync
  * (playing a recorded line) was only ever measured on topview's Wan, never on Higgsfield's, so it
  * is not claimed here.
+ *
+ * Happy Wan (Wan 4.0, issue 3537) takes the same kind of job at its own ceilings, as fal publishes
+ * them for the same model: ten voices of 2 to 45 seconds and 45 in all, beside up to fifty pictures.
+ * The film was standardised on it on 2026-12-08; its takes followed the samples' timbre, but not
+ * their accent unless the prompt named it (issue 3536).
  */
 export function characterAudioRoute(model: { provider: string; id: string }, taskMode = "generate") {
   if (!(["generate", "keyframe-sequence"].includes(taskMode))) return null;
   const local = model.provider === "comfyui" && model.id === "comfyui-h3-reference-video";
-  const wan = model.provider === "higgsfield" && model.id === "wan3_0";
+  const happy = model.provider === "higgsfield" && model.id === "happy_wan";
+  const wan = (model.provider === "higgsfield" && model.id === "wan3_0") || happy;
   if (!local && !wan && (model.provider !== "fal" || !["seedance-2.0", "seedance-2.0-fast"].includes(model.id))) return null;
   return { endpoint: local || wan ? model.id : model.id === "seedance-2.0-fast" ? "bytedance/seedance-2.0/fast/reference-to-video" : "bytedance/seedance-2.0/reference-to-video",
-    field: local ? "ref_audios" : wan ? "audio_references" : "audio_urls", maxFiles: wan ? 2 : 3,
-    local, requiresImages: !local, supportsPerformanceSync: !local && !wan, maxFileDurationSec: 15,
-    maxBytesPerFile: 15_000_000, maxTotalDurationSec: 15, maxImages: 9, maxVideos: wan ? 0 : 3, maxCombinedReferences: local ? 15 : wan ? 11 : 12,
+    field: local ? "ref_audios" : wan ? "audio_references" : "audio_urls", maxFiles: happy ? 10 : wan ? 2 : 3,
+    local, requiresImages: !local, supportsPerformanceSync: !local && !wan, maxFileDurationSec: happy ? 45 : 15,
+    maxBytesPerFile: 15_000_000, maxTotalDurationSec: happy ? 45 : 15, maxImages: happy ? 50 : 9, maxVideos: wan ? 0 : 3,
+    maxCombinedReferences: local ? 15 : happy ? 60 : wan ? 11 : 12,
     formats: ["audio/wav", "audio/mpeg"], incrementalInputMicroUsd: 0, providerDurationMode: "requested",
     effects: { wording: "prompt-guided", timing: "not-preserved", identity: "guidance", cadence: "guidance",
       lipSync: "generated", generatedAudio: true, suppliedAudioPreserved: false, separateAudioArtifact: false } } as const;
@@ -321,7 +328,7 @@ function checkPlanAgainstRoute(plan: CharacterAudioPlan, route: ReturnType<typeo
     }
     const visualProblem = characterAudioReferenceProblem(route, imageCount, videoCount, plan.references.length);
     if (visualProblem) plan.problems.push(visualProblem);
-    if (plan.references.reduce((n, r) => n + (referenceAudioAsset(r).provenance.outputTechnical.durationSec ?? Infinity), 0) > 15) plan.problems.push("Voice samples exceed the route's combined 15 second limit. Review shorter samples or explicitly disable references.");
+    if (plan.references.reduce((n, r) => n + (referenceAudioAsset(r).provenance.outputTechnical.durationSec ?? Infinity), 0) > route.maxTotalDurationSec) plan.problems.push(`Voice samples exceed the route's combined ${route.maxTotalDurationSec} second limit. Review shorter samples or explicitly disable references.`);
   }
 }
 

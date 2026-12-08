@@ -966,6 +966,39 @@ describe("higgsfield drives the CLI (issue #137)", () => {
         "refused before anything was sent, and said so");
       assert.equal(calls.length, 0, "nothing was asked of Higgsfield for any of them");
     });
+
+    /*
+     * Issue 3537. Happy Wan takes the same job at its own ceilings: a scene of three speakers
+     * carries three voices, one past Wan 3's two, priced at Happy Wan's own rate.
+     */
+    it("sends a Happy Wan take with three voices, at its own price", async () => {
+      const bytes = [new Uint8Array([7, 7, 7, 1]), new Uint8Array([7, 7, 7, 2]), new Uint8Array([7, 7, 7, 3])];
+      const three = { version: 1, disabled: false, route: "happy_wan", problems: [],
+        references: bytes.map((b, i) => ({ intent: "voice-reference", sheetId: `speaker-${i + 1}`, characterName: `Speaker ${i + 1}`, label: `@Audio${i + 1}`, sample: voiceSample(b) })) };
+      const { run, calls } = fakeExec([
+        // 12 s at 720p is 33 credits on the row, so a quote of 33 is the price accepted.
+        { match: /generate cost happy_wan/, stdout: JSON.stringify({ credits: 33 }) },
+        ...UPLOADS,
+        { match: /^upload create .*voice-2\.mp3 /, stdout: JSON.stringify({ id: "up-v2", type: "audio" }) },
+        { match: /^upload create .*voice-3\.mp3 /, stdout: JSON.stringify({ id: "up-v3", type: "audio" }) },
+        { match: /generate create happy_wan/, stdout: JSON.stringify(["job-h"]) },
+      ]);
+      const take = board({ model: "happy_wan", audioReferences: bytes.map((data, i) => ({ name: `audio-${i + 1}.mp3`, contentType: "audio/mpeg", data })) });
+      take.params = { ...take.params, audioReferences: three };
+      const accepted = await new HiggsfieldClient(run, unreachableFetch, toMp3).submit("", take);
+      assert.equal(accepted.remoteId, "job-h");
+      const create = creates(calls)[0]!;
+      assert.deepEqual(create.slice(0, 3), ["generate", "create", "happy_wan"]);
+      const voices = create.flatMap((arg, at) => (arg === "--audio-references" ? [create[at + 1]!] : []));
+      assert.deepEqual(voices, ["up-v1", "up-v2", "up-v3"], "in the order @Audio1 to @Audio3");
+
+      // Wan 3 refuses the same three voices before asking anything: two is its budget.
+      const refused = fakeExec([]);
+      const wan3 = board({ audioReferences: take.audioReferences });
+      wan3.params = { ...wan3.params, audioReferences: { ...three, route: "wan3_0" } };
+      await assert.rejects(new HiggsfieldClient(refused.run, unreachableFetch, toMp3).submit("", wan3), /unsupported audio reference route or budget/);
+      assert.equal(refused.calls.length, 0);
+    });
   });
 
   /**
