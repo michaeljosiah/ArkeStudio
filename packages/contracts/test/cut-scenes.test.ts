@@ -161,6 +161,20 @@ describe("the ripple", () => {
     const dust = moved.tracks.find((track) => track.id === "tr_effects")!.effects![0]!;
     assert.deepEqual([dust.startFrame, dust.cueOverrides[0]!.frame], [230, 250]);
     assert.throws(() => applyTimelineCommands(effected, [{ kind: "ripple", atFrame: 220, deltaFrames: -40 }], { effectAuthority: "human" }), /effect/);
+    assert.match(genericEditorRequestRefusal(effected, [{ kind: "ripple", atFrame: 150, deltaFrames: 30 }]) ?? "", /Effect tracks/, "a card cannot move an effect");
+  });
+
+  it("leaves an effect's beat corrections where they are when the clip it hears does not move", () => {
+    const { timeline } = film();
+    // The effect hears the bed under scene one, which runs from 0 to 100: a ripple at 50 moves neither.
+    const effected = applyTimelineCommands(timeline, [
+      { kind: "add-track", trackId: "tr_effects", trackKind: "effect", name: "Atmosphere" },
+      { kind: "effect-create", trackId: "tr_effects", effect: { ...defaultEffectClip({ id: "cl_dust", lineageId: "ef_dust", startFrame: 0, durationFrames: 40, seed: 9 }),
+        audioInput: { kind: "audio-clip", clipId: "cl_bed" }, cueOverrides: [{ id: "ec_hit", frame: 80, strength: 0.5, durationFrames: 4, kind: "accent" }] } },
+    ], { effectAuthority: "human" });
+    const moved = applyTimelineCommands(effected, [{ kind: "ripple", atFrame: 50, deltaFrames: 30 }], { effectAuthority: "human" });
+    assert.equal(moved.tracks.find((track) => track.id === "tr_effects")!.effects![0]!.cueOverrides[0]!.frame, 80);
+    assert.match(genericEditorRequestRefusal(effected, [{ kind: "ripple", atFrame: 50, deltaFrames: 30 }]) ?? "", /Effect tracks/, "a card cannot reach an effect's beats either");
   });
 
   it("is a command Arke's cards may carry, and is named in its vocabulary", () => {
