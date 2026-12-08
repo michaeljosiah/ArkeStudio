@@ -573,6 +573,12 @@ export function SceneWorkspace({
                 />
               </h1>
               <div className="fy-sw__actions">
+                {/* Set a scene up here, then edit it in the Cut (design turn 293f): the Cut opens on this scene. */}
+                {!playsAsBeats && production.spine === null && (
+                  <Button variant="outline" size="sm" className="fy-sw__opencut" onClick={() => navigate(`/w/${world.meta.worldId}/p/${production.meta.id}/cut?scene=${scene.id}`)}>
+                    <Film size={12} />Open in Cut
+                  </Button>
+                )}
                 <Button variant="outline" size="sm" onClick={() => setSceneReviewOpen((open) => !open)}>Review scene</Button>
                 <Button
                   variant="primary"

@@ -116,6 +116,44 @@ it("opens a scene not laid out on its shots as ghosts, and lays it out with Arke
   assert.ok(assemble && assemble.kind === "timeline-assemble" && assemble.sceneId === "sc_05" && assemble.again === undefined);
 });
 
+it("opens the Inspector on the scene, over the film's own settings (293c)", async () => {
+  await mount("/cut?scene=sc_04");
+  const panel = find("[data-testid=scene-panel]");
+  assert.equal(panel.querySelector("h2")!.textContent, "The verse rises");
+  const rows = Object.fromEntries([...panel.querySelectorAll(".fy-cutinspect__row")].map(row => [row.querySelector("span")!.textContent, row.querySelector("strong")!.textContent]));
+  assert.match(rows.Length!, /^\d+:\d\d · from 0:18$/);
+  assert.equal(rows.Shots, "4 of 4 placed");
+  assert.equal(rows.In, "cut from 3 · At the harbour");
+  assert.equal(rows.Out, "the film's last frame");
+  assert.equal(rows.Room, "Harbour bells");
+  assert.ok(rows["Set-ups"]?.endsWith("twice in a row"));
+  assert.equal(panel.querySelector(".fy-scenepanel__film")!.textContent, "THE FILM");
+  assert.equal(dom.document.querySelector(".fy-cutinspect h2")!.textContent, "The verse rises", "the film's own heading gives way to the scene's");
+  const again = all("[data-testid=scene-panel] button").find(button => button.textContent === "Lay out again")!;
+  await click(again);
+  const assemble = sent.find(message => message.kind === "timeline-assemble");
+  assert.ok(assemble && assemble.kind === "timeline-assemble" && assemble.sceneId === "sc_04" && assemble.again === true);
+  await click(all("[data-testid=scene-panel] button").find(button => button.textContent === "Open scene page")!);
+  assert.ok(all(".fy-sw__actions button").some(button => button.textContent === "Open in Cut"), "the scene's own page");
+});
+
+it("says where a scene not laid out goes, and has nothing to lay out again (293e)", async () => {
+  await mount("/cut?scene=sc_05");
+  const panel = find("[data-testid=scene-panel]");
+  const rows = Object.fromEntries([...panel.querySelectorAll(".fy-cutinspect__row")].map(row => [row.querySelector("span")!.textContent, row.querySelector("strong")!.textContent]));
+  assert.equal(rows.Length, "0:12 planned");
+  assert.equal(rows.Shots, "0 of 3 placed");
+  assert.equal(rows.Goes, "after 4");
+  assert.equal(rows.In, undefined);
+  assert.equal(all("[data-testid=scene-panel] button").some(button => button.textContent === "Lay out again"), false);
+});
+
+it("opens the Cut on a scene from that scene's page (293f)", async () => {
+  await mount("/scenes/sc_04");
+  await click(all(".fy-sw__actions button").find(button => button.textContent === "Open in Cut")!);
+  assert.equal(find(".fy-cutpick h1").textContent, "4 · The verse rises");
+});
+
 it("plays a scene from its top to its own last frame, and reads its time from its first", () => {
   const range = { startSec: 18, endSec: 67 };
   assert.equal(playFrom(40, 100, range), null, "inside the scene, play goes on");
