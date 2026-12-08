@@ -128,7 +128,7 @@ import { SongSectionsNotice } from "./song-sections-notice.js";
 import { storyShotCount } from "./production-story.js";
 import { type PendingImport, type LibraryFilter, ArtifactPanel, AddToLibraryDialog, LIBRARY_DRAWER_QUERY } from "./editor-library.js";
 import { seekDrag, CutScrubber, LANE_GUTTER_PX, LANE_PRESS_OWNERS, CutPlayhead, useCutTransport } from "./editor-transport.js";
-import { CutTitle, SceneCaps, SceneGhosts, SceneStrip, clock, cutScenes, sceneNeighbours, useSceneRange, useSceneWindow } from "./cut-scenes.js";
+import { CutTitle, SceneCaps, SceneGhosts, ScenePanel, SceneStrip, clock, cutScenes, sceneFacts, sceneNeighbours, useSceneRange, useSceneWindow } from "./cut-scenes.js";
 import { playFrom } from "../lib/viewer-range.js";
 import { CutPreview } from "./editor-preview.js";
 import { SpineCutTrack, EmptyEditorTrack, NewLaneStrip, SceneBands } from "./editor-tracks.js";
@@ -2286,6 +2286,11 @@ function CutEditorScreen() {
               selectedTexts={shownTexts}
               text={textContext}
               playheadFrame={playheadFrame}
+              {...(openScene !== null && production ? { scene: <ScenePanel scene={openScene}
+                facts={sceneFacts({ production, timeline: editableTimeline, scene: openScene, scenes, frameRate })}
+                disabled={commandsDisabled}
+                onOpenPage={() => navigate(`/w/${worldId}/p/${prodId}/scenes/${openScene.sceneId}`)}
+                onLayOutAgain={openStretch === null ? null : () => layOutScene(openScene.sceneId, true)} /> } : {})}
             />}
             {compact && !phone && selectedTimed && <div className="fy-cut-detail-actions"><Button disabled={selectionCommandsDisabled || !playheadInsideSelected} onClick={() => selectedAction("split")}><Scissors size={16} />Split</Button><Button disabled={selectionCommandsDisabled} onClick={() => selectedAction("delete")}><Trash size={16} />Delete</Button></div>}
           </div>

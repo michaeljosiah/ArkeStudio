@@ -84,6 +84,7 @@ export function CutInspector({
   selectedTexts = [],
   text,
   playheadFrame = 0,
+  scene,
 }: {
   worldId: string | undefined;
   prodId: string | undefined;
@@ -109,6 +110,11 @@ export function CutInspector({
   /** The export sheet (R-24): the cut view's preset row opens it. */
   /** A gap in the `Needs a decision` list selects its clip, where the takes are chosen (R-22). */
   onFill: (clipId: TimelineClipId) => void;
+  /**
+   * A scene open in the Cut (design turn 293c): its own panel stands where the cut's heading
+   * does, over the film's own settings, which stay the film's.
+   */
+  scene?: React.ReactNode;
   mintClipId: () => TimelineClipId;
   /** Measured source lengths, so a typed Out stops where the source does. */
   sourceLength: SourceLengthFrames;
@@ -311,8 +317,10 @@ export function CutInspector({
 
   return (
     <div className={`fy-cutinspect${compact && selectedClip ? " fy-cutinspect--compact" : ""}`}>
-      <div className="fy-cutinspect__eyebrow">CUT</div>
-      <h2>{production?.meta.title ?? "Opening production…"}</h2>
+      {scene ?? <>
+        <div className="fy-cutinspect__eyebrow">CUT</div>
+        <h2>{production?.meta.title ?? "Opening production…"}</h2>
+      </>}
       {/*
         Two of the three things design turn 122 sends away have gone, because neither is the
         selection: the cut's own summary — duration, clips, lanes, coverage — is the header two

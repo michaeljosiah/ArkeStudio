@@ -58,3 +58,12 @@ button.fy-sceneband:focus-visible { outline: 2px solid var(--ring); outline-offs
 .fy-sceneghost__tag { position: absolute; left: 4px; right: 4px; bottom: 3px; overflow: hidden; color: var(--media-overlay-fg); font-size: var(--text-2xs); text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 2px var(--media-overlay-bg); }
 /* The notice's own rule draws its presses as plain text; Lay out is the scene's one action, so it is a press. */
 .fy-cutnotice .ui-btn.fy-cutnotice__act { height: 28px; padding: 0 12px; border-radius: 8px; background: var(--primary); color: var(--primary-foreground); font: var(--type-ui); font-weight: 600; }
+
+/* ---------- The scene's own panel, over the film's (293c) ---------- */
+.fy-scenepanel__rows .fy-cutinspect__row strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fy-scenepanel__rows .fy-dot { display: inline-block; margin-right: 6px; vertical-align: 1px; }
+.fy-scenepanel__actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 16px; }
+.fy-scenepanel__film { padding-top: 12px; border-top: 1px solid var(--border); }
+
+/* ---------- Open in Cut, on a scene's page (293f) ---------- */
+.fy-sw__opencut { gap: 6px; }

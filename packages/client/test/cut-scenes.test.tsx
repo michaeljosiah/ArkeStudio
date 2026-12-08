@@ -9,7 +9,7 @@ import { App } from "../src/App.js";
 import { __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { playFrom, viewerClock } from "../src/lib/viewer-range.js";
-import { cutScenes } from "../src/screens/cut-scenes.js";
+import { cutScenes, sceneFacts } from "../src/screens/cut-scenes.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
 
 /*
@@ -117,6 +117,44 @@ it("opens a scene not laid out on its shots as ghosts, and lays it out with Arke
   assert.ok(assemble && assemble.kind === "timeline-assemble" && assemble.sceneId === "sc_05" && assemble.again === undefined);
 });
 
+it("opens the Inspector on the scene, over the film's own settings (293c)", async () => {
+  await mount("/cut?scene=sc_04");
+  const panel = find("[data-testid=scene-panel]");
+  assert.equal(panel.querySelector("h2")!.textContent, "The verse rises");
+  const rows = Object.fromEntries([...panel.querySelectorAll(".fy-cutinspect__row")].map(row => [row.querySelector("span")!.textContent, row.querySelector("strong")!.textContent]));
+  assert.match(rows.Length!, /^\d+:\d\d · from 0:18$/);
+  assert.equal(rows.Shots, "4 of 4 placed");
+  assert.equal(rows.In, "cut from 3 · At the harbour");
+  assert.equal(rows.Out, "the film's last frame");
+  assert.equal(rows.Room, "Harbour bells");
+  assert.ok(rows["Set-ups"]?.endsWith("twice in a row"));
+  assert.equal(panel.querySelector(".fy-scenepanel__film")!.textContent, "THE FILM");
+  assert.equal(dom.document.querySelector(".fy-cutinspect h2")!.textContent, "The verse rises", "the film's own heading gives way to the scene's");
+  const again = all("[data-testid=scene-panel] button").find(button => button.textContent === "Lay out again")!;
+  await click(again);
+  const assemble = sent.find(message => message.kind === "timeline-assemble");
+  assert.ok(assemble && assemble.kind === "timeline-assemble" && assemble.sceneId === "sc_04" && assemble.again === true);
+  await click(all("[data-testid=scene-panel] button").find(button => button.textContent === "Open scene page")!);
+  assert.ok(all(".fy-sw__actions button").some(button => button.textContent === "Open in Cut"), "the scene's own page");
+});
+
+it("says where a scene not laid out goes, and has nothing to lay out again (293e)", async () => {
+  await mount("/cut?scene=sc_05");
+  const panel = find("[data-testid=scene-panel]");
+  const rows = Object.fromEntries([...panel.querySelectorAll(".fy-cutinspect__row")].map(row => [row.querySelector("span")!.textContent, row.querySelector("strong")!.textContent]));
+  assert.equal(rows.Length, "0:12 planned");
+  assert.equal(rows.Shots, "0 of 3 placed");
+  assert.equal(rows.Goes, "after 4");
+  assert.equal(rows.In, undefined);
+  assert.equal(all("[data-testid=scene-panel] button").some(button => button.textContent === "Lay out again"), false);
+});
+
+it("opens the Cut on a scene from that scene's page (293f)", async () => {
+  await mount("/scenes/sc_04");
+  await click(all(".fy-sw__actions button").find(button => button.textContent === "Open in Cut")!);
+  assert.equal(find(".fy-cutpick h1").textContent, "4 · The verse rises");
+});
+
 it("counts a shot placed only for the scene its clip is of, when two scenes hold one shot id", () => {
   const state = fixture();
   const production = state.world!.productions[0]!;
@@ -127,6 +165,27 @@ it("counts a shot placed only for the scene its clip is of, when two scenes hold
   const scenes = cutScenes(production, production.timeline.timeline, [], 24);
   assert.equal(scenes.find(scene => scene.sceneId === "sc_03")!.placed, 2);
   assert.equal(scenes.find(scene => scene.sceneId === "sc_05")!.placed, 0, "the harbour's sh_06 is not the ebb's");
+});
+
+it("reads a take placed whole as the shots it covers, and a kept hole after the last scene as black (293c)", () => {
+  const state = fixture();
+  const production = state.world!.productions[0]!;
+  if (production.timeline?.status !== "ready") assert.fail("the fixture saves a timeline");
+  const timeline = production.timeline.timeline, base = timeline.tracks[0]!;
+  // Scene four's first two clips as one take over both shots, each shot on one camera.
+  const [first, second] = base.clips.filter(clip => clip.source.kind === "shot" && clip.source.sceneNumber === 4);
+  const verse = production.scenes.find(scene => scene.id === "sc_04")!;
+  if (!("shots" in verse) || first?.source.kind !== "shot" || second?.source.kind !== "shot") throw new Error("Expected shot fixture");
+  const covered = [first.source.shotId, second.source.shotId];
+  verse.shots = verse.shots.map(shot => covered.includes(shot.id) ? { ...shot, camera: "two shot over the rail", framing: undefined, view: undefined } : shot);
+  const take = { ...structuredClone(production.takes[0]!), id: "tk_01J8F0000000000000000000ZZ" as typeof production.takes[0]["id"], coversShots: covered };
+  production.takes.push(take);
+  base.clips = base.clips.filter(clip => clip.id !== second.id).map(clip => clip.id === first.id ? { ...clip, durationFrames: clip.durationFrames + second.durationFrames, source: { kind: "take" as const, takeId: take.id, label: "both" } } : clip);
+  base.endFrame = base.clips.reduce((end, clip) => Math.max(end, clip.startFrame + clip.durationFrames), 0) + 48;
+  const scenes = cutScenes(production, timeline, [], 24);
+  const facts = sceneFacts({ production, timeline, scene: scenes.find(scene => scene.sceneId === "sc_04")!, scenes, frameRate: 24 });
+  assert.equal(facts.setUps?.ok, false, "the two shots of one camera are twice in a row");
+  assert.equal(facts.out, "to black");
 });
 
 it("plays a scene from its top to its own last frame, and reads its time from its first", () => {
