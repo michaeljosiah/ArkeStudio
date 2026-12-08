@@ -24,9 +24,16 @@ export const AudioUseRequestSchema = z.discriminatedUnion("intent", [
     performanceSource, z.object({ kind: z.literal("master-slice"), sliceId: z.string().min(1), hash: FullSha256Schema }).strict(),
   ]) }).strict(),
 ]);
+/**
+ * The most voices one plan carries, and the labels they are cited by: Happy Wan's ten (issue 3537).
+ * Each route still holds a plan to its own count (`characterAudioRoute().maxFiles`, three on
+ * Seedance, two on Wan 3), so a larger ceiling here admits nothing a route would refuse.
+ */
+export const MAX_PLAN_VOICES = 10;
+const AudioLabelSchema = z.string().regex(/^@Audio(?:[1-9]|10)$/);
 export const FrozenCharacterAudioSchema = z.object({
   intent: z.literal("voice-reference"), sheetId: SlugSchema, characterName: z.string().min(1),
-  label: z.string().regex(/^@Audio[1-3]$/), sample: CharacterVoiceSampleSchema,
+  label: AudioLabelSchema, sample: CharacterVoiceSampleSchema,
 }).strict();
 export const PerformanceAudioRequestSchema = z.object({
   prepared: z.object({ operationId: z.string().uuid(), hash: FullSha256Schema }).strict().optional(),
@@ -49,7 +56,7 @@ export const PreparedReferenceAudioSchema = z.object({ file: z.string().regex(/^
 export const FrozenPerformanceAudioSchema = z.object({
   intent: z.enum(["voice-reference", "performance-sync"]), sheetId: SlugSchema, characterName: z.string().min(1),
   prepared: PreparedReferenceAudioSchema.optional(),
-  label: z.string().regex(/^@Audio[1-3]$/), performance: PerformanceRecordSchema, acceptedReviewAt: IsoDateTimeSchema,
+  label: AudioLabelSchema, performance: PerformanceRecordSchema, acceptedReviewAt: IsoDateTimeSchema,
   warningCodes: z.array(z.string()), attestations: z.array(AudioAttestationSchema),
   /** Absent for a read resolved for a local route: no cloud-upload right was written, and a cloud route finds none. */
   acknowledgementId: z.string().min(1).optional(),
@@ -67,7 +74,7 @@ export const MasterAudioRequestSchema = z.object({ operationId: z.string().uuid(
   binding: MasterAudioBindingSchema, warningCodes: z.array(z.string()), cloudBasis: z.enum(["self", "authorized", "licensed"]) }).strict();
 export type MasterAudioRequest = z.infer<typeof MasterAudioRequestSchema>;
 export const FrozenMasterAudioSchema = z.object({ intent: z.literal("performance-sync"), sheetId: z.undefined().optional(),
-  characterName: z.string().min(1), label: z.string().regex(/^@Audio[1-3]$/), master: MasterAudioBindingSchema,
+  characterName: z.string().min(1), label: AudioLabelSchema, master: MasterAudioBindingSchema,
   prepared: PreparedReferenceAudioSchema, warningCodes: z.array(z.string()), acknowledgementId: z.string().min(1),
 }).strict();
 export type FrozenMasterAudio = z.infer<typeof FrozenMasterAudioSchema>;
@@ -130,7 +137,7 @@ export const AudioReferenceEffectsSchema = z.object({
 export const CharacterAudioPlanSchema = z.object({
   version: z.literal(1), disabled: z.boolean(), route: z.string().nullable(),
   effects: AudioReferenceEffectsSchema.optional(),
-  references: z.array(z.union([FrozenCharacterAudioSchema, FrozenPerformanceAudioSchema, FrozenMasterAudioSchema])).max(3), problems: z.array(z.string()),
+  references: z.array(z.union([FrozenCharacterAudioSchema, FrozenPerformanceAudioSchema, FrozenMasterAudioSchema])).max(MAX_PLAN_VOICES), problems: z.array(z.string()),
 }).strict();
 export type CharacterAudioPlan = z.infer<typeof CharacterAudioPlanSchema>;
 export function referenceAudioAsset(ref: CharacterAudioPlan["references"][number]) {
