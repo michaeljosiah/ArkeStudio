@@ -1043,6 +1043,37 @@ describe("Wan 3.0 on Higgsfield (issue 3348)", () => {
   });
 });
 
+describe("Happy Wan on Higgsfield (issue 3537)", () => {
+  const happy = SHIPPED_MANIFEST.models.find((m) => m.provider === "higgsfield" && m.id === "happy_wan");
+
+  it("is offered at the model's own ceilings, in Wan 3's citations and skill family", () => {
+    assert.ok(happy, "the row ships");
+    assert.equal(happy!.capability, "video");
+    // fal's published schema for the same Alibaba model: fifty pictures, ten voices.
+    assert.deepEqual([happy!.accepts.referenceImages, happy!.accepts.referenceAudio], [50, 10]);
+    assert.equal(happy!.accepts.startFrame, false, "references only: a start frame cannot ride beside reference media");
+    assert.deepEqual(Object.keys(happy!.limits.durations ?? {}).map(Number), Array.from({ length: 44 }, (_, i) => i + 2), "2 to 45 seconds");
+    assert.equal(happy!.limits.maxDurationSec, 45);
+    assert.deepEqual([happy!.limits.minReferenceAudioFileSec, happy!.limits.maxReferenceAudioFileSec, happy!.limits.maxReferenceAudioSec], [2, 45, 45]);
+    assert.equal(happy!.limits.resolutions?.[0], "720p", "an estimate before a size is chosen reads the size the film is made at");
+    assert.equal(happy!.limits.referenceSyntax, "wan3");
+    assert.equal(happy!.family, "wan", "it drafts with the Wan scene skill");
+  });
+
+  it("prices each size from Higgsfield's own quote, a credit at the stated rate", () => {
+    assert.equal(happy!.pricing.kind, "perSecond");
+    if (happy!.pricing.kind !== "perSecond") return;
+    // `generate cost happy_wan`, 2026-12-07: 1.5, 2.75 and 5.25 credits a second; a 14 s take at 720p was 38.5.
+    assert.deepEqual(happy!.pricing.byResolution, {
+      "480p": 1.5 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+      "720p": 2.75 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+      "1080p": 5.25 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+    });
+    assert.equal((14 * happy!.pricing.byResolution!["720p"]!) / HIGGSFIELD_MICRO_USD_PER_CREDIT, 38.5);
+    for (const key of Object.keys(happy!.pricing.byResolution ?? {})) assert.ok(happy!.limits.resolutions?.includes(key), `the rate for ${key} names a size the row offers`);
+  });
+});
+
 describe("Seedream 5.5 on Higgsfield (issue 3349)", () => {
   it("draws plates from ten references at 1k, 2k or 4k, each priced from Higgsfield's quote", () => {
     const seedream = SHIPPED_MANIFEST.models.find((m) => m.provider === "higgsfield" && m.id === "seedream_5_5");

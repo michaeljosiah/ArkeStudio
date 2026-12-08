@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { describe, it } from "node:test";
-import { estimateMicroUsd, frameDispatchFor, providerFaultCategory, PROVIDERS, type ProviderId } from "@arke-studio/contracts";
+import { CharacterAudioPlanSchema, estimateMicroUsd, frameDispatchFor, providerFaultCategory, PROVIDERS, referenceInputProblem, type ProviderId } from "@arke-studio/contracts";
 import { AnthropicClient } from "../src/clients/anthropic.js";
 import { ElevenLabsClient } from "../src/clients/elevenlabs.js";
 import { SHIPPED_MANIFEST } from "../src/manifest-data.js";
@@ -965,6 +965,59 @@ describe("higgsfield drives the CLI (issue #137)", () => {
         (err: Error & { submissionRejected?: boolean }) => /pictures and voice samples only/.test(err.message) && err.submissionRejected === true,
         "refused before anything was sent, and said so");
       assert.equal(calls.length, 0, "nothing was asked of Higgsfield for any of them");
+    });
+
+    /*
+     * Issue 3537. Happy Wan takes the same job at its own ceilings: a scene of up to ten speakers
+     * carries ten voices, cited @Audio1 to @Audio10, priced at Happy Wan's own rate. The shared
+     * plan held three until Codex's review of PR 3538, so a fourth voice failed validation in
+     * every parser before it reached the route's own count.
+     */
+    const voicePlan = (count: number, route: string) => {
+      const bytes = Array.from({ length: count }, (_, i) => new Uint8Array([7, 7, 7, i + 1]));
+      const plan = { version: 1, disabled: false, route, problems: [],
+        references: bytes.map((b, i) => ({ intent: "voice-reference", sheetId: `speaker-${i + 1}`, characterName: `Speaker ${i + 1}`, label: `@Audio${i + 1}`, sample: voiceSample(b) })) };
+      return { plan, clips: bytes.map((data, i) => ({ name: `audio-${i + 1}.mp3`, contentType: "audio/mpeg" as const, data })) };
+    };
+
+    it("sends a Happy Wan take with ten voices, at its own price", async () => {
+      const { plan, clips } = voicePlan(10, "happy_wan");
+      const { run, calls } = fakeExec([
+        // 12 s at 720p is 33 credits on the row, so a quote of 33 is the price accepted.
+        { match: /generate cost happy_wan/, stdout: JSON.stringify({ credits: 33 }) },
+        ...UPLOADS.filter((upload) => !/voice/.test(String(upload.match))),
+        ...clips.map((_, i) => ({ match: new RegExp(`^upload create .*voice-${i + 1}\\.mp3 `), stdout: JSON.stringify({ id: `up-v${i + 1}`, type: "audio" }) })),
+        { match: /generate create happy_wan/, stdout: JSON.stringify(["job-h"]) },
+      ]);
+      const take = board({ model: "happy_wan", audioReferences: clips });
+      take.params = { ...take.params, audioReferences: plan };
+      const accepted = await new HiggsfieldClient(run, unreachableFetch, toMp3).submit("", take);
+      assert.equal(accepted.remoteId, "job-h");
+      const create = creates(calls)[0]!;
+      assert.deepEqual(create.slice(0, 3), ["generate", "create", "happy_wan"]);
+      const voices = create.flatMap((arg, at) => (arg === "--audio-references" ? [create[at + 1]!] : []));
+      assert.deepEqual(voices, clips.map((_, i) => `up-v${i + 1}`), "in the order @Audio1 to @Audio10");
+
+      // Wan 3 refuses even three of them before asking anything: two is its budget.
+      const three = voicePlan(3, "wan3_0");
+      const refused = fakeExec([]);
+      const wan3 = board({ audioReferences: three.clips });
+      wan3.params = { ...wan3.params, audioReferences: three.plan };
+      await assert.rejects(new HiggsfieldClient(refused.run, unreachableFetch, toMp3).submit("", wan3), /unsupported audio reference route or budget/);
+      assert.equal(refused.calls.length, 0);
+    });
+
+    it("validates a plan of four to ten voices, and no more, wherever a plan is read", () => {
+      const happy = SHIPPED_MANIFEST.models.find((row) => row.provider === "higgsfield" && row.id === "happy_wan")!;
+      for (const count of [4, 7, 10]) {
+        const { plan } = voicePlan(count, "happy_wan");
+        assert.ok(CharacterAudioPlanSchema.safeParse(plan).success, `${count} voices parse`);
+        // Each sample is 4.2 s: ten are 42 s, inside Happy Wan's 45.
+        assert.equal(referenceInputProblem(happy, { references: ["a.png"], audioReferences: plan }), null, `${count} voices are admitted`);
+      }
+      const eleven = voicePlan(11, "happy_wan").plan;
+      assert.equal(CharacterAudioPlanSchema.safeParse(eleven).success, false, "past the model's ten");
+      assert.equal(referenceInputProblem(happy, { references: ["a.png"], audioReferences: eleven }), "Invalid reviewed character audio.");
     });
   });
 

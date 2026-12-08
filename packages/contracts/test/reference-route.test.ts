@@ -52,6 +52,22 @@ describe("the reference route's view of a row", () => {
     assert.equal(referenceInputProblem(wan, { references: ["a.png"], videoReferences: ["c.mp4"] }), "Wan 3.0 on Higgsfield takes no video references.");
   });
 
+  it("Happy Wan shares Wan 3's citations, is refused in its own name, and holds each voice to 2–45 s (issue 3537)", () => {
+    const happy = ManifestModelSchema.parse({ id: "happy_wan", provider: "higgsfield", capability: "video", displayName: "Happy Wan",
+      accepts: { referenceImages: 50, referenceAudio: 10, startFrame: false, endFrame: false },
+      limits: { referenceSyntax: "wan3", maxCombinedReferences: 60, maxReferenceAudioSec: 45, minReferenceAudioFileSec: 2, maxReferenceAudioFileSec: 45 },
+      pricing: { kind: "perSecond", microUsdPerSecond: 137_500 } });
+    assert.equal(referencePrompt("Ife is @image3; she speaks as @Audio 1.", happy), "Ife is @Image3; she speaks as @Audio1.");
+    const voice = (durationSec: number) => [{ kind: "audio", file: "voice/ife.mp3", hash: `sha256:${"b".repeat(64)}`, durationSec }];
+    assert.equal(referenceInputProblem(happy, { references: [], referenceMedia: voice(7) }), "Happy Wan voice references need the speakers' pictures beside them.");
+    assert.equal(referenceInputProblem(happy, { references: ["a.png"], videoReferences: ["c.mp4"] }), "Happy Wan on Higgsfield takes no video references.");
+    // The film's samples: Ife's 7 s and Ade's 4.2 s ride; a 1.5 s scrap is under the model's floor.
+    assert.equal(referenceInputProblem(happy, { references: ["a.png"], referenceMedia: voice(7) }), null);
+    assert.equal(referenceInputProblem(happy, { references: ["a.png"], referenceMedia: voice(1.5) }), "A voice reference is outside this route's per-clip duration limits.");
+    // Thirty seconds of one voice is past Wan 3's whole budget and inside Happy Wan's.
+    assert.equal(referenceInputProblem(happy, { references: ["a.png"], referenceMedia: voice(30) }), null);
+  });
+
   it("a local video row without the route refuses pictures in exactly one clause", () => {
     assert.equal(referenceRouteRefusal(h3768, 1), "H3 Video 768p takes no reference pictures yet");
     assert.equal(referenceRouteRefusal(h3768, 0), null);

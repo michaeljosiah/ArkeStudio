@@ -203,6 +203,45 @@ export const SHIPPED_MANIFEST: ModelManifest = ModelManifestSchema.parse({
       family: "wan",
       speechVideo: "verified",
     },
+    // Happy Wan, Wan 4.0's reference mode (issue 3537): the route the film was standardised on on
+    // 2026-12-08, after its take of a creek shot held the set-up picture, the camera and the seats
+    // where Wan 3's, from the same prompt, pictures and voices, did not. Offered at the model's own
+    // ceilings, as fal publishes them for the same Alibaba model (`alibaba/happy-wan/
+    // reference-to-video`): fifty pictures and ten voices, each clip 2 to 45 seconds and 45 in
+    // all, a take of 2 to 45 seconds. The film's takes carried five pictures and two voices. No
+    // clips: this client sends pictures and voices only. Priced from Higgsfield's own quote,
+    // `generate cost happy_wan`, which on 2026-12-07 asked 1.5 credits a second at 480p, 2.75 at
+    // 720p and 5.25 at 1080p (a 14-second take at 720p was 38.5, and was charged that).
+    {
+      id: "happy_wan",
+      provider: "higgsfield",
+      capability: "video",
+      displayName: "Happy Wan",
+      accepts: { referenceImages: 50, referenceAudio: 10, referenceRoles: false, startFrame: false, endFrame: false },
+      limits: {
+        maxDurationSec: 45,
+        durations: Object.fromEntries(Array.from({ length: 44 }, (_, i) => [String(i + 2), String(i + 2)])),
+        soundChoice: true,
+        resolutions: ["720p", "1080p", "480p"],
+        aspects: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+        maxReferenceAudioSec: 45,
+        minReferenceAudioFileSec: 2,
+        maxReferenceAudioFileSec: 45,
+        maxCombinedReferences: 60,
+        referenceSyntax: "wan3",
+      },
+      pricing: {
+        kind: "perSecond",
+        microUsdPerSecond: 2.75 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+        byResolution: {
+          "480p": 1.5 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+          "720p": 2.75 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+          "1080p": 5.25 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
+        },
+      },
+      family: "wan",
+      speechVideo: "verified",
+    },
     // ---- scene audio ------------------------------------------------------
     // Seed Audio 1.5 through Higgsfield (issue 3519): the same model fal serves as `seed-audio-1.5`,
     // for the account the film's boards are paid from. A script performed with its sound, from up
