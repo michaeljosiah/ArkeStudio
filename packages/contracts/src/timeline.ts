@@ -30,7 +30,7 @@ import type { ProductionBundle } from "./client-state.js";
 import { deriveCut, type CutEntry, type DerivedCut } from "./cut.js";
 import { ArtifactIdSchema, ShotIdSchema, SlugSchema, TakeIdSchema } from "./ids.js";
 import { orderedShots } from "./scene-flow.js";
-import { ShotSelectionSchema, sortScenes } from "./scene.js";
+import { ShotSelectionSchema, sortScenes, type Shot } from "./scene.js";
 import { orderedAnchors, type ProductionSpine } from "./spine.js";
 import { FrameRateSchema, productionFrameRate, type FrameRate } from "./world.js";
 import {
@@ -577,6 +577,12 @@ const SignedFramesSchema = z
   .min(-Number.MAX_SAFE_INTEGER)
   .max(Number.MAX_SAFE_INTEGER)
   .refine((value) => value !== 0, "a trim must move the edge");
+const RippleFramesSchema = z
+  .number()
+  .int()
+  .min(-Number.MAX_SAFE_INTEGER)
+  .max(Number.MAX_SAFE_INTEGER)
+  .refine((value) => value !== 0, "a ripple must move the film");
 
 /**
  * The semantic vocabulary (R-19, D5). Every pointer gesture, menu item, keyboard shortcut and
@@ -608,6 +614,13 @@ export const TimelineCommandSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("duplicate"), clipId: TimelineClipIdSchema, newClipId: TimelineClipIdSchema }).strict(),
   z.object({ kind: z.literal("delete"), clipId: TimelineClipIdSchema }).strict(),
   z.object({ kind: z.literal("ripple-delete"), clipId: TimelineClipIdSchema }).strict(),
+  /**
+   * The film from a frame on moves (design turn 293d): everything on every track that starts at
+   * or after `atFrame` moves by `deltaFrames`. Later opens room there; earlier takes the frames
+   * just before `atFrame` out of the film, and what lay in them goes with them. A scene's trim in
+   * the Cut sends one beside its trim, so the scenes after it keep their sound and words.
+   */
+  z.object({ kind: z.literal("ripple"), atFrame: WholeFrameSchema, deltaFrames: RippleFramesSchema }).strict(),
   /** Applied by the coordinator through the append-only review path (R-16); never pure. */
   z.object({ kind: z.literal("switch-take"), shotId: ShotIdSchema, takeId: TakeIdSchema }).strict(),
   /** Place a clip on a track (SPEC-039 R-10). The clip arrives whole so a ghost and the record agree. */
@@ -757,6 +770,8 @@ export function describeTimelineCommand(command: TimelineCommand): string {
       return `Delete ${command.clipId}`;
     case "ripple-delete":
       return `Ripple delete ${command.clipId}`;
+    case "ripple":
+      return `Move the film from frame ${command.atFrame} ${command.deltaFrames > 0 ? "later" : "earlier"} by ${Math.abs(command.deltaFrames)} frames`;
     case "switch-take":
       return `Use ${command.takeId} for ${command.shotId}`;
     case "place":
@@ -1057,6 +1072,90 @@ export function storyShotFrames(durationSec: number | undefined, frameRate: Fram
   return shotDurationFrames(durationSec, frameRate);
 }
 
+/** Where one scene stands on the base Picture track: from its first clip to the end of its last. */
+export interface SceneStretch {
+  sceneId: string;
+  startFrame: number;
+  endFrame: number;
+  /** The scene's clips on the base track, in play order. */
+  clipIds: TimelineClipId[];
+}
+
+/**
+ * The scene each clip on the base Picture track is of (design turn 293): a shot's or a
+ * performance's own scene, or a take's when every shot it covers is of one scene, as a board's
+ * take placed whole is. A placed file, a title or a take across two scenes is no scene's.
+ */
+export function clipSceneIds(production: Pick<ProductionBundle, "scenes" | "takes">, timeline: Pick<ProductionTimeline, "tracks">): Map<TimelineClipId, string> {
+  const sceneOf = new Map<string, string>();
+  // Two scenes can hold one shot id (#718); a shot clip names its scene's number, which settles it.
+  const sceneOfNumbered = new Map<string, string>();
+  for (const scene of production.scenes) {
+    let shots: readonly Shot[];
+    // A scene whose flow will not order has no shots to own a clip, as the cut's checks read it.
+    try { shots = orderedShots(scene); } catch { continue; }
+    for (const shot of shots) { sceneOf.set(shot.id, scene.id); sceneOfNumbered.set(`${scene.number}:${shot.id}`, scene.id); }
+  }
+  const takes = new Map(production.takes.map((take) => [take.id as string, take]));
+  const result = new Map<TimelineClipId, string>();
+  const base = basePictureTrack(timeline);
+  for (const clip of base?.clips ?? []) {
+    const source = clip.source;
+    const numbered = source.kind === "shot" ? sceneOfNumbered.get(`${source.sceneNumber}:${source.shotId}`) : undefined;
+    if (numbered !== undefined) { result.set(clip.id, numbered); continue; }
+    const shots = source.kind === "shot" || source.kind === "performance" ? [source.shotId]
+      : source.kind === "take" ? (takes.get(source.takeId)?.coversShots ?? []) : [];
+    const scenes = new Set(shots.flatMap((shotId) => (sceneOf.has(shotId) ? [sceneOf.get(shotId)!] : [])));
+    if (scenes.size === 1) result.set(clip.id, [...scenes][0]!);
+  }
+  return result;
+}
+
+/**
+ * Each scene's stretch of the one film timeline (design turn 293), keyed by scene id: a scene
+ * with no clip on the base Picture track has none. A scene opened in the Cut is this stretch of
+ * the film's own record, not a copy of it.
+ */
+export function sceneStretches(production: Pick<ProductionBundle, "scenes" | "takes">, timeline: Pick<ProductionTimeline, "tracks">): Map<string, SceneStretch> {
+  const of = clipSceneIds(production, timeline);
+  const stretches = new Map<string, SceneStretch>();
+  const base = basePictureTrack(timeline);
+  for (const clip of base === null ? [] : orderedTrackClips(base)) {
+    const sceneId = of.get(clip.id);
+    if (sceneId === undefined) continue;
+    const stretch = stretches.get(sceneId);
+    if (stretch === undefined) stretches.set(sceneId, { sceneId, startFrame: clip.startFrame, endFrame: clipEnd(clip), clipIds: [clip.id] });
+    else { stretch.endFrame = Math.max(stretch.endFrame, clipEnd(clip)); stretch.clipIds.push(clip.id); }
+  }
+  return stretches;
+}
+
+/**
+ * Where a scene not on the timeline goes (design turn 293e): straight after the nearest scene
+ * before it in story order that is on the timeline, or, with none, where the first scene after
+ * it starts. With neither, it goes after everything on the base track, as Arke's assembly always
+ * placed one. `ripple` says whether what is already at that frame has to move later for it.
+ */
+export function sceneInsertionFrame(production: Pick<ProductionBundle, "scenes" | "takes">, timeline: Pick<ProductionTimeline, "tracks">, sceneId: string): { frame: number; ripple: boolean } {
+  const stretches = sceneStretches(production, timeline);
+  const order = sortScenes(production.scenes);
+  const index = order.findIndex((scene) => scene.id === sceneId);
+  const before = order.slice(0, Math.max(0, index)).reverse().find((scene) => stretches.has(scene.id));
+  if (before !== undefined) return { frame: stretches.get(before.id)!.endFrame, ripple: true };
+  const after = order.slice(index + 1).find((scene) => stretches.has(scene.id));
+  if (after !== undefined) return { frame: stretches.get(after.id)!.startFrame, ripple: true };
+  return endOfBase(timeline);
+}
+
+/**
+ * After the base track's whole extent, not only its last clip: a hole a Delete deliberately left
+ * at the tail is kept as the track's `endFrame`, and the next scene goes after it.
+ */
+function endOfBase(timeline: Pick<ProductionTimeline, "tracks">): { frame: number; ripple: false } {
+  const base = basePictureTrack(timeline);
+  return { frame: base === null ? 0 : Math.max(base.endFrame ?? 0, base.clips.reduce((end, clip) => Math.max(end, clipEnd(clip)), 0)), ripple: false };
+}
+
 export interface SceneAssembly {
   // An assembly places shots and beds; it never changes words, so a request can carry what it makes (SPEC-065 R-25 is a person's command in slice 2).
   // Nor does it set the film's look, which no request carries (SPEC-038 R-45..R-50).
@@ -1067,13 +1166,30 @@ export interface SceneAssembly {
   gaps: string[];
 }
 
+/** Whether anything on any track starts at or after `frame`, so that a ripple from it would move something. */
+function anythingFrom(timeline: Pick<ProductionTimeline, "tracks">, frame: number): boolean {
+  return timeline.tracks.some((track) => (track.endFrame ?? -1) >= frame
+    || track.clips.some((clip) => clip.startFrame >= frame) || (track.cues ?? []).some((cue) => cue.startFrame >= frame)
+    || (track.effects ?? []).some((effect) => effect.startFrame >= frame) || (track.rides ?? []).some((ride) => ride.startFrame >= frame));
+}
+
 /**
  * Arke's assembly of one scene (decided 2026-09-02): the scene's shots go into the Library and
- * onto the base Picture track after whatever is already there, in script order; a shot with no
- * accepted take is placed as the same timed clip and resolves as a gap; a subtitle cue is
- * conformed from each shot's spoken line; audio filed against the scene is laid under it as a
- * bed. Pure — the coordinator applies the commands as one revision and one Undo entry, with
- * the notes on the entry. A scene whose shots are all on the timeline already is refused.
+ * onto the base Picture track in script order; a shot with no accepted take is placed as the
+ * same timed clip and resolves as a gap; a subtitle cue is conformed from each shot's spoken
+ * line; audio filed against the scene is laid under it as a bed. Pure — the coordinator applies
+ * the commands as one revision and one Undo entry, with the notes on the entry. A scene whose
+ * shots are all on the timeline already is refused.
+ *
+ * The shots go where the scene stands in the story (design turn 293e): after the scenes before
+ * it and before the scenes after it, which move later with everything under them to make the
+ * room (`sceneInsertionFrame`). A scene already partly on the timeline gets its other shots at
+ * its own end. `again` lays out a scene that is on the timeline afresh: its stretch comes out of
+ * the film, with what lies under it, and the scene goes back in as the story has it now.
+ *
+ * `place: "end"` keeps the order it is asked for instead: after everything on the base track.
+ * Arke's card that assembles several scenes in an order the person names asks for that, since
+ * the person's order, not the story's, is what it promises (SPEC-051 T-7).
  */
 export function assembleSceneCommands(input: {
   production: ProductionBundle;
@@ -1081,13 +1197,37 @@ export function assembleSceneCommands(input: {
   sceneId: string;
   artifacts: ReadonlyArray<{ id: string; kind: string; file: string; links: readonly string[]; production?: string | null; mediaInfo?: { hasAudio: boolean; durationSec?: number } }>;
   language?: string;
+  again?: boolean;
+  place?: "between" | "end";
 }): SceneAssembly | { refused: string } {
-  const { production, timeline, sceneId, artifacts } = input;
+  const { production, sceneId, artifacts } = input;
+  let timeline = input.timeline;
   const scene = production.scenes.find((candidate) => candidate.id === sceneId);
   if (scene === undefined) return { refused: `${sceneId} is not a scene of this production` };
   const frameRate = timeline.frameRate;
   const shots = orderedShots(scene);
   if (shots.length === 0) return { refused: `${scene.title} has no shots yet` };
+  /** What runs before the placements: the scene taken out, and room made for it. */
+  const lead: Extract<TimelineClipCommand, { kind: "ripple" }>[] = [];
+  /** Each lead step applied as it goes, so what follows is planned against the timeline it will meet. */
+  const step = (ripple: Extract<TimelineClipCommand, { kind: "ripple" }>): string | null => {
+    try {
+      timeline = applyTimelineCommands(timeline, [ripple], { effectAuthority: "human" });
+    } catch (error) {
+      return error instanceof TimelineOperationRefused ? error.reason : String(error);
+    }
+    lead.push(ripple);
+    return null;
+  };
+  /** Where a scene laid out again stood: it goes back there, whatever order the film is in (codex on PR 3532). */
+  let againAt: number | null = null;
+  if (input.again === true) {
+    const stretch = sceneStretches(production, timeline).get(sceneId);
+    if (stretch === undefined) return { refused: `${scene.title} is not on the timeline yet` };
+    const refused = step({ kind: "ripple", atFrame: stretch.endFrame, deltaFrames: stretch.startFrame - stretch.endFrame });
+    if (refused !== null) return { refused };
+    againAt = stretch.startFrame;
+  }
   const shotKey = (shotId: string, sceneNumber: number, shotNumber: number) => `${sceneNumber}:${shotNumber}:${shotId}`;
   const onTimeline = new Set(
     timeline.tracks.flatMap((track) =>
@@ -1098,11 +1238,24 @@ export function assembleSceneCommands(input: {
   );
   const fresh = shots.filter((shot) => !onTimeline.has(shotKey(shot.id, scene.number, shot.number)));
   if (fresh.length === 0) return { refused: `${scene.title} is already on the timeline` };
-  const base = timeline.tracks.find((track) => track.id === PICTURE_TRACK_ID);
-  const existingIds = new Set(timeline.tracks.flatMap((track) => track.clips.map((clip) => clip.id)));
-  // After the track's whole extent, not only its last clip: a hole a Delete deliberately left at
-  // the tail is kept as the track's `endFrame`, and the next scene goes after it.
-  let cursor = base === undefined ? 0 : Math.max(base.endFrame ?? 0, base.clips.reduce((end, clip) => Math.max(end, clip.startFrame + clip.durationFrames), 0));
+  const own = sceneStretches(production, timeline).get(sceneId);
+  const at = input.place === "end" ? endOfBase(timeline) : againAt !== null ? { frame: againAt, ripple: true }
+    : own !== undefined ? { frame: own.endFrame, ripple: true } : sceneInsertionFrame(production, timeline, sceneId);
+  const length = fresh.reduce((sum, shot) => sum + shotDurationFrames(shot.durationSec, frameRate), 0);
+  let moved = false;
+  if (at.ripple && anythingFrom(timeline, at.frame)) {
+    const refused = step({ kind: "ripple", atFrame: at.frame, deltaFrames: length });
+    if (refused !== null) return { refused };
+    moved = true;
+  }
+  /*
+   * A clip id taken out above may come back only on the track it left: a batch that removes an id
+   * from one track and places it on another is refused (`touch`). The scene's shots return to the
+   * Picture track they left; a bed or a cue may land on another lane, so their old ids stay taken.
+   */
+  const existingIds = new Set([...timeline.tracks, ...input.timeline.tracks.filter((track) => track.id !== PICTURE_TRACK_ID)]
+    .flatMap((track) => track.clips.map((clip) => clip.id)));
+  let cursor = at.frame;
   const startFrame = cursor;
   const commands: SceneAssembly["commands"] = [];
   const placed: string[] = [];
@@ -1156,8 +1309,11 @@ export function assembleSceneCommands(input: {
     (artifact) => visible(artifact) && artifact.links.includes(scene.id) && (artifact.kind === "audio" || (artifact.kind === "video" && artifact.mediaInfo?.hasAudio === true)),
   );
   for (const bed of beds) library.push({ kind: "artifact", artifactId: bed.id });
-  commands.unshift({ kind: "add-to-library", items: library });
-  const notes: string[] = [`Placed ${fresh.length} shot${fresh.length === 1 ? "" : "s"} from ${scene.title} in script order.`];
+  commands.unshift({ kind: "add-to-library", items: library }, ...lead);
+  const notes: string[] = [input.again === true
+    ? `Laid out ${scene.title} again: ${fresh.length} shot${fresh.length === 1 ? "" : "s"} in script order, in place of what was there.`
+    : `Placed ${fresh.length} shot${fresh.length === 1 ? "" : "s"} from ${scene.title} in script order.`];
+  if (moved) notes.push(`Moved what comes after it ${(length / frameRate).toFixed(1)} s later to make the room.`);
   if (gaps.length > 0) {
     notes.push(`Left ${gaps.length === 1 ? "a gap" : `${gaps.length} gaps`} — ${gaps.slice(0, 4).join(", ")}${gaps.length > 4 ? ", …" : ""} — no accepted take yet, so it needs your call.`);
   }
@@ -1174,7 +1330,8 @@ export function assembleSceneCommands(input: {
     if (subtitles === undefined) {
       commands.push({ kind: "add-subtitle-track", trackId, name: sameLanguage.length > 0 ? `Subtitles ${sameLanguage.length + 1}` : "Subtitles", language });
     }
-    const taken = new Set((subtitles?.cues ?? []).map((cue) => cue.id));
+    // Every cue id the film holds or held at the start of this batch, but on the track the cues go to.
+    const taken = new Set([...(subtitles?.cues ?? []), ...input.timeline.tracks.filter((track) => track.id !== trackId).flatMap((track) => track.cues ?? [])].map((cue) => cue.id));
     for (const cue of cues) {
       let cueId: SubtitleCueId = cue.id;
       for (let n = 2; taken.has(cueId); n += 1) cueId = `${cue.id}-${n}`;
@@ -1605,6 +1762,115 @@ function relayPreservingHoles(before: readonly TimelineClip[], reordered: readon
   });
 }
 
+/**
+ * What a ripple does to one thing on the timeline, from `start` to `end` (design turn 293d). From
+ * `at` on, everything moves by `delta`. Moving earlier takes the frames from `at + delta` to `at`
+ * out of the film, the way a trim takes them out of a shot: what lay wholly in them goes, what
+ * started in them loses its head, and what ran into them loses its tail, so a scene's room bed
+ * ends where its scene now does. Moving later opens room, and what runs across `at` stays.
+ */
+type RippleFate = { kind: "keep" } | { kind: "move" } | { kind: "drop" } | { kind: "head" | "tail"; frames: number };
+
+function rippleFate(start: number, end: number, at: number, delta: number): RippleFate {
+  if (start >= at) return { kind: "move" };
+  const from = at + delta;
+  if (delta > 0 || end <= from) return { kind: "keep" };
+  if (start >= from) return end <= at ? { kind: "drop" } : { kind: "head", frames: at - start };
+  return { kind: "tail", frames: Math.min(end, at) - from };
+}
+
+function applyRipple(working: Working, at: number, delta: number): void {
+  if (at + delta < 0) throw new TimelineOperationRefused("the film cannot move before its first frame");
+  const from = at + delta;
+  // What the ripple does to each clip, read before any is changed: an effect's beat corrections follow the clip they are set on.
+  const clipFates = new Map(working.tracks.flatMap((track) => track.clips.map((clip) => [clip.id as string, rippleFate(clip.startFrame, clipEnd(clip), at, delta)] as const)));
+  // The tracks as they stood: each is replaced below, never changed in place.
+  for (const track of working.tracks) {
+    const clips: TimelineClip[] = [];
+    let clipsChanged = false;
+    for (const clip of track.clips) {
+      const fate = rippleFate(clip.startFrame, clipEnd(clip), at, delta);
+      if (fate.kind === "keep") { clips.push(clip); continue; }
+      clipsChanged = true;
+      touch(working, track.id, clip.id, clip);
+      if (fate.kind === "drop") continue;
+      if (fate.kind === "move") { clips.push({ ...clip, startFrame: clip.startFrame + delta }); continue; }
+      // Text has no source to be partway into, so its in-point stays 0, as a trim leaves it (SPEC-065 R-2).
+      const text = clip.source.kind === "text";
+      clips.push(fate.kind === "head"
+        ? { ...clip, startFrame: from, durationFrames: clip.durationFrames - fate.frames, sourceInFrames: text ? 0 : trimmedSourceIn(clip, "start", fate.frames) }
+        : { ...clip, durationFrames: clip.durationFrames - fate.frames, sourceInFrames: text ? 0 : trimmedSourceIn(clip, "end", -fate.frames) });
+    }
+    // A track remembers a hole at its tail (R-21); the hole moves with what is after the frame.
+    const endFrame = track.endFrame === undefined ? undefined
+      : track.endFrame >= at ? track.endFrame + delta : delta < 0 && track.endFrame > from ? from : track.endFrame;
+    /*
+     * A ride and an effect are moved whole or not at all. A ride's ramps and an effect's
+     * simulation are drawn across their whole length, so cutting frames out of one would change
+     * what it does where it is kept; the person takes those apart first.
+     */
+    let rides = track.rides;
+    if (rides !== undefined) {
+      rides = rides.map((ride) => {
+        const fate = rippleFate(ride.startFrame, ride.startFrame + ride.durationFrames, at, delta);
+        if (fate.kind === "keep") return ride;
+        if (fate.kind !== "move") throw new TimelineOperationRefused(`a ride on ${track.name} runs into the frames this takes out; move or remove the ride first`);
+        return { ...ride, startFrame: ride.startFrame + delta };
+      });
+    }
+    let effects = track.effects;
+    if (effects !== undefined) {
+      effects = effects.map((effect) => {
+        const fate = rippleFate(effect.startFrame, effect.startFrame + effect.durationFrames, at, delta);
+        if (fate.kind !== "keep" && fate.kind !== "move") throw new TimelineOperationRefused(`an effect on ${track.name} runs into the frames this takes out; move or remove the effect first`);
+        /*
+         * An effect's beat corrections are on the film's sound clock, which a move of the effect
+         * alone leaves where it was (`moveEffect`). A ripple moves the sound too, so a correction
+         * moves with the sound it was set on, and one on frames taken out goes with them (codex
+         * on PR 3532). An effect that hears one clip follows that clip, moved or left whole; one
+         * that hears a track or the mix hears whatever plays at each frame.
+         */
+        const input = effect.audioInput;
+        const heard = input?.kind === "audio-clip" || input?.kind === "video-sound" ? clipFates.get(input.clipId) : undefined;
+        const cueOverrides = effect.cueOverrides.flatMap((cue) => {
+          if (heard?.kind === "keep") return [cue];
+          if (heard?.kind === "move") return [{ ...cue, frame: cue.frame + delta }];
+          const cueFate = rippleFate(cue.frame, cue.frame + cue.durationFrames, at, delta);
+          return cueFate.kind === "keep" ? [cue] : cueFate.kind === "move" ? [{ ...cue, frame: cue.frame + delta }] : [];
+        });
+        const retimed = cueOverrides.some((cue, index) => cue !== effect.cueOverrides[index]) || cueOverrides.length !== effect.cueOverrides.length;
+        const placed = fate.kind === "move" ? moveEffect(effect, effect.startFrame + delta) : effect;
+        return retimed ? EffectClipSchema.parse({ ...placed, cueOverrides }) : placed;
+      });
+    }
+    if (endFrame !== track.endFrame || rides !== track.rides) {
+      touchTrack(working, track, trackProps(track));
+      working.tracks = working.tracks.map((candidate) => {
+        if (candidate.id !== track.id) return candidate;
+        const { endFrame: _end, rides: _rides, ...rest } = candidate;
+        return { ...rest, ...(endFrame !== undefined ? { endFrame } : {}), ...(rides !== undefined ? { rides } : {}) };
+      });
+    }
+    if (effects !== track.effects) working.tracks = working.tracks.map((candidate) => (candidate.id === track.id ? { ...candidate, effects: effects! } : candidate));
+    if (clipsChanged) replaceTrackClips(working, track.id, clips);
+    if (track.cues !== undefined && track.cues.length > 0) {
+      const cues: SubtitleCue[] = [];
+      let cuesChanged = false;
+      for (const cue of track.cues) {
+        const fate = rippleFate(cue.startFrame, cue.endFrame, at, delta);
+        if (fate.kind === "keep") { cues.push(cue); continue; }
+        cuesChanged = true;
+        touchCue(working, track.id, cue.id, cue);
+        if (fate.kind === "drop") continue;
+        cues.push(fate.kind === "move" ? { ...cue, startFrame: cue.startFrame + delta, endFrame: cue.endFrame + delta }
+          : fate.kind === "head" ? { ...cue, startFrame: from, endFrame: cue.endFrame + delta }
+          : { ...cue, endFrame: cue.endFrame - fate.frames });
+      }
+      if (cuesChanged) replaceTrackCues(working, track.id, cues);
+    }
+  }
+}
+
 function applyClipCommand(working: Working, command: TimelineClipCommand): void {
   if (isPictureAppearanceCommand(command)) {
     try {
@@ -1871,6 +2137,10 @@ function applyClipCommand(working: Working, command: TimelineClipCommand): void 
         );
       }
       replaceTrackClips(working, track.id, shifted);
+      return;
+    }
+    case "ripple": {
+      applyRipple(working, command.atFrame, command.deltaFrames);
       return;
     }
     case "place": {

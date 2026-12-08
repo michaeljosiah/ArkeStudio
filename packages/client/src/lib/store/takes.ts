@@ -306,8 +306,9 @@ export function sendTimelineAssemble(
   sceneId: string,
   baseRevision: number | null,
   sourceFingerprint: string,
+  again = false,
 ): void {
-  send({ kind: "timeline-assemble", worldId, productionId, sceneId, baseRevision, sourceFingerprint });
+  send({ kind: "timeline-assemble", worldId, productionId, sceneId, baseRevision, sourceFingerprint, ...(again ? { again: true as const } : {}) });
 }
 
 export function cancelExport(worldId: string, exportId: string): void {

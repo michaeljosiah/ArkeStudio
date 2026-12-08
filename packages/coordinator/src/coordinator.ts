@@ -11687,7 +11687,7 @@ export class Coordinator {
         try {
           const { dropped } = await assembleTimelineScene(store, msg.productionId, msg.sceneId, {
             baseRevision: msg.baseRevision, sourceFingerprint: msg.sourceFingerprint,
-          });
+          }, msg.again === true);
           // The first write may fold cut.json; what it could not carry is named, as the command handler names it.
           for (const placement of dropped) {
             void this.appLog?.append({
