@@ -9,6 +9,7 @@ import { App } from "../src/App.js";
 import { __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { playFrom, viewerClock } from "../src/lib/viewer-range.js";
+import { cutScenes, sceneFacts } from "../src/screens/cut-scenes.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
 
 /*
@@ -152,6 +153,39 @@ it("opens the Cut on a scene from that scene's page (293f)", async () => {
   await mount("/scenes/sc_04");
   await click(all(".fy-sw__actions button").find(button => button.textContent === "Open in Cut")!);
   assert.equal(find(".fy-cutpick h1").textContent, "4 · The verse rises");
+});
+
+it("counts a shot placed only for the scene its clip is of, when two scenes hold one shot id", () => {
+  const state = fixture();
+  const production = state.world!.productions[0]!;
+  const ebb = production.scenes.find(scene => scene.id === "sc_05")!;
+  if (!("shots" in ebb)) throw new Error("Expected shot fixture");
+  ebb.shots[0] = { ...ebb.shots[0]!, id: "sh_06" };
+  if (production.timeline?.status !== "ready") assert.fail("the fixture saves a timeline");
+  const scenes = cutScenes(production, production.timeline.timeline, [], 24);
+  assert.equal(scenes.find(scene => scene.sceneId === "sc_03")!.placed, 2);
+  assert.equal(scenes.find(scene => scene.sceneId === "sc_05")!.placed, 0, "the harbour's sh_06 is not the ebb's");
+});
+
+it("reads a take placed whole as the shots it covers, and a kept hole after the last scene as black (293c)", () => {
+  const state = fixture();
+  const production = state.world!.productions[0]!;
+  if (production.timeline?.status !== "ready") assert.fail("the fixture saves a timeline");
+  const timeline = production.timeline.timeline, base = timeline.tracks[0]!;
+  // Scene four's first two clips as one take over both shots, each shot on one camera.
+  const [first, second] = base.clips.filter(clip => clip.source.kind === "shot" && clip.source.sceneNumber === 4);
+  const verse = production.scenes.find(scene => scene.id === "sc_04")!;
+  if (!("shots" in verse) || first?.source.kind !== "shot" || second?.source.kind !== "shot") throw new Error("Expected shot fixture");
+  const covered = [first.source.shotId, second.source.shotId];
+  verse.shots = verse.shots.map(shot => covered.includes(shot.id) ? { ...shot, camera: "two shot over the rail", framing: undefined, view: undefined } : shot);
+  const take = { ...structuredClone(production.takes[0]!), id: "tk_01J8F0000000000000000000ZZ" as typeof production.takes[0]["id"], coversShots: covered };
+  production.takes.push(take);
+  base.clips = base.clips.filter(clip => clip.id !== second.id).map(clip => clip.id === first.id ? { ...clip, durationFrames: clip.durationFrames + second.durationFrames, source: { kind: "take" as const, takeId: take.id, label: "both" } } : clip);
+  base.endFrame = base.clips.reduce((end, clip) => Math.max(end, clip.startFrame + clip.durationFrames), 0) + 48;
+  const scenes = cutScenes(production, timeline, [], 24);
+  const facts = sceneFacts({ production, timeline, scene: scenes.find(scene => scene.sceneId === "sc_04")!, scenes, frameRate: 24 });
+  assert.equal(facts.setUps?.ok, false, "the two shots of one camera are twice in a row");
+  assert.equal(facts.out, "to black");
 });
 
 it("plays a scene from its top to its own last frame, and reads its time from its first", () => {

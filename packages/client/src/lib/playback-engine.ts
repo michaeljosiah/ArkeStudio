@@ -120,6 +120,9 @@ export function useTransport(opts: {
       const end = stop !== null && origin.positionSec < stop ? Math.min(stop, durationSec) : durationSec;
       if (next >= end) {
         timeRef.current = end;
+        // The run is over at its end: the stop that follows must not read the clock past it, or a
+        // scene's last frame would give way to the next scene's first (codex on PR 3533).
+        started.current = null;
         latest.current.onTime(end);
         latest.current.onEnded?.();
         return;

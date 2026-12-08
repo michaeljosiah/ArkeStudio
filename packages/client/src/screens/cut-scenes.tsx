@@ -3,6 +3,7 @@ import {
   AUDIO_TRACK_KINDS,
   audibleTracks,
   basePictureTrack,
+  clipSceneIds,
   cutToASong,
   deriveCut,
   effectiveAudioRole,
@@ -57,11 +58,19 @@ export function cutScenes(production: ProductionBundle, timeline: ProductionTime
   const stretches = timeline === null ? new Map<string, SceneStretch>() : sceneStretches(production, timeline);
   const posters = new Map(views.map((view) => [view.clip.id as string, view.poster]));
   const takes = new Map(production.takes.map((take) => [take.id as string, take]));
-  // What is on the base track, as the shots it shows: a shot's own clip or every shot a take covers.
-  const onTimeline = new Set(views.flatMap((view) => {
-    const source = view.clip.source;
-    return source.kind === "shot" || source.kind === "performance" ? [source.shotId]
+  /*
+   * What is on the base track, as the scene and shots it shows: a shot's own clip or every shot a
+   * take covers, each under the scene its clip is of. Two scenes can hold one shot id (issue 718), and
+   * placing it in one places nothing of the other (codex on PR 3533).
+   */
+  const ofScene = timeline === null ? new Map<string, string>() : clipSceneIds(production, timeline);
+  const base = timeline === null ? null : basePictureTrack(timeline);
+  const onTimeline = new Set((base?.clips ?? []).flatMap((clip) => {
+    const sceneId = ofScene.get(clip.id), source = clip.source;
+    if (sceneId === undefined) return [];
+    const shots = source.kind === "shot" || source.kind === "performance" ? [source.shotId]
       : source.kind === "take" ? (takes.get(source.takeId)?.coversShots ?? []) : [];
+    return shots.map((shotId) => `${sceneId}:${shotId}`);
   }));
   // The derived cut names each story shot's accepted take, so a scene not laid out still has its pictures.
   const stills = new Map(deriveCut(production).entries.flatMap((entry) => (entry.media ? [[entry.shot.id, posterize(entry.media.path)] as const] : [])));
@@ -79,7 +88,7 @@ export function cutScenes(production: ProductionBundle, timeline: ProductionTime
       stretch,
       frames: stretch === null ? planned.reduce((sum, shot) => sum + shot.frames, 0) : stretch.endFrame - stretch.startFrame,
       shots: shots.length,
-      placed: shots.filter((shot) => onTimeline.has(shot.id)).length,
+      placed: shots.filter((shot) => onTimeline.has(`${scene.id}:${shot.id}`)).length,
       picture: (first !== undefined ? posters.get(first) : null) ?? planned.find((shot) => shot.picture !== null)?.picture ?? null,
       planned,
     };
@@ -366,10 +375,15 @@ export function sceneFacts(input: {
   let setUps: SceneFacts["setUps"] = null;
   if (record && story.length > 0 && !cutToASong(production)) {
     const read = sceneSetUps(story, sceneUnderLook(record, production.meta.look).defaults, record.score?.setUps ?? []);
-    // In the order the cut plays them once laid out, and the story's before.
+    // In the order the cut plays them once laid out, and the story's before. A take placed whole
+    // shows each shot it covers, in the story's order (codex on PR 3534).
+    const position = new Map(story.map((shot, index) => [shot.id, index]));
+    const takes = new Map(production.takes.map((take) => [take.id as string, take]));
     const order = stretch === null || timeline === null ? story.map((shot) => shot.id) : stretch.clipIds.flatMap((clipId) => {
-      const clip = timeline.tracks.flatMap((track) => track.clips).find((candidate) => candidate.id === clipId);
-      return clip?.source.kind === "shot" || clip?.source.kind === "performance" ? [clip.source.shotId] : [];
+      const source = timeline.tracks.flatMap((track) => track.clips).find((candidate) => candidate.id === clipId)?.source;
+      if (source?.kind === "shot" || source?.kind === "performance") return [source.shotId];
+      if (source?.kind === "take") return (takes.get(source.takeId)?.coversShots ?? []).filter((shotId) => position.has(shotId)).sort((a, b) => position.get(a)! - position.get(b)!);
+      return [];
     });
     const twice = new Set<string>();
     for (let index = 1; index < order.length; index++) {
@@ -398,8 +412,9 @@ export function sceneFacts(input: {
   const joined = (clip: typeof previous, frame: number, side: "in" | "out") => clip !== undefined && (side === "in" ? clip.startFrame + clip.durationFrames === frame : clip.startFrame === frame);
   const inText = stretch === null ? null : before !== null && joined(previous, stretch.startFrame, "in")
     ? `${join(previous!.id, first)} from ${sceneName(before)}` : stretch.startFrame === 0 ? "the film's first frame" : "from black";
+  // A hole the track keeps past its last clip is black the film still plays (codex on PR 3534).
   const outText = stretch === null ? null : after !== null && joined(next, stretch.endFrame, "out")
-    ? `${join(last, next!.id)} to ${sceneName(after)}` : next === undefined ? "the film's last frame" : "to black";
+    ? `${join(last, next!.id)} to ${sceneName(after)}` : next === undefined && (base?.endFrame ?? 0) <= stretch.endFrame ? "the film's last frame" : "to black";
   // The room: what plays under the scene's stretch as Ambience, by its role or on an Ambience lane, by the name it is placed under.
   let room = "none";
   if (timeline !== null && stretch !== null) {
