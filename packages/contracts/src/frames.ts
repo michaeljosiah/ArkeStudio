@@ -3580,6 +3580,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
    * Arke assembles one scene onto the timeline (SPEC-039, decided 2026-09-02): the scene
    * workspace's Generate hands off here, and the editor sends it as it opens. One revision,
    * one Undo entry, its notes on the entry; refused when the scene is already on the timeline.
+   * `again` lays out a scene that is on it afresh, in place of its stretch (design turn 293c).
    */
   z
     .object({
@@ -3589,6 +3590,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
       sceneId: z.string().min(1),
       baseRevision: z.number().int().min(0).nullable(),
       sourceFingerprint: z.string().min(1),
+      again: z.literal(true).optional(),
     })
     .strict(),
   z.object({ kind: z.literal("cancel-export"), worldId: UlidSchema, exportId: z.string().min(1) }).strict(),

@@ -1,0 +1,226 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  ModelEditorRequestSchema,
+  ProductionTimelineSchema,
+  applyTimelineCommands,
+  assembleSceneCommands,
+  clipSceneIds,
+  genericEditorRequestRefusal,
+  orderedTrackClips,
+  sceneInsertionFrame,
+  sceneStretches,
+  seedEmptyPictureTimeline,
+  undoTimelineHistory,
+  type ProductionBundle,
+  type ProductionTimeline,
+  type Scene,
+  type TimelineClip,
+} from "../src/index.js";
+
+/**
+ * The Cut by scene (design turn 293): a scene is a stretch of the one film timeline, an edit in
+ * it moves the scenes after it with their sound and words (the ripple), and a scene not yet on
+ * the timeline is laid out between the scenes around it in story order.
+ */
+
+const AT = "2026-12-07T12:00:00Z";
+const RATE = 25;
+
+function scene(id: string, order: number, shots: Array<{ id: string; durationSec: number; line?: string }>): Scene {
+  return {
+    id, number: order, order, slug: id.replace(/^sc_/, ""), title: `Scene ${order}`, status: "accepted", version: 1,
+    shots: shots.map((shot, index) => ({
+      id: shot.id, number: index + 1, title: shot.id, description: `Story beat ${shot.id}`, durationSec: shot.durationSec,
+      ...(shot.line === undefined ? {} : { audio: { kind: "dialogue" as const, line: shot.line } }),
+    })),
+  };
+}
+
+function production(): ProductionBundle {
+  return {
+    rehearsals: [], performances: [], performanceReview: { reviews: [], selections: {}, reviewHash: null, selectionHash: null },
+    meta: { id: "night-run", format: "video", title: "Night Run", status: "in-progress", frameRate: RATE, failureModes: [], created: AT, updated: AT },
+    story: null, season: null, routing: null, treatment: null, chapters: [],
+    scenes: [
+      scene("sc_one", 1, [{ id: "sh_1", durationSec: 2 }, { id: "sh_2", durationSec: 2 }]),
+      scene("sc_two", 2, [{ id: "sh_3", durationSec: 4, line: "Wait." }]),
+      scene("sc_three", 3, [{ id: "sh_4", durationSec: 2, line: "Home." }, { id: "sh_5", durationSec: 2 }]),
+    ],
+    sceneFiles: {}, episodes: [], episodeFiles: {}, takes: [], reviews: [], selections: {}, spine: null,
+    cut: { audio: [], overlays: [] }, editorRequests: [], takeMediaInfo: {},
+  };
+}
+
+const assemble = (bundle: ProductionBundle, timeline: ProductionTimeline, sceneId: string, again = false): ProductionTimeline => {
+  const assembly = assembleSceneCommands({ production: bundle, timeline, sceneId, artifacts: [], ...(again ? { again } : {}) });
+  assert.ok(!("refused" in assembly), "refused" in assembly ? assembly.refused : "");
+  return applyTimelineCommands(timeline, assembly.commands, { effectAuthority: "human", notes: assembly.notes });
+};
+const picture = (timeline: ProductionTimeline) => orderedTrackClips(timeline.tracks.find((track) => track.id === "tr_picture")!)
+  .map((clip) => [clip.id, clip.startFrame, clip.durationFrames]);
+const cues = (timeline: ProductionTimeline) => timeline.tracks.filter((track) => track.kind === "subtitle")
+  .flatMap((track) => track.cues ?? []).map((cue) => [cue.text, cue.startFrame, cue.endFrame]);
+
+function clip(id: `cl_${string}`, startFrame: number, durationFrames: number, sourceInFrames = 0): TimelineClip {
+  return { id, startFrame, durationFrames, sourceInFrames, source: { kind: "artifact", artifactId: "ar_01J8G0000000000000000000R1", label: id } };
+}
+
+/** A film of three scenes, with a line laid under scene three's first shot and a bed under scene one. */
+function film(): { bundle: ProductionBundle; timeline: ProductionTimeline } {
+  const bundle = production();
+  let timeline = seedEmptyPictureTimeline(bundle);
+  timeline = assemble(bundle, timeline, "sc_one");
+  timeline = assemble(bundle, timeline, "sc_two");
+  timeline = assemble(bundle, timeline, "sc_three");
+  timeline = applyTimelineCommands(timeline, [
+    { kind: "add-track", trackId: "tr_audio-1", trackKind: "audio", name: "Audio 1" },
+    { kind: "place", trackId: "tr_audio-1", clip: { ...clip("cl_bed", 0, 100), gainDb: -12, role: "ambience" } },
+    { kind: "place", trackId: "tr_audio-1", clip: { ...clip("cl_line", 200, 40), gainDb: 0, role: "dialogue" } },
+  ], { effectAuthority: "human" });
+  return { bundle, timeline };
+}
+
+describe("a scene's stretch of the film", () => {
+  it("is from its first clip to the end of its last, keyed by scene, in the one record", () => {
+    const { bundle, timeline } = film();
+    assert.deepEqual(picture(timeline), [["cl_sh-1", 0, 50], ["cl_sh-2", 50, 50], ["cl_sh-3", 100, 100], ["cl_sh-4", 200, 50], ["cl_sh-5", 250, 50]]);
+    const stretches = sceneStretches(bundle, timeline);
+    assert.deepEqual([...stretches.values()].map((stretch) => [stretch.sceneId, stretch.startFrame, stretch.endFrame, stretch.clipIds.length]),
+      [["sc_one", 0, 100, 2], ["sc_two", 100, 200, 1], ["sc_three", 200, 300, 2]]);
+    assert.equal(clipSceneIds(bundle, timeline).get("cl_sh-4"), "sc_three");
+  });
+
+  it("knows a placed file as no scene's", () => {
+    const { bundle, timeline } = film();
+    const placed = applyTimelineCommands(timeline, [{ kind: "place", trackId: "tr_picture", clip: clip("cl_card", 300, 25) }], { effectAuthority: "human" });
+    assert.equal(clipSceneIds(bundle, placed).has("cl_card"), false);
+    assert.equal(sceneStretches(bundle, placed).get("sc_three")!.endFrame, 300);
+  });
+});
+
+describe("the ripple", () => {
+  it("moves everything after a frame later on every track, and leaves what runs across it", () => {
+    const { timeline } = film();
+    const moved = applyTimelineCommands(timeline, [{ kind: "ripple", atFrame: 200, deltaFrames: 30 }], { effectAuthority: "human" });
+    assert.deepEqual(picture(moved).slice(3), [["cl_sh-4", 230, 50], ["cl_sh-5", 280, 50]]);
+    assert.deepEqual(cues(moved), [["Wait.", 100, 200], ["Home.", 230, 280]]);
+    const audio = moved.tracks.find((track) => track.id === "tr_audio-1")!.clips;
+    assert.deepEqual(audio.map((one) => [one.id, one.startFrame, one.durationFrames]), [["cl_bed", 0, 100], ["cl_line", 230, 40]]);
+    assert.doesNotThrow(() => ProductionTimelineSchema.parse(moved));
+    assert.deepEqual(undoTimelineHistory(moved).tracks, timeline.tracks, "one Undo puts the film back");
+  });
+
+  it("takes frames out of the film earlier: what lay in them goes, what ran into them loses that part", () => {
+    const { timeline } = film();
+    // Frames 180 to 220 come out: the end of scene two and the head of scene three.
+    const taken = applyTimelineCommands(timeline, [
+      { kind: "trim", clipId: "cl_sh-3", edge: "end", deltaFrames: -20 },
+      { kind: "trim", clipId: "cl_sh-4", edge: "start", deltaFrames: 20 },
+      { kind: "ripple", atFrame: 220, deltaFrames: -40 },
+    ], { effectAuthority: "human" });
+    assert.deepEqual(picture(taken).slice(2), [["cl_sh-3", 100, 80], ["cl_sh-4", 180, 30], ["cl_sh-5", 210, 50]]);
+    const head = orderedTrackClips(taken.tracks.find((track) => track.id === "tr_picture")!).find((one) => one.id === "cl_sh-4")!;
+    assert.equal(head.sourceInFrames, 20, "the trimmed head starts later in its source");
+    // The line under scene three started inside the frames taken out, so it loses its head with the picture.
+    const line = taken.tracks.find((track) => track.id === "tr_audio-1")!.clips.find((one) => one.id === "cl_line")!;
+    assert.deepEqual([line.startFrame, line.durationFrames, line.sourceInFrames], [180, 20, 20]);
+    assert.deepEqual(cues(taken), [["Wait.", 100, 180], ["Home.", 180, 210]]);
+    assert.doesNotThrow(() => ProductionTimelineSchema.parse(taken));
+  });
+
+  it("drops what lies wholly in the frames it takes out, and a remembered tail moves with the film", () => {
+    const { timeline } = film();
+    const holed = applyTimelineCommands(timeline, [{ kind: "delete", clipId: "cl_sh-5" }], { effectAuthority: "human" });
+    assert.equal(holed.tracks.find((track) => track.id === "tr_picture")!.endFrame, 300);
+    const taken = applyTimelineCommands(holed, [{ kind: "ripple", atFrame: 250, deltaFrames: -50 }], { effectAuthority: "human" });
+    assert.equal(taken.tracks.find((track) => track.id === "tr_picture")!.clips.some((one) => one.id === "cl_sh-4"), false);
+    assert.equal(taken.tracks.find((track) => track.id === "tr_picture")!.endFrame, 250, "the hole after it stays, 50 frames earlier");
+    assert.equal(taken.tracks.find((track) => track.id === "tr_audio-1")!.clips.some((one) => one.id === "cl_line"), false);
+  });
+
+  it("refuses to move the film before its first frame, and a ride it would cut into", () => {
+    const { timeline } = film();
+    assert.throws(() => applyTimelineCommands(timeline, [{ kind: "ripple", atFrame: 10, deltaFrames: -20 }]), /before its first frame/);
+    const ridden = applyTimelineCommands(timeline, [{ kind: "sound-ride", trackId: "tr_audio-1", rideId: "rd_up",
+      ride: { startFrame: 150, durationFrames: 100, db: 4, inFrames: 10, outFrames: 10 } }], { effectAuthority: "human" });
+    assert.throws(() => applyTimelineCommands(ridden, [{ kind: "ripple", atFrame: 220, deltaFrames: -40 }]), /ride/);
+    const later = applyTimelineCommands(ridden, [{ kind: "ripple", atFrame: 100, deltaFrames: 25 }], { effectAuthority: "human" });
+    assert.equal(later.tracks.find((track) => track.id === "tr_audio-1")!.rides![0]!.startFrame, 175, "a whole ride after the frame moves");
+  });
+
+  it("is a command Arke's cards may carry, and is named in its vocabulary", () => {
+    const { timeline } = film();
+    const request = ModelEditorRequestSchema.parse({ summary: "Make room", commands: [{ kind: "ripple", atFrame: 100, deltaFrames: 50 }] });
+    assert.equal(genericEditorRequestRefusal(timeline, request.commands), null);
+    assert.throws(() => ModelEditorRequestSchema.parse({ summary: "Nothing", commands: [{ kind: "ripple", atFrame: 100, deltaFrames: 0 }] }));
+  });
+});
+
+describe("a scene laid out between its neighbours", () => {
+  it("goes after the scene before it, and the scenes after it move later with their sound and words", () => {
+    const bundle = production();
+    let timeline = seedEmptyPictureTimeline(bundle);
+    timeline = assemble(bundle, timeline, "sc_one");
+    timeline = assemble(bundle, timeline, "sc_three");
+    assert.deepEqual(sceneInsertionFrame(bundle, timeline, "sc_two"), { frame: 100, ripple: true });
+    const between = assemble(bundle, timeline, "sc_two");
+    assert.deepEqual(picture(between), [["cl_sh-1", 0, 50], ["cl_sh-2", 50, 50], ["cl_sh-3", 100, 100], ["cl_sh-4", 200, 50], ["cl_sh-5", 250, 50]]);
+    assert.deepEqual(cues(between), [["Wait.", 100, 200], ["Home.", 200, 250]]);
+    const entry = between.history.undo.at(-1)!;
+    assert.ok(entry.kind === "change" && (entry.notes ?? []).some((note) => /Moved what comes after it 4\.0 s later/.test(note)));
+    assert.deepEqual(picture(undoTimelineHistory(between)), picture(timeline), "one Undo takes the scene out and closes the room");
+  });
+
+  it("goes where the first scene after it starts when none before it is on the timeline", () => {
+    const bundle = production();
+    let timeline = seedEmptyPictureTimeline(bundle);
+    timeline = assemble(bundle, timeline, "sc_three");
+    assert.deepEqual(sceneInsertionFrame(bundle, timeline, "sc_one"), { frame: 0, ripple: true });
+    const first = assemble(bundle, timeline, "sc_one");
+    assert.deepEqual(picture(first), [["cl_sh-1", 0, 50], ["cl_sh-2", 50, 50], ["cl_sh-4", 100, 50], ["cl_sh-5", 150, 50]]);
+  });
+
+  it("still goes after everything when no other scene is on the timeline", () => {
+    const bundle = production();
+    const empty = seedEmptyPictureTimeline(bundle);
+    const carded = applyTimelineCommands(empty, [{ kind: "place", trackId: "tr_picture", clip: clip("cl_card", 0, 25) }]);
+    assert.deepEqual(sceneInsertionFrame(bundle, carded, "sc_two"), { frame: 25, ripple: false });
+    assert.deepEqual(picture(assemble(bundle, carded, "sc_two")), [["cl_card", 0, 25], ["cl_sh-3", 25, 100]]);
+  });
+
+  it("keeps the order it is asked for when told to go after everything", () => {
+    const bundle = production();
+    let timeline = seedEmptyPictureTimeline(bundle);
+    timeline = assemble(bundle, timeline, "sc_three");
+    const assembly = assembleSceneCommands({ production: bundle, timeline, sceneId: "sc_one", artifacts: [], place: "end" });
+    assert.ok(!("refused" in assembly));
+    assert.equal(assembly.commands.some((command) => command.kind === "ripple"), false);
+    assert.deepEqual(picture(applyTimelineCommands(timeline, assembly.commands)).map((row) => row[0]), ["cl_sh-4", "cl_sh-5", "cl_sh-1", "cl_sh-2"]);
+  });
+
+  it("lays a scene out again in its own place, and the film after it follows its new length", () => {
+    const { bundle, timeline } = film();
+    const trimmed = applyTimelineCommands(timeline, [
+      { kind: "trim", clipId: "cl_sh-3", edge: "end", deltaFrames: -40 },
+      { kind: "ripple", atFrame: 200, deltaFrames: -40 },
+    ], { effectAuthority: "human" });
+    assert.deepEqual(picture(trimmed).slice(2), [["cl_sh-3", 100, 60], ["cl_sh-4", 160, 50], ["cl_sh-5", 210, 50]]);
+    const again = assemble(bundle, trimmed, "sc_two", true);
+    assert.deepEqual(picture(again), picture(timeline), "the scene is as the story has it, and scene three moves back");
+    const entry = again.history.undo.at(-1)!;
+    assert.ok(entry.kind === "change" && (entry.notes ?? []).some((note) => /Laid out Scene 2 again/.test(note)));
+    const refused = assembleSceneCommands({ production: bundle, timeline: seedEmptyPictureTimeline(bundle), sceneId: "sc_two", artifacts: [], again: true });
+    assert.ok("refused" in refused && /not on the timeline/.test(refused.refused));
+  });
+
+  it("puts the rest of a scene partly on the timeline at that scene's own end", () => {
+    const bundle = production();
+    let timeline = seedEmptyPictureTimeline(bundle);
+    timeline = assemble(bundle, timeline, "sc_one");
+    timeline = assemble(bundle, timeline, "sc_three");
+    (bundle.scenes[0] as Scene).shots.push({ id: "sh_6", number: 3, title: "sh_6", description: "Story beat sh_6", durationSec: 1 });
+    const extended = assemble(bundle, timeline, "sc_one");
+    assert.deepEqual(picture(extended), [["cl_sh-1", 0, 50], ["cl_sh-2", 50, 50], ["cl_sh-6", 100, 25], ["cl_sh-4", 125, 50], ["cl_sh-5", 175, 50]]);
+  });
+});
