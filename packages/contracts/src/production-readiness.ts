@@ -86,6 +86,9 @@ export function productionExportFingerprint(world: ReadinessWorld, production: P
   const timeline = production.timeline?.status === "ready" ? production.timeline.timeline : null;
   const {id,title,format,medium,kind,aspect,frameRate} = production.meta;
   const shape = productionShape(production.meta);
+  // V1 did not record crossfades. Even a cut with none today could have had one when
+  // its old export was made. Such receipts remain history, but require another export
+  // to establish current delivery (SPEC-051 R-40, issue 3543).
   const content = {meta:{id,title,format,medium,kind,aspect,frameRate},
     ...(shape.hasChapters || shape.isBranching ? {worldName:world.meta.name} : {}),
     chapters:production.chapters.filter(c=>!c.retired),scenes:production.scenes,
@@ -93,6 +96,7 @@ export function productionExportFingerprint(world: ReadinessWorld, production: P
     // The look changes every frame of the export; named only when set, so a film without one keeps the fingerprint its exports carry.
     // The letterbox the same (SPEC-038 R-73). A clip's reframe and mirror ride on its track's clips.
     timeline:timeline ? {frameRate:timeline.frameRate,tracks:timeline.tracks,mix:timeline.mix,migratedCut:timeline.migratedCut,
+      transitions: (timeline.transitions ?? []).map(({protectJoin: _join, protectDuration: _duration, ...rendered}) => rendered),
       ...(timeline.pictureLook ? {pictureLook:timeline.pictureLook} : {}), ...(timeline.letterbox ? {letterbox:timeline.letterbox} : {})} : production.timeline};
   const refs = JSON.stringify(content), takeIds = new Set(production.takes.filter(t=>refs.includes(t.id)).map(t=>t.id));
   for (const take of production.takes) if (takeIds.has(take.id) && take.segment) takeIds.add(take.segment.passTakeId);
@@ -105,7 +109,7 @@ export function productionExportFingerprint(world: ReadinessWorld, production: P
     takeMediaInfo:Object.fromEntries(Object.entries(production.takeMediaInfo).filter(([id])=>takeIds.has(id))),
     artifacts:world.artifacts.filter(a=>referenced.includes(a.id)).sort((a,b)=>a.id.localeCompare(b.id)),
     sheets:world.sheets.filter(s=>speakers.has(s.id)).sort((a,b)=>a.id.localeCompare(b.id))};
-  return `production-export-v1:${textDigest(JSON.stringify(canonical(snapshot)))}`;
+  return `production-export-v${timeline ? 2 : 1}:${textDigest(JSON.stringify(canonical(snapshot)))}`;
 }
 
 export function deriveProductionReadiness(world: ReadinessWorld, production: ProductionBundle, exports: readonly ReadinessExport[] = []): ProductionReadiness {

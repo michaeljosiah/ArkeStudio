@@ -1,11 +1,37 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { RENDER_PLAN_NO_TEXT_CASES } from "./fixtures/render-plan-no-text-cases.js";
 import { activeShotFrame, deriveProductionReadiness, ProductionBundleSchema, ProductionReadinessSchema, ProductionPlanRequestSchema, SheetSchema,
   TakeSchema, ArtifactSidecarSchema, RoutingSchema, PerformanceRecordSchema, performanceLineKey, productionExportFingerprint,
   cutRangeFingerprint, isCutRangeFingerprint,
   newId, seedStoryPictureTimeline, applyTimelineCommands, productionShape, type ReadinessExport, type ReadinessWorld, type ProductionBundle } from "../src/index.js";
 
 const WORLD = "01J8F3K2QW9VZX4N7M0RTYB6HC", AT = "2026-10-04T00:00:00Z";
+it("keeps the last export current only for the same rendered transition, across protection changes", () => {
+  const { args } = RENDER_PLAN_NO_TEXT_CASES.find(item => item.name === "crossfade, master")!;
+  assert.ok(args.timeline?.status === "ready");
+  const withFade = args.timeline.timeline;
+  const transition = withFade.transitions![0]!;
+  const { trackId, leftClipId, rightClipId } = transition;
+  const pair = { trackId, leftClipId, rightClipId };
+  const w = world(), film = { ...args.production, timeline: { status: "ready" as const, timeline: withFade } };
+  const check = (timeline: typeof withFade, receipt: ReadinessExport) =>
+    deriveProductionReadiness(w, { ...film, timeline: { status: "ready", timeline } }, [receipt]).checks.find(c => c.key === "export")!.status;
+  const receipt = doneExport(w, film);
+  const artifacts = args.artifacts.filter(a => a.kind === "image").map(({id, file, kind}) =>
+    ArtifactSidecarSchema.parse({ id, file, kind, created: AT, links: [], origin: {by: "user"}, hash: `sha256:${"a".repeat(64)}` }));
+  const direct = { effectAuthority: "human" as const, sources: { production: film, artifacts } };
+  const noFade = applyTimelineCommands(withFade, [{ kind: "transition-remove", ...pair }], direct);
+  assert.equal(check(noFade, receipt), "missing");
+  const beforeAdd = doneExport(w, { ...film, timeline: { status: "ready", timeline: noFade } });
+  assert.equal(check(withFade, beforeAdd), "missing");
+  const changed = applyTimelineCommands(withFade, [{ kind: "transition-set", ...pair, durationFrames: transition.durationFrames - 2 }], direct);
+  assert.equal(check(changed, receipt), "missing");
+  const protectedFade = applyTimelineCommands(withFade, [{ kind: "transition-protect", ...pair, setting: "duration" }], direct);
+  assert.equal(check(protectedFade, receipt), "ready");
+  assert.match(receipt.sourceFingerprint!, /^production-export-v2:/);
+  assert.equal(check(noFade, { ...beforeAdd, sourceFingerprint: beforeAdd.sourceFingerprint!.replace("v2:", "v1:") }), "missing");
+});
 function world(): ReadinessWorld { return { meta: { worldId: WORLD }, sheets: [], props: [], artifacts: [], referenceKits: [] }; }
 function production(): ProductionBundle {
   return ProductionBundleSchema.parse({ meta: { id: "film", title: "Film", format: "video", status: "in-progress", created: AT, updated: AT, failureModes: [] },
