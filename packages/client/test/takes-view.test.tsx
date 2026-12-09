@@ -4,11 +4,12 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { parseHTML } from "linkedom";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import type { ClientState } from "@arke-studio/contracts";
 import { episodeThumbnailPath } from "../src/screens/production-episode-picker.js";
 import { filterTakeEpisodes } from "../src/screens/production-episode-picker.js";
 import { GenerateScreen } from "../src/screens/production-generate.js";
+import { ProductionDashboardScreen } from "../src/screens/production-dashboard.js";
 import { takeMediaView } from "../src/lib/take-presentation.js";
 import { __setStateForTest } from "../src/lib/store.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
@@ -56,6 +57,7 @@ Object.assign(globalThis, {
   Event: dom.Event,
   IS_REACT_ACT_ENVIRONMENT: true,
   requestAnimationFrame: (callback: (time: number) => void) => setTimeout(() => callback(0), 0),
+  cancelAnimationFrame: clearTimeout,
 });
 
 interface Mounted {
@@ -211,6 +213,52 @@ function withPassSegment(p: Production): Production {
 }
 
 describe("the takes, watched (turn 102c)", () => {
+  for (const width of [1440, 390]) {
+    it(`reviews the dashboard's exact candidate and supports Back at ${width}px`, async () => {
+      const previous = dom.window.matchMedia;
+      dom.window.matchMedia = (query: string) => ({ matches: width === 390 && query.startsWith("(max-width:") });
+      const state = withSaltlight((p) => {
+        const [accepted, challenger] = p.takes;
+        return { ...p,
+          takes: [accepted!, { ...accepted!, id: "older", coversShots: ["sh_13"] }, { ...challenger!, coversShots: ["sh_13"], completedAt: "2026-12-01T00:00:00Z" }],
+          reviews: [...p.reviews, { ...p.reviews[0]!, takeId: "older" }],
+          selections: { ...p.selections, sh_13: { acceptedTakeId: "older", trimInSec: 0 } },
+        };
+      });
+      const container = dom.document.createElement("div");
+      dom.document.body.append(container);
+      const root = createRoot(container);
+      const Back = () => { const navigate = useNavigate(); return <button id="back" onClick={() => navigate(-1)}>Back</button>; };
+      try {
+        __setStateForTest(state);
+        await act(async () => root.render(<MemoryRouter initialEntries={[GENERATE.replace(/\/generate$/, "")]}>
+          <Back /><Routes>
+            <Route path="/w/:worldId/p/:prodId" element={<ProductionDashboardScreen />} />
+            <Route path={ROUTE} element={<GenerateScreen />} />
+          </Routes>
+        </MemoryRouter>));
+        await act(async () => container.querySelector<HTMLElement>('[aria-label="Review shot 13"]')!.click());
+        assert.equal(container.querySelector(".fy-take__pick[aria-pressed=true]")?.getAttribute("aria-label"), "Choose Take 2 for review");
+        await act(async () => container.querySelector<HTMLElement>("#back")!.click());
+        await act(async () => container.querySelector<HTMLElement>('[aria-label="Review shot 12"]')!.click());
+        assert.equal(container.querySelector(".fy-take__pick[aria-pressed=true]")?.getAttribute("aria-label"), "Choose Take 1 for review");
+      } finally {
+        await act(async () => root.unmount());
+        container.remove();
+        dom.window.matchMedia = previous;
+      }
+    });
+  }
+
+  it("leaves decisions disabled when the linked take disappears and checks its scene", async () => {
+    assert.match(render(FIXTURE_STATE, `${GENERATE}?scene=other&shot=sh_12&take=removed`), /Browse takes/);
+    const { container } = await mount(FIXTURE_STATE, `${GENERATE}?scene=sc_04&shot=sh_12&take=removed`);
+    assert.match(container.textContent!, /requested take is no longer available/);
+    assert.equal(container.querySelector(".fy-take__pick[aria-pressed=true]"), null);
+    assert.ok([...container.querySelectorAll(".fy-takes__verdict button")].every((button) => button.hasAttribute("disabled")));
+    await act(async () => container.querySelector<HTMLButtonElement>(".fy-take__pick")!.click());
+    assert.ok(container.querySelector(".fy-take__pick[aria-pressed=true]"));
+  });
   it("opens on the takes with the accepted one marked, and the foot can act", () => {
     const html = render(FIXTURE_STATE, GENERATE);
     assert.ok(html.includes('data-screen="generate-workspace"'));
