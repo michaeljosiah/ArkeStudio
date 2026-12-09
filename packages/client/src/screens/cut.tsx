@@ -410,15 +410,18 @@ function CutEditorScreen() {
   const [searchParams, setSearchParams] = useSearchParams();
   /** The scene the workspace's Generate handed off (R-44): assembled once as the editor opens. */
   const assembleSceneId = searchParams.get("assemble");
+  const assembled = useRef<string | null>(null);
   const preparingAssembly = searchParams.has("prepareAssembly");
   const assemblyScene = useMemo(() => preparingAssembly && production && !edited.error && !editableTimeline?.tracks.some(track => track.clips.length > 0)
     ? firstAssemblyScene(production) : null, [preparingAssembly, production, editableTimeline, edited.error]);
   const finishPreparation = (sceneId?: string) => setSearchParams(params => {
     params.delete("prepareAssembly");
-    if (sceneId) params.set("assemble", sceneId);
+    if (sceneId) {
+      assembled.current = null;
+      params.set("assemble", sceneId);
+    }
     return params;
   }, { replace: true });
-  const assembled = useRef<string | null>(null);
   /** A clip just placed: selected once the snapshot carries it, forgotten if the write is refused. */
   const pendingSelect = useRef<TimelineClipId | null>(null);
   /** A title Add text just placed: once selected, its Words field takes focus with its words selected (R-29). */

@@ -115,6 +115,12 @@ it("shows a single empty-cut blocker and prepares a scene without writing until 
   assert.match(confirm.closest('[role="dialog"], dialog')?.textContent ?? "", /shots have media/);
   await click(confirm);
   assert.equal(sent.filter(message => message.kind === "timeline-assemble").length, 1);
+  await act(async () => __applyEventForTest({ type: "timeline.command-refused", at: "2026-12-09T02:00:00Z",
+    worldId: state.world!.meta.worldId, productionId: production.meta.id, reason: "Revision changed" }));
+  await click(button("Export film"));
+  await click(button("Prepare assembly", find('[data-testid="export-sheet"]')));
+  await click(button("Assemble scene"));
+  assert.equal(sent.filter(message => message.kind === "timeline-assemble").length, 2);
 });
 
 it("phone transition controls stay inline below the picture and retain their draft across Fold resizing", async () => {
