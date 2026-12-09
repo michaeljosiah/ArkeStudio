@@ -27,7 +27,7 @@ import { ProductionTakeFiling } from "../../src/world-chat/production-take-filin
 import { BenchStore, sessionDir, sessionMediaDir } from "../../src/bench/store.js";
 import { createProp, addPropState } from "../../src/references/props.js";
 import { createSheetFromSentence } from "../../src/sheets/authoring.js";
-import { fileArtifact, retireArtifact } from "../../src/artifacts/filing.js";
+import { fileArtifact, restoreArtifact, retireArtifact } from "../../src/artifacts/filing.js";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -5441,6 +5441,13 @@ describe("production whole cut from chat (SPEC-051 T-7)", () => {
     const undoRemoval = await prepare(w,{operation:"undo"});
     await retireArtifact(w.store,filed.artifact.id);
     assert.equal((await decide(w.lifecycle,w.log,undoRemoval)).status,"stale","The source of the removed overlay changed");
+    await restoreArtifact(w.store,filed.artifact.id);
+    const targetTrack = timeline().tracks.find(track => track.clips.some(c => c.id === editedTwin.id))!;
+    await applyTimelineCommand(w.store,PRODUCTION,{kind:"commands",commands:[{kind:"set-track",trackId:targetTrack.id,muted:true}],
+      baseRevision:timeline().revision,sourceFingerprint:storyTimelineFingerprint(production(w))});
+    const unmute = await prepare(w,{operation:"undo"});
+    await retireArtifact(w.store,filed.artifact.id);
+    assert.equal((await decide(w.lifecycle,w.log,unmute)).status,"stale","Reversing a track mute would restore a changed source");
   });
   it("quotes local speech-to-text without dispatch, freezes bytes, produces cited editable cues and replays once", async () => {
     let calls=0;

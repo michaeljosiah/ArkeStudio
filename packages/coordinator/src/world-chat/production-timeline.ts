@@ -75,6 +75,15 @@ export function freezeProductionTimeline(store: WorldStore, action: Action): str
       }
     } else {
       for (const change of entry.clips) for (const clip of [change.before, change.after]) if (clip) sources.push(clip.source);
+      // A mute/level changes what the track plays while leaving its clips in place.
+      // A solo or master-mix change can also restore audio on the other tracks.
+      const changedTracks = new Set(entry.tracks.map(change => change.trackId));
+      const changesMix = !!entry.mix || entry.tracks.some(change => change.before?.solo !== change.after?.solo);
+      for (const track of timeline.tracks) {
+        if (changedTracks.has(track.id) || changesMix && (track.kind === "picture" || AUDIO_TRACK_KINDS.has(track.kind))) {
+          for (const clip of track.clips) sources.push(clip.source);
+        }
+      }
       for (const change of entry.selections) {
         sources.push({kind:"shot", shotId:change.shotId});
         selections.push(change.before, change.after);
