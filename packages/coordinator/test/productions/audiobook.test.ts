@@ -272,10 +272,9 @@ async function withHarness(
       fault: (provider, message) => coordinator.reportProviderFault(provider, message),
       probeLocal: async () => {
         // `start()` reads the keyless providers in before its probe asks them; the harness never starts.
-        const seam = coordinator as unknown as { providerService: { init(): Promise<void> }; revalidateLocalRuntimes(): Promise<void> };
-        providersRead ??= seam.providerService.init();
+        providersRead ??= coordinator["providerService"].init();
         await providersRead;
-        await seam.revalidateLocalRuntimes();
+        await coordinator["revalidateLocalRuntimes"]();
       },
     });
   } finally {
