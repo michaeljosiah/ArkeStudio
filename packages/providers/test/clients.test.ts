@@ -1276,6 +1276,7 @@ describe("higgsfield drives the CLI (issue #137)", () => {
       { capability: "image", available: true },
       { capability: "video", available: true },
       { capability: "scene-audio", available: true },
+      { capability: "sound-separation", available: true },
     ]);
     // Never a real generation (§2.4): the probe reads the balance and nothing else.
     assert.deepEqual(ok.calls[0]!.slice(0, 2), ["account", "status"]);

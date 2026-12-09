@@ -3,9 +3,10 @@ import { createHash } from "node:crypto";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { estimateMicroUsd, newId, storyTimelineFingerprint, type Job, type ProductionBundle, type TimelineClip } from "@arke-studio/contracts";
+import { estimateMicroUsd, newId, storyTimelineFingerprint, ulid, type DomainEvent, type Job, type ProductionBundle, type TimelineClip } from "@arke-studio/contracts";
 import { SHIPPED_MANIFEST } from "@arke-studio/providers";
 import { fileArtifact } from "../../src/artifacts/filing.js";
+import { clipMusicCommands } from "../../src/commands/clip-music.js";
 import type { MediaProbe } from "../../src/media/probe.js";
 import { REMOVE_MUSIC_MODEL, removeClipMusic, type RemoveMusicDeps } from "../../src/productions/remove-music.js";
 import { applyTimelineCommand } from "../../src/productions/timeline.js";
@@ -205,6 +206,19 @@ describe("Remove music in the Cut (issue 3564)", () => {
     assert.ok(result.disposition === "made");
     assert.deepEqual(waited, [runningJob.id], "the press waits on the separation already running");
     assert.equal(second.sent.length, 0);
+  });
+
+  it("answers every press with its own event, a closed world included, so the menu and the Cut's line never wait", async () => {
+    const { store, deps } = await cut();
+    const events: DomainEvent[] = [];
+    const module = clipMusicCommands({ openStore: () => undefined, emit: event => events.push(event), nowIso: () => "2026-12-09T12:00:00.000Z",
+      refreshWorldSnapshot: async () => {} }, { manifest: () => SHIPPED_MANIFEST, app: () => { throw new Error("not read"); }, ffmpeg: deps.ffmpeg,
+      mediaProbe: deps.mediaProbe, enqueue: async () => ({ jobIds: [] }), waitForJob: deps.waitForJob, jobs: () => [], stillOpen: () => false });
+    assert.equal(module["remove-clip-music"].scope, "any-world");
+    const requestId = ulid();
+    await module["remove-clip-music"].handle({ kind: "remove-clip-music", requestId, worldId: store.worldId, productionId: PRODUCTION, clipId: "cl_video", quoteOnly: true });
+    assert.deepEqual(events.map(event => event.type === "clip.music" ? [event.requestId, event.disposition, event.reason] : null),
+      [[requestId, "refused", "That world is not open"]]);
   });
 
   it("keeps the dialogue on the shelf, and says so, when the clip changed while it was made", async () => {
