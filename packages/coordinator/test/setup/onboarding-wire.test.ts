@@ -6,11 +6,14 @@ import { FrameSchema, NEW_ONBOARDING, type Frame } from "@arke-studio/contracts"
 import { Coordinator } from "../../src/coordinator.js";
 import { FsWorldProvider } from "../../src/world/provider.js";
 import { tempDir } from "../tmp.js";
-import { FIXTURE_WORLD } from "../world/helpers.js";
 
 it("authenticated first run checks, saves, reopens and imports without any AI service", async () => {
   const root = await tempDir("arke-onboarding-wire-");
-  let choose: string | null = FIXTURE_WORLD;
+  const sourceRoot = await tempDir("arke-onboarding-source-");
+  const source = new FsWorldProvider(sourceRoot);
+  const world = await source.createWorld({ name: "First world" });
+  await source.close();
+  let choose: string | null = join(sourceRoot, "worlds", world.slug);
   const start = async () => {
     const provider = new FsWorldProvider(root); await provider.ensureAppRoot();
     const coordinator = new Coordinator({ provider, adapter: null, appRoot: root, appVersion: "test", changeLogPath: join(root, "logs", "changes.jsonl"), chooseWorldFolder: async () => choose });
@@ -45,7 +48,8 @@ it("authenticated first run checks, saves, reopens and imports without any AI se
     session.send({ kind: "import-world", requestId: "import-one" });
     const imported = await session.until(f => f.kind === "event" && f.event.type === "world.import-result" && f.event.requestId === "import-one");
     assert.ok(imported.kind === "event" && imported.event.type === "world.import-result" && imported.event.worldId);
-    assert.equal(session.coordinator.getState().worlds.length, 1);
+    assert.notEqual(imported.event.worldId, world.worldId);
+    assert.deepEqual(session.coordinator.getState().worlds.map(row => row.worldId), [imported.event.worldId]);
     choose = null;
     session.send({ kind: "import-world", requestId: "cancelled" });
     const cancelled = await session.until(f => f.kind === "event" && f.event.type === "world.import-result" && f.event.requestId === "cancelled");
