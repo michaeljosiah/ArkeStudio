@@ -127,6 +127,8 @@ export interface ArkeExportReadRecord {
 }
 
 export interface TargetReadDeps {
+  /** Changes on a scan that can affect the timeline projection. Mutable callers omit it. */
+  readonly timelineReadGeneration?: () => object | undefined;
   readonly getVersions?: (target: ArkeVersionTarget) => Promise<readonly VersionRow[]>;
   readonly getConversationDrafts?: (lease: QueryLease) => Promise<Pick<import("@arke-studio/contracts").WorldChatLoaded, "candidates" | "groups">>;
   readonly getAudioStudio?: (productionId: string, chapterFile: string) => Promise<import("@arke-studio/contracts").AudioStudioSnapshot>;
@@ -823,7 +825,7 @@ function cutCheckRows(production: ProductionBundle, timeline: ProductionTimeline
   return items.length === 0 ? [] : [{ key: "02:cut-checks", value: { kind: "cut-checks", ...cutChecksCount(items), items: items.map((item) => ({ ...item, name: CUT_CHECK_NAMES[item.id] })) } }];
 }
 
-function timelineRows(production: ProductionBundle | undefined, artifacts: WorldBundle["artifacts"], sheets?: readonly Sheet[]): Row[] {
+function timelineRows(production: ProductionBundle | undefined, artifacts: WorldBundle["artifacts"], sheets?: readonly Sheet[], cutOnly = false): Row[] {
   const story = new Map<string, { scene: { id: string; number: number; title: string }; cast: string[]; place: string | null }>();
   const shotNamed = new Map<string, { number: number; title: string }>();
   if (production !== undefined && sheets !== undefined) {
@@ -908,7 +910,7 @@ function timelineRows(production: ProductionBundle | undefined, artifacts: World
       // are read off the scene and the look as they stand, so they stay out of the fence, where a
       // changed look would otherwise stale an edit to the timeline.
       ...(production !== undefined && sheets !== undefined ? cutCheckRows(production, timeline, artifacts) : []),
-      ...timeline.library.map((item, index) => ({ key: `10:library:${padded(index)}:${item.kind}:${item.kind === "shot" ? item.shotId : item.artifactId}`, value: { kind: "library-item", item } })),
+      ...(cutOnly ? [] : timeline.library.map((item, index) => ({ key: `10:library:${padded(index)}:${item.kind}:${item.kind === "shot" ? item.shotId : item.artifactId}`, value: { kind: "library-item", item } }))),
       ...tracks.flatMap((track, trackIndex) => [
         { key: `20:track:${padded(trackIndex)}:${track.id}`, value: { kind: "track", track: { ...track, clips: undefined, cues: undefined, effects: undefined } } },
         ...[...track.clips].sort((a, b) => a.startFrame - b.startFrame || a.id.localeCompare(b.id)).map((clip, clipIndex) => {
@@ -927,6 +929,7 @@ function timelineRows(production: ProductionBundle | undefined, artifacts: World
       } })),
     );
   }
+  if (cutOnly) return rows.sort((a, b) => a.key.localeCompare(b.key));
   if (production !== undefined) {
     for (const scene of sortScenes(production.scenes)) {
       for (const [index, shot] of orderedShots(scene).entries()) {
@@ -971,13 +974,25 @@ function timelineRows(production: ProductionBundle | undefined, artifacts: World
   return rows.sort((a, b) => a.key.localeCompare(b.key));
 }
 
-/** The rows of a timeline read that are what may be placed, not what is: the library, the story's shots, the takes and the shelf. */
-const PLACEABLE_TIMELINE_ROWS = /^(10:library|50:shot|60:take|70:artifact):/;
+type TimelineProjection = { proof?: string; cut?: Row[] };
+const timelineScans = new WeakMap<object, Map<ProductionBundle | undefined, TimelineProjection>>();
 
-export function timelineFence(production: ProductionBundle | undefined, artifacts: WorldBundle["artifacts"] = []): string {
+function timelineProjection(generation: object | undefined, production: ProductionBundle | undefined): TimelineProjection {
+  if (!generation) return {};
+  let scans = timelineScans.get(generation);
+  if (!scans) { scans = new Map(); timelineScans.set(generation, scans); }
+  let projection = scans.get(production);
+  if (!projection) { projection = {}; scans.set(production, projection); }
+  return projection;
+}
+
+export function timelineFence(production: ProductionBundle | undefined, artifacts: WorldBundle["artifacts"] = [], generation?: object): string {
+  const projection = timelineProjection(generation, production);
+  if (projection.proof) return projection.proof;
   const state = production?.timeline ?? { status: "absent" as const };
   const version = state.status === "ready" ? state.timeline.revision : state.status;
-  return fence(timelineRows(production, artifacts).map((row) => row.value), version);
+  projection.proof = fence(timelineRows(production, artifacts).map((row) => row.value), version);
+  return projection.proof;
 }
 
 function spineRows(production: ProductionBundle | undefined, artifacts: WorldBundle["artifacts"]): Row[] {
@@ -1837,15 +1852,20 @@ export class WorldChatTargetReads {
         if (args["section"] !== undefined && args["section"] !== "cut") throw new TargetReadError("section may only be cut.");
         const production = productionOf(bundle, productionId);
         readTarget = target("timeline", productionId);
-        rows = timelineRows(production, bundle.artifacts, bundle.sheets);
         /*
          * The cut alone (issue 3414): the owner's film read as 3,500 rows, most of them what could
          * be placed rather than what is — the library, every shot of every scene, every take with
          * its whole compiled prompt, the shelf — and Arke stopped at the first of 175 pages before
          * it could put a board on the timeline. Fenced as the whole read, so it stands where that does.
          */
-        if (args["section"] === "cut") rows = rows.filter((row) => !PLACEABLE_TIMELINE_ROWS.test(row.key));
-        revisionOrDigest = timelineFence(production, bundle.artifacts);
+        const generation = this.deps.timelineReadGeneration?.();
+        if (args["section"] === "cut") {
+          const projection = timelineProjection(generation, production);
+          rows = projection.cut ??= timelineRows(production, bundle.artifacts, bundle.sheets, true);
+        } else {
+          rows = timelineRows(production, bundle.artifacts, bundle.sheets);
+        }
+        revisionOrDigest = timelineFence(production, bundle.artifacts, generation);
         break;
       }
       case "get_spine": {

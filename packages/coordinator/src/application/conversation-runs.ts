@@ -133,6 +133,7 @@ export function conversationReads(store: WorldStore, deps: ConversationRunDepend
     textBudgetChars: () =>
       Math.max(MAX_TEXT_PER_RUN_CHARS, budgetFor(deps.adapter?.knownInputTokenLimit?.() ?? undefined)),
     getBundle: () => deps.activeStore()?.getBundle() ?? null,
+    timelineReadGeneration: () => deps.activeStore()?.timelineReadGeneration,
     getIndex: () => deps.activeStore()?.getIndex() ?? null,
     getConversationDrafts: async lease => {
       const loaded = await new WorldChatService(store.dir).load(lease.conversationId);
