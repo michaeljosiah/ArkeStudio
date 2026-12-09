@@ -12,13 +12,28 @@ import type { WorldStore } from "../world/store.js";
 const MAX_INTERMEDIATE_BYTES = 8 * 1024 * 1024 * 1024;
 const MAX_GROUPS = 128;
 
+/** Merge overlapping and touching activity on the production clock, retaining authored layer order separately. */
+function activeRanges(effects: EffectClip[], start: number, end: number) {
+  const ranges: Array<{ startFrame: number; endFrame: number }> = [];
+  for (const effect of [...effects].sort((a, b) => a.startFrame - b.startFrame)) {
+    const startFrame = Math.max(start, effect.startFrame), endFrame = Math.min(end, effect.startFrame + effect.durationFrames);
+    if (startFrame >= endFrame) continue;
+    const previous = ranges.at(-1);
+    if (previous && startFrame <= previous.endFrame) previous.endFrame = Math.max(previous.endFrame, endFrame);
+    else ranges.push({ startFrame, endFrame });
+  }
+  return ranges;
+}
+
 /** Frozen effects use production frames throughout. Only the delivery graph rebases its clock.
  * The caller captures matching authored settings and ready analyses together. Subsequent edits
  * do not change that export snapshot; source bytes remain mutable and are fenced at publication. */
 export function runEffectExport(store: WorldStore, authored: ExportPlan, outName: string, runner: FfmpegRunner,
-  host: EffectRasterHost | undefined, onProgress: (percent: number) => void, sidecar?: ExportSidecar, exportId?: string, analysis?: ReadonlyMap<string, EffectFeatureManifest>,
+  host: EffectRasterHost | undefined, notifyProgress: (percent: number) => void, sidecar?: ExportSidecar, exportId?: string, analysis?: ReadonlyMap<string, EffectFeatureManifest>,
   copy?: SendCopyRate): ExportHandle {
   const plan = structuredClone(authored), id = exportId ?? `ex_${ulid()}`;
+  let lastPercent = -1;
+  const onProgress = (percent: number) => { if (percent > lastPercent) { lastPercent = percent; notifyProgress(percent); } };
   const manifests: Record<string, EffectFeatureManifest> = {}, manifestKeys: Record<string, string> = {};
   let analysisError: Error | undefined, manifestBytes = 0;
   const digest = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -116,10 +131,19 @@ export function runEffectExport(store: WorldStore, authored: ExportPlan, outName
       const composition = projection.effectLayers.map(layer => layer.effect).filter(effect => effect.target.kind === "composition" && intersects(effect, projection.startFrame, projection.endFrame));
       for (const group of partitionEffectBlendLayers(composition)) groups.push({ ...group, width: projection.width, height: projection.height, startFrame: projection.startFrame, endFrame: projection.endFrame });
       if (groups.length > MAX_GROUPS) throw new Error(`Effect export supports at most ${MAX_GROUPS} target groups per delivery`);
+      // Keep the existing encoder input budget. A heavily fragmented group can use its enclosing
+      // range, so adding gaps to an otherwise supported film cannot make it undeliverable.
+      let spareInputs = MAX_GROUPS - groups.length;
+      const windows = groups.flatMap(group => {
+        const ranges = activeRanges(group.effects, group.startFrame, group.endFrame);
+        if (ranges.length > spareInputs + 1) return [{ ...group, startFrame: ranges[0]!.startFrame, endFrame: ranges.at(-1)!.endFrame }];
+        spareInputs -= Math.max(0, ranges.length - 1);
+        return ranges.map(range => ({ ...group, ...range, effects: group.effects.filter(effect => intersects(effect, range.startFrame, range.endFrame)) }));
+      });
       const alpha: EffectAlphaInput[] = [];
       let diskBytes = 0, completedFrames = 0;
-      const totalFrames = groups.reduce((sum, group) => sum + group.endFrame - group.startFrame, 0);
-      for (const [index, group] of groups.entries()) {
+      const totalFrames = windows.reduce((sum, group) => sum + group.endFrame - group.startFrame, 0);
+      for (const [index, group] of windows.entries()) {
         // The worker checks simultaneous active layers too; checking here refuses before doing
         // an expensive encode. Sequential clips do not consume a simultaneous-layer budget.
         for (const frame of new Set(group.effects.flatMap(effect => [Math.max(effect.startFrame, group.startFrame), Math.min(effect.startFrame + effect.durationFrames - 1, group.endFrame - 1)]))) {

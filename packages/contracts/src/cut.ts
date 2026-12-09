@@ -728,6 +728,14 @@ export interface EffectAlphaInput {
   endFrame: number;
 }
 
+/** Masked merges need a transparent sample on every backdrop frame. Synthesize the inactive
+ * margins at composition time instead of storing and decoding them in an alpha intermediate. */
+function maskedAlphaClock(alpha: EffectAlphaInput, from: number, to: number, deliveryStart: number) {
+  const before = alpha.startFrame - from, after = to - alpha.endFrame;
+  const pad = before || after ? `setpts=N,tpad=start=${before}:stop=${after}:color=black@0,` : "";
+  return `${pad}setpts=N+${from - deliveryStart}`;
+}
+
 /** A picture's opacity and fades as one expression of `N`, the frame counted from `first`. */
 function pictureWeightExpression(picture: RenderPictureLayer, first: number): string {
   return [picture.opacity ?? 1, picture.fadeIn ? `max(0,min(1,(N+${first}-${picture.fadeIn.startFrame})/${picture.fadeIn.durationFrames}))` : "1",
@@ -817,7 +825,7 @@ function effectPictureGraph(plan: ExportPlan, worldDir: string, slateFont: strin
       for (const [layer, overlay] of alpha.filter(value => value.pictureClipId === picture.clipId).entries()) {
         args.push("-i", overlay.path);
         const effect = `ea${number}_${layer}`, mask = `em${number}_${layer}`, next = `es${number}_${layer}`;
-        filters.push(`[${inputIndex++}:v]format=gbrap,settb=expr=1/${fps},setpts=N+${overlay.startFrame - startFrame},split[${effect}][${mask}Source]`);
+        filters.push(`[${inputIndex++}:v]format=gbrap,settb=expr=1/${fps},${maskedAlphaClock(overlay, from, to, startFrame)},split[${effect}][${mask}Source]`);
         filters.push(`[${mask}Source]alphaextract,format=gbrap[${mask}]`);
         // Source-atop preserves the picture's alpha. Multiplying both alphas and then using
         // ordinary overlay would wrongly increase coverage at transparent edges (R-18).
@@ -894,8 +902,10 @@ function effectPictureGraph(plan: ExportPlan, worldDir: string, slateFont: strin
   for (const [layer, composition] of alpha.filter(value => value.pictureClipId === undefined).entries()) {
     args.push("-i", composition.path);
     const plate = `compositionAlpha${layer}`, next = `effectComposition${layer}`;
-    filters.push(`[${inputIndex++}:v]format=gbrap,settb=expr=1/${fps},setpts=N+${composition.startFrame - startFrame}[${plate}]`);
-    if (composition.blendMode && composition.blendMode !== "normal") {
+    const nonNormal = composition.blendMode && composition.blendMode !== "normal";
+    const clock = nonNormal ? maskedAlphaClock(composition, startFrame, endFrame, startFrame) : `setpts=N+${composition.startFrame - startFrame}`;
+    filters.push(`[${inputIndex++}:v]format=gbrap,settb=expr=1/${fps},${clock}[${plate}]`);
+    if (nonNormal) {
       filters.push(`[${last}]split[${next}Base][${next}Backdrop]`);
       filters.push(`[${plate}]split[${next}Colour][${next}MaskSource]`);
       filters.push(`[${next}MaskSource]alphaextract,format=gbrap[${next}Mask]`);

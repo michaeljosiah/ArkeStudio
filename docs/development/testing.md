@@ -2202,6 +2202,7 @@ runtime, hardware, capability profile, frame digests, near/far seek times, worst
 times and process memory. The native production acceptance CI job repeats these measurements
 on Windows and Linux and retains the reports. These fixtures establish renderer behaviour;
 the two real scratch-world manual/Arke music-video passes remain distinct acceptance evidence.
+Run `node --import tsx scripts/benchmark-sparse-effect.mjs full` and repeat with `active` in a fresh process. Both render the same seeded dust at frames 7,200–7,247 on a 64×64, 24 fps composition. The first requests the full 14,400-frame intermediate and the second requests 48 frames. The command records native alpha generation and verification time, the FFV1 intermediate's final size (its peak on disk), and peak resident memory for the Node process including its raster worker. Native compositor tests also compare full and sparse pictures for Normal, Screen and Add over transparent source edges.
 Host changes also require desktop `smoke:main` and a real sandboxed Electron file-page smoke.
 Run `node --import tsx apps/desktop/scripts/smoke-editor-effects.mjs` after the build to check
 the emitted worker under the built page's CSP and Electron sandbox; `ARKE_EFFECT_SMOKE_REPORT`
