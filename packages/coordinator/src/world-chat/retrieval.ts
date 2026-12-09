@@ -56,7 +56,7 @@ const TOOL_BY_NAME: Record<string, RetrievalTool> = {
   related: "related",
   get_attachment_text: "get-attachment-text",
   view_image: "view-image",
-  inspect_media: "inspect-media", sample_video: "sample-video", analyze_audio_signal: "analyze-audio-signal",
+  inspect_media: "inspect-media", sample_video: "sample-video", analyze_audio_signal: "analyze-audio-signal", loudness_profile: "loudness-profile",
   transcribe_audio: "transcribe-audio", review_audio_content: "review-audio-content", listen_audio: "listen-audio",
   measure_sync: "measure-sync", song_map: "song-map", voice_pitch: "voice-pitch", clip_quality: "clip-quality", cut_contact_sheet: "cut-contact-sheet", review_export: "review-export",
   // One picture of several sources, recorded as a picture looked at (issue 3451), and a take's strip (issue 3452).
@@ -228,7 +228,7 @@ export class WorldChatRetrieval {
       case "view_image":
         if (!this.deps.readImage) throw new RetrievalError("unavailable", "view_image: image inspection is unavailable for this adapter.");
         return this.deps.readImage(lease, args);
-      case "inspect_media": case "sample_video": case "analyze_audio_signal": case "transcribe_audio": case "review_audio_content": case "listen_audio":
+      case "inspect_media": case "sample_video": case "analyze_audio_signal": case "loudness_profile": case "transcribe_audio": case "review_audio_content": case "listen_audio":
       case "measure_sync": case "song_map": case "voice_pitch": case "clip_quality": case "cut_contact_sheet": case "review_export": case "people_sheet": case "take_strip":
         if (!this.deps.readMedia) throw new RetrievalError("unavailable", "Local media inspection is unavailable on this host.");
         return this.deps.readMedia(lease, toolName, args);

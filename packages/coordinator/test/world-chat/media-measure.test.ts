@@ -163,6 +163,10 @@ async function harness(options: { songStreams?: AgentMediaInventory["streams"]; 
         }
         return out;
       },
+      loudnessProfile: async (_path, stream, _sourceStart, range) => ({ streamIndex: stream.index,
+        rows: Array.from({ length: Math.ceil((range.endSec - range.startSec) * 4) }, (_, i) => ({
+          atSec: range.startSec + i * .25, momentaryLufs: -20 - i, shortTermLufs: -19,
+        })) }),
       loudness: async () => ({ integratedLufs: -14, rangeLu: 5, truePeakDbtp: -.4, shortTermMaxLufs: -11 }),
       /*
        * The derivative the local readers are given: a tone under each word of `said` and quiet
@@ -1204,6 +1208,29 @@ test("sample_video looks closely at a box: the region reaches the decoder and th
   const plain = await harness(), whole = await plain.retrieval.call(plain.lease.token, "sample_video", { source: plain.take, range: { startSec: 0, endSec: 1 }, count: 1 });
   assert.equal(whole.receipt.media!.region, undefined); assert.ok(plain.store.getBundle().meta.schemaVersion < 140);
   await assert.rejects(h.retrieval.call(h.lease.token, "sample_video", { source: h.take, range: { startSec: 0, endSec: 1 }, region: { x: .9, y: .5, width: .2, height: .15 } }), /sample_video/);
+});
+
+test("loudness_profile reads a finished export through leased MCP, records the numeric evidence, and refuses ambiguous tracks", async () => {
+  const h = await harness({ songStreams: [songInventory.streams[0]!, { ...songInventory.streams[0]!, index: 1 }] });
+  await cutAndExport(h, "ex_loudness");
+  const server = new WorldQueryServer(() => h.store); await server.start(); closeOnCleanup(() => server.stop());
+  let served = ""; server.attachLease(h.lease.token, { retrieval: h.retrieval, onReceipt: receipt => { served = receipt.tool; } });
+  const rpc = async (method: string, params?: unknown) => (await fetch(server.leasedUrl(h.lease.token)!, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json();
+  const listed = await rpc("tools/list") as { result: { tools: Array<{ name: string }> } };
+  assert.ok(listed.result.tools.some(tool => tool.name === "loudness_profile"));
+  const range = { startSec: 3, endSec: 3.5 };
+  const answer = await rpc("tools/call", { name: "loudness_profile", arguments: { source: { kind: "export", exportId: "ex_loudness" }, range } });
+  assert.equal(served, "loudness-profile");
+  assert.match(JSON.stringify(answer), /momentaryLufs/);
+  const receipt = (await h.loaded())!.mediaReceipts!.find(row => row.tool === "loudness-profile")!;
+  assert.equal(receipt.media!.coverage, "measured-loudness"); assert.deepEqual(receipt.media!.range, range);
+  assert.deepEqual(receipt.media!.loudness!.rows.map(row => row.atSec), [3, 3.25]);
+  assert.equal(h.store.getBundle().meta.schemaVersion, 181);
+  await assert.rejects(h.retrieval.call(h.lease.token, "loudness_profile", { source: h.song, range }), /ambiguous/);
+  const selected = await h.retrieval.call(h.lease.token, "loudness_profile", { source: h.song, range, streamIndex: 1 });
+  assert.equal(selected.receipt.media!.loudness!.streamIndex, 1);
+  await assert.rejects(h.retrieval.call(h.lease.token, "loudness_profile", { source: h.song, range: { startSec: 0, endSec: 61 } }), /bounded/);
 });
 
 test("the shared leased MCP catalogue lists measure_sync and serves it", async () => {
