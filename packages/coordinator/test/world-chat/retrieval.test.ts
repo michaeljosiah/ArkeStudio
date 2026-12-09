@@ -50,6 +50,7 @@ const NOW = () => "2026-08-06T10:00:00Z";
 
 async function harness(options: {
   withIndex?: boolean;
+  timelineReadGeneration?: () => object;
   buildItems?: () => readonly ArkeBuildItemRead[];
   exports?: (worldId: string) => readonly ArkeExportReadRecord[];
   withDrafts?: boolean;
@@ -81,6 +82,7 @@ async function harness(options: {
   const retrieval = new WorldChatRetrieval({
     leases,
     getBundle: () => bundle,
+    timelineReadGeneration: options.timelineReadGeneration,
     getIndex: () => index,
     attachments,
     findAttachment: async (_lease, id) => known.get(id) ?? null,
@@ -1015,7 +1017,8 @@ describe("leased retrieval", () => {
   // The owner's film read as 3,500 rows: the library, every shot, every take with its whole prompt
   // and the shelf, after the few hundred that are the cut. Arke stopped at the first of 175 pages.
   it("reads the timeline's cut alone, fenced as the whole read (issue 3414)", async () => {
-    const h = await harness({ withIndex: false });
+    let generation = {};
+    const h = await harness({ withIndex: false, timelineReadGeneration: () => generation });
     const production = h.bundle.productions.find((entry) => entry.meta.id === "saltlight")!;
     const clip = (id: `cl_${string}`, startFrame: number, source: ProductionTimeline["tracks"][number]["clips"][number]["source"]) => ({ id, startFrame, durationFrames: 24, sourceInFrames: 0, source });
     production.timeline = { status: "ready", timeline: {
@@ -1045,6 +1048,16 @@ describe("leased retrieval", () => {
     assert.deepEqual(cut.items, whole.items.filter((item) => !["library-item", "available-shot", "available-take", "available-artifact"].includes(item.kind)), "what is on the timeline, unchanged and in order");
     assert.equal(cut.revisionOrDigest, whole.revisionOrDigest, "a card may cite either");
     assert.equal(cut.revisionOrDigest, timelineFence(production, h.bundle.artifacts));
+    const token = h.mint().token;
+    const first = await h.retrieval.call(token, "get_timeline", {productionId:"saltlight", section:"cut", limit:2});
+    const cursor = (first.result as {nextCursor:string}).nextCursor;
+    assert.ok(cursor);
+    production.takes = production.takes.map((take, index) => index === 0 ? {...take, prompt:"A different take prompt."} : take);
+    generation = {};
+    await assert.rejects(h.retrieval.call(token, "get_timeline", {productionId:"saltlight", section:"cut", limit:2, cursor}), /changed/);
+    const fresh = await read("cut");
+    assert.notEqual(fresh.revisionOrDigest, cut.revisionOrDigest);
+    assert.equal(fresh.revisionOrDigest, (await read()).revisionOrDigest);
     await assert.rejects(h.retrieval.call(h.mint().token, "get_timeline", { productionId: "saltlight", section: "everything" }), /section/);
     h.index?.close();
   });

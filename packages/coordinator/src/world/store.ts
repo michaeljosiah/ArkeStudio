@@ -391,6 +391,10 @@ export class WorldStore {
     };
   }
 
+  /** A completed world scan owns its production, sheet and artifact records.
+   * getBundle wraps them with live diagnostics, so the wrapper is not a scan identity. */
+  get timelineReadGeneration(): object { return this.scan.bundle; }
+
   /** Bench journals are watcher-ignored; their owner refreshes these rows after changing them. */
   setBenchSessions(benchSessions: WorldBundle["benchSessions"]): void {
     this.scan.bundle = { ...this.scan.bundle, benchSessions };
