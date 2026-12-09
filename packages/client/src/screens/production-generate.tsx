@@ -33,8 +33,8 @@ import { PlaySolid, Plus, More, Sparkle } from "../components/icons.js";
 import { EmptyState } from "../components/layout.js";
 import { Portrait, sheetPortraitPath } from "../components/portrait.js";
 import { Button, Select } from "../components/ui.js";
-import { seconds, usd } from "../lib/format.js";
-import { acceptedTakeId, shotLabel, shotNumberOf, takeDecisions, takesForShot, useProduction } from "../lib/selectors.js";
+import { seconds, shortDateTime, usd } from "../lib/format.js";
+import { acceptedTakeId, artifactById, shotLabel, shotNumberOf, takeDecisions, takesForShot, useProduction } from "../lib/selectors.js";
 import {
   acceptTake,
   setProductionModel,
@@ -46,6 +46,8 @@ import { mediaUrl } from "../lib/media.js";
 import { decisionTone, takeMediaPath, takeMediaView } from "../lib/take-presentation.js";
 import { carriedSubjects } from "./production-cast.js";
 import { TakesView } from "./production-takes.js";
+import { ShotReviewDesk } from "./shot-review-desk.js";
+import { filmReviewTargets } from "../lib/film-review.js";
 
 export function GenerateScreen() {
   const global = useGlobalChat();
@@ -63,9 +65,10 @@ export function GenerateScreen() {
   const ownerKey = `${worldId ?? ""}/${prodId ?? ""}`;
   const currentOwnerKey = useRef(ownerKey);
   currentOwnerKey.current = ownerKey;
-  const pendingGenerator = useRef<{ requestId: string; ownerKey: string } | null>(null);
+  const pendingGenerator = useRef<{ requestId: string; ownerKey: string; shotId: string } | null>(null);
   const [generatorPending, setGeneratorPending] = useState(false);
-  const [generatorError, setGeneratorError] = useState<string | null>(null);
+  const [generatorError, setGeneratorError] = useState<{ ownerKey: string; shotId: string; reason: string } | null>(null);
+  const [downloadError, setDownloadError] = useState<{ mediaKey: string; reason: string } | null>(null);
   // The workspace's second lens (design 55a): the same frame/still takes, seen as a set.
   // Deep-linkable — the retired /stills address redirects here with the lens on.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -127,7 +130,7 @@ export function GenerateScreen() {
         pendingGenerator.current = null;
         setGeneratorPending(false);
         if (event.sessionId === null) {
-          setGeneratorError(event.reason ?? "The generator session could not be prepared.");
+          setGeneratorError({ ownerKey: pending.ownerKey, shotId: pending.shotId, reason: event.reason ?? "The generator session could not be prepared." });
           return;
         }
         setGeneratorError(null);
@@ -136,10 +139,11 @@ export function GenerateScreen() {
     [navigate, worldId],
   );
   useEffect(() => {
-    if (connection === "open" || pendingGenerator.current === null) return;
+    const pending = pendingGenerator.current;
+    if (connection === "open" || pending === null) return;
     pendingGenerator.current = null;
     setGeneratorPending(false);
-    setGeneratorError("Connection lost - try again.");
+    setGeneratorError({ ownerKey: pending.ownerKey, shotId: pending.shotId, reason: "Connection lost. Try again." });
   }, [connection]);
   useEffect(() => {
     const pending = pendingGenerator.current;
@@ -160,10 +164,10 @@ export function GenerateScreen() {
       subject: board !== undefined && board.length > 1 ? { kind: "board", memberShotIds: [...board] as never } : { kind: "shot", shotId: targetShotId },
     });
     if (requestId === null) {
-      setGeneratorError("Not connected - try again.");
+      setGeneratorError({ ownerKey, shotId: targetShotId, reason: "Not connected. Try again." });
       return;
     }
-    pendingGenerator.current = { requestId, ownerKey };
+    pendingGenerator.current = { requestId, ownerKey, shotId: targetShotId };
     setGeneratorPending(true);
     setGeneratorError(null);
   };
@@ -189,6 +193,13 @@ export function GenerateScreen() {
     );
   }
   if (!benchLens) {
+    if (searchParams.get("view") === "review" && production && world) {
+      const targets = filmReviewTargets(production);
+      const target = targets.get(searchParams.get("take") ?? "");
+      if (target && target.scene.id === searchParams.get("scene") && target.shot.id === searchParams.get("shot")) {
+        return <ShotReviewDesk world={world} production={production} target={target} targets={targets} />;
+      }
+    }
     return (
       <TakesView
         key={`${worldId}/${prodId}?${searchParams}`}
@@ -198,8 +209,8 @@ export function GenerateScreen() {
         requestedScene={searchParams.get("scene")}
         requestedTake={searchParams.get("take")}
         generating={generatorPending}
+        generatorError={generatorError?.ownerKey === ownerKey ? generatorError : null}
         onGenerate={openGenerator}
-        onAdvanced={(targetShotId) => targetShotId !== null && openGenerator(targetShotId)}
         onContact={(shotId) =>
           setSearchParams(shotId ? { view: "stills", shot: shotId } : { view: "stills" }, { replace: true })
         }
@@ -429,7 +440,8 @@ export function GenerateScreen() {
           >
             {generatorPending ? "Opening…" : held > 0 ? `Open generation session · ${held} to fix` : "Open generation session"}
           </Button>
-          {generatorError === null ? null : <span role="alert" className="fy-mono">{generatorError}</span>}
+          {generatorError?.ownerKey === ownerKey && generatorError.shotId === shotId && <span role="alert" className="fy-mono">{generatorError.reason}</span>}
+          {downloadError?.mediaKey === mediaKey && <span role="alert" className="fy-mono">{downloadError.reason}</span>}
         </div>
       </div>
       {/* The wall and the strip are the bench's own (design 142a), not a second drawing of
@@ -565,7 +577,7 @@ export function GenerateScreen() {
       <PageSheet open={modelsOpen} onClose={() => setModelsOpen(false)} title="Generation model"><ModelsCard state={state} capabilities={["video"]} choices={production?.meta.models} scopeWord="this production" onChange={(capability,id) => { if(worldId && prodId) setProductionModel(worldId,prodId,capability,id); }} /></PageSheet>
       <PageSheet open={takeMenu} onClose={() => setTakeMenu(false)} title={take ? 'Take '+(takes.indexOf(take)+1) : "Take actions"}><div className="fy-scene-menu">
         <button type="button" disabled={!take || !Object.keys(take.provenance.sheets).length} onClick={() => {setTakeMenu(false);setReject(take);}}>Reject</button>
-        <button type="button" disabled={!view || !slug} onClick={() => {if(view) void downloadMedia(slug, view.sourcePath, shot?.title, "take").then(outcome => {if(!outcome.ok && !outcome.cancelled) setGeneratorError(outcome.reason);});setTakeMenu(false);}}>Download</button>
+        <button type="button" disabled={!view || !slug} onClick={() => {setDownloadError(null);if(view) void downloadMedia(slug, view.sourcePath, shot?.title, "take").then(outcome => {if(!outcome.ok && !outcome.cancelled) setDownloadError({ mediaKey, reason: outcome.reason });});setTakeMenu(false);}}>Download</button>
         <button type="button" onClick={() => {setTakeMenu(false);void navigate('/w/'+worldId+'/p/'+prodId+'/cut');}}>Open in the Cut</button>
       </div></PageSheet>
     </div>
@@ -612,11 +624,22 @@ function ContactSheet({
   onShotLens: () => void;
 }) {
   const [reject, setReject] = useState<Take | null>(null);
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const stills = useMemo(
     () => production?.takes.filter((t) => t.kind === "frame" || t.kind === "still") ?? [],
     [production],
   );
-  const decisions = production ? takeDecisions(production) : {};
+  const preview = stills.find((take) => take.id === previewId);
+  const previewMedia = preview && production ? takeMediaView(production, preview) : null;
+  const historyByTake = useMemo(() => {
+    const history = new Map<string, NonNullable<typeof production>["reviews"]>();
+    for (const review of production?.reviews ?? []) {
+      const previous = history.get(review.takeId);
+      if (previous) previous.push(review);
+      else history.set(review.takeId, [review]);
+    }
+    return history;
+  }, [production?.reviews]);
   return (
     <div className="fy-prodmain fy-prodmain--wide" data-screen="stills-contact-sheet">
       <div className="fy-h1row">
@@ -635,41 +658,54 @@ function ContactSheet({
       ) : (
         <div className="fy-contact-grid">
           {stills.map((take) => {
-            const decision = decisions[take.id];
-            const shotId = take.coversShots[0];
+            const sourceBoard = take.boardSheetParent === true;
+            const shotId = sourceBoard ? undefined : take.coversShots[0];
             const shot = production?.scenes.flatMap(orderedShots).find((candidate) => candidate.id === shotId);
-            const title = shot?.title ?? "Unassigned frame";
+            const title = sourceBoard ? `Board source · ${take.coversShots.length} shots` : shot?.title ?? "Unassigned frame";
+            const history = historyByTake.get(take.id) ?? [];
+            const selection = shot && production?.selections[shot.id];
+            const filed = world && artifactById(world.artifacts, selection?.startFrameArtifactId);
+            const current = selection?.startFrameArtifactId != null
+              ? filed?.kind === "image" && !filed.retiredAt && filed.links.includes(take.id)
+              : (selection?.startFrameTakeId ?? selection?.acceptedTakeId) === take.id;
             return (
-              <div key={take.id} className="fy-shotcard">
-                <div className="fy-shotcard__frame">
+              <div key={take.id} className="fy-shotcard" data-take-id={take.id}>
+                <button type="button" className="fy-shotcard__frame" aria-label={`View ${title}`} aria-haspopup="dialog"
+                  disabled={!take.media} onClick={() => setPreviewId(take.id)}>
                   <Portrait
                     worldSlug={worldSlug}
                     path={takeMediaPath(production!, take) ?? ""}
                     label={title}
                     radius={0}
                   />
-                </div>
+                </button>
                 <div className="fy-shotcard__body">
                   <div className="fy-shotcard__head">
-                    <span className="fy-shotcard__num">{shotId ? shotNumberOf(production, shotId) ?? shotId.replace("sh_", "") : "—"}</span>
+                    {!sourceBoard && <span className="fy-shotcard__num">{shotId ? shotNumberOf(production, shotId) ?? shotId.replace("sh_", "") : "—"}</span>}
                     <span className="fy-shotcard__title" title={take.media ?? take.id}>{title}</span>
-                    <span className={`fy-dot fy-dot--${decisionTone(decision)}`} />
                   </div>
                   <span className="fy-mono">
                     {take.model}
-                    {decision && decision !== "pending" ? ` · ${decision}` : " · unreviewed"}
+                    {take.panel && " · board panel"}
                   </span>
+                  {history.length > 0 && <details className="fy-contact-history">
+                    <summary>Review history · {history.length}</summary>
+                    <ol>{history.map((review, index) => <li key={index}>
+                      {review.decision === "accept" ? "Accepted" : "Rejected"} · {review.by} · <time dateTime={review.ts}>{shortDateTime(review.ts)}</time>
+                      {review.citation?.note && ` · ${review.citation.note}`}
+                    </li>)}</ol>
+                  </details>}
                   <div className="fy-shotcard__spacer" />
-                  <div className="fy-shotcard__actions">
+                  {!sourceBoard && <div className="fy-shotcard__actions">
                     <Button
-                      variant={decision === "accepted" ? "primary" : "ghost"}
-                      disabled={!shotId || decision === "accepted"}
+                      variant={current ? "primary" : "ghost"}
+                      disabled={!shot || !take.media || current}
                       onClick={() => {
                         // Accept = decision + selection in one commit (SPEC-013 R-9).
                         if (worldId && prodId && shotId) acceptTake(worldId, prodId, take.id, shotId);
                       }}
                     >
-                      {decision === "accepted" ? "Accepted" : "Accept"}
+                      {current ? "Current frame" : "Use frame"}
                     </Button>
                     <Button
                       variant="ghost"
@@ -678,13 +714,16 @@ function ContactSheet({
                     >
                       Reject
                     </Button>
-                  </div>
+                  </div>}
                 </div>
               </div>
             );
           })}
         </div>
       )}
+      {preview && previewMedia && worldSlug && <PageSheet open title={preview.boardSheetParent ? "Board source" : "Frame preview"} onClose={() => setPreviewId(null)}>
+        <img className="fy-contact-preview" alt={preview.boardSheetParent ? "Source board mosaic" : "Shot frame"} src={mediaUrl(worldSlug, previewMedia.sourcePath)} />
+      </PageSheet>}
       {reject && world && prodId && <RejectTakeChoice key={reject.id} world={world} productionId={prodId} take={reject} number={stills.indexOf(reject)+1} shotId={reject.coversShots[0]} onClose={() => setReject(null)} />}
     </div>
   );

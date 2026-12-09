@@ -167,6 +167,27 @@ afterEach(() => {
 });
 
 describe("Generate hands off to the editor (R-44)", () => {
+  it("previews a selected take and pins it only on approval from shot review", async () => {
+    const state = structuredClone(FIXTURE_STATE);
+    const takeId = state.world!.productions[0]!.selections.sh_12!.acceptedTakeId!;
+    const search = `?placeTake=${takeId}&scene=sc_04&shot=sh_12`;
+    const screen = await mount(state, search);
+    try {
+      assert.match(screen.container.textContent!, /Append the selected take for Scene 4 · Shot 12/);
+      assert.equal(screen.sent.filter(m => m.kind === "timeline-command").length, 0);
+      await act(async () => button(screen, "Approve placement").click());
+      const batch = screen.sent.find(m => m.kind === "timeline-command");
+      assert.ok(batch?.kind === "timeline-command");
+      const placement = batch.commands[0];
+      assert.ok(placement?.kind === "place" && placement.clip.source.kind === "take");
+      assert.equal(placement.clip.source.takeId, takeId);
+    } finally { await close(screen); }
+    const stale = await mount(state, search.replace("sh_12", "sh_13"));
+    try {
+      assert.match(stale.container.textContent!, /selected take or its destination has changed/);
+      assert.equal(stale.sent.filter(m => m.kind === "timeline-command").length, 0);
+    } finally { await close(stale); }
+  });
   it("sends one assembly for the scene as the editor opens, fenced by the story, and spends the query", async () => {
     const state = structuredClone(FIXTURE_STATE) as ClientState;
     const production = state.world!.productions[0]!;

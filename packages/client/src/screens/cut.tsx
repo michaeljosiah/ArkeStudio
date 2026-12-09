@@ -1,5 +1,6 @@
 import { usePictureReview } from "../lib/editor-picture-review.js";
 import { PictureReviewBar } from "./editor-picture-review-bar.js";
+import { RoughCutStart } from "./rough-cut-start.js";
 import { isPictureAppearanceCommand } from "@arke-studio/contracts";
 import { pointerIsTouch } from "./editor-gesture.js";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -603,8 +604,16 @@ function CutEditorScreen() {
   /** Lane layout and scrubbing get the canvas; playback and the readout get the film. */
   const totalSec = canvasSec;
   const transport = useCutTransport(filmSec);
-  const touchLanes = useTouchLanes({ phone, transport, totalSec, zoom, setZoom });
-  useEffectReviewPosition(effectReview, { ownerKey: `${worldId}/${prodId}`, frameRate, transport, canvas: touchLanes.canvas, selected, onSelect: setSelected });
+  const startCut = production && productionShape(production.meta).kind === "film" && !production.spine &&
+    searchParams.size === 0 && !exportOpen && storyShotCount(production) > 0 && timelineError === null && editableTimeline !== null &&
+    editableTimeline.revision === 0 && editableTimeline.tracks.length === 1 &&
+    editableTimeline.tracks.every(track => !track.clips.length && !track.cues?.length && !track.effects?.length) &&
+    !editableTimeline.library.length &&
+    production.editorRequests.every(request => request.status !== "pending") &&
+    !effectReview.active && !transitionReview.active && !pictureReview.active;
+  const canvasVisible = !startCut;
+  const touchLanes = useTouchLanes({ canvasVisible, phone, transport, totalSec, zoom, setZoom });
+  useEffectReviewPosition(effectReview, { ownerKey: `${worldId}/${prodId}`, frameRate, transport, canvas: touchLanes.canvas, canvasVisible, selected, onSelect: setSelected });
   // Where the cuts are, so a dragged clip lands on a boundary rather than near one — the snap the
   // LTX port has always offered and nothing had yet asked for.
   /*
@@ -681,6 +690,13 @@ function CutEditorScreen() {
       : cut?.entries.map((entry) => entry.shot.id) ?? [],
   );
   const pictureTrack = editableTimeline ? basePictureTrack(editableTimeline) : null;
+  const requestedPlacement = searchParams.get("placeTake");
+  const placementScene = requestedPlacement ? production?.scenes.find(scene => scene.id === searchParams.get("scene")) : null;
+  const placementShot = placementScene && orderedShots(placementScene).find(shot => shot.id === searchParams.get("shot"));
+  const placementTake = placementShot && production?.selections[placementShot.id]?.acceptedTakeId === requestedPlacement
+    ? production.takes.find(take => take.id === requestedPlacement && take.kind === "clip" && take.coversShots.includes(placementShot.id))
+    : null;
+  const closePlacement = () => setSearchParams({ editor: "full" }, { replace: true });
   const orderedPictureClips = pictureTrack ? orderedTrackClips(pictureTrack) : [];
   const allClips = editableTimeline
     ? editableTimeline.tracks.flatMap((track) => track.clips.map((clip) => ({ clip, track })))
@@ -1206,7 +1222,7 @@ function CutEditorScreen() {
     placeArtifact(artifact, null, Math.max(0, Math.round((x / Math.max(laneWidth, 1)) * Math.max(totalFrames, 1))), { kind: laneKindFor(artifact), newTrack: true });
   };
   /** The non-drag path for a shot the cut dropped (R-10): its clip lands on the base track at the playhead. */
-  const placeShot = (shotId: string, frameWanted: number = playheadFrame) => {
+  const placeShot = (shotId: string, frameWanted: number = playheadFrame, pinnedTake?: Take) => {
     if (!editableTimeline || !production) return;
     const found = production.scenes.flatMap((scene) => orderedShots(scene).map((shot) => ({ scene, shot }))).find(({ shot }) => shot.id === shotId);
     if (found === undefined) return;
@@ -1229,7 +1245,9 @@ function CutEditorScreen() {
             startFrame,
             durationFrames,
             sourceInFrames: 0,
-            source: { kind: "shot", shotId, sceneNumber: found.scene.number, shotNumber: found.shot.number, label: found.shot.title },
+            source: pinnedTake
+              ? { kind: "take", takeId: pinnedTake.id, offsetSec: production.selections[shotId]?.trimInSec ?? 0, label: found.shot.title }
+              : { kind: "shot", shotId, sceneNumber: found.scene.number, shotNumber: found.shot.number, label: found.shot.title },
           },
         },
       ],
@@ -1453,6 +1471,7 @@ function CutEditorScreen() {
   const shortcutActions = useRef({ sendHistory, selectedAction, toggle: () => transport.setPlaying((playing) => !playing), zoom: zoomBy, keys: () => setKeysOpen((open) => !open), deselect, setTool, addText });
   shortcutActions.current = { sendHistory, selectedAction, toggle: () => transport.setPlaying((playing) => !playing), zoom: zoomBy, keys: () => setKeysOpen((open) => !open), deselect, setTool, addText };
   useEffect(() => {
+    if (startCut) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (typingTarget(event.target)) return;
       const meta = event.ctrlKey || event.metaKey;
@@ -1504,9 +1523,15 @@ function CutEditorScreen() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [startCut]);
 
   const laneCount = shownTimeline ? shownTimeline.tracks.length : spineCut ? 2 : 1;
+  if (startCut) {
+    const openEditor = () => setSearchParams({ editor: "full" });
+    return <RoughCutStart key={`${worldId}/${prodId}`} production={production} disabled={commandsDisabled}
+      error={timelineCommandError} onApprove={(commands) => sendCommands(commands, "Assemble rough cut")}
+      onOpen={openEditor} {...(remote ? {} : { onImport: () => { importMedia("append"); openEditor(); } })} />;
+  }
   const importsInFlight = pendingImports.filter((pending) => pending.failures === null);
   const picturePending = importsInFlight.find((pending) => typeof pending.destination === "number");
   const pendingSlot = picturePending ? { frame: picturePending.destination as number, label: picturePending.files[0]?.name ?? "import" } : null;
@@ -2122,6 +2147,16 @@ function CutEditorScreen() {
             setPickerOpen(false);
           }}
         />
+        <EditorDialog open={requestedPlacement !== null} title="Review timeline placement" onClose={closePlacement}>
+          {placementShot && placementTake && pictureTrack ? <>
+            <p>Append the selected take for Scene {placementScene?.number} · Shot {placementShot.number}, {placementShot.title}, to Picture at {seconds(trackEndFrame(pictureTrack) / frameRate)}.</p>
+            <Button variant="primary" disabled={commandsDisabled} onClick={() => {
+              placeShot(placementShot.id, trackEndFrame(pictureTrack), placementTake);
+              closePlacement();
+            }}>Approve placement</Button>
+          </> : <p>The selected take or its destination has changed. Return to shot review to choose a placement.</p>}
+          <Button onClick={closePlacement}>Cancel</Button>
+        </EditorDialog>
         <EditorDialog open={keysOpen} title="Keyboard" subtitle="press ? to close" onClose={() => setKeysOpen(false)} width={372}>
           <div className="fy-keys">
             {EDITOR_KEYS.map(([key, what]) => (

@@ -24,7 +24,7 @@ import { acceptTake } from "../lib/store.js";
 import { takeMediaView } from "../lib/take-presentation.js";
 import { EpisodePicker, type TakeEpisodeOption } from "./production-episode-picker.js";
 
-function TakeTileMedia({
+export function TakeTileMedia({
   production,
   take,
   number,
@@ -36,7 +36,7 @@ function TakeTileMedia({
   take: Take;
   number: number;
   worldSlug: string | undefined;
-  onPick: () => void;
+  onPick?: () => void;
   onPlay: (video: HTMLVideoElement) => void;
 }) {
   const view = takeMediaView(production, take);
@@ -104,7 +104,7 @@ function TakeTileMedia({
         onClick={() => {
           const video = videoRef.current;
           if (video === null) return;
-          onPick();
+          onPick?.();
           if (video.paused) {
             void video.play().catch((error: unknown) => {
               // Switching takes can interrupt a pending play request without a media failure.
@@ -140,8 +140,8 @@ export function TakesView({
   requestedScene,
   requestedTake,
   generating,
+  generatorError,
   onGenerate,
-  onAdvanced,
   onContact,
 }: {
   worldId: string | undefined;
@@ -151,10 +151,8 @@ export function TakesView({
   requestedScene: string | null;
   requestedTake: string | null;
   generating: boolean;
+  generatorError: { shotId: string; reason: string } | null;
   onGenerate: (shotId: string) => void;
-  /* Both doors carry the shot with them (review 2026-08-22): pressing Advanced used to replace
-     the whole query string, losing the shot one click after the address recovered it. */
-  onAdvanced: (shotId: string | null) => void;
   onContact: (shotId: string | null) => void;
 }) {
   const { world, production } = useProduction(worldId, prodId);
@@ -208,6 +206,7 @@ export function TakesView({
     ? selectedShotId
     : null;
   const shotId = selected ?? asked ?? all[0]?.id ?? null;
+  const failure = generatorError?.shotId === shotId ? generatorError.reason : null;
   const shot = all.find((s) => s.id === shotId) ?? null;
   const found = production?.scenes.find((s) => orderedShots(s).some((x) => x.id === shotId)) ?? null;
   const scene = found;
@@ -467,8 +466,9 @@ export function TakesView({
             disabled={generating || shotId === null}
             onClick={() => shotId !== null && onGenerate(shotId)}
           >
-            {generating ? "Opening…" : "Open in generator"}
+            {generating ? "Opening…" : failure ? "Retry opening generator" : "Open in generator"}
           </Button>
+          {failure && <span className="fy-mono" role="alert">{failure}</span>}
           <div className="fy-takes__verdict">
           <Button
             disabled={!picked || picked.id === accepted}
@@ -495,9 +495,6 @@ export function TakesView({
           <span className="fy-takes__links">
             <button type="button" className="fy-linkbtn" onClick={() => onContact(shotId)}>
               Contact sheet
-            </button>
-            <button type="button" className="fy-linkbtn" disabled={generating} onClick={() => onAdvanced(shotId)}>
-              Advanced
             </button>
           </span>
         </div>

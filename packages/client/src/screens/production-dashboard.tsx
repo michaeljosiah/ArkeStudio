@@ -32,7 +32,8 @@ import { ModelsCard, PRODUCTION_MODEL_CAPABILITIES } from "../components/models-
 import { ProductionLookCard } from "./production-look.js";
 import { seconds } from "../lib/format.js";
 import { wantsSong } from "../lib/song.js";
-import { acceptedTakeId, isDayOne, reviewableTakesForShot, shotLabel, takeDecisions, useProduction } from "../lib/selectors.js";
+import { acceptedTakeId, isDayOne, shotLabel, takeDecisions, useProduction } from "../lib/selectors.js";
+import { filmReviewQuery, filmReviewTargets } from "../lib/film-review.js";
 import {
   attachHostFiles,
   attachHostText,
@@ -224,18 +225,11 @@ export function ProductionDashboardScreen() {
     ? production.scenes.flatMap((scene) => orderedShots(scene).flatMap((shot, _, sceneShots) => (beatPictureShotId(sceneShots, shot.id) === shot.id ? [] : [shot.id])))
     : []);
   const placed = production.scenes.flatMap((scene) => orderedShots(scene).map((shot, _, sceneShots) => ({ scene, shot, sceneShots })));
-  const sceneForTake = new Map<string, (typeof placed)[number]>();
-  if (!beats) {
-    for (const entry of placed) {
-      for (const take of reviewableTakesForShot(production, entry.shot.id)) {
-        if (!sceneForTake.has(take.id)) sceneForTake.set(take.id, entry);
-      }
-    }
-  }
+  const sceneForTake = beats ? null : filmReviewTargets(production);
   const takes = beats
     // Nor a board sheet's composite: no shot can select it; its panel crops are the pictures.
     ? production.takes.filter((t) => (t.kind === "frame" || t.kind === "still") && t.boardSheetParent !== true && !t.coversShots.some((shotId) => retained.has(shotId)))
-    : production.takes.filter((take) => sceneForTake.has(take.id));
+    : production.takes.filter((take) => sceneForTake?.has(take.id));
   const pending = takes.filter((t) => decisions[t.id] === "pending");
   const shots = production.scenes.flatMap((s) => orderedShots(s));
   // Scenes with no shots in them (issue 3218): nothing can be made until the shots are written, so
@@ -255,10 +249,8 @@ export function ProductionDashboardScreen() {
     const path = `/w/${worldId}/p/${prodId}/generate`;
     const shotId = take?.coversShots[0];
     if (beats) return `${path}?view=stills${shotId ? `&shot=${encodeURIComponent(shotId)}` : ""}`;
-    const target = take && sceneForTake.get(take.id);
-    return take && target
-      ? `${path}?${new URLSearchParams({ scene: target.scene.id, shot: target.shot.id, take: take.id })}`
-      : path;
+    const target = take && sceneForTake?.get(take.id);
+    return target ? path + filmReviewQuery(target) : path;
   };
   const latest = [...takes]
     .sort((a, b) => (b.completedAt ?? b.dispatchedAt).localeCompare(a.completedAt ?? a.dispatchedAt))
