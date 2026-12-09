@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { AGENT_MEDIA_LIMITS, MAX_TRACK_CLIPS, TimelineTrackIdSchema, buildRenderPlan, defaultExportPreset, episodeTimelineRange,
   productionExportFingerprint, type ReadinessExport, type SubtitleChoice } from "@arke-studio/contracts";
-import { parseStreamRate, type AgentMediaTools } from "../media/agent-media-tools.js";
+import { matchesExportPictureClock, type AgentMediaTools } from "../media/agent-media-tools.js";
 import { composeCaptionPage, tileLabel } from "../media/contact-sheet.js";
 import { completedFilmCutScope, readCompletedExports, uniqueCompletedVideoExport } from "../productions/export-receipts.js";
 import { decodePngAsync, encodePngAsync } from "../references/png-runner.js";
@@ -68,9 +68,8 @@ export async function captionSheetInWorld(store: WorldStore, tools: AgentMediaTo
   return withContainedProductionMedia(store.dir, output, "sha256:", signal, async snapshot => {
     if (args.sourceHash && snapshot.sourceHash !== args.sourceHash) throw new RetrievalError("unavailable", "The film's bytes changed since the previous page. Start again at page 1.");
     const inventory = await tools.probe(snapshot.path, signal), pictures = inventory.streams.filter(stream => stream.kind === "video");
-    const picture = pictures.length === 1 ? pictures[0] : undefined, length = picture?.durationSec ?? inventory.durationSec;
-    if (!picture || length === null || Math.abs(length - plan.duration) > 1 / plan.rate + .001 ||
-      Math.abs((parseStreamRate(picture.frameRate) ?? 0) - plan.rate) > .001) {
+    const picture = pictures.length === 1 ? pictures[0] : undefined;
+    if (!picture || !matchesExportPictureClock(picture, inventory.durationSec, plan.rate, plan.duration)) {
       throw new RetrievalError("unavailable", "The export's measured picture clock does not match the saved cut.");
     }
     const tiles = [];

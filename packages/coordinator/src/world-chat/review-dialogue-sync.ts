@@ -45,7 +45,10 @@ function dialogueWindow(plan: RenderPlan, rows: RenderPlan["audio"], shot: Pick<
     return { reason: "The mouth comparison covers at most 60 s. Choose a shorter review window." } as const;
   endSec = Math.min(endSec, startSec + AGENT_MEDIA_LIMITS.intervalSeconds);
   if (endSec - startSec < AGENT_SYNC_LIMITS.minOverlapSec) return { reason: "Too little overlapping dialogue for a correlation." } as const;
-  const window = windowPlan({ ...plan, audio: inside }, startSec, endSec, plan.scope);
+  // windowPlan advances sourceInSec for a cut head. Keep the original delivered seek on each
+  // placement too: the renderer may have started with an audio stream later than that seek.
+  const inputs = inside.map(item => ({ ...item, deliverySourceInSec: item.sourceInSec }));
+  const window = windowPlan({ ...plan, audio: inputs }, startSec, endSec, plan.scope);
   if (!window.audio.length) return { reason: "No placed dialogue overlaps the measured interval." } as const;
   if (window.audio.length > 32) return { reason: "The dialogue comparison budget is full; review a shorter window." } as const;
   return { startSec, endSec, window } as const;

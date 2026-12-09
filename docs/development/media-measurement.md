@@ -615,7 +615,9 @@ be checked this way. The selected shot's `mouthSync` gives the measured film int
 correlation and signed lag in 40 ms steps. For example, +0.24 s means the visible motion
 trails the voice by six steps. If the box stays still or the dialogue is silent, the result
 gives a reason. Camera or head motion also moves pixels in the box. Check the images before
-attributing a lag to the speaker. No images or audio are sent by the measurement.
+attributing a lag to the speaker. If an insert overlaps the selected clip, narrow the window
+to the visible speaking interval. The export's measured picture duration and frame rate must
+agree with the saved cut. No images or audio are sent by the measurement.
 
 **Inspect captions from production chat.** Call `caption_sheet` with the finished `exportId`.
 Each page shows up to two actual exported frames, with cue IDs, authored words, midpoint and decoded

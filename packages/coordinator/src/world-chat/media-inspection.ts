@@ -370,7 +370,7 @@ export class ConversationMediaInspection {
           }
           return { words, readSec };
         } } : undefined;
-        const review = await reviewInSnapshot(this.store, tools, signal, { path: snapshot.path, video, audio, startSec: source.startSec + window.startSec,
+        const review = await reviewInSnapshot(this.store, tools, signal, { path: snapshot.path, video, audio, containerDurationSec: inventory.durationSec, startSec: source.startSec + window.startSec,
           endSec: source.startSec + window.endSec, viewStartSec: window.startSec, whole: !reviewArgs.window }, args.source, clip => agentMediaSource(this.store, clip), hearing,
           { levelStepSec: reviewArgs.levels?.stepSec, mouth: reviewArgs.mouth });
         this.access(lease, name);

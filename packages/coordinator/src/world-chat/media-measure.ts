@@ -1,9 +1,9 @@
 import { AGENT_QUALITY_LIMITS, AGENT_REVIEW_LIMITS, AGENT_SCAN_LIMITS, AGENT_SHEET_LIMITS, AGENT_SYNC_LIMITS, AgentClipQualitySchema, AgentExportReviewSchema, AgentSongMapSchema, AgentSyncMeasurementSchema, EFFECT_ANALYSIS_PROFILE, SONG_SECTION_PROFILE,
-  basePictureTrack, buildRenderPlan, clipSourceInSec, createEffectPcmAnalyzer, defaultExportPreset, findSongSections, productionExportFingerprint, type AgentClipQuality, type AgentContactSheet, type AgentExportReview, type AgentFrameScan, type AgentMediaInventory, type AgentMediaSource, type TimelineClip,
+  basePictureTrack, buildRenderPlan, clipSourceInSec, createEffectPcmAnalyzer, defaultExportPreset, findSongSections, productionExportFingerprint, type AgentClipQuality, type AgentContactSheet, type AgentExportReview, type AgentFrameScan, type AgentMediaInventory, type AgentMediaSource, type AgentMouthSync, type TimelineClip,
   type AgentSongMap, type AgentSyncMeasurement, type ClipQualityArgs, type MeasureSyncArgs, type ReviewExportArgs, type SongMapArgs } from "@arke-studio/contracts";
 import { currentJoinVerdict, cutJoins, cutRangeOfFingerprint, orderedTrackClips, type JoinVerdict } from "@arke-studio/contracts";
 import { hashContainedProductionMedia, withContainedProductionMedia } from "../world/reference-files.js";
-import { parseStreamRate, regionGeometry, type AgentMediaTools } from "../media/agent-media-tools.js";
+import { matchesExportPictureClock, parseStreamRate, regionGeometry, type AgentMediaTools } from "../media/agent-media-tools.js";
 import { cadenceFromSteps, droppedFromSteps, measureCadence, measureDetail } from "../media/clip-quality.js";
 import { clockLabel, composeSeamPage, composeSheetPage, findCuts, tileLabel } from "../media/contact-sheet.js";
 import { encodePngAsync } from "../references/png-runner.js";
@@ -510,7 +510,7 @@ export const REVIEW_LIMITATIONS = [
  * read from its own contained snapshot and its bytes rechecked after it is decoded.
  */
 export async function reviewInSnapshot(store: WorldStore, tools: AgentMediaTools, signal: AbortSignal,
-  film: { path: string; video: Stream; audio: Stream | null; startSec: number; endSec: number; viewStartSec: number; whole: boolean }, source: AgentMediaSource,
+  film: { path: string; video: Stream; audio: Stream | null; containerDurationSec: number | null; startSec: number; endSec: number; viewStartSec: number; whole: boolean }, source: AgentMediaSource,
   resolve: (source: AgentMediaSource) => Promise<InspectionSource>, hearing?: FilmHearing, options: { levelStepSec?: number | undefined; mouth?: ReviewExportArgs["mouth"] } = {}): Promise<AgentExportReview> {
   const { grayFrames, monoAudio, loudness } = tools;
   if (!grayFrames || !monoAudio || !loudness) throw new RetrievalError("unavailable", "Local film review is unavailable on this host.");
@@ -526,6 +526,11 @@ export async function reviewInSnapshot(store: WorldStore, tools: AgentMediaTools
   const target = options.mouth && fromTimeline?.shots.filter(shot => shot.clipId === options.mouth!.clipId);
   if (options.mouth && (!cut?.plan || !target || target.length !== 1)) {
     throw new RetrievalError("unavailable", "A mouth comparison needs one visible timeline clip in this window of a uniquely identified, fingerprint-matched export.");
+  }
+  const targetShot = target?.[0];
+  if (targetShot && fromTimeline?.shots.some(other => other !== targetShot && other.layer >= targetShot.layer &&
+    other.startSec < targetShot.endSec && other.endSec > targetShot.startSec)) {
+    throw new RetrievalError("unavailable", "Another picture clip overlaps the selected shot on the same or a higher layer. Choose a window where the speaker is visible in that clip alone.");
   }
   const shots = fromTimeline?.shots ?? (await pictureShots(tools, { path: film.path, stream: film.video, startSec: film.startSec, endSec: film.endSec }, from, to, signal))
     .map(shot => ({ ...shot, clip: null as CutClip | null }));
@@ -570,11 +575,15 @@ export async function reviewInSnapshot(store: WorldStore, tools: AgentMediaTools
   }) : [];
 
   const decodeOffsetSec = film.startSec - from;
-  const targetShot = target?.[0];
-  const mouthSync = options.mouth && targetShot && cut?.plan ? await mouthSyncOnExport(store.dir, cut.bundle, cut.productionId, cut.plan, tools, resolve,
-    { path: film.path, video: film.video, decodeOffsetSec },
-    { startSec: Math.max(targetShot.startSec, (film.audio?.startTimeSec ?? 0) - decodeOffsetSec, (film.video.startTimeSec ?? 0) - decodeOffsetSec),
-      endSec: Math.min(targetShot.endSec, from + sounding, soundStopsAt(film.video, film.startSec, film.endSec) - decodeOffsetSec) }, options.mouth.region, signal) : null;
+  let mouthSync: AgentMouthSync | null = null;
+  if (options.mouth && targetShot && cut?.plan) {
+    mouthSync = matchesExportPictureClock(film.video, film.containerDurationSec, cut.rate, cut.plan.totalSec)
+      ? await mouthSyncOnExport(store.dir, cut.bundle, cut.productionId, cut.plan, tools, resolve,
+        { path: film.path, video: film.video, decodeOffsetSec },
+        { startSec: Math.max(targetShot.startSec, (film.audio?.startTimeSec ?? 0) - decodeOffsetSec, (film.video.startTimeSec ?? 0) - decodeOffsetSec),
+          endSec: Math.min(targetShot.endSec, from + sounding, soundStopsAt(film.video, film.startSec, film.endSec) - decodeOffsetSec) }, options.mouth.region, signal)
+      : { status: "unavailable", region: options.mouth.region, reason: "The export's measured picture clock does not match the saved cut." };
+  }
 
   const loud = film.audio && sounding > .05 ? await loudness(film.path, film.audio, film.startSec, film.startSec + sounding, signal) : null;
   const findings: string[] = [];
