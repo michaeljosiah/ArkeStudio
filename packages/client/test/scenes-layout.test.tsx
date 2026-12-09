@@ -55,6 +55,40 @@ const textButton = (text: string, scope = "body") => [...find(scope).querySelect
 const click = async (element: HTMLElement) => { assert.ok(element); await act(async () => element.click()); };
 const commands = () => sent.filter((message): message is Extract<ClientMessage, {kind: "scene-command"}> => message.kind === "scene-command").map(message => message.command);
 
+for (const size of [390, 1360]) {
+  it(`prepares only the selected missing frame with scene tools closed at ${size}px`, async () => {
+    await mount('/sc_04?view=storyboard&shot=sh_14', size);
+    const state = scenesLayoutFixture();
+    state.app.manifest!.models.push({ id: 'frame-image', provider: 'fal', capability: 'image', displayName: 'Frame image',
+      accepts: { referenceImages: 4, referenceRoles: false, startFrame: false, endFrame: false },
+      limits: { aspects: ['16:9'] }, pricing: { kind: 'perImage', microUsdPerImage: 37000 } });
+    await act(async () => __setStateForTest(state));
+    const selected = find('[aria-label="Selected shot"]');
+    assert.match(selected.textContent ?? '', /Shot 14 · Bray turns toward the quayFrame missing/);
+    assert.equal(find('.fy-sw__options').hasAttribute('open'), false);
+    assert.ok(find('.fy-sw__options .fy-sw__layouts'));
+    await click(textButton('Prepare frame', '[aria-label="Selected shot"]'));
+    assert.ok(sent.some(message => message.kind === 'frame-run-quote' && message.shotId === 'sh_14'));
+    assert.equal(sent.some(message => message.kind === 'frame-run-start'), false);
+  });
+}
+
+it('restores the selected shot and the script draft after visiting Preview', async () => {
+  await mount('/sc_04?view=storyboard&shot=sh_14', 1360);
+  const selector = '[data-testid="workspace-row-sh_14"] textarea[aria-label="Script for shot 14"]';
+  const editor = find(selector);
+  const reactProps = Object.keys(editor).find(key => key.startsWith('__reactProps$'))!;
+  const props = (editor as unknown as Record<string, { onChange(event: unknown): void }>)[reactProps]!;
+  const draft = 'Bray waits for the lantern to move.';
+  await act(async () => props.onChange({ target: { value: draft, selectionStart: draft.length } }));
+  await click(textButton('Preview', '.fy-sw__tabs'));
+  await click(textButton('Storyboard', '.fy-sw__tabs'));
+  const restored = find(selector);
+  const restoredProps = Object.keys(restored).find(key => key.startsWith('__reactProps$'))!;
+  assert.equal((restored as unknown as Record<string, { value: string }>)[restoredProps]!.value, draft);
+  assert.match(find('[aria-label="Selected shot"]').textContent ?? '', /Shot 14/);
+});
+
 it("gives a phone scene its back row, read-only scripts and the shared Chat panel", async () => {
   await mount();
   assert.ok(find(".fy-scene-back")); assert.equal(find(".fy-production-mobile-nav"), null); assert.equal(document.querySelectorAll(".fy-titlebar").length, 1); assert.ok(find('[data-global-chat-trigger]'));

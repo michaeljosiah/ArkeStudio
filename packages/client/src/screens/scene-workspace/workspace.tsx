@@ -30,7 +30,6 @@ import { productionModel, resolveModel } from "../../components/dispatch-bar.js"
 import { initials, seconds } from "../../lib/format.js";
 import { mediaUrl } from "../../lib/media.js";
 import { sceneSongLine } from "../../lib/song.js";
-import { acceptedTakeId, takesForShot } from "../../lib/selectors.js";
 import {
   frameRunCommand,
   dispatchScenePlanned,
@@ -44,11 +43,11 @@ import { ProductionConversation, StagedDecision } from "../../components/convers
 import { SceneReview, SceneSynopsis, useBlockDigests } from "../storyboard.js";
 import { SceneTitle } from "../../components/fields.js";
 import { SceneFlow } from "./flow.js";
-import { StoryboardRows, retryForShot, type BeatsView } from "./rows.js";
+import { StoryboardRows, retryForShot, type BeatsView, type ShotScriptDrafts } from "./rows.js";
 import { SceneBeatPreview, VoiceLinesControl } from "./beats.js";
 import { lineVoices, useTableReadPlan } from "./table-read.js";
 import { SelectionProvider, selectedShotId, subjectMatchesBoard, type WorkspaceSubject } from "./selection.js";
-import { boardsForScene, shotHasFrame } from "./boards.js";
+import { boardsForScene, shotFramePath, shotHasFrame } from "./boards.js";
 import { FrameRunBar, FrameRunBoardFailures, GenerateFramesDialog, frameRunShotState, finalizationRetryJobId } from "./frame-run.js";
 import { retryJobFinalization } from "../../lib/store.js";
 import { ShotLightbox } from "./lightbox.js";
@@ -182,6 +181,7 @@ export function SceneWorkspace({
     if (picker === null && openMember === null && openPlace === null) doorFocus.current?.focus();
   }, [picker, openMember, openPlace]);
   const sceneKey = `${world.meta.worldId}/${production.meta.id}/${scene.id}`;
+  const scriptDrafts: ShotScriptDrafts = useMemo(() => new Map(), [sceneKey]);
   const currentSceneKey = useRef(sceneKey);
   currentSceneKey.current = sceneKey;
   const pendingGenerator = useRef<{ requestId: string; sceneKey: string } | null>(null);
@@ -199,9 +199,11 @@ export function SceneWorkspace({
   // come back to, since the scene subject carries none.
   const lastShotSubject = useRef<string | null>(null);
   const linkedShotId = searchParams.get("shot");
+  const shots = orderedShots(scene);
+  const linkedShot = linkedShotId !== null && shots.some((shot) => shot.id === linkedShotId) ? linkedShotId : null;
   const [subject, setSubject] = useState<WorkspaceSubject>(() =>
-    linkedShotId !== null && orderedShots(scene).some((shot) => shot.id === linkedShotId)
-      ? { kind: "shot", shotId: linkedShotId as never }
+    linkedShot !== null
+      ? { kind: "shot", shotId: linkedShot as never }
       : { kind: "scene" },
   );
   const conversationSubject: WorldChatSubject = subject.kind === "scene"
@@ -218,13 +220,12 @@ export function SceneWorkspace({
           };
   const selection = useMemo(() => ({ subject, select: setSubject }), [subject]);
   useEffect(() => {
-    if (linkedShotId !== null && orderedShots(scene).some((shot) => shot.id === linkedShotId)) {
-      setSubject({ kind: "shot", shotId: linkedShotId as never });
+    if (linkedShot !== null) {
+      setSubject({ kind: "shot", shotId: linkedShot as never });
     }
-  }, [linkedShotId, scene]);
+  }, [linkedShot, sceneKey]);
 
   const { sceneFile, staged, workingScene, write, locked, commandPending, refusalVersion } = useSceneWriter(world, production, scene);
-  const shots = orderedShots(scene);
   const workingShots = orderedShots(workingScene);
   const { stagedShotIds, newShotIds, removedShots } = stagedShotChanges(scene, workingScene);
   const artifacts: readonly ArtifactSidecar[] = world.artifacts;
@@ -402,23 +403,13 @@ export function SceneWorkspace({
       : focused === undefined
         ? `${scene.title} · v${scene.version}`
         : `${focused.title} · ${shotHasFrame(production, artifacts, focused.id) ? "frame filed" : "no frame"}`;
-  const focusedFrameId = focused === undefined ? undefined : production.selections[focused.id]?.startFrameArtifactId;
-  const focusedArtifact = focusedFrameId === undefined || focused === undefined || !shotHasFrame(production, artifacts, focused.id)
-    ? undefined
-    : artifacts.find((artifact) => artifact.id === focusedFrameId);
-  const focusedAccepted = focused === undefined ? null : acceptedTakeId(production, focused.id);
-  const focusedLegacyFrame = focused === undefined || focusedAccepted === null
-    ? undefined
-    : takesForShot(production, focused.id).find((take) =>
-        take.id === focusedAccepted && (take.kind === "frame" || take.kind === "still"),
-      );
-  const thumbnailSrc = world.meta.slug === undefined
-    ? null
-    : focusedArtifact !== undefined
-      ? mediaUrl(world.meta.slug, `artifacts/${focusedArtifact.file}`)
-      : focusedLegacyFrame?.media === undefined
-        ? null
-        : mediaUrl(world.meta.slug, `productions/${production.meta.id}/takes/${focusedLegacyFrame.id}/${focusedLegacyFrame.media}`);
+  const focusedFrame = focused && shotFramePath(production, artifacts, focused.id, newShotIds.has(focused.id));
+  const thumbnailSrc = world.meta.slug && focusedFrame?.path ? mediaUrl(world.meta.slug, focusedFrame.path) : null;
+  const selectedShot = !playsAsBeats && subject.kind === "shot" && (view === "score" || view === "storyboard") ? focused : undefined;
+  const prepareFrames = (trigger: HTMLElement, shotId?: string) => {
+    generateReturnFocus.current = trigger;
+    setGenerateTarget(shotId === undefined ? {} : { shotId });
+  };
 
   useEffect(
     () =>
@@ -573,17 +564,13 @@ export function SceneWorkspace({
                 />
               </h1>
               <div className="fy-sw__actions">
-                <Button variant="outline" size="sm" onClick={() => setSceneReviewOpen((open) => !open)}>Review scene</Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={(event) => {
-                    generateReturnFocus.current = event.currentTarget;
-                    setGenerateTarget({});
-                  }}
-                >
-                  {playsAsBeats ? "Generate pictures" : "Generate frames"}
-                </Button>
+                {selectedShot ? <section className="fy-sw__current" aria-label="Selected shot">
+                  {thumbnailSrc && <img src={thumbnailSrc} alt="" />}
+                  <div><strong>Shot {selectedShot.number} · {selectedShot.title}</strong><span>{focusedFrame?.hasFrame ? "Frame filed" : "Frame missing"}</span></div>
+                  {focusedFrame?.hasFrame
+                    ? <Button variant="primary" size="sm" onClick={() => setLightboxShotId(selectedShot.id)}>Review frame</Button>
+                    : <Button variant="primary" size="sm" disabled={stagedShotIds.has(selectedShot.id)} onClick={(event) => prepareFrames(event.currentTarget, selectedShot.id)}>Prepare frame</Button>}
+                </section> : <Button variant="primary" size="sm" onClick={(event) => prepareFrames(event.currentTarget)}>{playsAsBeats ? "Generate pictures" : "Generate frames"}</Button>}
               </div>
             </div>
             <div className="fy-sw__context" aria-label="Scene context">
@@ -643,8 +630,6 @@ export function SceneWorkspace({
             {generatorError === null ? null : <p role="alert" className="fy-swboards__refusal">{generatorError}</p>}
           </header>
 
-          <ProductionSpend production={production} sceneId={scene.id} />
-
           {/*
             Tabs are a mode of working, not a rendering of the same thing — so they are a
             radiogroup rather than links: choosing one is a choice about this scene, and it
@@ -697,8 +682,6 @@ export function SceneWorkspace({
                 // run that put down nothing has nothing to review.
                 {...(reviewShotId === null || frameRun === null ? {} : { onReview: () => { setReviewingRun({ id: frameRun.run.id, shots: producedShotIds }); setLightboxShotId(reviewShotId); } })}
               />
-            ) : view === "score" ? (
-              <span className="fy-score__meta" data-testid="score-data-line">{scoreDataLine(workingScene, score)}</span>
             ) : shots.length === 0 ? null : (
               <span className="fy-sw__coverage" data-ready={framed > 0 || undefined}>
                 <span aria-hidden="true" />{framed} of {shots.length} {playsAsBeats ? "pictures" : "frames"} ready
@@ -715,51 +698,60 @@ export function SceneWorkspace({
                 planNote={tableReadPlanNote(tableRead.plan, state?.app.manifest?.models ?? [])}
               />
             ) : null}
-            {/* Boards pack shots into a clip's length; a visual novel renders no clips. */}
-            {!playsAsBeats && view !== "score" && (frameRun === null || frameRun.status === "completed") ? (
-              <button
-                type="button"
-                className="fy-sw__boards-toggle"
-                aria-pressed={showBoards}
-                title="Group shots into boards that fit the clip limit"
-                onClick={() => setShowBoards((shown) => !shown)}
-              >
-                {showBoards ? "Boards on" : "Show boards"}
-              </button>
-            ) : null}
-            {view === "score" && score.beats.length > 0 ? (
-              <div className="fy-sw__layouts" role="group" aria-label="Score view">
-                {(["read", "direct"] as const).map((candidate) => (
-                  // Unlike Grid and List, these take focus: leaving Direct unmounts its editors, so an
-                  // intent or stave being written is saved on the blur first (codex on PR 3518).
-                  <button key={candidate} type="button" aria-pressed={scoreView === candidate} onClick={() => setScoreView(candidate)}>
-                    {candidate === "read" ? "Read" : "Direct"}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-            {view === "storyboard" ? (
-              <div className="fy-sw__layouts" role="group" aria-label="Storyboard layout">
-                {(["grid", "list"] as const).map((layout) => (
+            <details className="fy-sw__options">
+              <summary>Scene tools</summary>
+              <div className="fy-sw__options-body">
+                <Button variant="outline" size="sm" onClick={() => setSceneReviewOpen((open) => !open)}>Review scene</Button>
+                {selectedShot && <Button variant="outline" size="sm" onClick={(event) => prepareFrames(event.currentTarget)}>Generate frames</Button>}
+                {view === "score" && <span className="fy-score__meta" data-testid="score-data-line">{scoreDataLine(workingScene, score)}</span>}
+                <ProductionSpend production={production} sceneId={scene.id} />
+                {/* Boards pack shots into a clip's length; a visual novel renders no clips. */}
+                {!playsAsBeats && view !== "score" && (frameRun === null || frameRun.status === "completed") ? (
                   <button
-                    key={layout}
                     type="button"
-                    aria-pressed={(boardsVisible ? "list" : storyboardLayout) === layout}
-                    disabled={layout === "grid" && frameRun?.run.mode === "board"}
-                    // Moving focus would blur and commit the current editor before the layout changes.
-                    onPointerDown={(event) => event.preventDefault()}
-                    onClick={() => { setStoryboardLayout(layout); if (layout === "grid") setShowBoards(false); }}
+                    className="fy-sw__boards-toggle"
+                    aria-pressed={showBoards}
+                    title="Group shots into boards that fit the clip limit"
+                    onClick={() => setShowBoards((shown) => !shown)}
                   >
-                    {layout === "list" ? <ListBullet size={14} /> : <Grid2x2 size={14} />}{layout === "list" ? "List" : "Grid"}
+                    {showBoards ? "Boards on" : "Show boards"}
                   </button>
-                ))}
+                ) : null}
+                {view === "score" && score.beats.length > 0 ? (
+                  <div className="fy-sw__layouts" role="group" aria-label="Score view">
+                    {(["read", "direct"] as const).map((candidate) => (
+                      // Unlike Grid and List, these take focus: leaving Direct unmounts its editors, so an
+                      // intent or stave being written is saved on the blur first (codex on PR 3518).
+                      <button key={candidate} type="button" aria-pressed={scoreView === candidate} onClick={() => setScoreView(candidate)}>
+                        {candidate === "read" ? "Read" : "Direct"}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                {view === "storyboard" ? (
+                  <div className="fy-sw__layouts" role="group" aria-label="Storyboard layout">
+                    {(["grid", "list"] as const).map((layout) => (
+                      <button
+                        key={layout}
+                        type="button"
+                        aria-pressed={(boardsVisible ? "list" : storyboardLayout) === layout}
+                        disabled={layout === "grid" && frameRun?.run.mode === "board"}
+                        // Moving focus would blur and commit the current editor before the layout changes.
+                        onPointerDown={(event) => event.preventDefault()}
+                        onClick={() => { setStoryboardLayout(layout); if (layout === "grid") setShowBoards(false); }}
+                      >
+                        {layout === "list" ? <ListBullet size={14} /> : <Grid2x2 size={14} />}{layout === "list" ? "List" : "Grid"}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                {view === "flow" ? (
+                  <button type="button" className="fy-sw__full" title="Full screen" aria-label="Full screen" onClick={() => setFull(true)}>
+                    <Maximize2 size={14} />
+                  </button>
+                ) : null}
               </div>
-            ) : null}
-            {view === "flow" ? (
-              <button type="button" className="fy-sw__full" title="Full screen" aria-label="Full screen" onClick={() => setFull(true)}>
-                <Maximize2 size={14} />
-              </button>
-            ) : null}
+            </details>
           </div>
           {frameRun === null ? null : (
             <FrameRunBoardFailures
@@ -808,7 +800,8 @@ export function SceneWorkspace({
           ) : view === "storyboard" || view === "score" ? (
             // An empty Score is the storyboard's empty page, Build this scene (turn 292e).
             <StoryboardRows
-              layout={phone ? "grid" : boardsVisible ? "list" : storyboardLayout}
+              scriptDrafts={scriptDrafts}
+              layout={boardsVisible ? "list" : storyboardLayout}
               scene={workingScene}
               acceptedScene={scene}
               world={world}
@@ -835,10 +828,7 @@ export function SceneWorkspace({
                 setBoardSheetTrigger(trigger);
                 setBoardSheetKey(JSON.stringify(board.memberShotIds));
               }}
-              onGenerateFrame={(shotId, trigger) => {
-                generateReturnFocus.current = trigger;
-                setGenerateTarget({ shotId });
-              }}
+              onGenerateFrame={(shotId, trigger) => prepareFrames(trigger, shotId)}
               onEditShot={(shotId) => navigate(shotPage(shotId))}
               onOpenShotInGenerator={(shotId) => openGenerator({ kind: "shot", shotId })}
               onPreviewShot={setLightboxShotId}

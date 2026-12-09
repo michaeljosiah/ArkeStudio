@@ -128,7 +128,7 @@ try {
     await keyPress("Tab",9);
     assert.equal(await focusedView(),true);
     await keyPress("ArrowRight",39);
-    assert.equal(await focusedView(),true);
+    assert.equal(await focusedView(),true,await js('document.activeElement.outerHTML.slice(0,200)'));
     assert.notEqual(await js('document.activeElement.textContent'),initial);
     await keyPress("Tab",9);
     assert.equal(await js('!!document.activeElement.closest(".fy-sw__tabs")'),false);
@@ -159,7 +159,8 @@ try {
           await click('.fy-swrow__frameactions > button:last-child');
           await js('Array.from(document.querySelectorAll(".fy-frame-actions-sheet[open] button")).find(e=>e.textContent.startsWith("Variants")).click()');await js('window.settleLayout()');
           await check(name+'-variants');assert.ok(await js('!!document.querySelector(".fy-swvariants[open]")'));await escape();
-          await click('.fy-sw__actions > button:last-child');await check(name+'-generate');
+          await click('.fy-sw__options summary');
+          await js('Array.from(document.querySelectorAll(".fy-sw__options-body button")).find(e=>e.textContent==="Generate frames").click()');await js('window.settleLayout()');await check(name+'-generate');
           assert.ok(await js('document.querySelector(".fy-swgen__foot").getBoundingClientRect().bottom <= innerHeight+1'),'generation actions stay in the sheet');await escape();
           await click('.fy-scene-back > button:last-child');await js('Array.from(document.querySelectorAll(".fy-scene-page-menu[open] button")).find(e=>e.textContent==="Show boards").click()');await js('window.settleLayout()');
           await click('[aria-label^="View board sheet "]');await check(name+'-board-sheet');assert.ok(await js('!!document.querySelector(".fy-swboard-sheet[open]")'));await escape();
