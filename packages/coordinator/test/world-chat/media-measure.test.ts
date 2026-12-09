@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, CHAT_IMAGES_SCHEMA_VERSION, MEASURED_WORD_TIMING_ENGINE, cutRangeFingerprint, newId, productionExportFingerprint, storyTimelineFingerprint, WorldChatCheckReceiptSchema, type ArkeTargetReadPage, type AgentMediaInventory, type AgentMediaRegion, type HarnessAdapter, type TimelineClip, type TimelineClipCommand } from "@arke-studio/contracts";
-import { AGENT_REVIEW_DIALOGUE_SCHEMA_VERSION, AgentExportReviewSchema, AGENT_SHEET_LIMITS, takeLookKey, TAKE_STRIP_BANDS } from "@arke-studio/contracts";
+import { AGENT_REVIEW_DIALOGUE_SCHEMA_VERSION, AGENT_REVIEW_MOUTH_SCHEMA_VERSION, AgentExportReviewSchema, AGENT_SHEET_LIMITS, takeLookKey, TAKE_STRIP_BANDS } from "@arke-studio/contracts";
 import { encodePng, solidImage } from "../../src/references/png.js";
 import { readSpeechWav, writeSpeechWav } from "../../src/audio/speech-wav.js";
 import { recordCompletedExport } from "../../src/productions/export-receipts.js";
@@ -140,7 +140,10 @@ async function harness(options: { onTile?: (signal: AbortSignal) => Promise<void
         await options.onDialogue?.();
         const startSec = plan.audio[0]!.sourceInSec;
         calls.push({ what: "isolated dialogue", startSec, endSec: startSec + plan.totalSec });
-        return Float32Array.from({ length: Math.round(plan.totalSec * RATE) }, (_, i) => songAt(SLICE + startSec + i / RATE - SOUND_LATE));
+        return Float32Array.from({ length: Math.round(plan.totalSec * RATE) }, (_, i) => {
+          const at = i / RATE, line = plan.audio.find(item => item.startSec <= at && item.endSec > at);
+          return line ? songAt(SLICE + line.sourceInSec + at - line.startSec - SOUND_LATE) : 0;
+        });
       },
       pcmAudio: async (path, _stream, startSec, endSec, format) => {
         const kind = await which(path), frames = Math.round((endSec - startSec) * format.rate), out = new Float32Array(frames * format.channels);
@@ -225,13 +228,17 @@ async function harness(options: { onTile?: (signal: AbortSignal) => Promise<void
           });
           return { frames, width: size.width, height: size.height, fps: 30, ...(frameOptions.times ? { times: frames.map((_, k) => k / 30) } : {}) };
         }
-        calls.push({ what: "mouth", startSec, endSec, region: frameOptions.region, fps: frameOptions.fps ?? undefined });
+        const exported = await which(path) === "export";
+        calls.push({ what: exported ? "export mouth" : "mouth", startSec, endSec, region: frameOptions.region, fps: frameOptions.fps ?? undefined });
         const frames: Uint8Array[] = [];
         const fps = frameOptions.fps;
+        // The export's picture trails its isolated dialogue by six steps. Its left edge stays still.
+        const delay = exported ? SOUND_LATE + .24 : MOUTH_LATE;
         for (let k = 0; k < Math.round((endSec - startSec) * fps); k++) {
-          const from = SLICE + startSec + k / fps - MOUTH_LATE; let sum = 0;
+          const from = SLICE + startSec + k / fps - delay; let sum = 0;
           for (let s = 0; s < 40; s++) sum += envelopeAt(from + s / 1000);
-          frames.push(new Uint8Array(96 * 40).fill(Math.round(40 + 200 * sum / 40)));
+          const value = exported && frameOptions.region?.x === 0 ? 40 : Math.round(40 + 200 * sum / 40);
+          frames.push(new Uint8Array(96 * 40).fill(value));
         }
         return { frames, width: 96, height: 40, fps };
       },
@@ -1114,6 +1121,53 @@ test("review_export keeps isolated dialogue sync distinct from mix sync in the s
   assert.equal(AgentExportReviewSchema.safeParse({ ...review, productionId: null, shotsFrom: "picture", shots }).success, false);
   shots[0]!.dialogueSync = { ...dialogue, range: { startSec: first.startSec, endSec: first.endSec + 1 } };
   assert.equal(AgentExportReviewSchema.safeParse({ ...review, shots }).success, false);
+});
+
+test("review_export checks the named mouth in the exported picture against dialogue and saves only numeric evidence", async () => {
+  const h = await harness(), region = { x: .4, y: .5, width: .2, height: .15 };
+  await cutAndExport(h, "ex_mouth", { extraCommands: [
+    { kind: "add-track", trackId: "tr_voice", trackKind: "dialogue", defaultRole: "dialogue", name: "Voice" },
+    { kind: "place", trackId: "tr_voice", clip: { id: "cl_voice", startFrame: 0, durationFrames: 48, sourceInFrames: 0,
+      source: { kind: "artifact", artifactId: h.song.id, label: "Recorded line" } } },
+    { kind: "place", trackId: "tr_voice", clip: { id: "cl_reply", startFrame: 51, durationFrames: 93, sourceInFrames: 51,
+      source: { kind: "artifact", artifactId: h.song.id, label: "Recorded line" } } },
+  ] });
+  const source = { kind: "export", exportId: "ex_mouth" }, window = { startSec: .5, endSec: 4.5 };
+  const outcome = await h.retrieval.call(h.lease.token, "review_export", { source, window, mouth: { clipId: "cl_open", region } });
+  const review = outcome.receipt.media!.review!, [opening, close] = review.shots, mouth = opening!.mouthSync;
+  assert.ok(mouth?.status === "measured", JSON.stringify(mouth));
+  assert.deepEqual(mouth.range, { startSec: .5, endSec: 4 });
+  assert.deepEqual(mouth.region, region);
+  assert.equal(mouth.stepSec, .04);
+  assert.equal(mouth.lagSec, .24);
+  assert.ok(mouth.follows && mouth.correlation > .8);
+  assert.ok(review.findings.some(finding => /mouth region.*trails.*240 ms/i.test(finding)), JSON.stringify(review.findings));
+  assert.equal(close!.mouthSync, undefined);
+  assert.ok(opening!.dialogueSync?.status === "measured" && opening!.dialogueSync.lagSec === 0);
+  assert.deepEqual(h.calls.filter(call => call.what === "export mouth"), [{ what: "export mouth", startSec: .5, endSec: 4, region, fps: 25 }]);
+  assert.equal(outcome.imageContent, undefined);
+  assert.deepEqual((outcome.result as { review: typeof review }).review.shots[0]!.mouthSync, mouth);
+  const saved = (await h.loaded())!.mediaReceipts!.find(row => row.id === outcome.receipt.id);
+  assert.deepEqual(saved?.media?.review?.shots[0]?.mouthSync, mouth);
+  assert.equal(h.store.getBundle().meta.schemaVersion, AGENT_REVIEW_MOUTH_SCHEMA_VERSION);
+  await assert.rejects(readWorldMeta(h.store.dir, { supports: AGENT_REVIEW_MOUTH_SCHEMA_VERSION - 1 }), /newer|version|schema/i);
+
+  // The close comes from a video-only file. Its visible motion can still follow the placed line.
+  const check = async (clipId: string, box: typeof region) => {
+    const answer = await h.retrieval.call(h.lease.token, "review_export", { source, mouth: { clipId, region: box } });
+    return answer.receipt.media!.review!.shots.find(row => row.clipId === clipId)!;
+  };
+  const silent = await check("cl_close", region);
+  assert.equal(silent.dialogueSync?.status, "unavailable");
+  assert.ok(silent.mouthSync?.status === "measured" && silent.mouthSync.lagSec === .24);
+  const still = (await check("cl_open", { ...region, x: 0 })).mouthSync;
+  assert.ok(still?.status === "unavailable" && still.reason.length > 0);
+  const reads = h.calls.filter(call => call.what === "export mouth").length;
+  for (const clipId of ["cl_hidden", "cl_missing"]) {
+    const refused = await h.retrieval.call(h.lease.token, "review_export", { source, mouth: { clipId, region } });
+    assert.equal(refused.receipt.status, "unavailable");
+  }
+  assert.equal(h.calls.filter(call => call.what === "export mouth").length, reads);
 });
 
 test("review_export measures a trimmed leading shot against its placed line on the frame-stamped export clock", async () => {

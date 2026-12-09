@@ -592,10 +592,30 @@ recogniser, a Voxa process it starts and holds a private key to, which a script 
   - how many muted clips' sound does not follow the mix (expected for a film shot's own ambience, a
     fault for a sung or spoken one).
 
-**Limits:** dropped frames show only where motion is steady. Isolated dialogue requires a matching
-timeline, overlapping dialogue and a normal-speed picture source. Each shot compares up to 60 s,
+**Limits:** dropped frames show only where motion is steady. Comparing a source soundtrack with
+isolated dialogue requires a matching timeline, overlapping dialogue and a normal-speed picture source. Each shot compares up to 60 s,
 searching 600 ms either side of zero. A range or episode needs its original frame bounds. An
 outside film or changed cut can still be reviewed for its picture and its mix.
+
+**Check a visible mouth.** In production chat, read the clip ID from the export review and use
+`sample_video` to locate the speaker's mouth in the finished picture. Pick a window in which the
+lips stay inside the same box. This call checks a three-second close-up.
+
+```json
+{
+  "source": { "kind": "export", "exportId": "ex_scene" },
+  "window": { "startSec": 4, "endSec": 7 },
+  "mouth": { "clipId": "cl_closeup", "region": { "x": 0.42, "y": 0.58, "width": 0.15, "height": 0.10 } }
+}
+```
+
+`review_export` runs the existing `measure_sync` mouth method on that region of the delivered
+video, using only the dialogue placed on the timeline as its reference. A video-only take can
+be checked this way. The selected shot's `mouthSync` gives the measured film interval,
+correlation and signed lag in 40 ms steps. For example, +0.24 s means the visible motion
+trails the voice by six steps. If the box stays still or the dialogue is silent, the result
+gives a reason. Camera or head motion also moves pixels in the box. Check the images before
+attributing a lag to the speaker. No images or audio are sent by the measurement.
 
 **Inspect captions from production chat.** Call `caption_sheet` with the finished `exportId`.
 Each page shows up to two actual exported frames, with cue IDs, authored words, midpoint and decoded
@@ -617,7 +637,8 @@ clock, the receipt alone cannot authenticate the original bytes.
   as far every 4 frames.
 
 The original review uses schema 144. Saving a review with isolated dialogue evidence requires
-schema 185. Caption pages use the existing image receipt.
+schema 185. A review with visible-mouth evidence requires schema 186. Caption pages use the
+existing image receipt.
 
 ## Repeated shots in a saved cut (#3071)
 

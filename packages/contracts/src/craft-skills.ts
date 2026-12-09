@@ -144,10 +144,9 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // "Ades response is a second or so too late"; measured, 1.4 to 2.9 s, each take's ready second left in); the
     // room's music may come up a little on a wordless shot of the room; and a sound the page names is not owed to
     // the screen (the owner on a laid effect for a sound the book describes: "It does not work as an adaption").
-    // v9: `review_export` counts the replies that wait more than 1.2 s, as its Turns finding (issue 3451: the
-    // waits were measured by hand, line by line, on one scene and on no other).
+    // v10: the agent can check a visible mouth against isolated dialogue in the finished film.
     id: "sound-and-pace",
-    version: 9,
+    version: 10,
     title: "Sound and pace in the cut",
     when: "before you change the Cut's music, mix or effects, or where a clip starts and ends, and before you show anyone a cut or an export",
     bodyPath: "sound-and-pace.md",

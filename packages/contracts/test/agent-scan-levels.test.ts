@@ -103,3 +103,41 @@ test("a review is asked for its levels over time with a step of a twentieth of a
   assert.ok(ReviewExportArgsSchema.safeParse({ source, levels: { stepSec: .25 } }).success);
   for (const levels of [{ stepSec: .01 }, { stepSec: 61 }, {}, { stepSec: 1, every: 2 }]) assert.equal(ReviewExportArgsSchema.safeParse({ source, levels }).success, false);
 });
+
+test("a mouth check names one picture clip and a box fully inside the exported frame", () => {
+  const source = { kind: "export", exportId: "ex_film" }, clipId = "cl_open", region = { x: .8, y: .98, width: .2, height: .02 };
+  assert.ok(ReviewExportArgsSchema.safeParse({ source, mouth: { clipId, region } }).success);
+  for (const mouth of [{ clipId }, { region }, { clipId: "sh_01", region }, { clipId: "cl_" + "a".repeat(198), region },
+    { clipId, region: { ...region, x: .81 } }, { clipId, region: { ...region, height: .019 } }, [{ clipId, region }]]) {
+    assert.equal(ReviewExportArgsSchema.safeParse({ source, mouth }).success, false);
+  }
+});
+
+test("mouth evidence belongs to the selected export shot and retains its box, measured range and correlation", () => {
+  const region = { x: .4, y: .6, width: .12, height: .1 };
+  const measured = { status: "measured", region, range: { startSec: .4, endSec: 3.2 }, stepSec: .04, lagSec: -.16, correlation: .5, follows: true };
+  const unavailable = { status: "unavailable", region, reason: "The marked box stayed still." };
+  const withMouth = (mouthSync: unknown, clipId: string | null = "cl_open") => ({ ...review, shotsFrom: "timeline", productionId: "saltlight",
+    shots: [{ ...review.shots[0]!, clipId, mouthSync }, review.shots[1]!] });
+  const media = { profile: "arke-media-evidence-v1", decoderVersion: "fixture", probeVersion: "fixture", source: { kind: "export", exportId: "ex_film" },
+    sourceHash: hash, byteLength: 3, sourceStartSec: 0, sourceEndSec: 8, inventory: { durationSec: 8, streams: [] }, coverage: "export-review", limitations: ["Local signal."] };
+  const receipt = { id: "check_01J8F0000000000000000000C1", runId: "run_01J8F0000000000000000000C1", tool: "review-export",
+    status: "complete", consulted: [], at: "2026-12-09T00:00:00Z", media: { ...media, review: withMouth(measured) } };
+  for (const evidence of [measured, { ...measured, correlation: .49, follows: false }, unavailable]) {
+    const saved = { ...receipt, media: { ...media, review: withMouth(evidence) } };
+    assert.deepEqual(WorldChatCheckReceiptSchema.parse(saved).media?.review?.shots[0]?.mouthSync, evidence);
+  }
+  assert.equal(AgentMediaObservationSchema.safeParse({ ...media, source, review: withMouth(measured) }).success, false);
+  for (const evidence of [{ ...unavailable, reason: " " }, { ...unavailable, lagSec: 0 }, { ...measured, stepSec: 0 },
+    { ...measured, range: { startSec: 2, endSec: 4 } }, { ...measured, region: { ...region, x: 1 } },
+    { ...measured, correlation: 1.01 }, { ...measured, follows: false }, { ...measured, lagSec: 15 }]) {
+    assert.equal(AgentExportReviewSchema.safeParse(withMouth(evidence)).success, false);
+  }
+  const shotless = withMouth(unavailable, null);
+  assert.equal(AgentExportReviewSchema.safeParse(shotless).success, false);
+  assert.equal(AgentExportReviewSchema.safeParse({ ...shotless, shotsFrom: "picture", productionId: null }).success, false);
+  assert.equal(AgentExportReviewSchema.safeParse({ ...withMouth(measured), shots: [
+    withMouth(measured).shots[0], { ...review.shots[1], clipId: "cl_close", mouthSync: unavailable },
+  ] }).success, false);
+  assert.ok(WorldChatCheckReceiptSchema.safeParse({ ...receipt, media: { ...media, source, review } }).success, "pre-existing reviews still load");
+});
