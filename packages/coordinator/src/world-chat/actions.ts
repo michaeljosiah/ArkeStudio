@@ -1388,9 +1388,9 @@ function preparedWorldPayload(
     case "production-audio-generation": return WorldChatProductionAudioGenerationActionSchema.parse({ kind: "world-chat-production-audio-generation", ...common });
     case "production-performance-command": return WorldChatProductionPerformanceActionSchema.parse({ kind: "world-chat-production-performance-command", ...common, frozen: freezeProductionPerformance(store, action) });
     case "production-timeline-operation": return action.request.operation === "transcribe"
-      ? WorldChatProductionTimelineTranscribeActionSchema.parse({ kind: "world-chat-production-timeline-transcribe", ...common, frozenHash: freezeProductionTimeline(store, action.productionId) })
+      ? WorldChatProductionTimelineTranscribeActionSchema.parse({ kind: "world-chat-production-timeline-transcribe", ...common, frozenHash: freezeProductionTimeline(store, action) })
       : ["undo", "redo"].includes(action.request.operation)
-      ? WorldChatProductionTimelineActionSchema.parse({ kind: "world-chat-production-timeline-operation", ...common, frozenHash: freezeProductionTimeline(store, action.productionId), historyEntryDigest: productionHistoryDigest(store, action) })
+      ? WorldChatProductionTimelineActionSchema.parse({ kind: "world-chat-production-timeline-operation", ...common, frozenHash: freezeProductionTimeline(store, action), historyEntryDigest: productionHistoryDigest(store, action) })
       : WorldChatEditorRequestActionSchema.parse({ kind: "world-chat-editor-request", worldId, productionId: action.productionId, request: compileProductionTimelineRequest(store, action, actionId) });
     case "production-audio-edit": return WorldChatEditorRequestActionSchema.parse({ kind: "world-chat-editor-request", worldId, productionId: action.productionId, request: action.request });
     case "production-transitions-propose": return WorldChatTransitionProposalActionSchema.parse({ kind: "world-chat-transition-proposal", worldId, productionId: action.productionId, proposal: action.proposal });
@@ -2464,6 +2464,12 @@ function preparationObservations(payload: WorldChatPreparedAction, intent: Conve
 }
 
 function approvalObservations(payload: WorldChatPreparedAction, action: Pick<ConversationActionPrepareIntent, "baseObservations" | "dependencies">) {
+  // The catalog reads are checked at preparation. Once the card has sealed
+  // its exact history or dialogue inputs, those replace the broad catalog fences.
+  if ((payload.kind === "world-chat-production-timeline-operation" || payload.kind === "world-chat-production-timeline-transcribe")
+      && payload.frozenHash.startsWith("timeline-v2:")) {
+    return {baseObservations:action.baseObservations.filter(read => !["timeline", "artifacts", "scenes", "takes"].includes(read.requirement))};
+  }
   const observed = payload.kind === "world-chat-production-scene-command" && payload.scenePlan ? { baseObservations: payload.scenePlan.expectedObservations } :
     "dependencyPreview" in payload && payload.dependencyPreview ? { baseObservations: payload.dependencyPreview.expectedObservations } : action;
   return withoutChainedSpineRead(payload, action, observed, false);
