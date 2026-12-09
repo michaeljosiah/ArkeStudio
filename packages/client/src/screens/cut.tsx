@@ -1,5 +1,6 @@
 import { usePictureReview } from "../lib/editor-picture-review.js";
 import { PictureReviewBar } from "./editor-picture-review-bar.js";
+import { RoughCutStart } from "./rough-cut-start.js";
 import { isPictureAppearanceCommand } from "@arke-studio/contracts";
 import { pointerIsTouch } from "./editor-gesture.js";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -1450,8 +1451,16 @@ function CutEditorScreen() {
     return true;
   };
   const shortcutActions = useRef({ sendHistory, selectedAction, toggle: () => transport.setPlaying((playing) => !playing), zoom: zoomBy, keys: () => setKeysOpen((open) => !open), deselect, setTool, addText });
+  const startCut = production && productionShape(production.meta).kind === "film" && !production.spine &&
+    searchParams.size === 0 && !exportOpen && storyShotCount(production) > 0 && timelineError === null && editableTimeline !== null &&
+    editableTimeline.revision === 0 && editableTimeline.tracks.length === 1 &&
+    editableTimeline.tracks.every(track => !track.clips.length && !track.cues?.length && !track.effects?.length) &&
+    !editableTimeline.library.length &&
+    production.editorRequests.every(request => request.status !== "pending") &&
+    !effectReview.active && !transitionReview.active && !pictureReview.active;
   shortcutActions.current = { sendHistory, selectedAction, toggle: () => transport.setPlaying((playing) => !playing), zoom: zoomBy, keys: () => setKeysOpen((open) => !open), deselect, setTool, addText };
   useEffect(() => {
+    if (startCut) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (typingTarget(event.target)) return;
       const meta = event.ctrlKey || event.metaKey;
@@ -1503,9 +1512,15 @@ function CutEditorScreen() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [startCut]);
 
   const laneCount = shownTimeline ? shownTimeline.tracks.length : spineCut ? 2 : 1;
+  if (startCut) {
+    const openEditor = () => setSearchParams({ editor: "full" });
+    return <RoughCutStart key={`${worldId}/${prodId}`} production={production} disabled={commandsDisabled}
+      error={timelineCommandError} onApprove={(commands) => sendCommands(commands, "Assemble rough cut")}
+      onOpen={openEditor} {...(remote ? {} : { onImport: () => { importMedia("append"); openEditor(); } })} />;
+  }
   const importsInFlight = pendingImports.filter((pending) => pending.failures === null);
   const picturePending = importsInFlight.find((pending) => typeof pending.destination === "number");
   const pendingSlot = picturePending ? { frame: picturePending.destination as number, label: picturePending.files[0]?.name ?? "import" } : null;

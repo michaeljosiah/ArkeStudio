@@ -363,3 +363,43 @@ describe("a cut with no scenes (issue 1033)", () => {
     }
   });
 });
+
+describe("starting a rough cut (#3554)", () => {
+  it("opens the full editor without placing anything", async () => {
+    const screen = await mount(structuredClone(FIXTURE_STATE));
+    try {
+      const openEditor = [...screen.container.querySelectorAll("button")].find(b => b.textContent === "Open full editor")!;
+      await act(async () => openEditor.click());
+      assert.ok(screen.container.querySelector(".fy-cutcols"));
+      assert.equal(screen.sent.filter(msg => msg.kind === "timeline-command").length, 0);
+    } finally { await close(screen); }
+  });
+  it("previews the gaps and sends only the approved take to the timeline owner", async () => {
+    const state = structuredClone(FIXTURE_STATE) as ClientState;
+    const production = state.world!.productions[0]!;
+    const scene = production.scenes[0]!;
+    assert.ok("shots" in scene);
+    scene.shots = Array.from({ length: 13 }, (_, i) => ({
+      id: `sh_${i + 1}`, number: i + 1, title: `Shot ${i + 1}`, description: "", durationSec: 2,
+    }));
+    const screen = await mount(state);
+    const button = (name: string) => [...screen.container.querySelectorAll("button")].find(b => b.textContent === name)!;
+    const writes = () => screen.sent.filter(m => m.kind === "timeline-command");
+    try {
+      assert.match(screen.container.textContent!, /1 selected take · 12 shots need footage/);
+      await act(async () => button("Prepare rough cut").click());
+      assert.equal(screen.container.querySelectorAll("li").length, 13);
+      assert.equal(writes().length, 0);
+      await act(async () => button("Dismiss").click());
+      assert.equal(writes().length, 0);
+      await act(async () => button("Prepare rough cut").click());
+      await act(async () => button("Approve placement").click());
+      const message = writes()[0]!;
+      assert.equal(message.commands.length, 1);
+      const command = message.commands[0]!;
+      assert.ok(command.kind === "place" && command.clip.source.kind === "take");
+      assert.equal(command.clip.source.takeId, production.selections.sh_12!.acceptedTakeId);
+      assert.equal(command.clip.startFrame, 22 * seedEmptyPictureTimeline(production).frameRate);
+    } finally { await close(screen); }
+  });
+});
