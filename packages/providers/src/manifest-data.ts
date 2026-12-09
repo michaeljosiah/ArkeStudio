@@ -267,6 +267,29 @@ export const SHIPPED_MANIFEST: ModelManifest = ModelManifestSchema.parse({
       },
       pricing: { kind: "perSecond", microUsdPerSecond: 0.476 * HIGGSFIELD_MICRO_USD_PER_CREDIT },
     },
+    // The same model's stem separation (issue 3564): a clip's sound split, its dialogue kept and its
+    // music dropped, as was done by hand for the film on 2026-12-08. A row of its own, under a
+    // capability of its own, so no scene picker offers it; its id is not a job type, and the client
+    // sends it as `seed_audio_1_5` with `--mode stem_separation`. One recording, no voices and a
+    // prompt are the route's own rules. Priced from Higgsfield's quotes, which go by the input's
+    // length: 0.0264 credits a second counted up to a whole second (60 s asked 1.59, 600 s 15.86),
+    // set here at 0.0265 and priced at a second more than the recording (separationPricedSeconds).
+    // 120 s is the longest separation made through the Studio; nothing longer has been proved.
+    {
+      id: "seed_audio_1_5_separation",
+      provider: "higgsfield",
+      capability: "sound-separation",
+      displayName: "Seed Audio 1.5 separation",
+      accepts: { referenceImages: 0, referenceAudio: 1, startFrame: false, endFrame: false },
+      limits: {
+        maxPromptChars: 2048,
+        audioFormat: "wav",
+        referenceAudioField: "audio_references",
+        maxReferenceAudioFileSec: 120,
+        maxReferenceAudioSec: 120,
+      },
+      pricing: { kind: "perSecond", microUsdPerSecond: 0.0265 * HIGGSFIELD_MICRO_USD_PER_CREDIT },
+    },
     {
       id: "gpt-image-2",
       provider: "openai",

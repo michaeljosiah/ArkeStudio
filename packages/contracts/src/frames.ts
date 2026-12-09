@@ -2552,6 +2552,22 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
     })
     .strict(),
   /**
+   * Remove the music from a clip's own sound in the Cut (issue 3564): priced first (`quoteOnly`),
+   * then run against the token quoted. The dialogue is filed as the production's artifact and
+   * replaces the clip's sound as one timeline revision. Answered as `clip.music`.
+   */
+  z
+    .object({
+      kind: z.literal("remove-clip-music"),
+      requestId: UlidSchema,
+      worldId: UlidSchema,
+      productionId: SlugSchema,
+      clipId: TimelineClipIdSchema,
+      quoteOnly: z.boolean().optional(),
+      quoteToken: z.string().min(1).max(200).optional(),
+    })
+    .strict(),
+  /**
    * A role as this production plays it (SPEC-057 R-55..R-60, R-85): its voice here, How they sound,
    * the narrator's version and a hidden identity. Kept in `audio-drama.json`; null clears the role.
    */

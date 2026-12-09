@@ -62,6 +62,7 @@ import { comicMakeSpent, runComicMake, type ComicMakeOps } from "./productions/c
 import { makeImageJsonRunner } from "./harness/review-task.js";
 import { decideDramaTake, hearDramaLines } from "./productions/audio-drama-hear.js";
 import { generateDramaSound } from "./productions/audio-drama-sound.js";
+import { removeClipMusic } from "./productions/remove-music.js";
 import { ProseAuthoringService } from "./application/prose-authoring.js";
 import { ConversationAuthoringService } from "./application/conversation-authoring.js";
 import { ConversationInputs } from "./application/conversation-inputs.js";
@@ -76,7 +77,7 @@ import { createEngine } from "./application/engine.js";
 import { createLocalWorldRepository } from "./application/local-worlds.js";
 import { createLocalEnginePolicy, LOCAL_ENGINE_CONTEXT } from "./application/local-policy.js";
 import { createStudioStorage, type StudioStorage } from "./application/studio-composition.js";
-import { referenceInputProblem, ollamaLlmAvailable } from "@arke-studio/contracts";
+import { referenceInputProblem, ollamaLlmAvailable, ReferenceMediaBindingsSchema } from "@arke-studio/contracts";
 import { LocalGpu } from "./local-ai/gpu.js";
 import type { MingBatchCommand } from "./local-ai/ming.js";
 import { MingSpeechService } from "./local-ai/ming-speech.js";
@@ -4515,11 +4516,21 @@ export class Coordinator {
                 catch (error) { return { ok: false, reason: error instanceof Error ? error.message : "Adapter authorization failed." }; }
               }
               const referenceModel = this.opts.manifest?.models.find(row => row.id === input.model && row.provider === input.provider);
-              if (referenceModel?.limits.referenceSyntax === "seedance" || referenceModel?.limits.durationFromAudio || referenceModel?.capability === "scene-audio") {
+              if (referenceModel?.limits.referenceSyntax === "seedance" || referenceModel?.limits.durationFromAudio || referenceModel?.capability === "scene-audio" ||
+                  referenceModel?.capability === "sound-separation") {
                 if (referenceModel.capability === "scene-audio") {
                   const maximum = estimateMicroUsd(referenceModel, {});
                   if (input.estimatedMicroUsd < maximum)
                     return { ok: false, reason: `Approve up to ${formatMicroUsd(maximum)} for a scene with prompt-directed timing.` };
+                }
+                // A separation is charged by its recording's whole seconds (issue 3564): one approved
+                // below that is refused before anything is journalled.
+                if (referenceModel.capability === "sound-separation") {
+                  const media = ReferenceMediaBindingsSchema.safeParse(input.params.referenceMedia ?? []);
+                  // No recording at all is the reference check's to refuse, just below.
+                  const least = media.success && media.data[0] ? estimateMicroUsd(referenceModel, { durationSec: Math.ceil(media.data[0].durationSec) }) : 0;
+                  if (input.estimatedMicroUsd < least)
+                    return { ok: false, reason: `Approve up to ${formatMicroUsd(least)} to separate this recording.` };
                 }
                 const problem = referenceInputProblem(referenceModel, input.params);
                 if (problem) return { ok: false, reason: problem };
@@ -9845,6 +9856,50 @@ export class Coordinator {
           this.emit({ at: new Date().toISOString(), type: "drama.sound", ...ids, ...result });
         } catch (err) {
           refuse(describeCoordinatorError(err));
+          if (this.stillOpen(store)) await this.refreshWorldSnapshot(msg.worldId);
+        }
+        return;
+      }
+      case "remove-clip-music": {
+        // A clip's music removed in the Cut (issue 3564): priced, then run against the token
+        // quoted, and the dialogue filed and placed as one timeline revision.
+        const store = this.opts.provider.openStore?.();
+        const ids = { worldId: msg.worldId, productionId: msg.productionId, clipId: msg.clipId, requestId: msg.requestId };
+        const say = (result: Omit<Extract<DomainEvent, { type: "clip.music" }>, "at" | "type" | keyof typeof ids>) =>
+          this.emit({ at: new Date().toISOString(), type: "clip.music", ...ids, ...result });
+        if (!store || store.worldId !== msg.worldId) return say({ disposition: "refused", reason: "That world is not open" });
+        try {
+          const result = await removeClipMusic(store, msg.productionId, {
+            clipId: msg.clipId,
+            ...(msg.quoteOnly !== undefined ? { quoteOnly: msg.quoteOnly } : {}),
+            ...(msg.quoteToken !== undefined ? { quoteToken: msg.quoteToken } : {}),
+          }, {
+            worldId: msg.worldId, models: this.opts.manifest?.models ?? [],
+            ffmpeg: this.opts.ffmpeg ?? null, mediaProbe: this.opts.mediaProbe ?? null,
+            unavailable: (model) => {
+              const app = this.readModel.getState().app;
+              if (app.models.disabled.includes(model.id)) return `${model.displayName} is turned off in AI models`;
+              const runtime = app.providers.find(provider => provider.id === model.provider);
+              const refused = runtime?.probes.find(probe => probe.capability === "sound-separation" && !probe.available);
+              if (!runtime?.configured || runtime.fault !== null || runtime.validation !== "valid" || refused) return refused?.reason ?? "Higgsfield is not ready. Check it in Settings";
+              return null;
+            },
+            enqueue: async (input) => {
+              const queued = await this.enqueueBatch(msg.requestId, "remove-clip-music", [input]);
+              if (queued.jobIds[0] === undefined) throw new Error(queued.reason ?? "The separation could not be queued");
+              return queued.jobIds[0];
+            },
+            waitForJob: (jobId) => this.waitForAudiobookJob(jobId),
+            jobs: (match) => (this.jobQueue?.listJobs() ?? []).filter(match),
+            onRunning: () => say({ disposition: "running" }),
+            signal: store.closingSignal,
+          });
+          // Only while this world is still the open one: a separation finishing after the author
+          // moved on never reopens the world they left.
+          if (result.disposition === "made" && this.stillOpen(store)) await this.refreshWorldSnapshot(msg.worldId);
+          say(result);
+        } catch (err) {
+          say({ disposition: "refused", reason: describeCoordinatorError(err) });
           if (this.stillOpen(store)) await this.refreshWorldSnapshot(msg.worldId);
         }
         return;
