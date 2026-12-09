@@ -42,8 +42,7 @@ test("a look is a film grade, light or medium grain, or both, and a record holds
   for (const wrong of [{ pictureLook: {} }, { pictureLook: null }, { pictureLook: { grade: "film", grain: "heavy" } }, { look: FILM }]) {
     assert.equal(ProductionTimelineSchema.safeParse({ ...raw, ...wrong }).success, false, JSON.stringify(wrong));
   }
-  // It is set in the Inspector. Arke's requests are an allowlist, and this is not on it.
-  assert.equal(ModelEditorRequestSchema.safeParse({ summary: "Grade the film", commands: [{ kind: "set-picture-look", look: FILM }] }).success, false);
+  assert.equal(ModelEditorRequestSchema.safeParse({ summary: "Grade the film", commands: [{ kind: "set-picture-look", look: FILM }] }).success, true);
 });
 
 test("the command sets, changes and clears the whole look, one action and one revision each, and touches no clip", () => {

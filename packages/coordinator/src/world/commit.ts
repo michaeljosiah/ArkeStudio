@@ -728,6 +728,8 @@ export const EDITOR_CLIP_SPEED_SCHEMA_VERSION = 132;
 export const EDITOR_SOUND_FADE_SCHEMA_VERSION = 133;
 /** SPEC-038 R-45..R-50: a cut's picture look is a strict timeline field an older Cut would refuse to read, on the record or in Undo or Redo. */
 export const EDITOR_PICTURE_LOOK_SCHEMA_VERSION = 134;
+/** Older builds can read a graded timeline but reject a saved generic request asking for that grade. */
+export const EDITOR_PICTURE_LOOK_REQUEST_SCHEMA_VERSION = 180;
 /**
  * SPEC-038 R-55: a track's level and hold under speech, and a fade's even-power shape, are strict
  * fields an older Cut would refuse to read, on the record, in Undo or Redo, or in a request.
@@ -1295,7 +1297,8 @@ export class Committer {
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesEditorText(f.newContent)) ? EDITOR_TEXT_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesClipSpeed(f.newContent)) ? EDITOR_CLIP_SPEED_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesSoundFade(f.newContent)) ? EDITOR_SOUND_FADE_SCHEMA_VERSION : 0,
-      files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesPictureLook(f.newContent)) ? EDITOR_PICTURE_LOOK_SCHEMA_VERSION : 0,
+      files.some(f => /^productions\/[^/]+\/timeline\.json$/.test(f.path) && f.newContent != null && carriesPictureLook(f.newContent)) ? EDITOR_PICTURE_LOOK_SCHEMA_VERSION : 0,
+      files.some(f => /^productions\/[^/]+\/editor-requests\.json$/.test(f.path) && f.newContent != null && carriesPictureLook(f.newContent)) ? EDITOR_PICTURE_LOOK_REQUEST_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesSoundLevels(f.newContent)) ? EDITOR_SOUND_LEVELS_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesSoundGate(f.newContent)) ? EDITOR_SOUND_GATE_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/editor-requests\.json$/.test(f.path) && f.newContent != null && carriesLaidRoom(f.newContent)) ? EDITOR_ROOM_SCHEMA_VERSION : 0,

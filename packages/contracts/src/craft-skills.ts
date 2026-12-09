@@ -115,7 +115,7 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // v8: general craft only, nothing of any one story: no production, character, line or shot (the owner,
     // 2026-11-26). A mouth with no line is cut out in the edit before a take is made again.
     id: "local-h3-video",
-    version: 8,
+    version: 9,
     title: "Writing for local H3 Reference Video",
     when: "before you write or change a shot's prompt for either local H3 video route (Reference Video, or the first-frame H3 Video)",
     bodyPath: "local-h3-video.md",
