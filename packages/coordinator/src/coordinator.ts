@@ -11176,13 +11176,15 @@ export class Coordinator {
         let started = false;
         try {
           const runner = this.opts.ffmpeg;
+          let lastRunningPercent = 0;
           const emitProgress = (
             exportId: string,
             status: "running" | "cancelled" | "failed",
             percent: number,
             output: string | null,
             error: string | null,
-          ) =>
+          ) => {
+            if (status === "running") lastRunningPercent = percent;
             this.emit({
               at: new Date().toISOString(),
               type: "export.progress",
@@ -11193,10 +11195,11 @@ export class Coordinator {
               sourceFingerprint,
               deliveryKind: "video",
               status,
-              percent,
+              percent: lastRunningPercent,
               output: safeExportOutput(output),
               error: error === null ? null : scrubAbsolutePaths(this.secrets.scrub(error)),
             });
+          };
           const requestedExportId = this.requestedExportIds.get(exportKey);
           const attemptId = requestedExportId ?? `ex_${ulid()}`;
           if (!runner) {

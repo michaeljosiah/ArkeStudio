@@ -88,7 +88,7 @@ describe("native output time against the frozen delivery", () => {
     assert.equal(events.at(-1)?.status, outcome);
     const receipt = readFile(join(dir, "exports", ".completed", id + ".json"), "utf8");
     if (outcome === "done") { assert.equal(events.at(-1)?.percent, 100); assert.ok(await receipt); }
-    else { assert.ok(events.every(event => event.percent < 100)); await assert.rejects(receipt, { code: "ENOENT" }); }
+    else { assert.deepEqual(events.map(event => event.percent), [0, 50, 99, 99]); await assert.rejects(receipt, { code: "ENOENT" }); }
     await coordinator["changeLog"].drain();
   });
 });
