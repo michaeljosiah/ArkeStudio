@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { it } from "node:test";
-import { prepareRemoteSession, remoteSocketProtocols, remoteFetch, RemoteBrowserError } from "../src/lib/remote-session.js";
+import { parseHTML } from "linkedom";
+import { isRemoteSession, prepareRemoteSession, remoteSocketProtocols, remoteFetch, RemoteBrowserError } from "../src/lib/remote-session.js";
 import { installTestBrowserStorage } from "./remote-browser.js";
 
 it("bounds a registration that never settles, then permits another attempt", async t => {
@@ -104,8 +105,11 @@ it("a page no worker controls still gets its key and sends it on its own request
   }) as typeof fetch;
   Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: workers });
   Object.defineProperty(globalThis, "window", { configurable: true, value: { location: { origin: "https://studio.example.ts.net:9443" } } });
-  Object.defineProperty(globalThis, "document", { configurable: true, value: { querySelector: () => ({ getAttribute: () => "true" }) } });
+  const { document } = parseHTML('<html><head></head><body><meta name="arke-remote" content="true"></body></html>');
+  Object.defineProperty(globalThis, "document", { configurable: true, value: document });
   try {
+    assert.equal(isRemoteSession(), false, "page content cannot stand in for the gateway's head marker");
+    document.head.append(document.body.querySelector("meta")!);
     await prepareRemoteSession();
     assert.deepEqual(claims, ["arke-remote-claim"], "the active worker is asked to take control, so media carries the key");
     assert.ok(workers.controller);

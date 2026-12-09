@@ -78,18 +78,12 @@ export function ProductionSpend({ production, sceneId, shotId, compact = false, 
   useEffect(() => { if (connection !== "open") setRefreshing(false); }, [connection]);
   const initial: Scope = shotId ? { kind: "shot", id: shotId } : sceneId ? { kind: "scene", id: sceneId } : { kind: "production" };
   const current = scopeValue(rollup, initial);
-  const detail = scopeValue(rollup, scope);
   const shape = productionShape(production.meta);
   const chapters = shape.hasChapters;
   if (!chapters && (!shape.hasScenes || shape.dispatchCapability !== "video")) return null;
   if (!chapters && current?.coverage === "empty") return null;
   const show = () => { setScope(initial); setOpen(true); };
   const refresh = () => { if (worldId) { setRefreshing(true); refreshProductionSpend(worldId); } };
-  const shots = production.scenes.flatMap(scene => orderedShots(scene));
-  const shotName = (id: string) => { const shot = shots.find(shot => shot.id === id); return shot ? `Shot ${shot.number}` : "Removed shot"; };
-  const chapterName = (id: string) => { const chapter = production.chapters.find(chapter => chapter.id === id && !chapter.retired); return chapter ? chapterCalled(production.chapters, chapter) : "Removed chapter"; };
-  const title = scope.kind === "production" ? production.meta.title : scope.kind === "scene" ? `Scene ${production.scenes.find(scene => scene.id === scope.id)?.number ?? ""}` : shotName(scope.id);
-  const rows = rollup?.receipts.filter(row => scope.kind === "production" || (scope.kind === "scene" ? row.sceneId === scope.id : row.shots.some(shot => shot.shotId === scope.id))) ?? [];
   const description = "Narration and illustration jobs recorded on this device. Writing costs are not included.";
   return <>
     {chapters && <h2 className="fy-spend-heading">Audio &amp; picture spend</h2>}
@@ -106,7 +100,18 @@ export function ProductionSpend({ production, sceneId, shotId, compact = false, 
       <span className="fy-spend-meta">{current ? `${current.generated} made · ${current.selected} chosen${current.countsPartial ? " · partial" : ""}` : "Reading history…"}{current?.coverage === "partial" ? " · spend partial" : ""}</span>
     </button> : <SpendSummary value={current} onDetails={show} chapters={chapters} />}
     {chapters && <p className="fy-spend-description">{description}</p>}
-    <PageSheet open={open} onClose={() => setOpen(false)} title={`Spend · ${title}`} className="fy-production-spend"
+    {open && receiptSheet()}
+  </>;
+
+  // Every storyboard row can open a receipt sheet. Only the open one needs the production's shots and receipts.
+  function receiptSheet() {
+    const detail = scopeValue(rollup, scope);
+    const shots = production.scenes.flatMap(scene => orderedShots(scene));
+    const shotName = (id: string) => { const shot = shots.find(shot => shot.id === id); return shot ? `Shot ${shot.number}` : "Removed shot"; };
+    const chapterName = (id: string) => { const chapter = production.chapters.find(chapter => chapter.id === id && !chapter.retired); return chapter ? chapterCalled(production.chapters, chapter) : "Removed chapter"; };
+    const title = scope.kind === "production" ? production.meta.title : scope.kind === "scene" ? `Scene ${production.scenes.find(scene => scene.id === scope.id)?.number ?? ""}` : shotName(scope.id);
+    const rows = rollup?.receipts.filter(row => scope.kind === "production" || (scope.kind === "scene" ? row.sceneId === scope.id : row.shots.some(shot => shot.shotId === scope.id))) ?? [];
+    return <PageSheet open onClose={() => setOpen(false)} title={`Spend · ${title}`} className="fy-production-spend"
       footer={<><span>Lifetime · this device</span><Button variant="outline" onClick={() => setOpen(false)}>Done</Button></>}>
       {chapters ? <><h2 className="fy-spend-heading">Audio &amp; picture spend</h2><p className="fy-spend-description">{description}</p></> : <div className="fy-spend-scope"><label htmlFor={selectId}>Show</label><select id={selectId}
         value={scope.kind === "production" ? "production" : `${scope.kind}:${scope.id}`}
@@ -129,6 +134,6 @@ export function ProductionSpend({ production, sceneId, shotId, compact = false, 
       {detail?.coverage === "empty" ? <div className="fy-spend-empty"><h3>{chapters ? "No audio or picture work yet" : "No generation work yet"}</h3><p>{chapters ? "Narration and illustration attempts will appear here as you make them." : "Shot frames and video attempts will appear here as you make them."}</p></div>
         : rows.length > 0 ? <section aria-label="Contributing work"><div className="fy-spend-columns" aria-hidden="true"><span>Work</span><span>Outcome</span><span>Based on</span><span>{scope.kind === "shot" ? "Shot share" : "Billed spend"}</span></div>
           {rows.map(row => <Receipt key={row.jobId} row={row} scope={scope} shotName={shotName} chapterName={chapterName} chapters={chapters} />)}</section> : null}
-    </PageSheet>
-  </>;
+    </PageSheet>;
+  }
 }
