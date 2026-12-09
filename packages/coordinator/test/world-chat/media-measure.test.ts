@@ -553,6 +553,30 @@ async function joinedCutAndExport(h: Awaited<ReturnType<typeof harness>>, id: st
 }
 type JoinRow = { shot: number; atSec: number; key: string; before: { clipId: string; label: string }; after: { clipId: string; label: string }; verdict: string | null; note?: string };
 
+test("a contact sheet cannot attribute an old export's joins to the cut after a crossfade changes", async () => {
+  const h = await harness();
+  const production = () => h.store.getBundle().productions.find(p => p.meta.id === "saltlight")!;
+  const board = h.store.getBundle().artifacts.find(artifact => artifact.kind === "board")!;
+  const edit = (commands: TimelineClipCommand[]) => {
+    const current = production();
+    return applyHumanTimelineCommand(h.store, current.meta.id, {kind:"commands", commands,
+      baseRevision: current.timeline?.status === "ready" ? current.timeline.timeline.revision : null,
+      sourceFingerprint: storyTimelineFingerprint(current)});
+  };
+  const pair = {trackId: "tr_picture" as const, leftClipId: "cl_left" as const, rightClipId: "cl_right" as const};
+  await edit([pair.leftClipId, pair.rightClipId].map((id, index) => ({kind:"place",trackId:pair.trackId,
+    clip:{id,startFrame:index * 72,durationFrames:72,sourceInFrames:0,source:{kind:"artifact",artifactId:board.id,label:board.file}}})));
+  await mkdir(join(h.store.dir, "exports"), {recursive:true});
+  await writeFile(join(h.store.dir, "exports", "before-fade.mp4"), EXPORT);
+  await recordCompletedExport(h.store, {id:"ex_before_fade", worldId:h.store.worldId, productionId:"saltlight", status:"done",
+    createdAt:"2026-12-06T00:00:00Z", deliveryKind:"video", output:"exports/before-fade.mp4",
+    sourceFingerprint:productionExportFingerprint(h.store.getBundle(), production())});
+  await edit([{kind:"transition-set",...pair,durationFrames:12}]);
+  await assert.rejects(h.retrieval.call(h.lease.token, "cut_contact_sheet", {
+    source:{kind:"export",exportId:"ex_before_fade"}, seams:true, joins:true,
+  }), /not of the cut as it stands/);
+});
+
 test("cut_contact_sheet with seams and joins: only where one made clip meets another, each with its two clips, its time, its key and its verdict", async () => {
   const h = await harness(), { key } = await joinedCutAndExport(h, "ex_joins"), source = { kind: "export" as const, exportId: "ex_joins" };
   // Every cut: the one inside shot 12's take at 2 s, and the join at 3 s.
