@@ -982,8 +982,9 @@ function Row({
     restored.current = true;
     // A press on the script selected the row with the editor already focused; the band takes
     // focus only when nothing inside it holds it.
-    band.current.scrollIntoView?.({ block: "nearest" });
     const active = typeof document === "undefined" ? null : document.activeElement;
+    if (active?.closest(".fy-sw__tabs")) return;
+    band.current.scrollIntoView?.({ block: "nearest" });
     if (active !== null && active !== band.current && band.current.contains(active)) return;
     band.current.focus({ preventScroll: true });
   }, [selected]);
