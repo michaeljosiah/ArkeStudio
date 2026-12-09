@@ -1,5 +1,5 @@
 import { deriveProductionReadiness, type ProductionPlanCard, type ReadinessCheck } from "@arke-studio/contracts";
-import { useWorld } from "../lib/store.js";
+import { shallowEqual, useStoreSelector } from "../lib/store.js";
 import { useMemo } from "react";
 
 function Checklist({ checks }: { checks: readonly ReadinessCheck[] }) {
@@ -13,10 +13,17 @@ function Checklist({ checks }: { checks: readonly ReadinessCheck[] }) {
 
 /** SPEC-051 R-40: a live checklist and proposed steps, with no execution or approval control. */
 export function ProductionPlanCardView({ card }: { card: ProductionPlanCard }) {
-  const world = useWorld();
-  const production = world?.meta.worldId === card.worldId ? world.productions.find(p => p.meta.id === card.productionId) : undefined;
-  const readiness = useMemo(() => world && production ? deriveProductionReadiness(world, production, card.exports) : null,
-    [world, production, card.exports, card.worldId]);
+  const inputs = useStoreSelector(store => {
+    const world = store.state?.world;
+    const production = world?.meta.worldId === card.worldId ? world.productions.find(p => p.meta.id === card.productionId) : undefined;
+    return {production, worldId:world?.meta.worldId, name:world?.meta.name, artifacts:world?.artifacts,
+      sheets:world?.sheets, props:world?.props, referenceKits:world?.referenceKits};
+  }, shallowEqual);
+  const readiness = useMemo(() => {
+    const {production, worldId, name, artifacts, sheets, props, referenceKits} = inputs;
+    return production && worldId && artifacts && sheets && props && referenceKits
+      ? deriveProductionReadiness({meta:{worldId, name}, artifacts, sheets, props, referenceKits}, production, card.exports) : null;
+  }, [inputs, card.exports]);
   return <article className="fy-production-plan" aria-label="Production plan">
     <p className="fy-chatcard__eyebrow">Production plan · current state</p>
     <h3>{readiness?.title ?? card.productionId}</h3>

@@ -86,16 +86,19 @@ export function productionExportFingerprint(world: ReadinessWorld, production: P
     timeline:timeline ? {frameRate:timeline.frameRate,tracks:timeline.tracks,mix:timeline.mix,migratedCut:timeline.migratedCut,
       transitions: (timeline.transitions ?? []).map(({protectJoin: _join, protectDuration: _duration, ...rendered}) => rendered),
       ...(timeline.pictureLook ? {pictureLook:timeline.pictureLook} : {}), ...(timeline.letterbox ? {letterbox:timeline.letterbox} : {})} : production.timeline};
-  const refs = JSON.stringify(content), takeIds = new Set(production.takes.filter(t=>refs.includes(t.id)).map(t=>t.id));
+  // A durable media id is a prefix plus a 26-character ULID, including when
+  // embedded in a path. Scan the render content once for all candidates.
+  const idsIn = (value: unknown) => new Set(JSON.stringify(value).match(/(?:tk|pf|ar)_[0-9A-HJKMNP-TV-Z]{26}/g) ?? []);
+  const refs = idsIn(content), takeIds = new Set(production.takes.filter(t=>refs.has(t.id)).map(t=>t.id));
   for (const take of production.takes) if (takeIds.has(take.id) && take.segment) takeIds.add(take.segment.passTakeId);
   const takes = production.takes.filter(t=>takeIds.has(t.id));
-  const performances = production.performances.filter(p=>refs.includes(p.id));
-  const referenced = `${refs}${JSON.stringify(takes)}`;
+  const performances = production.performances.filter(p=>refs.has(p.id));
+  const linkedFromTakes = idsIn(takes);
   const speakers = new Set(production.scenes.flatMap(scene=>[...Object.keys(scene.cast ?? {}),...(scene.script?.blocks.flatMap(b=>b.speaker ? [b.speaker] : []) ?? []),
     ...orderedShots(scene).flatMap(s=>[...parseMentions(s.description),...(s.audio?.speaker ? [s.audio.speaker] : [])])]));
   const snapshot = {...content,takes,performances,performanceReviews:production.performanceReview.reviews.filter(r=>performances.some(p=>p.id === r.performanceId)),
     takeMediaInfo:Object.fromEntries(Object.entries(production.takeMediaInfo).filter(([id])=>takeIds.has(id))),
-    artifacts:world.artifacts.filter(a=>referenced.includes(a.id)).sort((a,b)=>a.id.localeCompare(b.id)),
+    artifacts:world.artifacts.filter(a=>refs.has(a.id) || linkedFromTakes.has(a.id)).sort((a,b)=>a.id.localeCompare(b.id)),
     sheets:world.sheets.filter(s=>speakers.has(s.id)).sort((a,b)=>a.id.localeCompare(b.id))};
   return `production-export-v${timeline ? 2 : 1}:${textDigest(JSON.stringify(canonical(snapshot)))}`;
 }
@@ -116,24 +119,27 @@ export function deriveProductionReadiness(world: ReadinessWorld, production: Pro
   const slots = dialogueSlots(production);
   const placements = timeline ? audio.filter(clip=>clip.source.kind === "performance").map(clip=>({clip,result:performanceClipTiming(clip,production.performances,slots,timeline.frameRate)})) : [];
   const timingsValid = dialogueTimingProblems(placements.flatMap(p=>p.result.ok ? [p.result.timing] : []),slots,Math.max(0,...slots.map(s=>s.endSec))).length === 0;
-  const frame = (id: string) => activeShotFrame(production, world.artifacts, id);
+  const media = {takes:new Map(production.takes.map(take => [take.id, take])), artifacts:new Map(world.artifacts.map(artifact => [artifact.id, artifact])),
+    superseded:new Set(world.artifacts.flatMap(artifact => artifact.supersedes ? [artifact.supersedes] : []))};
+  const frame = (id: string) => activeShotFrame(production, world.artifacts, id, media);
   const takeFor = (shotId: string) => {
     const id = production.selections[shotId]?.acceptedTakeId;
-    const take = production.takes.find(t => t.id === id && t.coversShots.includes(shotId) && !t.boardSheetParent);
-    if (!take) return undefined;
-    const media = take.segment ? production.takes.find(t => t.id === take.segment!.passTakeId)?.media : take.media;
-    return media ? take : undefined;
+    const take = id ? media.takes.get(id) : undefined;
+    if (!take || take.boardSheetParent || !take.coversShots.includes(shotId)) return undefined;
+    return (take.segment ? media.takes.get(take.segment.passTakeId)?.media : take.media) ? take : undefined;
   };
+  const propIds = new Set(world.props.map(p => propSlug(p.name)));
+  const sheets = new Map(world.sheets.map(sheet => [sheet.id, sheet]));
+  const kits = new Map(world.referenceKits.map(kit => [kit.sheetId, kit]));
   const scenes = sortScenes(shape.hasScenes ? production.scenes : []).map(scene => {
     const shots = orderedShots(scene), shotIds = shots.map(s => s.id);
     const pictureId = (id: string) => shape.playsAsBeats ? beatPictureShotId(shots,id) : id;
-    const propIds = new Set(world.props.map(p => propSlug(p.name)));
     const mentions = [...new Set(shots.flatMap(s => parseMentions(s.description)))];
     const castIds = [...new Set([...Object.keys(scene.cast ?? {}), ...(scene.script?.blocks.flatMap(b => b.speaker ? [b.speaker] : []) ?? []),
       ...shots.flatMap(s => s.audio?.speaker ? [s.audio.speaker] : []),
-      ...mentions.filter(id => !propIds.has(id) && id !== scene.inherits?.location && (!world.sheets.some(s => s.id === id) || world.sheets.some(s => s.id === id && s.type === "character")))])];
-    const places = [...new Set([...(scene.inherits?.location ? [scene.inherits.location] : []), ...mentions.filter(id => world.sheets.some(s => s.id === id && s.type === "location"))])];
-    const cast = (id: string) => world.sheets.find(s => s.id === id && s.type === "character" && !s.retired);
+      ...mentions.filter(id => !propIds.has(id) && id !== scene.inherits?.location && (!sheets.has(id) || sheets.get(id)?.type === "character"))])];
+    const places = [...new Set([...(scene.inherits?.location ? [scene.inherits.location] : []), ...mentions.filter(id => sheets.get(id)?.type === "location")])];
+    const currentSheet = (id: string, type: "character" | "location") => { const sheet = sheets.get(id); return sheet?.type === type && !sheet.retired ? sheet : undefined; };
     const spoken = deriveRehearsalLines(scene,world.sheets).map(line=>({shotId:line.shotId,blockId:line.blockId,speaker:line.speakerSheetId}));
     for (const block of scene.script?.blocks ?? []) if (block.kind === "dialogue" && block.text.trim() && !spoken.some(line => line.blockId === block.id)) {
       spoken.push({shotId:"uncovered",blockId:block.id,speaker:block.speaker});
@@ -151,7 +157,7 @@ export function deriveProductionReadiness(world: ReadinessWorld, production: Pro
       // Legacy voice-line writes the accepted voice take into a dialogue placement. It cannot
       // prove a particular covered script block, so it satisfies only the legacy shot line.
       return line.blockId === undefined && production.cut.audio.filter(t => t.kind === "dialogue").flatMap(t => t.entries).some(entry => {
-        const source = audioSourceOf(entry), take = source?.kind === "take" ? production.takes.find(t => t.id === source.takeId) : undefined;
+        const source = audioSourceOf(entry), take = source?.kind === "take" ? media.takes.get(source.takeId) : undefined;
         return entry.shotId === line.shotId && take?.kind === "voice" && !!take.media && take.coversShots.includes(line.shotId) &&
           take.provenance.sceneId === scene.id && take.provenance.sceneVersion === scene.version && entry.sheetId === line.speaker &&
           (!timeline || audio.some(clip=>clip.source.kind === "take" && clip.source.takeId === take.id));
@@ -160,9 +166,9 @@ export function deriveProductionReadiness(world: ReadinessWorld, production: Pro
     const checks = [
       check("script", "Script", [scene.id], () => !!scene.script?.blocks.some(b => b.text.trim()), "An authored scene script is present."),
       check("shots", "Shots", [scene.id], () => shots.length > 0, "The scene has shots."),
-      check("cast", "Cast resolved", castIds, id => !!cast(id), "Every named character resolves to a current sheet."),
-      check("place", "Place resolved", places, id => !!world.sheets.find(s => s.id === id && s.type === "location" && !s.retired), "Every named place resolves to a current location sheet."),
-      check("kits", "Cast references", castIds, id => { const sheet = cast(id); return !!sheet && attachmentFor(world.referenceKits.find(k => k.sheetId === id) ?? null, sheet, "primary", { productionId: production.meta.id, sceneId: scene.id }).file !== null; }, "Each character has an accepted usable reference."),
+      check("cast", "Cast resolved", castIds, id => !!currentSheet(id, "character"), "Every named character resolves to a current sheet."),
+      check("place", "Place resolved", places, id => !!currentSheet(id, "location"), "Every named place resolves to a current location sheet."),
+      check("kits", "Cast references", castIds, id => { const sheet = currentSheet(id, "character"); return !!sheet && attachmentFor(kits.get(id) ?? null, sheet, "primary", { productionId: production.meta.id, sceneId: scene.id }).file !== null; }, "Each character has an accepted usable reference."),
       check("start-frames", "Start frames", shotIds, id => frame(pictureId(id)) !== null, "Accepted own shot frames or explicit boundary images; steering footage alone is insufficient.", "missing"),
       check("selected-takes", "Selected takes", shotIds, id => { const selectedId = pictureId(id), t = takeFor(selectedId); return shape.dispatchCapability === "image"
         ? frame(selectedId)?.kind === "own" || !!t && ["frame", "still"].includes(t.kind) : t?.kind === "clip"; }, "Each shot selects available media of the required kind.", "missing"),
@@ -188,7 +194,7 @@ export function deriveProductionReadiness(world: ReadinessWorld, production: Pro
     .map(({ id, worldId, productionId, episodeId, status, createdAt, output, sourceFingerprint, deliveryKind }) => ({ id, worldId, productionId, episodeId, status, createdAt, output, sourceFingerprint, deliveryKind }))
     .sort((a,b) => (a.createdAt ?? a.id).localeCompare(b.createdAt ?? b.id) || a.id.localeCompare(b.id));
   const lastExport = exportsHere.at(-1) ?? null;
-  const currentFingerprint = productionExportFingerprint(world,production);
+  const currentFingerprint = lastExport?.status === "done" && lastExport.sourceFingerprint ? productionExportFingerprint(world,production) : null;
   const checks = [
     check("cut", "Cut assembled", [production.meta.id], () => !!timeline && picture.length > 0 && scenes.some(s => s.checks.find(c => c.key === "in-cut")?.status === "ready") && scenes.every(s => ["ready","not-required"].includes(s.checks.find(c => c.key === "in-cut")?.status ?? "missing")), "A saved picture cut includes every required scene shot."),
     check("subtitles", "Subtitles", [production.meta.id], () => !!timeline?.tracks.some(t => t.kind === "subtitle" && !t.muted && t.cues?.length && t.cues.every(c => !cueStaleness(c, production).stale)), "An unmuted subtitle track contains current editable cues."),
