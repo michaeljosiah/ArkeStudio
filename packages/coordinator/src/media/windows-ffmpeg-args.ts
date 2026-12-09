@@ -65,7 +65,9 @@ export async function runWithWindowsFfmpegArgs(executable: string, args: string[
       created.push(target);
     }
     signal.throwIfAborted();
-    await dispatch(compact, root);
+    // Node's filesystem accepts the extended prefix, but legacy .NET encoder shims
+    // reject it in their working directory. Keep the original graph directory spelling.
+    await dispatch(compact, join(dirname(graph), basename(root)));
   } finally {
     await Promise.all(created.map(path => unlink(path)));
     await rmdir(root);
