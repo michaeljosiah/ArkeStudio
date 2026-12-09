@@ -29,12 +29,12 @@ import {
  * on the composition, on a track and on one clip; typed sound; burned-in subtitles; the old cut's
  * overlays; and every delivery preset.
  *
- * Two things in the recording have been changed since, by hand and not by recording again: every
+ * The recording has been amended by hand since it was made: every
  * sound's chain gained the step that brings it to 48 kHz in two channels, when the export began
  * to mix at that whatever its first sound is (SPEC-038 R-51), and the step that counts its
  * timestamps again after its delay, when a take's sound cut from partway into its file was found
- * playing from the film's start (R-19). Both change how a film's sound is mixed with or without
- * text, so they say nothing about R-40; everything else is as recorded.
+ * playing from the film's start (R-19). Ordinary picture overlays now use the same exclusive
+ * end frame as the monitor (issue 3542). Each change applies to films with or without text.
  *
  * Nothing here may gain text. A case that needs it belongs in the text tests, where its plan is
  * expected to differ; a case added here later has no recording from before the change, so it

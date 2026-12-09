@@ -2179,6 +2179,10 @@ legacy compatibility. They do not establish renderer or real-UI acceptance; that
 recorded with the subsequent implementation slices. Run the root lint/typecheck/build gates
 after the final test edit and run client tests from `packages/client`.
 
+For ordinary exported picture overlays, `node --import tsx scripts/smoke-cut-overlay-boundaries.mjs`
+compares each decoded MP4 frame with the Cut plan around adjacent, overlapping and subframe
+placements. It runs in the Production Chat film job and accepts `ARKE_FFMPEG` or FFmpeg on PATH.
+
 Editor effects T-2 adds contracts `test/editor-effect-renderer.test.ts`, client
 `test/editor-effect-preview.test.ts` and coordinator `test/media/editor-effect-native.test.ts`.
 The native tests use real FFmpeg/FFprobe (`ARKE_FFMPEG`/`ARKE_FFPROBE` or PATH); set
