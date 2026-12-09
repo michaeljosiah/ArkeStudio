@@ -14,6 +14,12 @@ Use Node 22.12 or later; CI uses Node 22. Run `npm ci` from the repository root.
 
 ## Select the checks
 
+For ordinary Cut picture stacking (SPEC-038, issue 3541), run
+`node --import tsx scripts/smoke-cut-picture-stack.mjs` from the root with Chrome and FFmpeg
+installed. It samples the actual monitor and decoded MP4 through a transparent still, a
+letterboxed video insert and the lower picture layers. `ARKE_CHROME` and `ARKE_FFMPEG`
+can select the local executables.
+
 Work from narrow to wide. Run the focused test files for the code you touched from their owning
 workspace, then the affected workspaces' suites, then typecheck once the last source or test edit
 is made, then the complete gate. CI runs the same gate again, on both platforms.
