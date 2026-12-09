@@ -2,7 +2,7 @@ import { spawn as nodeSpawn } from "node:child_process";
 import { createReadStream, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { ffmpegFilterPath } from "@arke-studio/contracts";
-import { probeFfmpegGraphFileOption, type FfmpegRunner } from "@arke-studio/coordinator";
+import { probeFfmpegGraphFileOption, runWithWindowsFfmpegArgs, type FfmpegRunner } from "@arke-studio/coordinator";
 import { createMediaProcessRunner } from "./media-tools.js";
 
 type SpawnLike = typeof nodeSpawn;
@@ -60,7 +60,7 @@ export function createExportFfmpegRunner(
     onSeconds?: (seconds: number) => void,
   ): Promise<void> => {
     if (signal.aborted) return Promise.reject(new Error("cancelled before start"));
-    return new Promise((resolve, reject) => {
+    return runWithWindowsFfmpegArgs(ffmpeg, ["-hide_banner", ...args], signal, (argv, cwd) => new Promise<void>((resolve, reject) => {
       let settled = false;
       let abort = (): void => {};
       const finish = (error?: Error): void => {
@@ -72,7 +72,7 @@ export function createExportFfmpegRunner(
       };
       let child: ReturnType<SpawnLike>;
       try {
-        child = spawn(ffmpeg, ["-hide_banner", ...args], { windowsHide: true });
+        child = spawn(ffmpeg, argv, { cwd, windowsHide: true });
       } catch (error) {
         finish(
           slateProbe
@@ -112,7 +112,7 @@ export function createExportFfmpegRunner(
               ),
         ),
       );
-    });
+    }));
   };
 
   const startVerification = (): NonNullable<typeof verification> => {

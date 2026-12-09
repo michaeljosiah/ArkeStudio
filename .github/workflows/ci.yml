@@ -200,6 +200,9 @@ jobs:
       # ci-test-plan.mjs), since this job runs the same film with real media where they used an
       # injected encoder. It additionally decodes provider fixtures and makes the native
       # twelve-second review cut.
+      - name: Export 400 clips from long Windows paths
+        if: runner.os == 'Windows'
+        run: node --import tsx scripts/smoke-windows-cut-inputs.mjs
       - name: Make a film from Production Chat
         working-directory: packages/coordinator
         env:
