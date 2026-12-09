@@ -314,9 +314,9 @@ test("song_map reads a window on the source's clock and refuses one past the end
   await assert.rejects(h.retrieval.call(h.lease.token, "song_map", { source: h.groove, window: { startSec: 0, endSec: 1000 } }), /song_map/);
 });
 
-test("clip_quality: the take's 24-in-30 repeats every fifth frame; a sharper 1080p copy, met at one size, is sharper without shimmer; schema 142", async () => {
+test("clip_quality: the take's 24-in-30 repeats every fifth frame; a sharper 1080p copy, met at one size, is sharper without shimmer; schema 184", async () => {
   const h = await harness();
-  const outcome = await h.retrieval.call(h.lease.token, "clip_quality", { source: h.take, range: { startSec: 0, endSec: 4 }, compare: { source: h.take2 } });
+  const outcome = await h.retrieval.call(h.lease.token, "clip_quality", { source: h.take, range: { startSec: 0, endSec: 4 }, compare: { source: h.take2, range: { startSec: 1, endSec: 5 } } });
   const quality = outcome.receipt.media!.quality!;
   assert.equal(outcome.receipt.tool, "clip-quality"); assert.equal(outcome.receipt.media!.coverage, "measured-quality");
   assert.equal(quality.streamIndex, 0); assert.equal(quality.cadence.repeatPeriod, 5); assert.ok(Math.abs(quality.cadence.motionFps! - 24) < .2, String(quality.cadence.motionFps));
@@ -330,7 +330,10 @@ test("clip_quality: the take's 24-in-30 repeats every fifth frame; a sharper 108
   assert.ok(h.calls.some(call => call.what === "take@128x72" && call.startSec === 0 && call.endSec === 4));
   assert.match(outcome.receipt.querySummary!, /^Clip quality measured/);
   assert.equal(WorldChatCheckReceiptSchema.safeParse(outcome.receipt).success, true);
-  assert.equal(h.store.getBundle().meta.schemaVersion, 142);
+  assert.equal(quality.detail.sharpnessByFrame!.length, quality.detail.frames);
+  assert.equal(quality.detail.sharpnessByFrame![0]!.viewTimeSec, 1);
+  assert.equal(quality.compare!.detail.sharpnessByFrame![0]!.viewTimeSec, 2);
+  assert.equal(h.store.getBundle().meta.schemaVersion, 184);
 });
 
 test("clip_quality measures a region alone, and refuses a compared clip of another shape", async () => {

@@ -89,7 +89,8 @@ function blocks(frame: Uint8Array, width: number, height: number): Float32Array 
   return out;
 }
 
-export function measureDetail(frames: readonly Uint8Array[], width: number, height: number) {
+export function measureDetail(frames: readonly Uint8Array[], width: number, height: number,
+  clock?: { viewStartSec: number; times: readonly number[] }) {
   const sharpness: number[] = [];
   let change = 0, moved = 0, previous: Float32Array | null = null, previousBlocks: Float32Array | null = null;
   for (const frame of frames) {
@@ -104,6 +105,12 @@ export function measureDetail(frames: readonly Uint8Array[], width: number, heig
     previous = lap; previousBlocks = coarse;
   }
   const pairs = Math.max(1, frames.length - 1), mean = sharpness.reduce((a, b) => a + b, 0) / Math.max(1, sharpness.length);
-  return { width, height, frames: frames.length, sharpness: round(percentile(sharpness, .5)), sharpnessLow: round(percentile(sharpness, .1)),
+  // The summary still uses every decoded frame. Keep both endpoints if a high-rate window exceeds the receipt bound.
+  const count = Math.min(sharpness.length, AGENT_QUALITY_LIMITS.maxDetailSamples);
+  const sharpnessByFrame = clock && Array.from({ length: count }, (_, i) => {
+    const frameIndex = Math.round(i * (sharpness.length - 1) / Math.max(1, count - 1));
+    return { frameIndex, viewTimeSec: clock.viewStartSec + clock.times[frameIndex]!, sharpness: round(sharpness[frameIndex]!) };
+  });
+  return { width, height, frames: frames.length, ...(sharpnessByFrame ? { sharpnessByFrame } : {}), sharpness: round(percentile(sharpness, .5)), sharpnessLow: round(percentile(sharpness, .1)),
     sharpnessHigh: round(percentile(sharpness, .9)), shimmer: round(mean > 0 ? change / pairs / mean : 0, 4), motion: round(moved / pairs) };
 }
