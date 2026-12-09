@@ -54,10 +54,77 @@ const find = (selector: string) => dom.document.querySelector(selector) as unkno
 const textButton = (text: string, scope = "body") => [...find(scope).querySelectorAll("button")].find(button => button.textContent?.trim() === text) as HTMLElement;
 const click = async (element: HTMLElement) => { assert.ok(element); await act(async () => element.click()); };
 
+it("announces a refused generator on its shot and retries once into that shot's session", async () => {
+  await mount("/generate?shot=sh_13");
+  const worldId = generateLayoutFixture().world!.meta.worldId;
+  const openings = () => sent.filter((message) => message.kind === "bench-open-subject");
+  await click(textButton("Open in generator"));
+  const first = openings()[0]!;
+  assert.deepEqual(first.subject, { kind: "shot", shotId: "sh_13" });
+  await act(async () => __applyEventForTest({ type: "bench.subject-opened", at: "2026-09-12T10:00:00Z",
+    worldId, requestId: first.requestId, sessionId: null, reason: "The generator is busy." }));
+  assert.equal(find(".fy-takes__foot [role=alert]").textContent, "The generator is busy.");
+  assert.equal(textButton("Advanced"), undefined);
+  const retry = textButton("Retry opening generator");
+  await act(async () => { retry.click(); retry.click(); });
+  assert.equal(openings().length, 2);
+  const second = openings()[1]!;
+  assert.notEqual(second.requestId, first.requestId);
+  assert.deepEqual(second.subject, first.subject);
+  assert.equal(second.sceneId, first.sceneId);
+  assert.equal(find(".fy-takes__foot [role=alert]"), null);
+  const sessionId = "sess_01J8F3K2QW9VZX4N7M0RTYB6HE";
+  await act(async () => __applyEventForTest({ type: "bench.subject-opened", at: "2026-09-12T10:00:01Z",
+    worldId, requestId: first.requestId, sessionId }));
+  assert.ok(find(".fy-takes__foot"), "a late reply to the first press cannot open a session");
+  await act(async () => __applyEventForTest({ type: "bench.subject-opened", at: "2026-09-12T10:00:02Z",
+    worldId, requestId: second.requestId, sessionId }));
+  assert.equal(find(".fy-takes__foot"), null);
+  assert.equal(openings().length, 2);
+});
+
 function props(element: HTMLElement): Record<string, (event: never) => void> {
   const key = Object.keys(element).find(name => name.startsWith('__reactProps$'))!;
   return (element as unknown as Record<string, Record<string, (event: never) => void>>)[key]!;
 }
+it("restores a previously reviewed frame and opens a board source without offering it as a shot", async () => {
+  await mount("/generate?view=stills");
+  const state = generateLayoutFixture("normal");
+  const world = state.world!;
+  const production = world.productions.find((item) => item.meta.id === "saltlight")!;
+  const original = production.takes[0]!;
+  const a = { ...original, kind: "frame" as const, media: "a.png", coversShots: [original.coversShots[0]!] };
+  const b = { ...a, id: "tk_01J8F0000000000000000000B3", media: "b.png" };
+  const board = { ...a, id: "tk_01J8F0000000000000000000B4", media: "board.png", boardSheetParent: true as const, coversShots: [...a.coversShots, "sh_13"] };
+  production.takes = [a, b, board];
+  production.reviews = [];
+  production.selections = {};
+  const shotId = a.coversShots[0]!;
+  const card = (id: string) => `[data-take-id="${id}"]`;
+  const paint = () => act(async () => __setStateForTest(structuredClone(state)));
+  await paint();
+  for (const take of [a, b, a]) {
+    await click(textButton("Use frame", card(take.id)));
+    const command = sent.at(-1);
+    assert.ok(command?.kind === "accept-take");
+    assert.equal(command.takeId, take.id);
+    assert.equal(command.shotId, shotId);
+    const artifactId = take === a ? "ar_01J8G0000000000000000000A1" : "ar_01J8G0000000000000000000B2";
+    if (!world.artifacts.some((artifact) => artifact.id === artifactId)) {
+      world.artifacts.push({ ...world.artifacts[0]!, id: artifactId, kind: "image", file: take.media, links: [shotId, take.id] });
+    }
+    production.selections[shotId] = { trimInSec: 0, startFrameArtifactId: artifactId, startFrameTakeId: null };
+    production.reviews.push({ ts: "2026-08-30T12:00:00Z", by: "user", shotId, takeId: take.id, decision: "accept" });
+    await paint();
+    assert.equal(textButton("Current frame", card(take.id)).hasAttribute("disabled"), true);
+  }
+  assert.equal(find(card(b.id) + " details li").textContent?.startsWith("Accepted"), true);
+  assert.equal(textButton("Use frame", card(b.id)).hasAttribute("disabled"), false);
+  assert.equal(find(card(board.id) + " .fy-shotcard__actions"), null);
+  await click(find(card(board.id) + " button"));
+  assert.match(find("dialog[open] img[alt='Source board mosaic']").getAttribute("src")!, /board\.png/);
+  assert.equal(sent.filter((message) => message.kind === "accept-take").length, 3);
+});
 for (const size of [390, 984, 1360]) it('rejects with the chosen provenance and note at ' + size, async () => {
   await mount(undefined,size);
   await click(find('.fy-takes__verdict > button:last-child'));

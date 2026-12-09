@@ -196,6 +196,8 @@ jobs:
       - name: Lint
         run: npm run lint
       - uses: ./.github/actions/install-ffmpeg
+      - name: Check exported overlay boundaries against decoded pictures
+        run: node --import tsx scripts/smoke-cut-overlay-boundaries.mjs
       # The only run of this test in CI: the coordinator shards skip it by name (scripts/
       # ci-test-plan.mjs), since this job runs the same film with real media where they used an
       # injected encoder. It additionally decodes provider fixtures and makes the native

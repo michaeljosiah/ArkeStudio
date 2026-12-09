@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { dramaSoundRows } from "./drama-sound-reads.js";
 import { currentTakeLook, type TakeLookKits, type TakeLookRecord } from "@arke-studio/contracts";
 import {
-  currentPassSegments,
+  placedShotWindows,
   currentTakeChecks,
   cutChecks, cutChecksCount, CUT_CHECK_NAMES, type ProductionTimeline,
   migrateLegacyCut,
@@ -840,17 +840,7 @@ function timelineRows(production: ProductionBundle | undefined, artifacts: World
   // at its picture's cuts once it is cut there, and a board cut again names the segments it
   // replaced (issue 3410), so the old are passed over however the takes happen to be ordered.
   const takesById = new Map((production?.takes ?? []).map((take) => [take.id as string, take]));
-  const segmentsOf = new Map<string, Map<string, { inSec: number; outSec: number }>>();
-  for (const pass of production?.takes ?? []) {
-    if (!isBackingPass(pass)) continue;
-    const cuts = new Map<string, { inSec: number; outSec: number }>();
-    // Two segments of one shot that neither replaced is a board cut by hand: the last filed stands, as it always has.
-    for (const [shotId, segments] of currentPassSegments(production!.takes, pass.id)) {
-      const segment = segments.at(-1)!.segment!;
-      cuts.set(shotId, { inSec: segment.inSec, outSec: segment.outSec });
-    }
-    segmentsOf.set(pass.id, cuts);
-  }
+  const windows = placedShotWindows(production?.takes ?? []);
   // A clip whose shot is gone carries no story: its sceneNumber is what the cut remembers, not what the story says now.
   const storyOf = (clip: ProductionTimeline["tracks"][number]["clips"][number], rate: number) => {
     const source = clip.source;
@@ -860,17 +850,9 @@ function timelineRows(production: ProductionBundle | undefined, artifacts: World
     if (take === undefined) return undefined;
     if (take.coversShots.length === 1) return story.get(take.coversShots[0]!);
     if (!isBackingPass(take) || !take.coversShots.every((shotId) => story.has(shotId))) return undefined;
-    // Retimed or reversed, the clip plays its board on another clock: its shots are named, not timed.
-    const cuts = clip.speed === undefined && clip.reverse !== true ? segmentsOf.get(take.id) : undefined;
-    const from = (source.offsetSec ?? 0) + clip.sourceInFrames / rate, end = clip.startFrame + clip.durationFrames;
-    const frameAt = (sec: number) => Math.min(end, Math.max(clip.startFrame, clip.startFrame + Math.round((sec - from) * rate)));
-    const shots = take.coversShots.flatMap((shotId) => {
-      const { scene: _scene, ...told } = story.get(shotId)!, cut = cuts?.get(shotId);
-      const named = { shotId, ...shotNamed.get(shotId)!, ...told };
-      if (cut === undefined) return [named];
-      const startFrame = frameAt(cut.inSec), endFrame = frameAt(cut.outSec);
-      // A shot the clip's trim leaves out is not in what it plays.
-      return endFrame > startFrame ? [{ ...named, startFrame, endFrame }] : [];
+    const shots = windows(clip, rate).map(({ shotId, ...window }) => {
+      const { scene: _scene, ...told } = story.get(shotId)!;
+      return { shotId, ...shotNamed.get(shotId)!, ...told, ...window };
     });
     return { scene: story.get(take.coversShots[0]!)!.scene, shots };
   };

@@ -267,7 +267,8 @@ describe("the takes, watched (turn 102c)", () => {
     assert.ok(html.includes("Open in generator"), "the workspace reaches the generation owner");
     assert.ok(html.includes("Accept take"), "and accept");
     assert.ok(html.includes("Reject"), "and teach");
-    assert.ok(html.includes("Contact sheet") && html.includes("Advanced"), "the other lenses are doors, not tabs");
+    assert.ok(html.includes("Contact sheet"));
+    assert.ok(!html.includes(">Advanced<"), "the generator has one entry");
     assert.ok(html.includes("<video"), "a clip is playable where it is reviewed");
     assert.ok(html.includes('aria-label="Play Take 1"'), "video has an accessible play control");
   });
@@ -287,7 +288,7 @@ describe("the takes, watched (turn 102c)", () => {
     assert.deepEqual(labels, ["Take12.5s", "Take24s"]);
   });
 
-  it("names contact-sheet frames by their shot and marks an accepted frame as done", () => {
+  it("names contact-sheet frames by their shot and distinguishes the working frame from accepted history", () => {
     const state = withSaltlight((production) => ({
       ...production,
       takes: production.takes.map((take) => ({ ...take, kind: "frame", media: "fr_generated-step-0.png" })),
@@ -296,11 +297,13 @@ describe("the takes, watched (turn 102c)", () => {
     const cards = [...page.querySelectorAll(".fy-shotcard")];
     assert.ok(cards.length > 0);
     assert.ok(cards.every((card) => !card.querySelector(".fy-shotcard__title")!.textContent!.includes(".png")));
-    const accepted = cards.find((card) => card.textContent?.includes(" · accepted"))!;
+    const accepted = cards.find((card) => card.querySelector(".fy-contact-history li")?.textContent?.startsWith("Accepted"))!;
     assert.ok(accepted);
     const accept = accepted.querySelector(".fy-shotcard__actions button")!;
-    assert.equal(accept.textContent, "Accepted");
-    assert.ok(accept.hasAttribute("disabled"));
+    assert.equal(accept.textContent, "Use frame");
+    assert.equal(accept.hasAttribute("disabled"), false);
+    const current = cards.find((card) => card !== accepted && card.textContent?.includes("Current frame"));
+    assert.ok(current?.querySelector(".fy-shotcard__actions button")?.hasAttribute("disabled"));
     assert.equal(accepted.querySelector(".fy-shotcard__title")!.getAttribute("title"), "fr_generated-step-0.png");
   });
 
