@@ -4,7 +4,7 @@ import { AGENT_LOUDNESS_PROFILE_SCHEMA_VERSION, AGENT_EXPORT_MEDIA_SCHEMA_VERSIO
   CutContactSheetArgsSchema, PeopleSheetArgsSchema, TakeStripArgsSchema, CHAT_IMAGES_SCHEMA_VERSION, AGENT_SHEET_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SHEET_LIMITS, ReviewExportArgsSchema, AGENT_REVIEW_SCHEMA_VERSION, AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_REVIEW_SPEECH_LIMITS, AGENT_REVIEW_LIMITS, type ReviewExportArgs,
   type AgentListeningFocus, type AgentMediaObservation, type AgentMediaSource, type ClipQualityArgs, type CutContactSheetArgs, type MeasureSyncArgs, type AgentMediaRegion,
   type SongMapArgs, type WorldChatCheckReceipt } from "@arke-studio/contracts";
-import { AGENT_REVIEW_DIALOGUE_SCHEMA_VERSION, AGENT_VOICE_PITCH_SCHEMA_VERSION, VoicePitchArgsSchema, type VoicePitchArgs, type AgentVoiceSampleSource } from "@arke-studio/contracts";
+import { AGENT_REVIEW_DIALOGUE_SCHEMA_VERSION, AGENT_REVIEW_MOUTH_SCHEMA_VERSION, AGENT_VOICE_PITCH_SCHEMA_VERSION, VoicePitchArgsSchema, type VoicePitchArgs, type AgentVoiceSampleSource } from "@arke-studio/contracts";
 import { measureVoicePitch, VOICE_PITCH_RATE } from "../media/voice-pitch.js";
 import { contactSheetInSnapshot, exportStillMatchesCut, frameScanInSnapshot, measureSyncInSnapshot, qualityInSnapshot, reviewInSnapshot, scanRoomRefusal, songMapInSnapshot, soundStopsAt, type FilmHearing, JOIN_LIMITATIONS, QUALITY_LIMITATIONS, REVIEW_LIMITATIONS, SCAN_LIMITATIONS, SEAM_LIMITATIONS,
   SHEET_LIMITATIONS, SONG_LIMITATIONS, SYNC_LIMITATIONS } from "./media-measure.js";
@@ -280,7 +280,7 @@ export class ConversationMediaInspection {
       : songRead ? "song_map: name an immutable audio source, and a window of at most 15 minutes when it is longer."
       : qualityRead ? "clip_quality: name an immutable clip and a bounded interval; a compared clip's range runs as long."
       : sheetRead ? "cut_contact_sheet: name a film (an export by its id, a take or a video on the shelf), and a window of at most 15 minutes when it is longer; seams is true or false, and joins is asked only with seams true; stepSec is 0.1 to 60 seconds, and not asked with seams."
-      : reviewRead ? "review_export: name a film (an export by its id, a take or a video on the shelf), and a window of at most 15 minutes when it is longer; levels' stepSec is 0.05 to 60 seconds."
+      : reviewRead ? "review_export: name a film and a window of at most 15 minutes. The optional mouth comparison needs an export, a timeline clipId and a normalized region."
       : `${name}: name an immutable source and a bounded, valid interval.`);
     const count = this.counts.get(lease.runId) ?? 0;
     if (count >= AGENT_MEDIA_LIMITS.calls) throw new RetrievalError("budget-exhausted", "This run has reached its media inspection call budget.");
@@ -370,11 +370,13 @@ export class ConversationMediaInspection {
           }
           return { words, readSec };
         } } : undefined;
-        const review = await reviewInSnapshot(this.store, tools, signal, { path: snapshot.path, video, audio, startSec: source.startSec + window.startSec,
+        const review = await reviewInSnapshot(this.store, tools, signal, { path: snapshot.path, video, audio, containerDurationSec: inventory.durationSec, startSec: source.startSec + window.startSec,
           endSec: source.startSec + window.endSec, viewStartSec: window.startSec, whole: !reviewArgs.window }, args.source, clip => agentMediaSource(this.store, clip), hearing,
-          { levelStepSec: reviewArgs.levels?.stepSec });
+          { levelStepSec: reviewArgs.levels?.stepSec, mouth: reviewArgs.mouth });
         this.access(lease, name);
-        return { observation: AgentMediaObservationSchema.parse({ ...base, review, coverage: "export-review", limitations: REVIEW_LIMITATIONS }), frames: [] };
+        const limitations = reviewArgs.mouth ? [...REVIEW_LIMITATIONS,
+          "Mouth timing compares movement inside the chosen region of the exported film with changes in the isolated placed dialogue. Head or camera motion also counts; this cannot establish the words or which person is speaking."] : REVIEW_LIMITATIONS;
+        return { observation: AgentMediaObservationSchema.parse({ ...base, review, coverage: "export-review", limitations }), frames: [] };
       }
       if (sheetArgs) {
         if (end === null) throw new RetrievalError("unavailable", "That film has no known length.");
@@ -561,6 +563,7 @@ export class ConversationMediaInspection {
     // and a transcript's stretches, which come first: an export's or a performance's own boundary would raise a speech read too little.
     // A scan, or a review's sound (its joins and levels), raises 160 (SPEC-041 R-128): newer than a review's speech, it raises past both.
     await this.store.raiseSchemaBoundary(loudnessRead ? AGENT_LOUDNESS_PROFILE_SCHEMA_VERSION : speechRead ? AGENT_SPEECH_STRETCHES_SCHEMA_VERSION : syncRead ? AGENT_SYNC_SCHEMA_VERSION : songRead || joinRead ? AGENT_MUSIC_JOIN_SCHEMA_VERSION : pitchRead ? AGENT_VOICE_PITCH_SCHEMA_VERSION : observation.quality ? clipQualitySchemaVersion(observation.quality)
+      : observation.review?.shots.some(shot => shot.mouthSync !== undefined) ? AGENT_REVIEW_MOUTH_SCHEMA_VERSION
       : observation.review?.shots.some(shot => shot.dialogueSync !== undefined) ? AGENT_REVIEW_DIALOGUE_SCHEMA_VERSION
       : scanPrepared || observation.review?.sound ? AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION
       : sheetPrepared?.sheet.seams !== undefined ? AGENT_SEAM_SCHEMA_VERSION
@@ -570,7 +573,7 @@ export class ConversationMediaInspection {
     await this.store.ownedWrite(async () => {
       this.access(lease, name);
       if (identity(await resolveSource()) !== identity(source)) throw new RetrievalError("unavailable", "Media identity changed before the receipt was recorded.");
-      if (observation.review?.shots.some(shot => shot.dialogueSync !== undefined) && !await exportStillMatchesCut(this.store, args.source)) {
+      if (observation.review?.shots.some(shot => shot.dialogueSync !== undefined || shot.mouthSync !== undefined) && !await exportStillMatchesCut(this.store, args.source)) {
         throw new RetrievalError("unavailable", "The export can no longer be attributed to the cut used for its dialogue comparison.");
       }
       await hashContainedProductionMedia(this.store.dir, source.path, source.expectedHash, signal);

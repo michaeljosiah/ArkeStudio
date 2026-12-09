@@ -98,6 +98,7 @@ export const AgentMediaObservationSchema: z.ZodType<AgentMediaObservation> = z.o
       value.coverage !== "frame-scan" && value.scan ||
       value.coverage === "export-review" && (value.range || !value.review || value.frames || value.audio) ||
       value.coverage !== "export-review" && value.review ||
+      value.source.kind !== "export" && value.review?.shots.some(shot => shot.mouthSync !== undefined) ||
       value.region && value.coverage !== "sampled-frames-only") {
       context.addIssue({ code: z.ZodIssueCode.custom, message: "Evidence must match its declared coverage" });
     }

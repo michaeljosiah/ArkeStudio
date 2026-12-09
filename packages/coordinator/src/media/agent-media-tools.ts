@@ -5,6 +5,10 @@ import { decodePngAsync as decodePng } from "../references/png-runner.js";
 import { MUSIC_CHROMA_RATE, musicChroma, type MusicWindow } from "./music-join.js";
 import { writeSpeechWav } from "../audio/speech-wav.js";
 
+type DialoguePlan = Pick<RenderPlan, "mix" | "speech" | "totalSec"> & {
+  audio: (RenderPlan["audio"][number] & { deliverySourceInSec?: number })[];
+};
+
 export interface AgentMediaTools {
   version(signal: AbortSignal): Promise<string>;
   probeVersion(signal: AbortSignal): Promise<string>;
@@ -38,7 +42,7 @@ export interface AgentMediaTools {
   /** A mono derivative at `rate` for measurement (#3070); like the speech derivative, never original-channel QC. */
   monoAudio?(path: string, stream: AgentMediaInventory["streams"][number], startSec: number, endSec: number, rate: number, signal: AbortSignal): Promise<Float32Array>;
   /** A bounded, isolated dialogue bus through the export's gain, fades, gate and rides, before master limiting. */
-  dialoguePcm?(plan: Pick<RenderPlan, "audio" | "mix" | "speech" | "totalSec">, paths: string[], signal: AbortSignal): Promise<Float32Array>;
+  dialoguePcm?(plan: DialoguePlan, paths: string[], signal: AbortSignal): Promise<Float32Array>;
   /** The same derivative with one or two channels interleaved (the effects analysis reads stereo at 48 kHz). */
   pcmAudio?(path: string, stream: AgentMediaInventory["streams"][number], startSec: number, endSec: number, format: { rate: number; channels: 1 | 2 }, signal: AbortSignal): Promise<Float32Array>;
   /**
@@ -73,6 +77,11 @@ export function parseStreamRate(value: string | undefined): number | null {
   if (!match) return null;
   const rate = Number(match[1]) / Number(match[2] ?? 1);
   return Number.isFinite(rate) && rate > 0 && rate <= 240 ? rate : null;
+}
+/** Match the complete delivered picture to the saved render, allowing a frame of duration rounding. */
+export function matchesExportPictureClock(picture: AgentMediaInventory["streams"][number], containerDurationSec: number | null, rate: number, durationSec: number): boolean {
+  const length = picture.durationSec ?? containerDurationSec, framesPerSecond = parseStreamRate(picture.frameRate);
+  return length !== null && framesPerSecond !== null && Math.abs(length - durationSec) <= 1 / rate + .001 && Math.abs(framesPerSecond - rate) <= .001;
 }
 /** A whole 60 s window of 1080p decodes on one thread in well under this; the 20 s default suits single frames. */
 const MEASURE_TIMEOUT_MS = 90_000;
@@ -157,7 +166,25 @@ export function createAgentMediaTools(runner: MediaProcessRunner): AgentMediaToo
     async dialoguePcm(plan, paths, signal) {
       if (!(plan.totalSec > 0 && plan.totalSec <= AGENT_MEDIA_LIMITS.intervalSeconds + WINDOW_EPSILON) ||
         !plan.audio.length || plan.audio.length > 32 || plan.audio.some(item => item.role !== "dialogue")) throw new Error("Dialogue window exceeds its profile");
-      const graph = buildCanonicalAudioGraph(plan, paths);
+      // The export resets each input's first decoded audio sample to zero. When a window cuts
+      // into that placement, count its skipped samples from the later of the seek and the
+      // stream start. FFmpeg's input seeks are relative to the container start, not absolute PTS.
+      const offsets = new Map<string, number>(), audio: RenderPlan["audio"] = [];
+      for (const [i, clip] of plan.audio.entries()) {
+        if (clip.deliverySourceInSec === undefined || clip.sourceInSec <= clip.deliverySourceInSec) { audio.push(clip); continue; }
+        const path = paths[i]!;
+        let offset = offsets.get(path);
+        if (offset === undefined) {
+          const read = await run("ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", FORMATS,
+            "-select_streams", "a:0", "-show_entries", "format=start_time:stream=start_time", "-of", "json", path], signal, 4096);
+          const info = JSON.parse(Buffer.from(read.stdout).toString("utf8")) as { streams?: { start_time?: string }[]; format?: { start_time?: string } };
+          if (!info.streams?.[0]) throw new Error("Dialogue source has no audio stream");
+          offset = (finite(info.streams[0].start_time) ?? 0) - (finite(info.format?.start_time) ?? 0);
+          offsets.set(path, offset);
+        }
+        audio.push({ ...clip, sourceInSec: clip.sourceInSec + Math.max(0, offset - clip.deliverySourceInSec) });
+      }
+      const graph = buildCanonicalAudioGraph({ ...plan, audio }, paths);
       // These are the same summed dialogue samples the export feeds to its master limiter. Giving
       // this one bus its own limiter would move its peaks and introduce a delay the cut never laid.
       graph.filters[graph.filters.length - 1] = `${graph.preLimiter},pan=mono|c0=0.5*c0+0.5*c1,aresample=16000[aout]`;

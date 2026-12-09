@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, CHAT_IMAGES_SCHEMA_VERSION, MEASURED_WORD_TIMING_ENGINE, cutRangeFingerprint, newId, productionExportFingerprint, storyTimelineFingerprint, WorldChatCheckReceiptSchema, type ArkeTargetReadPage, type AgentMediaInventory, type AgentMediaRegion, type HarnessAdapter, type TimelineClip, type TimelineClipCommand } from "@arke-studio/contracts";
-import { AGENT_REVIEW_DIALOGUE_SCHEMA_VERSION, AgentExportReviewSchema, AGENT_SHEET_LIMITS, takeLookKey, TAKE_STRIP_BANDS } from "@arke-studio/contracts";
+import { AGENT_REVIEW_DIALOGUE_SCHEMA_VERSION, AGENT_REVIEW_MOUTH_SCHEMA_VERSION, AgentExportReviewSchema, AGENT_SHEET_LIMITS, takeLookKey, TAKE_STRIP_BANDS } from "@arke-studio/contracts";
 import { encodePng, solidImage } from "../../src/references/png.js";
 import { readSpeechWav, writeSpeechWav } from "../../src/audio/speech-wav.js";
 import { recordCompletedExport } from "../../src/productions/export-receipts.js";
@@ -74,8 +74,8 @@ const stemAt = (sec: number) => sec >= 2 && sec < 9 || sec >= 14 && sec < 20 ? .
 const FILM = Buffer.from("FILM fixture"), EXPORT = Buffer.from("EXPORT fixture"), FILM_CUT_FRAMES = [97, 225, 362];
 const filmFrame = (frame: number, pixels: number) => new Uint8Array(pixels).fill(40 + 50 * FILM_CUT_FRAMES.filter(cut => cut <= frame).length + frame % 3);
 /** The film's picture, and sound of `soundSec` when it has any: a sound can stop before its picture, as Seedance's boards' do. */
-const filmInventory = (durationSec: number, soundSec?: number): AgentMediaInventory => ({ durationSec, streams: [
-  { index: 0, kind: "video", codec: "fixture", width: 1280, height: 720, frameRate: "30/1", durationSec, startTimeSec: 0 },
+const filmInventory = (durationSec: number, soundSec?: number, fps = 30): AgentMediaInventory => ({ durationSec, streams: [
+  { index: 0, kind: "video", codec: "fixture", width: 1280, height: 720, frameRate: `${fps}/1`, durationSec, startTimeSec: 0 },
   ...(soundSec === undefined ? [] : [{ index: 1, kind: "audio" as const, codec: "fixture", sampleRate: 48000, channels: 2, durationSec: soundSec, startTimeSec: 0 }])] });
 /** As FFmpeg's decoders do, through the media tools' own check: a read past a stream's own end decodes short, and is refused. */
 const covers = (stream: AgentMediaInventory["streams"][number], endSec: number, slack: number) => {
@@ -104,7 +104,7 @@ const songInventory: AgentMediaInventory = { durationSec: 10, streams: [{ index:
 
 /** A word of the film's sound, on the film's own clock, for a harness that can hear; `untimed` is one the measured reader cannot place. */
 type Said = { text: string; startSec: number; probability?: number; untimed?: boolean };
-async function harness(options: { onTile?: (signal: AbortSignal) => Promise<void>; onDialogue?: () => Promise<void>; songStreams?: AgentMediaInventory["streams"]; noMeasure?: boolean; said?: () => Said[]; filmSoundSec?: number; exportSoundSec?: number; exportDurationSec?: number } = {}) {
+async function harness(options: { onTile?: (signal: AbortSignal) => Promise<void>; onDialogue?: () => Promise<void>; songStreams?: AgentMediaInventory["streams"]; noMeasure?: boolean; said?: () => Said[]; filmSoundSec?: number; exportSoundSec?: number; exportDurationSec?: number; exportFps?: number } = {}) {
   const dir = await makeTempWorld(), store = await WorldStore.open(dir); closeOnCleanup(() => store.close());
   const cv = newId("cv"), runId = newId("run"), takeId = newId("ar"), songId = newId("ar"), chat = new WorldChatStore(conversationDir(dir, cv));
   await chat.create(cv, "2026-11-17T00:00:00Z"); await chat.append({ type: "conversation.created", title: "Sync", entryContext: { kind: "world" } });
@@ -130,7 +130,7 @@ async function harness(options: { onTile?: (signal: AbortSignal) => Promise<void
       if (kind === "groove" || kind === "stem") return { durationSec: GROOVE_SEC, streams: [{ ...songInventory.streams[0]!, durationSec: GROOVE_SEC }] };
       if (kind === "take2") return take2Inventory;
       if (kind === "film") return filmInventory(20, options.filmSoundSec);
-      if (kind === "export") return filmInventory(options.exportDurationSec ?? 6, options.exportSoundSec ?? options.exportDurationSec ?? 6);
+      if (kind === "export") return filmInventory(options.exportDurationSec ?? 6, options.exportSoundSec ?? options.exportDurationSec ?? 6, options.exportFps);
       return kind === "song" ? { ...songInventory, streams: options.songStreams ?? songInventory.streams } : takeInventory;
     },
     frame: async (_path, _stream, at, end, _signal, region) => { calls.push({ what: "frame", startSec: at, endSec: end, region }); return { bytes: FRAME_PNG, width: 3, height: 2, sourceTimeSec: at }; },
@@ -140,7 +140,10 @@ async function harness(options: { onTile?: (signal: AbortSignal) => Promise<void
         await options.onDialogue?.();
         const startSec = plan.audio[0]!.sourceInSec;
         calls.push({ what: "isolated dialogue", startSec, endSec: startSec + plan.totalSec });
-        return Float32Array.from({ length: Math.round(plan.totalSec * RATE) }, (_, i) => songAt(SLICE + startSec + i / RATE - SOUND_LATE));
+        return Float32Array.from({ length: Math.round(plan.totalSec * RATE) }, (_, i) => {
+          const at = i / RATE, line = plan.audio.find(item => item.startSec <= at && item.endSec > at);
+          return line ? songAt(SLICE + line.sourceInSec + at - line.startSec - SOUND_LATE) : 0;
+        });
       },
       pcmAudio: async (path, _stream, startSec, endSec, format) => {
         const kind = await which(path), frames = Math.round((endSec - startSec) * format.rate), out = new Float32Array(frames * format.channels);
@@ -218,20 +221,25 @@ async function harness(options: { onTile?: (signal: AbortSignal) => Promise<void
             const frames = Array.from({ length: count }, (_, k) => filmFrame(first + k, size.width * size.height));
             return { frames, width: size.width, height: size.height, fps: 30, ...(frameOptions.times ? { times: frames.map((_, k) => (first + k) / 30 - startSec) } : {}) };
           }
-          const count = Math.round((endSec - startSec) * 30), first = Math.round(startSec * 30);
+          const fps = kind === "export" ? options.exportFps ?? 30 : 30;
+          const count = Math.round((endSec - startSec) * fps), first = Math.round(startSec * fps);
           const frames = Array.from({ length: count }, (_, k) => {
-            const n = first + k, shown = Math.floor(n * 24 / 30) * 2.5;
+            const n = first + k, shown = Math.floor(n * 24 / fps) * 2.5;
             return panFrame(size.width, size.height, shown, kind === "take2" ? 1.5 : 1);
           });
-          return { frames, width: size.width, height: size.height, fps: 30, ...(frameOptions.times ? { times: frames.map((_, k) => k / 30) } : {}) };
+          return { frames, width: size.width, height: size.height, fps, ...(frameOptions.times ? { times: frames.map((_, k) => k / fps) } : {}) };
         }
-        calls.push({ what: "mouth", startSec, endSec, region: frameOptions.region, fps: frameOptions.fps ?? undefined });
+        const exported = await which(path) === "export";
+        calls.push({ what: exported ? "export mouth" : "mouth", startSec, endSec, region: frameOptions.region, fps: frameOptions.fps ?? undefined });
         const frames: Uint8Array[] = [];
         const fps = frameOptions.fps;
+        // The export's picture trails its isolated dialogue by six steps. Its left edge stays still.
+        const delay = exported ? SOUND_LATE + .24 : MOUTH_LATE;
         for (let k = 0; k < Math.round((endSec - startSec) * fps); k++) {
-          const from = SLICE + startSec + k / fps - MOUTH_LATE; let sum = 0;
+          const from = SLICE + startSec + k / fps - delay; let sum = 0;
           for (let s = 0; s < 40; s++) sum += envelopeAt(from + s / 1000);
-          frames.push(new Uint8Array(96 * 40).fill(Math.round(40 + 200 * sum / 40)));
+          const value = exported && frameOptions.region?.x === 0 ? 40 : Math.round(40 + 200 * sum / 40);
+          frames.push(new Uint8Array(96 * 40).fill(value));
         }
         return { frames, width: 96, height: 40, fps };
       },
@@ -1114,6 +1122,84 @@ test("review_export keeps isolated dialogue sync distinct from mix sync in the s
   assert.equal(AgentExportReviewSchema.safeParse({ ...review, productionId: null, shotsFrom: "picture", shots }).success, false);
   shots[0]!.dialogueSync = { ...dialogue, range: { startSec: first.startSec, endSec: first.endSec + 1 } };
   assert.equal(AgentExportReviewSchema.safeParse({ ...review, shots }).success, false);
+});
+
+async function mouthReviewFixture({ exportFps = 24, exportDurationSec = 6, over = false } = {}) {
+  const h = await harness({ exportFps, exportDurationSec }), region = { x: .4, y: .5, width: .2, height: .15 };
+  const { rate } = await cutAndExport(h, "ex_mouth", { over, extraCommands: [
+    { kind: "add-track", trackId: "tr_voice", trackKind: "dialogue", defaultRole: "dialogue", name: "Voice" },
+    { kind: "place", trackId: "tr_voice", clip: { id: "cl_voice", startFrame: 0, durationFrames: 48, sourceInFrames: 0,
+      source: { kind: "artifact", artifactId: h.song.id, label: "Recorded line" } } },
+    { kind: "place", trackId: "tr_voice", clip: { id: "cl_reply", startFrame: 51, durationFrames: 93, sourceInFrames: 51,
+      source: { kind: "artifact", artifactId: h.song.id, label: "Recorded line" } } },
+  ] });
+  assert.equal(rate, 24);
+  return { h, region, source: { kind: "export", exportId: "ex_mouth" } };
+}
+
+test("review_export checks the named mouth in the exported picture against dialogue and saves only numeric evidence", async () => {
+  const { h, region, source } = await mouthReviewFixture(), window = { startSec: .5, endSec: 4.5 };
+  const outcome = await h.retrieval.call(h.lease.token, "review_export", { source, window, mouth: { clipId: "cl_open", region } });
+  const review = outcome.receipt.media!.review!, [opening, close] = review.shots, mouth = opening!.mouthSync;
+  assert.ok(mouth?.status === "measured", JSON.stringify(mouth));
+  assert.deepEqual(mouth.range, { startSec: .5, endSec: 4 });
+  assert.deepEqual(mouth.region, region);
+  assert.equal(mouth.stepSec, .04);
+  assert.equal(mouth.lagSec, .24);
+  assert.ok(mouth.follows && mouth.correlation > .8);
+  assert.ok(review.findings.some(finding => /mouth region.*trails.*240 ms/i.test(finding)), JSON.stringify(review.findings));
+  assert.equal(close!.mouthSync, undefined);
+  assert.ok(opening!.dialogueSync?.status === "measured" && opening!.dialogueSync.lagSec === 0);
+  assert.deepEqual(h.calls.filter(call => call.what === "export mouth"), [{ what: "export mouth", startSec: .5, endSec: 4, region, fps: 25 }]);
+  assert.equal(outcome.imageContent, undefined);
+  assert.deepEqual((outcome.result as { review: typeof review }).review.shots[0]!.mouthSync, mouth);
+  const saved = (await h.loaded())!.mediaReceipts!.find(row => row.id === outcome.receipt.id);
+  assert.deepEqual(saved?.media?.review?.shots[0]?.mouthSync, mouth);
+  assert.equal(h.store.getBundle().meta.schemaVersion, AGENT_REVIEW_MOUTH_SCHEMA_VERSION);
+  await assert.rejects(readWorldMeta(h.store.dir, { supports: AGENT_REVIEW_MOUTH_SCHEMA_VERSION - 1 }), /newer|version|schema/i);
+
+  // The close comes from a video-only file. Its visible motion can still follow the placed line.
+  const check = async (clipId: string, box: typeof region) => {
+    const answer = await h.retrieval.call(h.lease.token, "review_export", { source, mouth: { clipId, region: box } });
+    return answer.receipt.media!.review!.shots.find(row => row.clipId === clipId)!;
+  };
+  const silent = await check("cl_close", region);
+  assert.equal(silent.dialogueSync?.status, "unavailable");
+  assert.ok(silent.mouthSync?.status === "measured" && silent.mouthSync.lagSec === .24);
+  const still = (await check("cl_open", { ...region, x: 0 })).mouthSync;
+  assert.ok(still?.status === "unavailable" && still.reason.length > 0);
+  const reads = h.calls.filter(call => call.what === "export mouth").length;
+  for (const clipId of ["cl_hidden", "cl_missing"]) {
+    const refused = await h.retrieval.call(h.lease.token, "review_export", { source, mouth: { clipId, region } });
+    assert.equal(refused.receipt.status, "unavailable");
+  }
+  assert.equal(h.calls.filter(call => call.what === "export mouth").length, reads);
+});
+
+for (const [clock, fps, duration] of [["frame rate", 30, 6], ["duration", 24, 5.5]] as const) {
+  test(`review_export refuses mouth timing when the exported picture's ${clock} differs from the saved cut`, async () => {
+    const { h, region, source } = await mouthReviewFixture({ exportFps: fps, exportDurationSec: duration });
+    // Both files contain the entire requested window. A window-local check would miss the shorter delivery.
+    const result = await h.retrieval.call(h.lease.token, "review_export", { source, window: { startSec: .5, endSec: 3 }, mouth: { clipId: "cl_open", region } });
+    const mouth = result.receipt.media!.review!.shots[0]?.mouthSync;
+    assert.equal(result.receipt.status, "complete");
+    assert.ok(mouth?.status === "unavailable", JSON.stringify(mouth));
+    assert.deepEqual(mouth.region, region);
+    assert.match(mouth.reason, /picture clock/i);
+    assert.ok(!h.calls.some(call => call.what === "export mouth"));
+  });
+}
+
+test("review_export checks a layered picture clip only in a window where it is visible alone", async () => {
+  const { h, region, source } = await mouthReviewFixture({ over: true });
+  const read = (startSec: number) => h.retrieval.call(h.lease.token, "review_export", { source, mouth: { clipId: "cl_open", region }, window: { startSec, endSec: 4 } });
+  const covered = await read(1);
+  assert.equal(covered.receipt.status, "unavailable");
+  assert.ok(!h.calls.some(call => call.what === "export mouth"));
+  const visible = await read(2);
+  const shot = visible.receipt.media!.review!.shots.find(row => row.clipId === "cl_open");
+  assert.ok(shot?.mouthSync?.status === "measured", JSON.stringify(visible.result));
+  assert.equal(shot.mouthSync.lagSec, .24);
 });
 
 test("review_export measures a trimmed leading shot against its placed line on the frame-stamped export clock", async () => {

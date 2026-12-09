@@ -1811,6 +1811,9 @@ For export checks (#3073), `src/world-chat/caption-sheet.ts` matches the saved s
 the exported film and pages through its cue midpoint frames using the existing image receipt.
 `src/world-chat/review-dialogue-sync.ts` compares each eligible picture soundtrack with dialogue
 from the canonical audio graph. Its optional per-shot result in `review_export` requires schema 185.
+When a caller supplies a clip ID and mouth region, the review checks the final export pixels
+against the same isolated dialogue using `src/media/measure-sync.ts`. Its optional per-shot
+`mouthSync` result requires schema 186.
 
 A take's acting (issue 3452) is measured and looked at. Stillness is the `stillness` item of the take
 checks (`src/takes/checks.ts`, `stillHolds`: parts of the picture with the room's move taken out, never

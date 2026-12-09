@@ -143,6 +143,10 @@ A cut is not ready because it was built. Play it through and check it before any
   words and in the silences between them, wherever the speaker's own face is on screen. A speaker's mouth
   that moves with nothing heard, and the speaker's own shut or laughing mouth on screen while their words
   play, are the same fault. A listener's still face under the end of a split line is not.
+  For a Studio export, use the shot's `clipId` from `review_export`. Inspect a frame, then ask
+  `review_export` for `mouth: {clipId, region}` over a line where the lips stay in that box.
+  Read `mouthSync` for their timing against the isolated dialogue. A positive lag means the
+  visible movement comes late. Head movement and camera movement in the box also count.
 - **Measure the room shot by shot.** The quiet between lines should stay within about 3 dB from shot to shot.
   `review_export` names a shot whose room drops. A song that reaches its own ending, or a bed that stops,
   drops the room under the talk. Bring the next piece of the room's music in under the ending.

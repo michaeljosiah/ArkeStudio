@@ -3,6 +3,7 @@ import { FullSha256Schema } from "./audio.js";
 import { SceneIdSchema, SlugSchema, TakeIdSchema } from "./ids.js";
 import { ImageObservationSchema } from "./world-chat-images.js";
 import { AgentMediaRangeSchema, AgentMediaSourceSchema, AgentMediaStreamIndexSchema, agentMediaTime } from "./agent-media-source.js";
+import { TimelineClipIdSchema } from "./timeline.js";
 
 /*
  * Local measurements Arke can take of a cut (epic #3070). Each is signal measurement on the same
@@ -438,6 +439,7 @@ export type AgentFrameScan = z.infer<typeof AgentFrameScanSchema>;
  */
 export const AGENT_REVIEW_SCHEMA_VERSION = 144;
 export const AGENT_REVIEW_DIALOGUE_SCHEMA_VERSION = 185;
+export const AGENT_REVIEW_MOUTH_SCHEMA_VERSION = 186;
 export const AGENT_REVIEW_LIMITS = Object.freeze({ maxSeconds: 900, maxShots: 240, maxFindings: 60,
   /** EBU R128 / ITU-R BS.1770: a true peak over -1 dBTP can clip once the film is encoded for delivery. */
   truePeakCeilingDbtp: -1,
@@ -462,6 +464,7 @@ export type AgentReviewSoundKind = typeof AGENT_REVIEW_SOUND_KINDS[number];
  */
 export const AGENT_REVIEW_SPEECH_SCHEMA_VERSION = 152;
 export const AGENT_REVIEW_SPEECH_LIMITS = Object.freeze({ maxLines: 400, maxSeconds: 300 });
+const reviewClipId = z.string().max(200).pipe(TimelineClipIdSchema);
 export const ReviewExportArgsSchema = z.object({
   source: AgentMediaSourceSchema,
   window: AgentSongWindowSchema.optional(),
@@ -470,6 +473,8 @@ export const ReviewExportArgsSchema = z.object({
   script: z.object({ productionId: SlugSchema, sceneId: SceneIdSchema }).strict().optional(),
   /** The level over time across the window, a row every `stepSec`. */
   levels: z.object({ stepSec: z.number().finite().min(AGENT_REVIEW_LIMITS.minLevelStepSec).max(AGENT_REVIEW_LIMITS.maxLevelStepSec) }).strict().optional(),
+  /** One verified picture clip and the speaker's mouth in the exported frame. */
+  mouth: z.object({ clipId: reviewClipId, region: AgentMediaRegionSchema }).strict().optional(),
 }).strict();
 export type ReviewExportArgs = z.infer<typeof ReviewExportArgsSchema>;
 const dbOrNull = z.number().finite().nullable();
@@ -486,6 +491,14 @@ const dialogueSync = z.discriminatedUnion("status", [
   z.object({ status: z.literal("unavailable"), reason: z.string().trim().min(1).max(300) }).strict(),
 ]);
 export type AgentDialogueSync = z.infer<typeof dialogueSync>;
+const mouthSync = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("measured"), region: AgentMediaRegionSchema, range: AgentMediaRangeSchema,
+    lagSec: z.number().finite().min(-AGENT_SYNC_LIMITS.defaultMaxLagSec).max(AGENT_SYNC_LIMITS.defaultMaxLagSec),
+    correlation, follows: z.boolean(), stepSec: z.number().finite().positive().max(.1) }).strict(),
+  z.object({ status: z.literal("unavailable"), region: AgentMediaRegionSchema, reason: z.string().trim().min(1).max(300) }).strict(),
+]).refine(value => value.status !== "measured" || value.follows === (value.correlation >= AGENT_SYNC_LIMITS.follows),
+  "A mouth tracking result must use the measured correlation threshold");
+export type AgentMouthSync = z.infer<typeof mouthSync>;
 export const AgentExportReviewSchema = z.object({
   startSec: agentMediaTime, endSec: agentMediaTime,
   shotsFrom: z.enum(["timeline", "picture"]), productionId: SlugSchema.nullable(),
@@ -505,6 +518,8 @@ export const AgentExportReviewSchema = z.object({
     sync: z.object({ source: AgentMediaSourceSchema, sourceHash: FullSha256Schema, lagSec: z.number().finite().nullable(), correlation: correlation.nullable(), follows: z.boolean() }).strict().nullable(),
     /** The clip’s own audio against the dialogue stem, over this range on the film clock. Absent on legacy reviews. */
     dialogueSync: dialogueSync.optional(),
+    /** Motion inside the speaker's marked box in the exported picture against the isolated dialogue. */
+    mouthSync: mouthSync.optional(),
   }).strict()).min(1).max(AGENT_REVIEW_LIMITS.maxShots),
   findings: z.array(z.string().min(1).max(300)).max(AGENT_REVIEW_LIMITS.maxFindings),
   /**
@@ -549,9 +564,13 @@ export const AgentExportReviewSchema = z.object({
   if ((review.shotsFrom === "timeline") !== (review.productionId !== null) || review.shotsFrom === "picture" && review.shots.some(shot => shot.sync !== null || shot.dialogueSync !== undefined)) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: "Only a film whose cut is known names its production or measures its clips' sync" });
   }
-  if (review.shots.some(shot => shot.dialogueSync?.status === "measured" && (
-    shot.dialogueSync.range.startSec < Math.max(review.startSec, shot.startSec) - .001 ||
-    shot.dialogueSync.range.endSec > Math.min(review.endSec, shot.endSec) + .001))) {
+  const mouths = review.shots.filter(shot => shot.mouthSync !== undefined);
+  if (mouths.length > 1 || mouths.some(shot => review.shotsFrom !== "timeline" || !reviewClipId.safeParse(shot.clipId).success)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "A mouth check belongs to one named clip of the known cut" });
+  }
+  if (review.shots.some(shot => [shot.dialogueSync, shot.mouthSync].some(sync => sync?.status === "measured" && (
+    sync.range.startSec < Math.max(review.startSec, shot.startSec) - .001 ||
+    sync.range.endSec > Math.min(review.endSec, shot.endSec) + .001)))) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: "A dialogue comparison must be inside its reviewed shot" });
   }
 });

@@ -34,6 +34,18 @@ it("the export review directs the agent to cue frames and the isolated dialogue 
   assert.match(describe("review_export"), /dialogueSync/);
 });
 
+it("the export review tells the agent how to locate and check one visible mouth", () => {
+  const tool = AGENT_MEDIA_TOOL_CATALOG.find(row => row.name === "review_export")!;
+  assert.match(tool.description, /sample_video.*speaker’s mouth.*clipId from get_timeline/);
+  assert.match(tool.description, /mouthSync compares motion in that box with changes in the isolated dialogue/);
+  assert.match(tool.description, /Head and camera movement also count/);
+  const mouth = tool.inputSchema.properties.mouth;
+  assert.deepEqual(mouth.required, ["clipId", "region"]);
+  assert.deepEqual(mouth.properties.region.required, ["x", "y", "width", "height"]);
+  assert.equal(mouth.additionalProperties, false);
+  assert.deepEqual(tool.inputSchema.required, ["source"]);
+});
+
 /*
  * Chapter 1's continuity faults were found on tiles of a stretch at one frame every 1.5 s, or two
  * to four a second round a join, made by a script outside the Studio (issue 3356).
