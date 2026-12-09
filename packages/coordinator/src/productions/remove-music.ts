@@ -39,12 +39,24 @@ export interface RemoveMusicDeps {
   /** Why the separation cannot be sent now (Higgsfield signed out, the model turned off), or null. */
   unavailable?: (model: ManifestModel) => string | null;
   enqueue: (input: EnqueueInput) => Promise<string>;
-  waitForJob: (jobId: string) => Promise<Job>;
+  /** Resolves at the job's end; rejects, letting the job run on, when `signal` aborts. */
+  waitForJob: (jobId: string, signal?: AbortSignal) => Promise<Job>;
   /** The queue's jobs that match, in any state: one still running, or paid for and never filed. */
   jobs?: (match: (job: Job) => boolean) => Job[];
   /** Said once a separation is under way, so the Cut can show it. */
   onRunning?: () => void;
+  /**
+   * Aborts when the world closes or the Studio stops. The press stops waiting then and lets its
+   * command end, so shutdown is not held on a separation that may take minutes; the job stays in
+   * the queue, and the next press files what it made (codex on PR 3565).
+   */
   signal?: AbortSignal;
+  /**
+   * The presses under way, by world, production, clip and stretch: a second press on the same
+   * stretch joins the first rather than buying it again. Two presses can both miss each other's
+   * job in the queue while the first is still cutting its MP3 (codex on PR 3565).
+   */
+  running?: Map<string, Promise<RemoveMusicResult>>;
 }
 export type RemoveMusicResult =
   | { disposition: "quoted"; quote: { token: string; estimatedMicroUsd: number; durationSec: number } }
@@ -85,18 +97,40 @@ export async function removeClipMusic(store: WorldStore, productionId: string, i
   const token = createHash("sha256").update(JSON.stringify([deps.worldId, productionId, input.clipId, stretch, model.id, estimatedMicroUsd])).digest("hex");
   if (input.quoteOnly || input.quoteToken !== token) return { disposition: "quoted", quote: { token, estimatedMicroUsd, durationSec: stretch.durationSec } };
 
+  // Taken before anything awaits, so a second press on the same stretch finds this one.
+  const key = JSON.stringify([deps.worldId, productionId, input.clipId, stretch]);
+  const joined = deps.running?.get(key);
+  if (joined !== undefined) {
+    deps.onRunning?.();
+    return joined;
+  }
+  const run = separate(store, productionId, input.clipId, source, stretch, model, estimatedMicroUsd, deps);
+  deps.running?.set(key, run);
+  try { return await run; }
+  finally { if (deps.running?.get(key) === run) deps.running.delete(key); }
+}
+
+async function separate(store: WorldStore, productionId: string, clipId: TimelineClipId, source: ClipMusicSource, stretch: Stretch,
+  model: ManifestModel, estimatedMicroUsd: number, deps: RemoveMusicDeps): Promise<RemoveMusicResult> {
   const refusal = deps.unavailable?.(model);
   if (refusal) throw new Error(refusal);
+  const wait = async (jobId: string) => {
+    try { return await deps.waitForJob(jobId, deps.signal); }
+    catch (error) {
+      if (deps.signal?.aborted) throw new Error("Stopped waiting. The separation carries on, and the next press files it");
+      throw error;
+    }
+  };
   // A separation of this stretch still running is waited for, and one paid for and landed but
   // never filed — the process stopped between — is filed, rather than either being bought again.
-  let job = await priorSeparation(store, productionId, input.clipId, stretch, deps);
+  let job = await priorSeparation(store, productionId, clipId, stretch, deps);
   if (job === null) {
-    const queued = await sendSeparation(store, productionId, input.clipId, source, stretch, model, estimatedMicroUsd, deps);
+    const queued = await sendSeparation(store, productionId, clipId, source, stretch, model, estimatedMicroUsd, deps);
     deps.onRunning?.();
-    job = await deps.waitForJob(queued);
+    job = await wait(queued);
   } else if (job.status !== "succeeded") {
     deps.onRunning?.();
-    job = await deps.waitForJob(job.id);
+    job = await wait(job.id);
   }
   const sent = sentFile(job);
   if (job.status !== "succeeded" || job.landedFiles?.[0] === undefined) {
@@ -105,7 +139,7 @@ export async function removeClipMusic(store: WorldStore, productionId: string, i
   }
   const artifact = await fileStem(store, productionId, source, stretch, model, job, deps.mediaProbe);
   if (sent !== null) await unlink(toExtendedLength(join(store.dir, fromPortable(sent)))).catch(() => {});
-  return { disposition: "made", artifactId: artifact.id, ...await placeStem(store, productionId, input.clipId, stretch, model, artifact) };
+  return { disposition: "made", artifactId: artifact.id, ...await placeStem(store, productionId, clipId, stretch, model, artifact) };
 }
 
 /** A job for exactly this stretch of this clip that is still under way, or landed and unfiled. */

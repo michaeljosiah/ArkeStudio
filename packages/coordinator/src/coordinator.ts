@@ -1523,8 +1523,8 @@ export class Coordinator {
   private readonly audioStudioPreviews = new AudioStudioPreviews();
   private readonly wordTimingRequests = new Map<string, string>();
   private readonly wordTimingProgress = new Map<string, { done: number; total: number; chapters: string[] }>();
-  private waitForAudiobookJob(jobId: string): Promise<Job> {
-    return this.audiobookJobs.wait(jobId);
+  private waitForAudiobookJob(jobId: string, signal?: AbortSignal): Promise<Job> {
+    return this.audiobookJobs.wait(jobId, signal);
   }
   /**
    * Clips chosen or recorded for a clone, held between 74c and 74d (SPEC-022 T-10).
@@ -2011,9 +2011,10 @@ export class Coordinator {
         ffmpeg: this.opts.ffmpeg ?? null,
         mediaProbe: this.opts.mediaProbe ?? null,
         enqueue: (requestId, input) => this.enqueueBatch(requestId, "remove-clip-music", [input]),
-        waitForJob: jobId => this.waitForAudiobookJob(jobId),
+        waitForJob: (jobId, signal) => this.waitForAudiobookJob(jobId, signal),
         jobs: () => this.jobQueue?.listJobs() ?? [],
         stillOpen: store => this.stillOpen(store),
+        stopping: this.runtimeStop.signal,
       }),
       locationViewCommands(ctx),
       characterLookCommands(ctx),

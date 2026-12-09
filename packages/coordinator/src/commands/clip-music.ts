@@ -1,7 +1,7 @@
 import type { ClientState, DomainEvent, Job, ModelManifest } from "@arke-studio/contracts";
 import { describeCoordinatorError } from "../errors/user-message.js";
 import type { MediaProbe } from "../media/probe.js";
-import { removeClipMusic } from "../productions/remove-music.js";
+import { removeClipMusic, type RemoveMusicResult } from "../productions/remove-music.js";
 import type { EnqueueInput } from "../queue/dispatcher.js";
 import type { FfmpegRunner } from "../takes/export.js";
 import type { WorldStore } from "../world/store.js";
@@ -22,10 +22,14 @@ export function clipMusicCommands(ctx: Pick<CommandContext, "openStore" | "emit"
   ffmpeg: FfmpegRunner | null;
   mediaProbe: MediaProbe | null;
   enqueue: (requestId: string, input: EnqueueInput) => Promise<{ jobIds: string[]; reason?: string }>;
-  waitForJob: (jobId: string) => Promise<Job>;
+  waitForJob: (jobId: string, signal?: AbortSignal) => Promise<Job>;
   jobs: () => readonly Job[];
   stillOpen: (store: WorldStore) => boolean;
+  /** Aborts as the Studio stops: a press waiting on a separation lets its command end (codex on PR 3565). */
+  stopping: AbortSignal;
 }) {
+  // The presses under way, so a second press on the same stretch joins the first.
+  const running = new Map<string, Promise<RemoveMusicResult>>();
   return {
     "remove-clip-music": {
       scope: "any-world",
@@ -57,7 +61,8 @@ export function clipMusicCommands(ctx: Pick<CommandContext, "openStore" | "emit"
             waitForJob: deps.waitForJob,
             jobs: (match) => deps.jobs().filter(match),
             onRunning: () => say({ disposition: "running" }),
-            signal: store.closingSignal,
+            signal: AbortSignal.any([store.closingSignal, deps.stopping]),
+            running,
           });
           // Only while this world is still the open one: a separation finishing after the author
           // moved on never reopens the world they left.

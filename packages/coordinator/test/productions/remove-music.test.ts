@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { estimateMicroUsd, newId, storyTimelineFingerprint, ulid, type DomainEvent, type Job, type ProductionBundle, type TimelineClip } from "@arke-studio/contracts";
+import { estimateMicroUsd, newId, removeMusicCommands, storyTimelineFingerprint, ulid, type DomainEvent, type Job, type ProductionBundle, type TimelineClip, type TimelineCommand } from "@arke-studio/contracts";
 import { SHIPPED_MANIFEST } from "@arke-studio/providers";
 import { fileArtifact } from "../../src/artifacts/filing.js";
 import { clipMusicCommands } from "../../src/commands/clip-music.js";
@@ -213,7 +213,8 @@ describe("Remove music in the Cut (issue 3564)", () => {
     const events: DomainEvent[] = [];
     const module = clipMusicCommands({ openStore: () => undefined, emit: event => events.push(event), nowIso: () => "2026-12-09T12:00:00.000Z",
       refreshWorldSnapshot: async () => {} }, { manifest: () => SHIPPED_MANIFEST, app: () => { throw new Error("not read"); }, ffmpeg: deps.ffmpeg,
-      mediaProbe: deps.mediaProbe, enqueue: async () => ({ jobIds: [] }), waitForJob: deps.waitForJob, jobs: () => [], stillOpen: () => false });
+      mediaProbe: deps.mediaProbe, enqueue: async () => ({ jobIds: [] }), waitForJob: deps.waitForJob, jobs: () => [], stillOpen: () => false,
+      stopping: new AbortController().signal });
     assert.equal(module["remove-clip-music"].scope, "any-world");
     const requestId = ulid();
     await module["remove-clip-music"].handle({ kind: "remove-clip-music", requestId, worldId: store.worldId, productionId: PRODUCTION, clipId: "cl_video", quoteOnly: true });
@@ -238,5 +239,66 @@ describe("Remove music in the Cut (issue 3564)", () => {
     assert.match(made.reason ?? "", /no longer in the Cut\. The dialogue is on the production's shelf/);
     assert.ok(store.getBundle().artifacts.some(candidate => candidate.id === made.artifactId));
     assert.equal(await readFile(join(store.dir, "productions", PRODUCTION, "timeline.json"), "utf8").then(raw => raw.includes(made.artifactId)), false);
+  });
+});
+
+describe("codex round 1 on PR 3565", () => {
+  it("stops waiting when the Studio stops, so its command ends, and leaves the job and its recording for the next press", async () => {
+    const { store, sent, deps } = await cut();
+    const quote = await quoted(store, deps);
+    const stopping = new AbortController();
+    const waiting: string[] = [];
+    const run = removeClipMusic(store, PRODUCTION, { clipId: "cl_video", quoteToken: quote.token }, {
+      ...deps, signal: stopping.signal, onRunning: () => { waiting.push("running"); stopping.abort(new Error("Local runtimes are stopping.")); },
+      // A separation that would take minutes: it ends only if the wait is let go.
+      waitForJob: (_jobId, signal) => new Promise((_resolve, reject) => {
+        if (signal?.aborted) reject(signal.reason); else signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+      }),
+    });
+    await assert.rejects(run, /Stopped waiting\. The separation carries on, and the next press files it/);
+    assert.deepEqual(waiting, ["running"]);
+    assert.equal(sent.length, 1, "the job was queued and is left in the queue");
+    const [binding] = sent[0]!.params["referenceMedia"] as Array<{ file: string }>;
+    await access(join(store.dir, binding!.file));
+  });
+
+  it("joins a second press on the same stretch to the first, buying it once", async () => {
+    const { store, sent, encoded, deps } = await cut();
+    const quote = await quoted(store, deps);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const running = new Map();
+    const said: string[] = [];
+    const slow: RemoveMusicDeps = { ...deps, running, onRunning: () => said.push("running"),
+      // The first press is still cutting its MP3 when the second arrives.
+      ffmpeg: { slateFont: "", run: async (args) => { await gate; return deps.ffmpeg!.run(args, () => {}, new AbortController().signal); } } };
+    const first = removeClipMusic(store, PRODUCTION, { clipId: "cl_video", quoteToken: quote.token }, slow);
+    const second = removeClipMusic(store, PRODUCTION, { clipId: "cl_video", quoteToken: quote.token }, slow);
+    release();
+    const [a, b] = await Promise.all([first, second]);
+    assert.ok(a.disposition === "made" && b.disposition === "made");
+    assert.equal(a.artifactId, b.artifactId);
+    assert.equal(sent.length, 1, "one separation was bought");
+    assert.equal(encoded.length, 1);
+    assert.equal(running.size, 0, "the press is let go once it ends");
+    assert.deepEqual(said, ["running", "running"], "both presses say it is running");
+  });
+
+  it("lays the dialogue only on a Dialogue track that plays its clips as they are", async () => {
+    const { store } = await cut();
+    const timeline = () => timelineOf(store);
+    const write = (commands: TimelineCommand[]) =>
+      applyTimelineCommand(store, PRODUCTION, { kind: "commands", baseRevision: timeline().revision, sourceFingerprint: storyTimelineFingerprint(productionOf(store)), commands });
+    await write([{ kind: "add-track", trackId: "tr_quiet", trackKind: "dialogue", name: "Quiet", defaultRole: "dialogue" }]);
+    await write([{ kind: "set-track", trackId: "tr_quiet", levelDb: -60 }]);
+    const source = { track: timeline().tracks.find(track => track.id === "tr_picture")!, clip: clipOf(store, "cl_video")!, stemInFrames: 48 };
+    const onQuiet = removeMusicCommands(timeline(), source, "ar_01J8G0000000000000000000ZZ", "Dialogue", "cl_new");
+    assert.equal(onQuiet[0]!.kind, "add-track", "a track at −60 dB is passed over for a new one");
+    assert.ok(onQuiet[1]!.kind === "place" && onQuiet[1]!.trackId !== "tr_quiet");
+    await write([{ kind: "set-track", trackId: "tr_quiet", levelDb: 0 }]);
+    const onLevel = removeMusicCommands(timeline(), source, "ar_01J8G0000000000000000000ZZ", "Dialogue", "cl_new");
+    assert.ok(onLevel[0]!.kind === "place" && onLevel[0]!.trackId === "tr_quiet", "at 0 dB with no rides it is reused");
+    await write([{ kind: "set-track", trackId: "tr_quiet", muted: true }]);
+    assert.equal(removeMusicCommands(timeline(), source, "ar_01J8G0000000000000000000ZZ", "Dialogue", "cl_new")[0]!.kind, "add-track", "nor a muted one");
   });
 });

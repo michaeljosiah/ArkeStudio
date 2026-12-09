@@ -101,11 +101,17 @@ export function clipMusicSource(production: ProductionBundle, timeline: Producti
   return { track, clip, from, path: file.path, inSec, durationSec, stemInFrames: 0 };
 }
 
-/** The first Dialogue track free over the clip's stretch, or a new one to add. */
+/**
+ * The first Dialogue track free over the clip's stretch, or a new one to add. Only a track that
+ * plays its clips as they are: a track's level and rides apply to every clip on it (SPEC-038 R-52,
+ * R-80), so dialogue laid on one at −60 dB would all but vanish once the picture's sound is muted
+ * (codex on PR 3565).
+ */
 function dialogueTrackFor(timeline: ProductionTimeline, clip: TimelineClip): { trackId: TimelineTrack["id"]; add?: Extract<TimelineClipCommand, { kind: "add-track" }> } {
   const end = clip.startFrame + clip.durationFrames;
   const free = timeline.tracks.find(track => (track.kind === "dialogue" || (AUDIO_TRACK_KINDS.has(track.kind) && track.defaultRole === "dialogue")) &&
-    !track.muted && track.solo !== true && !track.clips.some(other => other.startFrame < end && other.startFrame + other.durationFrames > clip.startFrame));
+    !track.muted && track.solo !== true && (track.levelDb ?? 0) === 0 && (track.rides?.length ?? 0) === 0 &&
+    !track.clips.some(other => other.startFrame < end && other.startFrame + other.durationFrames > clip.startFrame));
   if (free) return { trackId: free.id };
   let number = 1;
   while (timeline.tracks.some(track => track.id === `tr_dialogue-${number}` || track.name === `Dialogue ${number}`)) number++;
