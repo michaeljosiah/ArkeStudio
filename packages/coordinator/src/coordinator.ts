@@ -11720,7 +11720,8 @@ export class Coordinator {
           if (!production) return;
           const commands = await draftDialogueSubtitles(store, msg.productionId, msg.trackId, msg.language, {
             ffmpeg: this.opts.ffmpeg,
-            ...(this.voiceService ? { transcribe: (audio, contentType) => this.voiceService!.transcribe(audio, contentType) } : {}),
+            ...(this.voiceService ? { transcribe: (audio, contentType) => this.voiceService!.transcribe(audio, contentType),
+              transcribeWords: (audio, signal) => this.voiceService!.transcribeWords(audio, signal) } : {}),
           });
           await applyTimelineCommand(store, msg.productionId, { kind: "commands", commands, baseRevision: msg.baseRevision,
             sourceFingerprint: storyTimelineFingerprint(production), label: "Draft subtitles from speech" });
@@ -20743,7 +20744,8 @@ export class Coordinator {
         refresh: async sessionId => { await this.refreshWorldSnapshot(store.worldId); await this.refreshBench(store.worldId, sessionId); },
       }),
       productionBatchQuotes: new GenerationQuotes(store, productionBatchSource(store, this.productionBatchPorts(store)), quotePorts),
-      transcription: { ffmpeg: this.opts.ffmpeg, ...(this.voiceService?.localSpeechConfigured ? { transcribe: (audio, contentType) => this.voiceService!.transcribe(audio, contentType) } : {}) },
+      transcription: { ffmpeg: this.opts.ffmpeg, ...(this.voiceService?.localSpeechConfigured ? { transcribe: (audio, contentType) => this.voiceService!.transcribe(audio, contentType),
+        transcribeWords: (audio, signal) => this.voiceService!.transcribeWords(audio, signal) } : {}) },
       productionAudioQuotes: new GenerationQuotes(store, productionAudioGenerationSource(store, {
         manifest: this.opts.manifest ?? null, settings: () => this.appSettings ? this.appSettings.load() : Promise.resolve(null),
         providers: () => this.readModel.getState().app.providers, jobs: quotePorts.jobs,

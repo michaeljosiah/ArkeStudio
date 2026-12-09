@@ -66,6 +66,7 @@ import {
 import { atomicWriteFile, renameWithRetry } from "./atomic.js";
 import { completesFoundingLook } from "../references/master-look.js";
 import { carriesEditorEffects, carriesEditorTransitions, carriesEditorAppearance, carriesPictureMotion, carriesEditorText, carriesClipSpeed, carriesSoundFade, carriesPictureLook, carriesSoundLevels, carriesSoundGate, carriesLaidRoom, carriesPictureFraming, carriesSoundRides } from "../productions/timeline-record.js";
+import { carriesTranscriptionTiming } from "../productions/timeline-record.js";
 import { appendChanges, readChanges } from "./change-writer.js";
 import { fromPortable, toExtendedLength } from "./paths.js";
 import { JsonFile, MarkdownFile, sha256 } from "./text-files.js";
@@ -743,6 +744,8 @@ export const EDITOR_FRAMING_SCHEMA_VERSION = 157;
  * size's, PR 3365; renumber at merge if another branch lands first.)
  */
 export const EDITOR_SOUND_RIDES_SCHEMA_VERSION = 159;
+/** Older readers refuse strict measured/estimated and per-line subtitle provenance. */
+export const SUBTITLE_TIMING_SCHEMA_VERSION = 177;
 /**
  * Issue 3185: what a production's or a shot's clips are made from is a strict field on
  * production.json and on a shot's continuity. An older build would refuse the production or the
@@ -1290,6 +1293,7 @@ export class Committer {
       files.some(f => /^productions\/[^/]+\/editor-requests\.json$/.test(f.path) && f.newContent != null && carriesLaidRoom(f.newContent)) ? EDITOR_ROOM_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesPictureFraming(f.newContent)) ? EDITOR_FRAMING_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesSoundRides(f.newContent)) ? EDITOR_SOUND_RIDES_SCHEMA_VERSION : 0,
+      files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesTranscriptionTiming(f.newContent)) ? SUBTITLE_TIMING_SCHEMA_VERSION : 0,
       files.some(f => (classify(f.path).track === "production-meta" || classify(f.path).track === "scene") && f.newContent != null && CLIPS_FROM_KEY.test(f.newContent)) ? CLIPS_FROM_SCHEMA_VERSION : 0,
       files.some(f => classify(f.path).track === "production-meta" && f.newContent != null && PRODUCTION_LOOK_KEY.test(f.newContent)) ? PRODUCTION_LOOK_SCHEMA_VERSION : 0,
       files.some(f => classify(f.path).track === "scene" && f.newContent != null && LIP_SYNC_KEY.test(f.newContent)) ? LIP_SYNC_SCHEMA_VERSION : 0,
