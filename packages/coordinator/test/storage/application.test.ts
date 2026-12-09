@@ -53,18 +53,20 @@ it("projects startup/world/wake readings into authenticated reconnect snapshots 
   assert(stopped); assert(!(await readFile(log, "utf8")).includes('"type":"storage.health"'), "replaceable readings are not journal authority");
 });
 
-it("the production factory enables scoped observation by default", async () => {
+it("the production factory enables scoped observation by default", { timeout: 60_000 }, async t => {
   const { root } = await makeTempRoot(), provider = new FsWorldProvider(root);
+  const start = t.mock.method(AppStorageService.prototype, "start");
   const coordinator = createStudioCoordinator({ provider, adapter: null, appRoot: root, changeLogPath: join(root, "logs", "coordinator.jsonl"), appVersion: "storage-test" });
   try {
     await coordinator.start(0);
-    await until(() => {
-      const reading = coordinator.getState().app.storageHealth?.roots[0];
-      return reading?.state === "measured" || reading?.state === "unsupported";
-    }, "host default observation", 20_000);
+    // Storage startup opens its ledger before launching the native observer. Wait for the
+    // factory's actual startup read even when the server becomes ready before it finishes.
+    const startup = start.mock.calls[0]?.result;
+    assert(startup, "the factory started storage observation");
+    await startup;
     assert.equal(coordinator.getState().app.storageHealth!.roots.length, 1);
     const reading = coordinator.getState().app.storageHealth!.roots[0]!;
-    if (process.platform === "win32") { assert.equal(reading.state, "measured"); assert.equal(reading.source, "windows-volume-api"); }
+    if (process.platform === "win32") { assert.equal(reading.state, "measured", JSON.stringify(reading)); assert.equal(reading.source, "windows-volume-api"); }
     else if (process.platform === "linux") {
       assert.equal(reading.source, "linux-mountinfo");
       if (reading.state === "measured") { assert(reading.capacity); assert(reading.limitations.includes("quota-unavailable")); }

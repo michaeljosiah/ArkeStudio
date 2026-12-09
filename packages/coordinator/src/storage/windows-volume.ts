@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { win32, join } from "node:path";
+import { createInterface } from "node:readline";
 import { z } from "zod";
 import { leashStorageReaderToParent } from "../job-leash.js";
 import type { StorageProbeResult } from "./monitor.js";
@@ -37,6 +38,7 @@ foreach ($sig in @(
   $m.SetCustomAttribute((New-Object Reflection.Emit.CustomAttributeBuilder($ctor, @('kernel32.dll'), $fields, @($true, [Runtime.InteropServices.CharSet]::Unicode))))
 }
 $k = $type.CreateType()
+[Console]::Error.WriteLine('volume-query-ready')
 $rows = @(foreach ($root in $roots) {
   $handle = [IntPtr]::Zero; $info = [IntPtr]::Zero; $again = [IntPtr]::Zero; $againInfo = [IntPtr]::Zero
   try {
@@ -76,6 +78,8 @@ $rows = @(foreach ($root in $roots) {
 })
 ConvertTo-Json -InputObject $rows -Compress -Depth 4
 `;
+const QUERY_TIMEOUT_MS = 14_000;
+const READER_TIMEOUT_MS = 30_000; // Includes PowerShell startup and kernel lifetime binding.
 const ENCODED = Buffer.from(QUERY, "utf16le").toString("base64");
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const unavailable = (state: "unavailable" | "unsupported" = "unavailable", cancelled = false): StorageProbeResult => ({
@@ -89,11 +93,17 @@ export async function queryWindowsStorageVolumes(roots: readonly Root[], signal:
   let leashed: Promise<unknown> = Promise.resolve();
   const result = new Promise<string>((resolve, reject) => {
     let failure: Error | null = null, output = "";
+    let queryTimer: ReturnType<typeof setTimeout> | undefined;
     const child = execFile(join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
       ["-NoProfile", "-NonInteractive", "-EncodedCommand", ENCODED],
-      { windowsHide: true, timeout: 14_000, maxBuffer: 128 * 1024, signal, encoding: "utf8" },
+      { windowsHide: true, timeout: READER_TIMEOUT_MS, maxBuffer: 128 * 1024, signal, encoding: "utf8" },
       (error, stdout) => { failure = error; output = stdout; });
     child.stdin?.on("error", () => {});
+    // The stdin write can complete while PowerShell is still loading. The reader marks
+    // the start of disk I/O after parsing the authorized roots and loading its native methods.
+    createInterface({ input: child.stderr! }).on("line", line => {
+      if (line === "volume-query-ready" && !queryTimer) queryTimer = setTimeout(() => child.kill("SIGKILL"), QUERY_TIMEOUT_MS);
+    });
     // The query waits on stdin until kernel lifetime ownership is established. Reflection.Emit
     // starts no compiler helpers, and the close event confirms this one owned reader has exited.
     leashed = (async () => {
@@ -102,6 +112,7 @@ export async function queryWindowsStorageVolumes(roots: readonly Root[], signal:
       else child.kill("SIGKILL");
     })().catch(() => { child.kill("SIGKILL"); });
     child.once("close", () => {
+      clearTimeout(queryTimer);
       closed.abort(); // A cancelled/timed-out reader must not leave its leash helper running.
       if (failure) reject(new Error("Native storage measurement unavailable.", { cause: failure })); else resolve(output);
     });
