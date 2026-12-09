@@ -2293,6 +2293,31 @@ one-revision Apply. Check desktop, Fold and 390/320px sheets in both themes, one
 unchanged playhead across comparison. Component fixtures are not evidence of a real model run
 or a delivered video. Verify full-song exports and actual preview captures with FFprobe/FFmpeg.
 
+For a long-cut audio change, run `node scripts/benchmark-cut-audio.mjs eager` and repeat with `window`.
+Both use the same ten-minute fixture with 120 dialogue tones and 40 overlapping ambience placements,
+speech ducking and a fade. The eager run loads the monitor from Git revision `79216dcc9476`, so its
+source must be present locally. The window run exercises the current production hook.
+
+Three paired headless Chromium runs on Windows yielded these measurements. Each run used a fresh
+browser, five play/stop cycles and five distant seeks. The audio tap measures when the expected
+tone reaches the rendered mix. Physical speaker latency is outside the measurement.
+
+| Measured quantity | Eager | Two-second look-ahead |
+|---|---:|---:|
+| Peak attached media elements / Web Audio nodes | 160 / 321 | 2 / 5 |
+| Peak streams with newly decoded bytes per nominal 25 ms sample, median of runs | 125 | 2 |
+| Median peak JS heap | 3,632,459 bytes | 3,107,191 bytes |
+| Median sampled peak Chrome process-tree working set | 981,274,624 bytes | 796,446,720 bytes |
+| Median first audible dialogue / distant seek | 25.1 / 29.4 ms | 20.0 / 27.5 ms |
+| Slowest observed first dialogue / seek | 30.0 / 39.3 ms | 28.0 / 38.0 ms |
+
+The working-set total sums Chrome processes sampled with psutil at 25 ms and includes shared pages.
+The decoded-byte counter measures activity within a sample. Both tones were present in each
+run's sampled overlap, and both implementations released all source URLs and closed
+the audio context on unmount. The client tests also verify source inpoints and the individual
+gain values for overlaps, fades and ducking on a seek. New media at a distant destination now
+loads on demand, so cache and storage speed can affect seek latency.
+
 Whole-delivery Loop changes need client `test/editor-loop.test.tsx`, `editor-loop-media.test.ts`,
 `playback-engine.test.ts`, `plan-audio.test.tsx`, `cut-layout.test.tsx`,
 `editor-effect-review-transport.test.tsx` and `editor-effect-preview.test.ts`. Run them from
