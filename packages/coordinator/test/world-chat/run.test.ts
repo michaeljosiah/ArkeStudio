@@ -425,7 +425,7 @@ describe("taking a turn", () => {
   });
   for (const [floor, step] of [
     [60, "Select the missing takes."],
-    [176, { operation: "prepare-start-frame", sceneId: "sc_04", shotId: "sh_13" }],
+    [178, { operation: "prepare-start-frame", sceneId: "sc_04", shotId: "sh_13" }],
   ] as const) it(`raises floor ${floor} before recording plan suggestions and rebuilds the plan after restart`, async () => {
     const receiptId = newId("check"), raised: number[] = [];
     const plan = {productionId:"saltlight",checkReceiptIds:[receiptId],nextSteps:[step]};
