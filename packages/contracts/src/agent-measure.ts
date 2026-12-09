@@ -11,6 +11,17 @@ import { AgentMediaRangeSchema, AgentMediaSourceSchema, AgentMediaStreamIndexSch
  * refuses the world by name rather than dropping the receipt.
  */
 
+export const AGENT_LOUDNESS_PROFILE_SCHEMA_VERSION = 181;
+export const LOUDNESS_STEP_SEC = .25;
+/** An exclusive end on the grid can round a fraction above it when the source interval is subtracted. */
+export const loudnessRowCount = (duration: number) => Math.max(1, Math.ceil(duration / LOUDNESS_STEP_SEC - 1e-9));
+export const AgentLoudnessProfileSchema = z.object({
+  streamIndex: AgentMediaStreamIndexSchema,
+  rows: z.array(z.object({ atSec: agentMediaTime, momentaryLufs: z.number().finite().nullable(),
+    shortTermLufs: z.number().finite().nullable() }).strict()).min(1).max(240),
+}).strict();
+export type AgentLoudnessProfile = z.infer<typeof AgentLoudnessProfileSchema>;
+
 const fraction = z.number().finite().min(0).max(1);
 const correlation = z.number().finite().min(-1).max(1);
 
