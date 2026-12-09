@@ -1,5 +1,5 @@
 import { deriveProductionReadiness, needsStartFrame, orderedShots, productionShape, type ProductionPlanCard, type ReadinessCheck, type StartFrameStep } from "@arke-studio/contracts";
-import { sendBenchOpenSubject, subscribeBenchSubjectOpened, useConnection, useWorld } from "../lib/store.js";
+import { sendBenchOpenSubject, subscribeBenchSubjectOpened, useConnection, shallowEqual, useStoreSelector } from "../lib/store.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
@@ -45,10 +45,18 @@ function Checklist({ checks }: { checks: readonly ReadinessCheck[] }) {
 
 /** SPEC-051 R-40: a live checklist and proposed steps, with no execution or approval control. */
 export function ProductionPlanCardView({ card }: { card: ProductionPlanCard }) {
-  const world = useWorld();
-  const production = world?.meta.worldId === card.worldId ? world.productions.find(p => p.meta.id === card.productionId) : undefined;
-  const readiness = useMemo(() => world && production ? deriveProductionReadiness(world, production, card.exports) : null,
-    [world, production, card.exports, card.worldId]);
+  const inputs = useStoreSelector(store => {
+    const world = store.state?.world;
+    const production = world?.meta.worldId === card.worldId ? world.productions.find(p => p.meta.id === card.productionId) : undefined;
+    return {production, worldId:world?.meta.worldId, name:world?.meta.name, artifacts:world?.artifacts,
+      sheets:world?.sheets, props:world?.props, referenceKits:world?.referenceKits};
+  }, shallowEqual);
+  const readiness = useMemo(() => {
+    const {production, worldId, name, artifacts, sheets, props, referenceKits} = inputs;
+    return production && worldId && artifacts && sheets && props && referenceKits
+      ? deriveProductionReadiness({meta:{worldId, name}, artifacts, sheets, props, referenceKits}, production, card.exports) : null;
+  }, [inputs, card.exports]);
+  const production = inputs.production;
   const steps = [...card.nextSteps];
   // A frame cleared after this plan was written needs a new way in, including on older text-only cards.
   if (readiness && production && productionShape(production.meta).kind === "film") {
@@ -77,7 +85,7 @@ export function ProductionPlanCardView({ card }: { card: ProductionPlanCard }) {
       const shot = scene && orderedShots(scene).find(s => s.id === step.shotId);
       return <li key={`${card.worldId}/${card.productionId}/${step.sceneId}/${step.shotId}/${index}`}>
         {scene && shot ? `Prepare a start frame for Scene ${scene.number} · Shot ${shot.number} · ${shot.title}` : "Prepare a start frame"}
-        {world && production && needsStartFrame(world, production, step)
+        {inputs.artifacts && production && needsStartFrame({ artifacts: inputs.artifacts }, production, step)
           ? <> <PrepareFrame card={card} step={step} /><small>Review the shot references, prompt and estimate in the generator.</small></>
           : <small>{shot ? "This step is settled. The shot already has a start frame or no longer needs one." : "The original shot is unavailable."}</small>}
       </li>;
