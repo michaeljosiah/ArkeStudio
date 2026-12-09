@@ -141,6 +141,17 @@ export function carriesSoundRides(raw: string): boolean {
   try { return carries(JSON.parse(raw)); } catch { return false; }
 }
 
+/** New provenance can appear in a cue, a command, or the history of either. */
+export function carriesTranscriptionTiming(raw: string): boolean {
+  if (!raw.includes('"speech-to-text"')) return false;
+  const carries = (value: unknown): boolean => {
+    if (!value || typeof value !== "object") return false;
+    const row = value as Record<string, unknown>;
+    return row.kind === "speech-to-text" && ("timing" in row || "lines" in row) || Object.values(row).some(carries);
+  };
+  try { return carries(JSON.parse(raw)); } catch { return false; }
+}
+
 /**
  * SPEC-038 R-45..R-50: a picture look, on the record or in Undo or Redo, where it is the entry's
  * before and after. Both are strict fields an older Cut refuses to read. Its own field name is

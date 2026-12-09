@@ -82,7 +82,7 @@ import { readKeyArtBrief } from "../../src/references/key-art-references.js";
 import { applyTurnBibleEdits, readBible } from "../../src/world/bible.js";
 import { WorldStore } from "../../src/world/store.js";
 import { readWorldMeta } from "../../src/world/scan.js";
-import { GUIDE_THEMES_SCHEMA_VERSION } from "../../src/world/commit.js";
+import { GUIDE_THEMES_SCHEMA_VERSION, SUBTITLE_TIMING_SCHEMA_VERSION } from "../../src/world/commit.js";
 import {
   currentWorldObservation,
   prepareWorldChatActions,
@@ -5457,6 +5457,7 @@ describe("production whole cut from chat (SPEC-051 T-7)", () => {
     const state=production(w).timeline;if(state?.status!=="ready")throw new Error("No timeline");
     const cue=state.timeline.tracks.find(t=>t.id==="tr_subtitles_local")!.cues![0]!;
     assert.equal(cue.text,"Locally spoken words.");assert.equal(cue.provenance?.kind,"speech-to-text");assert.deepEqual(cue.citation,{kind:"clip",clipId:"cl_dialogue"});
+    assert.equal(w.store.getBundle().meta.schemaVersion, SUBTITLE_TIMING_SCHEMA_VERSION);
     await decide(w.lifecycle,w.log,card);assert.equal(calls,1);
     const denied=await prepare(w,{operation:"transcribe",trackId:"tr_denied_subtitles",language:"en"});
     await readFile(quotePath(denied.actionId));

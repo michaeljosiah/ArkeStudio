@@ -1,11 +1,16 @@
 import { readFile, mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { ulid, type TimelineTrackId, type TimelineClip, type ProductionBundle, audibleTracks, AUDIO_TRACK_KINDS, orderedTrackClips, effectiveAudioRole, buildRenderPlan, playsWholeAudioSource, type TimelineCommand } from "@arke-studio/contracts";
+import { ulid, type AcousticWords, type TimelineTrackId, type TimelineClip, type ProductionBundle, audibleTracks, AUDIO_TRACK_KINDS, orderedTrackClips, effectiveAudioRole, buildRenderPlan, playsWholeAudioSource, type TimelineCommand } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import type { FfmpegRunner } from "../takes/export.js";
 import { toExtendedLength } from "../world/paths.js";
 import { audioWorldPath } from "../audio/storage.js";
-export interface TranscriptionPorts { ffmpeg?: FfmpegRunner; transcribe?: (audio: Uint8Array, contentType: string) => Promise<string>; }
+import { transcribedCues, type HeardDialogue } from "./transcribed-cues.js";
+export interface TranscriptionPorts {
+  ffmpeg?: FfmpegRunner;
+  transcribe?: (audio: Uint8Array, contentType: string) => Promise<string>;
+  transcribeWords?: (wav: Uint8Array, signal: AbortSignal) => Promise<AcousticWords>;
+}
 const AUDIO_CONTENT_TYPES: Record<string, string> = { wav: "audio/wav", mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg", flac: "audio/flac" };
 function sourceLengthSec(store: WorldStore, production: ProductionBundle, clip: TimelineClip): number | null {
   const source = clip.source;
@@ -52,44 +57,24 @@ export async function draftDialogueSubtitles(store: WorldStore, productionId: st
   if (!production) throw new Error("The production is unavailable.");
   if (production.timeline?.status !== "ready") throw new Error("speech-to-text needs a saved timeline with Dialogue clips");
   if (!ports.transcribe) throw new Error("Voxa is not running — speech-to-text is off");
-  validateDialogueTranscription(store, productionId, trackId, language, ports);
+  const {dialogue, plan} = validateDialogueTranscription(store, productionId, trackId, language, ports);
   const record = production.timeline.timeline;
-  // The same audible set the plan mixes (SPEC-038 R-6): a solo elsewhere silences these
-  // clips in preview and export, so it silences them here too (round five).
-  const dialogue = audibleTracks(record)
-    .filter((track) => AUDIO_TRACK_KINDS.has(track.kind))
-    .flatMap((track) => orderedTrackClips(track).filter(clip => effectiveAudioRole(track, clip) === "dialogue"));
-  if (dialogue.length === 0) throw new Error("there are no Dialogue clips to transcribe");
-  const takesById = new Map(production.takes.map((take) => [take.id, take] as const));
   const commands: TimelineCommand[] = [];
   if (!record.tracks.some((track) => track.id === trackId)) {
     commands.push({ kind: "add-subtitle-track", trackId: trackId, name: `Subtitles (${language})`, language: language });
   }
   const at = new Date().toISOString();
   const ffmpeg = ports.ffmpeg;
-  const heard: Array<{ startFrame: number; endFrame: number; text: string; clip: (typeof dialogue)[number] }> = [];
-  const transcriptionPlan = buildRenderPlan({ production, artifacts: store.getBundle().artifacts, timeline: production.timeline, scope: { kind: "production" }, preset: "review-cut" });
-  if (!transcriptionPlan.ok) throw new Error(transcriptionPlan.reason);
+  const heard: HeardDialogue[] = [];
   for (const clip of dialogue) {
-    const heardSource = transcriptionPlan.plan.audio.find(item => item.clipId === clip.id);
+    const heardSource = plan.audio.find(item => item.clipId === clip.id);
     if (!heardSource) throw new Error(clip.id + ": the Voice source is not audible in this cut");
     const path = await audioWorldPath(store.dir, heardSource.path);
-    let sourceLengthSec: number | null = null;
-    if (clip.source.kind === "take") {
-      const take = takesById.get(clip.source.takeId);
-      sourceLengthSec = production.takeMediaInfo[take?.segment?.passTakeId ?? clip.source.takeId]?.mediaInfo.durationSec ?? null;
-    } else if (clip.source.kind === "artifact") {
-      const source = clip.source;
-      sourceLengthSec = store.getBundle().artifacts.find(artifact => artifact.id === source.artifactId)?.mediaInfo?.durationSec ?? null;
-    } else if (clip.source.kind === "performance") {
-      const source = clip.source;
-      sourceLengthSec = production.performances.find(performance => performance.id === source.performanceId)?.provenance.outputTechnical.durationSec ?? null;
-    }
     const sourceInSec = heardSource.sourceInSec;
     const clipSec = heardSource.endSec - heardSource.startSec;
     // Whole-source equivalence has to be established, not assumed: an unmeasured source
     // under a tail-trimmed clip is windowed like any other (round four).
-    const wholeSource = playsWholeAudioSource(heardSource, sourceLengthSec, record.frameRate);
+    const wholeSource = playsWholeAudioSource(heardSource, sourceLengthSec(store, production, clip), record.frameRate);
     let audio: Buffer;
     let contentType: string;
     if (ffmpeg !== undefined) {
@@ -115,56 +100,25 @@ export async function draftDialogueSubtitles(store: WorldStore, productionId: st
         throw new Error(`${clip.id} may play only part of its source, and ffmpeg is needed to transcribe only what it plays`);
       }
       const extension = path.toLowerCase().split(".").pop() ?? "";
-      const known: Record<string, string> = {
-        wav: "audio/wav",
-        mp3: "audio/mpeg",
-        m4a: "audio/mp4",
-        aac: "audio/aac",
-        ogg: "audio/ogg",
-        oga: "audio/ogg",
-        opus: "audio/ogg",
-        flac: "audio/flac",
-      };
-      const type = known[extension];
+      const type = AUDIO_CONTENT_TYPES[extension];
       if (type === undefined) throw new Error(`${clip.id} plays a .${extension} source, and ffmpeg is needed to extract its audio for speech-to-text`);
       contentType = type;
       audio = await readFile(toExtendedLength(path));
     }
-    const text = (await ports.transcribe(Uint8Array.from(audio), contentType)).trim();
+    const bytes = Uint8Array.from(audio);
+    // Measured timing is optional in Voxa. A host without that engine still
+    // returns the full ordinary transcription, marked for timing review.
+    const measured = contentType === "audio/wav" ? await ports.transcribeWords?.(bytes, store.closingSignal).catch(() => {
+      store.closingSignal.throwIfAborted();
+      return undefined;
+    }) : undefined;
+    const text = (measured?.text || await ports.transcribe(bytes, contentType)).trim();
     if (text === "") continue;
-    heard.push({ startFrame: clip.startFrame, endFrame: clip.startFrame + clip.durationFrames, text, clip });
+    const source = clip.source;
+    const speaker = source.kind === "take" ? source.sheetId : source.kind === "performance" ? production.performances.find(p => p.id === source.performanceId)?.target.speakerSheetId : undefined;
+    heard.push({startFrame:Math.round(heardSource.startSec * record.frameRate), endFrame:Math.round(heardSource.endSec * record.frameRate), clipId:clip.id, speaker, text, measured});
   }
-  /*
-   * Two Dialogue tracks may overlap in time; a subtitle track may not. Overlapping windows
-   * become one cue carrying both lines, cited to the first, rather than a second add-cue
-   * the batch refuses — which would have thrown away every transcription with it (round
-   * four).
-   */
-  heard.sort((a, b) => a.startFrame - b.startFrame);
-  const merged: typeof heard = [];
-  for (const item of heard) {
-    const last = merged[merged.length - 1];
-    if (last !== undefined && item.startFrame < last.endFrame) {
-      last.endFrame = Math.max(last.endFrame, item.endFrame);
-      last.text = `${last.text} ${item.text}`;
-    } else merged.push({ ...item });
-  }
-  for (const item of merged) {
-    const clip = item.clip;
-    commands.push({
-      kind: "add-cue",
-      trackId: trackId,
-      cue: {
-        id: `cu_${ulid()}`,
-        text: item.text.slice(0, 500),
-        startFrame: item.startFrame,
-        endFrame: item.endFrame,
-        ...(clip.source.kind === "take" && clip.source.sheetId !== undefined ? { speaker: clip.source.sheetId } : {}),
-        citation: { kind: "clip", clipId: clip.id },
-        provenance: { kind: "speech-to-text", model: "voxa", clipId: clip.id, at },
-      },
-    });
-  }
+  for (const cue of transcribedCues(heard, record.frameRate, at)) commands.push({kind:"add-cue", trackId, cue});
   if (!commands.some((command) => command.kind === "add-cue")) throw new Error("the model heard no words in the Dialogue clips");
   return commands;
 }

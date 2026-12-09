@@ -71,6 +71,12 @@ export const SubtitleProvenanceSchema = z.discriminatedUnion("kind", [
       model: z.string().min(1).max(120),
       /** The clip the words were heard on. */
       clipId: z.string().regex(/^cl_[A-Za-z0-9][A-Za-z0-9_-]*$/).optional(),
+      timing: z.enum(["measured", "estimated"]).optional(),
+      /** Simultaneous speakers share one display cue. Keep the source of each line. */
+      lines: z.array(z.object({
+        clipId: z.string().regex(/^cl_[A-Za-z0-9][A-Za-z0-9_-]*$/),
+        speaker: SlugSchema.optional(), text: z.string().min(1).max(500),
+      }).strict()).min(2).max(250).optional(),
       at: z.string().min(1),
     })
     .strict(),
