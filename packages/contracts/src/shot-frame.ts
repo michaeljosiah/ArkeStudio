@@ -1,5 +1,6 @@
 import type { ArtifactSidecar } from "./artifact.js";
 import type { ProductionBundle } from "./client-state.js";
+import type { Take } from "./take.js";
 import { orderedShots } from "./scene-flow.js";
 
 export interface ActiveShotFrame {
@@ -11,19 +12,20 @@ export interface ActiveShotFrame {
 
 /** SPEC-036 R-20, SPEC-051 R-40. Review history records past choices. The current
  * slot, including an explicitly emptied one, decides what the shot can open on. */
-export function activeShotFrame(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], shotId: string): ActiveShotFrame | null {
+export function activeShotFrame(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], shotId: string,
+  index?: {takes:ReadonlyMap<string, Take>; artifacts:ReadonlyMap<string, ArtifactSidecar>; superseded:ReadonlySet<string>}): ActiveShotFrame | null {
   const selection = production.selections[shotId];
   if (!selection) return null;
   if (selection.startFrameArtifactId === undefined) {
-    const take = selection.acceptedTakeId && production.takes.find(candidate => candidate.id === selection.acceptedTakeId);
+    const take = selection.acceptedTakeId && (index ? index.takes.get(selection.acceptedTakeId) : production.takes.find(candidate => candidate.id === selection.acceptedTakeId));
     // A legacy selection can reuse a frame made for another shot in this production.
     return take && (take.kind === "frame" || take.kind === "still") && !take.boardSheetParent && take.media && /^[^/\\]+$/.test(take.media)
       ? {kind:"legacy", id:take.id, path:`productions/${production.meta.id}/takes/${take.id}/${take.media}`} : null;
   }
   if (selection.startFrameArtifactId === null) return null;
-  const image = artifacts.find(item => item.id === selection.startFrameArtifactId);
+  const image = index ? index.artifacts.get(selection.startFrameArtifactId) : artifacts.find(item => item.id === selection.startFrameArtifactId);
   if (!image || image.retiredAt || (image.production && image.production !== production.meta.id) ||
-    image.kind !== "image" || !/^[^/\\]+$/.test(image.file) || artifacts.some(item => item.supersedes === image.id)) return null;
+    image.kind !== "image" || !/^[^/\\]+$/.test(image.file) || (index ? index.superseded.has(image.id) : artifacts.some(item => item.supersedes === image.id))) return null;
   if (image.boundaryExtraction) {
     // A boundary still from a neighbouring take travels only when asked for and
     // when the take it was cut from still opens this cut (SPEC-019 R-50).
