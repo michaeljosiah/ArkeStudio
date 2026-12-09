@@ -47,7 +47,7 @@ const GUIDANCE = ["describe_action", "read_skill"];
  * take_strip, transcribe_audio, review_audio_content, listen_audio, review_export — wait for a disclosure an
  * outside agent can be held to, as do attachments and fetching pages.
  */
-const MEASUREMENTS = ["inspect_media", "analyze_audio_signal", "measure_sync", "song_map", "clip_quality"];
+const MEASUREMENTS = ["inspect_media", "analyze_audio_signal", "measure_sync", "song_map", "voice_pitch", "clip_quality"];
 
 const LIST_WORLDS = {
   name: "list_worlds",

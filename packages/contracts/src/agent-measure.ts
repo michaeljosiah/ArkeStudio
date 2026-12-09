@@ -12,6 +12,23 @@ import { AgentMediaRangeSchema, AgentMediaSourceSchema, AgentMediaStreamIndexSch
  */
 
 const fraction = z.number().finite().min(0).max(1);
+export const AGENT_VOICE_PITCH_SCHEMA_VERSION = 182;
+export const AgentVoiceSampleSourceSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("voice-sample"), sheetId: SlugSchema, hash: FullSha256Schema }).strict(),
+  z.object({ kind: z.literal("designed-voice"), voiceId: z.string().regex(/^dv_[0-9A-HJKMNP-TV-Z]{26}$/), revision: z.number().int().positive() }).strict(),
+]);
+export type AgentVoiceSampleSource = z.infer<typeof AgentVoiceSampleSourceSchema>;
+const [performanceSource, takeSource, benchSource] = AgentMediaSourceSchema.options;
+const pitchSource = z.union([AgentVoiceSampleSourceSchema, performanceSource, takeSource, benchSource]);
+const hz = z.number().finite().positive();
+const register = z.object({ minHz: hz, maxHz: hz }).strict().refine(r => r.minHz <= r.maxHz, "A register's low end must not exceed its high end");
+export const VoicePitchArgsSchema = z.object({ source: pitchSource, range: AgentMediaRangeSchema, streamIndex: AgentMediaStreamIndexSchema.optional(),
+  expectedRegister: register.optional() }).strict();
+export type VoicePitchArgs = z.infer<typeof VoicePitchArgsSchema>;
+export const AgentVoicePitchSchema = z.object({ streamIndex: AgentMediaStreamIndexSchema, medianHz: hz.nullable(), minHz: hz.nullable(), maxHz: hz.nullable(),
+  voicedFrames: z.number().int().nonnegative(), frames: z.number().int().nonnegative(), voicedFraction: fraction,
+  expectedRegister: register.optional(), comparison: z.enum(["below", "within", "above", "unmeasured"]).optional() }).strict();
+export type AgentVoicePitch = z.infer<typeof AgentVoicePitchSchema>;
 const correlation = z.number().finite().min(-1).max(1);
 
 /** A box inside the picture, as fractions of its width and height (a mouth, a face). */

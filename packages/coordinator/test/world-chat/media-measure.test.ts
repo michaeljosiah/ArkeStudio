@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, CHAT_IMAGES_SCHEMA_VERSION, MEASURED_WORD_TIMING_ENGINE, cutRangeFingerprint, newId, productionExportFingerprint, storyTimelineFingerprint, WorldChatCheckReceiptSchema, type AgentMediaInventory, type AgentMediaRegion, type HarnessAdapter, type TimelineClipCommand } from "@arke-studio/contracts";
@@ -12,6 +12,11 @@ import { fileJoinVerdicts, savedCutJoins } from "../../src/productions/join-verd
 import { fileTakeLooks } from "../../src/productions/take-looks.js";
 import { applyHumanTimelineCommand } from "../../src/productions/timeline.js";
 import { WorldStore } from "../../src/world/store.js";
+import { saveDesignedVoice } from "../../src/voice/designed-library.js";
+import { BenchStore, sessionDir, sessionMediaDir } from "../../src/bench/store.js";
+import { analyzePcmWav } from "../../src/audio/qc.js";
+import { voiceSampleReadRows } from "../../src/world-chat/production-reads.js";
+import { AGENT_VOICE_PITCH_SCHEMA_VERSION } from "@arke-studio/contracts";
 import { WorldChatStore, conversationDir } from "../../src/world-chat/store.js";
 import { WorldChatService } from "../../src/world-chat/service.js";
 import { readWorldMeta } from "../../src/world/scan.js";
@@ -141,6 +146,12 @@ async function harness(options: { songStreams?: AgentMediaInventory["streams"]; 
         return out;
       },
       monoAudio: async (path, stream, startSec, endSec, rate) => {
+        if (rate === 8000) {
+          const pcm = readSpeechWav(await readFile(path));
+          const stride = pcm.rate / rate;
+          assert(Number.isInteger(stride));
+          return Float32Array.from({ length: Math.round((endSec - startSec) * rate) }, (_, i) => pcm.samples[Math.round(startSec * pcm.rate) + i * stride]!);
+        }
         const kind = await which(path), songSide = kind === "song"; calls.push({ what: kind, startSec, endSec });
         covers(stream, endSec, .05);
         assert.equal(rate, RATE);
@@ -232,6 +243,68 @@ async function harness(options: { songStreams?: AgentMediaInventory["streams"]; 
     film: { kind: "artifact" as const, id: filmId }, takeId, take2Id,
     loaded: () => new WorldChatService(dir).load(cv) };
 }
+
+test("voice_pitch measures the audition saved with a voice's acoustic revision and journals its register", async () => {
+  const h = await harness();
+  const sample = writeSpeechWav({ rate: 8000, samples: Float32Array.from({ length: 8000 }, (_, i) => .4 * Math.sin(2 * Math.PI * i * 176 / 8000)) });
+  const voice = await saveDesignedVoice(h.store, { voice: { remoteId: "voice_pitch_example", model: "gemini-3.8-flash-tts",
+    name: "Speaker", description: "Median register between 200 and 230 Hz", language: "en", expiresAt: new Date(Date.now() + 86_400_000).toISOString() },
+    sample: { name: "audition.wav", contentType: "audio/wav", data: sample } }, { requestId: "voice-pitch-test" });
+  const source = { kind: "designed-voice", voiceId: voice.id, revision: voice.revision };
+  assert(voiceSampleReadRows(h.store.getBundle(), []).some(row => JSON.stringify(row.value).includes(voice.id)));
+  const args = { source, range: { startSec: 0, endSec: 1 }, expectedRegister: { minHz: 200, maxHz: 230 } };
+  const result = await h.retrieval.call(h.lease.token, "voice_pitch", args);
+  const media = result.receipt.media!;
+  assert.equal(media.sourceHash, hash(sample));
+  assert.deepEqual(media.source, source);
+  assert.equal(media.coverage, "measured-pitch");
+  assert(Math.abs(media.pitch!.medianHz! - 176) < 2);
+  assert.equal(media.pitch!.voicedFraction, 1);
+  assert.equal(media.pitch!.comparison, "below");
+  assert.equal(WorldChatCheckReceiptSchema.safeParse(result.receipt).success, true);
+  assert.equal((await h.loaded())!.mediaReceipts!.length, 1);
+  assert.equal(h.store.getBundle().meta.schemaVersion, AGENT_VOICE_PITCH_SCHEMA_VERSION);
+  await assert.rejects(h.retrieval.call(h.lease.token, "voice_pitch", { ...args, range: { startSec: 0, endSec: 61 } }), /valid interval/);
+  assert.equal((await h.retrieval.call(h.lease.token, "voice_pitch", { ...args, source: { ...source, revision: 2 } })).receipt.status, "unavailable");
+});
+
+test("voice_pitch reads the named character sample, production take and Bench voice take independently of selection", async () => {
+  const h = await harness(), at = "2026-11-17T00:00:00Z", sheetId = "maren-kest";
+  const wav = writeSpeechWav({ rate: 48_000, samples: Float32Array.from({ length: 48_000 }, (_, i) => .4 * Math.sin(2 * Math.PI * i * 132 / 48_000)) });
+  const sampleHash = hash(wav), report = analyzePcmWav(wav, at);
+  const kitDir = join(h.store.dir, "references", sheetId), kitPath = join(kitDir, "kit.json");
+  const kit = JSON.parse(await readFile(kitPath, "utf8"));
+  const file = `voice/${sampleHash.replace(":", "-")}.wav`;
+  kit.designatedVoiceSample = { schemaVersion: 1, file, operationId: randomUUID(), designatedAt: at, warningCodes: [], attestations: [],
+    provenance: { schemaVersion: 1, source: { kind: "legacy-character-sample", sheetId, sourceFile: "voice/clone.wav", legacySource: "cloning-recording",
+      legacyDesignatedAt: at, sourceMediaHash: sampleHash }, sourceTechnical: report.technical, outputHash: sampleHash, outputTechnical: report.technical,
+      preparation: [], qualityReport: report, createdAt: at } };
+  await mkdir(join(kitDir, "voice"), { recursive: true });
+  await writeFile(join(kitDir, file), wav);
+  await writeFile(kitPath, JSON.stringify(kit));
+  const productionId = "saltlight", base = h.store.getBundle().productions.find(p => p.meta.id === productionId)!.takes[0]!, takeId = newId("tk");
+  await h.store.commit({ kind: "voice-pitch-fixture", source: "test", files: [
+    { path: `productions/${productionId}/takes/${takeId}/take.json`, action: "create", baseHash: null,
+      content: JSON.stringify({ ...base, id: takeId, media: "line.wav", mediaHash: sampleHash }) },
+    { path: `productions/${productionId}/takes/${takeId}/line.wav`, action: "create", baseHash: null, encoding: "base64", content: Buffer.from(wav).toString("base64") },
+  ] });
+  const sessionId = newId("sess"), benchId = newId("tk"), bench = new BenchStore(sessionDir(h.store.dir, sessionId));
+  await bench.create(sessionId, at);
+  await bench.append({ type: "takes-reserved", takes: [{ id: benchId, n: 1, requestId: "fixture", request: { mode: "voice", brief: "Line", references: [], keyframes: [],
+    provider: "google", model: "fixture", params: { kind: "voice", count: 1 } }, createdAt: at }] });
+  const media = join(h.store.dir, sessionMediaDir(sessionId, benchId));
+  await mkdir(media, { recursive: true }); await writeFile(join(media, "line.wav"), wav);
+  await bench.append({ type: "take-completed", takeId: benchId, media: { file: "line.wav", hash: sampleHash }, completedAt: at });
+  const range = { startSec: 0, endSec: 1 };
+  for (const source of [{ kind: "voice-sample", sheetId, hash: sampleHash }, { kind: "production-take", productionId, takeId }, { kind: "bench-take", sessionId, takeId: benchId }]) {
+    const result = await h.retrieval.call(h.lease.token, "voice_pitch", { source, range });
+    assert.deepEqual(result.receipt.media?.source, source);
+    assert(Math.abs(result.receipt.media!.pitch!.medianHz! - 132) < 2);
+  }
+  const wrongHash = `sha256:${"0".repeat(64)}`;
+  const mismatch = await h.retrieval.call(h.lease.token, "voice_pitch", { source: { kind: "voice-sample", sheetId, hash: wrongHash }, range });
+  assert.equal(mismatch.receipt.status, "unavailable");
+});
 
 test("a take that sings 120 ms late against the song: measured, follows, start it 120 ms later; the receipt raises schema 140", async () => {
   const h = await harness();
