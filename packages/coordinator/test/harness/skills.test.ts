@@ -9,6 +9,15 @@ import { writeSessionFiles } from "../../src/harness/session-files.js";
 import { TARGET_READ_TOOL_NAMES } from "../../src/world-chat/target-tool-catalog.js";
 import { tempDir } from "../tmp.js";
 
+it("grounds a short two-person action in one costume reference per person and a continuous camera", async () => {
+  const skill = (await loadCraftSkill("local-h3-video"))!;
+  const action = skill.body.split("## 7 · Two people, one short action")[1]!;
+  assert.match(action, /one picture per person, cropped to the\s+costume/);
+  assert.match(action, /Reference lane[\s\S]+each person's name[\s\S]+@Image 1/);
+  assert.match(action, /Leave start and end frames empty/);
+  assert.match(action, /one visible action, and a beat either side[\s\S]+continuous shot/);
+});
+
 it("captures shipped guidance at preparation with the same narrowed identity and fixed confinement", async () => {
   const input = {skillFamily:"seedance",skillModelId:"seedance-2.5"};
   let captured = {};

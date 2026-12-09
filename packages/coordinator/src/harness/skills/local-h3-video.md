@@ -85,3 +85,15 @@ or change a shot's prompt for either route.
   step in size makes it read as the camera moving in, not a jump.
 - **Draw the start frame of an entrance shot before the person is in it.** A frame drawn from wording that
   says someone crosses "within the first second" may show them already there, walking away.
+
+## 7 · Two people, one short action
+
+When the shot can open freely, choose the reference route. Use one picture per person, cropped to the
+costume for this scene. Put both in the Reference lane. In the brief, put each person's name beside
+their picture's token, such as "@Image 1". Leave start and end frames empty. Explain the choice when proposing the
+take: the two pictures anchor the faces and clothing while the brief leaves room to stage the action.
+
+Describe where the two people stand, one visible action, and a beat either side of it. Ask for one
+continuous shot. For a handoff, for example, let the giver hold the letter, the receiver take it,
+and the giver's empty hand settle, all from the same camera. If the director needs an exact opening
+pose to match the previous shot, use the first-frame method in section 5.

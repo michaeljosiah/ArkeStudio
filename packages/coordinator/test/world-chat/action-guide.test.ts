@@ -23,6 +23,13 @@ const SCHEMA_KINDS = ModelWorldChatActionSchema.options.map(
 );
 const HUGE = 10_000_000;
 
+it("keeps short cast-action guidance in the production prompt even with a compact catalogue", () => {
+  const { text } = renderActionGuide(["world", "production"], 1_000);
+  assert.match(text, /one costume-cropped picture per person in the Reference lane, name each person, and leave keyframes empty/);
+  assert.match(text, /one continuous shot with one action and a beat either side/);
+  assert.match(text, /Name Local · H3 Reference Video when list_generation_routes shows it ready/);
+});
+
 it("ordinary Cut chat receives effect vocabulary and a scoped proposal example without selecting a form", () => {
   const entry = describeAction("production-effects-propose")!;
   assert.ok("example" in entry && entry.example?.kind === "production-effects-propose");
