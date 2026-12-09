@@ -76,7 +76,7 @@ import { createEngine } from "./application/engine.js";
 import { createLocalWorldRepository } from "./application/local-worlds.js";
 import { createLocalEnginePolicy, LOCAL_ENGINE_CONTEXT } from "./application/local-policy.js";
 import { createStudioStorage, type StudioStorage } from "./application/studio-composition.js";
-import { referenceInputProblem, ollamaLlmAvailable } from "@arke-studio/contracts";
+import { referenceInputProblem, ollamaLlmAvailable, ReferenceMediaBindingsSchema } from "@arke-studio/contracts";
 import { LocalGpu } from "./local-ai/gpu.js";
 import type { MingBatchCommand } from "./local-ai/ming.js";
 import { MingSpeechService } from "./local-ai/ming-speech.js";
@@ -578,6 +578,7 @@ import { benchCommands } from "./commands/bench.js";
 import { worldChatCommands } from "./commands/world-chat.js";
 import { inboxCommands } from "./commands/inbox.js";
 import { placePlanCommands } from "./commands/place-plan.js";
+import { clipMusicCommands } from "./commands/clip-music.js";
 import { locationViewCommands } from "./commands/location-views.js";
 import { characterLookCommands } from "./commands/character-looks.js";
 import { jobCommands } from "./commands/jobs.js";
@@ -1523,8 +1524,8 @@ export class Coordinator {
   private readonly audioStudioPreviews = new AudioStudioPreviews();
   private readonly wordTimingRequests = new Map<string, string>();
   private readonly wordTimingProgress = new Map<string, { done: number; total: number; chapters: string[] }>();
-  private waitForAudiobookJob(jobId: string): Promise<Job> {
-    return this.audiobookJobs.wait(jobId);
+  private waitForAudiobookJob(jobId: string, signal?: AbortSignal): Promise<Job> {
+    return this.audiobookJobs.wait(jobId, signal);
   }
   /**
    * Clips chosen or recorded for a clone, held between 74c and 74d (SPEC-022 T-10).
@@ -2005,6 +2006,17 @@ export class Coordinator {
       }),
       inboxCommands(ctx, { appSettings: () => this.appSettings }),
       placePlanCommands(ctx),
+      clipMusicCommands(ctx, {
+        manifest: () => this.opts.manifest,
+        app: () => this.readModel.getState().app,
+        ffmpeg: this.opts.ffmpeg ?? null,
+        mediaProbe: this.opts.mediaProbe ?? null,
+        enqueue: (requestId, input) => this.enqueueBatch(requestId, "remove-clip-music", [input]),
+        waitForJob: (jobId, signal) => this.waitForAudiobookJob(jobId, signal),
+        jobs: () => this.jobQueue?.listJobs() ?? [],
+        stillOpen: store => this.stillOpen(store),
+        stopping: this.runtimeStop.signal,
+      }),
       locationViewCommands(ctx),
       characterLookCommands(ctx),
       vendorAuthCommands({ vendorAuth: this.vendorAuth }),
@@ -4516,11 +4528,21 @@ export class Coordinator {
                 catch (error) { return { ok: false, reason: error instanceof Error ? error.message : "Adapter authorization failed." }; }
               }
               const referenceModel = this.opts.manifest?.models.find(row => row.id === input.model && row.provider === input.provider);
-              if (referenceModel?.limits.referenceSyntax === "seedance" || referenceModel?.limits.durationFromAudio || referenceModel?.capability === "scene-audio") {
+              if (referenceModel?.limits.referenceSyntax === "seedance" || referenceModel?.limits.durationFromAudio || referenceModel?.capability === "scene-audio" ||
+                  referenceModel?.capability === "sound-separation") {
                 if (referenceModel.capability === "scene-audio") {
                   const maximum = estimateMicroUsd(referenceModel, {});
                   if (input.estimatedMicroUsd < maximum)
                     return { ok: false, reason: `Approve up to ${formatMicroUsd(maximum)} for a scene with prompt-directed timing.` };
+                }
+                // A separation is charged by its recording's whole seconds (issue 3564): one approved
+                // below that is refused before anything is journalled.
+                if (referenceModel.capability === "sound-separation") {
+                  const media = ReferenceMediaBindingsSchema.safeParse(input.params.referenceMedia ?? []);
+                  // No recording at all is the reference check's to refuse, just below.
+                  const least = media.success && media.data[0] ? estimateMicroUsd(referenceModel, { durationSec: Math.ceil(media.data[0].durationSec) }) : 0;
+                  if (input.estimatedMicroUsd < least)
+                    return { ok: false, reason: `Approve up to ${formatMicroUsd(least)} to separate this recording.` };
                 }
                 const problem = referenceInputProblem(referenceModel, input.params);
                 if (problem) return { ok: false, reason: problem };
@@ -7054,8 +7076,10 @@ export class Coordinator {
     // An audiobook block's job (turn 146), or a heard block's (R-45): the press that queued it is
     // waiting, and files the take or the heard file itself once it hears; a job that ends before
     // it waits is held for it.
-    // So is an audio drama's sound (SPEC-057 R-41): the press that made it files it.
-    this.audiobookJobs.settle(job, (job.target.kind === "voice-preview" && job.params["purpose"] === "audiobook") || job.target.kind === "drama-sound");
+    // So is an audio drama's sound (SPEC-057 R-41): the press that made it files it. And a clip's
+    // dialogue without its music (issue 3564): the press that sent it files and places it.
+    this.audiobookJobs.settle(job, (job.target.kind === "voice-preview" && job.params["purpose"] === "audiobook") || job.target.kind === "drama-sound" ||
+      job.target.kind === "clip-stem");
     if (job.status !== "succeeded") {
       if (job.target.kind === "voice-preview" && typeof job.params["requestId"] === "string" && !this.failedReads.has(job.params["requestId"])) {
         const requestId = job.params["requestId"];

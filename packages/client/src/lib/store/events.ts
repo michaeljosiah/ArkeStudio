@@ -380,6 +380,10 @@ export function subscribeDramaHeard(listener: (result: DramaHeard) => void): () 
 export type DramaSound = Extract<DomainEvent, { type: "drama.sound" }>;
 export function subscribeDramaSound(listener: (result: DramaSound) => void): () => void { return onEvent("drama.sound", listener); }
 
+/** Remove music on a Cut clip (issue 3564): a quote, the separation under way, or the dialogue made. */
+export type ClipMusic = Extract<DomainEvent, { type: "clip.music" }>;
+export function subscribeClipMusic(listener: (result: ClipMusic) => void): () => void { return onEvent("clip.music", listener); }
+
 /** What became of one comic script save (SPEC-064 R-10): the new base, or a refusal by name. */
 export type ComicScriptSaveResult = Extract<DomainEvent, { type: "comic-script.save-result" }>;
 export function subscribeComicScriptSaveResults(listener: (result: ComicScriptSaveResult) => void): () => void { return onEvent("comic-script.save-result", listener); }

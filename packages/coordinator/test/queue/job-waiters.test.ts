@@ -20,6 +20,27 @@ describe("a job awaited to its end (SPEC-047 R-16, R-45)", () => {
     assert.equal(unheld, "waiting", "a job nobody was told to wait for is not kept");
   });
 
+  it("answers every waiter on one job, and lets go of one that stops listening (codex on PR 3565)", async () => {
+    const waiters = new JobWaiters();
+    const first = waiters.wait("e"), second = waiters.wait("e");
+    const closing = new AbortController();
+    const leaving = waiters.wait("e", closing.signal);
+    closing.abort(new Error("The Studio is closing"));
+    await assert.rejects(leaving, /closing/);
+    waiters.settle(job("e"), true);
+    assert.deepEqual([(await first).id, (await second).id], ["e", "e"], "a second wait no longer replaces the first");
+    // Answered, so not held for a waiter still to come.
+    const after = await Promise.race([waiters.wait("e").then(() => "answered"), new Promise((resolve) => setTimeout(() => resolve("waiting"), 20))]);
+    assert.equal(after, "waiting");
+    // One that left before the end does not keep the job from being held for the next.
+    const gone = new AbortController();
+    const abandoned = waiters.wait("f", gone.signal);
+    gone.abort(new Error("stopped"));
+    await assert.rejects(abandoned, /stopped/);
+    waiters.settle(job("f"), true);
+    assert.equal((await waiters.wait("f")).id, "f");
+  });
+
   it("a held job is handed over once", async () => {
     const waiters = new JobWaiters();
     waiters.settle(job("d", "cancelled"), true);

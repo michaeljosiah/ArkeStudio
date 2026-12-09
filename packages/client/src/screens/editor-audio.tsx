@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { TransitionJoins } from "./editor-transitions.js";
 import { ClipMenu, ClipMenuLabel, ExtractAudioMenuItem } from "./editor-clip-menu.js";
+import { RemoveMusicMenuItem } from "./editor-remove-music.js";
 import {
   artifactPicturePath,
   AUDIO_TRACK_KINDS,
@@ -559,6 +560,8 @@ export function TypedTrackRows({
         {/* Text has no sound to extract (SPEC-065 R-2); the item is not offered rather than refused. */}
         {menuClip.source.kind !== "text" && <ExtractAudioMenuItem production={production} timeline={timeline} artifacts={artifacts} clip={menuClip}
           disabled={disabled} onCommands={onCommands} mintClipId={mintClipId} onClose={() => setMenu(null)} />}
+        {menuClip.source.kind !== "text" && <RemoveMusicMenuItem production={production} timeline={timeline} artifacts={artifacts} clip={menuClip}
+          label={clipLabel(menuClip)} disabled={disabled} onClose={() => setMenu(null)} />}
       </ClipMenu>}
     </>
   );
