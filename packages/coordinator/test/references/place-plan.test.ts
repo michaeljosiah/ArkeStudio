@@ -11,6 +11,7 @@ import { encodePng } from "../../src/references/png.js";
 import type { EnqueueInput } from "../../src/queue/dispatcher.js";
 import { recordReferenceTake } from "../../src/references/takes.js";
 import { acceptPositionPicture } from "../../src/references/position-picture.js";
+import { preparePlacePlanAction, executePlacePlanAction, placePlanActionPreview } from "../../src/world-chat/place-plan.js";
 import { fakeJobQueue } from "../fake-job-queue.js";
 import { FsWorldProvider } from "../../src/world/provider.js";
 import { readWorldMeta, scanWorld } from "../../src/world/scan.js";
@@ -83,6 +84,26 @@ async function harness(models?: ManifestModel[]) {
   const refusals = () => events.filter((event): event is Extract<DomainEvent, { type: "scene.write-refused" }> => event.type === "scene.write-refused");
   return { worldDir, send, store, bundle, scene, planOnDisk, stage, change, add, failures, refusals, coordinator, events };
 }
+
+it("refuses a reviewed first camera when another staged scene's pending set replacement changes", async () => {
+  const h = await harness();
+  await h.stage(FIRST, DECK);
+  await h.stage(SECOND, HOLD);
+  const edit = preparePlacePlanAction(h.store(), { kind: "production-place-plan", productionId: PRODUCTION, sheetId: PLACE, sceneId: FIRST.id,
+    change: { op: "add-position", p: [0, 1.5, 4], l: [0, 1, 0], focalMm: 35 }, checkReceiptIds: ["check_01J00000000000000000000001"] });
+  const preview = await placePlanActionPreview(h.store(), edit, [{ kind: "sheet", id: PLACE, label: PLACE }]);
+  assert.match(preview.shown.ripples.join(" "), /other staged scene/);
+  const shifted = HOLD.map(piece => ({ ...piece, x: 2 }));
+  await h.stage(SECOND, shifted);
+  const first = await h.scene(FIRST), second = await h.scene(SECOND);
+  const requestId = "01J00000000000000000000002";
+  // Bypass the outer read fence here to test the writer's own serialized verification.
+  await assert.rejects(executePlacePlanAction(h.store(), edit, preview.changeDigest, { requestId, source: "test", precondition: () => null }), /changed after review/);
+  assert.equal(await h.planOnDisk(), null);
+  assert.deepEqual(await h.scene(FIRST), first);
+  assert.deepEqual(await h.scene(SECOND), second);
+  assert(!(await readFile(join(h.worldDir, "changes.jsonl"), "utf8")).includes(requestId));
+});
 
 it("queues the position's real grey and reviews the frozen take on its original camera, outside the six location views", async () => {
   const model: ManifestModel = { id: "plan-image", displayName: "Plan image", capability: "image", provider: "fal",

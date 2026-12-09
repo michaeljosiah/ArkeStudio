@@ -38,6 +38,8 @@ import { characterLabels, type Sheet } from "./world.js";
  * world is raised with the first of either.
  */
 export const PLACE_PLAN_SCHEMA_VERSION = 147;
+/** A conversation can retain a Plan read receipt or a prepared position edit. */
+export const PLACE_PLAN_CHAT_SCHEMA_VERSION = 179;
 
 export const MAX_PLACE_POSITIONS = 24;
 export const PLACE_POSITION_NAME_MAX = 24;

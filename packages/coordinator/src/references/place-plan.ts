@@ -8,7 +8,7 @@ import {
 import { parseSceneRecord } from "../productions/scene-record.js";
 import type { CommitFileInput } from "../world/commit.js";
 import { fromPortable, toExtendedLength } from "../world/paths.js";
-import type { WorldStore } from "../world/store.js";
+import type { WorldStatePrecondition, WorldStore } from "../world/store.js";
 import { sha256 } from "../world/text-files.js";
 
 /**
@@ -40,7 +40,9 @@ export async function readPlacePlan(store: WorldStore, sheetId: string): Promise
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
   }
-  return { plan: PlacePlanSchema.parse(JSON.parse(raw)), raw };
+  const plan = PlacePlanSchema.parse(JSON.parse(raw));
+  if (plan.sheetId !== sheetId) throw new PlacePlanRefused("The stored Plan belongs to a different place.");
+  return { plan, raw };
 }
 
 export function planFile(plan: PlacePlan, baseRaw: string | null): CommitFileInput {
@@ -89,38 +91,47 @@ async function scenesFollowing(store: WorldStore, sheetId: string, sets: readonl
   return files;
 }
 
+type PlacePlanInput = { sheetId: string; from?: PlacePlanSource | undefined; change: PlacePlanChange };
+
 /**
  * One change to a place's positions, as one commit. A place's first plan takes its set from the
  * scene the change was made in, and every other staged scene set there takes it in the same
  * commit. Without a plan and without a scene that has a set, there is nothing to stand a camera
  * in, and the change is refused by name.
  */
-export async function applyPlacePlanChange(store: WorldStore, input: { sheetId: string; from?: PlacePlanSource | undefined; change: PlacePlanChange }): Promise<PlacePlan> {
+export async function preparePlacePlanChange(store: WorldStore, input: PlacePlanInput) {
   if (!store.getBundle().sheets.some((sheet) => sheet.id === input.sheetId && sheet.type === "location")) {
     throw new PlacePlanRefused(`${input.sheetId} is not a location in this world.`);
   }
-  let landed: PlacePlan | undefined;
-  await store.gateOp(async () => {
-    const found = await readPlacePlan(store, input.sheetId);
-    const files: CommitFileInput[] = [];
-    let base: PlacePlan;
-    if (found) base = found.plan;
-    else {
-      if (input.from === undefined) throw new PlacePlanRefused("This place has no set yet. Build one on the Stage of a scene set here.");
-      const path = scenePath(input.from.productionId, input.from.sceneFile);
-      const record = parseSceneRecord(await readFile(toExtendedLength(join(store.dir, fromPortable(path))), "utf8"));
-      if (record.id !== input.from.sceneId || record.inherits?.location !== input.sheetId) throw new PlacePlanRefused("That scene is no longer set in this place.");
-      const sets = record.blocking?.sets ?? [];
-      if (sets.length === 0) throw new PlacePlanRefused("This place has no set yet. Build one on the Stage of a scene set here.");
-      base = { sheetId: input.sheetId, version: 1, sets, positions: [], next: 1 };
-      files.push(...(await scenesFollowing(store, input.sheetId, sets, path, (reasons) => new PlacePlanRefused(reasons.join(" ")))));
-    }
-    const next = PlacePlanSchema.parse(placePlanAfter(base, input.change));
-    files.unshift(planFile(next, found?.raw ?? null));
-    await store.commitUnserialised({ kind: "place-plan", source: input.change.op, files });
-    landed = next;
-  });
-  return landed!;
+  const found = await readPlacePlan(store, input.sheetId);
+  const files: CommitFileInput[] = [];
+  let base: PlacePlan;
+  if (found) base = found.plan;
+  else {
+    if (input.from === undefined) throw new PlacePlanRefused("This place has no set yet. Build one on the Stage of a scene set here.");
+    const path = scenePath(input.from.productionId, input.from.sceneFile);
+    const record = parseSceneRecord(await readFile(toExtendedLength(join(store.dir, fromPortable(path))), "utf8"));
+    if (record.id !== input.from.sceneId || record.inherits?.location !== input.sheetId) throw new PlacePlanRefused("That scene is no longer set in this place.");
+    const sets = record.blocking?.sets ?? [];
+    if (sets.length === 0) throw new PlacePlanRefused("This place has no set yet. Build one on the Stage of a scene set here.");
+    base = { sheetId: input.sheetId, version: 1, sets, positions: [], next: 1 };
+    files.push(...(await scenesFollowing(store, input.sheetId, sets, path, (reasons) => new PlacePlanRefused(reasons.join(" ")))));
+  }
+  const next = PlacePlanSchema.parse(placePlanAfter(base, input.change));
+  files.unshift(planFile(next, found?.raw ?? null));
+  return { base, next, files };
+}
+
+export async function applyPlacePlanChange(store: WorldStore, input: PlacePlanInput, options?: {
+  source: string; requestId: string; precondition: WorldStatePrecondition; verify: (files: CommitFileInput[]) => void;
+}): Promise<PlacePlan> {
+  return store.gateOp(async () => {
+    const { next, files } = await preparePlacePlanChange(store, input);
+    options?.verify(files);
+    await store.commitUnserialised({ kind: "place-plan", source: options?.source ?? input.change.op, files,
+      ...(options ? { requestId: options.requestId } : {}) });
+    return next;
+  }, options?.precondition, { finalWrite: "commit" });
 }
 
 /**

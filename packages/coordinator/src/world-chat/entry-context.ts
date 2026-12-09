@@ -223,6 +223,7 @@ export function describeEntryContext(context: WorldChatContext, bundle: WorldBun
       const shape = describeShape(production);
       if (shape) lines.push(shape);
       if (scene) {
+        if (scene.inherits?.location) lines.push(`Its place is ${scene.inherits.location}. For the place's shared cameras, call get_place_plan with productionId ${context.productionId}, sheetId ${scene.inherits.location}, sceneId ${scene.id}. A shot's own camera keys are on its Stage.`);
         const shots = orderedShots(scene);
         lines.push(
           shots.length > 0

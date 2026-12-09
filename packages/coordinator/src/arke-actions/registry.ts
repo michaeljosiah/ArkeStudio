@@ -52,6 +52,8 @@ import {
   WorldChatProductionSeriesActionSchema,
   WorldChatProductionStyleActionSchema,
   WorldChatProductionSceneCommandActionSchema,
+  WorldChatProductionPlacePlanActionSchema,
+  WorldChatProductionPlacePlanRemoveActionSchema,
   WorldChatProductionBoardCompileActionSchema,
   WorldChatProductionBoardExportActionSchema,
   WorldChatProductionTakeImportActionSchema,
@@ -446,8 +448,8 @@ const CLIENT_COMMAND_METADATA = {
   // (issue 3372), and it lands as a candidate the existing accept then names.
   "import-location-view-from-artifact": action("world", "command", "reference-kit", "authored-change", ["sheets", "references", "artifacts"]),
   "accept-location-view": action("world", "take-review", "reference-kit", "authored-change", ["sheets", "references", "takes"]),
-  // No model action yet: a position is set on the Plan by a person (design turn 285).
-  "place-plan": action("world", "command", "reference-kit", "authored-change", ["sheets", "references", "scenes", "stage"]),
+  // Production Chat reaches the same camera writer through a scene-optional, location-bound read.
+  "place-plan": action("world", "command", "reference-kit", "authored-change", ["place-plan"]),
   "export-place-plan": action("world", "command", "export", "export", ["sheets", "scenes", "stage", "exports"]),
   "import-main-photo-candidate": action("world", "host-action", "host", "host-file-access", ["sheets", "references"]),
   "import-main-photo": action("world", "host-action", "host", "host-file-access", ["sheets", "references"]),
@@ -946,6 +948,7 @@ const COMMAND_MODEL_PATHS = {
   "restore-scene": ["production-scene-restore"],
   "delete-scene": ["production-scene-delete"],
   "scene-command": ["production-scene-command"],
+  "place-plan": ["production-place-plan"],
   "chapter-review-start": ["chapter-review"],
   "set-voice-pin": ["production-voice-pins"],
   "create-chapter": ["production-chapter"],
@@ -1401,6 +1404,14 @@ const WORLD_CHAT_ACTION_REGISTRY = {
     kind: "world-chat-production-scene-command",
     schema: WorldChatProductionSceneCommandActionSchema,
     ...action("production", "command", "scene-store", "authored-change", ["scenes"]),
+  },
+  "world-chat-production-place-plan": {
+    kind: "world-chat-production-place-plan", schema: WorldChatProductionPlacePlanActionSchema,
+    ...action("production", "authored-diff", "reference-kit", "authored-change", ["place-plan"]),
+  },
+  "world-chat-production-place-plan-remove": {
+    kind: "world-chat-production-place-plan-remove", schema: WorldChatProductionPlacePlanRemoveActionSchema,
+    ...action("production", "destructive", "reference-kit", "destructive-change", ["place-plan"]),
   },
   "world-chat-production-board-compile": {
     kind: "world-chat-production-board-compile",

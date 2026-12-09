@@ -1,6 +1,8 @@
 import { readToolsFor } from "./action-guide.js";
 import { beforeShotNotes } from "./before-shot.js";
-import { DEFAULT_AUDIO_DRAMA_PLAN, WorldChatChapterReviewActionSchema } from "@arke-studio/contracts";
+import { preparePlacePlanAction, placePlanActionPreview, executePlacePlanAction } from "./place-plan.js";
+import { placePlanTargetId, placePlanFence } from "./place-plan-read.js";
+import { DEFAULT_AUDIO_DRAMA_PLAN, PLACE_PLAN_CHAT_SCHEMA_VERSION, WorldChatChapterReviewActionSchema } from "@arke-studio/contracts";
 import { productionCardPreview } from "./production-card-preview.js";
 import { previewCarriesSceneScore, previewCarriesShotPerformance, previewCarriesShotView, previewCarriesShotWhereabouts, SCENE_SCORE_SCHEMA_VERSION, SHOT_PERFORMANCE_SCHEMA_VERSION, SHOT_VIEW_SCHEMA_VERSION, SHOT_WHEREABOUTS_SCHEMA_VERSION } from "../productions/scene-record.js";
 import { PRODUCTION_CARD_PREVIEW_SCHEMA_VERSION, PRODUCTION_TIMELINE_CARD_SCHEMA_VERSION, SHEET_CREATION_CARD_REVIEW_SCHEMA_VERSION } from "@arke-studio/contracts";
@@ -617,6 +619,7 @@ const WORLD_ACTION_REQUIREMENTS: Record<ModelWorldChatAction["kind"], readonly A
   "production-scene-restore": ["scenes"],
   "production-style": ["production-metadata", "art-direction"],
   "production-scene-command": ["scenes"],
+  "production-place-plan": ["place-plan"],
   "production-board-compile": ["scenes", "takes", "artifacts"],
   "production-board-export": ["scenes", "takes", "artifacts"],
   "production-take-import": ["scenes", "takes"],
@@ -798,6 +801,12 @@ export function currentWorldObservation(
 ): { target: string; fence: string } | null {
   const bundle = store.getBundle();
   switch (requirement) {
+    case "place-plan": {
+      if (!target) return null;
+      const [productionId, kind, sheetId, sceneId, extra] = target.split(":");
+      if (!productionId || kind !== "place-plan" || !sheetId || extra !== undefined || target !== placePlanTargetId(productionId, sheetId, sceneId)) return null;
+      return { target, fence: placePlanFence(bundle, productionId, sheetId, sceneId) };
+    }
     case "bench": {
       const id = target ?? store.worldId;
       return { target: id, fence: productionReadFence(benchReadRows(store.dir, id === store.worldId ? undefined : id)) };
@@ -1031,6 +1040,7 @@ function productionActionTargets(
     case "production-scene-command": return [
       { requirement: "scenes", target: `${action.productionId}:${action.sceneId}` },
     ];
+    case "production-place-plan": return [{ requirement: "place-plan", target: placePlanTargetId(action.productionId, action.sheetId, action.sceneId) }];
     case "production-board-compile":
     case "production-board-export": return [
       { requirement: "scenes", target: `${action.productionId}:${action.sceneId}` },
@@ -1282,7 +1292,7 @@ function withSceneOrderFence(store: WorldStore, action: ModelWorldChatAction, ob
 
 function preparedWorldPayload(
   store: WorldStore,
-  action: ModelWorldChatAction,
+  action: Exclude<ModelWorldChatAction, { kind: "production-place-plan" }>,
   productionId?: string,
   at = store.now(),
   actionId?: string,
@@ -1420,6 +1430,7 @@ function scopedWorldAction(
   action: ModelWorldChatAction,
   productionId: string | undefined,
 ): ModelWorldChatAction {
+  if (action.kind === "production-place-plan" && !productionId) throw new Error("A camera edit needs the location's Plan in a bound Production Chat.");
   const declaredProductionId = actionProduction(action, undefined);
   if (productionId && declaredProductionId && declaredProductionId !== productionId) {
     throw new Error(action.kind === "production-style"
@@ -1759,6 +1770,8 @@ function worldActionTargets(
     case "production-scene-restore": return [{ kind: "scene", id: action.sceneId, label: action.sceneId }];
     case "production-style": return [{ kind: "production", id: action.productionId, label: action.productionId }];
     case "production-scene-command": return [{ kind: "scene", id: action.sceneId, label: action.sceneId }];
+    case "production-place-plan": return [{ kind: "sheet", id: action.sheetId, label: action.sheetId },
+      ...(action.sceneId ? [{ kind: "scene", id: action.sceneId, label: action.sceneId }] : [])];
     case "production-board-compile":
     case "production-board-export": return [{ kind: "scene", id: action.sceneId, label: action.sceneId }];
     case "production-take-import": return [{ kind: "shot", id: action.shotId, label: action.shotId }];
@@ -1966,7 +1979,8 @@ export function prepareWorldChatActions(
     // lost behind a reply that said it had been written, and Arke never heard why.
     if (action.kind === "production-episode-script") episodeScriptDraft(store, action);
     if (action.kind === "production-comic-script") comicScriptDraft(store, action);
-    let payload = preparedWorldPayload(store, action, productionId, turn.at, actionId, turn.subject);
+    let payload = action.kind === "production-place-plan" ? preparePlacePlanAction(store, action)
+      : preparedWorldPayload(store, action, productionId, turn.at, actionId, turn.subject);
     if (payload.kind === "world-chat-production-audio-cue" && payload.action.source.kind === "generation") {
       const ref = payload.action.source.actionRef;
       const parentIndex = groups.findIndex(parent => parent.members.some(member => member.ref === ref));
@@ -2196,6 +2210,7 @@ const preparationPath = (store: WorldStore, authority: "bible" | "scene" | "worl
   join(store.dir, ".history", authority, "prepared", `${actionId}.json`);
 
 async function writePreparation(store: WorldStore, authority: "bible" | "scene" | "world", actionId: string, payload: WorldChatPreparedAction): Promise<void> {
+  if (payload.kind === "world-chat-production-place-plan" || payload.kind === "world-chat-production-place-plan-remove") await store.ensureSchemaVersion(PLACE_PLAN_CHAT_SCHEMA_VERSION, "production-chat-place-plan");
   if (payload.kind === "world-chat-production-timeline-operation" || payload.kind === "world-chat-production-timeline-transcribe") await store.ensureSchemaVersion(PRODUCTION_TIMELINE_CHAT_SCHEMA_VERSION, "production-chat-timeline");
   if (["world-chat-production-audio-generation", "world-chat-production-performance-command", "world-chat-production-audio-cue"].includes(payload.kind)) await store.ensureSchemaVersion(PRODUCTION_AUDIO_CHAT_SCHEMA_VERSION, "production-chat-audio");
   // A music creation plan or an album card (SPEC-060 R-19): a build before them opens the world
@@ -3925,6 +3940,13 @@ async function sharedResourceProjection(
       };
       break;
     }
+    case "world-chat-production-place-plan":
+    case "world-chat-production-place-plan-remove": {
+      const preview = await placePlanActionPreview(store, payload, intent.targets);
+      authority = { kind: "reference-kit", id: preview.changeDigest };
+      shown = preview.shown;
+      break;
+    }
     case "world-chat-production-scene-command": {
       authority = { kind: "scene-store", id: intent.actionId };
       const production = bundle.productions.find((candidate) => candidate.meta.id === payload.action.productionId);
@@ -5295,6 +5317,9 @@ async function executeSharedResource(
         options,
       );
       return { status: "completed", receipt: { kind: "production", id: payload.action.productionId, summary: "The production style was updated." } };
+    case "world-chat-production-place-plan":
+    case "world-chat-production-place-plan-remove":
+      return executePlacePlanAction(store, payload, action.authority.id, options);
     case "world-chat-production-scene-command": {
       const refusal = actionPolicyRefusal(store, payload.action);
       if (refusal) return { status: "failed", detail: refusal };
@@ -6176,6 +6201,10 @@ export function worldChatActionAdapters(
         if (projection.approvalBlockedReason) {
           return { ok: false, reason: "blocked", detail: projection.approvalBlockedReason };
         }
+        if ((input.kind === "world-chat-production-place-plan" || input.kind === "world-chat-production-place-plan-remove") && projection.authority.id !== action.authority.id) {
+          await removePreparation(store, "world", action.actionId);
+          return { ok: false, reason: "stale", detail: "The location Plan or a scene sharing its set changed after review." };
+        }
         if (conversationActionDigest(projection.shown) !== action.previewDigest && !chainedReviewPreviewHolds(action, projection.shown)) {
           await removePreparation(store, "world", action.actionId);
           return { ok: false, reason: "stale", detail: "The action preview changed after this card was prepared." };
@@ -6492,6 +6521,8 @@ export function worldChatActionAdapters(
     "world-chat-production-scene-restore",
     "world-chat-production-style",
     "world-chat-production-scene-command",
+    "world-chat-production-place-plan",
+    "world-chat-production-place-plan-remove",
     "world-chat-production-board-compile",
     "world-chat-production-board-export",
     "world-chat-production-take-import",

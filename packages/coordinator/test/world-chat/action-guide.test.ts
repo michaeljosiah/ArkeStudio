@@ -72,7 +72,7 @@ it("tells Arke a film's sounds are production-audio-generation operation sound, 
   const entry = describeAction("production-audio-generation")!;
   assert.deepEqual(entry.reads, []);
   assert.equal(entry.readInstructions, "By operation: sound reads only list_generation_routes; the others read list_scenes, list_sheets and list_voices.");
-  assert.match(renderActionGuide(["world", "production"], HUGE).text, /- production-audio-generation · generation card · read first: by operation, below\n/);
+  assert.match(renderActionGuide(["world", "production"], HUGE).text, /- production-audio-generation · generation · by operation, below\n/);
   assert.ok("fields" in entry && entry.fields!.some(field => /sound \{operation: "sound", cue: "sound" \| "ambience"/.test(field)));
   assert.match(describeAction("bench-generation")!.description, /a film's sound is production-audio-generation operation sound/);
 });
@@ -333,6 +333,7 @@ describe("the action guide", () => {
     assert.ok(world.includes("canon"));
     assert.ok(world.includes("production-create"), "creating a production is a world act");
     assert.ok(!world.includes("production-scene-command"));
+    assert.ok(!world.includes("production-place-plan"));
     assert.ok(!world.includes("voice-clip-review"), "a shot's voice take belongs to a production");
 
     const scene = { kind: "scene", productionId: "saltlight", sceneId: "sc_04" } as WorldChatContext;
@@ -380,6 +381,10 @@ it("details only the thread's prioritised kinds and keeps the rest discoverable 
   assert.match(entry(production.text, "production-episode"), /fields:.*\n  example:/);
   assert.doesNotMatch(entry(production.text, "production-scene-command"), /fields:|example:/);
   assert.match(entry(scene.text, "production-scene-command"), /fields:.*\n  example:/);
+  assert.match(entry(scene.text, "production-place-plan"), /get_place_plan/);
+  const plan = describeAction("production-place-plan")!;
+  assert.deepEqual(plan.reads, ["get_place_plan"]);
+  assert.match(plan.readInstructions!, /position's number/);
   assert.doesNotMatch(entry(scene.text, "production-episode"), /fields:|example:/);
   assert.ok(production.text.length < renderActionGuide(["world", "production"], HUGE).text.length / 2);
   assert.equal(renderActionGuide(["world", "production"], 1000, { kind: "production", productionId: "saltlight" }).mode, "compact");

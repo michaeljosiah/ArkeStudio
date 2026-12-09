@@ -230,6 +230,7 @@ export const REMOTE_PREPARED_ACTION_ACCESS = {
   "world-chat-production-chapter-order": "studio", "world-chat-production-scene-order": "studio",
   "world-chat-production-scene-delete": "studio", "world-chat-production-scene-restore": "studio",
   "world-chat-production-style": "studio", "world-chat-production-scene-command": "studio",
+  "world-chat-production-place-plan": "studio", "world-chat-production-place-plan-remove": "studio",
   "world-chat-production-board-compile": "studio", "world-chat-production-board-export": "studio",
   "world-chat-production-take-import": "host", "world-chat-production-take-generation": "studio",
   "world-chat-production-frame-run-start": "studio",

@@ -54,6 +54,7 @@ const READ_TOOLS: Record<ArkeReadRequirement, readonly ArkeTargetReadTool[]> = {
   scenes: ["list_scenes", "get_scene"],
   shots: ["get_scene_shots"],
   stage: ["get_scene_stage"],
+  "place-plan": ["get_place_plan"],
   boards: ["get_scene_boards"],
   takes: ["list_takes"],
   "frame-runs": ["list_frame_runs"],
@@ -180,7 +181,7 @@ export function actionGuideScopes(context: WorldChatContext | undefined): readon
 function fullEntry(entry: ActionGuideEntry): string {
   const reads = readInstructions(entry.kind);
   // A kind whose reads differ by operation names none of its own, and its instructions say them.
-  const head = `- ${entry.kind} · ${entry.cardFamily} card · read first: ${entry.reads.join(", ") || (reads ? "by operation, below" : "nothing")}`;
+  const head = `- ${entry.kind} · ${entry.cardFamily} · ${entry.reads.join(", ") || (reads ? "by operation, below" : "none")}`;
   if (entry.unavailable !== null) {
     return `${head}\n  ${entry.description}\n  Unavailable: ${entry.unavailable} Do not prepare it; say so instead.`;
   }
@@ -241,6 +242,7 @@ const SHOT_SCENE_TAKES_READS: Partial<Record<ModelActionKind, string>> = {
 const AUDIO_GENERATION_READS = "By operation: sound reads only list_generation_routes; the others read list_scenes, list_sheets and list_voices.";
 
 function readInstructions(kind: ModelActionKind): string | undefined {
+  if (kind === "production-place-plan") return "Read get_place_plan to its last page with the same productionId, sheetId and optional sceneId. A first position needs a scene's set. Edit or remove by the position's number. Camera p and look-at point l are in world metres, +Y up; focalMm is millimetres.";
   if (kind === "prop-reference") return PROP_REFERENCE_READS;
   if (kind === "production-audio-generation") return AUDIO_GENERATION_READS;
   if (SCENE_TAKES_KINDS.has(kind)) {
@@ -276,7 +278,7 @@ function compactEntry(entry: ActionGuideEntry): string {
 const CHANGE_REPORT_GUIDE = 'What reply may say about a change: a change to the world or a production exists only as a card the person approves, and this turn prepares a card only for what this result carries in actions, candidateOperations, bibleEdits, sceneEdits or editorRequests. Check what the result carries before writing reply. A change it carries is prepared for their approval, and reply says so: "Dropping the intro shots is prepared for your approval", never "I\'ve dropped the intro shots". A change they asked for that the result does not carry is not done: say so plainly in reply, and why. A change of yours has been made only when its card is recorded as completed under Recorded action outcomes.';
 
 const FULL_HEAD =
-  "Each entry lists an action kind, its card, required reads, other fields and a valid example. Cite the reads' final complete receipts in checkReceiptIds. Actions may carry ref (a unique label for this turn) and after (earlier refs in this turn). Dependencies must be approved first. Each action needs its own approval. Unknown, repeated, forward and cyclic refs are refused.";
+  "Each entry starts with action kind · card family · required reads, then gives the fields and a valid example. Cite the reads' final complete receipts in checkReceiptIds. Actions may carry ref (a unique label for this turn) and after (earlier refs in this turn). Dependencies must be approved first. Each action needs its own approval. Unknown, repeated, forward and cyclic refs are refused.";
 const COMPACT_HEAD =
   "Only the kinds are listed here, to leave room for the conversation. Before preparing one, call describe_action through arke-world with its kind for the fields and an example. Every action may carry a unique turn-local ref and after (earlier refs in this turn). Each dependency needs its own successful approval; never use another turn's ref.";
 
@@ -301,9 +303,9 @@ export function renderActionGuide(
   const priorities: Partial<Record<WorldChatContext["kind"], readonly ModelActionKind[]>> = {
     production: ["production-overview", "production-season", "production-episode"],
     episode: ["production-episode", "production-scene"],
-    scene: ["production-scene-command", "production-board-compile", "production-scene"],
+    scene: ["production-scene-command", "production-board-compile", "production-scene", "production-place-plan"],
     shot: ["production-scene-command", "production-take-generation", "production-stage-construct"],
-    stage: ["production-stage-construct", "production-scene-command", "production-take-generation"],
+    stage: ["production-stage-construct", "production-place-plan", "production-scene-command", "production-take-generation"],
     takes: ["production-take-review", "production-take-trim", "production-take-generation", "production-take-looks"],
     generate: ["production-frame-run-start", "production-scene-dispatch", "production-frame-run-resume", "production-frame-run-retry-step", "production-frame-run-retry-cell", "production-frame-run-pause", "production-frame-run-cancel", "production-plan-cancel"],
     cut: ["production-timeline-operation", "production-audio-generation", "production-performance-command", "production-audio-cue", "production-audio-edit", "audio-spine-command", "production-cut-export", "production-join-verdicts"],
