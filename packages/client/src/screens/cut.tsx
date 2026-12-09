@@ -1,5 +1,6 @@
 import { usePictureReview } from "../lib/editor-picture-review.js";
 import { PictureReviewBar } from "./editor-picture-review-bar.js";
+import { RoughCutStart } from "./rough-cut-start.js";
 import { isPictureAppearanceCommand } from "@arke-studio/contracts";
 import { pointerIsTouch } from "./editor-gesture.js";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -603,8 +604,16 @@ function CutEditorScreen() {
   /** Lane layout and scrubbing get the canvas; playback and the readout get the film. */
   const totalSec = canvasSec;
   const transport = useCutTransport(filmSec);
-  const touchLanes = useTouchLanes({ phone, transport, totalSec, zoom, setZoom });
-  useEffectReviewPosition(effectReview, { ownerKey: `${worldId}/${prodId}`, frameRate, transport, canvas: touchLanes.canvas, selected, onSelect: setSelected });
+  const startCut = production && productionShape(production.meta).kind === "film" && !production.spine &&
+    searchParams.size === 0 && !exportOpen && storyShotCount(production) > 0 && timelineError === null && editableTimeline !== null &&
+    editableTimeline.revision === 0 && editableTimeline.tracks.length === 1 &&
+    editableTimeline.tracks.every(track => !track.clips.length && !track.cues?.length && !track.effects?.length) &&
+    !editableTimeline.library.length &&
+    production.editorRequests.every(request => request.status !== "pending") &&
+    !effectReview.active && !transitionReview.active && !pictureReview.active;
+  const canvasVisible = !startCut;
+  const touchLanes = useTouchLanes({ canvasVisible, phone, transport, totalSec, zoom, setZoom });
+  useEffectReviewPosition(effectReview, { ownerKey: `${worldId}/${prodId}`, frameRate, transport, canvas: touchLanes.canvas, canvasVisible, selected, onSelect: setSelected });
   // Where the cuts are, so a dragged clip lands on a boundary rather than near one — the snap the
   // LTX port has always offered and nothing had yet asked for.
   /*
@@ -1462,6 +1471,7 @@ function CutEditorScreen() {
   const shortcutActions = useRef({ sendHistory, selectedAction, toggle: () => transport.setPlaying((playing) => !playing), zoom: zoomBy, keys: () => setKeysOpen((open) => !open), deselect, setTool, addText });
   shortcutActions.current = { sendHistory, selectedAction, toggle: () => transport.setPlaying((playing) => !playing), zoom: zoomBy, keys: () => setKeysOpen((open) => !open), deselect, setTool, addText };
   useEffect(() => {
+    if (startCut) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (typingTarget(event.target)) return;
       const meta = event.ctrlKey || event.metaKey;
@@ -1513,9 +1523,15 @@ function CutEditorScreen() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [startCut]);
 
   const laneCount = shownTimeline ? shownTimeline.tracks.length : spineCut ? 2 : 1;
+  if (startCut) {
+    const openEditor = () => setSearchParams({ editor: "full" });
+    return <RoughCutStart key={`${worldId}/${prodId}`} production={production} disabled={commandsDisabled}
+      error={timelineCommandError} onApprove={(commands) => sendCommands(commands, "Assemble rough cut")}
+      onOpen={openEditor} {...(remote ? {} : { onImport: () => { importMedia("append"); openEditor(); } })} />;
+  }
   const importsInFlight = pendingImports.filter((pending) => pending.failures === null);
   const picturePending = importsInFlight.find((pending) => typeof pending.destination === "number");
   const pendingSlot = picturePending ? { frame: picturePending.destination as number, label: picturePending.files[0]?.name ?? "import" } : null;

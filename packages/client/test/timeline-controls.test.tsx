@@ -70,7 +70,7 @@ async function mountCut(state: ClientState): Promise<MountedCut> {
   __setBridgeForTest(bridge(sent));
   __setStateForTest(state);
   const production = state.world!.productions[0]!;
-  const path = `/w/${state.world!.meta.worldId}/p/${production.meta.id}/cut`;
+  const path = `/w/${state.world!.meta.worldId}/p/${production.meta.id}/cut?editor=full`;
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);

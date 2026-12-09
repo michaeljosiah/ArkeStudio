@@ -64,7 +64,8 @@ export function LaneSheet({ track, baseTrackId, disabled, onCommands, onClose }:
 }
 
 /** The phone's fixed line and the Fold's two-finger scrub both use the production clock. */
-export function useTouchLanes({ phone, transport, totalSec, zoom, setZoom }: {
+export function useTouchLanes({ canvasVisible, phone, transport, totalSec, zoom, setZoom }: {
+  canvasVisible: boolean;
   phone: boolean; transport: Transport; totalSec: number; zoom: number; setZoom: (value: number) => void;
 }) {
   const canvas = useRef<HTMLDivElement>(null);
@@ -73,16 +74,16 @@ export function useTouchLanes({ phone, transport, totalSec, zoom, setZoom }: {
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const element = canvas.current;
-    if (!element) return;
+    if (!canvasVisible || !element) return;
     const resize = () => setWidth(element.clientWidth);
     resize();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(resize); observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [canvasVisible]);
   useEffect(() => {
     const element = canvas.current;
-    if (!element) return;
+    if (!canvasVisible || !element) return;
     const pointers = new Map<number, { x: number; y: number; picked: boolean }>();
     let startX = 0, startY = 0, startTime = 0, startZoom = 1, startDistance = 0, moved = false;
     const reset = () => {
@@ -133,7 +134,7 @@ export function useTouchLanes({ phone, transport, totalSec, zoom, setZoom }: {
       window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
       element.removeEventListener("click", click, true); element.removeEventListener("wheel", wheel);
     };
-  }, []);
+  }, [canvasVisible]);
   useEffect(() => {
     if (!phone || !transport.playing) return;
     let frame = 0;
