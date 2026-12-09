@@ -64,6 +64,11 @@ export function useTransport(opts: {
   loop?: boolean;
   /** Explicit seeks and wraps bypass media drift tolerances and invalidate pending pictures. */
   discontinuityRef?: MutableRefObject<number>;
+  /**
+   * Where play stops short of the end: a scene open in the Cut plays to its own last frame
+   * (design turn 293c). Read as it plays, and only by a run that started before it.
+   */
+  stopAtRef?: MutableRefObject<number | null>;
 }): (seconds: number) => void {
   const { playing, timeRef, onTime, onEnded, loop = false, discontinuityRef } = opts;
   const durationSec = Number.isFinite(opts.durationSec) ? Math.max(0, opts.durationSec) : 0;
@@ -111,9 +116,14 @@ export function useTransport(opts: {
       const next = positionAt(origin, Date.now());
       const wrapped = origin.wraps !== previousWraps;
 
-      if (next >= durationSec) {
-        timeRef.current = durationSec;
-        latest.current.onTime(durationSec);
+      const stop = loop ? null : opts.stopAtRef?.current ?? null;
+      const end = stop !== null && origin.positionSec < stop ? Math.min(stop, durationSec) : durationSec;
+      if (next >= end) {
+        timeRef.current = end;
+        // The run is over at its end: the stop that follows must not read the clock past it, or a
+        // scene's last frame would give way to the next scene's first (codex on PR 3533).
+        started.current = null;
+        latest.current.onTime(end);
         latest.current.onEnded?.();
         return;
       }

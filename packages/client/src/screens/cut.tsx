@@ -127,7 +127,9 @@ import { sectionsFromScenes, songCommand, wantsSong } from "../lib/song.js";
 import { SongSectionsNotice } from "./song-sections-notice.js";
 import { storyShotCount } from "./production-story.js";
 import { type PendingImport, type LibraryFilter, ArtifactPanel, AddToLibraryDialog, LIBRARY_DRAWER_QUERY } from "./editor-library.js";
-import { seekDrag, CutScrubber, LANE_PRESS_OWNERS, CutPlayhead, useCutTransport } from "./editor-transport.js";
+import { seekDrag, CutScrubber, LANE_GUTTER_PX, LANE_PRESS_OWNERS, CutPlayhead, useCutTransport } from "./editor-transport.js";
+import { CutTitle, SceneCaps, SceneGhosts, SceneStrip, clock, cutScenes, sceneNeighbours, useSceneRange, useSceneWindow } from "./cut-scenes.js";
+import { playFrom } from "../lib/viewer-range.js";
 import { CutPreview } from "./editor-preview.js";
 import { SpineCutTrack, EmptyEditorTrack, NewLaneStrip, SceneBands } from "./editor-tracks.js";
 import { type CutSelection, CutInspector } from "./editor-inspector.js";
@@ -601,7 +603,9 @@ function CutEditorScreen() {
   const filmSec = previewPlan?.totalSec ?? mediaCanvasSec;
   /** Lane layout and scrubbing get the canvas; playback and the readout get the film. */
   const totalSec = canvasSec;
-  const transport = useCutTransport(filmSec);
+  /** Where play stops: a scene open in the Cut plays to its own last frame (design turn 293c). */
+  const sceneStop = useRef<number | null>(null);
+  const transport = useCutTransport(filmSec, sceneStop);
   const touchLanes = useTouchLanes({ phone, transport, totalSec, zoom, setZoom });
   useEffectReviewPosition(effectReview, { ownerKey: `${worldId}/${prodId}`, frameRate, transport, canvas: touchLanes.canvas, selected, onSelect: setSelected });
   // Where the cuts are, so a dragged clip lands on a boundary rather than near one — the snap the
@@ -674,6 +678,38 @@ function CutEditorScreen() {
     }
   }
   const views = shownTimeline ? pictureClipViews(shownTimeline, shownCut, artifacts, nameOf) : [];
+  /*
+   * The Cut by scene (design turn 293). The scenes in story order, each its stretch of the record
+   * the Cut edits; a scene opened by its address is that stretch of the one film timeline. Read
+   * from the saved record, not a draft, so a scene does not change size under a trim in hand.
+   * The song clock and a film of placed files have no scenes to cut by; a phone keeps the film.
+   */
+  const byScene = !!production && production.spine === null && production.scenes.length > 0 && !mediaOnly;
+  const posterKey = views.map((view) => `${view.clip.id}:${view.poster ?? ""}`).join("|");
+  const scenes = useMemo(() => (byScene && production ? cutScenes(production, editableTimeline, views, frameRate) : []),
+    // The views are new every render; their pictures are what is read of them.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [byScene, production, editableTimeline, frameRate, posterKey]);
+  const sceneParam = phone ? null : searchParams.get("scene");
+  const openScene = scenes.find((scene) => scene.sceneId === sceneParam) ?? null;
+  const openStretch = openScene?.stretch ?? null;
+  const sceneRange = useSceneRange(openScene, frameRate);
+  sceneStop.current = sceneRange?.endSec ?? null;
+  const openSceneById = (sceneId: string) => setSearchParams((params) => { params.set("scene", sceneId); return params; });
+  const openWholeFilm = () => setSearchParams((params) => { params.delete("scene"); return params; });
+  // A scene opened with the playhead elsewhere brings it to the scene's top.
+  const openStart = openStretch?.startFrame ?? null, openEnd = openStretch?.endFrame ?? null;
+  useEffect(() => {
+    if (openStart === null || openEnd === null) return;
+    const at = transport.timeRef.current * frameRate;
+    if (at < openStart || at >= openEnd) transport.seek(openStart / frameRate);
+    // Only as a scene opens: a playhead moved within it afterwards is the person's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openScene?.sceneId, openStart === null]);
+  /** Whenever the film has more than one scene and any is on the timeline, its scenes are a strip of bands over the picture (293a). */
+  const showStrip = byScene && scenes.length > 1 && scenes.some((scene) => scene.stretch !== null);
+  const notLaidOut = openScene !== null && openScene.stretch === null;
+  const sceneGaps = openStretch === null ? 0 : views.filter((view) => view.gap && openStretch.clipIds.includes(view.clip.id)).length;
   const usedShotIds = new Set(
     editableTimeline
       ? editableTimeline.tracks.flatMap((track) => track.clips.flatMap((clip) => (clip.source.kind === "shot" ? [clip.source.shotId] : [])))
@@ -981,6 +1017,16 @@ function CutEditorScreen() {
       pendingWords.current = null;
     }
   });
+  /**
+   * Lay out a scene (design turn 293e): Arke's assembly, which puts it between the scenes around
+   * it in story order. `again` lays a scene that is on the timeline out afresh in its place.
+   */
+  const layOutScene = (sceneId: string, again = false) => {
+    if (commandsDisabled || !worldId || !prodId || fence === null || timelineState.status === "invalid") return;
+    setTimelineCommandError(null);
+    setInFlight({ revision: timelineRevision, since: Date.now() });
+    sendTimelineAssemble(worldId, prodId, sceneId, timelineRevision, fence, again);
+  };
   /** Materialise the song's anchors as the first assembly (SPEC-037 R-13): an empty batch, fenced by the spine. */
   const openOnTimeline = () => {
     if (effectReview.active) return;
@@ -1267,6 +1313,8 @@ function CutEditorScreen() {
   };
   /** Locate (R-11, R-16): select the use and bring the playhead to it. Nothing is written. */
   const locateClip = (clipId: TimelineClipId, startFrame: number) => {
+    // A use outside the scene open is in the film: the whole film shows it.
+    if (openStretch !== null && (startFrame < openStretch.startFrame || startFrame >= openStretch.endFrame)) openWholeFilm();
     selectPicture(clipId);
     transport.seek(startFrame / frameRate);
     // Zoomed in, the use can sit past the canvas edge; a locate that leaves it there is a no-op to the eye.
@@ -1276,6 +1324,7 @@ function CutEditorScreen() {
   const showCheckedClip = (clipId: string) => {
     const clip = editableTimeline?.tracks.flatMap((track) => track.clips).find((candidate) => candidate.id === clipId);
     if (!clip) return;
+    if (openStretch !== null && (clip.startFrame < openStretch.startFrame || clip.startFrame >= openStretch.endFrame)) openWholeFilm();
     transport.seek(clip.startFrame / frameRate);
     queueMicrotask(() => document.querySelector<HTMLElement>(`[data-clip="${clipId}"]`)?.scrollIntoView?.({ block: "nearest", inline: "center" }));
   };
@@ -1360,8 +1409,24 @@ function CutEditorScreen() {
     sendSpineCommand(worldId, prodId, sectionsOffer.baseRevision, sectionsOffer.command);
   };
   let notice: React.ReactNode = null;
-  // A music video is cut to its song, so its absence is said before anything else (issue 3088).
-  if (production && wantsSong(production)) {
+  if (openScene !== null && openScene.stretch === null) {
+    // The scene opened is set up but not on the timeline: its shots wait as ghosts below (293e).
+    const shots = openScene.planned.length, taken = openScene.planned.filter((shot) => shot.picture !== null).length;
+    notice = (
+      <div className="fy-cutnotice" data-testid="scene-notice">
+        <span className="fy-cutnotice__mark" aria-hidden="true"><Film size={12} /></span>
+        <strong>{openScene.title} is not on the timeline yet.</strong>
+        <span className="fy-cutnotice__hint">
+          {shots} shot{shots === 1 ? "" : "s"}, {taken === shots ? (shots === 1 ? "its take accepted." : "a take accepted for each.") : `${taken} with a take.`}
+        </span>
+        <span className="fy-h1row__push" />
+        <Button size="sm" variant="primary" className="fy-cutnotice__act" disabled={commandsDisabled || shots === 0} onClick={() => layOutScene(openScene.sceneId)}>
+          Lay out {shots} shot{shots === 1 ? "" : "s"}
+        </Button>
+      </div>
+    );
+  } else if (production && wantsSong(production)) {
+    // A music video is cut to its song, so its absence is said before anything else (issue 3088).
     notice = (
       <div className="fy-cutnotice" data-testid="song-notice">
         <span className="fy-cutnotice__mark" aria-hidden="true"><MusicMark size={12} /></span>
@@ -1449,8 +1514,14 @@ function CutEditorScreen() {
     setSelected(null);
     return true;
   };
-  const shortcutActions = useRef({ sendHistory, selectedAction, toggle: () => transport.setPlaying((playing) => !playing), zoom: zoomBy, keys: () => setKeysOpen((open) => !open), deselect, setTool, addText });
-  shortcutActions.current = { sendHistory, selectedAction, toggle: () => transport.setPlaying((playing) => !playing), zoom: zoomBy, keys: () => setKeysOpen((open) => !open), deselect, setTool, addText };
+  // Space at a scene's end plays it again from its top rather than on into the next (293c).
+  const toggle = () => {
+    const from = sceneRange ? playFrom(transport.timeRef.current, filmSec, sceneRange) : null;
+    if (!transport.playing && from !== null) transport.seek(from);
+    transport.setPlaying((playing) => !playing);
+  };
+  const shortcutActions = useRef({ sendHistory, selectedAction, toggle, zoom: zoomBy, keys: () => setKeysOpen((open) => !open), deselect, setTool, addText });
+  shortcutActions.current = { sendHistory, selectedAction, toggle, zoom: zoomBy, keys: () => setKeysOpen((open) => !open), deselect, setTool, addText };
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (typingTarget(event.target)) return;
@@ -1520,6 +1591,9 @@ function CutEditorScreen() {
       .filter((track) => track.kind === "picture")
       .flatMap((track) => track.clips.map((clip) => clip.startFrame + clip.durationFrames)) ?? []),
   );
+  const laneGutter = compact ? (phone ? 44 : 146) : LANE_GUTTER_PX;
+  /** A scene open in the Cut: its stretch of the lanes fitted to the width (293c). */
+  const sceneWindow = useSceneWindow(touchLanes.canvas, openStretch, { totalFrames, zoom, gutter: laneGutter });
 
   return (
     <TransitionProvider timeline={shownTimeline} artifacts={world?.artifacts ?? []} disabled={currentCommandsDisabled || !!pictureReview.active || !!effectReview.active || !!transitionReview.pending || !!transitionReview.stale || transitionReview.active?.comparison === "current"} pending={!!transitionReview.active}
@@ -1601,7 +1675,10 @@ function CutEditorScreen() {
           <Button variant="primary" disabled={!!effectReview.active || !!transitionReview.active || !!pictureReview.active || timelineError !== null || renderError !== null} onClick={() => setExportOpen(true)}><Upload size={16} />Export</Button>
         </header>}
         <header className="fy-cuthead">
-          <button type="button" className="fy-tlbtn fy-tlbtn--text fy-cut-import" disabled={commandsDisabled || remote} onClick={() => importMedia("append")}><Upload size={12} />{importing ? "Importing…" : "Import media"}{remote && <span>on the desktop app</span>}</button>
+          {/* Its icon only, as the Library's own upload press (design turn 293c), so a scene's name has the room. */}
+          <button type="button" className="fy-tlbtn fy-cut-import fy-tip" disabled={commandsDisabled || remote} onClick={() => importMedia("append")}
+            aria-label={remote ? "Import media on the desktop app" : importing ? "Importing…" : "Import media"}
+            data-tip={remote ? "Import media · on the desktop app" : importing ? "Importing…" : "Import media"}><Upload size={12} /></button>
           <button
             ref={libraryToggleRef}
             type="button"
@@ -1617,17 +1694,24 @@ function CutEditorScreen() {
           >
             Library
           </button>
-          <div className="fy-cuthead__title">
-            <h1>{compact ? "Cut" : "The cut"}</h1>
-            <span className="fy-cuthead__meta">
-              {cutMeta}
-              {clipCount > 0 && ` · ${clipCount} clip${clipCount === 1 ? "" : "s"}`}
-            </span>
-          </div>
+          {byScene && production ? (
+            <CutTitle compact={compact} scenes={scenes} open={openScene} filmFrames={secondsToFrames(filmSec, frameRate)}
+              filmShots={storyShotCount(production)} frameRate={frameRate} slug={slug}
+              meta={`Whole film · ${clock(filmSec)} · ${scenes.length} scene${scenes.length === 1 ? "" : "s"}`}
+              onScene={openSceneById} onWhole={openWholeFilm} />
+          ) : (
+            <div className="fy-cuthead__title">
+              <h1>{compact ? "Cut" : "The cut"}</h1>
+              <span className="fy-cuthead__meta">
+                {cutMeta}
+                {clipCount > 0 && ` · ${clipCount} clip${clipCount === 1 ? "" : "s"}`}
+              </span>
+            </div>
+          )}
           <span className="fy-h1row__push" />
           <Button size="sm" onClick={() => setWatchToken((n) => n + 1)}>
             <Play size={12} />
-            Watch from top
+            {sceneRange ? "Watch scene" : "Watch from top"}
           </Button>
           <Button size="sm" disabled={!renderPlan?.ok} onClick={() => setScanFrom(transport.time)}>Frame scan</Button>
           <CutChecks items={cutCheckItems} onShow={showCheckedClip} />
@@ -1691,6 +1775,7 @@ function CutEditorScreen() {
             spans={spans}
             totalSec={filmSec}
             restartToken={watchToken}
+            range={sceneRange}
             transport={transport}
             cueAt={cueAt}
             cueStyle={cuePlan?.subtitles?.style ?? null}
@@ -1704,7 +1789,7 @@ function CutEditorScreen() {
         {compact && <div className="fy-cut-clock">
           <code>{cutTime(playheadFrame, frameRate)}</code>
           <span><button type="button" aria-label="Previous frame" onClick={() => transport.seek(transport.timeRef.current - 1 / frameRate)}><FramePrevious size={20} /></button>
-            <button type="button" className="fy-cut-clock__play" aria-label={transport.playing ? "Pause" : "Play"} onClick={() => { if (!transport.playing && transport.timeRef.current >= filmSec) transport.seek(0); transport.setPlaying(value => !value); }}>{transport.playing ? <Pause size={22} /> : <Play size={22} />}</button>
+            <button type="button" className="fy-cut-clock__play" aria-label={transport.playing ? "Pause" : "Play"} onClick={() => { const from = playFrom(transport.timeRef.current, filmSec, sceneRange); if (!transport.playing && from !== null) transport.seek(from); transport.setPlaying(value => !value); }}>{transport.playing ? <Pause size={22} /> : <Play size={22} />}</button>
             <button type="button" aria-label="Next frame" onClick={() => transport.seek(transport.timeRef.current + 1 / frameRate)}><FrameNext size={20} /></button></span>
           <code>{cutTime(secondsToFrames(filmSec, frameRate), frameRate)}</code>
           <CutLoopControl transport={transport} />
@@ -1741,7 +1826,8 @@ function CutEditorScreen() {
             <span className="fy-h1row__push" />
             {!compact && <span className="fy-timeline__group" role="group" aria-label="Playback">
               <button type="button" className="fy-tlbtn fy-tip" aria-label={transport.playing ? "Pause" : "Play"} data-tip={`${transport.playing ? "Pause" : "Play"} · Space`} onClick={() => {
-                if (!transport.playing && transport.timeRef.current >= filmSec) transport.seek(0);
+                const from = playFrom(transport.timeRef.current, filmSec, sceneRange);
+                if (!transport.playing && from !== null) transport.seek(from);
                 transport.setPlaying(value => !value);
               }}>{transport.playing ? <Pause size={14} /> : <Play size={14} />}</button>
               <CutLoopControl transport={transport} />
@@ -1767,9 +1853,10 @@ function CutEditorScreen() {
             <button type="button" className="fy-tlbtn fy-tip" data-tip="Add text · T" aria-label="Add text" disabled={commandsDisabled} onClick={addText}>
               <TypeMark size={12} />
             </button>
-            <button type="button" className="fy-tlbtn fy-tlbtn--toggle fy-tip" data-tip="Scene labels" aria-label="Scene labels" aria-pressed={showScenes} onClick={() => setSceneLabels(value => !(value ?? compact))}>
+            {/* The strip names every scene once a film has more than one; the toggle stays for a film of one (293a). */}
+            {!showStrip && <button type="button" className="fy-tlbtn fy-tlbtn--toggle fy-tip" data-tip="Scene labels" aria-label="Scene labels" aria-pressed={showScenes} onClick={() => setSceneLabels(value => !(value ?? compact))}>
               <Tag size={12} />
-            </button>
+            </button>}
             <span className="fy-timeline__group" role="group" aria-label="Order">
               <button
                 type="button"
@@ -1888,13 +1975,15 @@ function CutEditorScreen() {
               setSelected(null);
             }}
           >
-            <div className="fy-timeline__zoomwrap" style={{ width: `${phone ? 100 : zoom * 100}%` }}>
+            <div className="fy-timeline__zoomwrap" style={{ width: sceneWindow.width ?? `${phone ? 100 : zoom * 100}%` }}>
+            {notLaidOut && openScene ? <div className="fy-tracks"><SceneGhosts scene={openScene} slug={slug} /></div> : <>
             <CutScrubber
               totalSec={totalSec}
               frameRate={frameRate}
               transport={transport}
               held={phone}
               gutter={compact ? phone ? 44 : 146 : undefined}
+              originSec={openStretch ? openStretch.startFrame / frameRate : 0}
             />
             {/*
               * Pressing the lanes moves the playhead.
@@ -1949,7 +2038,10 @@ function CutEditorScreen() {
                 ) : shownTimeline ? (
                   <>
                     <TransitionTouchJoins />
-                    {showScenes && <SceneBands views={views} totalFrames={totalFrames} names={compact ? new Map(production.scenes.map(scene => [scene.number, scene.title])) : undefined} />}
+                    {showStrip ? (openScene !== null && openStretch !== null
+                      ? <SceneCaps {...sceneNeighbours(scenes, openScene)} open={openScene} slug={slug} viewWidth={sceneWindow.viewWidth} gutter={laneGutter} onScene={openSceneById} />
+                      : <SceneStrip scenes={scenes} totalFrames={totalFrames} frameRate={frameRate} slug={slug} openId={openScene?.sceneId ?? null} onScene={phone ? null : openSceneById} />)
+                      : showScenes && <SceneBands views={views} totalFrames={totalFrames} names={compact ? new Map(production.scenes.map(scene => [scene.number, scene.title])) : undefined} />}
                     <PictureTrack
                       production={production ?? undefined}
                       artifacts={world?.artifacts ?? []}
@@ -2037,6 +2129,7 @@ function CutEditorScreen() {
                 />
               )}
             </div>
+            </>}
             </div>
           </div>
           <div className="fy-cutfoot">
@@ -2048,7 +2141,10 @@ function CutEditorScreen() {
                   : "the cut starts empty — the first placement saves it as the timeline"}
             </span>
             <span className="fy-mono">
-              {spineCut
+              {openScene !== null
+                // A scene open counts its own shots, and its own gaps (293c, 293e).
+                ? `${openScene.placed} of ${openScene.shots} shots placed${openStretch === null ? "" : ` · ${sceneGaps} gap${sceneGaps === 1 ? "" : "s"}`}`
+                : spineCut
                 ? `${spineCut.segments.filter((seg) => seg.kind === "clip").length} of ${spineCut.segments.filter((seg) => seg.kind !== "black").length} anchors covered`
                 : mediaOnly
                   ? ""
@@ -2057,7 +2153,8 @@ function CutEditorScreen() {
                     : ""}
             </span>
             <span className="fy-h1row__push" />
-            {drift && (drift.reordered || drift.missing.length > 0 || drift.repeated.length > 0) && (
+            {/* How the cut differs from the story is the film's to say, not one scene's. */}
+            {openScene === null && drift && (drift.reordered || drift.missing.length > 0 || drift.repeated.length > 0) && (
               <span className="fy-driftchip" role="status">
                 <span className="fy-dot fy-dot--warn" />
                 {[
@@ -2085,7 +2182,7 @@ function CutEditorScreen() {
                     {spineCut.segments.filter((seg) => seg.kind === "black").length} black · {seconds(spineCut.blackSec)} uncovered
                   </span>
                 )
-              : cut && cut.gaps > 0 && (
+              : openScene === null && cut && cut.gaps > 0 && (
                   <span className="fy-warnchip">
                     <span className="fy-dot fy-dot--warn" />
                     {cut.gaps} gap{cut.gaps === 1 ? "" : "s"} · {runtimeSeconds(cut.uncoveredSec)} uncovered

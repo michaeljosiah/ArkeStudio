@@ -22,6 +22,7 @@ import {
 } from "../lib/store.js";
 import { type Transport } from "./editor-transport.js";
 import { EffectCutPreview } from "./editor-effect-preview.js";
+import { playFrom, viewerClock } from "../lib/viewer-range.js";
 import { LetterboxBars, LookGrain, lookPictureClass } from "./editor-look.js";
 import type { EffectAnalysisContext } from "./editor-effect-analysis.js";
 import type { EffectAuthoringProps } from "../lib/editor-effect-authoring.js";
@@ -50,6 +51,11 @@ interface CutPreviewProps {
    * rule 4): a centred title is drawn where it sits. Space and the transport still play.
    */
   hidePlay?: boolean;
+  /**
+   * A scene open in the Cut (design turn 293c): Watch and Play start at its top, and the time
+   * reads from its first frame to its last. The clock under it is still the film's.
+   */
+  range?: { startSec: number; endSec: number } | null;
 }
 
 export function CutPreview(props: CutPreviewProps) {
@@ -62,7 +68,7 @@ export function CutPreview(props: CutPreviewProps) {
     if (observedRestart.current === restartToken) return;
     observedRestart.current = restartToken;
     if (restartToken === 0) return;
-    seek(0);
+    seek(props.range?.startSec ?? 0);
     setPlaying(true);
   }, [restartToken, seek, setPlaying]);
   // The look and the bars go to whichever of the two draws the film: they belong to the plan, not to a renderer (SPEC-038 R-45..R-50, R-73).
@@ -81,6 +87,7 @@ function LegacyCutPreview({
   cueAt = null,
   compact = false,
   hidePlay = false,
+  range = null,
   look,
   letterbox,
   frameHeight = PRESETS["review-cut"].height,
@@ -90,6 +97,7 @@ function LegacyCutPreview({
   totalSec: number;
   transport: Transport;
   hidePlay?: boolean;
+  range?: { startSec: number; endSec: number } | null;
   /** The film's look, approximated: a filter on the picture elements, grain over them and under the cue. */
   look?: TimelinePictureLook | undefined;
   /** The film's bars, over the grain and under the cue, sized in rows of a frame `frameHeight` high (SPEC-038 R-73). */
@@ -300,14 +308,16 @@ function LegacyCutPreview({
         className="fy-playbtn"
         aria-label="Play"
         onClick={() => {
-          if (timeRef.current >= totalSec) seek(0);
+          const from = playFrom(timeRef.current, totalSec, range);
+          if (from !== null) seek(from);
           setPlaying(true);
         }}
       >
         <Play size={22} />
       </button>}
       <span className="fy-viewer__tag">
-        {compact ? current?.label.match(/SHOT \d+/i)?.[0].replace(/SHOT/i, "SH") ?? clock(time) : <>{clock(time)} / {clock(totalSec)}{current ? ` · ${current.label}` : ""}</>}
+        {compact ? current?.label.match(/SHOT \d+/i)?.[0].replace(/SHOT/i, "SH") ?? clock(viewerClock(time, totalSec, range).at)
+          : <>{clock(viewerClock(time, totalSec, range).at)} / {clock(viewerClock(time, totalSec, range).of)}{current ? ` · ${current.label}` : ""}</>}
       </span>
     </div>
   );

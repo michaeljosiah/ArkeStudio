@@ -344,14 +344,13 @@ for (const pointerType of ["mouse", "pen"]) it(`${pointerType} starts a direct d
   const started = startClipGesture({event:{button:0,pointerId:1,pointerType,clientX:100,currentTarget:target,preventDefault(){},stopPropagation(){}},selected:false,lane:target,canvas:null,clip,totalFrames:1000,gesture:"move",snapFrames:null,onUpdate(){},onEnd(){}});
   assert.equal(started, true); pointer(target,"pointerup",100);
 });
-it("compact scene labels follow the breakpoint until the person chooses", async () => {
-  await mount(1360); assert.equal(find('[aria-label="Scene labels"]').getAttribute("aria-pressed"), "false");
+it("a film of several scenes draws them as a strip at every width, with no Scene labels toggle (turn 293a)", async () => {
+  await mount(1360);
+  assert.equal(dom.document.querySelector('[aria-label="Scene labels"]'), null);
+  assert.deepEqual([...dom.document.querySelectorAll(".fy-scenestrip .fy-sceneband")].map(band => band.getAttribute("title")), ["3 · At the harbour", "4 · The verse rises"]);
   await act(async () => { width=984; for(const listener of listeners) listener(); });
-  assert.equal(find('[aria-label="Scene labels"]').getAttribute("aria-pressed"), "true");
-  await act(async () => { width=1360; for(const listener of listeners) listener(); });
-  await click(find('[aria-label="Scene labels"]')); await click(find('[aria-label="Scene labels"]'));
-  await act(async () => { width=984; for(const listener of listeners) listener(); });
-  assert.equal(find('[aria-label="Scene labels"]').getAttribute("aria-pressed"), "false");
+  assert.equal(dom.document.querySelectorAll(".fy-scenestrip .fy-sceneband").length, 2);
+  assert.equal(dom.document.querySelector('[aria-label="Scene labels"]'), null);
 });
 it("Append preserves the remembered empty tail", async () => {
   await mount(390,false,90*24); await click(find('.fy-cut-tools button:first-child')); await click(find('.fy-artrow__pick'));

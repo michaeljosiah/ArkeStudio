@@ -1,0 +1,334 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import {
+  basePictureTrack,
+  clipSceneIds,
+  deriveCut,
+  orderedShots,
+  sceneStretches,
+  sortScenes,
+  storyShotFrames,
+  type FrameRate,
+  type ProductionBundle,
+  type ProductionTimeline,
+  type SceneStretch,
+  type Shot,
+} from "@arke-studio/contracts";
+import { Check, ChevronDown, Film } from "../components/icons.js";
+import { clock as playerClock } from "../components/player.js";
+import { cx } from "../components/ui.js";
+import { mediaUrl } from "../lib/media.js";
+import { posterize } from "../lib/poster.js";
+import type { PictureClipView } from "./editor-timeline.js";
+
+/*
+ * The Cut by scene (design turn 293). The Cut keeps one timeline for the whole film; a scene
+ * opened in it is that timeline's stretch for the scene, not a copy, so everything here reads the
+ * one record and nothing writes a second. The scenes are listed in story order, each with its
+ * first picture, its length and its shots, and a scene not yet on the timeline is listed too.
+ */
+
+/** One scene of the film, as the picker, the strip and the scene's own panel read it. */
+export interface CutScene {
+  sceneId: string;
+  number: number;
+  title: string;
+  /** Its stretch of the base Picture track; null while none of it is on the timeline. */
+  stretch: SceneStretch | null;
+  /** The stretch's length, or the shots' planned length while it has none. */
+  frames: number;
+  /** The scene's shots in the story. */
+  shots: number;
+  /** How many of them have a clip on the base Picture track. */
+  placed: number;
+  /** The scene's first picture, world-relative: its first clip's, or its first shot's take while it is not laid out. */
+  picture: string | null;
+  /** The scene's shots as the story plans them, each with its still where a take is accepted: what a scene not laid out shows. */
+  planned: Array<{ shotId: string; title: string; frames: number; picture: string | null }>;
+}
+
+/** Every scene in story order, read from the record the Cut edits. */
+export function cutScenes(production: ProductionBundle, timeline: ProductionTimeline | null, views: readonly PictureClipView[], frameRate: FrameRate): CutScene[] {
+  const stretches = timeline === null ? new Map<string, SceneStretch>() : sceneStretches(production, timeline);
+  const posters = new Map(views.map((view) => [view.clip.id as string, view.poster]));
+  const takes = new Map(production.takes.map((take) => [take.id as string, take]));
+  /*
+   * What is on the base track, as the scene and shots it shows: a shot's own clip or every shot a
+   * take covers, each under the scene its clip is of. Two scenes can hold one shot id (issue 718), and
+   * placing it in one places nothing of the other (codex on PR 3533).
+   */
+  const ofScene = timeline === null ? new Map<string, string>() : clipSceneIds(production, timeline);
+  const base = timeline === null ? null : basePictureTrack(timeline);
+  const onTimeline = new Set((base?.clips ?? []).flatMap((clip) => {
+    const sceneId = ofScene.get(clip.id), source = clip.source;
+    if (sceneId === undefined) return [];
+    const shots = source.kind === "shot" || source.kind === "performance" ? [source.shotId]
+      : source.kind === "take" ? (takes.get(source.takeId)?.coversShots ?? []) : [];
+    return shots.map((shotId) => `${sceneId}:${shotId}`);
+  }));
+  // The derived cut names each story shot's accepted take, so a scene not laid out still has its pictures.
+  const stills = new Map(deriveCut(production).entries.flatMap((entry) => (entry.media ? [[entry.shot.id, posterize(entry.media.path)] as const] : [])));
+  const stillOf = (shotId: string): string | null => stills.get(shotId) ?? null;
+  return sortScenes(production.scenes).map((scene) => {
+    let shots: Shot[] = [];
+    try { shots = orderedShots(scene); } catch { /* a flow that will not order has no shots to list */ }
+    const stretch = stretches.get(scene.id) ?? null;
+    const planned = shots.map((shot) => ({ shotId: shot.id, title: shot.title, frames: storyShotFrames(shot.durationSec, frameRate), picture: stillOf(shot.id) }));
+    const first = stretch?.clipIds.find((clipId) => posters.get(clipId));
+    return {
+      sceneId: scene.id,
+      number: scene.number,
+      title: scene.title,
+      stretch,
+      frames: stretch === null ? planned.reduce((sum, shot) => sum + shot.frames, 0) : stretch.endFrame - stretch.startFrame,
+      shots: shots.length,
+      placed: shots.filter((shot) => onTimeline.has(`${scene.id}:${shot.id}`)).length,
+      picture: (first !== undefined ? posters.get(first) : null) ?? planned.find((shot) => shot.picture !== null)?.picture ?? null,
+      planned,
+    };
+  });
+}
+
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** A length or a place in the film as the Cut says it, to the nearest second: 4:29, as the rail rounds it (issue 707). */
+export const clock = (seconds: number) => playerClock(Math.round(seconds));
+
+/** A scene's name as the Cut writes it: its number, then its title. */
+export const sceneName = (scene: Pick<CutScene, "number" | "title">) => `${scene.number} · ${scene.title}`;
+
+/**
+ * The Cut's title is the scene picker (293a–c): The cut, or the scene it is open on, with the
+ * whole film and every scene a press away. The line under it is the film's, or the scene's with
+ * The cut as the way back.
+ */
+export function CutTitle({ compact, scenes, open, filmFrames, filmShots, frameRate, slug, meta, onScene, onWhole }: {
+  compact: boolean;
+  scenes: readonly CutScene[];
+  /** The scene the Cut is open on; null for the whole film. */
+  open: CutScene | null;
+  filmFrames: number;
+  filmShots: number;
+  frameRate: FrameRate;
+  slug: string | undefined;
+  /** The line under a whole film's title. */
+  meta: string;
+  onScene: (sceneId: string) => void;
+  onWhole: () => void;
+}) {
+  const [menu, setMenu] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const items = useRef<Array<HTMLButtonElement | null>>([]);
+  useEffect(() => {
+    if (!menu) return;
+    // The open row takes focus, so arrows and Enter work from the first key, and a press anywhere
+    // else takes the focus away and so closes the list (below).
+    const at = open === null ? 0 : scenes.findIndex((scene) => scene.sceneId === open.sceneId) + 1;
+    queueMicrotask(() => items.current[Math.max(0, at)]?.focus());
+    // Only as it opens: the rows are the ones it opened with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menu]);
+  const choose = (sceneId: string | null) => {
+    setMenu(false);
+    if (sceneId === null) onWhole(); else onScene(sceneId);
+  };
+  const onMenuKey = (event: React.KeyboardEvent) => {
+    const list = items.current.filter((item): item is HTMLButtonElement => item !== null);
+    const index = list.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === "Escape") { setMenu(false); wrap.current?.querySelector<HTMLButtonElement>(".fy-cutpick")?.focus(); }
+    else if (event.key === "ArrowDown") list[(index + 1) % list.length]?.focus();
+    else if (event.key === "ArrowUp") list[(index - 1 + list.length) % list.length]?.focus();
+    else if (event.key === "Home") list[0]?.focus();
+    else if (event.key === "End") list[list.length - 1]?.focus();
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  const sec = (frames: number) => frames / frameRate;
+  return (
+    <div className="fy-cuthead__title fy-cutpick-title" ref={wrap}
+      onBlur={(event) => { if (menu && !wrap.current?.contains(event.relatedTarget as Node | null)) setMenu(false); }}>
+      <button type="button" className="fy-cutpick" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((value) => !value)}>
+        <h1>{open === null ? (compact ? "Cut" : "The cut") : sceneName(open)}</h1>
+        <ChevronDown size={12} />
+      </button>
+      <span className="fy-cuthead__meta">
+        {open === null ? meta : <>
+          <button type="button" className="fy-cutpick__up" onClick={onWhole}>The cut</button>
+          {open.stretch === null
+            ? ` · ${clock(sec(open.frames))} planned · not laid out`
+            : ` · ${clock(sec(open.frames))} · ${count(open.shots, "shot")} · from ${clock(sec(open.stretch.startFrame))}`}
+        </>}
+      </span>
+      {menu && (
+        <div className="fy-cutpick__menu" role="menu" aria-label="Scenes" onKeyDown={onMenuKey}>
+          <button type="button" role="menuitem" ref={(item) => { items.current[0] = item; }} className="fy-cutpick__row fy-cutpick__row--film" onClick={() => choose(null)}>
+            <span className="fy-cutpick__mark">{open === null && <Check size={12} />}</span>
+            <span className="fy-cutpick__name">Whole film</span>
+            <span className="fy-cutpick__meta fy-mono">{clock(sec(filmFrames))} · {count(filmShots, "shot")}</span>
+          </button>
+          <div className="fy-cutpick__rule" role="separator" />
+          {scenes.map((scene, index) => (
+            <button type="button" role="menuitem" key={scene.sceneId} ref={(item) => { items.current[index + 1] = item; }}
+              className={cx("fy-cutpick__row", open?.sceneId === scene.sceneId && "fy-cutpick__row--on")} onClick={() => choose(scene.sceneId)}>
+              {scene.picture !== null && slug ? <img alt="" src={mediaUrl(slug, scene.picture)} /> : <span className="fy-cutpick__blank" />}
+              <span className="fy-cutpick__name"><b>{scene.number}</b>{scene.title}</span>
+              <span className="fy-cutpick__meta fy-mono">{clock(sec(scene.frames))} · {count(scene.shots, "shot")}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The scene strip over the picture track (293a): each scene on the timeline a band as wide as it
+ * runs, with its first picture, its number, its name and its length. A press opens the scene.
+ */
+export function SceneStrip({ scenes, totalFrames, frameRate, slug, openId, onScene }: {
+  scenes: readonly CutScene[];
+  totalFrames: number;
+  frameRate: FrameRate;
+  slug: string | undefined;
+  openId: string | null;
+  /** Null where a scene cannot be opened (a phone), so the bands are labels only. */
+  onScene: ((sceneId: string) => void) | null;
+}) {
+  const span = Math.max(totalFrames, 1);
+  return (
+    <div className="fy-track fy-track--scenes">
+      <span className="fy-track__label" />
+      <div className="fy-scenes fy-scenes--framed fy-scenestrip">
+        {scenes.flatMap((scene) => {
+          if (scene.stretch === null) return [];
+          const style = { left: `${(scene.stretch.startFrame / span) * 100}%`, width: `${(scene.frames / span) * 100}%`, "--cut-band-start": scene.stretch.startFrame / span } as CSSProperties;
+          const body = <>
+            {scene.picture !== null && slug && <img alt="" src={mediaUrl(slug, scene.picture)} />}
+            <span className="fy-sceneband__name"><b>{scene.number}</b>{scene.title}</span>
+            <span className="fy-sceneband__len fy-mono">{clock(scene.frames / frameRate)}</span>
+          </>;
+          return [onScene === null
+            ? <div key={scene.sceneId} className="fy-scenes__band fy-sceneband" style={style} title={sceneName(scene)}>{body}</div>
+            : <button type="button" key={scene.sceneId} className={cx("fy-scenes__band fy-sceneband", openId === scene.sceneId && "fy-sceneband--on")} style={style}
+              title={sceneName(scene)} aria-label={`Open ${sceneName(scene)}`} onClick={() => onScene(scene.sceneId)}>{body}</button>];
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A scene open in the Cut stands between its neighbours on the film's timeline (293c): each a
+ * hatched cap at its end, a press to open it. Pinned over the scene's stretch while the lanes
+ * under it scroll, as the lane labels are.
+ */
+export function SceneCaps({ before, open, after, slug, viewWidth, gutter, onScene }: {
+  before: CutScene | null;
+  open: CutScene;
+  after: CutScene | null;
+  slug: string | undefined;
+  /** The canvas's own width: the caps span what can be seen of the lanes, not the whole film. */
+  viewWidth: number;
+  gutter: number;
+  onScene: (sceneId: string) => void;
+}) {
+  const picture = (scene: CutScene) => (scene.picture !== null && slug ? <img alt="" src={mediaUrl(slug, scene.picture)} /> : null);
+  return (
+    <div className="fy-track fy-track--scenes">
+      <span className="fy-track__label" />
+      <div className="fy-scenes fy-scenecaps" style={{ left: gutter, ...(viewWidth > gutter ? { width: viewWidth - gutter, flex: "none" } : {}) }}>
+        {before ? <button type="button" className="fy-scenecap fy-scenecap--in" onClick={() => onScene(before.sceneId)} aria-label={`Open ${sceneName(before)}`}>‹ {picture(before)}{sceneName(before)}</button> : <span />}
+        <span className="fy-scenecaps__here">{sceneName(open)}</span>
+        {after ? <button type="button" className="fy-scenecap fy-scenecap--out" onClick={() => onScene(after.sceneId)} aria-label={`Open ${sceneName(after)}`}>{sceneName(after)} ›{picture(after)}</button> : <span />}
+      </div>
+    </div>
+  );
+}
+
+/** The scenes on either side of one on the film's timeline: the nearest that end before it starts, and start after it ends. */
+export function sceneNeighbours(scenes: readonly CutScene[], open: CutScene): { before: CutScene | null; after: CutScene | null } {
+  const placed = scenes.filter((scene) => scene.stretch !== null && scene.sceneId !== open.sceneId);
+  if (open.stretch === null) return { before: null, after: null };
+  const start = open.stretch.startFrame;
+  const before = placed.filter((scene) => scene.stretch!.startFrame < start).sort((a, b) => b.stretch!.startFrame - a.stretch!.startFrame)[0] ?? null;
+  const after = placed.filter((scene) => scene.stretch!.startFrame > start).sort((a, b) => a.stretch!.startFrame - b.stretch!.startFrame)[0] ?? null;
+  return { before, after };
+}
+
+/**
+ * The scene's stretch fitted to the width (293c). The lanes stay the film's, laid out over the
+ * whole timeline as they always are, so every press, drag and drop on them still names a frame
+ * of the film; the canvas is widened so the scene's stretch fills what can be seen, and scrolled
+ * to it, and kept from scrolling past either end. Nothing is copied or offset.
+ */
+export function useSceneWindow(canvas: RefObject<HTMLDivElement | null>, stretch: { startFrame: number; endFrame: number } | null, input: {
+  totalFrames: number; zoom: number; gutter: number;
+}): { width: string | null; viewWidth: number } {
+  const { totalFrames, zoom, gutter } = input;
+  const [viewWidth, setViewWidth] = useState(0);
+  useLayoutEffect(() => {
+    const element = canvas.current;
+    if (element === null) return;
+    const read = () => setViewWidth(element.clientWidth);
+    read();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(read);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [canvas]);
+  const frames = stretch === null ? 0 : Math.max(1, stretch.endFrame - stretch.startFrame);
+  const scale = stretch === null ? 1 : (zoom * Math.max(totalFrames, frames)) / frames;
+  const start = stretch?.startFrame ?? 0;
+  useLayoutEffect(() => {
+    const element = canvas.current;
+    if (element === null || stretch === null || viewWidth === 0) return;
+    const lane = Math.max(0, element.clientWidth - gutter);
+    const from = (lane * scale * start) / Math.max(totalFrames, frames);
+    const to = from + lane * (zoom - 1);
+    element.scrollLeft = from;
+    // A wheel, a drag of the canvas or a page after the playhead stays inside the scene.
+    const keep = () => {
+      if (element.scrollLeft < from - 1) element.scrollLeft = from;
+      else if (element.scrollLeft > to + 1) element.scrollLeft = to;
+    };
+    element.addEventListener("scroll", keep);
+    return () => element.removeEventListener("scroll", keep);
+  }, [canvas, stretch === null, start, frames, scale, zoom, gutter, viewWidth, totalFrames]);
+  return { width: stretch === null ? null : `calc(${gutter}px + (100% - ${gutter}px) * ${scale})`, viewWidth };
+}
+
+/** The scene's own length and start, as the film's frames say them. */
+export function useSceneRange(open: CutScene | null, frameRate: FrameRate): { startSec: number; endSec: number } | null {
+  const start = open?.stretch?.startFrame, end = open?.stretch?.endFrame;
+  return useMemo(() => (start === undefined || end === undefined ? null : { startSec: start / frameRate, endSec: end / frameRate }), [start, end, frameRate]);
+}
+
+/**
+ * A scene not yet on the timeline opens empty, its shots waiting as ghosts (293e): each shot's
+ * still, dashed and grey, in its planned length across the lane. Nothing here is the record;
+ * Lay out puts the shots on it.
+ */
+export function SceneGhosts({ scene, slug }: { scene: CutScene; slug: string | undefined }) {
+  const total = Math.max(1, scene.frames);
+  let at = 0;
+  return (
+    <div className="fy-track" data-track="picture">
+      <span className="fy-track__label">
+        <span className="fy-track__icon" aria-hidden="true"><Film size={11} /></span>
+        <span className="fy-track__name">Picture</span>
+      </span>
+      <div className="fy-track__lane fy-sceneghosts" aria-label={`${scene.title}, not laid out`}>
+        {scene.planned.map((shot) => {
+          const style = { left: `${(at / total) * 100}%`, width: `${(shot.frames / total) * 100}%` };
+          at += shot.frames;
+          return (
+            <span key={shot.shotId} className="fy-sceneghost" style={style} title={shot.title}>
+              {shot.picture !== null && slug && <img alt="" src={mediaUrl(slug, shot.picture)} />}
+              <span className="fy-sceneghost__tag">{shot.title}</span>
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

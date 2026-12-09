@@ -123,8 +123,13 @@ export function rulerTicks(totalSec: number, laneWidthPx: number, labelWidth = R
  * regular interval across the lanes and so does this, every label placed by the same expression
  * the playhead is, so a clip edge under the ruler's `0:20` is at twenty seconds.
  */
-export function CutScrubber({ totalSec, frameRate, transport, held = false, gutter = LANE_GUTTER_PX }: { totalSec: number; frameRate: FrameRate; transport: Transport; held?: boolean; gutter?: number }) {
+export function CutScrubber({ totalSec, frameRate, transport, held = false, gutter = LANE_GUTTER_PX, originSec = 0 }: {
+  totalSec: number; frameRate: FrameRate; transport: Transport; held?: boolean; gutter?: number;
+  /** A scene open in the Cut reads its ruler from its own first frame (design turn 293c); the seek is still the film's. */
+  originSec?: number;
+}) {
   const { time } = transport;
+  const origin = Math.min(Math.max(0, originSec), totalSec);
   const ref = useRef<HTMLDivElement>(null);
   const width = useMeasuredWidth(ref);
   const onPointerDown = held ? undefined : seekDrag({ totalSec, transport, laneOf: (el) => el, seekOnPress: true, gutter });
@@ -143,8 +148,8 @@ export function CutScrubber({ totalSec, frameRate, transport, held = false, gutt
       aria-valuenow={Math.round(time)}
       aria-valuetext={formatTimecode(time, frameRate)}
     >
-      {rulerTicks(totalSec, width - gutter, gutter === LANE_GUTTER_PX ? RULER_LABEL_PX : 60).map((at) => (
-        <span key={at} className="fy-timeline__tick" style={{ left: lanePosition(at / totalSec, gutter) }}>
+      {rulerTicks(totalSec - origin, ((width - gutter) * (totalSec - origin)) / Math.max(totalSec, 1e-9), gutter === LANE_GUTTER_PX ? RULER_LABEL_PX : 60).map((at) => (
+        <span key={at} className="fy-timeline__tick" style={{ left: lanePosition((origin + at) / totalSec, gutter) }}>
           <span className="fy-mono">{clock(at)}</span>
         </span>
       ))}
@@ -304,7 +309,7 @@ export interface CutTransport extends Transport {
  * One clock for the screen (24a): the preview shows it and the timeline draws it, so it cannot
  * live inside either. `timeRef` is the hot value the frame loops read; `time` is what renders.
  */
-export function useCutTransport(totalSec: number): CutTransport {
+export function useCutTransport(totalSec: number, stopAtRef?: React.MutableRefObject<number | null>): CutTransport {
   const durationSec = Number.isFinite(totalSec) ? Math.max(0, totalSec) : 0;
   const timeRef = useRef(0);
   const discontinuityRef = useRef(0);
@@ -335,6 +340,7 @@ export function useCutTransport(totalSec: number): CutTransport {
     onEnded: () => setPlaying(false),
     loop: loop && canLoop,
     discontinuityRef,
+    ...(stopAtRef ? { stopAtRef } : {}),
   });
   const seek = useCallback(
     (seconds: number) => {
