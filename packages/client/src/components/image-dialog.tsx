@@ -22,6 +22,7 @@ import { cx } from "./ui.js";
 export function ImageDialog({
   worldSlug,
   path,
+  renderedSrc,
   label,
   dialogLabel,
   title,
@@ -39,6 +40,8 @@ export function ImageDialog({
   worldSlug: string | undefined;
   /** World-relative media path, shown both in the trigger and enlarged. */
   path: string;
+  /** A grey view rendered by the Plan has its own JPEG in memory before any world file exists. */
+  renderedSrc?: string;
   label: string;
   /**
    * Alt for the enlarged copy, when it can say more than the thumbnail's. In a grid the tile is
@@ -83,7 +86,7 @@ export function ImageDialog({
    * during the first paint, and the mount pass of the effect then set it straight back to false.
    * Comparing against the current path decides the same thing during render, with nothing to race.
    */
-  const subject = `${worldSlug ?? ""}|${path}`;
+  const subject = renderedSrc ?? `${worldSlug ?? ""}|${path}`;
   const [loaded, setLoaded] = useState<string | null>(null);
   const available = loaded === subject;
   const notify = useRef(notifyAvailability);
@@ -93,6 +96,9 @@ export function ImageDialog({
     [subject],
   );
   const close = () => dialog.current?.close();
+  const checkRendered = useCallback((image: HTMLImageElement | null) => {
+    if (image?.complete) onAvailabilityChange(image.naturalWidth > 0);
+  }, [onAvailabilityChange]);
 
   return (
     <>
@@ -105,13 +111,14 @@ export function ImageDialog({
         disabled={!available}
         onClick={() => dialog.current?.showModal()}
       >
-        <Portrait
+        {renderedSrc ? <img key={renderedSrc} className="fy-portrait" src={renderedSrc} alt={label} ref={checkRendered}
+          onLoad={event => checkRendered(event.currentTarget)} onError={() => onAvailabilityChange(false)} /> : <Portrait
           worldSlug={worldSlug}
           path={path}
           label={label}
           radius={triggerRadius}
           onAvailabilityChange={onAvailabilityChange}
-        />
+        />}
       </button>
       {/*
        * A sibling of the trigger, never inside it: a button within a button is invalid markup,
@@ -145,14 +152,14 @@ export function ImageDialog({
             </button>
           </div>
           <div className="fy-portrait-dialog__image fy-imghost">
-            <Portrait
+            {renderedSrc ? <img className="fy-portrait" src={renderedSrc} alt={dialogLabel ?? label} /> : <Portrait
               worldSlug={worldSlug}
               path={path}
               label={dialogLabel ?? label}
               radius={dialogRadius}
               download={download}
               downloadName={downloadName}
-            />
+            />}
           </div>
         </div>
       </dialog>

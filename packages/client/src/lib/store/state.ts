@@ -517,6 +517,8 @@ export interface StoreState {
     detail: string;
     audioBase64: string | null;
   } | null;
+  /** A drawing stays held across navigation until the queue refuses it or its job appears. */
+  positionDraws: Record<string, { requestId: string; jobId?: string }>;
   /** Last main-photo accept result by sheet; null status means the command is in flight. */
   mainPhotoAcceptance: Record<
     string,

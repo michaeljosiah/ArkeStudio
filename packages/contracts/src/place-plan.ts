@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { IsoDateTimeSchema, SceneIdSchema, SlugSchema, TakeIdSchema } from "./ids.js";
-import { parseAspect } from "./manifest.js";
+import { normalizeAspect, parseAspect } from "./manifest.js";
 import { normalizeViewName } from "./reference.js";
 import { STAGE_FRAME_SIZES, StagingSetSchema, type Shot, type ShotStaging, type StagingFigure, type StagingKey, type StagingSet } from "./scene.js";
 import { orderedShots, type SceneRecord } from "./scene-flow.js";
@@ -8,7 +8,9 @@ import { sampleStageCamera } from "./stage-camera.js";
 import { stageFrameKey } from "./stage-framing.js";
 import { expandStageSets } from "./stage-kit.js";
 import { stageMarkAt } from "./stage-pose.js";
-import { resolvedShotStaging, stageKeySamples, stagingFov, type ResolvedShotStaging } from "./staging.js";
+import { resolvedShotStaging, stageKeySamples, stageLineCrossings, stagingFov, type ResolvedShotStaging, type StageLineFinding } from "./staging.js";
+import { stageBoardLineFindings } from "./stage-board.js";
+import { characterLabels, type Sheet } from "./world.js";
 
 /**
  * The Plan (design turn 285, issue 2302): a place owns its set, its numbered camera positions and
@@ -40,8 +42,22 @@ export const PLACE_PLAN_SCHEMA_VERSION = 147;
 export const MAX_PLACE_POSITIONS = 24;
 export const PLACE_POSITION_NAME_MAX = 24;
 
+/** The grey view always rides first, followed by every available location and style reference. */
+export function positionPictureReferenceCount(hasEstablishing: boolean, hasMasterLook: boolean): number {
+  return 1 + Number(hasEstablishing) + Number(hasMasterLook);
+}
+
 const Point3Schema = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
 const FocalSchema = z.number().finite().positive().max(1000);
+const PositionCameraSchema = z.object({ p: Point3Schema, l: Point3Schema, focalMm: FocalSchema }).strict();
+/** Frozen with the grey view at draw time, then carried by that exact candidate's take. */
+export const PlacePictureBindingSchema = z.object({
+  n: z.number().int().positive(),
+  aspect: z.string().min(1).max(20).refine(value => normalizeAspect(value) === value),
+  setVersion: z.number().int().positive(),
+  camera: PositionCameraSchema,
+}).strict();
+export type PlacePictureBinding = z.infer<typeof PlacePictureBindingSchema>;
 const graphemes = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
 /**
  * A name's length as a person reads it. Yoruba writes a letter with a dot below and a tone above
@@ -84,7 +100,7 @@ export const PlacePositionPictureSchema = z
     sourceTakeId: TakeIdSchema,
     acceptedAt: IsoDateTimeSchema,
     setVersion: z.number().int().min(1),
-    camera: z.object({ p: Point3Schema, l: Point3Schema, focalMm: FocalSchema }).strict(),
+    camera: PositionCameraSchema,
   })
   .strict();
 export type PlacePositionPicture = z.infer<typeof PlacePositionPictureSchema>;
@@ -107,6 +123,12 @@ export const PlacePositionSchema = z
   })
   .strict();
 export type PlacePosition = z.infer<typeof PlacePositionSchema>;
+
+export const PlanPrintPositionsSchema = z.array(PlacePositionSchema.omit({ words: true, pictures: true })).max(MAX_PLACE_POSITIONS);
+/** Only the camera geometry and labels appear on the print. The set version does not track edits to them. */
+export function planPrintPositions(positions: readonly PlacePosition[]) {
+  return positions.map(({ n, name, p, l, focalMm }) => ({ n, name, p, l, focalMm }));
+}
 
 export const PlacePlanSchema = z
   .object({
@@ -249,7 +271,7 @@ export function shotNudged(position: Pick<PlacePosition, "p" | "l" | "focalMm">,
 }
 
 /** Whether a position's picture still shows it: drawn from this set and from where the camera stands now. */
-export function placePictureStale(plan: Pick<PlacePlan, "version">, position: Pick<PlacePosition, "p" | "l" | "focalMm">, picture: PlacePositionPicture): boolean {
+export function placePictureStale(plan: Pick<PlacePlan, "version">, position: Pick<PlacePosition, "p" | "l" | "focalMm">, picture: Pick<PlacePositionPicture, "camera" | "setVersion">): boolean {
   return picture.setVersion !== plan.version || !samePoint(picture.camera.p, position.p) || !samePoint(picture.camera.l, position.l) || Math.abs(picture.camera.focalMm - position.focalMm) > NEAR;
 }
 
@@ -365,6 +387,27 @@ export function planSides(scene: SceneRecord, aspect = "16:9"): PlanSide[] {
     });
   }
   return sides;
+}
+
+/** The crossing on a shot's card or a board. The Plan judges its shared coverage by majority;
+ * the Stage still judges moves inside a shot and coverage outside that shared layout. */
+export function sceneCoverageFindings(
+  scene: SceneRecord, aspect: string, plan: PlacePlan | undefined, sheets: readonly Sheet[], board?: readonly string[],
+): Pick<StageLineFinding, "shotIds" | "pair" | "message">[] {
+  const legacy = board ? stageBoardLineFindings(scene, board, aspect) : stageLineCrossings(scene, aspect);
+  if (!plan) return legacy;
+  const sides = planSides(scene, aspect);
+  if (!sides.length) return legacy;
+  const pairKey = (a: string, b: string) => a < b ? `${a}\n${b}` : `${b}\n${a}`;
+  const coverage = new Map(sides.map(side => [pairKey(side.left, side.right), new Set(side.shotIds)]));
+  const other = legacy.filter(finding => finding.kind === "within-shot" ||
+    !finding.shotIds.every(id => coverage.get(pairKey(...finding.pair))?.has(id)));
+  const names = characterLabels(sheets);
+  const numbers = new Map(orderedShots(scene).map(shot => [shot.id, shot.number]));
+  return [...sides.flatMap(side => side.crossings.filter(id => !board || board.includes(id)).map(id => ({
+    shotIds: [id], pair: [side.left, side.right] as [string, string],
+    message: `Shot ${numbers.get(id)} crosses ${names.get(side.left)?.label ?? side.left} · ${names.get(side.right)?.label ?? side.right}`,
+  }))), ...other];
 }
 
 // ---------------------------------------------------------------------------

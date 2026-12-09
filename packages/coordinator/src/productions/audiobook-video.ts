@@ -184,19 +184,18 @@ const exists = (path: string) => stat(toExtendedLength(path)).then((info) => inf
 type PictureSize = { width: number; height: number };
 
 /**
- * A picture's size from its header (PNG, WebP, JPEG), for the crop that fills the frame. Null when
- * it cannot be read — or when a JPEG says it is turned, since whether ffmpeg turns it first is the
- * build's business: the graph then crops in ffmpeg's own terms instead (`chapterGraph`).
+ * A picture's size from its header (PNG, WebP, JPEG). Display sizing applies JPEG orientation.
+ * The default ffmpeg crop defers turned JPEGs to the decoder, whose autorotation depends on the build.
  */
-export async function readPictureSize(path: string): Promise<PictureSize | null> {
+export async function readPictureSize(source: string | Buffer, mode: "ffmpeg-crop" | "display" = "ffmpeg-crop"): Promise<PictureSize | null> {
   let handle: Awaited<ReturnType<typeof open>> | null = null;
   const sized = (width: number, height: number) => (width > 0 && height > 0 ? { width, height } : null);
   try {
-    handle = await open(toExtendedLength(path), "r");
-    const file = handle;
+    if (typeof source === "string") handle = await open(toExtendedLength(source), "r");
     const read = async (at: number, length: number) => {
+      if (Buffer.isBuffer(source)) return source.subarray(at, at + length);
       const bytes = Buffer.alloc(length);
-      const { bytesRead } = await file.read(bytes, 0, length, at);
+      const { bytesRead } = await handle!.read(bytes, 0, length, at);
       return bytes.subarray(0, bytesRead);
     };
     const head = await read(0, 32);
@@ -212,21 +211,34 @@ export async function readPictureSize(path: string): Promise<PictureSize | null>
       return null;
     }
     if (head.length < 4 || head[0] !== 0xff || head[1] !== 0xd8) return null;
-    // A JPEG: walk the markers to the first frame header, which carries height then width.
+    // The frame header carries height then width. Orientation can precede or follow it before the scan.
     let at = 2;
+    let turned = false;
+    let dimensions: PictureSize | null = null;
     for (let step = 0; step < 1000; step++) {
       const marker = await read(at, 10);
-      if (marker.length < 4 || marker[0] !== 0xff) return null;
+      if (marker.length < 2 || marker[0] !== 0xff) return null;
       const kind = marker[1]!;
+      if (kind === 0xda || kind === 0xd9) {
+        return turned && dimensions ? sized(dimensions.height, dimensions.width) : dimensions;
+      }
+      if (marker.length < 4) return null;
       if (kind === 0xff) {
         at += 1;
         continue;
       }
       const length = marker.readUInt16BE(2);
-      if (kind === 0xe1 && length >= 16 && marker.toString("latin1", 4, 10) === "Exif\0\0" && exifTurned(await read(at + 10, length - 8))) return null;
+      if (kind === 0xe1 && length >= 16 && marker.toString("latin1", 4, 10) === "Exif\0\0" && exifTurned(await read(at + 10, length - 8))) {
+        if (mode === "ffmpeg-crop") return null;
+        turned = true;
+      }
       const frame = kind >= 0xc0 && kind <= 0xcf && kind !== 0xc4 && kind !== 0xc8 && kind !== 0xcc;
-      if (frame) return marker.length >= 9 ? sized(marker.readUInt16BE(7), marker.readUInt16BE(5)) : null;
-      if (kind === 0xda || kind === 0xd9 || length < 2) return null;
+      if (frame) {
+        if (marker.length < 9) return null;
+        dimensions = sized(marker.readUInt16BE(7), marker.readUInt16BE(5));
+        if (mode === "ffmpeg-crop") return dimensions;
+      }
+      if (length < 2) return null;
       at += 2 + length;
     }
     return null;

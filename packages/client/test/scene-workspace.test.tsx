@@ -20,6 +20,7 @@ import { FIXTURE_STATE } from "./fixture-state.js";
 import { SceneFlow } from "../src/screens/scene-workspace/flow.js";
 import { fitPreviewStage, scenePreviewSpans } from "../src/screens/scene-workspace/preview.js";
 import { stagePathPoint } from "../src/screens/scene-workspace/stage-viewport.js";
+import { vigilPlan } from "./scene-plan-fixture.js";
 import { openScenesOnStoryboard } from "./scene-opens-on-storyboard.js";
 
 /**
@@ -257,9 +258,9 @@ describe("scene detail owns the workspace", () => {
   });
 
   it("Start from defaults to the most there is to keep and sends it as the build's preserve (231e, issue 1895)", async () => {
-    const opened = async (configure: (scene: SceneRecord) => void) => {
+    const opened = async (configure: (scene: SceneRecord, state: ClientState) => void) => {
       const state = structuredClone(FIXTURE_STATE) as ClientState;
-      configure(state.world!.productions.find((candidate) => candidate.meta.id === "saltlight")!.scenes.find((candidate) => candidate.id === "sc_04")!);
+      configure(state.world!.productions.find((candidate) => candidate.meta.id === "saltlight")!.scenes.find((candidate) => candidate.id === "sc_04")!, state);
       const sent: ClientMessage[] = [];
       __setBridgeForTest(capture(sent));
       const mounted = await mountState(state);
@@ -277,21 +278,29 @@ describe("scene detail owns the workspace", () => {
       scene.blocking = { version: 2, cast: [{ sheetId: "maren-kest", x: 0, z: 0 }], sets: [] };
       orderedShots(scene).find((candidate) => candidate.id === "sh_12")!.staging = { version: 1, keys };
     });
-    assert.deepEqual(shared, { value: "blocking", choices: [["Nothing", false], ["This shot", false], ["The scene", false]], preserve: "blocking" }, "a scene with shared blocking starts from the scene");
+    assert.deepEqual(shared, { value: "blocking", choices: [["Nothing", false], ["This shot", false], ["The scene", false], ["The place · no set yet", true]], preserve: "blocking" }, "a scene with shared blocking starts from the scene");
     const own = await opened((scene) => {
       orderedShots(scene).find((candidate) => candidate.id === "sh_12")!.staging = { version: 1, cast: [{ sheetId: "maren-kest", x: 0, z: 0 }], sets: [], keys };
     });
-    assert.deepEqual(own, { value: "camera", choices: [["Nothing", false], ["This shot", false], ["The scene · no blocking yet", true]], preserve: "camera" }, "only the shot's own marks: it starts from this shot");
+    assert.deepEqual(own, { value: "camera", choices: [["Nothing", false], ["This shot", false], ["The scene · no blocking yet", true], ["The place · no set yet", true]], preserve: "camera" }, "only the shot's own marks: it starts from this shot");
     // Only what the build can keep is offered (codex on PR 1905).
     const lightsOnly = await opened((scene) => {
       scene.blocking = { version: 1, cast: [], sets: [], lights: [{ name: "lamp", kind: "point", colour: "#ffb867", strength: 4, x: 0, y: 2, z: 0 }] };
     });
-    assert.deepEqual(lightsOnly, { value: "none", choices: [["Nothing", false], ["This shot · no marks yet", true], ["The scene · no blocking yet", true]], preserve: "none" }, "a block of only lights keeps no blocking");
+    assert.deepEqual(lightsOnly, { value: "none", choices: [["Nothing", false], ["This shot · no marks yet", true], ["The scene · no blocking yet", true], ["The place · no set yet", true]], preserve: "none" }, "a block of only lights keeps no blocking");
     const override = await opened((scene) => {
       scene.blocking = { version: 2, cast: [{ sheetId: "maren-kest", x: 0, z: 0 }], sets: [] };
       orderedShots(scene).find((candidate) => candidate.id === "sh_12")!.staging = { version: 1, cast: [{ sheetId: "maren-kest", x: 2, z: 0 }], sets: [], keys };
     });
-    assert.deepEqual(override, { value: "camera", choices: [["Nothing", false], ["This shot", false], ["The scene · shot has own marks", true]], preserve: "camera" }, "a shot with its own marks cannot keep the scene's");
+    assert.deepEqual(override, { value: "camera", choices: [["Nothing", false], ["This shot", false], ["The scene · shot has own marks", true], ["The place · no set yet", true]], preserve: "camera" }, "a shot with its own marks cannot keep the scene's");
+    const place = await opened((scene, state) => {
+      const plan = vigilPlan();
+      scene.inherits = { ...scene.inherits, location: plan.sheetId };
+      state.world!.placePlans = [plan];
+    });
+    assert.equal(place.value, "place");
+    assert.deepEqual(place.choices.at(-1), ["The place · set", false]);
+    assert.equal(place.preserve, "place", "the room is available before the scene has marks or the shot a camera");
     const oneKey = await opened((scene) => {
       orderedShots(scene).find((candidate) => candidate.id === "sh_12")!.staging = { version: 1, cast: [], sets: [], keys: [keys[0]!] };
     });
@@ -397,7 +406,7 @@ describe("scene detail owns the workspace", () => {
     await openStage(mounted);
     // Start from on an empty stage (231e): every choice is drawn, and only Nothing can be chosen.
     const from=q(mounted,'select[aria-label="Start from"]') as HTMLSelectElement;
-    assert.deepEqual([...from.querySelectorAll("option")].map(option=>[option.textContent,option.hasAttribute("disabled")]),[["Nothing",false],["This shot · no marks yet",true],["The scene · no blocking yet",true]]);
+    assert.deepEqual([...from.querySelectorAll("option")].map(option=>[option.textContent,option.hasAttribute("disabled")]),[["Nothing",false],["This shot · no marks yet",true],["The scene · no blocking yet",true],["The place · no set yet",true]]);
     assert.equal(from.value,"none");
     assert.equal(from.parentElement?.querySelector(".ui-select__mark")?.textContent,"start from");
     await click(all(mounted,"button").find(button=>button.textContent==="Build with Arke")!);

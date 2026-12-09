@@ -448,6 +448,7 @@ const CLIENT_COMMAND_METADATA = {
   "accept-location-view": action("world", "take-review", "reference-kit", "authored-change", ["sheets", "references", "takes"]),
   // No model action yet: a position is set on the Plan by a person (design turn 285).
   "place-plan": action("world", "command", "reference-kit", "authored-change", ["sheets", "references", "scenes", "stage"]),
+  "export-place-plan": action("world", "command", "export", "export", ["sheets", "scenes", "stage", "exports"]),
   "import-main-photo-candidate": action("world", "host-action", "host", "host-file-access", ["sheets", "references"]),
   "import-main-photo": action("world", "host-action", "host", "host-file-access", ["sheets", "references"]),
   "import-character-sheet": action("world", "host-action", "host", "host-file-access", ["sheets", "references"]),

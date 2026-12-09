@@ -15,6 +15,8 @@ import {
   tileIsStale,
   type AppSettings,
   type ManifestModel,
+  type PlacePictureBinding,
+  type ResolvedArtDirection,
   type ModelManifest,
   type ReferenceKit,
   type Sheet,
@@ -1450,6 +1452,25 @@ describe("generating a location view (#243)", () => {
   const WORLD = { worldId: "01J8F3K2QW9VZX4N7M0RTYB6HC", canonRevision: 12 } as never;
   const DIRECTION = { version: 4, description: "Painterly, tidal, restrained." } as never;
   const noRefs: ManifestModel = { ...MODEL, id: "no-refs", accepts: { ...MODEL.accepts, referenceImages: 0 } };
+
+  it("prices the position grey, establishing picture and world look in order, and refuses to drop a required image", () => {
+    const binding: PlacePictureBinding = { n: 2, aspect: "4:3", setVersion: 1, camera: { p: [2, 2, 3], l: [1, 1, 0], focalMm: 85 } };
+    const grey = "references/the-vigil/position-grey.jpg";
+    const args = { name: "At the rail", count: 1, generationKey: "position", anchorFile: "takes/one/view.png",
+      positionPicture: { file: grey, binding } };
+    const direction = { version: 4, description: "Painterly, tidal, restrained.", masterLook: "art-direction/look-v4.png" } as ResolvedArtDirection;
+    for (const slots of [1, 2, 3]) {
+      const model = { ...MODEL, accepts: { ...MODEL.accepts, referenceImages: slots }, pricing: { kind: "perImage" as const, microUsdPerImage: 40000, microUsdPerReferenceImage: 1000 } };
+      if (slots < 3) assert.throws(() => locationViewRequests(WORLD, direction, VIGIL, null, model, args), /needs 3 reference images/);
+      const { anchorFile, ...noAnchor } = args;
+      const [request] = locationViewRequests(WORLD, slots === 3 ? direction : DIRECTION, VIGIL, null, model, slots === 1 ? noAnchor : args);
+      assert.deepEqual(request!.input.params.references, [grey, `references/the-vigil/${anchorFile}`, direction.masterLook].slice(0, slots));
+      assert.equal(request!.estimatedMicroUsd, 40000 + 1000 * slots);
+      assert.equal((request!.input.params.output as { aspect: string }).aspect, "4:3");
+      assert.match(String(request!.input.params.prompt), /empty room.*Image 1/);
+    }
+    assert.throws(() => locationViewRequests(WORLD, direction, VIGIL, null, noRefs, args), /grey view/);
+  });
 
   it("generates the establishing view from the location's own words, unanchored", () => {
     const [request] = locationViewRequests(WORLD, DIRECTION, VIGIL, null, MODEL, {

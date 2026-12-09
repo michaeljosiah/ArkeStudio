@@ -60,6 +60,7 @@ export function initialStoreState(): StoreState {
     worldOpenProgress: null,
     voiceSidecar: null,
     voiceRuntimeTest: null,
+    positionDraws: {},
     mainPhotoAcceptance: {},
     characterSheetAcceptance: {},
     locationViewUpload: {},

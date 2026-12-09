@@ -4,10 +4,11 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import type { ClientMessage, WorldBundle } from "@arke-studio/contracts";
-import { PlateChip, type PlateCandidate } from "../src/screens/scene-workspace/stage-plate.js";
+import { PlateChip, plateCandidates, type PlateCandidate } from "../src/screens/scene-workspace/stage-plate.js";
 import { __applyEventForTest, __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
+import { planPictureState } from "./scene-plan-fixture.js";
 
 /**
  * The plate picker (design turn 231f, issue 1896): the world's locations first, every other
@@ -36,7 +37,7 @@ afterEach(async () => {
 const LINKED = { id: "ar_01J8G0000000000000000000L1", kind: "image" as const, file: "vigil-deck.png", hash: "sha256:1111222233334444", origin: { by: "user" as const }, links: ["the-vigil"], production: "saltlight", created: "2026-10-19T09:00:00.000Z" };
 const LOOSE = { ...LINKED, id: "ar_01J8G0000000000000000000L2", file: "loose.png", hash: "sha256:5555666677778888", links: [] };
 
-async function mount(edit: (world: WorldBundle) => void = () => {}) {
+async function mount(edit: (world: WorldBundle) => void = () => {}, positionNumber?: number) {
   __setStateForTest(FIXTURE_STATE);
   const world = structuredClone(FIXTURE_STATE.world!) as WorldBundle;
   world.artifacts.push(LINKED as never, LOOSE as never);
@@ -46,7 +47,7 @@ async function mount(edit: (world: WorldBundle) => void = () => {}) {
   dom.document.body.append(container);
   root = createRoot(container);
   const render = async (next: WorldBundle) => {
-    await act(async () => root!.render(<PlateChip plate={undefined} world={next} productionId="saltlight" locationId="the-vigil" disabled={false} onPick={(candidate) => picked.push(candidate)} />));
+    await act(async () => root!.render(<PlateChip plate={undefined} world={next} productionId="saltlight" locationId="the-vigil" positionNumber={positionNumber} disabled={false} onPick={(candidate) => picked.push(candidate)} />));
   };
   await render(world);
   await act(async () => (container.querySelector('[data-testid="stage-plate-chip"]') as HTMLElement).click());
@@ -75,6 +76,32 @@ it("lists the world's locations first; every other picture waits behind Show all
   assert.equal(picker()!.querySelector(".fy-swstage__eyebrow")?.textContent?.includes(String(places.length)), true, "the Locations count");
   await showAll();
   assert.ok(options("All pictures").some((option) => option.title === "loose.png"), "the rest of the shelf, once asked for");
+});
+
+it("offers the shot's accepted position picture first, labels a stale picture and hides unreviewed drawings", async () => {
+  const { picked } = await mount(world => Object.assign(world, planPictureState().world), 1);
+  const [first] = options("Locations");
+  assert.equal(first?.textContent, "The Vigil · South · stale");
+  assert(!options("Locations").some(tile => tile.textContent?.includes("new")));
+  await act(async () => first!.click());
+  await press("Use plate");
+  assert.deepEqual(picked[0]?.source, { source: "world-file", path: "references/the-vigil/takes/tk_01J8F0000000000000000000P1/view.png", hash: "sha256:1111222233334444" });
+  assert.equal(picked[0]?.label, "The Vigil · South");
+});
+
+it("keeps other shapes, mismatched paths, absent takes and rejected draws out of the shot's suggested plate", () => {
+  const offered = (edit: (world: WorldBundle) => void) => {
+    const world = planPictureState().world!;
+    edit(world);
+    return plateCandidates(world, "saltlight", "the-vigil", 1).some(candidate => candidate.label === "The Vigil · South");
+  };
+  assert.equal(offered(world => { world.productions.find(production => production.meta.id === "saltlight")!.meta.aspect = "9:16"; }), false);
+  assert.equal(offered(world => { world.placePlans[0]!.positions[0]!.pictures![0]!.file = "takes/unrelated/other.png"; }), false);
+  assert.equal(offered(world => { world.referenceTakes = []; }), false);
+  assert.equal(offered(world => {
+    const takeId = world.placePlans[0]!.positions[0]!.pictures![0]!.sourceTakeId;
+    world.referenceReviews.push({ takeId, ts: "2026-11-18T10:00:00Z", decision: "reject", by: "user" });
+  }), false);
 });
 
 it("chooses a pick first and places it with Use plate; Cancel leaves the plate as it was", async () => {

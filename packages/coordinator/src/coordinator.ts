@@ -214,6 +214,7 @@ import {
   type ProviderStatus,
   type ProviderToolStatus,
   orderedLocationViews,
+  PlacePlanRefused,
   type QueueCommand,
   type RuntimeProbes,
   type RippleItem,
@@ -578,6 +579,7 @@ import { benchCommands } from "./commands/bench.js";
 import { worldChatCommands } from "./commands/world-chat.js";
 import { inboxCommands } from "./commands/inbox.js";
 import { placePlanCommands } from "./commands/place-plan.js";
+import { acceptPositionPicture, positionPictureRequests } from "./references/position-picture.js";
 import { clipMusicCommands } from "./commands/clip-music.js";
 import { locationViewCommands } from "./commands/location-views.js";
 import { characterLookCommands } from "./commands/character-looks.js";
@@ -8220,7 +8222,8 @@ export class Coordinator {
     this.handlingClientMessages++;
     try { await this.handleClientMessageInner(msg, benchTakeActionHeld, benchDispatchHeld, genesisDecisionHeld, browserImportStore, audiobookStore, browserImportSpace); }
     catch (error) {
-      if (msg.kind !== "cast-voices" && msg.kind !== "group-chapter-beats") throw error;
+      const positionRefusal = msg.kind === "accept-location-view" && error instanceof PlacePlanRefused;
+      if (msg.kind !== "cast-voices" && msg.kind !== "group-chapter-beats" && !positionRefusal) throw error;
       this.emit({ at: this.nowIso(), type: "command.failed", command: msg.kind,
         requestId: "requestId" in msg ? msg.requestId ?? null : null, reason: describeCoordinatorError(error) });
     }
@@ -17218,7 +17221,7 @@ export class Coordinator {
       }
       case "generate-location-view": {
         const store = this.opts.provider.openStore?.();
-        if (!store || !this.opts.manifest) {
+        if (!store || store.worldId !== msg.worldId || !this.opts.manifest) {
           this.rejectEnqueue(msg.requestId, msg.kind, "Location-view generation is unavailable.");
           return;
         }
@@ -17257,7 +17260,7 @@ export class Coordinator {
         let requests;
         try {
           const stagedView = stagedWorldImage(bundle, stagedReferenceKey("location-view", msg.sheetId));
-          requests = locationViewRequests(bundle.meta, bundle.artDirection, sheet, kit, model, {
+          requests = msg.positionPicture ? await positionPictureRequests(store, sheet, kit, model, msg, msg.positionPicture) : locationViewRequests(bundle.meta, bundle.artDirection, sheet, kit, model, {
             ...(stagedView !== undefined ? { staged: stagedView } : {}),
             ...(msg.references !== undefined ? { references: msg.references } : {}),
             name: msg.name,
@@ -17267,6 +17270,7 @@ export class Coordinator {
             generationKey: Date.now().toString(36),
             ...(msg.tier !== undefined ? { tier: msg.tier } : {}),
           });
+          if (msg.positionPicture && this.opts.provider.openStore?.() !== store) throw new Error("The world changed while the position picture was prepared");
         } catch (err) {
           // The named refusals matter here: a model with no reference capacity cannot be
           // anchored, and saying so beats generating an unanchored angle nobody asked for.
@@ -17395,6 +17399,10 @@ export class Coordinator {
         // A refusal — an unconfirmed name, a full location, a view that will not decode — leaves
         // the world exactly as it was, and the candidate still there to accept once the reason
         // is dealt with. The snapshot below re-renders whichever of those two happened.
+        if (await acceptPositionPicture(store, sheet.id, take)) {
+          await this.refreshWorldSnapshot(msg.worldId);
+          return;
+        }
         await acceptLocationView(store, sheet, {
           id: `lv_${take.id.slice(3)}`,
           name: msg.name,
@@ -19913,7 +19921,7 @@ export class Coordinator {
   }
 
   private noteGenerationJobSettled(job: Job): void {
-    if (!("generationQuoteReferences" in job.params)) return;
+    if (!("generationQuoteReferences" in job.params) || "positionPicture" in job.params) return;
     const store = this.opts.provider.openStore?.();
     if (store?.worldId === job.worldId && !this.stopping) {
       // Finalized updates follow take arrival. Waiting on the action lock also covers a
@@ -20292,6 +20300,7 @@ export class Coordinator {
     const frozen = take.params["provenance"] as { sheets?: Record<string, number> } | undefined;
     const sheetVersion = frozen?.sheets?.[change.sheetId] ?? take.provenance.sheets[change.sheetId];
     if (sheetVersion === undefined) return { status: "failed", detail: "That take does not record the location version it depicts." };
+    if ("positionPicture" in take.params) return { status: "failed", detail: "This picture belongs to a camera position. Review it on the place's Plan." };
     await acceptLocationView(store, sheet, {
       id: `lv_${take.id.slice(3)}`,
       name: change.name,

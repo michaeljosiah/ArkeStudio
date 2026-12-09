@@ -1,6 +1,7 @@
 import { mkdir, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
   DEFAULT_SHOT_SEC,
   STAGE_FRAMED_HEIGHT,
@@ -11,6 +12,11 @@ import {
   resolvePropStates,
   orderedShots,
   productionAspect,
+  placePositionKeys,
+  scenePlacePlan,
+  shotPlacePosition,
+  shotSpeakers,
+  sameStageSets,
   resolvedShotStaging,
   stageProblems,
   stageLineCrossings,
@@ -30,6 +36,7 @@ import {
   type DomainEvent,
   type HarnessAdapter,
   type ClientMessage,
+  type ResolvedShotStaging,
 } from "@arke-studio/contracts";
 import { createPreparedSession, type SessionInput } from "../harness/session-files.js";
 import { runHarnessTurn } from "../harness/turn.js";
@@ -178,6 +185,10 @@ export class StageConstructor {
       const mentioned = new Set(resolveCast(text, bundle.sheets).cast.map((c) => c.sheet.id));
       for (const figure of scene.blocking?.cast ?? []) mentioned.add(figure.sheetId);
       for (const figure of shot.staging?.cast ?? []) mentioned.add(figure.sheetId);
+      if (request.preserve === "place") {
+        for (const id of Object.keys(scene.cast ?? {})) mentioned.add(id);
+        for (const id of shotSpeakers(scene, orderedShots(scene)).speakers) mentioned.add(id);
+      }
       const sheets = bundle.sheets.filter((s) => mentioned.has(s.id));
       const references = bindReferences(
         sheets.map((sheet) =>
@@ -189,6 +200,10 @@ export class StageConstructor {
         sheets,
       );
       const props = resolvePropStates(shot, bundle.props);
+      const plan = request.preserve === "place" ? scenePlacePlan(bundle.placePlans, scene) : undefined;
+      if (request.preserve === "place" && !plan?.sets.length)
+        throw new Error("This place has no set yet. Choose another starting point.");
+      const position = shotPlacePosition(plan, shot);
       return {
         scene,
         shot,
@@ -197,17 +212,36 @@ export class StageConstructor {
         props,
         references,
         artDirection: bundle.artDirection,
+        ...(plan ? { place: { sets: plan.sets, ...(position ? { position: { n: position.n, p: position.p, l: position.l, focalMm: position.focalMm } } : {}) } } : {}),
       };
     };
     try {
       const source = context();
       sourceFingerprint = fingerprint(source);
       const duration = source.shot.durationSec ?? DEFAULT_SHOT_SEC;
-      const original = source.shot.staging
+      const place = source.place;
+      const original: ResolvedShotStaging | null = place
+        ? { version: 1, cast: [], sets: place.sets, keys: place.position ? placePositionKeys(place.position, duration) : [],
+            ...(place.position ? { position: place.position.n } : {}) }
+        : source.shot.staging
         ? resolvedShotStaging(source.scene, source.shot.staging)
         : source.scene.blocking
           ? resolvedShotStaging(source.scene, { version: 1, keys: [] })
           : null;
+      // Both the tool session and the whole-draft fallback must keep the same fields.
+      const protect = (draft: StageConstructionDraft) => {
+        if (!original) return;
+        if (place && (!sameStageSets(draft.sets, place.sets) || draft.staging.objectMotions?.length))
+          throw new Error("The model changed the place’s protected set. Your existing work is intact.");
+        if (request.preserve === "blocking" &&
+          fingerprint([draft.cast, draft.sets, draft.staging.performances, draft.staging.objectMotions]) !==
+          fingerprint([original.cast, original.sets, original.performances, original.objectMotions]))
+          throw new Error("The model changed protected blocking. Your existing work is intact.");
+        if ((place?.position || (request.preserve === "camera" && source.shot.staging)) &&
+          !isDeepStrictEqual([draft.staging.keys, draft.staging.rig, draft.staging.seed, draft.staging.rigIntensity],
+            [original.keys, original.rig, original.seed, original.rigIntensity]))
+          throw new Error("The model changed the protected camera. Your existing work is intact.");
+      };
       const assertCurrent = () => {
         abort.signal.throwIfAborted();
         if (fingerprint(context()) !== sourceFingerprint)
@@ -373,27 +407,9 @@ export class StageConstructor {
             "The model returned an assessment without reading the rendered images. The partial draft is retained.",
           );
         // Ignore model-supplied inline overrides and provenance: these have one owner here.
-        const { cast: _cast, sets: _sets, authorship: _authorship, ...camera } = draft.staging;
-        draft.staging = camera;
-        if (
-          original &&
-          request.preserve === "blocking" &&
-          fingerprint([draft.cast, draft.sets, draft.staging.performances, draft.staging.objectMotions]) !==
-            fingerprint([original.cast, original.sets, original.performances, original.objectMotions])
-        )
-          throw new Error("The model changed protected blocking. Your existing work is intact.");
-        if (
-          source.shot.staging &&
-          original &&
-          request.preserve === "camera" &&
-          fingerprint([
-            draft.staging.keys,
-            draft.staging.rig,
-            draft.staging.seed,
-            draft.staging.rigIntensity,
-          ]) !== fingerprint([original.keys, original.rig, original.seed, original.rigIntensity])
-        )
-          throw new Error("The model changed the protected camera. Your existing work is intact.");
+        const { cast: _cast, sets: _sets, authorship: _authorship, position: _position, ...camera } = draft.staging;
+        draft.staging = { ...camera, ...(original?.position === undefined ? {} : { position: original.position }) };
+        protect(draft);
         const problems = stageProblems(
           { ...camera, version: 1, cast: draft.cast, sets: draft.sets },
           duration,
@@ -405,7 +421,11 @@ export class StageConstructor {
         if (problems.length) throw new Error(problems.join(" "));
         return draft;
       };
-      const contract = `Contract: world metres, +Y up, +Z forward, angles in degrees; a figure faces +Z at facing 0 and stands 1.8 m unless its height says otherwise. Cover camera time 0 to ${duration}s exactly. Write camera keys in words wherever they can say it — {t, frame:{subject:sheetId, size:extreme wide|wide|medium|medium close-up|close-up|extreme close-up, angle:eye|low|high|top, side:front|behind|left|right|over, over?:sheetId, focalMm?}} with no p or l — and the Stage solves them through the shot's lens (${JSON.stringify(STAGE_FRAMED_HEIGHT)} of the figure for each size). A key written as numbers looks from p toward l; anchor makes p/l offsets from a figure or group, anchorSpace local turns them with it, track keeps the aim on it; easeIn/easeOut apply at the first departure, the last arrival and holds. Named moves the brief knows: ${STAGE_CAMERA_MOVES.map(move => move.label).join(", ")}. Set items: a kit item (${STAGE_KIT_KINDS.join(", ")}) is placed and sized whole by x, z, y, w, h, d and rotation and expands into its parts; a room is w on x, d on z, h high, its open sides without walls, its openings cut at metres along a wall from its centre. Other sets are primitives sized w/h/d about their centre and translated to (x, y+h/2, z), or bounded indexed meshes normalised to about -0.5..0.5; sets in a group use group-local coordinates and objectMotions move the group. Materials: ${STAGE_MATERIALS.join(", ")}; a kit item names them in surfaces by part or wall side. Marks: pose one of ${STAGE_POSES.join(", ")}; hand {side, on, part?} and look name a figure or a set; turns stay under ${STAGE_TURN_LIMIT_DPS}°/s and walks at a walking pace. Limits: 30 cast, 120 sets, 30 moving groups, 120 keys per track, 2048 vertices and 12288 indices per mesh, 24 lights. Use only the supplied sheet identities. Preserve ${request.preserve}.${sourceImages[0]?.name.startsWith("plate") && plate ? ` ${sourceImages[0].name} is the location plate, "${plate.label}": an empty picture of this place and the authority on its layout. Build the walls, openings and large furniture where it shows them, estimate where its camera stood and set plateCamera {p,l,focalMm}${plate.shotId === undefined || plate.shotId === request.shotId ? "; this shot's first camera key matches it" : ""}.` : ""}`;
+      const preserveInstruction = place
+        ? `Keep the supplied place set exactly. Place the cast afresh.${place.position ? " Keep the supplied camera keys and lens exactly." : " Build the camera for this shot."}`
+        : `Preserve ${request.preserve}.`;
+      const readyDetail = place ? "Blockout ready to review. Keep applies the cast to this scene and the camera to this shot." : "Blockout ready to review. Keep applies this shot's override.";
+      const contract = `Contract: world metres, +Y up, +Z forward, angles in degrees; a figure faces +Z at facing 0 and stands 1.8 m unless its height says otherwise. Cover camera time 0 to ${duration}s exactly. Write camera keys in words wherever they can say it — {t, frame:{subject:sheetId, size:extreme wide|wide|medium|medium close-up|close-up|extreme close-up, angle:eye|low|high|top, side:front|behind|left|right|over, over?:sheetId, focalMm?}} with no p or l — and the Stage solves them through the shot's lens (${JSON.stringify(STAGE_FRAMED_HEIGHT)} of the figure for each size). A key written as numbers looks from p toward l; anchor makes p/l offsets from a figure or group, anchorSpace local turns them with it, track keeps the aim on it; easeIn/easeOut apply at the first departure, the last arrival and holds. Named moves the brief knows: ${STAGE_CAMERA_MOVES.map(move => move.label).join(", ")}. Set items: a kit item (${STAGE_KIT_KINDS.join(", ")}) is placed and sized whole by x, z, y, w, h, d and rotation and expands into its parts; a room is w on x, d on z, h high, its open sides without walls, its openings cut at metres along a wall from its centre. Other sets are primitives sized w/h/d about their centre and translated to (x, y+h/2, z), or bounded indexed meshes normalised to about -0.5..0.5; sets in a group use group-local coordinates and objectMotions move the group. Materials: ${STAGE_MATERIALS.join(", ")}; a kit item names them in surfaces by part or wall side. Marks: pose one of ${STAGE_POSES.join(", ")}; hand {side, on, part?} and look name a figure or a set; turns stay under ${STAGE_TURN_LIMIT_DPS}°/s and walks at a walking pace. Limits: 30 cast, 120 sets, 30 moving groups, 120 keys per track, 2048 vertices and 12288 indices per mesh, 24 lights. Use only the supplied sheet identities. ${preserveInstruction}${!place && sourceImages[0]?.name.startsWith("plate") && plate ? ` ${sourceImages[0].name} is the location plate, "${plate.label}": an empty picture of this place and the authority on its layout. Build the walls, openings and large furniture where it shows them, estimate where its camera stood and set plateCamera {p,l,focalMm}${plate.shotId === undefined || plate.shotId === request.shotId ? "; this shot's first camera key matches it" : ""}.` : ""}`;
       let answered: { final: string; reads: Set<string> } | undefined;
       if (toolToken !== null) {
         // Build with Arke as a tool session (issue 1823): small validated edits on a draft this
@@ -438,14 +458,7 @@ export class StageConstructor {
         // own schema and throw the finished build away.
         inspectedFrames = Math.min(host.framesSeen, MAX_INSPECTED_FRAMES);
         // The tools refuse protected edits as they come; the finished draft is held to them too.
-        if (original && request.preserve === "blocking" &&
-          fingerprint([draft.cast, draft.sets, draft.staging.performances, draft.staging.objectMotions]) !==
-          fingerprint([original.cast, original.sets, original.performances, original.objectMotions]))
-          throw new Error("The model changed protected blocking. Your existing work is intact.");
-        if (source.shot.staging && original && request.preserve === "camera" &&
-          fingerprint([draft.staging.keys, draft.staging.rig, draft.staging.seed, draft.staging.rigIntensity]) !==
-          fingerprint([original.keys, original.rig, original.seed, original.rigIntensity]))
-          throw new Error("The model changed the protected camera. Your existing work is intact.");
+        protect(draft);
         latest = draft;
         assertCurrent();
         latest.staging.authorship = {
@@ -457,7 +470,7 @@ export class StageConstructor {
           assessment: latest.assessment,
           inspectedFrames,
         };
-        emit("ready", host.done ? "Blockout ready to review. Keep applies this shot's override." : "Blockout built; the model did not finish it. Review before keeping.", latest);
+        emit("ready", host.done ? readyDetail : "Blockout built; the model did not finish it. Review before keeping.", latest);
         return;
       }
       if (answered === undefined) emit("working", "Constructing the scene and camera…");
@@ -535,7 +548,7 @@ export class StageConstructor {
         assessment: latest!.assessment,
         inspectedFrames,
       };
-      emit("ready", "Blockout ready to review. Keep applies this shot's override.", latest);
+      emit("ready", readyDetail, latest);
     } catch (error) {
       // A budget expiry can leave a validated blockout. Keep it reviewable without
       // claiming inspection; cancellation and stale-source failures remain failures.

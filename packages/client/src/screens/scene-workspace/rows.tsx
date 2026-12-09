@@ -8,7 +8,8 @@ import {
   boardPromptFor,
   boardViewLines,
   DEFAULT_SHOT_SEC,
-  stageLineCrossings,
+  sceneCoverageFindings,
+  scenePlacePlan,
   orderedShots,
   shotCardState,
   shotCoverage,
@@ -162,7 +163,7 @@ export function StoryboardRows({
   reviewShots?: ReadonlyMap<string, { framing: string; cast: readonly string[]; unseen: readonly string[]; view?: string }>;
 }) {
   const shots = orderedShots(scene);
-  const lineFindings = useMemo(() => stageLineCrossings(scene, aspect), [scene, aspect]);
+  const lineFindings = useMemo(() => sceneCoverageFindings(scene, aspect, scenePlacePlan(world.placePlans, scene), world.sheets), [scene, aspect, world.placePlans, world.sheets]);
   const { subject, select } = useWorkspaceSelection();
   const current = selectedShotId(subject);
   const rowBands = useRef(new Map<string, HTMLDivElement>());
