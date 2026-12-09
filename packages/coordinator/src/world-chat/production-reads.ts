@@ -53,7 +53,7 @@ export function performanceReadRows(production: ProductionBundle | undefined): P
 }
 
 export function voiceSampleReadRows(bundle: WorldBundle, events: readonly AudioRightsEvent[]): ProductionReadRow[] {
-  return bundle.referenceKits.filter(kit => kit.designatedVoiceSample !== undefined)
+  const characters = bundle.referenceKits.filter(kit => kit.designatedVoiceSample !== undefined)
     .sort((a, b) => a.sheetId.localeCompare(b.sheetId))
     .map(kit => {
       const sample = kit.designatedVoiceSample!;
@@ -68,6 +68,10 @@ export function voiceSampleReadRows(bundle: WorldBundle, events: readonly AudioR
         withdrawnAcknowledgementIds,
       } } };
     });
+  const designed = (bundle.designedVoices ?? []).map(voice => ({ key: `designed:${voice.id}:${voice.revision}`, value: {
+    name: voice.name, description: voice.description, source: { kind: "designed-voice", voiceId: voice.id, revision: voice.revision },
+  } }));
+  return [...characters, ...designed];
 }
 
 export function audioCutReadRows(production: ProductionBundle | undefined): ProductionReadRow[] {

@@ -1783,7 +1783,7 @@ ffprobe/FFmpeg decoding through `MediaProcessRunner`. Desktop `src/media-tools.t
 See [media evidence boundaries](../issues/shared-agent-media-evidence.md).
 Measurements of a cut (epic #3070) sit on the same reads: contracts `src/agent-measure.ts` owns
 their arguments and results, each with its own schema boundary (`measure_sync`, lip sync against a
-reference, schema 140; `song_map`, beats, sections and voice, schema 141; `clip_quality`, cadence
+reference, schema 140; `voice_pitch`, a saved audition or take’s measured register, schema 182; `song_map`, beats, sections and voice, schema 141; `clip_quality`, cadence
 and detail, schema 142; `cut_contact_sheet` and `sample_video`'s `region`, schema 143; `review_export`,
 a finished film checked before it is shared, schema 144; `loudness_profile`, a quarter-second EBU R128 profile, schema 181);
 `src/agent-media-source.ts` holds the source and interval types both files share. Coordinator
