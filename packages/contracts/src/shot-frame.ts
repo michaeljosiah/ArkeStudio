@@ -18,7 +18,8 @@ export function activeShotFrame(production: ProductionBundle, artifacts: readonl
   if (!selection) return null;
   if (selection.startFrameArtifactId === undefined) {
     const take = selection.acceptedTakeId && (index ? index.takes.get(selection.acceptedTakeId) : production.takes.find(candidate => candidate.id === selection.acceptedTakeId));
-    return take && (take.kind === "frame" || take.kind === "still") && take.coversShots.includes(shotId) && !take.boardSheetParent && take.media && /^[^/\\]+$/.test(take.media)
+    // A legacy selection can reuse a frame made for another shot in this production.
+    return take && (take.kind === "frame" || take.kind === "still") && !take.boardSheetParent && take.media && /^[^/\\]+$/.test(take.media)
       ? {kind:"legacy", id:take.id, path:`productions/${production.meta.id}/takes/${take.id}/${take.media}`} : null;
   }
   if (selection.startFrameArtifactId === null) return null;
