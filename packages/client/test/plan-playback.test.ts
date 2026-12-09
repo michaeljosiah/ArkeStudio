@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { pictureAtSec, type ExportPlan } from "@arke-studio/contracts";
+import { pictureAtSec, pictureLayersAtSec, pictureWindows, type ExportPlan } from "@arke-studio/contracts";
 import { planSpans } from "../src/lib/plan-playback.js";
 import { mediaSpans, spanAt, storySpans } from "../src/lib/cut-playback.js";
 import type { DerivedCut } from "@arke-studio/contracts";
@@ -29,6 +29,38 @@ const plan: ExportPlan = {
 };
 
 describe("the preview reads the render plan (#680)", () => {
+  it("sweeps the same layer clocks across trims, gaps, touching and cropped overlays", () => {
+    const cut: ExportPlan = { ...plan, totalSec: 14, overlays: [
+      { path: "bottom.mp4", startSec: -2, endSec: 3, sourceInSec: 2, still: false },
+      { path: "still.png", startSec: 1, endSec: 3, still: true },
+      { path: "insert.mp4", startSec: 3, endSec: 6, sourceInSec: 5, still: false },
+      { path: "zero.png", startSec: 3, endSec: 3, still: true },
+      { path: "tail.mp4", startSec: 10, endSec: 12, sourceInSec: 1, still: false },
+    ] };
+    const spans = planSpans(cut);
+    for (const window of pictureWindows(cut)) {
+      assert.deepEqual(window.layers, pictureLayersAtSec(cut, window.startSec));
+      for (const at of [window.startSec, (window.startSec + window.endSec) / 2]) {
+        const found = spanAt(spans, at), expected = pictureLayersAtSec(cut, at);
+        const stack = found?.layers?.map(layer => ({ ...layer, sourceSec: layer.path && !layer.still ? layer.sourceSec + at - found.startSec : layer.sourceSec })) ?? [];
+        // The exact final represented edge belongs to the last span even when a plan has an empty tail.
+        if (at !== spans.at(-1)?.endSec) assert.deepEqual(stack, expected);
+      }
+    }
+    assert.equal(spanAt(spans, 13), null);
+    assert.equal(spanAt(spans, spans.at(-1)!.endSec), spans.at(-1));
+  });
+
+  it("visits each contiguous base item at most three times", () => {
+    for (const count of [1000, 4000]) {
+      let visits = 0;
+      const items = new Proxy(Array.from({ length: count }, (_, i) => ({ type: "slate" as const, label: String(i), durationSec: 1 })), {
+        get(array, key) { if (typeof key === "string" && String(Number(key)) === key) visits++; return Reflect.get(array, key); },
+      });
+      assert.equal(planSpans({ ...plan, totalSec: count, items, overlays: [] }).length, count);
+      assert.ok(visits <= count * 3, `${count} clips took ${visits} visits`);
+    }
+  });
   it("retains lower layers and their individual source clocks when a foreground still covers a cut", () => {
     const graph: ExportPlan = { ...plan, items: [
       { type: "clip", path: "base-a.mp4", durationSec: 2, inSec: 3, label: "A" },

@@ -63,12 +63,17 @@ export function storySpans(cut: DerivedCut): PlaybackSpan[] {
  * as two spans at once — the same `[startSec, endSec)` the spine anchors use.
  */
 export function spanAt(spans: readonly PlaybackSpan[], seconds: number): PlaybackSpan | null {
-  for (const span of spans) {
-    if (seconds >= span.startSec && seconds < span.endSec) return span;
+  if (!Number.isFinite(seconds)) return null;
+  let lo = 0, hi = spans.length;
+  while (lo < hi) {
+    const mid = lo + Math.floor((hi - lo) / 2), span = spans[mid]!;
+    if (seconds < span.startSec) hi = mid;
+    else if (seconds >= span.endSec) lo = mid + 1;
+    else return span;
   }
   // Landing exactly on the end belongs to the last span, not to nothing.
   const last = spans[spans.length - 1];
-  return last !== undefined && seconds >= last.endSec && seconds <= last.endSec ? last : null;
+  return last !== undefined && seconds === last.endSec ? last : null;
 }
 
 /** Where in the source file the transport is, for a span it is inside. */

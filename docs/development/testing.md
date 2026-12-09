@@ -2203,6 +2203,8 @@ Ubuntu CI grants user-namespace access only to that exact installed fixture bina
 root-owned AppArmor profile, following Chromium's documented per-binary approach. The downloaded
 testing browser does not inherit Ubuntu's packaged-Chrome profile. The workflow preserves
 Chrome's sandbox and the system-wide namespace restriction; it changes no end-user installation.
+Measure a paused Cut monitor after an edit with `node scripts/benchmark-cut-spans.mjs`. It runs 1,000- and 4,000-slate cuts in Chromium, records span construction, monitor commit and two animation frames, and separately counts base-item reads. Each median excludes two warm-up edits and uses eleven trials.
+
 `node --import tsx scripts/benchmark-editor-effects.ts --output <report.json>` records the
 runtime, hardware, capability profile, frame digests, near/far seek times, worst overlap raster
 times and process memory. The native production acceptance CI job repeats these measurements

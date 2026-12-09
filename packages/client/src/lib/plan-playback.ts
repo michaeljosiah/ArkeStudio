@@ -1,4 +1,4 @@
-import { pictureLayersAtSec, pictureEdges, type ExportPlan, type VisiblePicture } from "@arke-studio/contracts";
+import { pictureWindows, type ExportPlan, type VisiblePicture } from "@arke-studio/contracts";
 import type { PlaybackSpan } from "./cut-playback.js";
 
 /**
@@ -10,13 +10,8 @@ import type { PlaybackSpan } from "./cut-playback.js";
  * file will show it (GitHub issue 486).
  */
 export function planSpans(plan: ExportPlan): PlaybackSpan[] {
-  const edges = pictureEdges(plan);
   const spans: PlaybackSpan[] = [];
-  for (let index = 0; index < edges.length - 1; index += 1) {
-    const startSec = edges[index]!;
-    const endSec = edges[index + 1]!;
-    if (endSec <= startSec) continue;
-    const layers = pictureLayersAtSec(plan, startSec);
+  for (const { startSec, endSec, layers } of pictureWindows(plan)) {
     const visible = layers.at(-1);
     if (visible === undefined) continue;
     const last = spans[spans.length - 1];
