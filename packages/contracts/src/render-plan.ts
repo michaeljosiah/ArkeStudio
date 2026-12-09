@@ -1041,15 +1041,21 @@ export interface VisiblePicture {
   under?: { path: string; sourceSec: number; label: string };
 }
 
+function itemPicture(item: ExportItem, offset: number): VisiblePicture {
+  return item.type === "clip"
+    ? { path: item.path, still: false, sourceSec: (item.inSec ?? 0) + offset, label: item.label, layer: 0 }
+    : { path: null, still: false, sourceSec: 0, label: item.type === "slate" ? item.label : "", layer: 0 };
+}
+
+function overlayPicture(overlay: ExportOverlay, layer: number, sec: number): VisiblePicture {
+  return { path: overlay.path, still: overlay.still, layer, label: overlay.path.split("/").pop() ?? overlay.path,
+    sourceSec: overlay.still ? 0 : (overlay.sourceInSec ?? 0) + (sec - overlay.startSec) };
+}
+
 function baseAtSec(plan: ExportPlan, sec: number): VisiblePicture | null {
   let at = 0;
   for (const item of plan.items) {
-    if (sec < at + item.durationSec) {
-      if (item.type === "clip") {
-        return { path: item.path, still: false, sourceSec: (item.inSec ?? 0) + (sec - at), label: item.label, layer: 0 };
-      }
-      return { path: null, still: false, sourceSec: 0, label: item.type === "slate" ? item.label : "", layer: 0 };
-    }
+    if (sec < at + item.durationSec) return itemPicture(item, sec - at);
     at += item.durationSec;
   }
   return null;
@@ -1063,16 +1069,43 @@ export function pictureLayersAtSec(plan: ExportPlan, sec: number): VisiblePictur
   for (let index = 0; index < plan.overlays.length; index += 1) {
     const overlay = plan.overlays[index]!;
     if (sec >= overlay.startSec && sec < overlay.endSec) {
-      layers.push({
-        path: overlay.path,
-        still: overlay.still,
-        sourceSec: overlay.still ? 0 : (overlay.sourceInSec ?? 0) + (sec - overlay.startSec),
-        label: overlay.path.split("/").pop() ?? overlay.path,
-        layer: index + 1,
-      });
+      layers.push(overlayPicture(overlay, index + 1, sec));
     }
   }
   return layers;
+}
+
+/** Enumerate the same half-open picture stacks in order. The base cursor walks the story once,
+ * and an overlay joins or leaves the stack only at its edges. */
+export function* pictureWindows(plan: ExportPlan) {
+  const edges = pictureEdges(plan), changes = new Map<number, number[]>();
+  for (const [index, overlay] of plan.overlays.entries()) {
+    const first = Math.max(0, overlay.startSec), last = Math.min(plan.totalSec, overlay.endSec);
+    if (first >= last) continue;
+    for (const edge of [first, last]) {
+      const list = changes.get(edge);
+      if (list) list.push(index); else changes.set(edge, [index]);
+    }
+  }
+  const active = new Set<number>();
+  let ordered: number[] = [], itemIndex = 0, itemStart = 0, item = plan.items[0];
+  for (let i = 0; i + 1 < edges.length; i++) {
+    const startSec = edges[i]!, endSec = edges[i + 1]!;
+    while (item && startSec >= itemStart + item.durationSec) {
+      itemStart += item.durationSec;
+      item = plan.items[++itemIndex];
+    }
+    const changed = changes.get(startSec);
+    if (changed) {
+      for (const index of changed) {
+        if (startSec < plan.overlays[index]!.endSec) active.add(index); else active.delete(index);
+      }
+      ordered = [...active].sort((a, b) => a - b);
+    }
+    const layers = item ? [itemPicture(item, startSec - itemStart)] : [];
+    for (const index of ordered) layers.push(overlayPicture(plan.overlays[index]!, index + 1, startSec));
+    yield { startSec, endSec, layers };
+  }
 }
 
 export function pictureAtSec(plan: ExportPlan, sec: number): VisiblePicture | null {
