@@ -29,7 +29,10 @@ it("mounts stills only with a source and switches them on the frame clock, befor
     { startSec: 0, endSec: 1, path: "artifacts/video.mp4", mediaInSec: 0, label: "video" },
     { startSec: 1, endSec: 2, path: "artifacts/still.png", mediaInSec: 0, label: "still", still: true },
     { startSec: 2, endSec: 3, path: null, mediaInSec: 0, label: "gap" },
-    { startSec: 3, endSec: 4, path: "artifacts/overlay.png", mediaInSec: 0, label: "overlay", still: true, under: { path: "artifacts/video.mp4", mediaInSec: 0 } },
+    { startSec: 3, endSec: 4, path: "artifacts/overlay.png", mediaInSec: 0, label: "overlay", still: true, layers: [
+      { layer: 0, path: "artifacts/video.mp4", sourceSec: 0, still: false, label: "video" },
+      { layer: 1, path: "artifacts/overlay.png", sourceSec: 0, still: true, label: "overlay" },
+    ] },
   ];
   const host = dom.document.createElement("div") as unknown as HTMLElement;
   dom.document.body.append(host);
@@ -53,7 +56,7 @@ it("mounts stills only with a source and switches them on the frame clock, befor
     assert.equal(host.querySelector("img"), null, "a gap removes the still");
     await tick(3.01);
     assert.ok(host.querySelector("img")?.getAttribute("src")?.endsWith("artifacts/overlay.png"));
-    assert.equal(host.querySelector("video")!.style.opacity, "1", "an overlay leaves the base video visible");
+    assert.ok(host.querySelector("video")?.src.endsWith("artifacts/video.mp4"), "an overlay leaves the base video visible");
     await tick(0.2);
     assert.equal(host.querySelector("img"), null, "returning to video removes the overlay");
     assert.equal(transport.time, 0, "none of the transitions needed the throttled render clock");

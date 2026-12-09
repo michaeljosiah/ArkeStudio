@@ -1055,25 +1055,34 @@ function baseAtSec(plan: ExportPlan, sec: number): VisiblePicture | null {
   return null;
 }
 
-export function pictureAtSec(plan: ExportPlan, sec: number): VisiblePicture | null {
-  if (sec < 0 || sec >= plan.totalSec) return null;
-  for (let index = plan.overlays.length - 1; index >= 0; index -= 1) {
+/** Back to front, so a contained or transparent overlay leaves every lower picture visible. */
+export function pictureLayersAtSec(plan: ExportPlan, sec: number): VisiblePicture[] {
+  if (sec < 0 || sec >= plan.totalSec) return [];
+  const base = baseAtSec(plan, sec);
+  const layers = base === null ? [] : [base];
+  for (let index = 0; index < plan.overlays.length; index += 1) {
     const overlay = plan.overlays[index]!;
     if (sec >= overlay.startSec && sec < overlay.endSec) {
-      // Video overlays too (round nine): a transparent title or a letterboxed insert composites
-      // over the base in the export, so the preview keeps the base playing under it.
-      const base = baseAtSec(plan, sec);
-      return {
+      layers.push({
         path: overlay.path,
         still: overlay.still,
         sourceSec: overlay.still ? 0 : (overlay.sourceInSec ?? 0) + (sec - overlay.startSec),
         label: overlay.path.split("/").pop() ?? overlay.path,
         layer: index + 1,
-        ...(base !== null && base.path !== null ? { under: { path: base.path, sourceSec: base.sourceSec, label: base.label } } : {}),
-      };
+      });
     }
   }
-  return baseAtSec(plan, sec);
+  return layers;
+}
+
+export function pictureAtSec(plan: ExportPlan, sec: number): VisiblePicture | null {
+  const layers = pictureLayersAtSec(plan, sec);
+  const top = layers.at(-1);
+  if (!top) return null;
+  const base = layers[0]!;
+  return top !== base && base.layer === 0 && base.path !== null
+    ? { ...top, under: { path: base.path, sourceSec: base.sourceSec, label: base.label } }
+    : top;
 }
 
 /** Every moment the visible picture can change: item boundaries and overlay edges. */

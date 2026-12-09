@@ -1,4 +1,4 @@
-import { pictureAtSec, pictureEdges, type ExportPlan } from "@arke-studio/contracts";
+import { pictureLayersAtSec, pictureEdges, type ExportPlan, type VisiblePicture } from "@arke-studio/contracts";
 import type { PlaybackSpan } from "./cut-playback.js";
 
 /**
@@ -16,12 +16,12 @@ export function planSpans(plan: ExportPlan): PlaybackSpan[] {
     const startSec = edges[index]!;
     const endSec = edges[index + 1]!;
     if (endSec <= startSec) continue;
-    const visible = pictureAtSec(plan, startSec);
-    if (visible === null) continue;
+    const layers = pictureLayersAtSec(plan, startSec);
+    const visible = layers.at(-1);
+    if (visible === undefined) continue;
     const last = spans[spans.length - 1];
     // Adjacent windows of one continuous source merge, so a clip under a short overlay does not
     // reload when the overlay ends and its own source resumes at the right offset.
-    const under = visible.under === undefined ? undefined : { path: visible.under.path, mediaInSec: visible.under.sourceSec };
     if (
       last !== undefined &&
       last.path === visible.path &&
@@ -29,8 +29,7 @@ export function planSpans(plan: ExportPlan): PlaybackSpan[] {
       (last.still ?? false) === visible.still &&
       last.endSec === startSec &&
       (visible.path === null || last.mediaInSec + (startSec - last.startSec) === visible.sourceSec) &&
-      (last.under?.path ?? null) === (under?.path ?? null) &&
-      (under === undefined || last.under === undefined || last.under.mediaInSec + (startSec - last.startSec) === under.mediaInSec)
+      continuousLayers(last.layers ?? [], layers, startSec - last.startSec)
     ) {
       last.endSec = endSec;
       continue;
@@ -42,8 +41,16 @@ export function planSpans(plan: ExportPlan): PlaybackSpan[] {
       mediaInSec: visible.sourceSec,
       label: visible.label,
       ...(visible.still ? { still: true } : {}),
-      ...(under !== undefined ? { under } : {}),
+      layers,
     });
   }
   return spans;
+}
+
+function continuousLayers(before: VisiblePicture[], after: VisiblePicture[], elapsed: number): boolean {
+  return before.length === after.length && before.every((picture, index) => {
+    const other = after[index]!;
+    return picture.layer === other.layer && picture.path === other.path && picture.still === other.still &&
+      (picture.path === null ? picture.label === other.label : picture.still || picture.sourceSec + elapsed === other.sourceSec);
+  });
 }

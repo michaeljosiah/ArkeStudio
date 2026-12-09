@@ -13,10 +13,9 @@ import {
   Play,
 } from "../components/icons.js";
 import { clock } from "../components/player.js";
-import { mediaUrl } from "../lib/media.js";
+import { PreviewPictureLayers } from "../lib/preview-picture-layers.js";
 import { useScrubDrag } from "../lib/timeline-drag.js";
-import { onMediaReady, syncMediaElement } from "../lib/playback-engine.js";
-import { mediaTimeFor, videoTimeFor, spanAt, type PlaybackSpan } from "../lib/cut-playback.js";
+import { spanAt, type PlaybackSpan } from "../lib/cut-playback.js";
 import {
   setShotTrim,
 } from "../lib/store.js";
@@ -101,7 +100,9 @@ function LegacyCutPreview({
   cueAt?: ((sec: number) => ReturnType<typeof cueAtSec>) | null;
   compact?: boolean;
 }) {
-  const video = useRef<HTMLVideoElement>(null);
+  const pictureHost = useRef<HTMLSpanElement>(null);
+  const layers = useRef<PreviewPictureLayers | null>(null);
+  const refresh = useRef<(() => void) | null>(null);
   const { playing, time, timeRef, setPlaying, seek, discontinuityRef } = transport;
   /*
    * Subtitles change on the same frame loop as the picture: `time` reaches React four times a
@@ -120,156 +121,42 @@ function LegacyCutPreview({
     syncCue(timeRef.current);
   }, [cueAt, syncCue, timeRef]);
 
-  const srcFor = (span: PlaybackSpan | null) => (span?.path && slug ? mediaUrl(slug, span.path) : null);
-  /*
-   * A still needs an element that decodes images (issue 453).
-   *
-   * Everything the story and the song clocks produce is footage, so one `<video>` was always
-   * enough. A placed clip can be a plate or a board, and a browser does not decode a PNG as
-   * video — handing one to the video element shows nothing while the export holds that frame for
-   * the whole placement. So the two are separated at the source: the video never receives a
-   * still, and the still is drawn over it by an `<img>` wearing the same class.
-   */
-  // An overlay with a base under it keeps the base video playing beneath it (rounds eight and
-  // nine): the base element plays the base, a still is drawn by the image, and a video overlay
-  // plays in its own element on top — the composition the export makes.
-  const videoSrcFor = (span: PlaybackSpan | null) =>
-    span?.under !== undefined && slug ? mediaUrl(slug, span.under.path) : span?.still ? null : srcFor(span);
-  const overlayVideoSrcFor = (span: PlaybackSpan | null) => (span !== null && !span.still && span.under !== undefined ? srcFor(span) : null);
-  const overlayVideo = useRef<HTMLVideoElement>(null);
-  const syncOverlayVideo = useCallback(
-    (span: PlaybackSpan | null, at: number, playingNow: boolean, nowMs: number) => {
-      const el = overlayVideo.current;
-      if (el === null) return;
-      const src = overlayVideoSrcFor(span);
-      syncMediaElement(el, { src, targetSec: span ? mediaTimeFor(span, at) : 0, playing: playingNow, nowMs, discontinuity: discontinuityRef?.current });
-      el.style.opacity = src === null ? "0" : "1";
-    },
-    [slug, discontinuityRef],
-  );
-
-  /*
-   * The still is painted off the frame clock too, for the reason the video already is.
-   *
-   * `time` reaches React four times a second; the video source is switched every frame from
-   * `timeRef`. Selecting the still from the throttled value would leave the old plate covering a
-   * video that had already started, or the old video showing under a plate that had already
-   * begun — a quarter second of the wrong picture at every boundary between the two, which is
-   * exactly the mistake the video loop exists to avoid.
-   */
-  const stillLayer = useRef<HTMLSpanElement>(null);
-  // Every element that shows picture wears this, the still's image included, and nothing else does.
   const pictureClass = cx("fy-cutviewer__video", lookPictureClass(look));
-  const paintStill = useCallback((span: PlaybackSpan | null) => {
-    const layer = stillLayer.current;
-    const el = video.current;
-    const src = span?.still && slug && span.path ? mediaUrl(slug, span.path) : null;
-    if (layer !== null) {
-      let img = layer.querySelector("img");
-      if (src === null) {
-        img?.remove();
-      } else {
-        if (img === null) {
-          img = layer.ownerDocument.createElement("img");
-          img.className = pictureClass;
-          img.alt = "";
-          img.src = src;
-          layer.append(img);
-        }
-        // Assigning an identical src would restart the decode every frame.
-        if (img.getAttribute("src") !== src) img.setAttribute("src", src);
-        // A still already on screen when the grade is chosen takes it at this paint, not at its next picture.
-        if (img.className !== pictureClass) img.className = pictureClass;
-      }
-    }
-    if (el !== null) el.style.opacity = videoSrcFor(span) === null ? "0" : "1";
-  }, [slug, pictureClass]);
-
-  /*
-   * The sync runs on its own frame loop off `timeRef`, not off `time`.
-   *
-   * The transport reports to React four times a second, which is right for the clock and wrong
-   * for the picture: a shot boundary could be up to 250ms late, which is a quarter second of the
-   * previous shot playing under the next one's label. The ref is current every frame.
-   */
   useEffect(() => {
-    const el = video.current;
-    if (el === null || !playing) return;
-    let frame = 0;
-    onMediaReady(el, () => {});
-    const loop = (ts: number) => {
-      const at = timeRef.current;
-      const span = spanAt(spans, at);
-      syncMediaElement(el, {
-        src: videoSrcFor(span),
-        targetSec: span ? videoTimeFor(span, at) : 0,
-        playing: true,
-        nowMs: ts,
-        discontinuity: discontinuityRef?.current,
-      });
-      paintStill(span);
-      syncOverlayVideo(span, at, true, ts);
-      syncCue(at);
-      frame = requestAnimationFrame(loop);
-    };
-    frame = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(frame);
-  }, [playing, spans, slug, paintStill, syncCue, syncOverlayVideo, discontinuityRef]);
+    if (!pictureHost.current) return;
+    const stack = new PreviewPictureLayers(pictureHost.current);
+    layers.current = stack;
+    return () => { stack.destroy(); layers.current = null; };
+  }, [slug]);
 
-  // Paused: one sync, so a seek lands on the right frame without a loop running. A source that
-  // was not ready when it was asked calls back through onMediaReady, since nothing else will.
+  // Paint all layers from the transport's frame clock. React's slower clock drives the labels.
   useEffect(() => {
-    const el = video.current;
-    if (el === null || playing) return;
-    const push = () => {
+    let animation: number | undefined, disposed = false;
+    const ready = () => { if (!disposed && !playing) paint(performance.now()); };
+    const paint = (nowMs: number) => {
       const at = timeRef.current;
-      const span = spanAt(spans, at);
-      syncMediaElement(el, {
-        src: videoSrcFor(span),
-        targetSec: span ? videoTimeFor(span, at) : 0,
-        playing: false,
-        nowMs: 0,
-        discontinuity: discontinuityRef?.current,
-      });
-      paintStill(span);
-      syncOverlayVideo(span, at, false, 0);
+      layers.current?.paint(spanAt(spans, at), slug, pictureClass, at, playing, nowMs, discontinuityRef?.current, ready);
       syncCue(at);
     };
-    onMediaReady(el, push);
-    if (overlayVideo.current !== null) onMediaReady(overlayVideo.current, push);
-    push();
-  }, [playing, time, spans, slug, timeRef, paintStill, syncCue, syncOverlayVideo, discontinuityRef]);
+    const tick = (nowMs: number) => {
+      paint(nowMs);
+      animation = requestAnimationFrame(tick);
+    };
+    refresh.current = ready;
+    paint(performance.now());
+    if (playing) animation = requestAnimationFrame(tick);
+    return () => { disposed = true; refresh.current = null; if (animation !== undefined) cancelAnimationFrame(animation); };
+  }, [playing, spans, slug, timeRef, discontinuityRef, pictureClass, syncCue]);
+  useEffect(() => { refresh.current?.(); }, [time]);
 
   const current = spanAt(spans, time);
-  const showingVideo = videoSrcFor(current);
-  const showingStill = current?.still ? srcFor(current) : null;
-  const showing = showingVideo ?? showingStill;
-
+  const showing = slug && current?.path;
   return (
     <div className="fy-cutviewer">
-      <video
-        ref={video}
-        className={pictureClass}
-        playsInline
-        muted
-        style={{ opacity: showingVideo === null ? 0 : 1 }}
-      />
-      {/* A video overlay over the base: its own element, synced on the same frame clock (round nine). */}
-      <video
-        ref={overlayVideo}
-        className={pictureClass}
-        playsInline
-        muted
-        style={{ opacity: overlayVideoSrcFor(current) === null ? 0 : 1 }}
-      />
-      {/*
-        * The frame loop owns the layer's image so it can appear at a picture boundary without
-        * waiting for the throttled transport render, and disappear when there is no still source.
-        */}
-      <span ref={stillLayer} />
+      <span ref={pictureHost} />
       <LookGrain look={look} />
       <LetterboxBars letterbox={letterbox} frameHeight={frameHeight} />
-      {showing === null && (
+      {!showing && (
         <span className="fy-cutviewer__empty">
           {current ? current.label : "nothing here yet"}
         </span>

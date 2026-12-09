@@ -29,6 +29,24 @@ const plan: ExportPlan = {
 };
 
 describe("the preview reads the render plan (#680)", () => {
+  it("retains lower layers and their individual source clocks when a foreground still covers a cut", () => {
+    const graph: ExportPlan = { ...plan, items: [
+      { type: "clip", path: "base-a.mp4", durationSec: 2, inSec: 3, label: "A" },
+      { type: "clip", path: "base-b.mp4", durationSec: 2, inSec: 1, label: "B" },
+    ], totalSec: 4, overlays: [
+      { path: "insert.mp4", startSec: 0.5, endSec: 3.5, still: false, sourceInSec: 2 },
+      { path: "transparent.png", startSec: 1, endSec: 3, still: true },
+    ] };
+    const spans = planSpans(graph);
+    const reads = (sec: number) => {
+      const span = spanAt(spans, sec)!;
+      return span.layers!.map(picture => [picture.path, picture.still ? 0 : picture.sourceSec + sec - span.startSec]);
+    };
+    assert.deepEqual(reads(2.25), [["base-b.mp4", 1.25], ["insert.mp4", 3.75], ["transparent.png", 0]]);
+    assert.deepEqual(reads(1.25), [["base-a.mp4", 4.25], ["insert.mp4", 2.75], ["transparent.png", 0]]);
+    assert.deepEqual(reads(3), [["base-b.mp4", 2], ["insert.mp4", 4.5]]);
+  });
+
   it("plays what the plan says is visible between every edge", () => {
     const spans = planSpans(plan);
     assert.deepEqual(
@@ -38,9 +56,9 @@ describe("the preview reads the render plan (#680)", () => {
         [1, 2, "artifacts/plate.png", 0, true],
         [2, 4, "p/a.mp4", 2, false],
         [4, 5, null, 0, false],
-        // The insert keeps playing across 7s, but the base under it changes there, so the base
-        // video the preview runs beneath it has to switch: two spans, one overlay (round nine).
-        [5, 7, "artifacts/insert.mp4", 0, false],
+        // The insert keeps playing across all three backgrounds: slate, black and footage.
+        [5, 6, "artifacts/insert.mp4", 0, false],
+        [6, 7, "artifacts/insert.mp4", 1, false],
         [7, 8, "artifacts/insert.mp4", 2, false],
         [8, 10, "p/c.mp4", 4, false],
       ],
