@@ -7,6 +7,7 @@
 .fy-reviewdesk__actions [aria-current="true"] { font-weight: 700; text-decoration: underline; }
 .fy-reviewdesk details { margin-block: 1rem; }
 .fy-reviewdesk li { overflow-wrap: anywhere; }
+.fy-reviewdesk li :is(img,video,audio) { max-width: 100%; }
 .fy-reviewdesk a { text-decoration: underline; text-underline-offset: .2em; }
 .fy-reviewdesk__columns aside > h2 { margin: 0 0 .4rem; font-size: 1.1rem; }
 .fy-reviewdesk__columns aside > p { margin: 0 0 1.25rem; }

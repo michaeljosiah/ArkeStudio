@@ -1,4 +1,5 @@
-import { type ProductionBundle, type WorldBundle } from "@arke-studio/contracts";
+import { isVideoMedia, mediaExtension, type ProductionBundle, type WorldBundle } from "@arke-studio/contracts";
+import { useState } from "react";
 import { Link } from "react-router";
 import { ProductionConversation } from "../components/conversation.js";
 import { Button } from "../components/ui.js";
@@ -10,6 +11,19 @@ import { reviewableTakesForShot, takeDecisions } from "../lib/selectors.js";
 import { acceptTake } from "../lib/store.js";
 import { takeMediaView } from "../lib/take-presentation.js";
 import { TakeTileMedia } from "./production-takes.js";
+
+function ReferenceFile({ worldSlug, path }: { worldSlug: string; path: string }) {
+  const [open, setOpen] = useState(false);
+  const name = path.split("/").at(-1) ?? path;
+  const ext = mediaExtension(path);
+  const video = isVideoMedia(path), audio = [".wav", ".mp3", ".m4a", ".ogg", ".flac", ".aac"].includes(ext);
+  if (!video && !audio && ![".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif"].includes(ext)) return <span>{name}</span>;
+  const src = mediaUrl(worldSlug, path);
+  return <details onToggle={event => setOpen(event.currentTarget.open)}><summary>{name}</summary>
+    {open && (video ? <video controls src={src} aria-label={name} />
+      : audio ? <audio controls src={src} aria-label={name} /> : <img src={src} alt={name} />)}
+  </details>;
+}
 
 export function ShotReviewDesk({ world, production, target, targets }: {
   world: WorldBundle; production: ProductionBundle; target: FilmReviewTarget; targets: Map<string, FilmReviewTarget>;
@@ -49,7 +63,7 @@ export function ShotReviewDesk({ world, production, target, targets }: {
       {shot.description && <p>{shot.description}</p>}
       {(evidence.length > 0 || take.references.length > 0) && <details open><summary>References for this take</summary>
         <ul>{evidence.map(([id, version]) => <li key={id}>{world.sheets.find(s => s.id === id)?.name ?? id} · sheet v{version}</li>)}
-          {take.references.map((path, index) => <li key={index}><a href={mediaUrl(world.meta.slug, path)} target="_blank" rel="noreferrer">{path.split("/").at(-1)}</a></li>)}</ul>
+          {take.references.map((path, index) => <li key={path + index}><ReferenceFile worldSlug={world.meta.slug} path={path} /></li>)}</ul>
       </details>}
     </section>
     <aside aria-label="Review queue and changes">

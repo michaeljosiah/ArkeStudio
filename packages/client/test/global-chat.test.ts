@@ -62,6 +62,10 @@ describe("global Chat keeps presentation separate from conversation authority (2
     assert.equal(chatSurfaceForPage(state, `${root}/p/saltlight/generate`)?.entry.kind, "generate");
     const generated = chatSurfaceForPage(state, `${root}/p/saltlight/generate?shot=${shot.id}`)!;
     assert.deepEqual(generated.entry, { kind: "generate", productionId: "saltlight", sceneId: scene.id, shotId: shot.id });
+    const take = world.productions[0]!.takes.find(candidate => candidate.coversShots.includes(shot.id))!;
+    const desk = chatSurfaceForPage(state, `${root}/p/saltlight/generate?view=review&scene=${scene.id}&shot=${shot.id}&take=${take.id}`)!;
+    assert.deepEqual(desk.entry, { kind: "takes", productionId: "saltlight", sceneId: scene.id, shotId: shot.id });
+    assert.deepEqual(desk.props?.subject, { kind: "take", takeId: take.id });
     assert.equal(cut.entry.kind, "cut");
     assert.equal(chatSurfaceForPage(state, `${root}/artifacts/bench/session-one`)?.entry.kind, "bench");
     assert.equal(chatSurfaceForPage(state, `${root}/productions/setup/${CHAT_ID}`)?.kind, "setup");
