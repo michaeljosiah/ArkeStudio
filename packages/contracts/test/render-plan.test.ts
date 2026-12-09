@@ -474,7 +474,7 @@ interface GraphPicture {
  * Read the picture back out of the arguments FFmpeg would be given.
  *
  * The concat lays inputs end to end at their conformed durations; each `overlay` in the chain
- * is confined to its `between(t,a,b)` window and lands over everything before it. The reading
+ * is confined to its frame window and lands over everything before it. The reading
  * is deliberately independent of how the plan was built: it parses the argv, nothing else.
  */
 function ffmpegPictureAtSec(args: string[], sec: number): GraphPicture | null {
@@ -521,13 +521,14 @@ function ffmpegPictureAtSec(args: string[], sec: number): GraphPicture | null {
     .filter((match): match is RegExpExecArray => match !== null)
     .map((match) => ({ input: Number(match[1]), shift: match[2] === undefined ? null : Number(match[2]), layer: Number(match[3]) + 1 }));
   for (const overlay of overlays) {
-    const window = new RegExp(`\\[o${overlay.layer - 1}\\]overlay=[^;]*between\\(t,([0-9.]+),([0-9.]+)\\)`).exec(graph);
-    assert.ok(window, "every overlay is confined to a window");
-    const start = Number(window[1]);
-    const end = Number(window[2]);
-    if (sec >= start && sec < end) {
+    const filter = filters.find(value => value.includes(`[o${overlay.layer - 1}]overlay=`))!;
+    const window = /enable='gte\(round\(t\*([0-9.]+)\),(\d+)\)\*lt\(round\(t\*([0-9.]+)\),(\d+)\)'/.exec(filter);
+    assert.ok(window, "the graph contains an inclusive start and exclusive end");
+    assert.equal(window[1], window[3]);
+    const frame = Math.round(sec * Number(window[1]));
+    if (frame >= Number(window[2]) && frame < Number(window[4])) {
       const source = inputs[overlay.input]!;
-      picture = { path: source.path.replace(/^\/w\//, ""), layer: overlay.layer, sourceSec: source.still ? 0 : source.inSec + (sec - start) };
+      picture = { path: source.path.replace(/^\/w\//, ""), layer: overlay.layer, sourceSec: source.still ? 0 : source.inSec + sec - (overlay.shift ?? 0) };
     }
   }
   return picture;
@@ -793,6 +794,7 @@ describe("text in the cut's plan (SPEC-065)", () => {
 
   it("a timeline with no text plans and encodes exactly as it did (R-40)", () => {
     // Recorded from the planner before the text member existed; never regenerated after it.
+    // Plain picture windows were corrected by hand to exclude their end frame (#3542).
     // Its sound chains carry two steps added by hand, the 48 kHz stereo one (SPEC-038 R-51) and the recount after a delay (R-19): see the cases' header.
     const recorded: unknown = JSON.parse(readFileSync(new URL("./fixtures/render-plan-no-text.json", import.meta.url), "utf8"));
     assert.ok(Array.isArray(recorded));

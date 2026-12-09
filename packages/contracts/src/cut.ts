@@ -425,6 +425,14 @@ export interface ExportOverlay {
   sourceInSec?: number;
 }
 
+/** The first output sample at or after a timeline second. The monitor includes the start
+ * and excludes the end, including legacy placements that fall between whole frames. Comparing
+ * sample times handles a frame number whose round trip through seconds lands just off integer. */
+function firstPictureFrame(seconds: number, rate: number): number {
+  const below = Math.floor(seconds * rate);
+  return below / rate < seconds ? below + 1 : below;
+}
+
 export interface ExportPlan {
   effectRender?: EffectRenderProjection;
   preset: ExportPreset;
@@ -1106,8 +1114,10 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
     const shift = overlay.still ? "" : `,setpts=PTS-STARTPTS+${overlay.startSec}/TB`;
     filters.push(`[${index}:v]scale=${p.width}:${p.height}:force_original_aspect_ratio=decrease${shift}[o${i}]`);
     const next = `ov${i}`;
+    const frame = `round(t*${fps})`;
+    const from = firstPictureFrame(overlay.startSec, fps), to = firstPictureFrame(overlay.endSec, fps);
     filters.push(
-      `[${last}][o${i}]overlay=(W-w)/2:(H-h)/2:eof_action=pass:enable='between(t,${overlay.startSec},${overlay.endSec})'[${next}]`,
+      `[${last}][o${i}]overlay=(W-w)/2:(H-h)/2:eof_action=pass:enable='gte(${frame},${from})*lt(${frame},${to})'[${next}]`,
     );
     last = next;
   });
