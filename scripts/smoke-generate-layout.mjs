@@ -7,16 +7,18 @@ import { fileURLToPath } from "node:url";
 import { createServer } from "node:http";
 import { spawn, execFileSync } from "node:child_process";
 import { parseHTML } from "linkedom";
+import { populateContactProfile, scrollContactProfile } from "./contact-sheet-profile.mjs";
 
 // Turn 169 against the actual React screens, with the complete client cascade.
 // Chrome owns hover/pointer emulation; fixture media stays on a private loopback server.
 const root = fileURLToPath(new URL("../", import.meta.url));
 const baseline = process.argv.includes("--baseline");
+const profileContact = process.argv.includes("--contact-profile");
 const baselineRef = baseline ? process.argv[process.argv.indexOf("--baseline") + 1] : null;
 if (baseline) assert.ok(baselineRef, "--baseline requires a revision");
 const dir = await mkdtemp(join(tmpdir(), "arke-generate-"));
 const main = await readFile(join(root, "packages/client/src/main.tsx"), "utf8");
-const styles = [...main.matchAll(/^import "([^"]+\.css)";/gm)].filter(m => !baseline || !m[1].endsWith("/generate-responsive.css")).map(m => m[0]).join("\n");
+const styles = [...main.matchAll(/^import "([^"]+\.css)";/gm)].filter(m => profileContact || !baseline || !m[1].endsWith("/generate-responsive.css")).map(m => m[0]).join("\n");
 const { document: master } = parseHTML(await readFile(join(root, "design-system/Arke Studio.dc.html"), "utf8"));
 const masterLinks = [...master.querySelectorAll("link[rel=stylesheet]")].map(e => e.outerHTML.replace('href="', 'href="/design/')).join("\n");
 const masterStyles = [...master.querySelectorAll("#t169 style")].map(e => e.outerHTML).join("\n");
@@ -38,10 +40,19 @@ import { __applyEventForTest, __setBridgeForTest, __setStateForTest, __connectio
 import { generateLayoutFixture, generateQuote } from "../test/generate-layout-fixture";
 ${styles}
 let renderer;
+const populateContactProfile = ${populateContactProfile.toString()};
 function Navigation(){window.go=useNavigate();return null;}
-window.settleLayout=async()=>{await new Promise(r=>setTimeout(r,450));await document.fonts.ready;await Promise.all([...document.images].map(i=>i.decode().catch(()=>{})));for(const a of document.getAnimations()){if(Number.isFinite(a.effect?.getComputedTiming().endTime))a.finish();else{a.pause();a.currentTime=0;}}};
+window.settleLayout=async()=>{await new Promise(r=>setTimeout(r,450));await document.fonts.ready;await Promise.all([...document.images].filter(i=>{const r=i.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight;}).map(i=>i.decode().catch(()=>{})));for(const a of document.getAnimations()){if(Number.isFinite(a.effect?.getComputedTiming().endTime))a.finish();else{a.pause();a.currentTime=0;}}};
 window.mountLayout=async(route="cast",mode="normal")=>{
- renderer?.unmount();const state=generateLayoutFixture(mode),world=state.world;
+ renderer?.unmount();const state=generateLayoutFixture(mode==="contact-profile"?"stills":mode),world=state.world;
+ if(mode==="contact-profile"){
+   const production=world.productions.find(p=>p.meta.id==="saltlight");
+   populateContactProfile(production);
+   window.applyProfileSelection=takeId=>{
+     production.selections={...production.selections,sh_profile_240:{acceptedTakeId:takeId,startFrameTakeId:takeId,trimInSec:0}};
+     __setStateForTest({...state,world:{...world,productions:world.productions.map(p=>p===production?{...p}:p)}});
+   };
+ }
 
  const sheetRefs=Object.fromEntries(world.sheets.map(s=>[s.id,{tiles:6,productions:["saltlight","ledger"],artifacts:["a1","a2"],scenes:["s1","s2"],takesByVersion:{4:2},incomingLinks:[]}]));
  window.commands=[];const bridge={connect(){},send(raw){const m=JSON.parse(raw);window.commands.push(m);if(m.kind==="frame-run-quote")queueMicrotask(()=>__applyEventForTest({type:"production.frame-run-quote",at:"2026-08-30T12:00:01Z",quote:generateQuote(m,state.app.models.disabled.includes(m.modelId)?"This model is turned off in AI models":null)}));},subscribe(){return()=>{};},coordinatorHttpBase:()=>location.origin};window.arke=bridge;__setBridgeForTest(bridge);__setStateForTest(state,{sheetRefs});__connectionStatusForTest("open");
@@ -61,7 +72,7 @@ window.measureLayout=()=>{
     build.onResolve({filter:/^\/.*\.(png|webp)$/},({path})=>({path:join(root,"packages/client/public",path.slice(1))}));
     build.onLoad({filter:/\.(css|tsx?)$/}, async ({path}) => {
       const name=relative(root,path).replaceAll("\\","/");
-      const old=baseline && ["packages/client/src/screens/production-generate.tsx","packages/client/src/screens/production-takes.tsx","packages/client/src/components/take-dialogue-feedback.tsx","packages/client/src/screens/scene-workspace/frame-run.tsx","packages/client/src/screens/scene-workspace/lightbox.tsx","packages/client/src/screens/scene-workspace/workspace.tsx","packages/client/src/screens/scene-workspace/rows.tsx","packages/client/src/screens/scene-workspace/shot-page.tsx","packages/client/src/screens/scene-workspace/preview.tsx"].includes(name);
+      const old=baseline && [...(profileContact ? ["packages/client/src/lib/selectors.ts"] : []),"packages/client/src/screens/production-generate.tsx","packages/client/src/screens/production-takes.tsx","packages/client/src/components/take-dialogue-feedback.tsx","packages/client/src/screens/scene-workspace/frame-run.tsx","packages/client/src/screens/scene-workspace/lightbox.tsx","packages/client/src/screens/scene-workspace/workspace.tsx","packages/client/src/screens/scene-workspace/rows.tsx","packages/client/src/screens/scene-workspace/shot-page.tsx","packages/client/src/screens/scene-workspace/preview.tsx"].includes(name);
       return {loader:path.endsWith(".css")?"css":"tsx",resolveDir:dirname(path),contents:(old?execFileSync("git",["show",baselineRef+":"+name],{cwd:root,encoding:"utf8"}):await readFile(path,"utf8")).replace(/env\(safe-area-inset-bottom(?:,\s*0px)?\)/g,"var(--smoke-safe-bottom, 0px)")};
     });
   }}],loader:{".woff":"file",".woff2":"file",".png":"file",".webp":"file"},outfile:join(dir,"view.js")
@@ -72,9 +83,11 @@ execFileSync("ffmpeg",["-hide_banner","-loglevel","error","-loop","1","-i",join(
 const chrome=process.env.ARKE_CHROME ?? (process.platform === "win32" ? "C:/Program Files/Google/Chrome/Application/chrome.exe" : process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
 execFileSync("ffmpeg",["-hide_banner","-loglevel","error","-i",join(dir,"fixture.mp4"),"-frames:v","1","-y",join(dir,"fixture-poster.png")],{windowsHide:true});
 await access(chrome);
+const profileRequests = new Set();
 const server=createServer(async (req,res) => {
   try {
     const path=decodeURIComponent(new URL(req.url,"http://localhost").pathname);
+    if (profileContact && path.includes("/layout-take-profile-")) profileRequests.add(path);
     if(path.startsWith("/media/") && path.includes("missing-candidate")) {res.writeHead(404);res.end();return;}
     const file=path.startsWith("/media/") && path.endsWith(".mp4") ? join(dir,"fixture.mp4") : path.startsWith("/media/") && path.includes("layout-take-") ? join(dir,"fixture-poster.png") : path.startsWith("/media/") ? join(root,"design-system/assets",path.includes("head-front") ? "char-maren.png" : path.includes("shot13") ? "scene4-shot13.png" : path.includes("shot15") ? "saltlight-shot15.png" : "scene4-shot12.png") : path.startsWith("/art-styles/") ? join(root,"packages/client/public",path.slice(1)) : path.startsWith("/design/") ? join(root,"design-system",path.slice(8)) : join(dir,path === "/" ? "index.html" : path.slice(1));
     assert.ok([dir,join(root,"design-system"),join(root,"packages/client/public")].some(base=>{const rel=relative(base,file);return !rel.startsWith("..") && !isAbsolute(rel);}));
@@ -102,7 +115,44 @@ try {
   await cdp("Page.enable");await cdp("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
   await navigate("/");await until(()=>js('typeof window.mountLayout === "function"'));
   const records=[];
-  const only=process.argv.includes("--viewport")?process.argv[process.argv.indexOf("--viewport")+1]:null;
+  const only=profileContact ? "contact-profile" : process.argv.includes("--viewport")?process.argv[process.argv.indexOf("--viewport")+1]:null;
+  if (profileContact) {
+    await size(1360, 850, false);
+    await js('window.mountLayout("p/saltlight/generate?view=stills","contact-profile")');
+    const cards = await js('document.querySelectorAll(".fy-contact-grid .fy-shotcard").length');
+    assert.equal(cards, 242);
+    if (baseline) await until(() => profileRequests.size === cards);
+    else await settle();
+    const initialImageRequests = profileRequests.size;
+    if (!baseline) assert.ok(initialImageRequests > 0 && initialImageRequests < cards, "offscreen thumbnails remain deferred");
+    const sceneReads = await js("window.profileSceneReads");
+    const scroll = await js("(" + scrollContactProfile.toString() + ")()");
+    assert.ok(scroll.pixels > 850);
+    const panel = '[data-take-id="layout-take-profile-240"]';
+    const alternate = '[data-take-id="layout-take-profile-alternate"]';
+    const board = '[data-take-id="layout-take-profile-board"]';
+    const current = selector => js('document.querySelector('+JSON.stringify(selector+' .fy-shotcard__actions button')+').textContent');
+    assert.equal(await current(panel), "Current frame");
+    for (const [selector, id] of [[alternate, "layout-take-profile-alternate"], [panel, "layout-take-profile-240"]]) {
+      await js('document.querySelector('+JSON.stringify(selector+' .fy-shotcard__actions button')+').click()');
+      assert.equal(await js('window.commands.at(-1).takeId'), id);
+      await js('window.applyProfileSelection('+JSON.stringify(id)+')');
+      await until(async () => (await current(selector)) === "Current frame");
+    }
+    assert.equal(await js('document.querySelector('+JSON.stringify(board+' .fy-shotcard__actions')+')'), null);
+    await js('document.querySelector('+JSON.stringify(alternate+' .fy-shotcard__actions button:last-child')+').focus()');
+    for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    assert.equal(await js('document.activeElement.closest(".fy-shotcard")?.dataset.takeId'), "layout-take-profile-board");
+    await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+    await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+    await js("window.settleLayout()");
+    assert.equal(await js('document.querySelector("dialog[open] img.fy-contact-preview")?.alt'), "Source board mosaic",
+      await js('JSON.stringify({active:document.activeElement.outerHTML.slice(0,180), dialogs:[...document.querySelectorAll("dialog")].map(d=>d.outerHTML.slice(0,120))})'));
+    const report = { baseline: baselineRef, cards, scenes: 12, shots: 240, initialImageRequests, sceneReads, scroll };
+    records.push({ name: "contact-profile", ...report });
+    await writeFile(join(dir, "contact-profile.json"), JSON.stringify(report, null, 2));
+    console.log(JSON.stringify(report));
+  }
   const check=async(name)=>{const m=await js("window.measureLayout()");records.push({name,...m});await writeFile(join(dir,"measurements.json"),JSON.stringify(records,null,2));await capture(name);if(m.overflow)console.log(name,"overflow",m.sideways,await js('Array.from(document.querySelectorAll(".fy-sw__centre *,.fy-prodmain *")).filter(e=>{const r=e.getBoundingClientRect();return e.scrollWidth>e.clientWidth+1||r.right>innerWidth||r.left<0}).map(e=>({tag:e.tagName,class:e.className,width:e.getBoundingClientRect().width,x:e.getBoundingClientRect().x,sw:e.scrollWidth,cw:e.clientWidth,text:e.textContent.slice(0,80)}))'));if(!baseline && !name.startsWith("desktop-"))assert.equal(m.overflow,false,name+" overflow");return m;};
   const click=async selector=>{const point=await js(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:"center",inline:"nearest"});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",...point});await cdp("Input.dispatchMouseEvent",{type:"mousePressed",button:"left",clickCount:1,...point});await cdp("Input.dispatchMouseEvent",{type:"mouseReleased",button:"left",clickCount:1,...point});await js("window.settleLayout()");};
   const escape=async()=>{await cdp("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});await cdp("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});await js("window.settleLayout()");};
@@ -159,7 +209,7 @@ try {
     }
   }
   const masterRecords=[];
-  for(const id of ["gn169a1","gn169a2","gn169a3","gn169b1","gn169b2","gn169b3","gn169c","gn169d"]){const fold=["gn169c","gn169d"].includes(id);await size(fold?984:390,fold?1060:797,true);await navigate('/'+id+'.html');await capture(id);masterRecords.push({id,geometry:await js('Object.fromEntries([".gmain",".take",".grid2",".chips",".verdict",".sheet",".dlg",".runbar",".lb",".cmp",".tstrip"].map(s=>{const e=document.querySelector(s),r=e?.getBoundingClientRect();return[s,r?{x:r.x,y:r.y,width:r.width,height:r.height}:null]}))')});}
+  for(const id of profileContact ? [] : ["gn169a1","gn169a2","gn169a3","gn169b1","gn169b2","gn169b3","gn169c","gn169d"]){const fold=["gn169c","gn169d"].includes(id);await size(fold?984:390,fold?1060:797,true);await navigate('/'+id+'.html');await capture(id);masterRecords.push({id,geometry:await js('Object.fromEntries([".gmain",".take",".grid2",".chips",".verdict",".sheet",".dlg",".runbar",".lb",".cmp",".tstrip"].map(s=>{const e=document.querySelector(s),r=e?.getBoundingClientRect();return[s,r?{x:r.x,y:r.y,width:r.width,height:r.height}:null]}))')});}
   await writeFile(join(dir,'master-measurements.json'),JSON.stringify(masterRecords,null,2));
   console.log(JSON.stringify({directory:dir,checks:records.length,baseline:baselineRef}));
 }finally{socket?.close();child.kill();await new Promise(r=>server.close(r));}
