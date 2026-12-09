@@ -162,7 +162,7 @@ test("caption_sheet keeps the original episode frames after equal-length episode
   const legacy = await h.read({ exportId: "older" });
   assert.equal(legacy.receipt.status, "unavailable"); assert.match((legacy.result as { reason: string }).reason, /did not record its delivered frame range/);
   await h.store.commit({ kind: "episodes-fixture", source: "test",
-    files: swapped.map((file, i) => ({ ...file, action: "replace", baseHash: hash(Buffer.from(original[i]!.content)) })) });
+    files: await Promise.all(swapped.map(async file => ({ ...file, action: "replace" as const, baseHash: hash(await readFile(join(h.store.dir, file.path))) }))) });
   const later = await inspect();
   assert.equal(later.episodeRangeChanged, true);
   assert.deepEqual(later.scope, { kind: "range", startFrame: 0, endFrame: 48 });
