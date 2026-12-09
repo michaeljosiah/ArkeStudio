@@ -10,6 +10,22 @@ They began as scripts written while making the "Why You Do Me Like That" music v
 check of a round had to be done by hand outside the Studio. The methods below are those scripts,
 rebuilt here.
 
+## `voice_pitch` — the register of a voice (#3077)
+
+After a voice is designed, use `list_voice_samples` to find its saved audition, acoustic revision and original brief. `voice_pitch` measures a named interval of up to 60 seconds. It also accepts a hash-pinned designated character sample, a named production or Bench take, or a performance. Supply `streamIndex` when several audio streams are present.
+
+The coordinator measures periodic sound locally on an 8 kHz mono derivative. Results give median, lowest and highest fundamental frequency in Hz, voiced-frame count and voiced share. Short, silent or unvoiced intervals return null frequencies. Pass an explicit `expectedRegister: {minHz, maxHz}` from the brief to compare the median with that interval. Music and other speakers can affect the result. Pitch alone does not establish identity, gender, age or quality. The first receipt raises the world to schema 182.
+
+## Loudness around a moment (#3074)
+
+Call `loudness_profile` with an immutable `source`, a source-relative `range` of up to 60 seconds,
+and `streamIndex` when the file contains several audio streams. For a score that vanishes before a
+line at 12 s, request 9–15 s from each finished export and compare rows with the same `atSec`.
+The first row is at 9 s, the last at 14.75 s. Each reports momentary (preceding 400 ms) and
+short-term (preceding 3 s) EBU R128 loudness in LUFS for the selected stream's channel layout.
+A null reading indicates insufficient history in that source or a level below the meter floor.
+Earlier sound within a take's named segment contributes to its first row. Original audio stays local.
+
 ## `measure_sync`: lip sync against a reference (#3205)
 
 **Inputs:**

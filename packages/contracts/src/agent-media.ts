@@ -4,8 +4,9 @@ import { ImageObservationSchema } from "./world-chat-images.js";
 import { AgentSpeechTranscriptSchema, AgentTranscriptTextSchema, type AgentSpeechTranscript } from "./agent-audio.js";
 
 import { AgentAudioListeningSchema, AgentListeningFocusesSchema, type AgentAudioListening } from "./agent-listening.js";
+import { AgentVoicePitchSchema, AgentVoiceSampleSourceSchema, type AgentVoicePitch, type AgentVoiceSampleSource } from "./agent-measure.js";
 import { AGENT_MEDIA_LIMITS, AgentMediaRangeSchema, AgentMediaSourceSchema, agentMediaTime as time, type AgentMediaSource } from "./agent-media-source.js";
-import { AgentMusicJoinSchema, MUSIC_JOIN_WINDOW_SEC, type AgentMusicJoin, AgentClipQualitySchema, AgentContactSheetSchema, AgentExportReviewSchema, AgentFrameScanSchema, AgentMediaRegionSchema, AgentSongMapSchema, AgentSyncMeasurementSchema,
+import { AgentLoudnessProfileSchema, LOUDNESS_STEP_SEC, loudnessRowCount, type AgentLoudnessProfile, AgentMusicJoinSchema, MUSIC_JOIN_WINDOW_SEC, type AgentMusicJoin, AgentClipQualitySchema, AgentContactSheetSchema, AgentExportReviewSchema, AgentFrameScanSchema, AgentMediaRegionSchema, AgentSongMapSchema, AgentSyncMeasurementSchema,
   type AgentClipQuality, type AgentContactSheet, type AgentExportReview, type AgentFrameScan, type AgentMediaRegion, type AgentSongMap, type AgentSyncMeasurement } from "./agent-measure.js";
 
 export * from "./agent-media-source.js";
@@ -48,26 +49,26 @@ export const AudioSignalSchema = z.object({ streamIndex: z.number().int().min(0)
 export type AudioSignal = z.infer<typeof AudioSignalSchema>;
 export const AgentMediaFrameSchema = z.object({ requestedSourceTimeSec: time, sourceTimeSec: time,
   viewTimeSec: time, streamIndex: z.number().int().min(0), image: ImageObservationSchema }).strict();
-export type AgentMediaObservation = { profile: typeof AGENT_MEDIA_PROFILE; source: AgentMediaSource; decoderVersion: string; probeVersion: string;
+export type AgentMediaObservation = { profile: typeof AGENT_MEDIA_PROFILE; source: AgentMediaSource | AgentVoiceSampleSource; decoderVersion: string; probeVersion: string;
   sourceHash: string; byteLength: number; sourceStartSec: number; sourceEndSec: number | null; inventory: AgentMediaInventory;
   range?: { startSec: number; endSec: number }; frames?: Array<z.infer<typeof AgentMediaFrameSchema>>; audio?: AudioSignal;
-  transcript?: AgentSpeechTranscript; listening?: AgentAudioListening; sync?: AgentSyncMeasurement; song?: AgentSongMap; musicJoin?: AgentMusicJoin; quality?: AgentClipQuality;
-  sheet?: AgentContactSheet; scan?: AgentFrameScan; region?: AgentMediaRegion; review?: AgentExportReview;
+  transcript?: AgentSpeechTranscript; listening?: AgentAudioListening; sync?: AgentSyncMeasurement; song?: AgentSongMap; musicJoin?: AgentMusicJoin; quality?: AgentClipQuality; loudness?: AgentLoudnessProfile;
+  sheet?: AgentContactSheet; scan?: AgentFrameScan; region?: AgentMediaRegion; review?: AgentExportReview; pitch?: AgentVoicePitch;
   coverage: "metadata-only" | "sampled-frames-only" | "decoded-audio-samples" | "recognized-speech" | "model-audio-listening" | "measured-sync" | "measured-song" | "measured-music-join"
-    | "measured-quality" | "contact-sheet" | "frame-scan" | "export-review"; limitations: string[] };
-export const AgentMediaObservationSchema: z.ZodType<AgentMediaObservation> = z.object({ profile: z.literal(AGENT_MEDIA_PROFILE), source: AgentMediaSourceSchema,
+    | "measured-loudness" | "measured-pitch" | "measured-quality" | "contact-sheet" | "frame-scan" | "export-review"; limitations: string[] };
+export const AgentMediaObservationSchema: z.ZodType<AgentMediaObservation> = z.object({ profile: z.literal(AGENT_MEDIA_PROFILE), source: z.union([AgentMediaSourceSchema, AgentVoiceSampleSourceSchema]),
   decoderVersion: z.string().min(1).max(200),
   probeVersion: z.string().min(1).max(200),
   sourceHash: FullSha256Schema, byteLength: z.number().int().positive(),
   sourceStartSec: time, sourceEndSec: time.nullable(), inventory: AgentMediaInventorySchema,
   range: AgentMediaRangeSchema.optional(), frames: z.array(AgentMediaFrameSchema).min(1).max(AGENT_MEDIA_LIMITS.frames).optional(),
   listening: AgentAudioListeningSchema.optional(), audio: AudioSignalSchema.optional(), transcript: AgentSpeechTranscriptSchema.optional(),
-  sync: AgentSyncMeasurementSchema.optional(), song: AgentSongMapSchema.optional(), musicJoin: AgentMusicJoinSchema.optional(), quality: AgentClipQualitySchema.optional(),
+  sync: AgentSyncMeasurementSchema.optional(), song: AgentSongMapSchema.optional(), musicJoin: AgentMusicJoinSchema.optional(), quality: AgentClipQualitySchema.optional(), loudness: AgentLoudnessProfileSchema.optional(), pitch: AgentVoicePitchSchema.optional(),
   sheet: AgentContactSheetSchema.optional(), scan: AgentFrameScanSchema.optional(), review: AgentExportReviewSchema.optional(),
   /** Sampled frames of a box in the picture, when one was asked for. */
   region: AgentMediaRegionSchema.optional(),
   coverage: z.enum(["metadata-only", "sampled-frames-only", "decoded-audio-samples", "recognized-speech", "model-audio-listening", "measured-sync", "measured-song", "measured-music-join",
-    "measured-quality", "contact-sheet", "frame-scan", "export-review"]),
+    "measured-loudness", "measured-pitch", "measured-quality", "contact-sheet", "frame-scan", "export-review"]),
   limitations: z.array(z.string().min(1).max(500)).min(1).max(8) }).strict().superRefine((value, context) => {
     if (value.sourceEndSec !== null && value.sourceEndSec < value.sourceStartSec) context.addIssue({ code: z.ZodIssueCode.custom, message: "Invalid source interval" });
     if (value.coverage === "sampled-frames-only" && (!value.range || !value.frames || value.audio) ||
@@ -79,9 +80,13 @@ export const AgentMediaObservationSchema: z.ZodType<AgentMediaObservation> = z.o
       value.coverage !== "model-audio-listening" && value.listening ||
       value.coverage === "measured-sync" && (!value.range || !value.sync || value.frames || value.audio) ||
       value.coverage !== "measured-sync" && value.sync ||
+      value.coverage === "measured-pitch" && (!value.range || !value.pitch || value.frames || value.audio) ||
+      value.coverage !== "measured-pitch" && (value.pitch || value.source.kind === "designed-voice" || value.source.kind === "voice-sample") ||
       // A song map can run past the 60 s inspection interval, so it carries its own window instead of a range.
       value.coverage === "measured-song" && (value.range || !value.song || value.frames || value.audio) ||
       value.coverage !== "measured-song" && value.song ||
+      value.coverage === "measured-loudness" && (!value.range || !value.loudness || value.frames || value.audio) ||
+      value.coverage !== "measured-loudness" && value.loudness ||
       value.coverage === "measured-music-join" && (value.range || !value.musicJoin || value.frames || value.audio) ||
       value.coverage !== "measured-music-join" && value.musicJoin ||
       value.coverage === "measured-quality" && (!value.range || !value.quality || value.frames || value.audio) ||
@@ -99,6 +104,17 @@ export const AgentMediaObservationSchema: z.ZodType<AgentMediaObservation> = z.o
     if (value.song && (value.sourceEndSec === null || value.sourceStartSec + value.song.endSec > value.sourceEndSec + .000001 ||
       !value.inventory.streams.some(stream => stream.kind === "audio" && stream.index === value.song!.streamIndex))) {
       context.addIssue({ code: z.ZodIssueCode.custom, message: "A song map must retain its audio stream and lie inside its source" });
+    }
+    if (value.pitch && !value.inventory.streams.some(stream => stream.kind === "audio" && stream.index === value.pitch!.streamIndex)) {
+      context.addIssue({ code: z.ZodIssueCode.custom, message: "A pitch measurement must retain its selected audio stream" });
+    }
+    if (value.loudness) {
+      const { range, loudness } = value;
+      if (!range || !value.inventory.streams.some(stream => stream.kind === "audio" && stream.index === loudness.streamIndex) ||
+        loudness.rows.length !== loudnessRowCount(range.endSec - range.startSec) ||
+        loudness.rows.some((row, i) => Math.abs(row.atSec - (range.startSec + i * LOUDNESS_STEP_SEC)) > .000001)) {
+        context.addIssue({ code: z.ZodIssueCode.custom, message: "Loudness rows must cover the selected audio interval on its quarter-second grid" });
+      }
     }
     if (value.musicJoin && (value.sourceEndSec === null || value.sourceStartSec + value.musicJoin.toSec + MUSIC_JOIN_WINDOW_SEC > value.sourceEndSec + .000001 ||
       !value.inventory.streams.some(stream => stream.kind === "audio" && stream.index === value.musicJoin!.streamIndex))) {
