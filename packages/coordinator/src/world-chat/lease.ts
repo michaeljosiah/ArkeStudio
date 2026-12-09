@@ -91,7 +91,7 @@ export const LEASED_OPERATIONS = [
   "related",
   "get_attachment_text",
   "view_image",
-  "inspect_media", "sample_video", "analyze_audio_signal", "transcribe_audio", "review_audio_content", "listen_audio",
+  "inspect_media", "sample_video", "analyze_audio_signal", "loudness_profile", "transcribe_audio", "review_audio_content", "listen_audio",
   // Local measurements of a cut (epic #3070), read-only like the inspections above.
   "measure_sync", "song_map", "clip_quality", "cut_contact_sheet", "review_export", "people_sheet",
   // A take's strip (issue 3452), a page of its frames like the people sheet above.

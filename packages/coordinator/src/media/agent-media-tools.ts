@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { AGENT_MEDIA_LIMITS, AgentMediaInventorySchema, measureAudioSignal, MIX_FORMAT, type AgentMediaInventory, type AgentMediaRegion, type AudioSignal } from "@arke-studio/contracts";
+import { AGENT_MEDIA_LIMITS, LOUDNESS_STEP_SEC, loudnessRowCount, type AgentLoudnessProfile, AgentMediaInventorySchema, measureAudioSignal, MIX_FORMAT, type AgentMediaInventory, type AgentMediaRegion, type AudioSignal } from "@arke-studio/contracts";
 import type { MediaProcessRunner } from "../audio/media-tools.js";
 import { decodePngAsync as decodePng } from "../references/png-runner.js";
 import { writeSpeechWav } from "../audio/speech-wav.js";
@@ -21,6 +21,9 @@ export interface AgentMediaTools {
    */
   loudness?(path: string, stream: AgentMediaInventory["streams"][number], startSec: number, endSec: number, signal: AbortSignal, as?: "film", gain?: string): Promise<{
     integratedLufs: number | null; rangeLu: number | null; truePeakDbtp: number | null; shortTermMaxLufs: number | null }>;
+  /** Trailing EBU R128 windows on the named source's clock. History can reach back to its start only. */
+  loudnessProfile?(path: string, stream: AgentMediaInventory["streams"][number], sourceStartSec: number,
+    range: { startSec: number; endSec: number }, signal: AbortSignal): Promise<AgentLoudnessProfile>;
   /**
    * One frame fitted, letterboxed, into exactly width x height of RGBA, for a contact sheet's tile;
    * of a box in the picture when `region` is given, cut at the source's resolution (a take strip's band, issue 3500).
@@ -204,6 +207,39 @@ export function createAgentMediaTools(runner: MediaProcessRunner): AgentMediaToo
     // A plain function, not a method: callers take it off the object.
     monoAudio: (path, stream, startSec, endSec, rate, signal) => pcmAudio(path, stream, startSec, endSec, { rate, channels: 1 }, signal),
     pcmAudio,
+    async loudnessProfile(path, stream, sourceStartSec, range, signal) {
+      const { startSec, endSec } = range, duration = endSec - startSec;
+      if (stream.kind !== "audio" || !Number.isInteger(stream.index) || stream.index < 0 || stream.index >= 256 ||
+        !stream.channels || stream.channels > AGENT_MEDIA_LIMITS.channels || !Number.isFinite(sourceStartSec) || sourceStartSec < 0 ||
+        !Number.isFinite(startSec) || startSec < 0 || !Number.isFinite(duration) || duration <= 0 || duration > AGENT_MEDIA_LIMITS.intervalSeconds + WINDOW_EPSILON) {
+        throw new Error("Audio exceeds the quarter-second loudness profile");
+      }
+      const history = Math.min(3, startSec), seek = sourceStartSec + startSec - history;
+      // The meter emits every 100 ms. A second meter delayed by 50 ms covers the alternating
+      // quarter-second endpoints exactly, without interpolating LUFS or decoding the file twice.
+      // Leading padding aligns both clocks to the requested start. A partial history is never reported.
+      const padding = Math.round((3 - history) * 48000);
+      const graph = `[0:${stream.index}]aresample=48000:first_pts=0,adelay=${padding}S:all=1,asplit[a][b];`
+        + "[a]ebur128@even=framelog=info[even];[b]adelay=2400S:all=1,ebur128@odd=framelog=info[odd]";
+      const result = await run("ffmpeg", ["-hide_banner", "-nostats", "-loglevel", "info", "-threads", "1", "-protocol_whitelist", "file,pipe", "-format_whitelist", FORMATS,
+        "-ss", String(seek), "-t", String(history + duration), "-i", path, "-filter_complex_threads", "1", "-filter_complex", graph,
+        "-map", "[even]", "-map", "[odd]", "-map_metadata", "-1", "-f", "null", "-"], signal, 4096, MEASURE_TIMEOUT_MS, 512 * 1024);
+      // FFmpeg prints the last sample's timestamp, one sample before the endpoint. At 48 kHz
+      // that rounds to the exact tenth in milliseconds. A meter's -120.7 LUFS floor is silence.
+      const readings = new Map<number, { momentaryLufs: number | null; shortTermLufs: number | null }>();
+      const level = (value: string) => Number.isFinite(Number(value)) && Number(value) > -120.7 ? Number(value) : null;
+      for (const match of result.stderr.matchAll(/^\[ebur128@(even|odd) @ [^\]]+\]\s+t:\s*([\d.]+)\s+TARGET:[^\r\n]*?\bM:\s*(-?[\d.]+|-?inf|-?nan)\s+S:\s*(-?[\d.]+|-?inf|-?nan)/gim)) {
+        const ms = Math.round(Number(match[2]) * 1000) - 3000 - (match[1] === "odd" ? 50 : 0);
+        if (ms >= 0 && ms % 250 === 0) readings.set(ms, { momentaryLufs: level(match[3]!), shortTermLufs: level(match[4]!) });
+      }
+      const rows = Array.from({ length: loudnessRowCount(duration) }, (_, i) => {
+        const atSec = startSec + i * LOUDNESS_STEP_SEC, reading = readings.get(i * LOUDNESS_STEP_SEC * 1000);
+        if (!reading) throw new Error("Audio does not cover the loudness interval");
+        return { atSec, momentaryLufs: atSec + WINDOW_EPSILON >= .4 ? reading.momentaryLufs : null,
+          shortTermLufs: atSec + WINDOW_EPSILON >= 3 ? reading.shortTermLufs : null };
+      });
+      return { streamIndex: stream.index, rows };
+    },
     async loudness(path, stream, startSec, endSec, signal, as, gain) {
       const duration = endSec - startSec;
       if (stream.kind !== "audio" || !Number.isFinite(startSec) || startSec < 0 || !Number.isFinite(duration) || duration <= 0 || duration > 900 + WINDOW_EPSILON) throw new Error("Audio exceeds the loudness profile");

@@ -1,4 +1,4 @@
-import { AGENT_EXPORT_MEDIA_SCHEMA_VERSION, AGENT_PERFORMANCE_MEDIA_SCHEMA_VERSION, PerformanceRecordBaseSchema, AGENT_LISTENING_SCHEMA_VERSION, AGENT_LISTENING_LIMITS, ListenAudioArgsSchema, AGENT_SPEECH_STRETCHES_SCHEMA_VERSION, AGENT_TRANSCRIPT_LIMITS, AGENT_MEDIA_LIMITS, AGENT_MEDIA_PROFILE, AGENT_MEDIA_SCHEMA_VERSION, AgentMediaObservationSchema, AnalyzeAudioArgsSchema,
+import { AGENT_LOUDNESS_PROFILE_SCHEMA_VERSION, AGENT_EXPORT_MEDIA_SCHEMA_VERSION, AGENT_PERFORMANCE_MEDIA_SCHEMA_VERSION, PerformanceRecordBaseSchema, AGENT_LISTENING_SCHEMA_VERSION, AGENT_LISTENING_LIMITS, ListenAudioArgsSchema, AGENT_SPEECH_STRETCHES_SCHEMA_VERSION, AGENT_TRANSCRIPT_LIMITS, AGENT_MEDIA_LIMITS, AGENT_MEDIA_PROFILE, AGENT_MEDIA_SCHEMA_VERSION, AgentMediaObservationSchema, AnalyzeAudioArgsSchema,
   InspectMediaArgsSchema, SampleVideoArgsSchema, ReviewAudioContentArgsSchema, MeasureSyncArgsSchema, AGENT_SYNC_SCHEMA_VERSION, newId,
   SongMapArgsSchema, AGENT_SONG_SCHEMA_VERSION, AGENT_SONG_LIMITS, ClipQualityArgsSchema, AGENT_QUALITY_SCHEMA_VERSION,
   CutContactSheetArgsSchema, PeopleSheetArgsSchema, TakeStripArgsSchema, CHAT_IMAGES_SCHEMA_VERSION, AGENT_SHEET_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SHEET_LIMITS, ReviewExportArgsSchema, AGENT_REVIEW_SCHEMA_VERSION, AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_REVIEW_SPEECH_LIMITS, AGENT_REVIEW_LIMITS, type ReviewExportArgs,
@@ -26,10 +26,10 @@ import type { HeardWord } from "../takes/checks.js";
 import { listenToAgentAudio, type AgentAudioListener } from "../media/agent-listening.js";
 import { VoxaCancelledError, VoxaTimeoutError, wordTimingRefusalReason } from "@arke-studio/voice";
 
-export const MEDIA_INSPECTION_NAMES = ["inspect_media", "sample_video", "analyze_audio_signal", "transcribe_audio", "review_audio_content", "listen_audio",
+export const MEDIA_INSPECTION_NAMES = ["inspect_media", "sample_video", "analyze_audio_signal", "loudness_profile", "transcribe_audio", "review_audio_content", "listen_audio",
   "measure_sync", "song_map", "clip_quality", "cut_contact_sheet", "review_export", "people_sheet", "take_strip"] as const;
 export type MediaInspectionName = typeof MEDIA_INSPECTION_NAMES[number];
-const TOOLS = { inspect_media: "inspect-media", sample_video: "sample-video", analyze_audio_signal: "analyze-audio-signal",
+const TOOLS = { inspect_media: "inspect-media", sample_video: "sample-video", analyze_audio_signal: "analyze-audio-signal", loudness_profile: "loudness-profile",
   transcribe_audio: "transcribe-audio", review_audio_content: "review-audio-content", listen_audio: "listen-audio", measure_sync: "measure-sync",
   song_map: "song-map", clip_quality: "clip-quality", cut_contact_sheet: "cut-contact-sheet", review_export: "review-export",
   // A people sheet and a take's strip are recorded as pictures looked at: see pageLooked below.
@@ -238,7 +238,8 @@ export class ConversationMediaInspection {
     if (listeningRead && (!tools.speechAudio || !this.deps.listener)) throw new RetrievalError("unavailable", "Local audio listening is not configured; no cloud fallback was used.");
     if (speechRead && (!tools.speechAudio || !this.deps.speech)) throw new RetrievalError("unavailable", "Local Voxa measured speech recognition is unavailable on this host; no cloud fallback was used.");
     const syncRead = name === "measure_sync", songRead = name === "song_map", qualityRead = name === "clip_quality", sheetRead = name === "cut_contact_sheet";
-    const reviewRead = name === "review_export";
+    const reviewRead = name === "review_export", loudnessRead = name === "loudness_profile";
+    if (loudnessRead && !tools.loudnessProfile) throw new RetrievalError("unavailable", "Local loudness profiling is unavailable on this host.");
     if (reviewRead && (!tools.grayFrames || !tools.monoAudio || !tools.loudness)) throw new RetrievalError("unavailable", "Local film review is unavailable on this host.");
     if (syncRead && !tools.monoAudio) throw new RetrievalError("unavailable", "Local sync measurement is unavailable on this host.");
     if (songRead && !tools.pcmAudio) throw new RetrievalError("unavailable", "Local song measurement is unavailable on this host.");
@@ -389,6 +390,12 @@ export class ConversationMediaInspection {
       const selected = args.streamIndex === undefined ? candidates.length === 1 ? candidates[0] : undefined : candidates.find(stream => stream.index === args.streamIndex);
       if (!selected) throw new RetrievalError("bad-argument", `Select one explicit ${kind} stream from inspect_media; ambiguous tracks are never guessed.`);
       const startSec = source.startSec + args.range.startSec, endSec = source.startSec + args.range.endSec;
+      if (loudnessRead) {
+        const loudness = await tools.loudnessProfile!(snapshot.path, selected, source.startSec, args.range, signal);
+        this.access(lease, name);
+        return { observation: AgentMediaObservationSchema.parse({ ...base, range: args.range, loudness, coverage: "measured-loudness",
+          limitations: ["Trailing 400 ms and 3 s EBU R128 loudness in LUFS, on the named source's clock. Null means insufficient source history or below the meter floor. The audio stayed local."] }), frames: [] };
+      }
       if (qualityArgs) {
         if (!selected.width || !selected.height) throw new RetrievalError("unavailable", "That video stream reports no picture size to measure.");
         const quality = await qualityInSnapshot(this.store.dir, tools, signal, { path: snapshot.path, stream: selected, startSec, endSec }, qualityArgs, reference);
@@ -496,12 +503,12 @@ export class ConversationMediaInspection {
         "No continuous motion, flicker, audio performance or audiovisual sync assessment was made.",
         ...(asked > pixels.length ? [`Asked for ${asked} frames; ${pixels.length} were sampled, all the run's 24-image budget had left.`] : [])] }) : prepared.observation as AgentMediaObservation;
     const receipt: WorldChatCheckReceipt = { id: newId("check"), runId: lease.runId, tool: TOOLS[name], status: "complete", consulted: [],
-      media: observation, querySummary: `${listeningRead ? "Local audio-model listening" : speechRead ? "Recognized speech content" : name === "inspect_media" ? "Media metadata" : name === "sample_video" ? "Sampled video frames" : syncRead ? "Lip sync measured" : songRead ? "Song mapped" : qualityRead ? "Clip quality measured" : scanPrepared ? "Frame scan" : sheetPrepared?.joins !== undefined ? JOINS_PAGE_SUMMARY : sheetRead ? "Contact sheet" : reviewRead ? "Film reviewed" : "Audio sample measurements"}: ${source.id}`.slice(0, 300), at: new Date().toISOString() };
+      media: observation, querySummary: `${listeningRead ? "Local audio-model listening" : speechRead ? "Recognized speech content" : name === "inspect_media" ? "Media metadata" : name === "sample_video" ? "Sampled video frames" : loudnessRead ? "Loudness profiled" : syncRead ? "Lip sync measured" : songRead ? "Song mapped" : qualityRead ? "Clip quality measured" : scanPrepared ? "Frame scan" : sheetPrepared?.joins !== undefined ? JOINS_PAGE_SUMMARY : sheetRead ? "Contact sheet" : reviewRead ? "Film reviewed" : "Audio sample measurements"}: ${source.id}`.slice(0, 300), at: new Date().toISOString() };
     this.access(lease, name);
     // A measurement is newer than every source kind it can name, so its own boundary covers them; so is a sampled frame's box,
     // and a transcript's stretches, which come first: an export's or a performance's own boundary would raise a speech read too little.
     // A scan, or a review's sound (its joins and levels), raises 160 (SPEC-041 R-128): newer than a review's speech, it raises past both.
-    await this.store.raiseSchemaBoundary(speechRead ? AGENT_SPEECH_STRETCHES_SCHEMA_VERSION : syncRead ? AGENT_SYNC_SCHEMA_VERSION : songRead ? AGENT_SONG_SCHEMA_VERSION : qualityRead ? AGENT_QUALITY_SCHEMA_VERSION
+    await this.store.raiseSchemaBoundary(loudnessRead ? AGENT_LOUDNESS_PROFILE_SCHEMA_VERSION : speechRead ? AGENT_SPEECH_STRETCHES_SCHEMA_VERSION : syncRead ? AGENT_SYNC_SCHEMA_VERSION : songRead ? AGENT_SONG_SCHEMA_VERSION : qualityRead ? AGENT_QUALITY_SCHEMA_VERSION
       : scanPrepared || observation.review?.sound ? AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION
       : sheetPrepared?.sheet.seams !== undefined ? AGENT_SEAM_SCHEMA_VERSION
       : sheetRead || frameRegion ? AGENT_SHEET_SCHEMA_VERSION : reviewRead ? (observation.review?.speech ? AGENT_REVIEW_SPEECH_SCHEMA_VERSION : AGENT_REVIEW_SCHEMA_VERSION) : args.source.kind === "export" ? AGENT_EXPORT_MEDIA_SCHEMA_VERSION
