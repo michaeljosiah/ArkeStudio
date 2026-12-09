@@ -1,5 +1,5 @@
 import { AGENT_QUALITY_LIMITS, AGENT_REVIEW_LIMITS, AGENT_SCAN_LIMITS, AGENT_SHEET_LIMITS, AGENT_SYNC_LIMITS, AgentClipQualitySchema, AgentExportReviewSchema, AgentSongMapSchema, AgentSyncMeasurementSchema, EFFECT_ANALYSIS_PROFILE, SONG_SECTION_PROFILE,
-  basePictureTrack, buildRenderPlan, createEffectPcmAnalyzer, defaultExportPreset, findSongSections, productionExportFingerprint, type AgentClipQuality, type AgentContactSheet, type AgentExportReview, type AgentFrameScan, type AgentMediaInventory, type AgentMediaSource, type TimelineClip,
+  basePictureTrack, buildRenderPlan, clipSourceInSec, createEffectPcmAnalyzer, defaultExportPreset, findSongSections, productionExportFingerprint, type AgentClipQuality, type AgentContactSheet, type AgentExportReview, type AgentFrameScan, type AgentMediaInventory, type AgentMediaSource, type TimelineClip,
   type AgentSongMap, type AgentSyncMeasurement, type ClipQualityArgs, type MeasureSyncArgs, type RenderPlan, type SongMapArgs } from "@arke-studio/contracts";
 import { currentJoinVerdict, cutJoins, cutRangeOfFingerprint, orderedTrackClips, type JoinVerdict } from "@arke-studio/contracts";
 import { hashContainedProductionMedia, withContainedProductionMedia } from "../world/reference-files.js";
@@ -757,7 +757,8 @@ async function clipSync(store: WorldStore, tools: AgentMediaTools, signal: Abort
   const length = Math.min(lengthSec, 60);
   return withContainedProductionMedia(store.dir, resolved.path, resolved.expectedHash, signal, async snapshot => {
     const inventory = await tools.probe(snapshot.path, signal), sound = inventory.streams.find(stream => stream.kind === "audio");
-    const sourceIn = resolved.startSec + clip.sourceInFrames / rate + headSec, end = resolved.endSec ?? inventory.durationSec;
+    const frozenOffset = clip.source.kind === "take" ? clip.source.offsetSec ?? 0 : 0;
+    const sourceIn = resolved.startSec + frozenOffset + clipSourceInSec(clip, rate) + headSec, end = resolved.endSec ?? inventory.durationSec;
     if (!sound || end === null || sourceIn + length > end + .05) return null;
     const own = await tools.monoAudio!(snapshot.path, sound, sourceIn, Math.min(end, sourceIn + length), 16000, signal);
     const from = Math.round(atSec * 16000), slice = mix.subarray(from, from + own.length);
