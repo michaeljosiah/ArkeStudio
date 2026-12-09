@@ -307,6 +307,28 @@ test("song_map: 100 bpm, beats on the kicks, the Studio's sections, and where th
   await assert.rejects(readWorldMeta(h.store.dir, { supports: 182 }), /newer|version|schema/i);
 });
 
+test("a persisted legacy song map reads at schema 141; recording an empty accent array raises 183", async () => {
+  const h = await harness(), span = { startSec: 0, endSec: .25 };
+  const metadata = (await h.retrieval.call(h.lease.token, "inspect_media", { source: h.groove })).receipt;
+  const legacy = WorldChatCheckReceiptSchema.parse({ ...metadata, id: newId("check"), tool: "song-map", media: {
+    ...metadata.media!, coverage: "measured-song", song: { streamIndex: 0, ...span, tempoBpm: null, beats: [], vocal: null,
+      sections: [{ ...span, loudnessDbfs: null, vocalFraction: null }] },
+  } });
+  await h.store.raiseSchemaBoundary(141, "agent-media-evidence");
+  const chat = new WorldChatStore(conversationDir(h.store.dir, h.lease.conversationId));
+  await h.store.ownedWrite(() => chat.append({ type: "media.receipt", receipt: legacy }));
+  assert.equal((await h.loaded())!.mediaReceipts!.find(row => row.id === legacy.id)!.media!.song!.accentStrengths, undefined);
+  await readWorldMeta(h.store.dir, { supports: 141 });
+  assert.equal(h.store.getBundle().meta.schemaVersion, 141);
+
+  // The first quarter-second precedes the groove's first attack.
+  const current = (await h.retrieval.call(h.lease.token, "song_map", { source: h.groove, window: span })).receipt;
+  const observed = (await h.loaded())!.mediaReceipts!.find(row => row.id === current.id)!.media!.song!;
+  assert.deepEqual(observed.beats, []); assert.deepEqual(observed.accentStrengths, []);
+  assert.equal(h.store.getBundle().meta.schemaVersion, 183);
+  await assert.rejects(readWorldMeta(h.store.dir, { supports: 182 }), /newer|version|schema/i);
+});
+
 test("song_map reads a window on the source's clock and refuses one past the end", async () => {
   const h = await harness();
   const outcome = await h.retrieval.call(h.lease.token, "song_map", { source: h.groove, window: { startSec: 10, endSec: 25 } });
