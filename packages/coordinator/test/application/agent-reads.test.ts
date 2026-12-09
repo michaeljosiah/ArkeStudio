@@ -119,7 +119,7 @@ it("offers exactly the agent allow-list, and refuses anything off it", async () 
     "list_worlds", "get_studio_status", ...TARGET_READ_TOOL_NAMES.filter(name => name !== "get_place_plan"),
   ].sort());
   assert.deepEqual(names, AGENT_READ_TOOLS.map(tool => tool.name).sort());
-  for (const name of ["view_image", "sample_video", "transcribe_audio", "listen_audio", "review_export", "cut_contact_sheet",
+  for (const name of ["view_image", "sample_video", "transcribe_audio", "listen_audio", "review_export", "cut_contact_sheet", "caption_sheet",
     "review_audio_content", "get_attachment_text", "fetch_url", "get_place_plan", "no_such_tool"]) {
     const refused = await call(h.reads, who, session, name, { kind: "attachment", id: "x" });
     assert.equal((refused.body as { error?: { code: number } }).error?.code, -32602, name);

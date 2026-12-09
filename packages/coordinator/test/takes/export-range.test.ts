@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ConversationActionCardSchema, CUT_RANGE_NEEDS_TIMELINE, cutRangeFingerprint, deriveProductionReadiness, newId, productionExportFingerprint, ProductionCutExportModelActionSchema,
+import { ConversationActionCardSchema, CUT_RANGE_NEEDS_TIMELINE, cutRangeFingerprint, deriveProductionReadiness, episodeTimelineRange, newId, productionExportFingerprint, ProductionCutExportModelActionSchema,
   sendCopyRate, ulid, type ClientMessage, type DomainEvent } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
 import { exportPassProgress, type FfmpegRunner } from "../../src/takes/export.js";
@@ -56,6 +56,24 @@ async function studio(ready?: Promise<void>, ffmpeg?: FfmpegRunner) {
 }
 
 describe("native output time against the frozen delivery", () => {
+  it("records the physical frames of a timeline episode in its completed export receipt", async () => {
+    const { coordinator, store, dir, exportOnce, finished } = await studio();
+    const { revision } = await assembleStory(store, "saltlight");
+    await store.commit({ kind: "episode-fixture", source: "test", files: [{ path: "productions/saltlight/episodes/one.json", action: "create", baseHash: null,
+      content: JSON.stringify({ id: "ep_one", version: 1, order: 1, title: "One", scenes: ["sc_04"] }) }] });
+    const bundle = store.getBundle(), production = bundle.productions.find(p => p.meta.id === "saltlight")!;
+    assert.ok(production.timeline?.status === "ready");
+    const range = episodeTimelineRange(production, production.timeline.timeline, "ep_one");
+    assert.ok(range.ok);
+    const [started] = await exportOnce({ preset: "review-cut", timelineRevision: revision, episodeId: "ep_one" });
+    assert.equal(started?.status, "running", JSON.stringify(started));
+    await Promise.all(coordinator["backgroundWork"]);
+    assert.ok(finished(started!.exportId));
+    const receipt = JSON.parse(await readFile(join(dir, "exports", ".completed", started!.exportId + ".json"), "utf8"));
+    assert.equal(receipt.episodeId, "ep_one");
+    assert.equal(receipt.sourceFingerprint, cutRangeFingerprint(productionExportFingerprint(bundle, production), range));
+    await coordinator["changeLog"].drain();
+  });
   it("counts a ten-minute single pass, ignores late timestamps and reserves its completion", () => {
     const percents: number[] = [], progress = exportPassProgress(600, percent => percents.push(percent));
     for (const seconds of [0, 99, 98, 300, 599.9, 600, 601, NaN]) {

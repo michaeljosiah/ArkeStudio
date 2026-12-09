@@ -1212,8 +1212,11 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
       for (const line of lines) assertSlateLabelSupported(line);
       const text = ffmpegDrawtextText(lines.join("\n"));
       const next = `st${i}`;
+      // Use the same half-open frame clock as overlays, including one-frame cues at the end.
+      const frame = `round(t*${fps})`;
+      const from = Math.round(cue.startSec * fps), to = Math.round(cue.endSec * fps);
       filters.push(
-        `[${last}]drawtext=expansion=none:fontfile=${ffmpegFilterPath(slateFont)}:text='${text}':fontcolor=${colour}:fontsize=${fontsize}:x=(w-tw)/2:y=h-th-${margin}${decoration}:enable='between(t,${cue.startSec},${cue.endSec})'[${next}]`,
+        `[${last}]drawtext=expansion=none:fontfile=${ffmpegFilterPath(slateFont)}:text='${text}':fontcolor=${colour}:fontsize=${fontsize}:x=(w-tw)/2:y=h-th-${margin}${decoration}:enable='gte(${frame},${from})*lt(${frame},${to})'[${next}]`,
       );
       last = next;
     });

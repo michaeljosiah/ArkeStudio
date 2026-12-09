@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { AGENT_MEDIA_LIMITS, LOUDNESS_STEP_SEC, loudnessRowCount, type AgentLoudnessProfile, AgentMediaInventorySchema, measureAudioSignal, MIX_FORMAT, MUSIC_JOIN_WINDOW_SEC, type AgentMediaInventory, type AgentMediaRegion, type AudioSignal } from "@arke-studio/contracts";
+import { AGENT_MEDIA_LIMITS, buildCanonicalAudioGraph, LOUDNESS_STEP_SEC, loudnessRowCount, type AgentLoudnessProfile, AgentMediaInventorySchema, measureAudioSignal, MIX_FORMAT, MUSIC_JOIN_WINDOW_SEC, type AgentMediaInventory, type AgentMediaRegion, type AudioSignal, type RenderPlan } from "@arke-studio/contracts";
 import type { MediaProcessRunner } from "../audio/media-tools.js";
 import { decodePngAsync as decodePng } from "../references/png-runner.js";
 import { MUSIC_CHROMA_RATE, musicChroma, type MusicWindow } from "./music-join.js";
@@ -37,6 +37,8 @@ export interface AgentMediaTools {
   speechAudio?(path: string, stream: AgentMediaInventory["streams"][number], startSec: number, endSec: number, signal: AbortSignal): Promise<{ bytes: Uint8Array; durationSec: number }>;
   /** A mono derivative at `rate` for measurement (#3070); like the speech derivative, never original-channel QC. */
   monoAudio?(path: string, stream: AgentMediaInventory["streams"][number], startSec: number, endSec: number, rate: number, signal: AbortSignal): Promise<Float32Array>;
+  /** A bounded, isolated dialogue bus through the export's gain, fades, gate and rides, before master limiting. */
+  dialoguePcm?(plan: Pick<RenderPlan, "audio" | "mix" | "speech" | "totalSec">, paths: string[], signal: AbortSignal): Promise<Float32Array>;
   /** The same derivative with one or two channels interleaved (the effects analysis reads stereo at 48 kHz). */
   pcmAudio?(path: string, stream: AgentMediaInventory["streams"][number], startSec: number, endSec: number, format: { rate: number; channels: 1 | 2 }, signal: AbortSignal): Promise<Float32Array>;
   /**
@@ -152,6 +154,22 @@ export function createAgentMediaTools(runner: MediaProcessRunner): AgentMediaToo
   return {
     version: signal => version("ffmpeg", signal),
     probeVersion: signal => version("ffprobe", signal),
+    async dialoguePcm(plan, paths, signal) {
+      if (!(plan.totalSec > 0 && plan.totalSec <= AGENT_MEDIA_LIMITS.intervalSeconds + WINDOW_EPSILON) ||
+        !plan.audio.length || plan.audio.length > 32 || plan.audio.some(item => item.role !== "dialogue")) throw new Error("Dialogue window exceeds its profile");
+      const graph = buildCanonicalAudioGraph(plan, paths);
+      // These are the same summed dialogue samples the export feeds to its master limiter. Giving
+      // this one bus its own limiter would move its peaks and introduce a delay the cut never laid.
+      graph.filters[graph.filters.length - 1] = `${graph.preLimiter},pan=mono|c0=0.5*c0+0.5*c1,aresample=16000[aout]`;
+      const args = graph.args.flatMap(arg => arg === "-i" ? ["-threads", "1", "-protocol_whitelist", "file,pipe", "-format_whitelist", FORMATS, "-i"] : [arg]);
+      const frames = Math.round(plan.totalSec * 16000);
+      const result = await run("ffmpeg", ["-hide_banner", "-nostdin", "-loglevel", "error", "-filter_complex_threads", "1", ...args,
+        "-filter_complex", graph.filters.join(";"), "-map", "[aout]", "-c:a", "pcm_f32le", "-f", "f32le", "pipe:1"], signal, (frames + 2) * 4, MEASURE_TIMEOUT_MS);
+      if (!result.stdout.length || result.stdout.length % 4 || Math.abs(result.stdout.length / 4 - frames) > 2) throw new Error("Incomplete dialogue window");
+      const samples = new Float32Array(Uint8Array.from(result.stdout).buffer);
+      if (samples.some(sample => !Number.isFinite(sample))) throw new Error("Non-finite dialogue samples");
+      return samples;
+    },
     async probe(path, signal) {
       const result = await run("ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", FORMATS,
         "-show_entries", "format=duration:stream=index,codec_type,codec_name,width,height,sample_rate,channels,time_base,avg_frame_rate,duration,start_time",

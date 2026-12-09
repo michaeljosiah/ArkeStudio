@@ -165,6 +165,7 @@ import {
   type SendCopyPass,
   CUT_RANGE_NEEDS_TIMELINE,
   cutRangeFingerprint,
+  episodeTimelineRange,
   type CutRange,
   ulid,
   chapterMix,
@@ -11175,9 +11176,12 @@ export class Coordinator {
         if (!store) return;
         const production = store.getBundle().productions.find((p) => p.meta.id === msg.productionId);
         if (!production) return;
-        // A stretch's says its frames (issue 3427), so nothing takes it for the whole film's export.
+        // Episode membership can change without editing the timeline. Keep the actual delivered frames on its receipt too.
         const wholeFingerprint = productionExportFingerprint(store.getBundle(),production);
-        const sourceFingerprint = msg.range === undefined ? wholeFingerprint : cutRangeFingerprint(wholeFingerprint, msg.range);
+        const episodeRange = msg.episodeId && production.timeline?.status === "ready"
+          ? episodeTimelineRange(production, production.timeline.timeline, msg.episodeId) : null;
+        const deliveredFrames = msg.range ?? (episodeRange?.ok ? episodeRange : undefined);
+        const sourceFingerprint = deliveredFrames ? cutRangeFingerprint(wholeFingerprint, deliveredFrames) : wholeFingerprint;
         const filmDelivery = { timelineRevision: msg.timelineRevision, options: filmDeliveryOptions(msg.preset, msg.subtitles, msg.fitsInMb) };
         /*
          * A copy that fits a size (issue 3354, SPEC-038 R-76, R-77). Its rate is worked out from the

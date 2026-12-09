@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { buildFfmpegArgs } from "../packages/contracts/src/cut.ts";
 import { pictureAtSec } from "../packages/contracts/src/render-plan.ts";
+import { DEFAULT_SUBTITLE_STYLE } from "../packages/contracts/src/subtitles.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "arke-cut-edges-"));
 const ffmpeg = args => execFileSync(process.env.ARKE_FFMPEG ?? "ffmpeg",
@@ -40,6 +41,34 @@ try {
     }
     console.log(`${fps} fps: all ${frames} decoded frames match the monitor projection`);
   }
+
+  // A wide caption must disappear on the exact frame a narrow caption takes its place.
+  // Frame 29 is a one-frame cue at EOF. The old floating-point predicate could miss it entirely.
+  const fps = 24, frames = 30, totalSec = frames / fps;
+  const cues = [[0, 12, "THE LAST LIGHT"], [12, 13, "I"], [29, 30, "I"]]
+    .map(([start, end, text]) => ({ startSec: start / fps, endSec: end / fps, text }));
+  const plan = { preset: "review-cut", frameRate: fps, totalSec, items: [{ type: "black", durationSec: totalSec }],
+    overlays: [], audio: [], burnIn: { style: DEFAULT_SUBTITLE_STYLE, cues } };
+  const output = join(dir, "captions.mp4");
+  ffmpeg(buildFfmpegArgs(plan, dir, output, resolve("apps/desktop/assets/Geist-Regular.ttf")));
+  const width = 320, height = 45, size = width * height;
+  const strip = ffmpeg(["-i", output, "-vf", "crop=iw:ih/4:0:3*ih/4,scale=320:45",
+    "-fps_mode", "passthrough", "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1"]);
+  assert.equal(strip.length, frames * size);
+  for (let frame = 0; frame < frames; frame++) {
+    const letters = strip.subarray(frame * size, (frame + 1) * size);
+    let left = width, right = -1;
+    for (const [pixel, value] of letters.entries()) {
+      if (value < 96) continue;
+      left = Math.min(left, pixel % width);
+      right = Math.max(right, pixel % width);
+    }
+    const span = Math.max(0, right - left + 1);
+    if (frame < 12) assert.ok(span > 20, `missing wide caption on frame ${frame}`);
+    else if (frame === 12 || frame === 29) assert.ok(span > 0 && span < 5, `expected only the narrow cue on frame ${frame}, measured ${span} px`);
+    else assert.equal(span, 0, `caption remained on frame ${frame}`);
+  }
+  console.log("Caption burn-in matches all 30 expected frames, including the last one.");
 } finally {
   await rm(dir, { recursive: true, force: true });
 }

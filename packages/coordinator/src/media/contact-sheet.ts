@@ -1,5 +1,5 @@
 import { AGENT_SHEET_LIMITS } from "@arke-studio/contracts";
-import type { RgbaImage } from "../references/png.js";
+import { drawScaled, solidImage, type RgbaImage } from "../references/png.js";
 
 /*
  * A contact sheet of a cut (epic #3070, #3072): one frame from the middle of each shot, five to a
@@ -90,6 +90,21 @@ function drawText(image: RgbaImage, x: number, y: number, text: string, scale: n
 }
 
 const GUTTER = 8, LABEL = 22;
+
+/** Two large frames leave the subtitle as it appears in the film. Only the cue number and film time are drawn below it. */
+export function composeCaptionPage(tiles: ReadonlyArray<{ frame: RgbaImage; label: string }>): RgbaImage {
+  const first = tiles[0]!.frame, sideBySide = first.height > first.width;
+  const scale = Math.min(1, (sideBySide ? 748 : 1024) / first.width, (sideBySide ? 1024 : 736) / first.height);
+  const w = Math.max(1, Math.round(first.width * scale)), h = Math.max(1, Math.round(first.height * scale));
+  const columns = sideBySide ? tiles.length : 1, rows = sideBySide ? 1 : tiles.length;
+  const page = solidImage(columns * (w + GUTTER) + GUTTER, rows * (h + LABEL + GUTTER) + GUTTER, [24, 24, 24, 255]);
+  for (const [index, tile] of tiles.entries()) {
+    const x = GUTTER + index % columns * (w + GUTTER), y = GUTTER + Math.floor(index / columns) * (h + LABEL + GUTTER);
+    drawScaled(page, tile.frame, x, y, w, h);
+    drawText(page, x, y + h + 4, tile.label, 2);
+  }
+  return page;
+}
 
 /**
  * A page of cuts (2026-11-26): for each cut, the last frame before it and the first after it,

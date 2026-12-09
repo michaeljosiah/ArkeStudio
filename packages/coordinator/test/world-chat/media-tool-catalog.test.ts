@@ -29,6 +29,11 @@ it("the export review says a shot with no motion figures is not proof of a still
   assert.match(describe("review_export"), /not proof of a still: look before saying a shot does not move/);
 });
 
+it("the export review directs the agent to cue frames and the isolated dialogue comparison", () => {
+  assert.match(describe("review_export"), /caption_sheet/);
+  assert.match(describe("review_export"), /dialogueSync/);
+});
+
 /*
  * Chapter 1's continuity faults were found on tiles of a stretch at one frame every 1.5 s, or two
  * to four a second round a join, made by a script outside the Studio (issue 3356).
