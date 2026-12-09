@@ -118,6 +118,7 @@ export interface ArkeExportReadRecord {
   readonly error?: string | null;
   readonly createdAt?: string;
   readonly sourceFingerprint?: string;
+  readonly filmDelivery?: import("@arke-studio/contracts").FilmDeliveryReview;
   readonly deliveryKind?: "video" | "manuscript" | "interactive" | "audiobook-video";
   /**
    * How big a finished film is (issue 3354), for the Made list a reload or a restart replays. It is

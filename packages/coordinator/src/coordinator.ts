@@ -737,7 +737,7 @@ import {
 } from "./world-chat/attachments.js";
 import { projectWorkspace } from "./world-chat/project.js";
 import { projectProductionPlan, refreshProductionPlanCards } from "./world-chat/production-readiness.js";
-import { productionExportFingerprint } from "@arke-studio/contracts";
+import { filmDeliveryOptions, productionExportFingerprint } from "@arke-studio/contracts";
 import {
   ConversationActionLifecycle,
   conversationActionDigest,
@@ -842,6 +842,7 @@ function exportReadRecord(event: ExportProgressEvent, previous?: ArkeExportReadR
     status: event.status,
     createdAt: previous?.createdAt ?? event.at,
     ...(event.sourceFingerprint ? { sourceFingerprint: event.sourceFingerprint } : {}),
+    ...(event.filmDelivery ? { filmDelivery: event.filmDelivery } : {}),
     ...(event.deliveryKind ? { deliveryKind: event.deliveryKind } : {}),
     percent: event.percent,
     output: safeExportOutput(event.output),
@@ -4753,6 +4754,7 @@ export class Coordinator {
             productionId: record.productionId, exportId: record.id, status: "done", percent: 100,
             output: record.output, error: null, deliveryKind: record.deliveryKind,
             sourceFingerprint: record.sourceFingerprint, episodeId: record.episodeId,
+            ...(record.filmDelivery ? { filmDelivery: record.filmDelivery } : {}),
             ...(record.bytes !== undefined ? { bytes: record.bytes } : {}) });
         }
         return replayed;
@@ -5668,6 +5670,7 @@ export class Coordinator {
           productionId: projection.productionId, exportId: projection.id, status: "done", percent: 100,
           output: projection.output, error: null, deliveryKind: projection.deliveryKind,
           sourceFingerprint: projection.sourceFingerprint, episodeId: projection.episodeId,
+          ...(projection.filmDelivery ? { filmDelivery: projection.filmDelivery } : {}),
           ...(projection.bytes !== undefined ? { bytes: projection.bytes } : {}) });
       }
     }
@@ -11172,6 +11175,7 @@ export class Coordinator {
         // A stretch's says its frames (issue 3427), so nothing takes it for the whole film's export.
         const wholeFingerprint = productionExportFingerprint(store.getBundle(),production);
         const sourceFingerprint = msg.range === undefined ? wholeFingerprint : cutRangeFingerprint(wholeFingerprint, msg.range);
+        const filmDelivery = { timelineRevision: msg.timelineRevision, options: filmDeliveryOptions(msg.preset, msg.subtitles, msg.fitsInMb) };
         /*
          * A copy that fits a size (issue 3354, SPEC-038 R-76, R-77). Its rate is worked out from the
          * plan's own length before anything renders, so a film too long to fit is refused by every
@@ -11217,6 +11221,7 @@ export class Coordinator {
               ...(msg.episodeId !== undefined ? { episodeId: msg.episodeId } : {}),
               exportId,
               sourceFingerprint,
+              filmDelivery,
               deliveryKind: "video",
               status,
               percent: lastRunningPercent,
@@ -11356,6 +11361,7 @@ export class Coordinator {
                     ...(msg.episodeId !== undefined ? { episodeId: msg.episodeId } : {}),
                     exportId: handle.id,
                     sourceFingerprint,
+                    filmDelivery,
                     deliveryKind: "video",
                     status: "done",
                     percent: 100,
@@ -11490,7 +11496,7 @@ export class Coordinator {
                 this.exportsInFlight.delete(exportKey);
                 if (result.status === "done") await this.publishExportProgress(store, {
                   at: this.nowIso(), type: "export.progress", worldId: msg.worldId, productionId: msg.productionId,
-                  episodeId: msg.episodeId, exportId: handle.id, sourceFingerprint, deliveryKind: "video",
+                  episodeId: msg.episodeId, exportId: handle.id, sourceFingerprint, filmDelivery, deliveryKind: "video",
                   status: "done", percent: 100, output: safeExportOutput(result.output),
                   ...(result.bytes !== undefined ? { bytes: result.bytes } : {}), error: null,
                 });
@@ -11636,6 +11642,7 @@ export class Coordinator {
                   productionId: msg.productionId,
                   exportId: handle.id,
                   sourceFingerprint,
+                  filmDelivery,
                   deliveryKind: "video",
                   status: "done",
                   percent: 100,

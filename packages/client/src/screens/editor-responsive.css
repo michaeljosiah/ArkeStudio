@@ -261,3 +261,5 @@
   .fy-cutcols[data-phone] .fy-track:has(.fy-scenes), .fy-cutcols[data-phone] .fy-track--new { display: none; }
   .fy-cut-sheet { inset: 0 0 0 auto; width: min(420px, 60%); border-radius: 22px 0 0 22px; }
 }
+.fy-exsheet__blocker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fy-exsheet__blocker > .fy-exsheet__warn { flex: 1 1 18ch; }
