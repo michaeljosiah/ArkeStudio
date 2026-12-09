@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { lstat, open, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { buildFfmpegArgs, containedPictureRect, effectCapabilityProblem, effectRenderCapabilityProblem, ulid, EFFECT_ANALYSIS_PROFILE, EffectFeatureManifestSchema, effectAudioSourceFingerprintMaterial, effectManifestFingerprintMaterial, prepareEffectReactions, type EffectFeatureManifest, type EffectAlphaInput, type EffectClip, type ExportPlan, type SendCopyRate } from "@arke-studio/contracts";
-import { encodeSendCopy, runExport, SEND_COPY_PASS_FILES, type ExportHandle, type ExportSidecar, type FfmpegRunner } from "../takes/export.js";
+import { encodeSendCopy, exportPassProgress, runExport, SEND_COPY_PASS_FILES, type ExportHandle, type ExportSidecar, type FfmpegRunner } from "../takes/export.js";
 import type { EffectRasterHost } from "../media/node-effect-renderer.js";
 import { partitionEffectBlendLayers, type PictureBlendMode } from "@arke-studio/contracts";
 import { hashMediaFile } from "../media/node-media-host.js";
@@ -156,8 +156,8 @@ export function runEffectExport(store: WorldStore, authored: ExportPlan, outName
         return args;
       };
       if (copy === undefined) {
-        await runner.run(await withGraph(buildFfmpegArgs(plan, store.dir, stage, runner.slateFont, alpha)), percent => onProgress(60 + Math.floor(percent * 0.39)), signal,
-          seconds => onProgress(Math.min(99, 60 + Math.floor(39 * seconds / plan.totalSec))));
+        const progress = exportPassProgress(plan.totalSec, onProgress, 60, 100);
+        await runner.run(await withGraph(buildFfmpegArgs(plan, store.dir, stage, runner.slateFont, alpha)), progress.percent, signal, progress.seconds);
         return undefined;
       }
       // A copy that fits a size (issue 3354): its pass log beside the stage this export already owns.
@@ -165,7 +165,7 @@ export function runEffectExport(store: WorldStore, authored: ExportPlan, outName
       return encodeSendCopy(copy, stage, passLog, async (pass, progress) => runner.run(
         await withGraph(buildFfmpegArgs(plan, store.dir, stage, runner.slateFont, alpha, pass)),
         progress.percent, signal, progress.seconds,
-      ), percent => onProgress(60 + Math.floor(percent * 0.39)));
+      ), percent => onProgress(60 + Math.floor(percent * 0.4)));
     },
     async publish(write, signal) {
       await store.ownedWrite(async () => {

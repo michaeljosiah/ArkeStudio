@@ -36,7 +36,7 @@ export function createNodeFfmpegRunner(ffmpeg: string, slateFont: string): Ffmpe
       child.stderr.on("data", (bytes: Buffer) => {
         const text = bytes.toString(); stderr = (stderr + text).slice(-16_384);
         const match = /time=(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(text);
-        if (match) { const seconds = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]); onProgress(Math.min(99, Math.floor(seconds))); onSeconds?.(seconds); }
+        if (match) { const seconds = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]); onSeconds?.(seconds); onProgress(Math.min(99, Math.floor(seconds))); }
       });
       child.once("error", error => { failure = error; });
       child.once("close", code => { clearTimeout(timer); signal.removeEventListener("abort", abort);

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { ConversationActionCardSchema, CUT_RANGE_NEEDS_TIMELINE, cutRangeFingerprint, deriveProductionReadiness, newId, productionExportFingerprint, ProductionCutExportModelActionSchema,
   sendCopyRate, ulid, type ClientMessage, type DomainEvent } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
-import type { FfmpegRunner } from "../../src/takes/export.js";
+import { exportPassProgress, type FfmpegRunner } from "../../src/takes/export.js";
 import { WorldStore } from "../../src/world/store.js";
 import { assembleStory } from "../productions/assemble.js";
 import { makeTempWorld, WORLD_ID } from "../world/helpers.js";
@@ -38,12 +38,12 @@ function encoder(calls: string[][], ready: Promise<void> = Promise.resolve()): F
   };
 }
 
-async function studio(ready?: Promise<void>) {
+async function studio(ready?: Promise<void>, ffmpeg?: FfmpegRunner) {
   const dir = await makeTempWorld(), store = await WorldStore.open(dir);
   closeOnCleanup(() => store.close());
   const events: DomainEvent[] = [], calls: string[][] = [];
   const coordinator = new Coordinator({ provider: { listWorlds: async () => [], loadWorld: async () => store.getBundle(), openStore: () => store }, adapter: null, appVersion: "test",
-    changeLogPath: join(dir, ".cache/test-events.jsonl"), observeEvent: (event) => { events.push(event); }, ffmpeg: encoder(calls, ready) });
+    changeLogPath: join(dir, ".cache/test-events.jsonl"), observeEvent: (event) => { events.push(event); }, ffmpeg: ffmpeg ?? encoder(calls, ready) });
   const progress = (from: number) => events.slice(from).filter((event): event is Progress => event.type === "export.progress");
   // Each command's own word: what it set going, or why it would not.
   const exportOnce = async (command: Omit<Extract<ClientMessage, { kind: "export-cut" }>, "kind" | "worldId" | "productionId">) => {
@@ -52,8 +52,46 @@ async function studio(ready?: Promise<void>) {
     return progress(from);
   };
   const finished = (exportId: string) => progress(0).find((event) => event.exportId === exportId && event.status === "done");
-  return { dir, store, coordinator, calls, exportOnce, finished };
+  return { dir, store, coordinator, calls, exportOnce, finished, progress };
 }
+
+describe("native output time against the frozen delivery", () => {
+  it("counts a ten-minute single pass, ignores late timestamps and reserves its completion", () => {
+    const percents: number[] = [], progress = exportPassProgress(600, percent => percents.push(percent));
+    for (const seconds of [0, 99, 98, 300, 599.9, 600, 601, NaN]) {
+      progress.seconds(seconds);
+      progress.percent(Math.min(99, Math.floor(seconds)));
+    }
+    assert.deepEqual(percents, [0, 16, 50, 99]);
+  });
+
+  for (const outcome of ["done", "failed", "cancelled"] as const) it(`reports a twelve-second frame range and persists its ${outcome} outcome correctly`, async () => {
+    let started!: () => void;
+    const running = new Promise<void>(resolve => { started = resolve; });
+    const runner: FfmpegRunner = { slateFont: font, async run(args, legacy, signal, clock) {
+      assert.ok(clock);
+      for (const time of [6, 2, 6, 12, 30]) { clock(time); legacy(Math.floor(time)); }
+      started();
+      if (outcome === "failed") throw new Error("encoder failed");
+      if (outcome === "cancelled") await new Promise<void>((_, reject) => signal.addEventListener("abort", () => reject(new Error("cancelled")), { once: true }));
+      await writeFile(args.at(-1)!, "movie");
+    } };
+    const { coordinator, store, dir, exportOnce, progress } = await studio(undefined, runner);
+    const { revision } = await assembleStory(store, "saltlight");
+    const initial = await exportOnce({ preset: "review-cut", timelineRevision: revision, range: { startFrame: 240, endFrame: 528 } });
+    const id = initial[0]!.exportId;
+    await running;
+    if (outcome === "cancelled") await coordinator.dispatch({ kind: "cancel-export", worldId: WORLD_ID, exportId: id });
+    await Promise.all(coordinator["backgroundWork"]);
+    const events = progress(0).filter(event => event.exportId === id);
+    assert.deepEqual(events.filter(event => event.status === "running").map(event => event.percent), [0, 50, 99]);
+    assert.equal(events.at(-1)?.status, outcome);
+    const receipt = readFile(join(dir, "exports", ".completed", id + ".json"), "utf8");
+    if (outcome === "done") { assert.equal(events.at(-1)?.percent, 100); assert.ok(await receipt); }
+    else { assert.ok(events.every(event => event.percent < 100)); await assert.rejects(receipt, { code: "ENOENT" }); }
+    await coordinator["changeLog"].drain();
+  });
+});
 
 describe("a stretch of the cut through export-cut (issue 3427)", () => {
   it("is refused in words before anything runs when it is empty, turned round, past the cut, with an episode or with no timeline", async () => {

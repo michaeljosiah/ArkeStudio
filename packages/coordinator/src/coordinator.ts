@@ -11311,6 +11311,7 @@ export class Coordinator {
               requestedExportId,
               undefined,
               copy,
+              plan.totalSec,
             );
             this.exports.set(handle.id, handle);
             emitProgress(handle.id, "running", 0, null, null);
@@ -11451,6 +11452,7 @@ export class Coordinator {
               requestedExportId,
               undefined,
               fit?.ok ? fit.copy : undefined,
+              plan.totalSec,
             );
             this.exports.set(handle.id, handle);
             emitProgress(handle.id, "running", 0, null, null);
@@ -11473,6 +11475,7 @@ export class Coordinator {
           }
 
           let buildArgs: (stage: string, pass?: SendCopyPass) => string[];
+          let durationSec: number;
           let sidecarFor: ((stem: string) => { name: string; text: string }) | null = null;
           let fit: ReturnType<typeof copyFor> = null;
           if (spine && trackFile !== undefined && trackDurationSec !== null) {
@@ -11496,7 +11499,8 @@ export class Coordinator {
               productionFrameRate(production.meta),
             );
             // The song is the film's sound, so a spine copy always carries some.
-            fit = copyFor(spinePlan.totalSec, true);
+            durationSec = spinePlan.totalSec;
+            fit = copyFor(durationSec, true);
             buildArgs = (stage, pass) => buildSpineFfmpegArgs(spinePlan, store.dir, stage, slateFont, pass);
           } else {
             if (spine && trackDurationSec === null) {
@@ -11563,7 +11567,8 @@ export class Coordinator {
               );
               return;
             }
-            fit = copyFor(plan.totalSec, plan.audio.length > 0);
+            durationSec = plan.totalSec;
+            fit = copyFor(durationSec, plan.audio.length > 0);
             buildArgs = (stage, pass) => buildFfmpegArgs(plan, store.dir, stage, slateFont, undefined, pass);
           }
           if (fit?.ok === false) {
@@ -11585,6 +11590,7 @@ export class Coordinator {
             requestedExportId,
             undefined,
             fit?.ok ? fit.copy : undefined,
+            durationSec,
           );
           this.exports.set(handle.id, handle);
           emitProgress(handle.id, "running", 0, null, null);

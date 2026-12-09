@@ -7,7 +7,7 @@ import {
 } from "@arke-studio/contracts";
 import { validatePlacedPerformanceBytes } from "../audio/performance-placement.js";
 import type { MediaProbe } from "../media/probe.js";
-import { graphInFile, type FfmpegRunner } from "../takes/export.js";
+import { exportPassProgress, graphInFile, type FfmpegRunner } from "../takes/export.js";
 import { toExtendedLength } from "../world/paths.js";
 import { scanWorld } from "../world/scan.js";
 import type { WorldStore } from "../world/store.js";
@@ -226,7 +226,8 @@ async function renderCapturedVideoPublication(
       "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart");
     // A long graph goes to the encoder in a file, as an export's does, and is gone before the folder becomes a package.
     const graph = join(directory, "movie.ffgraph");
-    try { await options.encoder.run(await graphInFile(args, options.encoder, graph, signal), options.onProgress ?? (() => {}), signal); }
+    const progress = exportPassProgress(render.totalSec, options.onProgress ?? (() => {}));
+    try { await options.encoder.run(await graphInFile(args, options.encoder, graph, signal), progress.percent, signal, progress.seconds); }
     finally { await rm(toExtendedLength(graph), { force: true }).catch(() => {}); }
     signal.throwIfAborted();
     const info = await options.probe.info(movie, { signal });
