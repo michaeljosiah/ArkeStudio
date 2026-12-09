@@ -88,13 +88,16 @@ export function clipMusicSource(production: ProductionBundle, timeline: Producti
   const frameRate = timeline.frameRate;
   const reachEnd = Math.min(file.sourceOutSec ?? Infinity, measured.durationSec);
   const reach = reachEnd - file.segmentInSec;
-  if (reach > 0 && reach <= maxSec) {
+  // The MP3 cut can run a few milliseconds past the stretch asked of it, and the queue checks the
+  // route's ceiling again on the cut's own length, so a stretch must clear the ceiling by a margin.
+  const fits = (seconds: number) => seconds <= maxSec - 0.25;
+  if (reach > 0 && fits(reach)) {
     return { track, clip, from, path: file.path, inSec: file.segmentInSec, durationSec: reach, stemInFrames: clip.sourceInFrames };
   }
   const inSec = file.segmentInSec + clipSourceInSec(clip, frameRate);
   const durationSec = Math.min(framesToSeconds(clip.durationFrames, frameRate), reachEnd - inSec);
   if (!(durationSec > 0)) throw new TimelineOperationRefused("This clip plays past the end of its sound");
-  if (durationSec > maxSec) throw new TimelineOperationRefused(`Remove music takes up to ${maxSec} s at a time; split this clip first`);
+  if (!fits(durationSec)) throw new TimelineOperationRefused(`Remove music takes up to ${maxSec} s at a time; split this clip first`);
   return { track, clip, from, path: file.path, inSec, durationSec, stemInFrames: 0 };
 }
 

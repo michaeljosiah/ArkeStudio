@@ -121,7 +121,8 @@ describe("Remove music in the Cut (issue 3564)", () => {
     assert.deepEqual([dialogue.startFrame, dialogue.durationFrames, dialogue.sourceInFrames, dialogue.role], [24, 120, 48, "dialogue"],
       "at the clip's start and in-point, in step with the picture");
     assert.deepEqual(dialogue.source, { kind: "artifact", artifactId: artifact.id, label: "Club take · dialogue" });
-    assert.equal(timelineOf(store).history.undo.at(-1)?.kind === "change" && timelineOf(store).history.undo.at(-1)?.label, "Remove music");
+    const entry = timelineOf(store).history.undo.at(-1);
+    assert.equal(entry?.kind === "change" ? entry.label : null, "Remove music", "one Undo step, named");
 
     // One Undo takes the placement back; the dialogue stays on the shelf.
     await applyTimelineCommand(store, PRODUCTION, { kind: "undo", baseRevision: timelineOf(store).revision });

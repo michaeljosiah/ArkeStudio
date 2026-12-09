@@ -62,7 +62,6 @@ import { comicMakeSpent, runComicMake, type ComicMakeOps } from "./productions/c
 import { makeImageJsonRunner } from "./harness/review-task.js";
 import { decideDramaTake, hearDramaLines } from "./productions/audio-drama-hear.js";
 import { generateDramaSound } from "./productions/audio-drama-sound.js";
-import { removeClipMusic } from "./productions/remove-music.js";
 import { ProseAuthoringService } from "./application/prose-authoring.js";
 import { ConversationAuthoringService } from "./application/conversation-authoring.js";
 import { ConversationInputs } from "./application/conversation-inputs.js";
@@ -579,6 +578,7 @@ import { benchCommands } from "./commands/bench.js";
 import { worldChatCommands } from "./commands/world-chat.js";
 import { inboxCommands } from "./commands/inbox.js";
 import { placePlanCommands } from "./commands/place-plan.js";
+import { clipMusicCommands } from "./commands/clip-music.js";
 import { locationViewCommands } from "./commands/location-views.js";
 import { characterLookCommands } from "./commands/character-looks.js";
 import { jobCommands } from "./commands/jobs.js";
@@ -2005,6 +2005,16 @@ export class Coordinator {
       }),
       inboxCommands(ctx, { appSettings: () => this.appSettings }),
       placePlanCommands(ctx),
+      clipMusicCommands(ctx, {
+        manifest: () => this.opts.manifest,
+        app: () => this.readModel.getState().app,
+        ffmpeg: this.opts.ffmpeg ?? null,
+        mediaProbe: this.opts.mediaProbe ?? null,
+        enqueue: (requestId, input) => this.enqueueBatch(requestId, "remove-clip-music", [input]),
+        waitForJob: jobId => this.waitForAudiobookJob(jobId),
+        jobs: () => this.jobQueue?.listJobs() ?? [],
+        stillOpen: store => this.stillOpen(store),
+      }),
       locationViewCommands(ctx),
       characterLookCommands(ctx),
       vendorAuthCommands({ vendorAuth: this.vendorAuth }),
@@ -9856,50 +9866,6 @@ export class Coordinator {
           this.emit({ at: new Date().toISOString(), type: "drama.sound", ...ids, ...result });
         } catch (err) {
           refuse(describeCoordinatorError(err));
-          if (this.stillOpen(store)) await this.refreshWorldSnapshot(msg.worldId);
-        }
-        return;
-      }
-      case "remove-clip-music": {
-        // A clip's music removed in the Cut (issue 3564): priced, then run against the token
-        // quoted, and the dialogue filed and placed as one timeline revision.
-        const store = this.opts.provider.openStore?.();
-        const ids = { worldId: msg.worldId, productionId: msg.productionId, clipId: msg.clipId, requestId: msg.requestId };
-        const say = (result: Omit<Extract<DomainEvent, { type: "clip.music" }>, "at" | "type" | keyof typeof ids>) =>
-          this.emit({ at: new Date().toISOString(), type: "clip.music", ...ids, ...result });
-        if (!store || store.worldId !== msg.worldId) return say({ disposition: "refused", reason: "That world is not open" });
-        try {
-          const result = await removeClipMusic(store, msg.productionId, {
-            clipId: msg.clipId,
-            ...(msg.quoteOnly !== undefined ? { quoteOnly: msg.quoteOnly } : {}),
-            ...(msg.quoteToken !== undefined ? { quoteToken: msg.quoteToken } : {}),
-          }, {
-            worldId: msg.worldId, models: this.opts.manifest?.models ?? [],
-            ffmpeg: this.opts.ffmpeg ?? null, mediaProbe: this.opts.mediaProbe ?? null,
-            unavailable: (model) => {
-              const app = this.readModel.getState().app;
-              if (app.models.disabled.includes(model.id)) return `${model.displayName} is turned off in AI models`;
-              const runtime = app.providers.find(provider => provider.id === model.provider);
-              const refused = runtime?.probes.find(probe => probe.capability === "sound-separation" && !probe.available);
-              if (!runtime?.configured || runtime.fault !== null || runtime.validation !== "valid" || refused) return refused?.reason ?? "Higgsfield is not ready. Check it in Settings";
-              return null;
-            },
-            enqueue: async (input) => {
-              const queued = await this.enqueueBatch(msg.requestId, "remove-clip-music", [input]);
-              if (queued.jobIds[0] === undefined) throw new Error(queued.reason ?? "The separation could not be queued");
-              return queued.jobIds[0];
-            },
-            waitForJob: (jobId) => this.waitForAudiobookJob(jobId),
-            jobs: (match) => (this.jobQueue?.listJobs() ?? []).filter(match),
-            onRunning: () => say({ disposition: "running" }),
-            signal: store.closingSignal,
-          });
-          // Only while this world is still the open one: a separation finishing after the author
-          // moved on never reopens the world they left.
-          if (result.disposition === "made" && this.stillOpen(store)) await this.refreshWorldSnapshot(msg.worldId);
-          say(result);
-        } catch (err) {
-          say({ disposition: "refused", reason: describeCoordinatorError(err) });
           if (this.stillOpen(store)) await this.refreshWorldSnapshot(msg.worldId);
         }
         return;
