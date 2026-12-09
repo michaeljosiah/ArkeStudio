@@ -1,6 +1,6 @@
 import { applyTimelineCommands, assembleSceneCommands, detachAudioCommands, sourceLengthFramesFor, ModelEditorRequestSchema,
   ulid, AUDIO_TRACK_KINDS, type ModelWorldChatAction, type ModelEditorRequest, type WorldChatPreparedAction,
-  type ConversationActionCard, type ArkeGenerationBody, type ArkeCommandBodySchema } from "@arke-studio/contracts";
+  type ConversationActionCard, type ArkeGenerationBody, type ArkeCommandBodySchema, type ProductionBundle, type TimelineClipSource, type TimelineLibraryItem, type ShotSelection } from "@arke-studio/contracts";
 import { z } from "zod";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ import type { ConversationActionExecutionOutcome } from "../arke-actions/lifecyc
 import { WorldStateStaleError, type WorldStore } from "../world/store.js";
 import { requestBase } from "../productions/editor-requests.js";
 import { applyTimelineCommand } from "../productions/timeline.js";
-import { validateDialogueTranscription, draftDialogueSubtitles, type TranscriptionPorts } from "../productions/transcription.js";
+import { dialogueTranscriptionInputs, validateDialogueTranscription, draftDialogueSubtitles, type TranscriptionPorts } from "../productions/transcription.js";
 import { hashAudioFile } from "../audio/media-tools.js";
 import { audioWorldPath } from "../audio/storage.js";
 
@@ -28,9 +28,68 @@ function productionFor(store: WorldStore, id: string) {
   if (!production) throw new Error("This production is unavailable.");
   return production;
 }
-/** The whole semantic input, including selected sources and history, rather than revision alone. */
-export function freezeProductionTimeline(store: WorldStore, id: string): string {
-  return conversationActionDigest({ production: productionFor(store, id), artifacts: store.getBundle().artifacts });
+/** Only the source records this history entry or spoken window actually refers to. */
+function relevantMedia(store: WorldStore, production: ProductionBundle, sources: (TimelineClipSource | TimelineLibraryItem)[], selections: (ShotSelection | null)[] = []) {
+  const shotIds = new Set<string>(), takeIds = new Set<string>(), artifactIds = new Set<string>(), performanceIds = new Set<string>();
+  for (const source of sources) {
+    if (source.kind === "shot") shotIds.add(source.shotId);
+    if (source.kind === "take") takeIds.add(source.takeId);
+    if (source.kind === "artifact") artifactIds.add(source.artifactId);
+    if (source.kind === "performance") performanceIds.add(source.performanceId);
+  }
+  const current = [...shotIds].map(id => [id, production.selections[id] ?? null] as const);
+  for (const selection of [...selections, ...current.map(([, selection]) => selection)]) {
+    if (selection?.acceptedTakeId) takeIds.add(selection.acceptedTakeId);
+    if (selection?.startFrameTakeId) takeIds.add(selection.startFrameTakeId);
+    if (selection?.startFrameArtifactId) artifactIds.add(selection.startFrameArtifactId);
+  }
+  for (const take of production.takes) if (takeIds.has(take.id) && take.segment) takeIds.add(take.segment.passTakeId);
+  return {current,
+    takes:production.takes.filter(take => takeIds.has(take.id)).map(take => [take, production.takeMediaInfo[take.id] ?? null]),
+    artifacts:store.getBundle().artifacts.filter(art => artifactIds.has(art.id) || art.supersedes && artifactIds.has(art.supersedes))
+      .map(({id, file, hash, kind, production, retiredAt, mediaInfo, supersedes}) => ({id, file, hash, kind, production, retiredAt, mediaInfo, supersedes})),
+    performances:production.performances.filter(performance => performanceIds.has(performance.id))};
+}
+
+export function freezeProductionTimeline(store: WorldStore, action: Action): string {
+  const production = productionFor(store, action.productionId);
+  if (production.timeline?.status !== "ready") throw new Error("This operation needs a saved timeline.");
+  const timeline = production.timeline.timeline;
+  const request = action.request;
+  let evidence;
+  if (request.operation === "transcribe") {
+    const { dialogue, plan } = dialogueTranscriptionInputs(store, action.productionId);
+    const clips = new Set<string>(dialogue.map(clip => clip.id));
+    evidence = {rate:timeline.frameRate, language:request.language,
+      destination:timeline.tracks.find(track => track.id === request.trackId) ?? request.trackId,
+      dialogue, windows:plan.audio.filter(item => item.clipId && clips.has(item.clipId)),
+      media:relevantMedia(store, production, dialogue.map(clip => clip.source))};
+  } else if (request.operation === "undo" || request.operation === "redo") {
+    const entry = timeline.history[request.operation].at(-1);
+    if (!entry) throw new Error(`There is nothing to ${request.operation}.`);
+    const sources: (TimelineClipSource | TimelineLibraryItem)[] = [];
+    const selections: (ShotSelection | null)[] = [];
+    if (entry.kind === "move") {
+      for (const clip of timeline.tracks.find(track => track.id === entry.trackId)?.clips ?? []) {
+        if (clip.id === entry.clipId || clip.id === entry.swappedWithClipId) sources.push(clip.source);
+      }
+    } else {
+      for (const change of entry.clips) for (const clip of [change.before, change.after]) if (clip) sources.push(clip.source);
+      for (const change of entry.selections) {
+        sources.push({kind:"shot", shotId:change.shotId});
+        selections.push(change.before, change.after);
+      }
+      if (entry.library) sources.push(...entry.library.before, ...entry.library.after);
+    }
+    evidence = {revision:timeline.revision, operation:request.operation, entry, media:relevantMedia(store, production, sources, selections)};
+  } else throw new Error("Only timeline history and dialogue transcription use this review fence.");
+  return "timeline-v2:" + conversationActionDigest(evidence);
+}
+
+function stillCurrent(store: WorldStore, prepared: Prepared): boolean {
+  if (prepared.frozenHash.startsWith("timeline-v2:")) return prepared.frozenHash === freezeProductionTimeline(store, prepared.action);
+  // A previously approved card can only prove the broader snapshot it captured.
+  return prepared.frozenHash === conversationActionDigest({production:productionFor(store, prepared.action.productionId), artifacts:store.getBundle().artifacts});
 }
 export function productionHistoryDigest(store: WorldStore, action: Action): string | undefined {
   const request = action.request;
@@ -105,7 +164,7 @@ export function compileProductionTimelineRequest(store: WorldStore, action: Acti
 }
 
 export async function productionTimelineBody(store: WorldStore, prepared: Prepared, ports: TranscriptionPorts, actionId: string): Promise<ArkeGenerationBody | z.infer<typeof ArkeCommandBodySchema>> {
-  if (freezeProductionTimeline(store, prepared.action.productionId) !== prepared.frozenHash) throw new Error("The timeline, sources or history changed. Prepare a fresh card.");
+  if (!stillCurrent(store, prepared)) throw new Error("The timeline, sources or history changed. Prepare a fresh card.");
   const production = productionFor(store, prepared.action.productionId);
   if (production.timeline?.status !== "ready") throw new Error("This operation needs a saved timeline.");
   const request = prepared.action.request;
@@ -126,7 +185,7 @@ export async function productionTimelineBody(store: WorldStore, prepared: Prepar
       output: "Editable subtitle cues, cited to their dialogue clips, in one undoable timeline revision.", privacy: ["Audio is processed by the local Voxa sidecar. No provider upload or network transcription request."],
       cost: "$0 provider charge · local compute", estimatedMicroUsd: 0, currency: "USD", enforceableCapMicroUsd: 0, estimateMayVary: false,
       quoteDigest: conversationActionDigest(quote),
-      cancellationSupported: false, deterministicInputs: [`Timeline r${production.timeline.timeline.revision}`, `${sources.length} immutable source files`] };
+      cancellationSupported: false, deterministicInputs: [prepared.frozenHash.startsWith("timeline-v2:") ? "Audible dialogue windows and destination" : `Timeline r${production.timeline.timeline.revision}`, `${sources.length} immutable source files`] };
   }
   if (request.operation !== "undo" && request.operation !== "redo") throw new Error("Use an editor request for assembly and overlays.");
   const entry = production.timeline.timeline.history[request.operation].at(-1);
@@ -144,7 +203,7 @@ export async function executeProductionTimeline(store: WorldStore, prepared: Pre
   const request = prepared.action.request;
   const quote = request.operation === "transcribe" ? SourceQuoteSchema.parse(JSON.parse(await readFile(sourceQuotePath(store, card.actionId), "utf8"))) : null;
   const validate = async () => {
-    if (freezeProductionTimeline(store, production.meta.id) !== prepared.frozenHash) throw new WorldStateStaleError("The approved timeline changed before it could be written.");
+    if (!stillCurrent(store, prepared)) throw new WorldStateStaleError("The approved timeline changed before it could be written.");
     for (const source of quote?.sources ?? []) if ((await hashAudioFile(await audioWorldPath(store.dir, source.path), store.closingSignal)).hash !== source.hash) throw new WorldStateStaleError("The approved dialogue bytes changed before they could be written.");
   };
   if (request.operation === "transcribe") {

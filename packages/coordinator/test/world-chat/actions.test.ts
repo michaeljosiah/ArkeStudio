@@ -27,7 +27,7 @@ import { ProductionTakeFiling } from "../../src/world-chat/production-take-filin
 import { BenchStore, sessionDir, sessionMediaDir } from "../../src/bench/store.js";
 import { createProp, addPropState } from "../../src/references/props.js";
 import { createSheetFromSentence } from "../../src/sheets/authoring.js";
-import { fileArtifact } from "../../src/artifacts/filing.js";
+import { fileArtifact, retireArtifact } from "../../src/artifacts/filing.js";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -5374,6 +5374,10 @@ describe("production whole cut from chat (SPEC-051 T-7)", () => {
     assert.deepEqual(state.timeline.tracks, preview.after.tracks, "Approve commits exactly the shown tracks");
     const undo = await prepare(w,{ operation: "undo" });
     assert.match(undo.shown.title,/Undo/);
+    const sibling = await createProduction(w.store,{title:"Another film",medium:"video"});
+    const artwork = join(w.store.dir,"poster.png");
+    await writeFile(artwork,Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aHRcAAAAASUVORK5CYII=","base64"));
+    assert.ok("artifact" in await fileArtifact(w.store,{sourcePath:artwork,production:sibling}));
     assert.equal(production(w).timeline?.status,"ready");
     await w.log.append({ type: "action.decision-recorded", actionId: undo.actionId, decision: { requestId: ulid(), decision: "approve", actorId: "local-user", expectedConversationSeq: (await loaded(w.log)).seq, expectedStatus: "pending", decidedAt: AT } }, { at: AT });
     const approved = (await loaded(w.log)).actions.find(a => a.actionId === undo.actionId)!;
@@ -5383,6 +5387,7 @@ describe("production whole cut from chat (SPEC-051 T-7)", () => {
     const undone = (await loaded(w.log)).actions.find(a => a.actionId === undo.actionId)!;
     assert.equal(undone.receipt?.kind,"timeline-history"); assert.ok(undone.receipt?.digest);
     const redo = await prepare(w,{ operation: "redo" });
+    await retireArtifact(w.store,w.store.getBundle().artifacts.find(art => art.production === sibling)!.id);
     assert.equal((await decide(w.lifecycle,w.log,redo)).status,"completed");
     const stale = await prepare(w,{ operation: "undo" });
     state = production(w).timeline;
@@ -5433,6 +5438,9 @@ describe("production whole cut from chat (SPEC-051 T-7)", () => {
     const remove = await prepare(w,{operation:"overlay-remove",clipId:clip.id});
     assert.equal((await decide(w.lifecycle,w.log,remove)).status,"completed");
     assert.ok(timeline().tracks.flatMap(t=>t.clips).some(c=>c.id===editedTwin.id),"Removing picture preserves separately edited audio");
+    const undoRemoval = await prepare(w,{operation:"undo"});
+    await retireArtifact(w.store,filed.artifact.id);
+    assert.equal((await decide(w.lifecycle,w.log,undoRemoval)).status,"stale","The source of the removed overlay changed");
   });
   it("quotes local speech-to-text without dispatch, freezes bytes, produces cited editable cues and replays once", async () => {
     let calls=0;
@@ -5449,6 +5457,10 @@ describe("production whole cut from chat (SPEC-051 T-7)", () => {
     assert.equal(calls,0,"Preparing a card sends no audio to speech-to-text");
     const quotePath = (id: string) => join(w.store.dir,".history","timeline-transcription","prepared",id+".json");
     await readFile(quotePath(card.actionId));
+    const beforeRecognition = production(w).timeline;
+    if (beforeRecognition?.status !== "ready") throw new Error("No timeline");
+    await applyTimelineCommand(w.store,PRODUCTION,{kind:"commands",commands:[{kind:"add-track",trackId:"tr_unused",trackKind:"picture",name:"Unrelated picture layer"}],
+      baseRevision:beforeRecognition.timeline.revision,sourceFingerprint:storyTimelineFingerprint(production(w))});
     await w.log.append({ type: "action.decision-recorded", actionId: card.actionId, decision: { requestId: ulid(), decision: "approve", actorId: "local-user", expectedConversationSeq: (await loaded(w.log)).seq, expectedStatus: "pending", decidedAt: AT } }, { at: AT });
     await w.lifecycle.recoverConversation(w.conversationId);
     assert.equal((await loaded(w.log)).actions.find(a => a.actionId === card.actionId)!.status,"completed");
@@ -5484,7 +5496,9 @@ describe("production whole cut from chat (SPEC-051 T-7)", () => {
     await writeFile(join(w.store.dir,"artifacts",filed.artifact.file),wav(Array(48000).fill(2000)));
     assert.equal((await decide(w.lifecycle,w.log,changed)).status,"stale"); assert.equal(calls,3,"Changed bytes are refused before STT");
     await assert.rejects(readFile(quotePath(changed.actionId)),{code:"ENOENT"});
-    const offline={kind:"world-chat-production-timeline-transcribe" as const, worldId:w.store.worldId,action:ModelWorldChatActionSchema.parse({kind:"production-timeline-operation",productionId:PRODUCTION,request:{operation:"transcribe",trackId:"tr_subtitles",language:"en"},checkReceiptIds:[newId("check")]}),frozenHash:freezeProductionTimeline(w.store,PRODUCTION)};
+    const offlineAction = ModelWorldChatActionSchema.parse({kind:"production-timeline-operation",productionId:PRODUCTION,request:{operation:"transcribe",trackId:"tr_subtitles",language:"en"},checkReceiptIds:[newId("check")]});
+    if (offlineAction.kind !== "production-timeline-operation") throw new Error("Wrong action");
+    const offline={kind:"world-chat-production-timeline-transcribe" as const, worldId:w.store.worldId,action:offlineAction,frozenHash:freezeProductionTimeline(w.store,offlineAction)};
     await assert.rejects(productionTimelineBody(w.store,offline as Parameters<typeof productionTimelineBody>[1],{},newId("act")),/unavailable/);
   });
 });
