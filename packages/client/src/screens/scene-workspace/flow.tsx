@@ -420,7 +420,9 @@ export function SceneFlow({
     if (targetChanged) setActiveNodeId(targetNodeId);
     if (replacementSubject !== null) select(replacementSubject);
     if (!initialFocusPlaced.current || (flowOwnsFocus.current && targetChanged)) {
-      requestAnimationFrame(() => nodeControls.current.get(targetNodeId)?.focus());
+      requestAnimationFrame(() => {
+        if (!document.activeElement?.closest(".fy-sw__tabs")) nodeControls.current.get(targetNodeId)?.focus();
+      });
     }
     initialFocusPlaced.current = true;
     previousShotIds.current = sequence.shots.map((pair) => pair.shot.id);
