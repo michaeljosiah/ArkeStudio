@@ -353,6 +353,17 @@ export function generateDramaSound(
   return send({ kind: "generate-drama-sound", requestId, worldId, productionId, ...input }) ? requestId : null;
 }
 
+/** Price, then run, Remove music on a Cut clip (issue 3564); answered as `clip.music`. */
+export function removeClipMusic(
+  worldId: string,
+  productionId: string,
+  clipId: `cl_${string}`,
+  options: { quoteOnly?: boolean; quoteToken?: string } = {},
+): string | null {
+  const requestId = ulid();
+  return send({ kind: "remove-clip-music", requestId, worldId, productionId, clipId, ...options }) ? requestId : null;
+}
+
 /** A role as this production plays it (SPEC-057 R-55..R-60); null clears it back to the sheet. */
 export function setDramaRole(worldId: string, productionId: string, role: string, value: DramaRole | null): boolean {
   return send({ kind: "set-drama-role", worldId, productionId, role, value });

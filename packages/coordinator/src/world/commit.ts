@@ -673,6 +673,13 @@ export const DRAMA_TAKE_SCHEMA_VERSION = 92;
 /** A generated sound's sidecar (SPEC-057 R-48): `source: "sound"` is unreadable to a build before it. */
 export const SOUND_ARTIFACT_SCHEMA_VERSION = 93;
 /**
+ * A clip's dialogue without its music (issue 3564): `source: "stem"` on an artifact's strict
+ * sidecar. A build before it drops the artifact as unreadable, and the Cut that places it then
+ * refuses to play, so the world is raised with the first one filed. (176 follows 175, a scene's
+ * score; renumber at merge if another branch lands first.)
+ */
+export const DIALOGUE_STEM_SCHEMA_VERSION = 176;
+/**
  * An audio drama's cast notes and review decisions (SPEC-057 R-53, R-85): strict fields of
  * `audio-drama.json`, which a build before them refuses to parse, dropping the whole plan.
  */
@@ -814,6 +821,7 @@ function sidecarBoundary(files: ReadonlyArray<{ path: string; newContent?: strin
       if (file.path.startsWith("artifacts/") && record?.generation?.source === "audiobook" && (record.generation.grouped !== undefined || record.generation.loudness !== undefined)) boundary = Math.max(boundary, AUDIOBOOK_GROUPED_SCHEMA_VERSION);
       if (file.path.startsWith("artifacts/") && record?.generation?.source === "audiobook" && record.generation.episode !== undefined) boundary = Math.max(boundary, DRAMA_TAKE_SCHEMA_VERSION);
       if (file.path.startsWith("artifacts/") && record?.generation?.source === "sound") boundary = Math.max(boundary, SOUND_ARTIFACT_SCHEMA_VERSION);
+      if (file.path.startsWith("artifacts/") && record?.generation?.source === "stem") boundary = Math.max(boundary, DIALOGUE_STEM_SCHEMA_VERSION);
       const info = record?.mediaInfo;
       if (info == null) continue;
       if ("hasVideo" in info) boundary = Math.max(boundary, MEDIA_HAS_VIDEO_SCHEMA_VERSION);
