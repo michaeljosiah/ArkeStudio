@@ -603,8 +603,16 @@ function CutEditorScreen() {
   /** Lane layout and scrubbing get the canvas; playback and the readout get the film. */
   const totalSec = canvasSec;
   const transport = useCutTransport(filmSec);
-  const touchLanes = useTouchLanes({ phone, transport, totalSec, zoom, setZoom });
-  useEffectReviewPosition(effectReview, { ownerKey: `${worldId}/${prodId}`, frameRate, transport, canvas: touchLanes.canvas, selected, onSelect: setSelected });
+  const startCut = production && productionShape(production.meta).kind === "film" && !production.spine &&
+    searchParams.size === 0 && !exportOpen && storyShotCount(production) > 0 && timelineError === null && editableTimeline !== null &&
+    editableTimeline.revision === 0 && editableTimeline.tracks.length === 1 &&
+    editableTimeline.tracks.every(track => !track.clips.length && !track.cues?.length && !track.effects?.length) &&
+    !editableTimeline.library.length &&
+    production.editorRequests.every(request => request.status !== "pending") &&
+    !effectReview.active && !transitionReview.active && !pictureReview.active;
+  const canvasVisible = !startCut;
+  const touchLanes = useTouchLanes({ canvasVisible, phone, transport, totalSec, zoom, setZoom });
+  useEffectReviewPosition(effectReview, { ownerKey: `${worldId}/${prodId}`, frameRate, transport, canvas: touchLanes.canvas, canvasVisible, selected, onSelect: setSelected });
   // Where the cuts are, so a dragged clip lands on a boundary rather than near one — the snap the
   // LTX port has always offered and nothing had yet asked for.
   /*
@@ -1451,13 +1459,6 @@ function CutEditorScreen() {
     return true;
   };
   const shortcutActions = useRef({ sendHistory, selectedAction, toggle: () => transport.setPlaying((playing) => !playing), zoom: zoomBy, keys: () => setKeysOpen((open) => !open), deselect, setTool, addText });
-  const startCut = production && productionShape(production.meta).kind === "film" && !production.spine &&
-    searchParams.size === 0 && !exportOpen && storyShotCount(production) > 0 && timelineError === null && editableTimeline !== null &&
-    editableTimeline.revision === 0 && editableTimeline.tracks.length === 1 &&
-    editableTimeline.tracks.every(track => !track.clips.length && !track.cues?.length && !track.effects?.length) &&
-    !editableTimeline.library.length &&
-    production.editorRequests.every(request => request.status !== "pending") &&
-    !effectReview.active && !transitionReview.active && !pictureReview.active;
   shortcutActions.current = { sendHistory, selectedAction, toggle: () => transport.setPlaying((playing) => !playing), zoom: zoomBy, keys: () => setKeysOpen((open) => !open), deselect, setTool, addText };
   useEffect(() => {
     if (startCut) return;

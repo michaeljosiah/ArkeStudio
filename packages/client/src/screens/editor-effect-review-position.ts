@@ -11,7 +11,7 @@ export interface EffectReviewPositionOwner {
 
 /** Restore the chosen review on route resume; choosing another card while Cut is open never seeks. */
 export function useEffectReviewPosition(review: EffectReviewPositionOwner, input: {
-  ownerKey: string;
+  ownerKey: string; canvasVisible: boolean;
   frameRate: FrameRate; transport: Pick<Transport, "time" | "timeRef" | "seek">; canvas: RefObject<HTMLDivElement | null>;
   selected: CutSelection | null; onSelect: (selection: CutSelection | null) => void;
 }) {
@@ -46,10 +46,11 @@ export function useEffectReviewPosition(review: EffectReviewPositionOwner, input
     save();
   }, [input.selected, input.transport.time, review.active?.ref.versionId, review.active?.comparison]);
   useEffect(() => {
+    if (!input.canvasVisible) return;
     const element = input.canvas.current;
     const ownerKey = input.ownerKey;
     const remember = () => { if (latest.current.input.ownerKey === ownerKey) save(); };
     element?.addEventListener("scroll", remember, { passive: true });
     return () => { remember(); element?.removeEventListener("scroll", remember); };
-  }, [input.ownerKey, input.canvas]);
+  }, [input.ownerKey, input.canvas, input.canvasVisible]);
 }

@@ -365,14 +365,22 @@ describe("a cut with no scenes (issue 1033)", () => {
 });
 
 describe("starting a rough cut (#3554)", () => {
-  it("opens the full editor without placing anything", async () => {
+  it("mounts and measures the full editor's touch lanes without placing anything", async () => {
+    const observed = new Set<Element>();
+    const original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      observe(target: Element) { observed.add(target); }
+      unobserve() {}
+      disconnect() {}
+    };
     const screen = await mount(structuredClone(FIXTURE_STATE));
     try {
       const openEditor = [...screen.container.querySelectorAll("button")].find(b => b.textContent === "Open full editor")!;
       await act(async () => openEditor.click());
-      assert.ok(screen.container.querySelector(".fy-cutcols"));
+      const canvas = screen.container.querySelector(".fy-timeline__canvas");
+      assert.ok(canvas && observed.has(canvas));
       assert.equal(screen.sent.filter(msg => msg.kind === "timeline-command").length, 0);
-    } finally { await close(screen); }
+    } finally { globalThis.ResizeObserver = original; await close(screen); }
   });
   it("previews the gaps and sends only the approved take to the timeline owner", async () => {
     const state = structuredClone(FIXTURE_STATE) as ClientState;
