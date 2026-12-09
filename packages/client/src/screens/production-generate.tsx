@@ -33,8 +33,8 @@ import { PlaySolid, Plus, More, Sparkle } from "../components/icons.js";
 import { EmptyState } from "../components/layout.js";
 import { Portrait, sheetPortraitPath } from "../components/portrait.js";
 import { Button, Select } from "../components/ui.js";
-import { seconds, usd } from "../lib/format.js";
-import { acceptedTakeId, shotLabel, shotNumberOf, takeDecisions, takesForShot, useProduction } from "../lib/selectors.js";
+import { seconds, shortDateTime, usd } from "../lib/format.js";
+import { acceptedTakeId, artifactById, shotLabel, shotNumberOf, takeDecisions, takesForShot, useProduction } from "../lib/selectors.js";
 import {
   acceptTake,
   setProductionModel,
@@ -615,11 +615,22 @@ function ContactSheet({
   onShotLens: () => void;
 }) {
   const [reject, setReject] = useState<Take | null>(null);
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const stills = useMemo(
     () => production?.takes.filter((t) => t.kind === "frame" || t.kind === "still") ?? [],
     [production],
   );
-  const decisions = production ? takeDecisions(production) : {};
+  const preview = stills.find((take) => take.id === previewId);
+  const previewMedia = preview && production ? takeMediaView(production, preview) : null;
+  const historyByTake = useMemo(() => {
+    const history = new Map<string, NonNullable<typeof production>["reviews"]>();
+    for (const review of production?.reviews ?? []) {
+      const previous = history.get(review.takeId);
+      if (previous) previous.push(review);
+      else history.set(review.takeId, [review]);
+    }
+    return history;
+  }, [production?.reviews]);
   return (
     <div className="fy-prodmain fy-prodmain--wide" data-screen="stills-contact-sheet">
       <div className="fy-h1row">
@@ -638,41 +649,54 @@ function ContactSheet({
       ) : (
         <div className="fy-contact-grid">
           {stills.map((take) => {
-            const decision = decisions[take.id];
-            const shotId = take.coversShots[0];
+            const sourceBoard = take.boardSheetParent === true;
+            const shotId = sourceBoard ? undefined : take.coversShots[0];
             const shot = production?.scenes.flatMap(orderedShots).find((candidate) => candidate.id === shotId);
-            const title = shot?.title ?? "Unassigned frame";
+            const title = sourceBoard ? `Board source · ${take.coversShots.length} shots` : shot?.title ?? "Unassigned frame";
+            const history = historyByTake.get(take.id) ?? [];
+            const selection = shot && production?.selections[shot.id];
+            const filed = world && artifactById(world.artifacts, selection?.startFrameArtifactId);
+            const current = selection?.startFrameArtifactId != null
+              ? filed?.kind === "image" && !filed.retiredAt && filed.links.includes(take.id)
+              : (selection?.startFrameTakeId ?? selection?.acceptedTakeId) === take.id;
             return (
-              <div key={take.id} className="fy-shotcard">
-                <div className="fy-shotcard__frame">
+              <div key={take.id} className="fy-shotcard" data-take-id={take.id}>
+                <button type="button" className="fy-shotcard__frame" aria-label={`View ${title}`} aria-haspopup="dialog"
+                  disabled={!take.media} onClick={() => setPreviewId(take.id)}>
                   <Portrait
                     worldSlug={worldSlug}
                     path={takeMediaPath(production!, take) ?? ""}
                     label={title}
                     radius={0}
                   />
-                </div>
+                </button>
                 <div className="fy-shotcard__body">
                   <div className="fy-shotcard__head">
-                    <span className="fy-shotcard__num">{shotId ? shotNumberOf(production, shotId) ?? shotId.replace("sh_", "") : "—"}</span>
+                    {!sourceBoard && <span className="fy-shotcard__num">{shotId ? shotNumberOf(production, shotId) ?? shotId.replace("sh_", "") : "—"}</span>}
                     <span className="fy-shotcard__title" title={take.media ?? take.id}>{title}</span>
-                    <span className={`fy-dot fy-dot--${decisionTone(decision)}`} />
                   </div>
                   <span className="fy-mono">
                     {take.model}
-                    {decision && decision !== "pending" ? ` · ${decision}` : " · unreviewed"}
+                    {take.panel && " · board panel"}
                   </span>
+                  {history.length > 0 && <details className="fy-contact-history">
+                    <summary>Review history · {history.length}</summary>
+                    <ol>{history.map((review, index) => <li key={index}>
+                      {review.decision === "accept" ? "Accepted" : "Rejected"} · {review.by} · <time dateTime={review.ts}>{shortDateTime(review.ts)}</time>
+                      {review.citation?.note && ` · ${review.citation.note}`}
+                    </li>)}</ol>
+                  </details>}
                   <div className="fy-shotcard__spacer" />
-                  <div className="fy-shotcard__actions">
+                  {!sourceBoard && <div className="fy-shotcard__actions">
                     <Button
-                      variant={decision === "accepted" ? "primary" : "ghost"}
-                      disabled={!shotId || decision === "accepted"}
+                      variant={current ? "primary" : "ghost"}
+                      disabled={!shot || !take.media || current}
                       onClick={() => {
                         // Accept = decision + selection in one commit (SPEC-013 R-9).
                         if (worldId && prodId && shotId) acceptTake(worldId, prodId, take.id, shotId);
                       }}
                     >
-                      {decision === "accepted" ? "Accepted" : "Accept"}
+                      {current ? "Current frame" : "Use frame"}
                     </Button>
                     <Button
                       variant="ghost"
@@ -681,13 +705,16 @@ function ContactSheet({
                     >
                       Reject
                     </Button>
-                  </div>
+                  </div>}
                 </div>
               </div>
             );
           })}
         </div>
       )}
+      {preview && previewMedia && worldSlug && <PageSheet open title={preview.boardSheetParent ? "Board source" : "Frame preview"} onClose={() => setPreviewId(null)}>
+        <img className="fy-contact-preview" alt={preview.boardSheetParent ? "Source board mosaic" : "Shot frame"} src={mediaUrl(worldSlug, previewMedia.sourcePath)} />
+      </PageSheet>}
       {reject && world && prodId && <RejectTakeChoice key={reject.id} world={world} productionId={prodId} take={reject} number={stills.indexOf(reject)+1} shotId={reject.coversShots[0]} onClose={() => setReject(null)} />}
     </div>
   );
