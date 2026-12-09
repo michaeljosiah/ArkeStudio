@@ -40,6 +40,7 @@ export const ArkeTargetReadToolSchema = z.enum([
   "get_script_against_chapter",
   "get_scene_shots",
   "get_scene_stage",
+  "get_place_plan",
   "get_scene_boards",
   "list_takes",
   "list_frame_runs",

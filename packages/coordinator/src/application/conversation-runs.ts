@@ -348,6 +348,7 @@ export function conversationRunDependencies(store: WorldStore, deps: Conversatio
        */
       deps.query.attachLease(lease.token, {
         retrieval,
+        productionId: lease.productionId,
         onToolsListed: tools => toolDiagnostic({ runId, phase: "catalog", tools }),
         onReceipt: (receipt) => {
           const seen = receipts.get(receipt.runId) ?? [];

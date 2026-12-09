@@ -3,7 +3,7 @@ import {
   AGENT_THREAD_SCHEMA_VERSION, WORLD_RESULT_USE_SCHEMA_VERSION, newId,
   type AgentApprovalCard, type AgentClientInfo, type AgentGrantEndReason, type ConversationId, type RunId, type WorldChatCheckReceipt, type WorldSummary,
 } from "@arke-studio/contracts";
-import { WORLD_CHAT_TOOLS } from "../harness/world-query.js";
+import { WORLD_SCOPE_CHAT_TOOLS } from "../harness/world-query.js";
 import {
   initializeResult, leasedToolCall, rpcError, rpcResult, toolErrorContent, type JsonRpcRequest, type ToolResult,
 } from "../harness/mcp-rpc.js";
@@ -64,7 +64,7 @@ const GET_STUDIO_STATUS = {
 
 const ALLOWED: ReadonlySet<string> = new Set([...AMBIENT, ...GUIDANCE, ...MEASUREMENTS, ...TARGET_READ_TOOL_NAMES]);
 /** Exactly what a paired agent is offered, and so exactly what it may call. */
-export const AGENT_READ_TOOLS = [...WORLD_CHAT_TOOLS.filter(tool => ALLOWED.has(tool.name)), LIST_WORLDS, GET_STUDIO_STATUS];
+export const AGENT_READ_TOOLS = [...WORLD_SCOPE_CHAT_TOOLS.filter(tool => ALLOWED.has(tool.name)), LIST_WORLDS, GET_STUDIO_STATUS];
 export const AGENT_READ_TOOL_NAMES: ReadonlySet<string> = new Set(AGENT_READ_TOOLS.map(tool => tool.name));
 
 export const AGENT_SESSION_IDLE_MS = 10 * 60_000;

@@ -99,6 +99,7 @@ export const ArkeReadRequirementSchema = z.enum([
   "scenes",
   "shots",
   "stage",
+  "place-plan",
   "boards",
   "takes",
   "frame-runs",

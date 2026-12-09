@@ -406,19 +406,21 @@ describe("taking a turn", () => {
     assert.equal(updated.id, original.id); assert.equal(updated.revision, original.revision + 1);
     assert.deepEqual(updated.evidence, original.evidence); assert.deepEqual(updated.draft, original.draft);
   });
-  it("fences retained draft receipts before journalling them and refuses a host without that boundary", async () => {
-    const answer = JSON.stringify({ reply: "I read the earlier draft.", candidateOperations: [], groupOperations: [] }), raised: number[] = [];
+  for (const [requirement, targetId, floor] of [
+    ["conversation-candidate", "retained-draft", 100], ["place-plan", "saltlight:place-plan:the-vigil", 179],
+  ] as const) it(`fences ${requirement} receipts before journalling them and refuses a host without that boundary`, async () => {
+    const answer = JSON.stringify({ reply: "I read it.", candidateOperations: [], groupOperations: [] }), raised: number[] = [];
     const receiptsFor: NonNullable<RunDeps["receiptsFor"]> = runId => [{ id: newId("check"), runId, tool: "target-read", status: "complete", consulted: [],
-      target: { requirement: "conversation-candidate", id: "retained-draft" }, observedRevisionOrDigest: "current", complete: true, nextCursor: null, at: AT }];
+      target: { requirement, id: targetId }, observedRevisionOrDigest: "current", complete: true, nextCursor: null, at: AT }];
     const h = await setup(fakeAdapter([answer]), { receiptsFor, raiseSchemaBoundary: async version => {
       assert.equal((await h.store.read()).events.some(e => e.event.type === "turn.completed"), false); raised.push(version);
     } });
     assert.equal((await h.runner.send(h.store, h.conversationId, "Read the earlier draft.")).status, "completed");
-    assert.deepEqual(raised, [100]);
+    assert.deepEqual(raised, [floor]);
     const restarted = new WorldChatStore(h.store.dir);
     const completed = (await restarted.read()).events.find(e => e.event.type === "turn.completed")!;
     assert.equal(completed.event.type, "turn.completed");
-    if (completed.event.type === "turn.completed") assert.equal(completed.event.receipts[0]!.target!.requirement, "conversation-candidate");
+    if (completed.event.type === "turn.completed") assert.equal(completed.event.receipts[0]!.target!.requirement, requirement);
     const unsupported = await setup(fakeAdapter([answer]), { receiptsFor });
     assert.notEqual((await unsupported.runner.send(unsupported.store, unsupported.conversationId, "Read it.")).status, "completed");
     assert.equal((await unsupported.store.read()).events.some(e => e.event.type === "turn.completed"), false);

@@ -12,6 +12,7 @@ import {
   REFUSED_TOOLS_MAX,
   PRODUCTION_READINESS_SCHEMA_VERSION,
   PRODUCTION_PLAN_STEP_SCHEMA_VERSION,
+  PLACE_PLAN_CHAT_SCHEMA_VERSION,
   CONVERSATION_CANDIDATE_READ_SCHEMA_VERSION,
   CHAPTER_DRAFT_INTENT_SCHEMA_VERSION,
   type ProductionPlanRequest,
@@ -1342,6 +1343,10 @@ export class WorldChatRunner {
       if (!this.deps.validateProductionPlan) return { ok: false, problems: [{ code: "production-plan", safeMessage: "Production plans are unavailable in this host. Answer without one." }] };
       try { await this.deps.validateProductionPlan({ request: outcome.turn.productionPlan, entryContext: folded.entryContext, receipts: this.deps.receiptsFor(runId) }); }
       catch { return { ok: false, problems: [{ code: "production-plan", safeMessage: "The production or readiness changed. Read get_readiness again for this thread before proposing a plan." }] }; }
+    }
+    if (this.deps.receiptsFor(runId).some(r => r.target?.requirement === "place-plan")) {
+      if (!this.deps.raiseSchemaBoundary) return { ok: false, problems: [{ code: "place-plan-read", safeMessage: "This host cannot preserve place Plan receipts." }] };
+      await this.deps.raiseSchemaBoundary(PLACE_PLAN_CHAT_SCHEMA_VERSION);
     }
     if (this.deps.receiptsFor(runId).some(r => r.target?.requirement === "conversation-candidate")) {
       if (!this.deps.raiseSchemaBoundary) return { ok: false, problems: [{ code: "candidate-read", safeMessage: "This host cannot preserve retained draft receipts." }] };

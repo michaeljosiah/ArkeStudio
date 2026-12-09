@@ -72,6 +72,8 @@ import { scriptAgainstChapter, type BookLine, type ScriptAgainstChapter } from "
 
 import { audioCutReadRows, editorRequestReadRows, performanceReadRows, voiceSampleReadRows, productionReadFence, type ProductionReadRow } from "./production-reads.js";
 import { effectReadRows } from "./effect-proposal-reads.js";
+import { placePlanReadRows, placePlanTargetId } from "./place-plan-read.js";
+export { placePlanTargetId, placePlanFence } from "./place-plan-read.js";
 import { sha256 } from "../world/text-files.js";
 import { productionTakeImageSources } from "./production-take-images.js";
 import { versionTargetId, type VersionRow } from "./version-history.js";
@@ -1721,6 +1723,20 @@ export class WorldChatTargetReads {
         readTarget = target("stage", `${sceneTargetId(productionId, sceneId)}:stage`);
         rows = stageRows(scene);
         revisionOrDigest = stageFence(productionOf(bundle, productionId), sceneId);
+        break;
+      }
+      case "get_place_plan": {
+        assertArgs(args, ["productionId", "sheetId", "sceneId"]);
+        const productionId = SlugSchema.parse(args["productionId"]);
+        const sheetId = SlugSchema.parse(args["sheetId"]);
+        const sceneId = SceneIdSchema.optional().parse(args["sceneId"]);
+        if (bundle.meta.worldId !== lease.worldId || lease.productionId !== productionId)
+          throw new TargetReadError("Read the place Plan from its production conversation in the open world.");
+        const records = placePlanReadRows(bundle, productionId, sheetId, sceneId);
+        if (!records) throw new TargetReadError("That location or scene is unavailable in this production, or the scene is set somewhere else.");
+        readTarget = target("place-plan", placePlanTargetId(productionId, sheetId, sceneId));
+        rows = records;
+        revisionOrDigest = productionReadFence(rows);
         break;
       }
       case "get_scene_boards": {

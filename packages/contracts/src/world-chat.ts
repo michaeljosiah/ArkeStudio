@@ -2854,6 +2854,10 @@ const exampleWorldActions = {
   },
   // An insert, because its position is the shape nothing else shows (issue 3084): with a prompt
   // override as the only example, Arke guessed {"kind":"end"}, then {"index":1}, and the turn failed.
+  "production-place-plan": {
+    kind: "production-place-plan", productionId: "saltlight", sheetId: "the-vigil",
+    change: { op: "edit-position", n: 2, name: "At the hatch" }, checkReceiptIds: [`check_${EXAMPLE_ULID}`],
+  },
   "production-scene-command": {
     kind: "production-scene-command",
     productionId: "saltlight",
@@ -3100,6 +3104,7 @@ export const WORLD_ACTION_DESCRIPTIONS = {
   "production-model": "Set the model a production uses for one capability.",
   "production-series": "Create or edit the Series record: title, engine, continuity and seasons. Recurring cast stays in world sheets.",
   "production-overview": "Change the story overview: question, ending, logline, spine, acts and target length.",
+  "production-place-plan": "Add, move, rename or remove one numbered camera position on a place's shared Plan. Read get_place_plan first. Use add-position with p, l and focalMm, edit-position with n and the fields to change, or remove-position with n.",
   "production-season": "Change the season's question, ending, direction, arcs and episode defaults.",
   "production-episode": "Create or edit an episode: title, order, promise, scenes, links and release details.",
   "production-chapter": "Outline chapters, create one, or edit a chapter's text, plan or a passage.",

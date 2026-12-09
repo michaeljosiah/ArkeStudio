@@ -2022,6 +2022,8 @@ production reads, changed-record cursors, durable frame-run reads without provid
 explicit editor-request read requirements and the lazy schema-50 context boundary.
 Run client tests from `packages/client`, and typecheck after the last test edit.
 
+To check camera positions from production chat, run `node --import tsx --test test/world-chat/place-plan-read.test.ts test/world-chat/actions.test.ts test/world-chat/action-guide.test.ts test/world-chat/run.test.ts test/references/place-plan.test.ts` from `packages/coordinator`. Cover a read by location, the first position seeded by a scene, and the shared Plan after approval. A stale read, an unrelated scene or a denied removal must leave the place untouched.
+
 Bench chat changes also run coordinator `test/bench/chat.test.ts`,
 `test/bench/conversation-quotes.test.ts`, `test/bench/subject-coordinator.test.ts`,
 `test/world-chat/generation-quotes.test.ts` and `test/world-chat/service.test.ts`; contracts
