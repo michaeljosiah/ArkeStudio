@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FilmDeliveryReviewSchema } from "./film-delivery.js";
 import { SlugSchema, SceneIdSchema, ShotIdSchema, CheckReceiptIdSchema } from "./ids.js";
 import type { WorldBundle, ProductionBundle } from "./client-state.js";
 import { orderedShots } from "./scene-flow.js";
@@ -31,6 +32,7 @@ export const ReadinessExportSchema = z.object({
   id: z.string(), worldId: z.string(), productionId: z.string().optional(), episodeId: z.string().optional(),
   status: z.enum(["running", "done", "cancelled", "failed"]), createdAt: z.string().optional(), output: z.string().nullable().optional(),
   sourceFingerprint: z.string().max(200).optional(),
+  filmDelivery: FilmDeliveryReviewSchema.optional(),
   deliveryKind: z.enum(["video", "manuscript", "interactive", "audiobook-video"]).optional(),
 }).strict();
 export type ReadinessExport = z.infer<typeof ReadinessExportSchema>;

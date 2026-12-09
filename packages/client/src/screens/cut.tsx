@@ -134,6 +134,7 @@ import { CutPreview } from "./editor-preview.js";
 import { SpineCutTrack, EmptyEditorTrack, NewLaneStrip, SceneBands } from "./editor-tracks.js";
 import { type CutSelection, CutInspector } from "./editor-inspector.js";
 import { ExportSheet, exportViewFor } from "./editor-export.js";
+import { firstAssemblyScene } from "../lib/film-delivery.js";
 import { FrameScanSheet } from "./editor-frame-scan.js";
 import { ABSENT_TIMELINE, useRenderPlan } from "./editor-plan.js";
 import { CutTouchContext, EditorSheetSlot, LaneSheet, cutTime, useCutLayout, useTouchLanes } from "./editor-responsive.js";
@@ -411,6 +412,17 @@ function CutEditorScreen() {
   /** The scene the workspace's Generate handed off (R-44): assembled once as the editor opens. */
   const assembleSceneId = searchParams.get("assemble");
   const assembled = useRef<string | null>(null);
+  const preparingAssembly = searchParams.has("prepareAssembly");
+  const assemblyScene = useMemo(() => preparingAssembly && production && !edited.error && !editableTimeline?.tracks.some(track => track.clips.length > 0)
+    ? firstAssemblyScene(production) : null, [preparingAssembly, production, editableTimeline, edited.error]);
+  const finishPreparation = (sceneId?: string) => setSearchParams(params => {
+    params.delete("prepareAssembly");
+    if (sceneId) {
+      assembled.current = null;
+      params.set("assemble", sceneId);
+    }
+    return params;
+  }, { replace: true });
   /** A clip just placed: selected once the snapshot carries it, forgotten if the write is refused. */
   const pendingSelect = useRef<TimelineClipId | null>(null);
   /** A title Add text just placed: once selected, its Words field takes focus with its words selected (R-29). */
@@ -2126,6 +2138,13 @@ function CutEditorScreen() {
           open={exportOpen}
           playable={exportPlayable}
           onClose={() => { setExportOpen(false); setExportPlayable(false); }}
+          {...(edited.error || editableTimeline?.tracks.some(track => track.clips.length > 0) ? {} : {
+            onPrepareAssembly: () => {
+              setExportOpen(false);
+              setExportPlayable(false);
+              setSearchParams(params => { params.delete("export"); params.set("prepareAssembly", "1"); return params; });
+            },
+          })}
           worldId={worldId}
           prodId={prodId}
           world={world ?? null}
@@ -2134,6 +2153,16 @@ function CutEditorScreen() {
           onMix={(speechFirst) => sendCommands([{ kind: "set-mix", mix: { speechFirst } }], speechFirst ? "Duck under speech" : "Flat mix")}
           commandsDisabled={commandsDisabled}
         />
+        <EditorDialog open={preparingAssembly} title="Prepare assembly" subtitle="" width={430} onClose={() => finishPreparation()}>
+          {assemblyScene ? <>
+            <p>Place scene {assemblyScene.number} · {assemblyScene.title} on the cut in shot order.</p>
+            <p>{assemblyScene.ready} of {assemblyScene.shots} shots have media. {assemblyScene.ready < assemblyScene.shots ? "Shots without media will be marked as gaps." : ""}</p>
+          </> : <p>The cut has changed or there is no scene with media to assemble.</p>}
+          <div className="fy-libpick__foot">
+            <button type="button" className="fy-libpick__cancel" onClick={() => finishPreparation()}>Open Cut</button>
+            {assemblyScene && <button type="button" className="fy-libpick__confirm" disabled={commandsDisabled || fence === null} onClick={() => finishPreparation(assemblyScene.id)}>Assemble scene</button>}
+          </div>
+        </EditorDialog>
         {/* The cut's picture a step apart from the playhead, read off the plan the export renders (issue 3356). */}
         <FrameScanSheet open={scanFrom !== null} onClose={() => setScanFrom(null)} plan={renderPlan?.ok ? renderPlan.plan : null} slug={slug}
           fromSec={scanFrom ?? 0} filmSec={renderPlan?.ok ? renderPlan.plan.totalSec : 0} onShow={transport.seek} />

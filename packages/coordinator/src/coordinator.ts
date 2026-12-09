@@ -737,7 +737,7 @@ import {
 } from "./world-chat/attachments.js";
 import { projectWorkspace } from "./world-chat/project.js";
 import { projectProductionPlan, refreshProductionPlanCards } from "./world-chat/production-readiness.js";
-import { productionExportFingerprint } from "@arke-studio/contracts";
+import { filmDeliveryOptions, productionExportFingerprint } from "@arke-studio/contracts";
 import {
   ConversationActionLifecycle,
   conversationActionDigest,
@@ -842,6 +842,7 @@ function exportReadRecord(event: ExportProgressEvent, previous?: ArkeExportReadR
     status: event.status,
     createdAt: previous?.createdAt ?? event.at,
     ...(event.sourceFingerprint ? { sourceFingerprint: event.sourceFingerprint } : {}),
+    ...(event.filmDelivery ? { filmDelivery: event.filmDelivery } : {}),
     ...(event.deliveryKind ? { deliveryKind: event.deliveryKind } : {}),
     percent: event.percent,
     output: safeExportOutput(event.output),
@@ -4753,6 +4754,7 @@ export class Coordinator {
             productionId: record.productionId, exportId: record.id, status: "done", percent: 100,
             output: record.output, error: null, deliveryKind: record.deliveryKind,
             sourceFingerprint: record.sourceFingerprint, episodeId: record.episodeId,
+            ...(record.filmDelivery ? { filmDelivery: record.filmDelivery } : {}),
             ...(record.bytes !== undefined ? { bytes: record.bytes } : {}) });
         }
         return replayed;
@@ -5668,6 +5670,7 @@ export class Coordinator {
           productionId: projection.productionId, exportId: projection.id, status: "done", percent: 100,
           output: projection.output, error: null, deliveryKind: projection.deliveryKind,
           sourceFingerprint: projection.sourceFingerprint, episodeId: projection.episodeId,
+          ...(projection.filmDelivery ? { filmDelivery: projection.filmDelivery } : {}),
           ...(projection.bytes !== undefined ? { bytes: projection.bytes } : {}) });
       }
     }
@@ -11172,6 +11175,7 @@ export class Coordinator {
         // A stretch's says its frames (issue 3427), so nothing takes it for the whole film's export.
         const wholeFingerprint = productionExportFingerprint(store.getBundle(),production);
         const sourceFingerprint = msg.range === undefined ? wholeFingerprint : cutRangeFingerprint(wholeFingerprint, msg.range);
+        const filmDelivery = { timelineRevision: msg.timelineRevision, options: filmDeliveryOptions(msg.preset, msg.subtitles, msg.fitsInMb) };
         /*
          * A copy that fits a size (issue 3354, SPEC-038 R-76, R-77). Its rate is worked out from the
          * plan's own length before anything renders, so a film too long to fit is refused by every
@@ -11200,13 +11204,15 @@ export class Coordinator {
         let started = false;
         try {
           const runner = this.opts.ffmpeg;
+          let lastRunningPercent = 0;
           const emitProgress = (
             exportId: string,
             status: "running" | "cancelled" | "failed",
             percent: number,
             output: string | null,
             error: string | null,
-          ) =>
+          ) => {
+            if (status === "running") lastRunningPercent = percent;
             this.emit({
               at: new Date().toISOString(),
               type: "export.progress",
@@ -11215,12 +11221,14 @@ export class Coordinator {
               ...(msg.episodeId !== undefined ? { episodeId: msg.episodeId } : {}),
               exportId,
               sourceFingerprint,
+              filmDelivery,
               deliveryKind: "video",
               status,
-              percent,
+              percent: lastRunningPercent,
               output: safeExportOutput(output),
               error: error === null ? null : scrubAbsolutePaths(this.secrets.scrub(error)),
             });
+          };
           const requestedExportId = this.requestedExportIds.get(exportKey);
           const attemptId = requestedExportId ?? `ex_${ulid()}`;
           if (!runner) {
@@ -11335,6 +11343,7 @@ export class Coordinator {
               requestedExportId,
               undefined,
               copy,
+              plan.totalSec,
             );
             this.exports.set(handle.id, handle);
             emitProgress(handle.id, "running", 0, null, null);
@@ -11352,6 +11361,7 @@ export class Coordinator {
                     ...(msg.episodeId !== undefined ? { episodeId: msg.episodeId } : {}),
                     exportId: handle.id,
                     sourceFingerprint,
+                    filmDelivery,
                     deliveryKind: "video",
                     status: "done",
                     percent: 100,
@@ -11475,6 +11485,7 @@ export class Coordinator {
               requestedExportId,
               undefined,
               fit?.ok ? fit.copy : undefined,
+              plan.totalSec,
             );
             this.exports.set(handle.id, handle);
             emitProgress(handle.id, "running", 0, null, null);
@@ -11485,7 +11496,7 @@ export class Coordinator {
                 this.exportsInFlight.delete(exportKey);
                 if (result.status === "done") await this.publishExportProgress(store, {
                   at: this.nowIso(), type: "export.progress", worldId: msg.worldId, productionId: msg.productionId,
-                  episodeId: msg.episodeId, exportId: handle.id, sourceFingerprint, deliveryKind: "video",
+                  episodeId: msg.episodeId, exportId: handle.id, sourceFingerprint, filmDelivery, deliveryKind: "video",
                   status: "done", percent: 100, output: safeExportOutput(result.output),
                   ...(result.bytes !== undefined ? { bytes: result.bytes } : {}), error: null,
                 });
@@ -11497,6 +11508,7 @@ export class Coordinator {
           }
 
           let buildArgs: (stage: string, pass?: SendCopyPass) => string[];
+          let durationSec: number;
           let sidecarFor: ((stem: string) => { name: string; text: string }) | null = null;
           let fit: ReturnType<typeof copyFor> = null;
           if (spine && trackFile !== undefined && trackDurationSec !== null) {
@@ -11520,7 +11532,8 @@ export class Coordinator {
               productionFrameRate(production.meta),
             );
             // The song is the film's sound, so a spine copy always carries some.
-            fit = copyFor(spinePlan.totalSec, true);
+            durationSec = spinePlan.totalSec;
+            fit = copyFor(durationSec, true);
             buildArgs = (stage, pass) => buildSpineFfmpegArgs(spinePlan, store.dir, stage, slateFont, pass);
           } else {
             if (spine && trackDurationSec === null) {
@@ -11587,7 +11600,8 @@ export class Coordinator {
               );
               return;
             }
-            fit = copyFor(plan.totalSec, plan.audio.length > 0);
+            durationSec = plan.totalSec;
+            fit = copyFor(durationSec, plan.audio.length > 0);
             buildArgs = (stage, pass) => buildFfmpegArgs(plan, store.dir, stage, slateFont, undefined, pass);
           }
           if (fit?.ok === false) {
@@ -11609,6 +11623,7 @@ export class Coordinator {
             requestedExportId,
             undefined,
             fit?.ok ? fit.copy : undefined,
+            durationSec,
           );
           this.exports.set(handle.id, handle);
           emitProgress(handle.id, "running", 0, null, null);
@@ -11627,6 +11642,7 @@ export class Coordinator {
                   productionId: msg.productionId,
                   exportId: handle.id,
                   sourceFingerprint,
+                  filmDelivery,
                   deliveryKind: "video",
                   status: "done",
                   percent: 100,

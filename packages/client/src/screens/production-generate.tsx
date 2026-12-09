@@ -34,7 +34,7 @@ import { EmptyState } from "../components/layout.js";
 import { Portrait, sheetPortraitPath } from "../components/portrait.js";
 import { Button, Select } from "../components/ui.js";
 import { seconds, shortDateTime, usd } from "../lib/format.js";
-import { acceptedTakeId, artifactById, shotLabel, shotNumberOf, takeDecisions, takesForShot, useProduction } from "../lib/selectors.js";
+import { acceptedTakeId, artifactById, shotById, shotLabel, shotNumberOf, takeDecisions, takesForShot, useProduction } from "../lib/selectors.js";
 import {
   acceptTake,
   setProductionModel,
@@ -660,7 +660,7 @@ function ContactSheet({
           {stills.map((take) => {
             const sourceBoard = take.boardSheetParent === true;
             const shotId = sourceBoard ? undefined : take.coversShots[0];
-            const shot = production?.scenes.flatMap(orderedShots).find((candidate) => candidate.id === shotId);
+            const shot = shotById(production, shotId);
             const title = sourceBoard ? `Board source · ${take.coversShots.length} shots` : shot?.title ?? "Unassigned frame";
             const history = historyByTake.get(take.id) ?? [];
             const selection = shot && production?.selections[shot.id];
@@ -675,13 +675,14 @@ function ContactSheet({
                   <Portrait
                     worldSlug={worldSlug}
                     path={takeMediaPath(production!, take) ?? ""}
+                    loading="lazy"
                     label={title}
                     radius={0}
                   />
                 </button>
                 <div className="fy-shotcard__body">
                   <div className="fy-shotcard__head">
-                    {!sourceBoard && <span className="fy-shotcard__num">{shotId ? shotNumberOf(production, shotId) ?? shotId.replace("sh_", "") : "—"}</span>}
+                    {!sourceBoard && <span className="fy-shotcard__num">{shot?.number ?? shotId?.replace("sh_", "") ?? "—"}</span>}
                     <span className="fy-shotcard__title" title={take.media ?? take.id}>{title}</span>
                   </div>
                   <span className="fy-mono">

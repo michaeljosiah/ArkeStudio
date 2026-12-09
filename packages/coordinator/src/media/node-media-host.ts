@@ -12,6 +12,7 @@ import { ffprobeArgs, parseFfprobeJson, type MediaProbe } from "./probe.js";
 import { createNodeEffectRasterHost } from "./node-effect-renderer.js";
 import type { FfmpegRunner } from "../takes/export.js";
 import { probeFfmpegGraphFileOption } from "./ffmpeg-graph-probe.js";
+import { runWithWindowsFfmpegArgs } from "./windows-ffmpeg-args.js";
 
 export function createNodeFfmpegRunner(ffmpeg: string, slateFont: string): FfmpegRunner {
   let fontVerified = false;
@@ -27,8 +28,8 @@ export function createNodeFfmpegRunner(ffmpeg: string, slateFont: string): Ffmpe
       if (hash !== "85a1c6b18a6b0a06dfe9fd4f6d6a5d4979f74ec861eaef4bc7868b5492b8a117") throw new Error("export requires the bundled Geist font");
       fontVerified = true;
     }
-    await new Promise<void>((resolve, reject) => {
-      const child = spawn(ffmpeg, ["-hide_banner", "-nostdin", ...args], { shell: false, windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+    await runWithWindowsFfmpegArgs(ffmpeg, ["-hide_banner", "-nostdin", ...args], signal, (argv, cwd) => new Promise<void>((resolve, reject) => {
+      const child = spawn(ffmpeg, argv, { cwd, shell: false, windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
       let stderr = "", failure: Error | null = null;
       const abort = () => { failure = new Error("export cancelled"); child.kill("SIGKILL"); };
       const timer = setTimeout(() => { failure = new Error("export exceeded its time limit"); child.kill("SIGKILL"); }, 30 * 60_000);
@@ -36,13 +37,13 @@ export function createNodeFfmpegRunner(ffmpeg: string, slateFont: string): Ffmpe
       child.stderr.on("data", (bytes: Buffer) => {
         const text = bytes.toString(); stderr = (stderr + text).slice(-16_384);
         const match = /time=(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(text);
-        if (match) { const seconds = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]); onProgress(Math.min(99, Math.floor(seconds))); onSeconds?.(seconds); }
+        if (match) { const seconds = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]); onSeconds?.(seconds); onProgress(Math.min(99, Math.floor(seconds))); }
       });
       child.once("error", error => { failure = error; });
       child.once("close", code => { clearTimeout(timer); signal.removeEventListener("abort", abort);
         if (code === 0 && !failure) resolve(); else reject(failure ?? new Error(stderr.trim() || `ffmpeg exited ${code}`)); });
       if (signal.aborted) abort();
-    });
+    }));
   } };
 }
 

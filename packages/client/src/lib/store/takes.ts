@@ -320,6 +320,8 @@ export function exportWorld(worldId: string): void {
 }
 
 export interface ExportState {
+  sourceFingerprint?: string;
+  filmDelivery?: import("@arke-studio/contracts").FilmDeliveryReview;
   /** The world the export belongs to (codex on PR 924): a production slug recurs across worlds. */
   worldId?: string;
   productionId: string;
@@ -404,6 +406,8 @@ export function foldExportEvent(slices: FrameSlices, event: DomainEvent): void {
         worldId: event.worldId,
         productionId: event.productionId,
         ...(event.episodeId !== undefined ? { episodeId: event.episodeId } : {}),
+        ...(event.sourceFingerprint !== undefined ? { sourceFingerprint: event.sourceFingerprint } : {}),
+        ...(event.filmDelivery !== undefined ? { filmDelivery: event.filmDelivery } : {}),
         status: event.status,
         percent: event.percent,
         output: event.output,

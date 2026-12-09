@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { PublicationExport } from "./publication-export.js";
+import { FilmDeliverySource } from "../components/film-delivery-source.js";
+import { firstAssemblyScene } from "../lib/film-delivery.js";
 import {
   deriveSpineCut,
   resolvePictureTimeline,
   episodeTimelineRange,
   PRESETS,
   defaultExportPreset,
+  filmDeliveryOptions,
   productionShape,
   type ProductionBundle,
   type RenderPlan,
@@ -49,6 +52,7 @@ export function ExportSheet({
   open,
   playable = false,
   onClose,
+  onPrepareAssembly,
   worldId,
   prodId,
   world,
@@ -61,6 +65,7 @@ export function ExportSheet({
   /** Open with the playable edition unfolded, as Publish's Create edition asks. */
   playable?: boolean;
   onClose: () => void;
+  onPrepareAssembly?: () => void;
   worldId: string | undefined;
   prodId: string | undefined;
   world: WorldBundle | null;
@@ -85,7 +90,7 @@ export function ExportSheet({
   const ready = timelineState.status === "ready";
   let cut: ReturnType<typeof resolvePictureTimeline> | null = null;
   let blockedBy: string | null = null;
-  const nothingOnTimeline = "Nothing on the timeline yet. Add to the Library and place, or ask Arke.";
+  const nothingOnTimeline = "Nothing on the timeline yet.";
   const legacyScopeRefusal = production ? legacyArtifactScopeRefusal(production, world?.artifacts ?? [], timelineState) : null;
   if (production === null) blockedBy = "No production here.";
   else if (timelineState.status === "invalid") blockedBy = `Timeline unavailable · ${timelineState.message}`;
@@ -153,12 +158,19 @@ export function ExportSheet({
   ];
   const meta =
     cut === null || nothingPlaced
-      ? blockedBy ?? ""
+      ? ""
       : compact ? `${cutTime(Math.round((runtimeSec ?? cut.totalSec) * 24), 24).split(".")[0]} · ${shotCount} shots · ${gaps} gaps`
         : `${runtimeSeconds(runtimeSec ?? cut.totalSec)}${shotCount ? ` · ${covered} of ${shotCount} shot${shotCount === 1 ? "" : "s"}` : ""}${gaps > 0 ? ` · ${gaps} gap${gaps === 1 ? "" : "s"}` : ""}`;
   return (
     <EditorDialog open={open} title="Export film" subtitle={meta} onClose={onClose} width={430} labelledBy="export-sheet-title">
       <div className="fy-exsheet" data-testid="export-sheet">
+        {(blockedBy !== null || productionReactionRefusal !== null) && <div className="fy-exsheet__blocker">
+          <div className="fy-exsheet__warn" role="status">{blockedBy ?? productionReactionRefusal}</div>
+          {blockedBy === nothingOnTimeline && (production && onPrepareAssembly && firstAssemblyScene(production)
+            ? <button type="button" className="fy-exsheet__chip" onClick={onPrepareAssembly}>Prepare assembly</button>
+            : <button type="button" className="fy-exsheet__chip" onClick={onClose}>Open Cut</button>)}
+        </div>}
+        {world && production && <FilmDeliverySource world={world} production={production} options={filmDeliveryOptions(preset, subtitleChoice, fitsInMb)} />}
         <div className="fy-exsheet__row">
           <span className="fy-exsheet__name">Format</span>
           <span className="fy-exsheet__opts">{chip(true, "H.264 · mp4", () => {})}</span>
@@ -241,11 +253,6 @@ export function ExportSheet({
             </span>}
           </span>
         </div>
-        {(blockedBy !== null || productionReactionRefusal !== null) && (
-          <div className="fy-exsheet__warn" role="status">
-            {blockedBy ?? productionReactionRefusal}
-          </div>
-        )}
         {sizeRefusal !== null && (
           <div className="fy-exsheet__warn" role="status">
             {sizeRefusal}

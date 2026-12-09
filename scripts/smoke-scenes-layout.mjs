@@ -40,7 +40,13 @@ import { scenesLayoutFixture } from "../test/scenes-layout-fixture";
 ${styles}
 let renderer;
 function Navigation(){window.go=useNavigate();return null;}
-window.settleLayout=async()=>{await new Promise(r=>setTimeout(r,450));await document.fonts.ready;await Promise.all([...document.images].map(i=>i.decode().catch(()=>{})));for(const a of document.getAnimations()){if(Number.isFinite(a.effect?.getComputedTiming().endTime))a.finish();else{a.pause();a.currentTime=0;}}};
+window.settleLayout=async()=>{
+ await new Promise(r=>setTimeout(r,450));await document.fonts.ready;
+ // A phone keeps some desktop panels mounted but hidden. Chrome never loads their lazy pictures.
+ const visibleImages=[...document.images].filter(image=>{const r=image.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth;});
+ await Promise.all(visibleImages.map(i=>i.decode().catch(()=>{})));
+ for(const a of document.getAnimations()){if(Number.isFinite(a.effect?.getComputedTiming().endTime))a.finish();else{a.pause();a.currentTime=0;}}
+};
 window.mountLayout=async(route="cast",mode="normal")=>{
  renderer?.unmount();const state=scenesLayoutFixture(mode),world=state.world;
 
@@ -105,7 +111,33 @@ try {
   const only=process.argv.includes("--viewport")?process.argv[process.argv.indexOf("--viewport")+1]:null;
   const check=async(name)=>{const m=await js("window.measureLayout()");records.push({name,...m});await writeFile(join(dir,"measurements.json"),JSON.stringify(records,null,2));await capture(name);if(m.overflow)console.log(name,"overflow",m.sideways,await js('Array.from(document.querySelectorAll(".fy-sw__centre *,.fy-prodmain *")).filter(e=>{const r=e.getBoundingClientRect();return e.scrollWidth>e.clientWidth+1||r.right>innerWidth||r.left<0}).map(e=>({tag:e.tagName,class:e.className,width:e.getBoundingClientRect().width,x:e.getBoundingClientRect().x,sw:e.scrollWidth,cw:e.clientWidth,text:e.textContent.slice(0,80)}))'));if(!baseline && !name.startsWith("desktop-"))assert.equal(m.overflow,false,name+" overflow");return m;};
   const click=async selector=>{const point=await js(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:"center",inline:"nearest"});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",...point});await cdp("Input.dispatchMouseEvent",{type:"mousePressed",button:"left",clickCount:1,...point});await cdp("Input.dispatchMouseEvent",{type:"mouseReleased",button:"left",clickCount:1,...point});await js("window.settleLayout()");};
-  const escape=async()=>{await cdp("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});await cdp("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});await js("window.settleLayout()");};
+  const keyPress=async(key,windowsVirtualKeyCode,modifiers=0)=>{
+    for(const type of ["keyDown","keyUp"])await cdp("Input.dispatchKeyEvent",{type,key,code:key,windowsVirtualKeyCode,modifiers});
+    await js("window.settleLayout()");
+  };
+  const escape=()=>keyPress("Escape",27);
+  const checkViewKeys=async()=>{
+    const current='.fy-sw__tabs [role=radio][aria-checked=true]';
+    const focusedView=()=>js('document.activeElement.matches('+JSON.stringify(current)+')');
+    const oneStop=()=>js('Array.from(document.querySelectorAll(".fy-sw__tabs [role=radio]")).filter(r=>r.tabIndex===0).length');
+    const initial=await js('document.querySelector('+JSON.stringify(current)+').textContent');
+    assert.equal(await oneStop(),1);
+    await js('document.querySelector('+JSON.stringify(current)+').focus()');
+    await keyPress("Tab",9,8);
+    assert.equal(await js('!!document.activeElement.closest(".fy-sw__tabs")'),false);
+    await keyPress("Tab",9);
+    assert.equal(await focusedView(),true);
+    await keyPress("ArrowRight",39);
+    assert.equal(await focusedView(),true,await js('document.activeElement.outerHTML.slice(0,200)'));
+    assert.notEqual(await js('document.activeElement.textContent'),initial);
+    await keyPress("Tab",9);
+    assert.equal(await js('!!document.activeElement.closest(".fy-sw__tabs")'),false);
+    await keyPress("Tab",9,8);
+    assert.equal(await focusedView(),true);
+    await keyPress("ArrowLeft",37);
+    assert.equal(await js('document.activeElement.textContent'),initial);
+    assert.equal(await oneStop(),1);
+  };
 
 
 
@@ -113,12 +145,13 @@ try {
     if(only&&only!==name)continue;
     await size(width,height,touch);await cdp("Emulation.setTouchEmulationEnabled",{enabled:!process.argv.includes("--hover")});
     await js('document.documentElement.style.setProperty("--smoke-safe-bottom",'+JSON.stringify(width<600?"20px":"0px")+')');
-    for(const [label,route,mode] of [["scenes","p/saltlight/scenes","normal"],["scene","p/saltlight/scenes/sc_04","normal"],["empty","p/saltlight/scenes/sc_04","empty"],["shot","p/saltlight/scenes/sc_04/shots/sh_12","normal"],["stage","p/saltlight/scenes/sc_04/shots/sh_12?view=stage","normal"]]){
+    for(const [label,route,mode] of [["scenes","p/saltlight/scenes","normal"],["scene","p/saltlight/scenes/sc_04?view=storyboard","normal"],["empty","p/saltlight/scenes/sc_04?view=storyboard","empty"],["shot","p/saltlight/scenes/sc_04/shots/sh_12","normal"],["stage","p/saltlight/scenes/sc_04/shots/sh_12?view=stage","normal"]]){
       await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",x:0,y:0});
       await js('window.mountLayout('+JSON.stringify(route)+','+JSON.stringify(mode)+')');await check(name+'-'+label);
       if(baseline)continue;
       if(label==='scenes'&&width<600) assert.equal(Math.round((await js('document.querySelector(".fy-row").getBoundingClientRect().height'))),76);
       if(label==='scene'){
+        if(name==="phone"||name==="desktop")await checkViewKeys();
         if(width<600){assert.equal(await js('Array.from(document.querySelectorAll("[role=radio]")).some(e=>e.textContent==="Flow")'),false);assert.equal(await js('!!document.querySelector(".fy-production-mobile-nav")'),false);}
         if(!process.argv.includes('--hover')||width<1100){await click('.fy-swrow__frameactions > button:last-child');await check(name+'-shot-actions');assert.equal(await js('document.querySelector(".fy-frame-actions-sheet[open]")!==null'),true);await escape();}
         if(width<1100){await click('.fy-sw__rail');await check(name+'-arke');await escape();}
@@ -126,7 +159,8 @@ try {
           await click('.fy-swrow__frameactions > button:last-child');
           await js('Array.from(document.querySelectorAll(".fy-frame-actions-sheet[open] button")).find(e=>e.textContent.startsWith("Variants")).click()');await js('window.settleLayout()');
           await check(name+'-variants');assert.ok(await js('!!document.querySelector(".fy-swvariants[open]")'));await escape();
-          await click('.fy-sw__actions > button:last-child');await check(name+'-generate');
+          await click('.fy-sw__options summary');
+          await js('Array.from(document.querySelectorAll(".fy-sw__options-body button")).find(e=>e.textContent==="Generate frames").click()');await js('window.settleLayout()');await check(name+'-generate');
           assert.ok(await js('document.querySelector(".fy-swgen__foot").getBoundingClientRect().bottom <= innerHeight+1'),'generation actions stay in the sheet');await escape();
           await click('.fy-scene-back > button:last-child');await js('Array.from(document.querySelectorAll(".fy-scene-page-menu[open] button")).find(e=>e.textContent==="Show boards").click()');await js('window.settleLayout()');
           await click('[aria-label^="View board sheet "]');await check(name+'-board-sheet');assert.ok(await js('!!document.querySelector(".fy-swboard-sheet[open]")'));await escape();
@@ -154,7 +188,7 @@ try {
           const figure=await js('(()=>{const v=window.smokeStage,p=v.walkers[0].position.clone();p.y+=.85;p.project(v.view);const r=v.renderer.domElement.getBoundingClientRect();return {x:r.x+(p.x+1)*r.width/2,y:r.y+(1-p.y)*r.height/2}})()');
           await js('window.touchLog=[];for(const type of ["pointerdown","pointerup","pointermove","pointercancel"])window.smokeStage.renderer.domElement.addEventListener(type,e=>window.touchLog.push({type:e.type,x:e.clientX,y:e.clientY,pointer:e.pointerType}))');
           for(let tap=0;tap<2;tap++){await touch('touchStart',[[0,figure.x,figure.y]]);await touch('touchEnd',[]);}
-          await writeFile(join(dir,'touch-debug.json'),JSON.stringify({figure,box,zoom,events:await js('window.touchLog'),target:await js('document.elementFromPoint('+figure.x+','+figure.y+')?.outerHTML.slice(0,300)'),hits:await js('(()=>{const v=window.smokeStage;v.canvasPoint({clientX:'+figure.x+',clientY:'+figure.y+'});return v.ray.intersectObjects(v.castGroup.children,true).map(h=>v.tagOf(h.object))})()')},null,2));
+          await writeFile(join(dir,'touch-debug.json'),JSON.stringify({figure,box,zoom,events:await js('window.touchLog'),target:await js('document.elementFromPoint('+figure.x+','+figure.y+')?.outerHTML.slice(0,300)'),hits:await js('(()=>{const v=window.smokeStage;v.canvasPoint({clientX:'+figure.x+',clientY:'+figure.y+'});return v.ray.intersectObjects(v.castGroup.children,true).map(h=>{const tag=v.tagOf(h.object);return tag&&{pick:tag.pick,sheetId:tag.sheetId,index:tag.index}})})()')},null,2));
           await js('window.settleLayout()');assert.deepEqual(await js('window.smokeTracks'),['maren-kest'],'double-tap follows the touched figure');
           await writeFile(join(dir,'touch-gestures.json'),JSON.stringify({before,orbit,pan,zoom,follow:['maren-kest']},null,2));
         }

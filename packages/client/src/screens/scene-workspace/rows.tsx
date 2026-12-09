@@ -83,7 +83,10 @@ function canPickFiles(): boolean {
   return typeof window !== "undefined" && window.arke !== undefined;
 }
 
+export type ShotScriptDrafts = Map<string, { description: string; text: string }>;
+
 export function StoryboardRows({
+  scriptDrafts,
   layout = "list",
   scene,
   acceptedScene,
@@ -120,6 +123,7 @@ export function StoryboardRows({
   reviewShots,
 }: {
   layout?: "list" | "grid";
+  scriptDrafts?: ShotScriptDrafts;
   scene: SceneRecord;
   acceptedScene: SceneRecord;
   world: WorldBundle;
@@ -335,6 +339,7 @@ export function StoryboardRows({
                 />
               ) : null}
               <Row
+                scriptDrafts={scriptDrafts}
                 lineWarning={lineFindings.filter(finding => finding.shotIds.includes(shot.id)).map(finding => finding.message).join("\n")}
                 shot={shot}
                 prevShotId={shots[shots.indexOf(shot) - 1]?.id ?? null}
@@ -776,6 +781,7 @@ function BoardBand({
 }
 
 function Row({
+  scriptDrafts,
   lineWarning,
   shot,
   scene,
@@ -814,6 +820,7 @@ function Row({
   beat,
 }: {
   lineWarning: string;
+  scriptDrafts: ShotScriptDrafts | undefined;
   shot: Shot;
   scene: SceneRecord;
   world: WorldBundle;
@@ -866,7 +873,15 @@ function Row({
   const [menu, setMenu] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [menuPosition, setMenuPosition] = useState<{ left: number; top: number } | null>(null);
-  const [scriptDraft, setScriptDraft] = useState(shot.description);
+  const [scriptDraft, setScriptDraft] = useState(() => {
+    const saved = scriptDrafts?.get(shot.id);
+    return saved?.description === shot.description ? saved.text : shot.description;
+  });
+  const editScript = (text: string) => {
+    if (text === shot.description) scriptDrafts?.delete(shot.id);
+    else scriptDrafts?.set(shot.id, { description: shot.description, text });
+    setScriptDraft(text);
+  };
   const [scriptFocused, setScriptFocused] = useState(false);
   const [titleDraft, setTitleDraft] = useState(shot.title);
   const [editingTitle, setEditingTitle] = useState(false);
@@ -967,14 +982,17 @@ function Row({
     restored.current = true;
     // A press on the script selected the row with the editor already focused; the band takes
     // focus only when nothing inside it holds it.
-    band.current.scrollIntoView?.({ block: "nearest" });
     const active = typeof document === "undefined" ? null : document.activeElement;
+    if (active?.closest(".fy-sw__tabs")) return;
+    band.current.scrollIntoView?.({ block: "nearest" });
     if (active !== null && active !== band.current && band.current.contains(active)) return;
     band.current.focus({ preventScroll: true });
   }, [selected]);
   useEffect(() => {
-    setScriptDraft(shot.description);
-  }, [shot.description]);
+    const saved = scriptDrafts?.get(shot.id);
+    if (saved && saved.description !== shot.description) scriptDrafts?.delete(shot.id);
+    setScriptDraft(saved?.description === shot.description ? saved.text : shot.description);
+  }, [shot.id, shot.description, scriptDrafts]);
   useLayoutEffect(() => {
     if (!menuOpen) return;
     if (menuPosition === null) {
@@ -1040,7 +1058,7 @@ function Row({
   const commitScript = (next = scriptDraft) => {
     if (disabled || next === shot.description) return;
     if (!onCommand({ kind: "edit-shot", shotId: shot.id, change: { description: next } })) {
-      setScriptDraft(shot.description);
+      editScript(shot.description);
     }
   };
   const previousPhone = useRef(phone);
@@ -1115,7 +1133,7 @@ function Row({
     >
       <BenchBrief
         value={scriptDraft}
-        onChange={setScriptDraft}
+        onChange={editScript}
         options={mentionOptions}
         worldSlug={slug}
         underlay={scriptWords(scriptDraft, names, scriptFocused ? "edit" : "read")}
