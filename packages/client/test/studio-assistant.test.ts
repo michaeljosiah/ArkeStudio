@@ -98,7 +98,8 @@ it("never retargets a native picker after changing conversation or closing and r
     assert.equal(h.client.getSnapshot().attachments.length, 0); h.client.dispose();
   }
 });
-it("moves new-conversation documents after create acknowledgement and retains unconfirmed sends", async () => {
+it("moves new-conversation documents after create acknowledgement and retains unconfirmed sends", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = fixture(); h.deliver(state()); h.client.draft("Review this text");
   assert.deepEqual(await h.client.attachText("PRIVATE_PASTED_DOCUMENT"), []);
   const sending = h.client.send("provider/model"), create = h.sent.at(-1)!; h.deliver(state([id])); assert.equal(h.client.getSnapshot().selected, null);
@@ -107,7 +108,9 @@ it("moves new-conversation documents after create acknowledgement and retains un
   h.reply(request, "accepted", id); assert(await sending); assert.equal(h.client.getSnapshot().attachments.length, 0);
   h.client.select(null); assert.equal(h.client.getSnapshot().attachments.length, 0);
   h.client.select(id); h.client.draft("Unconfirmed next turn"); await h.client.attachText("KEEP_DOCUMENT");
-  assert.equal(await h.client.send("provider/model"), false); assert.equal(h.client.getSnapshot().attachments[0]?.text, "KEEP_DOCUMENT");
+  const unconfirmed = h.client.send("provider/model");
+  t.mock.timers.runAll();
+  assert.equal(await unconfirmed, false); assert.equal(h.client.getSnapshot().attachments[0]?.text, "KEEP_DOCUMENT");
   const count = h.sent.filter(row => row.command.action === "send").length;
   h.client.setConnected(false); h.client.setConnected(true); h.deliver(state([id]));
   assert.equal(h.sent.filter(row => row.command.action === "send").length, count); h.client.dispose();
