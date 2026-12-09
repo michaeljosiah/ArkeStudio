@@ -1,6 +1,6 @@
 import {
   DEFAULT_SHOT_SEC,
-  hasOwnFrame,
+  activeShotFrame,
   orderedShots,
   packBoards,
   packShotsFor,
@@ -20,11 +20,7 @@ export function shotHasFrame(
   shotId: string,
   stagedShotIds: ReadonlySet<string> = new Set(),
 ): boolean {
-  if (stagedShotIds.has(shotId)) return false;
-  if (hasOwnFrame(production.selections[shotId], artifacts)) return true;
-  const accepted = production.selections[shotId]?.acceptedTakeId;
-  const take = accepted === undefined ? undefined : production.takes.find((candidate) => candidate.id === accepted);
-  return take?.kind === "frame" || take?.kind === "still";
+  return !stagedShotIds.has(shotId) && activeShotFrame(production, artifacts, shotId) !== null;
 }
 
 /**
@@ -40,20 +36,10 @@ export function shotFramePath(
   shotId: string,
   newShot = false,
 ): { path: string | null; hasFrame: boolean; pointer: boolean; artifact: ArtifactSidecar | undefined } {
-  const hasFrame = !newShot && shotHasFrame(production, artifacts, shotId);
   const selection = production.selections[shotId];
-  const artifactId = selection?.startFrameArtifactId ?? null;
-  const artifact = artifactId === null ? undefined : artifacts.find((candidate) => candidate.id === artifactId);
-  const pointer = artifactId !== null || (selection?.startFrameTakeId ?? null) !== null;
-  const accepted = newShot ? undefined : selection?.acceptedTakeId;
-  const take = accepted === undefined ? undefined : production.takes.find((candidate) => candidate.id === accepted);
-  const legacyStill = take?.kind === "frame" || take?.kind === "still" ? take : undefined;
-  const path = artifact !== undefined && hasFrame
-    ? `artifacts/${artifact.file}`
-    : legacyStill?.media === undefined
-      ? null
-      : `productions/${production.meta.id}/takes/${legacyStill.id}/${legacyStill.media}`;
-  return { path, hasFrame, pointer, artifact };
+  const pointer = selection?.startFrameArtifactId != null || selection?.startFrameTakeId != null;
+  const frame = newShot ? null : activeShotFrame(production, artifacts, shotId);
+  return {path:frame?.path ?? null, hasFrame:frame !== null, pointer, artifact:frame?.artifact};
 }
 
 /**

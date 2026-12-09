@@ -11,7 +11,7 @@ import { isCutRangeFingerprint } from "./cut-range.js";
 import { cueStaleness, textDigest } from "./subtitles.js";
 import { basePictureTrack, AUDIO_TRACK_KINDS } from "./timeline.js";
 import { audibleTracks } from "./render-plan.js";
-import { hasOwnFrame } from "./scene.js";
+import { activeShotFrame } from "./shot-frame.js";
 import { beatPictureShotId, sceneBeats } from "./beats.js";
 import { routingFindings, publicationBlockers } from "./routing.js";
 import { comicBook } from "./graphic-novel.js";
@@ -97,7 +97,6 @@ export function productionExportFingerprint(world: ReadinessWorld, production: P
 
 export function deriveProductionReadiness(world: ReadinessWorld, production: ProductionBundle, exports: readonly ReadinessExport[] = []): ProductionReadiness {
   const shape = productionShape(production.meta);
-  const available = (id: string) => world.artifacts.find(a => a.id === id && !a.retiredAt && (!a.production || a.production === production.meta.id));
   const timeline = production.timeline?.status === "ready" ? production.timeline.timeline : null;
   const base = timeline ? basePictureTrack(timeline) : null;
   const picture = base && !base.muted ? base.clips : [];
@@ -105,10 +104,7 @@ export function deriveProductionReadiness(world: ReadinessWorld, production: Pro
   const slots = dialogueSlots(production);
   const placements = timeline ? audio.filter(clip=>clip.source.kind === "performance").map(clip=>({clip,result:performanceClipTiming(clip,production.performances,slots,timeline.frameRate)})) : [];
   const timingsValid = dialogueTimingProblems(placements.flatMap(p=>p.result.ok ? [p.result.timing] : []),slots,Math.max(0,...slots.map(s=>s.endSec))).length === 0;
-  const ownImage = (id: string) => {
-    const selection = production.selections[id], artifact = available(selection?.startFrameArtifactId ?? "");
-    return !!artifact && /^[^/\\]+$/.test(artifact.file) && hasOwnFrame(selection,world.artifacts.filter(a=>!a.retiredAt && (!a.production || a.production === production.meta.id)));
-  };
+  const frame = (id: string) => activeShotFrame(production, world.artifacts, id);
   const takeFor = (shotId: string) => {
     const id = production.selections[shotId]?.acceptedTakeId;
     const take = production.takes.find(t => t.id === id && t.coversShots.includes(shotId) && !t.boardSheetParent);
@@ -155,11 +151,9 @@ export function deriveProductionReadiness(world: ReadinessWorld, production: Pro
       check("cast", "Cast resolved", castIds, id => !!cast(id), "Every named character resolves to a current sheet."),
       check("place", "Place resolved", places, id => !!world.sheets.find(s => s.id === id && s.type === "location" && !s.retired), "Every named place resolves to a current location sheet."),
       check("kits", "Cast references", castIds, id => { const sheet = cast(id); return !!sheet && attachmentFor(world.referenceKits.find(k => k.sheetId === id) ?? null, sheet, "primary", { productionId: production.meta.id, sceneId: scene.id }).file !== null; }, "Each character has an accepted usable reference."),
-      check("start-frames", "Start frames", shotIds, id => { const selectedId = pictureId(id); return ownImage(selectedId) || !!production.takes.find(t => t.coversShots.includes(selectedId) && ["frame", "still"].includes(t.kind) && !!t.media && !t.boardSheetParent &&
-        (production.selections[selectedId]?.acceptedTakeId === t.id || production.reviews.filter(r => r.takeId === t.id).at(-1)?.decision === "accept")) ||
-        !!takeFor(selectedId)?.startFrame || available(production.selections[selectedId]?.startFrameArtifactId ?? "")?.kind === "image"; }, "Accepted own shot frames or explicit boundary images; steering footage alone is insufficient.", "missing"),
+      check("start-frames", "Start frames", shotIds, id => frame(pictureId(id)) !== null, "Accepted own shot frames or explicit boundary images; steering footage alone is insufficient.", "missing"),
       check("selected-takes", "Selected takes", shotIds, id => { const selectedId = pictureId(id), t = takeFor(selectedId); return shape.dispatchCapability === "image"
-        ? ownImage(selectedId) || !!t && ["frame", "still"].includes(t.kind) : t?.kind === "clip"; }, "Each shot selects available media of the required kind.", "missing"),
+        ? frame(selectedId)?.kind === "own" || !!t && ["frame", "still"].includes(t.kind) : t?.kind === "clip"; }, "Each shot selects available media of the required kind.", "missing"),
       check("dialogue-voiced", "Dialogue voiced", spoken.map(l => `${l.shotId}/${l.blockId ?? "legacy"}`), voiced, "Each spoken line has a current accepted performance or legacy voice placement."),
       check("in-cut", "In the cut", shotIds, id => picture.some(c => { const source = c.source; return source.kind === "shot" ? source.shotId === id : source.kind === "take" && production.takes.some(t => t.id === source.takeId && t.coversShots.includes(id)); }), "Every scene shot has a visible picture-track placement in the saved cut.", "missing"),
     ];
