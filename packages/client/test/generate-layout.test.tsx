@@ -54,6 +54,35 @@ const find = (selector: string) => dom.document.querySelector(selector) as unkno
 const textButton = (text: string, scope = "body") => [...find(scope).querySelectorAll("button")].find(button => button.textContent?.trim() === text) as HTMLElement;
 const click = async (element: HTMLElement) => { assert.ok(element); await act(async () => element.click()); };
 
+it("announces a refused generator on its shot and retries once into that shot's session", async () => {
+  await mount("/generate?shot=sh_13");
+  const worldId = generateLayoutFixture().world!.meta.worldId;
+  const openings = () => sent.filter((message) => message.kind === "bench-open-subject");
+  await click(textButton("Open in generator"));
+  const first = openings()[0]!;
+  assert.deepEqual(first.subject, { kind: "shot", shotId: "sh_13" });
+  await act(async () => __applyEventForTest({ type: "bench.subject-opened", at: "2026-09-12T10:00:00Z",
+    worldId, requestId: first.requestId, sessionId: null, reason: "The generator is busy." }));
+  assert.equal(find(".fy-takes__foot [role=alert]").textContent, "The generator is busy.");
+  assert.equal(textButton("Advanced"), undefined);
+  const retry = textButton("Retry opening generator");
+  await act(async () => { retry.click(); retry.click(); });
+  assert.equal(openings().length, 2);
+  const second = openings()[1]!;
+  assert.notEqual(second.requestId, first.requestId);
+  assert.deepEqual(second.subject, first.subject);
+  assert.equal(second.sceneId, first.sceneId);
+  assert.equal(find(".fy-takes__foot [role=alert]"), null);
+  const sessionId = "sess_01J8F3K2QW9VZX4N7M0RTYB6HE";
+  await act(async () => __applyEventForTest({ type: "bench.subject-opened", at: "2026-09-12T10:00:01Z",
+    worldId, requestId: first.requestId, sessionId }));
+  assert.ok(find(".fy-takes__foot"), "a late reply to the first press cannot open a session");
+  await act(async () => __applyEventForTest({ type: "bench.subject-opened", at: "2026-09-12T10:00:02Z",
+    worldId, requestId: second.requestId, sessionId }));
+  assert.equal(find(".fy-takes__foot"), null);
+  assert.equal(openings().length, 2);
+});
+
 function props(element: HTMLElement): Record<string, (event: never) => void> {
   const key = Object.keys(element).find(name => name.startsWith('__reactProps$'))!;
   return (element as unknown as Record<string, Record<string, (event: never) => void>>)[key]!;

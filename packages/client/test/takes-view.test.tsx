@@ -267,7 +267,8 @@ describe("the takes, watched (turn 102c)", () => {
     assert.ok(html.includes("Open in generator"), "the workspace reaches the generation owner");
     assert.ok(html.includes("Accept take"), "and accept");
     assert.ok(html.includes("Reject"), "and teach");
-    assert.ok(html.includes("Contact sheet") && html.includes("Advanced"), "the other lenses are doors, not tabs");
+    assert.ok(html.includes("Contact sheet"));
+    assert.ok(!html.includes(">Advanced<"), "the generator has one entry");
     assert.ok(html.includes("<video"), "a clip is playable where it is reviewed");
     assert.ok(html.includes('aria-label="Play Take 1"'), "video has an accessible play control");
   });
