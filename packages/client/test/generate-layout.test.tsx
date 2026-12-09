@@ -58,6 +58,44 @@ function props(element: HTMLElement): Record<string, (event: never) => void> {
   const key = Object.keys(element).find(name => name.startsWith('__reactProps$'))!;
   return (element as unknown as Record<string, Record<string, (event: never) => void>>)[key]!;
 }
+it("restores a previously reviewed frame and opens a board source without offering it as a shot", async () => {
+  await mount("/generate?view=stills");
+  const state = generateLayoutFixture("normal");
+  const world = state.world!;
+  const production = world.productions.find((item) => item.meta.id === "saltlight")!;
+  const original = production.takes[0]!;
+  const a = { ...original, kind: "frame" as const, media: "a.png", coversShots: [original.coversShots[0]!] };
+  const b = { ...a, id: "tk_01J8F0000000000000000000B3", media: "b.png" };
+  const board = { ...a, id: "tk_01J8F0000000000000000000B4", media: "board.png", boardSheetParent: true as const, coversShots: [...a.coversShots, "sh_13"] };
+  production.takes = [a, b, board];
+  production.reviews = [];
+  production.selections = {};
+  const shotId = a.coversShots[0]!;
+  const card = (id: string) => `[data-take-id="${id}"]`;
+  const paint = () => act(async () => __setStateForTest(structuredClone(state)));
+  await paint();
+  for (const take of [a, b, a]) {
+    await click(textButton("Use frame", card(take.id)));
+    const command = sent.at(-1);
+    assert.ok(command?.kind === "accept-take");
+    assert.equal(command.takeId, take.id);
+    assert.equal(command.shotId, shotId);
+    const artifactId = take === a ? "ar_01J8G0000000000000000000A1" : "ar_01J8G0000000000000000000B2";
+    if (!world.artifacts.some((artifact) => artifact.id === artifactId)) {
+      world.artifacts.push({ ...world.artifacts[0]!, id: artifactId, kind: "image", file: take.media, links: [shotId, take.id] });
+    }
+    production.selections[shotId] = { trimInSec: 0, startFrameArtifactId: artifactId, startFrameTakeId: null };
+    production.reviews.push({ ts: "2026-08-30T12:00:00Z", by: "user", shotId, takeId: take.id, decision: "accept" });
+    await paint();
+    assert.equal(textButton("Current frame", card(take.id)).hasAttribute("disabled"), true);
+  }
+  assert.equal(find(card(b.id) + " details li").textContent?.startsWith("Accepted"), true);
+  assert.equal(textButton("Use frame", card(b.id)).hasAttribute("disabled"), false);
+  assert.equal(find(card(board.id) + " .fy-shotcard__actions"), null);
+  await click(find(card(board.id) + " button"));
+  assert.match(find("dialog[open] img[alt='Source board mosaic']").getAttribute("src")!, /board\.png/);
+  assert.equal(sent.filter((message) => message.kind === "accept-take").length, 3);
+});
 for (const size of [390, 984, 1360]) it('rejects with the chosen provenance and note at ' + size, async () => {
   await mount(undefined,size);
   await click(find('.fy-takes__verdict > button:last-child'));

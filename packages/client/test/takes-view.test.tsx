@@ -239,7 +239,7 @@ describe("the takes, watched (turn 102c)", () => {
     assert.deepEqual(labels, ["Take12.5s", "Take24s"]);
   });
 
-  it("names contact-sheet frames by their shot and marks an accepted frame as done", () => {
+  it("names contact-sheet frames by their shot and distinguishes the working frame from accepted history", () => {
     const state = withSaltlight((production) => ({
       ...production,
       takes: production.takes.map((take) => ({ ...take, kind: "frame", media: "fr_generated-step-0.png" })),
@@ -248,11 +248,13 @@ describe("the takes, watched (turn 102c)", () => {
     const cards = [...page.querySelectorAll(".fy-shotcard")];
     assert.ok(cards.length > 0);
     assert.ok(cards.every((card) => !card.querySelector(".fy-shotcard__title")!.textContent!.includes(".png")));
-    const accepted = cards.find((card) => card.textContent?.includes(" · accepted"))!;
+    const accepted = cards.find((card) => card.querySelector(".fy-contact-history li")?.textContent?.startsWith("Accepted"))!;
     assert.ok(accepted);
     const accept = accepted.querySelector(".fy-shotcard__actions button")!;
-    assert.equal(accept.textContent, "Accepted");
-    assert.ok(accept.hasAttribute("disabled"));
+    assert.equal(accept.textContent, "Use frame");
+    assert.equal(accept.hasAttribute("disabled"), false);
+    const current = cards.find((card) => card !== accepted && card.textContent?.includes("Current frame"));
+    assert.ok(current?.querySelector(".fy-shotcard__actions button")?.hasAttribute("disabled"));
     assert.equal(accepted.querySelector(".fy-shotcard__title")!.getAttribute("title"), "fr_generated-step-0.png");
   });
 
