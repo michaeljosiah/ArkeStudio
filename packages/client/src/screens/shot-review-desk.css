@@ -1,0 +1,16 @@
+.fy-reviewdesk { width: 100%; max-width: 1250px; overflow: auto; }
+.fy-reviewdesk__columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr); gap: 2rem; margin: 1.25rem 0; }
+.fy-reviewdesk__columns > * { min-width: 0; }
+.fy-reviewdesk__viewer { background: #141414; border-radius: .65rem; aspect-ratio: 16/9; overflow: hidden; position: relative; display: grid; place-items: center; }
+.fy-reviewdesk__viewer > :is(video,img,span):first-child { width: 100%; height: 100%; object-fit: contain; }
+.fy-reviewdesk__actions { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; margin: .85rem 0; }
+.fy-reviewdesk__actions [aria-current="true"] { font-weight: 700; text-decoration: underline; }
+.fy-reviewdesk details { margin-block: 1rem; }
+.fy-reviewdesk li { overflow-wrap: anywhere; }
+.fy-reviewdesk a { text-decoration: underline; text-underline-offset: .2em; }
+.fy-reviewdesk__columns aside > h2 { margin: 0 0 .4rem; font-size: 1.1rem; }
+.fy-reviewdesk__columns aside > p { margin: 0 0 1.25rem; }
+@media (max-width: 760px) {
+  .fy-reviewdesk.fy-prodmain { padding: 1.25rem; }
+  .fy-reviewdesk__columns { grid-template-columns: 1fr; gap: 1rem; }
+}

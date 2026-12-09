@@ -238,10 +238,10 @@ describe("the takes, watched (turn 102c)", () => {
           </Routes>
         </MemoryRouter>));
         await act(async () => container.querySelector<HTMLElement>('[aria-label="Review shot 13"]')!.click());
-        assert.equal(container.querySelector(".fy-take__pick[aria-pressed=true]")?.getAttribute("aria-label"), "Choose Take 2 for review");
+        assert.equal(container.querySelector(".fy-reviewdesk__actions strong")?.textContent, "Take 2");
         await act(async () => container.querySelector<HTMLElement>("#back")!.click());
         await act(async () => container.querySelector<HTMLElement>('[aria-label="Review shot 12"]')!.click());
-        assert.equal(container.querySelector(".fy-take__pick[aria-pressed=true]")?.getAttribute("aria-label"), "Choose Take 1 for review");
+        assert.equal(container.querySelector(".fy-reviewdesk__actions strong")?.textContent, "Take 1");
       } finally {
         await act(async () => root.unmount());
         container.remove();
