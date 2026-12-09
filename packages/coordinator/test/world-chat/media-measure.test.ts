@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, CHAT_IMAGES_SCHEMA_VERSION, MEASURED_WORD_TIMING_ENGINE, cutRangeFingerprint, newId, productionExportFingerprint, storyTimelineFingerprint, WorldChatCheckReceiptSchema, type AgentMediaInventory, type AgentMediaRegion, type HarnessAdapter, type TimelineClipCommand } from "@arke-studio/contracts";
+import { AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, CHAT_IMAGES_SCHEMA_VERSION, MEASURED_WORD_TIMING_ENGINE, cutRangeFingerprint, newId, productionExportFingerprint, storyTimelineFingerprint, WorldChatCheckReceiptSchema, type AgentMediaInventory, type AgentMediaRegion, type HarnessAdapter, type TimelineClip, type TimelineClipCommand } from "@arke-studio/contracts";
 import { AGENT_SHEET_LIMITS, takeLookKey, TAKE_STRIP_BANDS } from "@arke-studio/contracts";
 import { encodePng, solidImage } from "../../src/references/png.js";
 import { readSpeechWav, writeSpeechWav } from "../../src/audio/speech-wav.js";
@@ -457,7 +457,7 @@ test("a scan that needs more pages than the run's pictures have room for is refu
 });
 
 /** A two-clip cut of the fixture's production, both clips' own sound muted under the mix, and an export stamped with that cut. */
-async function cutAndExport(h: Awaited<ReturnType<typeof harness>>, id: string, options: { label?: string; bed?: boolean; over?: boolean; hole?: boolean; room?: boolean } = {}) {
+async function cutAndExport(h: Awaited<ReturnType<typeof harness>>, id: string, options: { label?: string; bed?: boolean; over?: boolean; hole?: boolean; room?: boolean; opening?: Pick<TimelineClip, "source" | "sourceInFrames"> } = {}) {
   const production = h.store.getBundle().productions.find(row => row.meta.id === "saltlight")!;
   // A bed that runs on past the picture: the export trims sound to the picture's end.
   const bed: TimelineClipCommand[] = options.bed ? [{ kind: "add-track", trackId: "tr_bed", trackKind: "audio", name: "Bed" },
@@ -470,7 +470,7 @@ async function cutAndExport(h: Awaited<ReturnType<typeof harness>>, id: string, 
     { kind: "place", trackId: "tr_over", clip: { id: "cl_over", startFrame: 0, durationFrames: 48, sourceInFrames: 0, audio: "mute", source: { kind: "artifact", artifactId: h.take2Id, label: "Over the opening" } } }] : [];
   await applyHumanTimelineCommand(h.store, "saltlight", { kind: "commands", baseRevision: null, sourceFingerprint: storyTimelineFingerprint(production), commands: [
     // With a hole, the opening stops a second short of the close, and the export shows black between them.
-    { kind: "place", trackId: "tr_picture", clip: { id: "cl_open", startFrame: 0, durationFrames: options.hole ? 72 : 96, sourceInFrames: 0, audio: "mute", source: { kind: "artifact", artifactId: h.takeId, label: options.label ?? "The opening" } } },
+    { kind: "place", trackId: "tr_picture", clip: { id: "cl_open", startFrame: 0, durationFrames: options.hole ? 72 : 96, sourceInFrames: 0, audio: "mute", source: { kind: "artifact", artifactId: h.takeId, label: options.label ?? "The opening" }, ...options.opening } },
     ...bed, ...room,
     { kind: "place", trackId: "tr_picture", clip: { id: "cl_close", startFrame: 96, durationFrames: 48, sourceInFrames: 0, audio: "mute", source: { kind: "artifact", artifactId: h.take2Id, label: "The close" } } },
     // A muted upper track puts nothing in the export, so its clip is no shot of the sheet or the review.
@@ -879,6 +879,27 @@ test("review_export holds the film to its render plan's length, reads a clip's s
   // A window opening a second into the opening shot: its own sound is read from a second in, and is still 120 ms late.
   const part = (await h.retrieval.call(h.lease.token, "review_export", { source: { kind: "export", exportId: "ex_window" }, window: { startSec: 1, endSec: 3.5 } })).receipt.media!.review!;
   assert.equal(part.shots[0]!.startSec, 1); assert.equal(part.shots[0]!.sync!.lagSec, .12); assert.equal(part.shots[0]!.sync!.follows, true);
+});
+
+test("review_export reads a named take from its frozen offset and frame trim when the review opens partway through the clip", async () => {
+  const h = await harness();
+  const production = h.store.getBundle().productions.find(row => row.meta.id === "saltlight")!;
+  const original = production.takes.find(take => take.kind === "clip" && take.media)!;
+  const takeId = newId("tk");
+  const dir = `productions/saltlight/takes/${takeId}`;
+  await h.store.commit({ kind: "media-fixture", source: "test", files: [
+    { path: `${dir}/take.json`, action: "create", baseHash: null, content: JSON.stringify({ ...original, id: takeId, media: "clip.mp4", mediaHash: hash(TAKE) }) },
+    { path: `${dir}/clip.mp4`, action: "create", baseHash: null, encoding: "base64", content: TAKE.toString("base64") },
+  ] });
+  await cutAndExport(h, "ex_frozen_trim", { opening: { sourceInFrames: 6,
+    source: { kind: "take", takeId, offsetSec: .25, label: "Trimmed opening" } } });
+  const outcome = await h.retrieval.call(h.lease.token, "review_export", { source: { kind: "export", exportId: "ex_frozen_trim" }, window: { startSec: 1, endSec: 3 } });
+  // At 24 fps the six-frame trim and frozen offset add half a second to both ends of the source window.
+  assert.deepEqual(h.calls.filter(call => call.what === "take"), [{ what: "take", startSec: 1.5, endSec: 3.5 }]);
+  const sync = outcome.receipt.media!.review!.shots[0]!.sync!;
+  assert.equal(sync.sourceHash, hash(TAKE));
+  assert.equal(sync.lagSec, -.38); // The fixture's 120 ms delay minus the 500 ms trim.
+  assert.equal(sync.follows, true);
 });
 
 /*
