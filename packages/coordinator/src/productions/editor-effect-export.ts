@@ -135,10 +135,11 @@ export function runEffectExport(store: WorldStore, authored: ExportPlan, outName
       // range, so adding gaps to an otherwise supported film cannot make it undeliverable.
       let spareInputs = MAX_GROUPS - groups.length;
       const windows = groups.flatMap(group => {
-        const ranges = activeRanges(group.effects, group.startFrame, group.endFrame);
-        if (ranges.length > spareInputs + 1) return [{ ...group, startFrame: ranges[0]!.startFrame, endFrame: ranges.at(-1)!.endFrame }];
+        let ranges = activeRanges(group.effects, group.startFrame, group.endFrame);
+        if (ranges.length > spareInputs + 1) ranges = [{ startFrame: ranges[0]!.startFrame, endFrame: ranges.at(-1)!.endFrame }];
         spareInputs -= Math.max(0, ranges.length - 1);
-        return ranges.map(range => ({ ...group, ...range, effects: group.effects.filter(effect => intersects(effect, range.startFrame, range.endFrame)) }));
+        return ranges.map(range => ({ ...group, ...range, trimmed: range.startFrame !== group.startFrame || range.endFrame !== group.endFrame,
+          effects: group.effects.filter(effect => intersects(effect, range.startFrame, range.endFrame)) }));
       });
       const alpha: EffectAlphaInput[] = [];
       let diskBytes = 0, completedFrames = 0;
@@ -160,7 +161,8 @@ export function runEffectExport(store: WorldStore, authored: ExportPlan, outName
         diskBytes += (await stat(path)).size;
         if (diskBytes > MAX_INTERMEDIATE_BYTES) throw new Error("Effect intermediates exceeded the 8 GiB job disk budget");
         completedFrames += group.endFrame - group.startFrame;
-        alpha.push({ path, startFrame: group.startFrame, endFrame: group.endFrame, blendMode: group.blendMode, ...(group.pictureClipId ? { pictureClipId: group.pictureClipId } : {}) });
+        alpha.push({ path, startFrame: group.startFrame, endFrame: group.endFrame, blendMode: group.blendMode,
+          ...(group.trimmed ? { transparentOutsideWindow: true } : {}), ...(group.pictureClipId ? { pictureClipId: group.pictureClipId } : {}) });
       }
       // Windows command lines are bounded. The graph is local job data, never shell code. Each graph
       // is written once and named by every encode that runs it: a copy's first pass meters its sound

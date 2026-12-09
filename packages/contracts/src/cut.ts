@@ -721,6 +721,8 @@ export function buildExportPlan(
  */
 export interface EffectAlphaInput {
   blendMode?: PictureBlendMode;
+  /** This file holds an active run only. Its omitted mask samples are transparent. */
+  transparentOutsideWindow?: true;
   /** Absent for the final composition layer; a clip id for a source-atop picture layer. */
   pictureClipId?: string;
   path: string;
@@ -731,6 +733,7 @@ export interface EffectAlphaInput {
 /** Masked merges need a transparent sample on every backdrop frame. Synthesize the inactive
  * margins at composition time instead of storing and decoding them in an alpha intermediate. */
 function maskedAlphaClock(alpha: EffectAlphaInput, from: number, to: number, deliveryStart: number) {
+  if (!alpha.transparentOutsideWindow) return `setpts=N+${alpha.startFrame - deliveryStart}`;
   const before = alpha.startFrame - from, after = to - alpha.endFrame;
   const pad = before || after ? `setpts=N,tpad=start=${before}:stop=${after}:color=black@0,` : "";
   return `${pad}setpts=N+${from - deliveryStart}`;

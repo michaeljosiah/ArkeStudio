@@ -55,7 +55,8 @@ test("sparse Normal, Screen and Add match full transparent intermediates before,
         { clipId: "source", trackId: "picture", order: 0, kind: "media", path: "picture.mkv", label: "source", still: false, sourceInSec: 0, sourceSize: { width: 2, height: 2 }, startFrame: 48, endFrame: 57, fit: "contain", matte: "source-alpha" }] } };
     for (const blendMode of ["normal", "screen", "add"] as const) {
       const decode = async (sparse: boolean) => {
-        const alpha = { path: join(dir, sparse ? "active.mkv" : "full.mkv"), startFrame: sparse ? 50 : 48, endFrame: sparse ? 53 : 57, blendMode };
+        const alpha = { path: join(dir, sparse ? "active.mkv" : "full.mkv"), startFrame: sparse ? 50 : 48, endFrame: sparse ? 53 : 57, blendMode,
+          ...(sparse ? { transparentOutsideWindow: true as const } : {}) };
         const args = buildFfmpegArgs(plan, dir, "pipe:1", "unused", [{ ...alpha, pictureClipId: "source" }, alpha]);
         args.splice(args.indexOf("-pix_fmt"), args.length, "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1");
         return processBytes(args);
