@@ -7072,8 +7072,10 @@ export class Coordinator {
     // An audiobook block's job (turn 146), or a heard block's (R-45): the press that queued it is
     // waiting, and files the take or the heard file itself once it hears; a job that ends before
     // it waits is held for it.
-    // So is an audio drama's sound (SPEC-057 R-41): the press that made it files it.
-    this.audiobookJobs.settle(job, (job.target.kind === "voice-preview" && job.params["purpose"] === "audiobook") || job.target.kind === "drama-sound");
+    // So is an audio drama's sound (SPEC-057 R-41): the press that made it files it. And a clip's
+    // dialogue without its music (issue 3564): the press that sent it files and places it.
+    this.audiobookJobs.settle(job, (job.target.kind === "voice-preview" && job.params["purpose"] === "audiobook") || job.target.kind === "drama-sound" ||
+      job.target.kind === "clip-stem");
     if (job.status !== "succeeded") {
       if (job.target.kind === "voice-preview" && typeof job.params["requestId"] === "string" && !this.failedReads.has(job.params["requestId"])) {
         const requestId = job.params["requestId"];
