@@ -393,7 +393,7 @@ export const CheckToolSchema = z.enum([
   "related",
   "get-attachment-text",
   "view-image",
-  "inspect-media", "sample-video", "analyze-audio-signal", "transcribe-audio", "review-audio-content", "listen-audio",
+  "inspect-media", "sample-video", "analyze-audio-signal", "loudness-profile", "transcribe-audio", "review-audio-content", "listen-audio",
   /** Local measurements of a cut (epic #3070): lip sync against a reference (#3205), a song's beats, sections and voice (#3075). */
   "measure-sync", "song-map", "clip-quality", "cut-contact-sheet", "review-export",
   /** Reading a page from the web, kept as an attachment so its quotes stay checkable. */
@@ -448,7 +448,7 @@ export const WorldChatCheckReceiptSchema = z
   })
   .strict()
   .superRefine((receipt, context) => {
-    const coverage = { "inspect-media": "metadata-only", "sample-video": "sampled-frames-only", "analyze-audio-signal": "decoded-audio-samples",
+    const coverage = { "inspect-media": "metadata-only", "sample-video": "sampled-frames-only", "analyze-audio-signal": "decoded-audio-samples", "loudness-profile": "measured-loudness",
       "transcribe-audio": "recognized-speech", "review-audio-content": "recognized-speech", "listen-audio": "model-audio-listening",
       "measure-sync": "measured-sync", "song-map": "measured-song", "clip-quality": "measured-quality", "cut-contact-sheet": "contact-sheet", "review-export": "export-review" } as const;
     const expected = coverage[receipt.tool as keyof typeof coverage];

@@ -10,6 +10,16 @@ They began as scripts written while making the "Why You Do Me Like That" music v
 check of a round had to be done by hand outside the Studio. The methods below are those scripts,
 rebuilt here.
 
+## Loudness around a moment (#3074)
+
+Call `loudness_profile` with an immutable `source`, a source-relative `range` of up to 60 seconds,
+and `streamIndex` when the file contains several audio streams. For a score that vanishes before a
+line at 12 s, request 9–15 s from each finished export and compare rows with the same `atSec`.
+The first row is at 9 s, the last at 14.75 s. Each reports momentary (preceding 400 ms) and
+short-term (preceding 3 s) EBU R128 loudness in LUFS for the selected stream's channel layout.
+A null reading indicates insufficient history in that source or a level below the meter floor.
+Earlier sound within a take's named segment contributes to its first row. Original audio stays local.
+
 ## `measure_sync`: lip sync against a reference (#3205)
 
 **Inputs:**
