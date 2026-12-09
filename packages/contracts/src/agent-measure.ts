@@ -153,6 +153,8 @@ export const AgentSongMapSchema = z.object({
   startSec: songTime, endSec: songTime,
   tempoBpm: z.number().finite().positive().nullable(),
   beats: z.array(songTime).max(AGENT_SONG_LIMITS.maxBeats),
+  /** One relative onset strength per beat, strongest = 1. Older saved maps contain the times alone. */
+  accentStrengths: z.array(fraction).max(AGENT_SONG_LIMITS.maxBeats).optional(),
   sections: z.array(songSpan.extend({ loudnessDbfs: z.number().finite().nullable(), vocalFraction: fraction.nullable() }).strict())
     .min(1).max(AGENT_SONG_LIMITS.maxSections),
   vocal: z.object({ source: AgentMediaSourceSchema, sourceHash: FullSha256Schema, streamIndex: AgentMediaStreamIndexSchema,
@@ -162,6 +164,7 @@ export const AgentSongMapSchema = z.object({
   const inside = (at: number) => at >= song.startSec - .000001 && at <= song.endSec + .000001;
   if (song.endSec <= song.startSec || song.endSec - song.startSec > AGENT_SONG_LIMITS.maxSeconds + .000001) issue("A song map covers a positive window of at most 15 minutes");
   if (song.beats.some((beat, i) => !inside(beat) || i > 0 && beat <= song.beats[i - 1]!)) issue("Beats are ascending and inside the window");
+  if (song.accentStrengths && song.accentStrengths.length !== song.beats.length) issue("Each tracked beat has one accent strength");
   if ((song.tempoBpm === null) !== (song.beats.length === 0)) issue("A tempo is reported with the beats that keep it");
   // Sections tile the window: the first starts it, each starts where the last ended, the last ends it.
   if (Math.abs(song.sections[0]!.startSec - song.startSec) > .001 || Math.abs(song.sections[song.sections.length - 1]!.endSec - song.endSec) > .001 ||
@@ -170,6 +173,21 @@ export const AgentSongMapSchema = z.object({
   if (song.vocal?.intervals.some((span, i, all) => span.endSec <= span.startSec || !inside(span.startSec) || !inside(span.endSec) || i > 0 && span.startSec < all[i - 1]!.endSec)) issue("Voice intervals are ordered, apart and inside the window");
 });
 export type AgentSongMap = z.infer<typeof AgentSongMapSchema>;
+
+export const AGENT_MUSIC_JOIN_SCHEMA_VERSION = 183;
+export const MUSIC_JOIN_WINDOW_SEC = .5;
+const joinTimes = { fromSec: agentMediaTime.min(MUSIC_JOIN_WINDOW_SEC), toSec: agentMediaTime };
+export const MusicJoinArgsSchema = z.object({ source: AgentMediaSourceSchema, streamIndex: AgentMediaStreamIndexSchema.optional(), ...joinTimes }).strict()
+  .refine(value => value.toSec > value.fromSec, "A music edit continues from a later point in the same source");
+export type MusicJoinArgs = z.infer<typeof MusicJoinArgsSchema>;
+const joinComparison = z.object({ chromaSimilarity: fraction.nullable(), afterLufs: z.number().finite().nullable(), loudnessStepLu: z.number().finite().nullable() }).strict();
+export const AgentMusicJoinSchema = z.object({ streamIndex: AgentMediaStreamIndexSchema, ...joinTimes,
+  beforeLufs: z.number().finite().nullable(), candidate: joinComparison, continuation: joinComparison }).strict()
+  .refine(value => value.toSec > value.fromSec && [value.candidate, value.continuation].every(after =>
+    value.beforeLufs === null || after.afterLufs === null ? after.loudnessStepLu === null
+      : after.loudnessStepLu !== null && Math.abs(after.loudnessStepLu - (after.afterLufs - value.beforeLufs)) < .001),
+  "Music join measurements must retain their ordered edit points and signed level changes");
+export type AgentMusicJoin = z.infer<typeof AgentMusicJoinSchema>;
 
 /**
  * The quality of a generated clip (#3076). Measured on the music video: viewers called shots

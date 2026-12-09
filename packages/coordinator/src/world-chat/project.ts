@@ -374,6 +374,7 @@ export function wordReceipt(receipt: WorldChatCheckReceipt): string {
       const pitch = receipt.media?.pitch;
       return pitch?.medianHz == null ? "measured voice pitch; no voiced frames" : `measured voice pitch: ${pitch.medianHz} Hz median${pitch.comparison ? ", " + pitch.comparison + " the requested register" : ""}`;
     }
+    case "music-join": return "measured a proposed music join against its original continuation";
     case "song-map": {
       const song = receipt.media?.song;
       if (!song) return "mapped a song";

@@ -59,7 +59,7 @@ Windows profile, never in the client's configuration.
 - `get_production` and the target reads (`get_scene_script`, `get_timeline`, `list_takes` and the
   rest): a production's records, complete, each with a receipt.
 - `describe_action`, `read_skill`: an action's fields with a valid example, and craft guidance.
-- `inspect_media`, `analyze_audio_signal`, `loudness_profile`, `measure_sync`, `song_map`, `clip_quality`: measurements
+- `inspect_media`, `analyze_audio_signal`, `loudness_profile`, `measure_sync`, `song_map`, `music_join`, `voice_pitch`, `clip_quality`: measurements
   of media already in the world, as numbers.
 
 Every read is recorded on the agent's own thread in the Studio, under the agent's name.

@@ -1787,9 +1787,9 @@ Measurements of a cut (epic #3070) sit on the same reads: contracts `src/agent-m
 their arguments and results, each with its own schema boundary (`measure_sync`, lip sync against a
 reference, schema 140; `voice_pitch`, a saved audition or take’s measured register, schema 182; `song_map`, beats, sections and voice, schema 141; `clip_quality`, cadence
 and detail, schema 142; `cut_contact_sheet` and `sample_video`'s `region`, schema 143; `review_export`,
-a finished film checked before it is shared, schema 144; `loudness_profile`, a quarter-second EBU R128 profile, schema 181);
+a finished film checked before it is shared, schema 144; `loudness_profile`, a quarter-second EBU R128 profile, schema 181; `music_join` and a song map's per-beat accents, schema 183);
 `src/agent-media-source.ts` holds the source and interval types both files share. Coordinator
-`src/media/measure-sync.ts`, `src/media/song-map.ts` (beat tracker, voice map), `src/media/clip-quality.ts`
+`src/media/measure-sync.ts`, `src/media/song-map.ts` (beat tracker, accents, voice map), `src/media/music-join.ts` (half-second pitch-class comparison), `src/media/clip-quality.ts`
 and `src/media/contact-sheet.ts` (cut finder, tile font, page layout) are the arithmetic;
 `src/world-chat/media-measure.ts` opens a second source (a sync reference, a vocal stem, a compared
 clip), feeds a song to `findSongSections` and reads an export's cut from its timeline. A frame scan
