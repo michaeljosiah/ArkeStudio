@@ -63,9 +63,10 @@ export function GenerateScreen() {
   const ownerKey = `${worldId ?? ""}/${prodId ?? ""}`;
   const currentOwnerKey = useRef(ownerKey);
   currentOwnerKey.current = ownerKey;
-  const pendingGenerator = useRef<{ requestId: string; ownerKey: string } | null>(null);
+  const pendingGenerator = useRef<{ requestId: string; ownerKey: string; shotId: string } | null>(null);
   const [generatorPending, setGeneratorPending] = useState(false);
-  const [generatorError, setGeneratorError] = useState<string | null>(null);
+  const [generatorError, setGeneratorError] = useState<{ ownerKey: string; shotId: string; reason: string } | null>(null);
+  const [downloadError, setDownloadError] = useState<{ mediaKey: string; reason: string } | null>(null);
   // The workspace's second lens (design 55a): the same frame/still takes, seen as a set.
   // Deep-linkable — the retired /stills address redirects here with the lens on.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -127,7 +128,7 @@ export function GenerateScreen() {
         pendingGenerator.current = null;
         setGeneratorPending(false);
         if (event.sessionId === null) {
-          setGeneratorError(event.reason ?? "The generator session could not be prepared.");
+          setGeneratorError({ ownerKey: pending.ownerKey, shotId: pending.shotId, reason: event.reason ?? "The generator session could not be prepared." });
           return;
         }
         setGeneratorError(null);
@@ -136,10 +137,11 @@ export function GenerateScreen() {
     [navigate, worldId],
   );
   useEffect(() => {
-    if (connection === "open" || pendingGenerator.current === null) return;
+    const pending = pendingGenerator.current;
+    if (connection === "open" || pending === null) return;
     pendingGenerator.current = null;
     setGeneratorPending(false);
-    setGeneratorError("Connection lost - try again.");
+    setGeneratorError({ ownerKey: pending.ownerKey, shotId: pending.shotId, reason: "Connection lost. Try again." });
   }, [connection]);
   useEffect(() => {
     const pending = pendingGenerator.current;
@@ -160,10 +162,10 @@ export function GenerateScreen() {
       subject: board !== undefined && board.length > 1 ? { kind: "board", memberShotIds: [...board] as never } : { kind: "shot", shotId: targetShotId },
     });
     if (requestId === null) {
-      setGeneratorError("Not connected - try again.");
+      setGeneratorError({ ownerKey, shotId: targetShotId, reason: "Not connected. Try again." });
       return;
     }
-    pendingGenerator.current = { requestId, ownerKey };
+    pendingGenerator.current = { requestId, ownerKey, shotId: targetShotId };
     setGeneratorPending(true);
     setGeneratorError(null);
   };
@@ -195,8 +197,8 @@ export function GenerateScreen() {
         prodId={prodId}
         askedFor={searchParams.get("shot")}
         generating={generatorPending}
+        generatorError={generatorError?.ownerKey === ownerKey ? generatorError : null}
         onGenerate={openGenerator}
-        onAdvanced={(targetShotId) => targetShotId !== null && openGenerator(targetShotId)}
         onContact={(shotId) =>
           setSearchParams(shotId ? { view: "stills", shot: shotId } : { view: "stills" }, { replace: true })
         }
@@ -426,7 +428,8 @@ export function GenerateScreen() {
           >
             {generatorPending ? "Opening…" : held > 0 ? `Open generation session · ${held} to fix` : "Open generation session"}
           </Button>
-          {generatorError === null ? null : <span role="alert" className="fy-mono">{generatorError}</span>}
+          {generatorError?.ownerKey === ownerKey && generatorError.shotId === shotId && <span role="alert" className="fy-mono">{generatorError.reason}</span>}
+          {downloadError?.mediaKey === mediaKey && <span role="alert" className="fy-mono">{downloadError.reason}</span>}
         </div>
       </div>
       {/* The wall and the strip are the bench's own (design 142a), not a second drawing of
@@ -562,7 +565,7 @@ export function GenerateScreen() {
       <PageSheet open={modelsOpen} onClose={() => setModelsOpen(false)} title="Generation model"><ModelsCard state={state} capabilities={["video"]} choices={production?.meta.models} scopeWord="this production" onChange={(capability,id) => { if(worldId && prodId) setProductionModel(worldId,prodId,capability,id); }} /></PageSheet>
       <PageSheet open={takeMenu} onClose={() => setTakeMenu(false)} title={take ? 'Take '+(takes.indexOf(take)+1) : "Take actions"}><div className="fy-scene-menu">
         <button type="button" disabled={!take || !Object.keys(take.provenance.sheets).length} onClick={() => {setTakeMenu(false);setReject(take);}}>Reject</button>
-        <button type="button" disabled={!view || !slug} onClick={() => {if(view) void downloadMedia(slug, view.sourcePath, shot?.title, "take").then(outcome => {if(!outcome.ok && !outcome.cancelled) setGeneratorError(outcome.reason);});setTakeMenu(false);}}>Download</button>
+        <button type="button" disabled={!view || !slug} onClick={() => {setDownloadError(null);if(view) void downloadMedia(slug, view.sourcePath, shot?.title, "take").then(outcome => {if(!outcome.ok && !outcome.cancelled) setDownloadError({ mediaKey, reason: outcome.reason });});setTakeMenu(false);}}>Download</button>
         <button type="button" onClick={() => {setTakeMenu(false);void navigate('/w/'+worldId+'/p/'+prodId+'/cut');}}>Open in the Cut</button>
       </div></PageSheet>
     </div>
