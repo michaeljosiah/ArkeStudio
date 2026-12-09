@@ -3,9 +3,10 @@ import { afterEach, it } from "node:test";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
+import { MemoryRouter } from "react-router";
 import { deriveProductionReadiness, type ProductionPlanCard } from "@arke-studio/contracts";
 import { ProductionPlanCardView } from "../src/components/production-plan-card.js";
-import { __setStateForTest, __applyEventForTest } from "../src/lib/store.js";
+import { __setStateForTest, __applyEventForTest, __setBridgeForTest } from "../src/lib/store.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
 
 const dom = parseHTML("<!doctype html><html><body></body></html>");
@@ -31,6 +32,37 @@ it("derives the live checklist despite a completed card snapshot and offers no a
   await act(async ()=>root!.render(<ProductionPlanCardView card={{...card,worldId:"another-world"}}/>));
   assert.match(container.textContent!,/production is unavailable/);
   assert.equal(container.textContent!.includes("Selected takes"),false);
+});
+
+it("prepares only the named shot's image draft and retires the step when a frame is selected", async () => {
+  const state = structuredClone(FIXTURE_STATE);
+  const world = state.world!, production = world.productions[0]!;
+  const card: ProductionPlanCard = { kind: "production-plan", worldId: world.meta.worldId, productionId: production.meta.id,
+    nextSteps: [{ operation: "prepare-start-frame", sceneId: "sc_04", shotId: "sh_13" }], exports: [], readiness: null };
+  const container = document.createElement("div");
+  root = createRoot(container);
+  const sent: Record<string, unknown>[] = [];
+  __setBridgeForTest({ send: (frame: string) => sent.push(JSON.parse(frame)) } as unknown as NonNullable<Window["arke"]>);
+  try {
+    await act(async () => {
+      __setStateForTest(state, { connection: "open" });
+      root!.render(<MemoryRouter><ProductionPlanCardView card={card} /></MemoryRouter>);
+    });
+    assert.match(container.textContent!, /Scene 4 · Shot 13/);
+    await act(async () => container.querySelector("button")!.click());
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0], { kind: "bench-open-subject", worldId: world.meta.worldId, productionId: production.meta.id,
+      sceneId: "sc_04", subject: { kind: "shot", shotId: "sh_13" }, mode: "image", requireMissingStartFrame: true, requestId: sent[0]!.requestId });
+    const settled = structuredClone(state);
+    const changed = settled.world!.productions[0]!;
+    const frame = changed.takes.find(take => take.kind === "frame")!;
+    frame.coversShots = ["sh_13"];
+    changed.selections.sh_13 = { startFrameTakeId: frame.id, acceptedTakeId: frame.id, trimInSec: 0 };
+    await act(async () => __setStateForTest(settled));
+    assert.match(container.textContent!, /This step is settled/);
+    assert.equal(container.querySelector("button"), null);
+    assert.equal(sent.length, 1);
+  } finally { __setBridgeForTest(null); }
 });
 
 it("does not re-derive a plan when unrelated export percentage state changes", async ()=>{

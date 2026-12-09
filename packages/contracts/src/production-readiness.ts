@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { SlugSchema, SceneIdSchema, CheckReceiptIdSchema } from "./ids.js";
+import { SlugSchema, SceneIdSchema, ShotIdSchema, CheckReceiptIdSchema } from "./ids.js";
 import type { WorldBundle, ProductionBundle } from "./client-state.js";
 import { orderedShots } from "./scene-flow.js";
 import { sortScenes } from "./scene.js";
@@ -19,6 +19,7 @@ import { deriveRehearsalLines } from "./rehearsal.js";
 import { performanceClipTiming, dialogueSlots, dialogueTimingProblems } from "./dialogue-timing.js";
 
 export const PRODUCTION_READINESS_SCHEMA_VERSION = 60;
+export const PRODUCTION_PLAN_STEP_SCHEMA_VERSION = 176;
 export const ReadinessCheckSchema = z.object({
   key: z.enum(["script", "shots", "cast", "place", "kits", "start-frames", "selected-takes", "dialogue-voiced", "in-cut", "cut", "subtitles", "export", "chapters", "manuscript", "routing", "beat-text", "pages", "lettering"]),
   label: z.string(), status: z.enum(["ready", "missing", "not-required", "blocked"]),
@@ -38,9 +39,18 @@ export const ProductionReadinessSchema = z.object({
   checks: z.array(ReadinessCheckSchema), lastExport: ReadinessExportSchema.nullable(),
 }).strict();
 export type ProductionReadiness = z.infer<typeof ProductionReadinessSchema>;
+const StartFrameStepSchema = z.object({
+  operation: z.literal("prepare-start-frame"), sceneId: SceneIdSchema, shotId: ShotIdSchema,
+}).strict();
+export type StartFrameStep = z.infer<typeof StartFrameStepSchema>;
+export function needsStartFrame(readiness: ProductionReadiness | null, step: StartFrameStep): boolean {
+  return readiness?.scenes.find(scene => scene.sceneId === step.sceneId)?.checks
+    .some(check => check.key === "start-frames" && check.missingIds.includes(step.shotId)) ?? false;
+}
 /** Only the proposed steps are authored. The checklist is always projected from current records. */
 export const ProductionPlanRequestSchema = z.object({
-  productionId: SlugSchema, checkReceiptIds: z.array(CheckReceiptIdSchema).min(1).max(100), nextSteps: z.array(z.string().min(1).max(500)).max(12),
+  productionId: SlugSchema, checkReceiptIds: z.array(CheckReceiptIdSchema).min(1).max(100),
+  nextSteps: z.array(z.union([z.string().min(1).max(500), StartFrameStepSchema])).max(12),
 }).strict();
 export type ProductionPlanRequest = z.infer<typeof ProductionPlanRequestSchema>;
 export const ProductionPlanCardSchema = z.object({

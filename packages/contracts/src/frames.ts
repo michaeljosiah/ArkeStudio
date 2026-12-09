@@ -4653,6 +4653,8 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("bench-open-subject"),
+      /** A checklist handoff must still be needed when the coordinator prepares the shot. */
+      requireMissingStartFrame: z.literal(true).optional(),
       worldId: UlidSchema,
       requestId: UlidSchema,
       productionId: SlugSchema,

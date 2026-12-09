@@ -11,6 +11,7 @@ import {
   type ProductionSetupState,
   REFUSED_TOOLS_MAX,
   PRODUCTION_READINESS_SCHEMA_VERSION,
+  PRODUCTION_PLAN_STEP_SCHEMA_VERSION,
   CONVERSATION_CANDIDATE_READ_SCHEMA_VERSION,
   CHAPTER_DRAFT_INTENT_SCHEMA_VERSION,
   type ProductionPlanRequest,
@@ -1348,7 +1349,8 @@ export class WorldChatRunner {
     }
     if (outcome.turn.productionPlan || this.deps.receiptsFor(runId).some(r => r.target?.requirement === "readiness")) {
       if (!this.deps.raiseSchemaBoundary) return { ok: false, problems: [{ code: "production-plan", safeMessage: "This host cannot preserve readiness receipts. Answer without a readiness read or plan." }] };
-      await this.deps.raiseSchemaBoundary(PRODUCTION_READINESS_SCHEMA_VERSION);
+      const typedStep = outcome.turn.productionPlan?.nextSteps.some(step => typeof step !== "string");
+      await this.deps.raiseSchemaBoundary(typedStep ? PRODUCTION_PLAN_STEP_SCHEMA_VERSION : PRODUCTION_READINESS_SCHEMA_VERSION);
     }
     // A shot proposition that says how the shot is played (issue 3449) is kept in this log in a
     // strict shape, so it is the note's first write: the world is raised before the turn is
