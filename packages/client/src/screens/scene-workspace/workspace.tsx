@@ -93,7 +93,7 @@ export function SceneWorkspace({
 }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  // The same digests the strip compares citations against â€” one hook, cached on the blocks
+  // The same digests the strip compares citations against — one hook, cached on the blocks
   // array itself, so mounting this beside anything else costs no second sweep of the script.
   const state = useClientState();
   const connection = useStore().connection;
@@ -167,7 +167,7 @@ export function SceneWorkspace({
   const [generatorError, setGeneratorError] = useState<string | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
   // The header's two doors (SPEC-044 R-1, R-2): the picker adds, the tiles and the place chip
-  // open their dialogs. Session state, like the lightbox â€” a door is not an address.
+  // open their dialogs. Session state, like the lightbox — a door is not an address.
   const [picker, setPicker] = useState<CastPickerMode | null>(null);
   const [openMember, setOpenMember] = useState<string | null>(null);
   const [openPlace, setOpenPlace] = useState<string | null>(null);
@@ -188,7 +188,7 @@ export function SceneWorkspace({
   const pendingPlan = useRef<string | null>(null);
   const generateReturnFocus = useRef<HTMLElement>(null);
   // Arke can be put away (R-28). Local to the session rather than a setting: it is a gesture
-  // about right now â€” "give me the width" â€” not a preference about how the app should be.
+  // about right now — "give me the width" — not a preference about how the app should be.
   const [dock, setDock] = useSceneDock();
   const globalChat = useGlobalChat();
   const [renameOpen, setRenameOpen] = useState(false);
@@ -345,7 +345,7 @@ export function SceneWorkspace({
     .sort((left, right) => right.run.createdAt.localeCompare(left.run.createdAt));
   const visibleSceneRuns = sceneRuns.filter((candidate) => candidate.run.dismissed !== true);
   // Cancel returns the row to idle at once, so a cancelled run never becomes the bar. The
-  // coordinator keeps the record until it is dismissed, and that dismiss is sent below â€” once
+  // coordinator keeps the record until it is dismissed, and that dismiss is sent below — once
   // per run, and only once it was actually delivered.
   const frameRun = visibleSceneRuns.find((candidate) => candidate.status === "active" || candidate.status === "paused")
     ?? visibleSceneRuns.find((candidate) => candidate.status === "completed")
@@ -388,21 +388,21 @@ export function SceneWorkspace({
   }, [hasPlan, view]);
   const dockTitle =
     subject.kind === "edge"
-      ? `Arke Â· Edge ${subject.fromShotId ?? "Entry"} to ${subject.toShotId ?? "Exit"}`
+      ? `Arke · Edge ${subject.fromShotId ?? "Entry"} to ${subject.toShotId ?? "Exit"}`
       : subject.kind === "board"
-        ? `Arke Â· ${subjectBoard === null ? "Board" : `Board ${subjectBoard.letter}`}`
+        ? `Arke · ${subjectBoard === null ? "Board" : `Board ${subjectBoard.letter}`}`
         : focused === undefined
-          ? `Arke Â· Scene ${scene.number}`
-          : `Arke Â· Shot ${focused.number}`;
+          ? `Arke · Scene ${scene.number}`
+          : `Arke · Shot ${focused.number}`;
   const dockSubject = subject.kind === "edge"
     ? "scene flow"
     : subject.kind === "board"
       ? subjectBoard === null
         ? `${subject.memberShotIds.length} shots`
-        : `shots ${workingShots.find((shot) => shot.id === subjectBoard.memberShotIds[0])?.number ?? "?"}â€“${workingShots.find((shot) => shot.id === subjectBoard.memberShotIds.at(-1))?.number ?? "?"} Â· ${subjectBoard.durationSec}s`
+        : `shots ${workingShots.find((shot) => shot.id === subjectBoard.memberShotIds[0])?.number ?? "?"}–${workingShots.find((shot) => shot.id === subjectBoard.memberShotIds.at(-1))?.number ?? "?"} · ${subjectBoard.durationSec}s`
       : focused === undefined
-        ? `${scene.title} Â· v${scene.version}`
-        : `${focused.title} Â· ${shotHasFrame(production, artifacts, focused.id) ? "frame filed" : "no frame"}`;
+        ? `${scene.title} · v${scene.version}`
+        : `${focused.title} · ${shotHasFrame(production, artifacts, focused.id) ? "frame filed" : "no frame"}`;
   const focusedFrame = focused && shotFramePath(production, artifacts, focused.id, newShotIds.has(focused.id));
   const thumbnailSrc = world.meta.slug && focusedFrame?.path ? mediaUrl(world.meta.slug, focusedFrame.path) : null;
   const selectedShot = !playsAsBeats && subject.kind === "shot" && (view === "score" || view === "storyboard") ? focused : undefined;
@@ -525,7 +525,7 @@ export function SceneWorkspace({
     <SelectionProvider value={selection}>
       <div className="fy-sw" data-screen="scene-detail" data-testid="scene-workspace" data-dock={dock ? "true" : "false"} data-full={fullscreen ? "true" : undefined}>
         <main className="fy-sw__centre">
-          {phone && <SceneBackRow context={`${production.meta.title} Â· Scenes`} title={`Scene ${scene.number} Â· ${scene.title}`} onBack={() => navigate(`/w/${world.meta.worldId}/p/${production.meta.id}/scenes`)}>
+          {phone && <SceneBackRow context={`${production.meta.title} · Scenes`} title={`Scene ${scene.number} · ${scene.title}`} onBack={() => navigate(`/w/${world.meta.worldId}/p/${production.meta.id}/scenes`)}>
             <button type="button" onClick={() => setSynopsisOpen(true)}>Scene details</button>
             <button type="button" onClick={() => setShowBoards(!showBoards)}>{showBoards ? "Hide boards" : "Show boards"}</button>
             <button type="button" onClick={() => setDock(true)}>Ask Arke</button>
@@ -539,7 +539,7 @@ export function SceneWorkspace({
           {fullscreen ? (
             <>
               <div className="fy-sw__fullpill">
-                {production.meta.title} Â· {episode === undefined ? "" : `episode ${episode.order} Â· `}scene {scene.number}
+                {production.meta.title} · {episode === undefined ? "" : `episode ${episode.order} · `}scene {scene.number}
                 <i aria-hidden="true" />
                 <b>Flow</b>
               </div>
@@ -549,14 +549,14 @@ export function SceneWorkspace({
             </>
           ) : null}
           <header className="fy-sw__head">
-            {/* Levels part on slashes (turn 139); a dot is a name's own, as in "Scene 4 Â· Night". */}
+            {/* Levels part on slashes (turn 139); a dot is a name's own, as in "Scene 4 · Night". */}
             <p className="fy-sw__breadcrumb">
               {production.meta.title}
               {episode === undefined ? ` \u00a0/\u00a0 Scene ${scene.number}` : ` \u00a0/\u00a0 Episode ${episode.order} \u00a0/\u00a0 ${episode.title}`}
             </p>
             <div className="fy-sw__headline">
               <h1 className="fy-sw__title">
-                Scene {scene.number} Â·{" "}
+                Scene {scene.number} ·{" "}
                 <SceneTitle
                   title={scene.title}
                   locked={staged !== undefined || sceneFile === undefined || commandPending}
@@ -566,7 +566,7 @@ export function SceneWorkspace({
               <div className="fy-sw__actions">
                 {selectedShot ? <section className="fy-sw__current" aria-label="Selected shot">
                   {thumbnailSrc && <img src={thumbnailSrc} alt="" />}
-                  <div><strong>Shot {selectedShot.number} Â· {selectedShot.title}</strong><span>{focusedFrame?.hasFrame ? "Frame filed" : "Frame missing"}</span></div>
+                  <div><strong>Shot {selectedShot.number} · {selectedShot.title}</strong><span>{focusedFrame?.hasFrame ? "Frame filed" : "Frame missing"}</span></div>
                   {focusedFrame?.hasFrame
                     ? <Button variant="primary" size="sm" onClick={() => setLightboxShotId(selectedShot.id)}>Review frame</Button>
                     : <Button variant="primary" size="sm" disabled={stagedShotIds.has(selectedShot.id)} onClick={(event) => prepareFrames(event.currentTarget, selectedShot.id)}>Prepare frame</Button>}
@@ -631,7 +631,7 @@ export function SceneWorkspace({
           </header>
 
           {/*
-            Tabs are a mode of working, not a rendering of the same thing â€” so they are a
+            Tabs are a mode of working, not a rendering of the same thing — so they are a
             radiogroup rather than links: choosing one is a choice about this scene, and it
             must not take the address bar with it or the browser Back button becomes an undo
             for something nobody did.
@@ -875,7 +875,7 @@ export function SceneWorkspace({
             <LazyScenePlan world={world} production={production} scene={scene} onOpenStage={openStage} />
           ) : playsAsBeats ? (
             // A visual novel previews as it will be read (174d): the beat player over the window,
-            // from this scene, back to the beats on close â€” never the film's timeline.
+            // from this scene, back to the beats on close — never the film's timeline.
             <SceneBeatPreview
               key={`${production.meta.id}/${scene.id}`}
               world={world}
@@ -908,9 +908,9 @@ export function SceneWorkspace({
           />
           <footer className="fy-sw__footer">
             <span className="fy-sw__save" role="status" data-pending={commandPending || staged !== undefined || connection !== "open" || undefined}>
-              {connection === "open" && !commandPending && staged === undefined ? null : <><span aria-hidden="true" />{connection !== "open" ? "Disconnected" : commandPending ? "Savingâ€¦" : "Changes awaiting review"}</>}
+              {connection === "open" && !commandPending && staged === undefined ? null : <><span aria-hidden="true" />{connection !== "open" ? "Disconnected" : commandPending ? "Saving…" : "Changes awaiting review"}</>}
             </span>
-            {episode === undefined ? null : <button type="button" className="fy-sw__back" onClick={() => navigate(`/w/${world.meta.worldId}/p/${production.meta.id}/episodes/${episode.id}`)}>Back to episode <span aria-hidden="true">â†’</span></button>}
+            {episode === undefined ? null : <button type="button" className="fy-sw__back" onClick={() => navigate(`/w/${world.meta.worldId}/p/${production.meta.id}/episodes/${episode.id}`)}>Back to episode <span aria-hidden="true">→</span></button>}
           </footer>
         </main>
 
@@ -928,7 +928,7 @@ export function SceneWorkspace({
                 ? {}
                 : { thumbnail: { src: thumbnailSrc, alt: `Frame for shot ${focused.number}` } }),
               onPutAway: () => setDock(false),
-              // The title flips between the shot in hand and the whole scene (Â§10 of the notes).
+              // The title flips between the shot in hand and the whole scene (§10 of the notes).
               onToggleSubject: () => {
                 if (focused !== undefined) setSubject({ kind: "scene" });
                 else if (lastShotSubject.current !== null && workingShots.some((shot) => shot.id === lastShotSubject.current)) {
@@ -942,9 +942,9 @@ export function SceneWorkspace({
               shotLabel,
               ...(focused === undefined ? {} : { subjectPrefix: `About shot ${focused.number}:`, about: `shot ${focused.number}` }),
             }}
-            openingNote="openingâ€¦"
+            openingNote="opening…"
             emptyLine={`Nothing written with Arke for scene ${scene.number} yet.`}
-            placeholder={`Ask Arke about ${focused === undefined ? "this scene" : `shot ${focused.number}`}â€¦`}
+            placeholder={`Ask Arke about ${focused === undefined ? "this scene" : `shot ${focused.number}`}…`}
             onSelectShot={(shotId) => setSubject({ kind: "shot", shotId })}
             {...(staged === undefined
               ? { pointsEmpty: "Nothing understood yet. As you talk, what Arke takes from the scene appears here." }
@@ -958,8 +958,8 @@ export function SceneWorkspace({
                         items={[
                           ...workingShots
                             .filter((shot) => stagedShotIds.has(shot.id))
-                            .map((shot) => ({ label: `Shot ${shot.number} Â· ${shot.title}`, meta: newShotIds.has(shot.id) ? "new" : "changed" })),
-                          ...removedShots.map((shot) => ({ label: `Shot ${shot.number} Â· ${shot.title}`, meta: "remove" })),
+                            .map((shot) => ({ label: `Shot ${shot.number} · ${shot.title}`, meta: newShotIds.has(shot.id) ? "new" : "changed" })),
+                          ...removedShots.map((shot) => ({ label: `Shot ${shot.number} · ${shot.title}`, meta: "remove" })),
                         ]}
                       />
                     </>
@@ -1018,7 +1018,7 @@ export function SceneWorkspace({
             mode={picker}
             onPick={(sheetId) => {
               // A press adds and closes (R-4): a member with the time it was added, or the place.
-              // A write the page refuses â€” a proposal staged, a command in flight â€” leaves the
+              // A write the page refuses — a proposal staged, a command in flight — leaves the
               // picker open rather than closing on nothing.
               const sent = write(picker === "character"
                 ? { kind: "edit-scene", cast: { [sheetId]: { added: new Date().toISOString() } } }
