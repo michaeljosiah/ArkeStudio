@@ -17,12 +17,17 @@ import { changePlacePlan } from "../lib/store.js";
 import { LocationHeader } from "./location-reference.js";
 import { PlanView, newPlanPosition } from "./scene-workspace/plan.js";
 import { planPictureAvailable, renderGreyView } from "./scene-workspace/plan-picture.js";
+import { PlanExportButton } from "./scene-workspace/plan-export-button.js";
 
-/** A place has no production, so its pictures and its lenses are read at the frame most are shot in. */
+/** A place has no production; its plan and grey views use the customary landscape frame. */
 const ASPECT = "16:9";
 const NO_SETS: readonly StagingSet[] = [];
 const NO_POSITIONS: readonly PlacePosition[] = [];
 const NO_CAST: readonly [] = [];
+
+function cardPicture(position: PlacePosition) {
+  return placePositionPicture(position, ASPECT) ?? position.pictures?.toSorted((a, b) => b.acceptedAt.localeCompare(a.acceptedAt))[0];
+}
 
 /**
  * The grey view of each position that has no picture yet, by its number. One is rendered a frame,
@@ -91,7 +96,7 @@ export function LocationPlanScreen() {
   const sheet = useSheet(worldId, sheetId);
   const plan = world?.placePlans.find((candidate) => candidate.sheetId === sheetId);
   const positions = plan?.positions ?? NO_POSITIONS;
-  const undrawn = useMemo(() => positions.filter((position) => placePositionPicture(position, ASPECT) === undefined), [positions]);
+  const undrawn = useMemo(() => positions.filter((position) => !position.pictures?.length), [positions]);
   const greys = useGreyViews(plan?.sets ?? NO_SETS, undrawn);
   const [selected, setSelected] = useState<number | null>(null);
   if (!world || !sheet || !sheetId || !worldId) return null;
@@ -119,6 +124,7 @@ export function LocationPlanScreen() {
           <section className="fy-locref__views">
             <div className="fy-locref__sechead">
               <h2>Positions</h2>
+              <PlanExportButton world={world} sheetId={sheetId} />
               <span className="fy-mono">{positions.length}{drawn === 0 ? "" : ` · ${drawn} drawn`}</span>
             </div>
             <div className="pl-place__grid">
@@ -134,7 +140,7 @@ export function LocationPlanScreen() {
                 onSelect={setSelected}
               />
               {positions.map((position) => {
-                const picture = placePositionPicture(position, ASPECT);
+                const picture = cardPicture(position);
                 const grey = greys[position.n];
                 return (
                   <article key={position.n} className="fy-locref__view">
@@ -161,7 +167,7 @@ export function LocationPlanScreen() {
                         <h3 title={position.name}>{position.name}</h3>
                       </div>
                       <p className="fy-mono">
-                        {Number(position.focalMm.toFixed(1))} mm · {picture === undefined ? "no picture" : `picture ${shortDate(picture.acceptedAt)}${placePictureStale(plan, position, picture) ? " · stale" : ""}`}
+                        {Number(position.focalMm.toFixed(1))} mm · {picture === undefined ? "no picture" : `picture ${shortDate(picture.acceptedAt)}${picture.aspect === ASPECT ? "" : ` · ${picture.aspect}`}${placePictureStale(plan, position, picture) ? " · stale" : ""}`}
                       </p>
                     </div>
                   </article>

@@ -140,7 +140,7 @@ export {
   dropMainPhoto, dropMainPhotoCandidate, dropCharacterSheet,
   generateMainPhoto, generateCharacterSheet, acceptCharacterSheet, generateLocationView,
   acceptLocationView, importLocationViewCandidate, importLocationViewFromArtifact, useLocationViewUpload, clearLocationViewUpload,
-  changePlacePlan, generateCharacterLooks, acceptCharacterLook, makeChapterLook, acceptChapterLook,
+  changePlacePlan, exportPlacePlan, generateCharacterLooks, acceptCharacterLook, makeChapterLook, acceptChapterLook,
   readAudiobookLooks, chooseAudiobookLook, rejectReferenceTake, promoteCharacterLook,
   attachCharacterLook, setCharacterBodyReference, setStyleOverride, createProp, addPropState, importPropStateCandidate,
   acceptPropState,

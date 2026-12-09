@@ -43,7 +43,7 @@ export async function readPlacePlan(store: WorldStore, sheetId: string): Promise
   return { plan: PlacePlanSchema.parse(JSON.parse(raw)), raw };
 }
 
-function planFile(plan: PlacePlan, baseRaw: string | null): CommitFileInput {
+export function planFile(plan: PlacePlan, baseRaw: string | null): CommitFileInput {
   return { path: planPath(plan.sheetId), action: baseRaw === null ? "create" : "replace", content: serialise(plan), baseHash: baseRaw === null ? null : sha256(baseRaw) };
 }
 

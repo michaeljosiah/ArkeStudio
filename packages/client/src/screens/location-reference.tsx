@@ -99,7 +99,7 @@ export function pendingLocationViews(
 ): PendingLocationView[] {
   const rows: PendingLocationView[] = [];
   for (const take of world.referenceTakes) {
-    if (take.kind !== "location-view" || take.reference?.sheetId !== sheetId) continue;
+    if (take.kind !== "location-view" || take.reference?.sheetId !== sheetId || take.params["positionPicture"] !== undefined) continue;
     if (world.referenceReviews.some((review) => review.takeId === take.id)) continue;
     const proposed = take.params["locationView"] as { name?: string } | undefined;
     rows.push({
@@ -121,6 +121,7 @@ export function pendingLocationViews(
         candidate.worldId === worldId &&
         candidate.status === "succeeded" &&
         candidate.target.kind === "location-view-candidate" &&
+        candidate.params["positionPicture"] === undefined &&
         candidate.finalization?.status !== "pending" &&
         !recorded.has(candidate.id) &&
         candidate.landedFiles?.includes(path) === true,

@@ -518,6 +518,8 @@ export interface StoreState {
     audioBase64: string | null;
   } | null;
   /** Last main-photo accept result by sheet; null status means the command is in flight. */
+  /** A drawing stays held across navigation until the queue refuses it or its job appears. */
+  positionDraws: Record<string, { requestId: string; jobId?: string }>;
   mainPhotoAcceptance: Record<
     string,
     { status: "accepted" | "failed" | null; reason?: string; candidateRetained: boolean }

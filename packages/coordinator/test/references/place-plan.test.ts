@@ -3,10 +3,15 @@ import { describe, it } from "node:test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  orderedShots, PLACE_PLAN_SCHEMA_VERSION, PlacePlanSchema, SceneRecordSchema,
-  type ClientMessage, type DomainEvent, type PlacePlan, type PlacePlanChange, type SceneRecord, type StagingFigure, type StagingSet,
+  orderedShots, PLACE_PLAN_SCHEMA_VERSION, PlacePlanSchema, SceneRecordSchema, placePictureStale, planPrintPositions,
+  type ClientMessage, type DomainEvent, type Job, type ManifestModel, type PlacePlan, type PlacePlanChange, type SceneRecord, type StagingFigure, type StagingSet,
 } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
+import { encodePng } from "../../src/references/png.js";
+import type { EnqueueInput } from "../../src/queue/dispatcher.js";
+import { recordReferenceTake } from "../../src/references/takes.js";
+import { acceptPositionPicture } from "../../src/references/position-picture.js";
+import { fakeJobQueue } from "../fake-job-queue.js";
 import { FsWorldProvider } from "../../src/world/provider.js";
 import { readWorldMeta, scanWorld } from "../../src/world/scan.js";
 import { closeOnCleanup } from "../tmp.js";
@@ -34,7 +39,7 @@ const DECK: StagingSet[] = [
 const HOLD: StagingSet[] = [{ name: "hold", x: 0, z: 0, w: 4, h: 2.2, d: 5 }];
 const CAST = [{ sheetId: "maren-kest", x: -1, z: 0 }, { sheetId: "ione-vale", x: 1, z: 0 }];
 
-async function harness() {
+async function harness(models?: ManifestModel[]) {
   const { root, worldDir } = await makeTempRoot();
   const provider = new FsWorldProvider(root, { clock: () => CLOCK });
   await provider.listWorlds();
@@ -44,6 +49,7 @@ async function harness() {
   const events: DomainEvent[] = [];
   const coordinator = new Coordinator({
     provider, adapter: null, changeLogPath: join(root, "logs", "changes.jsonl"), appVersion: "test",
+    ...(models ? { manifest: { manifestVersion: 1, generated: CLOCK, models } } : {}),
     observeEvent: (event) => events.push(event),
   });
   const send = (msg: ClientMessage) => coordinator.dispatch(msg);
@@ -75,8 +81,119 @@ async function harness() {
     change({ op: "add-position", p: [0, 1.5, 3], l: [0, 1, 0], focalMm: 35, ...(name === undefined ? {} : { name }) }, from);
   const failures = () => events.filter((event): event is Extract<DomainEvent, { type: "command.failed" }> => event.type === "command.failed" && event.command === "place-plan");
   const refusals = () => events.filter((event): event is Extract<DomainEvent, { type: "scene.write-refused" }> => event.type === "scene.write-refused");
-  return { worldDir, send, store, bundle, scene, planOnDisk, stage, change, add, failures, refusals };
+  return { worldDir, send, store, bundle, scene, planOnDisk, stage, change, add, failures, refusals, coordinator, events };
 }
+
+it("queues the position's real grey and reviews the frozen take on its original camera, outside the six location views", async () => {
+  const model: ManifestModel = { id: "plan-image", displayName: "Plan image", capability: "image", provider: "fal",
+    accepts: { referenceImages: 2, startFrame: false, endFrame: false }, limits: { aspects: ["16:9"] },
+    pricing: { kind: "perImage", microUsdPerImage: 40_000, microUsdPerReferenceImage: 5_000 } };
+  const oneSlot = { ...model, id: "single-ref", accepts: { ...model.accepts, referenceImages: 1 } };
+  const h = await harness([model, oneSlot]);
+  const inputs: EnqueueInput[] = [];
+  const jobIds = ["jb_01KZPR883W8B49PZTR1GE3F1S4", "jb_01KZPR883W8B49PZTR1GE3F1S5"] as const;
+  const queue = fakeJobQueue(() => []);
+  queue.enqueue = async input => { inputs.push(input); return { id: jobIds[inputs.length - 1] } as Job; };
+  h.coordinator["jobQueue"] = queue;
+  await h.stage(FIRST, DECK);
+  await h.add(FIRST, "Bridge");
+  const plan = (await h.planOnDisk())!, { p, l, focalMm } = plan.positions[0]!;
+  const binding = { n: 1, setVersion: plan.version, aspect: "16:9", camera: { p, l, focalMm } };
+  const grey = await readFile(new URL("../fixtures/position-grey.jpg", import.meta.url));
+  const draw = { kind: "generate-location-view", modelId: model.id, sheetId: PLACE, worldId: WORLD_ID,
+    name: "Bridge", count: 1, requestId: "01J8F3K2QW9VZX4N7M0RTYB6HC",
+    positionPicture: { ...binding, jpegBase64: grey.toString("base64") } } as const;
+  await h.send({ ...draw, positionPicture: { ...draw.positionPicture, setVersion: binding.setVersion + 1 } });
+  await h.send({ ...draw, positionPicture: { ...draw.positionPicture, jpegBase64: "AAAA" } });
+  await h.send({ ...draw, modelId: oneSlot.id });
+  assert.match(JSON.stringify(h.events.at(-1)), /needs 2 reference images/);
+  assert.equal(inputs.length, 0, "an obsolete capture, invalid grey or missing reference slot cannot incur spend");
+  await h.send(draw);
+  assert.equal(inputs.length, 1, JSON.stringify(h.events.at(-1)));
+  const input = inputs[0]!;
+  assert.equal(input.estimatedMicroUsd, 50_000, "grey and the fixture world's look both ride");
+  const [pin] = input.params.generationQuoteReferences as { file: string; hash: string }[];
+  assert.equal(pin!.file, (input.params.references as string[])[0]);
+  assert.deepEqual(await readFile(join(h.worldDir, pin!.file)), grey);
+  assert.deepEqual(input.params.positionPicture, binding);
+  const land = async (request: EnqueueInput, id: string) => {
+    const landed = `${request.landing!.dir}/${request.landing!.name}`;
+    await mkdir(join(h.worldDir, request.landing!.dir), { recursive: true });
+    await writeFile(join(h.worldDir, landed), grey);
+    const result = await recordReferenceTake(h.store(), { ...request, id, createdAt: CLOCK, landedFiles: [landed] } as Job);
+    assert.ok(result);
+    return result;
+  };
+  const take = await land(input, jobIds[0]);
+  await h.change({ op: "edit-position", n: 1, p: [5, 2, 5] });
+  await h.send({ kind: "accept-location-view", worldId: WORLD_ID, sheetId: PLACE, name: "Bridge",
+    selection: { source: "take", takeId: take.id } });
+  const saved = (await h.planOnDisk())!, position = saved.positions[0]!, picture = position.pictures?.[0];
+  assert.ok(picture, JSON.stringify(h.events.at(-1)));
+  assert.equal(picture.file, `takes/${take.id}/${take.media}`);
+  assert.deepEqual(picture.camera, binding.camera);
+  assert(placePictureStale(saved, position, picture));
+  assert.equal(h.bundle().referenceReviews.filter(review => review.takeId === take.id && review.decision === "accept").length, 1);
+  assert(!h.bundle().referenceKits.some(kit => kit.locationViews?.some(view => view.sourceTakeId === take.id)));
+  await assert.rejects(acceptPositionPicture(h.store(), "elsewhere", take), /not this place/);
+  await h.send(draw);
+  assert.equal(inputs.length, 1, "a camera move before a second press refuses it without queuing");
+  await h.send({ ...draw, requestId: "01J8F3K2QW9VZX4N7M0RTYB6HD", positionPicture: { ...draw.positionPicture, camera: { ...binding.camera, p: position.p } } });
+  assert.equal(inputs.length, 2);
+  assert.notEqual(inputs[0]!.idempotencyKey, inputs[1]!.idempotencyKey);
+  const redraw = await land(inputs[1]!, jobIds[1]);
+  await h.send({ kind: "accept-location-view", worldId: WORLD_ID, sheetId: PLACE, name: "Bridge", selection: { source: "take", takeId: redraw.id } });
+  const redrawn = (await h.planOnDisk())!.positions[0]!;
+  assert.deepEqual(redrawn.pictures?.map(item => item.sourceTakeId), [redraw.id], "a redraw replaces only this aspect's slot");
+  assert.deepEqual(await readFile(join(h.worldDir, "references", PLACE, picture.file)), grey, "the earlier reviewed take survives");
+  await h.change({ op: "remove-position", n: 1 });
+  await h.add(FIRST, "Bridge");
+  await assert.rejects(acceptPositionPicture(h.store(), PLACE, take), /no longer exists/);
+  const replacement = (await h.planOnDisk())!.positions[0]!;
+  assert.equal(replacement.n, 2);
+  assert.equal(replacement.pictures, undefined, "an identically named new camera cannot inherit the retired camera's take");
+});
+
+describe("filing a Plan export", () => {
+  it("files owned scene and location PNGs, deduplicates retries, and refuses a moved scene or invalid image", async () => {
+    const h = await harness();
+    await h.stage(FIRST, DECK); await h.add(FIRST);
+    const image = Buffer.from(encodePng({ width: 3200, height: 8, pixels: new Uint8Array(3200 * 8 * 4) }));
+    const scene = await h.scene(FIRST);
+    const command = { kind: "export-place-plan", worldId: WORLD_ID, sheetId: PLACE, setVersion: 1,
+      requestId: "01KBA000000000000000000001", positions: planPrintPositions((await h.planOnDisk())!.positions), png: image.toString("base64") } as const;
+    const fromScene = { ...command, requestId: "01KBA000000000000000000002", scene: { productionId: PRODUCTION, sceneId: scene.id, version: scene.version } };
+    for (const msg of [command, fromScene, fromScene]) await h.send(msg);
+    const artifacts = (await scanWorld(h.worldDir)).bundle.artifacts.filter(row => row.origin.by === "system" && row.origin.producedBy.startsWith("place-plan:"));
+    assert.equal(artifacts.length, 2, JSON.stringify(h.events.filter(e => e.type === "command.failed")));
+    for (const artifact of artifacts) {
+      assert.deepEqual(await readFile(join(h.worldDir, "artifacts", artifact.file)), image);
+      if (artifact.id === `ar_${command.requestId}`) {
+        assert.deepEqual(artifact.links, [PLACE]); assert.equal(artifact.production, undefined);
+      } else {
+        assert.deepEqual(artifact.links, [PRODUCTION, scene.id]); assert.equal(artifact.production, PRODUCTION);
+      }
+    }
+    const other = { ...fromScene, requestId: "01KBA000000000000000000003" };
+    await h.send({ ...other, scene: { ...fromScene.scene, version: scene.version + 1 } });
+    await h.send({ ...other, png: "bm90IGEgcG5n" });
+    const tiny = encodePng({ width: 1, height: 1, pixels: new Uint8Array(4) });
+    await h.send({ ...other, png: Buffer.from(tiny).toString("base64") });
+    const reasons = h.events.flatMap(e => e.type === "command.failed" && e.requestId === other.requestId ? [e.reason] : []);
+    assert.equal(reasons.length, 3);
+    assert.match(reasons[0]!, /plan changed/i);
+    assert.match(reasons[1]!, /complete PNG/);
+    assert.match(reasons[2]!, /3200 px/);
+    await h.add(undefined, "At the hatch");
+    await h.send(other);
+    assert.equal(h.events.filter(e => e.type === "command.failed" && e.requestId === other.requestId && /plan changed/i.test(e.reason)).length, 2);
+    assert(!h.bundle().artifacts.some(row => row.id === `ar_${other.requestId}`));
+    const receipts = () => h.events.filter(e => e.type === "artifact.filed-batch" && e.requestId === fromScene.requestId);
+    assert.equal(receipts().length, 2);
+    await h.send(fromScene);
+    assert.equal(receipts().length, 3, "a retry still acknowledges a print that was already filed before the change");
+  });
+});
 
 describe("a place's first plan", () => {
   it("is refused while there is no set to stand a camera in, and leaves nothing behind", async () => {

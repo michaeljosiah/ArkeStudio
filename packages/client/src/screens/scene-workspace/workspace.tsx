@@ -11,6 +11,7 @@ import {
   deriveRehearsalLines,
   productionShape,
   sceneBeats,
+  scenePlacePlan,
   seasonFindings,
   dramaSpeakerLabel,
   orderedShots,
@@ -60,6 +61,7 @@ import { Film, Grid2x2, ImageMark, ListBullet, Maximize2, Minimize2, More, Plus,
 import { BoardSheet } from "./board-sheet.js";
 import { ScenePreview } from "./preview.js";
 import { LazyScenePlan } from "../../components/lazy-plan.js";
+import { PlanExportButton } from "./plan-export-button.js";
 import { PlansPanel } from "./plans.js";
 import { stagedShotChanges, useSceneWriter } from "./scene-writer.js";
 import { rememberedLayout, rememberLayout, rememberedSceneView, rememberSceneView } from "../../lib/storyboard-layout.js";
@@ -667,6 +669,8 @@ export function SceneWorkspace({
               ))}
             </div>
             <span className="fy-sw__spacer" />
+            {view === "plan" && scene.inherits?.location && (world.placePlans.some(plan => plan.sheetId === scene.inherits?.location) || scene.blocking?.sets?.length) ?
+              <PlanExportButton world={world} sheetId={scene.inherits.location} from={{ production, scene }} /> : null}
             {/*
               A run owns the row (R-4, R-17): the bar stands where the coverage line was, and
               the boards toggle waits until the run has finished.
@@ -843,6 +847,7 @@ export function SceneWorkspace({
               scene={workingScene}
               production={production}
               sheets={world.sheets}
+              placePlan={scenePlacePlan(world.placePlans, workingScene)}
               artifacts={artifacts}
               slug={world.meta.slug}
               boardPack={boardPack}

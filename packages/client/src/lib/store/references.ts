@@ -1,4 +1,4 @@
-import { ONE_IMAGE_ONLY, type PlacePlanChange, type PlacePlanSource, type SizeTier, type ViewReference, ulid, type DomainEvent } from "@arke-studio/contracts";
+import { ONE_IMAGE_ONLY, type PlacePictureBinding, type PlacePlanChange, type PlacePlanSource, type SizeTier, type ViewReference, ulid, type DomainEvent } from "@arke-studio/contracts";
 import type { AttachTarget } from "../../arke-bridge.js";
 import { current, emitChange, send, type FrameSlices, type Folded } from "./core.js";
 import { useStoreSelector } from "./hooks.js";
@@ -214,7 +214,7 @@ export function generateLocationView(
   worldId: string,
   sheetId: string,
   /** `references`: the pictures the view names besides the place's own, each with what it gives (issue 3456). */
-  input: { name: string; prompt?: string; count: number; establishing?: boolean; references?: ViewReference[] },
+  input: { name: string; prompt?: string; count: number; establishing?: boolean; references?: ViewReference[]; positionPicture?: PlacePictureBinding & { jpegBase64: string } },
   choice: { modelId?: string; tier?: SizeTier } = {},
 ): string | null {
   const requestId = queueRequest("generate-location-view", input.name);
@@ -229,6 +229,7 @@ export function generateLocationView(
     count: input.count,
     ...(input.establishing !== undefined ? { establishing: input.establishing } : {}),
     ...(input.references !== undefined && input.references.length > 0 ? { references: input.references } : {}),
+    ...(input.positionPicture !== undefined ? { positionPicture: input.positionPicture } : {}),
     requestId,
   });
   if (!sent) {
@@ -308,6 +309,10 @@ export function clearLocationViewUpload(sheetId: string): void {
  */
 export function changePlacePlan(worldId: string, sheetId: string, change: PlacePlanChange, from?: PlacePlanSource): boolean {
   return send({ kind: "place-plan", worldId, sheetId, ...(from === undefined ? {} : { from }), change });
+}
+
+export function exportPlacePlan(message: Extract<import("@arke-studio/contracts").ClientMessage, { kind: "export-place-plan" }>): boolean {
+  return send(message);
 }
 
 export function generateCharacterLooks(

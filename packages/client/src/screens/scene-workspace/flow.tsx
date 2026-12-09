@@ -2,7 +2,8 @@ import { useMediaQuery } from "../../lib/media-query.js";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   DEFAULT_SHOT_SEC,
-  stageLineCrossings,
+  sceneCoverageFindings,
+  type PlacePlan,
   productionAspect,
   effectiveFraming,
   linearizeSceneFlow,
@@ -130,6 +131,7 @@ export function SceneFlow({
   scene,
   production,
   sheets,
+  placePlan,
   artifacts,
   slug,
   boardPack,
@@ -153,6 +155,7 @@ export function SceneFlow({
   scene: SceneRecord;
   production: ProductionBundle;
   sheets: readonly Sheet[];
+  placePlan?: PlacePlan | undefined;
   artifacts: readonly ArtifactSidecar[];
   slug: string | undefined;
   boardPack: WorkspaceBoardPack;
@@ -180,7 +183,7 @@ export function SceneFlow({
   onOpenCharacter?: (sheetId: string, trigger: HTMLElement) => void;
 }) {
   const sequence = useMemo(() => linearizeSceneFlow(scene), [scene]);
-  const lineFindings = useMemo(() => sequence.kind === "linear" ? stageLineCrossings(scene, productionAspect(production.meta)) : [], [sequence, scene, production.meta]);
+  const lineFindings = useMemo(() => sequence.kind === "linear" ? sceneCoverageFindings(scene, productionAspect(production.meta), placePlan, sheets) : [], [sequence, scene, production.meta, placePlan, sheets]);
   const { subject, select } = useWorkspaceSelection();
   const canvas = useRef<HTMLDivElement | null>(null);
   const nodeControls = useRef(new Map<string, HTMLDivElement>());

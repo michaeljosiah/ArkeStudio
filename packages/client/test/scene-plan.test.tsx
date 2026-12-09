@@ -11,7 +11,7 @@ import { __applyEventForTest, __setBridgeForTest, __setStateForTest } from "../s
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
-import { PLAN_SETS, SOUTH_WORDS, planScene, planState, vigilPlan } from "./scene-plan-fixture.js";
+import { PLAN_SETS, SOUTH_WORDS, planPictureState, planScene, planState, vigilPlan } from "./scene-plan-fixture.js";
 import { openScenesOnStoryboard } from "./scene-opens-on-storyboard.js";
 
 /**
@@ -129,16 +129,42 @@ describe("the Plan is the place's (design turn 285)", () => {
     assert.ok(q('[data-testid="workspace-rows"]'), "the page is on a view that still has a tab");
   });
 
-  it("adds nothing to the toolbar that a later slice owns", async () => {
+  it("offers Export plan on the scene toolbar", async () => {
     await mount(planState());
     await openPlan();
     const page = q('[data-testid="scene-workspace"]')!.textContent ?? "";
-    for (const later of ["Export plan", "Draw picture", "Redraw picture", "Start from"]) assert.ok(!page.includes(later), `${later} is not this slice's`);
+    assert.match(page, /Export plan/);
     assert.equal(q(".fy-sw__full"), null, "Full screen stays Flow's");
   });
 });
 
 describe("the Plan's inspector is the Stage's", () => {
+  it("keeps the accepted picture visible after a move and reviews only this position's candidate", async () => {
+    await mount(planPictureState());
+    await openPlan();
+    await click(line("South"));
+    assert.match(q(".pl-plan__views")!.textContent ?? "", /picture · stale/);
+    assert.equal(q(".pl-plan__views button")?.getAttribute("aria-label"), "View larger: South · picture · stale");
+    await click(all(".pl-plan__candidate button").find(button => button.textContent === "Accept"));
+    const accepted = sent.find(message => message.kind === "accept-location-view");
+    assert.equal(accepted?.name, "South");
+    assert.deepEqual(accepted?.selection, { source: "take", takeId: "tk_01J8F0000000000000000000P2" });
+    await click(line("South"));
+    await click(line("North"));
+    assert.equal(q(".pl-plan__candidate"), null);
+    assert.doesNotMatch(q(".pl-plan__views")!.textContent ?? "", /stale/);
+  });
+
+  it("reviews the same drawing from the phone's position sheet", async () => {
+    await mount(planPictureState(), 390);
+    await openPlan();
+    await click(all("button.pl-plan__row").find(row => row.textContent?.includes("South")));
+    assert.match(q("dialog[open] .pl-plan__views")!.textContent ?? "", /picture · stale/);
+    await click(all("dialog[open] .pl-plan__candidate button").find(button => button.textContent === "Reject"));
+    const rejected = sent.find(message => message.kind === "reject-reference-take");
+    assert.equal(rejected?.takeId, "tk_01J8F0000000000000000000P2");
+  });
+
   it("counts the positions, then the placed shots against the scene's, and each line's own", async () => {
     await mount(planState());
     await openPlan();
@@ -225,6 +251,16 @@ describe("sides", () => {
     assert.equal(line("North")?.getAttribute("data-warn"), "true", "the position's line in the list");
     assert.equal(line("South")?.getAttribute("data-warn"), null);
     assert.deepEqual(all(".pl-plan__n").map((body) => body.getAttribute("data-warn")), [null, "true"], "and its body on the plan");
+    await click(all(".fy-sw__tab").find(tab => tab.textContent === "Storyboard"));
+    assert.ok(!q('[data-testid="workspace-row-sh_12"] [title*="cross"]'));
+    assert.equal(q('[data-testid="workspace-row-sh_13"] [title*="cross"]')?.title, "Shot 13 crosses Maren · Iona");
+    await click(all(".fy-sw__tab").find(tab => tab.textContent === "Flow"));
+    assert.ok(!q('[data-shot-id="sh_12"] [title*="cross"]'));
+    assert.equal(q('[data-shot-id="sh_13"] [title*="cross"]')?.title, "Shot 13 crosses Maren · Iona");
+    await snapshot(planState({ second: "north", plan: false }));
+    for (const id of ["sh_12", "sh_13"]) {
+      assert.match(q(`[data-shot-id="${id}"] [title*="opposite sides"]`)?.title ?? "", /Shots 12 and 13/);
+    }
     assert.equal(planCommands().length, 0, "a director may cross on purpose: nothing is corrected");
   });
 });

@@ -106,7 +106,7 @@ export const REMOTE_COMMAND_ACCESS = {
   "choose-anchor": "studio", "generate-location-view": "studio", "accept-location-view": "studio",
   // The world's own picture, named by id: no chooser opens, so a phone may land a view (issue 3372).
   "import-location-view-from-artifact": "studio",
-  "create-prop": "studio", "add-prop-state": "studio", "accept-prop-state": "studio", "place-plan": "studio",
+  "create-prop": "studio", "add-prop-state": "studio", "accept-prop-state": "studio", "place-plan": "studio", "export-place-plan": "studio",
   "generate-main-photo": "studio", "convert-performance": "studio", "record-dialogue-feedback": "studio", "check-take": "studio", "recut-board": "studio",
   "propose-shot-visual-facts": "studio", "plan-table-read": "studio", "prepare-table-read": "studio",
   "save-rehearsal-note": "studio", "designate-performance-bible": "studio", "clear-performance-bible": "studio",

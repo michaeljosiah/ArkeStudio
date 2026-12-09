@@ -82,7 +82,7 @@ import { PropIdSchema, PropStateIdSchema, PropStateSelectionSchema } from "./pro
 import { ProseReadSourceSchema, CHAPTER_GOAL_LIMITS } from "./prose.js";
 import { BROWSER_ATTACHMENT_MAX_BYTES } from "./world-chat.js";
 import { SceneCommandSchema } from "./scene-operations.js";
-import { PlacePlanChangeSchema, PlacePlanSourceSchema } from "./place-plan.js";
+import { PlacePictureBindingSchema, PlacePlanChangeSchema, PlacePlanSourceSchema, PlanPrintPositionsSchema } from "./place-plan.js";
 import { SizeTierSchema } from "./manifest.js";
 import { CapabilitySchema, ModelChoicesSchema, ProviderIdSchema } from "./provider.js";
 import { ReferenceAngleSchema, ViewReferencesSchema } from "./reference.js";
@@ -199,7 +199,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
   ProductionSetupCommandSchema,
   z.object({ kind: z.literal("save-production-narrative"), worldId: UlidSchema, productionId: SlugSchema,
     requestId: UlidSchema, expectedVersion: z.number().int().min(1).nullable(), narrative: NarrativeFieldsSchema }).strict(),
-  z.object({ kind: z.literal("stage-construct"), conversationId: z.string().optional(), actionId: z.string().optional(), worldId: z.string(), productionId: z.string(), sceneId: z.string(), shotId: z.string(), requestId: z.string().uuid(), instruction: z.string().max(4000), preserve: z.enum(["blocking", "camera", "none"]), baseVersion: z.number().int().positive() }).strict(),
+  z.object({ kind: z.literal("stage-construct"), conversationId: z.string().optional(), actionId: z.string().optional(), worldId: z.string(), productionId: z.string(), sceneId: z.string(), shotId: z.string(), requestId: z.string().uuid(), instruction: z.string().max(4000), preserve: z.enum(["blocking", "camera", "place", "none"]), baseVersion: z.number().int().positive() }).strict(),
   z.object({ kind: z.literal("stage-inspection"), worldId: z.string(), requestId: z.string().uuid(), round: z.number().int().min(1).max(2), frames: z.array(StageInspectionFrameSchema).min(3).max(8) }).strict(),
   z.object({ kind: z.literal("stage-construct-cancel"), worldId: z.string(), requestId: z.string().uuid() }).strict(),
 
@@ -1691,6 +1691,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
        * it gives (issue 3456). Absent, the request is the one it always was.
        */
       references: ViewReferencesSchema.optional(),
+      positionPicture: PlacePictureBindingSchema.extend({ jpegBase64: z.string().min(1).max(4_000_000) }).optional(),
     })
     .strict(),
   /**
@@ -1766,6 +1767,13 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
       change: PlacePlanChangeSchema,
     })
     .strict(),
+  /** A still of the scene or location Plan. The host chooses its path and files it in the open world. */
+  z.object({
+    kind: z.literal("export-place-plan"), worldId: UlidSchema, requestId: UlidSchema, sheetId: SlugSchema,
+    scene: z.object({ productionId: SlugSchema, sceneId: SceneIdSchema, version: z.number().int().positive() }).strict().optional(),
+    setVersion: z.number().int().positive(), positions: PlanPrintPositionsSchema,
+    png: z.string().min(4).max(16 * 1024 * 1024).regex(/^[A-Za-z0-9+/]+={0,2}$/),
+  }).strict(),
   /** A prop is born as a name with no states (design turn 105; issue 537); states are added by name. */
   z.object({ kind: z.literal("create-prop"), worldId: UlidSchema, name: z.string().trim().min(1).max(80) }).strict(),
   z

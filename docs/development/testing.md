@@ -2863,3 +2863,9 @@ Run coordinator `test/harness/model-routing.test.ts`, `test/setup/onboarding.tes
 ## Shared production navigation (#2806)
 
 Run client `test/productions-layout.test.tsx`, `test/production-navigation.test.ts`, `test/audio-drama-door.test.tsx`, `test/production-publish.test.tsx`, `test/music-album.test.tsx`, `test/comic-door.test.tsx`, `test/season-layout.test.tsx` and `test/development.test.tsx`, which holds the episodic rail's order and current item. `node scripts/smoke-production-navigation.mjs` checks the actual rail/phone links, selected destinations, source-dependent Adaptation and Fold drawer navigation in both themes; compare its `output/production-navigation-native/` captures to turn 281. Retain `node scripts/smoke-productions-layout.mjs` for the surrounding layout and switcher. These synthetic fixtures make no provider calls or author-world writes.
+
+## A place's Plan (#3268)
+
+From `packages/client`, run the Plan and Stage suites with `node --import tsx --test test/scene-plan.test.tsx test/location-plan.test.tsx test/scene-stage.test.tsx test/stage-plate-picker.test.tsx`. The coordinator suites exercise the preserved place during construction, the draw and acceptance path, and filing an exported PNG. From `packages/coordinator`, run `node --import tsx --test test/productions/stage-tools.test.ts test/references/place-plan.test.ts test/references/kits.test.ts`.
+
+For a visual check, export the same set from both its location sheet and a scene with marked cast. Open both filed PNGs. Check the 3200 px long side, scale, numbered camera names, place, date and set version. Only the scene should carry its production and scene names, cast, walks and sides.

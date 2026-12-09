@@ -100,7 +100,7 @@ describe("a location's Plan tab (285d)", () => {
 
   it("draws the set with no scene's cast, and each position as one of Reference's cards", async () => {
     await mount(planState());
-    assert.deepEqual([...q(".fy-locref__sechead")!.children].map((part) => part.textContent), ["Positions", "2"], "none drawn yet, so only the count");
+    assert.deepEqual([...q(".fy-locref__sechead")!.children].map((part) => part.textContent), ["Positions", "Export plan", "2"]);
     const plan = q(".pl-place__grid > .pl-plan__picture")!;
     assert.deepEqual([...plan.querySelectorAll(".pl-place__tag")].map((tag) => tag.textContent), ["chart table"], "the set's pieces as small tags, the room never");
     assert.equal(plan.querySelector(".fy-swstage__label"), null, "no cast on a place's own plan");
@@ -113,7 +113,8 @@ describe("a location's Plan tab (285d)", () => {
       ["2", "North", "35 mm · no picture"],
     ]);
     const page = q('[data-screen="location-plan"]')!.textContent ?? "";
-    for (const later of ["Export plan", "Draw picture"]) assert.ok(!page.includes(later), `${later} is a later slice's`);
+    assert.match(page, /Export plan/);
+    assert.doesNotMatch(page, /Draw picture/, "drawing at a production's aspect belongs to the scene");
   });
 
   it("shows a position's picture with its date, and says when the camera has moved since", async () => {
@@ -133,7 +134,8 @@ describe("a location's Plan tab (285d)", () => {
     const portrait = planState();
     portrait.world!.placePlans[0]!.positions[0]!.pictures = [picture({ aspect: "9:16" })];
     await act(async () => __setStateForTest(portrait));
-    assert.equal(q(".fy-locref__sechead .fy-mono")?.textContent, "2", "a picture at another shape is not this page's");
+    assert.equal(q(".fy-locref__sechead .fy-mono")?.textContent, "2 · 1 drawn");
+    assert.equal(q(".pl-place__grid article .fy-locref__viewfoot p")?.textContent, `35 mm · picture ${date} · 9:16`);
   });
 
   it("adds a position that names no scene, framed on the set's first piece", async () => {
