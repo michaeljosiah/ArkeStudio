@@ -6,6 +6,8 @@ import { AGENT_EXPORT_MEDIA_SCHEMA_VERSION, AGENT_PERFORMANCE_MEDIA_SCHEMA_VERSI
   type SongMapArgs, type WorldChatCheckReceipt } from "@arke-studio/contracts";
 import { contactSheetInSnapshot, frameScanInSnapshot, measureSyncInSnapshot, qualityInSnapshot, reviewInSnapshot, scanRoomRefusal, songMapInSnapshot, soundStopsAt, type FilmHearing, JOIN_LIMITATIONS, QUALITY_LIMITATIONS, REVIEW_LIMITATIONS, SCAN_LIMITATIONS, SEAM_LIMITATIONS,
   SHEET_LIMITATIONS, SONG_LIMITATIONS, SYNC_LIMITATIONS } from "./media-measure.js";
+import { repeatRows } from "./cut-repeats.js";
+import type { ProductionReadRow } from "./production-reads.js";
 import { peopleSheetInWorld, PEOPLE_SHEET_LIMITATIONS } from "./people-sheet.js";
 import { takeStripInWorld, TAKE_STRIP_LIMITATIONS } from "./take-strip.js";
 import { JOINS_PAGE_SUMMARY } from "./cut-look.js";
@@ -119,14 +121,15 @@ const longAs = (length: number) => `${Math.round(length * 1000) / 1000} s`;
 export class ConversationMediaInspection {
   private readonly signals = new Map<string, AbortSignal>();
   private readonly counts = new Map<string, number>();
+  private readonly repeatCache = new Map<string, Map<string, Promise<ProductionReadRow[]>>>();
   private readonly speechCounts = new Map<string, number>();
   private readonly listeningCounts = new Map<string, number>();
   private tail: Promise<void> = Promise.resolve();
   constructor(private readonly store: WorldStore, private readonly leases: QueryLeaseRegistry,
     private readonly deps: { tools?: AgentMediaTools; listener?: AgentAudioListener; speech?: AgentSpeechReader; speechText?: AgentSpeechTextReader; speechReady?: (signal: AbortSignal) => Promise<boolean>; images: ConversationImages; publish?: (id: QueryLease["conversationId"]) => Promise<void> }) {}
   start(runId: string, signal: AbortSignal) { this.signals.set(runId, AbortSignal.any([signal, this.store.closingSignal])); }
-  release(runId: string) { this.signals.delete(runId); this.counts.delete(runId); this.speechCounts.delete(runId); this.listeningCounts.delete(runId); }
-  private access(lease: QueryLease, name: MediaInspectionName) {
+  release(runId: string) { this.signals.delete(runId); this.repeatCache.delete(runId); this.counts.delete(runId); this.speechCounts.delete(runId); this.listeningCounts.delete(runId); }
+  private access(lease: QueryLease, name: MediaInspectionName | "review_cut_repeats") {
     this.leases.verify(lease.token, name);
     const signal = this.signals.get(lease.runId);
     if (!signal || signal.aborted) throw new RetrievalError("unavailable", "This media inspection run is no longer active.");
@@ -140,6 +143,23 @@ export class ConversationMediaInspection {
     const left = (limit: number, used: Map<string, number>) => Math.max(0, limit - (used.get(runId) ?? 0));
     return { speechCalls: left(AGENT_TRANSCRIPT_LIMITS.calls, this.speechCounts), mediaCalls: left(AGENT_MEDIA_LIMITS.calls, this.counts),
       listeningCalls: left(AGENT_LISTENING_LIMITS.calls, this.listeningCounts), images: this.deps.images.remaining(runId) };
+  }
+  cutRepeats(lease: QueryLease, productionId: string, revision: number, block: number, pictureFingerprint?: string) {
+    const result = this.tail.then(async () => {
+      const active = this.access(lease, "review_cut_repeats");
+      const signal = AbortSignal.any([active, AbortSignal.timeout(90_000)]);
+      const cache = this.repeatCache.get(lease.runId) ?? new Map<string, Promise<ProductionReadRow[]>>();
+      this.repeatCache.set(lease.runId, cache);
+      const rows = await repeatRows(this.store, this.deps.tools, productionId, revision, block, pictureFingerprint, signal, cache, () => {
+        const spent = this.counts.get(lease.runId) ?? 0;
+        if (spent >= AGENT_MEDIA_LIMITS.calls) throw new RetrievalError("budget-exhausted", "This run has reached its media inspection call budget.");
+        this.counts.set(lease.runId, spent + 1);
+      }, source => agentMediaSource(this.store, source));
+      this.access(lease, "review_cut_repeats");
+      return rows;
+    });
+    this.tail = result.then(() => {}, () => {});
+    return result;
   }
   read(lease: QueryLease, name: MediaInspectionName, input: Record<string, unknown>): Promise<RetrievalOutcome> {
     const result = this.tail.then(() => this.readOnce(lease, name, input)).catch(error => {

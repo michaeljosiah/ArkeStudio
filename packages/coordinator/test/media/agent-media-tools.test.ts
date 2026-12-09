@@ -5,6 +5,7 @@ import { writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { createAgentMediaTools, parseAgentMediaProbe } from "../../src/media/agent-media-tools.js";
 import { createNodeMediaProcessRunner } from "../../src/media/node-media-process.js";
+import { hashDistance, repeatHash } from "../../src/world-chat/cut-repeats.js";
 import { decodePng } from "../../src/references/png.js";
 import { tempDir } from "../tmp.js";
 import { readSpeechWav } from "../../src/audio/speech-wav.js";
@@ -19,6 +20,25 @@ async function generate(args: string[]) {
   const result = await runner.run("ffmpeg", ["-hide_banner", "-nostdin", "-loglevel", "error", ...args], { signal: signal(), timeoutMs: 20000, maxStdoutBytes: 65536, maxStderrBytes: 65536 });
   assert.equal(result.code, 0, result.stderr);
 }
+test("native repeat review hashes the middle frame, tolerates a brighter composition and distinguishes a reversed gradient", { skip: !available }, async () => {
+  const folder = await tempDir("arke-repeat-frame-");
+  const make = async (name: string, lift: number) => {
+    const rgb = Buffer.alloc(36 * 32 * 3 * 4);
+    for (let frame = 0; frame < 4; frame++) for (let y = 0; y < 32; y++) for (let x = 0; x < 36; x++) {
+      const value = (frame < 2 ? x : 35 - x) * 5 + lift;
+      rgb.fill(value, ((frame * 32 + y) * 36 + x) * 3, ((frame * 32 + y) * 36 + x) * 3 + 3);
+    }
+    const raw = join(folder, name + ".rgb"), path = join(folder, name + ".mkv");
+    await writeFile(raw, rgb);
+    await generate(["-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "36x32", "-framerate", "4", "-i", raw, "-c:v", "ffv1", path]);
+    const stream = (await tools.probe(path, signal())).streams[0]!;
+    return async (at: number) => repeatHash(await tools.tile!(path, stream, at, { width: 36, height: 32 }, signal()));
+  };
+  const original = await make("original", 0), brighter = await make("brighter", 40);
+  assert.equal(hashDistance(await original(.5), await brighter(.5)), 0);
+  assert.equal(hashDistance(await original(0), await brighter(.5)), 64);
+});
+
 test("probe output is a whitelist with no tags, path or title and refuses excessive streams", () => {
   const probe = { format: { duration: "2.5", filename: "PRIVATE", tags: { title: "PRIVATE" } }, streams: [{ index: 3, codec_type: "audio", codec_name: "pcm_f32le", channels: 2, sample_rate: "32000", tags: { secret: "PRIVATE" } }] };
   const result = parseAgentMediaProbe(Buffer.from(JSON.stringify(probe)));

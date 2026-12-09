@@ -130,6 +130,7 @@ export interface ArkeExportReadRecord {
 }
 
 export interface TargetReadDeps {
+  readonly getCutRepeatRows?: (lease: QueryLease, productionId: string, revision: number, block: number, pictureFingerprint?: string) => Promise<ProductionReadRow[]>;
   /** Changes on a scan that can affect the timeline projection. Mutable callers omit it. */
   readonly timelineReadGeneration?: () => object | undefined;
   readonly getVersions?: (target: ArkeVersionTarget) => Promise<readonly VersionRow[]>;
@@ -1842,6 +1843,22 @@ export class WorldChatTargetReads {
         rows = tool === "list_performances" ? performanceReadRows(production)
           : tool === "get_audio_cut" ? audioCutReadRows(production) : editorRequestReadRows(production);
         readTarget = target(tool === "list_performances" ? "performances" : tool === "get_audio_cut" ? "audio-cut" : "editor-requests", productionId);
+        revisionOrDigest = productionReadFence(rows);
+        break;
+      }
+      case "review_cut_repeats": {
+        assertArgs(args, ["productionId", "revision", "block", "pictureFingerprint"]);
+        const productionId = SlugSchema.parse(args["productionId"]), revision = args["revision"], block = args["block"] ?? 0;
+        if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0 ||
+          typeof block !== "number" || !Number.isSafeInteger(block) || block < 0) throw new TargetReadError("Use the saved timeline revision and a non-negative comparison block.");
+        if (lease.worldId !== bundle.meta.worldId || (lease.productionId !== undefined && productionId !== lease.productionId))
+          throw new TargetReadError("Review the cut in the leased world and production.");
+        if (!this.deps.getCutRepeatRows) throw new TargetReadError("Cut repeat measurement is unavailable on this host.");
+        const fingerprint = optionalString(args, "pictureFingerprint");
+        if (fingerprint !== undefined && !/^sha256:[a-f0-9]{64}$/.test(fingerprint)) throw new TargetReadError("Use the pictureFingerprint from the first comparison block.");
+        rows = await this.deps.getCutRepeatRows(lease, productionId, revision, block, fingerprint);
+        // An editor request requires the full timeline target, whose id is the production slug.
+        readTarget = target("timeline", `${productionId}:cut-repeats:${revision}:${block}`);
         revisionOrDigest = productionReadFence(rows);
         break;
       }
