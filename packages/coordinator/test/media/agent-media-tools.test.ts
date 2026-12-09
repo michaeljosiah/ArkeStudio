@@ -5,6 +5,7 @@ import { writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { createAgentMediaTools, parseAgentMediaProbe } from "../../src/media/agent-media-tools.js";
 import { createNodeMediaProcessRunner } from "../../src/media/node-media-process.js";
+import { qualityInSnapshot } from "../../src/world-chat/media-measure.js";
 import { hashDistance, repeatHash } from "../../src/world-chat/cut-repeats.js";
 import { decodePng } from "../../src/references/png.js";
 import { tempDir } from "../tmp.js";
@@ -236,6 +237,15 @@ test("native: a variable-rate read gives each frame its own decoded time, which 
   assert.equal(read.frames.length, 84); assert.equal(read.times!.length, 84);
   assert.ok(Math.abs(read.times![59]! - 59 / 60) < .002, String(read.times![59])); assert.ok(Math.abs(read.times![60]! - 1) < .002, String(read.times![60]));
   assert.ok(Math.abs(read.times![83]! - (1 + 23 / 24)) < .002, String(read.times![83]));
+  // The public clip-quality measurement retains each frame's actual time and measured detail.
+  const range = { startSec: 0, endSec: 2 };
+  const quality = await qualityInSnapshot(folder, tools, signal(), { path: video, stream, ...range },
+    { source: { kind: "artifact", id: "ar_vfr" }, range }, null);
+  const samples = quality.detail.sharpnessByFrame!;
+  assert.equal(samples.length, 84);
+  assert.deepEqual(samples.map(sample => sample.viewTimeSec), read.times);
+  assert.ok(samples.every(sample => sample.sharpness > 0));
+  assert.equal(quality.detail.sharpness, samples.map(sample => sample.sharpness).sort((a, b) => a - b)[42]);
   // After a seek the times run from the read's own start.
   const later = await tools.grayFrames!(video, stream, 1, 2, { fps: null, edge: 48, times: true }, signal());
   assert.equal(later.frames.length, 24); assert.ok(Math.abs(later.times![0]!) < .002 && Math.abs(later.times![1]! - 1 / 24) < .002, later.times!.slice(0, 2).join());

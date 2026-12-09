@@ -423,9 +423,22 @@ test("song_map reads a window on the source's clock and refuses one past the end
   await assert.rejects(h.retrieval.call(h.lease.token, "song_map", { source: h.groove, window: { startSec: 0, endSec: 1000 } }), /song_map/);
 });
 
-test("clip_quality: the take's 24-in-30 repeats every fifth frame; a sharper 1080p copy, met at one size, is sharper without shimmer; schema 142", async () => {
+test("clip_quality: the take's 24-in-30 repeats every fifth frame; a sharper 1080p copy, met at one size, is sharper without shimmer; schema 184", async () => {
   const h = await harness();
-  const outcome = await h.retrieval.call(h.lease.token, "clip_quality", { source: h.take, range: { startSec: 0, endSec: 4 }, compare: { source: h.take2 } });
+  // A summary from an earlier studio reopens at its original world floor.
+  const metadata = (await h.retrieval.call(h.lease.token, "inspect_media", { source: h.take })).receipt;
+  const legacy = WorldChatCheckReceiptSchema.parse({ ...metadata, id: newId("check"), tool: "clip-quality", media: {
+    ...metadata.media!, coverage: "measured-quality", range: { startSec: 0, endSec: 1 }, quality: { streamIndex: 0, compare: null,
+      cadence: { frameRate: 30, framesDecoded: 30, medianStep: 0, unevenness: null, still: true, repeatedFrames: null, repeatPeriod: null, motionFps: null },
+      detail: { width: 32, height: 18, frames: 30, sharpness: 0, sharpnessLow: 0, sharpnessHigh: 0, shimmer: 0, motion: 0 } },
+  } });
+  await h.store.raiseSchemaBoundary(142, "agent-media-evidence");
+  const journal = new WorldChatStore(conversationDir(h.store.dir, h.lease.conversationId));
+  await h.store.ownedWrite(() => journal.append({ type: "media.receipt", receipt: legacy }));
+  assert.equal((await h.loaded())!.mediaReceipts!.find(row => row.id === legacy.id)!.media!.quality!.detail.sharpnessByFrame, undefined);
+  await readWorldMeta(h.store.dir, { supports: 142 });
+
+  const outcome = await h.retrieval.call(h.lease.token, "clip_quality", { source: h.take, range: { startSec: 0, endSec: 4 }, compare: { source: h.take2, range: { startSec: 1, endSec: 5 } } });
   const quality = outcome.receipt.media!.quality!;
   assert.equal(outcome.receipt.tool, "clip-quality"); assert.equal(outcome.receipt.media!.coverage, "measured-quality");
   assert.equal(quality.streamIndex, 0); assert.equal(quality.cadence.repeatPeriod, 5); assert.ok(Math.abs(quality.cadence.motionFps! - 24) < .2, String(quality.cadence.motionFps));
@@ -439,7 +452,12 @@ test("clip_quality: the take's 24-in-30 repeats every fifth frame; a sharper 108
   assert.ok(h.calls.some(call => call.what === "take@128x72" && call.startSec === 0 && call.endSec === 4));
   assert.match(outcome.receipt.querySummary!, /^Clip quality measured/);
   assert.equal(WorldChatCheckReceiptSchema.safeParse(outcome.receipt).success, true);
-  assert.equal(h.store.getBundle().meta.schemaVersion, 142);
+  assert.equal(quality.detail.sharpnessByFrame!.length, quality.detail.frames);
+  assert.equal(quality.detail.sharpnessByFrame![0]!.viewTimeSec, 1);
+  assert.equal(quality.compare!.detail.sharpnessByFrame![0]!.viewTimeSec, 2);
+  assert.deepEqual((await h.loaded())!.mediaReceipts!.find(row => row.id === outcome.receipt.id)!.media!.quality, quality);
+  assert.equal(h.store.getBundle().meta.schemaVersion, 184);
+  await assert.rejects(readWorldMeta(h.store.dir, { supports: 183 }), /newer|version|schema/i);
 });
 
 test("clip_quality measures a region alone, and refuses a compared clip of another shape", async () => {

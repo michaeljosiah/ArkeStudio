@@ -140,7 +140,11 @@ not hidden:
 
 **Detail** reads the region at full resolution (longer side at most 960) over at most 2 s from the
 interval's middle:
-- **Sharpness:** mean absolute Laplacian, with its 10th and 90th percentile frames.
+- **Sharpness** measures the mean absolute Laplacian of each decoded frame. The summary gives the
+  median and the 10th and 90th percentiles across the whole detail window. `sharpnessByFrame` lists
+  the measured value, zero-based detail-window frame index and decoded time in the source view
+  for up to 120 frames. Longer series retain evenly spaced indices including both endpoints.
+  Each compared clip uses its own decoded times.
 - **Shimmer:** the mean change of the Laplacian from frame to frame over its mean. Detail that is
   real moves with the picture and leaves shimmer where it was; detail that flickers raises it.
   Fast motion raises it too, so compare like with like.
@@ -157,7 +161,7 @@ the change in sharpness and shimmer. Clips of different shapes are refused rathe
 - Topaz Proteus against bicubic, at 1080p, is 17–30% sharper (whole frame and face) with shimmer
   −5% to +6%: added detail, not flicker.
 
-Receipts raise the world to schema 142.
+Summary-only receipts remain readable at schema 142. Recording per-frame sharpness in either clip raises the world to schema 184.
 
 ## `cut_contact_sheet`: the whole film at once (#3072)
 

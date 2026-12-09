@@ -780,14 +780,16 @@ export async function qualityInSnapshot(worldDir: string, tools: AgentMediaTools
   const grayFrames = tools.grayFrames;
   if (!grayFrames) throw new RetrievalError("unavailable", "Local clip measurement is unavailable on this host.");
   const limits = AGENT_QUALITY_LIMITS, length = clip.endSec - clip.startSec, detailLength = Math.min(limits.detailSeconds, length);
-  const measure = async (path: string, stream: Stream, startSec: number, size?: { width: number; height: number }) => {
+  const measure = async (path: string, stream: Stream, startSec: number, viewStartSec: number, size?: { width: number; height: number }) => {
     const all = await grayFrames(path, stream, startSec, startSec + length, { fps: null, edge: limits.cadenceEdge }, signal);
     const from = startSec + (length - detailLength) / 2;
-    const middle = await grayFrames(path, stream, from, from + detailLength, { fps: null, edge: limits.detailEdge, region: args.region, ...(size ? { size } : {}) }, signal);
+    const middle = await grayFrames(path, stream, from, from + detailLength, { fps: null, edge: limits.detailEdge, times: true, region: args.region, ...(size ? { size } : {}) }, signal);
     if (middle.frames.length < 2) throw new RetrievalError("unavailable", "The interval holds too few frames to measure detail.");
-    return { streamIndex: stream.index, cadence: measureCadence(all.frames, parseStreamRate(stream.frameRate)), detail: measureDetail(middle.frames, middle.width, middle.height) };
+    if (!middle.times || middle.times.length !== middle.frames.length) throw new RetrievalError("unavailable", "The detail frames carry no decoded presentation times.");
+    return { streamIndex: stream.index, cadence: measureCadence(all.frames, parseStreamRate(stream.frameRate)),
+      detail: measureDetail(middle.frames, middle.width, middle.height, { viewStartSec: viewStartSec + (length - detailLength) / 2, times: middle.times }) };
   };
-  if (!compareSource || !args.compare) return AgentClipQualitySchema.parse({ ...await measure(clip.path, clip.stream, clip.startSec), ...(args.region ? { region: args.region } : {}), compare: null });
+  if (!compareSource || !args.compare) return AgentClipQualitySchema.parse({ ...await measure(clip.path, clip.stream, clip.startSec, args.range.startSec), ...(args.region ? { region: args.region } : {}), compare: null });
   const compare = args.compare;
   return withContainedProductionMedia(worldDir, compareSource.path, compareSource.expectedHash, signal, async snapshot => {
     const inventory = await tools.probe(snapshot.path, signal), end = compareSource.endSec ?? inventory.durationSec;
@@ -803,7 +805,7 @@ export async function qualityInSnapshot(worldDir: string, tools: AgentMediaTools
     // The larger of the two, its longer side at most the detail edge: the smaller is enlarged to meet it.
     const larger = a.cropWidth * a.cropHeight >= b.cropWidth * b.cropHeight ? a : b, scale = Math.min(1, limits.detailEdge / Math.max(larger.cropWidth, larger.cropHeight));
     const even = (value: number) => Math.max(8, 2 * Math.round(value / 2)), size = { width: even(larger.cropWidth * scale), height: even(larger.cropHeight * scale) };
-    const first = await measure(clip.path, clip.stream, clip.startSec, size), second = await measure(snapshot.path, selected, startSec, size);
+    const first = await measure(clip.path, clip.stream, clip.startSec, args.range.startSec, size), second = await measure(snapshot.path, selected, startSec, range.startSec, size);
     return AgentClipQualitySchema.parse({ ...first, ...(args.region ? { region: args.region } : {}),
       compare: { ...second, source: compare.source, sourceHash: snapshot.sourceHash, range,
         sharpnessChangePct: percentChange(first.detail.sharpness, second.detail.sharpness), shimmerChangePct: percentChange(first.detail.shimmer, second.detail.shimmer) } });

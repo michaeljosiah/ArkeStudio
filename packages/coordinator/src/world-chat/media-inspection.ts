@@ -1,6 +1,6 @@
 import { AGENT_LOUDNESS_PROFILE_SCHEMA_VERSION, AGENT_EXPORT_MEDIA_SCHEMA_VERSION, AGENT_PERFORMANCE_MEDIA_SCHEMA_VERSION, PerformanceRecordBaseSchema, AGENT_LISTENING_SCHEMA_VERSION, AGENT_LISTENING_LIMITS, ListenAudioArgsSchema, AGENT_SPEECH_STRETCHES_SCHEMA_VERSION, AGENT_TRANSCRIPT_LIMITS, AGENT_MEDIA_LIMITS, AGENT_MEDIA_PROFILE, AGENT_MEDIA_SCHEMA_VERSION, AgentMediaObservationSchema, AnalyzeAudioArgsSchema,
   InspectMediaArgsSchema, SampleVideoArgsSchema, ReviewAudioContentArgsSchema, MeasureSyncArgsSchema, AGENT_SYNC_SCHEMA_VERSION, newId,
-  SongMapArgsSchema, MusicJoinArgsSchema, MUSIC_JOIN_WINDOW_SEC, AGENT_MUSIC_JOIN_SCHEMA_VERSION, type MusicJoinArgs, AGENT_SONG_LIMITS, ClipQualityArgsSchema, AGENT_QUALITY_SCHEMA_VERSION,
+  SongMapArgsSchema, MusicJoinArgsSchema, MUSIC_JOIN_WINDOW_SEC, AGENT_MUSIC_JOIN_SCHEMA_VERSION, type MusicJoinArgs, AGENT_SONG_LIMITS, ClipQualityArgsSchema, clipQualitySchemaVersion,
   CutContactSheetArgsSchema, PeopleSheetArgsSchema, TakeStripArgsSchema, CHAT_IMAGES_SCHEMA_VERSION, AGENT_SHEET_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SHEET_LIMITS, ReviewExportArgsSchema, AGENT_REVIEW_SCHEMA_VERSION, AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_REVIEW_SPEECH_LIMITS, AGENT_REVIEW_LIMITS, type ReviewExportArgs,
   type AgentListeningFocus, type AgentMediaObservation, type AgentMediaSource, type ClipQualityArgs, type CutContactSheetArgs, type MeasureSyncArgs, type AgentMediaRegion,
   type SongMapArgs, type WorldChatCheckReceipt } from "@arke-studio/contracts";
@@ -553,7 +553,7 @@ export class ConversationMediaInspection {
     // A measurement is newer than every source kind it can name, so its own boundary covers them; so is a sampled frame's box,
     // and a transcript's stretches, which come first: an export's or a performance's own boundary would raise a speech read too little.
     // A scan, or a review's sound (its joins and levels), raises 160 (SPEC-041 R-128): newer than a review's speech, it raises past both.
-    await this.store.raiseSchemaBoundary(loudnessRead ? AGENT_LOUDNESS_PROFILE_SCHEMA_VERSION : speechRead ? AGENT_SPEECH_STRETCHES_SCHEMA_VERSION : syncRead ? AGENT_SYNC_SCHEMA_VERSION : songRead || joinRead ? AGENT_MUSIC_JOIN_SCHEMA_VERSION : pitchRead ? AGENT_VOICE_PITCH_SCHEMA_VERSION : qualityRead ? AGENT_QUALITY_SCHEMA_VERSION
+    await this.store.raiseSchemaBoundary(loudnessRead ? AGENT_LOUDNESS_PROFILE_SCHEMA_VERSION : speechRead ? AGENT_SPEECH_STRETCHES_SCHEMA_VERSION : syncRead ? AGENT_SYNC_SCHEMA_VERSION : songRead || joinRead ? AGENT_MUSIC_JOIN_SCHEMA_VERSION : pitchRead ? AGENT_VOICE_PITCH_SCHEMA_VERSION : observation.quality ? clipQualitySchemaVersion(observation.quality)
       : scanPrepared || observation.review?.sound ? AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION
       : sheetPrepared?.sheet.seams !== undefined ? AGENT_SEAM_SCHEMA_VERSION
       : sheetRead || frameRegion ? AGENT_SHEET_SCHEMA_VERSION : reviewRead ? (observation.review?.speech ? AGENT_REVIEW_SPEECH_SCHEMA_VERSION : AGENT_REVIEW_SCHEMA_VERSION) : args.source.kind === "export" ? AGENT_EXPORT_MEDIA_SCHEMA_VERSION

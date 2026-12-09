@@ -197,8 +197,9 @@ export type AgentMusicJoin = z.infer<typeof AgentMusicJoinSchema>;
  * seconds from the interval's middle.
  */
 export const AGENT_QUALITY_SCHEMA_VERSION = 142;
+export const AGENT_FRAME_SHARPNESS_SCHEMA_VERSION = 184;
 export const AGENT_QUALITY_LIMITS = Object.freeze({
-  cadenceEdge: 128, detailSeconds: 2, detailEdge: 960,
+  cadenceEdge: 128, detailSeconds: 2, detailEdge: 960, maxDetailSamples: 120,
   /** A step under this share of the median step is a repeated (or blended) frame. */
   repeatShare: .15,
   /** Under this median step (grey levels of 255) the picture is still and cadence cannot be read. */
@@ -238,11 +239,22 @@ export const AgentClipDetailSchema = z.object({
   width: z.number().int().positive(), height: z.number().int().positive(), frames: z.number().int().min(2),
   /** Mean absolute Laplacian, grey levels: fine detail. */
   sharpness: z.number().finite().min(0), sharpnessLow: z.number().finite().min(0), sharpnessHigh: z.number().finite().min(0),
+  /** Decoded frames from the detail window, in presentation order on the source view's clock. */
+  sharpnessByFrame: z.array(z.object({
+    frameIndex: z.number().int().nonnegative(), viewTimeSec: z.number().finite().nonnegative(), sharpness: z.number().finite().nonnegative(),
+  }).strict()).max(AGENT_QUALITY_LIMITS.maxDetailSamples).optional(),
   /** How much that detail changes from frame to frame, over the detail itself. */
   shimmer: z.number().finite().min(0),
   /** Frame-to-frame change of the blurred picture: movement, not detail. */
   motion: z.number().finite().min(0),
-}).strict();
+}).strict().superRefine((detail, context) => {
+  const samples = detail.sharpnessByFrame;
+  if (samples && (samples.length !== Math.min(detail.frames, AGENT_QUALITY_LIMITS.maxDetailSamples) ||
+    samples[0]?.frameIndex !== 0 || samples.at(-1)?.frameIndex !== detail.frames - 1 ||
+    samples.some((sample, i) => i > 0 && (sample.frameIndex <= samples[i - 1]!.frameIndex || sample.viewTimeSec <= samples[i - 1]!.viewTimeSec)))) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "Sharpness samples must span distinct decoded frames in presentation order" });
+  }
+});
 const quality = z.object({ streamIndex: AgentMediaStreamIndexSchema, cadence: AgentClipCadenceSchema, detail: AgentClipDetailSchema }).strict();
 export const AgentClipQualitySchema = quality.extend({
   region: AgentMediaRegionSchema.optional(),
@@ -255,6 +267,11 @@ export const AgentClipQualitySchema = quality.extend({
   }
 });
 export type AgentClipQuality = z.infer<typeof AgentClipQualitySchema>;
+
+export function clipQualitySchemaVersion(quality: AgentClipQuality) {
+  return quality.detail.sharpnessByFrame || quality.compare?.detail.sharpnessByFrame
+    ? AGENT_FRAME_SHARPNESS_SCHEMA_VERSION : AGENT_QUALITY_SCHEMA_VERSION;
+}
 
 /**
  * A contact sheet of a cut (#3072): one labelled frame per shot, so Arke can see a whole film at
