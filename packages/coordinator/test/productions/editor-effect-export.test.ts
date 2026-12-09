@@ -22,6 +22,30 @@ const host: EffectRasterHost = { probePicture: async () => ({ width: 128, height
   renderAlpha: async request => { assert.equal(request.startFrame, 0); await writeFile(request.output, "alpha", { flag: "wx" }); } };
 const runner: FfmpegRunner = { slateFont: "font.ttf", graphFileOption: async () => "-/filter_complex", run: async args => { await writeFile(args.at(-1)!, "video"); } };
 
+test("two seconds of atmosphere in a ten-minute cut requests only 48 absolute alpha frames", async () => {
+  const store = await world(), sparse = structuredClone(plan()), projection = sparse.effectRender!;
+  sparse.totalSec = 600; projection.endFrame = 14_400; projection.pictureLayers = [];
+  const dust = projection.effectLayers[0]!.effect;
+  dust.startFrame = 7_200; dust.durationFrames = 48;
+  const requested: number[][] = [], progress: number[] = [];
+  const counted: EffectRasterHost = { ...host, async renderAlpha(request) {
+    requested.push([request.startFrame, request.frameCount]);
+    for (let frame = 1; frame <= request.frameCount; frame++) { request.onProgress?.(frame); request.onProgress?.(frame); }
+    await writeFile(request.output, "alpha");
+  } };
+  const exported = await runEffectExport(store, sparse, "sparse.mp4", runner, counted, value => progress.push(value)).done;
+  assert.equal(exported.status, "done");
+  assert.deepEqual(requested, [[7_200, 48]]);
+  assert.deepEqual(progress, [...new Set(progress)].sort((a, b) => a - b));
+  assert.equal(progress.at(-1), 60);
+  const original = projection.effectLayers[0]!;
+  projection.effectLayers.push({ ...original, effect: { ...dust, id: "cl_overlap", startFrame: 7_224, durationFrames: 12 } },
+    { ...original, effect: { ...dust, id: "cl_later", startFrame: 7_400, durationFrames: 12 } });
+  requested.length = 0;
+  assert.equal((await runEffectExport(store, sparse, "separate.mp4", runner, counted, () => {}).done).status, "done");
+  assert.deepEqual(requested, [[7_200, 48], [7_400, 12]], "overlap shares a window and no frames are requested in the gap");
+});
+
 test("effect export uses the host's graph-file option and refuses unknown support before rasterizing", async () => {
   const store = await world();
   for (const option of ["-/filter_complex", "-filter_complex_script"] as const) {

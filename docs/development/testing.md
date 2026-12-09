@@ -14,6 +14,12 @@ Use Node 22.12 or later; CI uses Node 22. Run `npm ci` from the repository root.
 
 ## Select the checks
 
+For ordinary Cut picture stacking (SPEC-038, issue 3541), run
+`node --import tsx scripts/smoke-cut-picture-stack.mjs` from the root with Chrome and FFmpeg
+installed. It samples the actual monitor and decoded MP4 through a transparent still, a
+letterboxed video insert and the lower picture layers. `ARKE_CHROME` and `ARKE_FFMPEG`
+can select the local executables.
+
 Work from narrow to wide. Run the focused test files for the code you touched from their owning
 workspace, then the affected workspaces' suites, then typecheck once the last source or test edit
 is made, then the complete gate. CI runs the same gate again, on both platforms.
@@ -2202,11 +2208,14 @@ Ubuntu CI grants user-namespace access only to that exact installed fixture bina
 root-owned AppArmor profile, following Chromium's documented per-binary approach. The downloaded
 testing browser does not inherit Ubuntu's packaged-Chrome profile. The workflow preserves
 Chrome's sandbox and the system-wide namespace restriction; it changes no end-user installation.
+Measure a paused Cut monitor after an edit with `node scripts/benchmark-cut-spans.mjs`. It runs 1,000- and 4,000-slate cuts in Chromium, records span construction, monitor commit and two animation frames, and separately counts base-item reads. Each median excludes two warm-up edits and uses eleven trials.
+
 `node --import tsx scripts/benchmark-editor-effects.ts --output <report.json>` records the
 runtime, hardware, capability profile, frame digests, near/far seek times, worst overlap raster
 times and process memory. The native production acceptance CI job repeats these measurements
 on Windows and Linux and retains the reports. These fixtures establish renderer behaviour;
 the two real scratch-world manual/Arke music-video passes remain distinct acceptance evidence.
+Run `node --import tsx scripts/benchmark-sparse-effect.mjs full` and repeat with `active` in a fresh process. Both render the same seeded dust at frames 7,200–7,247 on a 64×64, 24 fps composition. The first requests the full 14,400-frame intermediate and the second requests 48 frames. The command records native alpha generation and verification time, the FFV1 intermediate's final size (its peak on disk), and peak resident memory for the Node process including its raster worker. Native compositor tests also compare full and sparse pictures for Normal, Screen and Add over transparent source edges.
 Host changes also require desktop `smoke:main` and a real sandboxed Electron file-page smoke.
 Run `node --import tsx apps/desktop/scripts/smoke-editor-effects.mjs` after the build to check
 the emitted worker under the built page's CSP and Electron sandbox; `ARKE_EFFECT_SMOKE_REPORT`
@@ -2283,6 +2292,31 @@ pending adjustment/Undo, sticky revision arrival, explicit Release/review, stale
 one-revision Apply. Check desktop, Fold and 390/320px sheets in both themes, one soundtrack and
 unchanged playhead across comparison. Component fixtures are not evidence of a real model run
 or a delivered video. Verify full-song exports and actual preview captures with FFprobe/FFmpeg.
+
+For a long-cut audio change, run `node scripts/benchmark-cut-audio.mjs eager` and repeat with `window`.
+Both use the same ten-minute fixture with 120 dialogue tones and 40 overlapping ambience placements,
+speech ducking and a fade. The eager run loads the monitor from Git revision `79216dcc9476`, so its
+source must be present locally. The window run exercises the current production hook.
+
+Three paired headless Chromium runs on Windows yielded these measurements. Each run used a fresh
+browser, five play/stop cycles and five distant seeks. The audio tap measures when the expected
+tone reaches the rendered mix. Physical speaker latency is outside the measurement.
+
+| Measured quantity | Eager | Two-second look-ahead |
+|---|---:|---:|
+| Peak attached media elements / Web Audio nodes | 160 / 321 | 2 / 5 |
+| Peak streams with newly decoded bytes per nominal 25 ms sample, median of runs | 125 | 2 |
+| Median peak JS heap | 3,632,459 bytes | 3,107,191 bytes |
+| Median sampled peak Chrome process-tree working set | 981,274,624 bytes | 796,446,720 bytes |
+| Median first audible dialogue / distant seek | 25.1 / 29.4 ms | 20.0 / 27.5 ms |
+| Slowest observed first dialogue / seek | 30.0 / 39.3 ms | 28.0 / 38.0 ms |
+
+The working-set total sums Chrome processes sampled with psutil at 25 ms and includes shared pages.
+The decoded-byte counter measures activity within a sample. Both tones were present in each
+run's sampled overlap, and both implementations released all source URLs and closed
+the audio context on unmount. The client tests also verify source inpoints and the individual
+gain values for overlaps, fades and ducking on a seek. New media at a distant destination now
+loads on demand, so cache and storage speed can affect seek latency.
 
 Whole-delivery Loop changes need client `test/editor-loop.test.tsx`, `editor-loop-media.test.ts`,
 `playback-engine.test.ts`, `plan-audio.test.tsx`, `cut-layout.test.tsx`,

@@ -1,4 +1,4 @@
-import type { DerivedCut, DerivedSpineCut } from "@arke-studio/contracts";
+import type { DerivedCut, DerivedSpineCut, VisiblePicture } from "@arke-studio/contracts";
 
 /**
  * What plays at a given second of the cut, on either clock (80a, 81a).
@@ -26,8 +26,8 @@ export interface PlaybackSpan {
    * still for its whole placement.
    */
   still?: boolean;
-  /** The base clip playing under an overlay (rounds eight and nine): the base video keeps running while the overlay sits on top. */
-  under?: { path: string; mediaInSec: number };
+  /** All sources visible at the start, in paint order with their own source clock. */
+  layers?: VisiblePicture[];
 }
 
 export function spineSpans(cut: DerivedSpineCut): PlaybackSpan[] {
@@ -56,7 +56,6 @@ export function storySpans(cut: DerivedCut): PlaybackSpan[] {
   }
   return spans;
 }
-
 /**
  * The span covering `seconds`, or null past the end.
  *
@@ -64,12 +63,17 @@ export function storySpans(cut: DerivedCut): PlaybackSpan[] {
  * as two spans at once — the same `[startSec, endSec)` the spine anchors use.
  */
 export function spanAt(spans: readonly PlaybackSpan[], seconds: number): PlaybackSpan | null {
-  for (const span of spans) {
-    if (seconds >= span.startSec && seconds < span.endSec) return span;
+  if (!Number.isFinite(seconds)) return null;
+  let lo = 0, hi = spans.length;
+  while (lo < hi) {
+    const mid = lo + Math.floor((hi - lo) / 2), span = spans[mid]!;
+    if (seconds < span.startSec) hi = mid;
+    else if (seconds >= span.endSec) lo = mid + 1;
+    else return span;
   }
   // Landing exactly on the end belongs to the last span, not to nothing.
   const last = spans[spans.length - 1];
-  return last !== undefined && seconds >= last.endSec && seconds <= last.endSec ? last : null;
+  return last !== undefined && seconds === last.endSec ? last : null;
 }
 
 /** Where in the source file the transport is, for a span it is inside. */
@@ -121,10 +125,4 @@ export function mediaSpans(
     at = end;
   }
   return spans;
-}
-
-/** Where the base video element should be: the base under an overlay, else the span's own media. */
-export function videoTimeFor(span: PlaybackSpan, seconds: number): number {
-  if (span.under !== undefined) return span.under.mediaInSec + Math.max(0, seconds - span.startSec);
-  return mediaTimeFor(span, seconds);
 }
