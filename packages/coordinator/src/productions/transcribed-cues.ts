@@ -26,6 +26,24 @@ function boundedWords(text: string): {text:string; separator:string}[] {
   });
 }
 
+function pageEdges(pages: Line[][], end: number): number[] {
+  const edges = [pages[0]![0]!.start];
+  for (let first = 0; first < pages.length;) {
+    const sourceStart = pages[first]![0]!.start;
+    let next = first + 1;
+    while (next < pages.length && pages[next]![0]!.start === sourceStart) next++;
+    // Pages with distinct start times follow their lines. Pages from simultaneous
+    // speech share the interval before the next start, with one frame for each.
+    const start = edges.at(-1)!;
+    const count = next - first;
+    const sourceEnd = pages[next]?.[0]?.start ?? end;
+    const stop = Math.min(end - (pages.length - next), Math.max(start + count, sourceEnd));
+    for (let offset = 1; offset <= count; offset++) edges.push(start + Math.floor((stop - start) * offset / count));
+    first = next;
+  }
+  return edges;
+}
+
 /** SPEC-038 R-25/R-26. One track has one cue at a time. Group simultaneous
  * lines in short display windows while keeping the speaker and clip of each. */
 export function transcribedCues(dialogue: HeardDialogue[], rate: number, at: string): SubtitleCue[] {
@@ -82,12 +100,11 @@ export function transcribedCues(dialogue: HeardDialogue[], rate: number, at: str
       end = Math.max(end, line.end);
     } while (i < lines.length && lines[i]!.start < end);
     if (pages.length > end - first.start) throw new Error("The recognized text exceeds the number of subtitle frames available. Extend the dialogue window.");
+    const edges = pageEdges(pages, end);
     for (const [pageIndex, page] of pages.entries()) {
       const single = page.length === 1 ? page[0] : undefined;
-      const startFrame = first.start + Math.floor((end - first.start) * pageIndex / pages.length);
-      const endFrame = first.start + Math.floor((end - first.start) * (pageIndex + 1) / pages.length);
       cues.push({
-        id:`cu_${ulid()}`, startFrame, endFrame, text:page.map(line => line.text).join("\n"),
+        id:`cu_${ulid()}`, startFrame:edges[pageIndex]!, endFrame:edges[pageIndex + 1]!, text:page.map(line => line.text).join("\n"),
         ...(single ? {speaker:single.speaker, citation:{kind:"clip", clipId:single.clipId}} : {}),
         provenance:{kind:"speech-to-text", model:"voxa", at,
           timing:pages.length === 1 && page.every(line => line.measured) ? "measured" : "estimated",

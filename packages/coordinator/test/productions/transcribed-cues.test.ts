@@ -91,3 +91,27 @@ it("keeps sustained overlapping measured dialogue in short readable cues", () =>
   const text = cues.map(cue => cue.text).join(" ");
   for (const word of voices[0]!.measured.words) assert.equal(text.split(/\s+/).filter(token => token === word.text).length, 2);
 });
+
+it("starts the next subtitle page at its own measured word after fractional-frame overlaps", () => {
+  const words = [
+    { text: "We", startSec: 3.5, endSec: 4.01 },
+    { text: "are", startSec: 4.01, endSec: 4.51 },
+    { text: "almost", startSec: 4.51, endSec: 8.01 },
+    { text: "home", startSec: 8.01, endSec: 8.51 },
+  ].map(word => ({ ...word, probability: 1 }));
+  const text = "We are almost home";
+  const measured = { text, seconds: 9, engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "local" }, words };
+  const cues = transcribedCues([{ clipId: "cl_vigil", text, measured, startFrame: 0, endFrame: 216 }], 24, at);
+  assert.deepEqual(cues.map(cue => [cue.startFrame, cue.endFrame]), [[84, 192], [192, 205]]);
+  assert.equal(cues.at(-1)!.text, "home");
+  assert.equal(cues.map(cue => cue.text).join(" ").replace(/\s+/g, " "), text);
+});
+
+it("shares time fairly when simultaneous lines fill more than one subtitle page", () => {
+  const voices = Array.from({ length: 7 }, (_, i) => ({
+    clipId: `cl_${i}`, text: String(i).repeat(84), startFrame: 24, endFrame: 48,
+  }));
+  const cues = transcribedCues(voices, 24, at);
+  assert.deepEqual(cues.map(cue => [cue.startFrame, cue.endFrame]), [[24, 36], [36, 48]]);
+  assert.deepEqual(cues.flatMap(cue => cue.text.split("\n")), voices.map(voice => voice.text));
+});
