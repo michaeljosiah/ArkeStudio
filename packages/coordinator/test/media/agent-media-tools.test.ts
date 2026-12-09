@@ -8,6 +8,7 @@ import { createNodeMediaProcessRunner } from "../../src/media/node-media-process
 import { decodePng } from "../../src/references/png.js";
 import { tempDir } from "../tmp.js";
 import { readSpeechWav } from "../../src/audio/speech-wav.js";
+import { compareMusicWindows } from "../../src/media/music-join.js";
 import { decodeWav } from "@arke-studio/voice";
 const signal = () => new AbortController().signal;
 const runner = createNodeMediaProcessRunner({ ffmpeg: process.env["ARKE_FFMPEG"] ?? "ffmpeg", ffprobe: process.env["ARKE_FFPROBE"] ?? "ffprobe" });
@@ -56,6 +57,23 @@ test("a full 60 s measurement window at a fractional offset is still the 60 s wi
 test("separately configured decoder and probe versions remain distinct", async () => {
   const versions = createAgentMediaTools({ run: async tool => ({ code: 0, stdout: Buffer.from(`${tool} version ${tool === "ffmpeg" ? "8-fixture" : "7-fixture"}\n`), stderr: "", timedOut: false, cancelled: false, outputLimitExceeded: false }) });
   assert.equal(await versions.version(signal()), "ffmpeg version 8-fixture"); assert.equal(await versions.probeVersion(signal()), "ffprobe version 7-fixture");
+});
+test("native music join compares a true chord continuation against a louder unrelated chord and silence", { skip: !available }, async () => {
+  const path = join(await tempDir("arke-music-join-"), "score.wav");
+  const chord = (notes: number[]) => notes.map(hz => `sin(2*PI*${hz}*t)`).join("+");
+  const c = chord([261.63, 329.63, 392]), fs = chord([369.99, 466.16, 554.37]);
+  const score = `if(lt(t\\,3)\\,0.08*(${c})\\,if(lt(t\\,5)\\,0.16*(${fs})\\,0))`;
+  // Opposite-phase stereo cancels in a mono downmix. Both channels must still contribute here.
+  await generate(["-f", "lavfi", "-i", `aevalsrc=${score}|-(${score}):s=48000:d=7`, "-c:a", "pcm_f32le", path]);
+  const stream = (await tools.probe(path, signal())).streams[0]!;
+  const read = (at: number) => tools.musicWindow!(path, stream, at, signal());
+  const before = await read(.5), continuation = compareMusicWindows(before, await read(1)), sameChord = compareMusicWindows(before, await read(2));
+  const changed = compareMusicWindows(before, await read(3.5)), silent = compareMusicWindows(before, await read(5.5));
+  assert.ok(continuation.chromaSimilarity! > .99 && sameChord.chromaSimilarity! > .99);
+  assert.ok(Math.abs(continuation.loudnessStepLu!) < .3 && Math.abs(sameChord.loudnessStepLu!) < .3);
+  assert.ok(changed.chromaSimilarity! < .1); assert.ok(changed.loudnessStepLu! > 5 && changed.loudnessStepLu! < 8);
+  assert.deepEqual(silent, { chromaSimilarity: null, afterLufs: null, loudnessStepLu: null });
+  await assert.rejects(read(6.8), /half-second|cover/);
 });
 test("native original-rate stereo stays distinct, including a silent channel and full-scale samples", { skip: !available }, async () => {
   const folder = await tempDir("arke-media-native-"), raw = join(folder, "source.f32"), wav = join(folder, "stereo.wav");

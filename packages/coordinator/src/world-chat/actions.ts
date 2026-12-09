@@ -1127,7 +1127,7 @@ function productionActionTargets(
 
 /** Receipts of looking at pictures or reading a craft skill: never a target read, never cause to refuse a citation. */
 const LOOK_RECEIPT_TOOLS: ReadonlySet<string> = new Set([
-  "read-skill", "sample-video", "inspect-media", "cut-contact-sheet", "review-export", "clip-quality", "measure-sync",
+  "read-skill", "sample-video", "inspect-media", "cut-contact-sheet", "review-export", "song-map", "music-join", "clip-quality", "measure-sync",
   // A picture looked at, a people sheet among them (issue 3451): what a join's verdict is judged from, cited beside its page of joins.
   "view-image",
 ]);

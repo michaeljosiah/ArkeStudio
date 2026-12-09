@@ -395,7 +395,7 @@ export const CheckToolSchema = z.enum([
   "view-image",
   "inspect-media", "sample-video", "analyze-audio-signal", "transcribe-audio", "review-audio-content", "listen-audio",
   /** Local measurements of a cut (epic #3070): lip sync against a reference (#3205), a song's beats, sections and voice (#3075). */
-  "measure-sync", "song-map", "clip-quality", "cut-contact-sheet", "review-export",
+  "measure-sync", "song-map", "music-join", "clip-quality", "cut-contact-sheet", "review-export",
   /** Reading a page from the web, kept as an attachment so its quotes stay checkable. */
   "fetch-url",
   /*
@@ -450,7 +450,7 @@ export const WorldChatCheckReceiptSchema = z
   .superRefine((receipt, context) => {
     const coverage = { "inspect-media": "metadata-only", "sample-video": "sampled-frames-only", "analyze-audio-signal": "decoded-audio-samples",
       "transcribe-audio": "recognized-speech", "review-audio-content": "recognized-speech", "listen-audio": "model-audio-listening",
-      "measure-sync": "measured-sync", "song-map": "measured-song", "clip-quality": "measured-quality", "cut-contact-sheet": "contact-sheet", "review-export": "export-review" } as const;
+      "measure-sync": "measured-sync", "song-map": "measured-song", "music-join": "measured-music-join", "clip-quality": "measured-quality", "cut-contact-sheet": "contact-sheet", "review-export": "export-review" } as const;
     const expected = coverage[receipt.tool as keyof typeof coverage];
     // A contact sheet asked for a step is a frame scan (#3356): the same tool, its own evidence.
     const matches = receipt.media?.coverage === expected || receipt.tool === "cut-contact-sheet" && receipt.media?.coverage === "frame-scan";

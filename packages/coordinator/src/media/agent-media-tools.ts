@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { AGENT_MEDIA_LIMITS, AgentMediaInventorySchema, measureAudioSignal, MIX_FORMAT, type AgentMediaInventory, type AgentMediaRegion, type AudioSignal } from "@arke-studio/contracts";
+import { AGENT_MEDIA_LIMITS, AgentMediaInventorySchema, measureAudioSignal, MIX_FORMAT, MUSIC_JOIN_WINDOW_SEC, type AgentMediaInventory, type AgentMediaRegion, type AudioSignal } from "@arke-studio/contracts";
 import type { MediaProcessRunner } from "../audio/media-tools.js";
 import { decodePngAsync as decodePng } from "../references/png-runner.js";
+import { MUSIC_CHROMA_RATE, musicChroma, type MusicWindow } from "./music-join.js";
 import { writeSpeechWav } from "../audio/speech-wav.js";
 
 export interface AgentMediaTools {
@@ -21,6 +22,8 @@ export interface AgentMediaTools {
    */
   loudness?(path: string, stream: AgentMediaInventory["streams"][number], startSec: number, endSec: number, signal: AbortSignal, as?: "film", gain?: string): Promise<{
     integratedLufs: number | null; rangeLu: number | null; truePeakDbtp: number | null; shortTermMaxLufs: number | null }>;
+  /** A half-second of pitch-class energy and original-layout EBU R128 loudness for one side of a music edit. */
+  musicWindow?(path: string, stream: AgentMediaInventory["streams"][number], atSec: number, signal: AbortSignal): Promise<MusicWindow>;
   /**
    * One frame fitted, letterboxed, into exactly width x height of RGBA, for a contact sheet's tile;
    * of a box in the picture when `region` is given, cut at the source's resolution (a take strip's band, issue 3500).
@@ -204,6 +207,19 @@ export function createAgentMediaTools(runner: MediaProcessRunner): AgentMediaToo
     // A plain function, not a method: callers take it off the object.
     monoAudio: (path, stream, startSec, endSec, rate, signal) => pcmAudio(path, stream, startSec, endSec, { rate, channels: 1 }, signal),
     pcmAudio,
+    async musicWindow(path, stream, atSec, signal) {
+      if (stream.kind !== "audio" || !Number.isFinite(atSec) || atSec < 0 || !Number.isInteger(stream.index) || stream.index < 0 || stream.index > 255 ||
+        !stream.channels || stream.channels > AGENT_MEDIA_LIMITS.channels) throw new Error("Invalid music window");
+      // Seek before the input: even two points far apart need only three half-seconds. The meter
+      // sees the original channel layout; only the chroma derivative is converted to 16 kHz stereo.
+      const frames = MUSIC_CHROMA_RATE * MUSIC_JOIN_WINDOW_SEC;
+      const graph = `[0:${stream.index}]atrim=duration=${MUSIC_JOIN_WINDOW_SEC},asplit[m][c];[m]ebur128=framelog=verbose,anullsink;[c]aresample=${MUSIC_CHROMA_RATE},atrim=end_sample=${frames}[chroma]`;
+      const result = await run("ffmpeg", ["-hide_banner", "-nostats", "-loglevel", "info", "-threads", "1", "-protocol_whitelist", "file,pipe", "-format_whitelist", FORMATS,
+        "-ss", String(atSec), "-t", String(MUSIC_JOIN_WINDOW_SEC), "-i", path, "-filter_complex_threads", "1", "-filter_complex", graph, "-map", "[chroma]",
+        "-ac", "2", "-ar", String(MUSIC_CHROMA_RATE), "-map_metadata", "-1", "-c:a", "pcm_f32le", "-f", "f32le", "pipe:1"], signal, frames * 2 * 4);
+      const { integratedLufs } = parseLoudness(result.stderr);
+      return { chroma: musicChroma(result.stdout), loudnessLufs: integratedLufs !== null && integratedLufs > -70 ? integratedLufs : null };
+    },
     async loudness(path, stream, startSec, endSec, signal, as, gain) {
       const duration = endSec - startSec;
       if (stream.kind !== "audio" || !Number.isFinite(startSec) || startSec < 0 || !Number.isFinite(duration) || duration <= 0 || duration > 900 + WINDOW_EPSILON) throw new Error("Audio exceeds the loudness profile");

@@ -54,7 +54,7 @@ export const SYNC_LIMITATIONS = {
 } as const;
 
 export const SONG_LIMITATIONS = [
-  "Signal measurement of the decoded sound. Beats are tracked from where notes start, in 10 ms steps; downbeats and bars are not found, a passage with no steady pulse gets no beats, and where the music is ambiguous the tempo can be read at double or half.",
+  "Signal measurement of the decoded sound. Beats are tracked from where notes start, in 10 ms steps; accent strengths compare the onsets of those beats within this window, downbeats and bars are not found, a passage with no steady pulse gets no beats, and where the music is ambiguous the tempo can be read at double or half.",
   "Sections are where the level and low end change, found as the Cut proposes them: boundaries, never names. A verse turning into a chorus at the same level is not found.",
   "Voice is where the named stem is louder than its threshold; other instruments bleeding into the stem count as voice. Without a stem nothing is said about singing.",
   "No listening, word recognition or judgement of the music was made.",
@@ -87,7 +87,7 @@ export async function songMapInSnapshot(worldDir: string, tools: AgentMediaTools
   if (!pcm) throw new RetrievalError("unavailable", "Local song measurement is unavailable on this host.");
   const length = song.endSec - song.startSec, rate = SONG_MAP_PROFILE.rate, view = (at: number) => Math.round((song.viewStartSec + at) * 1000) / 1000;
   const mono = (await decodeLong(pcm, song.path, song.stream, song.startSec, song.endSec, { rate, channels: 1 }, signal))!;
-  const { beatsSec, tempoBpm } = await songBeats(mono, signal);
+  const { beatsSec, accentStrengths, tempoBpm } = await songBeats(mono, signal);
   const fps = SONG_SECTION_PROFILE.frameRate, frames = Math.floor(length * fps);
   let starts = [0];
   if (frames >= 1) {
@@ -124,7 +124,7 @@ export async function songMapInSnapshot(worldDir: string, tools: AgentMediaTools
   });
   const beats = beatsSec.filter(at => at <= length).map(view);
   return AgentSongMapSchema.parse({ streamIndex: song.stream.index, startSec: view(0), endSec: view(length),
-    tempoBpm: beats.length ? tempoBpm : null, beats, sections, vocal: voice });
+    tempoBpm: beats.length ? tempoBpm : null, beats, accentStrengths: accentStrengths.slice(0, beats.length), sections, vocal: voice });
 }
 
 export const QUALITY_LIMITATIONS = [

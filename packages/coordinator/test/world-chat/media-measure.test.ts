@@ -152,6 +152,11 @@ async function harness(options: { songStreams?: AgentMediaInventory["streams"]; 
         }
         return out;
       },
+      musicWindow: async (_path, _stream, atSec) => {
+        calls.push({ what: "music window", startSec: atSec, endSec: atSec + .5 });
+        const chroma = new Float64Array(12); chroma[atSec < 10 ? 0 : 6] = 1;
+        return { chroma, loudnessLufs: atSec < 10 ? -18 : -12 };
+      },
       loudness: async () => ({ integratedLufs: -14, rangeLu: 5, truePeakDbtp: -.4, shortTermMaxLufs: -11 }),
       /*
        * The derivative the local readers are given: a tone under each word of `said` and quiet
@@ -279,7 +284,7 @@ test("a host without the measurement decoder refuses without a receipt or a sche
   assert.equal(h.store.getBundle().meta.schemaVersion, before); assert.equal((await h.loaded())!.mediaReceipts, undefined);
 });
 
-test("song_map: 100 bpm, beats on the kicks, the Studio's sections, and where the stem sings; the receipt raises schema 141", async () => {
+test("song_map: 100 bpm, beats on the kicks, the Studio's sections, and where the stem sings; the accents raise schema 183", async () => {
   const h = await harness();
   const outcome = await h.retrieval.call(h.lease.token, "song_map", { source: h.groove, vocal: { source: h.stem } });
   const media = outcome.receipt.media!, song = media.song!;
@@ -295,8 +300,11 @@ test("song_map: 100 bpm, beats on the kicks, the Studio's sections, and where th
   assert.ok(h.calls.some(call => call.what === "groove@48000x2") && h.calls.some(call => call.what === "groove@16000x1") && h.calls.some(call => call.what === "stem@16000x1"));
   assert.match(outcome.receipt.querySummary!, /^Song mapped/);
   assert.equal(WorldChatCheckReceiptSchema.safeParse(outcome.receipt).success, true);
-  assert.equal(h.store.getBundle().meta.schemaVersion, 141);
-  await assert.rejects(readWorldMeta(h.store.dir, { supports: 140 }), /newer|version|schema/i);
+  assert.equal(h.store.getBundle().meta.schemaVersion, 183);
+  assert.equal(song.accentStrengths!.length, song.beats.length); assert.equal(Math.max(...song.accentStrengths!), 1);
+  const old = { ...song }; delete old.accentStrengths;
+  assert.ok(WorldChatCheckReceiptSchema.safeParse({ ...outcome.receipt, media: { ...media, song: old } }).success);
+  await assert.rejects(readWorldMeta(h.store.dir, { supports: 182 }), /newer|version|schema/i);
 });
 
 test("song_map reads a window on the source's clock and refuses one past the end", async () => {
@@ -1131,6 +1139,25 @@ test("sample_video looks closely at a box: the region reaches the decoder and th
   const plain = await harness(), whole = await plain.retrieval.call(plain.lease.token, "sample_video", { source: plain.take, range: { startSec: 0, endSec: 1 }, count: 1 });
   assert.equal(whole.receipt.media!.region, undefined); assert.ok(plain.store.getBundle().meta.schemaVersion < 140);
   await assert.rejects(h.retrieval.call(h.lease.token, "sample_video", { source: h.take, range: { startSec: 0, endSec: 1 }, region: { x: .9, y: .5, width: .2, height: .15 } }), /sample_video/);
+});
+
+test("music_join reaches the leased tool, compares only its three windows, and records the continuation and candidate", async () => {
+  const h = await harness(), server = new WorldQueryServer(() => h.store); await server.start(); closeOnCleanup(() => server.stop());
+  let served = ""; server.attachLease(h.lease.token, { retrieval: h.retrieval, onReceipt: receipt => { served = receipt.tool; } });
+  const rpc = async (method: string, params?: unknown) => (await fetch(server.leasedUrl(h.lease.token)!, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json();
+  const list = await rpc("tools/list") as { result: { tools: Array<{ name: string }> } };
+  assert.ok(list.result.tools.some(tool => tool.name === "music_join"));
+  await rpc("tools/call", { name: "music_join", arguments: { source: h.groove, fromSec: 2, toSec: 20 } });
+  assert.equal(served, "music-join");
+  const receipt = (await h.loaded())!.mediaReceipts!.find(row => row.tool === "music-join")!;
+  assert.deepEqual(receipt.media!.musicJoin, { streamIndex: 0, fromSec: 2, toSec: 20, beforeLufs: -18,
+    continuation: { chromaSimilarity: 1, afterLufs: -18, loudnessStepLu: 0 }, candidate: { chromaSimilarity: 0, afterLufs: -12, loudnessStepLu: 6 } });
+  assert.equal(h.store.getBundle().meta.schemaVersion, 183);
+  await assert.rejects(h.retrieval.call(h.lease.token, "music_join", { source: h.groove, fromSec: 2, toSec: 2 }), /later/);
+  await assert.rejects(h.retrieval.call(h.lease.token, "music_join", { source: h.groove, fromSec: .25, toSec: 2 }), /fromSec/);
+  await assert.rejects(h.retrieval.call(h.lease.token, "music_join", { source: h.groove, fromSec: 2, toSec: 29.75 }), /half a second/);
+  assert.deepEqual(h.calls.filter(call => call.what === "music window").map(call => call.startSec), [1.5, 2, 20]);
 });
 
 test("the shared leased MCP catalogue lists measure_sync and serves it", async () => {
