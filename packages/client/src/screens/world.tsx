@@ -266,6 +266,16 @@ function WorldConditionBanners() {
 
 // ---- Overview --------------------------------------------------------------
 
+function updatedLater(candidate: string, current: string): boolean {
+  const candidateMs = Date.parse(candidate);
+  const currentMs = Date.parse(current);
+  if (!Number.isFinite(candidateMs)) return false;
+  if (candidateMs !== currentMs) return !Number.isFinite(currentMs) || candidateMs > currentMs;
+  // ISO timestamps can carry more precision than Date's milliseconds. Ignore insignificant zeros.
+  const fraction = (at: string) => /\.(\d+)/.exec(at)?.[1]?.replace(/0+$/, "") ?? "";
+  return fraction(candidate) > fraction(current);
+}
+
 /** The world hub (prototype 1c): hero, the cast fanned like held cards, and two ways in. */
 export function WorldOverviewScreen() {
   const { worldId } = useParams();
@@ -326,7 +336,7 @@ export function WorldOverviewScreen() {
   const proposals = unattendedProposalsOf(world.proposals, world.conversations);
   // Continue means the one worked on last; the list is in name order (issue 2777).
   const production = world.productions.reduce<(typeof world.productions)[number] | undefined>(
-    (latest, candidate) => (latest === undefined || candidate.meta.updated > latest.meta.updated ? candidate : latest),
+    (latest, candidate) => (latest === undefined || updatedLater(candidate.meta.updated, latest.meta.updated) ? candidate : latest),
     undefined,
   );
   const cut = production ? deriveCut(production) : null;
