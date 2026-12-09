@@ -591,3 +591,11 @@ caught. Clips placed as shots, which play whichever take is accepted at render, 
   as far every 4 frames.
 
 Receipts raise the world to schema 144.
+
+## Repeated shots in a saved cut (#3071)
+
+`review_cut_repeats` takes a production ID and the saved revision from `get_timeline`. Read each page, then request its next comparison block with the picture fingerprint from block 0. The fingerprint also covers the take currently behind each shot. Each pair of blocks is compared once, including pairs far apart in the film.
+
+The clip table gives global cut numbers, IDs, tracks, times and physical source windows. The findings distinguish multiple placements of a source, overlapping source ranges, a split or skipped stretch, and a return after an insert. For different sources it compares a 64-bit difference hash of each original middle frame. Distances of six bits or less are visual candidates. This comparison is before timeline reframing, mirroring, overlays and grading; inspect the final composition on the export. The table reports unread frames, and the summary distinguishes incomplete coverage from a measured block with no candidates. Muted tracks and text remain in the table.
+
+Each block compares up to 32 clips against 32 others. Frames are measured locally from hash-verified snapshots, with at most three decoders active and a 90-second block limit. Pagination reuses the block already measured. The result contains numbers and identifiers and sends no image bytes. To prepare an edit, read the timeline itself.
