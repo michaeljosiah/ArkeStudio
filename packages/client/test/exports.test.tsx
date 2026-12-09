@@ -186,7 +186,7 @@ function sheet(mounted: Mounted): HTMLElement {
   return found;
 }
 
-/** The dialog's subtitle: the runtime and coverage when there is a film, the block when there is not. */
+/** The dialog subtitle carries the runtime and coverage of a renderable film. */
 function meta(mounted: Mounted): string {
   return mounted.container.querySelector(".fy-editordialog__sub")?.textContent ?? "";
 }
@@ -331,7 +331,8 @@ describe("the export sheet's refusals (SPEC-039 T-5; issue 405)", () => {
   it("refuses a story with nothing saved, then exports its timeline with the gap as a slate at every resolution", async () => {
     const empty = await mountSheet(structuredClone(FIXTURE_STATE) as ClientState);
     try {
-      assert.deepEqual(warnings(empty), ["Nothing on the timeline yet. Add to the Library and place, or ask Arke."]);
+      assert.deepEqual(warnings(empty), ["Nothing on the timeline yet."]);
+      assert.equal(sheet(empty).querySelector(".fy-exsheet__blocker button")?.textContent, "Prepare assembly");
       assert.deepEqual(action(empty), { text: "Export film", disabled: true });
       assert.ok(!meta(empty).includes("10s"), "no runtime is claimed for a film that is not on the timeline");
     } finally {
@@ -376,7 +377,7 @@ describe("the export sheet's refusals (SPEC-039 T-5; issue 405)", () => {
     const mounted = await mountSheet(invalid);
     try {
       assert.deepEqual(warnings(mounted), ["Timeline unavailable · timeline.json is malformed"]);
-      assert.equal(meta(mounted), "Timeline unavailable · timeline.json is malformed");
+      assert.equal(meta(mounted), "", "the invalid timeline has one explanation in its status");
       assert.deepEqual(action(mounted), { text: "Export film", disabled: true });
     } finally {
       await unmount(mounted);
@@ -409,9 +410,10 @@ describe("the export sheet's refusals (SPEC-039 T-5; issue 405)", () => {
     const mounted = await mountSheet(ClientStateSchema.parse(state));
     try {
       // An empty plan is `concat=n=0`, which is not a filter graph; the coordinator would fail it only after reporting it running.
-      assert.deepEqual(warnings(mounted), ["Nothing on the timeline yet. Add to the Library and place, or ask Arke."]);
+      assert.deepEqual(warnings(mounted), ["Nothing on the timeline yet."]);
+      assert.equal(sheet(mounted).querySelector(".fy-exsheet__blocker button")?.textContent, "Open Cut");
       assert.deepEqual(action(mounted), { text: "Export film", disabled: true });
-      assert.equal(meta(mounted), "Nothing on the timeline yet. Add to the Library and place, or ask Arke.", "a film of nothing has no runtime to claim");
+      assert.equal(meta(mounted), "", "an empty film has one blocker and no runtime");
     } finally {
       await unmount(mounted);
     }

@@ -164,8 +164,8 @@ export function ExportSheet({
   return (
     <EditorDialog open={open} title="Export film" subtitle={meta} onClose={onClose} width={430} labelledBy="export-sheet-title">
       <div className="fy-exsheet" data-testid="export-sheet">
-        {(blockedBy !== null || productionReactionRefusal !== null) && <div className="fy-exsheet__warn" role="status">
-          <span>{blockedBy ?? productionReactionRefusal}</span>{" "}
+        {(blockedBy !== null || productionReactionRefusal !== null) && <div className="fy-exsheet__blocker">
+          <div className="fy-exsheet__warn" role="status">{blockedBy ?? productionReactionRefusal}</div>
           {blockedBy === nothingOnTimeline && (production && onPrepareAssembly && firstAssemblyScene(production)
             ? <button type="button" className="fy-exsheet__chip" onClick={onPrepareAssembly}>Prepare assembly</button>
             : <button type="button" className="fy-exsheet__chip" onClick={onClose}>Open Cut</button>)}
