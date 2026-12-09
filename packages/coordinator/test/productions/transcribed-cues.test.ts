@@ -42,3 +42,12 @@ it("preserves overlapping speakers, Unicode and measured whole-frame boundaries"
   assert.deepEqual([solo!.startFrame, solo!.endFrame], [48, 72]);
   assert.ok(solo!.provenance?.kind === "speech-to-text" && solo!.provenance.timing === "measured");
 });
+
+it("spreads a long unspaced Japanese line across its full window without adding spaces", () => {
+  const text = "夕暮れの水面に小さな船が浮かぶ".repeat(8);
+  const cues = transcribedCues([{clipId:"cl_jp", text, startFrame:0, endFrame:480}], 24, at);
+  assert.ok(cues.length >= 5);
+  assert.equal(cues[0]!.startFrame, 0);
+  assert.equal(cues.at(-1)!.endFrame, 480);
+  assert.equal(cues.map(cue => cue.text).join(""), text);
+});

@@ -12,17 +12,17 @@ type Line = { clipId: string; speaker?: string; text: string; start: number; end
 
 // The cue schema counts UTF-16 units. Keep whole graphemes when a single unspaced
 // token exceeds the limit (including CJK and emoji sequences).
-function boundedWords(text: string): string[] {
-  return text.trim().split(/\s+/u).flatMap(word => {
-    if (word.length <= 500) return [word];
-    const parts: string[] = [];
-    let part = "";
-    for (const {segment} of new Intl.Segmenter().segment(word)) {
+function boundedWords(text: string): {text:string; separator:string}[] {
+  const graphemes = new Intl.Segmenter();
+  return text.trim().split(/\s+/u).flatMap((word, index) => {
+    const separator = index ? " " : "";
+    // These scripts commonly have no spaces between words. Distribute their
+    // graphemes on the estimated clock, then rejoin them with their original spacing.
+    if (word.length <= 84 && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u.test(word)) return [{text:word, separator}];
+    return Array.from(graphemes.segment(word), ({segment}, i) => {
       if (segment.length > 500) throw new Error("A single grapheme exceeds the 500-character subtitle limit.");
-      if (part.length + segment.length > 500) { parts.push(part); part = ""; }
-      part += segment;
-    }
-    return [...parts, part];
+      return {text:segment, separator:i ? "" : separator};
+    });
   });
 }
 
@@ -33,26 +33,26 @@ export function transcribedCues(dialogue: HeardDialogue[], rate: number, at: str
   const windowSize = 4 * rate;
   for (const item of dialogue) {
     const words = boundedWords(item.text);
-    if (!words[0]) continue;
+    if (!words[0]?.text) continue;
     const matched = item.measured && validateAcousticWords(item.text, item.measured);
     const timed = matched?.ok && matched.words.length === words.length ? matched.words : undefined;
     const width = item.endFrame - item.startFrame;
-    const totalChars = words.reduce((sum, word) => sum + word.length, 0);
+    const totalChars = words.reduce((sum, word) => sum + word.text.length, 0);
     let chars = 0;
     let previous: Line | undefined;
     for (const [index, word] of words.entries()) {
       const measured = timed?.[index];
       const offset = measured ? Math.floor(measured.startSec * rate) : Math.floor(width * chars / totalChars);
-      chars += word.length;
+      chars += word.text.length;
       const stop = measured ? Math.ceil(measured.endSec * rate) : Math.ceil(width * chars / totalChars);
       const start = item.startFrame + Math.min(width - 1, offset);
       const window = Math.floor(start / windowSize);
       const end = Math.min(item.endFrame, (window + 1) * windowSize, Math.max(start + 1, item.startFrame + stop));
-      if (previous && Math.floor(previous.start / windowSize) === window && previous.text.length + word.length < 84 && start - previous.end < rate) {
-        previous.text += " " + word;
+      if (previous && Math.floor(previous.start / windowSize) === window && previous.text.length + word.text.length + word.separator.length <= 84 && start - previous.end < rate) {
+        previous.text += word.separator + word.text;
         previous.end = end;
       } else {
-        previous = {clipId:item.clipId, speaker:item.speaker, text:word, start, end, measured:!!measured};
+        previous = {clipId:item.clipId, speaker:item.speaker, text:word.text, start, end, measured:!!measured};
         if (!windows.has(window)) windows.set(window, []);
         windows.get(window)!.push(previous);
       }
