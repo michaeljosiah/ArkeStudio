@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { readFilm, type FilmRead } from "@arke-studio/contracts";
+import { arkePlayerReleaseState, readFilm, type FilmRead } from "@arke-studio/contracts";
 import { openPromise } from "yauzl";
 import { listArkePlayerPackages } from "../../src/productions/arke-player-export.js";
 import { exportFilmPlayer, FilmPlayerSpecSchema, type FilmPlayerSpec } from "../../src/productions/film-player-export.js";
 import { checkWorldPackageZip } from "../../src/productions/world-package.js";
 import type { FfmpegRunner } from "../../src/takes/export.js";
 import { WorldStore } from "../../src/world/store.js";
+import { tempDir } from "../tmp.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { mp4 } from "./story-fixture.js";
 
@@ -112,6 +113,15 @@ describe("a film for Arke Player (SPEC-058 R-104 – R-108)", () => {
     assert.deepEqual(listed.map((entry) => [entry.title, entry.holds, entry.durationMs]), [["The Undersong · Saltlight: Episode 1", "Film · 28 min", LENGTH]]);
   }));
 
+  it("is no release of the production it was cut in, so a book's next part still follows the book", () => withWorld(async ({ store, make }) => {
+    assert.ok((await make()).ok);
+    const listed = await listArkePlayerPackages(store);
+    assert.equal(listed[0]!.release, undefined);
+    const edition = { productionId: SPEC.production, exportedAt: "2026-12-01T00:00:00.000Z", release: { edition: "2026-12-01", fingerprint: "e".repeat(64), chapters: [{ id: "neap", order: 1, title: "Neap" }] } };
+    const state = arkePlayerReleaseState([...listed, edition], SPEC.production);
+    assert.deepEqual([state?.edition.fingerprint, state?.lastOrder], ["e".repeat(64), 1]);
+  }));
+
   it("made twice in a day keeps the first", () => withWorld(async ({ make }) => {
     await make();
     const again = await make();
@@ -148,6 +158,24 @@ describe("a film for Arke Player (SPEC-058 R-104 – R-108)", () => {
     assert.ok(!titles.ok);
     assert.match(titles.blockers.join(), /titles/);
   }));
+
+  it("carries nothing a link leads to outside the world", () => withWorld(async ({ dir, calls, make }) => {
+    const outside = await tempDir("arke-film-outside-");
+    await writeFile(join(outside, "captions.vtt"), "WEBVTT\n\n00:01.000 --> 00:02.000\nNot this world's.\n");
+    // A folder, so Windows takes it as a junction with no privilege asked.
+    await symlink(outside, join(dir, "exports", "elsewhere"), "junction");
+    const made = await make({ captions: { file: "exports/elsewhere/captions.vtt", language: "en" } });
+    assert.ok(!made.ok);
+    assert.deepEqual(made.blockers, ["exports/elsewhere/captions.vtt is not in this world"]);
+    assert.equal(calls.length, 0);
+  }));
+
+  it("names a production by the Studio's id, and itself by the package's shorter one", () => {
+    const long = `a${"-long".repeat(14)}`;
+    assert.equal(long.length, 71);
+    assert.equal(FilmPlayerSpecSchema.safeParse({ ...SPEC, production: long }).success, true);
+    assert.equal(FilmPlayerSpecSchema.safeParse({ ...SPEC, id: long }).success, false);
+  });
 
   it("takes only files of the world", () => {
     for (const video of ["../film.mp4", "C:/film.mp4", "/film.mp4", "exports\\film.mp4", "exports//film.mp4"]) assert.equal(FilmPlayerSpecSchema.safeParse({ ...SPEC, video }).success, false, video);

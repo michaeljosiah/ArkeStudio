@@ -1,14 +1,15 @@
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { FILM_FORMAT, FILM_LIMITS, FILM_MEDIA_TYPE, FILM_VERSION, WORLD_PACKAGE_FORMAT, packageSlug, type FilmDocument, type WorldAsset } from "@arke-studio/contracts";
+import { FILM_FORMAT, FILM_LIMITS, FILM_MEDIA_TYPE, FILM_VERSION, SlugSchema as StudioSlugSchema, WORLD_PACKAGE_FORMAT, packageSlug, type FilmDocument, type WorldAsset } from "@arke-studio/contracts";
 import { clipFit, readMp4Info, STORY_CLIP_SHORT_SIDE } from "../media/mp4-info.js";
 import { fitReadingImage, pngHasAlpha, webpHasAlpha } from "../references/reading-image.js";
 import { toExtendedLength } from "../world/paths.js";
 import type { WorldStore } from "../world/store.js";
 import { readBackOf, type ArkePlayerExportOptions, type ArkePlayerExportResult, type ArkePlayerListed } from "./arke-player-export.js";
+import { containedWorldFile } from "./interactive.js";
 import { packagedAsset } from "./story-export.js";
-import { checkWorldPackageZip, editionFingerprint, writeWorldPackageZip } from "./world-package.js";
+import { checkWorldPackageZip, writeWorldPackageZip } from "./world-package.js";
 
 /**
  * A film for Arke Player, or one episode of a series (SPEC-058 R-104 – R-108; Player P30): a
@@ -22,6 +23,7 @@ import { checkWorldPackageZip, editionFingerprint, writeWorldPackageZip } from "
  * Export sheet's for a film.
  */
 
+/** What a package may call something. The Studio's own ids run longer, so one naming its production is read as the Studio reads it. */
 const SlugSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 const TextSchema = z.string().max(200).refine((value) => value.trim() !== "");
 /** A file of the world, from its root: forward slashes, never out of it. */
@@ -30,7 +32,7 @@ const MsSchema = z.number().int().min(0).max(FILM_LIMITS.durationMs);
 
 export const FilmPlayerSpecSchema = z.object({
   /** The Studio's production the film was cut in. */
-  production: SlugSchema,
+  production: StudioSlugSchema,
   /** What the Player knows this film by: one id an episode, never used again for another. */
   id: SlugSchema,
   title: TextSchema,
@@ -71,10 +73,17 @@ export async function exportFilmPlayer(store: WorldStore, spec: FilmPlayerSpec, 
   const production = bundle.productions.find((entry) => entry.meta.id === spec.production);
   if (production === undefined) return { ok: false, blockers: [`${spec.production} is not a production of this world`] };
   // Everything that is not there is said at once, before an hour of film is copied.
-  const real = (path: string) => join(store.dir, ...path.split("/"));
+  // Each is resolved to the world's own file, links followed, and read and copied from there: a name
+  // inside the world can be a link out of it, and the package would carry what it points to.
   const exists = (path: string) => stat(toExtendedLength(path)).then((found) => found.isFile(), () => false);
   const named = [spec.video, spec.picture, spec.tall, spec.captions?.file, ...spec.chapters.map((chapter) => chapter.still)].filter((path) => path !== undefined);
-  const missing = (await Promise.all(named.map(async (path) => ((await exists(real(path))) ? null : `${path} is not in this world`)))).filter((line) => line !== null);
+  const found = new Map<string, string>();
+  for (const path of new Set(named)) {
+    const file = await containedWorldFile(store.dir, path);
+    if (file !== null) found.set(path, file);
+  }
+  const real = (path: string) => found.get(path)!;
+  const missing = [...new Set(named)].filter((path) => !found.has(path)).map((path) => `${path} is not in this world`);
   const blockers = [
     ...missing,
     ...(spec.captions !== undefined && !spec.captions.file.toLowerCase().endsWith(".vtt") ? ["captions go as WebVTT, a .vtt file"] : []),
@@ -194,7 +203,9 @@ export async function exportFilmPlayer(store: WorldStore, spec: FilmPlayerSpec, 
         kind: "arke-player", exportId: options.exportId, exportedAt: stamp, productionId: spec.production,
         title: `${bundle.meta.name} · ${spec.title}`.slice(0, 400), bytes: checked.bytes, sha256: checked.sha256, holds: `Film · ${minutes} min`,
         chapters: chapters.length, pictures: chapters.filter((chapter) => chapter.still !== undefined).length, book: false, guide: false,
-        release: { edition, fingerprint: editionFingerprint({ edition, assets }), chapters: [] }, durationMs,
+        // Never a release of the production it was cut in: that may be the book itself, whose next part
+        // follows the book's last edition, not its film.
+        film: true, durationMs,
       };
       await writeFile(toExtendedLength(`${destination}.json`), `${JSON.stringify(listed, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
       try {

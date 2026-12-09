@@ -543,6 +543,8 @@ const ArkePlayerListedSchema = z.object({
   durationMs: z.number().int().min(0).optional(),
   /** A story's package (SPEC-058 R-89): its scenes, the routes read back and its endings. */
   story: StoryExportMadeSchema.optional(),
+  /** A film's package (SPEC-058 R-108), which is no part of the release chain of the production it names. */
+  film: z.literal(true).optional(),
 }).strict();
 export type ArkePlayerListed = z.infer<typeof ArkePlayerListedSchema>;
 
@@ -578,9 +580,9 @@ export async function listArkePlayerPackages(store: WorldStore): Promise<Array<A
     try {
       const parsed = ArkePlayerListedSchema.safeParse(JSON.parse(await readFile(toExtendedLength(join(exportsDir, `${name}.json`)), "utf8")));
       if (!parsed.success) continue;
-      const listed = parsed.data;
+      const { film, ...listed } = parsed.data;
       if ((await stat(toExtendedLength(join(exportsDir, name)))).size !== listed.bytes) continue;
-      const release = listed.release ?? (await releaseOfPackage(join(exportsDir, name), listed.bytes));
+      const release = film === true ? undefined : listed.release ?? (await releaseOfPackage(join(exportsDir, name), listed.bytes));
       out.push({ ...listed, ...(release !== undefined ? { release } : {}), dir: `exports/${name}`, file: `exports/${name}` });
     } catch {
       // A package with no readable record is not listed.
