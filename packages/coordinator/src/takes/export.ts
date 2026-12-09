@@ -93,14 +93,14 @@ export type SendCopyEncode = (pass: SendCopyPass, progress: PassProgress) => Pro
  * and applied comes back, for a copy that has sound to measure.
  */
 export async function encodeSendCopy(copy: SendCopyRate, stage: string, passLog: string, encode: SendCopyEncode, onProgress: (percent: number) => void): Promise<SendCopyLoudness | undefined> {
-  await encode({ pass: 1, videoKbps: copy.videoKbps, passLog }, passProgress(0, copy.durationSec, onProgress));
+  await encode({ pass: 1, videoKbps: copy.videoKbps, passLog }, exportPassProgress(copy.durationSec, onProgress, 0, 50));
   // A film with no sound has no meter in its graph, and nothing to raise.
   const measuredLufs = copy.audioKbps === null ? null
     : sendCopyMeasuredLufs(await readFile(toExtendedLength(passLog + SEND_COPY_LOUDNESS_FILE), "utf8").catch(() => ""));
   const gainDb = sendCopyGainDb(measuredLufs);
   const second = (videoKbps: number): SendCopyPass => ({ pass: 2, videoKbps, passLog, ...(gainDb > 0 ? { gainDb } : {}) });
   const loudness = measuredLufs === null ? undefined : { measuredLufs, gainDb };
-  await encode(second(copy.videoKbps), passProgress(50, copy.durationSec, onProgress));
+  await encode(second(copy.videoKbps), exportPassProgress(copy.durationSec, onProgress, 50, 100));
   let made = (await stat(toExtendedLength(stage))).size;
   if (made <= copy.limitBytes) return loudness;
   const lower = sendCopyRetryKbps(copy, made);
@@ -131,9 +131,13 @@ export function exportReceiptSummary(range: CutRange | undefined, fitsInMb: numb
  * the second the rest. A runner's percent has only ever been its clock capped at 99 (`FfmpegRunner`),
  * so it is read as seconds too, and only from a runner that never gives the clock itself.
  */
-function passProgress(from: 0 | 50, durationSec: number, onProgress: (percent: number) => void): PassProgress {
-  let timed = false;
-  const at = (seconds: number) => onProgress(from + Math.min(49, Math.floor(49 * seconds / durationSec)));
+export function exportPassProgress(durationSec: number, onProgress: (percent: number) => void, from = 0, to = 100): PassProgress {
+  let timed = false, last = -1;
+  const at = (seconds: number) => {
+    if (!Number.isFinite(seconds) || !Number.isFinite(durationSec) || durationSec <= 0) return;
+    const percent = Math.max(from, Math.min(to - 1, from + Math.floor((to - from) * seconds / durationSec)));
+    if (percent > last) { last = percent; onProgress(percent); }
+  };
   return {
     percent: (percent) => {
       if (!timed) at(percent);
@@ -190,6 +194,8 @@ export function runExport(
   lifecycle?: ExportLifecycle,
   /** A copy that fits a size (issue 3354), its rate worked out before this was called. A lifecycle encodes its own. */
   copy?: SendCopyRate,
+  /** Frozen output range; legacy opaque argument builders may omit its duration. */
+  durationSec?: number,
 ): ExportHandle {
   const id = exportId ?? `ex_${ulid()}`;
   if (!/^ex_[0-9A-HJKMNP-TV-Z]{26}$/.test(id)) throw new Error("invalid export id");
@@ -216,8 +222,10 @@ export function runExport(
       if (sidecar !== undefined && sidecarStage !== null) await writeFile(toExtendedLength(sidecarStage), sidecar.text, "utf8");
       let loudness: SendCopyLoudness | undefined;
       if (lifecycle) loudness = await lifecycle.render(stage, controller.signal);
-      else if (copy === undefined) await runner.run(await graphInFile(buildArgs(stage), runner, graphStage, controller.signal), onProgress, controller.signal);
-      else {
+      else if (copy === undefined) {
+        const progress = durationSec === undefined ? undefined : exportPassProgress(durationSec, onProgress);
+        await runner.run(await graphInFile(buildArgs(stage), runner, graphStage, controller.signal), progress?.percent ?? onProgress, controller.signal, progress?.seconds);
+      } else {
         loudness = await encodeSendCopy(copy, stage, passLog, async (pass, progress) => runner.run(
           await graphInFile(buildArgs(stage, pass), runner, graphStage, controller.signal),
           progress.percent, controller.signal, progress.seconds,

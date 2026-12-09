@@ -89,9 +89,8 @@ export function createExportFfmpegRunner(
         const match = /time=(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(chunk.toString());
         if (match) {
           const seconds = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
-          onProgress(Math.min(99, Math.floor(seconds)));
-          // The same clock uncapped, for a caller that knows the length (design turn 197d).
           onSeconds?.(seconds);
+          onProgress(Math.min(99, Math.floor(seconds)));
         }
       });
       child.on("error", (error) =>
