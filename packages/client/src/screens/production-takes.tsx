@@ -24,7 +24,7 @@ import { acceptTake } from "../lib/store.js";
 import { takeMediaView } from "../lib/take-presentation.js";
 import { EpisodePicker, type TakeEpisodeOption } from "./production-episode-picker.js";
 
-function TakeTileMedia({
+export function TakeTileMedia({
   production,
   take,
   number,
@@ -36,7 +36,7 @@ function TakeTileMedia({
   take: Take;
   number: number;
   worldSlug: string | undefined;
-  onPick: () => void;
+  onPick?: () => void;
   onPlay: (video: HTMLVideoElement) => void;
 }) {
   const view = takeMediaView(production, take);
@@ -104,7 +104,7 @@ function TakeTileMedia({
         onClick={() => {
           const video = videoRef.current;
           if (video === null) return;
-          onPick();
+          onPick?.();
           if (video.paused) {
             void video.play().catch((error: unknown) => {
               // Switching takes can interrupt a pending play request without a media failure.

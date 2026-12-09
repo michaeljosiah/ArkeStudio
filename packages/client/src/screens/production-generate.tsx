@@ -46,6 +46,8 @@ import { mediaUrl } from "../lib/media.js";
 import { decisionTone, takeMediaPath, takeMediaView } from "../lib/take-presentation.js";
 import { carriedSubjects } from "./production-cast.js";
 import { TakesView } from "./production-takes.js";
+import { ShotReviewDesk } from "./shot-review-desk.js";
+import { filmReviewTargets } from "../lib/film-review.js";
 
 export function GenerateScreen() {
   const global = useGlobalChat();
@@ -191,6 +193,13 @@ export function GenerateScreen() {
     );
   }
   if (!benchLens) {
+    if (searchParams.get("view") === "review" && production && world) {
+      const targets = filmReviewTargets(production);
+      const target = targets.get(searchParams.get("take") ?? "");
+      if (target && target.scene.id === searchParams.get("scene") && target.shot.id === searchParams.get("shot")) {
+        return <ShotReviewDesk world={world} production={production} target={target} targets={targets} />;
+      }
+    }
     return (
       <TakesView
         key={`${worldId}/${prodId}?${searchParams}`}

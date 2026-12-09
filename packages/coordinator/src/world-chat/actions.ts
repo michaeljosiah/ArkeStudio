@@ -876,7 +876,7 @@ export function currentWorldObservation(
     }
     case "timeline": {
       const productionId = target ?? store.worldId;
-      return { target: productionId, fence: timelineFence(bundle.productions.find((candidate) => candidate.meta.id === productionId), bundle.artifacts) };
+      return { target: productionId, fence: timelineFence(bundle.productions.find((candidate) => candidate.meta.id === productionId), bundle.artifacts, store.timelineReadGeneration) };
     }
     case "spine": {
       const productionId = target ?? store.worldId;
@@ -2093,7 +2093,7 @@ export function prepareWorldChatActions(
   const productionId = productionOfContext(turn.entryContext);
   if (productionId) {
     const production = store.getBundle().productions.find((one) => one.meta.id === productionId);
-    const read = completeObservation(turn.receipts ?? [], "timeline", productionId, timelineFence(production, store.getBundle().artifacts));
+    const read = completeObservation(turn.receipts ?? [], "timeline", productionId, timelineFence(production, store.getBundle().artifacts, store.timelineReadGeneration));
     if (turn.receipts !== undefined && turn.editorRequests.length > 0 && read === null) {
       throw new Error("A timeline request requires a complete current timeline read.");
     }
@@ -2116,7 +2116,7 @@ export function prepareWorldChatActions(
           payload,
           baseObservations: read
             ? [read]
-            : [{ requirement: "timeline", target: productionId, revisionOrDigest: timelineFence(production, store.getBundle().artifacts), complete: true }],
+            : [{ requirement: "timeline", target: productionId, revisionOrDigest: timelineFence(production, store.getBundle().artifacts, store.timelineReadGeneration), complete: true }],
           createdAt: turn.at,
         }),
       });

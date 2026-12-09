@@ -681,6 +681,13 @@ function CutEditorScreen() {
       : cut?.entries.map((entry) => entry.shot.id) ?? [],
   );
   const pictureTrack = editableTimeline ? basePictureTrack(editableTimeline) : null;
+  const requestedPlacement = searchParams.get("placeTake");
+  const placementScene = requestedPlacement ? production?.scenes.find(scene => scene.id === searchParams.get("scene")) : null;
+  const placementShot = placementScene && orderedShots(placementScene).find(shot => shot.id === searchParams.get("shot"));
+  const placementTake = placementShot && production?.selections[placementShot.id]?.acceptedTakeId === requestedPlacement
+    ? production.takes.find(take => take.id === requestedPlacement && take.kind === "clip" && take.coversShots.includes(placementShot.id))
+    : null;
+  const closePlacement = () => setSearchParams({ editor: "full" }, { replace: true });
   const orderedPictureClips = pictureTrack ? orderedTrackClips(pictureTrack) : [];
   const allClips = editableTimeline
     ? editableTimeline.tracks.flatMap((track) => track.clips.map((clip) => ({ clip, track })))
@@ -1206,7 +1213,7 @@ function CutEditorScreen() {
     placeArtifact(artifact, null, Math.max(0, Math.round((x / Math.max(laneWidth, 1)) * Math.max(totalFrames, 1))), { kind: laneKindFor(artifact), newTrack: true });
   };
   /** The non-drag path for a shot the cut dropped (R-10): its clip lands on the base track at the playhead. */
-  const placeShot = (shotId: string, frameWanted: number = playheadFrame) => {
+  const placeShot = (shotId: string, frameWanted: number = playheadFrame, pinnedTake?: Take) => {
     if (!editableTimeline || !production) return;
     const found = production.scenes.flatMap((scene) => orderedShots(scene).map((shot) => ({ scene, shot }))).find(({ shot }) => shot.id === shotId);
     if (found === undefined) return;
@@ -1229,7 +1236,9 @@ function CutEditorScreen() {
             startFrame,
             durationFrames,
             sourceInFrames: 0,
-            source: { kind: "shot", shotId, sceneNumber: found.scene.number, shotNumber: found.shot.number, label: found.shot.title },
+            source: pinnedTake
+              ? { kind: "take", takeId: pinnedTake.id, offsetSec: production.selections[shotId]?.trimInSec ?? 0, label: found.shot.title }
+              : { kind: "shot", shotId, sceneNumber: found.scene.number, shotNumber: found.shot.number, label: found.shot.title },
           },
         },
       ],
@@ -2122,6 +2131,16 @@ function CutEditorScreen() {
             setPickerOpen(false);
           }}
         />
+        <EditorDialog open={requestedPlacement !== null} title="Review timeline placement" onClose={closePlacement}>
+          {placementShot && placementTake && pictureTrack ? <>
+            <p>Append the selected take for Scene {placementScene?.number} · Shot {placementShot.number}, {placementShot.title}, to Picture at {seconds(trackEndFrame(pictureTrack) / frameRate)}.</p>
+            <Button variant="primary" disabled={commandsDisabled} onClick={() => {
+              placeShot(placementShot.id, trackEndFrame(pictureTrack), placementTake);
+              closePlacement();
+            }}>Approve placement</Button>
+          </> : <p>The selected take or its destination has changed. Return to shot review to choose a placement.</p>}
+          <Button onClick={closePlacement}>Cancel</Button>
+        </EditorDialog>
         <EditorDialog open={keysOpen} title="Keyboard" subtitle="press ? to close" onClose={() => setKeysOpen(false)} width={372}>
           <div className="fy-keys">
             {EDITOR_KEYS.map(([key, what]) => (
