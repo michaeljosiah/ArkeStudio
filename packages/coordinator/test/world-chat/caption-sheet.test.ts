@@ -23,8 +23,9 @@ const hash = (bytes: Uint8Array) => `sha256:${createHash("sha256").update(bytes)
 const when = "2026-12-09T12:00:00Z";
 async function fixture(t: TestContext) {
   const world = await makeTempWorld(), production = (await scanWorld(world)).bundle.productions.find(p => p.meta.id === "saltlight")!;
-  const ar = newId("ar"), take = Buffer.from("picture"), timeline = applyTimelineCommands(seedEmptyPictureTimeline(production), [
-    { kind: "place", trackId: "tr_picture", clip: { id: "cl_picture", startFrame: 0, durationFrames: 96, sourceInFrames: 0, audio: "mute", source: { kind: "artifact", artifactId: ar, label: "Picture" } } },
+  const timeline = applyTimelineCommands(seedEmptyPictureTimeline(production), [
+    { kind: "place", trackId: "tr_picture", clip: { id: "cl_open", startFrame: 0, durationFrames: 48, sourceInFrames: 0, audio: "mute", source: { kind: "shot", shotId: "sh_04", sceneNumber: 2, shotNumber: 4, label: "The tables" } } },
+    { kind: "place", trackId: "tr_picture", clip: { id: "cl_close", startFrame: 48, durationFrames: 48, sourceInFrames: 0, audio: "mute", source: { kind: "shot", shotId: "sh_12", sceneNumber: 4, shotNumber: 12, label: "The verse" } } },
     { kind: "add-subtitle-track", trackId: "tr_en", name: "English", language: "en" },
     { kind: "add-subtitle-track", trackId: "tr_fr", name: "French", language: "fr" },
     { kind: "add-cue", trackId: "tr_en", cue: { id: "cu_a", text: "The light.", speaker: "maren-kest", startFrame: 12, endFrame: 25 } },
@@ -33,21 +34,17 @@ async function fixture(t: TestContext) {
     { kind: "add-cue", trackId: "tr_fr", cue: { id: "cu_d", text: "La lumière.", startFrame: 0, endFrame: 24 } },
   ]);
   await mkdir(join(world, "exports"), { recursive: true });
-  await mkdir(join(world, "artifacts"), { recursive: true });
-  await writeFile(join(world, "artifacts", "movie.mp4"), take);
-  await writeFile(join(world, "artifacts", "movie.json"), JSON.stringify({ id: ar, kind: "video", file: "movie.mp4", hash: hash(take),
-    origin: { by: "user" }, links: [], created: when, mediaInfo: { durationSec: 4, hasVideo: true, hasAudio: false } }));
   const timelinePath = "productions/saltlight/timeline.json";
   await writeFile(join(world, timelinePath), JSON.stringify(timeline));
   const store = await WorldStore.open(world);
   t.after(() => store.close());
   const bundle = store.getBundle(), film = bundle.productions.find(p => p.meta.id === "saltlight")!;
   const fingerprint = productionExportFingerprint(bundle, film);
-  async function file(id: string, mode?: SubtitleOutputMode, range?: { startFrame: number; endFrame: number }) {
+  async function file(id: string, mode?: SubtitleOutputMode, range?: { startFrame: number; endFrame: number }, episodeId?: string) {
     const output = `exports/${id}.mp4`;
-    await writeFile(join(world, output), String(range ? (range.endFrame - range.startFrame) / 24 : 4));
+    await writeFile(join(world, output), String(range ? (range.endFrame - range.startFrame) / 24 : episodeId ? 2 : 4));
     await recordCompletedExport(store, { id, output, worldId: store.worldId, productionId: "saltlight", status: "done", deliveryKind: "video", createdAt: when,
-      sourceFingerprint: range ? cutRangeFingerprint(fingerprint, range) : fingerprint,
+      sourceFingerprint: range ? cutRangeFingerprint(fingerprint, range) : fingerprint, ...(episodeId ? { episodeId } : {}),
       ...(mode === undefined ? {} : { filmDelivery: { timelineRevision: timeline.revision, options: filmDeliveryOptions("review-cut", { trackId: "tr_en", mode }) } }) });
   }
   const cv = newId("cv"), runId = newId("run"), log = new WorldChatStore(conversationDir(world, cv));
@@ -143,4 +140,32 @@ test("caption_sheet distinguishes delivered and authored tracks, enforces image 
     assert.match((stale.result as { reason: string }).reason, /no matching saved cut and subtitle cues/);
     assert.equal(h.calls.length, count);
   }
+});
+
+test("caption_sheet keeps the original episode frames after equal-length episodes swap scenes and refuses an unstamped episode", async t => {
+  const h = await fixture(t);
+  const episodes = (scenes: string[]) => scenes.map((scene, i) => ({
+    path: `productions/saltlight/episodes/${i + 1}.json`,
+    content: JSON.stringify({ id: i === 0 ? "ep_one" : "ep_two", version: 1, order: i + 1, title: i === 0 ? "One" : "Two", scenes: [scene] }),
+  }));
+  const original = episodes(["sc_02", "sc_04"]), swapped = episodes(["sc_04", "sc_02"]);
+  await h.store.commit({ kind: "episodes-fixture", source: "test", files: original.map(file => ({ ...file, action: "create", baseHash: null })) });
+  await h.file("chapter", "burn-in", { startFrame: 0, endFrame: 48 }, "ep_one");
+  await h.file("older", "burn-in", undefined, "ep_one");
+  const inspect = async () => {
+    const read = await h.read({ exportId: "chapter" });
+    assert.equal(read.receipt.status, "complete", JSON.stringify(read.result));
+    return read.result as { episodeRangeChanged: boolean; scope: object; cues: { id: string }[] };
+  };
+  const first = await inspect();
+  assert.equal(first.episodeRangeChanged, false);
+  const legacy = await h.read({ exportId: "older" });
+  assert.equal(legacy.receipt.status, "unavailable"); assert.match((legacy.result as { reason: string }).reason, /did not record its delivered frame range/);
+  await h.store.commit({ kind: "episodes-fixture", source: "test",
+    files: swapped.map((file, i) => ({ ...file, action: "replace", baseHash: hash(Buffer.from(original[i]!.content)) })) });
+  const later = await inspect();
+  assert.equal(later.episodeRangeChanged, true);
+  assert.deepEqual(later.scope, { kind: "range", startFrame: 0, endFrame: 48 });
+  assert.deepEqual(later.cues.map(c => c.id), ["cu_a", "cu_b"]);
+  assert.deepEqual(later.cues, first.cues);
 });

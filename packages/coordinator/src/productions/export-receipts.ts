@@ -1,7 +1,7 @@
 import { readFile, readdir, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { z } from "zod";
-import { ReadinessExportSchema, SlugSchema, UlidSchema, IsoDateTimeSchema, type ReadinessExport } from "@arke-studio/contracts";
+import { ReadinessExportSchema, SlugSchema, UlidSchema, IsoDateTimeSchema, cutRangeOfFingerprint, type CutRange, type ReadinessExport } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import { atomicWriteFile } from "../world/atomic.js";
 import { containedWorldFilePath } from "../world/contained-file.js";
@@ -20,6 +20,14 @@ const CompletedExportSchema = ReadinessExportSchema.extend({
   deliveryKind: z.enum(["video", "manuscript", "interactive", "audiobook-video"]),
 });
 const receiptPath = (id: string) => `exports/.completed/${id}.json`;
+
+/** Reconstruct the physical range at delivery. An older episode ID alone cannot locate its frames after episodes are rearranged. */
+export function completedFilmCutScope(record: ReadinessExport): { fingerprint: string; scope: { kind: "production" } | ({ kind: "range" } & CutRange) } | null {
+  if (record.status !== "done" || record.deliveryKind !== "video" || !record.sourceFingerprint) return null;
+  const stamped = cutRangeOfFingerprint(record.sourceFingerprint);
+  if (stamped) return { fingerprint: stamped.productionFingerprint, scope: { kind: "range", ...stamped.range } };
+  return record.episodeId ? null : { fingerprint: record.sourceFingerprint, scope: { kind: "production" } };
+}
 
 /** A named film cannot establish which cut made its bytes if another delivery uses that portable filename. */
 export function uniqueCompletedVideoExport(records: readonly ReadinessExport[], id: string): ReadinessExport | null {

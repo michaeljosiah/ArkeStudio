@@ -104,7 +104,7 @@ const songInventory: AgentMediaInventory = { durationSec: 10, streams: [{ index:
 
 /** A word of the film's sound, on the film's own clock, for a harness that can hear; `untimed` is one the measured reader cannot place. */
 type Said = { text: string; startSec: number; probability?: number; untimed?: boolean };
-async function harness(options: { onTile?: (signal: AbortSignal) => Promise<void>; onDialogue?: () => Promise<void>; songStreams?: AgentMediaInventory["streams"]; noMeasure?: boolean; said?: () => Said[]; filmSoundSec?: number; exportSoundSec?: number } = {}) {
+async function harness(options: { onTile?: (signal: AbortSignal) => Promise<void>; onDialogue?: () => Promise<void>; songStreams?: AgentMediaInventory["streams"]; noMeasure?: boolean; said?: () => Said[]; filmSoundSec?: number; exportSoundSec?: number; exportDurationSec?: number } = {}) {
   const dir = await makeTempWorld(), store = await WorldStore.open(dir); closeOnCleanup(() => store.close());
   const cv = newId("cv"), runId = newId("run"), takeId = newId("ar"), songId = newId("ar"), chat = new WorldChatStore(conversationDir(dir, cv));
   await chat.create(cv, "2026-11-17T00:00:00Z"); await chat.append({ type: "conversation.created", title: "Sync", entryContext: { kind: "world" } });
@@ -130,13 +130,18 @@ async function harness(options: { onTile?: (signal: AbortSignal) => Promise<void
       if (kind === "groove" || kind === "stem") return { durationSec: GROOVE_SEC, streams: [{ ...songInventory.streams[0]!, durationSec: GROOVE_SEC }] };
       if (kind === "take2") return take2Inventory;
       if (kind === "film") return filmInventory(20, options.filmSoundSec);
-      if (kind === "export") return filmInventory(6, options.exportSoundSec ?? 6);
+      if (kind === "export") return filmInventory(options.exportDurationSec ?? 6, options.exportSoundSec ?? options.exportDurationSec ?? 6);
       return kind === "song" ? { ...songInventory, streams: options.songStreams ?? songInventory.streams } : takeInventory;
     },
     frame: async (_path, _stream, at, end, _signal, region) => { calls.push({ what: "frame", startSec: at, endSec: end, region }); return { bytes: FRAME_PNG, width: 3, height: 2, sourceTimeSec: at }; },
     audio: async () => { throw new Error("no channel QC in this fixture"); },
     ...(options.noMeasure ? {} : {
-      dialoguePcm: async plan => { await options.onDialogue?.(); return Float32Array.from({ length: Math.round(plan.totalSec * RATE) }, (_, i) => songAt(SLICE + i / RATE - SOUND_LATE)); },
+      dialoguePcm: async plan => {
+        await options.onDialogue?.();
+        const startSec = plan.audio[0]!.sourceInSec;
+        calls.push({ what: "isolated dialogue", startSec, endSec: startSec + plan.totalSec });
+        return Float32Array.from({ length: Math.round(plan.totalSec * RATE) }, (_, i) => songAt(SLICE + startSec + i / RATE - SOUND_LATE));
+      },
       pcmAudio: async (path, _stream, startSec, endSec, format) => {
         const kind = await which(path), frames = Math.round((endSec - startSec) * format.rate), out = new Float32Array(frames * format.channels);
         calls.push({ what: `${kind}@${format.rate}x${format.channels}`, startSec, endSec });
@@ -1075,7 +1080,9 @@ test("review_export excludes ambiguous output filenames, including a competing e
     compete = undefined;
     await recordCompletedExport(h.store, { ...stamp, id: "ex_other_cut", output: "exports/ex_shared_file.mp4", sourceFingerprint: "another-cut" });
   };
-  await assert.rejects(h.retrieval.call(h.lease.token, "review_export", { source }), /can no longer be attributed/);
+  const refused = await h.retrieval.call(h.lease.token, "review_export", { source });
+  assert.equal(refused.receipt.status, "unavailable");
+  assert.match((refused.result as { reason: string }).reason, /can no longer be attributed/);
   assert.ok(!(await h.loaded())?.mediaReceipts?.some(receipt => receipt.tool === "review-export"));
   const second = await h.retrieval.call(h.lease.token, "review_export", { source });
   assert.equal(second.receipt.media!.review!.shotsFrom, "picture");
@@ -1107,6 +1114,52 @@ test("review_export keeps isolated dialogue sync distinct from mix sync in the s
   assert.equal(AgentExportReviewSchema.safeParse({ ...review, productionId: null, shotsFrom: "picture", shots }).success, false);
   shots[0]!.dialogueSync = { ...dialogue, range: { startSec: first.startSec, endSec: first.endSec + 1 } };
   assert.equal(AgentExportReviewSchema.safeParse({ ...review, shots }).success, false);
+});
+
+test("review_export measures a trimmed leading shot against its placed line on the frame-stamped export clock", async () => {
+  const h = await harness({ exportDurationSec: 3.5 });
+  const { stamp, rate } = await cutAndExport(h, "ex_original", {
+    opening: { source: { kind: "artifact", artifactId: h.take.id, label: "Trimmed opening" }, sourceInFrames: 12 },
+    extraCommands: [
+      { kind: "add-track", trackId: "tr_words", trackKind: "dialogue", defaultRole: "dialogue", name: "Dialogue" },
+      { kind: "place", trackId: "tr_words", clip: { id: "cl_words", startFrame: 6, durationFrames: 90, sourceInFrames: 18,
+        source: { kind: "artifact", artifactId: h.song.id, label: "Recorded line" } } },
+    ],
+  });
+  const bundle = h.store.getBundle(), production = bundle.productions.find(row => row.meta.id === stamp.productionId)!;
+  const fingerprint = productionExportFingerprint(bundle, production);
+  const addExport = async (id: string, sourceFingerprint: string, episodeId?: string) => {
+    await writeFile(join(h.store.dir, "exports", id + ".mp4"), EXPORT);
+    await recordCompletedExport(h.store, { ...stamp, id, output: "exports/" + id + ".mp4", sourceFingerprint, ...(episodeId ? { episodeId } : {}) });
+  };
+  const read = async (id: string, window?: { startSec: number; endSec: number }) =>
+    (await h.retrieval.call(h.lease.token, "review_export", { source: { kind: "export", exportId: id }, window })).receipt.media!.review!;
+  const range = cutRangeFingerprint(fingerprint, { startFrame: 48, endFrame: 132 });
+  // The film opens two seconds into the timeline. Its first frame is 2.5 s into each independent source.
+  await addExport("ex_clipped", range);
+  const review = await read("ex_clipped");
+  assert.equal(rate, 24);
+  assert.deepEqual(review.shots.map(row => [row.clipId, row.startSec, row.endSec]), [["cl_open", 0, 2], ["cl_close", 2, 3.5]]);
+  assert.equal(review.length.expectedSec, 3.5);
+  const check = (row: typeof review.shots[number], startSec: number) => {
+    const sync = row.dialogueSync;
+    assert.ok(sync?.status === "measured", JSON.stringify(sync));
+    assert.deepEqual(sync.range, { startSec, endSec: 2 });
+    assert.equal(sync.sourceHash, hash(TAKE));
+    assert.equal(sync.lagSec, 0);
+    assert.ok(sync.follows && sync.correlation > .99);
+    assert.equal(row.sync, null);
+    for (const what of ["take", "isolated dialogue"]) assert.ok(h.calls.some(call => call.what === what && call.startSec === 2.5 + startSec && call.endSec === 4.5));
+  };
+  check(review.shots[0]!, 0);
+  // A review window on a stamped episode starts at the delivered film's own time too.
+  await addExport("ex_episode_range", range, "ep_one");
+  check((await read("ex_episode_range", { startSec: .5, endSec: 2 })).shots[0]!, .5);
+  assert.equal((await read("ex_clipped", { startSec: 2, endSec: 3.5 })).shotsFrom, "picture");
+  await addExport("ex_episode_old", fingerprint, "ep_one");
+  const historic = await read("ex_episode_old");
+  assert.equal(historic.shotsFrom, "picture");
+  assert.ok(historic.shots.every(row => row.dialogueSync === undefined));
 });
 
 test("review_export: length against the cut, format, loudness, the shots that repeat frames and the clip 120 ms late, in findings; its join's levels raise schema 160", async () => {

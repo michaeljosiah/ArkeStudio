@@ -6,7 +6,7 @@ import { AGENT_LOUDNESS_PROFILE_SCHEMA_VERSION, AGENT_EXPORT_MEDIA_SCHEMA_VERSIO
   type SongMapArgs, type WorldChatCheckReceipt } from "@arke-studio/contracts";
 import { AGENT_REVIEW_DIALOGUE_SCHEMA_VERSION, AGENT_VOICE_PITCH_SCHEMA_VERSION, VoicePitchArgsSchema, type VoicePitchArgs, type AgentVoiceSampleSource } from "@arke-studio/contracts";
 import { measureVoicePitch, VOICE_PITCH_RATE } from "../media/voice-pitch.js";
-import { contactSheetInSnapshot, frameScanInSnapshot, matchingExportCut, measureSyncInSnapshot, qualityInSnapshot, reviewInSnapshot, scanRoomRefusal, songMapInSnapshot, soundStopsAt, type FilmHearing, JOIN_LIMITATIONS, QUALITY_LIMITATIONS, REVIEW_LIMITATIONS, SCAN_LIMITATIONS, SEAM_LIMITATIONS,
+import { contactSheetInSnapshot, exportStillMatchesCut, frameScanInSnapshot, measureSyncInSnapshot, qualityInSnapshot, reviewInSnapshot, scanRoomRefusal, songMapInSnapshot, soundStopsAt, type FilmHearing, JOIN_LIMITATIONS, QUALITY_LIMITATIONS, REVIEW_LIMITATIONS, SCAN_LIMITATIONS, SEAM_LIMITATIONS,
   SHEET_LIMITATIONS, SONG_LIMITATIONS, SYNC_LIMITATIONS } from "./media-measure.js";
 import { repeatRows } from "./cut-repeats.js";
 import type { ProductionReadRow } from "./production-reads.js";
@@ -570,7 +570,7 @@ export class ConversationMediaInspection {
     await this.store.ownedWrite(async () => {
       this.access(lease, name);
       if (identity(await resolveSource()) !== identity(source)) throw new RetrievalError("unavailable", "Media identity changed before the receipt was recorded.");
-      if (observation.review?.shots.some(shot => shot.dialogueSync !== undefined) && !await matchingExportCut(this.store, args.source)) {
+      if (observation.review?.shots.some(shot => shot.dialogueSync !== undefined) && !await exportStillMatchesCut(this.store, args.source)) {
         throw new RetrievalError("unavailable", "The export can no longer be attributed to the cut used for its dialogue comparison.");
       }
       await hashContainedProductionMedia(this.store.dir, source.path, source.expectedHash, signal);

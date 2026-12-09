@@ -8,7 +8,7 @@ import { cadenceFromSteps, droppedFromSteps, measureCadence, measureDetail } fro
 import { clockLabel, composeSeamPage, composeSheetPage, findCuts, tileLabel } from "../media/contact-sheet.js";
 import { encodePngAsync } from "../references/png-runner.js";
 import { IMAGE_MAX_BYTES } from "./image-rendition.js";
-import { readCompletedExports, uniqueCompletedVideoExport } from "../productions/export-receipts.js";
+import { completedFilmCutScope, readCompletedExports, uniqueCompletedVideoExport } from "../productions/export-receipts.js";
 import type { WorldStore } from "../world/store.js";
 import { frameMotion, measureMouthSync, measureSoundtrackSync } from "../media/measure-sync.js";
 import { SONG_MAP_PROFILE, songBeats, stepLevels, voiceIntervals } from "../media/song-map.js";
@@ -178,32 +178,41 @@ type CutClip = TimelineClip & { startSec: number; endSec: number; layer: number 
  * other Picture tracks in their order, each over the last. Sorted by time, a scan once named an
  * insert on an upper track as the base clip that had started under it (codex on PR 3370).
  */
-export async function matchingExportCut(store: WorldStore, source: AgentMediaSource) {
+type CutMode = "whole" | "dialogue";
+async function matchingExportCut(store: WorldStore, source: AgentMediaSource, mode: CutMode) {
   if (source.kind !== "export") return null;
   const record = uniqueCompletedVideoExport(await readCompletedExports(store), source.exportId), bundle = store.getBundle();
   const production = bundle.productions.find(row => row.meta.id === record?.productionId);
-  // An episode's export starts at its own range, and an unstamped or changed cut cannot vouch for the film's frames.
-  // Nor can a stretch's (issue 3427): its fingerprint names its frames, so it never matches the cut's.
-  if (!record || record.episodeId || !record.sourceFingerprint || !production || production.timeline?.status !== "ready" ||
-    productionExportFingerprint(bundle, production) !== record.sourceFingerprint) return null;
-  return { bundle, production, saved: production.timeline };
+  const delivery = record && completedFilmCutScope(record);
+  if (!delivery || (mode === "whole" && delivery.scope.kind !== "production") || !production || production.timeline?.status !== "ready" ||
+    productionExportFingerprint(bundle, production) !== delivery.fingerprint) return null;
+  return { bundle, production, saved: production.timeline, scope: delivery.scope };
 }
 
-async function exportCut(store: WorldStore, source: AgentMediaSource) {
-  const match = await matchingExportCut(store, source);
+export async function exportStillMatchesCut(store: WorldStore, source: AgentMediaSource): Promise<boolean> {
+  return (await matchingExportCut(store, source, "dialogue")) !== null;
+}
+
+async function exportCut(store: WorldStore, source: AgentMediaSource, mode: CutMode = "whole") {
+  const match = await matchingExportCut(store, source, mode);
   if (!match) return null;
-  const { bundle, production, saved } = match, timeline = saved.timeline, rate = timeline.frameRate;
-  const planned = buildRenderPlan({ production, artifacts: bundle.artifacts, timeline: production.timeline, scope: { kind: "production" }, preset: defaultExportPreset(production.meta) });
+  const { bundle, production, saved, scope } = match, timeline = saved.timeline, rate = timeline.frameRate;
+  const planned = buildRenderPlan({ production, artifacts: bundle.artifacts, timeline: saved, scope, preset: defaultExportPreset(production.meta) });
+  if (scope.kind === "range" && !planned.ok) return null;
   // A muted Picture track puts nothing in the export (render-plan's overlaysFromTimeline): above the base it is left out, and a muted base is black.
   const base = basePictureTrack(timeline), shown = timeline.tracks.filter(track => track.kind === "picture" && !track.muted)
     .sort((a, b) => (a.id === base?.id ? -1 : b.id === base?.id ? 1 : a.order - b.order));
   // A muted base is still layer 0, black under the rest.
   const above = shown[0] !== undefined && shown[0].id === base?.id ? 0 : 1;
-  const clips = shown.flatMap((track, index) => track.clips.map(clip => ({ ...clip, startSec: clip.startFrame / rate, endSec: (clip.startFrame + clip.durationFrames) / rate,
+  // Keep a leading clip's start before zero when the delivery cuts off its head: its source must advance by those frames too.
+  const origin = scope.kind === "range" ? scope.startFrame : 0, end = scope.kind === "range" ? scope.endFrame : Infinity;
+  const clips = shown.flatMap((track, index) => track.clips.filter(clip => clip.startFrame < end && clip.startFrame + clip.durationFrames > origin)
+    .map(clip => ({ ...clip, startSec: (clip.startFrame - origin) / rate,
+    endSec: (Math.min(clip.startFrame + clip.durationFrames, end) - origin) / rate,
     layer: index + above })))
     .sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
   // The plan rides along: it is what says which clip plays on which track, and how loud (#3357).
-  return { bundle, productionId: production.meta.id, rate, endSec: planned.ok ? planned.plan.totalSec : null, clips, plan: planned.ok ? planned.plan : null };
+  return { bundle, productionId: production.meta.id, scope, rate, endSec: planned.ok ? planned.plan.totalSec : null, clips, plan: planned.ok ? planned.plan : null };
 }
 
 /** The export's own picture clips over a window, when its production still holds the cut it was made from; else null. */
@@ -510,7 +519,10 @@ export async function reviewInSnapshot(store: WorldStore, tools: AgentMediaTools
   const tooMany = options.levelStepSec === undefined ? null : levelProfileRefusal(length, options.levelStepSec);
   if (tooMany) throw new RetrievalError("bad-argument", tooMany);
   const round = (value: number, places = 3) => Math.round(value * 10 ** places) / 10 ** places;
-  const cut = await exportCut(store, source), fromTimeline = shotsOfCut(cut, from, to);
+  const matched = await exportCut(store, source, "dialogue");
+  const dialogue = matched?.plan ? dialogueSyncReader(store.dir, matched.bundle, matched.productionId, matched.plan, matched.rate, from, to, tools, resolve) : null;
+  // A framed delivery gains timeline shots only when its dialogue is being compared. Other range reviews still find cuts in the picture.
+  const cut = matched?.scope.kind === "range" && !dialogue ? null : matched, fromTimeline = shotsOfCut(cut, from, to);
   const shots = fromTimeline?.shots ?? (await pictureShots(tools, { path: film.path, stream: film.video, startSec: film.startSec, endSec: film.endSec }, from, to, signal))
     .map(shot => ({ ...shot, clip: null as CutClip | null }));
   if (shots.length > AGENT_REVIEW_LIMITS.maxShots) throw new RetrievalError("bad-argument", `This window holds ${shots.length} shots, more than a review covers (${AGENT_REVIEW_LIMITS.maxShots}); name a shorter window.`);
@@ -545,10 +557,9 @@ export async function reviewInSnapshot(store: WorldStore, tools: AgentMediaTools
   const mix = film.audio ? withSilenceTo(sounding > .05 ? await decodeMono(monoAudio, film.path, film.audio, film.startSec, film.startSec + sounding, signal) : new Float32Array(0),
     Math.round(length * MEASURE_RATE)) : null;
   // A window that opens inside a clip reads the clip's sound from that point in, not from its in-point.
-  const syncs = await inParallel(shots, signal, async (shot, each) => mix && cut && shot.clip ? clipSync(store, tools, each, resolve, cut, shot.clip, mix,
+  const syncs = await inParallel(shots, signal, async (shot, each) => mix && cut?.scope.kind === "production" && shot.clip ? clipSync(store, tools, each, resolve, cut, shot.clip, mix,
     shot.startSec - from, shot.endSec - shot.startSec, Math.max(0, shot.startSec - shot.clip.startSec)) : null);
-  const dialogue = cut?.plan && fromTimeline ? dialogueSyncReader(store.dir, cut.bundle, cut.productionId, cut.plan, cut.rate, from, to, tools, resolve) : null;
-  const dialogues = dialogue ? await inParallel(shots, signal, async (shot, each) => {
+  const dialogues = dialogue && fromTimeline ? await inParallel(shots, signal, async (shot, each) => {
     const endSec = Math.min(shot.endSec, from + sounding);
     return endSec > shot.startSec ? dialogue({ ...shot, endSec }, each)
       : { status: "unavailable" as const, reason: "The export has no audio covering this shot." };

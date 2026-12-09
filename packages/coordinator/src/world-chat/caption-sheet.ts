@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { AGENT_MEDIA_LIMITS, MAX_TRACK_CLIPS, TimelineTrackIdSchema, buildRenderPlan, cutRangeOfFingerprint, defaultExportPreset,
-  productionExportFingerprint, type ReadinessExport, type RenderScope, type SubtitleChoice } from "@arke-studio/contracts";
+import { AGENT_MEDIA_LIMITS, MAX_TRACK_CLIPS, TimelineTrackIdSchema, buildRenderPlan, defaultExportPreset, episodeTimelineRange,
+  productionExportFingerprint, type ReadinessExport, type SubtitleChoice } from "@arke-studio/contracts";
 import { parseStreamRate, type AgentMediaTools } from "../media/agent-media-tools.js";
 import { composeCaptionPage, tileLabel } from "../media/contact-sheet.js";
-import { readCompletedExports, uniqueCompletedVideoExport } from "../productions/export-receipts.js";
+import { completedFilmCutScope, readCompletedExports, uniqueCompletedVideoExport } from "../productions/export-receipts.js";
 import { decodePngAsync, encodePngAsync } from "../references/png-runner.js";
 import { hashContainedProductionMedia, withContainedProductionMedia } from "../world/reference-files.js";
 import type { WorldStore } from "../world/store.js";
@@ -19,16 +19,20 @@ export const CaptionSheetArgsSchema = z.object({
 
 function matchingCut(store: WorldStore, record: ReadinessExport) {
   const bundle = store.getBundle(), production = bundle.productions.find(row => row.meta.id === record.productionId);
-  const range = cutRangeOfFingerprint(record.sourceFingerprint), stamp = range?.productionFingerprint ?? record.sourceFingerprint;
-  if (!production || production.timeline?.status !== "ready" || !stamp || productionExportFingerprint(bundle, production) !== stamp ||
+  const delivery = completedFilmCutScope(record);
+  if (!delivery && record.episodeId) throw new RetrievalError("unavailable", "This older episode export did not record its delivered frame range. Export the episode again to inspect its captions.");
+  if (!production || production.timeline?.status !== "ready" || !delivery || productionExportFingerprint(bundle, production) !== delivery.fingerprint ||
     (record.filmDelivery && record.filmDelivery.timelineRevision !== production.timeline.timeline.revision)) {
     throw new RetrievalError("unavailable", "This export has no matching saved cut and subtitle cues. Export the current cut to inspect its captions.");
   }
-  return { bundle, production, timeline: production.timeline, range };
+  const { scope } = delivery;
+  const now = record.episodeId ? episodeTimelineRange(production, production.timeline.timeline, record.episodeId) : null;
+  const episodeRangeChanged = now !== null && scope.kind === "range" && (!now.ok || now.startFrame !== scope.startFrame || now.endFrame !== scope.endFrame);
+  return { bundle, production, timeline: production.timeline, scope, episodeRangeChanged };
 }
 
 function captionPlan(store: WorldStore, record: ReadinessExport, requestedTrack?: z.infer<typeof TimelineTrackIdSchema>) {
-  const { bundle, production, timeline: saved, range } = matchingCut(store, record);
+  const { bundle, production, timeline: saved, scope, episodeRangeChanged } = matchingCut(store, record);
   const timeline = saved.timeline, choice = record.filmDelivery?.options.subtitles;
   const delivered = choice?.mode === "none" ? null : choice;
   const tracks = timeline.tracks.filter(track => track.kind === "subtitle" && !track.muted && track.cues?.length);
@@ -40,11 +44,10 @@ function captionPlan(store: WorldStore, record: ReadinessExport, requestedTrack?
   if (!track) throw new RetrievalError("bad-argument", "That subtitle track is absent, muted or has no cues in the cut.");
   const delivery = delivered?.trackId === track.id ? delivered.mode : record.filmDelivery ? "authored-only" : "unrecorded";
   const subtitles: SubtitleChoice = { trackId: track.id, mode: delivered?.trackId === track.id ? delivered.mode : "sidecar" };
-  const scope: RenderScope = range ? { kind: "range", ...range.range } : record.episodeId ? { kind: "episode", episodeId: record.episodeId } : { kind: "production" };
   const built = buildRenderPlan({ production, timeline: production.timeline, artifacts: bundle.artifacts, scope,
     preset: record.filmDelivery?.options.preset ?? defaultExportPreset(production.meta), subtitles });
   if (!built.ok || !built.plan.subtitles) throw new RetrievalError("unavailable", "The saved cut cannot reconstruct this export's caption times.");
-  return { cues: built.plan.subtitles.cues, rate: built.plan.frameRate, duration: built.plan.totalSec, delivery,
+  return { cues: built.plan.subtitles.cues, rate: built.plan.frameRate, duration: built.plan.totalSec, delivery, scope, episodeRangeChanged,
     track: { id: track.id, name: track.name.slice(0, 160), language: built.plan.subtitles.language } };
 }
 
@@ -91,11 +94,12 @@ export async function captionSheetInWorld(store: WorldStore, tools: AgentMediaTo
       if (!current) throw new RetrievalError("unavailable", ambiguous);
       if (JSON.stringify(current) !== JSON.stringify(record)) throw new RetrievalError("unavailable", "The export receipt or its caption delivery changed while the frames were being read.");
       await hashContainedProductionMedia(store.dir, output, snapshot.sourceHash, signal);
-      matchingCut(store, record);
+      if (matchingCut(store, record).episodeRangeChanged !== plan.episodeRangeChanged) throw new RetrievalError("unavailable", "The episode moved during this read. Ask for its exported captions again.");
     };
     const next = args.page < pages ? { exportId: record.id, trackId: plan.track.id, page: args.page + 1, sourceHash: snapshot.sourceHash } : null;
     return { id: `caption:${record.id}:${plan.track.id}:${args.page}`, label: `Caption frames, cues ${first + 1}–${first + tiles.length} of ${plan.track.name}`,
-      sourceHash: snapshot.sourceHash, bytes, verify, result: { exportId: record.id, productionId: record.productionId, track: plan.track, delivery: plan.delivery,
+      sourceHash: snapshot.sourceHash, bytes, verify, result: { exportId: record.id, productionId: record.productionId, track: plan.track, delivery: plan.delivery, scope: plan.scope,
+        ...(record.episodeId ? { episodeId: record.episodeId, episodeRangeChanged: plan.episodeRangeChanged } : {}),
         page: args.page, pages, totalCues: plan.cues.length, cues: tiles.map(tile => tile.cue), next,
         limitations: ["The table contains authored words. Each still is the exported picture at that cue's midpoint frame. Sidecar text is not drawn onto the picture. Readability and wording are for the viewer to judge."] } };
   });

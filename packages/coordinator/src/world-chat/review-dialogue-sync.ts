@@ -34,7 +34,7 @@ async function withDialogueFiles(worldDir: string, paths: string[], bundle: Worl
   return open(0);
 }
 
-/** Only a matching whole-film export supplies this plan. An outside film has no separable dialogue bus. */
+/** The matched export's plan is on its own film clock, including when it begins partway through the production. */
 export function dialogueSyncReader(worldDir: string, bundle: WorldBundle, productionId: string, plan: RenderPlan, rate: number,
   from: number, to: number, tools: AgentMediaTools, resolve: Resolve): ((shot: Shot, signal: AbortSignal) => Promise<AgentDialogueSync>) | null {
   const dialogue = plan.audio.filter(item => item.role === "dialogue" && item.endSec > from && item.startSec < to);
