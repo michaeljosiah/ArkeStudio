@@ -45,6 +45,15 @@
   .fy-sw__cameraselect, .fy-sw__camerafield > input { height: 44px; }
 }
 :where([data-screen="scene-detail"]) .fy-sw__toolbar { max-width: none; gap: 12px; padding-bottom: 12px; flex-wrap: wrap; }
+.fy-sw__current { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.fy-sw__current > img { width: 56px; height: 40px; object-fit: cover; border-radius: 6px; }
+.fy-sw__current > div { display: grid; gap: 2px; flex: 1 1 12ch; min-width: 0; }
+.fy-sw__current strong { overflow-wrap: anywhere; }
+.fy-sw__current span { color: var(--muted-foreground); font: var(--type-meta); }
+.fy-sw__options > summary { cursor: pointer; padding: 8px; font: var(--type-ui); }
+.fy-sw__options > summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.fy-sw__options[open] { flex: 1 0 100%; }
+.fy-sw__options-body { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px; }
 :where([data-screen="scene-detail"]) .fy-sw__tabs { border-radius: 10px; padding: 3px; background: color-mix(in srgb, var(--secondary) 38%, var(--background)); }
 :where([data-screen="scene-detail"]) .fy-sw__tab[data-on="true"] { background: var(--secondary); font-weight: 500; }
 :where([data-screen="scene-detail"]) .fy-sw__tab { min-height: 30px; padding: 6px 14px; font-size: 13px; font-weight: 500; border-radius: 8px; }
