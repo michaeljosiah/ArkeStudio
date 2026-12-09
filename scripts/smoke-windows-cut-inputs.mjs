@@ -61,7 +61,7 @@ try {
     assert.equal(result.status, "done", JSON.stringify(result));
   }
   assert.deepEqual(await readdir(staging), []);
-  const frames = name => run(["-i", join(world, "exports", name), "-map", "0:v", "-f", "framemd5", "pipe:1"]).toString().split(/\r?\n/).filter(line => /^0,/.test(line));
+  const frames = name => run(["-i", join(world, "exports", name), "-map", "0:v", "-f", "framemd5", "pipe:1"]).toString().split(/\r?\n/).filter(line => line.startsWith("0,"));
   const target = frames("long.mp4");
   assert.equal(target.length, 800);
   assert.deepEqual(target, frames("reference.mp4"));
