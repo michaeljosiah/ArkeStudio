@@ -32,7 +32,7 @@ import { ModelsCard, PRODUCTION_MODEL_CAPABILITIES } from "../components/models-
 import { ProductionLookCard } from "./production-look.js";
 import { seconds } from "../lib/format.js";
 import { wantsSong } from "../lib/song.js";
-import { acceptedTakeId, isDayOne, shotLabel, takeDecisions, useProduction } from "../lib/selectors.js";
+import { acceptedTakeId, isDayOne, reviewableTakesForShot, shotLabel, takeDecisions, useProduction } from "../lib/selectors.js";
 import {
   attachHostFiles,
   attachHostText,
@@ -223,10 +223,19 @@ export function ProductionDashboardScreen() {
   const retained = new Set(beats
     ? production.scenes.flatMap((scene) => orderedShots(scene).flatMap((shot, _, sceneShots) => (beatPictureShotId(sceneShots, shot.id) === shot.id ? [] : [shot.id])))
     : []);
+  const placed = production.scenes.flatMap((scene) => orderedShots(scene).map((shot, _, sceneShots) => ({ scene, shot, sceneShots })));
+  const sceneForTake = new Map<string, (typeof placed)[number]>();
+  if (!beats) {
+    for (const entry of placed) {
+      for (const take of reviewableTakesForShot(production, entry.shot.id)) {
+        if (!sceneForTake.has(take.id)) sceneForTake.set(take.id, entry);
+      }
+    }
+  }
   const takes = beats
     // Nor a board sheet's composite: no shot can select it; its panel crops are the pictures.
     ? production.takes.filter((t) => (t.kind === "frame" || t.kind === "still") && t.boardSheetParent !== true && !t.coversShots.some((shotId) => retained.has(shotId)))
-    : production.takes;
+    : production.takes.filter((take) => sceneForTake.has(take.id));
   const pending = takes.filter((t) => decisions[t.id] === "pending");
   const shots = production.scenes.flatMap((s) => orderedShots(s));
   // Scenes with no shots in them (issue 3218): nothing can be made until the shots are written, so
@@ -236,15 +245,21 @@ export function ProductionDashboardScreen() {
   // A visual novel's shot is a picture, not a clip (turn 174): it is covered when the picture its
   // beat shows is there — a filed frame or an accepted still, the one before where it keeps that
   // one — as the Beats view and the export read it (codex round 11).
-  const placed = production.scenes.flatMap((scene) => orderedShots(scene).map((shot, _, sceneShots) => ({ scene, shot, sceneShots })));
   const covered = ({ shot, sceneShots }: (typeof placed)[number]) =>
     beats ? shotHasFrame(production, world.artifacts, beatPictureShotId(sceneShots, shot.id)) : Boolean(acceptedTakeId(production, shot.id));
   const acceptedShots = placed.filter(covered).length;
   const nextGap = placed.find((entry) => !covered(entry));
   // A visual novel's takes are reviewed in the stills lens, which is pictures only: the default
   // lens would show the clips these lists leave out (codex round 15).
-  const generatePath = (shotId?: string) =>
-    `/w/${worldId}/p/${prodId}/generate${beats ? `?view=stills${shotId ? `&shot=${encodeURIComponent(shotId)}` : ""}` : ""}`;
+  const generatePath = (take?: (typeof takes)[number]) => {
+    const path = `/w/${worldId}/p/${prodId}/generate`;
+    const shotId = take?.coversShots[0];
+    if (beats) return `${path}?view=stills${shotId ? `&shot=${encodeURIComponent(shotId)}` : ""}`;
+    const target = take && sceneForTake.get(take.id);
+    return take && target
+      ? `${path}?${new URLSearchParams({ scene: target.scene.id, shot: target.shot.id, take: take.id })}`
+      : path;
+  };
   const latest = [...takes]
     .sort((a, b) => (b.completedAt ?? b.dispatchedAt).localeCompare(a.completedAt ?? a.dispatchedAt))
     .slice(0, 4);
@@ -308,7 +323,7 @@ export function ProductionDashboardScreen() {
                   : null}
               </div>
               <div className="fy-threadcard__actions">
-                <Button variant="primary" onClick={() => navigate(generatePath())}>
+                <Button variant="primary" onClick={() => navigate(generatePath(beats ? undefined : pending[0]))}>
                   {pending.length > 0 ? "Review" : beats ? "Make pictures" : "Make clips"}
                 </Button>
               </div>
@@ -343,7 +358,7 @@ export function ProductionDashboardScreen() {
                         Open the beats
                       </Button>
                     ) : (
-                      <Button {...(takes.length === 0 ? { variant: "primary" as const } : {})} onClick={() => navigate(`/w/${worldId}/p/${prodId}/generate`)}>
+                      <Button {...(takes.length === 0 ? { variant: "primary" as const } : {})} onClick={() => navigate(`${generatePath()}?shot=${encodeURIComponent(nextGap.shot.id)}`)}>
                         Make the clip
                       </Button>
                     )}
@@ -372,8 +387,8 @@ export function ProductionDashboardScreen() {
                   role="link"
                   tabIndex={0}
                   aria-label={`Review ${t.coversShots.map((s) => shotLabel(production, s, beats ? "beat" : "shot")).join(", ") || t.id}`}
-                  onKeyDown={event => { if (event.key === "Enter") navigate(generatePath(t.coversShots[0])); }}
-                  onClick={() => navigate(generatePath(t.coversShots[0]))}
+                  onKeyDown={event => { if (event.key === "Enter") navigate(generatePath(t)); }}
+                  onClick={() => navigate(generatePath(t))}
                 >
                   <div className="fy-clip__frame">
                     <Portrait
