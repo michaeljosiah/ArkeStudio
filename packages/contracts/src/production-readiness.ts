@@ -43,9 +43,12 @@ const StartFrameStepSchema = z.object({
   operation: z.literal("prepare-start-frame"), sceneId: SceneIdSchema, shotId: ShotIdSchema,
 }).strict();
 export type StartFrameStep = z.infer<typeof StartFrameStepSchema>;
-export function needsStartFrame(readiness: ProductionReadiness | null, step: StartFrameStep): boolean {
-  return readiness?.scenes.find(scene => scene.sceneId === step.sceneId)?.checks
-    .some(check => check.key === "start-frames" && check.missingIds.includes(step.shotId)) ?? false;
+export function needsStartFrame(world: Pick<WorldBundle, "artifacts">, production: ProductionBundle, step: StartFrameStep): boolean {
+  const shape = productionShape(production.meta);
+  if (shape.medium !== "video" || shape.playsAsBeats) return false;
+  const scene = production.scenes.find(candidate => candidate.id === step.sceneId);
+  return !!scene && orderedShots(scene).some(shot => shot.id === step.shotId) &&
+    activeShotFrame(production, world.artifacts, step.shotId) === null;
 }
 /** Only the proposed steps are authored. The checklist is always projected from current records. */
 export const ProductionPlanRequestSchema = z.object({

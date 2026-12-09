@@ -8,7 +8,7 @@ export function validateProductionPlan(bundle: WorldBundle, exports: readonly Re
   const production = bundle.productions.find(p => p.meta.id === request.productionId);
   if (!production || productionId !== request.productionId) throw new Error("The plan must name this thread's production.");
   const readiness = deriveProductionReadiness(bundle, production, exports);
-  if (request.nextSteps.some(step => typeof step !== "string" && !needsStartFrame(readiness, step))) {
+  if (request.nextSteps.some(step => typeof step !== "string" && !needsStartFrame(bundle, production, step))) {
     throw new Error("The proposed start frame must name a missing shot from this production's current readiness.");
   }
   const fence = productionReadinessFence(readiness);

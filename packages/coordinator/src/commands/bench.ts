@@ -1,6 +1,6 @@
 import { BENCH_DELETE_FILED, benchDeleteRefusal, type BenchSession, type BenchTake, characterAudioRoute, type ClientState, type ClonedVoice, type ConversationId, directionSchemaVersion, engineFloorClause, type Job, type ModelManifest, needsExpressiveDirection, type QueueCommand, rebuildBenchPrefill, type RecipeIdentity, type SessionId, voiceSourceFor } from "@arke-studio/contracts";
 import type { AppSettingsFile } from "../app-settings.js";
-import { deriveProductionReadiness, needsStartFrame } from "@arke-studio/contracts";
+import { needsStartFrame } from "@arke-studio/contracts";
 import { ATTACHABLE_EXTENSIONS, ATTACHABLE_IMAGE_EXTENSIONS } from "../artifacts/filing.js";
 import { readCharacterAudioInputs, resolveSubjectCastVoices } from "../audio/reference-inputs.js";
 import { applyBenchCharacterImage } from "../bench/character-kit.js";
@@ -118,7 +118,7 @@ export function benchCommands(ctx: CommandContext, deps: {
         const world = store.getBundle();
         const production = world.productions.find(candidate => candidate.meta.id === msg.productionId);
         if (!production || msg.subject.kind !== "shot" || msg.mode !== "image" ||
-          !needsStartFrame(deriveProductionReadiness(world, production), {
+          !needsStartFrame(world, production, {
             operation: "prepare-start-frame", sceneId: msg.sceneId, shotId: msg.subject.shotId,
           })) return answer(null, "This shot no longer needs a start frame. Refresh the production checklist.");
       }
