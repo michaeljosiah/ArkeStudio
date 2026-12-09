@@ -20,7 +20,7 @@ function release(element: PictureElement): void {
     onMediaReady(video, () => {});
     video.pause();
     video.removeAttribute("src");
-    video.load();
+    video.load?.();
   }
   element.remove();
 }

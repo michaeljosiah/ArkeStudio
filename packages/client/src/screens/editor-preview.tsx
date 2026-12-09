@@ -131,7 +131,7 @@ function LegacyCutPreview({
 
   // Paint all layers from the transport's frame clock. React's slower clock drives the labels.
   useEffect(() => {
-    let animation = 0, disposed = false;
+    let animation: number | undefined, disposed = false;
     const ready = () => { if (!disposed && !playing) paint(performance.now()); };
     const paint = (nowMs: number) => {
       const at = timeRef.current;
@@ -145,7 +145,7 @@ function LegacyCutPreview({
     refresh.current = ready;
     paint(performance.now());
     if (playing) animation = requestAnimationFrame(tick);
-    return () => { disposed = true; refresh.current = null; cancelAnimationFrame(animation); };
+    return () => { disposed = true; refresh.current = null; if (animation !== undefined) cancelAnimationFrame(animation); };
   }, [playing, spans, slug, timeRef, discontinuityRef, pictureClass, syncCue]);
   useEffect(() => { refresh.current?.(); }, [time]);
 
