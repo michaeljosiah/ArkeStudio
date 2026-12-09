@@ -1,11 +1,14 @@
-import { AGENT_EXPORT_MEDIA_SCHEMA_VERSION, AGENT_PERFORMANCE_MEDIA_SCHEMA_VERSION, PerformanceRecordBaseSchema, AGENT_LISTENING_SCHEMA_VERSION, AGENT_LISTENING_LIMITS, ListenAudioArgsSchema, AGENT_SPEECH_STRETCHES_SCHEMA_VERSION, AGENT_TRANSCRIPT_LIMITS, AGENT_MEDIA_LIMITS, AGENT_MEDIA_PROFILE, AGENT_MEDIA_SCHEMA_VERSION, AgentMediaObservationSchema, AnalyzeAudioArgsSchema,
+import { AGENT_LOUDNESS_PROFILE_SCHEMA_VERSION, AGENT_EXPORT_MEDIA_SCHEMA_VERSION, AGENT_PERFORMANCE_MEDIA_SCHEMA_VERSION, PerformanceRecordBaseSchema, AGENT_LISTENING_SCHEMA_VERSION, AGENT_LISTENING_LIMITS, ListenAudioArgsSchema, AGENT_SPEECH_STRETCHES_SCHEMA_VERSION, AGENT_TRANSCRIPT_LIMITS, AGENT_MEDIA_LIMITS, AGENT_MEDIA_PROFILE, AGENT_MEDIA_SCHEMA_VERSION, AgentMediaObservationSchema, AnalyzeAudioArgsSchema,
   InspectMediaArgsSchema, SampleVideoArgsSchema, ReviewAudioContentArgsSchema, MeasureSyncArgsSchema, AGENT_SYNC_SCHEMA_VERSION, newId,
-  SongMapArgsSchema, AGENT_SONG_SCHEMA_VERSION, AGENT_SONG_LIMITS, ClipQualityArgsSchema, clipQualitySchemaVersion,
+  SongMapArgsSchema, MusicJoinArgsSchema, MUSIC_JOIN_WINDOW_SEC, AGENT_MUSIC_JOIN_SCHEMA_VERSION, type MusicJoinArgs, AGENT_SONG_LIMITS, ClipQualityArgsSchema, clipQualitySchemaVersion,
   CutContactSheetArgsSchema, PeopleSheetArgsSchema, TakeStripArgsSchema, CHAT_IMAGES_SCHEMA_VERSION, AGENT_SHEET_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SHEET_LIMITS, ReviewExportArgsSchema, AGENT_REVIEW_SCHEMA_VERSION, AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_REVIEW_SPEECH_LIMITS, AGENT_REVIEW_LIMITS, type ReviewExportArgs,
   type AgentListeningFocus, type AgentMediaObservation, type AgentMediaSource, type ClipQualityArgs, type CutContactSheetArgs, type MeasureSyncArgs, type AgentMediaRegion,
   type SongMapArgs, type WorldChatCheckReceipt } from "@arke-studio/contracts";
+import { AGENT_VOICE_PITCH_SCHEMA_VERSION, VoicePitchArgsSchema, type VoicePitchArgs, type AgentVoiceSampleSource } from "@arke-studio/contracts";
+import { measureVoicePitch, VOICE_PITCH_RATE } from "../media/voice-pitch.js";
 import { contactSheetInSnapshot, frameScanInSnapshot, measureSyncInSnapshot, qualityInSnapshot, reviewInSnapshot, scanRoomRefusal, songMapInSnapshot, soundStopsAt, type FilmHearing, JOIN_LIMITATIONS, QUALITY_LIMITATIONS, REVIEW_LIMITATIONS, SCAN_LIMITATIONS, SEAM_LIMITATIONS,
   SHEET_LIMITATIONS, SONG_LIMITATIONS, SYNC_LIMITATIONS } from "./media-measure.js";
+import { compareMusicWindows } from "../media/music-join.js";
 import { peopleSheetInWorld, PEOPLE_SHEET_LIMITATIONS } from "./people-sheet.js";
 import { takeStripInWorld, TAKE_STRIP_LIMITATIONS } from "./take-strip.js";
 import { JOINS_PAGE_SUMMARY } from "./cut-look.js";
@@ -24,18 +27,31 @@ import type { HeardWord } from "../takes/checks.js";
 import { listenToAgentAudio, type AgentAudioListener } from "../media/agent-listening.js";
 import { VoxaCancelledError, VoxaTimeoutError, wordTimingRefusalReason } from "@arke-studio/voice";
 
-export const MEDIA_INSPECTION_NAMES = ["inspect_media", "sample_video", "analyze_audio_signal", "transcribe_audio", "review_audio_content", "listen_audio",
-  "measure_sync", "song_map", "clip_quality", "cut_contact_sheet", "review_export", "people_sheet", "take_strip"] as const;
+export const MEDIA_INSPECTION_NAMES = ["inspect_media", "sample_video", "analyze_audio_signal", "loudness_profile", "transcribe_audio", "review_audio_content", "listen_audio",
+  "measure_sync", "song_map", "music_join", "voice_pitch", "clip_quality", "cut_contact_sheet", "review_export", "people_sheet", "take_strip"] as const;
 export type MediaInspectionName = typeof MEDIA_INSPECTION_NAMES[number];
-const TOOLS = { inspect_media: "inspect-media", sample_video: "sample-video", analyze_audio_signal: "analyze-audio-signal",
+const TOOLS = { inspect_media: "inspect-media", sample_video: "sample-video", analyze_audio_signal: "analyze-audio-signal", loudness_profile: "loudness-profile",
   transcribe_audio: "transcribe-audio", review_audio_content: "review-audio-content", listen_audio: "listen-audio", measure_sync: "measure-sync",
-  song_map: "song-map", clip_quality: "clip-quality", cut_contact_sheet: "cut-contact-sheet", review_export: "review-export",
+  song_map: "song-map", music_join: "music-join", voice_pitch: "voice-pitch", clip_quality: "clip-quality", cut_contact_sheet: "cut-contact-sheet", review_export: "review-export",
   // A people sheet and a take's strip are recorded as pictures looked at: see pageLooked below.
   people_sheet: "view-image", take_strip: "view-image" } as const;
 export type InspectionSource = { id: string; path: string; expectedHash: string; startSec: number; endSec: number | null };
 /** Catalogue identities are the authority. There is no path-shaped or mutable-selection input. */
-export async function agentMediaSource(store: WorldStore, source: AgentMediaSource): Promise<InspectionSource> {
+export async function agentMediaSource(store: WorldStore, source: AgentMediaSource | AgentVoiceSampleSource, benchVoiceOnly = false): Promise<InspectionSource> {
   const bundle = store.getBundle();
+  if (source.kind === "designed-voice") {
+    const voice = bundle.designedVoices?.find(item => item.id === source.voiceId && item.revision === source.revision);
+    if (!voice || voice.sample !== `voices/${voice.id}.wav`) throw new RetrievalError("unavailable", "That saved voice audition or acoustic revision is unavailable.");
+    // The design record holds no hash. Pin the contained audition's actual bytes before decoding, as for an export.
+    const { sourceHash } = await hashContainedProductionMedia(store.dir, voice.sample, "sha256:", store.closingSignal);
+    return { id: `designed:${voice.id}:${voice.revision}`, path: voice.sample, expectedHash: sourceHash, startSec: 0, endSec: null };
+  }
+  if (source.kind === "voice-sample") {
+    const sample = bundle.referenceKits.find(kit => kit.sheetId === source.sheetId)?.designatedVoiceSample;
+    if (!sample || !("schemaVersion" in sample) || sample.provenance.outputHash !== source.hash ||
+      sample.file !== `voice/sha256-${source.hash.slice(7)}.wav`) throw new RetrievalError("unavailable", "That designated voice sample has no matching verified identity.");
+    return { id: `voice-sample:${source.sheetId}`, path: `references/${source.sheetId}/${sample.file}`, expectedHash: source.hash, startSec: 0, endSec: null };
+  }
   if (source.kind === "performance") {
     const record = bundle.productions.find(row => row.meta.id === source.productionId)?.performances.find(row => row.id === source.performanceId);
     if (!record || record.target.productionId !== source.productionId || !PerformanceRecordBaseSchema.shape.file.safeParse(record.file).success) {
@@ -64,6 +80,7 @@ export async function agentMediaSource(store: WorldStore, source: AgentMediaSour
   }
   if (source.kind === "bench-take") {
     const session = await readBenchSession(store.dir, source.sessionId), resolved = session ? resolveTakeSource(session, source.takeId) : null;
+    if (benchVoiceOnly && !session?.takes.some(take => take.id === source.takeId && take.request.mode === "voice")) throw new RetrievalError("unavailable", "Choose a Bench voice take to measure its register.");
     if (!resolved || "refused" in resolved) throw new RetrievalError("unavailable", "That immutable Bench take is unavailable.");
     return { id: `bench:${source.sessionId}:${source.takeId}`, path: resolved.path, expectedHash: resolved.source.hash, startSec: 0, endSec: null };
   }
@@ -218,17 +235,21 @@ export class ConversationMediaInspection {
     if (listeningRead && (!tools.speechAudio || !this.deps.listener)) throw new RetrievalError("unavailable", "Local audio listening is not configured; no cloud fallback was used.");
     if (speechRead && (!tools.speechAudio || !this.deps.speech)) throw new RetrievalError("unavailable", "Local Voxa measured speech recognition is unavailable on this host; no cloud fallback was used.");
     const syncRead = name === "measure_sync", songRead = name === "song_map", qualityRead = name === "clip_quality", sheetRead = name === "cut_contact_sheet";
-    const reviewRead = name === "review_export";
+    const reviewRead = name === "review_export", loudnessRead = name === "loudness_profile", pitchRead = name === "voice_pitch", joinRead = name === "music_join";
+    if (pitchRead && !tools.monoAudio) throw new RetrievalError("unavailable", "Local voice pitch measurement is unavailable on this host.");
+    if (loudnessRead && !tools.loudnessProfile) throw new RetrievalError("unavailable", "Local loudness profiling is unavailable on this host.");
+    if (joinRead && !tools.musicWindow) throw new RetrievalError("unavailable", "Local music join measurement is unavailable on this host.");
     if (reviewRead && (!tools.grayFrames || !tools.monoAudio || !tools.loudness)) throw new RetrievalError("unavailable", "Local film review is unavailable on this host.");
     if (syncRead && !tools.monoAudio) throw new RetrievalError("unavailable", "Local sync measurement is unavailable on this host.");
     if (songRead && !tools.pcmAudio) throw new RetrievalError("unavailable", "Local song measurement is unavailable on this host.");
     if (qualityRead && !tools.grayFrames) throw new RetrievalError("unavailable", "Local clip measurement is unavailable on this host.");
     if (sheetRead && (!tools.tile || !tools.grayFrames)) throw new RetrievalError("unavailable", "Local contact sheets are unavailable on this host.");
     const parsed = (listeningRead ? ListenAudioArgsSchema : name === "inspect_media" ? InspectMediaArgsSchema : name === "sample_video" ? SampleVideoArgsSchema
-      : name === "review_audio_content" ? ReviewAudioContentArgsSchema : syncRead ? MeasureSyncArgsSchema : songRead ? SongMapArgsSchema
+      : name === "review_audio_content" ? ReviewAudioContentArgsSchema : syncRead ? MeasureSyncArgsSchema : pitchRead ? VoicePitchArgsSchema : joinRead ? MusicJoinArgsSchema : songRead ? SongMapArgsSchema
       : qualityRead ? ClipQualityArgsSchema : sheetRead ? CutContactSheetArgsSchema : reviewRead ? ReviewExportArgsSchema : AnalyzeAudioArgsSchema).safeParse(input);
     if (!parsed.success) throw new RetrievalError("bad-argument", syncRead
       ? "measure_sync: name an immutable take and a bounded interval, a reference source with its start, and a region round the mouth for the mouth method."
+      : joinRead ? "music_join: name one immutable source and two edit points, fromSec (at least 0.5 s) and a later toSec."
       : songRead ? "song_map: name an immutable audio source, and a window of at most 15 minutes when it is longer."
       : qualityRead ? "clip_quality: name an immutable clip and a bounded interval; a compared clip's range runs as long."
       : sheetRead ? "cut_contact_sheet: name a film (an export by its id, a take or a video on the shelf), and a window of at most 15 minutes when it is longer; seams is true or false, and joins is asked only with seams true; stepSec is 0.1 to 60 seconds, and not asked with seams."
@@ -255,7 +276,10 @@ export class ConversationMediaInspection {
     // A speech read is counted when it is answered, below: a refusal, or an interval with no voice in it, takes none of the four.
     if (listeningRead) this.listeningCounts.set(lease.runId, listeningCount + 1);
     const args = parsed.data as { source: AgentMediaSource; range?: { startSec: number; endSec: number }; streamIndex?: number; count?: number; expectedText?: string; focuses?: AgentListeningFocus[] };
-    const source = await agentMediaSource(this.store, args.source);
+    const pitchArgs = pitchRead ? parsed.data as VoicePitchArgs : null;
+    const observedSource = pitchArgs?.source ?? args.source;
+    const resolveSource = () => agentMediaSource(this.store, observedSource, pitchRead);
+    const source = await resolveSource();
     const syncArgs = syncRead ? parsed.data as MeasureSyncArgs : null, songArgs = songRead ? parsed.data as SongMapArgs : null;
     const qualityArgs = qualityRead ? parsed.data as ClipQualityArgs : null;
     // A measurement's second source (the sync reference, a song's vocal stem, a compared clip) is resolved and rechecked like the first.
@@ -269,7 +293,7 @@ export class ConversationMediaInspection {
       const inventory = await tools.probe(snapshot.path, signal);
       const end = source.endSec ?? inventory.durationSec;
       if (source.endSec !== null && (inventory.durationSec === null || source.endSec > inventory.durationSec + 0.000001)) throw new RetrievalError("unavailable", "The source no longer covers this take segment.");
-      const base = { profile: AGENT_MEDIA_PROFILE, decoderVersion, probeVersion, source: args.source, sourceHash: snapshot.sourceHash, byteLength: snapshot.byteLength,
+      const base = { profile: AGENT_MEDIA_PROFILE, decoderVersion, probeVersion, source: observedSource, sourceHash: snapshot.sourceHash, byteLength: snapshot.byteLength,
         sourceStartSec: source.startSec, sourceEndSec: end, inventory };
       if (name === "inspect_media") return { observation: AgentMediaObservationSchema.parse({ ...base, coverage: "metadata-only",
         limitations: ["Stream metadata only; no pixels, motion, audio performance or transcript was reviewed."] }), frames: [] };
@@ -345,6 +369,20 @@ export class ConversationMediaInspection {
         this.access(lease, name);
         return { observation: base, frames: [], sheet };
       }
+      if (joinRead) {
+        const { fromSec, toSec } = parsed.data as MusicJoinArgs;
+        if (end === null || source.startSec + toSec + MUSIC_JOIN_WINDOW_SEC > end + .000001) throw new RetrievalError("bad-argument", "The music source must cover half a second after both edit points.");
+        const audio = inventory.streams.filter(stream => stream.kind === "audio");
+        const stream = args.streamIndex === undefined ? audio.length === 1 ? audio[0] : undefined : audio.find(item => item.index === args.streamIndex);
+        if (!stream) throw new RetrievalError("bad-argument", "Select one explicit audio stream from inspect_media; ambiguous tracks are never guessed.");
+        const read = (at: number) => tools.musicWindow!(snapshot.path, stream, source.startSec + at, signal);
+        const before = await read(fromSec - MUSIC_JOIN_WINDOW_SEC), continuation = await read(fromSec), candidate = await read(toSec);
+        this.access(lease, name);
+        const musicJoin = { streamIndex: stream.index, fromSec, toSec, beforeLufs: before.loudnessLufs,
+          continuation: compareMusicWindows(before, continuation), candidate: compareMusicWindows(before, candidate) };
+        return { observation: AgentMediaObservationSchema.parse({ ...base, musicJoin, coverage: "measured-music-join",
+          limitations: ["Each comparison uses half-second windows. Chroma compares pitch-class energy, without rhythm, phase or timbre. EBU R128 levels below its gate and similarities with no pitch energy are null. These measurements cannot tell whether the join is audible."] }), frames: [] };
+      }
       if (songArgs) {
         if (end === null) throw new RetrievalError("unavailable", "That source has no known length to map.");
         const length = end - source.startSec, askedWindow = songArgs.window ?? { startSec: 0, endSec: length }, heldTo = heldEnd(askedWindow, length);
@@ -369,6 +407,20 @@ export class ConversationMediaInspection {
       const selected = args.streamIndex === undefined ? candidates.length === 1 ? candidates[0] : undefined : candidates.find(stream => stream.index === args.streamIndex);
       if (!selected) throw new RetrievalError("bad-argument", `Select one explicit ${kind} stream from inspect_media; ambiguous tracks are never guessed.`);
       const startSec = source.startSec + args.range.startSec, endSec = source.startSec + args.range.endSec;
+      if (pitchArgs) {
+        const pcm = await tools.monoAudio!(snapshot.path, selected, startSec, endSec, VOICE_PITCH_RATE, signal);
+        this.access(lease, name);
+        const pitch = await measureVoicePitch(pcm, selected.index, pitchArgs.expectedRegister, signal);
+        return { observation: AgentMediaObservationSchema.parse({ ...base, range: args.range, pitch, coverage: "measured-pitch",
+          limitations: ["Estimates the fundamental of periodic sound in 62 ms mono frames every 20 ms (45–900 Hz). Quiet, unvoiced or shorter excerpts may yield no pitch.",
+            "Accompaniment and other voices can affect pitch. Pitch alone does not establish gender, age, speaker identity or performance quality. Raw audio stays local."] }), frames: [] };
+      }
+      if (loudnessRead) {
+        const loudness = await tools.loudnessProfile!(snapshot.path, selected, source.startSec, args.range, signal);
+        this.access(lease, name);
+        return { observation: AgentMediaObservationSchema.parse({ ...base, range: args.range, loudness, coverage: "measured-loudness",
+          limitations: ["Trailing 400 ms and 3 s EBU R128 loudness in LUFS, on the named source's clock. Null means insufficient source history or below the meter floor. The audio stayed local."] }), frames: [] };
+      }
       if (qualityArgs) {
         if (!selected.width || !selected.height) throw new RetrievalError("unavailable", "That video stream reports no picture size to measure.");
         const quality = await qualityInSnapshot(this.store.dir, tools, signal, { path: snapshot.path, stream: selected, startSec, endSec }, qualityArgs, reference);
@@ -431,7 +483,7 @@ export class ConversationMediaInspection {
       return { observation: base, range: args.range, frames, asked };
     });
     this.access(lease, name);
-    if (identity(await agentMediaSource(this.store, args.source)) !== identity(source)) throw new RetrievalError("unavailable", "Media identity changed while inspection was running.");
+    if (identity(await resolveSource()) !== identity(source)) throw new RetrievalError("unavailable", "Media identity changed while inspection was running.");
     await hashContainedProductionMedia(this.store.dir, source.path, source.expectedHash, signal);
     if (secondSource && reference) {
       if (identity(await agentMediaSource(this.store, secondSource)) !== identity(reference)) throw new RetrievalError("unavailable", "Media identity changed while inspection was running.");
@@ -476,12 +528,12 @@ export class ConversationMediaInspection {
         "No continuous motion, flicker, audio performance or audiovisual sync assessment was made.",
         ...(asked > pixels.length ? [`Asked for ${asked} frames; ${pixels.length} were sampled, all the run's 24-image budget had left.`] : [])] }) : prepared.observation as AgentMediaObservation;
     const receipt: WorldChatCheckReceipt = { id: newId("check"), runId: lease.runId, tool: TOOLS[name], status: "complete", consulted: [],
-      media: observation, querySummary: `${listeningRead ? "Local audio-model listening" : speechRead ? "Recognized speech content" : name === "inspect_media" ? "Media metadata" : name === "sample_video" ? "Sampled video frames" : syncRead ? "Lip sync measured" : songRead ? "Song mapped" : qualityRead ? "Clip quality measured" : scanPrepared ? "Frame scan" : sheetPrepared?.joins !== undefined ? JOINS_PAGE_SUMMARY : sheetRead ? "Contact sheet" : reviewRead ? "Film reviewed" : "Audio sample measurements"}: ${source.id}`.slice(0, 300), at: new Date().toISOString() };
+      media: observation, querySummary: `${listeningRead ? "Local audio-model listening" : speechRead ? "Recognized speech content" : name === "inspect_media" ? "Media metadata" : name === "sample_video" ? "Sampled video frames" : loudnessRead ? "Loudness profiled" : syncRead ? "Lip sync measured" : joinRead ? "Music join measured" : songRead ? "Song mapped" : pitchRead ? "Voice pitch measured" : qualityRead ? "Clip quality measured" : scanPrepared ? "Frame scan" : sheetPrepared?.joins !== undefined ? JOINS_PAGE_SUMMARY : sheetRead ? "Contact sheet" : reviewRead ? "Film reviewed" : "Audio sample measurements"}: ${source.id}`.slice(0, 300), at: new Date().toISOString() };
     this.access(lease, name);
     // A measurement is newer than every source kind it can name, so its own boundary covers them; so is a sampled frame's box,
     // and a transcript's stretches, which come first: an export's or a performance's own boundary would raise a speech read too little.
     // A scan, or a review's sound (its joins and levels), raises 160 (SPEC-041 R-128): newer than a review's speech, it raises past both.
-    await this.store.raiseSchemaBoundary(speechRead ? AGENT_SPEECH_STRETCHES_SCHEMA_VERSION : syncRead ? AGENT_SYNC_SCHEMA_VERSION : songRead ? AGENT_SONG_SCHEMA_VERSION : observation.quality ? clipQualitySchemaVersion(observation.quality)
+    await this.store.raiseSchemaBoundary(loudnessRead ? AGENT_LOUDNESS_PROFILE_SCHEMA_VERSION : speechRead ? AGENT_SPEECH_STRETCHES_SCHEMA_VERSION : syncRead ? AGENT_SYNC_SCHEMA_VERSION : songRead || joinRead ? AGENT_MUSIC_JOIN_SCHEMA_VERSION : pitchRead ? AGENT_VOICE_PITCH_SCHEMA_VERSION : observation.quality ? clipQualitySchemaVersion(observation.quality)
       : scanPrepared || observation.review?.sound ? AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION
       : sheetPrepared?.sheet.seams !== undefined ? AGENT_SEAM_SCHEMA_VERSION
       : sheetRead || frameRegion ? AGENT_SHEET_SCHEMA_VERSION : reviewRead ? (observation.review?.speech ? AGENT_REVIEW_SPEECH_SCHEMA_VERSION : AGENT_REVIEW_SCHEMA_VERSION) : args.source.kind === "export" ? AGENT_EXPORT_MEDIA_SCHEMA_VERSION
@@ -489,7 +541,7 @@ export class ConversationMediaInspection {
       : listeningRead ? AGENT_LISTENING_SCHEMA_VERSION : AGENT_MEDIA_SCHEMA_VERSION, "agent-media-evidence");
     await this.store.ownedWrite(async () => {
       this.access(lease, name);
-      if (identity(await agentMediaSource(this.store, args.source)) !== identity(source)) throw new RetrievalError("unavailable", "Media identity changed before the receipt was recorded.");
+      if (identity(await resolveSource()) !== identity(source)) throw new RetrievalError("unavailable", "Media identity changed before the receipt was recorded.");
       await hashContainedProductionMedia(this.store.dir, source.path, source.expectedHash, signal);
       if (secondSource && reference) {
         if (identity(await agentMediaSource(this.store, secondSource)) !== identity(reference)) throw new RetrievalError("unavailable", "Media identity changed before the receipt was recorded.");

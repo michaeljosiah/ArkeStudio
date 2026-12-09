@@ -361,6 +361,7 @@ export function wordReceipt(receipt: WorldChatCheckReceipt): string {
     case "listen-audio": return "local audio model reviewed the supplied interval; subjective interpretation";
     case "inspect-media": return "read verified media metadata only";
     case "sample-video": return `inspected ${receipt.media?.frames?.length ?? 0} timestamped still frames; gaps unreviewed`;
+    case "loudness-profile": return "measured momentary and short-term loudness every quarter second";
     case "analyze-audio-signal": return "measured original audio channels; no listening judgment";
     case "transcribe-audio": return "recognized speech locally; automatic words may be wrong";
     case "review-audio-content": return "compared recognized speech with the supplied script; delivery unreviewed";
@@ -369,6 +370,11 @@ export function wordReceipt(receipt: WorldChatCheckReceipt): string {
       if (!sync || sync.lagSec === null) return "measured lip sync; no signal to line up";
       return sync.follows ? `measured lip sync: ${Math.round(sync.lagSec * 1000)} ms off its reference` : "measured lip sync: does not follow its reference";
     }
+    case "voice-pitch": {
+      const pitch = receipt.media?.pitch;
+      return pitch?.medianHz == null ? "measured voice pitch; no voiced frames" : `measured voice pitch: ${pitch.medianHz} Hz median${pitch.comparison ? ", " + pitch.comparison + " the requested register" : ""}`;
+    }
+    case "music-join": return "measured a proposed music join against its original continuation";
     case "song-map": {
       const song = receipt.media?.song;
       if (!song) return "mapped a song";

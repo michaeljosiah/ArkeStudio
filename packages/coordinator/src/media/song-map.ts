@@ -37,7 +37,7 @@ export const SONG_MAP_PROFILE = Object.freeze({
 });
 
 /** In-place iterative radix-2 FFT of a power-of-two complex buffer. */
-function fft(re: Float64Array, im: Float64Array) {
+export function fft(re: Float64Array, im: Float64Array) {
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;
@@ -208,9 +208,15 @@ export function voiceIntervals(samples: Float32Array, rate: number): { intervals
 }
 
 /** Beats in seconds and the tempo they keep, from mono samples at the profile rate. */
-export async function songBeats(samples: Float32Array, signal?: AbortSignal): Promise<{ beatsSec: number[]; tempoBpm: number | null }> {
+export async function songBeats(samples: Float32Array, signal?: AbortSignal): Promise<{ beatsSec: number[]; accentStrengths: number[]; tempoBpm: number | null }> {
   const { rate, hop } = SONG_MAP_PROFILE, curve = await onsetCurve(samples, signal), period = estimatePeriod(curve);
-  if (period === null) return { beatsSec: [], tempoBpm: null };
+  if (period === null) return { beatsSec: [], accentStrengths: [], tempoBpm: null };
   // The tempo from the fractional period, not from the beats' whole-step gaps, which hide a 0.3 bpm difference.
-  return { beatsSec: (await trackBeats(curve, period, signal)).map(beat => Math.round(beat * hop / rate * 1000) / 1000), tempoBpm: Math.round(600 * rate / hop / period) / 10 };
+  const beats = await trackBeats(curve, period, signal);
+  // The tracker can land a step either side of an onset. Compare the strongest spectral flux
+  // within 20 ms of each beat, relative to the strongest tracked accent in this window.
+  const peaks = beats.map(beat => Math.max(...curve.subarray(Math.max(0, beat - 2), beat + 3)));
+  const strongest = Math.max(0, ...peaks);
+  return { accentStrengths: peaks.map(peak => strongest ? Math.round(1000 * peak / strongest) / 1000 : 0),
+    beatsSec: beats.map(beat => Math.round(beat * hop / rate * 1000) / 1000), tempoBpm: Math.round(600 * rate / hop / period) / 10 };
 }

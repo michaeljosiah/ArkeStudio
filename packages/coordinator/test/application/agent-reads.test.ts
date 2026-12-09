@@ -115,7 +115,7 @@ it("offers exactly the agent allow-list, and refuses anything off it", async () 
   const names = offered.filter(name => !cardTools.includes(name));
   assert.deepEqual(names, [
     "search_canon", "get_entry", "get_sheet", "list_entities", "related", "get_production", "search_sheets",
-    "describe_action", "read_skill", "inspect_media", "analyze_audio_signal", "measure_sync", "song_map", "clip_quality",
+    "describe_action", "read_skill", "inspect_media", "analyze_audio_signal", "loudness_profile", "measure_sync", "song_map", "music_join", "voice_pitch", "clip_quality",
     "list_worlds", "get_studio_status", ...TARGET_READ_TOOL_NAMES.filter(name => name !== "get_place_plan"),
   ].sort());
   assert.deepEqual(names, AGENT_READ_TOOLS.map(tool => tool.name).sort());

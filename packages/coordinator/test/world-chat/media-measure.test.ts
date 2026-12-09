@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, CHAT_IMAGES_SCHEMA_VERSION, MEASURED_WORD_TIMING_ENGINE, cutRangeFingerprint, newId, productionExportFingerprint, storyTimelineFingerprint, WorldChatCheckReceiptSchema, type AgentMediaInventory, type AgentMediaRegion, type HarnessAdapter, type TimelineClipCommand } from "@arke-studio/contracts";
@@ -12,6 +12,11 @@ import { fileJoinVerdicts, savedCutJoins } from "../../src/productions/join-verd
 import { fileTakeLooks } from "../../src/productions/take-looks.js";
 import { applyHumanTimelineCommand } from "../../src/productions/timeline.js";
 import { WorldStore } from "../../src/world/store.js";
+import { saveDesignedVoice } from "../../src/voice/designed-library.js";
+import { BenchStore, sessionDir, sessionMediaDir } from "../../src/bench/store.js";
+import { analyzePcmWav } from "../../src/audio/qc.js";
+import { voiceSampleReadRows } from "../../src/world-chat/production-reads.js";
+import { AGENT_VOICE_PITCH_SCHEMA_VERSION } from "@arke-studio/contracts";
 import { WorldChatStore, conversationDir } from "../../src/world-chat/store.js";
 import { WorldChatService } from "../../src/world-chat/service.js";
 import { readWorldMeta } from "../../src/world/scan.js";
@@ -141,6 +146,12 @@ async function harness(options: { songStreams?: AgentMediaInventory["streams"]; 
         return out;
       },
       monoAudio: async (path, stream, startSec, endSec, rate) => {
+        if (rate === 8000) {
+          const pcm = readSpeechWav(await readFile(path));
+          const stride = pcm.rate / rate;
+          assert(Number.isInteger(stride));
+          return Float32Array.from({ length: Math.round((endSec - startSec) * rate) }, (_, i) => pcm.samples[Math.round(startSec * pcm.rate) + i * stride]!);
+        }
         const kind = await which(path), songSide = kind === "song"; calls.push({ what: kind, startSec, endSec });
         covers(stream, endSec, .05);
         assert.equal(rate, RATE);
@@ -151,6 +162,15 @@ async function harness(options: { songStreams?: AgentMediaInventory["streams"]; 
           out[i] = songSide ? songAt(t) : kind === "export" ? songAt(SLICE + t) : kind === "film" ? .05 * Math.sin(2 * Math.PI * 220 * t) : songAt(SLICE + t - SOUND_LATE);
         }
         return out;
+      },
+      loudnessProfile: async (_path, stream, _sourceStart, range) => ({ streamIndex: stream.index,
+        rows: Array.from({ length: Math.ceil((range.endSec - range.startSec) * 4) }, (_, i) => ({
+          atSec: range.startSec + i * .25, momentaryLufs: -20 - i, shortTermLufs: -19,
+        })) }),
+      musicWindow: async (_path, _stream, atSec) => {
+        calls.push({ what: "music window", startSec: atSec, endSec: atSec + .5 });
+        const chroma = new Float64Array(12); chroma[atSec < 10 ? 0 : 6] = 1;
+        return { chroma, loudnessLufs: atSec < 10 ? -18 : -12 };
       },
       loudness: async () => ({ integratedLufs: -14, rangeLu: 5, truePeakDbtp: -.4, shortTermMaxLufs: -11 }),
       /*
@@ -233,6 +253,68 @@ async function harness(options: { songStreams?: AgentMediaInventory["streams"]; 
     loaded: () => new WorldChatService(dir).load(cv) };
 }
 
+test("voice_pitch measures the audition saved with a voice's acoustic revision and journals its register", async () => {
+  const h = await harness();
+  const sample = writeSpeechWav({ rate: 8000, samples: Float32Array.from({ length: 8000 }, (_, i) => .4 * Math.sin(2 * Math.PI * i * 176 / 8000)) });
+  const voice = await saveDesignedVoice(h.store, { voice: { remoteId: "voice_pitch_example", model: "gemini-3.8-flash-tts",
+    name: "Speaker", description: "Median register between 200 and 230 Hz", language: "en", expiresAt: new Date(Date.now() + 86_400_000).toISOString() },
+    sample: { name: "audition.wav", contentType: "audio/wav", data: sample } }, { requestId: "voice-pitch-test" });
+  const source = { kind: "designed-voice", voiceId: voice.id, revision: voice.revision };
+  assert(voiceSampleReadRows(h.store.getBundle(), []).some(row => JSON.stringify(row.value).includes(voice.id)));
+  const args = { source, range: { startSec: 0, endSec: 1 }, expectedRegister: { minHz: 200, maxHz: 230 } };
+  const result = await h.retrieval.call(h.lease.token, "voice_pitch", args);
+  const media = result.receipt.media!;
+  assert.equal(media.sourceHash, hash(sample));
+  assert.deepEqual(media.source, source);
+  assert.equal(media.coverage, "measured-pitch");
+  assert(Math.abs(media.pitch!.medianHz! - 176) < 2);
+  assert.equal(media.pitch!.voicedFraction, 1);
+  assert.equal(media.pitch!.comparison, "below");
+  assert.equal(WorldChatCheckReceiptSchema.safeParse(result.receipt).success, true);
+  assert.equal((await h.loaded())!.mediaReceipts!.length, 1);
+  assert.equal(h.store.getBundle().meta.schemaVersion, AGENT_VOICE_PITCH_SCHEMA_VERSION);
+  await assert.rejects(h.retrieval.call(h.lease.token, "voice_pitch", { ...args, range: { startSec: 0, endSec: 61 } }), /valid interval/);
+  assert.equal((await h.retrieval.call(h.lease.token, "voice_pitch", { ...args, source: { ...source, revision: 2 } })).receipt.status, "unavailable");
+});
+
+test("voice_pitch reads the named character sample, production take and Bench voice take independently of selection", async () => {
+  const h = await harness(), at = "2026-11-17T00:00:00Z", sheetId = "maren-kest";
+  const wav = writeSpeechWav({ rate: 48_000, samples: Float32Array.from({ length: 48_000 }, (_, i) => .4 * Math.sin(2 * Math.PI * i * 132 / 48_000)) });
+  const sampleHash = hash(wav), report = analyzePcmWav(wav, at);
+  const kitDir = join(h.store.dir, "references", sheetId), kitPath = join(kitDir, "kit.json");
+  const kit = JSON.parse(await readFile(kitPath, "utf8"));
+  const file = `voice/${sampleHash.replace(":", "-")}.wav`;
+  kit.designatedVoiceSample = { schemaVersion: 1, file, operationId: randomUUID(), designatedAt: at, warningCodes: [], attestations: [],
+    provenance: { schemaVersion: 1, source: { kind: "legacy-character-sample", sheetId, sourceFile: "voice/clone.wav", legacySource: "cloning-recording",
+      legacyDesignatedAt: at, sourceMediaHash: sampleHash }, sourceTechnical: report.technical, outputHash: sampleHash, outputTechnical: report.technical,
+      preparation: [], qualityReport: report, createdAt: at } };
+  await mkdir(join(kitDir, "voice"), { recursive: true });
+  await writeFile(join(kitDir, file), wav);
+  await writeFile(kitPath, JSON.stringify(kit));
+  const productionId = "saltlight", base = h.store.getBundle().productions.find(p => p.meta.id === productionId)!.takes[0]!, takeId = newId("tk");
+  await h.store.commit({ kind: "voice-pitch-fixture", source: "test", files: [
+    { path: `productions/${productionId}/takes/${takeId}/take.json`, action: "create", baseHash: null,
+      content: JSON.stringify({ ...base, id: takeId, media: "line.wav", mediaHash: sampleHash }) },
+    { path: `productions/${productionId}/takes/${takeId}/line.wav`, action: "create", baseHash: null, encoding: "base64", content: Buffer.from(wav).toString("base64") },
+  ] });
+  const sessionId = newId("sess"), benchId = newId("tk"), bench = new BenchStore(sessionDir(h.store.dir, sessionId));
+  await bench.create(sessionId, at);
+  await bench.append({ type: "takes-reserved", takes: [{ id: benchId, n: 1, requestId: "fixture", request: { mode: "voice", brief: "Line", references: [], keyframes: [],
+    provider: "google", model: "fixture", params: { kind: "voice", count: 1 } }, createdAt: at }] });
+  const media = join(h.store.dir, sessionMediaDir(sessionId, benchId));
+  await mkdir(media, { recursive: true }); await writeFile(join(media, "line.wav"), wav);
+  await bench.append({ type: "take-completed", takeId: benchId, media: { file: "line.wav", hash: sampleHash }, completedAt: at });
+  const range = { startSec: 0, endSec: 1 };
+  for (const source of [{ kind: "voice-sample", sheetId, hash: sampleHash }, { kind: "production-take", productionId, takeId }, { kind: "bench-take", sessionId, takeId: benchId }]) {
+    const result = await h.retrieval.call(h.lease.token, "voice_pitch", { source, range });
+    assert.deepEqual(result.receipt.media?.source, source);
+    assert(Math.abs(result.receipt.media!.pitch!.medianHz! - 132) < 2);
+  }
+  const wrongHash = `sha256:${"0".repeat(64)}`;
+  const mismatch = await h.retrieval.call(h.lease.token, "voice_pitch", { source: { kind: "voice-sample", sheetId, hash: wrongHash }, range });
+  assert.equal(mismatch.receipt.status, "unavailable");
+});
+
 test("a take that sings 120 ms late against the song: measured, follows, start it 120 ms later; the receipt raises schema 140", async () => {
   const h = await harness();
   const outcome = await h.retrieval.call(h.lease.token, "measure_sync", { source: h.take, range: { startSec: .5, endSec: 3.5 }, reference: { source: h.song, startSec: 2.5 } });
@@ -279,7 +361,7 @@ test("a host without the measurement decoder refuses without a receipt or a sche
   assert.equal(h.store.getBundle().meta.schemaVersion, before); assert.equal((await h.loaded())!.mediaReceipts, undefined);
 });
 
-test("song_map: 100 bpm, beats on the kicks, the Studio's sections, and where the stem sings; the receipt raises schema 141", async () => {
+test("song_map: 100 bpm, beats on the kicks, the Studio's sections, and where the stem sings; the accents raise schema 183", async () => {
   const h = await harness();
   const outcome = await h.retrieval.call(h.lease.token, "song_map", { source: h.groove, vocal: { source: h.stem } });
   const media = outcome.receipt.media!, song = media.song!;
@@ -295,8 +377,33 @@ test("song_map: 100 bpm, beats on the kicks, the Studio's sections, and where th
   assert.ok(h.calls.some(call => call.what === "groove@48000x2") && h.calls.some(call => call.what === "groove@16000x1") && h.calls.some(call => call.what === "stem@16000x1"));
   assert.match(outcome.receipt.querySummary!, /^Song mapped/);
   assert.equal(WorldChatCheckReceiptSchema.safeParse(outcome.receipt).success, true);
+  assert.equal(h.store.getBundle().meta.schemaVersion, 183);
+  assert.equal(song.accentStrengths!.length, song.beats.length); assert.equal(Math.max(...song.accentStrengths!), 1);
+  const old = { ...song }; delete old.accentStrengths;
+  assert.ok(WorldChatCheckReceiptSchema.safeParse({ ...outcome.receipt, media: { ...media, song: old } }).success);
+  await assert.rejects(readWorldMeta(h.store.dir, { supports: 182 }), /newer|version|schema/i);
+});
+
+test("a persisted legacy song map reads at schema 141; recording an empty accent array raises 183", async () => {
+  const h = await harness(), span = { startSec: 0, endSec: .25 };
+  const metadata = (await h.retrieval.call(h.lease.token, "inspect_media", { source: h.groove })).receipt;
+  const legacy = WorldChatCheckReceiptSchema.parse({ ...metadata, id: newId("check"), tool: "song-map", media: {
+    ...metadata.media!, coverage: "measured-song", song: { streamIndex: 0, ...span, tempoBpm: null, beats: [], vocal: null,
+      sections: [{ ...span, loudnessDbfs: null, vocalFraction: null }] },
+  } });
+  await h.store.raiseSchemaBoundary(141, "agent-media-evidence");
+  const chat = new WorldChatStore(conversationDir(h.store.dir, h.lease.conversationId));
+  await h.store.ownedWrite(() => chat.append({ type: "media.receipt", receipt: legacy }));
+  assert.equal((await h.loaded())!.mediaReceipts!.find(row => row.id === legacy.id)!.media!.song!.accentStrengths, undefined);
+  await readWorldMeta(h.store.dir, { supports: 141 });
   assert.equal(h.store.getBundle().meta.schemaVersion, 141);
-  await assert.rejects(readWorldMeta(h.store.dir, { supports: 140 }), /newer|version|schema/i);
+
+  // The first quarter-second precedes the groove's first attack.
+  const current = (await h.retrieval.call(h.lease.token, "song_map", { source: h.groove, window: span })).receipt;
+  const observed = (await h.loaded())!.mediaReceipts!.find(row => row.id === current.id)!.media!.song!;
+  assert.deepEqual(observed.beats, []); assert.deepEqual(observed.accentStrengths, []);
+  assert.equal(h.store.getBundle().meta.schemaVersion, 183);
+  await assert.rejects(readWorldMeta(h.store.dir, { supports: 182 }), /newer|version|schema/i);
 });
 
 test("song_map reads a window on the source's clock and refuses one past the end", async () => {
@@ -316,6 +423,19 @@ test("song_map reads a window on the source's clock and refuses one past the end
 
 test("clip_quality: the take's 24-in-30 repeats every fifth frame; a sharper 1080p copy, met at one size, is sharper without shimmer; schema 184", async () => {
   const h = await harness();
+  // A summary from an earlier studio reopens at its original world floor.
+  const metadata = (await h.retrieval.call(h.lease.token, "inspect_media", { source: h.take })).receipt;
+  const legacy = WorldChatCheckReceiptSchema.parse({ ...metadata, id: newId("check"), tool: "clip-quality", media: {
+    ...metadata.media!, coverage: "measured-quality", range: { startSec: 0, endSec: 1 }, quality: { streamIndex: 0, compare: null,
+      cadence: { frameRate: 30, framesDecoded: 30, medianStep: 0, unevenness: null, still: true, repeatedFrames: null, repeatPeriod: null, motionFps: null },
+      detail: { width: 32, height: 18, frames: 30, sharpness: 0, sharpnessLow: 0, sharpnessHigh: 0, shimmer: 0, motion: 0 } },
+  } });
+  await h.store.raiseSchemaBoundary(142, "agent-media-evidence");
+  const journal = new WorldChatStore(conversationDir(h.store.dir, h.lease.conversationId));
+  await h.store.ownedWrite(() => journal.append({ type: "media.receipt", receipt: legacy }));
+  assert.equal((await h.loaded())!.mediaReceipts!.find(row => row.id === legacy.id)!.media!.quality!.detail.sharpnessByFrame, undefined);
+  await readWorldMeta(h.store.dir, { supports: 142 });
+
   const outcome = await h.retrieval.call(h.lease.token, "clip_quality", { source: h.take, range: { startSec: 0, endSec: 4 }, compare: { source: h.take2, range: { startSec: 1, endSec: 5 } } });
   const quality = outcome.receipt.media!.quality!;
   assert.equal(outcome.receipt.tool, "clip-quality"); assert.equal(outcome.receipt.media!.coverage, "measured-quality");
@@ -333,7 +453,9 @@ test("clip_quality: the take's 24-in-30 repeats every fifth frame; a sharper 108
   assert.equal(quality.detail.sharpnessByFrame!.length, quality.detail.frames);
   assert.equal(quality.detail.sharpnessByFrame![0]!.viewTimeSec, 1);
   assert.equal(quality.compare!.detail.sharpnessByFrame![0]!.viewTimeSec, 2);
+  assert.deepEqual((await h.loaded())!.mediaReceipts!.find(row => row.id === outcome.receipt.id)!.media!.quality, quality);
   assert.equal(h.store.getBundle().meta.schemaVersion, 184);
+  await assert.rejects(readWorldMeta(h.store.dir, { supports: 183 }), /newer|version|schema/i);
 });
 
 test("clip_quality measures a region alone, and refuses a compared clip of another shape", async () => {
@@ -1134,6 +1256,48 @@ test("sample_video looks closely at a box: the region reaches the decoder and th
   const plain = await harness(), whole = await plain.retrieval.call(plain.lease.token, "sample_video", { source: plain.take, range: { startSec: 0, endSec: 1 }, count: 1 });
   assert.equal(whole.receipt.media!.region, undefined); assert.ok(plain.store.getBundle().meta.schemaVersion < 140);
   await assert.rejects(h.retrieval.call(h.lease.token, "sample_video", { source: h.take, range: { startSec: 0, endSec: 1 }, region: { x: .9, y: .5, width: .2, height: .15 } }), /sample_video/);
+});
+
+test("loudness_profile reads a finished export through leased MCP, records the numeric evidence, and refuses ambiguous tracks", async () => {
+  const h = await harness({ songStreams: [songInventory.streams[0]!, { ...songInventory.streams[0]!, index: 1 }] });
+  await cutAndExport(h, "ex_loudness");
+  const server = new WorldQueryServer(() => h.store); await server.start(); closeOnCleanup(() => server.stop());
+  let served = ""; server.attachLease(h.lease.token, { retrieval: h.retrieval, onReceipt: receipt => { served = receipt.tool; } });
+  const rpc = async (method: string, params?: unknown) => (await fetch(server.leasedUrl(h.lease.token)!, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json();
+  const listed = await rpc("tools/list") as { result: { tools: Array<{ name: string }> } };
+  assert.ok(listed.result.tools.some(tool => tool.name === "loudness_profile"));
+  const range = { startSec: 3, endSec: 3.5 };
+  const answer = await rpc("tools/call", { name: "loudness_profile", arguments: { source: { kind: "export", exportId: "ex_loudness" }, range } });
+  assert.equal(served, "loudness-profile");
+  assert.match(JSON.stringify(answer), /momentaryLufs/);
+  const receipt = (await h.loaded())!.mediaReceipts!.find(row => row.tool === "loudness-profile")!;
+  assert.equal(receipt.media!.coverage, "measured-loudness"); assert.deepEqual(receipt.media!.range, range);
+  assert.deepEqual(receipt.media!.loudness!.rows.map(row => row.atSec), [3, 3.25]);
+  assert.equal(h.store.getBundle().meta.schemaVersion, 181);
+  await assert.rejects(h.retrieval.call(h.lease.token, "loudness_profile", { source: h.song, range }), /ambiguous/);
+  const selected = await h.retrieval.call(h.lease.token, "loudness_profile", { source: h.song, range, streamIndex: 1 });
+  assert.equal(selected.receipt.media!.loudness!.streamIndex, 1);
+  await assert.rejects(h.retrieval.call(h.lease.token, "loudness_profile", { source: h.song, range: { startSec: 0, endSec: 61 } }), /bounded/);
+});
+
+test("music_join reaches the leased tool, compares only its three windows, and records the continuation and candidate", async () => {
+  const h = await harness(), server = new WorldQueryServer(() => h.store); await server.start(); closeOnCleanup(() => server.stop());
+  let served = ""; server.attachLease(h.lease.token, { retrieval: h.retrieval, onReceipt: receipt => { served = receipt.tool; } });
+  const rpc = async (method: string, params?: unknown) => (await fetch(server.leasedUrl(h.lease.token)!, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json();
+  const list = await rpc("tools/list") as { result: { tools: Array<{ name: string }> } };
+  assert.ok(list.result.tools.some(tool => tool.name === "music_join"));
+  await rpc("tools/call", { name: "music_join", arguments: { source: h.groove, fromSec: 2, toSec: 20 } });
+  assert.equal(served, "music-join");
+  const receipt = (await h.loaded())!.mediaReceipts!.find(row => row.tool === "music-join")!;
+  assert.deepEqual(receipt.media!.musicJoin, { streamIndex: 0, fromSec: 2, toSec: 20, beforeLufs: -18,
+    continuation: { chromaSimilarity: 1, afterLufs: -18, loudnessStepLu: 0 }, candidate: { chromaSimilarity: 0, afterLufs: -12, loudnessStepLu: 6 } });
+  assert.equal(h.store.getBundle().meta.schemaVersion, 183);
+  await assert.rejects(h.retrieval.call(h.lease.token, "music_join", { source: h.groove, fromSec: 2, toSec: 2 }), /later/);
+  await assert.rejects(h.retrieval.call(h.lease.token, "music_join", { source: h.groove, fromSec: .25, toSec: 2 }), /fromSec/);
+  await assert.rejects(h.retrieval.call(h.lease.token, "music_join", { source: h.groove, fromSec: 2, toSec: 29.75 }), /half a second/);
+  assert.deepEqual(h.calls.filter(call => call.what === "music window").map(call => call.startSec), [1.5, 2, 20]);
 });
 
 test("the shared leased MCP catalogue lists measure_sync and serves it", async () => {
