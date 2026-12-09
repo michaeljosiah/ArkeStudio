@@ -9,6 +9,7 @@ import {
   FrameRunQuoteSchema,
   FrameRunSchema,
   aspectSupport,
+  activeShotFrame,
   assembleBoardPrompt,
   boardPromptFor,
   sceneUnderLook,
@@ -99,22 +100,8 @@ function selectedFrame(
   world: WorldBundle,
   shotId: string,
 ): { source: "take" | "artifact"; id: string; path: string } | null {
-  const selection = production.selections[shotId];
-  const artifactId = selection?.startFrameArtifactId ?? null;
-  if (artifactId !== null) {
-    const artifact = world.artifacts.find((candidate) => candidate.id === artifactId);
-    if (
-      artifact?.kind === "image" &&
-      !world.artifacts.some((candidate) => candidate.supersedes === artifact.id)
-    ) {
-      return { source: "artifact", id: artifact.id, path: `artifacts/${artifact.file}` };
-    }
-  }
-  const takeId = selection?.acceptedTakeId ?? null;
-  const take = takeId === null ? undefined : production.takes.find((candidate) => candidate.id === takeId);
-  return take !== undefined && (take.kind === "frame" || take.kind === "still") && take.media !== undefined
-    ? { source: "take", id: take.id, path: `productions/${production.meta.id}/takes/${take.id}/${take.media}` }
-    : null;
+  const frame = activeShotFrame(production, world.artifacts, shotId);
+  return frame && {source:frame.kind === "legacy" ? "take" : "artifact", id:frame.id, path:frame.path};
 }
 
 function frozenReferences(
