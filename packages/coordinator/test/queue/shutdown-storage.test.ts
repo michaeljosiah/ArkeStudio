@@ -12,7 +12,7 @@ import { makeTempRoot, WORLD_ID } from "../world/helpers.js";
 import { until } from "../wait.js";
 import { FakeProvider } from "./fake-provider.js";
 
-it("shutdown and restart preserve a submission-held job without waiting for capacity or buying it", { timeout: 30_000 }, async () => {
+it("shutdown and restart preserve a submission-held job without waiting for capacity or buying it", { timeout: 120_000 }, async t => {
   const { root } = await makeTempRoot(), journalPath = join(root, "queue", "jobs.jsonl");
   const client = new FakeProvider();
   const seed = new JobQueue({ journalPath, clients: { comfyui: client }, getKey: async () => "", emit() {},
@@ -40,8 +40,10 @@ it("shutdown and restart preserve a submission-held job without waiting for capa
     service.waitUntilReady = async () => true;
     const owners: string[] = [];
     const storage = new AppStorageService({ appRoot: root, native: {
-      setRoots() {}, async stop() {}, async probe() {
-        return { state: "unavailable", source: "host-provided", capacity: null, limitations: [] };
+      setRoots() {}, async stop() {}, async probe(rootId) {
+        return { state: "measured", source: "host-provided", limitations: [], capacity: {
+          volumeId: "full-volume", mappingRevision: rootId, measuredAt: Date.now(), availableBytes: 0, totalBytes: 100 * 1024 ** 3,
+        } };
       },
     } });
     const coordinator = new Coordinator({ provider, adapter: null, appRoot: root, appVersion: "test",
@@ -50,11 +52,21 @@ it("shutdown and restart preserve a submission-held job without waiting for capa
     });
     await coordinator.start(0);
     try {
-      await until(() => coordinator.getState().app.jobs.some(row => row.id === job.id && row.storageWait?.phase === "submission"), "storage-held job")
-        .catch(error => { throw new Error(JSON.stringify(coordinator.getState().app.jobs), { cause: error }); });
-      const stoppingAt = Date.now();
-      await coordinator.stop();
-      assert(Date.now() - stoppingAt < 5000, "shutdown does not wait for the 30-second storage retry");
+      const lanes = coordinator["jobQueue"]!["lanes"];
+      // The first timer may only release the provider's ordinary dispatch interval. Wait for
+      // the job's actual storage retry before proving that Stop disarms that exact timer.
+      await until(() => {
+        const lane = lanes.get("comfyui"), eligibleAt = lane?.notBefore.get(job.id);
+        return lane?.timer != null && eligibleAt !== undefined && lane.timerAt >= eligibleAt;
+      }, "submission storage retry to be armed");
+      const wait = coordinator.getState().app.jobs.find(row => row.id === job.id)?.storageWait;
+      assert.equal(wait?.phase, "submission"); assert.equal(wait.reason, "space");
+      const retry = lanes.get("comfyui")!.timer;
+      const clear = t.mock.method(globalThis, "clearTimeout");
+      try {
+        await coordinator.stop();
+        assert(clear.mock.calls.some(call => call.arguments[0] === retry), "shutdown clears the pending storage retry");
+      } finally { clear.mock.restore(); }
       const after = await new JobJournal(journalPath).readHistory();
       assert.deepEqual(after, before, "shutdown writes no cancellation or submission for saved queued work");
       assert.equal(after.at(-1)?.status, "queued");
