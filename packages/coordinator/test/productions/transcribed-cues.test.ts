@@ -51,3 +51,43 @@ it("spreads a long unspaced Japanese line across its full window without adding 
   assert.equal(cues.at(-1)!.endFrame, 480);
   assert.equal(cues.map(cue => cue.text).join(""), text);
 });
+
+it("keeps measured word boundaries across display windows and within the placed clip", () => {
+  const measured = (text: string, startSec: number, endSec: number) => ({
+    text, seconds: 6, engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "local" },
+    words: [{ text, startSec, endSec, probability: 1 }],
+  });
+  const first = { clipId: "cl_first", speaker: "maren", text: "Vigil", measured: measured("Vigil", 3.5, 4.5), startFrame: 0, endFrame: 144 };
+  const [solo] = transcribedCues([first], 24, at);
+  assert.deepEqual([solo!.startFrame, solo!.endFrame, solo!.text], [84, 108, "Vigil"]);
+  assert.ok(solo!.provenance?.kind === "speech-to-text" && solo!.provenance.timing === "measured");
+  assert.match(serializeSubtitles([solo!], "srt", 24), /00:00:03,500 --> 00:00:04,500/);
+
+  const second = { clipId: "cl_second", speaker: "isha", text: "東京", measured: measured("東京", 1, 2), startFrame: 78, endFrame: 114 };
+  const [clipped] = transcribedCues([second], 24, at);
+  assert.deepEqual([clipped!.startFrame, clipped!.endFrame, clipped!.text], [102, 114, "東京"]);
+  assert.ok(clipped!.provenance?.kind === "speech-to-text" && clipped!.provenance.timing === "measured");
+
+  const both = transcribedCues([second, first], 24, at);
+  assert.deepEqual(both.map(cue => [cue.startFrame, cue.endFrame, cue.text]), [[84, 114, "Vigil\n東京"]]);
+  const provenance = both[0]!.provenance;
+  assert.ok(provenance?.kind === "speech-to-text");
+  assert.deepEqual(provenance.lines?.map(line => [line.clipId, line.speaker]), [["cl_first", "maren"], ["cl_second", "isha"]]);
+});
+
+it("keeps sustained overlapping measured dialogue in short readable cues", () => {
+  const voices = [0.1, 0.4].map((offset, voice) => {
+    const words = Array.from({ length: 20 }, (_, i) => ({ text: `word${i}`, startSec: i + offset, endSec: i + offset + 0.7, probability: 1 }));
+    const text = words.map(word => word.text).join(" ");
+    return { clipId: `cl_voice${voice}`, text, startFrame: 0, endFrame: 504, measured: {
+      text, seconds: 21, engine: { id: MEASURED_WORD_TIMING_ENGINE, version: "1", model: "local" }, words,
+    } };
+  });
+  const cues = transcribedCues(voices, 24, at);
+  assert.deepEqual(cueOverlaps(cues), []);
+  assert.equal(cues[0]!.startFrame, 2);
+  assert.equal(cues.at(-1)!.endFrame, 483);
+  assert.ok(cues.every(cue => cue.endFrame - cue.startFrame <= 4 * 24 + 1));
+  const text = cues.map(cue => cue.text).join(" ");
+  for (const word of voices[0]!.measured.words) assert.equal(text.split(/\s+/).filter(token => token === word.text).length, 2);
+});
