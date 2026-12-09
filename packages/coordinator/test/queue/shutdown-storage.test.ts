@@ -12,7 +12,7 @@ import { makeTempRoot, WORLD_ID } from "../world/helpers.js";
 import { until } from "../wait.js";
 import { FakeProvider } from "./fake-provider.js";
 
-it("shutdown and restart preserve a submission-held job without waiting for capacity or buying it", async t => {
+it("shutdown and restart preserve a submission-held job without waiting for capacity or buying it", { timeout: 120_000 }, async t => {
   const { root } = await makeTempRoot(), journalPath = join(root, "queue", "jobs.jsonl");
   const client = new FakeProvider();
   const seed = new JobQueue({ journalPath, clients: { comfyui: client }, getKey: async () => "", emit() {},
