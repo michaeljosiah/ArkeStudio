@@ -29,8 +29,10 @@ import { join } from "node:path";
 // Constants: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000, JobObjectExtendedLimitInformation
 // = 9, PROCESS_SET_QUOTA|PROCESS_TERMINATE = 0x0101, PROCESS_DUP_HANDLE = 0x0040,
 // DUPLICATE_SAME_ACCESS = 2.
-const HELPER_SOURCE = `
+function bindingProgram(bindSelf: boolean): string {
+  return `
 $ErrorActionPreference = 'Stop'
+$bindSelf = ${bindSelf ? "$true" : "$false"}
 try {
   $asm = [AppDomain]::CurrentDomain.DefineDynamicAssembly(
     (New-Object Reflection.AssemblyName('ArkeLeash')),
@@ -44,7 +46,8 @@ try {
     @('AssignProcessToJobObject', [bool],   @([IntPtr], [IntPtr])),
     @('OpenProcess',              [IntPtr], @([uint32], [bool], [int])),
     @('DuplicateHandle',          [bool],   @([IntPtr], [IntPtr], [IntPtr], [IntPtr], [uint32], [bool], [uint32])),
-    @('GetCurrentProcess',        [IntPtr], @())
+    @('GetCurrentProcess',        [IntPtr], @()),
+    @('CloseHandle',              [bool],   @([IntPtr]))
   )) {
     $m = $type.DefineMethod($sig[0], 'Public, Static, PinvokeImpl', $sig[1], $sig[2])
     $m.SetCustomAttribute((New-Object Reflection.Emit.CustomAttributeBuilder(
@@ -53,7 +56,7 @@ try {
   $k = $type.CreateType()
   # Heartbeat: everything above is machine-speed work with no I/O, so a timeout that arrives
   # before this marker means PowerShell never got going, not that the leash itself is wedged.
-  [Console]::Out.WriteLine('ready')
+  if (-not $bindSelf) { [Console]::Out.WriteLine('ready') }
 
   $name = if ($env:ARKE_LEASH_JOB_NAME) { $env:ARKE_LEASH_JOB_NAME } else { $null }
   $job = $k::CreateJobObjectW([IntPtr]::Zero, $name)
@@ -69,7 +72,7 @@ try {
   [Runtime.InteropServices.Marshal]::WriteInt32($info, 16, 0x2000)
   if (-not $k::SetInformationJobObject($job, 9, $info, [uint32]$size)) { throw "SetInformationJobObject failed at $size bytes (Win32 error $([Runtime.InteropServices.Marshal]::GetLastWin32Error()))" }
 
-  $child = $k::OpenProcess(0x0101, $false, [int]$env:ARKE_LEASH_CHILD_PID)
+  $child = if ($bindSelf) { $k::GetCurrentProcess() } else { $k::OpenProcess(0x0101, $false, [int]$env:ARKE_LEASH_CHILD_PID) }
   if ($child -eq [IntPtr]::Zero) { throw "OpenProcess(child) failed (Win32 error $([Runtime.InteropServices.Marshal]::GetLastWin32Error()))" }
   if (-not $k::AssignProcessToJobObject($job, $child)) { throw "AssignProcessToJobObject failed (Win32 error $([Runtime.InteropServices.Marshal]::GetLastWin32Error()))" }
 
@@ -78,9 +81,18 @@ try {
     if ($owner -eq [IntPtr]::Zero) { throw "OpenProcess(owner) failed (Win32 error $([Runtime.InteropServices.Marshal]::GetLastWin32Error()))" }
     $dup = [Runtime.InteropServices.Marshal]::AllocHGlobal([IntPtr]::Size)
     if (-not $k::DuplicateHandle($k::GetCurrentProcess(), $job, $owner, $dup, 0, $false, 2)) { throw "DuplicateHandle failed (Win32 error $([Runtime.InteropServices.Marshal]::GetLastWin32Error()))" }
+    [Runtime.InteropServices.Marshal]::FreeHGlobal($dup)
+    [void]$k::CloseHandle($owner)
   }
+  [Runtime.InteropServices.Marshal]::FreeHGlobal($info)
 
-  [Console]::Out.WriteLine($(if ($reused) { 'leashed-reused' } else { 'leashed' }))
+  if ($bindSelf) {
+    # The owner must hold the last job handle while the reader works, even if the owner dies without running cleanup.
+    if (-not $k::CloseHandle($job)) { throw "Could not release the reader's job handle." }
+    [Console]::Error.WriteLine($(if ($reused) { 'storage-reader-bound-reused' } else { 'storage-reader-bound' }))
+  } else {
+    [Console]::Out.WriteLine($(if ($reused) { 'leashed-reused' } else { 'leashed' }))
+  }
 } catch {
   # Written straight to the stream, not through Write-Error: PowerShell serializes its own
   # error stream as CLIXML when stderr is a pipe, which buries the sentence behind a
@@ -89,10 +101,11 @@ try {
   exit 1
 }
 `;
+}
 
 // The helper never varies, so its -EncodedCommand form (UTF-16LE base64, per PowerShell's
 // contract) is computed once. PIDs travel as env vars, keeping the command constant.
-const HELPER_ENCODED = Buffer.from(HELPER_SOURCE, "utf16le").toString("base64");
+const HELPER_ENCODED = Buffer.from(bindingProgram(false), "utf16le").toString("base64");
 
 /**
  * How long the helper gets before it is treated as wedged. Generous on purpose: the work is
@@ -277,8 +290,19 @@ export async function leashChildToParent(
 // killed after duplicating cannot make its retry duplicate another parent-side handle.
 // https://learn.microsoft.com/windows/win32/api/jobapi2/nf-jobapi2-createjobobjectw
 const READERS_JOB_TOKEN = randomBytes(32).toString("hex");
+const readersJobName = (ownerPid: number) => `Local\\ArkeStorageReaders-${ownerPid}-${READERS_JOB_TOKEN}`;
+
+/** Prepend kernel binding to a fixed trusted reader. Its stdout is reserved for the query result.
+ * The host sends its registered paths on stdin only after the reader acknowledges binding on stderr. */
+export function windowsStorageReaderCommand(program: string) {
+  return {
+    encodedCommand: Buffer.from(bindingProgram(true) + program, "utf16le").toString("base64"),
+    env: { ARKE_LEASH_OWNER_PID: String(process.pid), ARKE_LEASH_JOB_NAME: readersJobName(process.pid) },
+  };
+}
+
 export async function leashStorageReaderToParent(childPid: number, ownerPid: number = process.pid, signal?: AbortSignal): Promise<LeashResult> {
-  return takeLeash(childPid, ownerPid, `Local\\ArkeStorageReaders-${ownerPid}-${READERS_JOB_TOKEN}`, signal);
+  return takeLeash(childPid, ownerPid, readersJobName(ownerPid), signal);
 }
 
 /** A trusted owner retains one private named job across sequential native commands. The

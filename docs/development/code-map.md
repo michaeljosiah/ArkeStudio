@@ -902,8 +902,9 @@ fresh peak-space admission, qualified forecasts and warning hysteresis. Coordina
 `storage/monitor.ts` owns bounded polling, wake/failure invalidation and probe coalescing;
 `storage/reservations.ts` serializes durable multi-volume admission, changed peaks and owner-confirmed
 settlement; `storage/reservation-file.ts` keeps its flushed app-local control state bounded.
-`storage/windows-volume.ts` reads actual GUID/root identities and caller-available bytes through a
-bounded kernel-leashed native reader. `storage/linux-volume.ts` checks bounded mountinfo, native
+`storage/windows-volume.ts` reads actual GUID/root identities and caller-available bytes. Its
+PowerShell reader binds itself to the coordinator's shared Windows Job Object before receiving
+any paths, using the binding code in `job-leash.ts`. `storage/linux-volume.ts` checks bounded mountinfo, native
 device/inode identity and statfs for ext2/3/4, XFS and tmpfs, grouping bind aliases by device.
 Other Linux filesystems remain explicitly unsupported; user/project quota limits are unknown.
 Its single metadata chain remains retained after a bounded observation is abandoned, without
