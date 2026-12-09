@@ -1547,6 +1547,9 @@ describe("World Chat authority adapters", () => {
       nextCursor: null,
       at: AT,
     };
+    // A repeat diagnostic has its own target. Even a complete page at the current film revision cannot sign an edit.
+    const diagnostic = { ...receipt, target: { requirement: "timeline" as const, id: `${PRODUCTION}:cut-repeats:${timeline.revision}:0` } };
+    assert.throws(() => prepareWorldChatActions(w.store, w.lifecycle, { ...withoutRead, receipts: [diagnostic] }), /complete current timeline read/);
     const [prepared] = prepareWorldChatActions(w.store, w.lifecycle, { ...withoutRead, receipts: [receipt] });
     assert.equal(prepared!.intent.baseObservations[0]!.receiptId, receipt.id);
   });

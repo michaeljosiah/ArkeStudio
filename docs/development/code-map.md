@@ -1781,6 +1781,8 @@ ffprobe/FFmpeg decoding through `MediaProcessRunner`. Desktop `src/media-tools.t
 `src/media/node-media-host.ts` wire the same tools. `fold.ts`/`project.ts` replay media receipts;
 `take-review-inspection.ts` requires current, completed-turn evidence for review coverage.
 See [media evidence boundaries](../issues/shared-agent-media-evidence.md).
+The repeat-shot read (#3071), `src/world-chat/cut-repeats.ts`, checks a saved timeline revision and compares middle frames through the local media runner. The read's integration checks are in `test/world-chat/media-measure.test.ts` and its native frame test is in `test/media/agent-media-tools.test.ts`.
+
 Measurements of a cut (epic #3070) sit on the same reads: contracts `src/agent-measure.ts` owns
 their arguments and results, each with its own schema boundary (`measure_sync`, lip sync against a
 reference, schema 140; `voice_pitch`, a saved audition or take’s measured register, schema 182; `song_map`, beats, sections and voice, schema 141; `clip_quality`, cadence
