@@ -60,8 +60,6 @@ const pad = (value: number) => String(value).padStart(3, "0");
 const keepsAlpha = (bytes: Uint8Array) => pngHasAlpha(bytes) || webpHasAlpha(bytes);
 /** A chapter's still is a small tile, so it need not be the film's size. */
 const STILL_EDGE = 640;
-/** A still taken from the film comes without the bars a wide picture was finished in, at 16:9. */
-const STILL_FIT = `crop='min(iw,ih*16/9)':'min(ih,iw*9/16)',scale=${STILL_EDGE}:-2`;
 
 export async function exportFilmPlayer(store: WorldStore, spec: FilmPlayerSpec, options: Omit<ArkePlayerExportOptions, "include">): Promise<ArkePlayerExportResult> {
   const ffmpeg = options.ffmpeg;
@@ -130,7 +128,7 @@ export async function exportFilmPlayer(store: WorldStore, spec: FilmPlayerSpec, 
         if (chapter.still !== undefined) await picture(chapter.still, assetId, `stills/${pad(index + 1)}`, STILL_EDGE);
         else if (chapter.stillMs !== undefined) {
           const out = `stills/${pad(index + 1)}.jpg`;
-          await ffmpeg.run(["-y", "-ss", (chapter.stillMs / 1000).toFixed(3), "-i", real(spec.video), "-frames:v", "1", "-update", "1", "-vf", STILL_FIT, "-q:v", "4", at(out)], () => {}, signal);
+          await ffmpeg.run(["-y", "-ss", (chapter.stillMs / 1000).toFixed(3), "-i", real(spec.video), "-frames:v", "1", "-update", "1", "-vf", `scale=${STILL_EDGE}:-2`, "-q:v", "4", at(out)], () => {}, signal);
           await add(assetId, out, "image/jpeg");
         }
         chapters.push({ title: chapter.title, startMs: chapter.startMs, ...(chapter.still !== undefined || chapter.stillMs !== undefined ? { still: assetId } : {}) });
