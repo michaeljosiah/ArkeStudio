@@ -68,10 +68,12 @@ export const CAPABILITY_ROWS: readonly CapabilityRow[] = [
  */
 export const CAPABILITY_LABEL: Record<Capability, string> = Object.fromEntries([
   ...CAPABILITY_ROWS.flatMap((row) => row.capabilities.map((capability) => [capability, row.label])),
-  // The one capability no screen draws as a kind: only ElevenLabs' key probe answers for it. It
+  // The capabilities no screen draws as a kind: only a provider's probe answers for each. Each
   // still needs its word — without one the provider pane read "Text-to-Speech, Voice clone," and
   // "undefined — this key cannot read the subscription" (2026-10-07).
   ["voice-conversion", "Voice conversion"],
+  // Higgsfield's; the Cut's Remove music is the one thing that asks for it (issue 3564).
+  ["sound-separation", "Sound separation"],
 ]) as Record<Capability, string>;
 
 /**

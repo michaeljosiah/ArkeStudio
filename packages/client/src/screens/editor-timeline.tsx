@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TransitionJoins } from "./editor-transitions.js";
 import { ClipMenu, ClipMenuLabel, ExtractAudioMenuItem } from "./editor-clip-menu.js";
+import { RemoveMusicMenuItem } from "./editor-remove-music.js";
 import {
   artifactPicturePath,
   basePictureTrack,
@@ -640,8 +641,12 @@ export function PictureTrack({
         <ClipMenu at={menu} label={`Actions for ${menuView.label}`} onClose={() => setMenu(null)}>
           {/* Text has no sound to extract (SPEC-065 R-2); the item is not offered rather than refused. */}
           {menuView.clip.source.kind !== "text" && (
-            <ExtractAudioMenuItem production={production} timeline={timeline} artifacts={artifacts} clip={menuView.clip}
-              disabled={disabled} onCommands={onCommands} mintClipId={mintClipId} onClose={() => setMenu(null)} />
+            <>
+              <ExtractAudioMenuItem production={production} timeline={timeline} artifacts={artifacts} clip={menuView.clip}
+                disabled={disabled} onCommands={onCommands} mintClipId={mintClipId} onClose={() => setMenu(null)} />
+              <RemoveMusicMenuItem production={production} timeline={timeline} artifacts={artifacts} clip={menuView.clip} label={menuView.label}
+                disabled={disabled} onClose={() => setMenu(null)} />
+            </>
           )}
           {(
             [

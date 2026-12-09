@@ -501,6 +501,7 @@ const CLIENT_COMMAND_METADATA = {
   "set-drama-verdict": humanOnly("What becomes of a chapter is the author's call; Arke proposes scripts."),
   "decide-drama-note": humanOnly(HUMAN_DECISION),
   "generate-drama-sound": humanOnly("Making a sound spends at the author's press, against the quote they saw."),
+  "remove-clip-music": humanOnly("Removing a clip's music spends at the author's press, against the quote they saw."),
   "save-episode-script": humanOnly("A direct episode script save is the author's editor; Arke's script changes are reviewed proposals."),
   "save-comic-script": humanOnly("A direct comic script save is the author's editor; Arke's script changes are reviewed proposals."),
   "set-comic-settings": action("production", "setting", "production-store", "authored-change", ["production-metadata"]),
