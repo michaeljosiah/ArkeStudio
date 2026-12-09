@@ -437,6 +437,7 @@ export type AgentFrameScan = z.infer<typeof AgentFrameScanSchema>;
  * puts those measurements in one read, with plain findings for what needs attention.
  */
 export const AGENT_REVIEW_SCHEMA_VERSION = 144;
+export const AGENT_REVIEW_DIALOGUE_SCHEMA_VERSION = 185;
 export const AGENT_REVIEW_LIMITS = Object.freeze({ maxSeconds: 900, maxShots: 240, maxFindings: 60,
   /** EBU R128 / ITU-R BS.1770: a true peak over -1 dBTP can clip once the film is encoded for delivery. */
   truePeakCeilingDbtp: -1,
@@ -479,6 +480,12 @@ const dbOrNull = z.number().finite().nullable();
 const soundLevels = z.object({ mix: dbOrNull, dialogue: dbOrNull.optional(), picture: dbOrNull.optional(), ambience: dbOrNull.optional(),
   music: dbOrNull.optional(), unspecified: dbOrNull.optional() }).strict();
 export type AgentReviewSoundLevels = z.infer<typeof soundLevels>;
+const dialogueSync = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("measured"), source: AgentMediaSourceSchema, sourceHash: FullSha256Schema,
+    range: AgentMediaRangeSchema, lagSec: z.number().finite(), correlation, follows: z.boolean() }).strict(),
+  z.object({ status: z.literal("unavailable"), reason: z.string().trim().min(1).max(300) }).strict(),
+]);
+export type AgentDialogueSync = z.infer<typeof dialogueSync>;
 export const AgentExportReviewSchema = z.object({
   startSec: agentMediaTime, endSec: agentMediaTime,
   shotsFrom: z.enum(["timeline", "picture"]), productionId: SlugSchema.nullable(),
@@ -496,6 +503,8 @@ export const AgentExportReviewSchema = z.object({
     jumpedSteps: z.number().int().min(0).nullable(), jumpPeriod: z.number().int().min(2).nullable(),
     /** A clip whose own sound is muted in the cut, set against the film's mix; null where there was nothing to measure. */
     sync: z.object({ source: AgentMediaSourceSchema, sourceHash: FullSha256Schema, lagSec: z.number().finite().nullable(), correlation: correlation.nullable(), follows: z.boolean() }).strict().nullable(),
+    /** The clip’s own audio against the dialogue stem, over this range on the film clock. Absent on legacy reviews. */
+    dialogueSync: dialogueSync.optional(),
   }).strict()).min(1).max(AGENT_REVIEW_LIMITS.maxShots),
   findings: z.array(z.string().min(1).max(300)).max(AGENT_REVIEW_LIMITS.maxFindings),
   /**
@@ -537,8 +546,13 @@ export const AgentExportReviewSchema = z.object({
     sound.levels?.rows.some((row, i) => Math.abs(row.atSec - (review.startSec + i * sound.levels!.stepSec)) > .001 || row.atSec >= review.endSec))) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: "Sound is measured apart only from a known cut, at joins inside the window and a step apart from its start" });
   }
-  if ((review.shotsFrom === "timeline") !== (review.productionId !== null) || review.shotsFrom === "picture" && review.shots.some(shot => shot.sync !== null)) {
+  if ((review.shotsFrom === "timeline") !== (review.productionId !== null) || review.shotsFrom === "picture" && review.shots.some(shot => shot.sync !== null || shot.dialogueSync !== undefined)) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: "Only a film whose cut is known names its production or measures its clips' sync" });
+  }
+  if (review.shots.some(shot => shot.dialogueSync?.status === "measured" && (
+    shot.dialogueSync.range.startSec < Math.max(review.startSec, shot.startSec) - .001 ||
+    shot.dialogueSync.range.endSec > Math.min(review.endSec, shot.endSec) + .001))) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "A dialogue comparison must be inside its reviewed shot" });
   }
 });
 export type AgentExportReview = z.infer<typeof AgentExportReviewSchema>;

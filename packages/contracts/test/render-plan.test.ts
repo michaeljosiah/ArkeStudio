@@ -794,7 +794,7 @@ describe("text in the cut's plan (SPEC-065)", () => {
 
   it("a timeline with no text plans and encodes exactly as it did (R-40)", () => {
     // Recorded from the planner before the text member existed; never regenerated after it.
-    // Plain picture windows were corrected by hand to exclude their end frame (#3542).
+    // Plain picture (#3542) and burned caption (#3073) windows exclude their end frame.
     // Its sound chains carry two steps added by hand, the 48 kHz stereo one (SPEC-038 R-51) and the recount after a delay (R-19): see the cases' header.
     const recorded: unknown = JSON.parse(readFileSync(new URL("./fixtures/render-plan-no-text.json", import.meta.url), "utf8"));
     assert.ok(Array.isArray(recorded));

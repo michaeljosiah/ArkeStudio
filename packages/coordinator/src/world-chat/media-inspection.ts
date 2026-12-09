@@ -4,14 +4,15 @@ import { AGENT_LOUDNESS_PROFILE_SCHEMA_VERSION, AGENT_EXPORT_MEDIA_SCHEMA_VERSIO
   CutContactSheetArgsSchema, PeopleSheetArgsSchema, TakeStripArgsSchema, CHAT_IMAGES_SCHEMA_VERSION, AGENT_SHEET_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SHEET_LIMITS, ReviewExportArgsSchema, AGENT_REVIEW_SCHEMA_VERSION, AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_REVIEW_SPEECH_LIMITS, AGENT_REVIEW_LIMITS, type ReviewExportArgs,
   type AgentListeningFocus, type AgentMediaObservation, type AgentMediaSource, type ClipQualityArgs, type CutContactSheetArgs, type MeasureSyncArgs, type AgentMediaRegion,
   type SongMapArgs, type WorldChatCheckReceipt } from "@arke-studio/contracts";
-import { AGENT_VOICE_PITCH_SCHEMA_VERSION, VoicePitchArgsSchema, type VoicePitchArgs, type AgentVoiceSampleSource } from "@arke-studio/contracts";
+import { AGENT_REVIEW_DIALOGUE_SCHEMA_VERSION, AGENT_VOICE_PITCH_SCHEMA_VERSION, VoicePitchArgsSchema, type VoicePitchArgs, type AgentVoiceSampleSource } from "@arke-studio/contracts";
 import { measureVoicePitch, VOICE_PITCH_RATE } from "../media/voice-pitch.js";
-import { contactSheetInSnapshot, frameScanInSnapshot, measureSyncInSnapshot, qualityInSnapshot, reviewInSnapshot, scanRoomRefusal, songMapInSnapshot, soundStopsAt, type FilmHearing, JOIN_LIMITATIONS, QUALITY_LIMITATIONS, REVIEW_LIMITATIONS, SCAN_LIMITATIONS, SEAM_LIMITATIONS,
+import { contactSheetInSnapshot, frameScanInSnapshot, matchingExportCut, measureSyncInSnapshot, qualityInSnapshot, reviewInSnapshot, scanRoomRefusal, songMapInSnapshot, soundStopsAt, type FilmHearing, JOIN_LIMITATIONS, QUALITY_LIMITATIONS, REVIEW_LIMITATIONS, SCAN_LIMITATIONS, SEAM_LIMITATIONS,
   SHEET_LIMITATIONS, SONG_LIMITATIONS, SYNC_LIMITATIONS } from "./media-measure.js";
 import { repeatRows } from "./cut-repeats.js";
 import type { ProductionReadRow } from "./production-reads.js";
 import { compareMusicWindows } from "../media/music-join.js";
 import { peopleSheetInWorld, PEOPLE_SHEET_LIMITATIONS } from "./people-sheet.js";
+import { CaptionSheetArgsSchema, captionSheetInWorld } from "./caption-sheet.js";
 import { takeStripInWorld, TAKE_STRIP_LIMITATIONS } from "./take-strip.js";
 import { JOINS_PAGE_SUMMARY } from "./cut-look.js";
 import { readBenchSession } from "../bench/chat-reads.js";
@@ -30,13 +31,13 @@ import { listenToAgentAudio, type AgentAudioListener } from "../media/agent-list
 import { VoxaCancelledError, VoxaTimeoutError, wordTimingRefusalReason } from "@arke-studio/voice";
 
 export const MEDIA_INSPECTION_NAMES = ["inspect_media", "sample_video", "analyze_audio_signal", "loudness_profile", "transcribe_audio", "review_audio_content", "listen_audio",
-  "measure_sync", "song_map", "music_join", "voice_pitch", "clip_quality", "cut_contact_sheet", "review_export", "people_sheet", "take_strip"] as const;
+  "measure_sync", "song_map", "music_join", "voice_pitch", "clip_quality", "cut_contact_sheet", "review_export", "people_sheet", "take_strip", "caption_sheet"] as const;
 export type MediaInspectionName = typeof MEDIA_INSPECTION_NAMES[number];
 const TOOLS = { inspect_media: "inspect-media", sample_video: "sample-video", analyze_audio_signal: "analyze-audio-signal", loudness_profile: "loudness-profile",
   transcribe_audio: "transcribe-audio", review_audio_content: "review-audio-content", listen_audio: "listen-audio", measure_sync: "measure-sync",
   song_map: "song-map", music_join: "music-join", voice_pitch: "voice-pitch", clip_quality: "clip-quality", cut_contact_sheet: "cut-contact-sheet", review_export: "review-export",
   // A people sheet and a take's strip are recorded as pictures looked at: see pageLooked below.
-  people_sheet: "view-image", take_strip: "view-image" } as const;
+  people_sheet: "view-image", take_strip: "view-image", caption_sheet: "view-image" } as const;
 export type InspectionSource = { id: string; path: string; expectedHash: string; startSec: number; endSec: number | null };
 /** Catalogue identities are the authority. There is no path-shaped or mutable-selection input. */
 export async function agentMediaSource(store: WorldStore, source: AgentMediaSource | AgentVoiceSampleSource, benchVoiceOnly = false): Promise<InspectionSource> {
@@ -218,9 +219,9 @@ export class ConversationMediaInspection {
         result: { ...strip, limitations: TAKE_STRIP_LIMITATIONS } };
     });
   }
-  private async pageLooked(lease: QueryLease, name: "people_sheet" | "take_strip", tools: AgentMediaTools,
-    make: () => Promise<{ id: string; label: string; sourceHash: string; bytes: Uint8Array; result: Record<string, unknown> }>): Promise<RetrievalOutcome> {
-    if (!tools.tile) throw new RetrievalError("unavailable", "Local contact sheets are unavailable on this host.");
+  private async pageLooked(lease: QueryLease, name: "people_sheet" | "take_strip" | "caption_sheet", tools: AgentMediaTools,
+    make: () => Promise<{ id: string; label: string; sourceHash: string; bytes: Uint8Array; result: Record<string, unknown>; verify?: () => Promise<void> }>): Promise<RetrievalOutcome> {
+    if (name !== "caption_sheet" && !tools.tile) throw new RetrievalError("unavailable", "Local contact sheets are unavailable on this host.");
     const count = this.counts.get(lease.runId) ?? 0;
     if (count >= AGENT_MEDIA_LIMITS.calls) throw new RetrievalError("budget-exhausted", "This run has reached its media inspection call budget.");
     if (!this.deps.images.remaining(lease.runId)) throw new RetrievalError("unavailable", `${name}: this run has reached its 24-image inspection limit.`);
@@ -237,6 +238,7 @@ export class ConversationMediaInspection {
       this.access(lease, name);
       const chat = new WorldChatStore(conversationDir(this.store.dir, lease.conversationId));
       const disclosure = await this.deps.images.frameDisclosure(lease, [prepared.image], receipt.at);
+      await page.verify?.();
       this.access(lease, name);
       if (disclosure) await chat.append({ type: "image.disclosed", disclosure });
       await chat.append({ type: "image.receipt", receipt });
@@ -250,6 +252,11 @@ export class ConversationMediaInspection {
     if (!tools) throw new RetrievalError("unavailable", "Local media inspection tools are unavailable on this host.");
     if (name === "people_sheet") return this.peopleSheet(lease, signal, tools, input);
     if (name === "take_strip") return this.takeStrip(lease, signal, tools, input);
+    if (name === "caption_sheet") {
+      const parsed = CaptionSheetArgsSchema.safeParse(input);
+      if (!parsed.success) throw new RetrievalError("bad-argument", "caption_sheet needs a completed exportId and optionally a subtitle trackId, page number and sourceHash from the previous page.");
+      return this.pageLooked(lease, name, tools, () => captionSheetInWorld(this.store, tools, signal, parsed.data, lease.productionId));
+    }
     const speechRead = name === "transcribe_audio" || name === "review_audio_content";
     const listeningRead = name === "listen_audio";
     if (listeningRead && (!tools.speechAudio || !this.deps.listener)) throw new RetrievalError("unavailable", "Local audio listening is not configured; no cloud fallback was used.");
@@ -554,6 +561,7 @@ export class ConversationMediaInspection {
     // and a transcript's stretches, which come first: an export's or a performance's own boundary would raise a speech read too little.
     // A scan, or a review's sound (its joins and levels), raises 160 (SPEC-041 R-128): newer than a review's speech, it raises past both.
     await this.store.raiseSchemaBoundary(loudnessRead ? AGENT_LOUDNESS_PROFILE_SCHEMA_VERSION : speechRead ? AGENT_SPEECH_STRETCHES_SCHEMA_VERSION : syncRead ? AGENT_SYNC_SCHEMA_VERSION : songRead || joinRead ? AGENT_MUSIC_JOIN_SCHEMA_VERSION : pitchRead ? AGENT_VOICE_PITCH_SCHEMA_VERSION : observation.quality ? clipQualitySchemaVersion(observation.quality)
+      : observation.review?.shots.some(shot => shot.dialogueSync !== undefined) ? AGENT_REVIEW_DIALOGUE_SCHEMA_VERSION
       : scanPrepared || observation.review?.sound ? AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION
       : sheetPrepared?.sheet.seams !== undefined ? AGENT_SEAM_SCHEMA_VERSION
       : sheetRead || frameRegion ? AGENT_SHEET_SCHEMA_VERSION : reviewRead ? (observation.review?.speech ? AGENT_REVIEW_SPEECH_SCHEMA_VERSION : AGENT_REVIEW_SCHEMA_VERSION) : args.source.kind === "export" ? AGENT_EXPORT_MEDIA_SCHEMA_VERSION
@@ -562,6 +570,9 @@ export class ConversationMediaInspection {
     await this.store.ownedWrite(async () => {
       this.access(lease, name);
       if (identity(await resolveSource()) !== identity(source)) throw new RetrievalError("unavailable", "Media identity changed before the receipt was recorded.");
+      if (observation.review?.shots.some(shot => shot.dialogueSync !== undefined) && !await matchingExportCut(this.store, args.source)) {
+        throw new RetrievalError("unavailable", "The export can no longer be attributed to the cut used for its dialogue comparison.");
+      }
       await hashContainedProductionMedia(this.store.dir, source.path, source.expectedHash, signal);
       if (secondSource && reference) {
         if (identity(await agentMediaSource(this.store, secondSource)) !== identity(reference)) throw new RetrievalError("unavailable", "Media identity changed before the receipt was recorded.");

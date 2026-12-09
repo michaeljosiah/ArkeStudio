@@ -21,6 +21,14 @@ const CompletedExportSchema = ReadinessExportSchema.extend({
 });
 const receiptPath = (id: string) => `exports/.completed/${id}.json`;
 
+/** A named film cannot establish which cut made its bytes if another delivery uses that portable filename. */
+export function uniqueCompletedVideoExport(records: readonly ReadinessExport[], id: string): ReadinessExport | null {
+  const record = records.find(row => row.id === id);
+  if (record?.deliveryKind !== "video" || !record.output) return null;
+  const path = record.output.normalize("NFC").toLowerCase();
+  return records.some(other => other.id !== id && other.output?.normalize("NFC").toLowerCase() === path) ? null : record;
+}
+
 /** SPEC-002 §2.10 / SPEC-051 R-40: delivery metadata, flushed before completion is published.
  * This operational receipt changes neither authored world records nor their schema floor. */
 export async function recordCompletedExport(store: WorldStore, record: ReadinessExport): Promise<void> {

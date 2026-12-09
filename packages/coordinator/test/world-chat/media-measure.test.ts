@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, CHAT_IMAGES_SCHEMA_VERSION, MEASURED_WORD_TIMING_ENGINE, cutRangeFingerprint, newId, productionExportFingerprint, storyTimelineFingerprint, WorldChatCheckReceiptSchema, type ArkeTargetReadPage, type AgentMediaInventory, type AgentMediaRegion, type HarnessAdapter, type TimelineClip, type TimelineClipCommand } from "@arke-studio/contracts";
-import { AGENT_SHEET_LIMITS, takeLookKey, TAKE_STRIP_BANDS } from "@arke-studio/contracts";
+import { AGENT_REVIEW_DIALOGUE_SCHEMA_VERSION, AgentExportReviewSchema, AGENT_SHEET_LIMITS, takeLookKey, TAKE_STRIP_BANDS } from "@arke-studio/contracts";
 import { encodePng, solidImage } from "../../src/references/png.js";
 import { readSpeechWav, writeSpeechWav } from "../../src/audio/speech-wav.js";
 import { recordCompletedExport } from "../../src/productions/export-receipts.js";
@@ -104,7 +104,7 @@ const songInventory: AgentMediaInventory = { durationSec: 10, streams: [{ index:
 
 /** A word of the film's sound, on the film's own clock, for a harness that can hear; `untimed` is one the measured reader cannot place. */
 type Said = { text: string; startSec: number; probability?: number; untimed?: boolean };
-async function harness(options: { onTile?: (signal: AbortSignal) => Promise<void>; songStreams?: AgentMediaInventory["streams"]; noMeasure?: boolean; said?: () => Said[]; filmSoundSec?: number; exportSoundSec?: number } = {}) {
+async function harness(options: { onTile?: (signal: AbortSignal) => Promise<void>; onDialogue?: () => Promise<void>; songStreams?: AgentMediaInventory["streams"]; noMeasure?: boolean; said?: () => Said[]; filmSoundSec?: number; exportSoundSec?: number } = {}) {
   const dir = await makeTempWorld(), store = await WorldStore.open(dir); closeOnCleanup(() => store.close());
   const cv = newId("cv"), runId = newId("run"), takeId = newId("ar"), songId = newId("ar"), chat = new WorldChatStore(conversationDir(dir, cv));
   await chat.create(cv, "2026-11-17T00:00:00Z"); await chat.append({ type: "conversation.created", title: "Sync", entryContext: { kind: "world" } });
@@ -136,6 +136,7 @@ async function harness(options: { onTile?: (signal: AbortSignal) => Promise<void
     frame: async (_path, _stream, at, end, _signal, region) => { calls.push({ what: "frame", startSec: at, endSec: end, region }); return { bytes: FRAME_PNG, width: 3, height: 2, sourceTimeSec: at }; },
     audio: async () => { throw new Error("no channel QC in this fixture"); },
     ...(options.noMeasure ? {} : {
+      dialoguePcm: async plan => { await options.onDialogue?.(); return Float32Array.from({ length: Math.round(plan.totalSec * RATE) }, (_, i) => songAt(SLICE + i / RATE - SOUND_LATE)); },
       pcmAudio: async (path, _stream, startSec, endSec, format) => {
         const kind = await which(path), frames = Math.round((endSec - startSec) * format.rate), out = new Float32Array(frames * format.channels);
         calls.push({ what: `${kind}@${format.rate}x${format.channels}`, startSec, endSec });
@@ -584,7 +585,7 @@ test("a scan that needs more pages than the run's pictures have room for is refu
 });
 
 /** A two-clip cut of the fixture's production, both clips' own sound muted under the mix, and an export stamped with that cut. */
-async function cutAndExport(h: Awaited<ReturnType<typeof harness>>, id: string, options: { label?: string; bed?: boolean; over?: boolean; hole?: boolean; room?: boolean; opening?: Pick<TimelineClip, "source" | "sourceInFrames"> } = {}) {
+async function cutAndExport(h: Awaited<ReturnType<typeof harness>>, id: string, options: { label?: string; bed?: boolean; over?: boolean; hole?: boolean; room?: boolean; extraCommands?: TimelineClipCommand[]; opening?: Pick<TimelineClip, "source" | "sourceInFrames"> } = {}) {
   const production = h.store.getBundle().productions.find(row => row.meta.id === "saltlight")!;
   // A bed that runs on past the picture: the export trims sound to the picture's end.
   const bed: TimelineClipCommand[] = options.bed ? [{ kind: "add-track", trackId: "tr_bed", trackKind: "audio", name: "Bed" },
@@ -604,7 +605,7 @@ async function cutAndExport(h: Awaited<ReturnType<typeof harness>>, id: string, 
     { kind: "add-track", trackId: "tr_hidden", trackKind: "picture", name: "Hidden" },
     { kind: "place", trackId: "tr_hidden", clip: { id: "cl_hidden", startFrame: 24, durationFrames: 24, sourceInFrames: 0, source: { kind: "artifact", artifactId: h.take2Id, label: "Not shown" } } },
     { kind: "set-track", trackId: "tr_hidden", muted: true },
-    ...over] });
+    ...over, ...(options.extraCommands ?? [])] });
   const current = h.store.getBundle().productions.find(row => row.meta.id === "saltlight")!;
   assert.equal(current.timeline?.status, "ready");
   await mkdir(join(h.store.dir, "exports"), { recursive: true }); await writeFile(join(h.store.dir, "exports", `${id}.mp4`), EXPORT);
@@ -1061,6 +1062,53 @@ test("take_strip ends on a vehicle's side windows where the shot puts its people
   assert.equal(outcome.receipt.image!.width, AGENT_SHEET_LIMITS.columns * AGENT_SHEET_LIMITS.tileWidth + (AGENT_SHEET_LIMITS.columns + 1) * 8, "and no wider");
 });
 
+test("review_export excludes ambiguous output filenames, including a competing export written during dialogue measurement", async () => {
+  let compete: (() => Promise<void>) | undefined;
+  const h = await harness({ onDialogue: async () => { await compete?.(); } });
+  const { stamp } = await cutAndExport(h, "ex_shared_file", { extraCommands: [
+    { kind: "add-track", trackId: "tr_lines", trackKind: "dialogue", name: "Lines", defaultRole: "dialogue" },
+    { kind: "place", trackId: "tr_lines", clip: { id: "cl_line", startFrame: 0, durationFrames: 96, sourceInFrames: 0,
+      source: { kind: "artifact", artifactId: h.song.id, label: "Line" } } },
+  ] });
+  const source = { kind: "export", exportId: "ex_shared_file" };
+  compete = async () => {
+    compete = undefined;
+    await recordCompletedExport(h.store, { ...stamp, id: "ex_other_cut", output: "exports/ex_shared_file.mp4", sourceFingerprint: "another-cut" });
+  };
+  await assert.rejects(h.retrieval.call(h.lease.token, "review_export", { source }), /can no longer be attributed/);
+  assert.ok(!(await h.loaded())?.mediaReceipts?.some(receipt => receipt.tool === "review-export"));
+  const second = await h.retrieval.call(h.lease.token, "review_export", { source });
+  assert.equal(second.receipt.media!.review!.shotsFrom, "picture");
+  assert.ok(second.receipt.media!.review!.shots.every(shot => shot.dialogueSync === undefined && shot.sync === null));
+});
+
+test("review_export keeps isolated dialogue sync distinct from mix sync in the saved receipt", async () => {
+  const h = await harness();
+  await cutAndExport(h, "ex_dialogue", { extraCommands: [
+    { kind: "add-track", trackId: "tr_words", trackKind: "dialogue", defaultRole: "dialogue", name: "Dialogue" },
+    { kind: "place", trackId: "tr_words", clip: { id: "cl_words", startFrame: 0, durationFrames: 96, sourceInFrames: 0,
+      source: { kind: "artifact", artifactId: h.song.id, label: "Recorded line" } } },
+  ] });
+  const outcome = await h.retrieval.call(h.lease.token, "review_export", { source: { kind: "export", exportId: "ex_dialogue" } });
+  const review = outcome.receipt.media!.review!, first = review.shots[0]!, dialogue = first.dialogueSync;
+  assert.equal(first.sync?.lagSec, SOUND_LATE);
+  assert.ok(dialogue?.status === "measured", JSON.stringify(dialogue));
+  assert.ok(Math.abs(dialogue.lagSec) < .01);
+  assert.ok(dialogue.correlation > .99 && dialogue.follows);
+  assert.ok(!review.findings.some(finding => finding.includes("against the mix: start it")), "the score must not prompt a retime of aligned dialogue");
+  assert.deepEqual((outcome.result as { review: typeof review }).review.shots[0]?.dialogueSync, dialogue);
+  assert.deepEqual(dialogue.source, h.take);
+  assert.equal(dialogue.sourceHash, hash(TAKE));
+  const saved = (await h.loaded())!.mediaReceipts!.find(row => row.id === outcome.receipt.id);
+  assert.deepEqual(saved?.media?.review?.shots[0]?.dialogueSync, dialogue);
+  assert.equal(h.store.getBundle().meta.schemaVersion, AGENT_REVIEW_DIALOGUE_SCHEMA_VERSION);
+  await assert.rejects(readWorldMeta(h.store.dir, { supports: AGENT_REVIEW_DIALOGUE_SCHEMA_VERSION - 1 }), /newer|version|schema/i);
+  const shots = review.shots.map(shot => ({ ...shot, sync: null }));
+  assert.equal(AgentExportReviewSchema.safeParse({ ...review, productionId: null, shotsFrom: "picture", shots }).success, false);
+  shots[0]!.dialogueSync = { ...dialogue, range: { startSec: first.startSec, endSec: first.endSec + 1 } };
+  assert.equal(AgentExportReviewSchema.safeParse({ ...review, shots }).success, false);
+});
+
 test("review_export: length against the cut, format, loudness, the shots that repeat frames and the clip 120 ms late, in findings; its join's levels raise schema 160", async () => {
   const h = await harness(), { rate } = await cutAndExport(h, "ex_review");
   const outcome = await h.retrieval.call(h.lease.token, "review_export", { source: { kind: "export", exportId: "ex_review" } });
@@ -1424,7 +1472,7 @@ test("the shared leased MCP catalogue lists measure_sync and serves it", async (
   let served = ""; server.attachLease(h.lease.token, { retrieval: h.retrieval, onReceipt: receipt => { served = receipt.tool; } });
   const rpc = async (method: string, params?: unknown) => (await fetch(server.leasedUrl(h.lease.token)!, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json();
   const listed = await rpc("tools/list") as { result: { tools: Array<{ name: string }> } };
-  for (const name of ["measure_sync", "song_map", "clip_quality", "cut_contact_sheet", "review_export"]) assert.ok(listed.result.tools.some(tool => tool.name === name), name);
+  for (const name of ["measure_sync", "song_map", "clip_quality", "cut_contact_sheet", "caption_sheet", "review_export"]) assert.ok(listed.result.tools.some(tool => tool.name === name), name);
   await rpc("tools/call", { name: "measure_sync", arguments: { source: h.take, range: { startSec: .5, endSec: 3.5 }, reference: { source: h.song, startSec: 2.5 } } });
   assert.equal(served, "measure-sync");
 });

@@ -573,7 +573,15 @@ recogniser, a Voxa process it starts and holds a private key to, which a script 
   - for each clip whose own sound is muted in the cut, placed from an artifact or a take at normal
     speed: that sound against the film's mix over the clip's time, by `measure_sync`'s method. A
     window that opens inside a clip reads its sound from that point in. Each clip source is read
-    from its own contained snapshot and its bytes rechecked.
+    from its own contained snapshot and its bytes rechecked. This comparison is `shots[].sync`.
+  - `shots[].dialogueSync` compares the picture source's audio with the dialogue laid under it on
+    the timeline. It works for a named take, a video artifact, or a shot whose accepted take is
+    verified against the whole-film export. Music, ambience and picture audio are excluded from
+    the reference, which is measured before the master limiter. The result gives the film interval,
+    source hash, correlation and offset.
+    A positive offset means the picture soundtrack is late. A comparison with too little changing
+    sound or no verifiable reference gives a reason. Signal agreement cannot identify the words
+    or judge a visible mouth.
 - **Findings:** plain sentences, each with its shot number (and its label, cut to 60 characters;
   the shot table keeps it whole):
   - the film is longer or shorter than its cut by more than a frame;
@@ -584,8 +592,17 @@ recogniser, a Voxa process it starts and holds a private key to, which a script 
   - how many muted clips' sound does not follow the mix (expected for a film shot's own ambience, a
     fault for a sung or spoken one).
 
-**Limits:** dropped frames show only where the motion is steady, so some converted shots are not
-caught. Clips placed as shots, which play whichever take is accepted at render, are not synced.
+**Limits:** dropped frames show only where motion is steady. Isolated dialogue requires a matching
+whole-film cut with overlapping dialogue and a normal-speed picture source. An outside film or
+changed cut can still be reviewed for its picture and its mix.
+
+**Inspect captions from production chat.** Call `caption_sheet` with the finished `exportId`.
+Each page shows up to two actual exported frames, with cue IDs, authored words, midpoint and decoded
+time. Follow `next` until it is null. The recorded subtitle track is selected by default. Use
+`trackId` to inspect another authored track. For a range or episode the times are on the exported
+film's clock. Check burn-in readability in the image. Sidecar words are listed beside the image
+and their appearance depends on the player. The tool labels the delivery mode and refuses a
+changed cut. Each page uses one image under the normal image-disclosure policy.
 
 **On the music video:**
 - The 3:47 30 fps film reviews in 29 s: 48 kHz stereo, −13.6 LUFS integrated, 4.2 LU range,
@@ -594,7 +611,8 @@ caught. Clips placed as shots, which play whichever take is accepted at render, 
 - The earlier 24 fps export, where 30 fps takes were played at 24, shows three shots stepping twice
   as far every 4 frames.
 
-Receipts raise the world to schema 144.
+The original review uses schema 144. Saving a review with isolated dialogue evidence requires
+schema 185. Caption pages use the existing image receipt.
 
 ## Repeated shots in a saved cut (#3071)
 

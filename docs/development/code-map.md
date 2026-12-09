@@ -1776,7 +1776,7 @@ until the owner explicitly watches again, and no user/model operation is automat
 Shared conversation media evidence: contracts `src/agent-media.ts` owns source/interval,
 coverage and signal measurements. Coordinator `src/world-chat/media-inspection.ts` resolves
 immutable source identities (including explicit production/performance IDs, schema 104, and a finished film export by its receipt id, schema 128), verifies contained snapshots and persists receipts under leases;
-`media-tool-catalog.ts` exposes the six MCP reads. `src/media/agent-media-tools.ts` owns bounded
+`media-tool-catalog.ts` describes the media reads available to production chat. `src/media/agent-media-tools.ts` owns bounded
 ffprobe/FFmpeg decoding through `MediaProcessRunner`. Desktop `src/media-tools.ts` and coordinator
 `src/media/node-media-host.ts` wire the same tools. `fold.ts`/`project.ts` replay media receipts;
 `take-review-inspection.ts` requires current, completed-turn evidence for review coverage.
@@ -1806,6 +1806,11 @@ them raises the world's schema. `src/media/dissolves.ts` finds a dissolve inside
 take for the take checks (`src/takes/checks.ts`). The Cut's own frame scan is client
 `screens/editor-frame-scan.tsx` over `lib/frame-scan.ts`, decoded by `lib/filmstrip.ts`.
 See [media measurement](media-measurement.md).
+
+For export checks (#3073), `src/world-chat/caption-sheet.ts` matches the saved subtitle track to
+the exported film and pages through its cue midpoint frames using the existing image receipt.
+`src/world-chat/review-dialogue-sync.ts` compares each eligible picture soundtrack with dialogue
+from the canonical audio graph. Its optional per-shot result in `review_export` requires schema 185.
 
 A take's acting (issue 3452) is measured and looked at. Stillness is the `stillness` item of the take
 checks (`src/takes/checks.ts`, `stillHolds`: parts of the picture with the room's move taken out, never
