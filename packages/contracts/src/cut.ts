@@ -850,7 +850,10 @@ function effectPictureGraph(plan: ExportPlan, worldDir: string, slateFont: strin
     }
     const next = `ec${number}`;
     if (blending) {
-      tracks.set(picture.trackId, [...(tracks.get(picture.trackId) ?? []), { source, label: next, picture, rect, from, to }]);
+      const entry = { source, label: next, picture, rect, from, to };
+      const track = tracks.get(picture.trackId);
+      if (track) track.push(entry);
+      else tracks.set(picture.trackId, [entry]);
       continue;
     }
     // FFmpeg 6's overlay enable counter can diverge when its secondary stream starts late.
@@ -871,11 +874,32 @@ function effectPictureGraph(plan: ExportPlan, worldDir: string, slateFont: strin
       args.push("-f", "lavfi", "-t", String(duration), "-i", `color=c=black@0:s=${width}x${height}:r=${fps},format=gbrap`);
       let track = `transitionBase${index}`;
       filters.push(`[${inputIndex++}:v]format=gbrap[${track}]`);
-      for (const [i, { source, picture, rect, from }] of entries.entries()) {
-        const weighted = `pictureWeighted${index}_${i}`, sum = `transitionSum${index}_${i}`;
-        filters.push(`[${source}]${pictureWeightFilters(picture, from)}premultiply=inplace=1,pad=${width}:${height}:${rect.x}:${rect.y}:color=black@0[${weighted}]`);
-        // Before a picture starts and after it ends there is no second frame, and the sum passes.
-        filters.push(`[${track}][${weighted}]blend=all_mode=addition:eof_action=pass[${sum}]`); track = sum;
+      // Touching clips contribute in sequence. Concatenate their exact frames so one crossfade
+      // doesn't send every frame of the film through a separate addition filter for every clip.
+      for (let first = 0; first < entries.length;) {
+        let end = first + 1;
+        while (end < entries.length && entries[end - 1]!.to === entries[end]!.from) end++;
+        const count = end - first;
+        let inputs = "";
+        for (let i = first; i < end; i++) {
+          const { source, picture, rect, from, to } = entries[i]!;
+          const label = `pictureWeighted${index}_${i}`;
+          // A source ending before its in-point can yield no frames to clone. Keep its empty
+          // slot transparent so the next picture still starts at its authored frame.
+          const clock = count > 1 ? `,tpad=stop=${to - from}:color=black@0,trim=end_frame=${to - from},setpts=PTS-STARTPTS` : "";
+          filters.push(`[${source}]${pictureWeightFilters(picture, from)}premultiply=inplace=1,pad=${width}:${height}:${rect.x}:${rect.y}:color=black@0${clock}[${label}]`);
+          inputs += `[${label}]`;
+        }
+        if (count > 1) {
+          const run = `[pictureRun${index}_${first}]`;
+          // Concat uses microseconds. Restore the production clock from the frame count, including
+          // one-frame clips and delivery windows starting partway through the production.
+          filters.push(`${inputs}concat=n=${count}:v=1:a=0,settb=expr=1/${fps},setpts=N+${entries[first]!.from - startFrame}${run}`);
+          inputs = run;
+        }
+        const sum = `transitionSum${index}_${first}`;
+        filters.push(`[${track}]${inputs}blend=all_mode=addition:eof_action=pass[${sum}]`); track = sum;
+        first = end;
       }
       filters.push(`[${track}]unpremultiply=inplace=1[${straight}]`);
       filters.push(`[${last}][${straight}]overlay=0:0:format=gbrp:alpha=straight:eof_action=pass[${next}]`); last = next;

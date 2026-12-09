@@ -13,6 +13,7 @@ import { analysisFixture } from "./effect-analysis-fixture.js";
 import { createNodeEffectRasterHost } from "../../src/media/node-effect-renderer.js";
 import { createNodeMediaProcessRunner, createNodeFfmpegRunner } from "../../src/media/node-media-host.js";
 import { paintTextPicture, textPicturePng } from "../../src/productions/editor-text-pictures.js";
+import { encodePng, solidImage } from "../../src/references/png.js";
 
 const ffmpeg = process.env["ARKE_FFMPEG"] ?? "ffmpeg", ffprobe = process.env["ARKE_FFPROBE"] ?? "ffprobe";
 const signal = () => new AbortController().signal;
@@ -100,6 +101,44 @@ test("native odd-frame crossfade with transparent stills, scoped effects and upp
     }
     assert.ok(maxError <= 4, `crossfade channel error ${maxError}`); report.crossfade = { maxChannelError: maxError, frames: count, absoluteStartFrame: 48, durationFrames: 5 };
   } finally { if (!evidence) await rm(dir, { recursive: true, force: true }); await evidenceReport(); }
+});
+
+test("touching one-frame pictures keep their placement, gaps and transparent overlap in a cropped delivery", { skip: !hasFfmpeg }, async () => {
+  const dir = await fixtureDir("touching-run");
+  try {
+    await writeFile(join(dir, "blue.png"), encodePng(solidImage(4, 2, [0, 0, 200, 255])));
+    await writeFile(join(dir, "red.png"), encodePng(solidImage(2, 2, [200, 0, 0, 128])));
+    await writeFile(join(dir, "green.png"), encodePng(solidImage(4, 2, [0, 200, 0, 128])));
+    await alphaFile(join(dir, "short.mkv"), solidImage(2, 2, [255, 255, 255, 255]).pixels, 2);
+    const picture = (colour: string, startFrame: number, endFrame: number): RenderPictureLayer => ({
+      kind: "media", clipId: `${colour}-${startFrame}`, trackId: colour === "blue" ? "base" : "upper", order: startFrame,
+      startFrame, endFrame, path: `${colour}.png`, label: colour, still: true, sourceInSec: 0,
+      sourceSize: { width: colour === "red" ? 2 : 4, height: 2 }, fit: "contain", matte: "source-alpha",
+    });
+    const fade = { startFrame: 51, durationFrames: 2 };
+    const plan: ExportPlan = { preset: "review-cut", frameRate: 24, totalSec: 10 / 24, items: [], overlays: [], audio: [], effectRender: {
+      rendererVersion: "software-rgba-v2", width: 4, height: 2, frameRate: 24, startFrame: 48, endFrame: 58, issues: [], effectLayers: [],
+      pictureLayers: [picture("blue", 43, 60), picture("red", 49, 50), picture("green", 50, 51),
+        { ...picture("red", 51, 53), fadeOut: fade }, { ...picture("green", 51, 53), fadeIn: fade },
+        picture("green", 54, 55),
+        // Frame 55 samples beyond this video's EOF. The base must show for its full slot before red begins.
+        { ...picture("short", 55, 56), path: "short.mkv", sourceInSec: 1, sourceSize: { width: 2, height: 2 }, still: false },
+        picture("red", 56, 57)],
+    } };
+    const args = buildFfmpegArgs(plan, dir, "pipe:1", "unused.ttf", []);
+    args.splice(args.indexOf("-pix_fmt"), args.length, "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1");
+    const pixels = await processBytes(args);
+    const weights = [[0, 0], [1, 0], [0, 1], [1, 0], [.5, .5], [0, 0], [0, 1], [0, 0], [1, 0], [0, 0]] as const;
+    assert.equal(pixels.length, weights.length * 4 * 2 * 4);
+    for (const [frame, [red, green]] of weights.entries()) for (let pixel = 0; pixel < 8; pixel++) {
+      // The square red plate covers just the middle two columns; the blue base shows through both plates.
+      const redChannel = pixel % 4 === 1 || pixel % 4 === 2 ? red * 100 : 0, greenChannel = green * 100;
+      const expected = [redChannel, greenChannel, 200 - redChannel - greenChannel, 255];
+      const actual = pixels.subarray((frame * 8 + pixel) * 4, (frame * 8 + pixel + 1) * 4);
+      assert.ok(expected.every((value, channel) => Math.abs(actual[channel]! - value) <= 3),
+        `frame ${48 + frame}, pixel ${pixel}: expected ${expected}, received ${[...actual]}`);
+    }
+  } finally { if (!evidence) await rm(dir, { recursive: true, force: true }); }
 });
 
 test("native Screen/Add clip and scoped/composition blending agrees across an alpha crossfade", { skip: !hasFfmpeg }, async () => {

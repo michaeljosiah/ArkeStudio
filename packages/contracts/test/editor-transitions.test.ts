@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CrossfadeSchema, applyTimelineCommands, compileTrustedTimelineSteps, finishTrustedTimelineSteps, ProductionTimelineSchema,
   undoTimelineHistory, redoTimelineHistory, maxCrossfadeFrames, crossfadeWindow, planCrossfadeBatch, transitionInactiveReason,
-  transitionProtectionProblem, addWeightedPicture, compositeWeightedTrack, projectPictureTransitions, pictureStackAtFrame,
+  transitionProtectionProblem, addWeightedPicture, buildFfmpegArgs, compositeWeightedTrack, projectPictureTransitions, pictureStackAtFrame,
   pictureTransitionWeight, type ArtifactSidecar, type ProductionBundle, type ProductionTimeline, type TransitionCommand, type EffectRenderProjection } from "../src/index.js";
 
 const pair = { trackId: "tr_picture", leftClipId: "cl_a", rightClipId: "cl_b" };
@@ -97,4 +97,37 @@ test("crossfade projection extends only the still coverage and midpoint has no d
   addWeightedPicture(track, new Uint8ClampedArray([0, 0, 255, 255]), pictureTransitionWeight(layers[1]!, 72), { x: 0, y: 0, width: 1, height: 1 }, 1);
   compositeWeightedTrack(output, track); assert.deepEqual([...output], [128, 0, 128, 255]);
   assert.equal(CrossfadeSchema.safeParse({ ...base.transitions![0], durationFrames: 1 }).success, false);
+});
+
+test("one 12-frame crossfade needs two full-film additions even among 400 clips", () => {
+  const graphFor = (videoFrames: number[], gap = false) => {
+    const layers: EffectRenderProjection["pictureLayers"] = [];
+    const add = (startFrame: number, endFrame: number, still = false) => {
+      const order = layers.length;
+      const layer: EffectRenderProjection["pictureLayers"][number] = { clipId: `cl_${order}`, trackId: "tr_picture", order,
+        kind: "media", label: "Plate", path: `source-${order}.${still ? "png" : "mp4"}`, still, sourceSize: { width: 32, height: 18 },
+        startFrame, endFrame, sourceInSec: still ? 0 : 1, fit: "contain", matte: "source-alpha" };
+      layers.push(layer);
+      return layer;
+    };
+    let position = 0;
+    for (const frames of videoFrames) { add(position, position + frames); position += frames; }
+    if (gap) layers[1]!.startFrame++; // A single uncovered frame after the first one-frame clip.
+    add(position, position + 54, true).fadeOut = { startFrame: position + 42, durationFrames: 12 };
+    add(position + 42, position + 96, true).fadeIn = { startFrame: position + 42, durationFrames: 12 };
+    position += 96;
+    for (const frames of videoFrames) { add(position, position + frames); position += frames; }
+    const args = buildFfmpegArgs({ preset: "review-cut", frameRate: 24, items: [], audio: [], overlays: [], totalSec: position / 24,
+      effectRender: { rendererVersion: "software-rgba-v2", width: 32, height: 18, frameRate: 24, startFrame: 0, endFrame: position,
+        pictureLayers: layers, effectLayers: [], issues: [] } }, "/world", "/film.mp4", "font.ttf", []);
+    assert.equal(args[args.indexOf("-frames:v") + 1], "892");
+    return args[args.indexOf("-filter_complex") + 1]!;
+  };
+  const shortCuts = [1, 3, ...Array<number>(197).fill(2)];
+  const additions = (graph: string) => (graph.match(/blend=all_mode=addition/g) ?? []).length;
+  assert.equal(additions(graphFor([398])), 2);
+  const many = graphFor(shortCuts);
+  assert.equal(additions(many), 2, "hard cuts preserve their durations within the contiguous runs");
+  assert.match(many, /trim=end_frame=1[,;]/);
+  assert.equal(additions(graphFor(shortCuts, true)), 3, "a gap starts a new run on its original clock");
 });
