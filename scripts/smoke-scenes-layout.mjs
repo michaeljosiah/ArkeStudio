@@ -40,7 +40,13 @@ import { scenesLayoutFixture } from "../test/scenes-layout-fixture";
 ${styles}
 let renderer;
 function Navigation(){window.go=useNavigate();return null;}
-window.settleLayout=async()=>{await new Promise(r=>setTimeout(r,450));await document.fonts.ready;await Promise.all([...document.images].map(i=>i.decode().catch(()=>{})));for(const a of document.getAnimations()){if(Number.isFinite(a.effect?.getComputedTiming().endTime))a.finish();else{a.pause();a.currentTime=0;}}};
+window.settleLayout=async()=>{
+ await new Promise(r=>setTimeout(r,450));await document.fonts.ready;
+ // A phone keeps some desktop panels mounted but hidden. Chrome never loads their lazy pictures.
+ const visibleImages=[...document.images].filter(image=>{const r=image.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth;});
+ await Promise.all(visibleImages.map(i=>i.decode().catch(()=>{})));
+ for(const a of document.getAnimations()){if(Number.isFinite(a.effect?.getComputedTiming().endTime))a.finish();else{a.pause();a.currentTime=0;}}
+};
 window.mountLayout=async(route="cast",mode="normal")=>{
  renderer?.unmount();const state=scenesLayoutFixture(mode),world=state.world;
 
@@ -139,7 +145,7 @@ try {
     if(only&&only!==name)continue;
     await size(width,height,touch);await cdp("Emulation.setTouchEmulationEnabled",{enabled:!process.argv.includes("--hover")});
     await js('document.documentElement.style.setProperty("--smoke-safe-bottom",'+JSON.stringify(width<600?"20px":"0px")+')');
-    for(const [label,route,mode] of [["scenes","p/saltlight/scenes","normal"],["scene","p/saltlight/scenes/sc_04","normal"],["empty","p/saltlight/scenes/sc_04","empty"],["shot","p/saltlight/scenes/sc_04/shots/sh_12","normal"],["stage","p/saltlight/scenes/sc_04/shots/sh_12?view=stage","normal"]]){
+    for(const [label,route,mode] of [["scenes","p/saltlight/scenes","normal"],["scene","p/saltlight/scenes/sc_04?view=storyboard","normal"],["empty","p/saltlight/scenes/sc_04?view=storyboard","empty"],["shot","p/saltlight/scenes/sc_04/shots/sh_12","normal"],["stage","p/saltlight/scenes/sc_04/shots/sh_12?view=stage","normal"]]){
       await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",x:0,y:0});
       await js('window.mountLayout('+JSON.stringify(route)+','+JSON.stringify(mode)+')');await check(name+'-'+label);
       if(baseline)continue;
@@ -181,7 +187,7 @@ try {
           const figure=await js('(()=>{const v=window.smokeStage,p=v.walkers[0].position.clone();p.y+=.85;p.project(v.view);const r=v.renderer.domElement.getBoundingClientRect();return {x:r.x+(p.x+1)*r.width/2,y:r.y+(1-p.y)*r.height/2}})()');
           await js('window.touchLog=[];for(const type of ["pointerdown","pointerup","pointermove","pointercancel"])window.smokeStage.renderer.domElement.addEventListener(type,e=>window.touchLog.push({type:e.type,x:e.clientX,y:e.clientY,pointer:e.pointerType}))');
           for(let tap=0;tap<2;tap++){await touch('touchStart',[[0,figure.x,figure.y]]);await touch('touchEnd',[]);}
-          await writeFile(join(dir,'touch-debug.json'),JSON.stringify({figure,box,zoom,events:await js('window.touchLog'),target:await js('document.elementFromPoint('+figure.x+','+figure.y+')?.outerHTML.slice(0,300)'),hits:await js('(()=>{const v=window.smokeStage;v.canvasPoint({clientX:'+figure.x+',clientY:'+figure.y+'});return v.ray.intersectObjects(v.castGroup.children,true).map(h=>v.tagOf(h.object))})()')},null,2));
+          await writeFile(join(dir,'touch-debug.json'),JSON.stringify({figure,box,zoom,events:await js('window.touchLog'),target:await js('document.elementFromPoint('+figure.x+','+figure.y+')?.outerHTML.slice(0,300)'),hits:await js('(()=>{const v=window.smokeStage;v.canvasPoint({clientX:'+figure.x+',clientY:'+figure.y+'});return v.ray.intersectObjects(v.castGroup.children,true).map(h=>{const tag=v.tagOf(h.object);return tag&&{pick:tag.pick,sheetId:tag.sheetId,index:tag.index}})})()')},null,2));
           await js('window.settleLayout()');assert.deepEqual(await js('window.smokeTracks'),['maren-kest'],'double-tap follows the touched figure');
           await writeFile(join(dir,'touch-gestures.json'),JSON.stringify({before,orbit,pan,zoom,follow:['maren-kest']},null,2));
         }
