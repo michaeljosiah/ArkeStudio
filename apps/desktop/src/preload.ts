@@ -246,6 +246,13 @@ const bridge = {
     return () => ipcRenderer.removeListener("arke:open-conversation", open);
   },
 
+  /** A paired agent asked for a Settings page to be shown (SPEC-067 R-36). One page name crosses, and the page decides what showing it means. */
+  onOpenSettings(listener: (page: string) => void): () => void {
+    const open = (_event: Electron.IpcRendererEvent, page: unknown) => { if (typeof page === "string") listener(page); };
+    ipcRenderer.on("arke:open-settings", open);
+    return () => ipcRenderer.removeListener("arke:open-settings", open);
+  },
+
   setHostTheme(preference: ThemePreference): void {
     ipcRenderer.send("arke:set-host-theme", preference);
   },

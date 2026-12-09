@@ -4,7 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "node:test";
 import { newId, AGENT_THREAD_SCHEMA_VERSION, type AgentClientInfo, type ConversationId, type RunId } from "@arke-studio/contracts";
-import { AgentThreadReads, AGENT_READ_TOOLS, AGENT_SESSION_IDLE_MS, SUMMARY_EVERY_MS, type AgentCardWaiting, type AgentRpcAnswer } from "../../src/application/agent-reads.js";
+import { AgentThreadReads, AGENT_READ_TOOLS, AGENT_SESSION_IDLE_MS, OPEN_SETTINGS_EVERY_MS, SUMMARY_EVERY_MS, type AgentCardWaiting, type AgentRpcAnswer } from "../../src/application/agent-reads.js";
 import { studioStatus } from "../../src/application/agent-studio-status.js";
 import { conversationReads, conversationRunDependencies, type ConversationRunDependencies } from "../../src/application/conversation-runs.js";
 import { ConversationActionLifecycle } from "../../src/arke-actions/lifecycle.js";
@@ -75,6 +75,8 @@ async function fixture() {
     } };
   const stale: WorldStore[] = [];
   const calledOver: Array<AgentCardWaiting & { worldId: string }> = [];
+  // The host's window, for open_settings: whether there is one, and which pages it was brought forward on.
+  const host = { window: true, opened: [] as string[] };
   const reads = new AgentThreadReads({
     activeStore: () => active,
     reads: (world, isRunActive) => conversationReads(world, runDeps(world), { isRunActive }),
@@ -85,9 +87,10 @@ async function fixture() {
     summaryStale: async world => { stale.push(world); },
     cards: cardStub as never,
     cardWaiting: (world, card) => { calledOver.push({ ...card, worldId: world.worldId }); },
+    openSettings: page => { if (!host.window) return false; host.opened.push(page); return true; },
     now: () => clock.at,
   });
-  return { store, reads, runDeps, created, recorded, stale, clock, cardStub, decided, grantsEnded, calledOver, select: (world: WorldStore | null) => { active = world; } };
+  return { store, reads, runDeps, created, recorded, stale, clock, cardStub, decided, grantsEnded, calledOver, host, select: (world: WorldStore | null) => { active = world; } };
 }
 
 type Reads = AgentThreadReads;
@@ -116,7 +119,7 @@ it("offers exactly the agent allow-list, and refuses anything off it", async () 
   assert.deepEqual(names, [
     "search_canon", "get_entry", "get_sheet", "list_entities", "related", "get_production", "search_sheets",
     "describe_action", "read_skill", "inspect_media", "analyze_audio_signal", "measure_sync", "song_map", "clip_quality",
-    "list_worlds", "get_studio_status", ...TARGET_READ_TOOL_NAMES,
+    "list_worlds", "get_studio_status", "open_settings", ...TARGET_READ_TOOL_NAMES,
   ].sort());
   assert.deepEqual(names, AGENT_READ_TOOLS.map(tool => tool.name).sort());
   for (const name of ["view_image", "sample_video", "transcribe_audio", "listen_audio", "review_export", "cut_contact_sheet",
@@ -397,6 +400,38 @@ it("takes the bridge's word that a card waits in the Studio: this client's, stil
 
     h.select(null);
     assert.equal((await h.reads.attention(who, { cardId: "act_form", reason: "no-answer" })).status, 409, "no world, no card to wait in it");
+  } finally { h.reads.releaseAll(); }
+});
+
+// R-36: an agent hands over what is never an agent's by showing the page that holds it.
+it("brings the Studio forward on a Settings page, with no world, no thread and nothing changed, and not again at once", async () => {
+  const h = await fixture();
+  const who = client("Codex"), other = client("Claude Code");
+  h.select(null);
+  const session = await initialize(h.reads, who);
+  try {
+    const opened = result(await call(h.reads, who, session, "open_settings", { page: "providers" }));
+    assert.deepEqual([opened.isError, JSON.parse(opened.content[0]!.text)], [undefined, { opened: "providers" }]);
+    assert.deepEqual(h.host.opened, ["providers"]);
+    assert.deepEqual([h.created.length, h.recorded.length], [0, 0], "no thread and no receipt: it read nothing");
+
+    const again = result(await call(h.reads, who, session, "open_settings", { page: "sign-in" }));
+    assert.deepEqual([again.isError, again.content[0]!.text], [true, "error: Arke Studio was brought forward a moment ago. Ask the person to look at it."]);
+    assert.equal(result(await call(h.reads, other, await initialize(h.reads, other), "open_settings", { page: "your-agents" })).isError, undefined, "another client's first ask is its own");
+    h.clock.at += OPEN_SETTINGS_EVERY_MS;
+    assert.equal(result(await call(h.reads, who, session, "open_settings", { page: "sign-in" })).isError, undefined);
+    assert.deepEqual(h.host.opened, ["providers", "your-agents", "sign-in"]);
+
+    h.clock.at += OPEN_SETTINGS_EVERY_MS;
+    for (const page of ["credentials", "../world", "", 4, undefined]) {
+      const refused = result(await call(h.reads, who, session, "open_settings", { page }));
+      assert.equal(refused.isError, true, String(page));
+      assert.match(refused.content[0]!.text, /No Settings page by that name\. The pages are: providers, /);
+    }
+    h.host.window = false;
+    const none = result(await call(h.reads, who, session, "open_settings", { page: "about" }));
+    assert.deepEqual([none.isError, none.content[0]!.text], [true, "error: Arke Studio has no window to bring forward."]);
+    assert.deepEqual(h.host.opened, ["providers", "your-agents", "sign-in"], "a page it could not show is not counted as shown");
   } finally { h.reads.releaseAll(); }
 });
 

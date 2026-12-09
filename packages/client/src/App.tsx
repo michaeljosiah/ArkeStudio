@@ -1,6 +1,7 @@
 import { GlobalChatProvider } from "./components/global-chat.js";
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { Suspense, useEffect, useRef } from "react";
+import { AGENT_SETTINGS_PAGES } from "@arke-studio/contracts";
 import { isSettingsPath, rememberSettingsReturn, settingsReturnPath } from "./lib/settings-return.js";
 import { SessionRefusal, ShellChrome, WorldPickerScreen } from "./screens/shell.js";
 import { NewWorldScreen } from "./screens/new-world.js";
@@ -263,6 +264,10 @@ function AppRoutes() {
   const navigate = useNavigate();
   useEffect(() => window.arke?.onOpenConversation?.(({ worldId, conversationId }) => {
     navigate(`/w/${encodeURIComponent(worldId)}/chat/${encodeURIComponent(conversationId)}`);
+  }), [navigate]);
+  // And an agent's open_settings shows one Settings page (R-36): only a page the rail has, whatever arrived.
+  useEffect(() => window.arke?.onOpenSettings?.((page) => {
+    if ((AGENT_SETTINGS_PAGES as readonly string[]).includes(page)) navigate(`/settings/${page}`);
   }), [navigate]);
   // The dock survives navigation (design 25c). It clears on an explicit dismiss or on leaving
   // this world for another — a clip from the world you just closed has nothing to say here.
