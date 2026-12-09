@@ -4,6 +4,7 @@ import { orderedShots } from "./scene-flow.js";
 
 export interface ActiveShotFrame {
   kind: "own" | "boundary" | "legacy";
+  id: string;
   path: string;
   artifact?: ArtifactSidecar;
 }
@@ -16,7 +17,7 @@ export function activeShotFrame(production: ProductionBundle, artifacts: readonl
   if (selection.startFrameArtifactId === undefined) {
     const take = selection.acceptedTakeId && production.takes.find(candidate => candidate.id === selection.acceptedTakeId);
     return take && (take.kind === "frame" || take.kind === "still") && take.coversShots.includes(shotId) && !take.boardSheetParent && take.media && /^[^/\\]+$/.test(take.media)
-      ? {kind:"legacy", path:`productions/${production.meta.id}/takes/${take.id}/${take.media}`} : null;
+      ? {kind:"legacy", id:take.id, path:`productions/${production.meta.id}/takes/${take.id}/${take.media}`} : null;
   }
   if (selection.startFrameArtifactId === null) return null;
   const image = artifacts.find(item => item.id === selection.startFrameArtifactId);
@@ -32,5 +33,5 @@ export function activeShotFrame(production: ProductionBundle, artifacts: readonl
     });
     if (!opensOnSource) return null;
   }
-  return {kind:image.boundaryExtraction ? "boundary" : "own", path:`artifacts/${image.file}`, artifact:image};
+  return {kind:image.boundaryExtraction ? "boundary" : "own", id:image.id, path:`artifacts/${image.file}`, artifact:image};
 }
