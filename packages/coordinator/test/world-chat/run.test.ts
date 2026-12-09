@@ -423,9 +423,12 @@ describe("taking a turn", () => {
     assert.notEqual((await unsupported.runner.send(unsupported.store, unsupported.conversationId, "Read it.")).status, "completed");
     assert.equal((await unsupported.store.read()).events.some(e => e.event.type === "turn.completed"), false);
   });
-  it("raises floor 60 before recording plan suggestions and rebuilds the plan after restart", async () => {
+  for (const [floor, step] of [
+    [60, "Select the missing takes."],
+    [178, { operation: "prepare-start-frame", sceneId: "sc_04", shotId: "sh_13" }],
+  ] as const) it(`raises floor ${floor} before recording plan suggestions and rebuilds the plan after restart`, async () => {
     const receiptId = newId("check"), raised: number[] = [];
-    const plan = {productionId:"saltlight",checkReceiptIds:[receiptId],nextSteps:["Select the missing takes."]};
+    const plan = {productionId:"saltlight",checkReceiptIds:[receiptId],nextSteps:[step]};
     const h = await setup(fakeAdapter([JSON.stringify({reply:"The selected takes still need work.",productionPlan:plan,candidateOperations:[],groupOperations:[]})]), {
       entryContext:{kind:"production",productionId:"saltlight"},
       receiptsFor: runId => [{id:receiptId,runId,tool:"target-read",status:"complete",consulted:[],target:{requirement:"readiness",id:"saltlight"},
@@ -434,7 +437,7 @@ describe("taking a turn", () => {
       raiseSchemaBoundary: async version => { assert.equal((await h.store.read()).events.some(e=>e.event.type === "turn.completed"),false); raised.push(version); },
     });
     const result = await h.runner.send(h.store,h.conversationId,"What's left?"); assert.equal(result.status,"completed");
-    assert.deepEqual(raised,[60]);
+    assert.deepEqual(raised,[floor]);
     const durable = (await h.store.read()).events.find(e=>e.event.type === "turn.completed")!;
     assert.equal(durable.event.type,"turn.completed"); if (durable.event.type !== "turn.completed") throw new Error("missing completion");
     assert.deepEqual(durable.event.productionPlan,plan); assert.equal("readiness" in durable.event.productionPlan!,false);

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { FilmDeliveryReviewSchema } from "./film-delivery.js";
-import { SlugSchema, SceneIdSchema, CheckReceiptIdSchema } from "./ids.js";
+import { SlugSchema, SceneIdSchema, ShotIdSchema, CheckReceiptIdSchema } from "./ids.js";
 import type { WorldBundle, ProductionBundle } from "./client-state.js";
 import { orderedShots } from "./scene-flow.js";
 import { sortScenes } from "./scene.js";
@@ -21,6 +21,7 @@ import { deriveRehearsalLines } from "./rehearsal.js";
 import { performanceClipTiming, dialogueSlots, dialogueTimingProblems } from "./dialogue-timing.js";
 
 export const PRODUCTION_READINESS_SCHEMA_VERSION = 60;
+export const PRODUCTION_PLAN_STEP_SCHEMA_VERSION = 178;
 export const ReadinessCheckSchema = z.object({
   key: z.enum(["script", "shots", "cast", "place", "kits", "start-frames", "selected-takes", "dialogue-voiced", "in-cut", "cut", "subtitles", "export", "chapters", "manuscript", "routing", "beat-text", "pages", "lettering"]),
   label: z.string(), status: z.enum(["ready", "missing", "not-required", "blocked"]),
@@ -41,9 +42,21 @@ export const ProductionReadinessSchema = z.object({
   checks: z.array(ReadinessCheckSchema), lastExport: ReadinessExportSchema.nullable(),
 }).strict();
 export type ProductionReadiness = z.infer<typeof ProductionReadinessSchema>;
+const StartFrameStepSchema = z.object({
+  operation: z.literal("prepare-start-frame"), sceneId: SceneIdSchema, shotId: ShotIdSchema,
+}).strict();
+export type StartFrameStep = z.infer<typeof StartFrameStepSchema>;
+export function needsStartFrame(world: Pick<WorldBundle, "artifacts">, production: ProductionBundle, step: StartFrameStep): boolean {
+  const shape = productionShape(production.meta);
+  if (shape.medium !== "video" || shape.playsAsBeats) return false;
+  const scene = production.scenes.find(candidate => candidate.id === step.sceneId);
+  return !!scene && orderedShots(scene).some(shot => shot.id === step.shotId) &&
+    activeShotFrame(production, world.artifacts, step.shotId) === null;
+}
 /** Only the proposed steps are authored. The checklist is always projected from current records. */
 export const ProductionPlanRequestSchema = z.object({
-  productionId: SlugSchema, checkReceiptIds: z.array(CheckReceiptIdSchema).min(1).max(100), nextSteps: z.array(z.string().min(1).max(500)).max(12),
+  productionId: SlugSchema, checkReceiptIds: z.array(CheckReceiptIdSchema).min(1).max(100),
+  nextSteps: z.array(z.union([z.string().min(1).max(500), StartFrameStepSchema])).max(12),
 }).strict();
 export type ProductionPlanRequest = z.infer<typeof ProductionPlanRequestSchema>;
 export const ProductionPlanCardSchema = z.object({

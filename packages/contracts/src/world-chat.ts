@@ -3178,7 +3178,7 @@ const exampleEditorRequest = {
 } satisfies ModelEditorRequest;
 
 const exampleProductionPlan = { productionId: "saltlight", checkReceiptIds: [`check_${EXAMPLE_ULID}`],
-  nextSteps: ["Select the missing takes."] } satisfies z.infer<typeof ProductionPlanRequestSchema>;
+  nextSteps: [{ operation: "prepare-start-frame", sceneId: "sc_04", shotId: "sh_13" }, "Select the missing takes."] } satisfies z.infer<typeof ProductionPlanRequestSchema>;
 
 /** Shaped exactly as the coordinator accepts it (SPEC-036 R-38). */
 const exampleSceneEdit = { kind: "rename", title: "The tide answers" } satisfies ModelSceneEdit;
@@ -3505,7 +3505,7 @@ actions holds operations reviewed on permission cards. Use only kinds listed und
 
 ### Production plan
 
-Read get_readiness through complete=true in a production thread, then propose productionPlan. Its checklist is derived live; nextSteps are suggestions with no Approve. Requested steps get separate cards.
+Read get_readiness through complete=true in a production thread, then propose productionPlan. For a missing start frame use a typed next step {"operation":"prepare-start-frame","sceneId":"…","shotId":"…"} with the actual scene and missing shot ids. Other nextSteps are text suggestions. Preparing a step does not authorize generation.
 
 ${JSON.stringify(exampleProductionPlan)}
 

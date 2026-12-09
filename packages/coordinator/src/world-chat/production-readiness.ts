@@ -1,4 +1,4 @@
-import { deriveProductionReadiness, type WorldBundle, type ProductionPlanRequest, type ProductionPlanCard,
+import { deriveProductionReadiness, needsStartFrame, type WorldBundle, type ProductionPlanRequest, type ProductionPlanCard,
   type WorldChatContext, type WorldChatCheckReceipt, type ReadinessExport, type WorldChatWorkspace } from "@arke-studio/contracts";
 import { productionReadinessFence } from "./target-reads.js";
 
@@ -7,7 +7,11 @@ export function validateProductionPlan(bundle: WorldBundle, exports: readonly Re
   const productionId = entryContext && "productionId" in entryContext ? entryContext.productionId : undefined;
   const production = bundle.productions.find(p => p.meta.id === request.productionId);
   if (!production || productionId !== request.productionId) throw new Error("The plan must name this thread's production.");
-  const fence = productionReadinessFence(deriveProductionReadiness(bundle, production, exports));
+  const readiness = deriveProductionReadiness(bundle, production, exports);
+  if (request.nextSteps.some(step => typeof step !== "string" && !needsStartFrame(bundle, production, step))) {
+    throw new Error("The proposed start frame must name a missing shot from this production's current readiness.");
+  }
+  const fence = productionReadinessFence(readiness);
   if (!receipts.some(r => request.checkReceiptIds.includes(r.id) && r.tool === "target-read" && r.status === "complete" &&
     r.target?.requirement === "readiness" && r.target.id === request.productionId && r.complete === true && r.nextCursor === null &&
     r.observedRevisionOrDigest === fence)) throw new Error("Read fresh complete readiness before proposing a plan.");
