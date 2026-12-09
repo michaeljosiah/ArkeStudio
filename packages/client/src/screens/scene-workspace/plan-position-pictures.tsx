@@ -44,7 +44,7 @@ export function PositionPictures({ world, productionId, plan, position, aspect }
   const reviewed = new Set(world.referenceReviews.map(review => review.takeId));
   const candidates = world.referenceTakes.filter(take => take.kind === "location-view" && take.reference?.sheetId === plan.sheetId
     && take.media && take.id !== drawn?.sourceTakeId && !reviewed.has(take.id) && matches(take.params));
-  const job = useStoreSelector(({ state }) => state?.app.jobs.find(job => job.worldId === world.meta.worldId && job.target.kind === "location-view-candidate" && job.target.id.startsWith(`${plan.sheetId}/`)
+  const job = useStoreSelector(({ state }) => state?.app.jobs.find(job => job.worldId === world.meta.worldId && job.target.kind === "location-view-candidate" && job.target.id?.startsWith(`${plan.sheetId}/`)
     && !["succeeded", "failed", "cancelled"].includes(job.status) && matches(job.params))?.status);
   const kit = world.referenceKits.find(kit => kit.sheetId === plan.sheetId);
   const required = positionPictureReferenceCount(Boolean(kit && orderedLocationViews(kit)[0]?.file), world.artDirection.masterLook !== undefined);
