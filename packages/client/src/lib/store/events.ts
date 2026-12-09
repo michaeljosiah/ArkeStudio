@@ -326,6 +326,10 @@ export function subscribeCommandFailures(listener: (event: CommandFailure) => vo
 export type HostOnlyRefusal = Extract<RemoteCommandRefusal, { refused: "host-only" }>;
 export function refuseInvalidCommand(refusal: Extract<RemoteCommandRefusal, { refused: "invalid" }>): void {
   if (refusal.requestId !== undefined) pendingQueueRequests.delete(refusal.requestId);
+  if (refusal.command === "generate-location-view" && refusal.requestId) {
+    const positionDraws = Object.fromEntries(Object.entries(current.positionDraws).filter(([, draw]) => draw.requestId !== refusal.requestId));
+    emitChange({ ...current, positionDraws });
+  }
   if (refusal.requestId !== undefined && current.spineAsks[refusal.requestId] !== undefined) {
     const { [refusal.requestId]: _refused, ...spineAsks } = current.spineAsks;
     emitChange({ ...current, spineAsks });

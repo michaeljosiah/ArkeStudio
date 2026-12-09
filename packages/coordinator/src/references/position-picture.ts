@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { PlacePictureBindingSchema, PlacePlanSchema, parseAspect, placePictureStale, orderedLocationViews,
+import { PlacePictureBindingSchema, PlacePlanRefused, PlacePlanSchema, parseAspect, placePictureStale, orderedLocationViews,
   type ClientMessage, type ManifestModel, type ReferenceKit, type Sheet, type Take } from "@arke-studio/contracts";
 import { ownDirectory } from "../artifacts/contained.js";
-import { imageSize } from "../productions/comic-epub.js";
+import { readPictureSize } from "../productions/audiobook-video.js";
 import { imageFormatOf } from "../queue/verify.js";
 import { deterministicUlid } from "../queue/deterministic-ulid.js";
 import { atomicWriteFile } from "../world/atomic.js";
@@ -22,7 +22,7 @@ export async function positionPictureRequests(store: WorldStore, sheet: Sheet, k
   draw: Draw, input: NonNullable<Draw["positionPicture"]>) {
   const { jpegBase64, ...binding } = input;
   const grey = Buffer.from(jpegBase64, "base64");
-  const size = imageSize(grey), aspect = parseAspect(binding.aspect)!;
+  const size = await readPictureSize(grey, "display"), aspect = parseAspect(binding.aspect)!;
   const width = Math.round(aspect >= 1 ? 1280 : 1280 * aspect), height = Math.round(aspect >= 1 ? 1280 / aspect : 1280);
   if (grey.toString("base64") !== jpegBase64 || imageFormatOf(grey)?.contentType !== "image/jpeg" || size?.width !== width || size.height !== height) {
     throw new Error("The position's grey view must be a 1280-pixel JPEG in its selected aspect");
@@ -66,15 +66,21 @@ export async function acceptPositionPicture(store: WorldStore, sheetId: string, 
   const binding = PlacePictureBindingSchema.parse(take.params.positionPicture);
   const media = take.media;
   if (take.kind !== "location-view" || take.reference?.sheetId !== sheetId || !media || /[\\/]/.test(media)) {
-    throw new Error("The candidate is not this place's position picture");
+    throw new PlacePlanRefused("The candidate is not this place's position picture");
   }
   const found = await readPlacePlan(store, sheetId);
   if (found?.plan.sheetId !== sheetId || !found.plan.positions.some(item => item.n === binding.n)) {
-    throw new Error("This position no longer exists");
+    throw new PlacePlanRefused("This position no longer exists");
   }
   const file = `takes/${take.id}/${media}`;
   const bytes = await readContainedMediaBytes(store.dir, `references/${sheetId}/${file}`, store.closingSignal);
-  if (!imageFormatOf(bytes) || (take.mediaHash && take.mediaHash !== `sha256:${digest(bytes)}`)) throw new Error("The candidate picture has changed since it was filed");
+  if (!imageFormatOf(bytes) || (take.mediaHash && take.mediaHash !== `sha256:${digest(bytes)}`)) throw new PlacePlanRefused("The candidate picture has changed since it was filed");
+  const size = await readPictureSize(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), "display");
+  if (!size) throw new PlacePlanRefused("The candidate picture's dimensions could not be read.");
+  // Use the same 2% allowance as the returned-picture shape check. Some routes round to a pixel grid.
+  if (Math.abs(size.width / size.height / parseAspect(binding.aspect)! - 1) > 0.02) {
+    throw new PlacePlanRefused(`The provider returned ${size.width} × ${size.height} for this ${binding.aspect} position picture.`);
+  }
   const acceptedAt = store.now();
   const picture = { file, sourceTakeId: take.id, acceptedAt, aspect: binding.aspect, setVersion: binding.setVersion, camera: binding.camera };
   const positions = found.plan.positions.map(item => item.n !== binding.n ? item :

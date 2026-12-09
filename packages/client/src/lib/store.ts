@@ -138,7 +138,7 @@ export {
   chooseAnchor, useMainPhotoAcceptance, clearMainPhotoAcceptance, importMainPhotoCandidate,
   importMainPhoto, importCharacterSheet, useCharacterSheetAcceptance, clearCharacterSheetAcceptance,
   dropMainPhoto, dropMainPhotoCandidate, dropCharacterSheet,
-  generateMainPhoto, generateCharacterSheet, acceptCharacterSheet, generateLocationView,
+  generateMainPhoto, generateCharacterSheet, acceptCharacterSheet, generateLocationView, usePositionDrawRequest,
   acceptLocationView, importLocationViewCandidate, importLocationViewFromArtifact, useLocationViewUpload, clearLocationViewUpload,
   changePlacePlan, exportPlacePlan, generateCharacterLooks, acceptCharacterLook, makeChapterLook, acceptChapterLook,
   readAudiobookLooks, chooseAudiobookLook, rejectReferenceTake, promoteCharacterLook,

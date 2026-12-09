@@ -7,7 +7,7 @@ import { MemoryRouter } from "react-router";
 import { PLACE_POSITION_NAME_MAX, orderedShots, placePositionCamera, placePositionNameLength, planBounds, planFrame, planSides, planSpot, type ClientMessage, type ClientState } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
 import { preloadScenePlan } from "../src/components/lazy-plan.js";
-import { __applyEventForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
+import { __applyEventForTest, __setBridgeForTest, __setStateForTest, generateLocationView } from "../src/lib/store.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
@@ -163,6 +163,58 @@ describe("the Plan's inspector is the Stage's", () => {
     await click(all("dialog[open] .pl-plan__candidate button").find(button => button.textContent === "Reject"));
     const rejected = sent.find(message => message.kind === "reject-reference-take");
     assert.equal(rejected?.takeId, "tk_01J8F0000000000000000000P2");
+  });
+
+  it("holds Draw across receipt and reopening until the correctly bound job finishes", async () => {
+    const state = planPictureState(), world = state.world!, plan = world.placePlans[0]!, position = plan.positions[0]!;
+    const scope = { n: position.n, aspect: "16:9", setVersion: plan.version, camera: { p: position.p, l: position.l, focalMm: position.focalMm } };
+    const draw = () => generateLocationView(world.meta.worldId, plan.sheetId, { name: position.name, count: 1, positionPicture: { ...scope, jpegBase64: "fixture" } });
+    await mount(state);
+    await openPlan();
+    await click(line("South"));
+    let requestId = "";
+    await act(async () => { requestId = draw()!; });
+    assert.ok(requestId);
+    const job = { ...state.app.jobs[0]!, id: "jb_01J8E0000000000000000000P1", status: "queued" as const,
+      target: { kind: "location-view-candidate" as const, id: `${plan.sheetId}/${requestId}/1` }, params: { positionPicture: scope } };
+    const at = "2026-11-18T10:00:00Z";
+    await act(async () => __applyEventForTest({ type: "queue.enqueue-result", at, command: "generate-location-view", requestId,
+      disposition: "accepted", requestedCount: 1, acceptedJobIds: [job.id], failures: [] }));
+    await click(line("South"));
+    await click(line("South"));
+    assert.equal(q('[aria-label="Plan inspector"] [role="status"]')?.textContent, "Drawing…");
+    assert.equal(draw(), null, "the acknowledgement arrived before the first job update");
+    await act(async () => __applyEventForTest({ type: "job.updated", at, job }));
+    await click(line("South"));
+    await click(line("North"));
+    assert.equal(q('[aria-label="Plan inspector"] [role="status"]'), null, "a different position stays available");
+    await click(line("North"));
+    await click(line("South"));
+    assert.equal(q('[aria-label="Plan inspector"] [role="status"]')?.textContent, "Drawing…");
+    await act(async () => __applyEventForTest({ type: "job.updated", at, job: { ...job, status: "succeeded" } }));
+    assert.equal(q('[aria-label="Plan inspector"] [role="status"]'), null);
+  });
+
+  it("checks room for the grey, establishing and master look images, then the production's aspect", async () => {
+    const state = planPictureState(), world = state.world!;
+    world.referenceKits.push({ sheetId: "the-vigil", tiles: [], compilations: [], establishingViewId: "lv_01",
+      locationViews: [{ id: "lv_01", name: "Deck", file: "deck.png", sourceTakeId: world.referenceTakes[0]!.id,
+        sheetVersion: 1, artDirectionVersion: 1, acceptedAt: "2026-11-18T10:00:00Z", status: "active" }] });
+    state.app.manifest!.models.push({ id: "small-image", provider: "fal", capability: "image", displayName: "Small image",
+      accepts: { referenceImages: 2, startFrame: false, endFrame: false }, limits: { aspects: ["9:16"] },
+      pricing: { kind: "perImage", microUsdPerImage: 90_000 } });
+    state.app.routing.defaults.image = "small-image";
+    await mount(state);
+    await openPlan();
+    await click(line("South"));
+    const button = () => all("button").find(button => button.textContent?.startsWith("Redraw picture"))!;
+    assert.match(button().getAttribute("title") ?? "", /3 reference images/);
+    assert.ok(button().hasAttribute("disabled"));
+    const larger = structuredClone(state);
+    larger.app.manifest!.models.find(model => model.id === "small-image")!.accepts.referenceImages = 3;
+    await snapshot(larger);
+    assert.match(button().getAttribute("title") ?? "", /does not draw at 16:9/);
+    assert.ok(button().hasAttribute("disabled"));
   });
 
   it("counts the positions, then the placed shots against the scene's, and each line's own", async () => {

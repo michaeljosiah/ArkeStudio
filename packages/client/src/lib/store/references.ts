@@ -210,6 +210,12 @@ export function acceptCharacterSheet(worldId: string, sheetId: string, takeId: s
 
 // ---- Location views (issue 243) -------------------------------------------------
 
+const positionDrawKey = (sheetId: string, n: number, aspect: string) => `${sheetId}/${n}/${aspect}`;
+
+export function usePositionDrawRequest(sheetId: string, n: number, aspect: string) {
+  return useStoreSelector(store => store.positionDraws[positionDrawKey(sheetId, n, aspect)]?.requestId);
+}
+
 export function generateLocationView(
   worldId: string,
   sheetId: string,
@@ -217,6 +223,9 @@ export function generateLocationView(
   input: { name: string; prompt?: string; count: number; establishing?: boolean; references?: ViewReference[]; positionPicture?: PlacePictureBinding & { jpegBase64: string } },
   choice: { modelId?: string; tier?: SizeTier } = {},
 ): string | null {
+  const draw = input.positionPicture;
+  const key = draw && positionDrawKey(sheetId, draw.n, draw.aspect);
+  if (key && current.positionDraws[key]) return null;
   const requestId = queueRequest("generate-location-view", input.name);
   const sent = send({
     kind: "generate-location-view",
@@ -236,6 +245,7 @@ export function generateLocationView(
     pendingQueueRequests.delete(requestId);
     return null;
   }
+  if (key) emitChange({ ...current, positionDraws: { ...current.positionDraws, [key]: { requestId } } });
   return requestId;
 }
 
@@ -461,7 +471,14 @@ export function acceptPropState(
 
 /** handleFrame's arms for main-photo.acceptance … location-view.upload, in their order (issue 2800). */
 export function foldReferenceEvent(slices: FrameSlices, event: DomainEvent): Folded {
-  if (event.type === "main-photo.acceptance") {
+  if ((event.type === "queue.enqueue-result" || event.type === "command.failed") && event.command === "generate-location-view") {
+    const entry = Object.entries(slices.positionDraws).find(([, draw]) => draw.requestId === event.requestId);
+    if (!entry) return "none";
+    const [key, draw] = entry;
+    slices.positionDraws = { ...slices.positionDraws };
+    if (event.type === "queue.enqueue-result" && event.acceptedJobIds[0]) slices.positionDraws[key] = { ...draw, jobId: event.acceptedJobIds[0] };
+    else delete slices.positionDraws[key];
+  } else if (event.type === "main-photo.acceptance") {
     // A cancelled dialog leaves no trace: it releases the button and says nothing, because
     // there is nothing to say about a choice the user declined to make.
     slices.mainPhotoAcceptance = { ...slices.mainPhotoAcceptance };

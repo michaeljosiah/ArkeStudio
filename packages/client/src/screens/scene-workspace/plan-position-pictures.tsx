@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import {
   PlacePictureBindingSchema, aspectSupport, characterImageEstimateIsUsable, estimateCharacterImageMicroUsd,
   imagePriceCopy, orderedLocationViews, placePictureStale, placePositionPicture, positionPictureReferenceCount,
@@ -7,7 +7,7 @@ import {
 import { productionModel, resolveModel, strandReason } from "../../components/dispatch-bar.js";
 import { ImageDialog } from "../../components/image-dialog.js";
 import { Button } from "../../components/ui.js";
-import { acceptLocationView, generateLocationView, rejectReferenceTake, shallowEqual, subscribeQueueResults, useStoreSelector } from "../../lib/store.js";
+import { acceptLocationView, generateLocationView, rejectReferenceTake, shallowEqual, subscribeQueueResults, usePositionDrawRequest, useStoreSelector } from "../../lib/store.js";
 import { renderGreyView } from "./plan-picture.js";
 import { Eyebrow } from "./stage-inspector.js";
 
@@ -22,8 +22,7 @@ export function PositionPictures({ world, productionId, plan, position, aspect }
   }, shallowEqual);
   const [grey, setGrey] = useState<{ key: string; src: string | null } | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [request, setRequest] = useState<string | null>(null);
-  const awaiting = useRef<string | null>(null);
+  const request = usePositionDrawRequest(plan.sheetId, position.n, aspect);
   const key = JSON.stringify([plan.sheetId, plan.version, position.n, position.p, position.l, position.focalMm, aspect]);
   useEffect(() => {
     let src: string | null = null;
@@ -33,11 +32,9 @@ export function PositionPictures({ world, productionId, plan, position, aspect }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   useEffect(() => subscribeQueueResults(result => {
-    if (awaiting.current === null || result.requestId !== awaiting.current) return;
-    awaiting.current = null;
-    setRequest(null);
+    if (result.requestId !== request) return;
     setNote(result.failures[0]?.reason ?? null);
-  }), []);
+  }), [request]);
   const drawn = placePositionPicture(position, aspect);
   const greySrc = grey?.key === key ? grey.src : null;
   const matches = (params: Record<string, unknown>) => {
@@ -47,7 +44,7 @@ export function PositionPictures({ world, productionId, plan, position, aspect }
   const reviewed = new Set(world.referenceReviews.map(review => review.takeId));
   const candidates = world.referenceTakes.filter(take => take.kind === "location-view" && take.reference?.sheetId === plan.sheetId
     && take.media && take.id !== drawn?.sourceTakeId && !reviewed.has(take.id) && matches(take.params));
-  const job = useStoreSelector(({ state }) => state?.app.jobs.find(job => job.worldId === world.meta.worldId && job.target.kind === "location-view-candidate" && job.target.id === plan.sheetId
+  const job = useStoreSelector(({ state }) => state?.app.jobs.find(job => job.worldId === world.meta.worldId && job.target.kind === "location-view-candidate" && job.target.id.startsWith(`${plan.sheetId}/`)
     && !["succeeded", "failed", "cancelled"].includes(job.status) && matches(job.params))?.status);
   const kit = world.referenceKits.find(kit => kit.sheetId === plan.sheetId);
   const required = positionPictureReferenceCount(Boolean(kit && orderedLocationViews(kit)[0]?.file), world.artDirection.masterLook !== undefined);
@@ -59,14 +56,12 @@ export function PositionPictures({ world, productionId, plan, position, aspect }
     : !greySrc ? "The grey view needs WebGL" : undefined);
   const label = drawn ? "Redraw picture" : "Draw picture";
   const draw = () => {
-    if (awaiting.current || job || !greySrc || !model || unavailable) return;
+    if (request || job || !greySrc || !model || unavailable) return;
     const requestId = generateLocationView(world.meta.worldId, plan.sheetId, {
       name: position.name, count: 1,
       positionPicture: { n: position.n, aspect, setVersion: plan.version,
         camera: { p: position.p, l: position.l, focalMm: position.focalMm }, jpegBase64: greySrc.slice("data:image/jpeg;base64,".length) },
     }, { modelId: model.id });
-    awaiting.current = requestId;
-    setRequest(requestId);
     setNote(requestId ? null : "The studio is disconnected. Reconnect and try again.");
   };
   const image = (file: string, caption: string) => (

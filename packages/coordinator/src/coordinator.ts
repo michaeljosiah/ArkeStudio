@@ -214,6 +214,7 @@ import {
   type ProviderStatus,
   type ProviderToolStatus,
   orderedLocationViews,
+  PlacePlanRefused,
   type QueueCommand,
   type RuntimeProbes,
   type RippleItem,
@@ -8221,7 +8222,8 @@ export class Coordinator {
     this.handlingClientMessages++;
     try { await this.handleClientMessageInner(msg, benchTakeActionHeld, benchDispatchHeld, genesisDecisionHeld, browserImportStore, audiobookStore, browserImportSpace); }
     catch (error) {
-      if (msg.kind !== "cast-voices" && msg.kind !== "group-chapter-beats") throw error;
+      const positionRefusal = msg.kind === "accept-location-view" && error instanceof PlacePlanRefused;
+      if (msg.kind !== "cast-voices" && msg.kind !== "group-chapter-beats" && !positionRefusal) throw error;
       this.emit({ at: this.nowIso(), type: "command.failed", command: msg.kind,
         requestId: "requestId" in msg ? msg.requestId ?? null : null, reason: describeCoordinatorError(error) });
     }

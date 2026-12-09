@@ -116,10 +116,10 @@ it("queues the position's real grey and reviews the frozen take on its original 
   assert.equal(pin!.file, (input.params.references as string[])[0]);
   assert.deepEqual(await readFile(join(h.worldDir, pin!.file)), grey);
   assert.deepEqual(input.params.positionPicture, binding);
-  const land = async (request: EnqueueInput, id: string) => {
+  const land = async (request: EnqueueInput, id: string, bytes: Uint8Array = grey) => {
     const landed = `${request.landing!.dir}/${request.landing!.name}`;
     await mkdir(join(h.worldDir, request.landing!.dir), { recursive: true });
-    await writeFile(join(h.worldDir, landed), grey);
+    await writeFile(join(h.worldDir, landed), bytes);
     const result = await recordReferenceTake(h.store(), { ...request, id, createdAt: CLOCK, landedFiles: [landed] } as Job);
     assert.ok(result);
     return result;
@@ -141,7 +141,25 @@ it("queues the position's real grey and reviews the frozen take on its original 
   await h.send({ ...draw, requestId: "01J8F3K2QW9VZX4N7M0RTYB6HD", positionPicture: { ...draw.positionPicture, camera: { ...binding.camera, p: position.p } } });
   assert.equal(inputs.length, 2);
   assert.notEqual(inputs[0]!.idempotencyKey, inputs[1]!.idempotencyKey);
-  const redraw = await land(inputs[1]!, jobIds[1]);
+  const square = encodePng({ width: 96, height: 96, pixels: new Uint8Array(96 * 96 * 4) });
+  // An APP1 Exif block with a single orientation tag (6 = display 90° clockwise).
+  const exif = Buffer.from("ffe1002245786966000049492a0008000000010012010300010000000600000000000000", "hex");
+  const turned = Buffer.concat([grey.subarray(0, 2), exif, grey.subarray(2)]);
+  for (const [id, bytes, reason] of [
+    ["jb_01KZPR883W8B49PZTR1GE3F1S6", square, /96 × 96.*16:9/],
+    ["jb_01KZPR883W8B49PZTR1GE3F1S7", turned, /720 × 1280.*16:9/],
+  ] as const) {
+    const wrongShape = await land(inputs[1]!, id, bytes);
+    await h.send({ kind: "accept-location-view", worldId: WORLD_ID, sheetId: PLACE, name: "Bridge",
+      selection: { source: "take", takeId: wrongShape.id } });
+    const refused = h.events.at(-1);
+    assert(refused?.type === "command.failed" && refused.command === "accept-location-view");
+    assert.match(refused.reason, reason);
+    assert.deepEqual((await h.planOnDisk())!.positions[0]!.pictures, [picture]);
+    assert(!h.bundle().referenceReviews.some(review => review.takeId === wrongShape.id), "a wrong-shape take stays undecided");
+  }
+  const rounded = encodePng({ width: 320, height: 182, pixels: new Uint8Array(320 * 182 * 4) });
+  const redraw = await land(inputs[1]!, jobIds[1], rounded);
   await h.send({ kind: "accept-location-view", worldId: WORLD_ID, sheetId: PLACE, name: "Bridge", selection: { source: "take", takeId: redraw.id } });
   const redrawn = (await h.planOnDisk())!.positions[0]!;
   assert.deepEqual(redrawn.pictures?.map(item => item.sourceTakeId), [redraw.id], "a redraw replaces only this aspect's slot");

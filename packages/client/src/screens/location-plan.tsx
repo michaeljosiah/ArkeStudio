@@ -145,10 +145,11 @@ export function LocationPlanScreen() {
                 return (
                   <article key={position.n} className="fy-locref__view">
                     <div className="fy-locref__viewimage fy-imghost">
-                      {picture !== undefined ? (
+                      {picture || grey ? (
                         <ImageDialog
                           worldSlug={world.meta.slug}
-                          path={`references/${sheetId}/${picture.file}`}
+                          path={picture ? `references/${sheetId}/${picture.file}` : ""}
+                          renderedSrc={picture ? undefined : grey}
                           label={`${sheet.name}: ${position.name}`}
                           title={sheet.name}
                           subtitle={position.name}
@@ -156,10 +157,10 @@ export function LocationPlanScreen() {
                           closeLabel="Close view"
                           triggerClassName="fy-locref__zoom"
                           triggerRadius={6}
-                          download
+                          download={Boolean(picture)}
                           downloadName={`${sheet.name} ${position.name}`}
                         />
-                      ) : grey === undefined ? null : <img className="fy-portrait" alt={`${sheet.name}: ${position.name}`} src={grey} />}
+                      ) : null}
                     </div>
                     <div className="fy-locref__viewfoot">
                       <div className="fy-locref__viewhead">
