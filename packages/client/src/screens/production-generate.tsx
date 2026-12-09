@@ -191,9 +191,12 @@ export function GenerateScreen() {
   if (!benchLens) {
     return (
       <TakesView
+        key={`${worldId}/${prodId}?${searchParams}`}
         worldId={worldId}
         prodId={prodId}
         askedFor={searchParams.get("shot")}
+        requestedScene={searchParams.get("scene")}
+        requestedTake={searchParams.get("take")}
         generating={generatorPending}
         onGenerate={openGenerator}
         onAdvanced={(targetShotId) => targetShotId !== null && openGenerator(targetShotId)}
