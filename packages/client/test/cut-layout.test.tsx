@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter } from "react-router";
-import { applyTimelineCommands, createEffectProposalFamily, defaultEffectClip, effectProposalFamilyView, type ClientMessage, type TimelineClip } from "@arke-studio/contracts";
+import { applyTimelineCommands, createEffectProposalFamily, defaultEffectClip, defaultExportPreset, effectProposalFamilyView, filmDeliveryOptions, productionExportFingerprint, type ClientMessage, type TimelineClip } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
 import { __applyEventForTest, __connectionStatusForTest, __setBridgeForTest, __setStateForTest, __stateForTest, importEditorMedia } from "../src/lib/store.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
@@ -82,6 +82,40 @@ const click = async (element: HTMLElement) => { assert.ok(element); await act(as
 function props(element: HTMLElement): Record<string, (event: never) => void> { const key = Object.keys(element).find(name => name.startsWith('__reactProps$'))!; return (element as unknown as Record<string, Record<string, (event: never) => void>>)[key]!; }
 function pointer(target: EventTarget, type: string, x: number, y = 20) { const event = new dom.Event(type, { bubbles: true }); Object.assign(event, { button: 0, pointerId: 1, pointerType: "touch", clientX: x, clientY: y }); target.dispatchEvent(event); }
 const timelineCommands = () => sent.filter((m): m is Extract<ClientMessage, { kind: "timeline-command" }> => m.kind === "timeline-command").flatMap(m => m.commands);
+
+it("separates a changed delivery preset from a matching source revision on a ready cut", async () => {
+  const state = await mount(1360);
+  const world = state.world!, production = world.productions[0]!;
+  assert.ok(production.timeline?.status === "ready");
+  const review = { timelineRevision: production.timeline.timeline.revision, options: filmDeliveryOptions(defaultExportPreset(production.meta)) };
+  await act(async () => __applyEventForTest({ type: "export.progress", at: "2026-12-09T01:00:00Z", worldId: world.meta.worldId,
+    productionId: production.meta.id, exportId: "ex_01J8F3K2QW9VZX4N7M0RTYB6HG", status: "done", percent: 100, output: "exports/cut.mp4",
+    error: null, deliveryKind: "video", sourceFingerprint: productionExportFingerprint(world, production), filmDelivery: review }));
+  await click([...document.querySelectorAll<HTMLElement>("button")].find(node => node.textContent?.trim() === "Export film")!);
+  const source = find('[data-testid="film-delivery-source"]');
+  assert.match(source.textContent ?? "", /Cut revision .*Matches the current production.*Delivery settings match/);
+  await click(find('[aria-label="Resolution"] button[aria-pressed="false"]'));
+  assert.match(source.textContent ?? "", /Matches the current production.*Delivery settings have changed/);
+});
+
+it("shows a single empty-cut blocker and prepares a scene without writing until the author confirms", async () => {
+  const state = await mount(1360);
+  const production = state.world!.productions[0]!;
+  assert.ok(production.timeline?.status === "ready");
+  production.timeline.timeline = { ...production.timeline.timeline, tracks: production.timeline.timeline.tracks.map(track => ({ ...track, clips: [] })) };
+  await act(async () => { __setStateForTest(structuredClone(state)); __connectionStatusForTest("open"); });
+  const button = (name: string, scope: ParentNode = document) => [...scope.querySelectorAll<HTMLElement>("button")].find(node => node.textContent?.trim() === name)!;
+  await click(button("Export film"));
+  const sheet = find('[data-testid="export-sheet"]');
+  assert.equal(sheet.closest('[role="dialog"], dialog')?.textContent?.match(/Nothing on the timeline yet\./g)?.length, 1);
+  assert.ok(sheet.querySelector('[aria-label="Resolution"]'));
+  await click(button("Prepare assembly", sheet));
+  assert.equal(sent.some(message => message.kind === "timeline-assemble"), false);
+  const confirm = button("Assemble scene");
+  assert.match(confirm.closest('[role="dialog"], dialog')?.textContent ?? "", /shots have media/);
+  await click(confirm);
+  assert.equal(sent.filter(message => message.kind === "timeline-assemble").length, 1);
+});
 
 it("phone transition controls stay inline below the picture and retain their draft across Fold resizing", async () => {
   await mount(390, false, undefined, false, false, true);

@@ -48,6 +48,7 @@ import { ArtifactKindSchema } from "./artifact.js";
 import { BorrowableArtifactSchema } from "./editor-media.js";
 import { AskCandidateSchema, AskResultSchema } from "./ask.js";
 import { BenchPresetSchema } from "./bench.js";
+import { FilmDeliveryReviewSchema } from "./film-delivery.js";
 import { MusicHeardRowSchema, MusicTakeViewSchema, MusicWaveformSchema } from "./music.js";
 import { ChangeRecordSchema } from "./change.js";
 import { ComfyUiStatusSchema } from "./comfyui.js";
@@ -2355,6 +2356,7 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
       status: z.enum(["running", "done", "cancelled", "failed"]),
       /** The source record snapshot captured when this export began, for current readiness. */
       sourceFingerprint: z.string().min(1).max(200).optional(),
+      filmDelivery: FilmDeliveryReviewSchema.optional(),
       deliveryKind: z.enum(["video", "manuscript", "interactive", "audiobook-video"]).optional(),
       percent: z.number().min(0).max(100),
       /** An audiobook video's place (design turn 197d): the chapter in hand and the length done, for Activity. */

@@ -1,3 +1,4 @@
+import { firstAssemblyScene } from "./film-delivery.js";
 import {
   buildRenderPlan,
   buildVideoPublicationPlan,
@@ -18,7 +19,7 @@ import { editorTimeline } from "./editor-timeline.js";
  * Where a card's Go to leads (design turn 276b): the place that clears its first blocker, as the
  * sheets' own Go to does.
  */
-export type PublishGo = { page: string; chapter: string } | { scene: string } | { path: "story/chapters" | "story/audiobook" | "story/pages" | "cut" | "branch-map" | "" };
+export type PublishGo = { page: string; chapter: string } | { scene: string } | { path: "story/chapters" | "story/audiobook" | "story/pages" | "cut" | "cut?prepareAssembly=1" | "branch-map" | "" };
 
 /** A card's line (turn 276 rule 6): Ready and one fact, or Blocked · n with the first blocker. */
 export type PublishReadiness =
@@ -161,7 +162,7 @@ export function publishReadiness(key: PublishOutputKey, world: WorldBundle, prod
       // The record the Cut edits and exports, built from the scenes while none is saved, as the rail measures it.
       const timeline = editorTimeline(production, production.timeline ?? { status: "absent" }, world.artifacts).timeline;
       const clips = timeline === null ? 0 : timeline.tracks.reduce((sum, track) => sum + track.clips.length, 0);
-      if (clips === 0) return blocked("nothing in the cut", { path: "cut" });
+      if (clips === 0) return blocked("nothing in the cut", { path: firstAssemblyScene(production) ? "cut?prepareAssembly=1" : "cut" });
       const refused = key === "playable" ? playableRefusal(world, production) : filmRefusal(world, production);
       if (refused === null) return { ready: true, fact: `${plural(clips, "clip")} in the cut` };
       // A missing picture comes first in the planner and keeps its Go to; measuring clears only sound.
