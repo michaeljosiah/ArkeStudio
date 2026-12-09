@@ -52,6 +52,7 @@ export const ArkeTargetReadToolSchema = z.enum([
   "get_audio_cut",
   "list_editor_requests",
   "get_timeline",
+  "review_cut_repeats",
   "get_spine",
   "get_routing",
   "list_plans",

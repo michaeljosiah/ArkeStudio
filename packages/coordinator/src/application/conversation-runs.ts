@@ -126,6 +126,7 @@ export function conversationReads(store: WorldStore, deps: ConversationRunDepend
     publish: id => deps.publishImageDisclosure?.(id) ?? Promise.resolve(), });
   const retrieval = new WorldChatRetrieval({
     readMedia: (lease, name, args) => media.read(lease, name, args),
+    getCutRepeatRows: (lease, productionId, revision, block, fingerprint) => media.cutRepeats(lease, productionId, revision, block, fingerprint),
     readImage: (lease, args) => images.read(lease, args),
     leases,
     // The same window the prompt is budgeted from: a run that may be handed a whole library

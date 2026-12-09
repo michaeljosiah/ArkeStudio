@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, CHAT_IMAGES_SCHEMA_VERSION, MEASURED_WORD_TIMING_ENGINE, cutRangeFingerprint, newId, productionExportFingerprint, storyTimelineFingerprint, WorldChatCheckReceiptSchema, type AgentMediaInventory, type AgentMediaRegion, type HarnessAdapter, type TimelineClip, type TimelineClipCommand } from "@arke-studio/contracts";
+import { AGENT_REVIEW_SPEECH_SCHEMA_VERSION, AGENT_SCAN_AND_LEVELS_SCHEMA_VERSION, AGENT_SEAM_SCHEMA_VERSION, CHAT_IMAGES_SCHEMA_VERSION, MEASURED_WORD_TIMING_ENGINE, cutRangeFingerprint, newId, productionExportFingerprint, storyTimelineFingerprint, WorldChatCheckReceiptSchema, type ArkeTargetReadPage, type AgentMediaInventory, type AgentMediaRegion, type HarnessAdapter, type TimelineClip, type TimelineClipCommand } from "@arke-studio/contracts";
 import { AGENT_SHEET_LIMITS, takeLookKey, TAKE_STRIP_BANDS } from "@arke-studio/contracts";
 import { encodePng, solidImage } from "../../src/references/png.js";
 import { readSpeechWav, writeSpeechWav } from "../../src/audio/speech-wav.js";
@@ -99,7 +99,7 @@ const songInventory: AgentMediaInventory = { durationSec: 10, streams: [{ index:
 
 /** A word of the film's sound, on the film's own clock, for a harness that can hear; `untimed` is one the measured reader cannot place. */
 type Said = { text: string; startSec: number; probability?: number; untimed?: boolean };
-async function harness(options: { songStreams?: AgentMediaInventory["streams"]; noMeasure?: boolean; said?: () => Said[]; filmSoundSec?: number; exportSoundSec?: number } = {}) {
+async function harness(options: { onTile?: (signal: AbortSignal) => Promise<void>; songStreams?: AgentMediaInventory["streams"]; noMeasure?: boolean; said?: () => Said[]; filmSoundSec?: number; exportSoundSec?: number } = {}) {
   const dir = await makeTempWorld(), store = await WorldStore.open(dir); closeOnCleanup(() => store.close());
   const cv = newId("cv"), runId = newId("run"), takeId = newId("ar"), songId = newId("ar"), chat = new WorldChatStore(conversationDir(dir, cv));
   await chat.create(cv, "2026-11-17T00:00:00Z"); await chat.append({ type: "conversation.created", title: "Sync", entryContext: { kind: "world" } });
@@ -152,6 +152,10 @@ async function harness(options: { songStreams?: AgentMediaInventory["streams"]; 
         }
         return out;
       },
+      loudnessProfile: async (_path, stream, _sourceStart, range) => ({ streamIndex: stream.index,
+        rows: Array.from({ length: Math.ceil((range.endSec - range.startSec) * 4) }, (_, i) => ({
+          atSec: range.startSec + i * .25, momentaryLufs: -20 - i, shortTermLufs: -19,
+        })) }),
       loudness: async () => ({ integratedLufs: -14, rangeLu: 5, truePeakDbtp: -.4, shortTermMaxLufs: -11 }),
       /*
        * The derivative the local readers are given: a tone under each word of `said` and quiet
@@ -172,6 +176,7 @@ async function harness(options: { songStreams?: AgentMediaInventory["streams"]; 
       } } : {}),
       // A box of the frame (a take strip's band, issue 3500) is told apart by its region and its width.
       tile: async (_path, _stream, atSec, size, _signal, region) => {
+        await options.onTile?.(_signal);
         calls.push({ what: "tile", startSec: atSec, endSec: atSec, ...(region ? { region, width: size.width } : {}) });
         return new Uint8Array(size.width * size.height * 4).fill(Math.round(atSec * 10) % 256);
       },
@@ -226,8 +231,9 @@ async function harness(options: { songStreams?: AgentMediaInventory["streams"]; 
   const speechText = options.said && (async (bytes: Uint8Array) => inStretch(bytes).words.map(({ word }) => word.text).join(" "));
   const media = new ConversationMediaInspection(store, leases, { images, tools, ...(speech && speechText ? { speech, speechText } : {}) }); media.start(runId, stop.signal);
   const retrieval = new WorldChatRetrieval({ leases, getBundle: () => store.getBundle(), getIndex: () => null, attachments: new WorldChatAttachmentStore(dir), findAttachment: async () => null,
+    getCutRepeatRows: (lease, productionId, revision, block, fingerprint) => media.cutRepeats(lease, productionId, revision, block, fingerprint),
     readImage: (lease, args) => images.read(lease, args), readMedia: (lease, name, args) => media.read(lease, name, args) });
-  return { store, lease, retrieval, calls, take: { kind: "artifact" as const, id: takeId }, song: { kind: "artifact" as const, id: songId },
+  return { store, lease, retrieval, calls, stop, take: { kind: "artifact" as const, id: takeId }, song: { kind: "artifact" as const, id: songId },
     groove: { kind: "artifact" as const, id: grooveId }, stem: { kind: "artifact" as const, id: stemId }, take2: { kind: "artifact" as const, id: take2Id },
     film: { kind: "artifact" as const, id: filmId }, takeId, take2Id,
     loaded: () => new WorldChatService(dir).load(cv) };
@@ -485,6 +491,102 @@ async function cutAndExport(h: Awaited<ReturnType<typeof harness>>, id: string, 
   await recordCompletedExport(h.store, { ...stamp, id, output: `exports/${id}.mp4`, sourceFingerprint: productionExportFingerprint(h.store.getBundle(), current) });
   return { stamp, rate: (current.timeline as { timeline: { frameRate: number } }).timeline.frameRate };
 }
+
+test("review_cut_repeats reports each kind with source windows and clip numbers; paging reuses verified middle frames", async () => {
+  const h = await harness(), productionId = "saltlight";
+  const production = h.store.getBundle().productions.find(p => p.meta.id === productionId)!;
+  const place = (n: number, artifactId: string, sourceInFrames: number): TimelineClipCommand => ({
+    kind: "place", trackId: "tr_picture", clip: { id: `cl_repeat${n}`, startFrame: (n - 1) * 24, durationFrames: 24, sourceInFrames,
+      source: { kind: "artifact", artifactId, label: `Placement ${n}` } } });
+  await applyHumanTimelineCommand(h.store, productionId, { kind: "commands", baseRevision: null, sourceFingerprint: storyTimelineFingerprint(production),
+    commands: [place(1, h.takeId, 0), place(2, h.take2Id, 0), place(3, h.takeId, 12), place(4, h.takeId, 60)] });
+  const state = h.store.getBundle().productions.find(p => p.meta.id === productionId)!.timeline!;
+  assert.ok(state.status === "ready");
+  const revision = state.timeline.revision;
+  const read = (extra: Record<string, unknown> = {}) => h.retrieval.call(h.lease.token, "review_cut_repeats", { productionId, revision, ...extra });
+  const first = await read({ limit: 1 });
+  const page = first.result as ArkeTargetReadPage;
+  assert.equal(first.receipt.complete, false);
+  assert.equal(first.receipt.target?.id, `saltlight:cut-repeats:${revision}:0`);
+  assert.deepEqual(h.calls.filter(c => c.what === "tile").map(call => call.startSec).sort((a, b) => a - b), [.5, .5, 1, 3]);
+  const last = await read({ cursor: page.nextCursor, limit: 20 });
+  const items = (last.result as ArkeTargetReadPage).items as Array<{ kind: string; number?: number; sourceRange?: unknown; middleSec?: number; clips?: Array<{ number: number; startSec: number }>; evidence?: Array<{ kind: string; distance?: number; fromSec?: number; toSec?: number; insert?: { number: number } }> }>;
+  assert.equal(last.receipt.complete, true);
+  assert.equal(h.calls.filter(c => c.what === "tile").length, 4);
+  assert.deepEqual(items.find(c => c.kind === "picture-clip" && c.number === 3)?.sourceRange, { fromSec: .5, toSec: 1.5 });
+  const pair = (a: number, b: number) => items.find(c => c.clips?.[0]?.number === a && c.clips?.[1]?.number === b)!;
+  assert.deepEqual(pair(1, 3).clips?.map(c => c.startSec), [0, 2]);
+  assert.deepEqual(pair(1, 3).evidence?.map(row => row.kind), ["same-source", "overlapping-source-frames", "cut-in-return"]);
+  assert.deepEqual(pair(1, 3).evidence?.[1], { kind: "overlapping-source-frames", fromSec: .5, toSec: 1 });
+  assert.equal(pair(1, 3).evidence?.[2]?.insert?.number, 2);
+  assert.deepEqual(pair(3, 4).evidence?.at(-1), { kind: "split-take", sourceGapSec: 1 });
+  assert.deepEqual(pair(1, 2).evidence, [{ kind: "similar-composition", distance: 0, bits: 64 }]);
+  await assert.rejects(read({ revision: revision + 1 }), /timeline or its revision changed/);
+  await assert.rejects(read({ block: 1 }), /Comparison block/);
+});
+
+test("review_cut_repeats compares clips across block boundaries and fences the whole cut", async () => {
+  const h = await harness(), productionId = "saltlight";
+  const production = h.store.getBundle().productions.find(p => p.meta.id === productionId)!;
+  const commands: TimelineClipCommand[] = Array.from({ length: 33 }, (_, index) => ({ kind: "place", trackId: "tr_picture",
+    clip: { id: `cl_block${index}`, startFrame: index * 24, durationFrames: 24, sourceInFrames: 0,
+      source: { kind: "artifact", artifactId: index === 0 || index === 32 ? h.takeId : h.take2Id, label: "Picture" } } }));
+  await applyHumanTimelineCommand(h.store, productionId, { kind: "commands", baseRevision: null, sourceFingerprint: storyTimelineFingerprint(production), commands });
+  const state = h.store.getBundle().productions.find(p => p.meta.id === productionId)!.timeline!;
+  assert.ok(state.status === "ready");
+  const read = async (extra: Record<string, unknown>) => (await h.retrieval.call(h.lease.token, "review_cut_repeats",
+    { productionId, revision: state.timeline.revision, ...extra })).result as ArkeTargetReadPage;
+  const [head] = (await read({ limit: 1 })).items as Array<{ pictureFingerprint: string; blocks: number; nextBlock: number }>;
+  assert.equal(head!.blocks, 3); assert.equal(head!.nextBlock, 1);
+  await assert.rejects(read({ block: 1 }), /current pictureFingerprint/);
+  await assert.rejects(read({ block: 1, pictureFingerprint: "sha256:" + "0".repeat(64) }), /current pictureFingerprint/);
+  const rows: unknown[] = [];
+  let cursor: string | null = null;
+  do {
+    const page = await read({ block: 1, pictureFingerprint: head!.pictureFingerprint, limit: 20, ...(cursor ? { cursor } : {}) });
+    rows.push(...page.items); cursor = page.nextCursor;
+  } while (cursor);
+  const pairs = rows.filter((row): row is { kind: string; clips: Array<{ number: number }>; evidence: Array<{ kind: string }> } =>
+    typeof row === "object" && row !== null && "kind" in row && row.kind === "repeat-pair");
+  assert.equal(pairs.length, 32);
+  assert.equal(pairs.filter(pair => pair.evidence.some(item => item.kind === "overlapping-source-frames")).length, 1);
+  assert.deepEqual(pairs[0]!.clips.map(c => c.number), [1, 33]);
+  assert.equal((await read({ block: 2, pictureFingerprint: head!.pictureFingerprint })).nextCursor, null);
+});
+
+test("review_cut_repeats stops its running decoders when the lease's run is cancelled", async () => {
+  let decoding!: () => void;
+  const started = new Promise<void>(resolve => { decoding = resolve; });
+  const h = await harness({ onTile: async signal => {
+    decoding();
+    await new Promise<void>((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+  } });
+  await cutAndExport(h, "ex_stopped");
+  const state = h.store.getBundle().productions.find(p => p.meta.id === "saltlight")!.timeline!;
+  assert.ok(state.status === "ready");
+  const read = h.retrieval.call(h.lease.token, "review_cut_repeats", { productionId: "saltlight", revision: state.timeline.revision });
+  try {
+    await Promise.race([started, read.then(() => { throw new Error("No decoder started"); })]);
+  } finally { h.stop.abort(); }
+  await assert.rejects(read, /abort|stopped/i);
+  assert.equal(h.calls.filter(c => c.what === "tile").length, 0);
+});
+
+test("review_cut_repeats distinguishes a measured clean cut from missing visual evidence", async () => {
+  for (const noMeasure of [false, true]) {
+    const h = await harness({ noMeasure }), productionId = "saltlight";
+    const production = h.store.getBundle().productions.find(p => p.meta.id === productionId)!;
+    await applyHumanTimelineCommand(h.store, productionId, { kind: "commands", baseRevision: null, sourceFingerprint: storyTimelineFingerprint(production),
+      commands: [{ kind: "place", trackId: "tr_picture", clip: { id: "cl_only", startFrame: 0, durationFrames: 24, sourceInFrames: 0, source: { kind: "artifact", artifactId: h.takeId, label: "Opening" } } }] });
+    const state = h.store.getBundle().productions.find(p => p.meta.id === productionId)!.timeline!;
+    assert.ok(state.status === "ready");
+    const answer = await h.retrieval.call(h.lease.token, "review_cut_repeats", { productionId, revision: state.timeline.revision });
+    const [summary] = (answer.result as ArkeTargetReadPage).items as Array<{ result: string; findings: number; missingMiddleFrames: number }>;
+    assert.equal(summary!.findings, 0);
+    assert.equal(summary!.result, noMeasure ? "visual-comparison-incomplete" : "no-repeats-in-block");
+    assert.equal(summary!.missingMiddleFrames, Number(noMeasure));
+  }
+});
 
 test("cut_contact_sheet on an export whose production still holds its cut: the timeline's clips, named", async () => {
   const h = await harness(), { stamp, rate } = await cutAndExport(h, "ex_sheet");
@@ -1152,6 +1254,29 @@ test("sample_video looks closely at a box: the region reaches the decoder and th
   const plain = await harness(), whole = await plain.retrieval.call(plain.lease.token, "sample_video", { source: plain.take, range: { startSec: 0, endSec: 1 }, count: 1 });
   assert.equal(whole.receipt.media!.region, undefined); assert.ok(plain.store.getBundle().meta.schemaVersion < 140);
   await assert.rejects(h.retrieval.call(h.lease.token, "sample_video", { source: h.take, range: { startSec: 0, endSec: 1 }, region: { x: .9, y: .5, width: .2, height: .15 } }), /sample_video/);
+});
+
+test("loudness_profile reads a finished export through leased MCP, records the numeric evidence, and refuses ambiguous tracks", async () => {
+  const h = await harness({ songStreams: [songInventory.streams[0]!, { ...songInventory.streams[0]!, index: 1 }] });
+  await cutAndExport(h, "ex_loudness");
+  const server = new WorldQueryServer(() => h.store); await server.start(); closeOnCleanup(() => server.stop());
+  let served = ""; server.attachLease(h.lease.token, { retrieval: h.retrieval, onReceipt: receipt => { served = receipt.tool; } });
+  const rpc = async (method: string, params?: unknown) => (await fetch(server.leasedUrl(h.lease.token)!, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json();
+  const listed = await rpc("tools/list") as { result: { tools: Array<{ name: string }> } };
+  assert.ok(listed.result.tools.some(tool => tool.name === "loudness_profile"));
+  const range = { startSec: 3, endSec: 3.5 };
+  const answer = await rpc("tools/call", { name: "loudness_profile", arguments: { source: { kind: "export", exportId: "ex_loudness" }, range } });
+  assert.equal(served, "loudness-profile");
+  assert.match(JSON.stringify(answer), /momentaryLufs/);
+  const receipt = (await h.loaded())!.mediaReceipts!.find(row => row.tool === "loudness-profile")!;
+  assert.equal(receipt.media!.coverage, "measured-loudness"); assert.deepEqual(receipt.media!.range, range);
+  assert.deepEqual(receipt.media!.loudness!.rows.map(row => row.atSec), [3, 3.25]);
+  assert.equal(h.store.getBundle().meta.schemaVersion, 181);
+  await assert.rejects(h.retrieval.call(h.lease.token, "loudness_profile", { source: h.song, range }), /ambiguous/);
+  const selected = await h.retrieval.call(h.lease.token, "loudness_profile", { source: h.song, range, streamIndex: 1 });
+  assert.equal(selected.receipt.media!.loudness!.streamIndex, 1);
+  await assert.rejects(h.retrieval.call(h.lease.token, "loudness_profile", { source: h.song, range: { startSec: 0, endSec: 61 } }), /bounded/);
 });
 
 test("the shared leased MCP catalogue lists measure_sync and serves it", async () => {

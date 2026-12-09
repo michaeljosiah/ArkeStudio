@@ -361,6 +361,7 @@ export function wordReceipt(receipt: WorldChatCheckReceipt): string {
     case "listen-audio": return "local audio model reviewed the supplied interval; subjective interpretation";
     case "inspect-media": return "read verified media metadata only";
     case "sample-video": return `inspected ${receipt.media?.frames?.length ?? 0} timestamped still frames; gaps unreviewed`;
+    case "loudness-profile": return "measured momentary and short-term loudness every quarter second";
     case "analyze-audio-signal": return "measured original audio channels; no listening judgment";
     case "transcribe-audio": return "recognized speech locally; automatic words may be wrong";
     case "review-audio-content": return "compared recognized speech with the supplied script; delivery unreviewed";
