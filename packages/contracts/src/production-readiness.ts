@@ -3,6 +3,7 @@ import { SlugSchema, SceneIdSchema, CheckReceiptIdSchema } from "./ids.js";
 import type { WorldBundle, ProductionBundle } from "./client-state.js";
 import { orderedShots } from "./scene-flow.js";
 import { sortScenes } from "./scene.js";
+import { placedShotWindows } from "./board-segments.js";
 import { productionShape } from "./production-shape.js";
 import { attachmentFor, parseMentions, propSlug } from "./planning.js";
 import { performanceLineKey } from "./performance.js";
@@ -105,6 +106,13 @@ export function deriveProductionReadiness(world: ReadinessWorld, production: Pro
   const timeline = production.timeline?.status === "ready" ? production.timeline.timeline : null;
   const base = timeline ? basePictureTrack(timeline) : null;
   const picture = base && !base.muted ? base.clips : [];
+  const shotsInCut = new Set<string>();
+  if (timeline && picture.length) {
+    const windows = placedShotWindows(production.takes);
+    for (const clip of picture) for (const shot of windows(clip, timeline.frameRate)) {
+      if (shot.startFrame !== undefined) shotsInCut.add(shot.shotId);
+    }
+  }
   const audio = timeline ? audibleTracks(timeline).filter(t=>AUDIO_TRACK_KINDS.has(t.kind)).flatMap(t=>t.clips) : [];
   const slots = dialogueSlots(production);
   const placements = timeline ? audio.filter(clip=>clip.source.kind === "performance").map(clip=>({clip,result:performanceClipTiming(clip,production.performances,slots,timeline.frameRate)})) : [];
@@ -165,7 +173,7 @@ export function deriveProductionReadiness(world: ReadinessWorld, production: Pro
       check("selected-takes", "Selected takes", shotIds, id => { const selectedId = pictureId(id), t = takeFor(selectedId); return shape.dispatchCapability === "image"
         ? ownImage(selectedId) || !!t && ["frame", "still"].includes(t.kind) : t?.kind === "clip"; }, "Each shot selects available media of the required kind.", "missing"),
       check("dialogue-voiced", "Dialogue voiced", spoken.map(l => `${l.shotId}/${l.blockId ?? "legacy"}`), voiced, "Each spoken line has a current accepted performance or legacy voice placement."),
-      check("in-cut", "In the cut", shotIds, id => picture.some(c => { const source = c.source; return source.kind === "shot" ? source.shotId === id : source.kind === "take" && production.takes.some(t => t.id === source.takeId && t.coversShots.includes(id)); }), "Every scene shot has a visible picture-track placement in the saved cut.", "missing"),
+      check("in-cut", "In the cut", shotIds, id => shotsInCut.has(id), "Every scene shot has a visible picture-track placement in the saved cut.", "missing"),
     ];
     if (shape.dispatchCapability === "image") {
       for (const item of checks.filter(c=>c.key === "in-cut" || c.key === "dialogue-voiced")) { item.status="not-required"; item.detail=item.key === "in-cut"

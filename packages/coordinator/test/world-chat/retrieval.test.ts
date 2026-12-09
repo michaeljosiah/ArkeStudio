@@ -21,6 +21,7 @@ import {
   chapterCalled,
   CRAFT_SKILLS,
   cutJoins,
+  deriveProductionReadiness,
   JoinVerdictRecordSchema,
 } from "@arke-studio/contracts";
 import { WorldIndex } from "../../src/index-db/world-index.js";
@@ -1138,8 +1139,24 @@ describe("leased retrieval", () => {
     ], "each shot where its segment plays, held to the clip's own frames");
     assert.deepEqual(story("cl_board").shots![0]!.cast, ["maren-kest"]);
     assert.deepEqual(story("cl_harbour").shots!.map((shot) => [shot.shotId, shot.startFrame, shot.endFrame]), [["sh_24", 600, 648]], "a shot the trim leaves out is not said");
-    assert.deepEqual(story("cl_back").shots!.map((shot) => [shot.shotId, "startFrame" in shot]), [["sh_22", false], ["sh_23", false], ["sh_24", false]], "reversed, its shots are named, not timed");
+    assert.deepEqual(story("cl_back").shots!.map((shot) => [shot.shotId, shot.startFrame, shot.endFrame]), [["sh_22", 700, 748]], "reversing the first two seconds still plays only the first shot");
     assert.deepEqual(story("cl_cut"), { scene, cast: ["the-chorister"], place: "the-vigil" }, "one shot's take reads as its shot");
+    for (const [offset, expected] of [[0, ["sh_22"]], [6, ["sh_23"]], [12, ["sh_24"]], [11, ["sh_23","sh_24"]]] as const) {
+      // Half a second of trim plus a source offset: the last case crosses the cut at 12 s.
+      production.timeline.timeline.tracks[0]!.clips = [clip("cl_excerpt", 0, 24, 12, {
+        kind:"take",takeId:pass.id,label:"Board excerpt",offsetSec:offset,
+      })];
+      const {result} = await h.retrieval.call(h.mint().token, "get_timeline", {productionId:"saltlight",section:"cut",limit:20});
+      const rows = (result as ArkeTargetReadPage).items as Array<{kind:string;story?:{shots:Array<{shotId:string;partial?:boolean}>}}>;
+      const visible = rows.find(row => row.kind === "clip")!.story!.shots;
+      assert.deepEqual(visible.map(shot => shot.shotId), expected);
+      assert.ok(visible.every(shot => shot.partial));
+      const readiness = deriveProductionReadiness(h.bundle, production);
+      const coverage = readiness.scenes.find(s => s.sceneId === "sc_06")!.checks.find(c => c.key === "in-cut")!;
+      assert.deepEqual(pass.coversShots.filter(id => !coverage.missingIds.includes(id)), expected);
+      assert.equal(coverage.completed, expected.length);
+      assert.equal(readiness.checks.find(c => c.key === "cut")!.status, "missing");
+    }
     h.index?.close();
   });
 
