@@ -39,6 +39,7 @@ import "./components/editor/editor.css";
 import "./domain/domain.css";
 import "./screens/screens.css";
 import "./screens/fidelity.css";
+import "./screens/shot-review-desk.css";
 import "./screens/launch.css";
 import "./screens/onboarding.css";
 import "./screens/home.css";
