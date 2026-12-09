@@ -216,7 +216,7 @@ describe("the takes, watched (turn 102c)", () => {
   for (const width of [1440, 390]) {
     it(`reviews the dashboard's exact candidate and supports Back at ${width}px`, async () => {
       const previous = dom.window.matchMedia;
-      dom.window.matchMedia = (query: string) => ({ matches: width === 390 && query.startsWith("(max-width:") });
+      Object.assign(dom.window, { matchMedia: (query: string) => ({ matches: width === 390 && query.startsWith("(max-width:") }) });
       const state = withSaltlight((p) => {
         const [accepted, challenger] = p.takes;
         return { ...p,
