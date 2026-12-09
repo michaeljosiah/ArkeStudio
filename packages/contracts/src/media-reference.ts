@@ -10,8 +10,41 @@ export const ReferenceMediaBindingsSchema = z.array(z.object({
 }).strict()).max(6);
 export type ReferenceMediaBindings = z.infer<typeof ReferenceMediaBindingsSchema>;
 
+/**
+ * The seconds a separation is priced at (issue 3564): the whole seconds its recording starts, and
+ * one more. Higgsfield's quote for Seed Audio's stem separation was 0.0264 credits a second of
+ * input counted up to a whole second, then up to a hundredth of a credit (20.04 s asked 0.56, 60 s
+ * 1.59, 600 s 15.86). The extra second covers a length its own reading of the MP3 rounds past ours.
+ */
+export function separationPricedSeconds(durationSec: number): number {
+  return Math.ceil(durationSec) + 1;
+}
+
+/**
+ * A separation's one recording (issue 3564): Seed Audio's own rules on Higgsfield are one audio
+ * reference, no video, no voices and a prompt (`model get seed_audio_1_5`), and its length is the
+ * row's to bound.
+ */
+function separationProblem(model: ManifestModel, params: Record<string, unknown>): string | null {
+  const prompt = params.prompt;
+  if (typeof prompt !== "string" || !prompt.trim() || Array.from(prompt).length > (model.limits.maxPromptChars ?? Infinity))
+    return `Separation needs a prompt of 1 to ${model.limits.maxPromptChars} characters.`;
+  const media = ReferenceMediaBindingsSchema.safeParse(params.referenceMedia ?? []);
+  if (!media.success) return "Invalid reviewed media references.";
+  const images = Array.isArray(params.references) ? params.references.length : 0;
+  const videos = Array.isArray(params.videoReferences) ? params.videoReferences.length : 0;
+  if (images || videos || params.audioReferences !== undefined || params.continuedFrom !== undefined || params.taskMode !== undefined ||
+      media.data.length !== 1 || media.data[0]!.kind !== "audio")
+    return "Separation takes one recording and nothing else.";
+  const seconds = media.data[0]!.durationSec;
+  if (seconds < (model.limits.minReferenceAudioFileSec ?? 0) || seconds > (model.limits.maxReferenceAudioFileSec ?? Infinity))
+    return `Separation takes a recording of up to ${model.limits.maxReferenceAudioFileSec} seconds.`;
+  return null;
+}
+
 /** Bench review and queue admission budget all audio together before a job becomes durable. */
 export function referenceInputProblem(model: ManifestModel, params: Record<string, unknown>): string | null {
+  if (model.capability === "sound-separation") return separationProblem(model, params);
   const sceneAudio = model.capability === "scene-audio";
   if (!sceneAudio && !model.limits.durationFromAudio && model.limits.referenceSyntax !== "minimax-h3" && model.limits.referenceSyntax !== "seedance" && model.limits.referenceSyntax !== "wan3") return null;
   const media = ReferenceMediaBindingsSchema.safeParse(params.referenceMedia ?? []);

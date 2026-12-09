@@ -594,6 +594,17 @@ function generatedIdentity(
       links: [generation.chapterId, ...(generation.sheetId !== undefined ? [generation.sheetId] : [])],
     };
   }
+  if (generation.source === "stem") {
+    // A clip's dialogue without its music (issue 3564): one job made it once, so a replayed filing
+    // finds it; the clip's name, then the job's tail, so two separations of one clip are two files.
+    return {
+      producedBy: "stem",
+      isSame: (artifact) => artifact.generation?.source === "stem" && artifact.generation.productionId === generation.productionId &&
+        artifact.generation.jobId === generation.jobId,
+      stem: `${slugify(generation.name).slice(0, 60) || "dialogue"}-${(generation.jobId ?? originalStem).slice(-6).toLowerCase()}`,
+      links: [],
+    };
+  }
   if (generation.source === "sound") {
     // A sound made for an audio drama's cue (SPEC-057 R-41): one job made it once, so a replayed
     // filing finds it; the name it was saved as, then the job's tail, so two of one name are two.

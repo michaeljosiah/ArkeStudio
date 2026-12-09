@@ -5912,6 +5912,8 @@ span.fy-bench__who { border-bottom: 0; }
 .fy-tip--up::after { top: auto; bottom: calc(100% + 6px); }
 .fy-timeline__toolbar button:disabled { cursor: default; }
 .fy-timeline__refusal { padding: 6px 10px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--destructive) 7%, var(--background)); color: var(--destructive); font: 500 9px/1.4 var(--font-mono); }
+/* Remove music under way (issue 3564): the same line, in the plain colour of work, not of a refusal. */
+.fy-timeline__refusal--working { background: var(--muted); color: var(--muted-foreground); }
 /* ---- The Picture track as an editable sequence (SPEC-037 R-19..R-23, issue 679) ------------
    Clips are laid by frame, so a hole is empty lane rather than a missing cell, and a drag is a
    preview of the algebra's answer rather than a hand-drawn approximation of it. */

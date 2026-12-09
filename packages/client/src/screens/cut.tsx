@@ -98,6 +98,7 @@ import { TypedTrackRows, type TrackDrop } from "./editor-audio.js";
 import { fileKindsFromTransfer, snapCandidates, type DroppedKind } from "../lib/clip-gesture.js";
 import { SubtitleTrackRow, subtitleTracksOf } from "./editor-subtitles.js";
 import { EditorRequestCards } from "./editor-requests.js";
+import { RemoveMusicStatus } from "./editor-remove-music.js";
 import { usePlanAudio } from "../lib/plan-audio.js";
 import { CutLoopControl } from "./editor-loop.js";
 import { TransitionProvider, TransitionLibrary, TransitionInspector, TransitionTouchJoins, TransitionPhoneNavigation } from "./editor-transitions.js";
@@ -1867,6 +1868,7 @@ function CutEditorScreen() {
           {timelineCommandError && (
             <div className="fy-timeline__refusal" role="alert">Edit refused · {timelineCommandError}</div>
           )}
+          {prodId && <RemoveMusicStatus productionId={prodId} />}
           <div
             className="fy-timeline__canvas"
             ref={touchLanes.canvas}

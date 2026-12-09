@@ -265,6 +265,34 @@ export const ArtifactSoundGenerationSchema = z
   .strict();
 export type ArtifactSoundGeneration = z.infer<typeof ArtifactSoundGenerationSchema>;
 
+/**
+ * A clip's dialogue, separated from its music (issue 3564): the recording it came from, the stretch
+ * of it that was sent and the part kept, so the Cut can say whose words these are and a second
+ * press finds the one already made. `from` is the take or the file the clip plays.
+ */
+export const ArtifactStemGenerationSchema = z
+  .object({
+    source: z.literal("stem"),
+    jobId: JobIdSchema.optional(),
+    productionId: SlugSchema,
+    name: z.string().trim().min(1).max(120),
+    kept: z.literal("dialogue"),
+    from: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("take"), takeId: TakeIdSchema }).strict(),
+      z.object({ kind: z.literal("artifact"), artifactId: ArtifactIdSchema }).strict(),
+    ]),
+    /** Where in that recording's file the stretch sent starts, and how long it is. */
+    inSec: z.number().min(0),
+    durationSec: z.number().positive(),
+    prompt: z.string().min(1).max(2_000),
+    provider: z.string().min(1),
+    model: z.string().min(1),
+    estimatedMicroUsd: z.number().int().min(0),
+    costMicroUsd: z.number().int().min(0).nullable(),
+  })
+  .strict();
+export type ArtifactStemGeneration = z.infer<typeof ArtifactStemGenerationSchema>;
+
 export const ArtifactFoundingGenerationSchema = z.object({
   recipe: RecipeIdentitySchema.optional(),
   source: z.literal("founding"), jobId: JobIdSchema, genesisId: z.string(), target: z.string(),
@@ -279,6 +307,7 @@ export const ArtifactGenerationSchema = z.union([
   ArtifactReferenceGenerationSchema,
   ArtifactAudiobookGenerationSchema,
   ArtifactSoundGenerationSchema,
+  ArtifactStemGenerationSchema,
 ]);
 export type ArtifactGeneration = z.infer<typeof ArtifactGenerationSchema>;
 

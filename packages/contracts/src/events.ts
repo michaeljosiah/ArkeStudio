@@ -139,6 +139,8 @@ export type WorldOpenPhase = z.infer<typeof WorldOpenPhaseSchema>;
 export const QueueCommandSchema = z.enum([
   // An audio drama's sound for a cue (SPEC-057 R-41).
   "generate-drama-sound",
+  // A clip's music removed in the Cut (issue 3564).
+  "remove-clip-music",
   "design-voice",
   "hear-designed-voice",
   "dispatch-scene",
@@ -496,6 +498,25 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
           estimatedMicroUsd: z.number().int().min(0) }).strict()),
       }).strict().optional(),
       artifactIds: z.array(z.string()).optional(),
+      reason: z.string().min(1).optional(),
+    })
+    .strict(),
+  /**
+   * `remove-clip-music` answered (issue 3564): the price and the seconds sent, the separation
+   * started, or the dialogue made — placed in the Cut, or kept on the shelf with the reason.
+   */
+  z
+    .object({
+      ...base,
+      type: z.literal("clip.music"),
+      requestId: UlidSchema,
+      worldId: UlidSchema,
+      productionId: SlugSchema,
+      clipId: z.string().min(1),
+      disposition: z.enum(["quoted", "running", "made", "refused"]),
+      quote: z.object({ token: z.string().min(1), estimatedMicroUsd: z.number().int().min(0), durationSec: z.number().positive() }).strict().optional(),
+      artifactId: z.string().min(1).optional(),
+      placed: z.boolean().optional(),
       reason: z.string().min(1).optional(),
     })
     .strict(),
