@@ -86,5 +86,9 @@ export async function executePlacePlanAction(store: WorldStore, payload: PlanPay
     // Includes the base and replacement for every staged scene affected when the first Plan seeds its set.
     if (conversationActionDigest(files) !== changeDigest) throw new WorldStateStaleError("The location Plan changed after review. Read get_place_plan again.");
   } });
-  return { status: "completed" as const, receipt: { kind: "place-plan", id: payload.action.sheetId, summary: "The approved camera edit was saved to the location Plan." } };
+  return completedPlacePlanAction(payload.action.sheetId);
+}
+
+export function completedPlacePlanAction(sheetId: string) {
+  return { status: "completed" as const, receipt: { kind: "place-plan", id: sheetId, summary: "The approved camera edit was saved to the location Plan." } };
 }

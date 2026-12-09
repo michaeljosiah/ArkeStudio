@@ -1,6 +1,6 @@
 import { readToolsFor } from "./action-guide.js";
 import { beforeShotNotes } from "./before-shot.js";
-import { preparePlacePlanAction, placePlanActionPreview, executePlacePlanAction } from "./place-plan.js";
+import { preparePlacePlanAction, placePlanActionPreview, executePlacePlanAction, completedPlacePlanAction } from "./place-plan.js";
 import { placePlanTargetId, placePlanFence } from "./place-plan-read.js";
 import { DEFAULT_AUDIO_DRAMA_PLAN, PLACE_PLAN_CHAT_SCHEMA_VERSION, WorldChatChapterReviewActionSchema } from "@arke-studio/contracts";
 import { productionCardPreview } from "./production-card-preview.js";
@@ -6344,6 +6344,10 @@ export function worldChatActionAdapters(
         if (action.actionKind === "world-chat-build-item-run") return deps.buildGenerationQuotes?.reconcile(action) ?? null;
         const committed = await committedAction(store, action.actionId);
         if (committed) await removePreparation(store, "world", action.actionId);
+        if (committed && (action.actionKind === "world-chat-production-place-plan" || action.actionKind === "world-chat-production-place-plan-remove")) {
+          const sheet = action.targets.find(target => target.kind === "sheet");
+          return sheet ? completedPlacePlanAction(sheet.id) : null;
+        }
         if (committed && action.actionKind === "world-chat-production-stage-playblast") {
           const id = await conversationStagePlayblastArtifact(store, action.actionId, action.productionId, action.targets.find(target => target.kind === "shot")?.id);
           return { status: "completed", receipt: { kind: "stage-playblast", id: id ?? committed.commitId, summary: "The playblast and opening frame were filed and pinned atomically." } };

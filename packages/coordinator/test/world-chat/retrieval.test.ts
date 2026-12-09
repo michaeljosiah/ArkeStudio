@@ -1342,6 +1342,13 @@ describe("the served surface", () => {
     assert.ok(names.includes("get_production"), "the production read reaches leased callers (round 3)");
     assert.ok(names.includes("get_scene_script"), "complete target reads are leased");
     assert.ok(names.includes("get_timeline"), "the full timeline can be paged without entering prompts");
+    assert.ok(!names.includes("get_place_plan"), "a world conversation has no production-bound Plan");
+
+    const production = h.leases.mint({ worldId: h.bundle.meta.worldId, conversationId: h.conversationId, runId: h.runId, productionId: "saltlight" });
+    server.attachLease(production.token, { retrieval: h.retrieval, productionId: production.productionId, onReceipt: () => {} });
+    const productionList = await rpc(server.leasedUrl(production.token)!, "tools/list");
+    const productionNames = (productionList.body as { result: { tools: Array<{ name: string }> } }).result.tools.map(tool => tool.name);
+    assert.deepEqual(productionNames.filter(name => !names.includes(name)), ["get_place_plan"]);
 
     const ambient = await rpc(server.url()!, "tools/list");
     const ambientNames = (ambient.body as { result: { tools: Array<{ name: string }> } }).result.tools.map(

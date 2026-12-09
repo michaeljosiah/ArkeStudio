@@ -240,6 +240,35 @@ it("edits one shared place through Production Chat's leased read, model reply an
   const history = (await readChanges(join(w.store.dir, "changes.jsonl"))).filter(line => line.path === `references/${sheetId}/plan.json`);
   assert.deepEqual(history.map(line => line.requestId), [card.actionId, move.actionId, rename.actionId, undefined, remove.actionId]);
   assert.equal(new Set(history.map(line => line.commitId)).size, 5, "four approved edits and the manual lens change each committed once");
+
+  // Crash after the native authoring transaction and its cleanup, before the chat receives the outcome.
+  const interrupted = await prepare((await read()).receipt, add);
+  await w.log.append({ type: "action.decision-recorded", actionId: interrupted.actionId, decision: {
+    requestId: ulid(), decision: "approve", actorId: "local-user", expectedConversationSeq: (await loaded(w.log)).seq,
+    expectedStatus: "pending", decidedAt: AT,
+  } }, { at: AT });
+  const approval = (await loaded(w.log)).actions.find(action => action.actionId === interrupted.actionId)!;
+  const outcome = await w.adapters.find(adapter => adapter.actionKind === approval.actionKind)!.execute(approval);
+  assert.equal(outcome.status, "completed");
+  const committed = (await disk())!;
+  assert.deepEqual(committed.positions.map(position => position.n), [2]);
+  assert.equal(committed.next, 3);
+  await assert.rejects(readFile(join(w.store.dir, ".history", "world", "prepared", approval.actionId + ".json")), { code: "ENOENT" });
+  await w.store.close();
+  const reopened = await WorldStore.open(w.store.dir, { clock: NOW });
+  closeOnCleanup(() => reopened.close());
+  const recovery = new ConversationActionLifecycle({ worldPath: reopened.dir, worldId: reopened.worldId, now: NOW,
+    adapters: worldChatActionAdapters(reopened, new ProposalManager(reopened), NOW) });
+  assert.equal((await recovery.recoverConversation(w.conversationId)).reconciled, 1);
+  assert.equal((await recovery.recoverConversation(w.conversationId)).reconciled, 0);
+  const restored = (await loaded(w.log)).actions.find(action => action.actionId === approval.actionId)!;
+  assert.equal(restored.status, "completed");
+  assert.deepEqual(restored.receipt, outcome.receipt);
+  assert.equal(restored.receipt?.kind, "place-plan");
+  assert.equal(restored.receipt?.id, sheetId);
+  assert.deepEqual((await readPlacePlan(reopened, sheetId))!.plan, committed);
+  const records = (await readChanges(join(reopened.dir, "changes.jsonl"))).filter(line => line.path === `references/${sheetId}/plan.json` && line.requestId === approval.actionId);
+  assert.equal(records.length, 1);
 });
 
 describe("conversational props", () => {
