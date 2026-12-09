@@ -105,7 +105,33 @@ try {
   const only=process.argv.includes("--viewport")?process.argv[process.argv.indexOf("--viewport")+1]:null;
   const check=async(name)=>{const m=await js("window.measureLayout()");records.push({name,...m});await writeFile(join(dir,"measurements.json"),JSON.stringify(records,null,2));await capture(name);if(m.overflow)console.log(name,"overflow",m.sideways,await js('Array.from(document.querySelectorAll(".fy-sw__centre *,.fy-prodmain *")).filter(e=>{const r=e.getBoundingClientRect();return e.scrollWidth>e.clientWidth+1||r.right>innerWidth||r.left<0}).map(e=>({tag:e.tagName,class:e.className,width:e.getBoundingClientRect().width,x:e.getBoundingClientRect().x,sw:e.scrollWidth,cw:e.clientWidth,text:e.textContent.slice(0,80)}))'));if(!baseline && !name.startsWith("desktop-"))assert.equal(m.overflow,false,name+" overflow");return m;};
   const click=async selector=>{const point=await js(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:"center",inline:"nearest"});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",...point});await cdp("Input.dispatchMouseEvent",{type:"mousePressed",button:"left",clickCount:1,...point});await cdp("Input.dispatchMouseEvent",{type:"mouseReleased",button:"left",clickCount:1,...point});await js("window.settleLayout()");};
-  const escape=async()=>{await cdp("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});await cdp("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});await js("window.settleLayout()");};
+  const keyPress=async(key,windowsVirtualKeyCode,modifiers=0)=>{
+    for(const type of ["keyDown","keyUp"])await cdp("Input.dispatchKeyEvent",{type,key,code:key,windowsVirtualKeyCode,modifiers});
+    await js("window.settleLayout()");
+  };
+  const escape=()=>keyPress("Escape",27);
+  const checkViewKeys=async()=>{
+    const current='.fy-sw__tabs [role=radio][aria-checked=true]';
+    const focusedView=()=>js('document.activeElement.matches('+JSON.stringify(current)+')');
+    const oneStop=()=>js('Array.from(document.querySelectorAll(".fy-sw__tabs [role=radio]")).filter(r=>r.tabIndex===0).length');
+    const initial=await js('document.querySelector('+JSON.stringify(current)+').textContent');
+    assert.equal(await oneStop(),1);
+    await js('document.querySelector('+JSON.stringify(current)+').focus()');
+    await keyPress("Tab",9,8);
+    assert.equal(await js('!!document.activeElement.closest(".fy-sw__tabs")'),false);
+    await keyPress("Tab",9);
+    assert.equal(await focusedView(),true);
+    await keyPress("ArrowRight",39);
+    assert.equal(await focusedView(),true);
+    assert.notEqual(await js('document.activeElement.textContent'),initial);
+    await keyPress("Tab",9);
+    assert.equal(await js('!!document.activeElement.closest(".fy-sw__tabs")'),false);
+    await keyPress("Tab",9,8);
+    assert.equal(await focusedView(),true);
+    await keyPress("ArrowLeft",37);
+    assert.equal(await js('document.activeElement.textContent'),initial);
+    assert.equal(await oneStop(),1);
+  };
 
 
 
@@ -119,6 +145,7 @@ try {
       if(baseline)continue;
       if(label==='scenes'&&width<600) assert.equal(Math.round((await js('document.querySelector(".fy-row").getBoundingClientRect().height'))),76);
       if(label==='scene'){
+        if(name==="phone"||name==="desktop")await checkViewKeys();
         if(width<600){assert.equal(await js('Array.from(document.querySelectorAll("[role=radio]")).some(e=>e.textContent==="Flow")'),false);assert.equal(await js('!!document.querySelector(".fy-production-mobile-nav")'),false);}
         if(!process.argv.includes('--hover')||width<1100){await click('.fy-swrow__frameactions > button:last-child');await check(name+'-shot-actions');assert.equal(await js('document.querySelector(".fy-frame-actions-sheet[open]")!==null'),true);await escape();}
         if(width<1100){await click('.fy-sw__rail');await check(name+'-arke');await escape();}

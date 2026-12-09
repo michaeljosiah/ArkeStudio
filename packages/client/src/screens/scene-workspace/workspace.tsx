@@ -652,7 +652,18 @@ export function SceneWorkspace({
             for something nobody did.
           */}
           <div className="fy-sw__toolbar">
-            <div className="fy-sw__tabs" role="radiogroup" aria-label="View">
+            <div className="fy-sw__tabs" role="radiogroup" aria-label="View" onKeyDown={(event) => {
+              if (event.altKey || event.ctrlKey || event.metaKey) return;
+              const backward = event.key === "ArrowLeft" || event.key === "ArrowUp";
+              if (!backward && event.key !== "ArrowRight" && event.key !== "ArrowDown") return;
+              const radios = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+              const index = radios.findIndex((radio) => radio === event.target);
+              if (index < 0) return;
+              event.preventDefault();
+              const next = radios[(index + (backward ? -1 : 1) + radios.length) % radios.length]!;
+              next.focus();
+              next.click();
+            }}>
               {/* A visual novel has no motion to lay out, so Flow is a film's (turn 174). */}
               {/* The Score is a film's first tab (turn 292); a visual novel reads as its beats. */}
               {(["score", "storyboard", "flow", "plan", "preview"] as const).filter((candidate) => (candidate !== "score" || !playsAsBeats) && (candidate !== "flow" || !(playsAsBeats || phone)) && (candidate !== "plan" || hasPlan)).map((candidate) => (
@@ -661,6 +672,7 @@ export function SceneWorkspace({
                   type="button"
                   role="radio"
                   aria-checked={view === candidate}
+                  tabIndex={view === candidate ? 0 : -1}
                   className="fy-sw__tab"
                   data-on={view === candidate ? "true" : undefined}
                   onClick={() => chooseView(candidate)}

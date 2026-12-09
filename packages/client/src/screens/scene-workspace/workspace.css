@@ -48,6 +48,7 @@
 :where([data-screen="scene-detail"]) .fy-sw__tabs { border-radius: 10px; padding: 3px; background: color-mix(in srgb, var(--secondary) 38%, var(--background)); }
 :where([data-screen="scene-detail"]) .fy-sw__tab[data-on="true"] { background: var(--secondary); font-weight: 500; }
 :where([data-screen="scene-detail"]) .fy-sw__tab { min-height: 30px; padding: 6px 14px; font-size: 13px; font-weight: 500; border-radius: 8px; }
+:where([data-screen="scene-detail"]) .fy-sw__tab:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 :where([data-screen="scene-detail"]) .fy-sw__coverage { display: inline-flex; align-items: center; gap: 9px; font: 400 13px var(--font-sans); }
 :where([data-screen="scene-detail"]) .fy-sw__coverage > span { width: 11px; height: 11px; border-radius: 50%; background: var(--neutral-400); }
 :where([data-screen="scene-detail"]) .fy-sw__coverage[data-ready] > span { background: var(--success); }
