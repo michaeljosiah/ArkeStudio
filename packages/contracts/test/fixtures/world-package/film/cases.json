@@ -1,0 +1,240 @@
+{
+  "note": "SPEC-058 R-104, R-105: the film cases both readers run, ArkeStudio contracts (TypeScript), which writes this folder with packages/contracts/scripts/film-fixtures.ts, and Arke Player arke_world (Dart), which copies it. A \"film\" case is a film document read against assets.json: the rest of its row is what an ok one reads. A \"manifest\" case is a world.json: \"film\", \"picture\" and \"tall\" are what an ok one names. A key a reader does not know is newerArke, wherever it is; metadata is ignored.",
+  "limits": {
+    "chapters": 200,
+    "durationMs": 43200000,
+    "episode": 9999,
+    "people": 64,
+    "title": 200
+  },
+  "cases": [
+    {
+      "file": "episode.json",
+      "reader": "film",
+      "expect": "ok",
+      "durationMs": 1666000,
+      "starts": [
+        0,
+        177000,
+        668000
+      ],
+      "episode": 1,
+      "titles": {
+        "startMs": 128000,
+        "endMs": 177000
+      },
+      "captions": "captions",
+      "reaches": 3,
+      "people": [
+        "maren-kest",
+        "dena-mott"
+      ]
+    },
+    {
+      "file": "film.json",
+      "reader": "film",
+      "expect": "ok",
+      "durationMs": 1666000,
+      "starts": [
+        0,
+        177000,
+        668000
+      ],
+      "episode": null,
+      "titles": null,
+      "captions": "captions",
+      "reaches": null,
+      "people": []
+    },
+    {
+      "file": "bare.json",
+      "reader": "film",
+      "expect": "ok",
+      "durationMs": 1666000,
+      "starts": [],
+      "episode": null,
+      "titles": null,
+      "captions": null,
+      "reaches": null,
+      "people": []
+    },
+    {
+      "file": "metadata.json",
+      "reader": "film",
+      "expect": "ok",
+      "durationMs": 1666000,
+      "starts": [
+        0,
+        177000,
+        668000
+      ],
+      "episode": 1,
+      "titles": {
+        "startMs": 128000,
+        "endMs": 177000
+      },
+      "captions": "captions",
+      "reaches": 3,
+      "people": [
+        "maren-kest",
+        "dena-mott"
+      ]
+    },
+    {
+      "file": "newer-version.json",
+      "reader": "film",
+      "expect": "newerArke"
+    },
+    {
+      "file": "requires.json",
+      "reader": "film",
+      "expect": "newerArke"
+    },
+    {
+      "file": "unknown-key.json",
+      "reader": "film",
+      "expect": "newerArke"
+    },
+    {
+      "file": "chapter-unknown-key.json",
+      "reader": "film",
+      "expect": "newerArke"
+    },
+    {
+      "file": "not-a-film.json",
+      "reader": "film",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "video-missing.json",
+      "reader": "film",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "video-not-a-video.json",
+      "reader": "film",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "no-length.json",
+      "reader": "film",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "too-long.json",
+      "reader": "film",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "first-chapter-late.json",
+      "reader": "film",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "chapters-out-of-order.json",
+      "reader": "film",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "chapter-past-the-end.json",
+      "reader": "film",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "chapter-title-blank.json",
+      "reader": "film",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "still-not-a-picture.json",
+      "reader": "film",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "titles-backwards.json",
+      "reader": "film",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "titles-past-the-end.json",
+      "reader": "film",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "captions-not-captions.json",
+      "reader": "film",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "episode-zero.json",
+      "reader": "film",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "people-not-ids.json",
+      "reader": "film",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "reaches-nothing.json",
+      "reader": "film",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "world-film.json",
+      "reader": "manifest",
+      "expect": "ok",
+      "film": "film",
+      "picture": "cover",
+      "tall": "tall"
+    },
+    {
+      "file": "world-film-no-tall.json",
+      "reader": "manifest",
+      "expect": "ok",
+      "film": "film",
+      "picture": "cover",
+      "tall": null
+    },
+    {
+      "file": "world-film-not-alone.json",
+      "reader": "manifest",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "world-film-two-productions.json",
+      "reader": "manifest",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "world-film-beside-comic.json",
+      "reader": "manifest",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "world-film-wrong-media.json",
+      "reader": "manifest",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "world-film-with-key-art.json",
+      "reader": "manifest",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "world-schema-8-without-film.json",
+      "reader": "manifest",
+      "expect": "notAPackage"
+    },
+    {
+      "file": "world-film-in-schema-7.json",
+      "reader": "manifest",
+      "expect": "newerArke"
+    },
+    {
+      "file": "world-schema-9.json",
+      "reader": "manifest",
+      "expect": "newerArke"
+    }
+  ]
+}

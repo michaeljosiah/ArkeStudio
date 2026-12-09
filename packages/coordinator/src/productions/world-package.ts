@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { openPromise, type Entry } from "yauzl";
 import { ZipFile } from "yazl";
-import { comicAssetIds, readComic, guideAssetIds, listeningAssetIds, musicAssetIds, readGuide, readListening, readMusic, readStory, readWorldManifest, storyAssetIds, WORLD_MANIFEST_FILE, type StoryDocument, type WorldManifest } from "@arke-studio/contracts";
+import { comicAssetIds, filmAssetIds, readComic, readFilm, guideAssetIds, listeningAssetIds, musicAssetIds, readGuide, readListening, readMusic, readStory, readWorldManifest, storyAssetIds, WORLD_MANIFEST_FILE, type StoryDocument, type WorldManifest } from "@arke-studio/contracts";
 import { toExtendedLength } from "../world/paths.js";
 
 /**
@@ -133,7 +133,7 @@ export async function checkWorldPackageZip(file: string, signal?: AbortSignal): 
       else for (const assetId of guideAssetIds(guide.guide)) used.add(assetId);
     }
     for (const production of manifest.productions) {
-      for (const assetId of [production.picture, production.tall, production.book, production.narration, production.listening, production.music, production.story, production.comic]) if (assetId !== undefined) used.add(assetId);
+      for (const assetId of [production.picture, production.tall, production.book, production.narration, production.listening, production.music, production.story, production.comic, production.film]) if (assetId !== undefined) used.add(assetId);
       // A graphic novel (SPEC-064 R-50): its pages are known once its comic document is read.
       if (production.comic !== undefined) {
         const entry = entries.get(manifest.assets[production.comic]!.path.toLowerCase());
@@ -141,6 +141,15 @@ export async function checkWorldPackageZip(file: string, signal?: AbortSignal): 
         const comic = readComic((await bytesOf(entry)).toString("utf8"), manifest.assets);
         if (!comic.ok) problems.push(`${production.id} comic: ${comic.reason}`);
         else for (const assetId of comicAssetIds(comic.document)) used.add(assetId);
+        continue;
+      }
+      // And a film's (SPEC-058 R-105): its video, its stills and its captions.
+      if (production.film !== undefined) {
+        const entry = entries.get(manifest.assets[production.film]!.path.toLowerCase());
+        if (entry === undefined) continue;
+        const film = readFilm((await bytesOf(entry)).toString("utf8"), manifest.assets);
+        if (!film.ok) problems.push(`${production.id} film: ${film.reason}`);
+        else for (const assetId of filmAssetIds(film.document)) used.add(assetId);
         continue;
       }
       if (production.story !== undefined) {

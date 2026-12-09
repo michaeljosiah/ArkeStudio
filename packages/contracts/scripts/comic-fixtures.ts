@@ -107,7 +107,7 @@ export function comicFixtures(): Map<string, string> {
   });
   // A Player that reads 6 meets `comic` as a key it does not know: newer, never a production.
   manifest("world-comic-in-schema-6.json", "newerArke", (value) => void (value["schemaVersion"] = 6));
-  manifest("world-schema-8.json", "newerArke", (value) => void (value["schemaVersion"] = 8));
+  manifest("world-schema-9.json", "newerArke", (value) => void (value["schemaVersion"] = 9));
 
   files.set("cases.json", pretty({
     note: "SPEC-064 R-50, R-51: the comic cases both readers run, ArkeStudio contracts (TypeScript), which writes this folder with packages/contracts/scripts/comic-fixtures.ts, and Arke Player arke_world (Dart), which copies it. A \"comic\" case is a comic document read against assets.json: \"reading\", \"aspect\", \"language\" and \"pages\" (per chapter) are what an ok one reads. A \"manifest\" case is a world.json: \"comic\" and \"picture\" are what an ok one names. A key a reader does not know is newerArke, wherever it is; metadata is ignored.",
