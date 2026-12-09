@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ProductionTimelineSchema, storyTimelineFingerprint, textLookForNewClip, type TimelineCommand } from "@arke-studio/contracts";
-import { previewProductionEditorRequest } from "../../src/productions/editor-requests.js";
+import { newId, ProductionTimelineSchema, storyTimelineFingerprint, textLookForNewClip, type ConversationId, type ModelEditorRequest, type TimelineCommand } from "@arke-studio/contracts";
+import { decideEditorRequest, previewProductionEditorRequest, stageEditorRequests } from "../../src/productions/editor-requests.js";
 import { applyHumanTimelineCommand, TimelineCommandRefused } from "../../src/productions/timeline.js";
 import { carriesEditorText, carriesPictureLook } from "../../src/productions/timeline-record.js";
-import { EDITOR_PICTURE_LOOK_SCHEMA_VERSION, EDITOR_SOUND_FADE_SCHEMA_VERSION } from "../../src/world/commit.js";
+import { EDITOR_PICTURE_LOOK_REQUEST_SCHEMA_VERSION, EDITOR_PICTURE_LOOK_SCHEMA_VERSION, EDITOR_SOUND_FADE_SCHEMA_VERSION } from "../../src/world/commit.js";
 import { readWorldMeta } from "../../src/world/scan.js";
 import { WorldStore } from "../../src/world/store.js";
 import { makeTempWorld } from "../world/helpers.js";
@@ -94,10 +94,24 @@ test("the floor is read from the record, from Undo and Redo, and from a command,
   assert.equal(carriesPictureLook("not json"), false);
 });
 
-test("Arke's request does not carry the look: it is refused before a card and writes nothing", async () => {
-  const { store, raw, version } = await placed(), before = await raw();
-  const preview = previewProductionEditorRequest(store, PRODUCTION, { summary: "Grade the film", commands: [{ kind: "set-picture-look", look: { grade: "film" } }] as never }, "2026-11-14T12:00:00.000Z");
-  assert.equal(preview.ok, false);
-  assert.equal(await raw(), before);
-  assert.ok(await version() < EDITOR_PICTURE_LOOK_SCHEMA_VERSION);
+test("a chat request previews the whole look and applies it only on Accept", async () => {
+  const { store, read, version } = await placed();
+  const now = "2026-11-14T12:00:00.000Z", conversationId = newId("cv") as ConversationId;
+  const film = { grade: "film", grain: "light" } as const;
+  for (const look of [film, null]) {
+    const request: ModelEditorRequest = { summary: look ? "Grade the film" : "Clear the look", commands: [{ kind: "set-picture-look", look }] };
+    const before = await read();
+    const preview = previewProductionEditorRequest(store, PRODUCTION, request, now);
+    if (!preview.ok) assert.fail(preview.reason);
+    const detail = look ? "none -> film grade, light grain" : "film grade, light grain -> none";
+    assert.ok(preview.digest.effects.some(e => e.label === "Picture look" && e.detail === detail));
+    const [card] = await stageEditorRequests(store, { conversationId, entryContext: { kind: "production", productionId: PRODUCTION }, requests: [request], now });
+    assert.equal(await version(), EDITOR_PICTURE_LOOK_REQUEST_SCHEMA_VERSION);
+    assert.deepEqual(await read(), before);
+    await decideEditorRequest(store, { productionId: PRODUCTION, requestId: card!.id, decision: "accept", now });
+    const after = await read();
+    assert.deepEqual(after.pictureLook, look ?? undefined);
+    assert.deepEqual(after.tracks, before.tracks);
+    assert.equal(after.revision, before.revision + 1);
+  }
 });
