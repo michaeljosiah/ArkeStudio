@@ -9,6 +9,7 @@ import {
   type Take,
 } from "@arke-studio/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router";
 import { ProductionConversation } from "../components/conversation.js";
 import { PauseSolid, Play } from "../components/icons.js";
 import { EmptyState } from "../components/layout.js";
@@ -136,6 +137,8 @@ export function TakesView({
   worldId,
   prodId,
   askedFor,
+  requestedScene,
+  requestedTake,
   generating,
   onGenerate,
   onAdvanced,
@@ -145,6 +148,8 @@ export function TakesView({
   prodId: string | undefined;
   /** The shot the press was about, carried in the address (`?shot=`). */
   askedFor: string | null;
+  requestedScene: string | null;
+  requestedTake: string | null;
   generating: boolean;
   onGenerate: (shotId: string) => void;
   /* Both doors carry the shot with them (review 2026-08-22): pressing Advanced used to replace
@@ -230,8 +235,9 @@ export function TakesView({
   const [pickedId, setPickedId] = useState<string | null>(null);
   const picked =
     takes.find((t) => t.id === pickedId) ??
-    takes.find((t) => t.id === accepted) ??
-    takes[takes.length - 1] ??
+    (requestedTake !== null && selectedShotId === null
+      ? takes.find((take) => take.id === requestedTake)
+      : takes.find((take) => take.id === accepted) ?? takes.at(-1)) ??
     null;
   const playingTakeVideo = useRef<HTMLVideoElement | null>(null);
   useEffect(() => () => {
@@ -282,6 +288,13 @@ export function TakesView({
       />
     </div>
   );
+  if (requestedTake !== null && selectedShotId === null &&
+    (!askedScene || (requestedScene !== null && askedScene.id !== requestedScene))) {
+    return <div className="fy-prodmain" data-screen="generate-workspace">
+      <EmptyState title="This review link no longer matches a shot" hint="Choose a shot from this production to continue." />
+      <Link to={`/w/${worldId}/p/${prodId}/generate`}>Browse takes</Link>
+    </div>;
+  }
   if (!scene || !shot) {
     return (
       <div className="fy-arkewrap fy-generate-wrap">
@@ -393,6 +406,7 @@ export function TakesView({
             </span>
           </div></>}
         </header>
+        {requestedTake !== null && selectedShotId === null && !picked && <p role="status">The requested take is no longer available for this shot. Choose another take or shot to review.</p>}
         {takes.length === 0 ? (
           <EmptyState
             title="No takes yet"
