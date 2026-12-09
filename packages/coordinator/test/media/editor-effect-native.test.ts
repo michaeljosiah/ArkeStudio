@@ -40,6 +40,35 @@ async function alphaFile(path: string, pixels: Uint8Array | Uint8ClampedArray, c
   await processBytes(["-y", "-f", "rawvideo", "-pixel_format", "rgba", "-video_size", "2x2", "-framerate", "24", "-i", "pipe:0", "-c:v", "ffv1", "-pix_fmt", "bgra", "-f", "matroska", path], Buffer.concat(Array.from({ length: count }, () => Buffer.from(pixels))));
 }
 
+test("sparse Normal, Screen and Add match full transparent intermediates before, inside and after their windows", { skip: !hasFfmpeg }, async () => {
+  const dir = await fixtureDir("sparse-mask"), count = 9;
+  try {
+    const picture = Buffer.from([120, 50, 25, 255, 10, 80, 130, 128, 80, 40, 10, 0, 60, 30, 100, 64]);
+    const particles = Buffer.from([200, 120, 10, 120, 70, 20, 210, 220, 10, 240, 100, 0, 130, 180, 220, 255]);
+    await alphaFile(join(dir, "picture.mkv"), picture, count);
+    await alphaFile(join(dir, "active.mkv"), particles, 3);
+    const transparent = Buffer.alloc(16);
+    await processBytes(["-y", "-f", "rawvideo", "-pixel_format", "rgba", "-video_size", "2x2", "-framerate", "24", "-i", "pipe:0", "-c:v", "ffv1", "-pix_fmt", "bgra", join(dir, "full.mkv")],
+      Buffer.concat(Array.from({ length: count }, (_, i) => i >= 2 && i < 5 ? particles : transparent)));
+    const plan: ExportPlan = { preset: "review-cut", frameRate: 24, totalSec: count / 24, items: [], overlays: [], audio: [], effectRender: {
+      rendererVersion: "software-rgba-v2", width: 2, height: 2, frameRate: 24, startFrame: 48, endFrame: 57, issues: [], effectLayers: [], pictureLayers: [
+        { clipId: "source", trackId: "picture", order: 0, kind: "media", path: "picture.mkv", label: "source", still: false, sourceInSec: 0, sourceSize: { width: 2, height: 2 }, startFrame: 48, endFrame: 57, fit: "contain", matte: "source-alpha" }] } };
+    for (const blendMode of ["normal", "screen", "add"] as const) {
+      const decode = async (sparse: boolean) => {
+        const alpha = { path: join(dir, sparse ? "active.mkv" : "full.mkv"), startFrame: sparse ? 50 : 48, endFrame: sparse ? 53 : 57, blendMode,
+          ...(sparse ? { transparentOutsideWindow: true as const } : {}) };
+        const args = buildFfmpegArgs(plan, dir, "pipe:1", "unused", [{ ...alpha, pictureClipId: "source" }, alpha]);
+        args.splice(args.indexOf("-pix_fmt"), args.length, "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1");
+        return processBytes(args);
+      };
+      const full = await decode(false), sparse = await decode(true);
+      assert.equal(sparse.length, count * 16);
+      assert.notDeepEqual(full.subarray(16, 32), full.subarray(32, 48));
+      assert.deepEqual(sparse, full, blendMode);
+    }
+  } finally { if (!evidence) await rm(dir, { recursive: true, force: true }); }
+});
+
 test("native odd-frame crossfade with transparent stills, scoped effects and upper tracks matches preview at every cropped frame", { skip: !hasFfmpeg }, async () => {
   const dir = await fixtureDir("crossfade"), count = 5;
   try {
