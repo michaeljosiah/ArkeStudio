@@ -121,6 +121,7 @@ export class WorldStore {
   private ownershipFailure: Error | null = null;
   private closePromise: Promise<void> | null = null;
   private readonly closingController = new AbortController();
+  private readonly activeExports = new Set<Promise<unknown>>();
 
   static async open(
     dir: string,
@@ -433,6 +434,21 @@ export class WorldStore {
   async assertOwnership(): Promise<void> {
     this.assertWritable();
     await this.verifyOwnership();
+  }
+
+  /** Stage exports outside the write gate, but keep the world lock through their cleanup. */
+  async withExportStaging<T>(work: () => Promise<T>): Promise<T> {
+    if (this.closed) throw new Error("world is closed");
+    const task = this.verifyOwnership().then(() => {
+      if (this.closed) throw new Error("world is closed");
+      return work();
+    });
+    this.activeExports.add(task);
+    try {
+      return await task;
+    } finally {
+      this.activeExports.delete(task);
+    }
   }
 
   /**
@@ -827,12 +843,9 @@ export class WorldStore {
   close(): Promise<void> {
     if (this.closePromise) return this.closePromise;
     this.closed = true;
-    // Synchronous, alongside the flag and the watcher: everything holding a handle on this world
-    // has to let go before the queue drains, because whoever closed it may be about to move it.
-    this.closingController.abort();
-    this.watcher?.stop();
-    this.watcher = null;
-    this.closePromise = this.serialise(async () => {
+    // Admission is now closed. Let exports unwind outside the write queue, including any
+    // publication already queued, before we take the queue to release the lock.
+    this.closePromise = Promise.allSettled(this.activeExports).then(() => this.serialise(async () => {
       try {
         this.index?.close();
       } catch {
@@ -860,7 +873,10 @@ export class WorldStore {
         await this.lock.release();
         if (scanStateFailure !== undefined) throw scanStateFailure;
       }
-    });
+    }));
+    this.closingController.abort();
+    this.watcher?.stop();
+    this.watcher = null;
     return this.closePromise;
   }
 

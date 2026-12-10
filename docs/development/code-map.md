@@ -66,6 +66,7 @@ The standalone Node server starts the same shared local host through coordinator
 | State | Owner and change path |
 |---|---|
 | World files and versioned authored records | `world/store.ts`, `world/commit.ts`, domain operations and the proposal gate; consult [filesystem operations](../filesystem-operations.md) for each write |
+| Export staging and cleanup | `world/store.ts` owns the lifetime of exports that work outside the write gate. `productions/package-writer.ts` and `takes/export.ts` use that lifetime through final publication and cleanup. |
 | Jobs, spend, provider call records | `queue/journal.ts`, `spend/ledger.ts`, `providers/call-store.ts`; operational records with explicit flush/recovery rules |
 | Server projection | `read-model.ts` folds full shared state; Coordinator supplies live-session data. `transport.ts` projects contracts `job-summary.ts` onto the wire and negotiates unchanged history retention; client `lib/store.ts` restores those arrays. `socket-writer.ts` bounds ordered delivery for Transport and the remote gateway. |
 | Wire state | `transport.ts` authenticates and sends sequenced snapshots/events defined by contracts |

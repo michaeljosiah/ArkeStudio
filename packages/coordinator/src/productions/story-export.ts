@@ -40,7 +40,7 @@ import type { WorldStore } from "../world/store.js";
 import { readBackOf, type ArkePlayerExportOptions, type ArkePlayerExportResult, type ArkePlayerListed } from "./arke-player-export.js";
 import { containedWorldFile, interactiveFindings, resolveBeatScenes, resolveMovieScenes, type BeatVoices, type PlaybackWindow, type ResolvedBeatScenes } from "./interactive.js";
 import { checkWorldPackageZip, editionFingerprint, writeWorldPackageZip } from "./world-package.js";
-import { hashFile } from "./package-writer.js";
+import { hashFile, exportSignal, withExportOwnership } from "./package-writer.js";
 
 /**
  * Export → Arke Player for an interactive movie or a visual novel (design turn 245, SPEC-058 R-79 –
@@ -155,8 +155,8 @@ export async function replayEveryRoute(
  * A staged file as the inventory names it, measured and hashed as a stream: a clip can be larger
  * than one read can hold, 2 GiB, and the package's other readers stream it too (codex on PR 2205).
  */
-export async function packagedAsset(file: string, path: string, mediaType: string): Promise<WorldAsset> {
-  const { sha256: digest, bytes } = await hashFile(file);
+export async function packagedAsset(file: string, path: string, mediaType: string, signal?: AbortSignal): Promise<WorldAsset> {
+  const { sha256: digest, bytes } = await hashFile(file, signal);
   return { path, mediaType, byteLength: bytes, sha256: digest };
 }
 
@@ -484,10 +484,10 @@ export async function readStoryExport(
   return planned.state;
 }
 
-export async function exportStoryPlayer(store: WorldStore, productionId: string, options: ArkePlayerExportOptions): Promise<ArkePlayerExportResult> {
+export const exportStoryPlayer = withExportOwnership(async (store: WorldStore, productionId: string, options: ArkePlayerExportOptions): Promise<ArkePlayerExportResult> => {
   const ffmpeg = options.ffmpeg;
   if (ffmpeg === undefined) return { ok: false, blockers: ["Needs ffmpeg"], problems: [{ detail: "Needs ffmpeg", row: "story" }] };
-  const signal = options.signal ?? new AbortController().signal;
+  const signal = exportSignal(store, options.signal);
   const cancelled = (): ArkePlayerExportResult => ({ ok: false, blockers: ["the export was cancelled"] });
   const refused = (problems: StoryExportBlocker[]): ArkePlayerExportResult => ({ ok: false, blockers: problems.map((problem) => problem.detail), problems });
   const step = options.onStep ?? (() => {});
@@ -515,7 +515,7 @@ export async function exportStoryPlayer(store: WorldStore, productionId: string,
     const sources = new Map<string, string>();
     const originals: Record<string, string> = {};
     const add = async (assetId: string, path: string, mediaType: string) => {
-      assets[assetId] = await packagedAsset(at(path), path, mediaType);
+      assets[assetId] = await packagedAsset(at(path), path, mediaType, signal);
       sources.set(path, at(path));
     };
     const fitPicture = async (rel: string, assetId: string, path: (alpha: boolean) => string, edge: number | undefined, what: string): Promise<ArkePlayerExportResult | null> => {
@@ -561,7 +561,7 @@ export async function exportStoryPlayer(store: WorldStore, productionId: string,
       const length = fit === "as-made" ? clip.info?.durationMs ?? null : (await readMp4Info(at(path)))?.durationMs ?? null;
       if (open && length === null) return refused([{ detail: `${clip.title} · its clip's length could not be read`, row: "media", sceneId: clip.sceneId }]);
       await add(assetId, path, "video/mp4");
-      if (fit !== "as-made") originals[assetId] = (await hashFile(clip.real)).sha256;
+      if (fit !== "as-made") originals[assetId] = (await hashFile(clip.real, signal)).sha256;
       scenes[clip.sceneId] = { title: clip.title, clips: clipWindows(clip, assetId, length) };
     }
 
@@ -718,4 +718,4 @@ export async function exportStoryPlayer(store: WorldStore, productionId: string,
   } finally {
     await rm(toExtendedLength(staging), { recursive: true, force: true }).catch(() => {});
   }
-}
+});

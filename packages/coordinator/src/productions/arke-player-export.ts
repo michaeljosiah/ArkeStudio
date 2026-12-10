@@ -27,6 +27,8 @@ import {
   type ListeningChapter,
   type ListeningDocumentChapter,
   type WorldAsset,
+  type WorldBundle,
+  type ProductionBundle,
   type WorldManifest,
   type WorldPart,
 } from "@arke-studio/contracts";
@@ -43,7 +45,7 @@ import { openChapter } from "./ops.js";
 import { checkWorldPackageZip, editionFingerprint, readWorldPackageRelease, writeWorldPackageZip } from "./world-package.js";
 import { guideDraft, packGuide } from "./world-guide.js";
 import { exportMusicPlayer } from "./music-export.js";
-import { hashFile } from "./package-writer.js";
+import { hashFile, exportSignal, withExportOwnership } from "./package-writer.js";
 import { fitReadingImage, pngHasAlpha, webpHasAlpha } from "../references/reading-image.js";
 export { pngHasAlpha, webpHasAlpha } from "../references/reading-image.js";
 
@@ -168,8 +170,6 @@ export async function exportArkePlayer(store: WorldStore, productionId: string, 
   if (!ARKE_PLAYER_EXPORT_ID.test(options.exportId)) throw new Error("invalid Arke Player export id");
   const ffmpeg = options.ffmpeg;
   if (ffmpeg === undefined) return { ok: false, blockers: ["Needs ffmpeg"] };
-  const signal = options.signal ?? new AbortController().signal;
-  const cancelled = (): ArkePlayerExportResult => ({ ok: false, blockers: ["the export was cancelled"] });
   const bundle = store.getBundle();
   if (bundle.externalEdits.length) return { ok: false, blockers: [`Review ${bundle.externalEdits.length} external file change${bundle.externalEdits.length === 1 ? "" : "s"} in this world before exporting. Reconcile these changes, then export again.`] };
   const production = bundle.productions.find((entry) => entry.meta.id === productionId);
@@ -180,6 +180,15 @@ export async function exportArkePlayer(store: WorldStore, productionId: string, 
   if (productionShape(production.meta).isBranching) return exportStoryPlayer(store, productionId, options);
   // A graphic novel is its own package too, schema 7 (SPEC-064 R-50; Player P20).
   if (productionShape(production.meta).hasPages) return exportComicPlayer(store, productionId, options);
+  return exportBookPlayer(store, options, ffmpeg, bundle, production);
+}
+
+const exportBookPlayer = withExportOwnership(async (
+  store: WorldStore, options: ArkePlayerExportOptions, ffmpeg: FfmpegRunner, bundle: WorldBundle, production: ProductionBundle,
+): Promise<ArkePlayerExportResult> => {
+  const productionId = production.meta.id;
+  const signal = exportSignal(store, options.signal);
+  const cancelled = (): ArkePlayerExportResult => ({ ok: false, blockers: ["the export was cancelled"] });
   const step = options.onStep ?? (() => {});
 
   if (signal.aborted) return cancelled();
@@ -258,7 +267,7 @@ export async function exportArkePlayer(store: WorldStore, productionId: string, 
     const originals: Record<string, string> = {};
     // Streamed: a staged loop or chapter is not held whole just to be hashed (issue 2803).
     const add = async (assetId: string, path: string, mediaType: string) => {
-      const { sha256: digest, bytes } = await hashFile(at(path));
+      const { sha256: digest, bytes } = await hashFile(at(path), signal);
       assets[assetId] = { path, mediaType, byteLength: bytes, sha256: digest };
       sources.set(path, at(path));
     };
@@ -351,7 +360,7 @@ export async function exportArkePlayer(store: WorldStore, productionId: string, 
         return { ok: false, blockers: [`${file.split("/").pop()} · its loop could not be made for a phone`] };
       }
       await add(assetId, path, "video/mp4");
-      originals[assetId] = (await hashFile(real.get(file)!)).sha256;
+      originals[assetId] = (await hashFile(real.get(file)!, signal)).sha256;
       motionIds.set(file, assetId);
     }
 
@@ -401,7 +410,7 @@ export async function exportArkePlayer(store: WorldStore, productionId: string, 
       step("Fitting the guide", 88);
       let packed: Awaited<ReturnType<typeof packGuide>>;
       try {
-        packed = await packGuide(drafted, store, { ffmpeg, signal, at, add, original: async (assetId, file) => { originals[assetId] = (await hashFile(file)).sha256; } });
+        packed = await packGuide(drafted, store, { ffmpeg, signal, at, add, original: async (assetId, file) => { originals[assetId] = (await hashFile(file, signal)).sha256; } });
       } catch (error) {
         if (signal.aborted) return cancelled();
         throw error;
@@ -518,7 +527,7 @@ export async function exportArkePlayer(store: WorldStore, productionId: string, 
   } finally {
     await rm(toExtendedLength(staging), { recursive: true, force: true }).catch(() => {});
   }
-}
+});
 
 /** The record beside a package (233e), read whole: one that is not, by hand or by a fault, is not listed. */
 const ArkePlayerListedSchema = z.object({

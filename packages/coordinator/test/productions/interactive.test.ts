@@ -1,5 +1,7 @@
 import { Script } from "node:vm";
 import assert from "node:assert/strict";
+import { EventEmitter, once } from "node:events";
+import { existsSync } from "node:fs";
 import { describe, it } from "node:test";
 import { appendFile, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -15,6 +17,8 @@ import {
   saveRouting,
 } from "../../src/productions/interactive.js";
 import { ProposalManager } from "../../src/gate/proposals.js";
+import { PackageWriter } from "../../src/productions/package-writer.js";
+import { WorldLockedError } from "../../src/world/lock.js";
 import { WorldStore } from "../../src/world/store.js";
 import { makeTempWorld, WORLD_ID } from "../world/helpers.js";
 import { closeOnCleanup, tempDir } from "../tmp.js";
@@ -228,6 +232,61 @@ describe("interactive video through the coordinator (epic 401)", () => {
     assert.equal(await interactiveExportCompleted(store, production.meta.id, exportId), true);
     await rm(join(dir, result.dir, "player.html"));
     assert.equal(await interactiveExportCompleted(store, production.meta.id, exportId), false, "a partial package is not recovered as completed");
+  });
+
+  it("keeps the world locked until an interactive export's held copy and staging cleanup finish (#2803)", { timeout: 45_000 }, async (t) => {
+    const { dir, store, bundle } = await open();
+    const production = await interactiveProduction(dir, bundle.productions[0]!, ROUTING);
+    await appendTraversal(store, production.meta.id, {
+      ts: CLOCK(), routingVersion: 1, choiceId: "ch_on", from: "sc_i1", to: "sc_i2", route: ["sc_i1"],
+    });
+    const exportId = "iv_01J8F3K2QW9VZX4N7M0RTYB6HC";
+    const stage = join(dir, ".staging", "interactive-export", exportId);
+    const destination = join(dir, "exports", `interactive-${production.meta.id}-${exportId}`);
+    const copy = new EventEmitter();
+    const entered = once(copy, "entered");
+    const resume = once(copy, "resume");
+    const copyIn = PackageWriter.prototype.copyIn;
+    t.mock.method(PackageWriter.prototype, "copyIn", async function(this: PackageWriter, ...args: Parameters<typeof copyIn>) {
+      copy.emit("entered");
+      await resume;
+      return copyIn.apply(this, args);
+    });
+    // Observe the handoff itself: checking only after both promises settle would miss late cleanup.
+    const lock = store["lock"]!;
+    const release = lock.release.bind(lock);
+    let stagedAtRelease: boolean | undefined;
+    t.mock.method(lock, "release", async () => {
+      stagedAtRelease = existsSync(stage);
+      return release();
+    });
+    const exporting = exportInteractive(store, production, CLOCK, { exportId }).then(
+      result => result.ok,
+      () => false,
+    );
+    try {
+      await Promise.race([entered, exporting.then(() => { throw new Error("export finished before copying footage"); })]);
+      await store.gateOp(async () => {}); // Staging keeps ownership without blocking ordinary edits.
+      const closing = store.close();
+      assert.ok(store.closingSignal.aborted);
+      await assert.rejects(async () => {
+        const unexpected = await WorldStore.open(dir, { clock: CLOCK });
+        await unexpected.close();
+      }, WorldLockedError, "the closing owner retains the folder while a copy is held");
+      copy.emit("resume");
+      await closing;
+      assert.equal(stagedAtRelease, false, "staged media must be cleaned before the ownership lock is released");
+      const reopened = await WorldStore.open(dir, { clock: CLOCK });
+      try {
+        assert.equal(await exporting, false, "a closing export cannot publish under the next owner");
+        assert.equal(existsSync(stage), false);
+        assert.equal(existsSync(destination), false);
+      } finally { await reopened.close(); }
+    } finally {
+      copy.emit("resume");
+      await exporting;
+      await store.close();
+    }
   });
 
   it("the package plays each scene's cut window, not its whole file: a trim's in-point, the slot's end", async () => {

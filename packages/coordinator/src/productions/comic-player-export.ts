@@ -1,3 +1,4 @@
+import { exportSignal, withExportOwnership } from "./package-writer.js";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -22,10 +23,10 @@ import { checkWorldPackageZip, editionFingerprint, writeWorldPackageZip } from "
 const pad = (value: number, width: number) => String(value).padStart(width, "0");
 const transparent = (bytes: Uint8Array) => pngHasAlpha(bytes) || webpHasAlpha(bytes);
 
-export async function exportComicPlayer(store: WorldStore, productionId: string, options: ArkePlayerExportOptions): Promise<ArkePlayerExportResult> {
+export const exportComicPlayer = withExportOwnership(async (store: WorldStore, productionId: string, options: ArkePlayerExportOptions): Promise<ArkePlayerExportResult> => {
   const ffmpeg = options.ffmpeg;
   if (ffmpeg === undefined) return { ok: false, blockers: ["Needs ffmpeg"] };
-  const signal = options.signal ?? new AbortController().signal;
+  const signal = exportSignal(store, options.signal);
   const cancelled = (): ArkePlayerExportResult => ({ ok: false, blockers: ["the export was cancelled"] });
   const step = options.onStep ?? (() => {});
   const bundle = store.getBundle();
@@ -53,7 +54,7 @@ export async function exportComicPlayer(store: WorldStore, productionId: string,
     const assets: Record<string, WorldAsset> = {};
     const sources = new Map<string, string>();
     const add = async (assetId: string, path: string, mediaType: string) => {
-      assets[assetId] = await packagedAsset(at(path), path, mediaType);
+      assets[assetId] = await packagedAsset(at(path), path, mediaType, signal);
       sources.set(path, at(path));
     };
     const chapters: ComicDocument["chapters"] = [];
@@ -143,4 +144,4 @@ export async function exportComicPlayer(store: WorldStore, productionId: string,
   } finally {
     await rm(toExtendedLength(staging), { recursive: true, force: true }).catch(() => {});
   }
-}
+});

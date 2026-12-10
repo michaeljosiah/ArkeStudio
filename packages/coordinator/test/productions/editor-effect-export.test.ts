@@ -94,14 +94,21 @@ test("changed source bytes refuse publication and clean the video, sidecar, alph
 
 test("world close cancels a running effect encode before publication", async () => {
   const store = await world();
-  let started!: () => void; const ready = new Promise<void>(resolve => { started = resolve; });
-  const slow: FfmpegRunner = { ...runner, run: async (_args, _progress, signal) => new Promise((_resolve, reject) => {
-    signal.addEventListener("abort", () => reject(new Error("cancelled")), { once: true }); started();
-  }) };
+  let started!: (signal: AbortSignal) => void; const ready = new Promise<AbortSignal>(resolve => { started = resolve; });
+  let exit!: () => void; const exited = new Promise<void>(resolve => { exit = resolve; });
+  const slow: FfmpegRunner = { ...runner, run: async (args, _progress, signal) => {
+    await writeFile(args.at(-1)!, "unfinished encode");
+    started(signal); await exited; signal.throwIfAborted();
+  } };
   const job = runEffectExport(store, plan(), "closed.mp4", slow, host, () => {});
-  await ready; await store.close();
-  assert.equal((await job.done).status, "cancelled");
+  const signal = await ready, close = store.close();
+  try {
+    assert.ok(signal.aborted);
+    assert.ok((await readdir(join(store.dir, ".cache/exports"))).some(file => file.endsWith(".mkv")));
+  } finally { exit(); await close; }
   assert.deepEqual(await readdir(join(store.dir, ".cache/exports")), []);
+  assert.equal((await job.done).status, "cancelled");
+  assert.ok(!(await readdir(join(store.dir, "exports"))).includes("closed.mp4"));
 });
 
 test("missing host and unready reaction have named refusals, with no ordinary-export fallback", async () => {

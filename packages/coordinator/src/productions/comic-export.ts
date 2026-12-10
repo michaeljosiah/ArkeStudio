@@ -8,6 +8,7 @@ import { DEFAULT_COMIC_SETTINGS, comicBook, letteringInOrder, productionShape, t
 import { fromPortable, toExtendedLength } from "../world/paths.js";
 import { comicEpubEntries, imageSize, writeComicEpub } from "./comic-epub.js";
 import type { WorldStore } from "../world/store.js";
+import { exportSignal, withExportOwnership } from "./package-writer.js";
 
 /**
  * A graphic novel as a book (SPEC-064 R-47, R-49): CBZ for comic readers and PDF for print, each
@@ -139,8 +140,9 @@ async function writePdf(target: string, pages: readonly Picture[], input: { titl
  * closes cancels the export: nothing lands in a world this window no longer owns (codex on PR 2225).
  * Partial files are named for the request, so two exports never write into one.
  */
-export async function exportComic(store: WorldStore, productionId: string, formats: readonly ComicExportFormat[], at: Date, signal: AbortSignal, requestId: string, chapter?: string): Promise<Array<{ format: ComicExportFormat; file: string }>> {
+export const exportComic = withExportOwnership(async (store: WorldStore, productionId: string, formats: readonly ComicExportFormat[], at: Date, signal: AbortSignal, requestId: string, chapter?: string): Promise<Array<{ format: ComicExportFormat; file: string }>> => {
   await store.assertOwnership();
+  signal = exportSignal(store, signal);
   const production = store.getBundle().productions.find((candidate) => candidate.meta.id === productionId);
   if (!production) throw new Error(`production ${productionId} is not in this world`);
   if (!productionShape(production.meta).hasPages) throw new Error(`${production.meta.title} is not a graphic novel.`);
@@ -190,7 +192,7 @@ export async function exportComic(store: WorldStore, productionId: string, forma
     made.push({ format, file });
   }
   return made;
-}
+});
 
 /**
  * A graphic novel's files in `exports/`, found by the names exportComic gives them, so Publish's

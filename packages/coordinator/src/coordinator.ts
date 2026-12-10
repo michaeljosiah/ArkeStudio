@@ -422,7 +422,7 @@ import { chooseAudiobookMotion, quoteAudiobookMotion, saveAudiobookMotionCandida
 import type { AudiobookWordTimingState } from "@arke-studio/contracts";
 import { prepareAudiobookWordTiming } from "./productions/audiobook-word-timing.js";
 import { checkAudiobookWords, readAudiobookWords } from "./productions/audiobook-words.js";
-import { audiobookVideoState, exportAudiobookVideo, forgetVideoJob, listVideoExports, pendingVideoJobs } from "./productions/audiobook-video.js";
+import { audiobookVideoState, exportAudiobookVideo, listVideoExports, pendingVideoJobs } from "./productions/audiobook-video.js";
 import { bookReferenceCoverage } from "./productions/audiobook-reference-coverage.js";
 import { bookLookChoices, lookUsage } from "./productions/audiobook-look-book.js";
 import { chooseChapterLook, deriveChapterLook, makeAdapterLookDeriver, setChapterLook, linkChapterCharacter, writeDerivedLook, type LookDeriver } from "./productions/audiobook-look.js";
@@ -5572,6 +5572,7 @@ export class Coordinator {
           clock: () => this.nowIso(),
           exportId,
           signal: control.signal,
+          cancelledByUser: () => cancelledByHand,
           ...(this.opts.appRoot !== undefined ? { appRoot: this.opts.appRoot } : {}),
           onProgress: ({ percent, ...place }) => {
             last = place;
@@ -5591,7 +5592,6 @@ export class Coordinator {
           await progress("done", 100, `${result.dir}/${result.files[0]!.name}`, null);
         } else if (control.signal.aborted) await progress("cancelled", 0, null, null);
         else await progress("failed", 0, null, result.blockers.join("; "));
-        if (cancelledByHand) await forgetVideoJob(store, productionId);
         this.emit({ at: this.nowIso(), type: "audiobook.video-exported", ...(requestId !== undefined ? { requestId } : {}), worldId: store.worldId, productionId, exportId, result });
         return result.ok ? { status: "done" as const, output: result.dir } : control.signal.aborted ? { status: "cancelled" as const } : { status: "failed" as const, error: result.blockers.join("; ") };
       } finally {
@@ -11173,7 +11173,7 @@ export class Coordinator {
       }
       case "export-cut": {
         const store = this.opts.provider.openStore?.();
-        if (!store) return;
+        if (!store || store.worldId !== msg.worldId) return;
         const production = store.getBundle().productions.find((p) => p.meta.id === msg.productionId);
         if (!production) return;
         // Episode membership can change without editing the timeline. Keep the actual delivered frames on its receipt too.
@@ -11209,7 +11209,7 @@ export class Coordinator {
         if (this.exportsInFlight.has(exportKey)) return;
         this.exportsInFlight.add(exportKey);
         let started = false;
-        try {
+        const prepare = async () => {
           const runner = this.opts.ffmpeg;
           let lastRunningPercent = 0;
           const emitProgress = (
@@ -11341,7 +11341,7 @@ export class Coordinator {
             const handle = plan.effectRender ? runEffectExport(store, plan, `${stem}.mp4`, runner, this.opts.effectRasterHost,
               (percent) => emitProgress(handle.id, "running", percent, null, null),
               sidecar === null ? undefined : sidecar(stem), requestedExportId, effectAnalysis, copy) : runExport(
-              store.dir,
+              store,
               (stage, pass) => buildFfmpegArgs(plan, store.dir, stage, slateFont, undefined, pass),
               `${stem}.mp4`,
               runner,
@@ -11418,7 +11418,7 @@ export class Coordinator {
               : null;
           const probed =
             trackArtifact?.mediaInfo === undefined && trackPath !== null && this.opts.mediaProbe?.info
-              ? await this.opts.mediaProbe.info(trackPath).catch(() => null)
+              ? await this.opts.mediaProbe.info(trackPath, { signal: store.closingSignal }).catch(() => null)
               : null;
           /*
            * A spine export takes the whole measurement or none of it (Codex round 5).
@@ -11481,7 +11481,7 @@ export class Coordinator {
             const stem = production.episodeFiles[episode.id] ?? episode.id;
             const attemptSuffix = requestedExportId ?? stamp;
             const handle = runExport(
-              store.dir,
+              store,
               (stage, pass) => buildFfmpegArgs(plan, store.dir, stage, slateFont, undefined, pass),
               // The episode stem keeps filenames collision-free across episodes; the stamp keeps
               // retries from overwriting what a person may already have sent on.
@@ -11621,7 +11621,7 @@ export class Coordinator {
             .slice(0, 14);
           const stem = `${msg.productionId}-${msg.preset}${sized}-${requestedExportId ?? stamp}`;
           const handle = runExport(
-            store.dir,
+            store,
             buildArgs,
             `${stem}.mp4`,
             runner,
@@ -11664,6 +11664,11 @@ export class Coordinator {
               else emitProgress(handle.id, "failed", 0, null, result.error);
             }).catch(error => emitProgress(handle.id, "failed", 0, null, describeCoordinatorError(error))),
           );
+        };
+        try {
+          // Probing holds input handles before the encoder exists. The running handle takes
+          // its own staging lease so dispatch can return as soon as the encode starts.
+          await store.withExportStaging(prepare);
         } finally {
           if (!started) this.exportsInFlight.delete(exportKey);
         }

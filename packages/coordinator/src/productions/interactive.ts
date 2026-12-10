@@ -43,7 +43,7 @@ import { JsonFile, sha256 } from "../world/text-files.js";
 import type { ProposalManager } from "../gate/proposals.js";
 import type { CommitInput } from "../world/commit.js";
 import type { WorldStatePrecondition, WorldStore } from "../world/store.js";
-import { hashFile, PackageWriter } from "./package-writer.js";
+import { hashFile, PackageWriter, withExportOwnership } from "./package-writer.js";
 
 /**
  * Save the strict routing record. Story rules opt into SPEC-063 schemaVersion 2; the same
@@ -729,14 +729,14 @@ export async function interactiveExportCompleted(
 }
 
 /** Native and approved chat exports publish the same captured source snapshot to readiness. */
-export async function exportInteractiveWithProgress(
+export const exportInteractiveWithProgress = withExportOwnership(async (
   store: WorldStore,
   production: ProductionBundle,
   clock: () => string,
-  options: NonNullable<Parameters<typeof exportInteractive>[3]> & {
+  options: NonNullable<Parameters<typeof makeInteractive>[3]> & {
     onProgress?: (event: Extract<DomainEvent, { type: "export.progress" }>) => void | Promise<void>;
   } = {},
-): Promise<InteractiveExportResult> {
+): Promise<InteractiveExportResult> => {
   const exportId = options.exportId ?? `iv_${ulid()}`;
   const sourceFingerprint = productionExportFingerprint(store.getBundle(), production);
   const progress = (status: "running" | "done" | "failed", output: string | null) => options.onProgress?.({
@@ -746,14 +746,14 @@ export async function exportInteractiveWithProgress(
   });
   await progress("running", null);
   try {
-    const result = await exportInteractive(store, production, clock, { ...options, exportId });
+    const result = await makeInteractive(store, production, clock, { ...options, exportId });
     await progress(result.ok ? "done" : "failed", result.ok ? result.dir : null);
     return result;
   } catch (error) {
     await progress("failed", null);
     throw error;
   }
-}
+});
 
 /**
  * Export the production as a self-hostable folder (brief §6): refuses while any blocking
@@ -761,7 +761,9 @@ export async function exportInteractiveWithProgress(
  * writes player.html and manifest.json with content hashes; then re-reads its own output and
  * verifies every hash and destination before calling itself done.
  */
-export async function exportInteractive(
+export const exportInteractive = withExportOwnership(makeInteractive);
+
+async function makeInteractive(
   store: WorldStore,
   production: ProductionBundle,
   clock: () => string,
@@ -803,7 +805,7 @@ export async function exportInteractive(
   try {
     // Made outside the world's gate and moved into place under it (issue 2803): copying a long
     // movie's footage there held every other write to the world for minutes.
-    const writer = await PackageWriter.stage(staging);
+    const writer = await PackageWriter.stage(staging, store.closingSignal);
     const manifestMedia: InteractiveExportManifest["media"][number][] = [];
     for (const entry of media) {
       const { sha256 } = await writer.copyIn(entry.source, entry.file);
@@ -1227,7 +1229,7 @@ async function exportBeats(
   try {
     // Pictures and voices are copied outside the world's gate (issue 2803); what the gate still
     // holds is the check that nothing they came from moved, and the move into place.
-    const writer = await PackageWriter.stage(staging);
+    const writer = await PackageWriter.stage(staging, store.closingSignal);
     const files: Array<{ file: string; hash: string }> = [];
     for (const [file, real] of sources) {
       const { sha256 } = await writer.copyIn(real, file);
