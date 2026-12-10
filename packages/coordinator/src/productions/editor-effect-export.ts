@@ -72,7 +72,7 @@ export function runEffectExport(store: WorldStore, authored: ExportPlan, outName
     } catch { /* A disappeared or redirected cache path is no longer ours to remove. */ }
   };
   const sources = [...new Set([...(plan.effectRender?.pictureLayers.flatMap(layer => layer.path ? [layer.path] : []) ?? []), ...plan.audio.map(clip => clip.path), ...Object.values(manifests).flatMap(manifest => manifest.descriptor.sources.map(source => source.path))])];
-  return runExport(store.dir, () => { throw new Error("effect export requires its renderer"); }, outName, runner, onProgress, sidecar, id, {
+  return runExport(store, () => { throw new Error("effect export requires its renderer"); }, outName, runner, onProgress, sidecar, id, {
     signal: store.closingSignal,
     async prepare() {
       if (analysisError) throw analysisError;

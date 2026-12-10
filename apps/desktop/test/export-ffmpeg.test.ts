@@ -77,6 +77,23 @@ describe("the desktop export ffmpeg runner", () => {
     assert.deepEqual(progress, [12]);
   });
 
+  it("keeps a cancelled export pending until the encoder closes after a process error", async () => {
+    const { children, spawn } = fakeSpawn();
+    const controller = new AbortController();
+    const runner = createExportFfmpegRunner("ffmpeg", "font.ttf", spawn, () => true, validHash);
+    const result = runner.run(["-version"], () => {}, controller.signal);
+    let settled = false;
+    const rejected = assert.rejects(result, /failed kill/).then(() => { settled = true; });
+    await waitForImmediate();
+    controller.abort();
+    assert.equal(children[0]!.killed, "SIGKILL");
+    children[0]!.emit("error", new Error("failed kill"));
+    await waitForImmediate();
+    assert.equal(settled, false);
+    children[0]!.emit("close", null);
+    await rejected;
+  });
+
   it("gives the clock uncapped beside the capped progress, and proves the font before a graph read from a file", async () => {
     const { children, calls, spawn } = fakeSpawn();
     const progress: number[] = [];

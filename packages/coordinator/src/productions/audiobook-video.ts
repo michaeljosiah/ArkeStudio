@@ -47,6 +47,7 @@ import type { FfmpegRunner } from "../takes/export.js";
 import { atomicWriteFile } from "../world/atomic.js";
 import { toExtendedLength } from "../world/paths.js";
 import type { WorldStore } from "../world/store.js";
+import { exportSignal, withExportOwnership } from "./package-writer.js";
 import { madeAudiobookCredits } from "./audiobook-credits.js";
 import { anyNarrator, audiobookListening } from "./audiobook-listening.js";
 import { containedWorldFile } from "./interactive.js";
@@ -124,9 +125,9 @@ async function fileStamp(store: WorldStore, file: string | null): Promise<string
  * pictures, its words and its digest. `render` false reads only the mixes already made, so the
  * sheet can say what a render would make without making anything.
  */
-async function planBook(store: WorldStore, productionId: string, options: AudiobookVideoOptions, ffmpeg: FfmpegRunner | undefined): Promise<Book> {
+async function planBook(store: WorldStore, productionId: string, options: AudiobookVideoOptions, ffmpeg: FfmpegRunner | undefined, signal?: AbortSignal): Promise<Book> {
   const scope = options.scope ?? { kind: "book" };
-  const listening = await audiobookListening(store, productionId, { ...(ffmpeg !== undefined ? { ffmpeg } : {}), mixAll: true, scope, finalAudio: true });
+  const listening = await audiobookListening(store, productionId, { ...(ffmpeg !== undefined ? { ffmpeg } : {}), ...(signal ? { signal, abandoned: signal } : {}), mixAll: true, scope, finalAudio: true });
   // A book with a narrator to a part (R-195) credits each of them, in the order they first read.
   const voices: string[] = [];
   for (const chapter of listening.chapters.length > 0 ? listening.chapters : [undefined]) {
@@ -579,6 +580,8 @@ export interface VideoRunContext {
   clock: () => string;
   exportId: string;
   signal: AbortSignal;
+  /** An explicit Cancel discards the resume note. Closing the world preserves it. */
+  cancelledByUser?: () => boolean;
   appRoot?: string;
   /** Where the render stands, with its percent measured against the chapters' length. */
   onProgress?: (progress: AudiobookVideoProgress & { percent: number }) => void;
@@ -598,14 +601,15 @@ async function place(source: string, target: string): Promise<void> {
   await rename(toExtendedLength(temp), toExtendedLength(target));
 }
 
-export async function exportAudiobookVideo(store: WorldStore, productionId: string, options: AudiobookVideoOptions, context: VideoRunContext): Promise<AudiobookVideoResult> {
+export const exportAudiobookVideo = withExportOwnership(async (store: WorldStore, productionId: string, options: AudiobookVideoOptions, context: VideoRunContext): Promise<AudiobookVideoResult> => {
+  context = { ...context, signal: exportSignal(store, context.signal) };
   if (!EXPORT_ID.test(context.exportId)) throw new Error("invalid audiobook video export id");
   const ffmpeg = context.ffmpeg;
   if (ffmpeg === undefined) return { ok: false, blockers: ["making a video needs ffmpeg, which this machine does not have"] };
   const now = context.now ?? (() => Date.now() / 1000);
   // A chapter is one chapter file, even if a caller kept the book's partition setting (R-179).
   if (options.scope?.kind === "chapter") options = { ...options, files: "chapter" };
-  const book = await planBook(store, productionId, options, ffmpeg);
+  const book = await planBook(store, productionId, options, ffmpeg, context.signal);
   if (book.chapters.length === 0) return { ok: false, blockers: book.blockers.length > 0 ? book.blockers : ["no chapter is read whole yet"] };
   const cannot = undrawable([...book.chapters.flatMap((planned) => [...planned.burned.map((cue) => cue.text), ...(options.titleCards ? [planned.chapter.title] : [])]), ...(options.files === "book" ? [book.readBy] : [])]);
   if (cannot !== null) return { ok: false, blockers: [cannot] };
@@ -722,13 +726,16 @@ export async function exportAudiobookVideo(store: WorldStore, productionId: stri
     // A cancel ends the chapter in hand and keeps those finished; the job note stays only when
     // the app is closing under the render, so the next start resumes it (the caller decides).
     if (files.length === 0 && fresh) await rm(toExtendedLength(dir), { recursive: true, force: true }).catch(() => {});
-    if (context.signal.aborted) return { ok: false, blockers: ["the render was cancelled"] };
+    if (context.signal.aborted) {
+      if (context.cancelledByUser?.()) await forgetVideoJob(store, productionId);
+      return { ok: false, blockers: ["the render was cancelled"] };
+    }
     await forgetVideoJob(store, productionId);
     throw err;
   } finally {
     await rm(toExtendedLength(work), { recursive: true, force: true }).catch(() => {});
   }
-}
+});
 
 /** A finished video folder, for Publications: read by its own manifest. */
 export async function listVideoExports(store: WorldStore): Promise<WebPackagesListed["packages"]> {

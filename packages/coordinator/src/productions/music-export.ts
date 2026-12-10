@@ -24,7 +24,7 @@ import { readMusicRecord } from "./music.js";
 import { musicHeardIn } from "./music-heard.js";
 import { musicRenderPlan, MusicRenderRefusal, renderMusicTrack, type MusicRenderTrack } from "./music-render.js";
 import { checkWorldPackageZip, editionFingerprint, writeWorldPackageZip } from "./world-package.js";
-import { hashFile } from "./package-writer.js";
+import { hashFile, exportSignal, withExportOwnership } from "./package-writer.js";
 import { pngHasAlpha } from "../references/reading-image.js";
 
 /**
@@ -65,10 +65,10 @@ export function musicDocumentSections(track: MusicRecord["tracks"][number], play
   return out;
 }
 
-export async function exportMusicPlayer(store: WorldStore, productionId: string, options: ArkePlayerExportOptions): Promise<ArkePlayerExportResult> {
+export const exportMusicPlayer = withExportOwnership(async (store: WorldStore, productionId: string, options: ArkePlayerExportOptions): Promise<ArkePlayerExportResult> => {
   const ffmpeg = options.ffmpeg;
   if (ffmpeg === undefined) return { ok: false, blockers: ["Needs ffmpeg"] };
-  const signal = options.signal ?? new AbortController().signal;
+  const signal = exportSignal(store, options.signal);
   const cancelled = (): ArkePlayerExportResult => ({ ok: false, blockers: ["the export was cancelled"] });
   const step = options.onStep ?? (() => {});
   const bundle = store.getBundle();
@@ -103,7 +103,7 @@ export async function exportMusicPlayer(store: WorldStore, productionId: string,
     const originals: Record<string, string> = {};
     // Streamed: a staged loop or chapter is not held whole just to be hashed (issue 2803).
     const add = async (assetId: string, path: string, mediaType: string) => {
-      const { sha256: digest, bytes } = await hashFile(at(path));
+      const { sha256: digest, bytes } = await hashFile(at(path), signal);
       assets[assetId] = { path, mediaType, byteLength: bytes, sha256: digest };
       sources.set(path, at(path));
     };
@@ -247,4 +247,4 @@ export async function exportMusicPlayer(store: WorldStore, productionId: string,
   } finally {
     await rm(toExtendedLength(staging), { recursive: true, force: true }).catch(() => {});
   }
-}
+});

@@ -93,24 +93,24 @@ export function createExportFfmpegRunner(
           onProgress(Math.min(99, Math.floor(seconds)));
         }
       });
-      child.on("error", (error) =>
-        finish(
-          slateProbe
-            ? new Error(`ffmpeg could not verify export slate drawing with the bundled font: ${error.message}`)
-            : error,
-        ),
-      );
+      // A failed kill emits an error while the encoder can still hold world files.
+      // Node emits close after either a spawn error or an actual process exit.
+      let failure: Error | undefined;
+      child.on("error", (error) => {
+        failure ??= slateProbe ? new Error(`ffmpeg could not verify export slate drawing with the bundled font: ${error.message}`) : error;
+      });
       child.on("close", (code) =>
         finish(
-          code === 0
+          failure ?? (code === 0
             ? undefined
             : new Error(
                 slateProbe
                   ? "ffmpeg could not draw an export slate with the bundled font"
                   : `ffmpeg exited ${code}`,
-              ),
+              )),
         ),
       );
+      if (signal.aborted) abort();
     }));
   };
 

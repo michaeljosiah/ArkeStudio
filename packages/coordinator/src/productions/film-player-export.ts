@@ -1,3 +1,4 @@
+import { exportSignal, withExportOwnership } from "./package-writer.js";
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -63,10 +64,10 @@ const keepsAlpha = (bytes: Uint8Array) => pngHasAlpha(bytes) || webpHasAlpha(byt
 /** A chapter's still is a small tile, so it need not be the film's size. */
 const STILL_EDGE = 640;
 
-export async function exportFilmPlayer(store: WorldStore, spec: FilmPlayerSpec, options: Omit<ArkePlayerExportOptions, "include">): Promise<ArkePlayerExportResult> {
+export const exportFilmPlayer = withExportOwnership(async (store: WorldStore, spec: FilmPlayerSpec, options: Omit<ArkePlayerExportOptions, "include">): Promise<ArkePlayerExportResult> => {
   const ffmpeg = options.ffmpeg;
   if (ffmpeg === undefined) return { ok: false, blockers: ["Needs ffmpeg"] };
-  const signal = options.signal ?? new AbortController().signal;
+  const signal = exportSignal(store, options.signal);
   const cancelled = (): ArkePlayerExportResult => ({ ok: false, blockers: ["the export was cancelled"] });
   const step = options.onStep ?? (() => {});
   const bundle = store.getBundle();
@@ -99,7 +100,7 @@ export async function exportFilmPlayer(store: WorldStore, spec: FilmPlayerSpec, 
     const assets: Record<string, WorldAsset> = {};
     const sources = new Map<string, string>();
     const add = async (assetId: string, path: string, mediaType: string) => {
-      assets[assetId] = await packagedAsset(at(path), path, mediaType);
+      assets[assetId] = await packagedAsset(at(path), path, mediaType, signal);
       sources.set(path, at(path));
     };
     const picture = async (file: string, assetId: string, path: string, edge?: number) => {
@@ -220,4 +221,4 @@ export async function exportFilmPlayer(store: WorldStore, spec: FilmPlayerSpec, 
   } finally {
     await rm(toExtendedLength(staging), { recursive: true, force: true }).catch(() => {});
   }
-}
+});

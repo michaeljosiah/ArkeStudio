@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ConversationActionCardSchema, CUT_RANGE_NEEDS_TIMELINE, cutRangeFingerprint, deriveProductionReadiness, episodeTimelineRange, newId, productionExportFingerprint, ProductionCutExportModelActionSchema,
   sendCopyRate, ulid, type ClientMessage, type DomainEvent } from "@arke-studio/contracts";
@@ -56,6 +56,32 @@ async function studio(ready?: Promise<void>, ffmpeg?: FfmpegRunner) {
 }
 
 describe("native output time against the frozen delivery", () => {
+  it("closes an ordinary Cut only after its lingering encoder and staging files are gone", async () => {
+    let announce!: (signal: AbortSignal) => void;
+    const running = new Promise<AbortSignal>(resolve => { announce = resolve; });
+    let exit!: () => void;
+    const exited = new Promise<void>(resolve => { exit = resolve; });
+    const { store, dir, exportOnce, coordinator } = await studio(undefined, {
+      slateFont: font, async run(args, _progress, signal) {
+        await writeFile(args.at(-1)!, "partial");
+        announce(signal);
+        // Even a successful late exit must not publish after the world started closing.
+        await exited;
+      },
+    });
+    const { revision } = await assembleStory(store, "saltlight");
+    const events = await exportOnce({ preset: "review-cut", timelineRevision: revision });
+    const signal = await running;
+    const close = store.close();
+    try {
+      assert.ok(signal.aborted);
+      assert.ok(await readFile(join(dir, "world.lock")));
+      assert.ok((await readdir(join(dir, ".cache/exports"))).includes(`${events[0]!.exportId}.mp4`));
+    } finally { exit(); await close; }
+    await Promise.all(coordinator["backgroundWork"]);
+    assert.deepEqual(await readdir(join(dir, ".cache/exports")), []);
+    assert.ok(!(await readdir(join(dir, "exports"))).some(file => file.endsWith(".mp4")));
+  });
   it("records the physical frames of a timeline episode in its completed export receipt", async () => {
     const { coordinator, store, dir, exportOnce, finished } = await studio();
     const { revision } = await assembleStory(store, "saltlight");

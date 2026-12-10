@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter, once } from "node:events";
 import { describe, it } from "node:test";
 import { cp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import fs from "node:fs/promises";
@@ -187,6 +188,41 @@ describe("WorldStore (R-3, R-20, R-23, R-26, R-28)", () => {
     );
     assert.equal(called, false, "a rejected owned write never reaches the filesystem callback");
     await store.close();
+  });
+
+  it("keeps the lock for the last export cleanup when another export fails during close", { timeout: 30_000 }, async () => {
+    const dir = await makeTempWorld();
+    const store = await WorldStore.open(dir, { clock: CLOCK });
+    const events = new EventEmitter();
+    const started = Promise.all([once(events, "first"), once(events, "second")]);
+    const cleanup = once(events, "finish");
+    const aborted = once(store.closingSignal, "abort");
+    let reentrantClose: Promise<void> | undefined;
+    store.closingSignal.addEventListener("abort", () => { reentrantClose = store.close(); }, { once: true });
+    const failed = assert.rejects(store.withExportStaging(async () => {
+      events.emit("first");
+      await aborted;
+      throw new Error("fixture export failed");
+    }), /fixture export failed/);
+    const held = store.withExportStaging(async () => {
+      events.emit("second");
+      try { await aborted; } finally { await cleanup; }
+    });
+    try {
+      await started;
+      const closing = store.close();
+      assert.equal(reentrantClose, closing);
+      await failed;
+      await assert.rejects(store.withExportStaging(async () => assert.fail("late export started")), /closed/);
+      await assert.rejects(() => WorldStore.open(dir, { clock: CLOCK }).then(other => other.close()), WorldLockedError);
+      events.emit("finish");
+      await Promise.all([held, closing]);
+      const reopened = await WorldStore.open(dir, { clock: CLOCK });
+      await reopened.close();
+    } finally {
+      events.emit("finish");
+      await store.close();
+    }
   });
 
   it("drains only the gate operation admitted before close", async () => {
