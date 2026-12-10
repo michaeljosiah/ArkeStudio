@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import {
-  countWords, mentionSpans, newId, PASSAGE_SPAN_MAX, passageDiff, readTellStretch, resolveTellStretch, spokenPassages, tellPassageRange, skillFor, skillLabel,
+  countWords, mentionSpans, newId, PASSAGE_SPAN_MAX, passageDiff, readTellStretch, readingLeavesOutDialogue, resolveTellStretch, spokenPassages, tellPassageRange, skillFor, skillLabel,
   type ChapterReview, type ChapterReviewTarget, type ChangeRecord, type TellKind, type TellRewriteAttempt, type PlacedTell,
 } from "@arke-studio/contracts";
 import { ProposalManager } from "../gate/proposals.js";
@@ -136,7 +136,8 @@ export async function rewriteChapterPassage(store: WorldStore, deps: ChapterRevi
   const writer = deps.rewriteWriter(store, target);
   const reader = deps.runner(store, preflight);
   const attempt: TellRewriteAttempt = { requestId, state: "rewriting", baseHash, start: edit.start, end: edit.end,
-    before: checked?.densest ?? passage.densest, ...(tellKind ? { tellKind } : {}) };
+    before: checked?.densest ?? passage.densest, ...(tellKind ? { tellKind } : {}),
+    ...(!checked && !readingLeavesOutDialogue(review.tasks.find(task => task.specialist === "prose")?.skill) ? { beforeIncludesDialogue: true as const } : {}) };
   const persist = async () => {
     review.updatedAt = new Date().toISOString();
     await saveChapterReview(store, review);

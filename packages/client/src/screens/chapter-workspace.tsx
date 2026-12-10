@@ -83,7 +83,7 @@ import { renderInlineMarkdown } from "../components/inline-markdown.js";
 import { CompareVersions } from "./chapter-compare.js";
 import { ReviewNotes } from "./chapter-review-notes.js";
 import { ChapterTellNote, manuscriptTellMarks } from "./chapter-tell-notes.js";
-import { applyKeptRewrites, markedInsertion, matchesRewriteBody, RewriteResult, rewriteBusy, rewriteForProposal, rewriteVerdict } from "./chapter-tell-rewrite.js";
+import { applyKeptRewrites, markedInsertion, matchesRewriteBody, RewriteResult, rewriteBusy, rewriteEvidenceLabel, rewriteForProposal } from "./chapter-tell-rewrite.js";
 import { TELL_KINDS, tellPassageRanges, type TellKind } from "@arke-studio/contracts";
 import { manuscriptPassageViews, manuscriptTellStrip } from "../lib/chapter-passage-checks.js";
 import { placeReviewNotes, quoteText, type PlacedNote, type ReviewFinding } from "../lib/review-notes.js";
@@ -3301,8 +3301,7 @@ export function ChapterWorkspace({
   };
   const stopRewrite = () => { requestChapterReview("chapter-review-cancel", worldId, prodId, chapter.id); };
   const retryHeld = { disabled: !canRewrite, onPress: startRewrite };
-  const rewriteEvidence = rewriteAttempt && (scoredBody && rewriteAttempt.after && !rewriteAttempt.checkError
-    ? `AI tells ${rewriteAttempt.before.count} → ${rewriteAttempt.after.count} · ${rewriteVerdict(rewriteAttempt, true).toLowerCase()}` : "AI tells · Not checked");
+  const rewriteEvidence = rewriteAttempt && rewriteEvidenceLabel(rewriteAttempt, scoredBody);
   // A crowded accepted reading has live marks and the regular note's decisions and retry.
   const acceptedSummary = keptAttempt?.stillCrowded && activeTellView?.checkedReading ? undefined : keptAttempt;
   const result = busyRewrite && attempts?.includes(busyRewrite) ? busyRewrite : rewriteAttempt ?? acceptedSummary;

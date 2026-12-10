@@ -7,7 +7,7 @@ const RunReceipt = z.object({ model: z.string().optional(), sessionId: z.string(
 export const TellRewriteAttemptSchema = z.object({
   requestId: UlidSchema, baseHash: z.string(), start: z.number().int().nonnegative(), end: z.number().int().positive(),
   state: z.enum(["rewriting", "checking", "staging", "staged", "failed", "cancelled"]),
-  before: TellStretchSchema, tellKind: TellKindSchema.optional(),
+  before: TellStretchSchema, beforeIncludesDialogue: z.literal(true).optional(), tellKind: TellKindSchema.optional(),
   writer: RunReceipt.optional(), reader: RunReceipt.optional(),
   after: TellStretchSchema.optional(), stillCrowded: z.boolean().optional(),
   crowdedReading: ReviewTellsSchema.optional(),

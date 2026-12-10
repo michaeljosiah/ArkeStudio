@@ -3,7 +3,7 @@ import { it } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parseHTML } from "linkedom";
 import { readTells, sha256Hex, type TellRewriteAttempt } from "@arke-studio/contracts";
-import { applyKeptRewrites, markedInsertion, matchesRewriteBody, RewriteResult, rewriteVerdict } from "../src/screens/chapter-tell-rewrite.js";
+import { applyKeptRewrites, markedInsertion, matchesRewriteBody, RewriteResult, rewriteEvidenceLabel, rewriteVerdict } from "../src/screens/chapter-tell-rewrite.js";
 import type { PassageView } from "../src/lib/chapter-passage-checks.js";
 import { CompareVersions } from "../src/screens/chapter-compare.js";
 import { PageHeldBar } from "../src/screens/chapter-room.js";
@@ -39,6 +39,16 @@ it("draws overlapping new devices only inside the actual inserted letters at the
   assert.deepEqual([...document.querySelectorAll(".fy-tell-mark--new")].map(mark => [mark.textContent, mark.getAttribute("title")]),
     [["sil", "Metaphor"], ["ver", "Metaphor, Pivot sentence"], [" bell", "Pivot sentence"]]);
   assert.equal(markedInsertion("unaltered", 0, []), "unaltered");
+});
+
+it("does not compare an older dialogue-inclusive reading with the new narration count", () => {
+  const legacy = { ...attempt, beforeIncludesDialogue: true as const };
+  const note = renderToStaticMarkup(<RewriteResult attempt={legacy} matches />);
+  assert.match(note, /Original reading included dialogue/);
+  assert.match(note, /0<\/b> narration tells/);
+  assert.doesNotMatch(note, /→/);
+  assert.equal(rewriteEvidenceLabel(legacy, true), "AI tells 0 in narration · under the line");
+  assert.equal(rewriteEvidenceLabel(attempt, true), "AI tells 1 → 0 · under the line");
 });
 
 it("uses the accepted version and exact words after reopening, with separate outcomes for partial keeps, unchecked and still-crowded rewrites", () => {

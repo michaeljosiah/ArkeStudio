@@ -24,6 +24,13 @@ export function rewriteVerdict(attempt: TellRewriteAttempt, matches: boolean) {
   return attempt.stillCrowded ? "Still crowded" : "Under the line";
 }
 
+export function rewriteEvidenceLabel(attempt: TellRewriteAttempt, matches: boolean) {
+  const verdict = rewriteVerdict(attempt, matches);
+  if (verdict === "Not checked" || !attempt.after) return "AI tells · Not checked";
+  const count = attempt.beforeIncludesDialogue ? `${attempt.after.count} in narration` : `${attempt.before.count} → ${attempt.after.count}`;
+  return `AI tells ${count} · ${verdict.toLowerCase()}`;
+}
+
 /** A gate receipt identifies which saved version was actually accepted. A fresh stretch check
  * on the current text supersedes it. A partial or subsequently edited keep needs its own check. */
 export function applyKeptRewrites(review: Pick<ChapterReview, "passageRewrites">, views: Map<string, PassageView>, version: number, text: string) {
@@ -65,10 +72,11 @@ export function RewriteResult({ attempt, matches, onStop, partial = false }: {
     <strong role="status">{status}</strong>
     {attempt.tellKind && <small>Focus · {TELL_LABELS[attempt.tellKind]}</small>}
     {measured && attempt.after && <>
-      <p><b>{attempt.before.count} → {attempt.after.count}</b> in {attempt.after.words} words</p>
+      {attempt.beforeIncludesDialogue && <p>Original reading included dialogue · {attempt.before.count} in {attempt.before.words} words</p>}
+      <p>{attempt.beforeIncludesDialogue ? <><b>{attempt.after.count}</b> narration tells</> : <b>{attempt.before.count} → {attempt.after.count}</b>} in {attempt.after.words} words</p>
       <dl>{TELL_KINDS.filter(k => attempt.before.byKind[k] || attempt.after!.byKind[k]).map(k => {
         const added = attempt.newTells?.filter(tell => tell.kind === k).length ?? 0;
-        return <div key={k}><dt>{TELL_LABELS[k]}</dt><dd>{attempt.before.byKind[k]} → {attempt.after!.byKind[k]}</dd>{added > 0 && <dd>{added} new</dd>}</div>;
+        return <div key={k}><dt>{TELL_LABELS[k]}</dt><dd>{!attempt.beforeIncludesDialogue && <>{attempt.before.byKind[k]} → </>}{attempt.after!.byKind[k]}</dd>{added > 0 && <dd>{added} new</dd>}</div>;
       })}</dl>
     </>}
     {status === "Not checked" && <p>{attempt.checkError ?? "These words have no matching completed reading."}</p>}
