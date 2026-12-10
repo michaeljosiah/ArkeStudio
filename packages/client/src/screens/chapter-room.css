@@ -525,32 +525,33 @@
 .fy-tell-gutter--kept::before { background: var(--border); }
 .fy-tell-gutter--changed::before { width: 0; background: none; border-left: 2px dashed var(--muted-foreground); }
 .fy-tell-gutter--changed .fy-tell-number { border: 1px dashed var(--muted-foreground); background: var(--background); color: var(--muted-foreground); }
-.fy-tell-number { position: absolute; top: .15em; left: -22px; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 3px; border: 0; border-radius: 50%; background: var(--warning); color: var(--background); font: 600 11px var(--font-sans); cursor: pointer; }
+.fy-tell-number { position: absolute; left: -22px; transform: translateY(.15em); display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 3px; border: 0; border-radius: 50%; background: var(--warning); color: var(--background); font: var(--weight-semibold) var(--text-2xs) var(--font-sans); cursor: pointer; }
 .fy-tell-gutter--kept .fy-tell-number { border: 1px solid var(--border); background: var(--background); color: var(--muted-foreground); }
 .fy-tell-mark { text-decoration: underline wavy var(--warning); text-decoration-thickness: 1px; text-underline-offset: 4px; }
 .fy-tell-mark--lit { background: color-mix(in srgb, var(--warning) 22%, transparent); border-radius: 3px; }
 .fy-tell-note { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--foreground); font: var(--type-ui); }
+.fy-notes > .fy-tell-note { position: sticky; top: 100px; z-index: 1; max-height: calc(100dvh - 120px); overflow-y: auto; }
 .fy-tell-note p { margin: 0; }
 .fy-tell-note header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .fy-tell-note header > span { color: var(--muted-foreground); }
 .fy-tell-note header nav button, .fy-tell-help summary { border: 0; background: none; color: var(--muted-foreground); font: var(--type-meta); cursor: pointer; }
-.fy-tell-note header nav button { padding: 4px; font-size: 16px; }
+.fy-tell-note header nav button { padding: 4px; font-size: var(--text-lg); }
 .fy-tell-note .fy-tells__strip { margin: 0 0 3px; }
 .fy-tell-note .fy-tells__bars { height: 34px; gap: 3px; }
 .fy-tell-note button.fy-tells__bar { min-width: 0; padding: 0; border: 0; cursor: pointer; }
 .fy-tell-note .fy-tells__line { pointer-events: none; }
-.fy-tell-note .fy-tells__ends { font-size: 10px; }
+.fy-tell-note .fy-tells__ends { font-size: var(--text-2xs); }
 .fy-tell-kinds { display: grid; gap: 2px; }
 .fy-tell-kinds button { display: grid; grid-template-columns: 1fr auto 1.4em; align-items: center; gap: 8px; min-height: 26px; padding: 2px 4px; border: 0; border-radius: 4px; background: none; color: var(--foreground); font: var(--type-label); text-align: left; cursor: pointer; }
 .fy-tell-kinds button:is(:hover, [aria-pressed="true"]) { background: var(--muted); }
-.fy-tell-kinds i { color: var(--muted-foreground); font: normal 9px/1 var(--font-sans); letter-spacing: 2px; }
+.fy-tell-kinds i { color: var(--muted-foreground); font: var(--weight-regular) var(--text-2xs)/1 var(--font-sans); letter-spacing: 2px; }
 .fy-tell-kinds i[data-crowded="true"] { color: var(--warning); }
 .fy-tell-kinds b { text-align: right; }
 .fy-tell-help { position: relative; margin-left: auto; }
 .fy-tell-help summary { text-decoration: underline; text-underline-offset: 2px; }
 .fy-tell-help > div { position: absolute; z-index: 3; right: 0; top: 100%; width: min(260px, 70vw); padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--popover); color: var(--foreground); box-shadow: var(--shadow-pop); }
 .fy-tell-help dl { display: grid; gap: 6px; margin: 0 0 10px; }
-.fy-tell-help dt { font-weight: 600; }
+.fy-tell-help dt { font-weight: var(--weight-semibold); }
 .fy-tell-help dd { margin: 0; color: var(--muted-foreground); }
 .fy-tell-opener { align-self: flex-start; min-height: 44px; border: 0; background: none; color: var(--foreground); font: var(--type-label); text-decoration: underline; cursor: pointer; }
 .fy-tell-sheet.fy-page-sheet { inset: auto 0 0; height: auto; max-height: 70dvh; }
