@@ -2476,6 +2476,11 @@ compiles a production's routing and the clips or beats the export resolved into 
 arke_world copies, and the contracts test fails until they are regenerated after a change to
 `story-state.js`.
 
+A film's package (schema 8, SPEC-058 R-104 – R-108) is `productions/film-player-export.ts` with contracts'
+`readFilm`; `packages/contracts/scripts/film-fixtures.ts` writes `test/fixtures/world-package/film/`, which
+Arke Player copies. It is made from a finished MP4 and a spec of what the Cut does not say, through
+`scripts/export-arke-player.mts --film`; nothing in the app offers it yet.
+
 Export → Arke Player for a story (SPEC-058 R-89; turn 245): coordinator
 `productions/story-export.ts` reads an interactive movie or a visual novel through the web
 package's own resolvers (`resolveMovieScenes`, `resolveBeatScenes` in `interactive.ts`), counts and
