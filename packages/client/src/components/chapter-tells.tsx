@@ -9,14 +9,18 @@ import { TELL_KINDS, TELL_LABELS, readingLeavesOutDialogue, tellsByKind, tellsPe
 const count = (n: number) => n.toLocaleString("en-GB");
 
 /** One bar per 450 words, start to end, against the line. */
-export function TellStrip({ reading }: { reading: ReviewTells }) {
+export function TellStrip({ reading, onJump }: { reading: ReviewTells; onJump?: (start: number) => void }) {
   // Room above the line for the densest bar, and never less than twice the line so it sits midway.
   const scale = Math.max(reading.line * 2, ...reading.strip.map((bar) => bar.count));
   const label = `AI tells in each ${reading.stretchWords} words, start to end: ${reading.strip.map((bar) => bar.count).join(", ")}. The line is ${reading.line}.`;
   return (
-    <div className="fy-tells__strip" role="img" aria-label={label}>
+    <div className="fy-tells__strip" role={onJump ? "group" : "img"} aria-label={label}>
       <div className="fy-tells__bars">
-        {reading.strip.map((bar) => (
+        {reading.strip.map((bar, index) => onJump ? (
+          <button type="button" key={bar.start} className={bar.crowded ? "fy-tells__bar fy-tells__bar--crowded" : "fy-tells__bar"}
+            style={{ height: `${Math.max(bar.count, 0.4) / scale * 100}%` }}
+            aria-label={`Go to stretch ${index + 1}, ${bar.count} tells`} onClick={() => onJump(bar.start)} />
+        ) : (
           <span key={bar.start} className={bar.crowded ? "fy-tells__bar fy-tells__bar--crowded" : "fy-tells__bar"} style={{ height: `${Math.max(bar.count, 0.4) / scale * 100}%` }}>
             <small>{bar.count}</small>
           </span>

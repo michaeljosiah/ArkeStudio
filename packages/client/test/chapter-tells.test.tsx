@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { readTells, type ChapterReview, type ReviewTask, type TellDraft } from "@arke-studio/contracts";
 import { ChapterTellsReport } from "../src/components/chapter-tells.js";
+import { ChapterTellNote, manuscriptTellMarks } from "../src/screens/chapter-tell-notes.js";
 const dom = parseHTML("<!doctype html><html><body></body></html>");
 Object.assign(globalThis, { window: dom.window, document: dom.document, HTMLElement: dom.HTMLElement, Node: dom.Node, Event: dom.Event, IS_REACT_ACT_ENVIRONMENT: true });
 let root: Root | undefined;
@@ -40,6 +41,29 @@ it("says none crowded when the tells are spread out", async () => {
   const container = await render(review([prose], [{ kind: "metaphor", quote: "w10x" }, { kind: "pivot", quote: "w600x" }]));
   assert.match(container.textContent ?? "", /None crowded\. 2 in 1,000 words, spread out\./);
   assert.equal(container.querySelectorAll(".fy-tells__bar--crowded").length, 0);
+});
+
+it("marks only a crowded passage and keeps its own line, kind and saved decision in the manuscript", async () => {
+  const value = review([prose], []);
+  const reading = readTells(body, [
+    ...[300, 301, 302, 303].map(n => ({ kind: "metaphor" as const, quote: `w${n}x` })),
+    { kind: "pivot", quote: "w950x" },
+  ], 8, 4);
+  value.tells = reading;
+  const marks = manuscriptTellMarks(value, body, "p1", "metaphor");
+  assert.equal(marks.passages.length, 1);
+  assert.equal(marks.passages[0]!.tells.length, 4, "the distant pivot has no mark");
+  value.passageDecisions = { p1: { decision: "intentional" } };
+  assert.equal(manuscriptTellMarks(value, "Preface.\n\n" + body, "p1", null).passages[0]?.kept, true);
+  const container = dom.document.createElement("div"); dom.document.body.append(container); root = createRoot(container as unknown as HTMLElement);
+  const events: string[] = [];
+  await act(async () => root!.render(<ChapterTellNote reading={reading} current="p1" kind={null} changed={false} disabled={false}
+    onPick={id => events.push(id)} onKind={kind => events.push(String(kind))} onJump={start => events.push(String(start))} onDecide={decision => events.push(decision)} />));
+  assert.match(container.textContent ?? "", /4 in 450 words · Line 8/);
+  assert.equal(container.querySelectorAll("details dt").length, 6);
+  assert.equal(container.querySelector(".fy-tell-kinds i")?.getAttribute("data-crowded"), "true");
+  await act(async () => { container.querySelector("button.fy-tells__bar")!.click(); container.querySelector(".fy-tell-kinds button")!.click(); });
+  assert.deepEqual(events, ["0", "metaphor"]);
 });
 
 it("says an older saved reading counts dialogue, not that it leaves it out", async () => {

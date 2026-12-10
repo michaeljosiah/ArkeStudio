@@ -4,7 +4,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
 import { audiobookHeading, chapterNumber, audiobookBlocks, audiobookBlockOptions, audiobookTextHash, ChapterReviewSchema, ChapterReviewTargetSchema, chapterReviewKey, verifiedReviewAnswer, sameReviewFinding, sameChapterReviewSource, validateReviewAssessments, validateReviewGroups, validateReviewConflicts, skillFor, skillLabel,
-  readTellsOutsideDialogue, TELL_ANSWER_MAX, TELL_KINDS,
+  carryPassageDecisions, MAX_PASSAGE_DECISIONS, readTellsOutsideDialogue, TELL_ANSWER_MAX, TELL_KINDS,
   type ChapterReview, type ChapterReviewTarget, type ReviewAnswer, type ReviewTask } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import { atomicWriteFile, serializeFileMutation } from "../world/atomic.js";
@@ -222,9 +222,21 @@ export class ChapterReviewService {
         throw new Error("The source changed. Review the current chapter before deciding.");
       }
       const finding = review.findings.find(f => f.id === findingId);
-      if (!finding) throw new Error("The finding is unavailable.");
-      finding.decision = decision;
-      finding.decisionNote = note;
+      if (finding) {
+        finding.decision = decision;
+        finding.decisionNote = note;
+      } else {
+        if (!review.tells?.passages.some(p => p.id === findingId)) throw new Error("The finding or passage is unavailable.");
+        const decisions = review.passageDecisions ?? {};
+        if (decision === "open") delete decisions[findingId];
+        else {
+          if (!decisions[findingId] && Object.keys(decisions).length + (review.retainedPassageDecisions?.length ?? 0) >= MAX_PASSAGE_DECISIONS)
+            throw new Error("This chapter already holds 200 passage decisions.");
+          decisions[findingId] = { decision, ...(note !== undefined ? { note } : {}) };
+        }
+        if (Object.keys(decisions).length) review.passageDecisions = decisions;
+        else delete review.passageDecisions;
+      }
       review.updatedAt = new Date().toISOString();
       await saveChapterReview(store, review);
       this.deps.publish(target, review);
@@ -286,6 +298,7 @@ export class ChapterReviewService {
         source.book?.narrator ? "Book narrator configured." : "No book narrator override; application narrator is not audited in this pass.",
         ] : ["Narration records not checked."]),
       ] };
+    if (prior) carryPassageDecisions(prior, review);
     const persist = async () => {
       review.updatedAt = new Date().toISOString();
       await saveChapterReview(store, review);
@@ -329,6 +342,7 @@ export class ChapterReviewService {
             if (!tagged.tells) throw new Error("The prose reviewer returned no tells list.");
             const { reading, dialogue } = readTellsOutsideDialogue(source.chapter.body, tagged.tells);
             review.tells = reading;
+            if (prior) carryPassageDecisions(prior, review);
             const { tells, passages, unplaced, repeated, ambiguous, merged, line, stretchWords } = reading;
             task.detail = `${tells.length} tells placed; ${dialogue} in dialogue not counted; ${unplaced} quotations not in the chapter dropped; ${repeated} repeated tags counted once; ${ambiguous} matching more places than they were tagged at dropped; ${merged} tags of one tell, beginning at one place, counted once. ${passages.length} crowded ${passages.length === 1 ? "passage" : "passages"} at the provisional line of ${line} in ${stretchWords} words. Tagging is the model's reading, checked against the saved words.`;
             task.state = "complete";

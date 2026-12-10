@@ -81,6 +81,8 @@ import { ConnectedProposalPanel } from "../domain/connected.js";
 import { renderInlineMarkdown } from "../components/inline-markdown.js";
 import { CompareVersions } from "./chapter-compare.js";
 import { ReviewNotes } from "./chapter-review-notes.js";
+import { ChapterTellNote, manuscriptTellMarks } from "./chapter-tell-notes.js";
+import { TELL_KINDS, type TellKind } from "@arke-studio/contracts";
 import { placeReviewNotes, quoteText, type PlacedNote, type ReviewFinding } from "../lib/review-notes.js";
 import { acceptChapterReviewUpdate } from "../lib/chapter-review.js";
 import { ArkePrompt, passageRefusal, SelectionBar, type BarAt } from "./chapter-ask.js";
@@ -3175,7 +3177,43 @@ export function ChapterWorkspace({
     () => (reviewDone ? placeReviewNotes(live, review.findings) : { placed: [] as PlacedNote[], lost: [] as ReviewFinding[] }),
     [reviewDone, review, live],
   );
-  const notesShown = notesOn && richMode && stagedDraft === undefined && (reviewPlaced.placed.length > 0 || reviewPlaced.lost.length > 0);
+  const tellReview = notesOn && richMode && stagedDraft === undefined && reviewDone && review.tells ? review : null;
+  const hasReviewNotes = !!(reviewDone && review.tells) || reviewPlaced.placed.length + reviewPlaced.lost.length > 0;
+  const [tellId, setTellId] = useState<string | null>(null);
+  const [tellKind, setTellKind] = useState<TellKind | null>(null);
+  const [tellSheet, setTellSheet] = useState(false);
+  useEffect(() => { setTellId(null); setTellKind(null); setTellSheet(false); }, [finishedReview, chapter.id]);
+  const tellPassages = tellReview?.tells?.passages;
+  const currentTell = tellPassages?.find(passage => passage.id === tellId) ?? tellPassages?.[0];
+  const tellMarks = useMemo(() => tellReview ? manuscriptTellMarks(tellReview, live, currentTell?.id ?? null, tellKind) : null,
+    [tellReview, live, currentTell, tellKind]);
+  const notesShown = notesOn && richMode && stagedDraft === undefined && (tellReview !== null || reviewPlaced.placed.length > 0 || reviewPlaced.lost.length > 0);
+  const pickTell = (id: string, selected: TellKind | null, scroll: boolean) => {
+    setTellId(id); setTellKind(selected);
+    if (phoneRoom) setTellSheet(true);
+    if (scroll) Array.from(manuscriptRef.current?.querySelectorAll<HTMLElement>(".fy-tell-number") ?? [])
+      .find(number => number.dataset.tellPassage === id)?.scrollIntoView?.({ block: "center" });
+  };
+  const openTellMark = (target: EventTarget | null): boolean => {
+    if (!tellPassages?.length) return false;
+    const element = target instanceof HTMLElement ? target.closest<HTMLElement>("[data-tell-passage]") : null;
+    const id = element?.dataset.tellPassage;
+    if (!id || !tellPassages?.some(passage => passage.id === id)) return false;
+    const selected = TELL_KINDS.find(k => element?.dataset.tellKind === k);
+    pickTell(id, selected ?? null, false); return true;
+  };
+  const decisionHeld = locked || connection !== "open" || review?.stale === true || draft !== null || saving;
+  const tellDecision = currentTell ? tellReview?.passageDecisions?.[currentTell.id]?.decision : undefined;
+  const tellNote = tellReview?.tells && <ChapterTellNote reading={tellReview.tells} current={currentTell?.id ?? null} kind={tellKind}
+    {...(tellDecision ? { decision: tellDecision } : {})}
+    changed={currentTell ? !tellMarks?.passages.some(passage => passage.id === currentTell.id) : tellReview.body !== live}
+    disabled={decisionHeld} onPick={id => pickTell(id, null, true)} onKind={setTellKind}
+    {...(tellMarks?.bars.length ? { onJump: (start: number) => {
+      const anchor = manuscriptRef.current?.querySelector<HTMLElement>(`[data-tell-stretch="${start}"]`);
+      anchor?.scrollIntoView?.({ block: "center" });
+      if (anchor && phoneRoom) setTellSheet(false);
+    } } : {})}
+    onDecide={decision => { if (currentTell && !decisionHeld) decideChapterReview(worldId, prodId, chapter.id, tellReview.id, currentTell.id, decision); }} />;
   const [currentNote, setCurrentNote] = useState<number | null>(null);
   const noteOpen = currentNote !== null && reviewPlaced.placed.some((note) => note.n === currentNote) ? currentNote : (reviewPlaced.placed[0]?.n ?? null);
   const decideNote = (finding: ReviewFinding, decision: "intentional" | "dismissed") => {
@@ -3343,7 +3381,7 @@ export function ChapterWorkspace({
     { key: "faces", label: "Speaker faces", state: margins.faces ? "On" : "Off", disabled: !margins.faces && voicesRecord === null, press: () => setMargins({ ...margins, faces: !margins.faces }), testId: "chapter-more-faces" },
     { key: "pictures", label: "Margin pictures", state: margins.pictures ? "On" : "Off", disabled: !margins.pictures && placedPictures.count === 0, press: () => setMargins({ ...margins, pictures: !margins.pictures }), testId: "chapter-more-pictures" },
     { key: "names", label: "Linked names", state: namesOn ? "On" : "Off", disabled: false, press: () => setNamesOn(!namesOn), testId: "chapter-more-names", separator: true },
-    { key: "review-notes", label: "Review notes", state: reviewPlaced.placed.length + reviewPlaced.lost.length === 0 ? "None" : notesOn ? "On" : "Off", disabled: reviewPlaced.placed.length + reviewPlaced.lost.length === 0, press: () => setNotesOn(!notesOn), testId: "chapter-more-review-notes" },
+    { key: "review-notes", label: "Review notes", state: !hasReviewNotes ? "None" : notesOn ? "On" : "Off", disabled: !hasReviewNotes, press: () => setNotesOn(!notesOn), testId: "chapter-more-review-notes" },
     {
       key: "names-here",
       label: "Names in this chapter",
@@ -3733,8 +3771,12 @@ export function ChapterWorkspace({
               )}
             </div>
           )}
-          <div className="fy-ch__manuscript" ref={manuscriptRef} hidden={view !== "manuscript"} data-names={namesOn ? undefined : "off"} data-margins={marginItems.length > 0 ? "true" : undefined} data-notes={room && notesShown ? "true" : undefined} data-compare={room && comparing ? "true" : undefined}>
+          <div className="fy-ch__manuscript" ref={manuscriptRef} hidden={view !== "manuscript"} data-names={namesOn ? undefined : "off"} data-margins={marginItems.length > 0 ? "true" : undefined} data-notes={room && notesShown ? "true" : undefined} data-compare={room && comparing ? "true" : undefined}
+            onClick={event => { openTellMark(event.target); }}
+            onContextMenu={event => { if (phoneRoom && openTellMark(event.target)) event.preventDefault(); }}>
             {room && findBar}
+            {phoneRoom && tellNote && <button className="fy-tell-opener" type="button" onClick={() => setTellSheet(true)}>AI tells · {tellPassages?.length ? `${tellPassages.length} crowded` : "Review"}</button>}
+            {phoneRoom && tellSheet && tellNote && <PageSheet open title="AI tells" className="fy-tell-sheet" preserveReturnFocus onClose={() => setTellSheet(false)}>{tellNote}</PageSheet>}
             {room && notesShown && (
               <ReviewNotes
                 host={manuscriptRef.current}
@@ -3742,11 +3784,12 @@ export function ChapterWorkspace({
                 lost={reviewPlaced.lost}
                 current={noteOpen}
                 // A review of words since changed decides nothing, as its report says.
-                disabled={locked || connection !== "open" || review?.stale === true || draft !== null || saving}
+                disabled={decisionHeld}
                 onCurrent={setCurrentNote}
                 onFix={fixNote}
                 onDecide={decideNote}
-              />
+                passageCount={tellPassages?.filter(p => !tellReview?.passageDecisions?.[p.id]).length ?? 0}
+              >{tellNote}</ReviewNotes>
             )}
             {room && comparing && record !== null && (
               <CompareVersions
@@ -3951,6 +3994,7 @@ export function ChapterWorkspace({
                   }}
                   extraCommands={arkeCommands}
                   reviewMarks={notesShown ? { marks: reviewPlaced.placed.map((note) => ({ n: note.n, text: quoteText(note.finding.quote), nth: note.nth })), current: noteOpen } : { marks: [], current: null }}
+                  tellMarks={tellMarks}
                   onContinue={() => askContinue("continue")}
                   linkedNames={linkedNames}
                   {...(namesOn ? { onName } : {})}

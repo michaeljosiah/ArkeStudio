@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "../components/icons.js";
 import { Button, cx } from "../components/ui.js";
 import type { PlacedNote, ReviewFinding } from "../lib/review-notes.js";
@@ -22,7 +22,7 @@ const CATEGORY: Record<ReviewFinding["category"], string> = {
   narration: "Narration",
 };
 
-export function ReviewNotes({ host, placed, lost, current, disabled, onCurrent, onFix, onDecide }: {
+export function ReviewNotes({ host, placed, lost, current, disabled, onCurrent, onFix, onDecide, children, passageCount = 0 }: {
   host: HTMLElement | null;
   placed: readonly PlacedNote[];
   lost: readonly ReviewFinding[];
@@ -31,6 +31,8 @@ export function ReviewNotes({ host, placed, lost, current, disabled, onCurrent, 
   onCurrent: (n: number) => void;
   onFix: (note: PlacedNote) => void;
   onDecide: (finding: ReviewFinding, decision: "intentional" | "dismissed") => void;
+  children?: ReactNode;
+  passageCount?: number;
 }) {
   const column = useRef<HTMLDivElement | null>(null);
   const [tops, setTops] = useState<Record<number, number>>({});
@@ -61,11 +63,12 @@ export function ReviewNotes({ host, placed, lost, current, disabled, onCurrent, 
     <aside className="fy-notes" aria-label="Review notes" data-testid="review-notes">
       <header className="fy-notes__head">
         <strong>Review</strong>
-        <small>{placed.length + lost.length} open</small>
+        <small>{placed.length + lost.length + passageCount} open</small>
         <span className="fy-notes__push" />
         <button type="button" className="fy-ch__wbtn" aria-label="Previous note" disabled={placed.length < 2} onClick={() => step(-1)}><ChevronLeft size={14} /></button>
         <button type="button" className="fy-ch__wbtn" aria-label="Next note" disabled={placed.length < 2} onClick={() => step(1)}><ChevronRight size={14} /></button>
       </header>
+      {children}
       {lost.length > 0 && (
         <div className="fy-notes__lost">
           <p className="fy-notes__lost-head">Quote no longer in the chapter</p>

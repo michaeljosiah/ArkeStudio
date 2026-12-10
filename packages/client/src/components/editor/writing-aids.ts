@@ -3,6 +3,7 @@ import type { Node as ProseNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { marginsPlugin } from "./margins.js";
+import { tellMarksPlugin } from "./tell-marks.js";
 
 /**
  * The writing room's aids (SPEC-056 R-7, R-12): the paragraph holding the caret, marked so Focus
@@ -161,6 +162,6 @@ export function reviewMarksPlugin(): Plugin<ReviewMarksState> {
 export const WritingAids = Extension.create({
   name: "writingAids",
   addProseMirrorPlugins() {
-    return [caretBlockPlugin(), findPlugin(), marginsPlugin(), reviewMarksPlugin()];
+    return [caretBlockPlugin(), findPlugin(), marginsPlugin(), reviewMarksPlugin(), tellMarksPlugin()];
   },
 });

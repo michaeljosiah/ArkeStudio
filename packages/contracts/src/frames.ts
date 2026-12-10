@@ -9,7 +9,7 @@ import { OnboardingPlanSchema } from "./onboarding.js";
 import { DraftGuideDescriptionRequestSchema, GuideVoiceLinesRequestSchema, SetGuideEntrySchema, SetGuideStorySchema, SetGuideTeasersSchema } from "./world-guide.js";
 import { ARKE_PLAYER_PICTURE_SIZES } from "./world-package.js";
 import { ArkePlayerPartRequestSchema } from "./arke-player-release.js";
-import { ChapterReviewDecisionSchema, ChapterReviewChecksSchema } from "./chapter-review.js";
+import { ChapterReviewDecisionSchema, ChapterReviewChecksSchema, ChapterReviewPassageIdSchema } from "./chapter-review.js";
 import { ManuscriptReviewDecisionSchema } from "./manuscript-review.js";
 import { StoryPublishActionSchema } from "./story-publication.js";
 import { valueSchema } from "./value-schema.js";
@@ -2467,7 +2467,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("chapter-review-read"), worldId: UlidSchema, productionId: SlugSchema, chapterId: SlugSchema, requestId: UlidSchema }).strict(),
   z.object({ kind: z.literal("chapter-review-cancel"), worldId: UlidSchema, productionId: SlugSchema, chapterId: SlugSchema, requestId: UlidSchema }).strict(),
   z.object({ kind: z.literal("chapter-review-decide"), worldId: UlidSchema, productionId: SlugSchema, chapterId: SlugSchema, requestId: UlidSchema,
-    reviewId: z.string().uuid(), findingId: z.string().uuid(), decision: ChapterReviewDecisionSchema, note: z.string().max(1000).optional() }).strict(),
+    reviewId: z.string().uuid(), findingId: z.union([z.string().uuid(), ChapterReviewPassageIdSchema]), decision: ChapterReviewDecisionSchema, note: z.string().max(1000).optional() }).strict(),
   z
     .object({
       kind: z.literal("open-chapter"),
