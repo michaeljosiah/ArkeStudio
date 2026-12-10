@@ -5,6 +5,7 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 export interface TellMarkPassage {
   id: string; number: number; start: number; end: number; kept: boolean;
+  changed?: boolean;
   tells: Array<{ start: number; end: number; kind: TellKind }>;
 }
 export interface TellMarks {
@@ -95,10 +96,12 @@ export function tellDecorations(doc: ProseNode, marks: TellMarks): DecorationSet
       const hit = locate(tell.start, tell.end);
       return hit ? [{ ...hit, kind: tell.kind }] : [];
     });
-    if (!spans.length) continue;
-    const first = Math.min(...spans.map(span => span.from)), last = Math.max(...spans.map(span => span.to));
+    const changed = passage.changed && locate(passage.start, passage.end);
+    if (!spans.length && !changed) continue;
+    const first = changed ? changed.from : Math.min(...spans.map(span => span.from));
+    const last = changed ? changed.to : Math.max(...spans.map(span => span.to));
     for (const block of blocks) if (block.to > first && block.from < last) {
-      out.push(Decoration.node(block.from, block.to, { class: passage.kept ? "fy-tell-gutter fy-tell-gutter--kept" : "fy-tell-gutter" }));
+      out.push(Decoration.node(block.from, block.to, { class: changed ? "fy-tell-gutter fy-tell-gutter--changed" : passage.kept ? "fy-tell-gutter fy-tell-gutter--kept" : "fy-tell-gutter" }));
     }
     out.push(Decoration.widget(first, () => {
       const button = document.createElement("button");
@@ -106,8 +109,8 @@ export function tellDecorations(doc: ProseNode, marks: TellMarks): DecorationSet
       button.setAttribute("aria-label", `AI tells, passage ${passage.number}`);
       button.textContent = String(passage.number);
       return button;
-    }, { key: `tell-number-${passage.id}-${passage.number}`, side: -1 }));
-    if (passage.kept) continue;
+    }, { key: `tell-number-${passage.id}-${passage.number}-${first}`, side: -1 }));
+    if (passage.kept || changed) continue;
     for (const span of spans) {
       const lit = marks.passage === passage.id && marks.kind === span.kind;
       out.push(Decoration.inline(span.from, span.to, {

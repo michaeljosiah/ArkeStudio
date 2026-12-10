@@ -82,7 +82,8 @@ import { renderInlineMarkdown } from "../components/inline-markdown.js";
 import { CompareVersions } from "./chapter-compare.js";
 import { ReviewNotes } from "./chapter-review-notes.js";
 import { ChapterTellNote, manuscriptTellMarks } from "./chapter-tell-notes.js";
-import { TELL_KINDS, type TellKind } from "@arke-studio/contracts";
+import { TELL_KINDS, tellPassageRanges, type TellKind } from "@arke-studio/contracts";
+import { manuscriptPassageViews, manuscriptTellStrip } from "../lib/chapter-passage-checks.js";
 import { placeReviewNotes, quoteText, type PlacedNote, type ReviewFinding } from "../lib/review-notes.js";
 import { acceptChapterReviewUpdate } from "../lib/chapter-review.js";
 import { ArkePrompt, passageRefusal, SelectionBar, type BarAt } from "./chapter-ask.js";
@@ -130,6 +131,7 @@ import {
   restoreChapter,
   subscribeChapterReview,
   requestChapterReview,
+  recheckChapterPassage,
   decideChapterReview,
   saveChapter,
   subscribeChapterOpenResults,
@@ -3153,13 +3155,29 @@ export function ChapterWorkspace({
    * when it finished, toggled from ⋯. The full report stays the Chapter view's Review.
    */
   const [review, setReview] = useState<ChapterReview | null>(null);
+  const [submittingTell, setSubmittingTell] = useState<string | null>(null);
+  const tellRequest = useRef<{ requestId: string; passageId: string } | null>(null);
+  const [tellError, setTellError] = useState<{ id: string; message: string } | null>(null);
   useEffect(() => {
     setReview(null);
+    setSubmittingTell(null); setTellError(null); tellRequest.current = null;
     return subscribeChapterReview((event) => {
-      if (event.worldId !== worldId || event.productionId !== prodId || event.chapterId !== chapter.id || event.error) return;
+      if (event.worldId !== worldId || event.productionId !== prodId || event.chapterId !== chapter.id) return;
+      const pending = tellRequest.current;
+      if (pending && (event.requestId === pending.requestId || event.review?.passageChecks?.[pending.passageId]?.task.id.endsWith(pending.requestId))) {
+        if (event.error) setTellError({ id: pending.passageId, message: event.error });
+        setSubmittingTell(null); tellRequest.current = null;
+      }
+      if (event.error) return;
       setReview((was) => acceptChapterReviewUpdate(was, event.review));
     });
   }, [worldId, prodId, chapter.id]);
+  useEffect(() => {
+    const pending = tellRequest.current;
+    if (connection === "open" || !pending) return;
+    setTellError({ id: pending.passageId, message: "Connection lost. Reconnect to see whether the check ran." });
+    setSubmittingTell(null); tellRequest.current = null;
+  }, [connection]);
   const manuscriptShown = view === "manuscript";
   const savedHash = record?.hash ?? null;
   useEffect(() => {
@@ -3185,8 +3203,14 @@ export function ChapterWorkspace({
   useEffect(() => { setTellId(null); setTellKind(null); setTellSheet(false); }, [finishedReview, chapter.id]);
   const tellPassages = tellReview?.tells?.passages;
   const currentTell = tellPassages?.find(passage => passage.id === tellId) ?? tellPassages?.[0];
-  const tellMarks = useMemo(() => tellReview ? manuscriptTellMarks(tellReview, live, currentTell?.id ?? null, tellKind) : null,
-    [tellReview, live, currentTell, tellKind]);
+  const originalTellBody = tellReview?.body, originalReading = tellReview?.tells;
+  const tellRanges = useMemo(() => originalReading && originalTellBody !== undefined ? tellPassageRanges(originalTellBody, originalReading) : null,
+    [originalReading, originalTellBody]);
+  const tellViews = useMemo(() => tellReview && tellRanges ? manuscriptPassageViews(tellReview, text, tellRanges) : null, [tellReview, text, tellRanges]);
+  const tellStripView = useMemo(() => tellReview && tellRanges && tellViews ? manuscriptTellStrip(tellReview, text, tellRanges, tellViews) : null,
+    [tellReview, text, tellRanges, tellViews]);
+  const tellMarks = useMemo(() => tellReview && tellViews && tellStripView ? manuscriptTellMarks(tellReview, text, currentTell?.id ?? null, tellKind,
+    tellViews, tellStripView.historical ? [] : tellStripView.bars.map(bar => bar.start)) : null, [tellReview, text, currentTell, tellKind, tellViews, tellStripView]);
   const notesShown = notesOn && richMode && stagedDraft === undefined && (tellReview !== null || reviewPlaced.placed.length > 0 || reviewPlaced.lost.length > 0);
   const pickTell = (id: string, selected: TellKind | null, scroll: boolean) => {
     setTellId(id); setTellKind(selected);
@@ -3203,17 +3227,32 @@ export function ChapterWorkspace({
     pickTell(id, selected ?? null, false); return true;
   };
   const decisionHeld = locked || connection !== "open" || review?.stale === true || draft !== null || saving;
-  const tellDecision = currentTell ? tellReview?.passageDecisions?.[currentTell.id]?.decision : undefined;
-  const tellNote = tellReview?.tells && <ChapterTellNote reading={tellReview.tells} current={currentTell?.id ?? null} kind={tellKind}
+  const activeTellView = currentTell && tellViews?.get(currentTell.id);
+  const tellDecision = activeTellView?.decision;
+  const activeCheck = Array.from(tellViews ?? []).find(([, view]) => view.busy);
+  const canCheckTell = !locked && connection === "open" && draft === null && !saving && !saveRefusal && !!record && !submittingTell && !activeCheck;
+  const openTellCount = Array.from(tellViews?.values() ?? []).filter(view => !view.decision && view.state !== "cleared").length;
+  const tellNote = tellReview?.tells && <ChapterTellNote reading={tellStripView ? { ...tellReview.tells, strip: tellStripView.bars } : tellReview.tells} current={currentTell?.id ?? null} kind={tellKind}
+    {...(activeTellView ? { view: activeTellView } : {})} historicalStrip={!!tellStripView?.historical}
+    waiting={!!currentTell && submittingTell === currentTell.id} canCheck={canCheckTell} needsSave={draft !== null || saving || !!saveRefusal}
+    {...(tellError && tellError.id === currentTell?.id ? { error: tellError.message } : {})}
+    onCheck={() => {
+      if (!canCheckTell || !currentTell || !activeTellView?.range || !savedHash || tellRequest.current) return;
+      setTellError(null);
+      const requestId = recheckChapterPassage(worldId, prodId, chapter.id, tellReview.id, currentTell.id, savedHash);
+      if (!requestId) { setTellError({ id: currentTell.id, message: "Not connected." }); return; }
+      tellRequest.current = { requestId, passageId: currentTell.id }; setSubmittingTell(currentTell.id);
+    }}
+    {...(connection === "open" && activeCheck ? { onStop: () => { requestChapterReview("chapter-review-cancel", worldId, prodId, chapter.id); } } : {})}
     {...(tellDecision ? { decision: tellDecision } : {})}
     changed={currentTell ? !tellMarks?.passages.some(passage => passage.id === currentTell.id) : tellReview.body !== live}
-    disabled={decisionHeld} onPick={id => pickTell(id, null, true)} onKind={setTellKind}
+    disabled={!canCheckTell || !activeTellView?.range} onPick={id => pickTell(id, null, true)} onKind={setTellKind}
     {...(tellMarks?.bars.length ? { onJump: (start: number) => {
       const anchor = manuscriptRef.current?.querySelector<HTMLElement>(`[data-tell-stretch="${start}"]`);
       anchor?.scrollIntoView?.({ block: "center" });
       if (anchor && phoneRoom) setTellSheet(false);
     } } : {})}
-    onDecide={decision => { if (currentTell && !decisionHeld) decideChapterReview(worldId, prodId, chapter.id, tellReview.id, currentTell.id, decision); }} />;
+    onDecide={decision => { if (currentTell && canCheckTell && activeTellView?.range) decideChapterReview(worldId, prodId, chapter.id, tellReview.id, currentTell.id, decision); }} />;
   const [currentNote, setCurrentNote] = useState<number | null>(null);
   const noteOpen = currentNote !== null && reviewPlaced.placed.some((note) => note.n === currentNote) ? currentNote : (reviewPlaced.placed[0]?.n ?? null);
   const decideNote = (finding: ReviewFinding, decision: "intentional" | "dismissed") => {
@@ -3775,7 +3814,7 @@ export function ChapterWorkspace({
             onClick={event => { openTellMark(event.target); }}
             onContextMenu={event => { if (phoneRoom && openTellMark(event.target)) event.preventDefault(); }}>
             {room && findBar}
-            {phoneRoom && tellNote && <button className="fy-tell-opener" type="button" onClick={() => setTellSheet(true)}>AI tells · {tellPassages?.length ? `${tellPassages.length} crowded` : "Review"}</button>}
+            {phoneRoom && tellNote && <button className="fy-tell-opener" type="button" onClick={() => setTellSheet(true)}>AI tells · {openTellCount ? `${openTellCount} open` : "Review"}</button>}
             {phoneRoom && tellSheet && tellNote && <PageSheet open title="AI tells" className="fy-tell-sheet" preserveReturnFocus onClose={() => setTellSheet(false)}>{tellNote}</PageSheet>}
             {room && notesShown && (
               <ReviewNotes
@@ -3788,7 +3827,7 @@ export function ChapterWorkspace({
                 onCurrent={setCurrentNote}
                 onFix={fixNote}
                 onDecide={decideNote}
-                passageCount={tellPassages?.filter(p => !tellReview?.passageDecisions?.[p.id]).length ?? 0}
+                passageCount={openTellCount}
               >{tellNote}</ReviewNotes>
             )}
             {room && comparing && record !== null && (

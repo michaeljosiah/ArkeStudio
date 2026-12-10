@@ -2188,6 +2188,11 @@ state so existing Compare/Restore controls can use it immediately (SPEC-012 R-5,
 
 ## Chapter review
 
+For crowded prose, `contracts/src/chapter-tells.ts` verifies quotations and counts windows.
+`contracts/src/chapter-tell-stretch.ts` resolves those windows after edits. Coordinator
+`productions/chapter-passage-check.ts` runs an explicit recheck, and client
+`lib/chapter-passage-checks.ts` projects the result into the manuscript.
+
 See [chapter-review.md](chapter-review.md). Contracts and evidence validation live in `packages/contracts/src/chapter-review.ts`; retained workflow and sidecars in coordinator `productions/chapter-review.ts`; confined specialist sessions in `harness/review-task.ts`, with versioned guidance in `harness/skills/chapter-*-review.md`. Client `components/chapter-review.tsx` displays findings from the chapter workspace; `lib/chapter-review.ts` bounds and verifies image bytes before display and folds review-run updates without cross-run clock ordering. World Chat reaches the same service through the typed `chapter-review` action.
 
 Chapter review evidence quality (#1785): `contracts/src/chapter-review.ts` validates complete

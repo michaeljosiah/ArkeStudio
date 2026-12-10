@@ -2457,6 +2457,8 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
    * `chapter.open-result` (turn 126). The summary in the bundle stays body-free on purpose.
    */
   z.object({ kind: z.literal("chapter-review-start"), worldId: UlidSchema, productionId: SlugSchema, chapterId: SlugSchema, requestId: UlidSchema, checks: ChapterReviewChecksSchema.optional(), recoverFrom: z.string().uuid().optional() }).strict(),
+  z.object({ kind: z.literal("chapter-review-recheck"), worldId: UlidSchema, productionId: SlugSchema, chapterId: SlugSchema,
+    requestId: UlidSchema, reviewId: z.string().uuid(), passageId: ChapterReviewPassageIdSchema, baseHash: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict(),
   z.object({ kind: z.literal("chapter-review-preflight"), worldId: UlidSchema, productionId: SlugSchema, chapterId: SlugSchema, requestId: UlidSchema, checks: ChapterReviewChecksSchema.optional() }).strict(),
   z.object({ kind: z.literal("manuscript-review-start"), worldId: UlidSchema, productionId: SlugSchema, requestId: UlidSchema, brief: z.string().max(6000) }).strict(),
   z.object({ kind: z.literal("manuscript-review-read"), worldId: UlidSchema, productionId: SlugSchema, requestId: UlidSchema, reviewId: UlidSchema.optional() }).strict(),

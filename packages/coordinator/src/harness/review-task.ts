@@ -7,6 +7,7 @@ import { extractJson } from "../canon/ask.js";
 import { imageRendition, IMAGE_RUN_ENCODED_BYTES, type ImageRenditionMaker } from "../world-chat/image-rendition.js";
 
 export interface ReviewTaskInput {
+  retryInvalidJson?: boolean;
   specialist: "script" | "visual" | "prose";
   phase?: "verification" | "consolidation";
   prompt: string;
@@ -21,7 +22,7 @@ export interface ImageJsonDeps {
   beforeDispatch(): Promise<void>;
   cloudAllowed(provider: string): Promise<boolean>;
 }
-export type ImageJsonRunner = (input: { agent: string; model?: string; timeoutMs?: number; skillFamily?: string; prompt: string; images: ReviewTaskInput["images"]; completedResponse?: ReviewTaskInput["completedResponse"] }, signal: AbortSignal,
+export type ImageJsonRunner = (input: { agent: string; model?: string; timeoutMs?: number; skillFamily?: string; prompt: string; images: ReviewTaskInput["images"]; completedResponse?: ReviewTaskInput["completedResponse"]; retryInvalidJson?: boolean }, signal: AbortSignal,
   receipt: (value: Pick<ReviewTask, "sessionId" | "model" | "provider" | "disclosure">) => Promise<void>) => Promise<unknown>;
 
 /** Named, bounded sessions are launched here; no model receives a general-purpose spawn tool. */
@@ -29,7 +30,7 @@ export function makeReviewTaskRunner(deps: ImageJsonDeps): ReviewTaskRunner {
   const ask = makeImageJsonRunner(deps);
   return async (input, signal, receipt) => {
     const agent = input.specialist === "script" ? "chapter-script-reviewer" : input.specialist === "prose" ? "chapter-prose-reviewer" : "chapter-visual-reviewer";
-    return ReviewAnswerReadSchema.parse(await ask({ agent, skillFamily: "chapter-review", prompt: input.prompt, images: input.images, completedResponse: input.completedResponse }, signal, receipt));
+    return ReviewAnswerReadSchema.parse(await ask({ agent, skillFamily: "chapter-review", prompt: input.prompt, images: input.images, completedResponse: input.completedResponse, retryInvalidJson: input.retryInvalidJson }, signal, receipt));
   };
 }
 
@@ -42,7 +43,7 @@ export function makeReviewTaskRunner(deps: ImageJsonDeps): ReviewTaskRunner {
 export class ReviewOutcomeUnknownError extends Error {}
 
 export function makeImageJsonRunner(deps: ImageJsonDeps): ImageJsonRunner {
-  return async ({ agent, model, timeoutMs, skillFamily, prompt, images, completedResponse }, signal, receipt) => {
+  return async ({ agent, model, timeoutMs, skillFamily, prompt, images, completedResponse, retryInvalidJson = true }, signal, receipt) => {
     signal.throwIfAborted();
     const input = { prompt, images };
     const root = resolve(deps.scratch);
@@ -102,6 +103,7 @@ export function makeImageJsonRunner(deps: ImageJsonDeps): ImageJsonRunner {
       let json: unknown;
       try { json = extractJson(answer); }
       catch (error) {
+        if (!retryInvalidJson) throw error;
         // A completed answer that is not JSON (2026-10-23: "Expected ',' or '}' after property
         // value", most likely a quotation mark left unescaped inside a quoted span) is asked for
         // once more in the session that wrote it, as canon Ask does. Once: a model that repeats

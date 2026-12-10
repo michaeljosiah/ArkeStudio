@@ -55,7 +55,7 @@ export {
 export type { TextDraftFrame, TextTypefacesFrame, WorldCleanupFrame } from "./store/events.js";
 export {
   subscribeManuscriptReview, requestManuscriptReview, subscribeChapterReview, requestChapterReview,
-  requestChapterReviewPreflight, decideChapterReview,
+  requestChapterReviewPreflight, decideChapterReview, recheckChapterPassage,
 } from "./store/manuscript.js";
 export {
   subscribeWorldChatInputResults, sendWorldChatInput, worldChatInputStatus, removeWorldChatInput,
