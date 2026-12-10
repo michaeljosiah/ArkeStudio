@@ -50,6 +50,12 @@ export interface ChapterTellNoteProps {
   onDecide: (decision: "intentional" | "dismissed" | "open") => void;
 }
 
+function sparseReading({ tells, words }: ReviewTells): string {
+  const tellCount = `${tells.length} ${tells.length === 1 ? "tell" : "tells"}`;
+  const wordCount = `${words.toLocaleString("en-GB")} ${words === 1 ? "word" : "words"}`;
+  return `None crowded. ${tellCount} in ${wordCount}${tells.length > 1 ? ", spread out" : ""}.`;
+}
+
 export function ChapterTellNote({ reading, current, kind, decision, changed, view, historicalStrip, waiting, error, canCheck, needsSave, onCheck, onStop, rewrite, rewriteStatus, disabled, onPick, onKind, onJump, onDecide }: ChapterTellNoteProps) {
   const index = reading.passages.findIndex(passage => passage.id === current);
   const passage = reading.passages[index];
@@ -95,6 +101,6 @@ export function ChapterTellNote({ reading, current, kind, decision, changed, vie
       {onStop ? <Button onClick={onStop}>Stop check</Button> :
         onCheck && view?.range && !original && <Button disabled={!canCheck || waiting} onClick={onCheck}>Check again</Button>}
       {needsSave && view?.range && !original && !view.busy && <small>Save the passage to check these words.</small>}
-    </> : <p>{changed ? "The chapter has changed since this check." : `None crowded. ${reading.tells.length} tells in ${reading.words.toLocaleString("en-GB")} words, spread out.`}</p>)}
+    </> : <p>{changed ? "The chapter has changed since this check." : sparseReading(reading)}</p>)}
   </section>;
 }

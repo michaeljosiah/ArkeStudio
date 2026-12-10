@@ -43,6 +43,20 @@ it("says none crowded when the tells are spread out", async () => {
   assert.equal(container.querySelectorAll(".fy-tells__bar--crowded").length, 0);
 });
 
+it("reports zero, one and several tells in the sparse manuscript note", async () => {
+  const container = dom.document.createElement("div"); dom.document.body.append(container); root = createRoot(container as unknown as HTMLElement);
+  const samples = [
+    [readTells("", []), "None crowded. 0 tells in 0 words."],
+    [readTells("Stopped.", [{ kind: "pivot", quote: "Stopped." }]), "None crowded. 1 tell in 1 word."],
+    [readTells(body, [{ kind: "metaphor", quote: "w10x" }, { kind: "pivot", quote: "w600x" }]), "None crowded. 2 tells in 1,000 words, spread out."],
+  ] as const;
+  for (const [reading, expected] of samples) {
+    await act(async () => root!.render(<ChapterTellNote reading={reading} current={null} kind={null} changed={false} disabled={false}
+      onPick={() => {}} onKind={() => {}} onDecide={() => {}} />));
+    assert.equal(container.querySelector(".fy-tell-note > p")?.textContent, expected);
+  }
+});
+
 it("marks only a crowded passage and keeps its own line, kind and saved decision in the manuscript", async () => {
   const value = review([prose], []);
   const reading = readTells(body, [
