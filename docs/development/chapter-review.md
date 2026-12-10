@@ -109,8 +109,10 @@ kinds and what counts as one are defined in [AI tells](../research/ai-tells.md).
   specialists do not run. Prose-only checks do not read or depend on audiobook records or images.
   Pictures retains its evidence verification and consolidation. Narration records makes no model
   calls and does not listen to audio. Older reports and commands without a selection retain all checks.
-- **Not yet built.** The in-page marks, per-passage recheck and the checked
-  Rewrite are later slices of the issue.
+- **In the manuscript.** The Review margin shows numbered crowded passages and the provisional
+  line used by the saved reading. Choose a kind to highlight its quotations. On a phone the
+  gutter opens the passage note in a bottom sheet. Intentional and Dismiss save decisions in
+  the review. The editor draws its marks without writing to the chapter file.
 
 Tests: contracts `test/chapter-tells.test.ts`; coordinator `test/productions/chapter-review.test.ts`
 and `test/harness/review-task.test.ts`; client `test/chapter-tells.test.tsx`.

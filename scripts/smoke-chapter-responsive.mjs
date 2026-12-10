@@ -31,6 +31,7 @@ for (const id of ["ch173a1", "ch173a2", "ch173a3", "ch173b1", "ch173b2", "ch173b
 await build({
   stdin: { resolveDir: join(root, "packages/client/src"), loader: "tsx", contents: `
 import React from "react";
+import { readTells } from "@arke-studio/contracts";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { MemoryRouter, useNavigate } from "react-router";
@@ -44,13 +45,36 @@ window.settleLayout=async()=>{await new Promise(r=>setTimeout(r,450));await docu
 window.mountLayout=async(route="cast",mode="normal")=>{
  renderer?.unmount();const state=chapterLayoutFixture(mode),world=state.world;
 
+ const words = mode === "tell-navigation" ? Array.from({length:1700}, (_, i) => "word" + i + "x") : [];
+ const navigationBody = words.join(" ");
  const sheetRefs=Object.fromEntries(world.sheets.map(s=>[s.id,{tiles:6,productions:["saltlight","ledger"],artifacts:["a1","a2"],scenes:["s1","s2"],takesByVersion:{4:2},incomingLinks:[]}]));
  window.commands=[];const bridge={connect(){},send(raw){const m=JSON.parse(raw);window.commands.push(m);
- if(m.kind==='open-chapter')setTimeout(()=>__applyEventForTest({type:'chapter.open-result',at:'2026-09-28T14:00:00Z',requestId:m.requestId,worldId:m.worldId,productionId:m.productionId,chapterId:m.chapterId,disposition:'opened',body:mode==='source'?CHAPTER_BODY+"\\n\\n<br>":CHAPTER_BODY,version:4,hash:CHAPTER_HASH,versions:[3,2],voices:{version:4,hash:CHAPTER_HASH,derivedAt:'2026-09-28T14:00:00Z',passes:1,dropped:0,omitted:0,lines:[]}}),5);
+ if(m.kind==='open-chapter')setTimeout(()=>__applyEventForTest({type:'chapter.open-result',at:'2026-09-28T14:00:00Z',requestId:m.requestId,worldId:m.worldId,productionId:m.productionId,chapterId:m.chapterId,disposition:'opened',body:navigationBody || (mode==='source'?CHAPTER_BODY+"\\n\\n<br>":CHAPTER_BODY),version:4,hash:CHAPTER_HASH,versions:[3,2],voices:{version:4,hash:CHAPTER_HASH,derivedAt:'2026-09-28T14:00:00Z',passes:1,dropped:0,omitted:0,lines:[]}}),5);
+ if(m.kind==='chapter-review-read' && navigationBody) setTimeout(() => {
+   const at = "2026-12-01T13:00:00Z", target = {worldId:m.worldId, productionId:m.productionId, chapterId:m.chapterId};
+   const tells = readTells(navigationBody, [24,25,26,27,28,1100,1101,1102,1103,1104].map(i => ({kind:"metaphor",quote:words[i]})));
+   const review = {...target, schemaVersion:1, id:"11111111-1111-4111-a111-111111111111", requestId:m.requestId, title:"A chapter",
+     body:navigationBody, sourceHash:CHAPTER_HASH, contextHash:CHAPTER_HASH, status:"complete", createdAt:at, updatedAt:at, selectedChecks:["prose"],
+     tasks:[{id:"prose",specialist:"prose",state:"complete",skill:"chapter-prose-review@v2",images:[]}], checks:[], stale:false, staleReasons:[],
+     rejectedFindings:0, facts:[], findings:[], images:[], audioListened:false, tells};
+   __applyEventForTest({type:"chapter-review.updated",at,...target,requestId:m.requestId,review});
+ },5);
  if(m.kind==='voice-catalogue')setTimeout(()=>__applyEventForTest({type:'voice.catalogue',at:'2026-09-28T14:00:00Z',worldId:m.worldId,voices:[{provider:'kokoro',model:'kokoro-82m',voiceId:'bm_george',label:'George',attributes:['British'],local:true,canClone:false,usedBy:[]},{provider:'kokoro',model:'kokoro-82m',voiceId:'af_bella',label:'Bella',attributes:[],local:true,canClone:false,usedBy:[]}]}),5);
  if(m.kind==='open-audiobook')setTimeout(()=>__applyEventForTest({type:'audiobook.door',at:'2026-09-28T14:00:00Z',requestId:m.requestId,worldId:m.worldId,productionId:m.productionId,door:chapterDoor()}),5);
 },subscribe(){return()=>{};},coordinatorHttpBase:()=>location.origin};window.arke=bridge;__setBridgeForTest(bridge);__setStateForTest(state,{sheetRefs});__connectionStatusForTest("open");
  renderer=createRoot(document.getElementById("root"));flushSync(()=>renderer.render(<MemoryRouter initialEntries={["/w/"+world.meta.worldId+"/"+route]}><Navigation/><App/></MemoryRouter>));await window.settleLayout();
+};
+// Writing aids may split a visible passage among several inline DOM nodes.
+window.selectChapterText=(element,start,end)=>{
+ if(start<0||end<=start||end>element.textContent.length)throw Error("Fixture passage is absent");
+ const walker=document.createTreeWalker(element,NodeFilter.SHOW_TEXT),range=document.createRange();let at=0;
+ while(walker.nextNode()){
+   const node=walker.currentNode,next=at+node.length;
+   if(start>=at&&start<next)range.setStart(node,start-at);
+   if(end>at&&end<=next){range.setEnd(node,end-at);break;}
+   at=next;
+ }
+ const selection=getSelection();selection.removeAllRanges();selection.addRange(range);document.dispatchEvent(new Event("selectionchange"));
 };
 window.measureLayout=()=>{
  const selectors=[".fy-prodrail",".fy-chapter-card",".fy-ch__prose",".fy-rme__doc",".fy-ch__body",".fy-sw__centre",".fy-ch__panels",".fy-season-arke-rail",".fy-ch__viewline",".fy-passage-ask",".fy-ab__blocks","dialog[open]"];
@@ -133,7 +157,7 @@ try {
           assert.ok(arke.send.top>=arke.editorBottom-1&&arke.send.right<=width&&arke.send.left>=0,name+': send sits under the words, inside the screen');
           await escape();
         }
-        await js('(()=>{const p=document.querySelector(".fy-rme__doc p:last-child"),t=p.firstChild,r=document.createRange();r.setStart(t,t.textContent.indexOf("Not the scrape"));r.setEnd(t,t.textContent.indexOf(", because the form"));const s=getSelection();s.removeAllRanges();s.addRange(r);document.dispatchEvent(new Event("selectionchange"));})()');await js('window.settleLayout()');await check(name+'-passage');
+        await js('(()=>{const p=document.querySelector(".fy-rme__doc p:last-child");window.selectChapterText(p,p.textContent.indexOf("Not the scrape"),p.textContent.indexOf(", because the form"));})()');await js('window.settleLayout()');await check(name+'-passage');
         if(!process.argv.includes('--hover')){assert.ok(await js('!!document.querySelector(".fy-passage-ask")'));if(width>=600)assert.ok(await js('document.querySelector(".fy-passage-ask").getBoundingClientRect().top>=document.querySelector(".fy-rme__doc p:last-child").getBoundingClientRect().bottom'));}
       }
       if(label==='chapter' && width>=600 && width<1100){
@@ -145,7 +169,7 @@ try {
         await click('[aria-label="Narrator"] button:last-child');assert.equal(await js('document.querySelector("[aria-label=Narrator] button:last-child").getAttribute("aria-pressed")'),'true',name+' this book');await check(name+'-narrator-book');
         await escape();assert.equal(await js('!!document.querySelector("[data-testid=narrator-dialog]")'),false,name+' narrator sheet closed');}
       if(label==='blocks'){
-        await js(`(()=>{const e=document.querySelector('[data-block="p0.0"] .fy-ab__text'),t=e.firstChild,r=document.createRange();r.setStart(t,0);r.setEnd(t,20);const s=getSelection();s.removeAllRanges();s.addRange(r);document.dispatchEvent(new Event("selectionchange"));})()`);await js('window.settleLayout()');
+        await js(`window.selectChapterText(document.querySelector('[data-block="p0.0"] .fy-ab__text'),0,20)`);await js('window.settleLayout()');await check(name+'-block');
         await js(`document.querySelector('[data-block="p0.0"]').click();window.settleLayout()`);await check(name+'-block');
         if(width<1100){assert.ok(await js('!!document.querySelector(".fy-chapter-block-sheet[open]")'));if(!process.argv.includes('--hover')){assert.ok(await js('Array.from(document.querySelectorAll(".fy-chapter-block-sheet button")).some(e=>e.textContent==="Make this a line")'));
           await click('.fy-ab__make-line > button');
@@ -155,6 +179,28 @@ try {
 }}
       }
     }
+  }
+  // Two crowded passages in a single long paragraph must retain separate gutter positions.
+  if (!baseline && (!only || only === "desktop")) {
+    await size(1360,900,false);
+    await js('window.mountLayout("p/ledger/story/chapters/neap?view=manuscript","tell-navigation")');
+    await until(() => js('document.querySelectorAll(".fy-tell-number").length === 2'));
+    const geometry = await js(`(() => {
+      const buttons = [...document.querySelectorAll(".fy-tell-number")];
+      const words = [...document.querySelectorAll(".fy-tell-mark")].filter(e => ["word24x","word1100x"].includes(e.textContent));
+      const delta = nodes => nodes[1].getBoundingClientRect().top - nodes[0].getBoundingClientRect().top;
+      return { paragraphCount:document.querySelectorAll(".fy-rme__doc p").length, words:delta(words), buttons:delta(buttons) };
+    })()`);
+    assert.equal(geometry.paragraphCount, 1);
+    assert.ok(geometry.words > 900 && Math.abs(geometry.words - geometry.buttons) < 3, "numbers align with distant quoted words");
+    await click('[aria-label="Next crowded passage"]');
+    const visible = await js(`(() => {
+      const note = document.querySelector(".fy-tell-note");
+      const inside = element => {const bounds = element.getBoundingClientRect(); return bounds.top >= 0 && bounds.bottom <= innerHeight;};
+      return note.querySelector("strong").textContent.startsWith("2.") && inside(document.querySelectorAll(".fy-tell-number")[1]) &&
+        [...note.querySelectorAll(".fy-note__acts button")].every(inside);
+    })()`);
+    assert.ok(visible, "later passage and its decision controls remain visible together");
   }
   const masterRecords=[];
   for(const id of ["ch173a1","ch173a2","ch173a3","ch173b1","ch173b2","ch173b3","ch173c","ch173d","vs165l","vs165m"]){const fold=["ch173c","ch173d"].includes(id);await size(fold?984:390,fold?1060:797,true);await navigate('/'+id+'.html');await capture(id);masterRecords.push({id,geometry:await js('Object.fromEntries([".qcard",".rack",".rack4",".sheet",".canvas",".binsp"].map(s=>{const e=document.querySelector(s),r=e?.getBoundingClientRect();return[s,r?{x:r.x,y:r.y,width:r.width,height:r.height}:null]}))')});}

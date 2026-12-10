@@ -442,6 +442,46 @@ it("reconciles contrary claims conservatively and preserves a rejected original"
   assert.equal((await readChapterReview(f.store, f.target))?.conflicts?.length, 1);
 });
 
+it("keeps passage decisions on their exact saved words across selective reviews, renumbering, and reopening", async () => {
+  const f = await fixture(), source = await captureReviewSource(f.store, f.target);
+  const quotes = ["amber", "copper", "indigo", "silver", "walnut"];
+  const opening = ["granite", "ivory", "marble", "opal", "topaz"];
+  let words = quotes;
+  const service = f.service(async input => input.specialist === "prose"
+    ? { facts: [], findings: [], tells: words.map(quote => ({ kind: "metaphor", quote })) } : answer, { prose: true });
+  const body = quotes.join(" beside ");
+  await saveChapter(f.store, f.target.productionId, source.chapter.file, body, { baseHash: source.chapter.hash });
+  const first = await service.start(f.target, "crowded", ["prose"]);
+  assert.deepEqual(first.tells?.passages.map(p => p.id), ["p1"]);
+  assert.equal(first.passageDecisions, undefined, "old reports have no decision map");
+  await assert.rejects(service.decide(f.target, first.id, "p2", "intentional"), /unavailable/);
+  await service.decide(f.target, first.id, "p1", "intentional", "The palette is deliberate.");
+  const saved = await readChapterReview(f.store, f.target);
+  assert.deepEqual(saved?.passageDecisions, { p1: { decision: "intentional", note: "The palette is deliberate." } });
+  assert.equal((await captureReviewSource(f.store, f.target)).chapter.hash, first.sourceHash, "a decision does not write prose");
+
+  const script = await service.start(f.target, "script-only", ["script"]);
+  await assert.rejects(service.decide(f.target, script.id, "p1", "dismissed"), /unavailable/);
+  await assert.rejects(service.decide(f.target, first.id, "p1", "open"), /review changed/);
+  words = [];
+  await service.start(f.target, "quiet-reading", ["prose"]);
+  const longer = opening.join(" beside ") + " " + "quiet ".repeat(475) + body;
+  await saveChapter(f.store, f.target.productionId, source.chapter.file, longer, { baseHash: script.sourceHash });
+  words = [...opening, ...quotes];
+  const again = await service.start(f.target, "two-crowded", ["prose"]);
+  assert.deepEqual(again.tells?.passages.map(p => p.id), ["p1", "p2"]);
+  assert.deepEqual(again.passageDecisions, { p2: saved!.passageDecisions!.p1 });
+  await service.decide(f.target, again.id, "p2", "open");
+  assert.equal((await readChapterReview(f.store, f.target))?.passageDecisions, undefined);
+  await service.decide(f.target, again.id, "p2", "dismissed");
+  assert.deepEqual((await readChapterReview(f.store, f.target))?.passageDecisions, { p2: { decision: "dismissed" } });
+  await saveChapter(f.store, f.target.productionId, source.chapter.file, longer.replace("amber beside", "amber against"), { baseHash: again.sourceHash });
+  await assert.rejects(service.decide(f.target, again.id, "p2", "intentional"), /source changed/i);
+  const changed = await service.start(f.target, "changed-passage", ["prose"]);
+  assert.equal(changed.tells?.passages.length, 2);
+  assert.equal(changed.passageDecisions, undefined, "editing words within the passage reopens it");
+});
+
 it("tags AI tells with the prose reviewer and pins the counted reading in the review", async () => {
   const f = await fixture(); const prose: string[] = [];
   const review = await f.service(async (input, _signal, receipt) => {

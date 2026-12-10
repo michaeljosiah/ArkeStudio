@@ -324,3 +324,14 @@ export function tellsByKind(tells: readonly Pick<PlacedTell, "kind">[]): TellsBy
   for (const tell of tells) byKind[tell.kind]++;
   return byKind;
 }
+
+/** Reading-local IDs can move. Follow the saved words only while their location is unambiguous. */
+export function locateReviewedPassage(reviewedBody: string, currentBody: string, passage: { start: number; end: number }): { start: number; end: number } | null {
+  const { start, end } = passage;
+  if (start < 0 || end > reviewedBody.length || start >= end) return null;
+  if (reviewedBody === currentBody) return { start, end };
+  const words = reviewedBody.slice(start, end);
+  if (reviewedBody.indexOf(words) !== start || reviewedBody.lastIndexOf(words) !== start) return null;
+  const moved = currentBody.indexOf(words);
+  return moved >= 0 && moved === currentBody.lastIndexOf(words) ? { start: moved, end: moved + words.length } : null;
+}
