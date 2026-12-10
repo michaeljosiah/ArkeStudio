@@ -300,6 +300,10 @@ export function requestChapterReviewPreflight(worldId: string, productionId: str
   const requestId = ulid();
   return send({ kind: "chapter-review-preflight", worldId, productionId, chapterId, checks, requestId }) ? requestId : null;
 }
+export function recheckChapterPassage(worldId: string, productionId: string, chapterId: string, reviewId: string, passageId: string, baseHash: string) {
+  const requestId = ulid();
+  return send({ kind: "chapter-review-recheck", worldId, productionId, chapterId, reviewId, passageId, baseHash, requestId }) ? requestId : null;
+}
 export function decideChapterReview(worldId: string, productionId: string, chapterId: string, reviewId: string,
   findingId: string, decision: "open" | "intentional" | "dismissed", note?: string): boolean {
   return send({ kind: "chapter-review-decide", worldId, productionId, chapterId, reviewId, findingId, decision, ...(note ? { note } : {}), requestId: ulid() });

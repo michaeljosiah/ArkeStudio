@@ -123,8 +123,7 @@ const emptyByKind = (): TellsByKind => ({ three: 0, list: 0, metaphor: 0, notxy:
  * lengthened to be unique can run on into the next figure (codex on PR 1956). Different kinds at
  * one place both count, as the source counted one sentence as Not X but Y and as Metaphor.
  */
-export function verifiedTells(body: string, drafts: readonly TellDraft[]): { tells: PlacedTell[]; unplaced: number; repeated: number; ambiguous: number; merged: number } {
-  const dialogue = dialogueOf(body);
+export function verifiedTells(body: string, drafts: readonly TellDraft[], dialogue = dialogueOf(body)): { tells: PlacedTell[]; unplaced: number; repeated: number; ambiguous: number; merged: number } {
   const groups = new Map<string, TellDraft[]>();
   let unplaced = 0, repeated = 0, ambiguous = 0;
   for (const draft of drafts) {
@@ -182,13 +181,16 @@ export function verifiedTells(body: string, drafts: readonly TellDraft[]): { tel
  * A held-up phrase usually ends outside its marks, and when it doesn't, it is short.
  * Splits the chapter once.
  */
-function dialogueOf(body: string): (offset: number) => boolean {
-  const spoken = paragraphSpans(body).flatMap((paragraph) => {
+export function spokenPassages(body: string): Array<{ start: number; end: number }> {
+  return paragraphSpans(body).flatMap((paragraph) => {
     const raw = body.slice(paragraph.start, paragraph.end);
     const at = paragraph.start + raw.length - raw.trimStart().length;
     return quoteSpans(paragraph.text).filter((span) => isSpoken(paragraph.text, span))
       .map((span) => ({ start: at + span.start, end: at + span.end }));
   });
+}
+function dialogueOf(body: string): (offset: number) => boolean {
+  const spoken = spokenPassages(body);
   return (offset) => spoken.some((span) => offset >= span.start && offset < span.end);
 }
 
@@ -289,15 +291,20 @@ export function readTells(body: string, drafts: readonly TellDraft[], line = TEL
  * and readings made before, which counted dialogue, still read as they were made. Placement
  * runs first, so a quotation inside dialogue still settles whether a narration tag is ambiguous.
  */
-export function readTellsOutsideDialogue(body: string, drafts: readonly TellDraft[], line = TELL_LINE, kindLine = TELL_KIND_LINE): { reading: ReviewTells; dialogue: number } {
-  const verified = verifiedTells(body, drafts);
+export function readTellsOutsideDialogue(chapter: string, drafts: readonly TellDraft[], line = TELL_LINE, kindLine = TELL_KIND_LINE, range = { start: 0, end: chapter.length }, stretchWords = TELL_STRETCH_WORDS): { reading: ReviewTells; dialogue: number } {
+  if (!Number.isInteger(stretchWords) || stretchWords < 1) throw new Error("A tell stretch requires a positive word count.");
+  const body = chapter.slice(range.start, range.end);
+  // A small recheck verifies quotes only in its excerpt, but a line of dialogue may have
+  // opened before it. Classify its words with the same full paragraph as the first reading.
+  const dialogue = dialogueOf(chapter);
+  const verified = verifiedTells(body, drafts, offset => dialogue(range.start + offset));
   const tells = verified.tells.filter((tell) => !tell.inDialogue);
-  const passages = crowdedPassages(tellStretches(body, tells), tells, line, kindLine);
+  const passages = crowdedPassages(tellStretches(body, tells, stretchWords), tells, line, kindLine);
   const { unplaced, repeated, ambiguous, merged } = verified;
   return {
     reading: {
-      version: 1, line, kindLine, stretchWords: TELL_STRETCH_WORDS, words: wordsOf(body).length,
-      tells, passages, strip: tellStrip(body, tells, passages), unplaced, repeated, ambiguous, merged,
+      version: 1, line, kindLine, stretchWords, words: wordsOf(body).length,
+      tells, passages, strip: tellStrip(body, tells, passages, stretchWords), unplaced, repeated, ambiguous, merged,
     },
     dialogue: verified.tells.length - tells.length,
   };

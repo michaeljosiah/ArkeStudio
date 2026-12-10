@@ -153,7 +153,7 @@ export const QueueCommandSchema = z.enum([
   "read-bible-section",
   "read-prose",
   "read-prose-page",
-  "chapter-review-start", "chapter-review-read", "chapter-review-cancel", "chapter-review-decide", "chapter-review-preflight",
+  "chapter-review-start", "chapter-review-read", "chapter-review-cancel", "chapter-review-decide", "chapter-review-preflight", "chapter-review-recheck",
   "manuscript-review-start", "manuscript-review-read", "manuscript-review-resume", "manuscript-review-cancel", "manuscript-review-decide", "manuscript-review-export",
   "read-audiobook-chapter",
   "read-audiobook-book",

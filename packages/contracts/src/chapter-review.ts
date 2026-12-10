@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { PictureShotSchema } from "./audiobook-illustrate.js";
-import { locateReviewedPassage, ReviewTellsSchema, TellDraftSchema, TELL_ANSWER_MAX } from "./chapter-tells.js";
+import { locateReviewedPassage, ReviewTellsSchema, TellDraftSchema, TellStretchSchema, TELL_ANSWER_MAX } from "./chapter-tells.js";
+import { resolveTellStretch, tellPassageRanges } from "./chapter-tell-stretch.js";
 
 export const CHAPTER_REVIEW_VERSION = 1;
 export const CHAPTER_REVIEW_CHECKS = ["script", "prose", "visual", "narration"] as const;
@@ -86,6 +87,11 @@ export const ReviewTaskSchema = z.object({ id: z.string(), specialist: z.enum(["
   skill: z.string(), completedAt: z.string().optional(),
   inputHash: z.string().optional(), responseSaved: z.boolean().optional(), reusedFrom: z.string().uuid().optional(),
 }).strict();
+const PassageCheckSchema = z.object({
+  text: z.string().min(1).max(60000), before: TellStretchSchema, task: ReviewTaskSchema,
+  reading: ReviewTellsSchema.optional(), densest: TellStretchSchema.optional(), decision: PassageDecisionSchema.optional(),
+}).strict();
+export type PassageCheck = z.infer<typeof PassageCheckSchema>;
 export const ChapterReviewSchema = ChapterReviewTargetSchema.extend({
   schemaVersion: z.literal(CHAPTER_REVIEW_VERSION), requestId: z.string().min(1).max(200), id: z.string().uuid(), title: z.string(),
   createdAt: z.string(), updatedAt: z.string(), status: z.enum(["running", "complete", "partial", "cancelled", "interrupted"]),
@@ -106,6 +112,7 @@ export const ChapterReviewSchema = ChapterReviewTargetSchema.extend({
   // Absent on reviews from before turn 232, and when the prose task did not complete.
   tells: ReviewTellsSchema.optional(),
   passageDecisions: z.record(ChapterReviewPassageIdSchema, PassageDecisionSchema).optional(),
+  passageChecks: z.record(ChapterReviewPassageIdSchema, PassageCheckSchema).optional(),
   // Decisions for unchanged words absent from this reading (including script-only reviews).
   retainedPassageDecisions: z.array(PassageDecisionSchema.extend({ start: z.number().int().nonnegative(), end: z.number().int().positive() })).max(MAX_PASSAGE_DECISIONS).optional(),
   checks: z.array(z.string().max(1000)).max(150), rejectedFindings: z.number().int().nonnegative(),
@@ -130,6 +137,21 @@ export function carryPassageDecisions(previous: ChapterReview, current: ChapterR
     const matched = current.tells?.passages.find(p => p.start === span.start && p.end === span.end);
     if (matched) (current.passageDecisions ??= {})[matched.id] = decision;
     else (current.retainedPassageDecisions ??= []).push({ ...span, ...decision });
+  }
+  if (!previous.tells || !Object.values(previous.passageChecks ?? {}).some(check => check.decision)) return;
+  const ranges = tellPassageRanges(previous.body, previous.tells);
+  for (const [id, check] of Object.entries(previous.passageChecks ?? {})) {
+    const bounds = ranges.get(id);
+    if (!check.decision || !check.reading || !bounds) continue;
+    const live = resolveTellStretch(previous.body, current.body, bounds);
+    if (live?.text !== check.text) continue;
+    for (const mark of check.reading.passages) {
+      const start = live.start + mark.start, end = live.start + mark.end;
+      const matched = current.tells?.passages.find(p => p.start === start && p.end === end);
+      if (matched) (current.passageDecisions ??= {})[matched.id] = check.decision;
+      else if ((current.retainedPassageDecisions?.length ?? 0) < MAX_PASSAGE_DECISIONS)
+        (current.retainedPassageDecisions ??= []).push({ start, end, ...check.decision });
+    }
   }
 }
 

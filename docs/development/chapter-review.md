@@ -113,6 +113,12 @@ kinds and what counts as one are defined in [AI tells](../research/ai-tells.md).
   line used by the saved reading. Choose a kind to highlight its quotations. On a phone the
   gutter opens the passage note in a bottom sheet. Intentional and Dismiss save decisions in
   the review. The editor draws its marks without writing to the chapter file.
+- **Check again.** Editing a crowded stretch lifts its old quotation marks. After saving, the
+  author can recheck just that stretch with one prose-specialist call. Overlapping windows
+  are read together so a second cluster cannot disappear behind a cleared first cluster.
+  The note retains the checked words and counts separately from the original report. Failed,
+  stopped and interrupted checks can be retried explicitly. Reopening a chapter or replaying
+  a command never starts a new check.
 
 Tests: contracts `test/chapter-tells.test.ts`; coordinator `test/productions/chapter-review.test.ts`
 and `test/harness/review-task.test.ts`; client `test/chapter-tells.test.tsx`.
