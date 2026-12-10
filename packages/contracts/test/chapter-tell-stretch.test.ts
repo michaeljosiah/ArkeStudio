@@ -36,6 +36,20 @@ it("refuses deleted, unanchored, duplicated, out-of-bounds and oversized request
   assert.equal(resolve("x".repeat(60_001)), null);
 });
 
+it("uses unique words across an ambiguous edge when only the interior changed", () => {
+  const lead = "The ";
+  const inside = "only original boundary. " + "A sentence. ".repeat(35) + "The old volume. The final phrase.";
+  const old = lead + inside + "\r\n", range = { start: lead.length, end: old.trimEnd().length };
+  const edited = inside.replace("old volume", "newer volume"), current = lead + edited + "\r\n";
+  assert.deepEqual(resolveTellStretch(old, current, range), { start: lead.length, end: current.trimEnd().length, text: edited });
+  assert.equal(resolveTellStretch(old, current + current, range), null, "a duplicated crossing context cannot locate the edit");
+
+  const suffix = " ends.";
+  const book = inside + suffix + " Another passage ends.";
+  const saved = edited + suffix + " An amended passage ends.";
+  assert.deepEqual(resolveTellStretch(book, saved, { start: 0, end: inside.length }), { start: 0, end: edited.length, text: edited });
+});
+
 it("relocates a rewritten short chapter between its leading whitespace and saved final newline", () => {
   const before = "  Earlier marked prose.\r\n", after = " Edited marked prose.\r\n";
   assert.deepEqual(resolveTellStretch(before, after, { start: 2, end: before.trimEnd().length }),
