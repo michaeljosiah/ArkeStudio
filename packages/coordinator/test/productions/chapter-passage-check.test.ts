@@ -85,6 +85,14 @@ it("decisions follow the newly checked words through a reread and leave an unrel
   assert.equal(checked.passageChecks?.p1?.reading?.passages.length, 1);
   await run.decide(target, first.id, "p1", "intentional");
   assert.equal((await run.read(target))?.passageChecks?.p1?.decision?.decision, "intentional");
+  const restored = await saveChapter(store, target.productionId, chapter.file, body, { baseHash: edited.hash });
+  await run.decide(target, first.id, "p1", "dismissed");
+  const original = await run.read(target);
+  assert.equal(original?.passageDecisions?.p1?.decision, "dismissed");
+  assert.equal(original?.passageChecks?.p1?.decision?.decision, "intentional", "the edited version keeps its own decision");
+  await run.decide(target, first.id, "p1", "open");
+  assert.equal((await run.read(target))?.passageDecisions?.p1, undefined);
+  await saveChapter(store, target.productionId, chapter.file, body.replace("word0052", "edited"), { baseHash: restored.hash });
   const reread = await run.start(target, "next-prose", ["prose"]);
   assert.equal(reread.passageDecisions?.p1?.decision, "intentional");
 });
