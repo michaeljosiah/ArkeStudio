@@ -568,6 +568,9 @@
 .fy-pageheld__evidence { padding: 3px 7px; border: 1px solid var(--border); border-radius: 999px; font: var(--type-meta); }
 .fy-pageheld:has(.fy-pageheld__evidence) { flex-wrap: wrap; padding-block: 6px; }
 .fy-ch__draft-passage .fy-tell-mark--new, .fy-passage-band .fy-tell-mark--new { text-decoration: underline wavy var(--warning); text-underline-offset: 3px; }
+.fy-ch__rewrite-edit[role="button"] { cursor: pointer; }
+.fy-ch__rewrite-edit[role="button"]:focus-visible { outline: 2px solid var(--ring); }
+.fy-ch__rewrite-edit[aria-pressed="false"] { opacity: .55; }
 @media (max-width: 599px) {
   [data-screen="chapter"] .fy-ch__prose:has(.fy-tell-number) { padding-inline-start: 12px; }
   .fy-tell-sheet .fy-tell-kinds button, .fy-tell-sheet .fy-note__acts button { min-height: 44px; }

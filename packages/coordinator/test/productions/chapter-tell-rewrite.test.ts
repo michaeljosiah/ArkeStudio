@@ -52,7 +52,8 @@ for (const partial of [false, true]) it("retains " + (partial ? "partial" : "ful
   });
   const run = (id: number) => service.rewrite(f.where, request(id), f.review.id, "p1", f.review.sourceHash, "metaphor");
   const first = await run(1);
-  const attempt = first.passageRewrites?.p1?.[0]!;
+  const attempt = first.passageRewrites?.p1?.[0];
+  assert.ok(attempt);
   assert.equal(attempt.state, "staged"); assert.equal(attempt.before.count, 5); assert.equal(attempt.after?.count, 5, attempt.checkError);
   assert.equal(attempt.stillCrowded, true);
   assert.deepEqual(attempt.newTells?.map(t => revision.slice(t.start, t.end)), ["ochre", "tin"]);

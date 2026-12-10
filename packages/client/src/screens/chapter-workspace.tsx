@@ -1958,8 +1958,16 @@ export function ChapterWorkspace({
     segments.map((segment, n) =>
       segment.kind === "same" ? (
         <span key={n}>{segment.text}</span>
-      ) : heldRewrite && !choosing ? (
-        <span key={n}>{segment.before && <del>{segment.before}</del>}{segment.after && <ins>{inserted[n]}</ins>}</span>
+      ) : heldRewrite ? (
+        <span key={n} className={cx("fy-ch__rewrite-edit", refused.has(segment.index) && "fy-ch__edit--refused")}
+          {...(choosing ? { role: "button", tabIndex: 0, "aria-pressed": !refused.has(segment.index), "aria-disabled": pending,
+            title: refused.has(segment.index) ? "Refused · press to keep" : "Kept · press to refuse",
+            onClick: () => { if (!pending) toggleEdit(segment.index); },
+            onKeyDown: (event: React.KeyboardEvent) => {
+              if (event.key === " " || event.key === "Enter") { event.preventDefault(); if (!pending) toggleEdit(segment.index); }
+            } } : {})}>
+          {segment.before && <del>{segment.before}</del>}{segment.after && <ins>{inserted[n]}</ins>}
+        </span>
       ) : (
         <button
           key={n}
@@ -3208,9 +3216,16 @@ export function ChapterWorkspace({
   }, [worldId, prodId, chapter.id]);
   useEffect(() => {
     const pending = tellRequest.current;
-    if (connection === "open" || !pending) return;
-    setTellError({ id: pending.passageId, message: "Connection lost. Reconnect to see whether the check ran." });
-    setSubmittingTell(null); tellRequest.current = null;
+    if (connection === "open") return;
+    const rewriting = rewriteRequest.current;
+    if (pending) {
+      setTellError({ id: pending.passageId, message: "Connection lost. Reconnect to see whether the check ran." });
+      setSubmittingTell(null); tellRequest.current = null;
+    }
+    if (rewriting) {
+      setTellError({ id: rewriting.id, message: "Connection lost. Reconnect to see whether the rewrite ran." });
+      setRewriteSubmission(null); rewriteRequest.current = null;
+    }
   }, [connection]);
   const manuscriptShown = view === "manuscript";
   const savedHash = record?.hash ?? null;
