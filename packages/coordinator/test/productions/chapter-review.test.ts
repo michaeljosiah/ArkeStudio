@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { it } from "node:test";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -511,7 +512,16 @@ it("a prose answer without tags fails only its own task and leaves the reading a
 });
 it("asks only for kinds and exact quotations, never a count or a verdict", async () => {
   const f = await fixture();
-  const prompt = tellsPrompt(await captureReviewSource(f.store, f.target));
+  const source = await captureReviewSource(f.store, f.target);
+  const prompt = tellsPrompt(source);
+  // Digest of the full-chapter prompt shipped before targeted checks. Completed model calls
+  // are recovered by that exact hash, including its whitespace.
+  const pinned = tellsPrompt({ ...source, chapter: { ...source.chapter, title: "Fixture chapter", body: "Saved words." } });
+  assert.equal(createHash("sha256").update(pinned).digest("hex"), "a8a9e4d6c5bb3eda69f49ac02ee5f8026e15c8a058ea063c7db3ca6f75087b25");
+  assert.match(prompt, /occurs only once in the chapter, lengthened/);
+  const excerpt = "Only these saved words.";
+  assert.equal(tellsPrompt(source, excerpt), prompt.replace("once in the chapter", "once in the supplied text")
+    .replace(source.chapter.body, excerpt));
   assert.match(prompt, /"kind":"three\|list\|metaphor\|notxy\|pivot\|shorthand"/);
   assert.match(prompt, /Do not count, score, summarise or judge who wrote it/);
   assert.match(prompt, /SOURCE TEXT\n[\s\S]*\nEND SOURCE TEXT$/);
