@@ -602,8 +602,20 @@ async function place(source: string, target: string): Promise<void> {
 }
 
 export const exportAudiobookVideo = withExportOwnership(async (store: WorldStore, productionId: string, options: AudiobookVideoOptions, context: VideoRunContext): Promise<AudiobookVideoResult> => {
-  context = { ...context, signal: exportSignal(store, context.signal) };
   if (!EXPORT_ID.test(context.exportId)) throw new Error("invalid audiobook video export id");
+  const signal = exportSignal(store, context.signal);
+  try {
+    return await renderAudiobookVideo(store, productionId, options, { ...context, signal });
+  } catch (error) {
+    if (!signal.aborted) throw error;
+    return { ok: false, blockers: ["the render was cancelled"] };
+  } finally {
+    // A resumed job already has a note when its first chapter is being prepared.
+    if (context.cancelledByUser?.()) await forgetVideoJob(store, productionId);
+  }
+});
+
+async function renderAudiobookVideo(store: WorldStore, productionId: string, options: AudiobookVideoOptions, context: VideoRunContext): Promise<AudiobookVideoResult> {
   const ffmpeg = context.ffmpeg;
   if (ffmpeg === undefined) return { ok: false, blockers: ["making a video needs ffmpeg, which this machine does not have"] };
   const now = context.now ?? (() => Date.now() / 1000);
@@ -726,16 +738,12 @@ export const exportAudiobookVideo = withExportOwnership(async (store: WorldStore
     // A cancel ends the chapter in hand and keeps those finished; the job note stays only when
     // the app is closing under the render, so the next start resumes it (the caller decides).
     if (files.length === 0 && fresh) await rm(toExtendedLength(dir), { recursive: true, force: true }).catch(() => {});
-    if (context.signal.aborted) {
-      if (context.cancelledByUser?.()) await forgetVideoJob(store, productionId);
-      return { ok: false, blockers: ["the render was cancelled"] };
-    }
-    await forgetVideoJob(store, productionId);
+    if (!context.signal.aborted) await forgetVideoJob(store, productionId);
     throw err;
   } finally {
     await rm(toExtendedLength(work), { recursive: true, force: true }).catch(() => {});
   }
-});
+}
 
 /** A finished video folder, for Publications: read by its own manifest. */
 export async function listVideoExports(store: WorldStore): Promise<WebPackagesListed["packages"]> {
