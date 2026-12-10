@@ -39,15 +39,28 @@ export function tellPassageRange(body: string, reading: TellLines & Pick<ReviewT
 
 /** Locate the original boundary from words immediately outside it. Permit a shorter anchor
  * when an unrelated edit changed more distant prose. Both versions must identify it uniquely. */
-function boundary(old: string, current: string, offset: number, left: boolean): number | null {
+function boundary(old: string, current: string, range: Range, left: boolean): number | null {
+  const offset = left ? range.start : range.end;
   if (left && offset === 0) return 0;
   if (!left && offset === old.length) return current.length;
+  // Stored Markdown can end in a newline after its last word. The end of the prose, like
+  // its beginning after leading whitespace, remains a boundary when every word changes.
+  if (left && !old.slice(0, offset).trim()) return current.length - current.trimStart().length;
+  if (!left && !old.slice(offset).trim()) return current.trimEnd().length;
   const available = left ? offset : old.length - offset;
-  for (const size of new Set([96, 48, 24, 12].map(n => Math.min(available, n)))) {
-    const anchor = left ? old.slice(offset - size, offset) : old.slice(offset, offset + size);
-    if (!anchor.trim() || old.indexOf(anchor) !== old.lastIndexOf(anchor)) continue;
-    const at = current.indexOf(anchor);
-    if (at >= 0 && current.lastIndexOf(anchor) === at) return left ? at + size : at;
+  // A short outside anchor such as "The " can name several places. When the adjacent
+  // words inside the stretch survived, their joint context can still identify the boundary.
+  for (const crossBoundary of [false, true]) {
+    for (const size of crossBoundary ? [96, 48, 24, 12, 6] : [96, 48, 24, 12]) {
+      const outside = Math.min(available, size);
+      const inside = crossBoundary ? Math.min(range.end - range.start, size) : 0;
+      const head = offset - (left ? outside : inside);
+      const tail = offset + (left ? inside : outside);
+      const anchor = old.slice(head, tail);
+      if (!anchor.trim() || old.indexOf(anchor) !== old.lastIndexOf(anchor)) continue;
+      const at = current.indexOf(anchor);
+      if (at >= 0 && current.lastIndexOf(anchor) === at) return at + offset - head;
+    }
   }
   return null;
 }
@@ -59,8 +72,8 @@ export function resolveTellStretch(reviewBody: string, currentBody: string, rang
   const original = reviewBody.slice(range.start, range.end);
   const exact = locateReviewedPassage(reviewBody, currentBody, range);
   if (reviewBody === currentBody) return { ...range, text: original };
-  const start = boundary(reviewBody, currentBody, range.start, true);
-  const end = boundary(reviewBody, currentBody, range.end, false);
+  const start = boundary(reviewBody, currentBody, range, true);
+  const end = boundary(reviewBody, currentBody, range, false);
   // An otherwise unique verbatim copy elsewhere cannot establish that the original still
   // occupies its location when its surviving surroundings identify a different stretch.
   if (exact) {
