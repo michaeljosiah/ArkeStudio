@@ -41,6 +41,8 @@ export interface ChapterTellNoteProps {
   needsSave?: boolean;
   onCheck?: () => void;
   onStop?: () => void;
+  rewrite?: { onPress: () => void; disabled: boolean };
+  rewriteStatus?: React.ReactNode;
   disabled: boolean;
   onPick: (id: string) => void;
   onKind: (kind: TellKind | null) => void;
@@ -48,7 +50,7 @@ export interface ChapterTellNoteProps {
   onDecide: (decision: "intentional" | "dismissed" | "open") => void;
 }
 
-export function ChapterTellNote({ reading, current, kind, decision, changed, view, historicalStrip, waiting, error, canCheck, needsSave, onCheck, onStop, disabled, onPick, onKind, onJump, onDecide }: ChapterTellNoteProps) {
+export function ChapterTellNote({ reading, current, kind, decision, changed, view, historicalStrip, waiting, error, canCheck, needsSave, onCheck, onStop, rewrite, rewriteStatus, disabled, onPick, onKind, onJump, onDecide }: ChapterTellNoteProps) {
   const index = reading.passages.findIndex(passage => passage.id === current);
   const passage = reading.passages[index];
   const state = view?.state ?? (changed ? "changed" : "original");
@@ -64,7 +66,7 @@ export function ChapterTellNote({ reading, current, kind, decision, changed, vie
     <TellStrip reading={reading} {...(onJump ? { onJump } : {})} />
     <header>
       <strong>{passage ? `${index + 1}. AI tells` : "AI tells"}</strong>
-      {passage && <span role="status">{waiting ? "Starting check…" : label}</span>}
+      {passage && !rewriteStatus && <span role="status">{waiting ? "Starting check…" : label}</span>}
       <details className="fy-tell-help"><summary>What counts</summary><div><dl>{TELL_KINDS.map(k => <div key={k}><dt>{TELL_LABELS[k]}</dt><dd>{EXPLANATIONS[k]}</dd></div>)}</dl>
         <p>Flagged at {reading.line} in any {reading.stretchWords} words, or {reading.kindLine} of one kind. The line is provisional.</p>
       </div></details>
@@ -73,7 +75,7 @@ export function ChapterTellNote({ reading, current, kind, decision, changed, vie
         <button type="button" aria-label="Next crowded passage" onClick={() => navigate(1)}>›</button>
       </nav>}
     </header>
-    {passage && counts && density ? <>
+    {rewriteStatus ?? (passage && counts && density ? <>
       <p>{!original && !checked ? "Previously " : ""}<strong>{density.count}</strong> in {density.words} words
         {checked && view?.before && view.comparable && <> · was {view.before.count}</>} · Line {reading.line}</p>
       {checked && !view?.comparable && <p>Original review included dialogue. This check counts narration.</p>}
@@ -88,11 +90,11 @@ export function ChapterTellNote({ reading, current, kind, decision, changed, vie
       ))}</div>}
       {(original || state === "crowded") && <div className="fy-note__acts">{decision
         ? <Button disabled={disabled} onClick={() => onDecide("open")}>Reopen</Button>
-        : <><Button disabled={disabled} onClick={() => onDecide("intentional")}>Intentional</Button><Button disabled={disabled} onClick={() => onDecide("dismissed")}>Dismiss</Button></>}
+        : <>{rewrite && <Button disabled={rewrite.disabled} onClick={rewrite.onPress}>Rewrite</Button>}<Button disabled={disabled} onClick={() => onDecide("intentional")}>Intentional</Button><Button disabled={disabled} onClick={() => onDecide("dismissed")}>Dismiss</Button></>}
       </div>}
       {onStop ? <Button onClick={onStop}>Stop check</Button> :
         onCheck && view?.range && !original && <Button disabled={!canCheck || waiting} onClick={onCheck}>Check again</Button>}
       {needsSave && view?.range && !original && !view.busy && <small>Save the passage to check these words.</small>}
-    </> : <p>{changed ? "The chapter has changed since this check." : `None crowded. ${reading.tells.length} tells in ${reading.words.toLocaleString("en-GB")} words, spread out.`}</p>}
+    </> : <p>{changed ? "The chapter has changed since this check." : `None crowded. ${reading.tells.length} tells in ${reading.words.toLocaleString("en-GB")} words, spread out.`}</p>)}
   </section>;
 }

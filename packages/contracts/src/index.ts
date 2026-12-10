@@ -76,6 +76,7 @@ export * from "./world-chat.js";
 export * from "./chapter-review.js";
 export * from "./chapter-tells.js";
 export * from "./chapter-tell-stretch.js";
+export * from "./chapter-tell-rewrite.js";
 export * from "./adapter.js";
 export * from "./roster.js";
 export * from "./skills.js";

@@ -3,6 +3,7 @@ import { sha256 } from "../world/text-files.js";
 import type { WorldStore } from "../world/store.js";
 import { captureReviewSource, type ChapterReviewDependencies, readChapterReview, saveChapterReview, tellsPrompt } from "./chapter-review.js";
 import { hasChapterReviewResponse, newChapterReviewResponse, retainCompletedResponse, saveChapterReviewResponse } from "./chapter-review-response.js";
+import { applyKeptPassageChecks } from "./chapter-tell-rewrite.js";
 
 /** Called under the same per-chapter reservation as a whole review. Only the writer can start it. */
 export async function checkChapterPassage(store: WorldStore, deps: ChapterReviewDependencies, target: ChapterReviewTarget,
@@ -16,9 +17,19 @@ export async function checkChapterPassage(store: WorldStore, deps: ChapterReview
     skill: skillLabel(skillFor("chapter-prose-review", "chapter-review")!) };
   // The response record is written before dispatch. Even if another check has since replaced
   // the note, replaying an old request can never charge for a second reading.
-  if (await hasChapterReviewResponse(store, review, task)) return review;
+  if (await hasChapterReviewResponse(store, review, task)) {
+    const previous = review.passageChecks?.[passageId]?.task;
+    if (previous?.id === task.id && previous.state === "running") {
+      previous.state = "cancelled";
+      previous.detail = "Passage check interrupted. Check again to retry.";
+      await saveChapterReview(store, review);
+    }
+    deps.publish(target, review);
+    return review;
+  }
   const source = await captureReviewSource(store, target, signal, ["prose"]);
   if (source.chapter.hash !== baseHash) throw new Error("The chapter changed. Save and reopen the passage before checking.");
+  await applyKeptPassageChecks(store, review, source.chapter.body);
   const bounds = tellPassageRange(review.body, reading, passage);
   const range = resolveTellStretch(review.body, source.chapter.body, bounds);
   if (!range) throw new Error("This passage can no longer be placed. Review the current chapter to find its passages.");

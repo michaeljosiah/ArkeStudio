@@ -2192,6 +2192,9 @@ For crowded prose, `contracts/src/chapter-tells.ts` verifies quotations and coun
 `contracts/src/chapter-tell-stretch.ts` resolves those windows after edits. Coordinator
 `productions/chapter-passage-check.ts` runs an explicit recheck, and client
 `lib/chapter-passage-checks.ts` projects the result into the manuscript.
+Coordinator `productions/chapter-tell-rewrite.ts` stages the checked revision through the
+existing proposal gate. Client `screens/chapter-tell-rewrite.tsx` presents its counts and
+attributes accepted versions in the chapter workspace.
 
 See [chapter-review.md](chapter-review.md). Contracts and evidence validation live in `packages/contracts/src/chapter-review.ts`; retained workflow and sidecars in coordinator `productions/chapter-review.ts`; confined specialist sessions in `harness/review-task.ts`, with versioned guidance in `harness/skills/chapter-*-review.md`. Client `components/chapter-review.tsx` displays findings from the chapter workspace; `lib/chapter-review.ts` bounds and verifies image bytes before display and folds review-run updates without cross-run clock ordering. World Chat reaches the same service through the typed `chapter-review` action.
 

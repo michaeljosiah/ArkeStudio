@@ -10,6 +10,7 @@ import { DraftGuideDescriptionRequestSchema, GuideVoiceLinesRequestSchema, SetGu
 import { ARKE_PLAYER_PICTURE_SIZES } from "./world-package.js";
 import { ArkePlayerPartRequestSchema } from "./arke-player-release.js";
 import { ChapterReviewDecisionSchema, ChapterReviewChecksSchema, ChapterReviewPassageIdSchema } from "./chapter-review.js";
+import { TellKindSchema } from "./chapter-tells.js";
 import { ManuscriptReviewDecisionSchema } from "./manuscript-review.js";
 import { StoryPublishActionSchema } from "./story-publication.js";
 import { valueSchema } from "./value-schema.js";
@@ -2459,6 +2460,9 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("chapter-review-start"), worldId: UlidSchema, productionId: SlugSchema, chapterId: SlugSchema, requestId: UlidSchema, checks: ChapterReviewChecksSchema.optional(), recoverFrom: z.string().uuid().optional() }).strict(),
   z.object({ kind: z.literal("chapter-review-recheck"), worldId: UlidSchema, productionId: SlugSchema, chapterId: SlugSchema,
     requestId: UlidSchema, reviewId: z.string().uuid(), passageId: ChapterReviewPassageIdSchema, baseHash: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict(),
+  z.object({ kind: z.literal("chapter-review-rewrite"), worldId: UlidSchema, productionId: SlugSchema, chapterId: SlugSchema,
+    requestId: UlidSchema, reviewId: z.string().uuid(), passageId: ChapterReviewPassageIdSchema,
+    baseHash: z.string().regex(/^sha256:[a-f0-9]{64}$/), tellKind: TellKindSchema.optional() }).strict(),
   z.object({ kind: z.literal("chapter-review-preflight"), worldId: UlidSchema, productionId: SlugSchema, chapterId: SlugSchema, requestId: UlidSchema, checks: ChapterReviewChecksSchema.optional() }).strict(),
   z.object({ kind: z.literal("manuscript-review-start"), worldId: UlidSchema, productionId: SlugSchema, requestId: UlidSchema, brief: z.string().max(6000) }).strict(),
   z.object({ kind: z.literal("manuscript-review-read"), worldId: UlidSchema, productionId: SlugSchema, requestId: UlidSchema, reviewId: UlidSchema.optional() }).strict(),

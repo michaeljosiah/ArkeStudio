@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TellRewriteAttemptSchema } from "./chapter-tell-rewrite.js";
 import { PictureShotSchema } from "./audiobook-illustrate.js";
 import { locateReviewedPassage, ReviewTellsSchema, TellDraftSchema, TellStretchSchema, TELL_ANSWER_MAX } from "./chapter-tells.js";
 import { resolveTellStretch, tellPassageRanges } from "./chapter-tell-stretch.js";
@@ -113,6 +114,7 @@ export const ChapterReviewSchema = ChapterReviewTargetSchema.extend({
   tells: ReviewTellsSchema.optional(),
   passageDecisions: z.record(ChapterReviewPassageIdSchema, PassageDecisionSchema).optional(),
   passageChecks: z.record(ChapterReviewPassageIdSchema, PassageCheckSchema).optional(),
+  passageRewrites: z.record(ChapterReviewPassageIdSchema, z.array(TellRewriteAttemptSchema).max(3)).optional(),
   // Decisions for unchanged words absent from this reading (including script-only reviews).
   retainedPassageDecisions: z.array(PassageDecisionSchema.extend({ start: z.number().int().nonnegative(), end: z.number().int().positive() })).max(MAX_PASSAGE_DECISIONS).optional(),
   checks: z.array(z.string().max(1000)).max(150), rejectedFindings: z.number().int().nonnegative(),

@@ -348,9 +348,12 @@ export function FormatBar({ bold, italic, onBold, onItalic, onMention, onSlash, 
  * page while a revision or a draft waits where it will land. It says what was asked, how much it
  * changes, and the two ways out: refuse it, or keep it (in part, when edits are refused one by one).
  */
-export function PageHeldBar({ name, detail, versions, refuse, keep }: {
+export function PageHeldBar({ name, detail, versions, evidence, retry, quietKeep, refuse, keep }: {
   name: string;
   detail: string;
+  evidence?: string;
+  retry?: { disabled: boolean; onPress: () => void };
+  quietKeep?: boolean;
   /**
    * Versions of a passage revision (R-25, D-6): which is shown of how many, the way between them,
    * and another asked for at the last, up to three. `note` is a version that failed, in one clause.
@@ -365,6 +368,7 @@ export function PageHeldBar({ name, detail, versions, refuse, keep }: {
     <div className="fy-pageheld" role="region" aria-label="Arke's change" data-testid="page-held-bar">
       <strong>{name}</strong>
       <span className="fy-pageheld__detail">{detail}</span>
+      {evidence && <span className="fy-pageheld__evidence">{evidence}</span>}
       {versions !== undefined && (
         <span className="fy-pageheld__versions" data-testid="page-held-versions">
           <button type="button" className="fy-ch__wbtn" aria-label="Previous version" disabled={versions.at === 0} onClick={versions.onPrevious}>
@@ -386,7 +390,8 @@ export function PageHeldBar({ name, detail, versions, refuse, keep }: {
       )}
       <span className="fy-pageheld__push" />
       <button type="button" className="ui-btn ui-btn--ghost ui-btn--default" disabled={refuse.disabled} onClick={refuse.onPress}>{refuse.label}</button>
-      <button type="button" className="ui-btn ui-btn--primary ui-btn--default" disabled={keep.blocked !== undefined} title={keep.blocked} onClick={keep.onPress}>
+      {retry && <button type="button" className="ui-btn ui-btn--ghost ui-btn--default" disabled={retry.disabled} onClick={retry.onPress}>Try again</button>}
+      <button type="button" className={cx("ui-btn ui-btn--default", quietKeep ? "ui-btn--ghost" : "ui-btn--primary")} disabled={keep.blocked !== undefined} title={keep.blocked} onClick={keep.onPress}>
         {keep.blocked ?? keep.label}
         {keep.blocked === undefined && keep.hint !== undefined && <kbd className="fy-pageheld__kbd">{keep.hint}</kbd>}
       </button>

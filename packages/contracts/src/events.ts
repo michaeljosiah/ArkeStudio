@@ -153,7 +153,7 @@ export const QueueCommandSchema = z.enum([
   "read-bible-section",
   "read-prose",
   "read-prose-page",
-  "chapter-review-start", "chapter-review-read", "chapter-review-cancel", "chapter-review-decide", "chapter-review-preflight", "chapter-review-recheck",
+  "chapter-review-start", "chapter-review-read", "chapter-review-cancel", "chapter-review-decide", "chapter-review-preflight", "chapter-review-recheck", "chapter-review-rewrite",
   "manuscript-review-start", "manuscript-review-read", "manuscript-review-resume", "manuscript-review-cancel", "manuscript-review-decide", "manuscript-review-export",
   "read-audiobook-chapter",
   "read-audiobook-book",
@@ -399,6 +399,8 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
        * with no v1–v3 to put back, and a Restore that always fails is worse than none.
        */
       versions: z.array(z.number().int().min(1)).optional(),
+      /** Versions created by keeping a checked passage-rewrite proposal. */
+      rewriteVersions: z.array(z.number().int().min(1)).optional(),
       /**
        * The continuity record beside the chapter (turn 129, SPEC-012 R-42): the lines come with
        * the chapter, because the summary in the bundle carries only the stamp and the placings.

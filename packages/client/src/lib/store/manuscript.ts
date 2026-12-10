@@ -304,6 +304,10 @@ export function recheckChapterPassage(worldId: string, productionId: string, cha
   const requestId = ulid();
   return send({ kind: "chapter-review-recheck", worldId, productionId, chapterId, reviewId, passageId, baseHash, requestId }) ? requestId : null;
 }
+export function rewriteChapterPassage(worldId: string, productionId: string, chapterId: string, reviewId: string, passageId: string, baseHash: string, tellKind?: import("@arke-studio/contracts").TellKind) {
+  const requestId = ulid();
+  return send({ kind: "chapter-review-rewrite", worldId, productionId, chapterId, reviewId, passageId, baseHash, tellKind, requestId }) ? requestId : null;
+}
 export function decideChapterReview(worldId: string, productionId: string, chapterId: string, reviewId: string,
   findingId: string, decision: "open" | "intentional" | "dismissed", note?: string): boolean {
   return send({ kind: "chapter-review-decide", worldId, productionId, chapterId, reviewId, findingId, decision, ...(note ? { note } : {}), requestId: ulid() });
