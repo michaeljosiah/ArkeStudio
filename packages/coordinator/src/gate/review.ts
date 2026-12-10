@@ -52,7 +52,7 @@ export interface ReviewProjection {
 }
 
 /** Parse a sheet or canon file into comparable fields, or null when it is neither. */
-function fieldsOf(path: string, content: string): { label: string; kind: string; fields: Map<string, string>; metadata?: Set<string> } | null {
+function fieldsOf(path: string, content: string, exactChapterProse: boolean): { label: string; kind: string; fields: Map<string, string>; metadata?: Set<string> } | null {
   /*
    * The world look is JSON, and the only proposal target that is not Markdown.
    *
@@ -273,7 +273,7 @@ function fieldsOf(path: string, content: string): { label: string; kind: string;
     if (chapter.when !== undefined) fields.set("When", chapter.when);
     if (chapter.implies?.length) fields.set("Implies", chapter.implies.map((fact) => `${fact.kind}: ${fact.what}${fact.state === "proposed" ? " (proposed)" : ""}`).join("\n"));
     if (chapter.draftedAgainst !== undefined) fields.set("Drafted against", `overview v${chapter.draftedAgainst}`);
-    fields.set("Prose", doc.body.trim());
+    fields.set("Prose", exactChapterProse ? doc.body : doc.body.trim());
     return { label: chapter.title, kind: `chapter · v${chapter.version}`, fields };
   }
 
@@ -400,11 +400,14 @@ function inheritedLookBase(proposedRaw: string): { label: string; kind: string; 
 
 export function projectReview(input: ReviewInput): ReviewProjection {
   const targets: ReviewTarget[] = [];
+  // The checked rewrite's fingerprint and tracked edit offsets refer to the exact saved bodies.
+  const exactChapterProse = input.proposal.kind === "chapter-draft" && input.proposal.source === "Arke rewrite" &&
+    input.proposal.origin?.gesture === "passage-revision";
 
   for (const target of input.proposal.targets) {
     const proposedRaw = input.proposed(target.path);
     if (proposedRaw === null) continue;
-    const proposed = fieldsOf(target.path, proposedRaw);
+    const proposed = fieldsOf(target.path, proposedRaw, exactChapterProse);
     if (!proposed) continue;
 
     const baseRaw = input.base(target.path);
@@ -422,7 +425,7 @@ export function projectReview(input: ReviewInput): ReviewProjection {
         ? target.path === ART_DIRECTION_PATH
           ? inheritedLookBase(proposedRaw)
           : null
-        : fieldsOf(target.path, baseRaw);
+        : fieldsOf(target.path, baseRaw, exactChapterProse);
     const action: ReviewTarget["action"] = base === null ? "create" : "amend";
 
     const fields: ReviewField[] = [];

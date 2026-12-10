@@ -18,6 +18,7 @@ import {
   countWords,
   chapterManuscriptWords,
   paragraphSpans,
+  changedSpan,
   passageOf,
   passageDiff,
   composePassage,
@@ -82,6 +83,7 @@ import { renderInlineMarkdown } from "../components/inline-markdown.js";
 import { CompareVersions } from "./chapter-compare.js";
 import { ReviewNotes } from "./chapter-review-notes.js";
 import { ChapterTellNote, manuscriptTellMarks } from "./chapter-tell-notes.js";
+import { applyKeptRewrites, markedInsertion, matchesRewriteBody, RewriteResult, rewriteBusy, rewriteForProposal, rewriteVerdict } from "./chapter-tell-rewrite.js";
 import { TELL_KINDS, tellPassageRanges, type TellKind } from "@arke-studio/contracts";
 import { manuscriptPassageViews, manuscriptTellStrip } from "../lib/chapter-passage-checks.js";
 import { placeReviewNotes, quoteText, type PlacedNote, type ReviewFinding } from "../lib/review-notes.js";
@@ -132,6 +134,7 @@ import {
   subscribeChapterReview,
   requestChapterReview,
   recheckChapterPassage,
+  rewriteChapterPassage,
   decideChapterReview,
   saveChapter,
   subscribeChapterOpenResults,
@@ -223,6 +226,7 @@ type OpenedRecord = {
   version: number;
   hash: string;
   versions: number[];
+  rewriteVersions?: number[];
   /** The continuity record beside the chapter (turn 129), read with it; "unreadable" when one is there but cannot be read. */
   continuity: ChapterContinuity | "unreadable" | null;
   /** The cast of lines beside the chapter (turn 130), the same way. */
@@ -655,6 +659,9 @@ export function ChapterWorkspace({
    * competing prose keeps the draft for an explicit choice. Our saves return their own hash.
    */
   const [record, setRecord] = useState<OpenedRecord | null>(null);
+  const [review, setReview] = useState<ChapterReview | null>(null);
+  const [rewriteSubmission, setRewriteSubmission] = useState<{ id: string; requestId: string } | null>(null);
+  const rewriteRequest = useRef<{ id: string; requestId: string } | null>(null);
   /**
    * The continuity record a derivation finished with (turn 129), held rather than read back off
    * the store each render: a rerun that fails replaces the store's last word, and the last
@@ -739,6 +746,7 @@ export function ChapterWorkspace({
           version: result.version,
           hash: result.hash,
           versions: result.versions ?? [],
+          ...(result.rewriteVersions ? { rewriteVersions: result.rewriteVersions } : {}),
           continuity: result.continuityUnreadable === true ? "unreadable" : (result.continuity ?? null),
           voices: result.voicesUnreadable === true ? "unreadable" : (result.voices ?? null),
           audiobook: result.audiobookUnreadable === true ? "unreadable" : (result.audiobook ?? null),
@@ -867,6 +875,7 @@ export function ChapterWorkspace({
           version: result.version,
           hash: result.hash,
           versions: previous && result.version > previous.version ? [...previous.versions, previous.version] : previous?.versions ?? [],
+          ...(previous?.rewriteVersions ? { rewriteVersions: previous.rewriteVersions } : {}),
           // The record beside the chapter is untouched by a save; the summary's hash moving past
           // it is what makes it stale (turn 129).
           continuity: recordRef.current?.continuity ?? null,
@@ -1040,17 +1049,21 @@ export function ChapterWorkspace({
   useEffect(() => {
     const awaited = awaitedAsks.get(path);
     if (awaited === undefined) return;
-    const arrived = passageRevisions(world.proposals, path).find((entry) => !awaited.known.includes(entry.proposal.id) && !askTags.has(entry.proposal.id));
+    const arrived = passageRevisions(world.proposals, path).find((entry) => entry.proposal.source !== "Arke rewrite" && !awaited.known.includes(entry.proposal.id) && !askTags.has(entry.proposal.id));
     if (arrived === undefined) return;
     askTags.set(arrived.proposal.id, { ask: awaited.ask, root: awaited.root ?? arrived.proposal.id });
     awaitedAsks.delete(path);
     setTagged((count) => count + 1);
   }, [world.proposals, path]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const versions = useMemo(() => passageVersions(world.proposals, path), [world.proposals, path, tagged]);
+  const ordinaryVersions = useMemo(() => passageVersions(world.proposals, path), [world.proposals, path, tagged]);
   const [shownVersion, setShownVersion] = useState<string | null>(null);
   // Any newer draft, a version or not, is the one to see (codex on PR 1807).
   const newestDraft = stagedChapterDraft(world.proposals, path)?.staged.proposal.id ?? null;
+  const newestRewrite = rewriteForProposal(review, newestDraft);
+  const versions = newestRewrite ? newestRewrite.attempts.flatMap(attempt =>
+    attempt.baseHash === newestRewrite.attempt.baseHash && attempt.proposalId && world.proposals.some(item => item.proposal.id === attempt.proposalId)
+      ? [attempt.proposalId] : []) : ordinaryVersions;
   useEffect(() => setShownVersion(null), [newestDraft]);
   const shown = shownVersion !== null && versions.includes(shownVersion) ? shownVersion : undefined;
   const candidateDraft = stagedChapterDraft(world.proposals, path, shown);
@@ -1061,6 +1074,11 @@ export function ChapterWorkspace({
   // Accepting a replacement must not put an older alternative over the accepted manuscript.
   // Keep the proposal available for deliberate review or discard, without deleting alternatives.
   const stagedDraft = earlierDraft && reviewingEarlier !== earlierKey ? undefined : candidateDraft;
+  const heldRewrite = rewriteForProposal(review, stagedDraft?.staged.proposal.id ?? null);
+  const busyRewrite = Object.values(review?.passageRewrites ?? {}).flat().find(rewriteBusy);
+  const rewriteAttempt = heldRewrite?.attempt;
+  const proposedBody = stagedDraft?.body ?? null;
+  const scoredBody = useMemo(() => !!rewriteAttempt && matchesRewriteBody(rewriteAttempt, proposedBody), [rewriteAttempt, proposedBody]);
   const locked = stagedDraft !== undefined || record === null;
 
   /*
@@ -1899,7 +1917,8 @@ export function ChapterWorkspace({
   const passageChange: ChangedSpan | null =
     stagedDraft === undefined || stagedDraft.staged.proposal.origin?.gesture !== "passage-revision"
       ? null
-      : passageOf(stagedDraft.before, stagedDraft.body);
+      : heldRewrite && stagedDraft.before !== null && stagedDraft.body !== null
+        ? changedSpan(stagedDraft.before, stagedDraft.body) : passageOf(stagedDraft.before, stagedDraft.body);
   const waiting = stagedDraft === undefined ? null : passageChange === null ? "draft" : "passage";
 
   /*
@@ -1913,6 +1932,14 @@ export function ChapterWorkspace({
     [passageChange?.before, passageChange?.after],
   );
   const editCount = segments.filter((segment) => segment.kind === "edit").length;
+  const inserted = useMemo(() => {
+    let offset = passageChange?.start ?? 0;
+    return segments.map(segment => {
+      const start = offset;
+      offset += segment.kind === "same" ? segment.text.length : segment.after.length;
+      return segment.kind === "edit" ? markedInsertion(segment.after, start, scoredBody && !rewriteAttempt?.checkError ? rewriteAttempt?.newTells : undefined) : null;
+    });
+  }, [segments, passageChange?.start, scoredBody, rewriteAttempt]);
   const passageParagraphs = stagedDraft === undefined ? [] : paragraphSpans(stagedDraft.body ?? live);
   const anchorParagraph = passageChange === null
     ? -1
@@ -1931,6 +1958,8 @@ export function ChapterWorkspace({
     segments.map((segment, n) =>
       segment.kind === "same" ? (
         <span key={n}>{segment.text}</span>
+      ) : heldRewrite && !choosing ? (
+        <span key={n}>{segment.before && <del>{segment.before}</del>}{segment.after && <ins>{inserted[n]}</ins>}</span>
       ) : (
         <button
           key={n}
@@ -1944,7 +1973,7 @@ export function ChapterWorkspace({
           onClick={() => toggleEdit(segment.index)}
         >
           {segment.before !== "" && <del>{segment.before}</del>}
-          {segment.after !== "" && <ins>{segment.after}</ins>}
+          {segment.after !== "" && <ins>{inserted[n]}</ins>}
           {coarse && <span className="fy-ch__edit-state">{refused.has(segment.index) ? "Refused" : "Kept"}</span>}
         </button>
       ),
@@ -2056,7 +2085,7 @@ export function ChapterWorkspace({
    * are shown and confirmed before it lands.
    */
   // Every staged proposal carries a preview, empty when nothing ripples (codex on PR 1806).
-  const decidedOnPage = view === "manuscript" && !phone && !earlierDraft && stagedDraft !== undefined && (stagedDraft.staged.ripple?.items.length ?? 0) === 0;
+  const decidedOnPage = view === "manuscript" && (!phone || !!heldRewrite) && !earlierDraft && stagedDraft !== undefined && (stagedDraft.staged.ripple?.items.length ?? 0) === 0;
   // What a draft adds after the saved prose, when it only adds; null when it rewrites.
   const draftAdds = stagedDraft === undefined || passageChange !== null || live.trim() === "" ? null
     : (stagedDraft.body ?? "").startsWith(live.trimEnd()) ? (stagedDraft.body ?? "").slice(live.trimEnd().length) : null;
@@ -2074,7 +2103,7 @@ export function ChapterWorkspace({
   }, [versionRefused, path]);
   const versionWanted = awaitingVersion !== undefined && awaitingVersion.root !== null && awaitingVersion.root === versionRoot && !versionRefused;
   const askVersion = () => {
-    if (passageChange === null || versionRoot === null || versions.length >= MAX_VERSIONS || asking || versionWanted) return;
+    if (stagedDraft?.staged.proposal.source === "Arke rewrite" || passageChange === null || versionRoot === null || versions.length >= MAX_VERSIONS || asking || versionWanted) return;
     const paragraph = anchorParagraph >= 0 ? anchorParagraph + 1 : undefined;
     // The ask remembered here is reused only for its own passage (codex on PR 1807).
     const remembered = lastRewrites.get(path);
@@ -2095,14 +2124,14 @@ export function ChapterWorkspace({
     setShownVersion(id);
     if (earlierDraft && id !== null) setReviewingEarlier(`${id}:${record?.version}`);
   };
-  const versionControls = passageChange === null || versions.length === 0 ? undefined : {
+  const versionControls = passageChange === null || versions.length === 0 || (heldRewrite && versions.length < 2) ? undefined : {
     at: Math.max(0, versionAt),
     count: versions.length,
-    max: MAX_VERSIONS,
+    max: heldRewrite ? versions.length : MAX_VERSIONS,
     asking: versionWanted,
     ...(versionRefused ? { note: "No other version" } : {}),
     onPrevious: () => showVersion(versions[Math.max(0, versionAt - 1)] ?? null),
-    onNext: () => (versionAt < versions.length - 1 ? showVersion(versions[versionAt + 1] ?? null) : askVersion()),
+    onNext: () => (versionAt < versions.length - 1 ? showVersion(versions[versionAt + 1] ?? null) : !heldRewrite && askVersion()),
   };
   /*
    * Continue, Describe… and Dialogue for… (SPEC-056 R-19, R-26): Arke writes on from the caret.
@@ -3154,15 +3183,20 @@ export function ChapterWorkspace({
    * A finished review's notes in the margin (SPEC-056 R-29 – R-31, D-8): read with the chapter, shown
    * when it finished, toggled from ⋯. The full report stays the Chapter view's Review.
    */
-  const [review, setReview] = useState<ChapterReview | null>(null);
   const [submittingTell, setSubmittingTell] = useState<string | null>(null);
   const tellRequest = useRef<{ requestId: string; passageId: string } | null>(null);
   const [tellError, setTellError] = useState<{ id: string; message: string } | null>(null);
   useEffect(() => {
     setReview(null);
+    setRewriteSubmission(null); rewriteRequest.current = null;
     setSubmittingTell(null); setTellError(null); tellRequest.current = null;
     return subscribeChapterReview((event) => {
       if (event.worldId !== worldId || event.productionId !== prodId || event.chapterId !== chapter.id) return;
+      const rewriting = rewriteRequest.current;
+      if (rewriting && (event.requestId === rewriting.requestId || event.review?.passageRewrites?.[rewriting.id]?.some(a => a.requestId === rewriting.requestId))) {
+        if (event.error) setTellError({ id: rewriting.id, message: event.error });
+        setRewriteSubmission(null); rewriteRequest.current = null;
+      }
       const pending = tellRequest.current;
       if (pending && (event.requestId === pending.requestId || event.review?.passageChecks?.[pending.passageId]?.task.id.endsWith(pending.requestId))) {
         if (event.error) setTellError({ id: pending.passageId, message: event.error });
@@ -3195,23 +3229,29 @@ export function ChapterWorkspace({
     () => (reviewDone ? placeReviewNotes(live, review.findings) : { placed: [] as PlacedNote[], lost: [] as ReviewFinding[] }),
     [reviewDone, review, live],
   );
-  const tellReview = notesOn && richMode && stagedDraft === undefined && reviewDone && review.tells ? review : null;
+  const tellReview = notesOn && richMode && (!stagedDraft || heldRewrite) && reviewDone && review.tells ? review : null;
   const hasReviewNotes = !!(reviewDone && review.tells) || reviewPlaced.placed.length + reviewPlaced.lost.length > 0;
   const [tellId, setTellId] = useState<string | null>(null);
   const [tellKind, setTellKind] = useState<TellKind | null>(null);
   const [tellSheet, setTellSheet] = useState(false);
   useEffect(() => { setTellId(null); setTellKind(null); setTellSheet(false); }, [finishedReview, chapter.id]);
   const tellPassages = tellReview?.tells?.passages;
-  const currentTell = tellPassages?.find(passage => passage.id === tellId) ?? tellPassages?.[0];
+  const currentTell = tellPassages?.find(passage => passage.id === (heldRewrite?.passageId ?? tellId)) ?? tellPassages?.[0];
   const originalTellBody = tellReview?.body, originalReading = tellReview?.tells;
   const tellRanges = useMemo(() => originalReading && originalTellBody !== undefined ? tellPassageRanges(originalTellBody, originalReading) : null,
     [originalReading, originalTellBody]);
-  const tellViews = useMemo(() => tellReview && tellRanges ? manuscriptPassageViews(tellReview, text, tellRanges) : null, [tellReview, text, tellRanges]);
+  const openedVersion = record?.version ?? 0;
+  const manuscriptViews = useMemo(() => {
+    if (!tellReview || !tellRanges) return null;
+    const views = manuscriptPassageViews(tellReview, text, tellRanges);
+    return { views, accepted: applyKeptRewrites(tellReview, views, openedVersion, text) };
+  }, [tellReview, text, tellRanges, openedVersion]);
+  const tellViews = manuscriptViews?.views ?? null;
   const tellStripView = useMemo(() => tellReview && tellRanges && tellViews ? manuscriptTellStrip(tellReview, text, tellRanges, tellViews) : null,
     [tellReview, text, tellRanges, tellViews]);
   const tellMarks = useMemo(() => tellReview && tellViews && tellStripView ? manuscriptTellMarks(tellReview, text, currentTell?.id ?? null, tellKind,
     tellViews, tellStripView.historical ? [] : tellStripView.bars.map(bar => bar.start)) : null, [tellReview, text, currentTell, tellKind, tellViews, tellStripView]);
-  const notesShown = notesOn && richMode && stagedDraft === undefined && (tellReview !== null || reviewPlaced.placed.length > 0 || reviewPlaced.lost.length > 0);
+  const notesShown = notesOn && richMode && (tellReview !== null || (!stagedDraft && (reviewPlaced.placed.length > 0 || reviewPlaced.lost.length > 0)));
   const pickTell = (id: string, selected: TellKind | null, scroll: boolean) => {
     setTellId(id); setTellKind(selected);
     if (phoneRoom) setTellSheet(true);
@@ -3230,19 +3270,48 @@ export function ChapterWorkspace({
   const activeTellView = currentTell && tellViews?.get(currentTell.id);
   const tellDecision = activeTellView?.decision;
   const activeCheck = Array.from(tellViews ?? []).find(([, view]) => view.busy);
-  const canCheckTell = !locked && connection === "open" && draft === null && !saving && !saveRefusal && !!record && !submittingTell && !activeCheck;
+  const savedForTell = connection === "open" && draft === null && !saving && !saveRefusal && !!record && !submittingTell && !activeCheck && !busyRewrite && !rewriteSubmission;
+  const canCheckTell = !locked && savedForTell;
+  const attempts = currentTell && tellReview?.passageRewrites?.[currentTell.id];
+  const latestAttempt = attempts?.at(-1);
+  const keptAttempt = currentTell && manuscriptViews?.accepted.get(currentTell.id);
+  const canRewrite = savedForTell && !pending && (!stagedDraft || (!!heldRewrite && !earlierDraft && heldRewrite.attempt.baseHash === savedHash))
+    && (attempts?.length ?? 0) < 3 && (activeTellView?.state === "original" || activeTellView?.state === "crowded");
+  const startRewrite = () => {
+    if (!canRewrite || !currentTell || !tellReview || !savedHash || rewriteRequest.current) return;
+    const requestId = rewriteChapterPassage(worldId, prodId, chapter.id, tellReview.id, currentTell.id, savedHash, tellKind ?? heldRewrite?.attempt.tellKind);
+    if (!requestId) { setTellError({ id: currentTell.id, message: "Not connected." }); return; }
+    const request = { id: currentTell.id, requestId };
+    rewriteRequest.current = request; setRewriteSubmission(request); setTellError(null);
+  };
+  const stopRewrite = () => { requestChapterReview("chapter-review-cancel", worldId, prodId, chapter.id); };
+  const retryHeld = { disabled: !canRewrite, onPress: startRewrite };
+  const rewriteEvidence = rewriteAttempt && (scoredBody && rewriteAttempt.after && !rewriteAttempt.checkError
+    ? `AI tells ${rewriteAttempt.before.count} → ${rewriteAttempt.after.count} · ${rewriteVerdict(rewriteAttempt, true).toLowerCase()}` : "AI tells · Not checked");
+  // A crowded accepted reading has live marks and the regular note's decisions and retry.
+  const acceptedSummary = keptAttempt?.stillCrowded && activeTellView?.checkedReading ? undefined : keptAttempt;
+  const result = busyRewrite && attempts?.includes(busyRewrite) ? busyRewrite : rewriteAttempt ?? acceptedSummary;
+  const rewriting = !!currentTell && rewriteSubmission?.id === currentTell.id;
+  const startCheck = () => {
+    if (!canCheckTell || !currentTell || !tellReview || !activeTellView?.range || !savedHash || tellRequest.current) return;
+    setTellError(null);
+    const requestId = recheckChapterPassage(worldId, prodId, chapter.id, tellReview.id, currentTell.id, savedHash);
+    if (!requestId) { setTellError({ id: currentTell.id, message: "Not connected." }); return; }
+    tellRequest.current = { requestId, passageId: currentTell.id }; setSubmittingTell(currentTell.id);
+  };
+  const rewriteStatus = result ? <><RewriteResult attempt={result} matches={result === rewriteAttempt ? scoredBody : result === keptAttempt}
+    {...(connection === "open" && result === busyRewrite ? { onStop: stopRewrite } : {})} />
+    {result === keptAttempt && (result.checkError || result.stillCrowded) && activeTellView?.range &&
+      <Button disabled={!canCheckTell} onClick={startCheck}>Check again</Button>}</>
+    : rewriting ? <p role="status">Starting rewrite…</p> : undefined;
   const openTellCount = Array.from(tellViews?.values() ?? []).filter(view => !view.decision && view.state !== "cleared").length;
   const tellNote = tellReview?.tells && <ChapterTellNote reading={tellStripView ? { ...tellReview.tells, strip: tellStripView.bars } : tellReview.tells} current={currentTell?.id ?? null} kind={tellKind}
+    rewrite={{ onPress: startRewrite, disabled: !canRewrite }} rewriteStatus={rewriteStatus}
     {...(activeTellView ? { view: activeTellView } : {})} historicalStrip={!!tellStripView?.historical}
     waiting={!!currentTell && submittingTell === currentTell.id} canCheck={canCheckTell} needsSave={draft !== null || saving || !!saveRefusal}
-    {...(tellError && tellError.id === currentTell?.id ? { error: tellError.message } : {})}
-    onCheck={() => {
-      if (!canCheckTell || !currentTell || !activeTellView?.range || !savedHash || tellRequest.current) return;
-      setTellError(null);
-      const requestId = recheckChapterPassage(worldId, prodId, chapter.id, tellReview.id, currentTell.id, savedHash);
-      if (!requestId) { setTellError({ id: currentTell.id, message: "Not connected." }); return; }
-      tellRequest.current = { requestId, passageId: currentTell.id }; setSubmittingTell(currentTell.id);
-    }}
+    {...(tellError && tellError.id === currentTell?.id ? { error: tellError.message } :
+      latestAttempt && ["failed","cancelled"].includes(latestAttempt.state) && latestAttempt.detail ? { error: latestAttempt.detail } : {})}
+    onCheck={startCheck}
     {...(connection === "open" && activeCheck ? { onStop: () => { requestChapterReview("chapter-review-cancel", worldId, prodId, chapter.id); } } : {})}
     {...(tellDecision ? { decision: tellDecision } : {})}
     changed={currentTell ? !tellMarks?.passages.some(passage => passage.id === currentTell.id) : tellReview.body !== live}
@@ -3819,8 +3888,8 @@ export function ChapterWorkspace({
             {room && notesShown && (
               <ReviewNotes
                 host={manuscriptRef.current}
-                placed={reviewPlaced.placed}
-                lost={reviewPlaced.lost}
+                placed={heldRewrite ? [] : reviewPlaced.placed}
+                lost={heldRewrite ? [] : reviewPlaced.lost}
                 current={noteOpen}
                 // A review of words since changed decides nothing, as its report says.
                 disabled={decisionHeld}
@@ -3832,6 +3901,7 @@ export function ChapterWorkspace({
             )}
             {room && comparing && record !== null && (
               <CompareVersions
+                {...(record.rewriteVersions ? { rewriteVersions: record.rewriteVersions } : {})}
                 // Every kept version, not the sidebar's newest twelve (codex on PR 1802).
                 kept={[...(record.versions ?? [])].sort((a, b) => a - b)}
                 now={{ version: record.version, body: live }}
@@ -3888,7 +3958,7 @@ export function ChapterWorkspace({
                     {chapterParagraphs(body.slice(0, first)).map((p,i) => <p key={`before-${i}`}>{p}</p>)}
                     <section className="fy-passage-band">
                       <header><Sparkle size={14} /><strong>Arke’s passage</strong><span>{countWords(passageChange.before)} → {countWords(passageChange.after)} words · against v{record.version}</span></header>
-                      <p>{body.slice(first,from)}{segments.map((segment,i) => segment.kind === "same" ? <span key={i}>{segment.text}</span> : <span key={i}>{segment.before && <del>{segment.before}</del>}{segment.after && <ins>{segment.after}</ins>}</span>)}{body.slice(to,last)}</p>
+                      <p>{body.slice(first,from)}{segments.map((segment,i) => segment.kind === "same" ? <span key={i}>{segment.text}</span> : <span key={i}>{segment.before && <del>{segment.before}</del>}{segment.after && <ins>{inserted[i]}</ins>}</span>)}{body.slice(to,last)}</p>
                       {choosing && <div className="fy-passage-edits">{segments.filter(segment => segment.kind === "edit").map(segment => <button type="button" key={segment.index} disabled={keeping !== null || accepting !== null} aria-pressed={!refused.has(segment.index)} onClick={() => toggleEdit(segment.index)}><b>“{segment.after || segment.before}”</b><span className={cx("fy-ch__edit-state", refused.has(segment.index) && "fy-ch__edit-state--refused")}>{refused.has(segment.index) ? "Refused" : "Kept"}</span></button>)}</div>}
                     </section>
                     {chapterParagraphs(body.slice(last)).map((p,i) => <p key={`after-${i}`}>{p}</p>)}
@@ -3932,7 +4002,7 @@ export function ChapterWorkspace({
                         </p>
                       );
                     }
-                    if (!choosing || !changed) {
+                    if ((!choosing && !heldRewrite) || !changed) {
                       const line = (
                         <p key={i} className={changed ? "fy-ch__passage" : undefined}>
                           {renderInlineMarkdown(paragraph.text)}
@@ -4138,10 +4208,11 @@ export function ChapterWorkspace({
             {selection !== null && !locked && coarse && !chatBeside && <TouchPassageAsk manuscript={manuscriptRef.current} selectionTop={selection.top} paragraph={selection.paragraph} words={countWords(selection.text)} actions={passageActions(style !== null)} held={draftConflict || saveRefusal !== null ? "not saved" : saving || draft !== null ? "saving…" : asking ? "asking…" : undefined} onClose={() => setSelection(null)} onAsk={askPassage} value={passageLine} onChange={setPassageLine} onSubmit={() => { askPassage({ ...TIGHTEN, line: passageLine.trim(), replyOnly: false }); setPassageLine(""); }} />}
             {decidedOnPage && stagedDraft !== undefined && (passageChange !== null ? (
               <PageHeldBar
-                name={continueAsk === "describe" ? "Describe" : continueAsk === "dialogue" ? "Dialogue" : continuation ? "Continue" : stagedDraft.staged.proposal.summary}
+                name={heldRewrite ? "Rewrite" : continueAsk === "describe" ? "Describe" : continueAsk === "dialogue" ? "Dialogue" : continuation ? "Continue" : stagedDraft.staged.proposal.summary}
+                {...(rewriteEvidence ? { evidence: rewriteEvidence, retry: retryHeld, quietKeep: !scoredBody || !!rewriteAttempt?.stillCrowded || !!rewriteAttempt?.checkError } : {})}
                 detail={continuationAt !== null ? `${countWords((stagedDraft.body ?? live).slice(continuationAt.start, continuationAt.end)).toLocaleString()} words` : `${editCount === 1 ? "1 edit" : `${editCount} edits`} · ${countWords(passageChange.before).toLocaleString()} → ${countWords(passageChange.after).toLocaleString()} words`}
                 {...(versionControls !== undefined ? { versions: versionControls } : {})}
-                refuse={{ label: continuation ? "Discard" : "Refuse all", onPress: () => { for (const id of versions.length > 0 ? versions : [stagedDraft.staged.proposal.id]) discardProposal(worldId, id); }, disabled: pending }}
+                refuse={{ label: continuation ? "Discard" : "Refuse all", onPress: () => { for (const id of versions.length > 0 ? versions : [stagedDraft.staged.proposal.id]) discardProposal(worldId, id); }, disabled: pending || !!busyRewrite || !!rewriteSubmission }}
                 keep={{
                   label: continuation ? "Keep" : accept !== undefined && "label" in accept ? accept.label : "Accept",
                   ...(continuation ? { hint: "Tab" } : {}),
@@ -4150,7 +4221,7 @@ export function ChapterWorkspace({
                     discardOtherVersions();
                     accept.onAccept();
                   },
-                  ...(accept?.blocked !== undefined ? { blocked: accept.blocked } : pending ? { blocked: "Accepting…" } : versionWanted ? { blocked: "Asking…" } : {}),
+                  ...(accept?.blocked !== undefined ? { blocked: accept.blocked } : pending ? { blocked: "Accepting…" } : versionWanted ? { blocked: "Asking…" } : busyRewrite || rewriteSubmission ? { blocked: "Waiting…" } : {}),
                 }}
               />
             ) : (
@@ -4419,7 +4490,7 @@ export function ChapterWorkspace({
         </HeldBar>
       )}
       {chapterExportOpen && <AudiobookExportSheet worldId={worldId} production={production} chapterId={chapter.id} onClose={closeChapterExport} onReviewChapters={() => { closeChapterExport(); navigate(`/w/${worldId}/p/${prodId}/story/chapters`); }} onReadRemaining={audiobook.readRemaining} />}
-      {compact && view !== "timing" && stagedDraft !== undefined && passageChange !== null && <HeldBar className="fy-passage-decision"><span>{keptCount} of {editCount} kept</span>{versionControls !== undefined && (
+      {compact && !(heldRewrite && decidedOnPage) && view !== "timing" && stagedDraft !== undefined && passageChange !== null && <HeldBar className="fy-passage-decision"><span>{keptCount} of {editCount} kept</span>{versionControls !== undefined && (
         // Versions on a phone too (codex on PR 1807): the way between them, Another version at the
         // newest, and the same keeping.
         <span className="fy-pageheld__versions" data-testid="compact-versions">

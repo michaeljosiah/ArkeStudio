@@ -42,6 +42,10 @@ export function tellPassageRange(body: string, reading: TellLines & Pick<ReviewT
 function boundary(old: string, current: string, offset: number, left: boolean): number | null {
   if (left && offset === 0) return 0;
   if (!left && offset === old.length) return current.length;
+  // Stored Markdown can end in a newline after its last word. The end of the prose, like
+  // its beginning after leading whitespace, remains a boundary when every word changes.
+  if (left && !old.slice(0, offset).trim()) return current.length - current.trimStart().length;
+  if (!left && !old.slice(offset).trim()) return current.trimEnd().length;
   const available = left ? offset : old.length - offset;
   for (const size of new Set([96, 48, 24, 12].map(n => Math.min(available, n)))) {
     const anchor = left ? old.slice(offset - size, offset) : old.slice(offset, offset + size);

@@ -9,9 +9,10 @@ import { Button } from "../components/ui.js";
  * older marked, words removed struck and words added marked. Each head picks its version from
  * the chapter's history; the newest choice is the chapter as it stands now.
  */
-export function CompareVersions({ kept, now, read, locked, onRestore, onClose }: {
+export function CompareVersions({ kept, rewriteVersions, now, read, locked, onRestore, onClose }: {
   /** The earlier versions a snapshot exists for, ascending. */
   kept: readonly number[];
+  rewriteVersions?: readonly number[];
   /** The chapter as it stands: its version and saved prose. */
   now: { version: number; body: string };
   read: (version: number) => Promise<string>;
@@ -49,7 +50,7 @@ export function CompareVersions({ kept, now, read, locked, onRestore, onClose }:
   const olderBody = bodies.get(left);
   const newerBody = bodies.get(right);
   const choices = [...kept, now.version];
-  const label = (version: number) => (version === now.version ? `Now · v${version}` : `v${version}`);
+  const label = (version: number) => `${version === now.version ? "Now · " : ""}v${version}${rewriteVersions?.includes(version) ? " · Arke rewrite" : ""}`;
   // The heads cannot cross (codex on PR 1802): the left offers only what is older than the right,
   // so the older is always on the left, beside its Restore.
   const pick = (value: number, offered: readonly number[], onPick: (version: number) => void) => (

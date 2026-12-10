@@ -36,6 +36,12 @@ it("refuses deleted, unanchored, duplicated, out-of-bounds and oversized request
   assert.equal(resolve("x".repeat(60_001)), null);
 });
 
+it("relocates a rewritten short chapter between its leading whitespace and saved final newline", () => {
+  const before = "  Earlier marked prose.\r\n", after = " Edited marked prose.\r\n";
+  assert.deepEqual(resolveTellStretch(before, after, { start: 2, end: before.trimEnd().length }),
+    { start: 1, end: after.trimEnd().length, text: "Edited marked prose." });
+});
+
 it("rechecks every connected window, including a surviving cluster beyond the old densest one", () => {
   const words = Array.from({ length: 2_000 }, (_, n) => `word${n}x`);
   const body = words.join(" ");

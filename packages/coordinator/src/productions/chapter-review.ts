@@ -16,6 +16,9 @@ import { readVoices } from "./voices.js";
 import { newChapterReviewResponse, retainCompletedResponse, saveChapterReviewResponse, readChapterReviewResponse } from "./chapter-review-response.js";
 import type { ReviewTaskInput, ReviewTaskRunner } from "../harness/review-task.js";
 import { checkChapterPassage } from "./chapter-passage-check.js";
+import type { ImageJsonRunner } from "../harness/review-task.js";
+import type { TellKind } from "@arke-studio/contracts";
+import { applyKeptPassageChecks, interruptTellRewrites, rewriteChapterPassage, rewriteInProgress } from "./chapter-tell-rewrite.js";
 
 const hash = (value: string | Uint8Array) => `sha256:${createHash("sha256").update(value).digest("hex")}`;
 const jsonHash = (value: unknown) => hash(JSON.stringify(value));
@@ -122,6 +125,7 @@ export async function refreshChapterReview(store: WorldStore, review: ChapterRev
   const reasons: string[] = [];
   try {
     const source = await captureReviewSource(store, review, signal, review.selectedChecks);
+    await applyKeptPassageChecks(store, review, source.chapter.body);
     if (source.chapter.hash !== review.sourceHash) reasons.push("Chapter text or metadata changed.");
     if (source.contextHash !== review.contextHash) reasons.push("Pictures, narration or character directions changed.");
     if (jsonHash(source.images) !== jsonHash(review.images)) reasons.push("Selected image bytes changed or became unavailable.");
@@ -147,6 +151,8 @@ export function tellsPrompt(source: ReviewSource, text = source.chapter.body): s
 }
 
 export interface ChapterReviewDependencies {
+  rewriteWriter?(store: WorldStore, target: ChapterReviewTarget): ImageJsonRunner;
+  rewriteStaged?(worldId: string, proposalId: string): Promise<void>;
   withWorld<T>(worldId: string, work: (store: WorldStore) => Promise<T>): Promise<T>;
   runner(store: WorldStore, preflight?: ChapterReviewPreflight): ReviewTaskRunner;
   preflight?(store: WorldStore, target: ChapterReviewTarget, source: ReviewSource, checks: readonly ChapterReviewCheck[]): Promise<ChapterReviewPreflight>;
@@ -154,7 +160,8 @@ export interface ChapterReviewDependencies {
 }
 
 function interrupted(review: ChapterReview | null): boolean {
-  return review?.status === "running" || Object.values(review?.passageChecks ?? {}).some(check => check.task.state === "running");
+  return review?.status === "running" || Object.values(review?.passageChecks ?? {}).some(check => check.task.state === "running") ||
+    Object.values(review?.passageRewrites ?? {}).flat().some(rewriteInProgress);
 }
 
 /** Durable review checkpoints survive navigation and process exits; interrupted inference is never replayed. */
@@ -183,6 +190,7 @@ export class ChapterReviewService {
           const current = await readChapterReview(store, target, requestId ? requestIdentity(requestId) : undefined);
           if (current && interrupted(current) && !this.live.has(chapterReviewKey(target))) {
             if (current.status === "running") current.status = "interrupted";
+            await interruptTellRewrites(store, current);
             for (const check of Object.values(current.passageChecks ?? {})) {
               if (check.task.state === "running") { check.task.state = "cancelled"; check.task.detail = "Passage check interrupted. Check again to retry."; }
             }
@@ -209,6 +217,10 @@ export class ChapterReviewService {
   recheck(target: ChapterReviewTarget, requestId: string, reviewId: string, passageId: string, baseHash: string) {
     return this.reserve(target, `passage/${reviewId}/${passageId}/${requestId}`,
       (store, signal) => checkChapterPassage(store, this.deps, target, requestId, reviewId, passageId, baseHash, signal));
+  }
+  rewrite(target: ChapterReviewTarget, requestId: string, reviewId: string, passageId: string, baseHash: string, tellKind?: TellKind) {
+    return this.reserve(target, `rewrite/${reviewId}/${passageId}/${requestId}`,
+      (store, signal) => rewriteChapterPassage(store, this.deps, target, requestId, reviewId, passageId, baseHash, tellKind, signal));
   }
   private reserve(target: ChapterReviewTarget, requestId: string, run: (store: WorldStore, signal: AbortSignal) => Promise<ChapterReview>) {
     if (this.closing) return Promise.reject(new Error("Chapter review is stopping."));

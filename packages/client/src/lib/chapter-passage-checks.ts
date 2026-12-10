@@ -21,7 +21,7 @@ export interface PassageView {
   decision?: "intentional" | "dismissed";
 }
 
-function marksIn(reading: ReviewTells, text: string, origin: number, passages: readonly TellPassage[]): PassageMark[] {
+export function marksIn(reading: ReviewTells, text: string, origin: number, passages: readonly TellPassage[]): PassageMark[] {
   return passages.map(p => ({
     start: p.start + origin, end: p.end + origin,
     tells: reading.tells.filter(t => t.start >= p.start && t.end <= p.end && text.startsWith(t.quote, t.start))
