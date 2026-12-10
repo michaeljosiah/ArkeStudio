@@ -62,7 +62,7 @@ it("marks only a crowded passage and keeps its own line, kind and saved decision
   assert.match(container.textContent ?? "", /4 in 450 words · Line 8/);
   assert.equal(container.querySelectorAll("details dt").length, 6);
   assert.equal(container.querySelector(".fy-tell-kinds i")?.getAttribute("data-crowded"), "true");
-  await act(async () => { container.querySelector("button.fy-tells__bar")!.click(); container.querySelector(".fy-tell-kinds button")!.click(); });
+  await act(async () => { container.querySelector<HTMLButtonElement>("button.fy-tells__bar")!.click(); container.querySelector<HTMLButtonElement>(".fy-tell-kinds button")!.click(); });
   assert.deepEqual(events, ["0", "metaphor"]);
 });
 
