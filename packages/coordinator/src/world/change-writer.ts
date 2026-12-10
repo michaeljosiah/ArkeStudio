@@ -120,7 +120,9 @@ export interface EntityHistory {
  * Together: the walk starts at the newest and stops as soon as it has enough, so a recently
  * touched entity costs a block or two; an old one costs a pass over the file, a block at a time.
  */
-export async function changesForEntity(worldDir: string, entity: string): Promise<EntityHistory> {
+export async function changesForEntity(worldDir: string, entity: string, selection?: {
+  source: string; limit: number; matches(record: ChangeRecord): boolean;
+}): Promise<EntityHistory> {
   let handle: Awaited<ReturnType<typeof open>>;
   try {
     handle = await open(toExtendedLength(join(worldDir, "changes.jsonl")), "r");
@@ -135,17 +137,19 @@ export async function changesForEntity(worldDir: string, entity: string): Promis
    * rather than a record being quietly missed.
    */
   const probe = JSON.stringify(entity) === `"${entity}"` ? Buffer.from(entity, "utf8") : null;
+  const sourceProbe = selection && JSON.stringify(selection.source) === `"${selection.source}"` ? Buffer.from(selection.source) : null;
 
   // One more than the bound is collected, so "there are older ones" is something this saw rather
   // than something it inferred from having stopped early.
-  const wanted = ENTITY_HISTORY_MAX + 1;
+  const limit = selection?.limit ?? ENTITY_HISTORY_MAX;
+  const wanted = limit + 1;
   const found: ChangeRecord[] = [];
 
   const take = (bytes: Buffer): void => {
     // Tested on the bytes, before anything is decoded. Decoding every line to ask whether it is
     // wanted costs more than the parsing this was meant to avoid — the whole-file read was eight
     // times faster until this moved down here.
-    if (probe !== null && !bytes.includes(probe)) return;
+    if (sourceProbe !== null && !bytes.includes(sourceProbe) || probe !== null && !bytes.includes(probe)) return;
     const line = bytes.toString("utf8").trim();
     if (!line) return;
     let value: unknown;
@@ -156,9 +160,9 @@ export async function changesForEntity(worldDir: string, entity: string): Promis
       // corruption; neither is this entity's history, and neither may make reading throw.
       return;
     }
-    if ((value as ChangeLine | null)?.entity !== entity) return;
+    if ((value as ChangeLine | null)?.entity !== entity || selection && (value as ChangeLine).source !== selection.source) return;
     const parsed = ChangeRecordSchema.safeParse(value);
-    if (parsed.success) found.push(parsed.data);
+    if (parsed.success && (!selection || selection.matches(parsed.data))) found.push(parsed.data);
   };
 
   try {
@@ -198,8 +202,8 @@ export async function changesForEntity(worldDir: string, entity: string): Promis
   // truncated tail of an entry's own history is a different thing from one evicted by unrelated
   // writes, and the caller is told which it is holding rather than left to assume.
   return {
-    records: found.slice(0, ENTITY_HISTORY_MAX).reverse(),
-    truncated: found.length > ENTITY_HISTORY_MAX,
+    records: found.slice(0, limit).reverse(),
+    truncated: found.length > limit,
   };
 }
 

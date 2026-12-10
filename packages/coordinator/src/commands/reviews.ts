@@ -53,7 +53,7 @@ export function reviewCommands(ctx: CommandContext, deps: {
   };
   const chapter = {
     scope: "any-world" as const,
-    async handle(msg: CommandOf<"chapter-review-start" | "chapter-review-preflight" | "chapter-review-read" | "chapter-review-cancel" | "chapter-review-decide" | "chapter-review-recheck">) {
+    async handle(msg: CommandOf<"chapter-review-start" | "chapter-review-preflight" | "chapter-review-read" | "chapter-review-cancel" | "chapter-review-decide" | "chapter-review-recheck" | "chapter-review-rewrite">) {
       const target = { worldId: msg.worldId, productionId: msg.productionId, chapterId: msg.chapterId };
       try {
         if (ctx.stopping()) return;
@@ -63,11 +63,12 @@ export function reviewCommands(ctx: CommandContext, deps: {
         else if (msg.kind === "chapter-review-start") await reviews.start(target, msg.requestId, msg.checks, msg.recoverFrom);
         else if (msg.kind === "chapter-review-read") await reviews.read(target);
         else if (msg.kind === "chapter-review-recheck") await reviews.recheck(target, msg.requestId, msg.reviewId, msg.passageId, msg.baseHash);
+        else if (msg.kind === "chapter-review-rewrite") await reviews.rewrite(target, msg.requestId, msg.reviewId, msg.passageId, msg.baseHash, msg.tellKind);
         else if (msg.kind === "chapter-review-cancel") reviews.cancel(target);
         else await reviews.decide(target, msg.reviewId, msg.findingId, msg.decision, msg.note);
       } catch (error) {
         ctx.emit({ type: "chapter-review.updated", at: new Date().toISOString(), ...target, review: null, error: describeCoordinatorError(error),
-          ...(msg.kind === "chapter-review-preflight" || msg.kind === "chapter-review-recheck" ? { requestId: msg.requestId } : {}) });
+          ...(msg.kind === "chapter-review-preflight" || msg.kind === "chapter-review-recheck" || msg.kind === "chapter-review-rewrite" ? { requestId: msg.requestId } : {}) });
       }
     },
   };
@@ -75,6 +76,6 @@ export function reviewCommands(ctx: CommandContext, deps: {
     "manuscript-review-start": manuscript, "manuscript-review-read": manuscript, "manuscript-review-resume": manuscript,
     "manuscript-review-cancel": manuscript, "manuscript-review-decide": manuscript, "manuscript-review-export": manuscript,
     "chapter-review-start": chapter, "chapter-review-preflight": chapter, "chapter-review-read": chapter,
-    "chapter-review-cancel": chapter, "chapter-review-decide": chapter, "chapter-review-recheck": chapter,
+    "chapter-review-cancel": chapter, "chapter-review-decide": chapter, "chapter-review-recheck": chapter, "chapter-review-rewrite": chapter,
   } satisfies CommandModule;
 }

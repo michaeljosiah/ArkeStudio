@@ -119,6 +119,14 @@ kinds and what counts as one are defined in [AI tells](../research/ai-tells.md).
   The note retains the checked words and counts separately from the original report. Failed,
   stopped and interrupted checks can be retried explicitly. Reopening a chapter or replaying
   a command never starts a new check.
+- **Rewrite with Arke.** A writer can ask for a revision of the marked text across paragraphs,
+  with an optional focus on one kind. Arke receives its tags and the book's prose style.
+  The coordinator checks that spoken dialogue and linked names survive, then asks the prose
+  reviewer to score the revised stretch before staging it in the usual tracked-edit flow.
+  Each attempt uses one writer call and one check when the writer returns an eligible
+  candidate. A failed check is shown as **Not checked**. A full keep retains the measured
+  result, including **Still crowded**. A partial keep needs a fresh check. Compare versions
+  identifies accepted Arke rewrites. The three-attempt limit applies to each reviewed passage.
 
 Tests: contracts `test/chapter-tells.test.ts`; coordinator `test/productions/chapter-review.test.ts`
 and `test/harness/review-task.test.ts`; client `test/chapter-tells.test.tsx`.

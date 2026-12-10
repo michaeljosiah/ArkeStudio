@@ -1203,6 +1203,10 @@ export class Committer {
         contentHashBefore:
           f.committedBaseHash !== undefined ? f.committedBaseHash : base === null ? null : fileHash(base, f.encoding),
         contentHashAfter: newContent === null ? null : fileHash(newContent, f.encoding),
+        // Same-version autosaves can replace the live words after a keep. The review compares
+        // the words actually committed here with the candidate its checker read.
+        ...(kind.track === "chapter" && input.proposalId && input.source === "Arke rewrite" && newContent !== null
+          ? { chapterBodyHash: sha256(MarkdownFile.parse(newContent).body) } : {}),
         ...(f.action === "delete" ? { deleted: true } : {}),
         fromVersion,
         ...(toVersion !== undefined ? { toVersion } : {}),

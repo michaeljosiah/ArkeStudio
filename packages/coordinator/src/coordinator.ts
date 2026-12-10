@@ -2264,6 +2264,18 @@ export class Coordinator {
   }
   private chapterReviews(): ChapterReviewService {
     return this.chapterReviewService ??= new ChapterReviewService({
+      rewriteWriter: (store, target) => {
+        const adapter = this.opts.adapter;
+        if (!adapter?.readiness().ready) throw new Error("The configured writing harness is unavailable.");
+        const model = this.agentOverridesInEffect()?.["story-writer"]?.model ??
+          store.getBundle().productions.find(p => p.meta.id === target.productionId)?.meta.models?.llm;
+        return makeImageJsonRunner({ adapter, beforeDispatch: () => store.assertOwnership(), sessionInput: input => this.sessionInput({ ...input, ...(model ? { model } : {}) }),
+          scratch: this.extractScratch(), cloudAllowed: async () => false });
+      },
+      rewriteStaged: async (worldId, proposalId) => {
+        this.emit({ type: "proposal.staged", at: this.nowIso(), worldId, proposalId });
+        await this.refreshWorldSnapshot(worldId);
+      },
       withWorld: (worldId, work) => {
         if (!this.opts.provider.withBackgroundWorldStore) throw new Error("Background chapter review is unavailable on this host.");
         return this.opts.provider.withBackgroundWorldStore(worldId, work);
