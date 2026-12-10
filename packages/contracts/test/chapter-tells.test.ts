@@ -26,6 +26,18 @@ it("places only exact quotations, at every occurrence when every occurrence is t
   assert.equal(ambiguous, 0);
 });
 
+it("anchors a literally verified padded quotation to its words at a stretch boundary", () => {
+  const body = chapter(1, 900);
+  const drafts: TellDraft[] = [450, 590, 680, 820, 899].map(n => ({ kind: "metaphor", quote: word(n) }));
+  const expected = readTells(body, drafts);
+  assert.equal(expected.passages.length, 1);
+  assert.deepEqual(expected.strip.map(bar => bar.count), [0, 5]);
+  assert.deepEqual(readTells(body, [{ kind: "metaphor", quote: ` ${word(450)} ` }, ...drafts.slice(1)]), expected);
+  const unmatched = verifiedTells("mark mark", [{ kind: "pivot", quote: "  mark" }]);
+  assert.equal(unmatched.unplaced, 1, "spaces absent from the source cannot make an exact match");
+  assert.equal(verifiedTells("a mark b mark", [{ kind: "pivot", quote: " mark" }]).ambiguous, 1);
+});
+
 it("does not guess which of two identical lines a single tag meant", () => {
   // The first "He stopped." is sequential action; the reviewer tagged only one of the two.
   const body = "He stopped. He turned the key.\n\nShe was there.\n\nHe stopped.";

@@ -142,7 +142,14 @@ export function verifiedTells(body: string, drafts: readonly TellDraft[]): { tel
     if (tags.length < at.length) { ambiguous += tags.length; continue; }
     // Every occurrence tagged; tags beyond them repeat one already placed.
     repeated += tags.length - at.length;
-    for (const start of at) placed.push({ kind, quote, start, end: start + quote.length, inDialogue: dialogue(start) });
+    // Match the supplied quotation literally first. Its surrounding whitespace is not part of
+    // the device: a leading separator at a 450-word boundary belongs to neither strip bar.
+    const words = quote.trim();
+    const leading = quote.length - quote.trimStart().length;
+    for (const offset of at) {
+      const start = offset + leading;
+      placed.push({ kind, quote: words, start, end: start + words.length, inDialogue: dialogue(start) });
+    }
   }
   placed.sort((a, b) => a.start - b.start || a.end - b.end);
   const tells: PlacedTell[] = [];
