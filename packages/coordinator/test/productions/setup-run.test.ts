@@ -474,5 +474,17 @@ describe("setup turns share conversation durability but no world-mutation author
     assert.match(outline, /shown as its outline/);
     assert.ok(!outline.includes("What happens here."), "an outlined draft carries keys and titles");
     assert.ok(outline.includes('"key":"s-119","title":"Scene 119"'));
+    const book = bundle.productions.find(p => p.meta.id === "the-ledger-of-nights")!, chapter = book.chapters[0]!.id;
+    const adapted = {...outlined, source:{productionId:book.meta.id}, adaptation:{
+      steps:{target:"accepted",spine:"accepted",verdicts:"accepted",season:"accepted",episodes:"current"} as const,
+      units:[{id:"bell-call",chapter,name:"A warning",anchor:"Long source text ".repeat(90)}],
+      verdicts:[{id:"door-shuts",kind:"unit" as const,name:"A warning",verdict:"show" as const,reason:"Let the sound carry the choice.",chapters:[chapter],units:["bell-call"]}],
+      season:{seasons:[{number:1,episodes:[{key:"the-quay",title:"The quay",opens:"A rope parts",closes:"A bell rings",chapters:[chapter],seconds:90}]}],
+        freeAfter:null,escalations:[],checks:{agency:"yes",beloved:"yes",hooks:"varied",absences:"none",promises:"closed",limits:"held"}},
+    }};
+    const compactPlan = await productionSetupBrief(bundle, adapted, read, 30_000);
+    assert.match(compactPlan, /shown as its outline/);
+    for (const required of ["bell-call", "door-shuts", "Let the sound carry the choice.", "the-quay", "A rope parts"]) assert.ok(compactPlan.includes(required), required);
+    assert.ok(!compactPlan.includes("Long source text ".repeat(20)), "the source paragraph remains readable from its chapter");
   });
 });
