@@ -8,7 +8,7 @@ import { DraftScriptBlockSchema } from "./audio-drama.js";
 import { COMIC_LIMITS, ComicChapterPlanSchema, ComicModeSchema, ComicScriptReadSchema, DraftComicPageSchema } from "./graphic-novel.js";
 import { PropAuthoringChangeSchema, PropIdSchema, PropStateIdSchema } from "./prop.js";
 export { ProductionCreationPlanSchema, type ProductionCreationPlan } from "./production-creation.js";
-import { ProductionCreationPlanSchema } from "./production-creation.js";
+import { ProductionCreationPlanSchema, type ProductionCreationPlan } from "./production-creation.js";
 import { ProductionLookInputSchema } from "./production-look.js";
 import { ArkeReadObservationSchema, ConversationActionSemanticIdSchema, type ArkeReadObservation } from "./arke-actions.js";
 import { AudioPolicySchema, FailureModesSchema, KeyArtIntentSchema } from "./art-direction.js";
@@ -1756,12 +1756,14 @@ export const WorldChatVoiceCloneActionSchema = preparedAction("world-chat-voice-
 export const WorldChatVoiceClipReviewActionSchema = preparedAction("world-chat-voice-clip-review", VoiceClipReviewActionSchema);
 export const WorldChatWorldArchiveActionSchema = preparedAction("world-chat-world-archive", WorldArchiveModelActionSchema.extend(ActionSequencingShape));
 export const WorldChatWorldExportActionSchema = preparedAction("world-chat-world-export", WorldExportModelActionSchema.extend(ActionSequencingShape));
+// Name the complete frozen plan once in the prepared-action declaration (TS7056).
+const CreationPlanPayloadSchema: z.ZodType<ProductionCreationPlan, z.ZodTypeDef, z.input<typeof ProductionCreationPlanSchema>> = ProductionCreationPlanSchema;
 export const WorldChatProductionCreateActionSchema = z
   .object({
     kind: z.literal("world-chat-production-create"),
     worldId: UlidSchema,
     action: ProductionCreateModelActionSchema,
-    plan: ProductionCreationPlanSchema,
+    plan: CreationPlanPayloadSchema,
     dependencyPreview: WorldChatDependencyPreviewSchema.optional(),
   })
   .strict();
