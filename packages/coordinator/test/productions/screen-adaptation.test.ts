@@ -9,7 +9,7 @@ import {
 import { createProductionFromPlan, openChapter, saveChapter } from "../../src/productions/ops.js";
 import { applySceneCommand } from "../../src/productions/scene-commands.js";
 import { planProductionSetup } from "../../src/productions/setup-plan.js";
-import { WorldStore } from "../../src/world/store.js";
+import { WorldStateStaleError, WorldStore } from "../../src/world/store.js";
 import { WorldChatAttachmentStore } from "../../src/world-chat/attachments.js";
 import { QueryLeaseRegistry } from "../../src/world-chat/lease.js";
 import { WorldChatRetrieval } from "../../src/world-chat/retrieval.js";
@@ -68,6 +68,16 @@ for (const kind of ["film", "microdrama"] as const) it(`creates ${kind} after Se
   }
 });
 
+it("lets a fully developed film cite additional scenes within its original movement", async () => {
+  const store = await openStore();
+  const draft = adaptationDraft(store.getBundle(), "film", true);
+  draft.scenes.push({ key: "departure", title: "Departure" });
+  draft.adaptation!.episodes!.scenes.push({ key: "departure", source: [{ chapter: "the-same-ink" }] });
+  const plan = planProductionSetup(store.getBundle(), draft, NOW);
+  assert.deepEqual(plan.initialContent!.scenes.map(s => s.record.source?.[0]?.chapter), ["neap", "the-same-ink"]);
+  assert.deepEqual(plan.initialContent!.episodes, []);
+});
+
 it("reopens the exact accepted plan, episode and scene pins, unique saved prose and the leased adaptation read", async () => {
   const store = await openStore();
   const outline = adaptationDraft(store.getBundle(), "microdrama", true);
@@ -124,6 +134,7 @@ it("refuses missing or stale source evidence before any part of the new producti
   const chapter = await openChapter(store, STORY, "neap");
   const file = join(store.dir, "productions", STORY, "chapters", chapter.file + ".md");
   await writeFile(file, (await readFile(file, "utf8")) + "\nAn edit outside the app.\n");
-  await assert.rejects(createProductionFromPlan(store, plan, writeOptions()), /chapter changed/i);
+  await assert.rejects(createProductionFromPlan(store, plan, writeOptions()), (error: Error) =>
+    error instanceof WorldStateStaleError && /chapter changed/i.test(error.message));
   await assert.rejects(readdir(join(store.dir, "productions", plan.production.id)), { code: "ENOENT" });
 });

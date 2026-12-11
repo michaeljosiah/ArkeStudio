@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { newId, ulid, presetTarget, type ScreenAdaptationProposal, type WorldChatCheckReceipt, type ConversationId, type HarnessAdapter, type WorldChatMessage } from "@arke-studio/contracts";
+import { newId, ulid, presetTarget, nollywoodTarget, type ScreenAdaptationProposal, type WorldChatCheckReceipt, type ConversationId, type HarnessAdapter, type WorldChatMessage } from "@arke-studio/contracts";
 import { WorldChatRunner, type RunDeps } from "../../src/world-chat/run.js";
 import { WorldChatRunnerCache } from "../../src/world-chat/runner-cache.js";
 import { WorldChatService } from "../../src/world-chat/service.js";
@@ -73,7 +73,7 @@ describe("setup turns share conversation durability but no world-mutation author
       handleProductionSetupCommand(h.world, { kind: "production-setup", setupId: h.id, requestId: ulid(), worldId: h.world.worldId,
         action: {operation: "adaptation-step", step, decision, expectedRevision: (await state()).draft.revision} }, () => h.runner, async () => {});
     await h.service.update(h.id, {expectedRevision: 1, fields: {kind, source: {productionId: story.meta.id}, title: "A crossing",
-      ...(kind === "microdrama" ? {target: presetTarget("global-app").target} : {})}});
+      ...(kind === "microdrama" ? {target: presetTarget("global-app").target} : {filmTarget: nollywoodTarget("single")})}});
     const target = {step: "target", reason: "The story follows a weekly crossing."} as const;
     assert.equal((await propose(target)).status, "completed");
     await assert.rejects(h.service.review(h.id, (await state()).draft.revision), /Accept.*Season/);

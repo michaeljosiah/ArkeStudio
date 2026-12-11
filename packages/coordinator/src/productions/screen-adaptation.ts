@@ -22,9 +22,10 @@ export async function screenSourceBeats(store: WorldStore, draft: ProductionSetu
   const named = new Map<string, string[]>();
   if (!draft.source || (draft.kind !== "microdrama" && draft.kind !== "film")) return named;
   const story = store.getBundle().productions.find(p => p.meta.id === draft.source!.productionId);
-  for (const chapter of story?.chapters ?? []) {
+  if (!story) return named;
+  for (const chapter of story.chapters) {
     if (chapter.retired || !chapter.audiobook) continue;
-    const record = await readAudiobook(store, story!.meta.id, chapter.file);
+    const record = await readAudiobook(store, story.meta.id, chapter.file);
     if (!record || record === "unreadable") throw new Error(`The named beats of “${chapter.title}” could not be read. Refresh the source and retry.`);
     named.set(chapter.id, (record.beats ?? []).map(beat => [beat.name, beat.whose].filter(Boolean).join(" · ")).filter(Boolean));
   }
@@ -58,8 +59,9 @@ export function freezeScreenAdaptation(draft: ProductionSetupDraft, productions:
   }
   const firstSeason = plan.season.seasons[0]!.episodes;
   const episodes = new Map(firstSeason.map(ep => [ep.key, cite(ep.chapters.map(chapter => ({chapter})))]));
-  const physical = draft.kind === "film" ? draft.scenes : draft.episodes;
-  if (episodes.size !== firstSeason.length || episodes.size !== physical.length || physical.some(part => !episodes.has(part.key))) {
+  // A developed film can have several scenes inside one movement. Its final step pins those scenes individually.
+  const physical = draft.kind === "microdrama" ? draft.episodes : perScene ? undefined : draft.scenes;
+  if (episodes.size !== firstSeason.length || (physical && (episodes.size !== physical.length || physical.some(part => !episodes.has(part.key))))) {
     throw new Error("Match the adaptation's first season or film movements to the creation plan.");
   }
   return { record, scenes: !perScene && draft.kind === "film" ? episodes : scenes, episodes };

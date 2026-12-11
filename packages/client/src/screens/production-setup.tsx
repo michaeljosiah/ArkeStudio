@@ -1,5 +1,5 @@
 import { AdaptationProposal, AdaptationSteps, checkpointName } from "../components/screen-adaptation-checkpoints.js";
-import { comicPilotChapter, screenAdaptation, type ScreenAdaptationStep } from "@arke-studio/contracts";
+import { chapterCalled, comicPilotChapter, screenAdaptation, type ScreenAdaptationStep } from "@arke-studio/contracts";
 import { ComicModelChoice } from "../components/comic-model-choice.js";
 import { GlobalWorldChatEntry } from "../components/global-chat.js";
 import { useClientRender } from "../components/production-studio-context.js";
@@ -212,7 +212,12 @@ export function ProductionSetupView({ embedded }: { embedded?: { worldId: string
   }, [seededStory?.id, setupId, setup?.status, setup?.draft.revision, workspace?.messages.length, pending, running, unavailable]);
   if (!setupId) return <p role="alert">This production setup address is invalid.</p>;
   const draft = setup?.draft;
+  const sourceStory = draft?.source && world?.productions.find(p => p.meta.id === draft.source!.productionId);
   const checkpointProps = draft && screenAdaptation(draft.kind, draft.source) ? {
+    chapterLabel: (id: string) => {
+      const chapter = sourceStory?.chapters.find(c => c.id === id);
+      return sourceStory && chapter ? chapterCalled(sourceStory.chapters, chapter) : id;
+    },
     draft, disabled: !!pending || running || !!locked,
     decide: (step: ScreenAdaptationStep, decision: "accept" | "change" | "reopen") => {
       command({ operation: "adaptation-step", expectedRevision: draft.revision, step, decision });
@@ -335,6 +340,7 @@ export function ProductionSetupView({ embedded }: { embedded?: { worldId: string
                 placeholder="A working title is enough" onBlur={event => { if (event.target.value !== draft.title) update({ title: event.target.value }); }} /></label>
               <label>Format<select value={draft.kind} onChange={event => {
                 const kind = event.target.value as ProductionSetupDraft["kind"];
+                if (draft.adaptation && kind !== draft.kind && !window.confirm("Change format and reset its adaptation checkpoints?")) return;
                 // An audio drama has no frame; leaving one drops its plan, which no screen reads.
                 update(kind === AUDIO_DRAMA_KIND || kind === GRAPHIC_NOVEL_KIND ? { kind, ...(audioDrama && kind !== AUDIO_DRAMA_KIND ? { audioDrama: null } : {}) }
                   : { kind, aspect: kind === "microdrama" ? "9:16" : "16:9", ...(audioDrama ? { audioDrama: null } : {}) });

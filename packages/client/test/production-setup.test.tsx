@@ -109,6 +109,7 @@ describe("production setup interaction (issue #976)", () => {
     delete accepted.draft.adaptation!.offered;
     await answer(m.commands().at(-1)!, accepted);
     assert.equal(m.container.querySelector('[aria-label="Target proposal"]'), null);
+    await click(m.container, "View Target");
     await click(m.container, "Reopen Target");
     assert.deepEqual(m.commands().at(-1)!.action, {operation:"adaptation-step",expectedRevision:4,step:"target",decision:"reopen"});
   });
