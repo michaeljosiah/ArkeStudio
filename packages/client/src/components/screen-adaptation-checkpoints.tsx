@@ -18,7 +18,8 @@ function Verdicts({ verdicts, chapterLabel }: { verdicts: NonNullable<ScreenAdap
     <option value="">All ({verdicts.length})</option>
     {kinds.map(kind => <option key={kind} value={kind}>{kind} ({verdicts.filter(v => v.verdict === kind).length})</option>)}
   </select></label><ul>{verdicts.filter(v => !filter || v.verdict === filter).map(v =>
-    <li key={v.id}><b>{v.verdict} · {v.name}</b> — {v.reason} <small>{v.chapters.map(chapterLabel).join(", ")}</small></li>)}</ul></>;
+    <li key={v.id}><b>{v.verdict} · {v.name}</b> — {v.reason} {v.chapters.length > 0 && <small>{v.chapters.map(chapterLabel).join(", ")}</small>}
+      {v.authorQuote && <p><small>Author’s words</small> <q>{v.authorQuote.quote}</q></p>}</li>)}</ul></>;
 }
 
 function Contents({ step, plan, draft, chapterLabel }: { step: ScreenAdaptationStep; plan: ScreenAdaptationDraft; draft: ProductionSetupDraft; chapterLabel: ChapterLabel }) {

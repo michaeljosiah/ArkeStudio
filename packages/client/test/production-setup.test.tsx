@@ -113,6 +113,20 @@ describe("production setup interaction (issue #976)", () => {
     await click(m.container, "Reopen Target");
     assert.deepEqual(m.commands().at(-1)!.action, {operation:"adaptation-step",expectedRevision:4,step:"target",decision:"reopen"});
   });
+  it("shows the quoted author words in the offered Invent and in the reopened accepted card", async () => {
+    const setup = draft(), words = "Give the ferryman a red umbrella.";
+    setup.draft.source = {productionId:"source"};
+    setup.draft.adaptation = {...newScreenAdaptation(),offered:"verdicts",steps:{target:"accepted",spine:"accepted",verdicts:"current",season:"todo",episodes:"todo"},
+      verdicts:[{id:"umbrella",kind:"thread",name:"The umbrella",verdict:"invent",reason:"Give the ferryman a visible sign.",chapters:[],authorQuote:{messageId:newId("msg"),quote:words}}]};
+    const m = await mount(fixture(setup)); await answer(m.commands()[0]!,setup);
+    assert.equal(m.container.querySelector('[aria-label="Verdicts proposal"] q')?.textContent,words);
+    await click(m.container,"Accept Verdicts");
+    const accepted = structuredClone(setup);
+    accepted.draft.adaptation!.steps.verdicts = "accepted"; delete accepted.draft.adaptation!.offered;
+    await answer(m.commands().at(-1)!,accepted); await click(m.container,"View Verdicts");
+    assert.equal(m.container.querySelector('[aria-label="Adaptation steps"] q')?.textContent,words);
+  });
+
   it("a direct production chat selects its conversation instead of leaving another page parked", async () => {
     const state = fixture(draft()), owner = new GlobalChatController();
     const production = state.world!.productions[0]!;

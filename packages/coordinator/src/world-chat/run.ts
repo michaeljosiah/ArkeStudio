@@ -1,5 +1,7 @@
+import { assertInventQuotes } from "../productions/setup-adaptation.js";
 import { runVoiceTurn, voiceModelBinding, type VoiceModelBinding } from "./voice-turn.js";
 import {
+  hasScreenInventQuote, SCREEN_INVENT_QUOTE_SCHEMA_VERSION,
   harnessModelFailureReason,
   newId,
   advanceWorldChatInputQueue,
@@ -1195,10 +1197,17 @@ export class WorldChatRunner {
           throw new Error("Changing the story clears its adaptation steps. Ask the author to confirm the new source under Adapt from.");
         }
         const draft = outcome.turn.setupUpdate ? applyProductionSetupUpdate(state.draft, outcome.turn.setupUpdate) : state.draft;
+        const proposed = outcome.turn.setupUpdate?.adaptation;
+        const citedVerdicts = proposed?.step === "verdicts" && hasScreenInventQuote(proposed) ? proposed.verdicts : undefined;
+        if (citedVerdicts) assertInventQuotes(citedVerdicts, folded.messages);
         if (outcome.turn.setupUpdate) await this.deps.checkSetupUpdate?.(outcome.turn.setupUpdate, {
           draft,
           receipts: [...events.flatMap(({ event }) => event.type === "turn.completed" ? event.receipts : []), ...this.deps.receiptsFor(runId)],
         });
+        if (citedVerdicts) {
+          if (!this.deps.raiseSchemaBoundary) throw new Error("This host cannot preserve an author-sourced Invent verdict.");
+          await this.deps.raiseSchemaBoundary(SCREEN_INVENT_QUOTE_SCHEMA_VERSION);
+        }
         productionSetup = { draft, status: "draft", review: null };
       } catch (error) {
         return { ok: false, problems: [{ code: "setup-update", safeMessage: error instanceof Error ? error.message.slice(0, 500) : "The outline update could not be read." }] };

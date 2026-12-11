@@ -38,6 +38,7 @@ async function setup(answer: () => string | Promise<string>, existing?: { world:
     streamEvents: () => (async function* () { yield { type: "message.completed", sessionId: "s1", text: await answer() }; })(),
   } as unknown as HarnessAdapter;
   const runner = new WorldChatRunner({
+    raiseSchemaBoundary: version => world.raiseSchemaBoundary(version, "world-chat-constraints"),
     closingSignal: world.closingSignal,
     ...(resolveLanguageModel ? { resolveLanguageModel } : {}),
     adapter, prepare: async () => ({ cwd: world.dir, leaseToken: "test" }), release: async () => {},
@@ -89,8 +90,28 @@ describe("setup turns share conversation durability but no world-mutation author
       target:{requirement:"chapters", id: story.meta.id + ":" + c.id}, complete:true, nextCursor:null, observedRevisionOrDigest:chapterFence(story,c.id)});
     assert.equal((await propose(spineProposal)).status, "completed");
     assert.equal((await press("spine", "accept")).draft.adaptation!.readChapters, chapters.length);
-    await propose({step:"verdicts",verdicts:[{id:"ring",kind:"unit",name:"The bell",verdict:"show",reason:"Sound reveals the crossing",chapters:[chapter],units:["bell"]}]});
-    await press("verdicts", "accept");
+    const verdict: Extract<ScreenAdaptationProposal, {step:"verdicts"}> = {step:"verdicts",verdicts:[
+      {id:"ring",kind:"unit",name:"The bell",verdict:"show",reason:"Sound reveals the crossing",chapters:[chapter],units:["bell"]},
+    ]};
+    if (kind === "film") {
+      response = undefined;
+      const words = "Give the ferryman a red umbrella.";
+      assert.equal((await h.runner.send(h.log,h.id,words)).status,"completed");
+      const messages = (await h.view())!.messages;
+      const author = messages.find(m => m.role === "user" && m.text === words)!, studio = messages.find(m => m.role === "studio")!;
+      const invention = {id:"umbrella",kind:"thread" as const,name:"The umbrella",verdict:"invent" as const,reason:"The ferryman stands out.",chapters:[]};
+      for (const bad of [{messageId:author.id,quote:"Give the ferryman a blue umbrella."}, {messageId:studio.id,quote:studio.text}, {messageId:newId("msg"),quote:words}]) {
+        const refused = await propose({step:"verdicts",verdicts:[{...invention,authorQuote:bad}]});
+        assert.equal(refused.status,"failed");
+        if (refused.status === "failed") assert.match(JSON.stringify(refused.problems), /cited author message/);
+      }
+      assert.equal((await readWorldMeta(h.world.dir)).schemaVersion,188,"unverified quotes never cross the new boundary");
+      verdict.verdicts.push({...invention,authorQuote:{messageId:author.id,quote:words}});
+    }
+    assert.equal((await propose(verdict)).status,"completed");
+    if (kind === "film") assert.equal((await readWorldMeta(h.world.dir)).schemaVersion,190,"the draft itself needs the new reader");
+    const signed = await press("verdicts", "accept");
+    assert.deepEqual(signed.draft.adaptation!.verdicts,verdict.verdicts);
     const episode = {key:"crossing",title:"A crossing",opens:"A bell rings.",closes:"The boat returns.",chapters:[chapter],seconds:90};
     await propose({step:"season",season:{seasons:[{number:1,episodes:[episode]}],freeAfter:null,escalations:[],
       checks:{agency:"The lead chooses",beloved:"Has a scene",hooks:"Different",absences:"None",promises:"All answered",limits:"Held"}}});
@@ -106,7 +127,15 @@ describe("setup turns share conversation durability but no world-mutation author
     await propose(spineProposal); await press("spine", "accept"); await press("verdicts", "accept");
     const agreed = await press("season", "accept");
     const review = await h.service.review(h.id, agreed.draft.revision);
-    assert.equal((await h.service.create(h.id, agreed.draft.revision, review.review!.id)).status, "created");
+    const created = await h.service.create(h.id, agreed.draft.revision, review.review!.id);
+    assert.equal(created.status, "created");
+    if (kind === "film") {
+      await h.world.close();
+      const reopened = await WorldStore.open(h.world.dir);
+      closeOnCleanup(() => reopened.close());
+      const record = reopened.getBundle().productions.find(p => p.meta.id === created.productionId)!.adaptation!;
+      assert.deepEqual(record.plan.verdicts,verdict.verdicts,"source chapter and attributed author words survive independent reopen");
+    }
   });
   it("recovers a world-close interruption as retryable and lets the retained draft be reviewed (#1030)", async () => {
     let respond!: (text: string) => void;
