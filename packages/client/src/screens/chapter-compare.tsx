@@ -91,7 +91,7 @@ export function CompareVersions({ kept, rewriteVersions, now, read, locked, onRe
   );
 }
 
-function CompareRow({ paragraph }: { paragraph: VersionParagraph }) {
+export function CompareRow({ paragraph }: { paragraph: VersionParagraph }) {
   const older = paragraph.kind === "added" ? null
     : paragraph.kind === "changed" ? paragraph.segments.map((segment) => (segment.kind === "same" ? segment.text : segment.before)).join("")
     : paragraph.text;

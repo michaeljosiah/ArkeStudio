@@ -285,6 +285,7 @@ const CLIENT_COMMAND_METADATA = {
   "world-chat-input-continue": humanOnly("Only the person may continue paused messages."),
   "production-setup": humanOnly("The setup lifecycle belongs to the author; setup turns can update only their draft."),
   "save-production-narrative": humanOnly("The film narrative editor saves the author's reviewed text against its version."),
+  "keep-screen-source": humanOnly("The author has compared a changed chapter and chosen to keep the screen adaptation."),
   "world-chat-wrap-up": humanOnly(HUMAN_DECISION),
   "world-chat-save-point": humanOnly(HUMAN_DECISION),
   "world-chat-reject-point": humanOnly(HUMAN_DECISION),

@@ -1,4 +1,5 @@
 import { ProductionSpend } from "../components/production-spend.js";
+import { ScreenSourceNotice } from "../components/screen-source-notice.js";
 import { useState, type ReactNode } from "react";
 import { NavLink, useNavigate, useParams } from "react-router";
 import {
@@ -118,6 +119,7 @@ function SeasonTile({
   to,
   onOpen,
   controls,
+  sourceNotice,
 }: {
   number: number | null;
   title?: string;
@@ -129,6 +131,7 @@ function SeasonTile({
   to?: string;
   onOpen?: () => void;
   controls?: ReactNode;
+  sourceNotice?: ReactNode;
 }) {
   const label = number === null ? "··" : pad(number);
   const bare = state !== "written" || !frame;
@@ -192,6 +195,7 @@ function SeasonTile({
               {title ?? "No title yet"}
             </span>
           </div>
+          {sourceNotice}
           {state === "staged" ? (
             <div className="fy-seasontile__wait">{onOpen ? <button type="button" className="fy-linkbtn" onClick={onOpen}>Review episode {label}</button> : "Awaiting decision"}</div>
           ) : (
@@ -465,6 +469,7 @@ function EpisodesBoard() {
             number={episode.order}
             title={episode.title}
             state="written"
+            sourceNotice={world && production && <ScreenSourceNotice world={world} production={production} target={{ episodeId: episode.id }} record={episode} />}
             frame={episodeFrame(production!, artifacts, slug, episode) ?? (production ? productionPlate(production.meta) : null)}
             {...(episode.promise?.opens ? { hook: episode.promise.opens } : {})}
             {...(episode.promise?.closes ? { cliff: episode.promise.closes } : {})}
@@ -736,6 +741,7 @@ export function EpisodeDetailScreen() {
           {pad(episode.order)} · {episode.title}
         </h1>
         <span className="fy-h1row__meta">v{episode.version}</span>
+        <ScreenSourceNotice world={world} production={production} target={{ episodeId: episode.id }} record={episode} />
         <span className="fy-h1row__push" />
         <NavLink to={`/w/${worldId}/p/${prodId}/season`} className="fy-linkbtn">
           &larr; Season

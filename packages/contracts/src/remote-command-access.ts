@@ -60,7 +60,7 @@ export const REMOTE_COMMAND_ACCESS = {
   "read-audio-studio": "studio", "edit-audio-studio": "studio", "read-audio-studio-source": "studio", "record-audio-heard": "studio", "read-audio-heard": "studio",
   "preview-audio-studio": "studio", "stop-audio-studio-preview": "studio",
   "catalogue-voice-preview": "studio", "stop-catalogue-voice-preview": "studio",
-  "production-setup": "studio", "save-production-narrative": "studio", "stage-construct": "studio",
+  "production-setup": "studio", "save-production-narrative": "studio", "keep-screen-source": "studio", "stage-construct": "studio",
   "stage-inspection": "studio", "stage-construct-cancel": "studio", "stage-review-discard": "studio", "hello": "studio",
   "open-world": "studio", "create-world": "studio", "read-sheet-section": "studio",
   "read-sheet-page": "studio", "read-prose": "studio", "read-prose-page": "studio",
