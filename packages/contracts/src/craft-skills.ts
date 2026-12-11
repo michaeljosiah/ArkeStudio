@@ -145,8 +145,11 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // room's music may come up a little on a wordless shot of the room; and a sound the page names is not owed to
     // the screen (the owner on a laid effect for a sound the book describes: "It does not work as an adaption").
     // v10: the agent can check a visible mouth against isolated dialogue in the finished film.
+    // v11: how a conversation is paced (the owner, 2026-12-11). One scene was first stop-start; then every reply came
+    // in on the last word of the line before ("a bit too fast and it sounds like you have some words repeating", though
+    // no word was); then each reply had a wait of its own, the rushed lines were slowed, and it was "perfect".
     id: "sound-and-pace",
-    version: 10,
+    version: 11,
     title: "Sound and pace in the cut",
     when: "before you change the Cut's music, mix or effects, or where a clip starts and ends, and before you show anyone a cut or an export",
     bodyPath: "sound-and-pace.md",
