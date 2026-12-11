@@ -18,6 +18,7 @@ export async function handleProductionSetupCommand(
     case "start": return service.start(id, action.seed);
     case "resume": return service.resume(id);
     case "update": return service.update(id, action.update);
+    case "adaptation-step": return service.adaptationStep(id,action.expectedRevision,action.step,action.decision);
     case "review": return service.review(id, action.expectedRevision);
     case "create": return service.create(id, action.expectedRevision, action.reviewId);
     case "discard": return service.discard(id);

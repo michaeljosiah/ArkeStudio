@@ -2,6 +2,7 @@ import { productionSetupBrief } from "../productions/setup-brief.js";
 import { designDramaDraft } from "../productions/drama-sound-design.js";
 import type { ImageJsonRunner } from "../harness/review-task.js";
 import { DRAMA_SOUND_DESIGN_SCHEMA_VERSION } from "@arke-studio/contracts";
+import { SCREEN_ADAPTATION_DRAFT_SCHEMA_VERSION } from "../productions/setup-adaptation.js";
 import { assertAdaptableSource, assertSourceReadForPlan, fenceAdaptableSource } from "../productions/setup.js";
 import { validateProductionPlan } from "../world-chat/production-readiness.js";
 import { cutLookProblem } from "../world-chat/cut-look.js";
@@ -386,6 +387,7 @@ export function conversationRunDependencies(store: WorldStore, deps: Conversatio
     checkSetupUpdate: async (update, { draft, receipts }) => {
       assertAdaptableSource(store, update);
       await fenceAdaptableSource(store, update);
+      if (draft.adaptation) await store.ensureSchemaVersion(SCREEN_ADAPTATION_DRAFT_SCHEMA_VERSION, "production-setup");
       assertSourceReadForPlan(store.getBundle(), update, draft, receipts);
     },
     setupBrief: ({ leaseToken, draft, budgetChars }) => productionSetupBrief(
