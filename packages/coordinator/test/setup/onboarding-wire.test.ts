@@ -3,9 +3,80 @@ import { it } from "node:test";
 import { join } from "node:path";
 import WebSocket from "ws";
 import { FrameSchema, NEW_ONBOARDING, type Frame } from "@arke-studio/contracts";
-import { Coordinator } from "../../src/coordinator.js";
+import { Coordinator, type CoordinatorOptions } from "../../src/coordinator.js";
+import { AppSettingsFile } from "../../src/app-settings.js";
 import { FsWorldProvider } from "../../src/world/provider.js";
 import { tempDir } from "../tmp.js";
+
+async function start(root: string, options: Pick<CoordinatorOptions, "chooseWorldFolder" | "detectHarnesses"> = {}) {
+  const provider = new FsWorldProvider(root); await provider.ensureAppRoot();
+  const coordinator = new Coordinator({ provider, adapter: null, appRoot: root, appVersion: "test", changeLogPath: join(root, "logs", "changes.jsonl"), ...options });
+  const { port, token } = await coordinator.start(0);
+  const socket = new WebSocket(`ws://127.0.0.1:${port}`); const frames: Frame[] = [];
+  socket.on("message", raw => frames.push(FrameSchema.parse(JSON.parse(String(raw)))));
+  await new Promise<void>((resolve, reject) => { socket.once("open", resolve); socket.once("error", reject); });
+  const until = async (predicate: (f: Frame) => boolean, from = 0) => {
+    const end = Date.now() + 8000;
+    while (Date.now() < end) { const hit = frames.slice(from).find(predicate); if (hit) return hit; await new Promise(resolve => setTimeout(resolve, 10)); }
+    throw new Error("Expected onboarding reply did not arrive.");
+  };
+  const send = (message: unknown) => socket.send(JSON.stringify(message));
+  send({ kind: "hello", token, lastSeq: 0 }); await until(f => f.kind === "snapshot");
+  return { coordinator, send, until, frames, close: async () => { socket.close(); await coordinator.stop(); } };
+}
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+for (const persona of ["lightweight", "guided"] as const) it(`a ${persona} save keeps the workspace check delivered while its write is pending`, async t => {
+  const root = await tempDir("arke-onboarding-overlap-");
+  const session = await start(root);
+  const entered = deferred(), release = deferred();
+  const write = AppSettingsFile.prototype.setOnboarding;
+  t.mock.method(AppSettingsFile.prototype, "setOnboarding", async function (this: AppSettingsFile, ...args: Parameters<typeof write>) {
+    entered.resolve();
+    await release.promise;
+    return write.apply(this, args);
+  });
+  try {
+    const step = persona === "lightweight" ? "lightweight" : "check";
+    session.send({ kind: "save-onboarding", action: "save", plan: { ...NEW_ONBOARDING, persona, step } });
+    await entered.promise;
+    session.send({ kind: "check-onboarding" });
+    await session.until(f => f.kind === "event" && f.event.type === "onboarding.changed" && f.event.onboarding.workspace?.ready === true);
+    release.resolve();
+    const saved = await session.until(f => f.kind === "event" && f.event.type === "onboarding.changed" && f.event.onboarding.plan.step === step);
+    assert.ok(saved.kind === "event" && saved.event.type === "onboarding.changed");
+    assert.equal(saved.event.onboarding.workspace?.ready, true);
+  } finally { release.resolve(); await session.close(); }
+});
+
+it("a lightweight first run can finish while optional AI detection is waiting", async () => {
+  const root = await tempDir("arke-onboarding-lightweight-");
+  const entered = deferred(), release = deferred();
+  let hold = false;
+  const session = await start(root, { detectHarnesses: async () => {
+    if (hold) { entered.resolve(); await release.promise; }
+    return [];
+  } });
+  const plan = { ...NEW_ONBOARDING, persona: "lightweight", step: "lightweight" };
+  try {
+    hold = true;
+    session.send({ kind: "check-onboarding" });
+    await entered.promise;
+    session.send({ kind: "save-onboarding", action: "save", plan });
+    await session.until(f => f.kind === "event" && f.event.type === "onboarding.changed" && f.event.onboarding.plan.step === "lightweight" && f.event.onboarding.workspace?.ready === true);
+    session.send({ kind: "save-onboarding", action: "finish", plan });
+    const finished = (f: Frame) => f.kind === "event" && f.event.type === "onboarding.changed" && f.event.onboarding.plan.step === "done" && f.event.onboarding.workspace?.ready === true;
+    await session.until(finished);
+    const atRelease = session.frames.length;
+    release.resolve();
+    await session.until(finished, atRelease);
+  } finally { release.resolve(); await session.close(); }
+});
 
 it("authenticated first run checks, saves, reopens and imports without any AI service", async () => {
   const root = await tempDir("arke-onboarding-wire-");
@@ -14,23 +85,8 @@ it("authenticated first run checks, saves, reopens and imports without any AI se
   const world = await source.createWorld({ name: "First world" });
   await source.close();
   let choose: string | null = join(sourceRoot, "worlds", world.slug);
-  const start = async () => {
-    const provider = new FsWorldProvider(root); await provider.ensureAppRoot();
-    const coordinator = new Coordinator({ provider, adapter: null, appRoot: root, appVersion: "test", changeLogPath: join(root, "logs", "changes.jsonl"), chooseWorldFolder: async () => choose });
-    const { port, token } = await coordinator.start(0);
-    const socket = new WebSocket(`ws://127.0.0.1:${port}`); const frames: Frame[] = [];
-    socket.on("message", raw => frames.push(FrameSchema.parse(JSON.parse(String(raw)))));
-    await new Promise<void>((resolve, reject) => { socket.once("open", resolve); socket.once("error", reject); });
-    const until = async (predicate: (f: Frame) => boolean) => {
-      const end = Date.now() + 8000;
-      while (Date.now() < end) { const hit = frames.find(predicate); if (hit) return hit; await new Promise(resolve => setTimeout(resolve, 10)); }
-      throw new Error("Expected onboarding reply did not arrive.");
-    };
-    const send = (message: unknown) => socket.send(JSON.stringify(message));
-    send({ kind: "hello", token, lastSeq: 0 }); await until(f => f.kind === "snapshot");
-    return { coordinator, send, until, close: async () => { socket.close(); await coordinator.stop(); } };
-  };
-  let session = await start();
+  const connect = () => start(root, { chooseWorldFolder: async () => choose });
+  let session = await connect();
   try {
     assert.equal(session.coordinator.getState().app.onboarding?.plan.step, "choose");
     session.send({ kind: "check-onboarding" });
@@ -41,7 +97,7 @@ it("authenticated first run checks, saves, reopens and imports without any AI se
     session.send({ kind: "save-onboarding", action: "finish", plan: { ...NEW_ONBOARDING, persona: "lightweight", step: "lightweight" } });
     await session.until(f => f.kind === "event" && f.event.type === "onboarding.changed" && f.event.onboarding.plan.step === "done");
   } finally { await session.close(); }
-  session = await start();
+  session = await connect();
   try {
     assert.equal(session.coordinator.getState().app.onboarding?.plan.step, "done");
     assert.equal(session.coordinator.getState().app.setup, null);

@@ -18270,9 +18270,10 @@ export class Coordinator {
         const plan: OnboardingPlan = { ...msg.plan, step: msg.action === "finish" ? "done" : msg.action === "install" ? "progress" : msg.plan.step };
         if (msg.action !== "save" && plan.persona === null) return refuse("Choose how you want to set up Arke.");
         if (msg.action === "save" && plan.step === "done") return refuse("Use Start using Arke to finish setup.");
-        const workspace = msg.action === "save" ? this.readModel.getState().app.onboarding?.workspace ?? null
-          : await checkOnboardingWorkspace(this.opts.appRoot);
-        if (msg.action !== "save" && !workspace?.ready) return refuse(workspace?.detail ?? "Check your Arke folder before continuing.");
+        // Lightweight needs only a writable folder. The parallel check may still be detecting optional AI tools.
+        const needsWorkspace = msg.action !== "save" || (plan.step === "lightweight" && !this.readModel.getState().app.onboarding?.workspace);
+        const checkedWorkspace = needsWorkspace ? await checkOnboardingWorkspace(this.opts.appRoot) : null;
+        if (msg.action !== "save" && !checkedWorkspace?.ready) return refuse(checkedWorkspace?.detail ?? "Check your Arke folder before continuing.");
         if (msg.action === "install") {
           const reason = validateOnboardingPlan(plan, this.readModel.getState().app);
           if (reason) return refuse(reason);
@@ -18295,8 +18296,12 @@ export class Coordinator {
         const settings = await this.appSettings.setOnboarding(plan, writingModel);
         this.agentOverrides = settings.agents;
         this.refreshAgents(settings.agents);
-        await this.emitHarnessStatus();
-        const localModel = app.onboarding?.localModel?.modelId === plan.modelId ? app.onboarding.localModel : null;
+        if (plan.persona !== "lightweight" || plan.writing !== "none") await this.emitHarnessStatus();
+        if (this.stopping) return;
+        // A check can complete while this plan is being saved. Preserve the observations that are current at publication.
+        const observed = this.readModel.getState().app.onboarding;
+        const workspace = msg.action === "save" ? observed?.workspace ?? checkedWorkspace : checkedWorkspace;
+        const localModel = plan.writing === "local" && observed?.localModel?.modelId === plan.modelId ? observed.localModel : null;
         this.emit({ at: this.nowIso(), type: "onboarding.changed", onboarding: { plan, workspace, localModel } });
         this.transport.broadcastSnapshot();
         if (msg.action === "install" && this.setup) {
