@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  ProductionSetupDraftSchema, ProductionSetupStateSchema, ProductionSetupOriginSchema, PRODUCTION_SETUP_SCHEMA_VERSION,
+  FILM_RELEASE_TARGET_SCHEMA_VERSION, ProductionSetupDraftSchema, ProductionSetupStateSchema, ProductionSetupOriginSchema, PRODUCTION_SETUP_SCHEMA_VERSION,
   AUDIO_DRAMA_KIND, DEFAULT_AUDIO_DRAMA_PLAN, GRAPHIC_NOVEL_KIND, NEW_COMIC_PLAN, adaptableStories, applyProductionSetupUpdate, ulid,
   type ConversationId, type ProductionSetupCommand, type ProductionSetupDraft, type ProductionSetupState, type ProductionSetupUpdate,
   type WorldBundle, type WorldChatCheckReceipt, type WorldChatLoaded,
@@ -65,6 +65,7 @@ export function assertAdaptableSource(world: WorldStore, update: ProductionSetup
  * the first draft naming one is written, as models are (design turn 153).
  */
 export async function fenceAdaptableSource(world: WorldStore, update: ProductionSetupUpdate): Promise<void> {
+  if (update.fields?.filmTarget) await world.ensureSchemaVersion(FILM_RELEASE_TARGET_SCHEMA_VERSION, "production-setup");
   if (update.fields?.source) await world.ensureSchemaVersion(ADAPT_FROM_SCHEMA_VERSION, "production-setup");
   // A Target is carried by the draft once it is a micro drama: chosen, or seeded by the change of
   // format (SPEC-052 R-6). Raised for either, since the seeding happens inside the update.

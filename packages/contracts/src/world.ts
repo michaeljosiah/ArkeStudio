@@ -1,4 +1,4 @@
-import { ProductionTargetSchema } from "./production-target.js";
+import { FilmReleaseTargetSchema, ProductionTargetSchema } from "./production-target.js";
 import { ProductionLookSchema } from "./production-look.js";
 import { z } from "zod";
 import { CanonIdSchema, EpisodeIdSchema, IsoDateSchema, IsoDateTimeSchema, SceneIdSchema, SlugSchema, UlidSchema } from "./ids.js";
@@ -352,6 +352,7 @@ export const ProductionSchema = z
      * production; the create dialog is where the vocabulary is enforced.
      */
     kind: z.string().min(1).optional(),
+    filmTarget: FilmReleaseTargetSchema.optional(),
     title: z.string().min(1),
     logline: z.string().optional(),
     /** Display vocabulary ("in-progress", "cutting", …) — unversioned, change-logged only (§2.4.1). */
