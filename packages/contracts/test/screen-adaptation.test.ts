@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import {
   ProductionSetupDraftSchema, ProductionSetupUpdateSchema, ScreenAdaptationDraftSchema,
   applyProductionSetupUpdate, decideAdaptation, newScreenAdaptation, productionSetupProblems, proposeAdaptation,
-  screenAdaptationSourceHash, type ScreenAdaptationDraft,
+  screenAdaptationSourceHash, nollywoodTarget, type ScreenAdaptationDraft,
 } from "../src/index.js";
 
 const baseline = () => ProductionSetupDraftSchema.parse({
@@ -35,6 +35,16 @@ describe("screen adaptation checkpoints", () => {
     const original = applyProductionSetupUpdate(draft,{expectedRevision:1,fields:{source:null}});
     assert.equal(original.adaptation,undefined);
     assert.deepEqual(productionSetupProblems(original,[]),[]);
+  });
+
+  it("changing a signed film target reopens Target and flags its retained movements", () => {
+    const draft = {...baseline(), kind:"film" as const, filmTarget:nollywoodTarget("single"), adaptation:{
+      ...newScreenAdaptation(), steps:{target:"accepted",spine:"accepted",verdicts:"accepted",season:"accepted",episodes:"current"} as const,
+    }};
+    const changed = applyProductionSetupUpdate(draft,{expectedRevision:1,fields:{filmTarget:nollywoodTarget("parts")}});
+    assert.equal(changed.adaptation?.steps.target, "current");
+    assert.equal(changed.adaptation?.steps.season, "review");
+    assert.equal(applyProductionSetupUpdate(draft,{expectedRevision:1,fields:{filmTarget:nollywoodTarget("single")}}).adaptation?.steps.season, "accepted");
   });
 
   it("bounds the record in UTF-8 independently of setup and rejects a 201st planned episode", () => {

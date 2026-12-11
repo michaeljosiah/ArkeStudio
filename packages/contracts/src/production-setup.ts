@@ -220,8 +220,7 @@ export function applyProductionSetupUpdate(draft: ProductionSetupDraft, raw: Pro
     : proposedComic ? { ...proposedComic, ...(!proposedComic.style && style ? { style } : {}), ...(!proposedComic.mode && comicMode ? { mode: comicMode } : {}) }
     : comicReplanned ?? draft.graphicNovel ?? (update.fields?.kind === GRAPHIC_NOVEL_KIND ? NEW_COMIC_PLAN : undefined);
 
-  const source = update.fields?.source === null ? undefined : update.fields?.source ?? draft.source;
-  const adapted = screenAdaptation(kindNow, source);
+  const adapted = screenAdaptation(kindNow, sourceNow);
   let progress = adapted ? draft.adaptation : undefined;
   if (adapted && (sourceChanged || kindNow !== draft.kind)) {
     const fresh = newScreenAdaptation();
@@ -231,8 +230,12 @@ export function applyProductionSetupUpdate(draft: ProductionSetupDraft, raw: Pro
     }
     progress = fresh;
   }
-  if (adapted && progress?.steps.target === "accepted" && update.fields?.target !== undefined &&
-      JSON.stringify(update.fields.target) !== JSON.stringify(draft.target)) progress = reopenAdaptation(progress, "target");
+  if (adapted && progress?.steps.target === "accepted") {
+    const key = kindNow === "film" ? "filmTarget" : "target";
+    if (update.fields?.[key] !== undefined && JSON.stringify(update.fields[key]) !== JSON.stringify(draft[key])) {
+      progress = reopenAdaptation(progress, "target");
+    }
+  }
   if (update.adaptation) {
     if (!adapted) throw new Error("Choose a story for a film or micro drama before proposing adaptation steps.");
     progress = proposeAdaptation(progress ?? newScreenAdaptation(), update.adaptation);

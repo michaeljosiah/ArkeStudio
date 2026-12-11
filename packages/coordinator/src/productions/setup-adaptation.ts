@@ -16,6 +16,7 @@ export function adaptationDecision(draft: ProductionSetupDraft, bundle: WorldBun
   const units = new Map((plan.units ?? []).map(u=>[u.id,u.chapter]));
   const requireChapter = (id:string) => { if (!chapters.has(id)) throw new Error("The adaptation names an unknown source chapter: " + id); };
   if (step === "target" && draft.kind === "microdrama" && !draft.target) throw new Error("Choose the audience and delivery target before accepting.");
+  if (step === "target" && draft.kind === "film" && !draft.filmTarget) throw new Error("Choose the film running time and parts before accepting.");
   if (step === "spine") {
     if ((plan.units?.length ?? 0) !== units.size) throw new Error("Give every source unit a distinct key.");
     for (const u of plan.units ?? []) requireChapter(u.chapter);
@@ -33,9 +34,11 @@ export function adaptationDecision(draft: ProductionSetupDraft, bundle: WorldBun
     const first = plan.season.seasons[0]!.episodes;
     // Materialise the accepted first season only. Keep already authored scripts, scene membership and bindings.
     if (draft.kind === "microdrama") {
-      const episodes = first.map(e=>({ ...draft.episodes.find(prior=>prior.key===e.key), key:e.key, title:e.title,
-        promise:{...draft.episodes.find(prior=>prior.key===e.key)?.promise, opens:e.opens, closes:e.closes},
-        scenes:draft.episodes.find(prior=>prior.key===e.key)?.scenes ?? [] }));
+      const episodes = first.map(e => {
+        const prior = draft.episodes.find(row => row.key === e.key);
+        return {...prior, key: e.key, title: e.title, scenes: prior?.scenes ?? [],
+          promise: {...prior?.promise, opens: e.opens, closes: e.closes}};
+      });
       if (draft.episodes.some(e=>e.scenes.length && !first.some(f=>f.key===e.key))) throw new Error("Move authored scenes out of removed episodes before accepting this season.");
       return {...draft,revision:draft.revision+1,adaptation:next,episodes};
     }

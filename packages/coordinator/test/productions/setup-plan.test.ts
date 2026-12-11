@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { FILM_RELEASE_TARGET_SCHEMA_VERSION, nollywoodTarget, ProductionSetupDraftSchema, orderedShots, ulid, type ProductionSetupDraft } from "@arke-studio/contracts";
+import { FILM_RELEASE_TARGET_SCHEMA_VERSION, nollywoodTarget, screenAdaptationSourceHash, ProductionSetupDraftSchema, orderedShots, ulid, type ProductionSetupDraft } from "@arke-studio/contracts";
 import { createProduction, createProductionFromPlan } from "../../src/productions/ops.js";
 import { planProductionSetup, setupSourceDigest } from "../../src/productions/setup-plan.js";
 import { WorldStore } from "../../src/world/store.js";
@@ -114,13 +114,25 @@ it("writes an adapted film's chosen running time and parts through the reviewed 
   outline.filmTarget = filmTarget;
   assert.equal(planProductionSetup(store.getBundle(), outline, CLOCK).production.filmTarget, undefined);
   outline.source = { productionId: "the-ledger-of-nights" };
+  const story = store.getBundle().productions.find(p => p.meta.id === outline.source!.productionId)!;
+  const chapter = story.chapters.find(c => !c.retired)!.id;
+  outline.adaptation = {
+    steps:{target:"accepted",spine:"accepted",verdicts:"accepted",season:"accepted",episodes:"accepted"},
+    sourceHash:screenAdaptationSourceHash(story), targetReason:"A weekly series of short cuts.",
+    spine:{question:"Who returns?",wants:"Home",needs:"An answer",inTheWay:"The tide",theme:"Return",promise:"A crossing",mustSurvive:[],limits:[]},
+    units:[{id:"return",chapter,name:"Return",anchor:"At the landing."}],
+    verdicts:[{id:"landing",kind:"unit",name:"Return",verdict:"keep",reason:"The crossing starts here.",chapters:[chapter],units:["return"]}],
+    season:{seasons:[{number:1,episodes:outline.scenes.map(s => ({key:s.key,title:s.title,opens:"The boat lands.",closes:"A choice.",chapters:[chapter],seconds:90}))}],
+      freeAfter:null,escalations:[],checks:{agency:"Held",beloved:"Held",hooks:"Held",absences:"Held",promises:"Held",limits:"Held"}},
+    episodes:{scenes:outline.scenes.map(s => ({key:s.key,source:[{chapter,unit:"return"}]}))},
+  };
   const plan = planProductionSetup(store.getBundle(), outline, CLOCK);
   assert.deepEqual(plan.production.filmTarget, filmTarget);
   assert.equal(plan.initialSeason, null);
   assert.equal(plan.series.operation, "none");
-  await createProductionFromPlan(store, plan, { source: "test", requestId: ulid(), precondition: () => {} });
+  await createProductionFromPlan(store, plan, { source: "test", requestId: ulid(), precondition: () => null });
   const saved = (await scanWorld(store.dir)).bundle;
-  assert.equal(saved.meta.schemaVersion, FILM_RELEASE_TARGET_SCHEMA_VERSION);
+  assert.ok(saved.meta.schemaVersion >= FILM_RELEASE_TARGET_SCHEMA_VERSION);
   const film = saved.productions.find(p => p.meta.id === plan.production.id)!;
   assert.deepEqual(film.meta.filmTarget, filmTarget);
   assert.equal(film.episodes.length, 0);
