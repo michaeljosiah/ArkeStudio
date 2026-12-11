@@ -322,7 +322,7 @@ it("the first take of a chain decides every face after it, so its faces are chec
     assert.ok(added.length > 200, added);
     assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bTunde\b|\bJuju\b|\bcar\b|\bthe film\b|\bthe owner\b/i);
   }
-  assert.equal(craftSkill("directing-performance")!.version, 5);
+  assert.equal(craftSkill("directing-performance")!.version, 6);
 });
 
 it("a carried frame with a road in a window can drive a parked car away, so every take is checked for a world that moves (issue 3500)", async () => {
@@ -495,6 +495,16 @@ it("the sound skill paces a conversation: waits that differ, room for shared wor
   assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bofada\b|\bsuya\b|\bcreek\b|\bthe owner\b/i);
 });
 
+it("the performance skill measures the laughs: the hearer's over the teller's, and few of them (the owner, 2026-12-11)", async () => {
+  const acting = (await loadCraftSkill("directing-performance"))!.body;
+  assert.match(acting, /## 11 · Measure the laughs/);
+  assert.match(acting, /Whoever says the funny line laughs less than whoever hears it/);
+  assert.match(acting, /Both laugh out loud together only there/);
+  assert.match(acting, /Choose the conversation's one loud laugh before you write its shots/);
+  // Craft for any production: nothing of the story it was learned on.
+  assert.doesNotMatch(acting.slice(acting.indexOf("## 11 ·")), /\bAde\b|\bIfe\b|\bcreek\b|\bsuya\b|\bthe owner\b/i);
+});
+
 it("a book's dialogue becomes talk: its lines word for word, the reported talk and the turns added and marked (issue 3504)", async () => {
   // A chapter scripted from the book's quoted lines alone played "far too abrupt", as cuts from the book: the
   // narration that reports and answers half of every conversation never reached the screen.
@@ -652,6 +662,6 @@ it("teaches the Score: a beat's staves written once with set-score, an intent tu
     assert.ok(added.length > 400, added);
     assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bJuju\b|\bcreek\b|\bbangles?\b|\bthe film\b|\bthe owner\b/i);
   }
-  assert.equal(craftSkill("directing-performance")!.version, 5);
+  assert.equal(craftSkill("directing-performance")!.version, 6);
   assert.equal(craftSkill("continuity-across-cuts")!.version, 24);
 });
