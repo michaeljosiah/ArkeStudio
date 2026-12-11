@@ -50,6 +50,14 @@ export function screenAdaptationSourceHash(source: { meta: { id:string }; chapte
   return "sha256:" + sha256Hex(JSON.stringify([source.meta.id,active.map(ch => [ch.id,ch.order,ch.bodyHash ?? ch.hash ?? null])]));
 }
 
+/** Additional developed scenes can sit between movements, while every accepted movement stays in order. */
+export function movementOrderMatches(scenes: readonly {key: string}[], plan: ScreenAdaptationDraft): boolean {
+  const movements = plan.season?.seasons[0]?.episodes ?? [];
+  const keys = new Set(movements.map(movement => movement.key));
+  const retained = scenes.filter(scene => keys.has(scene.key));
+  return retained.length === movements.length && retained.every((scene, i) => scene.key === movements[i]!.key);
+}
+
 export function screenAdaptation(kind: string, source: unknown): boolean {
   return !!source && (kind === "microdrama" || kind === "film");
 }
