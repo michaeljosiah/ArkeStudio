@@ -9,7 +9,7 @@ const status = z.enum(["todo", "current", "accepted", "review"]);
 const text = z.string().trim().min(1).max(2000);
 const key = SlugSchema.max(80);
 const chapters = z.array(key).min(1).max(500);
-const cited = z.object({ text, chapter: key.optional() }).strict();
+const cited = z.object({ text, chapter: key }).strict();
 export const ScreenSourceReferenceSchema = z.object({ chapter: key, unit: key.optional() }).strict();
 const unit = z.object({ id: key, chapter: key, name: text, anchor: text, whose: text.optional(), fromBeat: z.boolean().optional() }).strict();
 const spine = z.object({ question: text, wants: text, needs: text, inTheWay: text, theme: text, promise: text,
@@ -37,7 +37,7 @@ export const ScreenAdaptationProposalSchema = z.discriminatedUnion("step", [
 export type ScreenAdaptationProposal = z.infer<typeof ScreenAdaptationProposalSchema>;
 export const ScreenAdaptationDraftSchema = z.object({
   steps: z.object({ target: status, spine: status, verdicts: status, season: status, episodes: status }).strict(),
-  offered: ScreenAdaptationStepSchema.optional(), sourceHash: Sha256Schema.optional(), targetReason: text.optional(),
+  offered: ScreenAdaptationStepSchema.optional(), sourceHash: Sha256Schema.optional(), readChapters: z.number().int().positive().optional(), targetReason: text.optional(),
   spine: spine.optional(), units: z.array(unit).max(2000).optional(), verdicts: z.array(verdict).max(1000).optional(),
   season: season.optional(), episodes: episodes.optional(),
 }).strict().superRefine((record,ctx) => {
@@ -66,8 +66,7 @@ export function reopenAdaptation(plan: ScreenAdaptationDraft, step: ScreenAdapta
   let follows = false;
   for (const id of SCREEN_ADAPTATION_STEPS) {
     if (id === step) { next.steps[id] = "current"; follows = true; }
-    else if (follows && (next.steps[id] === "accepted" || next.offered === id || plan.offered === id || next.steps[id] === "review")) next.steps[id] = "review";
-    else if (follows) next.steps[id] = "todo";
+    else if (follows) next.steps[id] = "review";
   }
   return next;
 }
@@ -84,14 +83,18 @@ export function proposeAdaptation(plan: ScreenAdaptationDraft, proposal: ScreenA
   }
 }
 
+export function hasAdaptationProposal(plan: ScreenAdaptationDraft, step: ScreenAdaptationStep): boolean {
+  return !!(step === "target" ? plan.targetReason : plan[step]);
+}
+
 export function decideAdaptation(plan: ScreenAdaptationDraft, step: ScreenAdaptationStep, decision:"accept"|"change"|"reopen"): ScreenAdaptationDraft {
   if (decision === "reopen") {
     if (plan.steps[step] !== "accepted") throw new Error("Only an accepted adaptation step can be reopened.");
     return reopenAdaptation(plan,step);
   }
   if (step !== currentAdaptationStep(plan)) throw new Error("This adaptation step is not ready for a decision.");
-  if (decision === "change") return reopenAdaptation(plan,step);
-  if (plan.offered !== step && plan.steps[step] !== "review") throw new Error("Ask Arke to propose this step before accepting it.");
+  if (decision === "change") return { ...plan, offered: undefined, steps: { ...plan.steps, [step]: "current" } };
+  if (plan.offered !== step && !(plan.steps[step] === "review" && hasAdaptationProposal(plan, step))) throw new Error("Ask Arke to propose this step before accepting it.");
   const next = {...plan, steps:{...plan.steps,[step]:"accepted" as const}, offered:undefined};
   const following = currentAdaptationStep(next);
   if (following && next.steps[following] === "todo") next.steps[following] = "current";
