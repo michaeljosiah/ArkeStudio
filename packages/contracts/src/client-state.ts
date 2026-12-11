@@ -3,6 +3,7 @@ import { AudiobookActivitySchema } from "./audiobook-activity.js";
 import { EMPTY_GUIDE_RECORD, GuideRecordSchema } from "./world-guide.js";
 import { valueSchema } from "./value-schema.js";
 import { AudioDramaRecordSchema, EpisodeScriptSchema, EpisodeTakesSchema } from "./audio-drama.js";
+import { ScreenAdaptationRecordSchema } from "./screen-adaptation.js";
 import { ComicPageRecordSchema, ComicScriptSchema, ComicSettingsSchema } from "./graphic-novel.js";
 import { MusicRecordSchema } from "./music.js";
 import { DesignedVoiceSchema } from "./designed-voice.js";
@@ -184,6 +185,7 @@ export const ProductionBundleSchema = valueSchema(z
     narrative: ProductionNarrativeSchema.nullable().optional(),
     /** audio-drama.json — an audio drama's plan and source (SPEC-057 R-7), or null. */
     audioDrama: AudioDramaRecordSchema.nullable().optional(),
+    adaptation: ScreenAdaptationRecordSchema.optional(),
     /** music.json — a music production's cover, loudness and tracks (SPEC-060 R-4), or null. */
     music: MusicRecordSchema.nullable().optional(),
     /**

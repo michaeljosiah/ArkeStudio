@@ -5,13 +5,15 @@ import { join } from "node:path";
 import { containedWorldFilePath } from "../world/contained-file.js";
 import {
   compilePasses,
+  dramaSourceSnapshotPath,
+  type ScreenSourceCitation,
   normalizeAspect,
   legacyFormatFor,
   newGraphScene,
   planScene,
   pickableSheets,
   productionShape,
-  FILM_DIRECTION_CRAFT,
+  FILM_DIRECTION_CRAFT, FILM_RELEASE_TARGET_SCHEMA_VERSION,
   lookBrief,
   type ProductionLook,
   sceneDeleteBlockers,
@@ -189,6 +191,29 @@ export function planProductionCreation(
   };
 }
 
+/** Capture the exact saved chapter text in the same commit as its new chapter pins. */
+export async function screenSourceSnapshots(store: WorldStore, productionId: string, storyId: string, pins: readonly ScreenSourceCitation[]): Promise<CommitFileInput[]> {
+  const files = new Map<string, CommitFileInput>();
+  const chapters = new Map<string, string>();
+  for (const pin of pins) {
+    if (chapters.has(pin.chapter) && chapters.get(pin.chapter) !== pin.hash) throw new Error("Conflicting chapter hashes in the adaptation.");
+    chapters.set(pin.chapter, pin.hash);
+  }
+  for (const [id, hash] of chapters) {
+    const chapter = await openChapter(store, storyId, id, { canonicalId: true });
+    if (chapter.bodyHash !== hash) throw new WorldStateStaleError("The source chapter changed. Review the adaptation again.");
+    const path = dramaSourceSnapshotPath(productionId, hash);
+    if (files.has(path)) continue;
+    const saved = await readFile(toExtendedLength(join(store.dir, fromPortable(path))), "utf8").catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (saved === null) files.set(path, { path, action: "create", content: chapter.body, baseHash: null });
+    else if (sha256(saved) !== hash) throw new Error("The kept source text does not match its citation.");
+  }
+  return [...files.values()];
+}
+
 /** Apply a prepared creation once, without the direct form path's stale retry/replanning loop. */
 export async function createProductionFromPlan(
   store: WorldStore,
@@ -208,6 +233,9 @@ export async function createProductionFromPlan(
     }]);
   }
   const shape = productionShape(plan.production);
+  if (plan.production.filmTarget && (shape.medium !== "video" || shape.kind !== "film")) {
+    throw new Error("A film release target belongs to a film.");
+  }
   if (shape.isEpisodic !== (plan.initialSeason !== null) || shape.isEpisodic !== (plan.series.operation !== "none")) {
     throw new Error("The prepared production plan has inconsistent episodic records.");
   }
@@ -226,6 +254,11 @@ export async function createProductionFromPlan(
     });
     const root = `productions/${plan.production.id}`;
     if (content.narrative) add(`${root}/narrative.json`, content.narrative);
+    if (content.adaptation) {
+      add(`${root}/adaptation.json`, content.adaptation);
+      const pins = [...content.episodes, ...content.scenes].flatMap(({ record }) => record.source ?? []);
+      files.push(...await screenSourceSnapshots(store, plan.production.id, content.adaptation.source.productionId, pins));
+    }
     if (content.audioDrama) add(`${root}/audio-drama.json`, content.audioDrama);
     for (const episode of content.episodes) add(`${root}/episodes/${episode.stem}.json`, episode.record);
     for (const scene of content.scenes) add(`${root}/scenes/${scene.stem}.json`, scene.record);
@@ -234,6 +267,7 @@ export async function createProductionFromPlan(
     add(`${root}/setup-origin.json`, {
       worldId: content.worldId, setupId: content.setupId, revision: content.revision,
       productionId: plan.production.id, requestId: options.requestId,
+      ...(content.adaptation ? { source: content.adaptation.source } : {}),
     });
   }
   // An audio drama prepared without setup's content — World Chat's production-create — starts
@@ -324,7 +358,8 @@ export async function createProductionFromPlan(
       source: options.source,
       files,
       requestId: options.requestId,
-      ...(content?.audioDrama || shape.isAudioDrama ? { raiseSchemaVersion: AUDIO_DRAMA_SCHEMA_VERSION }
+      ...(plan.production.filmTarget ? { raiseSchemaVersion: FILM_RELEASE_TARGET_SCHEMA_VERSION }
+        : content?.audioDrama || shape.isAudioDrama ? { raiseSchemaVersion: AUDIO_DRAMA_SCHEMA_VERSION }
         : content ? { raiseSchemaVersion: 19 } : plan.production.frameRate !== undefined
         ? { raiseSchemaVersion: 5 }
         : shape.isEpisodic || plan.production.medium !== undefined || plan.production.kind !== undefined

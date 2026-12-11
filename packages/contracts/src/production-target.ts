@@ -33,6 +33,26 @@ export const ProductionTargetSchema = z
   .strict();
 export type ProductionTarget = z.infer<typeof ProductionTargetSchema>;
 
+export const FILM_RELEASE_TARGET_SCHEMA_VERSION = 187;
+
+/** Release choices for a film adapted from a story (SPEC-052 R-7). Parts are cuts of one film. */
+export const FilmReleaseTargetSchema = z.object({
+  audience: z.literal("youtube-nollywood"),
+  parts: z.number().int().min(1).max(500),
+  minutesMin: z.number().int().min(1).max(1440),
+  minutesMax: z.number().int().min(1).max(1440),
+  release: TargetReleaseSchema,
+  free: ProductionTargetSchema.shape.free,
+}).strict().refine(target => target.minutesMin <= target.minutesMax, { message: "The shortest running time exceeds the longest." })
+  .refine(target => target.free === "all" || target.free <= target.parts, { message: "The free count exceeds the number of parts." });
+export type FilmReleaseTarget = z.infer<typeof FilmReleaseTargetSchema>;
+
+export function nollywoodTarget(cut: "single" | "parts"): FilmReleaseTarget {
+  return cut === "single"
+    ? { audience: "youtube-nollywood", parts: 1, minutesMin: 90, minutesMax: 120, release: "all-at-once", free: "all" }
+    : { audience: "youtube-nollywood", parts: 5, minutesMin: 15, minutesMax: 40, release: "weekly", free: "all" };
+}
+
 export interface TargetPreset {
   label: string;
   episodes: { min: number; max: number; target: number };

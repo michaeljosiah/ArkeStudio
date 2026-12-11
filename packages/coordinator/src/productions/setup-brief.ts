@@ -1,5 +1,6 @@
-import { AUDIO_DRAMA_CRAFT, AUDIO_DRAMA_KIND, GRAPHIC_NOVEL_KIND, TARGET_PRESETS, adaptableStories, chapterCalled, pickableSheets, type ProductionSetupDraft, type WorldBundle } from "@arke-studio/contracts";
+import { AUDIO_DRAMA_CRAFT, AUDIO_DRAMA_KIND, GRAPHIC_NOVEL_KIND, TARGET_PRESETS, adaptableStories, pickableSheets, type ProductionSetupDraft, type WorldBundle } from "@arke-studio/contracts";
 import type { RetrievalOutcome } from "../world-chat/retrieval.js";
+import { sourceDigestRows } from "./screen-adaptation.js";
 
 /**
  * How much of a chapter's plan the digest carries at each level of the brief (below): enough to
@@ -27,7 +28,7 @@ async function adaptationSection(
     return () => `
 Adapt from names a story that is no longer in this world (${productionId}). Tell the author, and do not describe its contents.`;
   }
-  const digest: Array<{ id: string; order: number; called: string; title: string; words?: number; pov?: string; when?: string; plan?: string; beats?: string[] }> = [];
+  const namedBeats = new Map<string, string[]>();
   for (const chapter of [...production.chapters].filter(entry => entry.retired !== true).sort((a, b) => a.order - b.order)) {
     let beats: string[] = [];
     if (chapter.audiobook && draft.kind !== GRAPHIC_NOVEL_KIND) {
@@ -36,17 +37,9 @@ Adapt from names a story that is no longer in this world (${productionId}). Tell
       const value = (outcome.result as { items?: unknown[] } | null)?.items?.[0] as { beats?: Array<{ name?: string; whose?: string }> } | undefined;
       beats = (value?.beats ?? []).map(beat => [beat.name, beat.whose].filter(Boolean).join(" · ")).filter(Boolean);
     }
-    const plan = chapter.synopsis?.trim();
-    digest.push({
-      // What the book calls it (issue 3215): order counts an unnumbered prologue, so Gold on Gold,
-      // the book's Chapter 1, was cited in the film's scenes as "From ch. 2".
-      id: chapter.id, order: chapter.order, called: chapterCalled(production.chapters, chapter), title: chapter.title,
-      ...(chapter.words !== undefined ? { words: chapter.words } : {}),
-      ...(chapter.pov ? { pov: chapter.pov } : {}), ...(chapter.when ? { when: chapter.when } : {}),
-      ...(plan ? { plan } : {}),
-      ...(beats.length > 0 ? { beats } : {}),
-    });
+    namedBeats.set(chapter.id, beats);
   }
+  const digest = sourceDigestRows(production, namedBeats, draft.adaptation);
   const clipped = (planChars: number) => digest.map(chapter => chapter.plan && chapter.plan.length > planChars
     ? { ...chapter, plan: `${chapter.plan.slice(0, planChars)}…` } : chapter);
   return planChars => `
@@ -161,7 +154,8 @@ Use setupUpdate for incremental structured understanding. Its shape is:
 {expectedRevision: ${draft.revision}, fields?: {title?,logline?,kind?,aspect?,frameRate?,defaults?:{episodeSecondsMin?,episodeSecondsMax?,hookWindowSec?,exportPreset?},series?,narrative?,arcs?,references?,openQuestions?,source?,target?,audioDrama?,graphicNovel?,comicAsk?}, episodes?: [{key,title,promise?:{opens?,turn?,closes?},scenes:[sceneKey]}], scenes?: [{key,title,synopsis?,inherits?:{location?,timeOfDay?,tone?},songWindow?:{startSec,endSec},scriptBlocks?:[{id,kind:"action"|"dialogue",speaker?,text}]}], removeEpisodes?:[key], removeScenes?:[key], episodeOrder?:[key], sceneOrder?:[key]}.
 fields.kind is the Format the page shows, one of ${Object.entries(FORMATS).map(([kind, label]) => `"${kind}" (${label})`).join(", ")}. Set it from what the author says they are making, in the same reply; never describe the production as a format its kind does not say.
 fields.source is Adapt from: {productionId} names a story to adapt, null clears it. Set it only when the author asks to adapt a story, and only to one of: ${JSON.stringify(adaptableStories(bundle.productions).map(story => ({ productionId: story.id, title: story.title, chapters: story.chapters })))}. It is for a micro drama, a film, an audio drama or a graphic novel.
-fields.target is where a micro drama will be watched: {audience,free,release,language:{dialogue,subtitles},episodeSeconds}; null clears it. audience is one of nigeria-free-vertical, global-app, east-africa, south-africa, francophone or custom; free is "all" or the episodes before a paywall; release is daily, twice-weekly, weekly or all-at-once; episodeSeconds is the length an episode is aimed at. Setting an audience also sets fields.defaults to its numbers (episodeCount, episodeSecondsMin, episodeSecondsMax). The presets: ${JSON.stringify(TARGET_PRESETS)}. Propose an audience from the story's setting and say why in a line; never assume global-app for a story set in Africa, where the paywall apps earn little and free vertical drama is what broke out. Every number stays the author's to change.
+fields.target is where a micro drama will be watched: {audience,free,release,language:{dialogue,subtitles},episodeSeconds,episodes}; null clears it. audience is one of nigeria-free-vertical, global-app, east-africa, south-africa, francophone or custom; free is "all" or the episodes before a paywall; release is daily, twice-weekly, weekly or all-at-once; episodeSeconds is the length an episode is aimed at. Setting an audience also sets fields.defaults to its numbers (episodeCount, episodeSecondsMin, episodeSecondsMax). The presets: ${JSON.stringify(TARGET_PRESETS)}. Propose an audience from the story's setting and say why in a line; never assume global-app for a story set in Africa, where the paywall apps earn little and free vertical drama is what broke out. Every number stays the author's to change.
+For a film with a source story, fields.filmTarget sets its release: {audience:"youtube-nollywood",parts,minutesMin,minutesMax,free,release}. One cut is 90–120 minutes, all free, in one release. A serial release is 3–8 parts of 15–40 minutes each, weekly, all free. Edit the numbers to the author's choice. These are releases of the same film; do not create a season or episodes.
 Put stated episode duration bounds into fields.defaults. Durations and the hook window are in seconds; exportPreset is a string. Changing from another kind to microdrama seeds missing delivery defaults; the author's explicit values take precedence.
 Omitted items and fields are retained. Upsert only items being developed or changed; existing items may supply just key and the changed fields. New items require their title and an episode requires scenes (possibly empty). Keep a key on rename; key is lowercase letters/digits/dashes. A reorder names every retained key once. Removal never guesses a replacement binding: repair affected membership explicitly. fields.series and fields.defaults accept null to clear them.
 fields.narrative is {question?,direction?,ending?,arcNotes?}; direction is the through-line. arcNotes is a film's: a micro drama keeps its arcs as named arcs and the rest on the through-line, and leaves arcNotes "" or the draft cannot be reviewed.A scene's inherits may be null to clear it, or an inherits field may be null to explicitly remove only that binding while retaining the others. A scene's songWindow is a music video's alone: its place in the song, in seconds. Arcs are [{id,title,note?,setup?:episodeKey,turn?:episodeKey,payoff?:episodeKey}]. Micro drama owns episodes; an audio drama owns neither episodes nor scenes in setup; other kinds own scenes directly. A scene belongs to exactly one episode in micro drama. Do not invent shots or media.

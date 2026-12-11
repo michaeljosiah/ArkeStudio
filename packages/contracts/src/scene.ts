@@ -1,4 +1,5 @@
 import { ShotVisualFactsSchema } from "./shot-visual-facts.js";
+import { ScreenSourceCitationSchema } from "./screen-adaptation.js";
 import { z } from "zod";
 import { ArtifactIdSchema, IsoDateTimeSchema, prefixedIdSchema, SceneIdSchema, Sha256Schema, ShotIdSchema, SlugSchema, TakeIdSchema, WorldFilePathSchema } from "./ids.js";
 import { FullSha256Schema } from "./audio.js";
@@ -831,6 +832,7 @@ export const SceneBaseShape = {
      * scene ever written parses unchanged.
      */
     songWindow: SongWindowSchema.optional(),
+    source: z.array(ScreenSourceCitationSchema).max(100).optional(),
     /**
      * The scene's cast by character sheet id (SPEC-044 R-6..R-8): who is in it beyond the names
      * its shots cite, and what each brings. Absent, the cast is the citations alone, every

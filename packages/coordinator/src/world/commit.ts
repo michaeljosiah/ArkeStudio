@@ -1,4 +1,4 @@
-import { GUIDE_RECORD_FILE, PLACE_PLAN_SCHEMA_VERSION } from "@arke-studio/contracts";
+import { GUIDE_RECORD_FILE, PLACE_PLAN_SCHEMA_VERSION, SCREEN_ADAPTATION_RECORD_SCHEMA_VERSION } from "@arke-studio/contracts";
 import { mkdir, readdir, readFile, rm, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -239,6 +239,7 @@ type Classified =
   | { track: "routing"; production: string }
   | { track: "season"; production: string }
   | { track: "narrative"; production: string }
+  | { track: "adaptation"; production: string }
   | { track: "episode"; production: string; file: string }
   | { track: "episode-script"; production: string; file: string }
   | { track: "comic-script"; production: string; file: string }
@@ -252,6 +253,8 @@ type Classified =
 export function classify(path: string): Classified {
   const narrative = /^productions\/([a-z0-9-]+)\/narrative\.json$/.exec(path);
   if (narrative) return { track: "narrative", production: narrative[1]! };
+  const adaptation = /^productions\/([a-z0-9-]+)\/adaptation\.json$/.exec(path);
+  if (adaptation) return { track: "adaptation", production: adaptation[1]! };
   if (path === BIBLE_PATH) return { track: "bible" };
   // A world's Guide (SPEC-059 R-8) is versioned as a sheet is, a JSON record like a story's.
   if (path === GUIDE_RECORD_FILE) return { track: "guide" };
@@ -907,6 +910,7 @@ export function changesAnything(path: string, live: string, proposed: string): b
       track === "routing" ||
       track === "season" ||
       track === "narrative" ||
+      track === "adaptation" ||
       track === "episode" ||
       track === "episode-script" ||
       track === "comic-script" ||
@@ -1084,6 +1088,7 @@ export class Committer {
         kind.track === "routing" ||
         kind.track === "season" ||
         kind.track === "narrative" ||
+        kind.track === "adaptation" ||
         kind.track === "episode" ||
         kind.track === "episode-script" ||
         kind.track === "comic-script" ||
@@ -1354,6 +1359,12 @@ export class Committer {
       sidecarBoundary(files),
       landsProseStyle ? PROSE_STYLE_SCHEMA_VERSION : 0,
       files.some(f => classify(f.path).track === "narrative" && f.newContent != null) ? 19 : 0,
+      files.some(f => {
+        if (f.newContent == null) return false;
+        const track = classify(f.path).track;
+        return track === "adaptation" || ((track === "scene" || track === "episode") && f.newContent.includes('"source"')
+          && Array.isArray(JsonFile.parse(f.newContent).value["source"]));
+      }) ? SCREEN_ADAPTATION_RECORD_SCHEMA_VERSION : 0,
       // Any presence of this strict field needs the retirement-aware scanner, including
       // retired: false adopted from a portable chapter (issue 888).
       files.some((f) => classify(f.path).track === "chapter" && f.newContent != null &&

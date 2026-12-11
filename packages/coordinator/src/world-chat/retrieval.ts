@@ -369,7 +369,7 @@ export class WorldChatRetrieval {
         // Context, not evidence: a production record carries no observation a citation could
         // verify against, so nothing consulted is recorded — the receipt says the read happened.
         const id = String(args["id"] ?? "");
-        const record = productionRecord(bundle, id);
+        const record = productionRecord(bundle, id, args["section"]);
         if (!record) {
           return { result: { found: false, id }, receipt: receipt("empty", { querySummary: summarise(id) }) };
         }

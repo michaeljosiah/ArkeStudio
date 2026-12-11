@@ -2,7 +2,8 @@ import { z } from "zod";
 import { ChatAttachmentIdSchema, ConversationIdSchema, SlugSchema, UlidSchema, Sha256Schema, TurnIdSchema } from "./ids.js";
 import { FrameRateSchema, SeasonSchema, pickableSheets, type ChapterSummary, type Production, type Sheet } from "./world.js";
 import { productionShape } from "./production-shape.js";
-import { ProductionTargetSchema, presetTarget } from "./production-target.js";
+import { ScreenAdaptationDraftSchema, ScreenAdaptationProposalSchema, ScreenAdaptationStepSchema, newScreenAdaptation, proposeAdaptation, reopenAdaptation, screenAdaptation, screenAdaptationSourceHash } from "./screen-adaptation-draft.js";
+import { FilmReleaseTargetSchema, ProductionTargetSchema, presetTarget } from "./production-target.js";
 import { ModelChoicesSchema } from "./provider.js";
 import { ScriptBlockSchema } from "./scene.js";
 import { SongWindowSchema } from "./spine.js";
@@ -109,6 +110,7 @@ const SetupFieldsSchema = z.object({
   source: SetupSourceSchema.optional(),
   /** Where a micro drama will be watched (design turn 205, SPEC-052 R-6); its numbers are `defaults`. */
   target: ProductionTargetSchema.optional(),
+  filmTarget: FilmReleaseTargetSchema.optional(),
   /** An audio drama's one plan (SPEC-057 R-7): episodes, narrator, what is kept, the pilot. */
   audioDrama: AudioDramaPlanSchema.optional(),
   /** The narrator question's two samples, while it is asked (230c). */
@@ -119,6 +121,7 @@ const SetupFieldsSchema = z.object({
   comicAsk: ComicAskSchema.optional(),
 }).strict();
 export const ProductionSetupDraftSchema = SetupFieldsSchema.extend({
+  adaptation: ScreenAdaptationDraftSchema.optional(),
   schemaVersion: z.literal(1),
   setupId: ConversationIdSchema,
   worldId: UlidSchema,
@@ -126,7 +129,8 @@ export const ProductionSetupDraftSchema = SetupFieldsSchema.extend({
   episodes: z.array(SetupEpisodeSchema).max(PRODUCTION_SETUP_BOUNDS.episodes),
   scenes: z.array(SetupSceneSchema).max(PRODUCTION_SETUP_BOUNDS.scenes),
 }).strict().superRefine((draft, ctx) => {
-  if (new TextEncoder().encode(JSON.stringify(draft)).length > PRODUCTION_SETUP_BOUNDS.bytes) {
+  const { adaptation: _separatelyBounded, ...outline } = draft;
+  if (new TextEncoder().encode(JSON.stringify(outline)).length > PRODUCTION_SETUP_BOUNDS.bytes) {
     ctx.addIssue({ code: "custom", message: "Production so far exceeds the 1 MiB draft limit." });
   }
   for (const field of ["episodes", "scenes"] as const) {
@@ -141,12 +145,14 @@ export type ProductionSetupDraft = z.infer<typeof ProductionSetupDraftSchema>;
 
 /** Omitted items survive a turn. Removal and ordering must be intentional. */
 export const ProductionSetupUpdateSchema = z.object({
+  adaptation: ScreenAdaptationProposalSchema.optional(),
   expectedRevision: z.number().int().min(1),
   fields: SetupFieldsSchema.partial().extend({
     series: SetupFieldsSchema.shape.series.nullable(),
     defaults: SetupFieldsSchema.shape.defaults.nullable(),
     source: SetupSourceSchema.nullable().optional(),
     target: ProductionTargetSchema.nullable().optional(),
+    filmTarget: FilmReleaseTargetSchema.nullable().optional(),
     audioDrama: AudioDramaPlanSchema.nullable().optional(),
     narratorSamples: NarratorSamplesSchema.nullable().optional(),
     graphicNovel: ComicPlanSchema.nullable().optional(),
@@ -201,6 +207,10 @@ export function applyProductionSetupUpdate(draft: ProductionSetupDraft, raw: Pro
   // A graphic novel's plan follows the same rules (turn 249b), except that its style is the
   // author's from the door's cards (turn 248a): a new source or a plan Arke gives without one keeps it.
   const kindNow = update.fields?.kind ?? draft.kind;
+  const sourceNow = update.fields?.source === undefined ? draft.source : update.fields.source;
+  if (update.fields?.filmTarget && (kindNow !== "film" || !sourceNow)) {
+    throw new Error("Choose a film and its source story before setting a film release.");
+  }
   const style = draft.graphicNovel?.style;
   const comicMode = draft.graphicNovel?.mode;
   const comicReplanned = sourceChanged && kindNow === GRAPHIC_NOVEL_KIND ? { ...DEFAULT_COMIC_PLAN, ...(comicMode ? { mode: comicMode } : {}), ...(style ? { style } : {}) } : undefined;
@@ -210,14 +220,46 @@ export function applyProductionSetupUpdate(draft: ProductionSetupDraft, raw: Pro
     : proposedComic ? { ...proposedComic, ...(!proposedComic.style && style ? { style } : {}), ...(!proposedComic.mode && comicMode ? { mode: comicMode } : {}) }
     : comicReplanned ?? draft.graphicNovel ?? (update.fields?.kind === GRAPHIC_NOVEL_KIND ? NEW_COMIC_PLAN : undefined);
 
+  const source = update.fields?.source === null ? undefined : update.fields?.source ?? draft.source;
+  const adapted = screenAdaptation(kindNow, source);
+  let progress = adapted ? draft.adaptation : undefined;
+  if (adapted && (sourceChanged || kindNow !== draft.kind)) {
+    const fresh = newScreenAdaptation();
+    // A different story cannot inherit its predecessor's decisions. The delivery target is independent.
+    if (kindNow === draft.kind && progress?.steps.target === "accepted") {
+      fresh.steps.target = "accepted"; fresh.steps.spine = "current"; fresh.targetReason = progress.targetReason;
+    }
+    progress = fresh;
+  }
+  if (adapted && progress?.steps.target === "accepted" && update.fields?.target !== undefined &&
+      JSON.stringify(update.fields.target) !== JSON.stringify(draft.target)) progress = reopenAdaptation(progress, "target");
+  if (update.adaptation) {
+    if (!adapted) throw new Error("Choose a story for a film or micro drama before proposing adaptation steps.");
+    progress = proposeAdaptation(progress ?? newScreenAdaptation(), update.adaptation);
+  }
+  // Switching away from a selected book clears the outline derived from that book.
+  const resetOutline = sourceChanged && screenAdaptation(draft.kind, draft.source) && !!draft.adaptation;
+  const base = resetOutline ? { ...draft, episodes: [], scenes: [], arcs: [], narrative: {} } : draft;
+  if (progress?.steps.season === "accepted" && kindNow === "microdrama" && (
+    update.episodeOrder || update.removeEpisodes?.length || update.episodes?.some(row => {
+      const prior = draft.episodes.find(e => e.key === row.key);
+      return !prior || (row.title !== undefined && row.title !== prior.title) ||
+        (row.promise?.opens !== undefined && row.promise.opens !== prior.promise?.opens) ||
+        (row.promise?.closes !== undefined && row.promise.closes !== prior.promise?.closes);
+    })
+  )) throw new Error("Reopen Season before changing its accepted episode outline.");
+  if (progress?.steps.episodes === "accepted" && (update.scenes || update.removeScenes || update.sceneOrder || update.episodes?.some(e => e.scenes))) {
+    throw new Error("Reopen the final adaptation step before changing its accepted scenes.");
+  }
   return ProductionSetupDraftSchema.parse({
-    ...draft, ...update.fields, revision: draft.revision + 1,
+    ...base, ...update.fields, revision: draft.revision + 1, adaptation: progress,
     // Clearing the last model removes the key: an empty map on disk reads as a choice that was
     // made and then emptied, which is not the same as never having made one.
     ...(update.fields?.models !== undefined && Object.keys(update.fields.models).length === 0 ? { models: undefined } : {}),
-    narrative: { ...draft.narrative, ...update.fields?.narrative },
+    narrative: { ...base.narrative, ...update.fields?.narrative },
     source: update.fields?.source === null ? undefined : update.fields?.source ?? draft.source,
     target: update.fields?.target === null ? undefined : update.fields?.target ?? seeded?.target ?? draft.target,
+    filmTarget: kindNow !== "film" || update.fields?.filmTarget === null ? undefined : update.fields?.filmTarget ?? draft.filmTarget,
     audioDrama: audioPlan,
     graphicNovel: kindNow === GRAPHIC_NOVEL_KIND ? comicPlan : undefined,
     // The question asked is about this book: another kind, or a new source, asks nothing yet.
@@ -231,14 +273,14 @@ export function applyProductionSetupUpdate(draft: ProductionSetupDraft, raw: Pro
       ? { ...draft.series, ...update.fields.series } : draft.series,
     defaults: update.fields?.defaults === null ? undefined : update.fields?.defaults
       ? { ...defaults, ...update.fields.defaults } : defaults,
-    episodes: items(draft.episodes, update.episodes?.map(episode => ({ ...episode,
-      ...(episode.promise ? { promise: { ...draft.episodes.find(item => item.key === episode.key)?.promise, ...episode.promise } } : {}),
+    episodes: items(base.episodes, update.episodes?.map(episode => ({ ...episode,
+      ...(episode.promise ? { promise: { ...base.episodes.find(item => item.key === episode.key)?.promise, ...episode.promise } } : {}),
     })), update.removeEpisodes, update.episodeOrder),
-    scenes: items(draft.scenes, update.scenes?.map(scene => {
+    scenes: items(base.scenes, update.scenes?.map(scene => {
       const { inherits, songWindow, ...fields } = scene;
       return { ...fields, ...(inherits === undefined ? {} : {
         inherits: inherits === null ? undefined : Object.fromEntries(Object.entries({
-          ...draft.scenes.find(item => item.key === scene.key)?.inherits, ...inherits,
+          ...base.scenes.find(item => item.key === scene.key)?.inherits, ...inherits,
         }).filter(([, value]) => value !== null)),
       }), ...(songWindow === undefined ? {} : { songWindow: songWindow ?? undefined }) };
     }), update.removeScenes, update.sceneOrder),
@@ -255,6 +297,22 @@ export function productionSetupProblems(
 ): string[] {
   const problems: string[] = [];
   if (!draft.title.trim()) problems.push("Give the production a working title.");
+  if (screenAdaptation(draft.kind,draft.source)) {
+    const plan = draft.adaptation;
+    if (plan?.steps.season !== "accepted") problems.push("Accept the adaptation's Season before reviewing this production.");
+    if (plan?.steps.season === "accepted" && plan.steps.episodes !== "accepted" && (draft.scenes.some(s => s.scriptBlocks?.length || s.inherits) ||
+        (draft.kind === "microdrama" && draft.scenes.some(s => s.synopsis)) ||
+        (draft.kind === "film" && draft.scenes.some(s => {
+          const movement = plan.season?.seasons[0]?.episodes.find(e => e.key === s.key);
+          return !movement || s.title !== movement.title || s.synopsis !== movement.opens + "\n\n" + movement.closes;
+        })))) {
+      problems.push("Accept the developed scenes and their sources in the final adaptation step before creating.");
+    }
+    const story = productions?.find(p => p.meta.id === draft.source!.productionId);
+    if (plan?.sourceHash && story && screenAdaptationSourceHash(story) !== plan.sourceHash) {
+      problems.push("The source story changed. Reopen Spine and read the current chapters before reviewing this production.");
+    }
+  }
   if (draft.source) {
     if (!ADAPTATION_KINDS.includes(draft.kind)) problems.push("Adapt from is for a micro drama, a film, an audio drama or a graphic novel. Clear it, or choose one.");
     else if (productions && !adaptableStories(productions).some((story) => story.id === draft.source!.productionId)) {
@@ -378,6 +436,8 @@ export const ProductionSetupCommandSchema = z.object({
       comicStyle: ComicStyleSchema.optional(),
     }).strict().optional() }).strict(),
     z.object({ operation: z.literal("update"), update: ProductionSetupUpdateSchema }).strict(),
+    z.object({ operation:z.literal("adaptation-step"), expectedRevision:z.number().int().positive(), step:ScreenAdaptationStepSchema,
+      decision:z.enum(["accept","change","reopen"]) }).strict(),
     z.object({ operation: z.literal("review"), expectedRevision: z.number().int().min(1) }).strict(),
     z.object({ operation: z.literal("create"), expectedRevision: z.number().int().min(1), reviewId: UlidSchema }).strict(),
     z.object({ operation: z.literal("discard") }).strict(),
