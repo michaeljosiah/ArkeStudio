@@ -101,7 +101,8 @@ const TOOLS = [
       "Fetch one production's records whole: story, season (question, ending, direction, defaults, arcs), episodes with their promises and scene memberships, the scene index, the cast its shots cite with each one's costume looks (the ids a shot's looks name), and the places its scenes are set in with each one's views (the ids a shot's view names). Read this before deciding anything a season or episode thread should honour — the briefing carries the shape, this carries the decisions.",
     inputSchema: {
       type: "object",
-      properties: { id: { type: "string", description: "Production id, e.g. saltlight" } },
+      properties: { id: { type: "string", description: "Production id, e.g. saltlight" },
+        section: { type: "string", enum: ["adaptation"], description: "The complete approved screen adaptation and its source fingerprint." } },
       required: ["id"],
       additionalProperties: false,
     },
@@ -447,7 +448,7 @@ export class WorldQueryServer {
       }
       case "get_production": {
         const id = String(args["id"] ?? "");
-        const record = productionRecord(bundle, id);
+        const record = productionRecord(bundle, id, args["section"]);
         if (!record) throw new Error(`no production ${id}`);
         return record;
       }

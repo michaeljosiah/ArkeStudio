@@ -1,3 +1,4 @@
+import { ScreenSourceCitationSchema } from "./screen-adaptation.js";
 import { FilmReleaseTargetSchema, ProductionTargetSchema } from "./production-target.js";
 import { ProductionLookSchema } from "./production-look.js";
 import { z } from "zod";
@@ -515,6 +516,7 @@ export const EpisodeSchema = z
     version: z.number().int().min(1),
     order: z.number().int().min(1),
     title: z.string().min(1),
+    source: z.array(ScreenSourceCitationSchema).max(500).optional(),
     /** Turn 53: an episode is its promise and its scenes — how it opens, where it turns, how it closes. */
     promise: z
       .object({

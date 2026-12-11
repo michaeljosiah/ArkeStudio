@@ -41,9 +41,10 @@ function comicPanelRecord(entry: ComicBookPage, production: ProductionBundle, se
   };
 }
 
-export function productionRecord(bundle: WorldBundle, productionId: string): Record<string, unknown> | null {
+export function productionRecord(bundle: WorldBundle, productionId: string, section?: unknown): Record<string, unknown> | null {
   const production: ProductionBundle | undefined = bundle.productions.find((p) => p.meta.id === productionId);
   if (!production) return null;
+  if (section === "adaptation") return { id: productionId, adaptation: production.adaptation ?? null };
   const shape = productionShape(production.meta);
   return {
     id: production.meta.id,
@@ -53,6 +54,8 @@ export function productionRecord(bundle: WorldBundle, productionId: string): Rec
     ...(production.meta.aspect !== undefined ? { aspect: production.meta.aspect } : {}),
     story: production.story,
     narrative: production.narrative ?? null,
+    ...(production.adaptation ? { adaptation: { source: production.adaptation.source, target: production.adaptation.target,
+      howToRead: "Read get_production with section 'adaptation' for the accepted spine, units, verdicts and season plan. To cite a later scene, propose edit-scene.source with chapter IDs and optional unit IDs. The coordinator pins each new citation to its saved text." } } : {}),
     season: production.season,
     // An audio drama's plan, source and secrets (SPEC-057 R-7): its episodes are not scene records.
     ...(production.audioDrama ? { audioDrama: production.audioDrama } : {}),
@@ -91,6 +94,7 @@ export function productionRecord(bundle: WorldBundle, productionId: string): Rec
       order: e.order,
       title: e.title,
       ...(e.promise !== undefined ? { promise: e.promise } : {}),
+      ...(e.source ? { source: e.source } : {}),
       scenes: e.scenes,
     })),
     scenes: production.scenes.map((s) => ({
@@ -98,6 +102,7 @@ export function productionRecord(bundle: WorldBundle, productionId: string): Rec
       number: s.number,
       title: s.title,
       ...(s.synopsis !== undefined ? { synopsis: s.synopsis } : {}),
+      ...(s.source ? { source: s.source } : {}),
       shots: orderedShots(s).length,
     })) }),
     ...(shape.hasScenes ? { cast: castLooks(bundle, production), places: placeViews(bundle, production) } : {}),

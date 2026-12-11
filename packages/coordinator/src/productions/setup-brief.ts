@@ -1,5 +1,6 @@
-import { AUDIO_DRAMA_CRAFT, AUDIO_DRAMA_KIND, GRAPHIC_NOVEL_KIND, TARGET_PRESETS, adaptableStories, chapterCalled, currentAdaptationStep, newScreenAdaptation, screenAdaptation, pickableSheets, type ProductionSetupDraft, type WorldBundle } from "@arke-studio/contracts";
+import { AUDIO_DRAMA_CRAFT, AUDIO_DRAMA_KIND, GRAPHIC_NOVEL_KIND, TARGET_PRESETS, adaptableStories, currentAdaptationStep, newScreenAdaptation, screenAdaptation, pickableSheets, type ProductionSetupDraft, type WorldBundle } from "@arke-studio/contracts";
 import type { RetrievalOutcome } from "../world-chat/retrieval.js";
+import { sourceDigestRows } from "./screen-adaptation.js";
 
 /**
  * How much of a chapter's plan the digest carries at each level of the brief (below): enough to
@@ -27,7 +28,7 @@ async function adaptationSection(
     return () => `
 Adapt from names a story that is no longer in this world (${productionId}). Tell the author, and do not describe its contents.`;
   }
-  const digest: Array<{ id: string; order: number; called: string; title: string; words?: number; pov?: string; when?: string; plan?: string; beats?: string[] }> = [];
+  const namedBeats = new Map<string, string[]>();
   for (const chapter of [...production.chapters].filter(entry => entry.retired !== true).sort((a, b) => a.order - b.order)) {
     let beats: string[] = [];
     if (chapter.audiobook && draft.kind !== GRAPHIC_NOVEL_KIND) {
@@ -36,17 +37,9 @@ Adapt from names a story that is no longer in this world (${productionId}). Tell
       const value = (outcome.result as { items?: unknown[] } | null)?.items?.[0] as { beats?: Array<{ name?: string; whose?: string }> } | undefined;
       beats = (value?.beats ?? []).map(beat => [beat.name, beat.whose].filter(Boolean).join(" · ")).filter(Boolean);
     }
-    const plan = chapter.synopsis?.trim();
-    digest.push({
-      // What the book calls it (issue 3215): order counts an unnumbered prologue, so Gold on Gold,
-      // the book's Chapter 1, was cited in the film's scenes as "From ch. 2".
-      id: chapter.id, order: chapter.order, called: chapterCalled(production.chapters, chapter), title: chapter.title,
-      ...(chapter.words !== undefined ? { words: chapter.words } : {}),
-      ...(chapter.pov ? { pov: chapter.pov } : {}), ...(chapter.when ? { when: chapter.when } : {}),
-      ...(plan ? { plan } : {}),
-      ...(beats.length > 0 ? { beats } : {}),
-    });
+    namedBeats.set(chapter.id, beats);
   }
+  const digest = sourceDigestRows(production, namedBeats, draft.adaptation);
   const clipped = (planChars: number) => digest.map(chapter => chapter.plan && chapter.plan.length > planChars
     ? { ...chapter, plan: `${chapter.plan.slice(0, planChars)}…` } : chapter);
   return planChars => `

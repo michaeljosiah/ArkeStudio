@@ -8,6 +8,7 @@ import { followPlacePlan } from "../references/place-plan.js";
 import { currentPerformanceTarget } from "../audio/performances.js";
 import { sha256 } from "../world/text-files.js";
 import { parseSceneRecord } from "./scene-record.js";
+import { screenSourceSnapshots } from "./ops.js";
 import type { CommitFileInput } from "../world/commit.js";
 import { WorldStateStaleError, type WorldStore } from "../world/store.js";
 
@@ -135,6 +136,14 @@ export function plannedShotIds(before: SceneRecord, after: SceneRecord): NewShot
 
 const shotNumber = (id: string): number => Number(/^sh_(\d+)$/.exec(id)?.[1] ?? Number.MAX_SAFE_INTEGER);
 
+async function changedSourceSnapshots(store: WorldStore, productionId: string, before: SceneRecord, after: SceneRecord) {
+  const pins = after.source?.filter(pin => !before.source?.some(old => old.chapter === pin.chapter && old.hash === pin.hash));
+  if (!pins?.length) return [];
+  const adaptation = store.getBundle().productions.find(p => p.meta.id === productionId)?.adaptation;
+  if (!adaptation) throw new SceneCommandRefused(["The source adaptation is no longer available."]);
+  return screenSourceSnapshots(store, productionId, adaptation.source.productionId, pins);
+}
+
 /** Scene, selection cleanup and released kit claims land together or not at all (SPEC-051 R-16). */
 export async function applySceneCommands(store: WorldStore, input: SceneCommandsInput, deps: SceneCommandDeps = {}): Promise<void> {
   const stem = stemOrThrow(input.sceneFile), path = `productions/${input.productionId}/scenes/${stem}.json`;
@@ -163,6 +172,7 @@ export async function applySceneCommands(store: WorldStore, input: SceneCommands
     // What was reviewed is what lands, so the scene is not changed here; a set the batch changed
     // still goes to the place that owns it and to the other scenes set there.
     await followPlacePlan(store, { path, before: record, after, commands: input.commands, fixed: true }, files);
+    files.push(...await changedSourceSnapshots(store, input.productionId, record, after));
     const unique = new Map(files.map(file => [file.path, file]));
     unique.set(path, { path, action: "replace", content: JSON.stringify(after, null, 2) + "\n", baseHash: sha256(raw) });
     await store.commitUnserialised({ kind: "scene-command-batch", source: "production-chat", files: [...unique.values()],
@@ -226,6 +236,7 @@ export async function applySceneCommand(
     // The scene's place may own its set (design turn 285): the place takes a set this command
     // changed, or the scene takes the place's, in this commit and under this gate.
     const next = await followPlacePlan(store, { path, before: record, after: await candidateFor(store, input, record, files), commands: [input.command] }, files);
+    files.push(...await changedSourceSnapshots(store, input.productionId, record, next));
 
     files.unshift({
       path,
@@ -311,8 +322,8 @@ async function candidateFor(
   if (command.kind === "edit-scene") {
     // A command that names nothing is refused rather than committed as a version cut over
     // an unchanged record — the schema cannot say "at least one", so this is where it is said.
-    if (command.title === undefined && command.synopsis === undefined && command.inherits === undefined && command.cast === undefined && command.defaults === undefined) {
-      throw new SceneCommandRefused(["this edit names neither a title, a synopsis, the inherited context, the cast nor the camera"]);
+    if (command.title === undefined && command.synopsis === undefined && command.inherits === undefined && command.cast === undefined && command.defaults === undefined && command.source === undefined) {
+      throw new SceneCommandRefused(["this edit names neither a title, a synopsis, the inherited context, the cast, the camera nor a source"]);
     }
     // The place must be a location this world holds (SPEC-044 R-19) — the same refusal Arke's
     // proposal path makes, so a picker and a proposal cannot disagree about what a place is.

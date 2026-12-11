@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ScreenSourceReferenceSchema } from "./screen-adaptation-draft.js";
 import { ShotIdSchema, SlugSchema } from "./ids.js";
 import { applyScorePatch, ScorePatchRefused, ScorePatchSchema, type SceneScoreRecord, type ScorePatch } from "./score-record.js";
 import { SceneAtmosphereSchema, SceneBlockingSchema, SceneCastMemberSchema, ScenePlateSchema, ScriptBlockSchema, ShotSchema, StageLightSchema, ShotStageEditSchema, type SceneBlocking, type SceneCastMember, type Shot, type ShotFraming } from "./scene.js";
@@ -114,6 +115,7 @@ export const SceneCommandSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("edit-scene"),
+      source: z.array(ScreenSourceReferenceSchema).max(100).optional(),
       title: z.string().trim().min(1).max(200).optional(),
       synopsis: z.string().min(1).nullable().optional(),
       /** The inherited context, per field: null clears (SPEC-044 R-19). */

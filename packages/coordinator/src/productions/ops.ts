@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { containedWorldFilePath } from "../world/contained-file.js";
 import {
   compilePasses,
+  dramaSourceSnapshotPath,
+  type ScreenSourceCitation,
   normalizeAspect,
   legacyFormatFor,
   newGraphScene,
@@ -189,6 +191,32 @@ export function planProductionCreation(
   };
 }
 
+/** Capture the exact saved chapter text in the same commit as its new chapter pins. */
+export async function screenSourceSnapshots(store: WorldStore, productionId: string, storyId: string, pins: readonly ScreenSourceCitation[]): Promise<CommitFileInput[]> {
+  const files = new Map<string, CommitFileInput>();
+  const chapters = new Map<string, string>();
+  for (const pin of pins) {
+    if (chapters.has(pin.chapter) && chapters.get(pin.chapter) !== pin.hash) throw new Error("Conflicting chapter hashes in the adaptation.");
+    chapters.set(pin.chapter, pin.hash);
+  }
+  for (const [id, hash] of chapters) {
+    const chapter = await openChapter(store, storyId, id, { canonicalId: true }).catch((error: Error) => {
+      // No commit has started. Let setup return to Review, including for an edit made outside the app.
+      throw new WorldStateStaleError(`Could not verify the source chapter: ${error.message}`);
+    });
+    if (chapter.bodyHash !== hash) throw new WorldStateStaleError("The source chapter changed. Review the adaptation again.");
+    const path = dramaSourceSnapshotPath(productionId, hash);
+    if (files.has(path)) continue;
+    const saved = await readFile(toExtendedLength(join(store.dir, fromPortable(path))), "utf8").catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (saved === null) files.set(path, { path, action: "create", content: chapter.body, baseHash: null });
+    else if (sha256(saved) !== hash) throw new Error("The kept source text does not match its citation.");
+  }
+  return [...files.values()];
+}
+
 /** Apply a prepared creation once, without the direct form path's stale retry/replanning loop. */
 export async function createProductionFromPlan(
   store: WorldStore,
@@ -229,6 +257,11 @@ export async function createProductionFromPlan(
     });
     const root = `productions/${plan.production.id}`;
     if (content.narrative) add(`${root}/narrative.json`, content.narrative);
+    if (content.adaptation) {
+      add(`${root}/adaptation.json`, content.adaptation);
+      const pins = [...content.episodes, ...content.scenes].flatMap(({ record }) => record.source ?? []);
+      files.push(...await screenSourceSnapshots(store, plan.production.id, content.adaptation.source.productionId, pins));
+    }
     if (content.audioDrama) add(`${root}/audio-drama.json`, content.audioDrama);
     for (const episode of content.episodes) add(`${root}/episodes/${episode.stem}.json`, episode.record);
     for (const scene of content.scenes) add(`${root}/scenes/${scene.stem}.json`, scene.record);
@@ -237,6 +270,7 @@ export async function createProductionFromPlan(
     add(`${root}/setup-origin.json`, {
       worldId: content.worldId, setupId: content.setupId, revision: content.revision,
       productionId: plan.production.id, requestId: options.requestId,
+      ...(content.adaptation ? { source: content.adaptation.source } : {}),
     });
   }
   // An audio drama prepared without setup's content — World Chat's production-create — starts

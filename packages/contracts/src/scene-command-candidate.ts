@@ -6,6 +6,7 @@ import { stageReframed } from "./stage-framing.js";
 import { effectiveFraming, ScriptBlockSchema } from "./scene.js";
 import type { SceneBlocking, SceneCastMember, Shot, ShotStageEdit } from "./scene.js";
 import type { WorldBundle } from "./client-state.js";
+import { stampScreenSources } from "./screen-adaptation.js";
 import type { ScorePatch } from "./score-record.js";
 import { resolveProductionArtifact } from "./artifact-access.js";
 
@@ -13,6 +14,7 @@ export type SemanticSceneCommand =
   | { kind: "set-beat-line"; shotId: string; blockId?: string; text: string; speaker?: string; textDigest: string }
   | {
       kind: "edit-scene";
+      source?: Array<{ chapter: string; unit?: string }>;
       title?: string;
       synopsis?: string | null;
       inherits?: { location?: string | null; timeOfDay?: string | null; tone?: string | null };
@@ -117,6 +119,14 @@ export function sceneCommandCandidate(bundle: WorldBundle, productionId: string,
         ...(command.cast !== undefined ? { cast: command.cast } : {}),
         ...(command.defaults !== undefined ? { defaults: command.defaults } : {}),
       });
+      if (command.source !== undefined) {
+        const adaptation = bundle.productions.find(p => p.meta.id === productionId)?.adaptation;
+        if (!adaptation) throw new SceneOperationRefused(["Link this production to its source story before citing chapters."]);
+        const story = bundle.productions.find(p => p.meta.id === adaptation.source.productionId);
+        const chapters = new Map(story?.chapters.filter(ch => !ch.retired).map(ch => [ch.id, ch]));
+        const units = new Map(adaptation.plan.units?.map(u => [u.id, u.chapter]));
+        next = { ...next, source: stampScreenSources(command.source, chapters, units, record.source) };
+      }
       // A camera written in words follows the lens (issue 1820). edit-shot solves it again when the
       // shot's own lens moves; a shot that takes its lens from the scene moves with the scene's
       // (issue 3247), or its keys would go on framing what the old lens saw.
