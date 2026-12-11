@@ -23,7 +23,7 @@ import { omitAttachment, useOmittedAttachments } from "../lib/omitted-attachment
 import { Composer } from "../components/composer.js";
 import { useReadReplies } from "../components/read-replies.js";
 import { ProductionSetupOutline } from "../components/production-setup-outline.js";
-import { ProductionTargetCard } from "../components/production-target-card.js";
+import { FilmTargetCard, ProductionTargetCard } from "../components/production-target-card.js";
 import { Button } from "../components/ui.js";
 import { HarnessModelStatus, harnessModelsNeedAWord, languageChoiceReason } from "../components/harness-models.js";
 import { ModelChip } from "../components/model-chip.js";
@@ -364,6 +364,7 @@ export function ProductionSetupView({ embedded }: { embedded?: { worldId: string
             </fieldset>
             {/* Where it will be watched, and the numbers that follow (design turn 205, SPEC-052 R-6). */}
             {draft.kind === "microdrama" && <ProductionTargetCard draft={draft} update={update} disabled={!!pending || running || locked} />}
+            {draft.kind === "film" && draft.source && <FilmTargetCard draft={draft} update={update} disabled={!!pending || running || locked} />}
             {checkpointProps && <AdaptationSteps {...checkpointProps} />}
             {audioDrama && draft.audioDrama && <AudioDramaPlanCard plan={draft.audioDrama} disabled={!!pending || running || locked} editRequest={planEdit}
               onChange={plan => update({ audioDrama: plan })} />}

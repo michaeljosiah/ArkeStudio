@@ -96,6 +96,7 @@ export function planProductionSetup(bundle: WorldBundle, raw: ProductionSetupDra
     ...(draft.defaults ? { defaults: draft.defaults } : {}),
     ...(draft.series ? { seriesTitle: draft.series.title } : {}),
   }, at);
+  if (draft.kind === "film" && draft.source && draft.filmTarget) base.production.filmTarget = draft.filmTarget;
   // The setup card's models become the production's own (design turn 153), through the same
   // field "Remember for this production" writes; absent entries follow Settings.
   if (draft.models && Object.keys(draft.models).length > 0) {
