@@ -198,7 +198,8 @@ function draftOutline(draft: ProductionSetupDraft) {
   const { episodes, scenes, adaptation, ...fields } = draft;
   return {
     ...fields,
-    ...(adaptation ? { adaptation: {steps: adaptation.steps, spine: adaptation.spine, unitCount: adaptation.units?.length, verdictCount: adaptation.verdicts?.length, seasonCount: adaptation.season?.seasons.length} } : {}),
+    // Source paragraphs can be read again; the author's decisions and their stable references exist only here.
+    ...(adaptation ? { adaptation: {...adaptation, units: adaptation.units?.map(({anchor: _paragraph, ...unit}) => unit)} } : {}),
     episodes: episodes.map(episode => ({ key: episode.key, title: episode.title, scenes: episode.scenes })),
     scenes: scenes.map(scene => ({ key: scene.key, title: scene.title })),
   };

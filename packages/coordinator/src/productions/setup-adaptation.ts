@@ -1,4 +1,4 @@
-import { decideAdaptation, newScreenAdaptation, screenAdaptation, screenAdaptationSourceHash,
+import { decideAdaptation, movementOrderMatches, newScreenAdaptation, screenAdaptation, screenAdaptationSourceHash,
   type ProductionSetupDraft, type ScreenAdaptationStep, type WorldBundle } from "@arke-studio/contracts";
 
 /** The first stored human checkpoint on a screen adaptation, SPEC-052 R-11. */
@@ -44,15 +44,28 @@ export function adaptationDecision(draft: ProductionSetupDraft, bundle: WorldBun
     }
     if (plan.season.seasons.length !== 1) throw new Error("A film's movements belong to one ordered cut.");
     const keys = new Set(first.map(e => e.key));
-    if (draft.scenes.some(s => !keys.has(s.key))) {
-      throw new Error("Keep authored film scenes in the movement list or move their content before accepting.");
+    // Keep developed scenes with their preceding retained movement, even when the movement order changes.
+    const after = new Map<string, ProductionSetupDraft["scenes"]>();
+    let anchor = "";
+    for (const scene of draft.scenes) {
+      if (keys.has(scene.key)) { anchor = scene.key; continue; }
+      if (scene.movementSynopsis && !scene.inherits && !scene.scriptBlocks?.length) continue;
+      const group = after.get(anchor) ?? [];
+      group.push(scene);
+      after.set(anchor, group);
     }
-    return {...draft, revision: draft.revision + 1, adaptation: next, scenes: first.map(e => {
-      const prior = draft.scenes.find(s => s.key === e.key);
-      return {...prior, key: e.key, title: e.title, synopsis: prior?.synopsis ?? e.opens + "\n\n" + e.closes};
-    })};
+    const scenes = [...after.get("") ?? []];
+    for (const movement of first) {
+      const prior = draft.scenes.find(scene => scene.key === movement.key);
+      const generated = prior?.synopsis === undefined || prior.movementSynopsis;
+      scenes.push({...prior, key: movement.key, title: movement.title,
+        ...(generated ? {synopsis: movement.opens + "\n\n" + movement.closes, movementSynopsis: true} : {})});
+      scenes.push(...after.get(movement.key) ?? []);
+    }
+    return {...draft, revision: draft.revision + 1, adaptation: next, scenes};
   }
   if (step === "episodes" && plan.episodes) {
+    if (draft.kind === "film" && !movementOrderMatches(draft.scenes, plan)) throw new Error("Reopen Movements before removing or reordering an accepted movement.");
     const sceneKeys = new Set(draft.scenes.map(s=>s.key)), mapped = new Set(plan.episodes.scenes.map(s=>s.key));
     if (mapped.size !== plan.episodes.scenes.length || sceneKeys.size !== mapped.size || draft.scenes.some(s=>!mapped.has(s.key))) {
       throw new Error("Cite every scene in the production outline exactly once.");

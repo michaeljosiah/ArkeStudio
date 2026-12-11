@@ -2,7 +2,7 @@ import { z } from "zod";
 import { ChatAttachmentIdSchema, ConversationIdSchema, SlugSchema, UlidSchema, Sha256Schema, TurnIdSchema } from "./ids.js";
 import { FrameRateSchema, SeasonSchema, pickableSheets, type ChapterSummary, type Production, type Sheet } from "./world.js";
 import { productionShape } from "./production-shape.js";
-import { ScreenAdaptationDraftSchema, ScreenAdaptationProposalSchema, ScreenAdaptationStepSchema, newScreenAdaptation, proposeAdaptation, reopenAdaptation, screenAdaptation, screenAdaptationSourceHash } from "./screen-adaptation-draft.js";
+import { ScreenAdaptationDraftSchema, ScreenAdaptationProposalSchema, ScreenAdaptationStepSchema, newScreenAdaptation, proposeAdaptation, reopenAdaptation, screenAdaptation, screenAdaptationSourceHash, movementOrderMatches } from "./screen-adaptation-draft.js";
 import { FilmReleaseTargetSchema, ProductionTargetSchema, presetTarget } from "./production-target.js";
 import { ModelChoicesSchema } from "./provider.js";
 import { ScriptBlockSchema } from "./scene.js";
@@ -127,7 +127,8 @@ export const ProductionSetupDraftSchema = SetupFieldsSchema.extend({
   worldId: UlidSchema,
   revision: z.number().int().min(1),
   episodes: z.array(SetupEpisodeSchema).max(PRODUCTION_SETUP_BOUNDS.episodes),
-  scenes: z.array(SetupSceneSchema).max(PRODUCTION_SETUP_BOUNDS.scenes),
+  // Only the coordinator marks a synopsis it generated from an accepted film movement.
+  scenes: z.array(SetupSceneSchema.extend({ movementSynopsis: z.literal(true).optional() })).max(PRODUCTION_SETUP_BOUNDS.scenes),
 }).strict().superRefine((draft, ctx) => {
   const { adaptation: _separatelyBounded, ...outline } = draft;
   if (new TextEncoder().encode(JSON.stringify(outline)).length > PRODUCTION_SETUP_BOUNDS.bytes) {
@@ -281,9 +282,11 @@ export function applyProductionSetupUpdate(draft: ProductionSetupDraft, raw: Pro
     })), update.removeEpisodes, update.episodeOrder),
     scenes: items(base.scenes, update.scenes?.map(scene => {
       const { inherits, songWindow, ...fields } = scene;
-      return { ...fields, ...(inherits === undefined ? {} : {
+      const previous = base.scenes.find(item => item.key === scene.key);
+      const editedMovement = (fields.synopsis !== undefined && fields.synopsis !== previous?.synopsis) || (fields.title !== undefined && fields.title !== previous?.title);
+      return { ...fields, ...(editedMovement ? {movementSynopsis: undefined} : {}), ...(inherits === undefined ? {} : {
         inherits: inherits === null ? undefined : Object.fromEntries(Object.entries({
-          ...base.scenes.find(item => item.key === scene.key)?.inherits, ...inherits,
+          ...previous?.inherits, ...inherits,
         }).filter(([, value]) => value !== null)),
       }), ...(songWindow === undefined ? {} : { songWindow: songWindow ?? undefined }) };
     }), update.removeScenes, update.sceneOrder),
@@ -303,6 +306,9 @@ export function productionSetupProblems(
   if (screenAdaptation(draft.kind,draft.source)) {
     const plan = draft.adaptation;
     if (plan?.steps.season !== "accepted") problems.push("Accept the adaptation's Season before reviewing this production.");
+    if (draft.kind === "film" && plan?.steps.season === "accepted" && !movementOrderMatches(draft.scenes, plan)) {
+      problems.push("Reopen Movements before removing or reordering an accepted movement.");
+    }
     if (plan?.steps.season === "accepted" && plan.steps.episodes !== "accepted" && (draft.scenes.some(s => s.scriptBlocks?.length || s.inherits) ||
         (draft.kind === "microdrama" && draft.scenes.some(s => s.synopsis)) ||
         (draft.kind === "film" && draft.scenes.some(s => {
