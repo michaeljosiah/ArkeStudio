@@ -61,8 +61,9 @@ A line need not stop at its own cut. The voice sits on its own track: trim the p
 - **Measure how long each reply waits.** In a quick exchange a reply starts a fifth to a half of a second
   after the line before it ends, and now and then a retort starts on its last word. Bring every reply in that
   close and the scene plays as rushed. A second is a pause, and a pause has to be meant: a look held, a joke
-  left to hang. `review_export` counts the long ones: its Turns finding says how many replies start more than
-  1.2 s after the line before them ended, and the longest wait with its time. For the rest, take the words' times (`review_export`, or `transcribe_audio` on a stretch), go
+  left to hang. `review_export` counts the long ones: its Turns finding
+  says how many replies start more than 1.2 s after the line before them ended, and the longest wait with
+  its time. For the rest, take the words' times (`review_export`, or `transcribe_audio` on a stretch), go
   through the exchange line by line, and name each reply that waits near a second.
 - **Close a wait at the head of the reply's take.** The wait is the reply's take standing ready before its
   first word, and the take before it running on after its last. Trim those two. Never slide a voice against
