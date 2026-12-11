@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  ProductionSetupDraftSchema, ProductionSetupStateSchema, ProductionSetupOriginSchema, PRODUCTION_SETUP_SCHEMA_VERSION,
+  ProductionSetupDraftSchema, ProductionSetupStateSchema, ProductionSetupOriginSchema, PRODUCTION_SETUP_SCHEMA_VERSION, SCREEN_ADAPTATION_RECORD_SCHEMA_VERSION,
   AUDIO_DRAMA_KIND, DEFAULT_AUDIO_DRAMA_PLAN, GRAPHIC_NOVEL_KIND, NEW_COMIC_PLAN, adaptableStories, applyProductionSetupUpdate, ulid,
   type ConversationId, type ProductionSetupCommand, type ProductionSetupDraft, type ProductionSetupState, type ProductionSetupUpdate,
   type WorldBundle, type WorldChatCheckReceipt, type WorldChatLoaded,
@@ -12,6 +12,7 @@ import { WriteQueue } from "../change-log.js";
 import { createProductionFromPlan } from "./ops.js";
 import { SCENE_SONG_WINDOW_SCHEMA_VERSION } from "./scene-record.js";
 import { planProductionSetup, setupSourceDigest } from "./setup-plan.js";
+import { screenSourceBeats } from "./screen-adaptation.js";
 import { WorldChatStore, conversationDir } from "../world-chat/store.js";
 import { foldConversation } from "../world-chat/fold.js";
 import { WorldChatService } from "../world-chat/service.js";
@@ -222,10 +223,11 @@ export class ProductionSetupService {
       const view = await this.read(id);
       const state = this.editable(view, expectedRevision, true);
       const bundle = this.world.getBundle();
-      const plan = planProductionSetup(bundle, state.draft, this.world.now());
+      const plan = planProductionSetup(bundle, state.draft, this.world.now(), await screenSourceBeats(this.world, state.draft));
+      if (plan.initialContent?.adaptation) await this.world.ensureSchemaVersionInGate(SCREEN_ADAPTATION_RECORD_SCHEMA_VERSION, "production-setup");
       return this.append(id, view, {
         draft: state.draft, status: "reviewed",
-        review: { id: ulid(), plan, sourceDigest: setupSourceDigest(bundle, state.draft.source?.productionId) },
+        review: { id: ulid(), plan, sourceDigest: setupSourceDigest(bundle, state.draft.source?.productionId, !!plan.initialContent?.adaptation) },
       });
     }, () => null));
   }
@@ -285,7 +287,7 @@ export class ProductionSetupService {
         if (review.plan.initialSeason?.target) await this.world.ensureSchemaVersion(PRODUCTION_TARGET_SCHEMA_VERSION, "production-setup");
         await createProductionFromPlan(this.world, review.plan, {
           source: "production-setup", requestId: review.id,
-          precondition: () => setupSourceDigest(this.world.getBundle(), state.draft.source?.productionId) === review.sourceDigest
+          precondition: () => setupSourceDigest(this.world.getBundle(), state.draft.source?.productionId, !!review.plan.initialContent?.adaptation) === review.sourceDigest
             ? null : "The world changed after review. Review the outline again.",
         });
       } catch (error) {

@@ -1,5 +1,5 @@
 import { EMPTY_GUIDE_RECORD, GUIDE_RECORD_FILE, GuideRecordSchema } from "@arke-studio/contracts";
-import { ProductionSetupOriginSchema } from "@arke-studio/contracts";
+import { ProductionSetupOriginSchema, ScreenAdaptationRecordSchema } from "@arke-studio/contracts";
 import { ComicPageRecordSchema, ComicScriptSchema, ComicSettingsSchema, type ComicPageRecord, type ComicScript } from "@arke-studio/contracts";
 import { parseDesignedVoices, type WorldDesignedVoice } from "@arke-studio/contracts";
 import { isWorldImagePath } from "@arke-studio/contracts";
@@ -1274,6 +1274,9 @@ export async function scanWorld(
       const record = await tryParse(rel, (raw) => ComicPageRecordSchema.parse(JSON.parse(raw)));
       if (record) comicPages.push({ page: file.slice(0, -5), hash: manifest[toPortable(rel)]!, record });
     }
+    const adaptationPath = `productions/${id}/adaptation.json`;
+    const adaptationFile = await attemptIfPresent(adaptationPath);
+    const adaptation = adaptationFile && settleShared(adaptationPath, adaptationFile, raw => ScreenAdaptationRecordSchema.parse(JSON.parse(raw)));
     productions.push({
       ...(episodeScripts.length > 0 ? { episodeScripts } : {}),
       ...(comicScripts.length > 0 ? { comicScripts } : {}),
@@ -1293,6 +1296,7 @@ export async function scanWorld(
       audioDrama: await exists(join(pdir, "audio-drama.json"))
         ? await tryParse(`productions/${id}/audio-drama.json`, raw => AudioDramaRecordSchema.parse(JSON.parse(raw)))
         : null,
+      ...(adaptation ? { adaptation } : {}),
       music: await exists(join(pdir, MUSIC_RECORD_FILE))
         ? await tryParse(`productions/${id}/${MUSIC_RECORD_FILE}`, raw => MusicRecordSchema.parse(JSON.parse(raw)))
         : null,
