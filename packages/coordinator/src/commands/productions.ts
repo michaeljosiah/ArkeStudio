@@ -2,6 +2,7 @@ import type { ClientState, ConversationId, DomainEvent, SongSectionsResult } fro
 import { measureProductionMedia } from "../media/measurement.js";
 import type { MediaProbe } from "../media/probe.js";
 import { saveProductionNarrative } from "../productions/narrative.js";
+import { keepScreenSource } from "../productions/screen-source-review.js";
 import { setProductionClipsFrom, setProductionLook } from "../productions/ops.js";
 import { handleProductionSetupCommand } from "../productions/setup-command.js";
 import { applyProductionSpineCommand } from "../productions/spine.js";
@@ -84,6 +85,13 @@ export function productionCommands(ctx: CommandContext, deps: {
             if (deps.stillOpen(store)) ctx.emit({ at: ctx.nowIso(), type: "media.measured", worldId: msg.worldId, requestId: msg.requestId, result });
           }
         } finally { deps.backgroundWork.delete(work); }
+      },
+    },
+    "keep-screen-source": {
+      scope: "open-world",
+      async handle(msg, store) {
+        await keepScreenSource(store, msg);
+        if (deps.stillOpen(store)) await ctx.refreshWorldSnapshot(msg.worldId);
       },
     },
     "save-production-narrative": {

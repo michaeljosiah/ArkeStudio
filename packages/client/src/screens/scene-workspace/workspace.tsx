@@ -43,6 +43,7 @@ import {
 import { ProductionConversation, StagedDecision } from "../../components/conversation.js";
 import { SceneReview, SceneSynopsis, useBlockDigests } from "../storyboard.js";
 import { SceneTitle } from "../../components/fields.js";
+import { ScreenSourceNotice } from "../../components/screen-source-notice.js";
 import { SceneFlow } from "./flow.js";
 import { StoryboardRows, retryForShot, type BeatsView, type ShotScriptDrafts } from "./rows.js";
 import { SceneBeatPreview, VoiceLinesControl } from "./beats.js";
@@ -534,6 +535,7 @@ export function SceneWorkspace({
             <button type="button" disabled={locked} onClick={() => setRenameOpen(true)}>Rename</button>
           </SceneBackRow>}
           {renameOpen && <SceneRenameSheet title="Rename scene" value={scene.title} locked={locked} onClose={() => setRenameOpen(false)} onCommit={title => write({ kind: "edit-scene", title })} />}
+          <ScreenSourceNotice world={world} production={production} target={{ sceneId: scene.id }} record={scene} />
           <PageSheet open={synopsisOpen} onClose={() => setSynopsisOpen(false)} title="Scene details" keepMounted>
             <SceneSynopsis scene={scene} onCommit={(synopsis) => write({ kind: "edit-scene", synopsis })} />
             <SceneCamera scene={scene} disabled={locked} onCommit={(defaults) => write({ kind: "edit-scene", defaults })} />
