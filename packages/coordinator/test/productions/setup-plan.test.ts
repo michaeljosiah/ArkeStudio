@@ -118,7 +118,7 @@ it("writes an adapted film's chosen running time and parts through the reviewed 
   assert.deepEqual(plan.production.filmTarget, filmTarget);
   assert.equal(plan.initialSeason, null);
   assert.equal(plan.series.operation, "none");
-  await createProductionFromPlan(store, plan, { source: "test", requestId: ulid(), precondition: () => {} });
+  await createProductionFromPlan(store, plan, { source: "test", requestId: ulid(), precondition: () => null });
   const saved = (await scanWorld(store.dir)).bundle;
   assert.equal(saved.meta.schemaVersion, FILM_RELEASE_TARGET_SCHEMA_VERSION);
   const film = saved.productions.find(p => p.meta.id === plan.production.id)!;
