@@ -1187,6 +1187,13 @@ export class WorldChatRunner {
         return { ok: false, problems: [{ code: "setup-stale", safeMessage: "Production so far changed while this reply was being written. Read the latest draft and try again." }] };
       }
       try {
+        const fields = outcome.turn.setupUpdate?.fields;
+        if (state.draft.adaptation && fields?.kind && fields.kind !== state.draft.kind) {
+          throw new Error("Changing format resets the adaptation. Ask the author to select the new Format in Production so far.");
+        }
+        if (state.draft.adaptation && state.draft.source && fields?.source !== undefined && fields.source?.productionId !== state.draft.source.productionId) {
+          throw new Error("Changing the story clears its adaptation steps. Ask the author to confirm the new source under Adapt from.");
+        }
         const draft = outcome.turn.setupUpdate ? applyProductionSetupUpdate(state.draft, outcome.turn.setupUpdate) : state.draft;
         if (outcome.turn.setupUpdate) await this.deps.checkSetupUpdate?.(outcome.turn.setupUpdate, {
           draft,
