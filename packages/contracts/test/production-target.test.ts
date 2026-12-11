@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ProductionTargetSchema, SEASON_EPISODE_MAX, TARGET_PRESETS, presetLine, presetTarget, targetEnds } from "../src/production-target.js";
+import { FilmReleaseTargetSchema, nollywoodTarget, ProductionTargetSchema, SEASON_EPISODE_MAX, TARGET_PRESETS, presetLine, presetTarget, targetEnds } from "../src/production-target.js";
 import { SeasonSchema } from "../src/world.js";
 import { ProductionSetupDraftSchema, applyProductionSetupUpdate } from "../src/production-setup.js";
 
@@ -58,4 +58,19 @@ describe("the Target and its presets", () => {
     assert.equal(told.target?.audience, "nigeria-free-vertical", "a target named with the format wins over the seed");
     assert.equal(applyProductionSetupUpdate(chosen, { expectedRevision: 3, fields: { target: null } }).target, undefined);
   });
+});
+
+it("preserves the author's film release across a source change and clears it on a format change", () => {
+  const draft = ProductionSetupDraftSchema.parse({ schemaVersion: 1, setupId: "cv_01J8F3K2QW9VZX4N7M0RTYB6HC", worldId: "01J8F3K2QW9VZX4N7M0RTYB6HC",
+    revision: 1, title: "The crossing", kind: "film", aspect: "16:9", frameRate: 24, narrative: {}, arcs: [], references: [], openQuestions: [], episodes: [], scenes: [] });
+  const filmTarget = { ...nollywoodTarget("parts"), parts: 8, minutesMin: 20, minutesMax: 30, free: 7 };
+  assert.deepEqual(nollywoodTarget("single"), { audience: "youtube-nollywood", parts: 1, minutesMin: 90, minutesMax: 120, release: "all-at-once", free: "all" });
+  assert.equal(nollywoodTarget("parts").release, "weekly");
+  assert.throws(() => applyProductionSetupUpdate(draft, { expectedRevision: 1, fields: { filmTarget } }), /source story/);
+  const chosen = applyProductionSetupUpdate(draft, { expectedRevision: 1, fields: { source: { productionId: "book" }, filmTarget } });
+  assert.deepEqual(chosen.filmTarget, filmTarget);
+  assert.deepEqual(applyProductionSetupUpdate(chosen, { expectedRevision: 2, fields: { source: null } }).filmTarget, filmTarget);
+  assert.equal(applyProductionSetupUpdate(chosen, { expectedRevision: 2, fields: { kind: "microdrama" } }).filmTarget, undefined);
+  assert.equal(FilmReleaseTargetSchema.safeParse({ ...filmTarget, minutesMax: 10 }).success, false);
+  assert.equal(FilmReleaseTargetSchema.safeParse({ ...filmTarget, free: 9 }).success, false);
 });

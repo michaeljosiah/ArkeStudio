@@ -11,7 +11,7 @@ import {
   planScene,
   pickableSheets,
   productionShape,
-  FILM_DIRECTION_CRAFT,
+  FILM_DIRECTION_CRAFT, FILM_RELEASE_TARGET_SCHEMA_VERSION,
   lookBrief,
   type ProductionLook,
   sceneDeleteBlockers,
@@ -208,6 +208,9 @@ export async function createProductionFromPlan(
     }]);
   }
   const shape = productionShape(plan.production);
+  if (plan.production.filmTarget && (shape.medium !== "video" || shape.kind !== "film")) {
+    throw new Error("A film release target belongs to a film.");
+  }
   if (shape.isEpisodic !== (plan.initialSeason !== null) || shape.isEpisodic !== (plan.series.operation !== "none")) {
     throw new Error("The prepared production plan has inconsistent episodic records.");
   }
@@ -324,7 +327,8 @@ export async function createProductionFromPlan(
       source: options.source,
       files,
       requestId: options.requestId,
-      ...(content?.audioDrama || shape.isAudioDrama ? { raiseSchemaVersion: AUDIO_DRAMA_SCHEMA_VERSION }
+      ...(plan.production.filmTarget ? { raiseSchemaVersion: FILM_RELEASE_TARGET_SCHEMA_VERSION }
+        : content?.audioDrama || shape.isAudioDrama ? { raiseSchemaVersion: AUDIO_DRAMA_SCHEMA_VERSION }
         : content ? { raiseSchemaVersion: 19 } : plan.production.frameRate !== undefined
         ? { raiseSchemaVersion: 5 }
         : shape.isEpisodic || plan.production.medium !== undefined || plan.production.kind !== undefined

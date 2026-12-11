@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ProductionSetupDraftSchema, orderedShots, ulid, type ProductionSetupDraft } from "@arke-studio/contracts";
+import { FILM_RELEASE_TARGET_SCHEMA_VERSION, nollywoodTarget, ProductionSetupDraftSchema, orderedShots, ulid, type ProductionSetupDraft } from "@arke-studio/contracts";
 import { createProduction, createProductionFromPlan } from "../../src/productions/ops.js";
 import { planProductionSetup, setupSourceDigest } from "../../src/productions/setup-plan.js";
 import { WorldStore } from "../../src/world/store.js";
@@ -105,4 +105,24 @@ describe("reviewed initial production content (issue #976)", () => {
     assert.ok(!store.getBundle().productions.some(p => p.meta.id === plan.production.id));
     assert.throws(() => planProductionSetup(store.getBundle(), { ...draft(), worldId: ulid() }, CLOCK), /another world/);
   });
+});
+
+it("writes an adapted film's chosen running time and parts through the reviewed plan without creating episodes", async () => {
+  const store = await open();
+  const outline = draft(false);
+  const filmTarget = { ...nollywoodTarget("parts"), parts: 8, minutesMin: 19, minutesMax: 32, free: 7 };
+  outline.filmTarget = filmTarget;
+  assert.equal(planProductionSetup(store.getBundle(), outline, CLOCK).production.filmTarget, undefined);
+  outline.source = { productionId: "the-ledger-of-nights" };
+  const plan = planProductionSetup(store.getBundle(), outline, CLOCK);
+  assert.deepEqual(plan.production.filmTarget, filmTarget);
+  assert.equal(plan.initialSeason, null);
+  assert.equal(plan.series.operation, "none");
+  await createProductionFromPlan(store, plan, { source: "test", requestId: ulid(), precondition: () => null });
+  const saved = (await scanWorld(store.dir)).bundle;
+  assert.equal(saved.meta.schemaVersion, FILM_RELEASE_TARGET_SCHEMA_VERSION);
+  const film = saved.productions.find(p => p.meta.id === plan.production.id)!;
+  assert.deepEqual(film.meta.filmTarget, filmTarget);
+  assert.equal(film.episodes.length, 0);
+  await assert.rejects(readFile(join(store.dir, "productions", film.meta.id, "season.json")), { code: "ENOENT" });
 });
