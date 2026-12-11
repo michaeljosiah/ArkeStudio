@@ -218,8 +218,11 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // v5 (epic 3511): where a scene has a Score, its direction is written there with set-score, a beat's intent
     // turned into staves (turn 291 rule 13): a verb a line, every look with its moment, the nots that would make it
     // obvious. A night of a feature's second chapter played a seduction as a stare.
+    // v6: laughs are measured (the owner, 2026-12-11): the teller laughs less than the hearer, both laugh out loud
+    // only at a line worth remembering, and a conversation has few such laughs. In one shot she laughed before the
+    // joke was told and he laughed at it as hard as she did.
     id: "directing-performance",
-    version: 5,
+    version: 6,
     title: "Directing performance",
     when: "before you write or revise a shot with a person in it, and when you judge a take of one",
     bodyPath: "directing-performance.md",
