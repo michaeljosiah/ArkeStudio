@@ -200,7 +200,10 @@ export async function screenSourceSnapshots(store: WorldStore, productionId: str
     chapters.set(pin.chapter, pin.hash);
   }
   for (const [id, hash] of chapters) {
-    const chapter = await openChapter(store, storyId, id, { canonicalId: true });
+    const chapter = await openChapter(store, storyId, id, { canonicalId: true }).catch((error: Error) => {
+      // No commit has started. Let setup return to Review, including for an edit made outside the app.
+      throw new WorldStateStaleError(`Could not verify the source chapter: ${error.message}`);
+    });
     if (chapter.bodyHash !== hash) throw new WorldStateStaleError("The source chapter changed. Review the adaptation again.");
     const path = dramaSourceSnapshotPath(productionId, hash);
     if (files.has(path)) continue;
