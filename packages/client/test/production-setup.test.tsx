@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
-import { ProductionSetupStateSchema, WorldChatWorkspaceSchema, newId, nollywoodTarget, presetTarget, type ClientMessage, type ClientState, type ProductionSetupState } from "@arke-studio/contracts";
+import { ProductionSetupStateSchema, WorldChatWorkspaceSchema, newId, newScreenAdaptation, nollywoodTarget, presetTarget, type ClientMessage, type ClientState, type ProductionSetupState } from "@arke-studio/contracts";
 import { ProductionSetupScreen, ProductionSetupView } from "../src/screens/production-setup.js";
 import { GlobalConversationEntry, GlobalWorldChatEntry } from "../src/components/global-chat.js";
 import { GlobalChatContext } from "../src/components/global-chat-context.js";
@@ -92,6 +92,27 @@ async function answer(command: Extract<ClientMessage, { kind: "production-setup"
 }
 
 describe("production setup interaction (issue #976)", () => {
+  it("offers a single human decision and reopens an accepted checkpoint from the rail", async () => {
+    const setup = draft();
+    setup.draft.source = {productionId:"the-ledger-of-nights"};
+    setup.draft.adaptation = {...newScreenAdaptation(), offered:"target", targetReason:"One cut for the festival."};
+    const m = await mount(fixture(setup));
+    await answer(m.commands()[0]!, setup);
+    const card = m.container.querySelector('[aria-label="Target proposal"]')!;
+    assert.match(card.textContent!, /One cut for the festival/);
+    assert.equal(card.querySelectorAll("button").length, 2);
+    await click(m.container, "Accept Target");
+    assert.deepEqual(m.commands().at(-1)!.action, {operation:"adaptation-step",expectedRevision:3,step:"target",decision:"accept"});
+    const accepted = structuredClone(setup);
+    accepted.draft.revision = 4;
+    accepted.draft.adaptation!.steps = {...accepted.draft.adaptation!.steps,target:"accepted",spine:"current"};
+    delete accepted.draft.adaptation!.offered;
+    await answer(m.commands().at(-1)!, accepted);
+    assert.equal(m.container.querySelector('[aria-label="Target proposal"]'), null);
+    await click(m.container, "View Target");
+    await click(m.container, "Reopen Target");
+    assert.deepEqual(m.commands().at(-1)!.action, {operation:"adaptation-step",expectedRevision:4,step:"target",decision:"reopen"});
+  });
   it("a direct production chat selects its conversation instead of leaving another page parked", async () => {
     const state = fixture(draft()), owner = new GlobalChatController();
     const production = state.world!.productions[0]!;

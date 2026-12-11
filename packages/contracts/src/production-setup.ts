@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ChatAttachmentIdSchema, ConversationIdSchema, SlugSchema, UlidSchema, Sha256Schema, TurnIdSchema } from "./ids.js";
 import { FrameRateSchema, SeasonSchema, pickableSheets, type ChapterSummary, type Production, type Sheet } from "./world.js";
 import { productionShape } from "./production-shape.js";
+import { ScreenAdaptationDraftSchema, ScreenAdaptationProposalSchema, ScreenAdaptationStepSchema, newScreenAdaptation, proposeAdaptation, reopenAdaptation, screenAdaptation, screenAdaptationSourceHash, movementOrderMatches } from "./screen-adaptation-draft.js";
 import { FilmReleaseTargetSchema, ProductionTargetSchema, presetTarget } from "./production-target.js";
 import { ModelChoicesSchema } from "./provider.js";
 import { ScriptBlockSchema } from "./scene.js";
@@ -120,14 +121,17 @@ const SetupFieldsSchema = z.object({
   comicAsk: ComicAskSchema.optional(),
 }).strict();
 export const ProductionSetupDraftSchema = SetupFieldsSchema.extend({
+  adaptation: ScreenAdaptationDraftSchema.optional(),
   schemaVersion: z.literal(1),
   setupId: ConversationIdSchema,
   worldId: UlidSchema,
   revision: z.number().int().min(1),
   episodes: z.array(SetupEpisodeSchema).max(PRODUCTION_SETUP_BOUNDS.episodes),
-  scenes: z.array(SetupSceneSchema).max(PRODUCTION_SETUP_BOUNDS.scenes),
+  // Only the coordinator marks a synopsis it generated from an accepted film movement.
+  scenes: z.array(SetupSceneSchema.extend({ movementSynopsis: z.literal(true).optional() })).max(PRODUCTION_SETUP_BOUNDS.scenes),
 }).strict().superRefine((draft, ctx) => {
-  if (new TextEncoder().encode(JSON.stringify(draft)).length > PRODUCTION_SETUP_BOUNDS.bytes) {
+  const { adaptation: _separatelyBounded, ...outline } = draft;
+  if (new TextEncoder().encode(JSON.stringify(outline)).length > PRODUCTION_SETUP_BOUNDS.bytes) {
     ctx.addIssue({ code: "custom", message: "Production so far exceeds the 1 MiB draft limit." });
   }
   for (const field of ["episodes", "scenes"] as const) {
@@ -142,6 +146,7 @@ export type ProductionSetupDraft = z.infer<typeof ProductionSetupDraftSchema>;
 
 /** Omitted items survive a turn. Removal and ordering must be intentional. */
 export const ProductionSetupUpdateSchema = z.object({
+  adaptation: ScreenAdaptationProposalSchema.optional(),
   expectedRevision: z.number().int().min(1),
   fields: SetupFieldsSchema.partial().extend({
     series: SetupFieldsSchema.shape.series.nullable(),
@@ -216,12 +221,46 @@ export function applyProductionSetupUpdate(draft: ProductionSetupDraft, raw: Pro
     : proposedComic ? { ...proposedComic, ...(!proposedComic.style && style ? { style } : {}), ...(!proposedComic.mode && comicMode ? { mode: comicMode } : {}) }
     : comicReplanned ?? draft.graphicNovel ?? (update.fields?.kind === GRAPHIC_NOVEL_KIND ? NEW_COMIC_PLAN : undefined);
 
+  const adapted = screenAdaptation(kindNow, sourceNow);
+  let progress = adapted ? draft.adaptation : undefined;
+  if (adapted && (sourceChanged || kindNow !== draft.kind)) {
+    const fresh = newScreenAdaptation();
+    // A different story cannot inherit its predecessor's decisions. The delivery target is independent.
+    if (kindNow === draft.kind && progress?.steps.target === "accepted") {
+      fresh.steps.target = "accepted"; fresh.steps.spine = "current"; fresh.targetReason = progress.targetReason;
+    }
+    progress = fresh;
+  }
+  if (adapted && progress?.steps.target === "accepted") {
+    const key = kindNow === "film" ? "filmTarget" : "target";
+    if (update.fields?.[key] !== undefined && JSON.stringify(update.fields[key]) !== JSON.stringify(draft[key])) {
+      progress = reopenAdaptation(progress, "target");
+    }
+  }
+  if (update.adaptation) {
+    if (!adapted) throw new Error("Choose a story for a film or micro drama before proposing adaptation steps.");
+    progress = proposeAdaptation(progress ?? newScreenAdaptation(), update.adaptation);
+  }
+  // Switching away from a selected book clears the outline derived from that book.
+  const resetOutline = sourceChanged && screenAdaptation(draft.kind, draft.source) && !!draft.adaptation;
+  const base = resetOutline ? { ...draft, episodes: [], scenes: [], arcs: [], narrative: {} } : draft;
+  if (progress?.steps.season === "accepted" && kindNow === "microdrama" && (
+    update.episodeOrder || update.removeEpisodes?.length || update.episodes?.some(row => {
+      const prior = draft.episodes.find(e => e.key === row.key);
+      return !prior || (row.title !== undefined && row.title !== prior.title) ||
+        (row.promise?.opens !== undefined && row.promise.opens !== prior.promise?.opens) ||
+        (row.promise?.closes !== undefined && row.promise.closes !== prior.promise?.closes);
+    })
+  )) throw new Error("Reopen Season before changing its accepted episode outline.");
+  if (progress?.steps.episodes === "accepted" && (update.scenes || update.removeScenes || update.sceneOrder || update.episodes?.some(e => e.scenes))) {
+    throw new Error("Reopen the final adaptation step before changing its accepted scenes.");
+  }
   return ProductionSetupDraftSchema.parse({
-    ...draft, ...update.fields, revision: draft.revision + 1,
+    ...base, ...update.fields, revision: draft.revision + 1, adaptation: progress,
     // Clearing the last model removes the key: an empty map on disk reads as a choice that was
     // made and then emptied, which is not the same as never having made one.
     ...(update.fields?.models !== undefined && Object.keys(update.fields.models).length === 0 ? { models: undefined } : {}),
-    narrative: { ...draft.narrative, ...update.fields?.narrative },
+    narrative: { ...base.narrative, ...update.fields?.narrative },
     source: update.fields?.source === null ? undefined : update.fields?.source ?? draft.source,
     target: update.fields?.target === null ? undefined : update.fields?.target ?? seeded?.target ?? draft.target,
     filmTarget: kindNow !== "film" || update.fields?.filmTarget === null ? undefined : update.fields?.filmTarget ?? draft.filmTarget,
@@ -238,14 +277,16 @@ export function applyProductionSetupUpdate(draft: ProductionSetupDraft, raw: Pro
       ? { ...draft.series, ...update.fields.series } : draft.series,
     defaults: update.fields?.defaults === null ? undefined : update.fields?.defaults
       ? { ...defaults, ...update.fields.defaults } : defaults,
-    episodes: items(draft.episodes, update.episodes?.map(episode => ({ ...episode,
-      ...(episode.promise ? { promise: { ...draft.episodes.find(item => item.key === episode.key)?.promise, ...episode.promise } } : {}),
+    episodes: items(base.episodes, update.episodes?.map(episode => ({ ...episode,
+      ...(episode.promise ? { promise: { ...base.episodes.find(item => item.key === episode.key)?.promise, ...episode.promise } } : {}),
     })), update.removeEpisodes, update.episodeOrder),
-    scenes: items(draft.scenes, update.scenes?.map(scene => {
+    scenes: items(base.scenes, update.scenes?.map(scene => {
       const { inherits, songWindow, ...fields } = scene;
-      return { ...fields, ...(inherits === undefined ? {} : {
+      const previous = base.scenes.find(item => item.key === scene.key);
+      const editedMovement = (fields.synopsis !== undefined && fields.synopsis !== previous?.synopsis) || (fields.title !== undefined && fields.title !== previous?.title);
+      return { ...fields, ...(editedMovement ? {movementSynopsis: undefined} : {}), ...(inherits === undefined ? {} : {
         inherits: inherits === null ? undefined : Object.fromEntries(Object.entries({
-          ...draft.scenes.find(item => item.key === scene.key)?.inherits, ...inherits,
+          ...previous?.inherits, ...inherits,
         }).filter(([, value]) => value !== null)),
       }), ...(songWindow === undefined ? {} : { songWindow: songWindow ?? undefined }) };
     }), update.removeScenes, update.sceneOrder),
@@ -262,6 +303,25 @@ export function productionSetupProblems(
 ): string[] {
   const problems: string[] = [];
   if (!draft.title.trim()) problems.push("Give the production a working title.");
+  if (screenAdaptation(draft.kind,draft.source)) {
+    const plan = draft.adaptation;
+    if (plan?.steps.season !== "accepted") problems.push("Accept the adaptation's Season before reviewing this production.");
+    if (draft.kind === "film" && plan?.steps.season === "accepted" && !movementOrderMatches(draft.scenes, plan)) {
+      problems.push("Reopen Movements before removing or reordering an accepted movement.");
+    }
+    if (plan?.steps.season === "accepted" && plan.steps.episodes !== "accepted" && (draft.scenes.some(s => s.scriptBlocks?.length || s.inherits) ||
+        (draft.kind === "microdrama" && draft.scenes.some(s => s.synopsis)) ||
+        (draft.kind === "film" && draft.scenes.some(s => {
+          const movement = plan.season?.seasons[0]?.episodes.find(e => e.key === s.key);
+          return !movement || s.title !== movement.title || s.synopsis !== movement.opens + "\n\n" + movement.closes;
+        })))) {
+      problems.push("Accept the developed scenes and their sources in the final adaptation step before creating.");
+    }
+    const story = productions?.find(p => p.meta.id === draft.source!.productionId);
+    if (plan?.sourceHash && story && screenAdaptationSourceHash(story) !== plan.sourceHash) {
+      problems.push("The source story changed. Reopen Spine and read the current chapters before reviewing this production.");
+    }
+  }
   if (draft.source) {
     if (!ADAPTATION_KINDS.includes(draft.kind)) problems.push("Adapt from is for a micro drama, a film, an audio drama or a graphic novel. Clear it, or choose one.");
     else if (productions && !adaptableStories(productions).some((story) => story.id === draft.source!.productionId)) {
@@ -385,6 +445,8 @@ export const ProductionSetupCommandSchema = z.object({
       comicStyle: ComicStyleSchema.optional(),
     }).strict().optional() }).strict(),
     z.object({ operation: z.literal("update"), update: ProductionSetupUpdateSchema }).strict(),
+    z.object({ operation:z.literal("adaptation-step"), expectedRevision:z.number().int().positive(), step:ScreenAdaptationStepSchema,
+      decision:z.enum(["accept","change","reopen"]) }).strict(),
     z.object({ operation: z.literal("review"), expectedRevision: z.number().int().min(1) }).strict(),
     z.object({ operation: z.literal("create"), expectedRevision: z.number().int().min(1), reviewId: UlidSchema }).strict(),
     z.object({ operation: z.literal("discard") }).strict(),

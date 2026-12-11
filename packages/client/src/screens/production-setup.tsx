@@ -1,4 +1,5 @@
-import { comicPilotChapter } from "@arke-studio/contracts";
+import { AdaptationProposal, AdaptationSteps, checkpointName } from "../components/screen-adaptation-checkpoints.js";
+import { chapterCalled, comicPilotChapter, screenAdaptation, type ScreenAdaptationStep } from "@arke-studio/contracts";
 import { ComicModelChoice } from "../components/comic-model-choice.js";
 import { GlobalWorldChatEntry } from "../components/global-chat.js";
 import { useClientRender } from "../components/production-studio-context.js";
@@ -211,6 +212,22 @@ export function ProductionSetupView({ embedded }: { embedded?: { worldId: string
   }, [seededStory?.id, setupId, setup?.status, setup?.draft.revision, workspace?.messages.length, pending, running, unavailable]);
   if (!setupId) return <p role="alert">This production setup address is invalid.</p>;
   const draft = setup?.draft;
+  const sourceStory = draft?.source && world?.productions.find(p => p.meta.id === draft.source!.productionId);
+  const checkpointProps = draft && screenAdaptation(draft.kind, draft.source) ? {
+    chapterLabel: (id: string) => {
+      const chapter = sourceStory?.chapters.find(c => c.id === id);
+      return sourceStory && chapter ? chapterCalled(sourceStory.chapters, chapter) : id;
+    },
+    draft, disabled: !!pending || running || !!locked,
+    decide: (step: ScreenAdaptationStep, decision: "accept" | "change" | "reopen") => {
+      command({ operation: "adaptation-step", expectedRevision: draft.revision, step, decision });
+      if (decision === "change" || decision === "reopen") {
+        setTab("conversation"); setOutlineOpen(false);
+        setMessage(value => value || "Change " + checkpointName(step, draft.kind === "film") + ": ");
+        requestAnimationFrame(() => document.querySelector<HTMLElement>('#setup-conversation [contenteditable="true"]')?.focus());
+      }
+    },
+  } : null;
   const audioDrama = draft?.kind === AUDIO_DRAMA_KIND;
   const graphicNovel = draft?.kind === GRAPHIC_NOVEL_KIND;
   // A Story kind made in setup has no frame, rate or screen outline (SPEC-057 R-82, SPEC-064 R-1).
@@ -262,6 +279,8 @@ export function ProductionSetupView({ embedded }: { embedded?: { worldId: string
               empty={graphicNovel && !draft?.source ? <div className="fy-production-setup__welcome"><h2>What happens in it?</h2><p>A line is enough.</p></div> : <div className="fy-production-setup__welcome"><h2>Start with a possibility.</h2>
                 <p>A scene you can see. A character with something to lose. A season you have already mapped out.</p>
                 <p>We’ll shape it here, with {world?.meta.name ?? "your world"} around us.</p></div>} />
+            {checkpointProps && <AdaptationProposal {...checkpointProps} unavailable={!!unavailable} ask={name => command({ operation: "send",
+              text: "Propose " + name + " for this adaptation.", ...(modelId ? { modelId } : {}) })} />}
             {/* The narrator question, answered by example (230c, R-6): the same moment both ways, side by side. */}
             {audioDrama && draft?.narratorSamples && !draft.audioDrama?.narrator && !locked && (
               <NarratorSamples samples={draft.narratorSamples} disabled={!!pending || running || !!unavailable}
@@ -321,6 +340,7 @@ export function ProductionSetupView({ embedded }: { embedded?: { worldId: string
                 placeholder="A working title is enough" onBlur={event => { if (event.target.value !== draft.title) update({ title: event.target.value }); }} /></label>
               <label>Format<select value={draft.kind} onChange={event => {
                 const kind = event.target.value as ProductionSetupDraft["kind"];
+                if (draft.adaptation && kind !== draft.kind && !window.confirm("Change format and reset its adaptation checkpoints?")) return;
                 // An audio drama has no frame; leaving one drops its plan, which no screen reads.
                 update(kind === AUDIO_DRAMA_KIND || kind === GRAPHIC_NOVEL_KIND ? { kind, ...(audioDrama && kind !== AUDIO_DRAMA_KIND ? { audioDrama: null } : {}) }
                   : { kind, aspect: kind === "microdrama" ? "9:16" : "16:9", ...(audioDrama ? { audioDrama: null } : {}) });
@@ -339,7 +359,10 @@ export function ProductionSetupView({ embedded }: { embedded?: { worldId: string
                   made from. Offered for a micro drama or a film while the world has a story with
                   chapters, and kept in view while a source is set, so it can always be cleared. */}
               {((ADAPTATION_KINDS.includes(draft.kind) && stories.length > 0) || draft.source) && <label>Adapt from<select value={draft.source?.productionId ?? ""}
-                onChange={event => update({ source: event.target.value ? { productionId: event.target.value } : null })}>
+                onChange={event => {
+                  if (draft.adaptation && draft.source && !window.confirm("Change the source story? Its adaptation plan and outline will be cleared. The delivery target is kept.")) return;
+                  update({ source: event.target.value ? { productionId: event.target.value } : null });
+                }}>
                 <option value="">Nothing — start from an idea</option>
                 {stories.map(story => <option key={story.id} value={story.id}>{story.title} · {story.kind} · {story.chapters} chapter{story.chapters === 1 ? "" : "s"} · {story.words.toLocaleString("en-GB")} words</option>)}
                 {draft.source && !stories.some(story => story.id === draft.source!.productionId) && <option value={draft.source.productionId}>{draft.source.productionId} · no longer here</option>}
@@ -348,6 +371,7 @@ export function ProductionSetupView({ embedded }: { embedded?: { worldId: string
             {/* Where it will be watched, and the numbers that follow (design turn 205, SPEC-052 R-6). */}
             {draft.kind === "microdrama" && <ProductionTargetCard draft={draft} update={update} disabled={!!pending || running || locked} />}
             {draft.kind === "film" && draft.source && <FilmTargetCard draft={draft} update={update} disabled={!!pending || running || locked} />}
+            {checkpointProps && <AdaptationSteps {...checkpointProps} />}
             {audioDrama && draft.audioDrama && <AudioDramaPlanCard plan={draft.audioDrama} disabled={!!pending || running || locked} editRequest={planEdit}
               onChange={plan => update({ audioDrama: plan })} />}
             {graphicNovel && draft.graphicNovel && (() => {
@@ -394,7 +418,7 @@ export function ProductionSetupView({ embedded }: { embedded?: { worldId: string
             {setup.problem && <p role="status">{setup.problem}</p>}
             {locked ? <p role="status">Resolving creation… This draft is saved. Reopen the world if recovery is needed.</p> :
               <div className="fy-production-setup__actions">
-                <Button disabled={!!pending || running || problems.length > 0} onClick={() => {
+                <Button disabled={!!pending || running || (!setup.review && problems.length > 0)} onClick={() => {
                   setTab("outline");
                   if (setup.review) { draftPilot.current = setupId ?? null; command({ operation: "create", expectedRevision: draft.revision, reviewId: setup.review.id }); }
                   else command({ operation: "review", expectedRevision: draft.revision });

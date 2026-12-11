@@ -66,6 +66,8 @@ import {
   SHOT_PERFORMANCE_SCHEMA_VERSION, SHOT_WHEREABOUTS_SCHEMA_VERSION, SCENE_SCORE_SCHEMA_VERSION,
 } from "../productions/scene-record.js";
 
+import { SCREEN_ADAPTATION_DRAFT_SCHEMA_VERSION } from "../productions/setup-adaptation.js";
+
 /**
  * The boundaries a world is raised past before it holds what an older build could not read, so
  * that build refuses the world by name rather than damaging it (SPEC-023 R-23). Each constant
@@ -134,7 +136,7 @@ export const WORLD_SCHEMA_BOUNDARIES = {
   VIEW_REFERENCES_SCHEMA_VERSION, SHOT_WHEREABOUTS_SCHEMA_VERSION,
   LOOK_REFERENCES_SCHEMA_VERSION, SCENE_SCORE_SCHEMA_VERSION, DIALOGUE_STEM_SCHEMA_VERSION,
   SUBTITLE_TIMING_SCHEMA_VERSION, PLACE_PLAN_CHAT_SCHEMA_VERSION, AGENT_LOUDNESS_PROFILE_SCHEMA_VERSION,
-  AGENT_MUSIC_JOIN_SCHEMA_VERSION, FILM_RELEASE_TARGET_SCHEMA_VERSION,
+  AGENT_MUSIC_JOIN_SCHEMA_VERSION, FILM_RELEASE_TARGET_SCHEMA_VERSION, SCREEN_ADAPTATION_DRAFT_SCHEMA_VERSION,
 } as const satisfies Record<string, number>;
 
 /** The newest world this build reads: the highest boundary, never a number kept by hand. */

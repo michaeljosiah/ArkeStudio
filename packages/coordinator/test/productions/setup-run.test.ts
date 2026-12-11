@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { newId, ulid, type ConversationId, type HarnessAdapter, type WorldChatMessage } from "@arke-studio/contracts";
+import { newId, ulid, presetTarget, nollywoodTarget, type ScreenAdaptationProposal, type WorldChatCheckReceipt, type ConversationId, type HarnessAdapter, type WorldChatMessage } from "@arke-studio/contracts";
 import { WorldChatRunner, type RunDeps } from "../../src/world-chat/run.js";
 import { WorldChatRunnerCache } from "../../src/world-chat/runner-cache.js";
 import { WorldChatService } from "../../src/world-chat/service.js";
@@ -10,7 +10,8 @@ import { WorldChatAttachmentStore } from "../../src/world-chat/attachments.js";
 import { recoverConversations } from "../../src/world-chat/recovery.js";
 import { foldConversation } from "../../src/world-chat/fold.js";
 import { checkpointPath } from "../../src/world-chat/checkpoint.js";
-import { ProductionSetupService } from "../../src/productions/setup.js";
+import { chapterFence } from "../../src/world-chat/target-reads.js";
+import { assertSourceReadForPlan, ProductionSetupService } from "../../src/productions/setup.js";
 import { ProductionSetupConversationStore } from "../../src/productions/setup-store.js";
 import { readWorldMeta } from "../../src/world/scan.js";
 import { PRODUCTION_TARGET_SCHEMA_VERSION } from "../../src/world/commit.js";
@@ -22,7 +23,7 @@ import { makeTempWorld } from "../world/helpers.js";
 import { closeOnCleanup } from "../tmp.js";
 
 const AT = "2026-09-08T10:00:00Z";
-async function setup(answer: () => string | Promise<string>, existing?: { world: WorldStore; id: ConversationId }, resolveLanguageModel?: RunDeps["resolveLanguageModel"]) {
+async function setup(answer: () => string | Promise<string>, existing?: { world: WorldStore; id: ConversationId }, resolveLanguageModel?: RunDeps["resolveLanguageModel"], receipts: WorldChatCheckReceipt[] = []) {
   const world = existing?.world ?? await WorldStore.open(await makeTempWorld(), { clock: () => AT });
   closeOnCleanup(() => world.close());
   const service = new ProductionSetupService(world);
@@ -40,7 +41,9 @@ async function setup(answer: () => string | Promise<string>, existing?: { world:
     closingSignal: world.closingSignal,
     ...(resolveLanguageModel ? { resolveLanguageModel } : {}),
     adapter, prepare: async () => ({ cwd: world.dir, leaseToken: "test" }), release: async () => {},
-    receiptsFor: () => [], runCheckPlan: async () => { throw new Error("Setup cannot check world mutations."); },
+    receiptsFor: () => receipts,
+    checkSetupUpdate: async (update, context) => assertSourceReadForPlan(world.getBundle(), update, context.draft, context.receipts),
+    runCheckPlan: async () => { throw new Error("Setup cannot check world mutations."); },
     evidenceSources: (messages: readonly WorldChatMessage[]) => ({ messages, bundle: world.getBundle(), attachments: [], attachmentText: new Map() }),
     prepareActions: turn => { assert.deepEqual(turn.actions, []); assert.deepEqual(turn.candidates, []); return []; },
     setupBrief: async ({ draft }) => `Production so far: ${JSON.stringify(draft)}`,
@@ -55,6 +58,56 @@ const reply = (setupUpdate?: unknown) => JSON.stringify({
 });
 
 describe("setup turns share conversation durability but no world-mutation authority", () => {
+  for (const kind of ["film", "microdrama"] as const) it("only the author advances a sourced " + kind + " and can create after its accepted Season", async () => {
+    const receipts: WorldChatCheckReceipt[] = [];
+    let response: unknown;
+    const h = await setup(() => reply(response), undefined, undefined, receipts);
+    const story = h.world.getBundle().productions.find(p => p.meta.id === "the-ledger-of-nights")!;
+    const chapters = story.chapters.filter(c => !c.retired), chapter = chapters[0]!.id;
+    const state = () => h.service.resume(h.id);
+    const propose = async (proposal: ScreenAdaptationProposal) => {
+      response = { expectedRevision: (await state()).draft.revision, adaptation: proposal };
+      return h.runner.send(h.log, h.id, "Prepare the current proposal.");
+    };
+    const press = async (step: ScreenAdaptationProposal["step"], decision: "accept" | "change" | "reopen") =>
+      handleProductionSetupCommand(h.world, { kind: "production-setup", setupId: h.id, requestId: ulid(), worldId: h.world.worldId,
+        action: {operation: "adaptation-step", step, decision, expectedRevision: (await state()).draft.revision} }, () => h.runner, async () => {});
+    await h.service.update(h.id, {expectedRevision: 1, fields: {kind, source: {productionId: story.meta.id}, title: "A crossing",
+      ...(kind === "microdrama" ? {target: presetTarget("global-app").target} : {filmTarget: nollywoodTarget("single")})}});
+    const target = {step: "target", reason: "The story follows a weekly crossing."} as const;
+    assert.equal((await propose(target)).status, "completed");
+    await assert.rejects(h.service.review(h.id, (await state()).draft.revision), /Accept.*Season/);
+    const spineProposal: ScreenAdaptationProposal = {step:"spine", spine:{question:"Who returns?", wants:"Home", needs:"Time", inTheWay:"The tide", theme:"Memory",
+      promise:"A crossing", mustSurvive:[{text:"The bell",chapter}], limits:[]}, units:[{id:"bell",chapter,name:"The bell",anchor:"Opening paragraph"}]};
+    assert.equal((await propose(spineProposal)).status, "failed", "the model cannot offer a later step before human approval");
+    assert.equal((await press("target", "change")).draft.adaptation!.offered, undefined);
+    await assert.rejects(press("target", "accept"), /propose this step/);
+    assert.equal((await propose(target)).status, "completed");
+    await press("target", "accept");
+    assert.equal((await propose(spineProposal)).status, "failed", "a digest alone is insufficient");
+    for (const c of chapters) receipts.push({id: newId("check"), runId:newId("run"),tool:"target-read",status:"complete",at:AT,consulted:[],
+      target:{requirement:"chapters", id: story.meta.id + ":" + c.id}, complete:true, nextCursor:null, observedRevisionOrDigest:chapterFence(story,c.id)});
+    assert.equal((await propose(spineProposal)).status, "completed");
+    assert.equal((await press("spine", "accept")).draft.adaptation!.readChapters, chapters.length);
+    await propose({step:"verdicts",verdicts:[{id:"ring",kind:"unit",name:"The bell",verdict:"show",reason:"Sound reveals the crossing",chapters:[chapter],units:["bell"]}]});
+    await press("verdicts", "accept");
+    const episode = {key:"crossing",title:"A crossing",opens:"A bell rings.",closes:"The boat returns.",chapters:[chapter],seconds:90};
+    await propose({step:"season",season:{seasons:[{number:1,episodes:[episode]}],freeAfter:null,escalations:[],
+      checks:{agency:"The lead chooses",beloved:"Has a scene",hooks:"Different",absences:"None",promises:"All answered",limits:"Held"}}});
+    const approved = await press("season", "accept");
+    assert.equal((kind === "film" ? approved.draft.scenes : approved.draft.episodes)[0]?.key, "crossing");
+    const firstReview = await h.service.review(h.id, approved.draft.revision);
+    assert.equal(firstReview.status, "reviewed", "Episodes can wait until after creation");
+    const reopened = await press("spine", "reopen");
+    assert.equal(reopened.review, null);
+    assert.equal(reopened.draft.adaptation!.steps.season, "review");
+    assert.deepEqual(reopened.draft.adaptation!.season, approved.draft.adaptation!.season);
+    await assert.rejects(h.service.create(h.id, approved.draft.revision, firstReview.review!.id), /review has changed/);
+    await propose(spineProposal); await press("spine", "accept"); await press("verdicts", "accept");
+    const agreed = await press("season", "accept");
+    const review = await h.service.review(h.id, agreed.draft.revision);
+    assert.equal((await h.service.create(h.id, agreed.draft.revision, review.review!.id)).status, "created");
+  });
   it("recovers a world-close interruption as retryable and lets the retained draft be reviewed (#1030)", async () => {
     let respond!: (text: string) => void;
     let asked!: () => void;
@@ -421,5 +474,17 @@ describe("setup turns share conversation durability but no world-mutation author
     assert.match(outline, /shown as its outline/);
     assert.ok(!outline.includes("What happens here."), "an outlined draft carries keys and titles");
     assert.ok(outline.includes('"key":"s-119","title":"Scene 119"'));
+    const book = bundle.productions.find(p => p.meta.id === "the-ledger-of-nights")!, chapter = book.chapters[0]!.id;
+    const adapted = {...outlined, source:{productionId:book.meta.id}, adaptation:{
+      steps:{target:"accepted",spine:"accepted",verdicts:"accepted",season:"accepted",episodes:"current"} as const,
+      units:[{id:"bell-call",chapter,name:"A warning",anchor:"Long source text ".repeat(90)}],
+      verdicts:[{id:"door-shuts",kind:"unit" as const,name:"A warning",verdict:"show" as const,reason:"Let the sound carry the choice.",chapters:[chapter],units:["bell-call"]}],
+      season:{seasons:[{number:1,episodes:[{key:"the-quay",title:"The quay",opens:"A rope parts",closes:"A bell rings",chapters:[chapter],seconds:90}]}],
+        freeAfter:null,escalations:[],checks:{agency:"yes",beloved:"yes",hooks:"varied",absences:"none",promises:"closed",limits:"held"}},
+    }};
+    const compactPlan = await productionSetupBrief(bundle, adapted, read, 30_000);
+    assert.match(compactPlan, /shown as its outline/);
+    for (const required of ["bell-call", "door-shuts", "Let the sound carry the choice.", "the-quay", "A rope parts"]) assert.ok(compactPlan.includes(required), required);
+    assert.ok(!compactPlan.includes("Long source text ".repeat(20)), "the source paragraph remains readable from its chapter");
   });
 });
