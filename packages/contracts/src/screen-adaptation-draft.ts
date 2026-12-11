@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Sha256Schema, SlugSchema } from "./ids.js";
+import { MessageIdSchema, Sha256Schema, SlugSchema } from "./ids.js";
 import { sha256Hex } from "./sha256.js";
 
 export const SCREEN_ADAPTATION_STEPS = ["target", "spine", "verdicts", "season", "episodes"] as const;
@@ -14,8 +14,18 @@ export const ScreenSourceReferenceSchema = z.object({ chapter: key, unit: key.op
 const unit = z.object({ id: key, chapter: key, name: text, anchor: text, whose: text.optional(), fromBeat: z.boolean().optional() }).strict();
 const spine = z.object({ question: text, wants: text, needs: text, inTheWay: text, theme: text, promise: text,
   mustSurvive: z.array(cited).max(200), limits: z.array(text).max(100) }).strict();
+/** An Invent verdict can cite the author’s own words in this setup (SPEC-052 R-19). */
+export const SCREEN_INVENT_QUOTE_SCHEMA_VERSION = 190;
+const authorQuote = z.object({ messageId: MessageIdSchema,
+  quote: z.string().min(1).max(2000).refine(value => value.trim().length > 0, "Quote the author’s words."),
+}).strict();
 const verdict = z.object({ id: key, kind: z.enum(["unit", "character", "thread", "inner"]), name: text,
-  verdict: z.enum(["keep", "cut", "merge", "show", "expand", "invent"]), reason: text, chapters, units: z.array(key).max(2000).optional() }).strict();
+  verdict: z.enum(["keep", "cut", "merge", "show", "expand", "invent"]), reason: text, chapters: z.array(key).max(500), units: z.array(key).max(2000).optional(), authorQuote: authorQuote.optional() }).strict()
+  .superRefine((row, ctx) => {
+    if (row.authorQuote && row.verdict !== "invent") ctx.addIssue({code:"custom",path:["authorQuote"],message:"Only Invent can cite the author's words."});
+    if (!row.chapters.length && !(row.verdict === "invent" && row.authorQuote)) ctx.addIssue({code:"custom",path:["chapters"],message:"Cite a source chapter or, for Invent, the author's words."});
+    if (!row.chapters.length && row.units?.length) ctx.addIssue({code:"custom",path:["units"],message:"A source unit needs its chapter."});
+  });
 const episode = z.object({ key, title: z.string().trim().min(1).max(160), opens: text, closes: text, chapters, seconds: z.number().int().positive().max(86400) }).strict();
 const season = z.object({ seasons: z.array(z.object({ number: z.number().int().positive(), episodes: z.array(episode).min(1).max(50) }).strict()).min(1).max(200),
   freeAfter: z.number().int().min(0).max(200).nullable(), escalations: z.array(z.number().int().positive().max(200)).max(200),
@@ -44,6 +54,10 @@ export const ScreenAdaptationDraftSchema = z.object({
   if (new TextEncoder().encode(JSON.stringify(record)).length > 512 * 1024) ctx.addIssue({ code:"custom", message:"The adaptation exceeds its 512 KiB limit." });
 });
 export type ScreenAdaptationDraft = z.infer<typeof ScreenAdaptationDraftSchema>;
+
+export function hasScreenInventQuote(plan: Pick<ScreenAdaptationDraft, "verdicts"> | undefined): boolean {
+  return plan?.verdicts?.some(row => row.authorQuote !== undefined) ?? false;
+}
 
 export function screenAdaptationSourceHash(source: { meta: { id:string }; chapters: readonly { id:string; order:number; bodyHash?:string; hash?:string; retired?:boolean }[] }): string {
   const active = source.chapters.filter(ch => !ch.retired).sort((a,b) => a.order - b.order || a.id.localeCompare(b.id));

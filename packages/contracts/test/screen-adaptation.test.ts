@@ -25,6 +25,21 @@ describe("screen adaptation checkpoints", () => {
     assert.throws(() => decideAdaptation(target,"spine","accept"), /propose this step/);
   });
 
+  it("only Invent can cite an author message instead of a chapter", () => {
+    const row = {id:"bell",kind:"thread",name:"A bell",verdict:"invent",reason:"A warning",chapters:[]};
+    const quote = {messageId:"msg_01J8F3K2QW9VZX4N7M0RTYB6HC",quote:"Ring the old bell."};
+    const valid = (verdict: object) => ProductionSetupUpdateSchema.safeParse({expectedRevision:1,adaptation:{step:"verdicts",verdicts:[verdict]}}).success;
+    assert.equal(valid({...row,authorQuote:quote}),true);
+    assert.equal(valid({...row,chapters:["crossing"]}),true);
+    assert.equal(valid(row),false);
+    assert.equal(valid({...row,authorQuote:quote,units:["a-bell"]}),false);
+    for (const verdict of ["keep","cut","merge","show","expand"]) {
+      assert.equal(valid({...row,verdict,authorQuote:quote}),false);
+      assert.equal(valid({...row,verdict,chapters:["crossing"]}),true);
+    }
+    for (const bad of ["", "   ", "x".repeat(2001)]) assert.equal(valid({...row,authorQuote:{...quote,quote:bad}}),false);
+  });
+
   it("switching a source keeps the accepted Target and drops the other story's outline", () => {
     const plan: ScreenAdaptationDraft = {...newScreenAdaptation(), targetReason:"One cut", units:[unit], steps:{target:"accepted",spine:"accepted",verdicts:"current",season:"todo",episodes:"todo"}};
     const draft = {...baseline(), adaptation:plan, scenes:[{key:"old",title:"Old scene"}], episodes:[{key:"opening",title:"An opening",scenes:["old"]}]};

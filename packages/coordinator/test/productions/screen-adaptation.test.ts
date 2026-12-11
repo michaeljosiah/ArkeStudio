@@ -78,6 +78,17 @@ it("lets a fully developed film cite additional scenes within its original movem
   assert.deepEqual(plan.initialContent!.episodes, []);
 });
 
+it("raises the portable record reader when first writing an approved Invent with the author’s words", async () => {
+  const store = await openStore();
+  const outline = adaptationDraft(store.getBundle(), "film", false);
+  outline.adaptation!.verdicts!.push({id:"umbrella",kind:"thread",name:"The umbrella",verdict:"invent",reason:"A visible sign.",
+    chapters:[], authorQuote:{messageId:newId("msg"),quote:"Give the ferryman a red umbrella."}});
+  const plan = planProductionSetup(store.getBundle(), outline, NOW);
+  assert.ok(store.getBundle().meta.schemaVersion < 190);
+  await createProductionFromPlan(store, plan, writeOptions());
+  assert.equal(store.getBundle().meta.schemaVersion,190);
+});
+
 it("reopens the exact accepted plan, episode and scene pins, unique saved prose and the leased adaptation read", async () => {
   const store = await openStore();
   const outline = adaptationDraft(store.getBundle(), "microdrama", true);

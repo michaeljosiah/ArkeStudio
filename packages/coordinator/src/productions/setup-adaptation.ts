@@ -1,8 +1,18 @@
 import { decideAdaptation, movementOrderMatches, newScreenAdaptation, screenAdaptation, screenAdaptationSourceHash,
-  type ProductionSetupDraft, type ScreenAdaptationStep, type WorldBundle } from "@arke-studio/contracts";
+  type ProductionSetupDraft, type ScreenAdaptationDraft, type ScreenAdaptationStep, type WorldBundle, type WorldChatMessage } from "@arke-studio/contracts";
 
 /** The first stored human checkpoint on a screen adaptation, SPEC-052 R-11. */
 export const SCREEN_ADAPTATION_DRAFT_SCHEMA_VERSION = 188;
+
+/** Match the exact words to an author message from this setup’s own folded history. */
+export function assertInventQuotes(verdicts: NonNullable<ScreenAdaptationDraft["verdicts"]>, messages: readonly WorldChatMessage[]): void {
+  const authored = new Map(messages.filter(message => message.role === "user").map(message => [message.id,message.text]));
+  for (const {authorQuote} of verdicts) {
+    if (authorQuote && !authored.get(authorQuote.messageId)?.includes(authorQuote.quote)) {
+      throw new Error("The Invent quote must match the cited author message in this setup conversation.");
+    }
+  }
+}
 
 export function adaptationDecision(draft: ProductionSetupDraft, bundle: WorldBundle, step: ScreenAdaptationStep, decision: "accept"|"change"|"reopen"): ProductionSetupDraft {
   if (!screenAdaptation(draft.kind, draft.source)) throw new Error("This setup has no screen adaptation.");

@@ -1,4 +1,4 @@
-import { GUIDE_RECORD_FILE, PLACE_PLAN_SCHEMA_VERSION, SCREEN_ADAPTATION_RECORD_SCHEMA_VERSION } from "@arke-studio/contracts";
+import { GUIDE_RECORD_FILE, PLACE_PLAN_SCHEMA_VERSION, SCREEN_ADAPTATION_RECORD_SCHEMA_VERSION, SCREEN_INVENT_QUOTE_SCHEMA_VERSION, ScreenAdaptationRecordSchema, hasScreenInventQuote } from "@arke-studio/contracts";
 import { mkdir, readdir, readFile, rm, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -1365,6 +1365,8 @@ export class Committer {
         return track === "adaptation" || ((track === "scene" || track === "episode") && f.newContent.includes('"source"')
           && Array.isArray(JsonFile.parse(f.newContent).value["source"]));
       }) ? SCREEN_ADAPTATION_RECORD_SCHEMA_VERSION : 0,
+      files.some(f => f.newContent != null && classify(f.path).track === "adaptation" &&
+        hasScreenInventQuote(ScreenAdaptationRecordSchema.parse(JsonFile.parse(f.newContent).value).plan)) ? SCREEN_INVENT_QUOTE_SCHEMA_VERSION : 0,
       // Any presence of this strict field needs the retirement-aware scanner, including
       // retired: false adopted from a portable chapter (issue 888).
       files.some((f) => classify(f.path).track === "chapter" && f.newContent != null &&

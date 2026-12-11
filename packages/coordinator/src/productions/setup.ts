@@ -1,14 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  SCREEN_ADAPTATION_RECORD_SCHEMA_VERSION,
+  SCREEN_ADAPTATION_RECORD_SCHEMA_VERSION, SCREEN_INVENT_QUOTE_SCHEMA_VERSION, hasScreenInventQuote,
   FILM_RELEASE_TARGET_SCHEMA_VERSION, ProductionSetupDraftSchema, ProductionSetupStateSchema, ProductionSetupOriginSchema, PRODUCTION_SETUP_SCHEMA_VERSION,
   AUDIO_DRAMA_KIND, DEFAULT_AUDIO_DRAMA_PLAN, GRAPHIC_NOVEL_KIND, NEW_COMIC_PLAN, adaptableStories, applyProductionSetupUpdate, ulid,
   type ConversationId, type ProductionSetupCommand, type ProductionSetupDraft, type ProductionSetupState, type ProductionSetupUpdate,
   type WorldBundle, type WorldChatCheckReceipt, type WorldChatLoaded,
 } from "@arke-studio/contracts";
 import { chaptersReadWhole } from "../world-chat/source-reads.js";
-import { adaptationDecision, SCREEN_ADAPTATION_DRAFT_SCHEMA_VERSION } from "./setup-adaptation.js";
+import { adaptationDecision, assertInventQuotes, SCREEN_ADAPTATION_DRAFT_SCHEMA_VERSION } from "./setup-adaptation.js";
 import { newScreenAdaptation, screenAdaptation, screenAdaptationSourceHash, type ScreenAdaptationStep } from "@arke-studio/contracts";
 import { chapterFence } from "../world-chat/target-reads.js";
 import { WriteQueue } from "../change-log.js";
@@ -123,7 +123,7 @@ export class ProductionSetupService {
     return queue.enqueue(async () => { result = await work(); }).then(() => result);
   }
   private log(id: ConversationId) { return new WorldChatStore(conversationDir(this.world.dir, id)); }
-  private async read(id: ConversationId): Promise<WorldChatLoaded> {
+  private async read(id: ConversationId, allMessages = false): Promise<WorldChatLoaded> {
     const log = this.log(id);
     const meta = await log.readMeta();
     if (!meta) throw new Error("This production setup no longer exists.");
@@ -137,7 +137,7 @@ export class ProductionSetupService {
         entryContext: { kind: "production-setup", setupId: id } }, { at: this.world.now(), expectedSeq: 0 });
       return this.read(id);
     }
-    const view = foldConversation(id, meta.createdAt, events).view;
+    const view = foldConversation(id, meta.createdAt, events, allMessages ? {messageLimit: events.length} : {}).view;
     // Both appends are durable individually. If startup stopped after the context, complete
     // only that recognizable empty setup; never replace a malformed or unrelated conversation.
     if (!view.productionSetup && events.length === 1 && events[0]!.event.type === "conversation.created" &&
@@ -216,10 +216,12 @@ export class ProductionSetupService {
 
   async adaptationStep(id: ConversationId, revision:number, step:ScreenAdaptationStep, decision:"accept"|"change"|"reopen"): Promise<ProductionSetupState> {
     return this.serial(id, () => this.world.gateOp(async () => {
-      const view = await this.read(id);
+      const acceptingVerdicts = step === "verdicts" && decision === "accept";
+      const view = await this.read(id, acceptingVerdicts);
       const state = this.editable(view, revision, true);
+      if (acceptingVerdicts && hasScreenInventQuote(state.draft.adaptation)) assertInventQuotes(state.draft.adaptation!.verdicts!, view.messages);
       const draft = adaptationDecision(state.draft, this.world.getBundle(), step, decision);
-      await this.world.ensureSchemaVersionInGate(SCREEN_ADAPTATION_DRAFT_SCHEMA_VERSION, "production-setup");
+      await this.world.ensureSchemaVersionInGate(hasScreenInventQuote(draft.adaptation) ? SCREEN_INVENT_QUOTE_SCHEMA_VERSION : SCREEN_ADAPTATION_DRAFT_SCHEMA_VERSION, "production-setup");
       return this.append(id, view, {draft, status: "draft", review: null});
     }, () => null));
   }
@@ -255,7 +257,7 @@ export class ProductionSetupService {
       const state = this.editable(view, expectedRevision, true);
       const bundle = this.world.getBundle();
       const plan = planProductionSetup(bundle, state.draft, this.world.now(), await screenSourceBeats(this.world, state.draft));
-      if (plan.initialContent?.adaptation) await this.world.ensureSchemaVersionInGate(SCREEN_ADAPTATION_RECORD_SCHEMA_VERSION, "production-setup");
+      if (plan.initialContent?.adaptation) await this.world.ensureSchemaVersionInGate(hasScreenInventQuote(plan.initialContent.adaptation.plan) ? SCREEN_INVENT_QUOTE_SCHEMA_VERSION : SCREEN_ADAPTATION_RECORD_SCHEMA_VERSION, "production-setup");
       return this.append(id, view, {
         draft: state.draft, status: "reviewed",
         review: { id: ulid(), plan, sourceDigest: setupSourceDigest(bundle, state.draft.source?.productionId, !!plan.initialContent?.adaptation) },
