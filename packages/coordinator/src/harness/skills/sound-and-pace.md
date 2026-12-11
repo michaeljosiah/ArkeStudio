@@ -59,14 +59,30 @@ A line need not stop at its own cut. The voice sits on its own track: trim the p
 - **Cut the waiting.** A generated take holds a second or more before its line and after it. Trim both to
   the beat the moment needs. A pause before a deadpan answer is a choice; a model's run-up is not.
 - **Measure how long each reply waits.** In a quick exchange a reply starts a fifth to a half of a second
-  after the line before it ends, and a retort can start on its last word. A second is a pause, and a pause
-  has to be meant: a look held, a joke left to hang. `review_export` counts the long ones: its Turns finding
+  after the line before it ends, and now and then a retort starts on its last word. Bring every reply in that
+  close and the scene plays as rushed. A second is a pause, and a pause has to be meant: a look held, a joke
+  left to hang. `review_export` counts the long ones: its Turns finding
   says how many replies start more than 1.2 s after the line before them ended, and the longest wait with
   its time. For the rest, take the words' times (`review_export`, or `transcribe_audio` on a stretch), go
   through the exchange line by line, and name each reply that waits near a second.
 - **Close a wait at the head of the reply's take.** The wait is the reply's take standing ready before its
   first word, and the take before it running on after its last. Trim those two. Never slide a voice against
   its own picture to close a gap: the lips go with it.
+- **Give the waits different lengths.** The same wait at every turn plays as people waiting their turn, however
+  short it is. Start from these: a fifth of a second for a retort somebody is eager to make, a third to three
+  fifths for an ordinary reply, three fifths before a line that should land, two seconds for a look that is
+  itself the joke, and a second or more after the last line of a subject before the next one opens.
+- **Leave room between lines that share words.** Where a reply picks up the words of the line before ("What
+  kind?" / "The kind you like."), two voices close together sound as if a word had played twice. Keep the words,
+  and put the longer waits there.
+- **Hear the speed of the speech as well as the waits.** Count a line's syllables against its seconds: easy talk
+  is about five a second, and above about six and a half it sounds rushed however long the waits are. Make that
+  line again at an everyday speed. "Quick" or "thrown away" in a prompt makes rushed lines. A list wants about a
+  quarter of a second between its items.
+- **Where the timing of a talk matters most, take it one side at a time.** Make each person's close shot as one
+  take of their own lines and their silent listening, and say in the prompt that only that person is seen and
+  heard. Tell it what the other does, and never quote their words. No voice is then fixed to another, so the cut
+  sets every wait, and a long answer can play over the listener's face.
 - **Cut straight on the beats that land**: a punchline, a name, a look held a beat too long.
 
 A conversation cut with no line crossing a cut, and every take's run-up and tail left in, plays as stitched.

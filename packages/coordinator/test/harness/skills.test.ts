@@ -479,6 +479,22 @@ it("Wan's drafting skill says how one clip follows another, in general words (is
   assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bTunde\b|\bkitchen\b|\bhob\b|\bthe film\b|\bthe owner\b/i);
 });
 
+it("the sound skill paces a conversation: waits that differ, room for shared words, speech at an easy speed (the owner, 2026-12-11)", async () => {
+  // Replies laid on the last word of the line before were "a bit too fast", and a scene whose lines share words
+  // sounded as if they had played twice. The same takes with a wait for each reply were "perfect".
+  const { skill, body } = (await loadCraftSkill("sound-and-pace"))!;
+  assert.ok(skill.version >= 11);
+  assert.match(body, /Bring every reply in that\s+close and the scene plays as rushed/);
+  assert.match(body, /Give the waits different lengths/);
+  assert.match(body, /Leave room between lines that share words/);
+  assert.match(body, /Hear the speed of the speech as well as the waits/);
+  assert.match(body, /take it one side at a time/);
+  // Craft for any production: nothing of the story it was learned on.
+  const added = body.slice(body.indexOf("**Give the waits different lengths"), body.indexOf("- **Cut straight on the beats that land"));
+  assert.ok(added.length > 400, added);
+  assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bofada\b|\bsuya\b|\bcreek\b|\bthe owner\b/i);
+});
+
 it("a book's dialogue becomes talk: its lines word for word, the reported talk and the turns added and marked (issue 3504)", async () => {
   // A chapter scripted from the book's quoted lines alone played "far too abrupt", as cuts from the book: the
   // narration that reports and answers half of every conversation never reached the screen.
