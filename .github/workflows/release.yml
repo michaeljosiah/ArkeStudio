@@ -24,15 +24,36 @@ on:
 
 permissions:
   contents: write # creating the release and uploading its assets
+  actions: read # exact candidate CI, Engine package and Effects receipts
 
 jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 45
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.sha }}
+
+      # A manual candidate can predate this gate. Always use the verifier from the workflow revision.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          path: .release-gate
+          sparse-checkout: /scripts/release-qualification.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Verify the release commit before building
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          node .release-gate/scripts/release-qualification.mjs "$sha" "$RELEASE_TAG"
+          echo "RELEASE_SHA=$sha" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v5
         with:
@@ -51,7 +72,7 @@ jobs:
       - name: The tag, the version and the release card must agree
         shell: bash
         run: |
-          tag="${{ inputs.tag || github.ref_name }}"
+          tag="$RELEASE_TAG"
           version=$(node -p "require('./apps/desktop/package.json').version")
           if [ "$tag" != "v$version" ]; then
             echo "::error::tag $tag does not match apps/desktop/package.json version $version"
@@ -102,15 +123,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          tag="${{ inputs.tag || github.ref_name }}"
+          tag="$RELEASE_TAG"
+          node .release-gate/scripts/release-qualification.mjs "$RELEASE_SHA" "$tag"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "$tag already exists — replacing verified assets"
           else
             if [ "$RELEASE_LEGACY" = true ]; then
-              gh release create "$tag" $RELEASE_PRERELEASE --title "$tag" --notes "$(git tag -l --format='%(contents)' "$tag")"
+              gh release create "$tag" --verify-tag $RELEASE_PRERELEASE --title "$tag" --notes "$(git tag -l --format='%(contents)' "$tag")"
             else
               node scripts/release-notes.mjs body "$tag" > release-body.md
-              gh release create "$tag" $RELEASE_PRERELEASE --title "$(node scripts/release-notes.mjs title "$tag")" --notes-file release-body.md
+              gh release create "$tag" --verify-tag $RELEASE_PRERELEASE --title "$(node scripts/release-notes.mjs title "$tag")" --notes-file release-body.md
             fi
           fi
           gh release upload "$tag" apps/desktop/release/*.exe apps/desktop/release/*.blockmap apps/desktop/release/latest*.yml --clobber

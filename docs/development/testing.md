@@ -14,6 +14,8 @@ Use Node 22.12 or later; CI uses Node 22. Run `npm ci` from the repository root.
 
 ## Select the checks
 
+The Windows release workflow checks the candidate's latest main-push runs of CI, Engine package and Effects before building and again before publishing. Each must have finished successfully at the exact tagged commit. To check a candidate before tagging, set `GITHUB_REPOSITORY` to `michaeljosiah/ArkeStudio` and run `node scripts/release-qualification.mjs <full-commit-sha>` with an authenticated GitHub CLI. Add the existing version tag as a second argument to verify its target too. The command only reads GitHub. Offline gate regression tests run with `node --test scripts/release-qualification.test.mjs`.
+
 For ordinary Cut picture stacking (SPEC-038, issue 3541), run
 `node --import tsx scripts/smoke-cut-picture-stack.mjs` from the root with Chrome and FFmpeg
 installed. It samples the actual monitor and decoded MP4 through a transparent still, a

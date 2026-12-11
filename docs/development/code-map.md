@@ -80,6 +80,8 @@ For persistence work read WorldStore → Committer → `world/atomic.ts` and the
 
 Paths are relative to each package's `src/` unless stated otherwise.
 
+The Windows release publisher in `.github/workflows/release.yml` calls `scripts/release-qualification.mjs` to verify the tagged commit’s CI, Engine package and Effects receipts. Its offline tests are in `scripts/release-qualification.test.mjs`.
+
 - **contracts:** `frames.ts` (commands) and `events.ts` (events) define the wire; `job-summary.ts`
   is the job shape the transport projects onto it. Each domain has its own schema module, such as
   `world-chat.ts`, `timeline.ts`, `audiobook.ts` and `story-publication.ts`.
