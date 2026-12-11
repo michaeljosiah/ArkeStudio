@@ -3,7 +3,7 @@ import { ChatAttachmentIdSchema, ConversationIdSchema, SlugSchema, UlidSchema, S
 import { FrameRateSchema, SeasonSchema, pickableSheets, type ChapterSummary, type Production, type Sheet } from "./world.js";
 import { productionShape } from "./production-shape.js";
 import { ScreenAdaptationDraftSchema, ScreenAdaptationProposalSchema, ScreenAdaptationStepSchema, newScreenAdaptation, proposeAdaptation, reopenAdaptation, screenAdaptation, screenAdaptationSourceHash } from "./screen-adaptation-draft.js";
-import { ProductionTargetSchema, presetTarget } from "./production-target.js";
+import { FilmReleaseTargetSchema, ProductionTargetSchema, presetTarget } from "./production-target.js";
 import { ModelChoicesSchema } from "./provider.js";
 import { ScriptBlockSchema } from "./scene.js";
 import { SongWindowSchema } from "./spine.js";
@@ -110,6 +110,7 @@ const SetupFieldsSchema = z.object({
   source: SetupSourceSchema.optional(),
   /** Where a micro drama will be watched (design turn 205, SPEC-052 R-6); its numbers are `defaults`. */
   target: ProductionTargetSchema.optional(),
+  filmTarget: FilmReleaseTargetSchema.optional(),
   /** An audio drama's one plan (SPEC-057 R-7): episodes, narrator, what is kept, the pilot. */
   audioDrama: AudioDramaPlanSchema.optional(),
   /** The narrator question's two samples, while it is asked (230c). */
@@ -151,6 +152,7 @@ export const ProductionSetupUpdateSchema = z.object({
     defaults: SetupFieldsSchema.shape.defaults.nullable(),
     source: SetupSourceSchema.nullable().optional(),
     target: ProductionTargetSchema.nullable().optional(),
+    filmTarget: FilmReleaseTargetSchema.nullable().optional(),
     audioDrama: AudioDramaPlanSchema.nullable().optional(),
     narratorSamples: NarratorSamplesSchema.nullable().optional(),
     graphicNovel: ComicPlanSchema.nullable().optional(),
@@ -205,6 +207,10 @@ export function applyProductionSetupUpdate(draft: ProductionSetupDraft, raw: Pro
   // A graphic novel's plan follows the same rules (turn 249b), except that its style is the
   // author's from the door's cards (turn 248a): a new source or a plan Arke gives without one keeps it.
   const kindNow = update.fields?.kind ?? draft.kind;
+  const sourceNow = update.fields?.source === undefined ? draft.source : update.fields.source;
+  if (update.fields?.filmTarget && (kindNow !== "film" || !sourceNow)) {
+    throw new Error("Choose a film and its source story before setting a film release.");
+  }
   const style = draft.graphicNovel?.style;
   const comicMode = draft.graphicNovel?.mode;
   const comicReplanned = sourceChanged && kindNow === GRAPHIC_NOVEL_KIND ? { ...DEFAULT_COMIC_PLAN, ...(comicMode ? { mode: comicMode } : {}), ...(style ? { style } : {}) } : undefined;
@@ -253,6 +259,7 @@ export function applyProductionSetupUpdate(draft: ProductionSetupDraft, raw: Pro
     narrative: { ...base.narrative, ...update.fields?.narrative },
     source: update.fields?.source === null ? undefined : update.fields?.source ?? draft.source,
     target: update.fields?.target === null ? undefined : update.fields?.target ?? seeded?.target ?? draft.target,
+    filmTarget: kindNow !== "film" || update.fields?.filmTarget === null ? undefined : update.fields?.filmTarget ?? draft.filmTarget,
     audioDrama: audioPlan,
     graphicNovel: kindNow === GRAPHIC_NOVEL_KIND ? comicPlan : undefined,
     // The question asked is about this book: another kind, or a new source, asks nothing yet.
