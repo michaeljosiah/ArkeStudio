@@ -52,7 +52,7 @@ import { HEARMEMAN_ADAPTERS, H3_ADAPTER_BUNDLES, COMFYUI_RECIPES, recipeWithAdap
 import { ConversationActionService } from "./application/conversation-actions.js";
 import { DramaEditionService } from "./publications/drama.js";
 import { decideDramaNote, keepAllAdaptedText, readDramaSource, saveEpisodeScript, setDramaRole, setDramaVerdict } from "./productions/audio-drama.js";
-import { changeComicPage, comicMakeQuote, comicPageRecord, comicPageRequest, comicPageTake, comicPanelFix, comicPanelRequest, comicPanelsToMake, placeComicPage, reviewComicPanel, reviewComicTake, verifyComicTake } from "./productions/graphic-novel.js";
+import { changeComicPage, checkComicTake, comicMakeQuote, comicPageRecord, comicPageRequest, comicPageTake, comicPanelFix, comicPanelRequest, comicPanelsToMake, placeComicPage, reviewComicPanel } from "./productions/graphic-novel.js";
 import { harnessPageReader, type PageReader } from "./productions/graphic-novel-reader.js";
 import { harnessPagePlacer } from "./productions/graphic-novel-placer.js";
 import { harnessPageReviewer, type PageReviewer } from "./productions/graphic-novel-reviewer.js";
@@ -19321,9 +19321,7 @@ export class Coordinator {
     this.readingComicPages.add(control);
     const turn = this.comicChecks.then(async () => {
       try {
-        const verification = await verifyComicTake(store, productionId, page, take, this.pageReader(store), control.signal, () => this.nowIso());
-        const review = await reviewComicTake(store, productionId, page, take, this.pageReviewer(store), control.signal, () => this.nowIso());
-        return { verification, review };
+        return await checkComicTake(store, productionId, page, take, this.pageReader(store), this.pageReviewer(store), control.signal, () => this.nowIso());
       } finally {
         this.readingComicPages.delete(control);
         store.closingSignal.removeEventListener("abort", onClose);
