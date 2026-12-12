@@ -2529,6 +2529,11 @@ Cue designs travel in the score at world schema 168. Contracts `drama-sound-plan
 
 ## Graphic novels
 
+`packages/coordinator/src/productions/graphic-novel.ts` owns `checkComicTake` for whole-page
+takes. It commits the lettering and picture reviews together after checking the generation's
+script fingerprint. `graphic-novel-check.test.ts` covers cancellation, edits during a check
+and the relationship between extra words and their visual clearances.
+
 Graphic-novel setup and Pages share client `components/comic-model-choice.tsx`, which offers
 eligible lettering models. Page quotes and generation resolve the production's image choice
 before the app default, independently of the world's image choice (issue 2250).
