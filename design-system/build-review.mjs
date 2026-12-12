@@ -28,6 +28,13 @@ const TOKENS = "_ds/specone-design-system-b87656f3-7e74-4657-8cc8-d1409352969e/t
  * (drawn, not built). `checked` dates the notes — a note is as good as its date.
  */
 const SCREENS = [
+  // BEGIN SCORE SOUND 294
+  { group: "The Score’s Sound view · turn 294", screen: "Arke spots the scene", frame: "294a", route: "Production / Scene / Score · Sound", status: "drawn", checked: "2026-12-12", controls: [], notes: ["Drawn 12 December 2026. Not yet reviewed. Not built."] },
+  { group: "The Score’s Sound view · turn 294", screen: "A cue, open", frame: "294b", route: "Production / Scene / Score · Sound", status: "drawn", checked: "2026-12-12", controls: [], notes: ["Drawn 12 December 2026. Not yet reviewed. Not built."] },
+  { group: "The Score’s Sound view · turn 294", screen: "The dub, priced", frame: "294c", route: "Production / Scene / Score · Sound", status: "drawn", checked: "2026-12-12", controls: [], notes: ["Drawn 12 December 2026. Not yet reviewed. Not built."] },
+  { group: "The Score’s Sound view · turn 294", screen: "The dub back, checked", frame: "294d", route: "Production / Scene / Score · Sound", status: "drawn", checked: "2026-12-12", controls: [], notes: ["Drawn 12 December 2026. Not yet reviewed. Not built."] },
+  // END SCORE SOUND 294
+
   // BEGIN CUT SCENES 293
   { group: "The Cut by scene · turn 293", screen: "The whole film, each scene a band", frame: "293a", route: "Production / Cut", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026. Approved by the owner. Not built."] },
   { group: "The Cut by scene · turn 293", screen: "Choosing a scene", frame: "293b", route: "Production / Cut", status: "drawn", checked: "2026-12-07", controls: [], notes: ["Drawn 7 December 2026. Approved by the owner. Not built."] },
@@ -1248,6 +1255,7 @@ const SCREENS = [
 
 /** Standalone pages in this folder and where they stand. Listed here so it is findable at all. */
 const PAGES = [
+  { file: "score-sound-294.review.html", what: "Turn 294: the Score’s Sound view. After the shoot, a scene’s sounds spotted on its cut to the frame: a lane for each speaker, Effects, Room and Music, proposed by Arke; a cue opened on its frame; one Seed Audio dub for the scene, priced with its prompt; the dub back, split under its cues, checked, and laid on the Cut.", state: "drafted 12 December 2026; not yet reviewed" },
   { file: "cut-scenes-293.review.html", what: "Turn 293: the Cut by scene. A scene picker in the Cut and a strip of scenes over its picture track; a scene chosen opens alone with its shots, its neighbours at the ends and its own panel, its edits the film’s; a scene not yet laid out waits as ghosts with Lay out; Open in Cut on a scene’s page.", state: "approved 7 December 2026; not built" },
   { file: "arke-score-292.review.html", what: "Turn 292: Arke Score, drawn. The Score as the first tab of a film's scene page, in Read (a screenplay) and Direct (each beat's going in, intent, turn, feel, tempo, tell and camera; each line's set-ups and its playing, body, listener and timing; set-ups, cut, locks, sound and don'ts), a beat's intent turned into staves on Arke's card, and the bench showing the prompt a take was made from.", state: "approved 7 December 2026; not built" },
   { file: "arke-score-291.sample.html", what: "Turn 291: Arke Score. One beat of a scene written as a director runs a set, three ways: Read (a screenplay), Direct (every line with its playing, body, listener and timing; the beat’s going in, intent, turn, feel, tempo and tell; set-ups, locks and sound) and what the model is told for one set-up, made from the Score.", state: "approved 7 December 2026; not built" },
@@ -1504,6 +1512,8 @@ const page = `<!doctype html>
 <link rel="stylesheet" href="arke-score-292.css">
 <link rel="stylesheet" href="cut-scenes-293.app.css">
 <link rel="stylesheet" href="cut-scenes-293.css">
+<link rel="stylesheet" href="score-sound-294.app.css">
+<link rel="stylesheet" href="score-sound-294.css">
 <link rel="stylesheet" href="${TOKENS}/fonts.css">
 <link rel="stylesheet" href="${TOKENS}/colors.css">
 <link rel="stylesheet" href="${TOKENS}/typography.css">
