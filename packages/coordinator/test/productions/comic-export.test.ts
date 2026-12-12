@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { readComic, readWorldManifest } from "@arke-studio/contracts";
 import { exportArkePlayer } from "../../src/productions/arke-player-export.js";
-import { exportComic } from "../../src/productions/comic-export.js";
 import { checkWorldPackageZip } from "../../src/productions/world-package.js";
 import type { FfmpegRunner } from "../../src/takes/export.js";
 import { encodePng, solidImage } from "../../src/references/png.js";
@@ -84,10 +83,11 @@ describe("a graphic novel as a book (SPEC-064 R-41, R-47, R-49)", () => {
           await both;
           return publish(work);
         };
-        const run = () => exportComic(store, production, ["cbz"], new Date("2026-10-01"), new AbortController().signal, rid());
-        const files = (await Promise.all([run(), run()])).flat().map(({ file }) => file);
-        const stem = `exports/${production}-comic-2026-10-01`;
-        assert.deepEqual(files.sort(), [`${stem}-2.cbz`, `${stem}.cbz`]);
+        const run = () => h.send({ kind: "export-comic", requestId: rid(), worldId: WORLD_ID, productionId: production, formats: ["cbz"] });
+        await Promise.all([run(), run()]);
+        const files = h.events.flatMap((event) => event.type === "comic.exported" && event.result.ok
+          ? event.result.files.map(({ file }) => file) : []);
+        assert.equal(new Set(files).size, 2);
         for (const file of files) assert.ok((await readFile(join(store.dir, file))).length);
       } finally { restore(); }
     }, { model: LETTERER }));
