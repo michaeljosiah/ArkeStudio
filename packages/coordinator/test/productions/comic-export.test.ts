@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { text as streamText } from "node:stream/consumers";
 import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { readComic, readWorldManifest } from "@arke-studio/contracts";
 import { exportArkePlayer } from "../../src/productions/arke-player-export.js";
@@ -8,10 +9,11 @@ import { encodePng, solidImage } from "../../src/references/png.js";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { openPromise } from "yauzl";
-import { deriveProductionReadiness, ulid, type ComicPage, type DomainEvent, type ManifestModel, type PageTextRegion } from "@arke-studio/contracts";
+import { comicPageHash, DEFAULT_COMIC_SETTINGS, deriveProductionReadiness, ulid, type ComicPage, type DomainEvent, type ManifestModel, type PageTextRegion } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
 import { createChapter, createProduction } from "../../src/productions/ops.js";
-import { saveComicScript, setComicSettings } from "../../src/productions/graphic-novel.js";
+import { exportComic } from "../../src/productions/comic-export.js";
+import { changeComicPage, comicPageRecord, saveComicScript, setComicSettings } from "../../src/productions/graphic-novel.js";
 import { IMAGE, WORLD_ID, withHarness, type Harness } from "./picture-harness.js";
 
 /**
@@ -136,6 +138,60 @@ describe("a graphic novel as a book (SPEC-064 R-41, R-47, R-49)", () => {
         assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
         assert.match(pdf.toString("latin1"), /\/Direction \/R2L/);
         assert.match(pdf.toString("latin1"), /\/Alt \(Maren on the rail\. Where are you\? The boat disappears\.\)/);
+      } finally { restore(); }
+    }, { model: LETTERER }));
+
+  it("discloses how the selected accepted pages were lettered in CBZ, PDF and EPUB (R-42)", () =>
+    withHarness(async (h) => {
+      const restore = reading([{ text: "WHERE ARE YOU?" }]);
+      try {
+        const { store, production, script, accept } = await book(h, 1);
+        const baked = script[0]!;
+        await accept(baked);
+        const bundle = store.getBundle();
+        const comic = bundle.productions.find((p) => p.meta.id === production)!;
+        const source = comicPageRecord(comic, baked.id).takes[0]!;
+        const artifact = bundle.artifacts.find((item) => item.id === source.artifact)!;
+        await writeFile(join(h.worldDir, "artifacts", artifact.file), encodePng(solidImage(40, 60, [200, 190, 170, 255])));
+        // A single fixture picture suffices for the other accepted takes: their manner of making is on each take.
+        const addChapter = async (title: string, order: number, spoken: boolean) => {
+          const chapter = await createChapter(store, production, { title, order });
+          const page: ComicPage = { ...baked, id: ulid(), panels: [{ id: ulid(), description: "A still sea.", characters: [],
+            lettering: spoken ? [{ id: ulid(), kind: "caption", text: "Where are you?" }] : [] }] };
+          await saveComicScript(store, production, { chapter, pages: [page], baseHash: null });
+          const take = { ...source, id: ulid(), mode: "overlay" as const, hash: comicPageHash(page, comic.comic ?? DEFAULT_COMIC_SETTINGS, "overlay") };
+          await changeComicPage(store, production, page.id, (record) => ({ ...record, takes: [take], accepted: { en: take.id } }));
+          return chapter;
+        };
+        const overlay = await addChapter("Panel by panel", 2, true);
+        const silent = await addChapter("Silent", 3, false);
+        const art = "The artwork was generated with AI models in Arke Studio.";
+        const at = new Date("2026-10-29T10:00:00Z");
+        const readEntry = async (file: string, name: string) => {
+          const zip = await openPromise(join(h.worldDir, file));
+          try {
+            for await (const entry of zip.eachEntry()) if (entry.fileName === name) return await streamText(await zip.openReadStreamPromise(entry));
+            throw new Error(`Missing ${name}`);
+          } finally { zip.close(); }
+        };
+        const make = (formats: Array<"cbz" | "pdf" | "epub">, chapter?: string) =>
+          exportComic(store, production, formats, at, new AbortController().signal, rid(), chapter);
+        const expected = `${art} The image model drew the lettering on some pages. On others, Arke Studio typeset the lettering from the script.`;
+        const mixed = await make(["cbz", "pdf", "epub"]);
+        const file = (kind: string) => mixed.find((item) => item.format === kind)!.file;
+        assert.ok((await readEntry(file("cbz"), "ComicInfo.xml")).includes(`<Notes>${expected}</Notes>`));
+        assert.ok((await readEntry(file("epub"), "OEBPS/content.opf")).includes(`<dc:description>${expected}</dc:description>`));
+        const pdf = await readFile(join(h.worldDir, file("pdf")), "latin1");
+        const subject = pdf.match(/\/Subject (\d+) 0 R/)![1];
+        assert.ok(pdf.includes(`${subject} 0 obj\n(${expected})`));
+        for (const [chapter, description] of [
+          [comic.chapters[0]!.id, `${art} The image model drew the lettering from the script.`],
+          [overlay, `${art} Arke Studio typeset the lettering from the script.`],
+          [silent, art],
+        ] as const) {
+          const [edition] = await make(["cbz"], chapter);
+          assert.ok((await readEntry(edition!.file, "ComicInfo.xml")).includes(`<Notes>${description}</Notes>`));
+        }
       } finally { restore(); }
     }, { model: LETTERER }));
 
