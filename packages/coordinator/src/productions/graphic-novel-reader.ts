@@ -2,6 +2,22 @@ import { z } from "zod";
 import { PageTextRegionSchema, type PageTextRegion } from "@arke-studio/contracts";
 import type { ImageJsonRunner } from "../harness/review-task.js";
 
+/** SPEC-064 R-35. An explicit script wins over the usual script for a language. */
+export function letteringReaderSupportsLanguage(tag: string): boolean {
+  try {
+    const locale = new Intl.Locale(tag);
+    // An undetermined language without a stated script would otherwise maximize to English.
+    return (locale.script ?? (locale.language ? locale.maximize().script : undefined)) === "Latn";
+  } catch {
+    return false;
+  }
+}
+
+/** Allow Latin, shared punctuation/symbols and inherited combining marks. NFKC matches the comparison. */
+export function letteringReaderSupportsText(text: string): boolean {
+  return !/[^\p{Script_Extensions=Latin}\p{Script_Extensions=Common}\p{Script_Extensions=Inherited}]/u.test(text.normalize("NFKC"));
+}
+
 /**
  * What reads a comic page back (SPEC-064 R-29): a named, versioned port, as a transcriber is for
  * audio, so the identity rides on every check and a different reader is a different check. No
