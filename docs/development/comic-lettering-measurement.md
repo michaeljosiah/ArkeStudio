@@ -9,8 +9,11 @@ nothing. Keep its output private: page, take and artifact identifiers refer to t
 node --import tsx scripts/measure-comic-lettering.mts codex-image en "C:/path/to/world/productions/book-drawn" > output/comic-lettering.json
 ```
 
-Supply more production folders to include them in one report. The tool pins hashes of the comic
-settings, scripts and page records and refuses changes while reading. Missing records remain in
+Supply more production folders to include them in one report. In a production with a `chapters/`
+directory the tool matches scripts to active chapter IDs in Markdown frontmatter, excluding retired
+and orphaned scripts as Studio does. A portable copy with no `chapters/` directory measures every
+supplied script. The tool checks the chapter files, comic settings, included scripts and page records
+for changes while reading. Missing page records remain in
 the denominator. Only takes for the current script, requested model/language and baked mode are
 counted, in retained order. Unavailable checks and author overrides never convert a failure into
 a pass. Empty samples have no rate. Pages outside the proposed lettering range are reported as
