@@ -557,6 +557,15 @@ export function letteringInOrder(pages: readonly ComicPage[], firstPage = 1): Co
     panel.lettering.map((item) => ({ pageId: page.id, panelId: panel.id, item, panelIndex, pageNumber: firstPage + p }))));
 }
 
+/** Alt text follows authored panel and lettering order in every reading direction (R-9, R-53). */
+export function comicPageAlt(page: ComicPage, speakerName: (id: string) => string): string {
+  if (page.alt) return page.alt;
+  return page.panels.flatMap((panel) => [
+    panel.description.replace(/\s+/g, " ").trim(),
+    ...panel.lettering.map((item) => item.speaker ? `${speakerName(item.speaker)}: ${item.text}` : item.text),
+  ]).join(" ");
+}
+
 /**
  * What makes a page's picture what it is (R-11, R-25), and nothing else: a typo fixed in `notes` or
  * a status change is not a stale page. A finished overlay take holds the words flattened into it

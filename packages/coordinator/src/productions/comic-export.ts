@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import PDFDocument from "pdfkit";
 import { ZipFile } from "yazl";
-import { DEFAULT_COMIC_SETTINGS, comicBook, letteringInOrder, productionShape, type ComicBookPage, type ProductionBundle, type WebPackagesListed } from "@arke-studio/contracts";
+import { DEFAULT_COMIC_SETTINGS, comicBook, comicPageAlt, productionShape, type ComicBookPage, type ProductionBundle, type WebPackagesListed } from "@arke-studio/contracts";
 import { fromPortable, toExtendedLength } from "../world/paths.js";
 import { comicEpubEntries, imageSize, writeComicEpub } from "./comic-epub.js";
 import type { WorldStore } from "../world/store.js";
@@ -35,14 +35,6 @@ export function comicExportBlockers(production: ProductionBundle, chapter?: stri
 }
 
 const xml = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-
-/** The page's words in reading order, as alt text when the author wrote none (R-53). */
-export function comicPageAlt(entry: ComicBookPage, names: (sheet: string) => string): string {
-  if (entry.page.alt) return entry.page.alt;
-  const panels = entry.page.panels.map((panel) => panel.description.replace(/\s+/g, " ").trim());
-  const words = letteringInOrder([entry.page]).map(({ item }) => `${item.speaker ? `${names(item.speaker)}: ` : ""}${item.text}`);
-  return [...panels, ...words].join(" ");
-}
 
 interface Picture { entry: ComicBookPage; bytes: Buffer; extension: string }
 
@@ -169,7 +161,7 @@ export const exportComic = withExportOwnership(async (store: WorldStore, product
     const partial = `${target}.${requestId}.partial`;
     try {
       if (format === "cbz") await writeCbz(partial, pages, comicInfo({ title, author, language: settings.language, pages: pages.length, rtl, ...(production.meta.logline ? { summary: production.meta.logline } : {}) }), signal);
-      else if (format === "pdf") await writePdf(partial, pages, { title, author, language: settings.language, rtl, alt: (entry) => comicPageAlt(entry, names),
+      else if (format === "pdf") await writePdf(partial, pages, { title, author, language: settings.language, rtl, alt: (entry) => comicPageAlt(entry.page, names),
         chapterTitle: (id) => production.chapters.find((chapter) => chapter.id === id)?.title ?? id }, signal);
       else await writeComicEpub(partial, comicEpubEntries({
         id: `${productionId}-${date}`, title, language: settings.language, rtl, modified: `${at.toISOString().slice(0, 19)}Z`,
@@ -177,7 +169,7 @@ export const exportComic = withExportOwnership(async (store: WorldStore, product
         pages: pages.map((page) => {
           const size = imageSize(page.bytes);
           if (size === null) throw new ComicExportBlocked([`page ${page.entry.number} · its picture's size cannot be read`]);
-          return { ...page, ...size, alt: comicPageAlt(page.entry, names) };
+          return { ...page, ...size, alt: comicPageAlt(page.entry.page, names) };
         }),
       }), signal);
       // A finished file only: a reader never opens half a book under the real name.
