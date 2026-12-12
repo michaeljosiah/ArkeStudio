@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { readComic, readWorldManifest } from "@arke-studio/contracts";
 import { exportArkePlayer } from "../../src/productions/arke-player-export.js";
+import { exportComic } from "../../src/productions/comic-export.js";
 import { checkWorldPackageZip } from "../../src/productions/world-package.js";
 import type { FfmpegRunner } from "../../src/takes/export.js";
 import { encodePng, solidImage } from "../../src/references/png.js";
@@ -65,6 +66,29 @@ describe("a graphic novel as a book (SPEC-064 R-41, R-47, R-49)", () => {
         const answer = last(h.events, "comic.exported")!.result;
         assert.ok(!answer.ok);
         assert.deepEqual(answer.blockers, ["page 2 · no accepted take"]);
+      } finally { restore(); }
+    }, { model: LETTERER }));
+
+  it("keeps both books when two same-day exports finish staging together", () =>
+    withHarness(async (h) => {
+      const restore = reading([{ text: "WHERE ARE YOU?" }]);
+      try {
+        const { store, production, script, accept } = await book(h, 1);
+        await accept(script[0]!);
+        const publish = store.ownedWrite.bind(store);
+        let staged = 0;
+        let release!: () => void;
+        const both = new Promise<void>((resolve) => { release = resolve; });
+        store.ownedWrite = async (work) => {
+          if (++staged === 2) release();
+          await both;
+          return publish(work);
+        };
+        const run = () => exportComic(store, production, ["cbz"], new Date("2026-10-01"), new AbortController().signal, rid());
+        const files = (await Promise.all([run(), run()])).flat().map(({ file }) => file);
+        const stem = `exports/${production}-comic-2026-10-01`;
+        assert.deepEqual(files.sort(), [`${stem}-2.cbz`, `${stem}.cbz`]);
+        for (const file of files) assert.ok((await readFile(join(store.dir, file))).length);
       } finally { restore(); }
     }, { model: LETTERER }));
 
