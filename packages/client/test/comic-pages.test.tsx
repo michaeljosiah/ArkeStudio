@@ -125,6 +125,34 @@ describe("Panel by panel, the words' arithmetic (SPEC-064 R-38a)", () => {
   });
 });
 
+it("exposes panel descriptions and words in order in every Reader view, honouring the author's alt", async () => {
+  const first = page();
+  first.panels.push({ id: ulid(), description: "The empty sea.", characters: [], lettering: [] });
+  const second = { ...page(), alt: "A distant boat answers." };
+  const stale = page();
+  const records: Record<string, ComicPageRecord> = {};
+  for (const p of [first, second, stale]) {
+    const id = ulid();
+    records[p.id] = { ...EMPTY_COMIC_PAGE_RECORD, accepted: { en: id }, takes: [{ id, artifact: ARTIFACT,
+      hash: comicPageHash(p, DEFAULT_COMIC_SETTINGS, "baked"), mode: "baked", model: "fixture", language: "en", at: AT }] };
+  }
+  stale.panels[0]!.description = "A later scene.";
+  const m = await mount(withBook([first, second, stale, page()], records));
+  await act(async () => props(button(m.container, "Read")!).onClick());
+  const reader = m.container.querySelector<HTMLElement>(".fy-comic-read")!;
+  const images = () => [...reader.querySelectorAll("img")].map((image) => image.alt);
+  const derived = "Maren on the pier. Maren Kest: Where are you? The empty sea.";
+  assert.deepEqual(images(), [derived]);
+  await act(async () => props(button(reader, "Right to left")!).onClick());
+  assert.deepEqual(images(), [derived]);
+  await act(async () => props(reader.querySelector('[aria-label="Next page"]')!).onClick());
+  assert.deepEqual(images(), [second.alt]);
+  await act(async () => props(button(reader, "Scroll")!).onClick());
+  assert.deepEqual(images(), [derived, second.alt, "Page 3"]);
+  assert.match(reader.querySelector("figcaption")!.textContent!, /Out of date/);
+  assert.match(reader.querySelector(".fy-comic-read__missing")!.textContent!, /Page 4 · No accepted take/);
+});
+
 describe("Pages (turn 247)", () => {
   it("opens the pilot's exact chat without replay, then shows its failure only on the matching chapter", async () => {
     const state = withBook([], {}), comic = state.world!.productions.at(-1)!;
