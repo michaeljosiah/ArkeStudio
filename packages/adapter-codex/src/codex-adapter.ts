@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import {
-  agentPromptFor, confinementFor, findHarnessModel, harnessModelMissingInput, ROSTER, sessionSkillForAgent, LLM_ENV_NAMES, LLM_ENV_PROVIDERS,
+  agentPromptFor, confinementFor, findHarnessModel, harnessModelMissingInput, harnessModelReference, ROSTER, sessionSkillForAgent, LLM_ENV_NAMES, LLM_ENV_PROVIDERS,
   type CreateSessionInput, type HarnessAdapter, type HarnessCapability, type HarnessEvent, type ModelInfo,
   type Readiness, type SendMessageInput, type SendReceipt, type SessionConfigInput, type SessionRef, HarnessEventHub, PreparationTable,
 } from "@arke-studio/contracts";
@@ -148,7 +148,11 @@ export class CodexAdapter implements HarnessAdapter {
   capabilities(): ReadonlySet<HarnessCapability> { return new Set(["events", "models"]); }
   readonly imageInput = true;
   imageInputForSession(id: string): boolean { return this.sessions.get(id)?.inputModalities?.includes("image") === true; }
-  imageDestinationForSession(id: string) { return { provider: this.sessions.get(id)?.provider ?? "codex", local: false }; }
+  imageDestinationForSession(id: string) {
+    const session = this.sessions.get(id);
+    return { provider: session?.provider ?? "codex", local: false,
+      ...(session ? { model: harnessModelReference({ provider: session.provider, id: session.model }) } : {}) };
+  }
   readiness(): Readiness { return this.ready; }
   lifecycleRevision(): number { return this.revision; }
   // This argument-free legacy method cannot identify the selected model. Measured limits

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdir } from "node:fs/promises";
 import { it } from "node:test";
 import type { HarnessAdapter, SessionConfigInput, MessagePart } from "@arke-studio/contracts";
-import { makeReviewTaskRunner } from "../../src/harness/review-task.js";
+import { makeImageJsonRunner, makeReviewTaskRunner } from "../../src/harness/review-task.js";
 import { encodePng, solidImage } from "../../src/references/png.js";
 import { tempDir } from "../tmp.js";
 
@@ -27,6 +27,17 @@ it("pins review skills and sends real renditions only after a durable receipt", 
   assert.match(f.config()?.skillBodies?.["chapter-visual-review"] ?? "", /one independently assessable defect/);
   assert.match(f.config()?.skillBodies?.["chapter-visual-review"] ?? "", /support for one part does not support the whole/);
   const image = f.sent().find(part => part.type === "image"); assert.ok(image && image.type === "image"); assert.equal(image.mimeType, "image/png"); assert.ok(image.data.length > 20); assert.equal(policies, 2);
+});
+it("identifies the actual lettering reader when the harness chooses its default model", async () => {
+  const f = fake();
+  f.adapter.imageDestinationForSession = () => ({ provider: "openai", local: false, model: "openai/image-model" });
+  const ask = makeImageJsonRunner({ adapter: f.adapter, beforeDispatch: async () => {}, scratch: await tempDir("review-task-"),
+    sessionInput: input => input, cloudAllowed: async () => true });
+  await ask({ agent: "page-lettering-reader", prompt: "Read", images: [{ block: "page", bytes: pixels, extension: "png" }] },
+    new AbortController().signal, async (receipt) => {
+      assert.equal(receipt.model, "openai/image-model");
+      await f.receipt();
+    });
 });
 it("does not dispatch when the chosen session lacks vision or cloud permission is revoked", async () => {
   for (const vision of [false, true]) {

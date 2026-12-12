@@ -61,12 +61,15 @@ export function makeImageJsonRunner(deps: ImageJsonDeps): ImageJsonRunner {
       const imageOrder = input.images.length ? `\nIMAGE ATTACHMENT ORDER (${input.images.length} images, in this exact order):\n${input.images.map((image, i) => `${i + 1}. Image block ${image.block}`).join("\n")}\nText labels may be collected before all images by the transport. Match each image by attachment order, not by the nearest text label.` : "";
       const parts: MessagePart[] = [{ type: "text", text: input.prompt + imageOrder }];
       let provider: string | undefined, disclosure: string | undefined, cloudProvider: string | undefined;
+      let readerModel = session.model;
       if (input.images.length) {
         if (deps.adapter.imageInput !== true || deps.adapter.imageInputForSession?.(session.sessionId) !== true)
           throw new Error("The selected visual reviewer cannot inspect images. No image content was sent.");
         const destination = deps.adapter.imageDestinationForSession?.(session.sessionId);
         provider = destination?.provider;
         if (!destination || !provider) throw new Error("The image inspection destination is unknown; no images were sent.");
+        // On the harness default only the adapter knows which model was selected for this image.
+        readerModel ??= destination.model;
         if (!destination.local) cloudProvider = provider;
         if (!destination.local && !await deps.cloudAllowed(provider)) throw new Error(`Cloud image inspection is disabled for ${provider}.`);
         disclosure = destination.local ? "Image inspection runs locally." : `Chapter text and selected image renditions are sent to ${provider} for this review.`;
@@ -79,7 +82,7 @@ export function makeImageJsonRunner(deps: ImageJsonDeps): ImageJsonRunner {
         }
       }
       // Durably record the destination before dispatch. This is not a completed inspection receipt.
-      await receipt({ sessionId: session.sessionId, ...(session.model ? { model: session.model } : {}),
+      await receipt({ sessionId: session.sessionId, ...(readerModel ? { model: readerModel } : {}),
         ...(provider ? { provider } : {}), ...(disclosure ? { disclosure } : {}) });
       // One turn of this session, under its own deadline. A resend goes to the same destination,
       // so the receipt above still describes it, but its checks run again.
