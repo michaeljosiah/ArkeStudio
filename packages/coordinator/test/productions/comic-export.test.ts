@@ -73,6 +73,30 @@ describe("a graphic novel as a book (SPEC-064 R-41, R-47, R-49)", () => {
       } finally { restore(); }
     }, { model: LETTERER }));
 
+  it("keeps both books when two same-day exports finish staging together", () =>
+    withHarness(async (h) => {
+      const restore = reading([{ text: "WHERE ARE YOU?" }]);
+      try {
+        const { store, production, script, accept } = await book(h, 1);
+        await accept(script[0]!);
+        const publish = store.ownedWrite.bind(store);
+        let staged = 0;
+        let release!: () => void;
+        const both = new Promise<void>((resolve) => { release = resolve; });
+        store.ownedWrite = async (work) => {
+          if (++staged === 2) release();
+          await both;
+          return publish(work);
+        };
+        const run = () => h.send({ kind: "export-comic", requestId: rid(), worldId: WORLD_ID, productionId: production, formats: ["cbz"] });
+        await Promise.all([run(), run()]);
+        const files = h.events.flatMap((event) => event.type === "comic.exported" && event.result.ok
+          ? event.result.files.map(({ file }) => file) : []);
+        assert.equal(new Set(files).size, 2);
+        for (const file of files) assert.ok((await readFile(join(store.dir, file))).length);
+      } finally { restore(); }
+    }, { model: LETTERER }));
+
   it("writes a CBZ in reading order with ComicInfo, and a PDF read right to left", () =>
     withHarness(async (h) => {
       const restore = reading([{ text: "WHERE ARE YOU?" }]);

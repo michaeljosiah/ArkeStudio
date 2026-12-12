@@ -1,5 +1,5 @@
 import { createWriteStream } from "node:fs";
-import { access, mkdir, readdir, readFile, rename, rm, stat } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import PDFDocument from "pdfkit";
@@ -163,13 +163,10 @@ export const exportComic = withExportOwnership(async (store: WorldStore, product
   const date = at.toISOString().slice(0, 10);
   const dir = join(store.dir, "exports");
   await mkdir(toExtendedLength(dir), { recursive: true });
+  const stem = `${productionId}-comic-${date}`;
   const made: Array<{ format: ComicExportFormat; file: string }> = [];
   for (const format of formats) {
-    // A second export the same day keeps the first file, as the Player package does.
-    let file = `exports/${productionId}-comic-${date}.${format}`;
-    for (let n = 2; await access(toExtendedLength(join(store.dir, fromPortable(file)))).then(() => true, () => false); n++) file = `exports/${productionId}-comic-${date}-${n}.${format}`;
-    const target = join(store.dir, fromPortable(file));
-    const partial = `${target}.${requestId}.partial`;
+    const partial = join(dir, `${stem}.${format}.${requestId}.partial`);
     try {
       if (format === "cbz") await writeCbz(partial, pages, comicInfo({ title, author, language: settings.language, pages: pages.length, rtl, disclosure, ...(production.meta.logline ? { summary: production.meta.logline } : {}) }), signal);
       else if (format === "pdf") await writePdf(partial, pages, { title, author, language: settings.language, rtl, disclosure, alt: (entry) => comicPageAlt(entry.page, names),
@@ -183,16 +180,27 @@ export const exportComic = withExportOwnership(async (store: WorldStore, product
           return { ...page, ...size, alt: comicPageAlt(page.entry.page, names) };
         }),
       }), signal);
-      // A finished file only: a reader never opens half a book under the real name.
-      await store.ownedWrite(async () => {
+      // Another export can finish while this one stages. Choose the name under the same gate as the rename.
+      const file = await store.ownedWrite(async () => {
+        let name = `${stem}.${format}`;
+        for (let n = 2; ; n++) {
+          signal.throwIfAborted();
+          try { await lstat(toExtendedLength(join(dir, name))); }
+          catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") break;
+            throw error;
+          }
+          name = `${stem}-${n}.${format}`;
+        }
         signal.throwIfAborted();
-        await rename(toExtendedLength(partial), toExtendedLength(target));
+        await rename(toExtendedLength(partial), toExtendedLength(join(dir, name)));
+        return `exports/${name}`;
       });
+      made.push({ format, file });
     } catch (err) {
       await rm(toExtendedLength(partial), { force: true }).catch(() => {});
       throw err;
     }
-    made.push({ format, file });
   }
   return made;
 });
