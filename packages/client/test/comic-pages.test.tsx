@@ -348,6 +348,42 @@ describe("Pages (turn 247)", () => {
     assert.equal(save.pages[0]!.panels[0]!.lettering[0]!.text, "Where are you now?");
   });
 
+  for (const mode of ["baked", "overlay"] as const) {
+    it(`saves and clears page alt text in ${mode} mode without replacing its take`, async () => {
+      const p = page(), id = ulid();
+      const record: ComicPageRecord = { ...EMPTY_COMIC_PAGE_RECORD, accepted: { en: id }, takes: [{ id, artifact: ARTIFACT,
+        hash: comicPageHash(p, DEFAULT_COMIC_SETTINGS, mode), mode, model: "fixture", language: "en", at: AT }] };
+      const state = withBook([p], { [p.id]: record });
+      const production = state.world!.productions.at(-1)!;
+      production.comic = { ...DEFAULT_COMIC_SETTINGS, mode };
+      const m = await mount(state);
+      const field = () => m.container.querySelector<HTMLTextAreaElement>('[aria-label="Page alt text"]')!;
+      const details = field().closest("details")!;
+      assert.equal(details.hasAttribute("open"), false);
+      details.open = true;
+      assert.equal(props(field()).maxLength, 4000);
+      const change = async (next: string, hash: string) => {
+        await act(async () => props(field()).onChange({ target: { value: next } }));
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 800)); });
+        const save = m.sent.filter((message): message is Extract<ClientMessage, { kind: "save-comic-script" }> => message.kind === "save-comic-script").at(-1)!;
+        assert.equal(save.pages[0]!.alt, next.trim() || undefined);
+        assert.equal(comicPageHash(save.pages[0]!, production.comic!, mode), record.takes[0]!.hash);
+        await act(async () => __applyEventForTest({ at: AT, type: "comic-script.save-result", requestId: save.requestId, worldId: FIXTURE_WORLD_ID,
+          productionId: production.meta.id, chapter: "the-tide", disposition: "saved", version: 1, hash }));
+        production.comicScripts![0]!.hash = hash;
+        production.comicScripts![0]!.script.pages = save.pages;
+        await act(async () => __setStateForTest(structuredClone(state), { connection: "open" }));
+        await act(async () => props(button(m.container, "Read")!).onClick());
+        const img = m.container.querySelector<HTMLImageElement>(".fy-comic-read img")!;
+        assert.equal(img.alt, next.trim() || "Maren on the pier. Maren Kest: Where are you?");
+        await act(async () => props(button(m.container, "Close")!).onClick());
+      };
+      await change("A woman calls across the water.", "sha256:custom");
+      await change(" ", "sha256:automatic");
+      assert.equal(m.sent.some((message) => message.kind === "make-comic-page" || message.kind === "finish-comic-page"), false);
+    });
+  }
+
   it("keeps a new, empty panel here until it is written, and holds Export meanwhile (codex on PR 2226)", async () => {
     const m = await mount(withBook([page()], {}));
     const panel = [...m.container.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Panel")!;

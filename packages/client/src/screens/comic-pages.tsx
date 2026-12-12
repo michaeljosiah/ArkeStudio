@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useParams } from "react-router";
 import {
   balanceFaulted,
   BLOCKING_FINDINGS,
+  COMIC_LIMITS,
   harnessModelReference,
   chapterCalled,
   chapterParagraphs,
@@ -596,6 +597,19 @@ function PageEditor({ world, page, number, change, remove, panels }: { world: Wo
       <div className="fy-comic__layouts">
         {["grid-2x2", "feature", "strip-3", "splash", "manga", "webtoon"].map((id) => <LayoutTile key={id} id={id} on={page.layout === id} pick={() => change((current) => ({ ...current, layout: id }))} />)}
       </div>
+      <details className="fy-comic__alt">
+        <summary>Alt text</summary>
+        <p id={`alt-help-${page.id}`}>Leave blank to use the panel descriptions and lettering.</p>
+        <textarea className="fy-comic__desc" aria-label="Page alt text" aria-describedby={`alt-help-${page.id}`} rows={2}
+          maxLength={COMIC_LIMITS.altMax} value={page.alt ?? ""} onChange={(event) => {
+            const value = event.target.value;
+            change((current) => {
+              if (value.trim()) current.alt = value;
+              else delete current.alt;
+              return current;
+            });
+          }} />
+      </details>
       {page.panels.map((current, index) => (
         <div key={current.id} className={cx("fy-comic__panel", panels?.selected === current.id && "fy-comic269__picked")} onClick={panels ? () => panels.select(current.id) : undefined}>
           <div className="fy-comic__ph"><b>Panel {index + 1}</b>{panels?.states[index] && <PanelMark state={panels.states[index]!} />}<span className="grow" /><span className="m">{current.lettering.length} {current.lettering.length === 1 ? "line" : "lines"}</span>
