@@ -39,8 +39,11 @@ async function book(h: Harness, pages = 2) {
   const store = h.store()!;
   const production = await createProduction(store, { title: "Low Water, drawn", medium: "story", productionKind: "graphic-novel" });
   const chapter = await createChapter(store, production, { title: "The tide", order: 1 });
-  const script: ComicPage[] = Array.from({ length: pages }, () => ({ id: ulid(), layout: "splash", status: "ready" as const,
-    panels: [{ id: ulid(), description: "Maren on the rail.", characters: [], lettering: [{ id: ulid(), kind: "caption" as const, text: "Where are you?" }] }] }));
+  const script: ComicPage[] = Array.from({ length: pages }, () => ({ id: ulid(), layout: "two panels", status: "ready" as const,
+    panels: [
+      { id: ulid(), description: "Maren on the rail.", characters: [], lettering: [{ id: ulid(), kind: "caption" as const, text: "Where are you?" }] },
+      { id: ulid(), description: "The boat disappears.", characters: [], lettering: [] },
+    ] }));
   await saveComicScript(store, production, { chapter, pages: script, baseHash: null });
   const accept = async (page: ComicPage) => {
     await h.send({ kind: "make-comic-page", requestId: rid(), worldId: WORLD_ID, productionId: production, page: page.id, confirmedMicroUsd: 1_000_000 });
@@ -122,7 +125,7 @@ describe("a graphic novel as a book (SPEC-064 R-41, R-47, R-49)", () => {
         assert.equal(read["mimetype"], "application/epub+zip");
         assert.match(read["OEBPS/content.opf"]!, /rendition:layout">pre-paginated/);
         assert.match(read["OEBPS/content.opf"]!, /page-progression-direction="rtl"/);
-        assert.match(read["OEBPS/pages/0001.xhtml"]!, /alt="Maren on the rail\. Where are you\?"/);
+        assert.match(read["OEBPS/pages/0001.xhtml"]!, /alt="Maren on the rail\. Where are you\? The boat disappears\."/);
         assert.match(read["OEBPS/pages/0001.xhtml"]!, /width=40, height=60/);
         const cbz = answer.files.find((file) => file.format === "cbz")!.file;
         const zip = await openPromise(join(h.worldDir, cbz), { lazyEntries: true });
@@ -134,6 +137,7 @@ describe("a graphic novel as a book (SPEC-064 R-41, R-47, R-49)", () => {
         const pdf = await readFile(join(h.worldDir, answer.files.find((file) => file.format === "pdf")!.file));
         assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
         assert.match(pdf.toString("latin1"), /\/Direction \/R2L/);
+        assert.match(pdf.toString("latin1"), /\/Alt \(Maren on the rail\. Where are you\? The boat disappears\.\)/);
       } finally { restore(); }
     }, { model: LETTERER }));
 
@@ -235,7 +239,7 @@ describe("a graphic novel as a book (SPEC-064 R-41, R-47, R-49)", () => {
         assert.ok(comic.ok, comic.ok ? "" : comic.reason);
         assert.equal(comic.document.reading, "rtl");
         assert.deepEqual(comic.document.chapters.map((chapter) => [chapter.title, chapter.pages.length]), [["The tide", 2]]);
-        assert.equal(comic.document.chapters[0]!.pages[0]!.alt, "Maren on the rail. Where are you?");
+        assert.equal(comic.document.chapters[0]!.pages[0]!.alt, "Maren on the rail. Where are you? The boat disappears.");
       } finally { restore(); }
     }, { model: LETTERER }));
 });

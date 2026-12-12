@@ -2,14 +2,14 @@ import { exportSignal, withExportOwnership } from "./package-writer.js";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  COMIC_FORMAT, COMIC_MEDIA_TYPE, COMIC_VERSION, DEFAULT_COMIC_SETTINGS, WORLD_PACKAGE_FORMAT, arkePlayerPictureEdge, comicBook, packageSlug, productionShape,
+  COMIC_FORMAT, COMIC_MEDIA_TYPE, COMIC_VERSION, DEFAULT_COMIC_SETTINGS, WORLD_PACKAGE_FORMAT, arkePlayerPictureEdge, comicBook, comicPageAlt, packageSlug, productionShape,
   type ComicDocument, type WorldAsset,
 } from "@arke-studio/contracts";
 import { fitReadingImage, pngHasAlpha, webpHasAlpha } from "../references/reading-image.js";
 import { fromPortable, toExtendedLength } from "../world/paths.js";
 import type { WorldStore } from "../world/store.js";
 import { readBackOf, type ArkePlayerExportOptions, type ArkePlayerExportResult, type ArkePlayerListed } from "./arke-player-export.js";
-import { comicExportBlockers, comicPageAlt } from "./comic-export.js";
+import { comicExportBlockers } from "./comic-export.js";
 import { packagedAsset } from "./story-export.js";
 import { checkWorldPackageZip, editionFingerprint, writeWorldPackageZip } from "./world-package.js";
 
@@ -76,7 +76,7 @@ export const exportComicPlayer = withExportOwnership(async (store: WorldStore, p
       await add(assetId, path, keepsAlpha ? "image/png" : "image/jpeg");
       const chapterTitle = production.chapters.find((chapter) => chapter.id === entry.chapter)?.title ?? entry.chapter;
       const last = chapters.at(-1);
-      const page = { picture: assetId, alt: comicPageAlt(entry, names).slice(0, 4000) || `Page ${entry.number}` };
+      const page = { picture: assetId, alt: comicPageAlt(entry.page, names).slice(0, 4000) || `Page ${entry.number}` };
       if (last !== undefined && book[index - 1]?.chapter === entry.chapter) last.pages.push(page);
       else chapters.push({ title: chapterTitle.slice(0, 200), pages: [page] });
     }

@@ -14,6 +14,7 @@ import {
   LAYOUT_TEMPLATES,
   EMPTY_COMIC_PAGE_RECORD,
   balloonBox,
+  comicPageAlt,
   comicPageFinishable,
   comicInk,
   comicPageHash,
@@ -112,6 +113,13 @@ describe("comic script (R-5 – R-11)", () => {
     bad.pages[0]!.panels = Array.from({ length: 5 }, (_, p) => ({ id: id(100 + p), description: "x", characters: [],
       lettering: Array.from({ length: 9 }, (_, l) => ({ id: id(200 + p * 10 + l), kind: "caption" as const, text: "x" })) }));
     assert.equal(ComicScriptSchema.safeParse(bad).success, false);
+  });
+  it("describes each panel with its lettering before moving on (R-53)", () => {
+    const page = FIXTURE.pages[0]!;
+    const name = (id: string) => id === "ife" ? "Ife Bell" : id;
+    assert.equal(comicPageAlt(page, name), "Ife at the harbour wall, looking out. The tide came in grey. Ife Bell: Where are you? The empty water. HSSSH");
+    assert.equal(comicPageAlt(FIXTURE.pages[1]!, name), "A boat, far out.");
+    assert.equal(comicPageAlt({ ...page, alt: "Author's description." }, name), "Author's description.");
   });
   it("reads in page, panel, lettering order", () => {
     assert.deepEqual(letteringInOrder(FIXTURE.pages).map((entry) => entry.item.text), ["The tide came in grey.", "Where are you?", "HSSSH"]);
