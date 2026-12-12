@@ -251,6 +251,16 @@ describe("a page's layout follows its panels (turn 256)", () => {
     assert.equal(fitLayout("manga", 6), "manga");
   });
 
+  it("specifies reading order only when the model must draw multiple lines in a panel", () => {
+    const brief = (page: ComicPage, mode: "baked" | "overlay") =>
+      comicPagePrompt({ page, settings: DEFAULT_COMIC_SETTINGS, mode, names: (sheet) => sheet, cited: [] });
+    const page = FIXTURE.pages[0]!;
+    const order = /place the lettering in the order listed, from top to bottom/;
+    assert.match(brief(page, "baked"), order);
+    assert.doesNotMatch(brief(page, "overlay"), order);
+    assert.doesNotMatch(brief({ ...page, panels: [page.panels[1]!] }, "baked"), order);
+  });
+
   it("tells the model the page's own count when its layout draws another", () => {
     const panel = (n: number) => ({ id: id(100 + n), description: `Panel ${n}.`, characters: [], lettering: [] });
     const brief = (count: number) => comicPagePrompt({

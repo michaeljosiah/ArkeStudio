@@ -2544,7 +2544,9 @@ already support a subset; other adaptation kinds retain their whole-story requir
 Comic lettering observations (#2219): `scripts/measure-comic-lettering.mts` reads the portable
 comic documents without opening or changing a world. It reports current-script retained-take
 rates and source digests, while keeping qualification explicitly unestablished. See
-[measurement limits and invocation](comic-lettering-measurement.md).
+[measurement limits, invocation and the separate GPT Image trial](comic-lettering-measurement.md).
+The [English trial record](../../packages/providers/measurements/codex-image-en.jsonl)
+keeps the prompts and per-attempt outcomes alongside the provider catalogue.
 
 ## Choosing local speech (#2875)
 

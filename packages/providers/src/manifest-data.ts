@@ -42,7 +42,9 @@ function withSamples<T extends { id: string }>(models: T[]): T[] {
  * Nano Banana Pro. Kept beside the rows for the same reason as the samples: the fal rows are
  * regenerated and would drop a field. Codex Image was left off at first, which refused every
  * graphic novel page on the included plan, the one picture route most authors have (issue 2249);
- * its turn 248 sample pages came back with every balloon spelled exactly.
+ * its turn 248 sample pages came back with every balloon spelled exactly. The measured English
+ * results are in ../measurements/codex-image-en.jsonl (#2219). Eligibility leaves the book's
+ * lettering mode to its settings.
  */
 const LETTERING_MODELS: ReadonlySet<string> = new Set(["gpt-image-2", "gpt-image-2-fal", "codex-image", "nano-banana-pro"]);
 
