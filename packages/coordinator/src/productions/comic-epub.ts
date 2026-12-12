@@ -23,7 +23,7 @@ const xml = (text: string) =>
     .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const MEDIA: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
 
-export function comicEpubEntries(input: { id: string; title: string; language: string; rtl: boolean; modified: string; pages: readonly ComicEpubPage[]; chapterTitle: (id: string) => string }): Array<[string, Buffer]> {
+export function comicEpubEntries(input: { id: string; title: string; language: string; rtl: boolean; modified: string; disclosure: string; pages: readonly ComicEpubPage[]; chapterTitle: (id: string) => string }): Array<[string, Buffer]> {
   const pad = (n: number) => String(n).padStart(4, "0");
   const files: Array<[string, Buffer]> = [];
   const items: string[] = [];
@@ -61,7 +61,7 @@ export function comicEpubEntries(input: { id: string; title: string; language: s
     `<meta property="dcterms:modified">${input.modified}</meta>`,
     '<meta property="rendition:layout">pre-paginated</meta>',
     '<meta property="rendition:spread">none</meta>',
-    "<dc:description>Pictures and lettering generated with AI models in Arke Studio.</dc:description>",
+    `<dc:description>${xml(input.disclosure)}</dc:description>`,
     "</metadata>",
     "<manifest>",
     '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',

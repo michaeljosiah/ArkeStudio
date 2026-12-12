@@ -59,7 +59,17 @@ async function pictures(store: WorldStore, book: readonly ComicBookPage[]): Prom
   return read;
 }
 
-function comicInfo(input: { title: string; author: string; language: string; pages: number; rtl: boolean; summary?: string }): string {
+/** Disclose how the selected takes made the artwork and any scripted lettering (SPEC-064 R-42). */
+function comicDisclosure(book: readonly ComicBookPage[]): string {
+  const modes = new Set(book.filter(({ page }) => page.panels.some((panel) => panel.lettering.length > 0)).map(({ take }) => take?.mode));
+  const art = "The artwork was generated with AI models in Arke Studio.";
+  if (modes.has("baked") && modes.has("overlay")) return `${art} The image model drew the lettering on some pages. On others, Arke Studio typeset the lettering from the script.`;
+  if (modes.has("baked")) return `${art} The image model drew the lettering from the script.`;
+  if (modes.has("overlay")) return `${art} Arke Studio typeset the lettering from the script.`;
+  return art;
+}
+
+function comicInfo(input: { title: string; author: string; language: string; pages: number; rtl: boolean; summary?: string; disclosure: string }): string {
   return [
     '<?xml version="1.0" encoding="utf-8"?>',
     '<ComicInfo xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">',
@@ -70,7 +80,7 @@ function comicInfo(input: { title: string; author: string; language: string; pag
     `  <LanguageISO>${xml(input.language)}</LanguageISO>`,
     // ComicInfo's own word for a right-to-left book (R-47).
     `  <Manga>${input.rtl ? "YesAndRightToLeft" : "No"}</Manga>`,
-    "  <Notes>Pictures and lettering generated with AI models in Arke Studio.</Notes>",
+    `  <Notes>${xml(input.disclosure)}</Notes>`,
     "</ComicInfo>",
     "",
   ].join("\n");
@@ -87,13 +97,13 @@ async function writeCbz(target: string, pages: readonly Picture[], info: string,
   await pipeline(zip.outputStream, createWriteStream(toExtendedLength(target)), { signal });
 }
 
-async function writePdf(target: string, pages: readonly Picture[], input: { title: string; author: string; language: string; rtl: boolean; alt: (entry: ComicBookPage) => string; chapterTitle: (id: string) => string }, signal: AbortSignal): Promise<void> {
+async function writePdf(target: string, pages: readonly Picture[], input: { title: string; author: string; language: string; rtl: boolean; disclosure: string; alt: (entry: ComicBookPage) => string; chapterTitle: (id: string) => string }, signal: AbortSignal): Promise<void> {
   // No default font: the book is pictures only, and pdfkit loads Helvetica through its own package's
   // `#standard-fonts` import, which the desktop bundle cannot resolve ("Cannot find module
   // '#standard-fonts/Helvetica'"). Every comic PDF from the installed app failed with "Something went
   // wrong" while these tests, run from source, passed. test/pdfkit-fonts.test.ts holds every document to it.
   const pdf = new PDFDocument({ font: "", autoFirstPage: false, pdfVersion: "1.7", tagged: true, lang: input.language, displayTitle: true, compress: true,
-    info: { Title: input.title, ...(input.author ? { Author: input.author } : {}), Creator: "Arke Studio", Producer: "Arke Studio comic PDF v1" } });
+    info: { Title: input.title, Subject: input.disclosure, ...(input.author ? { Author: input.author } : {}), Creator: "Arke Studio", Producer: "Arke Studio comic PDF v1" } });
   // The reading direction in the PDF's own field (R-47): pdfkit writes a plain string as a name.
   if (input.rtl) (pdf as unknown as { _root: { data: { ViewerPreferences: { data: Record<string, unknown> } } } })._root.data.ViewerPreferences.data["Direction"] = "R2L";
   const done = pipeline(pdf, createWriteStream(toExtendedLength(target)), { signal });
@@ -152,6 +162,7 @@ export const exportComic = withExportOwnership(async (store: WorldStore, product
   const settings = production.comic ?? DEFAULT_COMIC_SETTINGS;
   const book = comicBook(production).filter((entry) => chapter === undefined || entry.chapter === chapter);
   const pages = await pictures(store, book);
+  const disclosure = comicDisclosure(book);
   const rtl = settings.reading === "rtl";
   const sheets = store.getBundle().sheets;
   const names = (sheet: string) => sheets.find((candidate) => candidate.id === sheet)?.name ?? sheet;
@@ -168,11 +179,11 @@ export const exportComic = withExportOwnership(async (store: WorldStore, product
     const target = join(store.dir, fromPortable(file));
     const partial = `${target}.${requestId}.partial`;
     try {
-      if (format === "cbz") await writeCbz(partial, pages, comicInfo({ title, author, language: settings.language, pages: pages.length, rtl, ...(production.meta.logline ? { summary: production.meta.logline } : {}) }), signal);
-      else if (format === "pdf") await writePdf(partial, pages, { title, author, language: settings.language, rtl, alt: (entry) => comicPageAlt(entry, names),
+      if (format === "cbz") await writeCbz(partial, pages, comicInfo({ title, author, language: settings.language, pages: pages.length, rtl, disclosure, ...(production.meta.logline ? { summary: production.meta.logline } : {}) }), signal);
+      else if (format === "pdf") await writePdf(partial, pages, { title, author, language: settings.language, rtl, disclosure, alt: (entry) => comicPageAlt(entry, names),
         chapterTitle: (id) => production.chapters.find((chapter) => chapter.id === id)?.title ?? id }, signal);
       else await writeComicEpub(partial, comicEpubEntries({
-        id: `${productionId}-${date}`, title, language: settings.language, rtl, modified: `${at.toISOString().slice(0, 19)}Z`,
+        id: `${productionId}-${date}`, title, language: settings.language, rtl, disclosure, modified: `${at.toISOString().slice(0, 19)}Z`,
         chapterTitle: (id) => production.chapters.find((chapter) => chapter.id === id)?.title ?? id,
         pages: pages.map((page) => {
           const size = imageSize(page.bytes);
