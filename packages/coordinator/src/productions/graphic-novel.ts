@@ -10,7 +10,7 @@ import { fileArtifact } from "../artifacts/filing.js";
 import { referenceBudgetFor } from "../references/generate.js";
 import { pictureWho } from "./audiobook-picture-suggest.js";
 import { artDirectionFor } from "./audiobook-look.js";
-import type { PageReader } from "./graphic-novel-reader.js";
+import { letteringReaderSupportsLanguage, letteringReaderSupportsText, type PageReader } from "./graphic-novel-reader.js";
 import { clearOfFaces, tailClearOfFaces, type PagePlacer } from "./graphic-novel-placer.js";
 import { comicCardRedraws } from "./comic-make-run.js";
 import { PANEL_REVIEW_PROMPT, type PageReviewer } from "./graphic-novel-reviewer.js";
@@ -210,12 +210,6 @@ export function comicPageRequest(store: WorldStore, productionId: string, pageId
 // ---------------------------------------------------------------------------
 
 /**
- * Languages the reader and the normalisation do not cover yet (R-35, D-8): Latin scripts first.
- * A page in one of these is `unavailable`, never passing (R-32).
- */
-const UNREAD_LANGUAGES = new Set(["ja", "zh", "ko", "ar", "he", "fa", "ur", "th", "hi", "bn", "ta", "te", "ru", "uk", "bg", "sr", "el", "ka", "hy", "am"]);
-
-/**
  * Reads a whole-page take back against its generation script (R-29 – R-32).
  * A reader that cannot run reports unavailable with its reason.
  */
@@ -225,26 +219,26 @@ async function readComicLettering(
 ): Promise<LetteringVerification> {
   const unavailable = (reason: "no-reader" | "reader-failed" | "unreadable" | "language", detail?: string): LetteringVerification =>
     ({ status: "unavailable", reason, ...(detail ? { detail: detail.slice(0, 400) } : {}), at: at() });
-  let verification: LetteringVerification;
-  const artifact = store.getBundle().artifacts.find((candidate) => candidate.id === take.artifact);
-  if (UNREAD_LANGUAGES.has(take.language.split("-")[0]!.toLowerCase())) verification = unavailable("language", `${take.language} is not read yet`);
-  else if (reader === null) verification = unavailable("no-reader", "no harness that inspects images is ready");
-  else if (!artifact) verification = unavailable("unreadable", "the page picture is not in the world");
-  else {
-    const bytes = await readFile(toExtendedLength(join(store.dir, "artifacts", fromPortable(artifact.file)))).catch(() => null);
-    if (bytes === null) verification = unavailable("unreadable", "the page picture could not be read");
-    else {
-      try {
-        const read = await reader.read(bytes, artifact.file.split(".").at(-1) ?? "png", signal);
-        verification = compareLettering({ page, reading: pageReading(page, settings), regions: read.regions, thresholds: settings.thresholds,
-          reader: read.reader, at: at(), precise: reader.precise });
-      } catch (err) {
-        if (signal.aborted) throw err;
-        verification = unavailable("reader-failed", err instanceof Error ? err.message : String(err));
-      }
-    }
+  if (!letteringReaderSupportsLanguage(take.language)) return unavailable("language", `${take.language} is not supported by the Latin-script reader`);
+  if (page.panels.some(panel => panel.lettering.some(item => !letteringReaderSupportsText(item.text)))) {
+    return unavailable("language", "the script contains lettering outside the Latin reader’s coverage");
   }
-  return verification;
+  if (reader === null) return unavailable("no-reader", "no harness that inspects images is ready");
+  const artifact = store.getBundle().artifacts.find((candidate) => candidate.id === take.artifact);
+  if (!artifact) return unavailable("unreadable", "the page picture is not in the world");
+  const bytes = await readFile(toExtendedLength(join(store.dir, "artifacts", fromPortable(artifact.file)))).catch(() => null);
+  if (bytes === null) return unavailable("unreadable", "the page picture could not be read");
+  try {
+    const read = await reader.read(bytes, artifact.file.split(".").at(-1) ?? "png", signal);
+    if (read.regions.some(region => !letteringReaderSupportsText(region.text))) {
+      return unavailable("language", "the picture contains lettering outside the Latin reader’s coverage");
+    }
+    return compareLettering({ page, reading: pageReading(page, settings), regions: read.regions, thresholds: settings.thresholds,
+      reader: read.reader, at: at(), precise: reader.precise });
+  } catch (err) {
+    if (signal.aborted) throw err;
+    return unavailable("reader-failed", err instanceof Error ? err.message : String(err));
+  }
 }
 
 /**
