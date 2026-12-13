@@ -70,9 +70,12 @@ export function inspectWav(bytes) {
 
 // Fade the music alone. The exported cue enters Studio at unity so the editor can own
 // gain and speech-first mixing exactly once. A short take stays short and is flagged.
-export function fitCue(left, right, seconds) {
+export function fitCue(left, right, seconds, sourceStartSec = 0) {
   const frames = Math.min(left.length, right.length, Math.round(seconds * rate));
   if (!Number.isSafeInteger(frames) || frames <= 0 || frames > maxSeconds * rate) throw new Error("Invalid cue length.");
+  if (!Number.isFinite(sourceStartSec) || sourceStartSec < 0) throw new Error("Invalid cue start.");
+  // Attaching a longer cut can move the latest viable in-point back towards the start.
+  const offset = Math.min(Math.round(sourceStartSec * rate), Math.min(left.length, right.length) - frames);
   const bytes = new Uint8Array(44 + 4 * frames);
   bytes.set(pcm16WavHeader(frames * 4, rate, 2));
   const pcm = new DataView(bytes.buffer, 44);
@@ -84,7 +87,7 @@ export function fitCue(left, right, seconds) {
     const fade = Math.min(1, i / attack, (frames - 1 - i) / release);
     const bin = Math.floor(i * peaks.length / frames);
     for (let c = 0; c < 2; c++) {
-      const sample = (c ? right[i] : left[i]) * fade;
+      const sample = (c ? right[offset + i] : left[offset + i]) * fade;
       if (!Number.isFinite(sample)) throw new Error("Non-finite audio sample.");
       peaks[bin] = Math.max(peaks[bin], Math.abs(sample));
       peak = Math.max(peak, Math.abs(sample));
@@ -92,5 +95,5 @@ export function fitCue(left, right, seconds) {
     }
   }
   if (peak < 0.0001) throw new Error("The cue is silent.");
-  return { bytes, seconds: frames / rate, peaks: peaks.map(v => v / peak), peak };
+  return { bytes, seconds: frames / rate, sourceStartSec: offset / rate, peaks: peaks.map(v => v / peak), peak };
 }

@@ -32,7 +32,10 @@ window. The page makes no HTTP requests.
    The target includes four extra seconds rounded up, with a ten-second minimum. The model
    can end early. A short take is marked and falls silent when it ends. The trial keeps up
    to six takes in memory.
-4. Switch takes during playback, adjust level and compare with music muted. Amber marks
+4. If a recording is longer than the cut, use **Start within take** to audition a later
+   phrase. Each take keeps its own start. Attaching a longer video moves the start back
+   when needed to cover the new cut. Switch takes during playback and adjust level.
+   Compare with music muted. Amber marks
    show estimated speech on the planned shot clock. The preview uses Studio's speech-first
    envelope when enabled. It disables these estimates when picture duration differs by
    125 ms or more. Equal durations cannot verify the same edit. Listen to the result.

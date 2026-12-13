@@ -32,7 +32,8 @@ h2 { font-weight:600; font-size:17px }
 .rail { flex:1; position:relative; height:25px; padding-top:2px }
 #speech { position:absolute; inset:auto 6px 0; height:3px }
 #speech i { position:absolute; height:100%; background:#efb476; border-radius:3px }
-#seek,#gain { width:100%; cursor:pointer }
+#seek,#gain,#start { width:100%; cursor:pointer }
+#trim { font-size:13px; color:#c2cbce; font-variant-numeric:tabular-nums }
 .legend,.hint,.foot,#status { color:var(--muted); font-size:12px; line-height:1.55 }
 .legend { margin:5px 0 0 }
 .row { justify-content:space-between }

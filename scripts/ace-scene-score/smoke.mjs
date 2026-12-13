@@ -66,6 +66,15 @@ export async function smoke(contents) {
     for (let i = 0; i < 100 && !(await run("!document.querySelector('#loadVideo').disabled")); i++) await delay(100);
     assert.equal(await run("document.querySelector('#film').hidden"), false, await run("document.querySelector('#status').textContent"));
     assert.equal(await run("document.querySelectorAll('.take').length"), 3);
+    if (await run("Number(document.querySelector('#start').max) >= 1 && !document.querySelector('#trim').hidden")) {
+      await run("const trim = document.querySelector('#start'); trim.value = 1; trim.dispatchEvent(new Event('change'))");
+      for (let i = 0; i < 100 && !(await run("!document.querySelector('#start').disabled")); i++) await delay(100);
+      assert.equal(await run("document.querySelector('#range').textContent.startsWith('1.00')"), true);
+      await run("document.querySelectorAll('.take')[1].click()");
+      assert.equal(await run("document.querySelector('#start').value"), "0");
+      await run("document.querySelectorAll('.take')[0].click()");
+      assert.equal(await run("document.querySelector('#start').value"), "1");
+    }
     await run("document.querySelector('#play').click()");
     await delay(1100);
     assert.ok(await run("document.querySelector('#film').currentTime > 0"));

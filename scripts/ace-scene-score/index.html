@@ -40,6 +40,10 @@
     <div class="row heading"><h2>Compare takes</h2><button id="loadWav">Add WAV…</button></div>
     <div id="takes"></div>
     <div id="empty">Generate a take or add a 48 kHz stereo WAV to audition it here.</div>
+    <div id="trim" hidden>
+      <div class="row level"><label for="start">Start within take</label><output id="range" for="start"></output></div>
+      <input id="start" type="range" min="0" step="0.01" value="0">
+    </div>
     <div class="row actions"><button id="save" class="strong">Save cue WAV</button><button id="savePlan">Save cue notes</button></div>
     <p class="hint">The cue includes the trim and fades. Set its level and speech ducking on the Music track in the Cut.</p>
   </section>

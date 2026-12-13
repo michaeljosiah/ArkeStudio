@@ -56,6 +56,26 @@ test("48 kHz stereo stays separate, fades at both ends, and never stretches a sh
   assert.throws(() => fitCue(left, right, 1), /non-finite/i);
 });
 
+test("a later phrase gets fresh fades, keeps scene length and backs up for a longer cut", () => {
+  const left = new Float32Array(4 * rate);
+  left.fill(0.5, 2 * rate);
+  const right = new Float32Array(left.length);
+  right.fill(-0.25, 2 * rate);
+  const cue = fitCue(left, right, 1.5, 2.25);
+  assert.equal(cue.sourceStartSec, 2.25);
+  assert.equal(inspectWav(cue.bytes), 1.5);
+  const pcm = new DataView(cue.bytes.buffer);
+  assert.equal(pcm.getInt32(44, true), 0);
+  assert.equal(pcm.getInt16(44 + 2 * rate, true), 16384);
+  assert.equal(pcm.getInt16(46 + 2 * rate, true), -8192);
+  assert.equal(pcm.getInt32(cue.bytes.length - 4, true), 0);
+  assert.equal(fitCue(left, right, 3, 2.25).sourceStartSec, 1);
+  const short = fitCue(left, right, 5, 2.25);
+  assert.equal(short.sourceStartSec, 0);
+  assert.equal(short.seconds, 4);
+  for (const value of [-1, Infinity, NaN]) assert.throws(() => fitCue(left, right, 1, value), /start/);
+});
+
 test("instrumental request has headroom and includes no scene, video or speech data", () => {
   const request = sessionOptions({ ...options, scene, video: "private.mp4" });
   assert.deepEqual(request, { caption: options.caption, lyrics: "", duration: 24, max_duration: 24, seed: 42, batch: 1, concurrency: 1 });

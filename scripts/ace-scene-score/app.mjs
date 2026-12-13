@@ -93,10 +93,21 @@ $("mute").addEventListener("click", () => {
   updateGain();
 });
 
+function showRange() {
+  const start = Number($("start").value);
+  $("range").textContent = start.toFixed(2) + " – " + (start + selected.seconds).toFixed(2) + " s";
+}
+
 function showTakes() {
   $("takes").replaceChildren();
   $("empty").hidden = takes.length > 0;
   $("save").disabled = $("savePlan").disabled = !selected;
+  $("trim").hidden = !selected?.raw || selected.sourceSeconds - selected.seconds < 0.01;
+  if (!$("trim").hidden) {
+    $("start").max = selected.sourceSeconds - selected.seconds;
+    $("start").value = selected.sourceStartSec;
+    showRange();
+  }
   for (const [i, take] of takes.entries()) {
     const button = document.createElement("button");
     button.className = "take";
@@ -131,10 +142,19 @@ function showTakes() {
   }
 }
 
-async function addTake({ left, right, ...info }) {
-  const fitted = fitCue(left, right, seconds);
+async function prepareTake({ left, right, ...info }) {
+  if (info.raw) {
+    const track = await decoder.decodeAudioData(await info.raw.arrayBuffer());
+    left = track.getChannelData(0);
+    right = track.getChannelData(1);
+  }
+  const fitted = fitCue(left, right, seconds, info.sourceStartSec);
   const buffer = await decoder.decodeAudioData(fitted.bytes.buffer.slice(0));
-  const take = { ...info, ...fitted, buffer, sourceSeconds: left.length / rate };
+  return { ...info, ...fitted, buffer, sourceSeconds: left.length / rate };
+}
+
+async function addTake(info) {
+  const take = await prepareTake(info);
   if (takes[0]?.kind === "Synth example" && info.kind !== "Synth example") clearTakes();
   takes.push(take);
   if (!selected) { selected = take; sound(); }
@@ -144,9 +164,30 @@ async function addTake({ left, right, ...info }) {
 async function addWav(data, info) {
   inspectWav(data);
   const raw = new Blob([data], { type: "audio/wav" });
-  const track = await decoder.decodeAudioData(await raw.arrayBuffer());
-  await addTake({ ...info, raw, left: track.getChannelData(0), right: track.getChannelData(1) });
+  await addTake({ ...info, raw });
 }
+
+$("start").addEventListener("input", showRange);
+$("start").addEventListener("change", async () => {
+  if (busy || !selected?.raw) return;
+  const take = selected;
+  const sourceStartSec = Number($("start").value);
+  const focused = document.activeElement === $("start");
+  buttons(true);
+  $("generate").disabled = $("save").disabled = $("savePlan").disabled = true;
+  $("generate").textContent = "Fitting cue…";
+  try {
+    const next = await prepareTake({ ...take, sourceStartSec });
+    Object.assign(take, next);
+    if (selected === take) sound();
+    message("Cue updated from the original recording.");
+  } catch (error) { message(error.message); }
+  finally {
+    buttons(false);
+    showTakes();
+    if (focused && selected === take && document.activeElement === document.body) $("start").focus({ preventScroll: true });
+  }
+});
 
 function clearTakes() {
   pause();
@@ -190,7 +231,7 @@ function setScene(next, isSample = false) {
 
 function buttons(locked) {
   busy = locked;
-  for (const id of ["reset", "loadScene", "loadVideo", "loadWav", "caption", "seed", "count", "port"]) $(id).disabled = locked;
+  for (const id of ["reset", "loadScene", "loadVideo", "loadWav", "caption", "seed", "count", "port", "start"]) $(id).disabled = locked;
   $("generate").disabled = !bridge || !$("caption").value.trim();
   $("generate").textContent = busy ? "Cancel generation" : "Generate locally";
 }
@@ -263,7 +304,7 @@ picker("loadVideo", "videoFile", async ([file]) => {
   } catch (error) { URL.revokeObjectURL(url); throw error; }
   // Refit from each untouched source, never from the previous trim. A video attached
   // after generation must not throw away the work or apply a second fade.
-  const previous = takes.map(({ name, kind, receipt, raw }) => ({ name, kind, receipt, raw }));
+  const previous = takes.map(({ name, kind, receipt, raw, sourceStartSec }) => ({ name, kind, receipt, raw, sourceStartSec }));
   const chosen = takes.indexOf(selected);
   const videoOnly = sample || !scene.shots.length;
   detach();
