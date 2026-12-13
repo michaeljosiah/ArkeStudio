@@ -25,7 +25,8 @@ Use a copy of a world if you still need to open it with an earlier Studio build.
    The monitor includes fades and follows the Cut's speech ducking setting. A short take
    ends early. Auditioning leaves the timeline, export and undo history unchanged.
 5. **Add to timeline** files the selected source in the production and places the phrase on
-   a free Music track. An overlapping cue gets a separate track. One Undo removes that edit.
+   a free Music track. Studio avoids overlapping clips and volume rides to preserve the
+   auditioned level. One Undo removes that edit.
    The kept source remains available. If the Cut changed during filing, check timing and
    add again. To generate alternatives, choose **Generate** or **Reuse this brief**.
 

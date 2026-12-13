@@ -49,6 +49,24 @@ it("auditions exactly the fitted phrase and adds it without altering overlapping
   assert.equal(placeSceneMusic(next, artifact, { ...fit, startFrame: 120 }, "cl_01J8G0000000000000000000R3", "C").length, 1);
 });
 
+it("keeps the auditioned level when a volume ride crosses an otherwise empty music range", () => {
+  const withRide = applyTimelineCommands(empty, [
+    { kind: "add-track", trackId: "tr_music", trackKind: "music", name: "Music" },
+    { kind: "sound-ride", trackId: "tr_music", rideId: "rd_theme",
+      ride: { startFrame: 48, durationFrames: 48, db: 9, inFrames: 6, outFrames: 6 } },
+  ]);
+  const artifact = { id: "ar_01J8G0000000000000000000R1", kind: "audio" } as ArtifactSidecar;
+  const place = (start: number) => applyTimelineCommands(withRide, placeSceneMusic(withRide, artifact,
+    fitSceneMusic(start, 48, 24, 48, 0, -12), "cl_01J8G0000000000000000000R1", "Theme"));
+  for (const start of [1, 48, 95]) {
+    const placed = place(start);
+    assert.deepEqual(placed.tracks[1], withRide.tracks[1]);
+    assert.equal(placed.tracks[2]?.clips[0]?.gainDb, -12);
+    assert.equal(placed.tracks[2]?.rides, undefined);
+  }
+  for (const start of [0, 96]) assert.equal(place(start).tracks[1]?.clips[0]?.startFrame, start);
+});
+
 it("allows only the desktop to ask for a bounded local score", () => {
   const window = CutMusicSchema.parse({ startFrame: 0, frames: 3000, frameRate: 25, seed: 5, port: 23765 });
   assert.equal(CutMusicSchema.safeParse({ ...window, frames: 3001 }).success, false);

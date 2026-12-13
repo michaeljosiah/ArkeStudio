@@ -86,8 +86,11 @@ export function placeSceneMusic(timeline: ProductionTimeline, artifact: Artifact
   if (!timeline.library.some(item => item.kind === "artifact" && item.artifactId === artifact.id)) {
     commands.push({ kind: "add-to-library", items: [{ kind: "artifact", artifactId: artifact.id }] });
   }
+  // A volume ride can span an empty gap and change the approved mix (SPEC-051 R-28b).
+  const overlaps = ({ startFrame, durationFrames }: Pick<ScoreFit, "startFrame" | "durationFrames">) =>
+    startFrame < fit.startFrame + fit.durationFrames && startFrame + durationFrames > fit.startFrame;
   let trackId = timeline.tracks.find(track => track.kind === "music" && !track.muted && !track.levelDb && track.ducks !== false &&
-    !track.clips.some(c => c.startFrame < fit.startFrame + fit.durationFrames && c.startFrame + c.durationFrames > fit.startFrame))?.id;
+    !track.clips.some(overlaps) && !track.rides?.some(overlaps))?.id;
   if (!trackId) {
     let n = 1;
     const id = (): TimelineTrackId => n === 1 ? "tr_music" : `tr_music-${n}`;
