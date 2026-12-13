@@ -3,6 +3,7 @@ import { normalizeOllamaUrl, type ComfyUiSettings, type VoxaSettings } from "@ar
 import type { AppSettingsFile } from "../app-settings.js";
 import type { ComfyUiEngineService } from "../comfyui/engine.js";
 import type { LocalGpu } from "../local-ai/gpu.js";
+import type { AceMusicService } from "../local-ai/ace-music.js";
 import type { OllamaEngineService } from "../local-ai/ollama.js";
 import type { DispatchClient } from "../queue/dispatcher.js";
 import type { LocalSetupService } from "../setup/local-setup.js";
@@ -12,6 +13,7 @@ import type { CommandModule, CommandOf } from "./router.js";
 
 /** The local engines: Voxa, ComfyUI and Ollama, their runtimes and the models folder. No world. */
 export function localEngineCommands(ctx: CommandContext, deps: {
+  aceMusic?: AceMusicService;
   appSettings: () => AppSettingsFile | null;
   voice: () => {
     sidecar: SidecarLike | null;
@@ -125,6 +127,14 @@ export function localEngineCommands(ctx: CommandContext, deps: {
     "clear-comfyui-engine": { scope: "none", async handle() { await deps.applyComfyUiPatch({ enginePath: null, engineUrl: null }); } },
     "set-ollama-url": { scope: "none", handle: setOllamaEngine },
     "clear-ollama-engine": { scope: "none", handle: setOllamaEngine },
+    "ace-music-setup": {
+      scope: "none",
+      async handle(msg) {
+        if (!deps.aceMusic || deps.runtimeStop.aborted) return;
+        if (deps.localGpu.isBusy("ACE Music")) throw new Error("Finish or cancel local scoring before changing ACE Music.");
+        await deps.aceMusic.configure(msg.action);
+      },
+    },
     "ollama-refresh": {
       scope: "none",
       async handle() {

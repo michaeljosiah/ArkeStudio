@@ -79,6 +79,7 @@ export const ProviderIdSchema = z.enum([
   "ming",
   "whispercpp",
   "comfyui",
+  "acemusic",
 ]);
 export type ProviderId = z.infer<typeof ProviderIdSchema>;
 
@@ -215,6 +216,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
   kokoro: { displayName: "Kokoro", capabilities: ["voice-tts"], local: true, credential: "none" },
   ming: { displayName: "Ming 3", capabilities: ["voice-tts", "voice-clone"], local: true, credential: "none", requiresReadinessProbe: true },
   whispercpp: { displayName: "whisper.cpp", capabilities: ["voice-stt"], local: true, credential: "none" },
+  acemusic: { displayName: "ACE Music", capabilities: ["music"], local: true, credential: "none", requiresReadinessProbe: true },
   /**
    * The engine behind the local recipe catalogue (SPEC-021). Never exposed as an interface —
    * the dispatchable unit is an Arke-authored recipe, and this row is what puts those recipes

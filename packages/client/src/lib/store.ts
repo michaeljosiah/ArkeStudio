@@ -129,6 +129,7 @@ export {
 export {
   chooseComfyUiPath, chooseComfyUiModelsDir, clearComfyUiModelsDir, setComfyUiUrl,
   clearComfyUiEngine, setOllamaUrl, useManagedOllama, refreshOllama, updateOllamaRuntime,
+  configureAceMusic,
   useDetectedComfyUi, refreshComfyUi, setupInstall, setupRemove, restartComfyUi,
   verifyComfyUiRecipe, openModelFolder, testLocalVoice, setBackgroundNotifications, markInboxSeen,
   settleFileProblems, markWhatsNewSeen, cancelJob, retryJobFinalization, deleteJob, resolveHeldJob,
@@ -238,7 +239,7 @@ export {
   setWorldChatInitiative, archiveWorldChat, unarchiveWorldChat, sendProposalBack,
 } from "./store/world-chat.js";
 export {
-  useBench, sendBenchOpen, sendBenchOpenSubject, sendBenchRebuildSubject, sendBenchNewSession,
+  useBench, sendBenchOpen, sendBenchOpenSubject, sendBenchRebuildSubject, sendBenchNewSession, sendCutMusic,
   sendBenchClose, sendBenchTitle, sendBenchCompose, sendBenchAddReference, sendBenchEnhanceBrief,
   sendBenchDraftLyrics, sendBenchPresetSave, sendBenchPresetDelete, sendBenchRemoveReference,
   sendBenchUploadReferences, sendBenchDispatch, sendBenchRerun, sendBenchUpscale, sendBenchKeep,

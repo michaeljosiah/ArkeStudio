@@ -3,6 +3,7 @@ import { SetupRepairControl } from "../components/setup-repair-control.js";
 import { useNavigate, useSearchParams } from "react-router";
 import {
   ENGINE_LABEL,
+  ACE_MUSIC_MODEL,
   ENGINE_PROVIDERS,
   PROVIDERS as PROVIDER_TABLE,
   comfyUiWeightsComponentId,
@@ -22,6 +23,7 @@ import {
   type SetupComponent,
 } from "@arke-studio/contracts";
 import { Button, cx } from "../components/ui.js";
+import { AceMusicControls, aceMusicLabel } from "../components/ace-music.js";
 import { Cloud, Monitor, RefreshCw } from "../components/icons.js";
 import { OnYourPC } from "../components/on-your-pc.js";
 import { SamplingLine, hasSampling } from "../components/local-sampling.js";
@@ -591,7 +593,10 @@ function allModels(state: ReturnType<typeof useStore>["state"]): ManifestModel[]
         pricing: { kind: "unmetered" },
       }),
     );
-  return [...manifest, ...recipes];
+  // A dedicated Cut tool. Listing the installed runtime here must never opt general
+  // music requests into a provider outside the routing manifest.
+  const score = state?.app.aceMusic && !isRemoteSession() && !known.has(ACE_MUSIC_MODEL.id) ? [ACE_MUSIC_MODEL] : [];
+  return [...manifest, ...recipes, ...score];
 }
 
 export function SettingsModelsScreen() {
@@ -688,6 +693,15 @@ export function SettingsModelsScreen() {
               <span style={{ flex: 1 }} />
               <span className="fy-pane__count">{`${total} model${total === 1 ? "" : "s"}`}</span>
             </div>
+            {currentHalf === "local" && state?.app.aceMusic && !isRemoteSession() && current.models.some(m => m.provider === "acemusic") && (
+              <Section id="acemusic" name={ACE_MUSIC_MODEL.displayName}
+                right={<span className="fy-by__state" role="status">{aceMusicLabel(state.app.aceMusic)}</span>}>
+                <div className="fy-by__credential" data-testid="model-row">
+                  <strong>Video · Cut → Library → Score</strong>
+                  <AceMusicControls status={state.app.aceMusic} />
+                </div>
+              </Section>
+            )}
             {sections}
           </div>
         )}

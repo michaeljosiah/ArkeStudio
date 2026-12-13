@@ -101,6 +101,7 @@ export * from "./runtime-gate.js";
 export * from "./reference-budget.js";
 export * from "./reference-route.js";
 export * from "./bench.js";
+export * from "./cut-music.js";
 export * from "./voice.js";
 export * from "./narrator-availability.js";
 export * from "./designed-voice.js";

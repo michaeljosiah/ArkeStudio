@@ -31,6 +31,7 @@ export const REMOTE_COMMAND_ACCESS = {
   "choose-comfyui-path": "host", "choose-comfyui-models-dir": "host", "clear-comfyui-models-dir": "host",
   "set-comfyui-url": "host", "clear-comfyui-engine": "host", "use-detected-comfyui": "host",
   "set-ollama-url": "host", "clear-ollama-engine": "host", "ollama-update-runtime": "host", "ollama-refresh": "studio",
+  "ace-music-setup": "host",
   "comfyui-restart": "host", "setup-install": "host", "setup-remove": "host",
   "set-speech-backend": "host",
   "repair-voice-models": "host", "open-model-folder": "host", "open-engine-log": "host",
@@ -190,6 +191,7 @@ const adapterAccess = { refresh: "studio", enable: "studio", "disable-content": 
 
 /** Recorded bytes and existing world references never open the PC file chooser. */
 export function isRemoteHostCommand(message: ClientMessage): boolean {
+  if (message.kind === "bench-dispatch" && (message.cutMusic || message.composer?.provider === "acemusic")) return true;
   // The gateway adds a restriction and the lifecycle checks the stored card, including replays.
   if (message.kind === "conversation-action-decide") return false;
   if (message.kind === "stage-voice-clip") return message.source?.from !== "recorded";

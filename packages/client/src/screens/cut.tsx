@@ -13,6 +13,7 @@ import {
   productionFrameRate,
   productionShape,
   type ProductionTimeline,
+  type RenderAudioItem,
   resolvePictureTimeline,
   previewEditorRequest,
   editorRequestStaleness,
@@ -101,6 +102,7 @@ import { SubtitleTrackRow, subtitleTracksOf } from "./editor-subtitles.js";
 import { EditorRequestCards } from "./editor-requests.js";
 import { RemoveMusicStatus } from "./editor-remove-music.js";
 import { usePlanAudio } from "../lib/plan-audio.js";
+import { CutScore } from "./editor-score.js";
 import { CutLoopControl } from "./editor-loop.js";
 import { TransitionProvider, TransitionLibrary, TransitionInspector, TransitionTouchJoins, TransitionPhoneNavigation } from "./editor-transitions.js";
 import { useMediaQuery } from "../lib/media-query.js";
@@ -1128,7 +1130,11 @@ function CutEditorScreen() {
   void inFlight?.since;
   // The monitor mix reads the same plan the export does (SPEC-038 R-13, R-17).
   const urlFor = useCallback((path: string) => (slug ? mediaUrl(slug, path) : null), [slug]);
-  usePlanAudio({ plan: previewPlan, playing: transport.playing, timeRef: transport.timeRef, discontinuityRef: transport.discontinuityRef, urlFor });
+  const [audition, monitor] = useState<RenderAudioItem | null>(null);
+  // This copy reaches only the monitor. Export, history and the visible lanes keep the saved plan.
+  const monitorPlan = useMemo(() => previewPlan && audition
+    ? { ...previewPlan, audio: [...previewPlan.audio, audition] } : previewPlan, [previewPlan, audition]);
+  usePlanAudio({ plan: monitorPlan, playing: transport.playing, timeRef: transport.timeRef, discontinuityRef: transport.discontinuityRef, urlFor });
   const cuePlan = previewPlan;
   const cueAt = useMemo(() => (cuePlan === null ? null : (sec: number) => cueAtSec(cuePlan, sec)), [cuePlan]);
   const playheadInsideSelected =
@@ -1580,6 +1586,11 @@ function CutEditorScreen() {
         event.preventDefault(); importMedia("append", Array.from(event.dataTransfer.files));
       }}>
       <ArtifactPanel
+        score={!remote && worldId && slug && world && production && editableTimeline && productionShape(production.meta).medium === "video" ?
+          <CutScore key={worldId + "/" + prodId} worldId={worldId} slug={slug} production={production} timeline={editableTimeline}
+            sessions={world.benchSessions ?? []} artifacts={world.artifacts} transport={transport} playhead={playheadFrame}
+            filmSec={previewPlan?.totalSec ?? 0} disabled={commandsDisabled} fence={fence ?? ""}
+            onMonitor={monitor} onCommands={sendCommands} /> : null}
         transitions={<TransitionLibrary />}
         effects={<EffectLibrary timeline={effectTimeline} frameRate={frameRate} pictureDurationFrames={secondsToFrames(filmSec, frameRate)}
           selectedPictureId={selectedAny?.track.kind === "picture" ? selectedAny.clip.id : null} playheadFrame={playheadFrame}

@@ -243,6 +243,30 @@ Real local-model qualification (`scripts/qualify-studio-local.mjs` and
 
 ## Visual and smoke checks
 
+For [ACE Music in the Cut](ace-scene-score.md), run these from the named packages with
+`node --import tsx --test`. The tests use simulated service replies and disposable worlds.
+
+| Package | Test file |
+|---|---|
+| contracts | `test/cut-music.test.ts`, `test/local-ai.test.ts`, `test/remote-command-access.test.ts` |
+| providers | `test/ace-music.test.ts` |
+| coordinator | `test/bench/cut-music.test.ts`, `test/local-ai/ace-music.test.ts`, `test/local-gpu.test.ts`, `test/queue/dispatcher.test.ts` |
+| client | `test/cut-song-on-timeline.test.tsx`, `test/local-models.test.tsx` |
+| desktop | `test/ace-music.test.ts` |
+
+For a live check use a disposable video production and the [managed setup](ace-scene-score.md#automatic-startup).
+Start with the port free. Verify opening the Cut leaves the GPU idle. Queue two takes, leave
+the Cut, and return after completion. Check one worker starts, exits after the three-second
+grace period and releases its GPU memory. Repeat with a manually started service and verify
+it remains running. Play both takes solo and with the picture. Verify that export stays
+unchanged, add the second take, undo once, and reopen the production with ACE stopped.
+
+For the [standalone prototype](ace-scene-score.md#standalone-prototype), run
+`node --import tsx --test scripts/ace-scene-score/score.test.mjs` and
+`npx --no-install electron scripts/ace-scene-score/main.mjs --smoke`. The hidden window
+uses a simulated provider and checks a real WAV download. Set `ARKE_TRIAL_VIDEO` to an optional
+local MP4 smaller than 10 MB to exercise picture playback. These checks need no model.
+
 - **Browser smoke scripts** are the `scripts/smoke-*.mjs` files at the repository root. Most bundle
   the real screens with the complete client stylesheet, serve disposable fixtures and drive
   headless Chrome, with no coordinator or provider. They print a temporary directory of

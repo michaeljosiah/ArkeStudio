@@ -71,6 +71,7 @@ import "./screens/editor-effect-audio.css";
 import "./screens/editor-effect-library.css";
 import "./screens/editor-effect-tracks.css";
 import "./screens/editor-effect-shell.css";
+import "./screens/editor-score.css";
 import "./screens/editor-effect-arrangement.css";
 import "./screens/editor-effect-review-bar.css";
 import "./screens/editor-transitions.css";
