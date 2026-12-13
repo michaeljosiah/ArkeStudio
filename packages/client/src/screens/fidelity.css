@@ -1706,7 +1706,7 @@ button.fy-pill { background: none; }
 }
 .fy-boardcard--quiet { background: var(--muted); }
 .fy-boardcard__head { display: flex; align-items: baseline; gap: 8px; font: 600 13px var(--font-sans); }
-.fy-boardcard__mono { font: 400 10px/1.6 var(--font-mono); color: var(--neutral-400); margin-top: 10px; }
+.fy-boardcard__mono { font: 400 10px/1.6 var(--font-mono); color: var(--neutral-400); margin-top: 10px; white-space: pre-line; }
 
 /* generate workspace (11b) */
 .fy-gen { display: flex; flex: 1; min-height: 0; }
