@@ -625,6 +625,7 @@ function ContactSheet({
 }) {
   const [reject, setReject] = useState<Take | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const models = useStore().state?.app.manifest?.models;
   const stills = useMemo(
     () => production?.takes.filter((t) => t.kind === "frame" || t.kind === "still") ?? [],
     [production],
@@ -686,7 +687,7 @@ function ContactSheet({
                     <span className="fy-shotcard__title" title={take.media ?? take.id}>{title}</span>
                   </div>
                   <span className="fy-mono">
-                    {take.model}
+                    {models?.find((model) => model.id === take.model)?.displayName ?? take.model}
                     {take.panel && " · board panel"}
                   </span>
                   {history.length > 0 && <details className="fy-contact-history">
