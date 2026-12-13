@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PRESETS, type ExportPlan } from "@arke-studio/contracts";
+import type { ExportPlan } from "@arke-studio/contracts";
 import { useFilmstrip } from "../lib/filmstrip.js";
 import { SCAN_MOST_FRAMES, SCAN_STEPS, scanClock, scanPicture, scanTimes, type ScanPicture } from "../lib/frame-scan.js";
 import { mediaUrl } from "../lib/media.js";
@@ -15,8 +15,8 @@ const OPENING_SEC = 15;
  * a tile stamped with its time. A tile shows the playhead there. Fields and tiles only: what a
  * scan is for is in the issue and the comments, not on the screen.
  */
-export function FrameScan({ plan, slug, fromSec, filmSec, onShow }: {
-  plan: ExportPlan; slug: string | undefined; fromSec: number; filmSec: number; onShow: (sec: number) => void;
+export function FrameScan({ plan, slug, fromSec, filmSec, onShow, aspect = "16 / 9" }: {
+  plan: ExportPlan; slug: string | undefined; fromSec: number; filmSec: number; onShow: (sec: number) => void; aspect?: string;
 }) {
   const [from, setFrom] = useState(() => Math.max(0, Math.min(fromSec, filmSec)));
   const [to, setTo] = useState(() => Math.min(filmSec, Math.max(0, fromSec) + OPENING_SEC));
@@ -44,7 +44,7 @@ export function FrameScan({ plan, slug, fromSec, filmSec, onShow }: {
       {cut && <div className="fy-exsheet__warn" role="status">{`First ${SCAN_MOST_FRAMES} frames`}</div>}
       <div className="fy-scan__grid">
         {times.map((at) => <ScanTile key={at} slug={slug} picture={scanPicture(plan, at)} atSec={at} onShow={onShow}
-          aspect={`${PRESETS[plan.preset].width} / ${PRESETS[plan.preset].height}`} />)}
+          aspect={aspect} />)}
       </div>
     </div>
   );
@@ -69,15 +69,15 @@ function ScanTile({ slug, picture, atSec, onShow, aspect }: { slug: string | und
 }
 
 /** The scan as the Cut opens it: a sheet over the editor, closed on the way to the time a tile shows. */
-export function FrameScanSheet({ open, onClose, plan, slug, fromSec, filmSec, onShow }: {
-  open: boolean; onClose: () => void; plan: ExportPlan | null; slug: string | undefined; fromSec: number; filmSec: number; onShow: (sec: number) => void;
+export function FrameScanSheet({ open, onClose, plan, slug, fromSec, filmSec, onShow, aspect }: {
+  open: boolean; onClose: () => void; plan: ExportPlan | null; slug: string | undefined; fromSec: number; filmSec: number; onShow: (sec: number) => void; aspect?: string;
 }) {
   if (!open) return null;
   return (
     <CutDialog open={open} title="Frame scan" onClose={onClose} width={760}>
       {plan === null || filmSec <= 0
         ? <div className="fy-exsheet"><div className="fy-exsheet__warn" role="status">Nothing to scan</div></div>
-        : <FrameScan plan={plan} slug={slug} fromSec={fromSec} filmSec={filmSec} onShow={(sec) => { onShow(sec); onClose(); }} />}
+        : <FrameScan plan={plan} slug={slug} fromSec={fromSec} filmSec={filmSec} aspect={aspect} onShow={(sec) => { onShow(sec); onClose(); }} />}
     </CutDialog>
   );
 }
