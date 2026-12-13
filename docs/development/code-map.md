@@ -2068,6 +2068,11 @@ Bench images can be selected into a character kit through `bench-use-reference`:
 
 ### Music-aware generation and media measurement (#253)
 
+The [local scene score prototype](ace-scene-score.md) is separate from dispatch. The Electron
+entry point `scripts/ace-scene-score/main.mjs` owns a narrow bridge to a user-started ACE Music
+service. `score.mjs` reads the scene through contracts `scene-flow.ts`, `arke-score.ts` and
+`score-clock.ts`. Its cue export is a WAV for manual import. The trial has no world writer.
+
 Contracts `production-audio-design.ts` recognises spine masters and saved timeline Music roles,
 with legacy cut fallback only before materialisation. Scene planning's `audioDesignFor` and the
 production Bench compiler use it without editing saved shot bodies. Current policy applies to

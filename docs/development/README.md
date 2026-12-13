@@ -24,6 +24,7 @@ Start with the root [AGENTS.md](../../AGENTS.md) and shared [operational rules](
 | Who owns local Python/CUDA and engine processes? | [Managed local runtimes](managed-local-runtimes.md) |
 | How do I install and use Ming's optional local readers? | [Ming setup, voice recordings and limits](managed-local-runtimes.md#ming-qualification-and-delivery-boundary) |
 | How is Ming local speech evaluated before integration? | [Ming local auditions](ming-tts-audition.md) |
+| How can I audition local background music against a scene? | [ACE Music scene score prototype](ace-scene-score.md) |
 | What is implemented versus planned? | [Bounded implementation status](status.md), then the relevant spec |
 | Which recovery guardrails can an operator adjust? | [Advanced recovery settings](recovery-settings.md) |
 | How do I test recovery as a user, and what remains unqualified? | [Recovery acceptance and user journeys](recovery-acceptance.md) |

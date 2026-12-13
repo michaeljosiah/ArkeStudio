@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-__HASH__'; img-src data:; media-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Arke Studio · Scene score</title>
+<style>__STYLE__</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg width="28" height="26" viewBox="0 0 28 26" aria-hidden="true"><path d="M2 23 14 3l12 20M8 23l6-10 6 10M11 18h6" fill="none" stroke="currentColor" stroke-width="2.6"/></svg> Arke Studio</div>
+  <span class="divider"></span> Scene score <span class="badge">Prototype</span>
+  <div class="spacer"></div>
+  <button id="reset">Sample scene</button>
+  <button id="loadScene">Open scene…</button>
+  <button id="loadVideo">Add video…</button>
+  <input id="jsonFile" type="file" accept=".json" hidden>
+  <input id="videoFile" type="file" accept="video/*" hidden>
+  <input id="wavFile" type="file" accept=".wav" multiple hidden>
+</header>
+<main>
+  <section>
+    <div class="overline" id="project"></div>
+    <h1 id="title"></h1>
+    <div class="monitor">
+      <img id="board" alt="Saltlight storyboard" src="data:image/png;base64,__BOARD__">
+      <video id="film" playsinline hidden></video>
+      <div id="slate" hidden></div>
+      <div id="details"></div>
+    </div>
+    <div class="transport">
+      <button id="play" aria-label="Play">▶</button>
+      <span id="time">0:00.0</span>
+      <div class="rail"><div id="speech"></div><input id="seek" type="range" aria-label="Scene time" min="0" max="1" step="0.001" value="0"></div>
+      <span id="end"></span>
+      <button id="mute" aria-pressed="false">Mute music</button>
+    </div>
+    <div class="legend" id="timing"></div>
+    <div class="row heading"><h2>Compare takes</h2><button id="loadWav">Add WAV…</button></div>
+    <div id="takes"></div>
+    <div id="empty">Generate a take or add a 48 kHz stereo WAV to audition it here.</div>
+    <div class="row actions"><button id="save" class="strong">Save cue WAV</button><button id="savePlan">Save cue notes</button></div>
+    <p class="hint">The cue includes the trim and fades. Set its level and speech ducking on the Music track in the Cut.</p>
+  </section>
+  <aside>
+    <div class="row"><h2>Music direction</h2><span class="badge">Instrumental</span></div>
+    <label for="caption">Brief</label>
+    <textarea rows="7" id="caption" maxlength="2000" spellcheck="true"></textarea>
+    <div class="fields">
+      <label>Scene length<input id="duration" readonly></label>
+      <label>Takes<select id="count"><option>1</option><option>2</option><option selected>3</option></select></label>
+      <label>First seed<input type="number" id="seed" min="0" max="2147483645" value="42"></label>
+    </div>
+    <div id="request" class="hint"></div>
+    <div class="service"><a href="https://acemusic.ai" target="_blank" rel="noopener noreferrer">ACE Music</a> v1 Flash <span class="spacer"></span> <label for="port">Local port</label> <input type="number" min="23765" max="23784" id="port" value="23765"></div>
+    <button id="generate" class="primary">Generate locally</button>
+    <p role="status" id="status"></p>
+    <div id="offline" hidden class="hint">Open the desktop prototype to generate with ACE. This offline copy can play examples and import WAVs.</div>
+    <hr>
+    <h2>Preview mix</h2>
+    <div class="row level"><label for="gain">Music level</label><output id="db"></output></div>
+    <input id="gain" type="range" min="-36" max="0" step="1" value="-12">
+    <label class="toggle"><input id="duck" type="checkbox" checked> Lower music during speech</label>
+    <p id="mixHint" class="hint"></p>
+    <div class="foot">Only the displayed brief and generation settings go to local ACE. It keeps a local song library. Scene and video files stay read-only.</div>
+  </aside>
+</main>
+<script>__CODE__</script>
+</body>
+</html>

@@ -243,6 +243,12 @@ Real local-model qualification (`scripts/qualify-studio-local.mjs` and
 
 ## Visual and smoke checks
 
+For the [ACE Music scene score prototype](ace-scene-score.md), run
+`node --import tsx --test scripts/ace-scene-score/score.test.mjs` and
+`npx --no-install electron scripts/ace-scene-score/main.mjs --smoke`. The hidden window
+uses a simulated provider and checks a real WAV download. Set `ARKE_TRIAL_VIDEO` to an optional
+local MP4 smaller than 10 MB to exercise picture playback. These checks need no model.
+
 - **Browser smoke scripts** are the `scripts/smoke-*.mjs` files at the repository root. Most bundle
   the real screens with the complete client stylesheet, serve disposable fixtures and drive
   headless Chrome, with no coordinator or provider. They print a temporary directory of
