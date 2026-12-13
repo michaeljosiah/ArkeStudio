@@ -2176,7 +2176,8 @@ function CutEditorScreen() {
         </EditorDialog>
         {/* The cut's picture a step apart from the playhead, read off the plan the export renders (issue 3356). */}
         <FrameScanSheet open={scanFrom !== null} onClose={() => setScanFrom(null)} plan={renderPlan?.ok ? renderPlan.plan : null} slug={slug}
-          fromSec={scanFrom ?? 0} filmSec={renderPlan?.ok ? renderPlan.plan.totalSec : 0} onShow={transport.seek} />
+          fromSec={scanFrom ?? 0} filmSec={renderPlan?.ok ? renderPlan.plan.totalSec : 0} onShow={transport.seek}
+          aspect={(production?.meta.aspect ?? "16:9").replace(":", " / ")} />
         <AddToLibraryDialog
           open={pickerOpen}
           production={production ?? null}
