@@ -26,7 +26,7 @@ function DurationRange({ min, max, limit, unit, disabled, set }: {
   min: number; max: number; limit: number; unit: string; disabled: boolean; set: (min: number, max: number) => void;
 }) {
   return <div className="fy-production-target__row">
-    <label htmlFor="target-duration-min">Range · {unit}</label>
+    <label htmlFor="target-duration-min">{unit[0]!.toUpperCase() + unit.slice(1)}</label>
     <div className="fy-production-target__range">
       <input id="target-duration-min" aria-label={`Minimum ${unit}`} type="number" min={1} max={max} disabled={disabled} key={`min-${min}`} defaultValue={min}
         onBlur={event => {
