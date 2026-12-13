@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ExportPlan } from "@arke-studio/contracts";
+import { PRESETS, type ExportPlan } from "@arke-studio/contracts";
 import { useFilmstrip } from "../lib/filmstrip.js";
 import { SCAN_MOST_FRAMES, SCAN_STEPS, scanClock, scanPicture, scanTimes, type ScanPicture } from "../lib/frame-scan.js";
 import { mediaUrl } from "../lib/media.js";
@@ -43,13 +43,14 @@ export function FrameScan({ plan, slug, fromSec, filmSec, onShow }: {
       </div>
       {cut && <div className="fy-exsheet__warn" role="status">{`First ${SCAN_MOST_FRAMES} frames`}</div>}
       <div className="fy-scan__grid">
-        {times.map((at) => <ScanTile key={at} slug={slug} picture={scanPicture(plan, at)} atSec={at} onShow={onShow} />)}
+        {times.map((at) => <ScanTile key={at} slug={slug} picture={scanPicture(plan, at)} atSec={at} onShow={onShow}
+          aspect={`${PRESETS[plan.preset].width} / ${PRESETS[plan.preset].height}`} />)}
       </div>
     </div>
   );
 }
 
-function ScanTile({ slug, picture, atSec, onShow }: { slug: string | undefined; picture: ScanPicture; atSec: number; onShow: (sec: number) => void }) {
+function ScanTile({ slug, picture, atSec, onShow, aspect }: { slug: string | undefined; picture: ScanPicture; atSec: number; onShow: (sec: number) => void; aspect: string }) {
   const { base, over } = picture, clock = scanClock(atSec);
   const src = base.kind === "clip" && slug !== undefined ? mediaUrl(slug, base.path) : null;
   // One frame of the clip, at its own source time: the timeline's strip machinery, asked for a single column.
@@ -57,7 +58,8 @@ function ScanTile({ slug, picture, atSec, onShow }: { slug: string | undefined; 
   const still = base.kind === "still" && slug !== undefined ? mediaUrl(slug, base.path) : null;
   return (
     <button type="button" className="fy-scan__tile" data-at={atSec} aria-label={`Show ${clock}`} onClick={() => onShow(atSec)}>
-      <span className="fy-scan__frame">
+      {/* A fixed 16:9 tile let a wide insert over a vertical film fill it, hiding the film it sits on. */}
+      <span className="fy-scan__frame" style={{ aspectRatio: aspect }}>
         {frame ? <img src={frame} alt="" draggable={false} /> : still ? <img src={still} alt="" draggable={false} /> : base.kind === "none" && base.label ? <span className="fy-scan__slate">{base.label}</span> : null}
         {over && slug !== undefined && <img className="fy-scan__over" src={mediaUrl(slug, over)} alt="" draggable={false} />}
       </span>
