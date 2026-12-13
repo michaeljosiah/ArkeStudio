@@ -238,7 +238,7 @@ export {
   setWorldChatInitiative, archiveWorldChat, unarchiveWorldChat, sendProposalBack,
 } from "./store/world-chat.js";
 export {
-  useBench, sendBenchOpen, sendBenchOpenSubject, sendBenchRebuildSubject, sendBenchNewSession,
+  useBench, sendBenchOpen, sendBenchOpenSubject, sendBenchRebuildSubject, sendBenchNewSession, sendCutMusic,
   sendBenchClose, sendBenchTitle, sendBenchCompose, sendBenchAddReference, sendBenchEnhanceBrief,
   sendBenchDraftLyrics, sendBenchPresetSave, sendBenchPresetDelete, sendBenchRemoveReference,
   sendBenchUploadReferences, sendBenchDispatch, sendBenchRerun, sendBenchUpscale, sendBenchKeep,

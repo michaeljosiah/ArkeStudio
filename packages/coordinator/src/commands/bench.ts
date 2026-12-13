@@ -1,6 +1,7 @@
 import { BENCH_DELETE_FILED, benchDeleteRefusal, type BenchSession, type BenchTake, characterAudioRoute, type ClientState, type ClonedVoice, type ConversationId, directionSchemaVersion, engineFloorClause, type Job, type ModelManifest, needsExpressiveDirection, type QueueCommand, rebuildBenchPrefill, type RecipeIdentity, type SessionId, voiceSourceFor } from "@arke-studio/contracts";
 import type { AppSettingsFile } from "../app-settings.js";
 import { needsStartFrame } from "@arke-studio/contracts";
+import { openCutMusic } from "../bench/cut-music.js";
 import { ATTACHABLE_EXTENSIONS, ATTACHABLE_IMAGE_EXTENSIONS } from "../artifacts/filing.js";
 import { readCharacterAudioInputs, resolveSubjectCastVoices } from "../audio/reference-inputs.js";
 import { applyBenchCharacterImage } from "../bench/character-kit.js";
@@ -369,6 +370,19 @@ export function benchCommands(ctx: CommandContext, deps: {
   const benchDispatch = async (msg: CommandOf<"bench-dispatch" | "bench-rerun">): Promise<void> => {
     const store = ctx.openStore();
     let bench = await deps.benchFor(msg.worldId, msg.sessionId);
+    if (msg.kind === "bench-dispatch" && msg.cutMusic) {
+      try {
+        if (!store || store.worldId !== msg.worldId || !deps.jobQueue()) throw new Error("Reopen the production to generate music.");
+        bench = await openCutMusic(store, msg, bench, ctx.nowIso());
+        if (!deps.stillOpen(store) || ctx.stopping()) throw new Error("The world closed before generation.");
+      } catch (error) {
+        deps.rejectEnqueue(msg.requestId, msg.kind, describeCoordinatorError(error));
+        return;
+      }
+    } else if (bench?.session.subject?.kind === "production" && bench.session.subject.cutMusic) {
+      deps.rejectEnqueue(msg.requestId, msg.kind, "Generate another local take from the Cut.");
+      return;
+    }
     if (!store || !bench) {
       deps.rejectEnqueue(
         msg.requestId,

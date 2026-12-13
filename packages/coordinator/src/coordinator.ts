@@ -4216,6 +4216,8 @@ export class Coordinator {
     // comes up settles both from its failure paths below, and a session on it fails at creation.
     if (!opts.adapter) this.settleHarnessGates();
     this.localGpu = new LocalGpu(async (engine, signal) => {
+      // The author owns ACE's service. Serialize our jobs without stopping their server.
+      if (engine === "ACE Music") return;
       if (engine === "Ming") { await opts.ming?.unload(signal); return; }
       if (engine === "Ollama" && opts.ollama && opts.ollama.service.baseUrl() === null && !opts.ollama.service.externallySelected()) {
         // An uninstalled runtime owns no memory. A failed owned child must confirm exit;
@@ -4230,7 +4232,7 @@ export class Coordinator {
       }
       await opts.dispatchClients?.[engine === "Ollama" ? "ollama" : "comfyui"]?.unload?.(signal);
       this.clearLocalResidency(engine === "Ollama" ? "ollama" : "comfyui");
-    }, ["Ollama", "ComfyUI", "Ming"]);
+    }, ["Ollama", "ComfyUI", "Ming", "ACE Music"]);
     if (opts.ming) {
       const owner = opts.ming;
       this.recoveryActions.registerMingCleanup({ prepare: () => {
@@ -4635,8 +4637,9 @@ export class Coordinator {
             // One GPU process, one execution lane unless measured evidence supports more. Higgsfield
             // runs four video jobs at once on the plan the film was made on, and refuses a fifth
             // create (issue 3348); the default of two left half of that idle.
-            providerConcurrency: { comfyui: 1, ollama: 1, kokoro: 1, higgsfield: 4 },
+            providerConcurrency: { comfyui: 1, ollama: 1, kokoro: 1, higgsfield: 4, acemusic: 1 },
             acquireLocalGpu: (job, signal, waiting) => {
+              if (job.provider === "acemusic") return this.localGpu.acquire("ACE Music", signal, waiting);
               if (job.provider === "ollama") return this.localGpu.acquire("Ollama", signal, waiting);
               if (job.provider === "comfyui" && this.opts.comfyui?.service.engineIdentity()?.locality === "local") {
                 return this.localGpu.acquire("ComfyUI", signal, waiting);

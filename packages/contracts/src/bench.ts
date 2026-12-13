@@ -643,10 +643,34 @@ const BenchSubjectContextShape = {
   promptSheetVersions: z.record(SlugSchema, z.number().int().min(1)).optional(),
 } as const;
 
+export const CUT_MUSIC_SCHEMA_VERSION = 191;
+export const ACE_MUSIC_MODEL_ID = "ace-music-v1-flash";
+/** The window reviewed at generation. Placement remains a separate, current Cut edit. */
+export const CutMusicSchema = z.object({
+  sceneId: SceneIdSchema.optional(),
+  startFrame: z.number().int().nonnegative().safe(),
+  frames: z.number().int().positive().max(14400),
+  frameRate: z.union([z.literal(24), z.literal(25), z.literal(30)]),
+  port: z.number().int().min(23765).max(23784),
+  seed: z.number().int().min(0).max(2147483647),
+}).strict().refine(window => window.frames / window.frameRate <= 120, "Choose up to two minutes.");
+export type CutMusic = z.infer<typeof CutMusicSchema>;
+
+export function cutMusicDuration(window: Pick<CutMusic, "frames" | "frameRate">): number {
+  return Math.max(10, Math.ceil(window.frames / window.frameRate + 4));
+}
+
+export function cutMusicComposer(window: CutMusic, brief: string, count: number) {
+  return {
+    mode: "music" as const, provider: "acemusic", model: ACE_MUSIC_MODEL_ID, brief: brief.trim(),
+    params: { kind: "music" as const, lyrics: "", instrumental: true as const, lengthSec: cutMusicDuration(window), count },
+  };
+}
+
 /** Stable production identity and current display/timing snapshots carried by a subject session. */
 export const BenchSubjectSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("production"), productionId: SlugSchema, productionTitle: z.string().min(1),
-    role: z.enum(["music", "ambience"]) }).strict(),
+    role: z.enum(["music", "ambience"]), cutMusic: CutMusicSchema.optional() }).strict(),
   z
     .object({
       kind: z.literal("shot"),

@@ -56,7 +56,7 @@ import { RecoveryHistoryCommandSchema, RecoveryHistoryQuerySchema } from "./reco
 import { RecoveryActionCommandSchema } from "./recovery-actions.js";
 import { CharacterAliasesInputSchema } from "./world.js";
 import { RoutingCommandSchema } from "./world-chat-actions.js";
-import { BenchModeSchema, BenchParamsSchema, WorldFilePathSchema } from "./bench.js";
+import { BenchModeSchema, BenchParamsSchema, CutMusicSchema, WorldFilePathSchema } from "./bench.js";
 import { MusicSequenceSchema, MusicTrackEditSchema } from "./music.js";
 import { AudioSpineCommandSchema } from "./spine.js";
 import { ClientStateSchema, type ClientState } from "./client-state.js";
@@ -4878,6 +4878,8 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("bench-dispatch"),
+      /** A fresh, production-owned batch. The coordinator binds it to this request id. */
+      cutMusic: z.object({ productionId: SlugSchema, window: CutMusicSchema }).strict().optional(),
       confirmedSpeechMicroUsd: z.number().int().nonnegative().safe().optional(),
       worldId: UlidSchema,
       sessionId: SessionIdSchema,

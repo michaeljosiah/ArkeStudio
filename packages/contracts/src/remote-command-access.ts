@@ -190,6 +190,7 @@ const adapterAccess = { refresh: "studio", enable: "studio", "disable-content": 
 
 /** Recorded bytes and existing world references never open the PC file chooser. */
 export function isRemoteHostCommand(message: ClientMessage): boolean {
+  if (message.kind === "bench-dispatch" && (message.cutMusic || message.composer?.provider === "acemusic")) return true;
   // The gateway adds a restriction and the lifecycle checks the stored card, including replays.
   if (message.kind === "conversation-action-decide") return false;
   if (message.kind === "stage-voice-clip") return message.source?.from !== "recorded";

@@ -1596,7 +1596,9 @@ export class JobQueue {
       await this.terminalize(job, "failed", message, undefined, klass);
       return;
     }
-    if (!submissionRejected && !local && !client.declarations.supportsIdempotencyKey) {
+    // ACE persists songs outside the app. A lost POST response can already mean a
+    // complete song in its library, even though another attempt would cost no money.
+    if (!submissionRejected && (!local || job.provider === "acemusic") && !client.declarations.supportsIdempotencyKey) {
       await this.holdForUser(job, klass);
       if (klass === "provider-fault") this.pauseLane(job.provider, "fault", message);
       return;
@@ -2535,7 +2537,7 @@ export class JobQueue {
         const client = this.opts.clients[job.provider];
         const local = (PROVIDERS as Record<string, { local: boolean } | undefined>)[job.provider]?.local === true;
         if (
-          !local &&
+          (!local || job.provider === "acemusic") &&
           !client?.declarations.supportsIdempotencyKey &&
           prior?.status === "submitting" &&
           job.submissionRejected !== true

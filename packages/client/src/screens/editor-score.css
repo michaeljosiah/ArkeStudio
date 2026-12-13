@@ -1,0 +1,58 @@
+.fx-library-tabs:has(button:nth-child(4)) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  padding: 5px 8px;
+}
+.fx-library-tabs:has(button:nth-child(4)) button { min-height: 28px; font-size: var(--text-xs); }
+.fy-score {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 12px 24px;
+  font: var(--type-ui);
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+.fy-score, .fy-score__takes { display: flex; flex-direction: column; gap: 11px; }
+.fy-score > *, .fy-score__takes > * { flex-shrink: 0; }
+.fy-score__heading, .fy-score__row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.fy-score__switch { display: flex; padding: 3px; background: var(--secondary); border-radius: 8px; }
+.fy-score__switch button {
+  cursor: pointer; flex: 1; border: 0; border-radius: 6px; color: var(--muted-foreground);
+  background: transparent; font: inherit; font-size: var(--text-xs); padding: 6px;
+}
+.fy-score__switch button[aria-pressed=true] { color: var(--foreground); background: var(--card); font-weight: 600; }
+.fy-score__heading span, .fy-score small, .fy-score details, .fy-score p, .fy-score__take span {
+  color: var(--muted-foreground); font-size: var(--text-2xs); line-height: 1.5; margin: 0;
+}
+.fy-score label { display: grid; gap: 5px; min-width: 0; font-size: var(--text-xs); }
+.fy-score__row label { flex: 1; }
+.fy-score input:not([type=range]), .fy-score select, .fy-score textarea {
+  width: 100%; min-width: 0; box-sizing: border-box; background: var(--background); color: var(--foreground);
+  border: 1px solid var(--border); border-radius: 7px; padding: 7px; font: inherit;
+}
+.fy-score textarea { line-height: 1.5; resize: vertical; }
+.fy-score input[type=range], .fy-score audio { width: 100%; min-width: 0; margin: 0; }
+.fy-score input[type=range] { accent-color: var(--primary); }
+.fy-score audio { height: 36px; }
+.fy-score summary { cursor: pointer; }
+.fy-score__timing summary { color: var(--foreground); font-size: var(--text-xs); }
+.fy-score__timing > div { display: grid; gap: 10px; margin-top: 10px; }
+.fy-score__actions { display: grid; gap: 6px; }
+.fy-score details p { margin: 8px 0; }
+.fy-score__link { cursor: pointer; background: transparent; border: 0; padding: 0; align-self: flex-start; font: inherit; font-size: var(--text-2xs); color: var(--primary); }
+.fy-score__link:hover { text-decoration: underline; }
+.fy-score__takes { padding-top: 12px; border-top: 1px solid var(--border); }
+.fy-score__take { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.fy-score__take button:first-child {
+  flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 4px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: inherit;
+  padding: 9px 8px; font: inherit; font-size: var(--text-xs);
+}
+.fy-score__take button:first-child:enabled { cursor: pointer; }
+.fy-score__take button[aria-pressed=true] { border-color: var(--primary); background: var(--secondary); }
+.fy-score :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+@media (pointer: coarse) {
+  .fx-library-tabs:has(button:nth-child(4)) button, .fy-score button { min-height: 44px; }
+}

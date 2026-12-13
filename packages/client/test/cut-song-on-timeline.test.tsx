@@ -6,6 +6,9 @@ import { parseHTML } from "linkedom";
 import { MemoryRouter, Route, Routes } from "react-router";
 import {
   ClientStateSchema,
+  ClientMessageSchema,
+  benchSessionSummary,
+  type BenchSession,
   applyTimelineCommands,
   productionFrameRate,
   seedEmptyPictureTimeline,
@@ -31,6 +34,8 @@ Object.assign(dom.window, { matchMedia: (query: string) => ({ matches: false, me
 Object.assign(dom.HTMLElement.prototype, { focus() {} });
 Object.assign(Object.getPrototypeOf(dom.document.createElement("video")), { pause() {}, play: () => Promise.resolve() });
 Object.assign(globalThis, {
+  requestAnimationFrame: () => 1,
+  cancelAnimationFrame: () => {},
   window: dom.window,
   document: dom.document,
   HTMLElement: dom.HTMLElement,
@@ -126,6 +131,61 @@ function songNotice(screen: Mounted): HTMLElement | null {
 afterEach(() => {
   __setBridgeForTest(null);
   document.body.replaceChildren();
+});
+
+it("the Cut auditions a background take before asking to keep and place it", async () => {
+  const state = ClientStateSchema.parse(structuredClone(FIXTURE_STATE));
+  const world = state.world!;
+  const production = world.productions[0]!;
+  production.timeline = { status: "ready", timeline: seedStoryPictureTimeline(production) };
+  const screen = await mount(state);
+  async function click(label: string) {
+    const button = [...screen.container.querySelectorAll("button")].find(item => item.textContent === label);
+    assert.ok(button && !button.disabled, label + " must be enabled");
+    await act(async () => button.click());
+  }
+  try {
+    await click("Score");
+    await click("Generate in background");
+    const msg = ClientMessageSchema.parse(screen.sent.find(m => m.kind === "bench-dispatch"));
+    assert.ok(msg.kind === "bench-dispatch" && msg.cutMusic);
+    assert.equal(msg.composer.provider, "acemusic");
+    assert.equal(msg.cutMusic.productionId, production.meta.id);
+    const session = {
+      id: msg.sessionId, title: "Scene music", updatedAt: AT, composer: msg.composer,
+      subject: { kind: "production", productionId: production.meta.id, role: "music", cutMusic: msg.cutMusic.window },
+      takes: [42, 43].map((seed, i) => ({
+        id: "tk_01J8G0000000000000000000T" + i, n: i + 1, status: "succeeded", disposition: "open",
+        request: { requestedSeed: seed, brief: "Soft strings" },
+        media: { file: "score.wav", info: { durationSec: 30, hasAudio: true } },
+      })),
+    } as unknown as BenchSession;
+    world.benchSessions = [benchSessionSummary(session)];
+    const update = () => act(async () => __setStateForTest(structuredClone({
+      ...state, bench: { worldId: world.meta.worldId, session },
+    })));
+    await update();
+    assert.ok(screen.sent.some(m => m.kind === "bench-open" && m.sessionId === session.id));
+    const second = session.takes[1]!;
+    await act(async () => screen.container.querySelectorAll<HTMLButtonElement>(".fy-score__take button")[1]!.click());
+    assert.ok(screen.container.querySelector("audio[controls]")?.getAttribute("src")?.includes(second.id));
+    await click("Audition with Cut");
+    await click("Stop audition");
+    assert.ok(!screen.sent.some(m => m.kind === "timeline-command" || m.kind === "bench-keep"));
+    await click("Add to timeline");
+    assert.ok(screen.sent.some(m => m.kind === "bench-keep" && m.takeId === second.id));
+    assert.ok(!screen.sent.some(m => m.kind === "timeline-command"));
+    second.keptArtifactId = SONG;
+    second.disposition = "filed";
+    world.artifacts.push({ ...world.artifacts[0]!, id: SONG, file: "score.wav", production: production.meta.id });
+    await update();
+    const edits = screen.sent.filter(m => m.kind === "timeline-command");
+    assert.equal(edits.length, 1);
+    const edit = ClientMessageSchema.parse(edits[0]);
+    assert.ok(edit.kind === "timeline-command" && edit.commands.some(c => c.kind === "place" && c.clip.role === "music"));
+  } finally {
+    await close(screen);
+  }
 });
 
 describe("a song that never reached the saved timeline (issue 3086)", () => {

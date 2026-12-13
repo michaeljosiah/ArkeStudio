@@ -243,7 +243,21 @@ Real local-model qualification (`scripts/qualify-studio-local.mjs` and
 
 ## Visual and smoke checks
 
-For the [ACE Music scene score prototype](ace-scene-score.md), run
+For [ACE Music in the Cut](ace-scene-score.md), run these from the named packages with
+`node --import tsx --test`. The tests use simulated service replies and disposable worlds.
+
+| Package | Test file |
+|---|---|
+| contracts | `test/cut-music.test.ts` |
+| providers | `test/ace-music.test.ts` |
+| coordinator | `test/bench/cut-music.test.ts` |
+| client | `test/cut-song-on-timeline.test.tsx` |
+
+For a live check use a disposable video production. Queue two takes, leave the Cut, and
+return after completion. Play both solo and with the picture. Verify that export stays
+unchanged, add the second take, undo once, and reopen the production with ACE stopped.
+
+For the [standalone prototype](ace-scene-score.md#standalone-prototype), run
 `node --import tsx --test scripts/ace-scene-score/score.test.mjs` and
 `npx --no-install electron scripts/ace-scene-score/main.mjs --smoke`. The hidden window
 uses a simulated provider and checks a real WAV download. Set `ARKE_TRIAL_VIDEO` to an optional

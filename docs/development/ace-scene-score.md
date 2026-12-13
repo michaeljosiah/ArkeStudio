@@ -1,10 +1,45 @@
-# Scene score audition
+# ACE Music in the Cut
+
+## Score a video
+
+Use the desktop app with a [running local service](#use-the-local-model). The first generation
+request creates a production Bench session and raises the world's minimum schema to **191**.
+Use a copy of a world if you still need to open it with an earlier Studio build.
+
+1. Open a video production and enter the **Cut**. Put picture on the timeline for playback.
+   In **Library → Score**, select a scene or choose a custom range of up to 120 seconds.
+   The default range follows the scene's placed shots. For unplaced shots check the planned
+   length and the playhead position. A saved batch reopens with its previous timing.
+2. Review the instrumental brief and edit it as needed. A direction for silence leaves it
+   empty. Choose one to three takes and the first seed. Expand **ACE Music V1 Flash** to
+   change the local port. Studio sends the brief and generation settings to ACE on loopback.
+   ACE keeps both in its own library. No paid provider is involved.
+3. Choose **Generate in background** and keep editing. Leave Studio and the ACE service running.
+   Jobs appear in Activity. Studio waits for warmup or other ACE work for up to 15 minutes.
+   The takes run one at a time, advancing the seed. Cancel an active job from the take list.
+   If submission cannot be confirmed, check the ACE library before trying again.
+4. Return to **Score → Takes**. Switch batches or recordings and use **Full recording** to
+   listen solo. Adjust the starting point within a take and the music level. Choose
+   **Audition with Cut** to hear the fitted phrase with the picture and existing mix.
+   The monitor includes fades and follows the Cut's speech ducking setting. A short take
+   ends early. Auditioning leaves the timeline, export and undo history unchanged.
+5. **Add to timeline** files the selected source in the production and places the phrase on
+   a free Music track. An overlapping cue gets a separate track. One Undo removes that edit.
+   The kept source remains available. If the Cut changed during filing, check timing and
+   add again. To generate alternatives, choose **Generate** or **Reuse this brief**.
+
+Generation targets the selected length plus four seconds of trim room, with a minimum of
+ten seconds. Actual duration varies. Recordings are 48 kHz stereo WAV. Use **Full recording**
+when the range lies outside the picture. The service can be stopped once the jobs finish.
+Existing takes and placed clips play from the world.
+
+## Standalone prototype
 
 This developer prototype reads one Arke scene and auditions instrumental music to picture.
 It has no open world, dispatch queue, paid fallback or timeline write. The trial explores
 SPEC-051 R-28a. Studio's separate generation and placement approvals remain in place.
 
-## Open it
+### Open it
 
 With the [development dependencies](../../CONTRIBUTING.md#getting-set-up) installed, run
 
@@ -19,7 +54,7 @@ playback only. You can also build an offline review page with
 for examples, video and WAV import, comparison and export. Local generation needs the Electron
 window. The page makes no HTTP requests.
 
-## Try a scene
+### Try a scene
 
 1. **Open scene** reads a production's `scenes/*.json` file in memory. It accepts legacy and
    graph scenes. **Add video** attaches a rendered clip, or opens a video by itself from the
@@ -59,7 +94,7 @@ acemusic service start --staged
 acemusic ps
 ```
 
-Enter the indicated local port in the window. Only the ACE loopback range 23765–23784 is
+Enter the indicated local port in Studio or the prototype. Only the ACE loopback range 23765–23784 is
 accepted. The [service](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/v0.1.2/docs/API.md)
 does not require a login. Keep it private and run it only on a trusted machine. Identity is
 a compatibility check. The request includes the displayed caption, empty lyrics, duration,
