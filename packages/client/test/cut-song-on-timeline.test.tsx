@@ -264,10 +264,12 @@ describe("Score audition preferences", () => {
     const timeline = seedEmptyPictureTimeline(FIXTURE_STATE.world!.productions[0]!);
     const takes = scoreTakes();
     const key = auditionKey("world", "production", "session");
-    const invalid = JSON.stringify({ picked: takes[1]!.id, settings: { [takes[1]!.id]: { offsetSec: -1, level: 45 } } });
-    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => invalid } });
     const fallback = { picked: null, settings: {} };
-    assert.deepEqual(initialAudition(key, takes, timeline, 0), fallback);
+    for (const setting of [{ offsetSec: -1, level: -12 }, { offsetSec: Number.MAX_SAFE_INTEGER / 30, level: 0 }, { offsetSec: 0, level: 45 }]) {
+      const invalid = JSON.stringify({ picked: takes[1]!.id, settings: { [takes[1]!.id]: setting } });
+      Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => invalid } });
+      assert.deepEqual(initialAudition(key, takes, timeline, 0), fallback);
+    }
     Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { throw new Error("blocked"); } });
     assert.deepEqual(initialAudition(key, takes, timeline, 0), fallback);
     rememberAudition(key, fallback);

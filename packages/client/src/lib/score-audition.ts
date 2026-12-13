@@ -6,7 +6,8 @@ import { TakeIdSchema, type BenchTake, type ProductionTimeline } from "@arke-stu
 const AuditionSchema = z.object({
   picked: TakeIdSchema.nullable(),
   settings: z.record(TakeIdSchema, z.object({
-    offsetSec: z.number().finite().min(0).max(Number.MAX_SAFE_INTEGER / 30),
+    // Round down before multiplying back at 30 fps to stay within safe whole frames.
+    offsetSec: z.number().finite().min(0).max(Math.floor(Number.MAX_SAFE_INTEGER / 30)),
     level: z.number().int().min(-36).max(0),
   })),
 });
