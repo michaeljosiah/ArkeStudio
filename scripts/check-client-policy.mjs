@@ -175,6 +175,8 @@ if (!/--font-sans:\s*"Geist Sans"/.test(typography) || /--font-sans:\s*"Geist"[;
     // Studio remembers only the chosen model reference, never requests or credentials.
     [join("lib", "studio-assistant.ts"), "localStorage"],
     [join("lib", "audiobook-place.ts"), "localStorage"],
+    // SPEC-051 R-28b. Per-batch take ids, source offsets and levels on this device.
+    [join("lib", "score-audition.ts"), "localStorage"],
     // Issue 1825: the Stage's look (Greybox, Lit or Plate) on this device, never world state.
     [join("lib", "stage-look-preference.ts"), "localStorage"],
     // Issue 3419: the ids of a conversation's attachments its author stopped referring to, kept

@@ -8,6 +8,7 @@ import {
 import { Button } from "../components/ui.js";
 import { AceMusicControls, aceMusicLabel } from "../components/ace-music.js";
 import { mediaUrl } from "../lib/media.js";
+import { auditionKey, initialAudition, rememberAudition } from "../lib/score-audition.js";
 import { cancelJob, sendBenchKeep, sendBenchOpen, sendCutMusic, subscribeQueueResults, useBench, useStoreSelector } from "../lib/store.js";
 import type { CutTransport } from "./editor-transport.js";
 
@@ -178,24 +179,30 @@ interface TakesProps extends ScoreProps {
   onBrief: (brief: string) => void;
 }
 
-function ScoreTakes({ worldId, slug, sessionId, takes, timeline, transport, filmSec, onMonitor, onCommands,
+function ScoreTakes({ worldId, slug, production, sessionId, takes, timeline, transport, filmSec, onMonitor, onCommands,
   disabled, fence, startFrame, frames, artifacts, onBrief }: TakesProps) {
   const jobs = useStoreSelector(store => store.state?.app.jobs);
-  const [picked, pick] = useState<string | null>(null);
-  const [offsets, setOffsets] = useState<Record<string, number>>({});
+  const key = auditionKey(worldId, production.meta.id, sessionId);
+  const [audition, setAudition] = useState(() => initialAudition(key, takes, timeline, startFrame));
   const [measurements, measure] = useState<Record<string, number>>({});
-  const [level, setLevel] = useState(-12);
   const [listen, setListen] = useState(false);
   const [message, setMessage] = useState("");
   const audio = useRef<HTMLAudioElement>(null);
   const [pending, setPending] = useState<{ id: string; revision: number; fence: string; fit: ScoreFit; label: string } | null>(null);
   const ready = takes.filter(t => t.status === "succeeded" && t.media && t.disposition !== "discarded");
-  const take = ready.find(t => t.id === picked) ?? ready[0];
+  const take = ready.find(t => t.id === audition.picked) ?? ready[0];
   const path = take?.media ? `.sessions/${sessionId}/media/${take.id}/${take.media.file}` : "";
   const rate = timeline.frameRate;
   const duration = take ? take.media?.info?.durationSec ?? measurements[take.id] : undefined;
   const available = duration && Number.isFinite(duration) ? secondsToFrames(duration, rate) : 0;
-  const offset = take ? offsets[take.id] ?? 0 : 0;
+  const settings = take && audition.settings[take.id];
+  const offset = secondsToFrames(settings?.offsetSec ?? 0, rate);
+  const level = settings?.level ?? -12;
+  function pick(id: string, adjustment?: { offsetSec: number; level: number }) {
+    const next = { picked: id, settings: adjustment ? { ...audition.settings, [id]: adjustment } : audition.settings };
+    setAudition(next);
+    rememberAudition(key, next);
+  }
   const fit = useMemo(() => {
     if (!available || !Number.isSafeInteger(startFrame) || startFrame < 0 || !(frames >= 1 && frames <= 120 * rate)) return null;
     return fitSceneMusic(startFrame, frames, rate, available, offset, level);
@@ -278,8 +285,9 @@ function ScoreTakes({ worldId, slug, sessionId, takes, timeline, transport, film
         {fit.durationFrames < frames && <small>Short take · Music ends before the selected range.</small>}
         {available > frames && <label>Start within take · {numberText(fit.sourceInFrames / rate)} s
           <input aria-label="Start within take" type="range" min={0} max={available - frames} step={1} value={fit.sourceInFrames}
-            onChange={e => setOffsets({ ...offsets, [take.id]: Number(e.target.value) })} /></label>}
-        <label>Music level · {level} dB<input aria-label="Music level" type="range" min={-36} max={0} value={level} onChange={e => setLevel(Number(e.target.value))} /></label>
+            onChange={e => pick(take.id, { offsetSec: Number(e.target.value) / rate, level })} /></label>}
+        <label>Music level · {level} dB<input aria-label="Music level" type="range" min={-36} max={0} value={level}
+          onChange={e => pick(take.id, { offsetSec: fit.sourceInFrames / rate, level: Number(e.target.value) })} /></label>
         <small>{numberText(cue.startSec)} – {numberText(cue.endSec)} s · Fades{timeline.mix.speechFirst ? " · Duck under speech" : ""}</small>
         <div className="fy-score__actions">
         <Button disabled={!canListen || !!pending} onClick={() => {

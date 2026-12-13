@@ -260,6 +260,9 @@ the Cut, and return after completion. Check one worker starts, exits after the t
 grace period and releases its GPU memory. Repeat with a manually started service and verify
 it remains running. Play both takes solo and with the picture. Verify that export stays
 unchanged, add the second take, undo once, and reopen the production with ACE stopped.
+Set different offsets and levels for the two takes. Restart Studio and reopen that batch.
+Check the selected take, switch between both mixes, and confirm playback stays stopped
+and the timeline revision stays unchanged until an explicit edit.
 
 For the [standalone prototype](ace-scene-score.md#standalone-prototype), run
 `node --import tsx --test scripts/ace-scene-score/score.test.mjs` and

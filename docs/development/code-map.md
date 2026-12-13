@@ -2069,7 +2069,9 @@ Bench images can be selected into a character kit through `bench-use-reference`:
 ### Music-aware generation and media measurement (#253)
 
 For [ACE Music in the Cut](ace-scene-score.md) (SPEC-051 R-28b–c, SPEC-033 R-68a), client
-`screens/editor-score.tsx` opens production Bench batches from the Library. Contracts
+`screens/editor-score.tsx` opens production Bench batches from the Library. Client
+`lib/score-audition.ts` remembers the selected take and each take's offset and level per
+batch on this device, using an existing placement as the initial mix. Contracts
 `cut-music.ts` derives the brief, range, audition and placement commands. Only the monitor
 in `screens/cut.tsx` hears an unplaced take. Coordinator `bench/cut-music.ts` validates the
 production and opens the session at schema 191. `bench/service.ts` reserves one job per

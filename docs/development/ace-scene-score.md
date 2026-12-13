@@ -24,6 +24,9 @@ Use a copy of a world if you still need to open it with an earlier Studio build.
    **Audition with Cut** to hear the fitted phrase with the picture and existing mix.
    The monitor includes fades and follows the Cut's speech ducking setting. A short take
    ends early. Auditioning leaves the timeline, export and undo history unchanged.
+   When you reopen a batch on this device, Score remembers the last selected take and
+   each take's starting point and level. If you haven't adjusted a take here, Score uses
+   the Music clip for that recording at the same start frame when available.
 5. **Add to timeline** files the selected source in the production and places the phrase on
    a free Music track. Studio avoids overlapping clips and volume rides to preserve the
    auditioned level. One Undo removes that edit.

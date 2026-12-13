@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { act } from "react";
+import "./cut-text-dom.js";
 import { createRoot, type Root } from "react-dom/client";
-import { parseHTML } from "linkedom";
 import { MemoryRouter, Route, Routes } from "react-router";
 import {
   ClientStateSchema,
@@ -19,6 +19,7 @@ import {
   type ProductionTimeline,
 } from "@arke-studio/contracts";
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
+import { auditionKey, initialAudition, rememberAudition } from "../src/lib/score-audition.js";
 import { CutScreen, songPlacementCommands } from "../src/screens/cut.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
 
@@ -28,22 +29,6 @@ import { FIXTURE_STATE } from "./fixture-state.js";
  * timeline is never rewritten by a spine edit (SPEC-037 R-4), so the Cut says the song is missing
  * and offers the one press that places it.
  */
-
-const dom = parseHTML("<!doctype html><html><body></body></html>");
-Object.assign(dom.window, { matchMedia: (query: string) => ({ matches: false, media: query }) });
-Object.assign(dom.HTMLElement.prototype, { focus() {} });
-Object.assign(Object.getPrototypeOf(dom.document.createElement("video")), { pause() {}, play: () => Promise.resolve() });
-Object.assign(globalThis, {
-  requestAnimationFrame: () => 1,
-  cancelAnimationFrame: () => {},
-  window: dom.window,
-  document: dom.document,
-  HTMLElement: dom.HTMLElement,
-  HTMLMediaElement: dom.HTMLMediaElement,
-  Node: dom.Node,
-  Event: dom.Event,
-  IS_REACT_ACT_ENVIRONMENT: true,
-});
 
 const SONG = "ar_01J8G0000000000000000000T1";
 const BELLS = "ar_01J8G0000000000000000000R1";
@@ -133,6 +118,14 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+function scoreTakes() {
+  return [42, 43].map((seed, i) => ({
+    id: "tk_01J8G0000000000000000000T" + i, n: i + 1, status: "succeeded", disposition: "open",
+    request: { requestedSeed: seed, brief: "Soft strings" },
+    media: { file: "score.wav", info: { durationSec: 30, hasAudio: true } },
+  })) as unknown as BenchSession["takes"];
+}
+
 it("the Cut auditions a background take before asking to keep and place it", async () => {
   const state = ClientStateSchema.parse(structuredClone(FIXTURE_STATE));
   state.app.aceMusic = { state: "idle", configured: true };
@@ -156,11 +149,7 @@ it("the Cut auditions a background take before asking to keep and place it", asy
     const session = {
       id: msg.sessionId, title: "Scene music", updatedAt: AT, composer: msg.composer,
       subject: { kind: "production", productionId: production.meta.id, role: "music", cutMusic: msg.cutMusic.window },
-      takes: [42, 43].map((seed, i) => ({
-        id: "tk_01J8G0000000000000000000T" + i, n: i + 1, status: "succeeded", disposition: "open",
-        request: { requestedSeed: seed, brief: "Soft strings" },
-        media: { file: "score.wav", info: { durationSec: 30, hasAudio: true } },
-      })),
+      takes: scoreTakes(),
     } as unknown as BenchSession;
     world.benchSessions = [benchSessionSummary(session)];
     const update = () => act(async () => __setStateForTest(structuredClone({
@@ -188,6 +177,101 @@ it("the Cut auditions a background take before asking to keep and place it", asy
   } finally {
     await close(screen);
   }
+});
+
+describe("Score audition preferences", () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  afterEach(() => {
+    if (original) Object.defineProperty(globalThis, "localStorage", original);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  });
+
+  it("opens on the placed take, then restores separate adjustments and the last selection after a restart", async () => {
+    const data = new Map<string, string>();
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+      getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => data.set(key, value),
+    } });
+    const state = songState(production => applyTimelineCommands(importedFirst(production), [
+      { kind: "add-track", trackId: "tr_music", trackKind: "music", name: "Music" },
+      { kind: "place", trackId: "tr_music", clip: { id: "cl_ace", startFrame: 0, durationFrames: 107, sourceInFrames: 96,
+        gainDb: -11, role: "music", source: { kind: "artifact", artifactId: SONG, label: "Seed 43" } } },
+    ]));
+    const world = state.world!;
+    const production = world.productions[0]!;
+    const takes = scoreTakes();
+    takes[1]!.keptArtifactId = SONG;
+    takes[1]!.disposition = "filed";
+    const session = {
+      id: "sess_01J8G0000000000000000000T1", title: "Scene music", updatedAt: AT, composer: { mode: "music" }, takes,
+      subject: { kind: "production", productionId: production.meta.id, role: "music",
+        cutMusic: { startFrame: 0, frames: 107, frameRate: 24, seed: 42, port: 23765 } },
+    } as unknown as BenchSession;
+    world.benchSessions = [benchSessionSummary(session)];
+    const open = async () => {
+      const screen = await mount({ ...state, bench: { worldId: world.meta.worldId, session } });
+      const score = [...screen.container.querySelectorAll("button")].find(b => b.textContent === "Score")!;
+      await act(async () => score.click());
+      return screen;
+    };
+    let screen = await open();
+    const select = async (index: number) => act(async () => screen.container.querySelectorAll<HTMLButtonElement>(".fy-score__take button")[index]!.click());
+    const slider = (label: string) => screen.container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+    const change = async (label: string, value: string) => act(async () => {
+      const input = slider(label);
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const check = (index: number, offset: number, level: number) => {
+      assert.equal(screen.container.querySelectorAll(".fy-score__take button")[index]!.getAttribute("aria-pressed"), "true");
+      assert.equal(slider("Start within take").value, String(offset));
+      assert.equal(slider("Music level").value, String(level));
+      assert.ok(!screen.sent.some(m => m.kind === "timeline-command" || m.kind === "bench-keep" || m.kind === "bench-dispatch"));
+    };
+    try {
+      check(1, 96, -11);
+      await change("Music level", "-9");
+      await select(0);
+      check(0, 0, -12);
+      await change("Start within take", "126");
+      await change("Music level", "0");
+      await select(1);
+      check(1, 96, -9);
+      await select(0);
+      await close(screen);
+      screen = await open();
+      check(0, 126, 0);
+      await select(1);
+      check(1, 96, -9);
+      const stored = data.get(auditionKey(world.meta.worldId, production.meta.id, session.id))!;
+      assert.doesNotMatch(stored, /Soft strings|score\.wav/);
+      await close(screen);
+      screen = await open();
+      check(1, 96, -9);
+      const add = [...screen.container.querySelectorAll("button")].find(b => b.textContent === "Add to timeline")!;
+      await act(async () => add.click());
+      const edit = screen.sent.find(m => m.kind === "timeline-command");
+      assert.ok(edit?.kind === "timeline-command");
+      const place = edit.commands.find(c => c.kind === "place");
+      assert.ok(place?.kind === "place");
+      assert.equal(place.clip.sourceInFrames, 96);
+      assert.equal(place.clip.gainDb, -9);
+    } finally {
+      await close(screen);
+    }
+  });
+
+  it("ignores corrupt preferences and stays usable without device storage", () => {
+    const timeline = seedEmptyPictureTimeline(FIXTURE_STATE.world!.productions[0]!);
+    const takes = scoreTakes();
+    const key = auditionKey("world", "production", "session");
+    const invalid = JSON.stringify({ picked: takes[1]!.id, settings: { [takes[1]!.id]: { offsetSec: -1, level: 45 } } });
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => invalid } });
+    const fallback = { picked: null, settings: {} };
+    assert.deepEqual(initialAudition(key, takes, timeline, 0), fallback);
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { throw new Error("blocked"); } });
+    assert.deepEqual(initialAudition(key, takes, timeline, 0), fallback);
+    rememberAudition(key, fallback);
+  });
 });
 
 describe("a song that never reached the saved timeline (issue 3086)", () => {
