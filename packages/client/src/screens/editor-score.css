@@ -41,6 +41,7 @@
 .fy-score__timing > div { display: grid; gap: 10px; margin-top: 10px; }
 .fy-score__actions { display: grid; gap: 6px; }
 .fy-score details p { margin: 8px 0; }
+.fy-score .fy-rt__actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .fy-score__link { cursor: pointer; background: transparent; border: 0; padding: 0; align-self: flex-start; font: inherit; font-size: var(--text-2xs); color: var(--primary); }
 .fy-score__link:hover { text-decoration: underline; }
 .fy-score__takes { padding-top: 12px; border-top: 1px solid var(--border); }

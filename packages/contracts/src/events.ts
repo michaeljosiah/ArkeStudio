@@ -53,6 +53,7 @@ import { MusicHeardRowSchema, MusicTakeViewSchema, MusicWaveformSchema } from ".
 import { ChangeRecordSchema } from "./change.js";
 import { ComfyUiStatusSchema } from "./comfyui.js";
 import { OllamaRuntimeStatusSchema } from "./ollama.js";
+import { AceMusicRuntimeStatusSchema } from "./cut-music.js";
 import { StorageHealthSnapshotSchema } from "./storage-health.js";
 import { SystemResourcesSchema } from "./system-resources.js";
 import { RecoveryHistorySnapshotSchema, RecoveryNoticeSchema } from "./recovery-incidents.js";
@@ -2696,6 +2697,7 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
   /** The ComfyUI engine and its recipes, whole each time (SPEC-021 §2.12). */
   z.object({ ...base, type: z.literal("comfyui.status"), comfyui: ComfyUiStatusSchema }).strict(),
   z.object({ ...base, type: z.literal("ollama.status"), ollama: OllamaRuntimeStatusSchema }).strict(),
+  z.object({ ...base, type: z.literal("ace-music.status"), aceMusic: AceMusicRuntimeStatusSchema }).strict(),
   z.object({ ...base, type: z.literal("storage.health"), health: StorageHealthSnapshotSchema }).strict(),
   z.object({ ...base, type: z.literal("system.resources"), resources: SystemResourcesSchema }).strict(),
   z.object({ ...base, type: z.literal("recovery.history"), history: RecoveryHistorySnapshotSchema }).strict(),

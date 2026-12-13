@@ -31,6 +31,7 @@ export const REMOTE_COMMAND_ACCESS = {
   "choose-comfyui-path": "host", "choose-comfyui-models-dir": "host", "clear-comfyui-models-dir": "host",
   "set-comfyui-url": "host", "clear-comfyui-engine": "host", "use-detected-comfyui": "host",
   "set-ollama-url": "host", "clear-ollama-engine": "host", "ollama-update-runtime": "host", "ollama-refresh": "studio",
+  "ace-music-setup": "host",
   "comfyui-restart": "host", "setup-install": "host", "setup-remove": "host",
   "set-speech-backend": "host",
   "repair-voice-models": "host", "open-model-folder": "host", "open-engine-log": "host",

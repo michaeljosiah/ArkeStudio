@@ -45,12 +45,9 @@ export const CAPABILITY_ROWS: readonly CapabilityRow[] = [
   { label: "Speech-to-Text", capabilities: ["voice-stt"] },
   { label: "Text-to-Speech", capabilities: ["voice-tts"] },
   { label: "Voice clone", capabilities: ["voice-clone"], cloudOnly: true },
-  // No local engine makes music, and none is coming — so Local AI does not draw it and Cloud AI,
-  // which routes it, still has its word. The guard against forgetting this row when that changes
-  // is the R-47 test: a capability a local provider declares must land in exactly one drawn row,
-  // so a local music provider turns that assertion red rather than rendering nowhere.
-  { label: "Music", capabilities: ["music"], cloudOnly: true },
-  // Sound effects and ambiences for an audio drama's cues (SPEC-057 R-39): cloud only, as music is.
+  // The Cut's ACE Music engine shares this capability with cloud music providers.
+  { label: "Music", capabilities: ["music"] },
+  // Sound effects and ambiences for an audio drama's cues (SPEC-057 R-39) are cloud only.
   { label: "Sound effects", capabilities: ["sound-effect"], cloudOnly: true },
   { label: "Scene audio", capabilities: ["scene-audio"], cloudOnly: true },
   { label: "Language", capabilities: ["llm"] },

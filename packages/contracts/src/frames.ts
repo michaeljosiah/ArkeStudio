@@ -1539,6 +1539,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("clear-comfyui-engine") }).strict(),
   z.object({ kind: z.literal("set-ollama-url"), url: z.string().min(1).max(2000) }).strict(),
   z.object({ kind: z.literal("clear-ollama-engine") }).strict(),
+  z.object({ kind: z.literal("ace-music-setup"), action: z.enum(["choose", "disconnect", "release"]) }).strict(),
   z.object({ kind: z.literal("ollama-refresh") }).strict(),
   z.object({ kind: z.literal("ollama-update-runtime") }).strict(),
   z.object({ kind: z.literal("use-detected-comfyui"), location: z.string().min(1) }).strict(),
@@ -1563,7 +1564,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("repair-voice-models") }).strict(),
   z.object({ kind: z.literal("open-model-folder") }).strict(),
   /** Open what a spawned engine said, host-owned end to end (SPEC-033 R-70; issue 585). */
-  z.object({ kind: z.literal("open-engine-log"), engine: z.enum(["comfyui", "voxa", "ollama"]) }).strict(),
+  z.object({ kind: z.literal("open-engine-log"), engine: z.enum(["comfyui", "voxa", "ollama", "ace-music"]) }).strict(),
   z.object({ kind: z.literal("test-local-voice"), requestId: UlidSchema }).strict(),
   z
     .object({

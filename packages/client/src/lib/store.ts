@@ -129,6 +129,7 @@ export {
 export {
   chooseComfyUiPath, chooseComfyUiModelsDir, clearComfyUiModelsDir, setComfyUiUrl,
   clearComfyUiEngine, setOllamaUrl, useManagedOllama, refreshOllama, updateOllamaRuntime,
+  configureAceMusic,
   useDetectedComfyUi, refreshComfyUi, setupInstall, setupRemove, restartComfyUi,
   verifyComfyUiRecipe, openModelFolder, testLocalVoice, setBackgroundNotifications, markInboxSeen,
   settleFileProblems, markWhatsNewSeen, cancelJob, retryJobFinalization, deleteJob, resolveHeldJob,

@@ -27,6 +27,8 @@ import { missingHiggsfieldRunner } from "./higgsfield-cli.js";
 import type { CommandRunner, FetchLike, ProviderCallCapture, ProviderClient, ProviderTransport } from "./types.js";
 
 export interface ProviderClientDeps {
+  /** A managed child exited after submission. Never poll an unrelated replacement. */
+  aceMusicFailed?: (port: number) => boolean;
   ming?: MingSynthesis;
   fetch: FetchLike;
   /** Desktop-owned cloud HTTP policy. Local engines retain their own scoped transports. */
@@ -107,7 +109,7 @@ export function createProviderClients(deps: ProviderClientDeps): Partial<Record<
   const higgsfield = deps.higgsfield ?? missingHiggsfieldRunner();
   return {
     fal: captureProviderClient("fal", (fetch) => new FalClient(fetch), fetchImpl, capture, undefined, transport),
-    acemusic: captureProviderClient("acemusic", fetch => new AceMusicClient(fetch), fetchImpl, capture),
+    acemusic: captureProviderClient("acemusic", fetch => new AceMusicClient(fetch, deps.aceMusicFailed), fetchImpl, capture),
     // The only client taking both seams: the CLI carries submit, poll and status, and the
     // artifact bytes still arrive over HTTP. Both halves are instrumented.
     higgsfield: captureProviderClient(

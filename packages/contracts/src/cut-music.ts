@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { SceneRecord } from "./scene-flow.js";
 import { orderedShots } from "./scene-flow.js";
 import { sceneScore } from "./arke-score.js";
@@ -7,6 +8,15 @@ import { basePictureTrack, orderedTrackClips, secondsToFrames, type ProductionTi
 import { soundFadeWindows, type RenderAudioItem } from "./render-plan.js";
 import type { ArtifactSidecar } from "./artifact.js";
 import type { FrameRate } from "./world.js";
+
+/** The host retains the installation path and the native worker handle. */
+export const AceMusicRuntimeStatusSchema = z.object({
+  state: z.enum(["idle", "starting", "ready", "external", "stopping", "failed"]),
+  configured: z.boolean(),
+  port: z.number().int().min(23765).max(23784).optional(),
+  detail: z.string().optional(),
+}).strict();
+export type AceMusicRuntimeStatus = z.infer<typeof AceMusicRuntimeStatusSchema>;
 
 // Keep dialogue, picture prompts and filenames out of the editable music brief.
 export function sceneMusicBrief(scene?: SceneRecord): string {

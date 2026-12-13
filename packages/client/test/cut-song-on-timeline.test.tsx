@@ -135,6 +135,7 @@ afterEach(() => {
 
 it("the Cut auditions a background take before asking to keep and place it", async () => {
   const state = ClientStateSchema.parse(structuredClone(FIXTURE_STATE));
+  state.app.aceMusic = { state: "idle", configured: true };
   const world = state.world!;
   const production = world.productions[0]!;
   production.timeline = { status: "ready", timeline: seedStoryPictureTimeline(production) };
@@ -146,6 +147,7 @@ it("the Cut auditions a background take before asking to keep and place it", asy
   }
   try {
     await click("Score");
+    assert.match(screen.container.textContent ?? "", /Starts on demand/);
     await click("Generate in background");
     const msg = ClientMessageSchema.parse(screen.sent.find(m => m.kind === "bench-dispatch"));
     assert.ok(msg.kind === "bench-dispatch" && msg.cutMusic);

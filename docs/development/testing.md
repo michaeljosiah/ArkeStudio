@@ -248,13 +248,17 @@ For [ACE Music in the Cut](ace-scene-score.md), run these from the named package
 
 | Package | Test file |
 |---|---|
-| contracts | `test/cut-music.test.ts` |
+| contracts | `test/cut-music.test.ts`, `test/local-ai.test.ts`, `test/remote-command-access.test.ts` |
 | providers | `test/ace-music.test.ts` |
-| coordinator | `test/bench/cut-music.test.ts` |
-| client | `test/cut-song-on-timeline.test.tsx` |
+| coordinator | `test/bench/cut-music.test.ts`, `test/local-ai/ace-music.test.ts`, `test/local-gpu.test.ts`, `test/queue/dispatcher.test.ts` |
+| client | `test/cut-song-on-timeline.test.tsx`, `test/local-models.test.tsx` |
+| desktop | `test/ace-music.test.ts` |
 
-For a live check use a disposable video production. Queue two takes, leave the Cut, and
-return after completion. Play both solo and with the picture. Verify that export stays
+For a live check use a disposable video production and the [managed setup](ace-scene-score.md#automatic-startup).
+Start with the port free. Verify opening the Cut leaves the GPU idle. Queue two takes, leave
+the Cut, and return after completion. Check one worker starts, exits after the three-second
+grace period and releases its GPU memory. Repeat with a manually started service and verify
+it remains running. Play both takes solo and with the picture. Verify that export stays
 unchanged, add the second take, undo once, and reopen the production with ACE stopped.
 
 For the [standalone prototype](ace-scene-score.md#standalone-prototype), run

@@ -400,6 +400,7 @@ const CLIENT_COMMAND_METADATA = {
   "clear-comfyui-engine": globalOnly(GLOBAL_OPERATION),
   "set-ollama-url": globalOnly(GLOBAL_OPERATION),
   "clear-ollama-engine": globalOnly(GLOBAL_OPERATION),
+  "ace-music-setup": globalOnly(GLOBAL_OPERATION),
   "ollama-update-runtime": globalOnly(GLOBAL_OPERATION),
   "ollama-refresh": readOnly(QUERY),
   "use-detected-comfyui": globalOnly(GLOBAL_OPERATION),

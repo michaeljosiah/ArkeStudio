@@ -1738,7 +1738,19 @@ export class JobQueue {
       this.pendingGpuReservations.add(runKey);
       let release: (() => void) | undefined;
       try {
-        release = this.gpuReservations.get(runKey) ?? await this.opts.acquireLocalGpu(job, abort.signal, () => {});
+        try {
+          release = this.gpuReservations.get(runKey) ?? await this.opts.acquireLocalGpu(job, abort.signal, () => {});
+        } catch (error) {
+          // Never strand an accepted ACE session behind a failed cold start after restart.
+          // Resuming this lane polls the original id, and cannot submit a second song.
+          if (job.provider !== "acemusic") throw error;
+          if (!abort.signal.aborted && !this.disposed && this.stillPolling(job) && !this.cancelling.has(job.id)) {
+            const message = describeCoordinatorError(error);
+            await this.transition({ ...job, failureClass: "provider-fault", error: message, updatedAt: this.clock() });
+            this.pauseLane(job.provider, "fault", message);
+          }
+          return;
+        }
         if (release) this.gpuReservations.set(runKey, release);
         this.pendingGpuReservations.delete(runKey);
         if (!abort.signal.aborted && !this.disposed) await this.pollToTerminal(job, client, key, true);
@@ -1844,6 +1856,8 @@ export class JobQueue {
   }
 
   private async reserveHeldGpu(job: Job): Promise<void> {
+    // A paused ACE job is a saved session reference. Only an explicit resume may start its model.
+    if (job.provider === "acemusic") return;
     if (!this.opts.acquireLocalGpu || !this.stillPolling(job)) return;
     const abort = new AbortController();
     const runKey = this.engineRunKey(job);

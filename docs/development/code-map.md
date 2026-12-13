@@ -2068,13 +2068,17 @@ Bench images can be selected into a character kit through `bench-use-reference`:
 
 ### Music-aware generation and media measurement (#253)
 
-For [ACE Music in the Cut](ace-scene-score.md) (SPEC-051 R-28b), client
+For [ACE Music in the Cut](ace-scene-score.md) (SPEC-051 R-28b–c, SPEC-033 R-68a), client
 `screens/editor-score.tsx` opens production Bench batches from the Library. Contracts
 `cut-music.ts` derives the brief, range, audition and placement commands. Only the monitor
 in `screens/cut.tsx` hears an unplaced take. Coordinator `bench/cut-music.ts` validates the
 production and opens the session at schema 191. `bench/service.ts` reserves one job per
-seed on the regular queue. Providers `clients/ace-music.ts` speaks to the user-started
-loopback service. Keeping a take and editing the timeline use the existing commands.
+seed on the regular queue. Providers `clients/ace-music.ts` speaks to the loopback service.
+Desktop `src/ace-music.ts` validates the selected installation and builds the supervised
+Windows launch. Coordinator `local-ai/ace-music.ts` owns startup, readiness, GPU handover
+and idle shutdown for Studio's child. A manually started service stays external. Client
+`components/ace-music.tsx` shares the controls between Settings and the Cut. Keeping a
+take and editing the timeline use the existing commands.
 
 The [standalone prototype](ace-scene-score.md#standalone-prototype) is separate from dispatch. The Electron
 entry point `scripts/ace-scene-score/main.mjs` owns a narrow bridge to a user-started ACE Music

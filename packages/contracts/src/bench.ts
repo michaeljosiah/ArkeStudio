@@ -645,6 +645,14 @@ const BenchSubjectContextShape = {
 
 export const CUT_MUSIC_SCHEMA_VERSION = 191;
 export const ACE_MUSIC_MODEL_ID = "ace-music-v1-flash";
+/** Displayed in local model settings and dispatched explicitly by Score. Deliberately
+ * outside the routing manifest so a personal service cannot receive generic prompts. */
+export const ACE_MUSIC_MODEL: ManifestModel = {
+  id: ACE_MUSIC_MODEL_ID, provider: "acemusic", capability: "music", displayName: "ACE Music V1 Flash",
+  accepts: { referenceImages: 0, startFrame: false, endFrame: false },
+  limits: { maxDurationSec: 124, maxPromptChars: 2000, audioFormat: "wav", musicInstrumental: true },
+  pricing: { kind: "unmetered" },
+};
 /** The window reviewed at generation. Placement remains a separate, current Cut edit. */
 export const CutMusicSchema = z.object({
   sceneId: SceneIdSchema.optional(),

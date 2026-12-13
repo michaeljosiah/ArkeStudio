@@ -2,7 +2,8 @@
 
 ## Score a video
 
-Use the desktop app with a [running local service](#use-the-local-model). The first generation
+Use the desktop app with [automatic startup](#automatic-startup) or a
+[manually started service](#use-the-local-model). The first generation
 request creates a production Bench session and raises the world's minimum schema to **191**.
 Use a copy of a world if you still need to open it with an earlier Studio build.
 
@@ -14,8 +15,8 @@ Use a copy of a world if you still need to open it with an earlier Studio build.
    empty. Choose one to three takes and the first seed. Expand **ACE Music V1 Flash** to
    change the local port. Studio sends the brief and generation settings to ACE on loopback.
    ACE keeps both in its own library. No paid provider is involved.
-3. Choose **Generate in background** and keep editing. Leave Studio and the ACE service running.
-   Jobs appear in Activity. Studio waits for warmup or other ACE work for up to 15 minutes.
+3. Choose **Generate in background** and keep editing. Leave Studio open.
+   Jobs appear in Activity. Studio allows up to 15 minutes for the model to warm up.
    The takes run one at a time, advancing the seed. Cancel an active job from the take list.
    If submission cannot be confirmed, check the ACE library before trying again.
 4. Return to **Score → Takes**. Switch batches or recordings and use **Full recording** to
@@ -30,8 +31,40 @@ Use a copy of a world if you still need to open it with an earlier Studio build.
 
 Generation targets the selected length plus four seconds of trim room, with a minimum of
 ten seconds. Actual duration varies. Recordings are 48 kHz stereo WAV. Use **Full recording**
-when the range lies outside the picture. The service can be stopped once the jobs finish.
-Existing takes and placed clips play from the world.
+when the range lies outside the picture. Existing takes and placed clips play from the
+world without loading ACE.
+
+## Automatic startup
+
+On Windows x64, open **Settings → AI models → On this machine → Music**. Choose a trusted
+local ACE Music V1 Flash v0.1.2 installation. Studio uses an existing staged INT8 setup.
+Check the [model terms and installation instructions](#use-the-local-model) before obtaining
+the files. The chosen folder contains executable code and must be writable by the owner.
+Studio checks the CLI digest and expects the following files.
+
+- `cli/acemusic.exe` and `runtime/<v0.1.2 runtime hash>/venv/Scripts/python.exe`
+- `models/lm-int8/model.safetensors` and `models/lm-int8/tokenizer.json`
+- `models/dit/weights.safetensors` and `models/decoder/weights.safetensors`
+
+The desktop stores the selection in `ace-music.json` under the Studio application root.
+For a preconfigured launcher, set `ARKE_ACE_MUSIC_HOME` to that folder. An explicit selection
+or **Use manual service** takes precedence. The location stays on this computer.
+
+**Starts on demand** means Studio has checked the installation. Generating a take reserves
+the shared GPU and launches ACE on loopback. Studio waits for readiness before sending the
+brief. It keeps the worker available for three seconds between takes, then stops it and
+checks that it exited. A different local engine needing the GPU skips this delay. Studio
+also stops its worker on exit. A service already running on the chosen port belongs to its
+operator and stays running. ACE keeps a separate library in `songs` under the installation.
+
+For startup or release problems open **Settings → Providers → Engines you run → ACE Music**.
+Check **Open engine log** and use **Retry GPU release** if Studio could not confirm exit.
+Treat engine logs as private. If a recovered session pauses, correct the setup and resume
+its queue to check the existing session.
+
+On a 10 GB RTX 3080, one managed run took 264 seconds to warm up and produced a 12-second
+stereo recording. The worker exited and the port closed after the job. Allow several minutes
+for subsequent cold starts even when the weights are already installed.
 
 ## Standalone prototype
 
@@ -94,7 +127,7 @@ acemusic service start --staged
 acemusic ps
 ```
 
-Enter the indicated local port in Studio or the prototype. Only the ACE loopback range 23765–23784 is
+For manual operation enter the indicated local port in Studio or the prototype. Only the ACE loopback range 23765–23784 is
 accepted. The [service](https://github.com/ACE-Music/ACE-Music-V1-Flash/blob/v0.1.2/docs/API.md)
 does not require a login. Keep it private and run it only on a trusted machine. Identity is
 a compatibility check. The request includes the displayed caption, empty lyrics, duration,
@@ -102,7 +135,7 @@ seed and serial generation settings. ACE retains songs and prompts in its own li
 Stop the service you started with `acemusic service stop` to release GPU memory before
 rendering more video. An uncertain submission should be checked in the library before retry.
 
-## First local run
+## First standalone run
 
 On Windows 11 with a 10 GB RTX 3080, ACE v0.1.2 with INT8 and `--staged`
 took 463 seconds to warm up on first launch, including compilation. If the window reports

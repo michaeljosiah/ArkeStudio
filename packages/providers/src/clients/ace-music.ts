@@ -1,15 +1,6 @@
-import { ACE_MUSIC_MODEL_ID, isRiffWave, wavChunks, wavFormat, type ManifestModel } from "@arke-studio/contracts";
+import { ACE_MUSIC_MODEL_ID, isRiffWave, wavChunks, wavFormat } from "@arke-studio/contracts";
 import { ProviderBusyError, ProviderRequestRejectedError, type ArtifactFetchOptions, type FetchLike,
   type PollResult, type ProviderClient, type SubmitRequest } from "../types.js";
-
-// Only offered explicitly in the Cut. A personal loopback service must never become
-// the default destination for unrelated music prompts or a paid route's fallback.
-export const ACE_MUSIC_MODEL: ManifestModel = {
-  id: ACE_MUSIC_MODEL_ID, provider: "acemusic", capability: "music", displayName: "ACE Music V1 Flash",
-  accepts: { referenceImages: 0, startFrame: false, endFrame: false },
-  limits: { maxDurationSec: 124, maxPromptChars: 2000, audioFormat: "wav", musicInstrumental: true },
-  pricing: { kind: "unmetered" },
-};
 
 const validPort = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 23765 && value <= 23784;
@@ -75,14 +66,15 @@ export class AceMusicClient implements ProviderClient {
   readonly declarations = {
     supportsIdempotencyKey: false, supportsLookupByKey: false, supportsListRecent: false, reportsCost: false,
   };
-  constructor(private readonly get: FetchLike) {}
+  constructor(private readonly get: FetchLike, private readonly failed?: (port: number) => boolean) {}
 
   async validateKey() {
     // No background port discovery. Only the Cut knows which service the author chose.
-    return [{ capability: "music" as const, available: false, reason: "Choose a running local ACE Music service in the Cut." }];
+    return [{ capability: "music" as const, available: false, reason: "Set up local ACE Music in the Cut." }];
   }
 
   private request(port: number, path: string, signal?: AbortSignal, body?: object) {
+    if (this.failed?.(port)) throw new Error("The managed ACE Music worker exited.");
     const timeout = AbortSignal.timeout(path.endsWith("/wav") ? 60000 : 15000);
     return this.get("http://127.0.0.1:" + port + "/api/" + path, {
       redirect: "error", credentials: "omit", signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
@@ -109,7 +101,7 @@ export class AceMusicClient implements ProviderClient {
       if (identity.service !== "acemusic") throw new Error();
       info = await this.json(port, "info", request.signal);
     } catch {
-      throw new ProviderRequestRejectedError("Start ACE Music locally and check port " + port + ". No brief was sent.");
+      throw new ProviderRequestRejectedError("Choose an ACE Music installation or start a local service on port " + port + ". No brief was sent.");
     }
     if (info.readiness === "warming" || info.readiness === "loading" || info.busy ||
         (Array.isArray(info.running) && info.running.length) || (Array.isArray(info.queued) && info.queued.length)) {
@@ -129,6 +121,7 @@ export class AceMusicClient implements ProviderClient {
     try { target = session(remote); }
     catch { return { state: "failed", error: "Invalid ACE Music session." }; }
     const { port, id, path } = target;
+    if (this.failed?.(port)) return { state: "failed", error: "The managed ACE Music worker exited. Check its engine log." };
     let result;
     try { result = await this.json(port, path); }
     catch (error) {

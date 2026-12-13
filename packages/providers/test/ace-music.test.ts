@@ -10,6 +10,14 @@ const request = {
 const id = "a".repeat(32);
 const remote = "23765:10:" + id;
 
+it("does not poll a replacement listener after the managed child exits", async () => {
+  let calls = 0;
+  const client = new AceMusicClient(async () => { calls++; throw new Error(); }, port => port === 23765);
+  assert.equal((await client.poll("", remote)).state, "failed");
+  await assert.rejects(client.cancel("", remote), /worker exited/);
+  assert.equal(calls, 0);
+});
+
 it("sends no brief to an unknown service, a warming model or an unapproved port", async () => {
   const calls: string[] = [];
   let service = "other";

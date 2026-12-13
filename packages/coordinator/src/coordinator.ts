@@ -307,6 +307,7 @@ import { recordBenchOutcome } from "./bench/outcome.js";
 import type { AppLog } from "./app-log.js";
 import { type AppSettingsFile, routingFaults } from "./app-settings.js";
 import type { OllamaEngineService } from "./local-ai/ollama.js";
+import type { AceMusicService } from "./local-ai/ace-music.js";
 import { AskService } from "./canon/ask.js";
 import type { CredentialStore, Cipher } from "./credentials/store.js";
 import { CoalescedReads, ReadStalledError, type ReadTurn } from "./coalesced-reads.js";
@@ -1125,6 +1126,7 @@ export interface CoordinatorOptions {
     choosePath?: () => Promise<string | null>;
     chooseModelsDir?: () => Promise<string | null>;
   };
+  aceMusic?: AceMusicService;
   ollama?: {
     service: OllamaEngineService;
     reconfigureHarness?: (apply?: () => Promise<void>) => Promise<void>;
@@ -2217,6 +2219,7 @@ export class Coordinator {
         voiceService: () => this.voiceService,
         comfyui: () => this.opts.comfyui,
         ollama: () => this.opts.ollama,
+        aceMusic: this.opts.aceMusic,
         dispatchClients: () => this.opts.dispatchClients,
         localGpu: this.localGpu,
         runtimeStop: this.runtimeStop.signal,
@@ -4216,8 +4219,7 @@ export class Coordinator {
     // comes up settles both from its failure paths below, and a session on it fails at creation.
     if (!opts.adapter) this.settleHarnessGates();
     this.localGpu = new LocalGpu(async (engine, signal) => {
-      // The author owns ACE's service. Serialize our jobs without stopping their server.
-      if (engine === "ACE Music") return;
+      if (engine === "ACE Music") return opts.aceMusic?.stop();
       if (engine === "Ming") { await opts.ming?.unload(signal); return; }
       if (engine === "Ollama" && opts.ollama && opts.ollama.service.baseUrl() === null && !opts.ollama.service.externallySelected()) {
         // An uninstalled runtime owns no memory. A failed owned child must confirm exit;
@@ -4232,7 +4234,7 @@ export class Coordinator {
       }
       await opts.dispatchClients?.[engine === "Ollama" ? "ollama" : "comfyui"]?.unload?.(signal);
       this.clearLocalResidency(engine === "Ollama" ? "ollama" : "comfyui");
-    }, ["Ollama", "ComfyUI", "Ming", "ACE Music"]);
+    }, ["ACE Music", "Ollama", "ComfyUI", "Ming"]);
     if (opts.ming) {
       const owner = opts.ming;
       this.recoveryActions.registerMingCleanup({ prepare: () => {
@@ -4639,7 +4641,9 @@ export class Coordinator {
             // create (issue 3348); the default of two left half of that idle.
             providerConcurrency: { comfyui: 1, ollama: 1, kokoro: 1, higgsfield: 4, acemusic: 1 },
             acquireLocalGpu: (job, signal, waiting) => {
-              if (job.provider === "acemusic") return this.localGpu.acquire("ACE Music", signal, waiting);
+              if (job.provider === "acemusic") return opts.aceMusic
+                ? opts.aceMusic.acquire(this.localGpu, job.params["port"], signal, waiting)
+                : this.localGpu.acquire("ACE Music", signal, waiting);
               if (job.provider === "ollama") return this.localGpu.acquire("Ollama", signal, waiting);
               if (job.provider === "comfyui" && this.opts.comfyui?.service.engineIdentity()?.locality === "local") {
                 return this.localGpu.acquire("ComfyUI", signal, waiting);
@@ -5905,6 +5909,13 @@ export class Coordinator {
       } };
       this.lifecycleDisposers.add(this.opts.ollama.service.subscribe(publish));
       publish();
+    }
+    if (this.opts.aceMusic) {
+      const service = this.opts.aceMusic;
+      this.lifecycleDisposers.add(service.subscribe(() => {
+        if (!this.stopping) this.emit({ at: this.nowIso(), type: "ace-music.status", aceMusic: service.status() });
+      }));
+      await service.initialize();
     }
     // Reconcile every non-terminal job before accepting new work (SPEC-009 R-18). The report
     // reaches clients as an event; the folded jobs seed the read model.
@@ -21879,6 +21890,7 @@ export class Coordinator {
     this.runtimeStop.abort(new Error("Local runtimes are stopping."));
     // Setup completion can be awaiting startup: cancel that wait before setup itself drains.
     this.opts.ollama?.service.beginShutdown();
+    this.opts.aceMusic?.beginShutdown();
     this.opts.comfyui?.service.beginShutdown();
     for (const supervisor of this.supervisors.values()) supervisor.quiesce();
     for (const controller of this.performanceGenerations.values()) controller.abort();
@@ -21980,6 +21992,7 @@ export class Coordinator {
       const runtimeStops = await Promise.allSettled([
         this.opts.ming?.dispose().then(() => this.localGpu.confirmMingCleanup(AbortSignal.timeout(30_000))),
         this.opts.ollama?.service.dispose(),
+        this.opts.aceMusic?.dispose(),
       ]);
       // The captured transport checks BOTH original native owners itself. Failed cleanup of
       // either owner cannot be replaced by a successful stop of a newer process or HTTP client.

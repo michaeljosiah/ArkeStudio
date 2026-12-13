@@ -6,6 +6,7 @@ import {
   type TimelineCommand,
 } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
+import { AceMusicControls, aceMusicLabel } from "../components/ace-music.js";
 import { mediaUrl } from "../lib/media.js";
 import { cancelJob, sendBenchKeep, sendBenchOpen, sendCutMusic, subscribeQueueResults, useBench, useStoreSelector } from "../lib/store.js";
 import type { CutTransport } from "./editor-transport.js";
@@ -31,6 +32,7 @@ function numberText(value: number) { return String(Number(value.toFixed(3))); }
 export function CutScore(props: ScoreProps) {
   const { worldId, production, timeline, playhead, filmSec, sessions } = props;
   const rate = timeline.frameRate;
+  const runtime = useStoreSelector(store => store.state?.app.aceMusic);
   const windows = useMemo(() => sceneMusicWindows(production.scenes, timeline), [production.scenes, timeline]);
   const here = windows.find(item => item.startFrame !== undefined && playhead >= item.startFrame && playhead < item.startFrame + item.frames);
   const batches = sessions.filter(s => s.subject?.kind === "production" && s.subject.productionId === production.meta.id && s.subject.cutMusic);
@@ -124,7 +126,9 @@ export function CutScore(props: ScoreProps) {
     {selected && selected.startFrame === undefined && <small>Unplaced scene · Check its planned length and start.</small>}
   </>;
   return <div className="fy-score" aria-label="Scene music">
-    <div className="fy-score__heading"><strong>Scene music</strong><span>Local · ACE Music</span></div>
+    <div className="fy-score__heading"><strong>Scene music</strong><span role="status">{runtime ? aceMusicLabel(runtime) : "Local · ACE Music"}</span></div>
+    {runtime?.state === "starting" && <small>ACE Music is loading. You can keep editing while it warms up.</small>}
+    {runtime?.state === "failed" && batch && !compose && <AceMusicControls status={runtime} />}
     {batch && <div className="fy-score__switch" role="group" aria-label="Score tools">
       <button type="button" aria-pressed={!compose} onClick={() => setCompose(false)}>Takes</button>
       <button type="button" aria-pressed={compose} onClick={() => setCompose(true)}>Generate</button>
@@ -137,8 +141,10 @@ export function CutScore(props: ScoreProps) {
       <label>Takes<select value={count} disabled={!!waiting} onChange={e => setCount(Number(e.target.value))}>{[1, 2, 3].map(n => <option key={n}>{n}</option>)}</select></label>
       <label>First seed<input type="number" min={0} max={2147483648 - count} value={seed} disabled={!!waiting} onChange={e => setSeed(e.target.value)} /></label>
     </div>
-    <details><summary>ACE Music V1 Flash · {port}</summary>
-      <p>Start ACE Music on this computer. Only the brief and generation settings go to its local library. No cloud fallback.</p>
+    <details open={runtime && (!runtime.configured || runtime.state === "failed")}>
+      <summary>ACE Music V1 Flash · {port}</summary>
+      {runtime ? <AceMusicControls status={runtime} /> : <p>Start ACE Music on this computer.</p>}
+      <p>Only the brief and generation settings go to its local library. No cloud fallback.</p>
       <label>Local port<input type="number" min={23765} max={23784} value={port} onChange={e => setPort(e.target.value)} /></label>
     </details>
     <Button variant="primary" disabled={!!waiting || !valid || !brief.trim() || props.disabled} onClick={submit}>

@@ -1,6 +1,5 @@
 import { benchProductionWork, ProductionWorkSchema } from "@arke-studio/contracts";
-import { ACE_MUSIC_MODEL } from "@arke-studio/providers";
-import { cutMusicDuration } from "@arke-studio/contracts";
+import { ACE_MUSIC_MODEL, cutMusicDuration } from "@arke-studio/contracts";
 import { benchLineLanguage, benchVoiceDirection, directionSaysAnything, quoteSpeech, recogniseDirection, speechInputFits } from "@arke-studio/contracts";
 import { createHash } from "node:crypto";
 import { compileLine, type CompiledLine } from "../voice/direction.js";
