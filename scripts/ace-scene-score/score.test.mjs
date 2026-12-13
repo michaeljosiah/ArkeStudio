@@ -94,6 +94,40 @@ test("the session must finish before the WAV is retrieved", async () => {
   assert.deepEqual(calls, ["identity", "info", "sessions", "sessions/" + id, "sessions/" + id + "/wav"]);
 });
 
+test("warmup reports elapsed seconds and never submits the brief", async () => {
+  const send = async (url, init) => {
+    assert.equal(init.body, undefined);
+    return Response.json({ service: "acemusic", readiness: "warming", warmup_seconds: 463.1 });
+  };
+  await assert.rejects(run(send), /warming up \(463 s\).*No brief was sent/);
+});
+
+test("staged generation keeps applied settings without machine paths and tolerates missing diagnostics", async () => {
+  let offline = false;
+  const send = async url => {
+    switch (new URL(url).pathname) {
+      case "/api/identity": return Response.json({ service: "acemusic" });
+      case "/api/info": return Response.json({ readiness: "ready", lm_backend: null, flash_precision: null, audio_device: "cuda" });
+      case "/api/sessions": return Response.json({ id, status: "complete" });
+      case "/api/sessions/" + id + "/wav": return new Response("wav");
+      case "/api/launch": return Response.json({ recommended: { staged: false },
+        applied: { staged: true, precision: "int8", target: "private-path" } }, { status: offline ? 404 : 200 });
+      case "/api/startup": return Response.json({ models: [
+        { name: "Language model (including optional drafter)", status: "loaded", backend: "vllm", path: "private-path" },
+      ] }, { status: offline ? 404 : 200 });
+      default: throw new Error("Unexpected route");
+    }
+  };
+  const result = await run(send);
+  assert.equal(result.backend, "vllm");
+  assert.equal(result.precision, "int8");
+  assert.equal(result.staged, true);
+  assert.equal(result.audioDevice, "cuda");
+  assert.ok(!JSON.stringify(result).includes("private-path"));
+  offline = true;
+  assert.equal((await run(send)).data.toString(), "wav");
+});
+
 test("an unrecognised service, busy service or invalid port never gets the brief", async () => {
   const send = async (url, init) => {
     assert.equal(init.body, undefined);

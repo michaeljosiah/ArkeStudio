@@ -2,7 +2,7 @@
 
 This developer prototype reads one Arke scene and auditions instrumental music to picture.
 It has no open world, dispatch queue, paid fallback or timeline write. The trial explores
-SPEC-051 R-27 and R-28. Studio's separate generation and placement approvals remain in place.
+SPEC-051 R-28a. Studio's separate generation and placement approvals remain in place.
 
 ## Open it
 
@@ -28,9 +28,10 @@ window. The page makes no HTTP requests.
    presence of speech. Explicit silence leaves it blank. For video alone, write the direction
    in the box. The trial does not infer mood or speech by analysing the video.
 3. Use **Add WAV** for local 48 kHz stereo PCM, or **Generate locally** with ACE running.
-   Generation is serial, one to three seeds per click. The target includes four extra seconds
-   rounded up, with a ten-second minimum. The model can end early. A short take is marked
-   and falls silent when it ends. The trial keeps up to six takes in memory.
+   Generation defaults to one take. Choose up to three seeds per click, rendered one at a time.
+   The target includes four extra seconds rounded up, with a ten-second minimum. The model
+   can end early. A short take is marked and falls silent when it ends. The trial keeps up
+   to six takes in memory.
 4. Switch takes during playback, adjust level and compare with music muted. Amber marks
    show estimated speech on the planned shot clock. The preview uses Studio's speech-first
    envelope when enabled. It disables these estimates when picture duration differs by
@@ -62,6 +63,20 @@ a compatibility check. The request includes the displayed caption, empty lyrics,
 seed and serial generation settings. ACE retains songs and prompts in its own library.
 Stop the service you started with `acemusic service stop` to release GPU memory before
 rendering more video. An uncertain submission should be checked in the library before retry.
+
+## First local run
+
+On Windows 11 with a 10 GB RTX 3080, ACE v0.1.2 with INT8 and `--staged`
+took 463 seconds to warm up on first launch, including compilation. If the window reports
+warmup, it has sent no brief. Wait for the service to report ready and try again.
+The first Saltlight take (seed 42) took 125 seconds after warmup for 24 seconds of audio
+fitted to a 19.5-second scene. About 67 seconds went to reloading the language model.
+Staged mode swaps workers on each request. Budget for that delay even on a warm service.
+These are observations from one machine. The original and fitted durations can differ.
+
+In staged mode the service can report empty language model fields after unloading a worker.
+The trial then reads the applied launch settings and model load status for the cue notes.
+It keeps the audio even if those diagnostics are unavailable.
 
 ## Qualification
 

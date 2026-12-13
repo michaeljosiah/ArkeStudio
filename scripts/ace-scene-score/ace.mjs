@@ -49,6 +49,10 @@ export async function generate(request, signal, send = fetch) {
   }
   if (identity?.service !== "acemusic") throw new Error("This port does not identify as ACE Music.");
   const info = await call("info");
+  if (info.readiness === "warming") {
+    const time = Number.isFinite(info.warmup_seconds) ? " (" + Math.floor(info.warmup_seconds) + " s)" : "";
+    throw new Error("ACE is warming up" + time + ". Try again when the service reports ready. No brief was sent.");
+  }
   if (info.readiness !== "ready") throw new Error("ACE is not ready. Check model loading in the ACE app.");
   if (info.busy || info.queued?.length || info.running?.length) throw new Error("ACE is busy. Wait for the current job to finish.");
 
@@ -71,9 +75,24 @@ export async function generate(request, signal, send = fetch) {
     }
     if (status !== "complete") throw new Error("ACE session " + session.id + " ended with status " + status + ".");
     const data = await call(path + "/wav", undefined, deadline, true);
+    const elapsedMs = Date.now() - started;
+    // v0.1.2 reports null LM fields in staged mode after unloading the worker.
+    // Keep only applied settings. The full responses include private machine paths.
+    let backend = info.lm_backend, precision = info.flash_precision, staged;
+    if (backend === null || precision === null) {
+      const metadata = AbortSignal.any([deadline, AbortSignal.timeout(3000)]);
+      const [launch, startup] = await Promise.all(["launch", "startup"].map(key =>
+        call(key, undefined, metadata).catch(() => undefined)));
+      const applied = launch?.applied;
+      if (typeof applied?.staged === "boolean") staged = applied.staged;
+      if (typeof applied?.precision === "string") precision ??= applied.precision;
+      const lm = Array.isArray(startup?.models) && startup.models.find(model =>
+        model?.status === "loaded" && typeof model.name === "string" && model.name.startsWith("Language model"));
+      if (typeof lm?.backend === "string") backend ??= lm.backend;
+    }
     return {
       data, id: session.id, version: identity.version, options,
-      backend: info.lm_backend, precision: info.flash_precision, elapsedMs: Date.now() - started,
+      backend, precision, staged, audioBackend: info.audio_backend, audioDevice: info.audio_device, elapsedMs,
     };
   } catch (error) {
     if (deadline.aborted) {

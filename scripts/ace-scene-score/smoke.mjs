@@ -47,7 +47,8 @@ export async function smoke(contents) {
   await run("document.querySelector('#save').click()");
   assert.equal(await saved, "completed");
   assert.equal((await readFile(wave)).length, 44 + 4 * 48000 * 19.5);
-  await run("document.querySelector('#generate').click()");
+  assert.equal(await run("document.querySelector('#count').value"), "1");
+  await run("document.querySelector('#count').value = '3'; document.querySelector('#generate').click()");
   for (let i = 0; i < 150 && !(await run("document.querySelector('#status').textContent.startsWith('Ready.')")); i++) await delay(100);
   assert.deepEqual(seeds, [42, 43, 44], await run("document.querySelector('#status').textContent"));
   assert.ok(await run("document.querySelector('.take').textContent.includes('Seed 42')"));

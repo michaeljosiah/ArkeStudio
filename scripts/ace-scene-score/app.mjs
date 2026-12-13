@@ -306,10 +306,18 @@ $("generate").addEventListener("click", async () => {
   if (takes[0]?.kind !== "Synth example" && takes.length + count > 6) return message("Six takes fit in this trial. Save your favourite and reopen the scene.");
   buttons(true);
   stopRequested = false;
+  let timer;
   try {
     for (let i = 0; i < count; i++) {
-      message("Generating take " + (i + 1) + " of " + count + "…");
+      const started = performance.now();
+      const progress = () => {
+        if (!stopRequested) message("Generating take " + (i + 1) + " of " + count + " · " +
+          Math.floor((performance.now() - started) / 1000) + " s elapsed");
+      };
+      progress();
+      timer = setInterval(progress, 1000);
       const result = await bridge.generate({ caption: $("caption").value, seconds, seed: seed + i, port: Number($("port").value) });
+      clearInterval(timer);
       if (result.error) throw new Error(result.error);
       if (stopRequested) break;
       const { data, ...receipt } = result;
@@ -319,7 +327,7 @@ $("generate").addEventListener("click", async () => {
     }
     message(stopRequested ? "Generation cancelled." : "Ready. Select a take to hear it at the current playhead.");
   } catch (error) { message(error.message); }
-  finally { buttons(false); }
+  finally { clearInterval(timer); buttons(false); }
 });
 
 function download(data, type, extension) {
