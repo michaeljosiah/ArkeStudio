@@ -30,6 +30,9 @@ interface ScoreProps {
 
 function numberText(value: number) { return String(Number(value.toFixed(3))); }
 
+const STILL_MAKING = new Set(["allocating", "queued", "submitting", "running"]);
+const QUEUED = "Queued in Activity. You can leave the Cut while the music is made.";
+
 export function CutScore(props: ScoreProps) {
   const { worldId, production, timeline, playhead, filmSec, sessions } = props;
   const rate = timeline.frameRate;
@@ -67,7 +70,7 @@ export function CutScore(props: ScoreProps) {
     } else {
       choose("sess_" + result.requestId);
       setCompose(false);
-      setNotice("Queued in Activity. You can leave the Cut while the music is made.");
+      setNotice(QUEUED);
       setSeed(value => String((Number(value) + count) % 2147483646));
     }
   }), [waiting, count]);
@@ -153,7 +156,8 @@ export function CutScore(props: ScoreProps) {
     </Button>
     <small>{valid && range.success ? `$0 · ${cutMusicDuration(range.data)} s per take including trim room · one at a time` : "Check start, length (up to 120 s), seed and port (23765–23784)."}</small>
     </>}
-    {notice && <p role="status">{notice}</p>}
+    {/* A take that failed at once (no ACE Music) left this beside its failure. */}
+    {notice && !(notice === QUEUED && session?.takes.length && session.takes.every(t => !STILL_MAKING.has(t.status))) && <p role="status">{notice}</p>}
     {batch && !compose && <>
       {batches.length > 1 && <label>Saved batches<select value={batch.id} onChange={e => recall(e.target.value)}>
         {batches.map(b => <option key={b.id} value={b.id}>{b.title} · {new Date(b.updatedAt).toLocaleString()}</option>)}
