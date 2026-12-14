@@ -41,6 +41,7 @@ import {
   sendBenchOpenSubject,
   subscribeBenchSubjectOpened,
   useStore,
+  useStoreSelector,
 } from "../lib/store.js";
 import { mediaUrl } from "../lib/media.js";
 import { decisionTone, takeMediaPath, takeMediaView } from "../lib/take-presentation.js";
@@ -625,7 +626,7 @@ function ContactSheet({
 }) {
   const [reject, setReject] = useState<Take | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
-  const models = useStore().state?.app.manifest?.models;
+  const models = useStoreSelector((store) => store.state?.app.manifest?.models);
   const stills = useMemo(
     () => production?.takes.filter((t) => t.kind === "frame" || t.kind === "still") ?? [],
     [production],
