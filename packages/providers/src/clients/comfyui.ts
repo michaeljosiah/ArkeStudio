@@ -338,7 +338,10 @@ export class ComfyUiClient implements ProviderClient {
 
   resetTransport(): void {
     this.promptModels.clear();
-    this.promptBases.clear();
+    // Where each prompt was sent is kept (Codex on PR 3678). The coordinator resets this transport
+    // when the engine exits and no healthy route remains, which is the very moment a prompt's
+    // address is the only evidence that it died with its engine: cleared here, the next poll
+    // found no record and threw as before. The map is bounded where it is written.
     this.closeSocket();
   }
 

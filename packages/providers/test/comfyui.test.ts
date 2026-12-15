@@ -1108,6 +1108,9 @@ describe("poll maps the engine's two surfaces onto queue states, without inventi
     await assert.rejects(client.cancel("", "p-died", { model: "comfyui-draft-image" }), /no engine is running/);
     // Its own process confirmed gone: the work went with it. A verdict, so the job ends and gives up the card.
     exited = true;
+    // The coordinator resets the transport when an engine exits and no healthy route remains (Codex
+    // on PR 3678): where the prompt was sent has to outlive that, or nothing is left to judge it by.
+    client.resetTransport();
     const result = await client.poll("", "p-died", { model: "comfyui-draft-image" });
     assert.equal(result.state, "failed");
     assert.match(result.error!, /the engine stopped while this was being made/);
