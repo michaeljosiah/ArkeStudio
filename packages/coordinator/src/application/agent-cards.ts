@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  AGENT_DECISION_SCHEMA_VERSION, AGENT_FAST_ANSWER_MS, AGENT_GRANT_MS, AGENT_GRANT_SCHEMA_VERSION, AGENT_SETUP_SCHEMA_VERSION, AGENT_STANDING_MS, AgentDecisionSurfaceSchema, AgentSetupActionSchema,
+  AGENT_DECISION_SCHEMA_VERSION, AGENT_FAST_ANSWER_MS, AGENT_GRANT_MS, AGENT_GRANT_SCHEMA_VERSION, AGENT_SETUP_SCHEMA_VERSION, AGENT_STANDING_MS, AgentDecisionSurfaceSchema, AgentSetupActionSchema, MAX_AGENT_GRANTS,
   AgentStandingActionSchema, ModelWorldChatActionSchema, agentGrantCovers, agentStandingGrantKind, isRemoteHostConversationAction, newId, ulid, type AgentSetupAction, type AgentStandingAction, type ModelWorldChatAction,
   type AgentDecision, type AgentGrantEndReason, type AgentGrantScope, type AgentStandingApprovalAction, type ConversationActionCard, type ConversationActionDecisionResult, type ConversationId,
   type DecideConversationAction, type TurnId, type WorldChatCheckReceipt, type WorldChatLoaded,
@@ -87,6 +87,8 @@ export interface AgentCardsDeps {
   cardChanged?(store: WorldStore, conversationId: ConversationId): Promise<void>;
   /** A thread's cards as its own screen is given them (the lifecycle's `project`). Absent, as they fold. */
   project?(store: WorldStore, cards: readonly ConversationActionCard[]): Promise<ConversationActionCard[]>;
+  /** How many open grants a thread shows (the fold's `MAX_AGENT_GRANTS`); a test passes fewer. */
+  openGrants?: number;
   now?: () => number;
 }
 
@@ -415,6 +417,17 @@ export class AgentCards {
     // One grant a client, world and kind: a grant given on another thread ends as this one begins.
     const elsewhere = this.grants.get(grantKey(thread.client.id, thread.store.worldId, card.actionKind));
     if (elsewhere) await this.end(elsewhere, "ended-in-arke");
+    /*
+     * A thread shows so many open grants and no more: past that, the fold drops the oldest line,
+     * and its End with it (Codex on PR 3669). Now that a grant may be given for more kinds than
+     * there are lines, a grant nobody can see or end must not go on approving. So the oldest
+     * makes room in writing, as one whose time is up, before this one takes its place; its kind
+     * is asked again. A standing approval's two are never the ones to go.
+     */
+    const shown = this.deps.openGrants ?? MAX_AGENT_GRANTS;
+    const open = [...this.grants.values()].filter(one => one.store === thread.store && one.conversationId === thread.conversationId);
+    const making = open.filter(one => !one.standing).sort((a, b) => a.grantedAt - b.grantedAt);
+    for (const oldest of making.slice(0, Math.max(0, open.length - shown + 1))) await this.end(oldest, "expired");
     const at = this.now(), grantId = ulid();
     try {
       await thread.store.ensureSchemaVersion(AGENT_GRANT_SCHEMA_VERSION, "agent-grant");

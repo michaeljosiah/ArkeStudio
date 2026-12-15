@@ -54,7 +54,7 @@ type Kind = "world-chat-world-metadata" | "world-chat-bible-edit" | "rename-worl
 interface Prepared { cardId: string; state: string; decidedIn: string; grantable?: boolean; question: { title: string };
   decision?: { outcome: string; where: string; by: string; grantId?: string; answeredInMs?: number; fast?: boolean } }
 
-async function fixture() {
+async function fixture(options: { openGrants?: number } = {}) {
   const store = await WorldStore.open(await makeTempWorld());
   closeOnCleanup(() => store.close());
   let executed = 0, preparations = 0, failAt = 0, refusals = 0, refusal = "stale";
@@ -94,6 +94,7 @@ async function fixture() {
       ? { disposition: "refused", reason: refusal, detail: "That card could not be decided.", conversationId: decision.conversationId, actionId: decision.actionId, requestId: decision.requestId, deduplicated: false } as never
       : service.decide(decision),
     cardChanged: async (_store, id) => { changed.push(id); },
+    ...(options.openGrants !== undefined ? { openGrants: options.openGrants } : {}),
     now: () => clock,
   });
   owner.cards = cards;
@@ -402,6 +403,26 @@ it("takes Arke's group rule and the Arke-only rule together: no spend, deletion,
   assert.equal(grantEligible(card({ actionKind: "set-world-model", cardFamily: "setting", ...shown("authored-change", { family: "setting" }) })), false);
   assert.equal(grantEligible(card({ approvalBlockedReason: "Audio Studio is not open." })), false);
   assert.equal(grantEligible(card(shown("authored-change", { family: "authored-diff", estimatedMicroUsd: 5 }))), false, "anything that could cost is Arke's, whatever its kind");
+});
+
+it("never holds a grant the thread has no line for: the oldest makes room, in writing", async () => {
+  // A thread shows so many open grants; with more kinds grantable than lines, the oldest ends rather than go unseen (Codex on PR 3669).
+  const h = await fixture({ openGrants: 2 });
+  const first = await granted(h);
+  h.tick(1_000);
+  h.use("rename-world");
+  const second = await approveAll(h, (await h.prepare()).cardId);
+  assert.deepEqual([h.cards.grantLive(first.grantId), h.cards.grantLive((second.body as Granted).grant!.grantId)], [true, true]);
+  h.tick(1_000);
+  h.use("world-chat-sheet");
+  const third = await approveAll(h, (await h.prepare()).cardId);
+  assert.equal(h.cards.grantLive(first.grantId), false, "the oldest ended to make room");
+  assert.deepEqual([h.cards.grantLive((second.body as Granted).grant!.grantId), h.cards.grantLive((third.body as Granted).grant!.grantId)], [true, true]);
+  assert.deepEqual(await endings(h, 1), ["expired"]);
+  const lines = (await new WorldChatService(h.store.dir).load(h.thread.id))!.agentGrants!.map(one => one.actionKind);
+  assert.deepEqual(lines, ["rename-world", "world-chat-sheet"], "what is alive is what the thread shows");
+  h.use("world-chat-bible-edit");
+  assert.equal((await h.prepare()).state, "pending", "and its kind is asked again");
 });
 
 it("refuses a grant by name on a card that cannot carry one, and decides nothing", async () => {
