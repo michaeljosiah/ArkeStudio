@@ -73,6 +73,7 @@ import { AgentCards } from "./application/agent-cards.js";
 import { studioStatus } from "./application/agent-studio-status.js";
 import { agentSetupInstallAdapter, type AgentSetupDeps } from "./application/agent-setup-card.js";
 import { agentStandingAdapter } from "./application/agent-standing-card.js";
+import { agentFileCardAdapters } from "./application/agent-file-cards.js";
 import { createEngine } from "./application/engine.js";
 import { createLocalWorldRepository } from "./application/local-worlds.js";
 import { createLocalEnginePolicy, LOCAL_ENGINE_CONTEXT } from "./application/local-policy.js";
@@ -608,6 +609,7 @@ import type { AudiobookVideoOptions, AudiobookVideoProgress } from "@arke-studio
 import { noteSentence, performanceNote } from "@arke-studio/contracts";
 import { imageFormatOf, verifyArtifact } from "./queue/verify.js";
 import { readContainedImageReferences, readContainedVideoReferences, withContainedProductionMedia } from "./world/reference-files.js";
+import { filedPictureSource, readFiledPicture, type FiledPictureArtifact } from "./references/filed-picture.js";
 import { sampleWorldAvailable } from "./world/sample-world.js";
 import { inspectStoryDownload, type StoryDownload } from "./world/story-download.js";
 import {
@@ -20119,10 +20121,16 @@ export class Coordinator {
     }
   }
 
+  /**
+   * `filed` names a picture the world already holds, read from the shelf in place of one the
+   * person picks (issue 3670). Everything after the bytes are in hand is the one path: the same
+   * take, the same acceptance, so a picture used this way is indistinguishable from one imported.
+   */
   private async importReferenceForConversationAction(
     store: WorldStore,
     change: WorldChatReferenceImportAction["action"]["change"],
     mutation: { source: string; requestId: string; precondition: WorldStatePrecondition },
+    filed?: { artifactId: string },
   ): Promise<{ status: "completed" | "cancelled" | "failed"; id?: string; detail?: string }> {
     const sheet = store.getBundle().sheets.find((candidate) => candidate.id === change.sheetId);
     if (!sheet) return { status: "failed", detail: "That sheet is no longer available." };
@@ -20138,14 +20146,19 @@ export class Coordinator {
     );
     let recorded = false;
     if (!take) {
-      const chosen = await this.opts.pickFiles?.({ accept: [...IMPORTABLE_IMAGES] }) ?? [];
-      if (chosen.length === 0) return { status: "cancelled", detail: "No image was selected." };
-      if (chosen.length !== 1) return { status: "failed", detail: ONE_IMAGE_ONLY };
-      if (!this.stillOpen(store)) return { status: "cancelled", detail: "That world is no longer open." };
-      const picked = await readPickedImage(chosen[0]!);
+      let picked: { data: Uint8Array; extension: string; artifact?: FiledPictureArtifact } | { error: string };
+      if (filed) picked = await readFiledPicture(store, filed.artifactId);
+      else {
+        const chosen = await this.opts.pickFiles?.({ accept: [...IMPORTABLE_IMAGES] }) ?? [];
+        if (chosen.length === 0) return { status: "cancelled", detail: "No image was selected." };
+        if (chosen.length !== 1) return { status: "failed", detail: ONE_IMAGE_ONLY };
+        if (!this.stillOpen(store)) return { status: "cancelled", detail: "That world is no longer open." };
+        picked = await readPickedImage(chosen[0]!);
+      }
       if ("error" in picked) return { status: "failed", detail: picked.error };
       const media = `${change.operation}-upload-${Date.now().toString(36)}${picked.extension}`;
-      const options = { requestId: mutation.requestId, precondition: mutation.precondition };
+      const options = { requestId: mutation.requestId, precondition: mutation.precondition,
+        ...(picked.artifact ? { source: filedPictureSource(picked.artifact) } : {}) };
       take = change.operation === "location-view-candidate"
         ? await recordUploadedLocationViewTake(store, change.sheetId, media, picked.data, options)
         : change.operation === "character-sheet"
@@ -21137,7 +21150,14 @@ export class Coordinator {
     return new ConversationActionService(store, {
       gate: this.opts.provider.gate?.() ?? null,
       actions: this.conversationActionDependencies(store),
-      supplied: [...(this.opts.conversationActionAdapters ?? []), agentSetupInstallAdapter(this.agentSetupDeps), agentStandingAdapter(this.agentCards().standingDeps(store))],
+      supplied: [...(this.opts.conversationActionAdapters ?? []), agentSetupInstallAdapter(this.agentSetupDeps), agentStandingAdapter(this.agentCards().standingDeps(store)),
+        // A paired agent's two ways in with no file dialog (issue 3670): the reference authority's own import, with a filed picture in place of a picked one.
+        ...agentFileCardAdapters(store, {
+          memory: this.agentCards().memory(),
+          importReference: (change, mutation, filed) => this.importReferenceForConversationAction(store, change, mutation, filed),
+          ...(this.opts.mediaProbe ? { mediaProbe: this.opts.mediaProbe } : {}),
+          ...(this.importFileSpace ? { importSpace: this.importFileSpace } : {}),
+        })],
       now: () => this.nowIso(),
       isWorldOpen: () => !this.stopping && this.stillOpen(store),
       // As a failed turn is kept: the cause where an operator can read it, never on the card.

@@ -61,6 +61,8 @@ Windows profile, never in the client's configuration.
 - `describe_action`, `read_skill`: an action's fields with a valid example, and craft guidance.
 - `inspect_media`, `analyze_audio_signal`, `loudness_profile`, `measure_sync`, `song_map`, `music_join`, `voice_pitch`, `clip_quality`: measurements
   of media already in the world, as numbers.
+- `get_inbox`: where the open world's inbox folder is on this PC, and the files waiting in it. It
+  needs a world open and is not recorded on a thread.
 
 Every read is recorded on the agent's own thread in the Studio, under the agent's name.
 
@@ -90,6 +92,43 @@ says why, when the component is already installed, on its way or paused, or when
 no licence on record for it. "Approve all like this" never covers an install. Updating,
 repairing and removing a component are done in the Studio's Settings.
 
+**Bring a file into the world, without the file dialog.** An import a person makes opens the
+PC's own file dialog, which an agent cannot use. A paired agent on the same PC uses the world's
+inbox instead:
+
+1. Call `get_inbox`. It gives the folder's path, `incoming\inbox` inside the world's own folder.
+   Make the folder if it is not there.
+2. Copy the files into it with your own file tools: pictures, recordings, clips, documents. Each
+   must be a file of its own, directly in the folder, and under 100 MB.
+3. Pass `prepare_action` this in place of a World Chat action, with the files' names and what they
+   are about:
+
+   ```json
+   { "actions": [{ "kind": "file-inbox", "files": ["maren-kest-front.png"], "links": ["maren-kest"] }] }
+   ```
+
+   Names only, never a path, and at most 40 a card. It needs no read first. Once approved, each
+   is an artifact with an id (the result lists them, and `list_artifacts` reads them) and has
+   left the inbox. A file is held to what it was when the card was made, by its content: one
+   replaced since, even by another of the same size, stales the card. A file a stopped Studio
+   left half-filed is put back under its own name at the next look, so ask for it again.
+4. To make a filed picture a character's main photo or character sheet, or a location's candidate
+   view, pass its artifact id:
+
+   ```json
+   { "actions": [{ "kind": "use-filed-picture", "artifactId": "ar_…",
+                   "change": { "operation": "main-photo", "sheetId": "maren-kest" } }] }
+   ```
+
+   `operation` is `main-photo`, `main-photo-candidate`, `character-sheet`, or for a location
+   `location-view-candidate`, which is then named with `reference-result-use`. A recording becomes
+   a character's voice sample with `production-audio-generation` (`prepare-voice-sample`, source
+   `artifact`); the person accepts it.
+
+Both are an agent's own, like an install: Arke's assistant has no such action. Neither opens
+anything on the PC, so both can be answered in your client and are covered by "Approve all like
+this" and by a standing approval.
+
 **Ask for a standing approval, as a card.** For long work while the person is away from the PC,
 such as filling a world or filming a scene, pass `prepare_action` this in place of a World Chat
 action:
@@ -98,8 +137,8 @@ action:
 { "actions": [{ "kind": "standing-approval", "scopes": ["changes"] }] }
 ```
 
-- `changes`: small authored changes. Sheets, Canon entries, voice assignments, a production with
-  its scenes and shots, takes accepted, the cut assembled.
+- `changes`: small authored changes. Sheets, Canon entries, voice assignments, files from the
+  world's inbox, a production with its scenes and shots, takes accepted, the cut assembled.
 - `free-generation`: generation quoted at no charge, such as a model on the person's own PC. Add
   it only when the work needs it.
 
@@ -126,7 +165,7 @@ while one is on.
   decided, saying `session-grant`; report it as approved by their grant. It never covers a card
   that costs money, removes something, exports, or is decided only in Arke Studio.
 - **Some cards are decided only in Arke Studio:** anything that costs money, anything that opens a
-  file chooser on the PC, and voice cloning. The result says so. A small Arke Studio window comes
+  file chooser on the PC (use the inbox instead), a standing approval, and voice cloning. The result says so. A small Arke Studio window comes
   up on their screen with the card, with Approve and Deny. Tell the person to look for it.
 - **Reads target the open world.** To work in another world, ask the person to open it.
 - **Never from an agent:** provider keys, sign-ins, the Arke account, remote access, pairing and

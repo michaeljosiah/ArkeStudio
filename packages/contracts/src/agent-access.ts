@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { UlidSchema } from "./ids.js";
+import { ArtifactIdSchema, SlugSchema, UlidSchema } from "./ids.js";
 import { RemotePairingDurationSchema } from "./remote-access.js";
-import { AgentGrantScopeSchema, type ConversationActionCard } from "./arke-actions.js";
+import { AgentGrantScopeSchema, ConversationActionSemanticIdSchema, type ConversationActionCard } from "./arke-actions.js";
 
 /**
  * A person's own agent client, paired with the Studio (SPEC-067 R-1 – R-8, R-45, R-60).
@@ -177,3 +177,54 @@ export const AGENT_STANDING_MS = 24 * 60 * 60_000;
  * approved rather than twenty that arrive as the work does.
  */
 export const agentStandingGrantKind = (scope: z.infer<typeof AgentGrantScopeSchema>): string => `agent-standing:${scope}`;
+
+/**
+ * The world's inbox, and a filed picture used as a reference (issue 3670): how a paired agent on
+ * the same PC brings a file into a world, and makes a picture a sheet's, with nobody at the
+ * computer's own file dialog. Every other way in opens that dialog, which only somebody sitting
+ * at it can answer.
+ *
+ * Both are an agent's alone, as an install and a standing approval are: `prepare_action` takes
+ * them beside World Chat's actions and never among them. Arke's own assistant has no hands on
+ * the disk to put a file in an inbox with, and its guide has no room to spare for two more
+ * kinds; whether it should have either is its own design question.
+ *
+ * `file-inbox` names files in the folder `incoming/inbox` inside the open world by their own
+ * names and never by a path (SPEC-041 R-108), so it reaches that one folder and nothing else on
+ * the computer: whoever can put a file there could have copied it anywhere, and a client with no
+ * file tools can put nothing there at all. `use-filed-picture` is `reference-import`'s own
+ * change with a picture the shelf already holds named in place of the picker. Neither opens
+ * anything on the PC, so a client may answer either and a grant covers both.
+ */
+export const WORLD_INBOX_DIR = "incoming/inbox";
+export const INBOX_FILES_MAX = 40;
+const InboxFileNameSchema = z.string().min(1).max(200)
+  // No separator, no drive, nothing a folder's name could be read out of, no trailing dot or space
+  // (Windows drops them, so two names would be one file), and no control character, asked without a
+  // regex because the linter refuses them in one.
+  .refine(name => name === name.trim() && !name.startsWith(".") && !name.endsWith(".") && !/[\\/:*?"<>|]/.test(name) && ![...name].some(char => char.charCodeAt(0) < 32),
+    "a file's own name in the inbox, with no folder in it");
+const InboxFiles = {
+  files: z.array(InboxFileNameSchema).min(1).max(INBOX_FILES_MAX),
+  /** What the files are about: sheets and Canon entries, by id. */
+  links: z.array(ConversationActionSemanticIdSchema).max(40).default([]),
+  /** File them as this production's and not the world's. */
+  productionId: SlugSchema.optional(),
+};
+export const AgentFileInboxActionSchema = z.object({ kind: z.literal("file-inbox"), ...InboxFiles }).strict();
+export type AgentFileInboxAction = z.infer<typeof AgentFileInboxActionSchema>;
+export const AgentFileInboxPayloadSchema = z.object({ kind: z.literal("agent-file-inbox"), worldId: UlidSchema, ...InboxFiles }).strict();
+export type AgentFileInboxPayload = z.infer<typeof AgentFileInboxPayloadSchema>;
+
+/** What `reference-import` does with a picked picture, by the same names (world-chat-actions.ts `ReferenceImportSchema`). */
+export const FiledPictureUseSchema = z.discriminatedUnion("operation", [
+  z.object({ operation: z.literal("location-view-candidate"), sheetId: SlugSchema }).strict(),
+  z.object({ operation: z.literal("main-photo-candidate"), sheetId: SlugSchema }).strict(),
+  z.object({ operation: z.literal("main-photo"), sheetId: SlugSchema }).strict(),
+  z.object({ operation: z.literal("character-sheet"), sheetId: SlugSchema }).strict(),
+]);
+export type FiledPictureUse = z.infer<typeof FiledPictureUseSchema>;
+export const AgentUseFiledPictureActionSchema = z.object({ kind: z.literal("use-filed-picture"), artifactId: ArtifactIdSchema, change: FiledPictureUseSchema }).strict();
+export type AgentUseFiledPictureAction = z.infer<typeof AgentUseFiledPictureActionSchema>;
+export const AgentUseFiledPicturePayloadSchema = z.object({ kind: z.literal("agent-use-filed-picture"), worldId: UlidSchema, artifactId: ArtifactIdSchema, change: FiledPictureUseSchema }).strict();
+export type AgentUseFiledPicturePayload = z.infer<typeof AgentUseFiledPicturePayloadSchema>;
