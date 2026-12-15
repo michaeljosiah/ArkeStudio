@@ -112,10 +112,14 @@ export interface AgentThreadRef {
  * A setup card is the exception among the kinds a paired phone may not decide (the owner,
  * 2026-12-01): it may be answered in the client, where the person asked for the install. A phone
  * on remote access still cannot approve one; that restriction is the gateway's and is unchanged.
+ *
+ * What a phone on remote access may decide is another question, and the gateway's table answers
+ * it kind by kind (REMOTE_AGENT_ACTION_ACCESS, issue 3673): the inbox's two cards there, an
+ * install and a standing approval only on the PC.
  */
 export function decidedOnlyInArke(card: ConversationActionCard): string | null {
-  // An agent's own kinds are no entry in the paired gateway's table, which reads a kind it does not
-  // know as the host's. These open nothing on the PC (agent-file-cards.ts), and an install was the owner's to allow.
+  // The client may answer these, whatever the gateway's table says of a phone: the inbox's cards open
+  // nothing on the PC (agent-file-cards.ts), and an install was the owner's to allow where it was asked for.
   if (card.actionKind === AGENT_SETUP_INSTALL_KIND || AGENT_FILE_KINDS.has(card.actionKind)) return null;
   // Asked by the agent for the agent: a client that could answer it would be approving its own later cards (R-28).
   if (card.actionKind === AGENT_STANDING_APPROVAL_KIND) return "This card lets an agent's later cards be approved without a question. Decide it in Arke Studio.";

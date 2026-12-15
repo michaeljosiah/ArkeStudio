@@ -39,11 +39,12 @@ async function harness() {
   const prepare = async (action: Record<string, unknown>) =>
     ((await tool("prepare_action", { actions: [action] }))[0] as { cards: Array<{ cardId: string; state: string; decidedIn: string; grantable?: boolean }> }).cards[0]!;
   /** The person's Approve, in Arke: the command a press on the thread sends. */
-  const approve = async (cardId: string) => {
+  /** `fromPhone`: as the remote gateway forwards a paired phone's press, marked so that what is the host's is refused. */
+  const approve = async (cardId: string, fromPhone = false) => {
     const thread = store.getBundle().conversations.find(row => row.agent?.clientId === who.id)!;
     const seq = (await new WorldChatService(store.dir).load(thread.id))!.seq;
     await coordinator.dispatch({ kind: "conversation-action-decide", worldId: WORLD_ID, conversationId: thread.id, actionId: cardId,
-      expectedConversationSeq: seq, expectedStatus: "pending", decision: "approve", requestId: ulid() } as ClientMessage);
+      expectedConversationSeq: seq, expectedStatus: "pending", decision: "approve", requestId: ulid(), ...(fromPhone ? { hostActions: "refuse" } : {}) } as ClientMessage);
     return (await tool("get_action", { cardId }))[0] as { state: string; result?: string; detail?: string };
   };
   return { provider, worldDir, store, tool, prepare, approve };
@@ -63,7 +64,8 @@ it("an agent files a picture from the world's inbox and makes it a character's m
     // No read behind it and no receipt: what the card shows is worked out from the inbox as it stands.
     const filing = await h.prepare({ kind: "file-inbox", files: ["maren-front.png"], links: ["maren-kest"] });
     assert.deepEqual([filing.state, filing.decidedIn, filing.grantable], ["pending", "client-or-arke", true], "no chooser, so a client may answer it and a grant may cover it");
-    const filed = await h.approve(filing.cardId);
+    // Approved from the person's paired phone (issue 3673): nothing opens on the PC, so the desk need not be where they are.
+    const filed = await h.approve(filing.cardId, true);
     assert.equal(filed.state, "completed", filed.detail);
     const artifactId = /Filed 1 artifact: (ar_\w+)\./.exec(filed.result ?? "")?.[1];
     assert.ok(artifactId, `the receipt names what was filed: ${filed.result}`);
@@ -73,7 +75,7 @@ it("an agent files a picture from the world's inbox and makes it a character's m
 
     const use = await h.prepare({ kind: "use-filed-picture", artifactId, change: { operation: "main-photo", sheetId: "maren-kest" } });
     assert.deepEqual([use.state, use.decidedIn, use.grantable], ["pending", "client-or-arke", true]);
-    const used = await h.approve(use.cardId);
+    const used = await h.approve(use.cardId, true);
     assert.equal(used.state, "completed", used.detail);
 
     // The sheet's reference is the picture: an upload's take, accepted as its anchor, that says which artifact it was.

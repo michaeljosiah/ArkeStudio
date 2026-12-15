@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import {
-  AGENT_DECISION_SCHEMA_VERSION, AGENT_GRANT_MS, AGENT_GRANT_SCHEMA_VERSION, AGENT_STANDING_MS, agentFreeGenerationEligible, agentGrantEligible, agentStandingGrantKind, newId, ulid,
+  AGENT_DECISION_SCHEMA_VERSION, AGENT_GRANT_MS, AGENT_GRANT_SCHEMA_VERSION, AGENT_STANDING_MS, REMOTE_AGENT_ACTION_ACCESS, agentFreeGenerationEligible, agentGrantEligible,
+  agentStandingGrantKind, newId, ulid,
   type AgentGrantScope, type ConversationActionCard, type ConversationActionShownProjection, type ConversationId, type TurnId,
 } from "@arke-studio/contracts";
 import { AgentAttentionBodySchema, AgentCards, AgentDecideBodySchema, AGENT_CARD_TOOLS, decidedOnlyInArke, grantEligible, type AgentThreadRef } from "../../src/application/agent-cards.js";
-import { agentStandingAdapter, type AgentStandingDeps } from "../../src/application/agent-standing-card.js";
+import { AGENT_FILE_KINDS } from "../../src/application/agent-file-cards.js";
+import { AGENT_SETUP_INSTALL_KIND } from "../../src/application/agent-setup-card.js";
+import { AGENT_STANDING_APPROVAL_KIND, agentStandingAdapter, type AgentStandingDeps } from "../../src/application/agent-standing-card.js";
 import { ConversationActionService } from "../../src/application/conversation-actions.js";
 import type { ConversationActionAuthorityAdapter } from "../../src/arke-actions/lifecycle.js";
 import { WorldStore } from "../../src/world/store.js";
@@ -632,6 +635,20 @@ it("asks for a standing approval in the coordinator's words, on a card decided o
   // And the scopes are all an agent passes: no sentence of its own reaches the card (R-18).
   await assert.rejects(h.cards.prepare(h.ref, { actions: [{ kind: "standing-approval", scopes: ["changes"], reason: "The person said so." }] }), /actions\[0\]/);
   await assert.rejects(h.cards.prepare(h.ref, { actions: [{ kind: "standing-approval", scopes: ["spend"] }] }), /actions\[0\]\.scopes\[0\]/);
+});
+
+it("a standing approval is decided on the PC, not from a paired phone, and each of an agent's own kinds has the gateway's decision (issue 3673)", async () => {
+  const h = await fixture();
+  const card = await ask(h);
+  // A phone's Approve arrives marked by the gateway, and a standing approval is the PC's to decide (R-25a).
+  const fromPhone = await h.service.decide({ kind: "conversation-action-decide", worldId: h.store.worldId, conversationId: h.thread.id, actionId: card.cardId as never,
+    requestId: ulid() as never, decision: "approve", expectedConversationSeq: (await new WorldChatService(h.store.dir).load(h.thread.id))!.seq, expectedStatus: "pending",
+    hostActions: "refuse" });
+  assert.deepEqual([fromPhone.disposition, fromPhone.reason], ["refused", "host-only"]);
+  assert.deepEqual(await openGrants(h), [], "nothing is on");
+  assert.equal((await h.inArke(card.cardId)).disposition, "recorded", "and the PC's own Approve still gives it");
+  // No kind an agent prepares of its own is left to the default, which reads a kind it does not know as the host's.
+  for (const kind of [AGENT_SETUP_INSTALL_KIND, AGENT_STANDING_APPROVAL_KIND, ...AGENT_FILE_KINDS]) assert.ok(kind in REMOTE_AGENT_ACTION_ACCESS, kind);
 });
 
 it("a standing approval is on the thread from the moment it is approved: one grant a scope, with its End", async () => {

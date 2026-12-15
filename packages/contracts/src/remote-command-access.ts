@@ -261,8 +261,29 @@ export const REMOTE_PREPARED_ACTION_ACCESS = {
   "world-chat-production-timeline-transcribe": "studio",
 } as const satisfies Record<WorldChatPreparedAction["kind"], "host" | "studio">;
 
+/**
+ * A paired agent's own cards (SPEC-067 R-11, R-25a, R-30, R-35; issue 3673). They are no World
+ * Chat prepared action, so the table above cannot hold them, and a kind no table knows is the
+ * host's. Left to that default, the inbox's two cards could be decided only at the desk, which is
+ * where the person is not when an agent needs them: the inbox exists because a file dialog can be
+ * answered only by somebody sitting at the computer. Neither opens anything on the PC, and the
+ * agent's own client may already answer both, so a person's paired phone may too.
+ *
+ * Two stay the PC's, each by a decision and not by the default. An install changes the machine,
+ * and its progress and failures are shown there (the owner, 2026-12-01). A standing approval is
+ * decided only on the PC (R-25a): whether a paired phone should be able to give one is the
+ * owner's to say, and issue 3673 asks.
+ */
+export const REMOTE_AGENT_ACTION_ACCESS = {
+  "agent-setup-install": "host",
+  "agent-standing-approval": "host",
+  "agent-file-inbox": "studio",
+  "agent-use-filed-picture": "studio",
+} as const satisfies Record<string, "host" | "studio">;
+
 export function isRemoteHostConversationAction(kind: string): boolean {
   const access = (REMOTE_PREPARED_ACTION_ACCESS as Readonly<Record<string, string>>)[kind]
+    ?? (REMOTE_AGENT_ACTION_ACCESS as Readonly<Record<string, string>>)[kind]
     ?? (REMOTE_COMMAND_ACCESS as Readonly<Record<string, string>>)[kind];
   return access !== "studio";
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { z } from "zod";
 import { ClientMessageSchema, type ClientMessage } from "../src/frames.js";
-import { REMOTE_COMMAND_ACCESS, REMOTE_PREPARED_ACTION_ACCESS, isRemoteHostCommand, isRemoteHostConversationAction } from "../src/remote-command-access.js";
+import { REMOTE_AGENT_ACTION_ACCESS, REMOTE_COMMAND_ACCESS, REMOTE_PREPARED_ACTION_ACCESS, isRemoteHostCommand, isRemoteHostConversationAction } from "../src/remote-command-access.js";
 import { WorldChatPreparedActionSchema } from "../src/world-chat-actions.js";
 
 function kinds(schema: z.ZodTypeAny): string[] {
@@ -20,6 +20,12 @@ it("every prepared action has an explicit policy and native work cannot hide in 
   }
   for (const kind of ["rename-world", "world-chat-canon", "world-chat-production-stage-construct", "world-chat-world-export"]) assert.equal(isRemoteHostConversationAction(kind), false, kind);
   assert.equal(isRemoteHostConversationAction("future-unclassified-action"), true);
+});
+it("the inbox's cards, which open nothing on the PC, can be decided from a phone; an install and a standing approval cannot (issue 3673)", () => {
+  // Each decided here, not by the default: a kind no table knows is still the host's.
+  assert.deepEqual(REMOTE_AGENT_ACTION_ACCESS, { "agent-setup-install": "host", "agent-standing-approval": "host", "agent-file-inbox": "studio", "agent-use-filed-picture": "studio" });
+  for (const kind of ["agent-file-inbox", "agent-use-filed-picture"]) assert.equal(isRemoteHostConversationAction(kind), false, kind);
+  for (const kind of ["agent-setup-install", "agent-standing-approval", "agent-some-later-kind"]) assert.equal(isRemoteHostConversationAction(kind), true, kind);
 });
 it("host installers, deletion, native folders and chooser payloads stay on the PC", () => {
   const cases: ClientMessage[] = [
