@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "node:test";
 import { newId, AGENT_THREAD_SCHEMA_VERSION, type AgentClientInfo, type ConversationId, type RunId } from "@arke-studio/contracts";
@@ -117,7 +117,7 @@ it("offers exactly the agent allow-list, and refuses anything off it", async () 
   assert.deepEqual(names, [
     "search_canon", "get_entry", "get_sheet", "list_entities", "related", "get_production", "search_sheets",
     "describe_action", "read_skill", "inspect_media", "analyze_audio_signal", "loudness_profile", "measure_sync", "song_map", "music_join", "voice_pitch", "clip_quality",
-    "list_worlds", "get_studio_status", ...TARGET_READ_TOOL_NAMES.filter(name => name !== "get_place_plan"),
+    "list_worlds", "get_studio_status", "get_inbox", ...TARGET_READ_TOOL_NAMES.filter(name => name !== "get_place_plan"),
   ].sort());
   assert.deepEqual(names, AGENT_READ_TOOLS.map(tool => tool.name).sort());
   for (const name of ["view_image", "sample_video", "transcribe_audio", "listen_audio", "review_export", "cut_contact_sheet", "caption_sheet",
@@ -358,6 +358,24 @@ it("keeps a session for as long as it is used: a run lease's thirty minutes are 
   h.clock.at += AGENT_SESSION_IDLE_MS;
   assert.equal((await call(h.reads, who, session, "list_entities", { kind: "character" })).status, 404);
   assert.deepEqual(h.grantsEnded, [`${who.id}:client-disconnected`]);
+});
+
+it("says where the open world's inbox is and what waits in it, reading no file and writing no thread (issue 3670)", async () => {
+  const h = await fixture();
+  const who = client();
+  const session = await initialize(h.reads, who);
+  const inbox = join(h.store.dir, "incoming", "inbox");
+  assert.deepEqual(JSON.parse(result(await call(h.reads, who, session, "get_inbox")).content[0]!.text), { path: inbox, files: [] }, "a folder not yet made holds nothing");
+  await mkdir(join(inbox, "a folder"), { recursive: true });
+  await writeFile(join(inbox, "front.png"), "not read, only measured");
+  await writeFile(join(inbox, "tool.exe"), "MZ");
+  await writeFile(join(inbox, ".hidden.png"), "x");
+  assert.deepEqual(JSON.parse(result(await call(h.reads, who, session, "get_inbox")).content[0]!.text),
+    { path: inbox, files: [{ name: "front.png", bytes: 23, kind: "image" }] }, "only what could be filed: no folder, no hidden file, no kind the shelf does not hold");
+  assert.deepEqual(await agentThreads(h.store, who), [], "like list_worlds, it makes no thread");
+  // A path inside the open world, and only while one is open (R-11).
+  h.select(null);
+  assert.equal(result(await call(h.reads, who, session, "get_inbox")).isError, true);
 });
 
 /**

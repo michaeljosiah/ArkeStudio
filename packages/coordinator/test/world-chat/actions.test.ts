@@ -30,7 +30,7 @@ import { createSheetFromSentence } from "../../src/sheets/authoring.js";
 import { fileArtifact, restoreArtifact, retireArtifact } from "../../src/artifacts/filing.js";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
@@ -140,6 +140,8 @@ import {
   type ArkeExportReadRecord,
 } from "../../src/world-chat/target-reads.js";
 
+/** One pixel, read as a picture by its bytes: what an inbox or a shelf holds in the tests of issue 3670. */
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6S1sAAAAASUVORK5CYII=", "base64");
 const AT = "2026-09-04T12:00:00.000Z";
 const NOW = () => AT;
 const PRODUCTION = "saltlight";
@@ -2298,6 +2300,118 @@ describe("World Chat authority adapters", () => {
     assert.equal((await decide(w.lifecycle, w.log, action)).status, "cancelled");
     assert.equal(pickerCalls, 1);
     assert.equal(w.store.getBundle().artifacts.length, before);
+  });
+
+  // Issue 3670: a file comes into a world from its own inbox folder, by name, with nobody at the PC's file dialog.
+  it("files what the world's inbox holds by name, and takes it out of the inbox", async () => {
+    const w = await setup({ kind: "world" }, { pickFiles: async () => { throw new Error("the inbox opens no picker"); } });
+    const inbox = join(w.store.dir, "incoming", "inbox");
+    await mkdir(inbox, { recursive: true });
+    await writeFile(join(inbox, "maren-kest-front.png"), PNG);
+    await writeFile(join(inbox, "notes on the bells.txt"), "The bells answer at slack water.");
+    await writeFile(join(inbox, "left behind.txt"), "Not named, so not filed.");
+    const before = w.store.getBundle().artifacts.length;
+    const artifacts = currentReceipt(w.store, "artifacts");
+    const oneTurn = turn(w.conversationId, w.entryContext, {
+      receipts: [artifacts],
+      actions: [{ kind: "artifact-inbox", files: ["maren-kest-front.png", "notes on the bells.txt"], links: ["maren-kest"], checkReceiptIds: [artifacts.id] }],
+    });
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, oneTurn);
+    await appendTurn(w.log, oneTurn, prepared);
+    await bindAll(w.lifecycle, prepared);
+
+    const action = (await loaded(w.log)).actions[0]!;
+    assert.deepEqual([action.cardFamily, action.shown.permissionReason, action.shown.title], ["command", "authored-change", "File 2 inbox files"]);
+    assert.deepEqual(action.shown.body.family === "command" && action.shown.body.commands,
+      [{ label: "maren-kest-front.png", detail: `image · ${PNG.length} B` }, { label: "notes on the bells.txt", detail: "document · 32 B" }]);
+    assert.equal(JSON.stringify(action).includes(w.store.dir), false, "no path on the card: names in the world's own folder");
+    assert.equal(w.store.getBundle().artifacts.length, before, "preparing files nothing");
+
+    const result = await decide(w.lifecycle, w.log, action);
+    assert.equal(result.status, "completed");
+    const filed = w.store.getBundle().artifacts.filter((artifact) => artifact.links.includes("maren-kest"));
+    assert.deepEqual(filed.map((artifact) => artifact.kind).sort(), ["document", "image"]);
+    assert.match((await loaded(w.log)).actions[0]!.receipt!.summary, new RegExp(`^Filed 2 artifacts: (ar_\\w+, ){1}ar_\\w+\\.$`), "the ids, for what the agent does with them next");
+    assert.deepEqual((await readdir(inbox)).sort(), ["left behind.txt"], "filed, so it waits no longer; what was not named stays");
+  });
+
+  it("refuses an inbox file that is not there, not a file, of no kind the shelf holds, or named twice", async () => {
+    const w = await setup({ kind: "world" });
+    const shelf = w.store.getBundle().artifacts.length;
+    const inbox = join(w.store.dir, "incoming", "inbox");
+    await mkdir(join(inbox, "a folder.png"), { recursive: true });
+    await writeFile(join(inbox, "tool.exe"), "MZ");
+    await writeFile(join(inbox, "empty.png"), "");
+    await writeFile(join(inbox, "picture.png"), PNG);
+    const refusal = async (files: string[]) => {
+      const artifacts = currentReceipt(w.store, "artifacts");
+      const oneTurn = turn(w.conversationId, w.entryContext, { receipts: [artifacts], actions: [{ kind: "artifact-inbox", files, links: [], checkReceiptIds: [artifacts.id] }] });
+      const prepared = prepareWorldChatActions(w.store, w.lifecycle, oneTurn);
+      await appendTurn(w.log, oneTurn, prepared);
+      return (await bindAll(w.lifecycle, prepared).then(() => "bound", (error: Error) => error.message));
+    };
+    assert.match(await refusal(["missing.png"]), /missing\.png is not in this world's inbox/);
+    assert.match(await refusal(["a folder.png"]), /a folder\.png is not a file in this world's inbox/);
+    assert.match(await refusal(["tool.exe"]), /tool\.exe is not a kind of file the shelf holds/);
+    assert.match(await refusal(["empty.png"]), /empty\.png is empty/);
+    assert.match(await refusal(["picture.png", "PICTURE.png"]), /Name each inbox file once/);
+    // A name is a name: nothing with a folder in it, or that climbs out of the inbox, is an action at all (SPEC-041 R-108).
+    for (const name of ["../world.json", "sub/picture.png", "sub\\picture.png", "C:\\Users\\secrets.txt", ".hidden.png", " picture.png"]) {
+      assert.equal(ModelWorldChatActionSchema.safeParse({ kind: "artifact-inbox", files: [name], checkReceiptIds: [newId("check")] }).success, false, name);
+    }
+    assert.equal(ModelWorldChatActionSchema.safeParse({ kind: "artifact-inbox", files: ["picture.png"], checkReceiptIds: [newId("check")] }).success, true);
+    assert.equal(w.store.getBundle().artifacts.length, shelf, "and nothing was filed");
+  });
+
+  it("stales an inbox card when a file it names changed before Approve", async () => {
+    const w = await setup({ kind: "world" });
+    const shelf = w.store.getBundle().artifacts.length;
+    const inbox = join(w.store.dir, "incoming", "inbox");
+    await mkdir(inbox, { recursive: true });
+    await writeFile(join(inbox, "notes.txt"), "First draft.");
+    const artifacts = currentReceipt(w.store, "artifacts");
+    const oneTurn = turn(w.conversationId, w.entryContext, { receipts: [artifacts], actions: [{ kind: "artifact-inbox", files: ["notes.txt"], links: [], checkReceiptIds: [artifacts.id] }] });
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, oneTurn);
+    await appendTurn(w.log, oneTurn, prepared);
+    await bindAll(w.lifecycle, prepared);
+    await writeFile(join(inbox, "notes.txt"), "A second, longer draft that nobody was shown.");
+    const result = await decide(w.lifecycle, w.log, (await loaded(w.log)).actions[0]!);
+    assert.equal(result.status, "stale");
+    assert.equal(w.store.getBundle().artifacts.length, shelf);
+    assert.deepEqual(await readdir(inbox), ["notes.txt"], "and the file stays where it was");
+  });
+
+  it("uses a filed picture where an import uses a picked one, and opens nothing on the PC", async () => {
+    const asked: Array<{ change: unknown; filed: unknown }> = [];
+    const w = await setup({ kind: "world" }, {
+      pickFiles: async () => { throw new Error("a filed picture opens no picker"); },
+      importReference: async (change, _mutation, filed) => { asked.push({ change, filed }); return { status: "completed", id: "tk_01JZZZZZZZZZZZZZZZZZZZZZZZ" }; },
+    });
+    await mkdir(join(w.store.dir, ".staging"), { recursive: true });
+    const source = join(w.store.dir, ".staging", "maren-front.png");
+    await writeFile(source, PNG);
+    const filed = await fileArtifact(w.store, { sourcePath: source, links: ["maren-kest"] });
+    assert.equal(filed.outcome, "filed");
+    const artifactId = filed.outcome === "filed" ? filed.artifact.id : "";
+    const use = async (change: Record<string, unknown>, artifact = artifactId) => {
+      const receipts = (["sheets", "references", "artifacts"] as const).map((requirement) => currentReceipt(w.store, requirement));
+      const oneTurn = turn(w.conversationId, w.entryContext, { receipts,
+        actions: [ModelWorldChatActionSchema.parse({ kind: "reference-artifact-use", artifactId: artifact, change, checkReceiptIds: receipts.map((receipt) => receipt.id) })] });
+      const prepared = prepareWorldChatActions(w.store, w.lifecycle, oneTurn);
+      await appendTurn(w.log, oneTurn, prepared);
+      await bindAll(w.lifecycle, prepared);
+      return (await loaded(w.log)).actions.at(-1)!;
+    };
+    const action = await use({ operation: "main-photo", sheetId: "maren-kest" });
+    assert.deepEqual([action.cardFamily, action.shown.permissionReason, action.authority.kind], ["command", "authored-change", "reference-kit"]);
+    assert.match(action.shown.title, /^Use a filed picture as .+'s main photo$/);
+    assert.equal(asked.length, 0, "preparing changes nothing");
+    assert.equal((await decide(w.lifecycle, w.log, action)).status, "completed");
+    assert.deepEqual(asked, [{ change: { operation: "main-photo", sheetId: "maren-kest" }, filed: { artifactId } }]);
+    // Held to what the change is for, before any card is made.
+    await assert.rejects(use({ operation: "location-view-candidate", sheetId: "maren-kest" }), /A location view can only be added to a location/);
+    await assert.rejects(use({ operation: "main-photo", sheetId: "maren-kest" }, `ar_${"0".repeat(26)}`), /not a picture on this world's shelf/);
+    await assert.rejects(use({ operation: "main-photo", sheetId: "nobody-here" }), /That sheet is not in this world/);
   });
 
   it("defers pending reference image import to a path-free host action", async () => {

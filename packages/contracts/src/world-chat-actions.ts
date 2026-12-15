@@ -1561,6 +1561,40 @@ const ArtifactExtractionReviewModelActionSchema = z
   })
   .strict();
 const ArtifactReferenceModelActionSchema = z.object({ kind: z.literal("artifact-reference"), artifactId: ArtifactIdSchema, key: StagedReferenceKeySchema, checkReceiptIds: CompleteReadIdsSchema }).strict();
+/**
+ * The world's inbox (issue 3670): a folder inside the world, `incoming/inbox`, that the person or
+ * a program of theirs puts files in, and an action that files what it holds as artifacts by name.
+ * It is how a picture or a recording comes in with nobody at the computer's file dialog, which a
+ * paired agent on the same PC cannot use and a person away from their desk cannot answer.
+ *
+ * A name, never a path (SPEC-041 R-108): one file directly in that one folder. Nothing a model
+ * writes can reach outside it, so the action reads no more of the computer than the import a
+ * person picks for, and what it files is exactly what somebody chose to put there.
+ */
+export const WORLD_INBOX_DIR = "incoming/inbox";
+export const INBOX_FILES_MAX = 40;
+const InboxFileNameSchema = z.string().min(1).max(200)
+  // No separator, no drive, nothing a folder's name could be read out of, and no control character (asked without a regex, which the linter refuses them in).
+  .refine(name => name === name.trim() && !name.startsWith(".") && !/[\\/:*?"<>|]/.test(name) && ![...name].some(char => char.charCodeAt(0) < 32),
+    "a file's own name in the inbox, with no folder in it");
+const ArtifactInboxModelActionSchema = z
+  .object({
+    kind: z.literal("artifact-inbox"),
+    files: z.array(InboxFileNameSchema).min(1).max(INBOX_FILES_MAX),
+    links: SemanticIdsSchema.default([]),
+    productionId: SlugSchema.nullable().optional(),
+    checkReceiptIds: CompleteReadIdsSchema,
+  })
+  .strict();
+/**
+ * A picture already filed in the world, used where `reference-import` uses one the person picks:
+ * a character's main photo or character sheet, a candidate for either, or a candidate view of a
+ * location (issue 3670, after issue 3372 did the last of these for a paired phone). The same
+ * change, with the artifact named in place of the picker, so it opens nothing on the PC.
+ */
+const ReferenceArtifactUseModelActionSchema = z
+  .object({ kind: z.literal("reference-artifact-use"), artifactId: ArtifactIdSchema, change: ReferenceImportSchema, checkReceiptIds: CompleteReadIdsSchema })
+  .strict();
 const VoiceAssignmentModelActionSchema = z
   .object({
     kind: z.literal("voice-assignment"),
@@ -1699,6 +1733,8 @@ export const ModelWorldChatActionSchema = z.discriminatedUnion("kind", [
   ChapterReviewModelActionSchema.extend(ActionSequencingShape),
   ProductionVoicePinsModelActionSchema.extend(ActionSequencingShape),
   ProductionMusicModelActionSchema.extend(ActionSequencingShape),
+  ArtifactInboxModelActionSchema.extend(ActionSequencingShape),
+  ReferenceArtifactUseModelActionSchema.extend(ActionSequencingShape),
 ]);
 export type ModelWorldChatAction = z.infer<typeof ModelWorldChatActionSchema>;
 
@@ -1737,6 +1773,8 @@ export const WorldChatArtifactExtractionStopActionSchema = preparedAction("world
 export const WorldChatArtifactExtractionReviewActionSchema = preparedAction("world-chat-artifact-extraction-review", ArtifactExtractionReviewModelActionSchema.extend(ActionSequencingShape));
 export const WorldChatArtifactReferenceActionSchema = preparedAction("world-chat-artifact-reference", ArtifactReferenceModelActionSchema.extend(ActionSequencingShape));
 export const WorldChatReferenceImportActionSchema = preparedAction("world-chat-reference-import", ReferenceImportActionSchema);
+export const WorldChatArtifactInboxActionSchema = preparedAction("world-chat-artifact-inbox", ArtifactInboxModelActionSchema.extend(ActionSequencingShape));
+export const WorldChatReferenceArtifactUseActionSchema = preparedAction("world-chat-reference-artifact-use", ReferenceArtifactUseModelActionSchema.extend(ActionSequencingShape));
 export const WorldChatReferenceResultUseActionSchema = preparedAction("world-chat-reference-result-use", ReferenceResultUseActionSchema);
 export const WorldChatReferenceReviewActionSchema = preparedAction("world-chat-reference-review", ReferenceReviewActionSchema);
 export const WorldChatReferenceChangeActionSchema = preparedAction("world-chat-reference-change", ReferenceChangeActionSchema);
@@ -1873,6 +1911,8 @@ export type WorldChatArtifactExtractionStopAction = z.infer<typeof WorldChatArti
 export type WorldChatArtifactExtractionReviewAction = z.infer<typeof WorldChatArtifactExtractionReviewActionSchema>;
 export type WorldChatArtifactReferenceAction = z.infer<typeof WorldChatArtifactReferenceActionSchema>;
 export type WorldChatReferenceImportAction = z.infer<typeof WorldChatReferenceImportActionSchema>;
+export type WorldChatArtifactInboxAction = z.infer<typeof WorldChatArtifactInboxActionSchema>;
+export type WorldChatReferenceArtifactUseAction = z.infer<typeof WorldChatReferenceArtifactUseActionSchema>;
 export type WorldChatReferenceResultUseAction = z.infer<typeof WorldChatReferenceResultUseActionSchema>;
 export type WorldChatReferenceReviewAction = z.infer<typeof WorldChatReferenceReviewActionSchema>;
 export type WorldChatReferenceChangeAction = z.infer<typeof WorldChatReferenceChangeActionSchema>;
@@ -2120,5 +2160,7 @@ export const WorldChatPreparedActionSchema = z.discriminatedUnion("kind", [
   WorldChatProductionTimelineActionSchema,
   WorldChatProductionTimelineTranscribeActionSchema,
   WorldChatProductionMusicActionSchema,
+  WorldChatArtifactInboxActionSchema,
+  WorldChatReferenceArtifactUseActionSchema,
 ]);
 export type WorldChatPreparedAction = z.infer<typeof WorldChatPreparedActionSchema>;

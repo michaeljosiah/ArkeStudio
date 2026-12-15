@@ -116,6 +116,8 @@ const AGENT_GRANT_KINDS: ReadonlySet<string> = new Set([
   // The world's records.
   "world-chat-sheet", "world-chat-canon", "world-chat-world-metadata", "world-chat-art-direction", "world-chat-voice-assignment",
   "world-chat-artifact-metadata", "world-chat-artifact-reference", "world-chat-reference-result-use",
+  // What comes in through the world's own inbox, and a filed picture used as a reference (issue 3670): no chooser on the PC opens for either.
+  "world-chat-artifact-inbox", "world-chat-reference-artifact-use",
   // A production's.
   "world-chat-production-episode", "world-chat-production-season", "world-chat-production-overview", "world-chat-production-model", "world-chat-production-style",
   "world-chat-production-episode-order", "world-chat-production-scene-order", "world-chat-production-take-review", "world-chat-production-take-file",

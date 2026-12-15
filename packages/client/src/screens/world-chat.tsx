@@ -1214,6 +1214,7 @@ const GRANT_KIND_LABEL: Record<string, string> = {
   "world-chat-production-overview": "story overviews", "world-chat-production-model": "production models", "world-chat-production-style": "production styles",
   "world-chat-production-episode-order": "episode order", "world-chat-production-scene-order": "scene order", "world-chat-production-take-review": "take reviews",
   "world-chat-production-take-file": "filed takes", "world-chat-production-timeline-operation": "cut changes",
+  "world-chat-artifact-inbox": "inbox files", "world-chat-reference-artifact-use": "filed pictures as references",
   [agentStandingGrantKind("changes")]: "changes to this world", [agentStandingGrantKind("free-generation")]: "generation with no charge",
 };
 

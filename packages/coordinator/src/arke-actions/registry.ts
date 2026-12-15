@@ -27,6 +27,8 @@ import {
   WorldChatArtifactImportActionSchema,
   WorldChatArtifactMetadataActionSchema,
   WorldChatArtifactReferenceActionSchema,
+  WorldChatArtifactInboxActionSchema,
+  WorldChatReferenceArtifactUseActionSchema,
   WorldChatCanonActionSchema,
   WorldChatCanonRestoreActionSchema,
   WorldChatCanonRetireActionSchema,
@@ -1201,6 +1203,18 @@ const WORLD_CHAT_ACTION_REGISTRY = {
       preparation: blocked(["no-model-action"], "Extraction choices belong to the person's in-thread review card."),
       execution: blocked(["no-model-action"], "Extraction choices belong to the person's in-thread review card."),
     }),
+  },
+  // Neither opens anything on the PC (issue 3670): the inbox is the world's own folder, named by
+  // file name and never by path, and the picture is one the shelf already holds.
+  "world-chat-artifact-inbox": {
+    kind: "world-chat-artifact-inbox",
+    schema: WorldChatArtifactInboxActionSchema,
+    ...action("world", "command", "artifact-store", "authored-change", ["artifacts"]),
+  },
+  "world-chat-reference-artifact-use": {
+    kind: "world-chat-reference-artifact-use",
+    schema: WorldChatReferenceArtifactUseActionSchema,
+    ...action("world", "command", "reference-kit", "authored-change", ["sheets", "references", "artifacts"]),
   },
   "world-chat-artifact-reference": {
     kind: "world-chat-artifact-reference",

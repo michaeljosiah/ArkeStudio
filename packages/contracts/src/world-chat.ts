@@ -2586,6 +2586,18 @@ const exampleWorldActions = {
     change: { operation: "location-view-candidate", sheetId: "the-vigil" },
     checkReceiptIds: [`check_${EXAMPLE_ULID}`],
   },
+  "artifact-inbox": {
+    kind: "artifact-inbox",
+    files: ["maren-kest-front.png", "maren-kest-voice.mp3"],
+    links: ["maren-kest"],
+    checkReceiptIds: [`check_${EXAMPLE_ULID}`],
+  },
+  "reference-artifact-use": {
+    kind: "reference-artifact-use",
+    artifactId: `ar_${EXAMPLE_ULID}`,
+    change: { operation: "main-photo", sheetId: "maren-kest" },
+    checkReceiptIds: [`check_${EXAMPLE_ULID}`],
+  },
   "reference-result-use": {
     kind: "reference-result-use",
     change: { operation: "accept-character-look", sheetId: "maren-kest", takeId: `tk_${EXAMPLE_ULID}` },
@@ -3081,6 +3093,8 @@ export const WORLD_ACTION_DESCRIPTIONS = {
   "artifact-extraction-review": "Accept or reject one extracted candidate by its hash.",
   "artifact-reference": "Stage a filed artifact image as a named reference, such as a character's main photo.",
   "reference-import": "Import an image the person picks for a character's main photo or character sheet, or a location view candidate. Approve opens the picker.",
+  "artifact-inbox": "File the named files in the world's inbox folder (incoming/inbox inside the world's folder) as artifacts. No picker: the person, or a program of theirs on this PC, put them there. Names only, at most 40; list_artifacts gives the new ids.",
+  "reference-artifact-use": "Use a picture already filed as an artifact as a character's main photo or character sheet, a main photo candidate, or a location view candidate. No picker. A location view candidate is then named with reference-result-use.",
   "reference-result-use": "Use a generated or imported result in a kit: choose an anchor, accept a location view, character sheet or look.",
   "reference-review": "Reject a reference take, naming the field it fails.",
   "reference-change": "Promote a look, attach a look to a production or scene, or designate a compiled sheet.",

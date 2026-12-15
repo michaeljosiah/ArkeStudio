@@ -14,6 +14,7 @@ import { MAX_AGENT_RECEIPTS } from "../world-chat/fold.js";
 import type { WorldStore } from "../world/store.js";
 import type { ConversationReads } from "./conversation-runs.js";
 import { AGENT_CARD_TOOLS, AGENT_CARD_TOOL_NAMES, AgentAttentionBodySchema, AgentDecideBodySchema, type AgentCards } from "./agent-cards.js";
+import { inboxPath, listInbox } from "../artifacts/inbox.js";
 
 /**
  * World Chat's reads, for a paired outside agent (SPEC-067): Claude Code and the like, talking to
@@ -70,9 +71,21 @@ const GET_STUDIO_STATUS = {
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
 } as const;
 
+/**
+ * Where a paired agent on this PC puts files for the open world, and what waits there (issue 3670;
+ * artifacts/inbox.ts). The one read that gives a path, and it is R-11's own case: a folder inside
+ * the open world, to a client the person paired. It names what is in the folder and reads none
+ * of it, so like `list_worlds` it makes no thread and no receipt.
+ */
+const GET_INBOX = {
+  name: "get_inbox",
+  description: "The open world's inbox: the folder on this PC where you, or the person, put pictures, recordings and documents for Arke Studio to file as artifacts, and what waits in it. Put files there with your own file tools (make the folder if it is not there), then prepare an artifact-inbox action that names them. It gives the folder's path and each file's name, kind and size. It reads no file's content and changes nothing.",
+  inputSchema: { type: "object", properties: {}, additionalProperties: false },
+} as const;
+
 const ALLOWED: ReadonlySet<string> = new Set([...AMBIENT, ...GUIDANCE, ...MEASUREMENTS, ...TARGET_READ_TOOL_NAMES]);
 /** Exactly what a paired agent is offered, and so exactly what it may call. */
-export const AGENT_READ_TOOLS = [...WORLD_SCOPE_CHAT_TOOLS.filter(tool => ALLOWED.has(tool.name)), LIST_WORLDS, GET_STUDIO_STATUS];
+export const AGENT_READ_TOOLS = [...WORLD_SCOPE_CHAT_TOOLS.filter(tool => ALLOWED.has(tool.name)), LIST_WORLDS, GET_STUDIO_STATUS, GET_INBOX];
 export const AGENT_READ_TOOL_NAMES: ReadonlySet<string> = new Set(AGENT_READ_TOOLS.map(tool => tool.name));
 
 export const AGENT_SESSION_IDLE_MS = 10 * 60_000;
@@ -441,6 +454,11 @@ export class AgentThreadReads {
       const status = this.deps.studioStatus?.();
       return status === undefined ? toolErrorContent(new Error("This host does not report what Arke Studio has set up."))
         : { content: [{ type: "text", text: JSON.stringify(status, null, 2) }] };
+    }
+    if (name === "get_inbox") {
+      const store = this.deps.activeStore();
+      if (!store || store.closingSignal.aborted) return toolErrorContent(new Error("No world is open. Open one in Arke Studio; list_worlds names them."));
+      return { content: [{ type: "text", text: JSON.stringify({ path: inboxPath(store.dir), files: await listInbox(store.dir) }, null, 2) }] };
     }
     let bound: Bound;
     try { bound = await this.bind(session); }

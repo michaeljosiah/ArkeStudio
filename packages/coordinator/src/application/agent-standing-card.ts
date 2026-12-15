@@ -55,7 +55,7 @@ const RESTARTED = "Arke Studio has restarted since this was asked. Ask again.";
 export function standingCardShown(request: AgentStandingApprovalAction, worldId: string): ConversationActionShownProjection {
   const commands = [
     ...(request.scopes.includes("changes") ? [{ label: "Changes to this world",
-      detail: "Sheets, Canon entries, voices, productions, scenes and shots, takes accepted, the cut assembled. Each keeps its history or can be decided again." }] : []),
+      detail: "Sheets, Canon entries, voices, files from this world's inbox, productions, scenes and shots, takes accepted, the cut assembled. Each keeps its history or can be decided again." }] : []),
     ...(request.scopes.includes("free-generation") ? [{ label: "Generation with no charge",
       detail: "Pictures, clips, speech and music a model makes at no cost, such as one on this PC. They use this PC for as long as they run." }] : []),
     { label: "Never", detail: "Anything that spends, removes, exports, installs, opens a file chooser or clones a voice. Those still ask." },
