@@ -143,8 +143,8 @@ action:
   it only when the work needs it.
 
 The card says, in Arke's own words, what will be approved without a question and until when. You
-pass the scopes and nothing else. It is decided only in Arke Studio, on the PC: not in your
-client, and not on a paired phone. Once it is approved, the thread shows one line for each
+pass the scopes and nothing else. It is decided only in Arke Studio, on the PC or on the person's
+paired phone, never in your client. Once it is approved, the thread shows one line for each
 scope, with End, and the cards it covers come back decided, saying `session-grant`. Each line lasts until the world or the Studio closes, a day passes, the person
 ends it, or the agent is revoked. Unlike "Approve all like this", it does not end when your
 session does.
