@@ -32,9 +32,17 @@ import { AGENT_CARD_TOOLS, AGENT_CARD_TOOL_NAMES, AgentAttentionBodySchema, Agen
  * A session is an MCP session: minted by `initialize`, named by the `Mcp-Session-Id` header, and
  * bound to the open world at its first read with one lease and one run. It ends on revoke, when
  * its client's pairing expires, when its world closes or another is opened, after ten minutes
- * idle, at its lease's own limit, or when the listener stops. An ended session answers 404, which
- * is MCP's word for "initialize again" — so a world switch refuses the old session and the client
- * starts a new one against the world now open. The old lease is never redirected (#70 §9.1).
+ * idle, or when the listener stops. An ended session answers 404, which is MCP's word for
+ * "initialize again" — so a world switch refuses the old session and the client starts a new one
+ * against the world now open. The old lease is never redirected (#70 §9.1).
+ *
+ * Its lease has no limit of its own (issue 3664). A run's lease lasts thirty minutes, "longer than
+ * a turn", and a session is not a turn: an agent filling a world reads for hours. Minted with that
+ * default, a session in constant use was refused its next read at the thirty-first minute and
+ * ended, and with it went every receipt it held and, as the client's last session, every "Approve
+ * all like this" the person had given (R-25 promises those eight hours). Everything that ends a
+ * session revokes its lease, and the registry also asks whether the run is still live, so the
+ * lease cannot outlast the session that holds it.
  */
 
 /** The reads a world was always going to show its author, by name. */
@@ -468,7 +476,8 @@ export class AgentThreadReads {
     if (store.closingSignal.aborted || !this.sessions.has(session.id)) throw new Error("The world closed before this session could read it.");
     const runId = newId("run") as RunId;
     this.liveRuns.add(runId);
-    const lease = reads.leases.mint({ worldId: store.worldId, conversationId, runId, allowedAttachmentIds: [] });
+    // The session's, for as long as the session lasts (see the note at the top): never a run's thirty minutes.
+    const lease = reads.leases.mint({ worldId: store.worldId, conversationId, runId, allowedAttachmentIds: [], ttlMs: Number.POSITIVE_INFINITY });
     reads.media.start(runId, session.controller.signal);
     session.bound = { store, reads, conversationId, runId, token: lease.token };
     return session.bound;

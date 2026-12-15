@@ -77,7 +77,8 @@ async function fixture() {
   const calledOver: Array<AgentCardWaiting & { worldId: string }> = [];
   const reads = new AgentThreadReads({
     activeStore: () => active,
-    reads: (world, isRunActive) => conversationReads(world, runDeps(world), { isRunActive }),
+    // The leases keep this fixture's clock too, so a test can pass a run lease's thirty minutes.
+    reads: (world, isRunActive) => conversationReads(world, runDeps(world), { isRunActive, now: () => clock.at }),
     worlds: () => [],
     studioStatus: () => studioStatus(emptyClientState({ version: "9.9.9" }).app),
     threadCreated: async world => { created.push(world); },
@@ -338,6 +339,25 @@ it("ends a client's grants with its last session, and passes the owner's endings
   assert.equal(await h.reads.endGrant("01JZZZZZZZZZZZZZZZZZZZZZZZ"), true);
   assert.deepEqual(h.grantsEnded.slice(2), [`${who.id}:revoked`, "all:ended-in-arke", "grant 01JZZZZZZZZZZZZZZZZZZZZZZZ"]);
   assert.deepEqual([h.reads.grantLive("live"), h.reads.grantLive("gone")], [true, false]);
+});
+
+it("keeps a session for as long as it is used: a run lease's thirty minutes are not its limit (issue 3664)", async () => {
+  const h = await fixture();
+  const who = client();
+  const session = await initialize(h.reads, who);
+  const read = async () => result(await call(h.reads, who, session, "list_entities", { kind: "character" }));
+  assert.notEqual((await read()).isError, true);
+  // Read every nine minutes for over an hour: never idle for ten, and long past a run's thirty.
+  for (let minute = 9; minute <= 63; minute += 9) {
+    h.clock.at += 9 * 60_000;
+    const answer = await read();
+    assert.notEqual(answer.isError, true, `still reading at ${minute} minutes: ${answer.content[0]?.text}`);
+  }
+  assert.deepEqual(h.grantsEnded, [], "so its grants were never ended as a disconnection (R-25)");
+  // Idleness still ends it, and the lease with it.
+  h.clock.at += AGENT_SESSION_IDLE_MS;
+  assert.equal((await call(h.reads, who, session, "list_entities", { kind: "character" })).status, 404);
+  assert.deepEqual(h.grantsEnded, [`${who.id}:client-disconnected`]);
 });
 
 /**
