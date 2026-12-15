@@ -1,4 +1,4 @@
-import { AgentSetupInstallActionSchema, AgentStandingApprovalActionSchema, WorldChatChapterReviewActionSchema, WorldChatProductionJoinVerdictsActionSchema, WorldChatProductionVoicePinsActionSchema } from "@arke-studio/contracts";
+import { AgentFileInboxPayloadSchema, AgentSetupInstallActionSchema, AgentStandingApprovalActionSchema, AgentUseFiledPicturePayloadSchema, WorldChatChapterReviewActionSchema, WorldChatProductionJoinVerdictsActionSchema, WorldChatProductionVoicePinsActionSchema } from "@arke-studio/contracts";
 import { WorldChatProductionTakeLooksActionSchema } from "@arke-studio/contracts";
 import { ProductionAudioStudioProposeModelActionSchema, WorldChatAudioStudioProposalActionSchema, ProductionPicturesProposeModelActionSchema, WorldChatPictureProposalActionSchema } from "@arke-studio/contracts";
 import { ProductionTimelineModelActionSchema, WorldChatProductionTimelineActionSchema, WorldChatProductionTimelineTranscribeActionSchema,
@@ -27,8 +27,6 @@ import {
   WorldChatArtifactImportActionSchema,
   WorldChatArtifactMetadataActionSchema,
   WorldChatArtifactReferenceActionSchema,
-  WorldChatArtifactInboxActionSchema,
-  WorldChatReferenceArtifactUseActionSchema,
   WorldChatCanonActionSchema,
   WorldChatCanonRestoreActionSchema,
   WorldChatCanonRetireActionSchema,
@@ -1104,6 +1102,19 @@ const WORLD_CHAT_ACTION_REGISTRY = {
     schema: AgentStandingApprovalActionSchema,
     ...action("world", "command", "world-store", "world-administration", []),
   },
+  // A paired agent's two ways to bring a file in with no file dialog (SPEC-067 R-11, R-35; issue 3670;
+  // application/agent-file-cards.ts). As the two above: bound as cards, reached only from an agent's
+  // prepare_action, and command cards under authorities every build has.
+  "agent-file-inbox": {
+    kind: "agent-file-inbox",
+    schema: AgentFileInboxPayloadSchema,
+    ...action("world", "command", "artifact-store", "authored-change", []),
+  },
+  "agent-use-filed-picture": {
+    kind: "agent-use-filed-picture",
+    schema: AgentUseFiledPicturePayloadSchema,
+    ...action("world", "command", "reference-kit", "authored-change", []),
+  },
   "world-chat-proposal": {
     kind: "world-chat-proposal",
     schema: WorldChatProposalActionSchema,
@@ -1203,18 +1214,6 @@ const WORLD_CHAT_ACTION_REGISTRY = {
       preparation: blocked(["no-model-action"], "Extraction choices belong to the person's in-thread review card."),
       execution: blocked(["no-model-action"], "Extraction choices belong to the person's in-thread review card."),
     }),
-  },
-  // Neither opens anything on the PC (issue 3670): the inbox is the world's own folder, named by
-  // file name and never by path, and the picture is one the shelf already holds.
-  "world-chat-artifact-inbox": {
-    kind: "world-chat-artifact-inbox",
-    schema: WorldChatArtifactInboxActionSchema,
-    ...action("world", "command", "artifact-store", "authored-change", ["artifacts"]),
-  },
-  "world-chat-reference-artifact-use": {
-    kind: "world-chat-reference-artifact-use",
-    schema: WorldChatReferenceArtifactUseActionSchema,
-    ...action("world", "command", "reference-kit", "authored-change", ["sheets", "references", "artifacts"]),
   },
   "world-chat-artifact-reference": {
     kind: "world-chat-artifact-reference",

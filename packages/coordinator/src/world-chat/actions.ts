@@ -68,8 +68,6 @@ import {
   WorldChatArtifactImportActionSchema,
   WorldChatArtifactMetadataActionSchema,
   WorldChatArtifactReferenceActionSchema,
-  WorldChatArtifactInboxActionSchema,
-  WorldChatReferenceArtifactUseActionSchema,
   WorldChatBibleActionSchema,
   WorldChatCanonActionSchema,
   WorldChatCanonRestoreActionSchema,
@@ -196,7 +194,6 @@ import {
 } from "@arke-studio/contracts";
 import { resolveCandidate } from "../artifacts/extraction.js";
 import { describeRefusal } from "../errors/refusal.js";
-import { inboxFile, inboxPath, inboxSize, takeFromInbox, type InboxFile } from "../artifacts/inbox.js";
 import { describeCoordinatorError } from "../errors/user-message.js";
 import {
   ATTACHABLE_EXTENSIONS,
@@ -445,8 +442,6 @@ export interface WorldChatActionAdapterDeps {
   readonly importReference?: (
     change: WorldChatReferenceImportAction["action"]["change"],
     mutation: { source: string; requestId: string; precondition: WorldStatePrecondition },
-    /** A picture the world already holds, in place of one the person picks (issue 3670): nothing opens on the PC. */
-    filed?: { artifactId: string },
   ) => Promise<{ status: "completed" | "cancelled" | "failed"; id?: string; detail?: string }>;
   readonly importReferenceImage?: (
     target: WorldChatReferenceImageImportAction["action"]["target"],
@@ -574,8 +569,6 @@ const WORLD_ACTION_REQUIREMENTS: Record<ModelWorldChatAction["kind"], readonly A
   "artifact-extraction-stop": ["artifacts"],
   "artifact-extraction-review": ["artifacts", "canon", "sheets"],
   "artifact-reference": ["artifacts", "references"],
-  "artifact-inbox": ["artifacts"],
-  "reference-artifact-use": ["sheets", "references", "artifacts"],
   "reference-import": ["sheets", "references"],
   "reference-result-use": ["sheets", "references"],
   "reference-review": ["sheets", "references"],
@@ -1324,8 +1317,6 @@ function preparedWorldPayload(
     case "artifact-extraction-review": return WorldChatArtifactExtractionReviewActionSchema.parse({ kind: "world-chat-artifact-extraction-review", ...common });
     case "artifact-reference": return WorldChatArtifactReferenceActionSchema.parse({ kind: "world-chat-artifact-reference", ...common });
     case "reference-import": return WorldChatReferenceImportActionSchema.parse({ kind: "world-chat-reference-import", ...common });
-    case "artifact-inbox": return WorldChatArtifactInboxActionSchema.parse({ kind: "world-chat-artifact-inbox", ...common });
-    case "reference-artifact-use": return WorldChatReferenceArtifactUseActionSchema.parse({ kind: "world-chat-reference-artifact-use", ...common });
     case "reference-result-use": return WorldChatReferenceResultUseActionSchema.parse({ kind: "world-chat-reference-result-use", ...common });
     case "reference-review": return WorldChatReferenceReviewActionSchema.parse({ kind: "world-chat-reference-review", ...common });
     case "reference-change": return WorldChatReferenceChangeActionSchema.parse({ kind: "world-chat-reference-change", ...common });
@@ -1487,7 +1478,7 @@ function scopedWorldAction(
     : action.kind === "artifact-metadata"
     ? action.change.artifactId
     : action.kind === "artifact-extraction" || action.kind === "artifact-extraction-stop" ||
-        action.kind === "artifact-extraction-review" || action.kind === "artifact-reference" || action.kind === "reference-artifact-use"
+        action.kind === "artifact-extraction-review" || action.kind === "artifact-reference"
       ? action.artifactId
       : undefined;
   if (productionId && artifactId) {
@@ -1669,11 +1660,6 @@ function worldActionTargets(
     case "artifact-extraction-review": return [{ kind: "extraction-candidate", id: action.candidateHash, label: action.candidateHash }];
     case "artifact-reference": return [{ kind: "artifact", id: action.artifactId, label: action.artifactId }];
     case "reference-import": return [{ kind: "sheet", id: action.change.sheetId, label: action.change.sheetId }];
-    case "artifact-inbox": return [{ kind: "artifact-import", id: fallbackId, label: "Inbox files" }];
-    case "reference-artifact-use": return [
-      { kind: "sheet", id: action.change.sheetId, label: action.change.sheetId },
-      { kind: "artifact", id: action.artifactId, label: action.artifactId },
-    ];
     case "reference-result-use": {
       const selection = "selection" in action.change
         ? action.change.selection
@@ -3134,67 +3120,6 @@ async function sharedResourceProjection(
           commands: [{ label: `Stage ${artifact.id} for ${payload.action.key}` }],
           expectedResult: "The reference slot resolves to this artifact until it is cleared or replaced.",
           undoAvailable: true,
-        },
-      };
-      break;
-    }
-    case "world-chat-artifact-inbox": {
-      authority = { kind: "artifact-store", id: intent.actionId };
-      const names = payload.action.files;
-      // One file on a disk that folds case is one file whichever way it is spelled.
-      if (new Set(names.map((name) => name.toLowerCase())).size !== names.length) throw new ConversationActionPreparationError("Name each inbox file once.");
-      const files: InboxFile[] = [];
-      for (const name of names) {
-        const file = await inboxFile(store.dir, name);
-        if ("refused" in file) throw new ConversationActionPreparationError(file.refused);
-        files.push(file);
-      }
-      shown = {
-        title: files.length === 1 ? "File one inbox file" : `File ${files.length} inbox files`,
-        consequence: "Copies the named files from this world's inbox folder onto the shelf as artifacts, and takes them out of the inbox.",
-        affectedTargets: [...intent.targets],
-        ripples: payload.action.productionId ? [`The filed artifacts belong to ${payload.action.productionId}.`] : [],
-        permissionReason: "authored-change",
-        body: {
-          family: "command",
-          // Its size is on the card so that a file changed under the same name stales the card (the preview is compared at Approve).
-          commands: files.map((file) => ({ label: file.name, detail: `${file.kind} · ${inboxSize(file.bytes)}` })),
-          expectedResult: "Each becomes an artifact with an id of its own. A file the shelf already holds is not filed twice.",
-          undoAvailable: false,
-        },
-      };
-      break;
-    }
-    case "world-chat-reference-artifact-use": {
-      authority = { kind: "reference-kit", id: intent.actionId };
-      const change = payload.action.change;
-      const artifact = pickableArtifacts(bundle.artifacts).find((candidate) => candidate.id === payload.action.artifactId);
-      if (!artifact || (artifact.kind !== "image" && artifact.kind !== "board")) {
-        throw new ConversationActionPreparationError("That artifact is not a picture on this world's shelf.");
-      }
-      const sheet = bundle.sheets.find((candidate) => candidate.id === change.sheetId);
-      if (!sheet) throw new ConversationActionPreparationError("That sheet is not in this world.");
-      if ((change.operation === "location-view-candidate") !== (sheet.type === "location") || (change.operation !== "location-view-candidate" && sheet.type !== "character")) {
-        throw new ConversationActionPreparationError(change.operation === "location-view-candidate"
-          ? "A location view can only be added to a location." : "A main photo or character sheet can only be given to a character.");
-      }
-      if (!deps.importReference) approvalBlockedReason = "References cannot be changed in this host.";
-      const what = { "main-photo": "main photo", "main-photo-candidate": "main photo candidate", "character-sheet": "character sheet", "location-view-candidate": "view candidate" }[change.operation];
-      shown = {
-        title: `Use a filed picture as ${sheet.name}'s ${what}`,
-        consequence: change.operation.endsWith("candidate")
-          ? "Copies the picture into the sheet's references as an unreviewed take; using it remains a separate action."
-          : "Copies the picture into the sheet's references and accepts it there, as an imported picture is.",
-        affectedTargets: [...intent.targets],
-        ripples: [],
-        permissionReason: "authored-change",
-        body: {
-          family: "command",
-          commands: [{ label: `${sheet.name} · ${what}`, detail: artifact.file }],
-          expectedResult: change.operation.endsWith("candidate")
-            ? "The picture waits among the sheet's candidates. The artifact stays on the shelf as it was."
-            : "The sheet's reference is this picture until another is chosen. The artifact stays on the shelf as it was.",
-          undoAvailable: false,
         },
       };
       break;
@@ -5055,48 +4980,6 @@ async function executeSharedResource(
       });
       return { status: "completed", receipt: { kind: "staged-reference", id: artifact.id, summary: "The artifact was staged as a reference." } };
     }
-    case "world-chat-artifact-inbox": {
-      const artifactIds: string[] = [];
-      const refusals: string[] = [];
-      for (const [index, name] of payload.action.files.entries()) {
-        const file = await inboxFile(store.dir, name);
-        if ("refused" in file) { refusals.push(file.refused); continue; }
-        const filed = await fileArtifact(store, {
-          ...(deps.importSpace ? { importSpace: deps.importSpace } : {}),
-          sourcePath: join(inboxPath(store.dir), name),
-          links: payload.action.links,
-          ...(payload.action.productionId !== undefined ? { production: payload.action.productionId } : {}),
-          ...(deps.mediaProbe !== undefined ? { mediaProbe: deps.mediaProbe } : {}),
-          mutation: index === 0
-            ? { ...options, requestId: `${action.actionId}:${index + 1}` }
-            : { source: options.source, requestId: `${action.actionId}:${index + 1}` },
-        });
-        if (filed.outcome === "filed" || filed.outcome === "deduplicated") {
-          artifactIds.push(filed.artifact.id);
-          // On the shelf now, so it waits no longer. A file left behind is only filed again to no effect.
-          await takeFromInbox(store.dir, name);
-        } else refusals.push(filed.reason);
-      }
-      if (artifactIds.length === 0) return { status: "failed", detail: refusals[0] ?? "None of the inbox files could be filed." };
-      await store.commit({ kind: "world-chat-artifact-import", source: options.source, files: [], requestId: action.actionId });
-      return {
-        status: "completed",
-        receipt: {
-          kind: "artifact-import",
-          id: artifactIds[0]!,
-          summary: `Filed ${artifactIds.length} artifact${artifactIds.length === 1 ? "" : "s"}: ${artifactIds.join(", ")}${refusals.length > 0 ? `; ${refusals.length} could not be filed` : ""}.`,
-        },
-      };
-    }
-    case "world-chat-reference-artifact-use": {
-      if (!deps.importReference) return { status: "failed", detail: "References cannot be changed in this host." };
-      const result = await deps.importReference(payload.action.change, options, { artifactId: payload.action.artifactId });
-      if (result.status !== "completed") return { status: result.status, detail: result.detail };
-      return {
-        status: "completed",
-        receipt: { kind: "reference-import", id: result.id ?? action.actionId, summary: "The filed picture was added to the sheet's references." },
-      };
-    }
     case "world-chat-reference-import": {
       if (!deps.importReference) return { status: "failed", detail: "Reference import is unavailable." };
       const result = await deps.importReference(payload.action.change, options);
@@ -6607,8 +6490,6 @@ export function worldChatActionAdapters(
     "world-chat-artifact-extraction-stop",
     "world-chat-artifact-extraction-review",
     "world-chat-artifact-reference",
-    "world-chat-artifact-inbox",
-    "world-chat-reference-artifact-use",
     "world-chat-reference-import",
     "world-chat-reference-result-use",
     "world-chat-reference-review",

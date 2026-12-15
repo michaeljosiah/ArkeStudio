@@ -214,8 +214,6 @@ export const REMOTE_PREPARED_ACTION_ACCESS = {
   "world-chat-artifact-metadata": "studio", "world-chat-artifact-extraction": "studio",
   "world-chat-artifact-extraction-stop": "studio", "world-chat-artifact-extraction-review": "studio",
   "world-chat-artifact-reference": "studio", "world-chat-reference-import": "host",
-  // Neither opens anything on the PC (issue 3670): the inbox is the world's own folder, and the picture is one the world already holds.
-  "world-chat-artifact-inbox": "studio", "world-chat-reference-artifact-use": "studio",
   "world-chat-reference-result-use": "studio", "world-chat-reference-review": "studio",
   "world-chat-reference-change": "studio", "world-chat-reference-tile-lock": "studio",
   "world-chat-reference-compile": "studio", "world-chat-reference-style": "studio",

@@ -73,6 +73,7 @@ import { AgentCards } from "./application/agent-cards.js";
 import { studioStatus } from "./application/agent-studio-status.js";
 import { agentSetupInstallAdapter, type AgentSetupDeps } from "./application/agent-setup-card.js";
 import { agentStandingAdapter } from "./application/agent-standing-card.js";
+import { agentFileCardAdapters } from "./application/agent-file-cards.js";
 import { createEngine } from "./application/engine.js";
 import { createLocalWorldRepository } from "./application/local-worlds.js";
 import { createLocalEnginePolicy, LOCAL_ENGINE_CONTEXT } from "./application/local-policy.js";
@@ -20890,8 +20891,8 @@ export class Coordinator {
       extractArtifact: (artifactId, mutation) =>
         this.extractArtifactForConversationAction(store, artifactId, mutation),
       stopExtraction: (artifactId) => this.reading.get(artifactId)?.abort(),
-      importReference: (change, mutation, filed) =>
-        this.importReferenceForConversationAction(store, change, mutation, filed),
+      importReference: (change, mutation) =>
+        this.importReferenceForConversationAction(store, change, mutation),
       importReferenceImage: (target, mutation) =>
         this.importReferenceImageForConversationAction(store, target, mutation),
       useWorldImage: (candidateIndex, mutation, benchTake) =>
@@ -21149,7 +21150,14 @@ export class Coordinator {
     return new ConversationActionService(store, {
       gate: this.opts.provider.gate?.() ?? null,
       actions: this.conversationActionDependencies(store),
-      supplied: [...(this.opts.conversationActionAdapters ?? []), agentSetupInstallAdapter(this.agentSetupDeps), agentStandingAdapter(this.agentCards().standingDeps(store))],
+      supplied: [...(this.opts.conversationActionAdapters ?? []), agentSetupInstallAdapter(this.agentSetupDeps), agentStandingAdapter(this.agentCards().standingDeps(store)),
+        // A paired agent's two ways in with no file dialog (issue 3670): the reference authority's own import, with a filed picture in place of a picked one.
+        ...agentFileCardAdapters(store, {
+          memory: this.agentCards().memory(),
+          importReference: (change, mutation, filed) => this.importReferenceForConversationAction(store, change, mutation, filed),
+          ...(this.opts.mediaProbe ? { mediaProbe: this.opts.mediaProbe } : {}),
+          ...(this.importFileSpace ? { importSpace: this.importFileSpace } : {}),
+        })],
       now: () => this.nowIso(),
       isWorldOpen: () => !this.stopping && this.stillOpen(store),
       // As a failed turn is kept: the cause where an operator can read it, never on the card.

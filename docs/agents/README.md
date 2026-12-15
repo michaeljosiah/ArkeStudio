@@ -100,22 +100,32 @@ inbox instead:
    Make the folder if it is not there.
 2. Copy the files into it with your own file tools: pictures, recordings, clips, documents. Each
    must be a file of its own, directly in the folder, and under 100 MB.
-3. Prepare `artifact-inbox` with their names, and `links` to what they are about:
+3. Pass `prepare_action` this in place of a World Chat action, with the files' names and what they
+   are about:
 
    ```json
-   { "actions": [{ "kind": "artifact-inbox", "files": ["maren-kest-front.png"], "links": ["maren-kest"],
-                   "checkReceiptIds": ["<list_artifacts receipt>"] }] }
+   { "actions": [{ "kind": "file-inbox", "files": ["maren-kest-front.png"], "links": ["maren-kest"] }] }
    ```
 
-   Names only, never a path, and at most 40 a card. Once approved, each is an artifact with an id
-   (the result lists them, and `list_artifacts` reads them) and has left the inbox.
+   Names only, never a path, and at most 40 a card. It needs no read first. Once approved, each
+   is an artifact with an id (the result lists them, and `list_artifacts` reads them) and has
+   left the inbox.
 4. To make a filed picture a character's main photo or character sheet, or a location's candidate
-   view, prepare `reference-artifact-use` with the artifact's id. A location's candidate is then
-   named with `reference-result-use`. A recording becomes a character's voice sample with
-   `production-audio-generation` (`prepare-voice-sample`, source `artifact`); the person accepts it.
+   view, pass its artifact id:
 
-Neither card opens anything on the PC, so both can be answered in your client and are covered by
-"Approve all like this" and by a standing approval.
+   ```json
+   { "actions": [{ "kind": "use-filed-picture", "artifactId": "ar_…",
+                   "change": { "operation": "main-photo", "sheetId": "maren-kest" } }] }
+   ```
+
+   `operation` is `main-photo`, `main-photo-candidate`, `character-sheet`, or for a location
+   `location-view-candidate`, which is then named with `reference-result-use`. A recording becomes
+   a character's voice sample with `production-audio-generation` (`prepare-voice-sample`, source
+   `artifact`); the person accepts it.
+
+Both are an agent's own, like an install: Arke's assistant has no such action. Neither opens
+anything on the PC, so both can be answered in your client and are covered by "Approve all like
+this" and by a standing approval.
 
 **Ask for a standing approval, as a card.** For long work while the person is away from the PC,
 such as filling a world or filming a scene, pass `prepare_action` this in place of a World Chat

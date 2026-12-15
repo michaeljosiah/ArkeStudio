@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   AGENT_DECISION_SCHEMA_VERSION, AGENT_FAST_ANSWER_MS, AGENT_GRANT_MS, AGENT_GRANT_SCHEMA_VERSION, AGENT_SETUP_SCHEMA_VERSION, AGENT_STANDING_MS, AgentDecisionSurfaceSchema, AgentSetupActionSchema, MAX_AGENT_GRANTS,
-  AgentStandingActionSchema, ModelWorldChatActionSchema, agentGrantCovers, agentStandingGrantKind, isRemoteHostConversationAction, newId, ulid, type AgentSetupAction, type AgentStandingAction, type ModelWorldChatAction,
+  AgentFileInboxActionSchema, AgentStandingActionSchema, AgentUseFiledPictureActionSchema, ModelWorldChatActionSchema, agentGrantCovers, agentStandingGrantKind, isRemoteHostConversationAction, newId, ulid, type AgentFileInboxAction, type AgentSetupAction, type AgentStandingAction, type AgentUseFiledPictureAction, type ModelWorldChatAction,
   type AgentDecision, type AgentGrantEndReason, type AgentGrantScope, type AgentStandingApprovalAction, type ConversationActionCard, type ConversationActionDecisionResult, type ConversationId,
   type DecideConversationAction, type TurnId, type WorldChatCheckReceipt, type WorldChatLoaded,
 } from "@arke-studio/contracts";
@@ -12,6 +12,7 @@ import { conversationDir, WorldChatStore } from "../world-chat/store.js";
 import type { WorldStore } from "../world/store.js";
 import { AGENT_SETUP_INSTALL_KIND } from "./agent-setup-card.js";
 import { AGENT_STANDING_APPROVAL_KIND, type AgentStandingDeps } from "./agent-standing-card.js";
+import { AGENT_FILE_INBOX_KIND, AGENT_FILE_KINDS, AGENT_USE_FILED_PICTURE_KIND, type AgentCardMemory } from "./agent-file-cards.js";
 
 /**
  * A paired agent's cards (SPEC-067 R-14 – R-20, R-24, R-28).
@@ -55,7 +56,7 @@ import { AGENT_STANDING_APPROVAL_KIND, type AgentStandingDeps } from "./agent-st
 export const AGENT_CARD_TOOLS = [
   {
     name: "prepare_action",
-    description: "Prepare work in Arke Studio as a card for the person to approve. Pass the same actions Arke's own assistant proposes (read describe_action for a kind's fields first), with checkReceiptIds naming reads this session made. Nothing runs until the card is approved. To install a component that get_studio_status lists under setup, pass {\"kind\":\"setup-install\",\"componentId\":\"<its id>\"} instead: that card states the download, the space and the licence. To ask that your later cards be approved without a question, for long work while the person is away, pass {\"kind\":\"standing-approval\",\"scopes\":[\"changes\"]} (add \"free-generation\" for generation that costs nothing): that card is decided only in Arke Studio, and it never covers a card that spends, removes, exports, installs or opens a chooser. The answer is the card's id, its state, the question the person is asked, and whether it can be decided in your client or only in Arke.",
+    description: "Prepare work in Arke Studio as a card for the person to approve. Pass the same actions Arke's own assistant proposes (read describe_action for a kind's fields first), with checkReceiptIds naming reads this session made. Nothing runs until the card is approved. To install a component that get_studio_status lists under setup, pass {\"kind\":\"setup-install\",\"componentId\":\"<its id>\"} instead: that card states the download, the space and the licence. To file what you put in the world's inbox folder (get_inbox says where), pass {\"kind\":\"file-inbox\",\"files\":[\"<a file's name>\"],\"links\":[\"<a sheet or Canon id>\"]}; to make a filed picture a sheet's reference, {\"kind\":\"use-filed-picture\",\"artifactId\":\"<its id>\",\"change\":{\"operation\":\"main-photo\",\"sheetId\":\"<a character>\"}} (also main-photo-candidate, character-sheet, and location-view-candidate for a location). Neither needs a read or opens a file dialog. To ask that your later cards be approved without a question, for long work while the person is away, pass {\"kind\":\"standing-approval\",\"scopes\":[\"changes\"]} (add \"free-generation\" for generation that costs nothing): that card is decided only in Arke Studio, and it never covers a card that spends, removes, exports, installs or opens a chooser. The answer is the card's id, its state, the question the person is asked, and whether it can be decided in your client or only in Arke.",
     inputSchema: {
       type: "object",
       properties: { actions: { type: "array", minItems: 1, maxItems: 8, items: { type: "object" }, description: "World Chat actions, as describe_action shows them" } },
@@ -113,7 +114,9 @@ export interface AgentThreadRef {
  * on remote access still cannot approve one; that restriction is the gateway's and is unchanged.
  */
 export function decidedOnlyInArke(card: ConversationActionCard): string | null {
-  if (card.actionKind === AGENT_SETUP_INSTALL_KIND) return null;
+  // An agent's own kinds are no entry in the paired gateway's table, which reads a kind it does not
+  // know as the host's. These open nothing on the PC (agent-file-cards.ts), and an install was the owner's to allow.
+  if (card.actionKind === AGENT_SETUP_INSTALL_KIND || AGENT_FILE_KINDS.has(card.actionKind)) return null;
   // Asked by the agent for the agent: a client that could answer it would be approving its own later cards (R-28).
   if (card.actionKind === AGENT_STANDING_APPROVAL_KIND) return "This card lets an agent's later cards be approved without a question. Decide it in Arke Studio.";
   if (isRemoteHostConversationAction(card.actionKind)) return "This card opens a chooser or clones a voice on the PC. Decide it in Arke Studio.";
@@ -172,13 +175,17 @@ export class AgentCards {
   private readonly grants = new Map<string, Grant>();
   /** Standing approvals asked for, whose card still waits: a card does not carry its payload. */
   private readonly asked = new Map<string, AgentStandingApprovalAction>();
+  /** The same, for the cards that file from the inbox and use a filed picture (agent-file-cards.ts). */
+  private readonly kept = new Map<string, unknown>();
   private readonly watched = new WeakSet<WorldStore>();
   constructor(private readonly deps: AgentCardsDeps) { this.now = deps.now ?? Date.now; }
 
   async prepare(thread: AgentThreadRef, args: Record<string, unknown>): Promise<AgentPrepared> {
     // World Chat's actions, and beside them the two that are an agent's alone: installing a managed
-    // component (R-30), and asking that its later cards be approved without a question (R-25a).
-    const parsed = z.object({ actions: z.array(z.union([AgentSetupActionSchema, AgentStandingActionSchema, ModelWorldChatActionSchema])).min(1).max(8) }).strict().safeParse(args);
+    // component (R-30), asking that its later cards be approved without a question (R-25a), and the
+    // two that bring a file in with no file dialog (R-11, R-35; issue 3670).
+    const parsed = z.object({ actions: z.array(z.union([AgentSetupActionSchema, AgentStandingActionSchema, AgentFileInboxActionSchema, AgentUseFiledPictureActionSchema,
+      ModelWorldChatActionSchema])).min(1).max(8) }).strict().safeParse(args);
     if (!parsed.success) throw new Error(`Those actions do not match their kinds. Read describe_action for the fields. ${whereItFailed(args, parsed.error)}`.trim());
     const at = new Date(this.now()).toISOString();
     const turn: WorldChatActionTurn = {
@@ -202,12 +209,18 @@ export class AgentCards {
      * it raises nothing: a build from before it reads the thread, and has only no way to act on
      * the card. It is bound to the client whose thread this is, by the pairing's own id and name.
      */
-    const bind = (action: AgentSetupAction | AgentStandingAction): Bound => {
-      const [actionKind, payload] = action.kind === "setup-install"
-        ? [AGENT_SETUP_INSTALL_KIND, { kind: AGENT_SETUP_INSTALL_KIND, worldId: thread.store.worldId, componentId: action.componentId }] as const
-        : [AGENT_STANDING_APPROVAL_KIND, { kind: AGENT_STANDING_APPROVAL_KIND, worldId: thread.store.worldId, client: thread.client, scopes: action.scopes }] as const;
-      return { payload, intent: lifecycle.createIntent({ conversationId: thread.conversationId, turnId: turn.turnId, worldId: thread.store.worldId,
-        actionKind, targets: [{ kind: "world", id: thread.store.worldId }], payload, baseObservations: [], createdAt: at }) };
+    const bind = (action: AgentOwnAction): Bound => {
+      const worldId = thread.store.worldId;
+      const [actionKind, payload]: readonly [string, Record<string, unknown>] =
+        action.kind === "setup-install" ? [AGENT_SETUP_INSTALL_KIND, { worldId, componentId: action.componentId }]
+        : action.kind === "standing-approval" ? [AGENT_STANDING_APPROVAL_KIND, { worldId, client: thread.client, scopes: action.scopes }]
+        : action.kind === "file-inbox" ? [AGENT_FILE_INBOX_KIND, { worldId, files: action.files, links: action.links, ...(action.productionId !== undefined ? { productionId: action.productionId } : {}) }]
+        : [AGENT_USE_FILED_PICTURE_KIND, { worldId, artifactId: action.artifactId, change: action.change }];
+      const bound = { kind: actionKind, ...payload };
+      // What the card is about, as its thread lists it: the sheet a picture is for, and otherwise the world.
+      const targets = action.kind === "use-filed-picture" ? [{ kind: "sheet", id: action.change.sheetId }] : [{ kind: "world", id: worldId }];
+      return { payload: bound, intent: lifecycle.createIntent({ conversationId: thread.conversationId, turnId: turn.turnId, worldId,
+        actionKind, targets, payload: bound, baseObservations: [], createdAt: at }) };
     };
     // In the order the agent gave them, when World Chat's preparation answered one for one.
     let next = 0;
@@ -392,7 +405,7 @@ export class AgentCards {
       ...(input.grantId || input.asGroup ? { agentGrant: input.scope ?? "changes" as const } : {}),
       // A client stands where a paired phone stands for host work: belt and braces beside the Arke-only
       // rule. A setup card is the one host kind a client may answer (`decidedOnlyInArke`).
-      ...(card.actionKind === AGENT_SETUP_INSTALL_KIND ? {} : { hostActions: "refuse" as const }),
+      ...(card.actionKind === AGENT_SETUP_INSTALL_KIND || AGENT_FILE_KINDS.has(card.actionKind) ? {} : { hostActions: "refuse" as const }),
     });
     if (result.disposition !== "recorded") {
       const now = await this.find(thread, card.actionId).catch(() => null);
@@ -490,6 +503,21 @@ export class AgentCards {
   /** A world is closing: its grants end with it, and before its sessions do, so the record says why. */
   async worldClosed(store: WorldStore): Promise<void> {
     await Promise.all([...this.grants.values()].filter(grant => grant.store === store).map(grant => this.end(grant, "world-closed")));
+  }
+
+  /**
+   * What an agent's file cards keep between their making and their deciding (agent-file-cards.ts):
+   * this run's memory only, as for a standing approval, so a card from before a restart goes stale.
+   */
+  memory(): AgentCardMemory {
+    return {
+      keep: (actionId, payload) => {
+        this.kept.set(actionId, payload);
+        if (this.kept.size > ASKED_KEPT) this.kept.delete(this.kept.keys().next().value!);
+      },
+      recall: actionId => this.kept.get(actionId),
+      forget: actionId => { this.kept.delete(actionId); },
+    };
   }
 
   /**
@@ -619,16 +647,21 @@ function whereItFailed(args: Record<string, unknown>, error: z.ZodError): string
   const actions = Array.isArray(args["actions"]) ? args["actions"] as unknown[] : [];
   for (const [index, action] of actions.entries()) {
     const kind = action !== null && typeof action === "object" ? (action as { kind?: unknown }).kind : undefined;
-    const own = (kind === "setup-install" ? AgentSetupActionSchema : kind === "standing-approval" ? AgentStandingActionSchema : ModelWorldChatActionSchema).safeParse(action);
+    const own = (typeof kind === "string" && OWN_ACTIONS[kind] || ModelWorldChatActionSchema).safeParse(action);
     if (!own.success) return named(["actions", index], deepest(own.error.issues));
   }
   // Every action is its kind's shape, so it is the call's own: no actions, more than eight, or a field beside them.
   return named([], deepest(error.issues));
 }
 
-/** The two actions that are an agent's alone, never World Chat's: an install and a standing approval. */
-function agentsOwn(action: { kind: string }): action is AgentSetupAction | AgentStandingAction {
-  return action.kind === "setup-install" || action.kind === "standing-approval";
+/** The actions that are an agent's alone, never World Chat's, by the kind an agent passes. */
+type AgentOwnAction = AgentSetupAction | AgentStandingAction | AgentFileInboxAction | AgentUseFiledPictureAction;
+const OWN_ACTIONS: Readonly<Record<string, z.ZodTypeAny>> = {
+  "setup-install": AgentSetupActionSchema, "standing-approval": AgentStandingActionSchema,
+  "file-inbox": AgentFileInboxActionSchema, "use-filed-picture": AgentUseFiledPictureActionSchema,
+};
+function agentsOwn(action: { kind: string }): action is AgentOwnAction {
+  return Object.hasOwn(OWN_ACTIONS, action.kind);
 }
 
 export const AgentDecideBodySchema = z.object({

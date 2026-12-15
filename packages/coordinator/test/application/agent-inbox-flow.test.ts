@@ -36,14 +36,6 @@ async function harness() {
     if (result.isError) throw new Error(result.content[0]?.text ?? "the tool refused");
     return result.content.map(part => JSON.parse(part.text) as Record<string, unknown>);
   };
-  /** A complete read, every page: the receipt of its last, which is the one a card rests on. */
-  const complete = async (name: string): Promise<string> => {
-    for (let cursor: unknown; ;) {
-      const got = await tool(name, { limit: 20, ...(cursor ? { cursor } : {}) });
-      cursor = got[0]!["nextCursor"];
-      if (!cursor) return got.map(one => one["checkReceiptId"]).find((id): id is string => typeof id === "string")!;
-    }
-  };
   const prepare = async (action: Record<string, unknown>) =>
     ((await tool("prepare_action", { actions: [action] }))[0] as { cards: Array<{ cardId: string; state: string; decidedIn: string; grantable?: boolean }> }).cards[0]!;
   /** The person's Approve, in Arke: the command a press on the thread sends. */
@@ -54,7 +46,7 @@ async function harness() {
       expectedConversationSeq: seq, expectedStatus: "pending", decision: "approve", requestId: ulid() } as ClientMessage);
     return (await tool("get_action", { cardId }))[0] as { state: string; result?: string; detail?: string };
   };
-  return { provider, worldDir, store, tool, complete, prepare, approve };
+  return { provider, worldDir, store, tool, prepare, approve };
 }
 
 it("an agent files a picture from the world's inbox and makes it a character's main photo, with no file dialog", async () => {
@@ -68,7 +60,8 @@ it("an agent files a picture from the world's inbox and makes it a character's m
     await writeFile(join(empty!["path"] as string, "maren-front.png"), picture);
     assert.deepEqual((await h.tool("get_inbox"))[0]!["files"], [{ name: "maren-front.png", bytes: picture.byteLength, kind: "image" }]);
 
-    const filing = await h.prepare({ kind: "artifact-inbox", files: ["maren-front.png"], links: ["maren-kest"], checkReceiptIds: [await h.complete("list_artifacts")] });
+    // No read behind it and no receipt: what the card shows is worked out from the inbox as it stands.
+    const filing = await h.prepare({ kind: "file-inbox", files: ["maren-front.png"], links: ["maren-kest"] });
     assert.deepEqual([filing.state, filing.decidedIn, filing.grantable], ["pending", "client-or-arke", true], "no chooser, so a client may answer it and a grant may cover it");
     const filed = await h.approve(filing.cardId);
     assert.equal(filed.state, "completed", filed.detail);
@@ -78,8 +71,7 @@ it("an agent files a picture from the world's inbox and makes it a character's m
     const artifact = h.store.getBundle().artifacts.find(one => one.id === artifactId)!;
     assert.deepEqual([artifact.kind, artifact.links], ["image", ["maren-kest"]]);
 
-    const use = await h.prepare({ kind: "reference-artifact-use", artifactId, change: { operation: "main-photo", sheetId: "maren-kest" },
-      checkReceiptIds: [await h.complete("list_sheets"), await h.complete("list_references"), await h.complete("list_artifacts")] });
+    const use = await h.prepare({ kind: "use-filed-picture", artifactId, change: { operation: "main-photo", sheetId: "maren-kest" } });
     assert.deepEqual([use.state, use.decidedIn, use.grantable], ["pending", "client-or-arke", true]);
     const used = await h.approve(use.cardId);
     assert.equal(used.state, "completed", used.detail);
@@ -103,19 +95,51 @@ it("a filed picture changed on disk since is refused, and so is one used for the
     const inbox = (await h.tool("get_inbox"))[0]!["path"] as string;
     await mkdir(inbox, { recursive: true });
     await writeFile(join(inbox, "front.png"), encodePng(solidImage(256, 256, [200, 40, 40, 255])));
-    const filed = await h.approve((await h.prepare({ kind: "artifact-inbox", files: ["front.png"], checkReceiptIds: [await h.complete("list_artifacts")] })).cardId);
+    const filed = await h.approve((await h.prepare({ kind: "file-inbox", files: ["front.png"] })).cardId);
     const artifactId = /Filed 1 artifact: (ar_\w+)\./.exec(filed.result ?? "")![1]!;
-    const reads = async () => [await h.complete("list_sheets"), await h.complete("list_references"), await h.complete("list_artifacts")];
-    await assert.rejects(h.prepare({ kind: "reference-artifact-use", artifactId, change: { operation: "character-sheet", sheetId: "the-vigil" }, checkReceiptIds: await reads() }),
-      /can only be given to a character/);
+    await assert.rejects(h.prepare({ kind: "use-filed-picture", artifactId, change: { operation: "character-sheet", sheetId: "the-vigil" } }), /can only be given to a character/);
+    await assert.rejects(h.prepare({ kind: "use-filed-picture", artifactId, change: { operation: "location-view-candidate", sheetId: "maren-kest" } }), /can only be added to a location/);
+    await assert.rejects(h.prepare({ kind: "use-filed-picture", artifactId: `ar_${"0".repeat(26)}`, change: { operation: "main-photo", sheetId: "maren-kest" } }), /not a picture on this world's shelf/);
     // The same bytes are no longer on the shelf: the card is made, and the picture is refused when it is read.
-    const card = await h.prepare({ kind: "reference-artifact-use", artifactId, change: { operation: "main-photo-candidate", sheetId: "maren-kest" }, checkReceiptIds: await reads() });
+    const card = await h.prepare({ kind: "use-filed-picture", artifactId, change: { operation: "main-photo-candidate", sheetId: "maren-kest" } });
     const artifact = h.store.getBundle().artifacts.find(one => one.id === artifactId)!;
     await writeFile(join(h.worldDir, "artifacts", artifact.file), encodePng(solidImage(256, 256, [10, 10, 10, 255])));
     const refused = await h.approve(card.cardId);
     assert.equal(refused.state, "failed");
     assert.match(refused.detail ?? "", /has changed since it was filed/);
     assert.equal(h.store.getBundle().referenceTakes.some(one => one.params["artifactId"] === artifactId), false);
+  } finally {
+    await h.provider.close();
+  }
+});
+
+it("refuses an inbox file by name before any card is made, and stales a card whose file changed", async () => {
+  const h = await harness();
+  try {
+    const inbox = (await h.tool("get_inbox"))[0]!["path"] as string;
+    await mkdir(join(inbox, "a folder.png"), { recursive: true });
+    await writeFile(join(inbox, "tool.exe"), "MZ");
+    await writeFile(join(inbox, "notes.txt"), "First draft.");
+    const shelf = h.store.getBundle().artifacts.length;
+    await assert.rejects(h.prepare({ kind: "file-inbox", files: ["missing.png"] }), /missing\.png is not a file in this world's inbox/);
+    await assert.rejects(h.prepare({ kind: "file-inbox", files: ["a folder.png"] }), /a folder\.png is not a file in this world's inbox/);
+    await assert.rejects(h.prepare({ kind: "file-inbox", files: ["tool.exe"] }), /tool\.exe is not a kind of file the shelf holds/);
+    await assert.rejects(h.prepare({ kind: "file-inbox", files: ["notes.txt", "NOTES.txt"] }), /Name each inbox file once/);
+    await assert.rejects(h.prepare({ kind: "file-inbox", files: ["notes.txt"], productionId: "no-such-production" }), /That production is not in this world/);
+    // A name is a name (SPEC-041 R-108): one with a folder in it, or that climbs out, is no action at all, and is named by its place.
+    for (const name of ["../world.json", "sub/notes.txt", "sub\\notes.txt", "C:\\secrets.txt", ".hidden.txt", " notes.txt", "notes.txt."]) {
+      await assert.rejects(h.prepare({ kind: "file-inbox", files: [name] }), /actions\[0\]\.files\[0\]: a file's own name in the inbox/, name);
+    }
+    // A path is not a field either.
+    await assert.rejects(h.prepare({ kind: "file-inbox", files: ["notes.txt"], path: "C:\\Users" }), /actions\[0\]/);
+
+    const card = await h.prepare({ kind: "file-inbox", files: ["notes.txt"] });
+    await writeFile(join(inbox, "notes.txt"), "A second, longer draft that nobody was shown.");
+    const stale = await h.approve(card.cardId);
+    assert.equal(stale.state, "stale");
+    assert.match(stale.detail ?? "", /has changed since it was made/);
+    assert.equal(h.store.getBundle().artifacts.length, shelf, "nothing was filed");
+    assert.deepEqual((await readdir(inbox)).filter(name => name.endsWith(".txt")), ["notes.txt"], "and the file stays where it was");
   } finally {
     await h.provider.close();
   }
