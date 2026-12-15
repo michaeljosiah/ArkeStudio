@@ -4,7 +4,7 @@ import {
 } from "@arke-studio/contracts";
 import { ConversationActionPreparationError, conversationActionDigest, type ConversationActionAuthorityAdapter } from "../arke-actions/lifecycle.js";
 import { fileArtifact, type FileInput } from "../artifacts/filing.js";
-import { claimInboxFile, inboxFile, inboxSize, type InboxFile } from "../artifacts/inbox.js";
+import { claimInboxFile, inboxFile, inboxFileFingerprint, inboxFingerprint, inboxSize, type InboxFile } from "../artifacts/inbox.js";
 import type { WorldStatePrecondition, WorldStore } from "../world/store.js";
 
 /**
@@ -116,6 +116,17 @@ function pictureShown(store: WorldStore, request: AgentUseFiledPicturePayload): 
   };
 }
 
+/**
+ * What an inbox card keeps of its files beside what it prints (Codex on PR 3671): each one's
+ * content, by fingerprint. The card's own lines give a kind and a rounded size, which a file
+ * replaced by another of the same length would match; the fingerprint is what says the file
+ * decided on, and then the file filed, is the file that was there when the card was made.
+ */
+interface InboxAsked { request: AgentFileInboxPayload; prints: Record<string, string> }
+const isInboxAsked = (value: unknown): value is InboxAsked =>
+  typeof value === "object" && value !== null && "prints" in value && AgentFileInboxPayloadSchema.safeParse((value as InboxAsked).request).success;
+const CHANGED = "A file this card names has changed since it was made. Ask again.";
+
 /** Whether the world still gives the card it gave when the card was made: the fence both kinds are decided behind. */
 async function unchanged(card: ConversationActionCard, shown: () => Promise<ConversationActionShownProjection> | ConversationActionShownProjection): Promise<string | null> {
   try { return conversationActionDigest(await shown()) === card.previewDigest ? null : "What this card shows has changed since it was made. Ask again."; }
@@ -130,27 +141,40 @@ export function agentFileCardAdapters(store: WorldStore, deps: AgentFileCardDeps
     async prepare({ intent, payload }) {
       const request = AgentFileInboxPayloadSchema.parse(payload);
       const shown = await inboxShown(store, request);
-      deps.memory.keep(intent.actionId, request);
+      const prints: Record<string, string> = {};
+      for (const name of request.files) {
+        const print = await inboxFileFingerprint(store.dir, name);
+        if (!print) throw new FileCardRefusal(`${name} could not be read from this world's inbox.`);
+        prints[name] = print;
+      }
+      deps.memory.keep(intent.actionId, { request, prints } satisfies InboxAsked);
       return { authority: { kind: "artifact-store", id: intent.actionId }, authorityRevision: 1, shown };
     },
     async validate(card) {
-      const request = AgentFileInboxPayloadSchema.safeParse(deps.memory.recall(card.actionId));
-      if (!request.success) return { ok: false, reason: "stale", detail: RESTARTED };
-      const changed = await unchanged(card, () => inboxShown(store, request.data));
-      return changed ? { ok: false, reason: "stale", detail: changed } : { ok: true };
+      const asked = deps.memory.recall(card.actionId);
+      if (!isInboxAsked(asked)) return { ok: false, reason: "stale", detail: RESTARTED };
+      const changed = await unchanged(card, () => inboxShown(store, asked.request));
+      if (changed) return { ok: false, reason: "stale", detail: changed };
+      for (const name of asked.request.files) {
+        if (await inboxFileFingerprint(store.dir, name) !== asked.prints[name]) return { ok: false, reason: "stale", detail: CHANGED };
+      }
+      return { ok: true };
     },
     async execute(card) {
-      const request = AgentFileInboxPayloadSchema.safeParse(deps.memory.recall(card.actionId));
-      if (!request.success) return { status: "stale", detail: RESTARTED };
+      const asked = deps.memory.recall(card.actionId);
+      if (!isInboxAsked(asked)) return { status: "stale", detail: RESTARTED };
       deps.memory.forget(card.actionId);
+      const { request, prints } = asked;
       const artifactIds: string[] = [], refusals: string[] = [];
-      for (const [index, name] of request.data.files.entries()) {
+      for (const [index, name] of request.files.entries()) {
         // Out of the inbox first, so the bytes filed are the bytes that leave it (artifacts/inbox.ts).
         const claimed = await claimInboxFile(store.dir, name);
         if (!claimed) { refusals.push(`${name} is no longer in this world's inbox.`); continue; }
+        // And held, once it can no longer change under its name, to the file the card was made for.
+        if (await inboxFingerprint(claimed.path) !== prints[name]) { refusals.push(`${name} changed after this card was made.`); await claimed.release(); continue; }
         const filed = await fileArtifact(store, {
-          sourcePath: claimed.path, fileName: name, links: request.data.links,
-          ...(request.data.productionId !== undefined ? { production: request.data.productionId } : {}),
+          sourcePath: claimed.path, fileName: name, links: request.links,
+          ...(request.productionId !== undefined ? { production: request.productionId } : {}),
           ...(deps.importSpace ? { importSpace: deps.importSpace } : {}),
           ...(deps.mediaProbe ? { mediaProbe: deps.mediaProbe } : {}),
           mutation: mutation(card, index),

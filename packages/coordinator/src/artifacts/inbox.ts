@@ -1,4 +1,5 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { lstat, readdir, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { WORLD_INBOX_DIR, type ArtifactKind } from "@arke-studio/contracts";
@@ -39,6 +40,14 @@ export interface InboxRefusal { name: string; refused: string }
 const INBOX_LISTED = 200;
 /** A file being filed, under a name no action can ask for (names with a leading dot are refused) and no listing shows. */
 const CLAIMED = ".filing-";
+const CLAIMED_NAME = /^\.filing-[0-9a-f]{12}-(.+)$/;
+/**
+ * The claims this run of the Studio holds now, by the name each was given. One on the disk that
+ * is not here was left by a run that stopped mid-filing. By name and not by path: the twelve
+ * random characters tell claims apart, and no difference in how a path is spelt can then make a
+ * live claim look abandoned.
+ */
+const claims = new Set<string>();
 
 export const inboxPath = (worldDir: string): string => join(worldDir, ...WORLD_INBOX_DIR.split("/"));
 
@@ -63,8 +72,53 @@ export async function inboxFile(worldDir: string, name: string): Promise<InboxFi
   return { name, bytes: info.size, kind };
 }
 
+/**
+ * A file's content, as a card remembers it between its making and its deciding (Codex on PR 3671).
+ * The size a card prints is rounded and says nothing of what the bytes are: a file replaced by
+ * another of the same length would pass for the one that was shown. Read as a stream, since a
+ * recording may be a hundred megabytes.
+ */
+export async function inboxFingerprint(path: string): Promise<string | null> {
+  return new Promise(resolve => {
+    const hash = createHash("sha256");
+    createReadStream(toExtendedLength(path)).on("data", chunk => hash.update(chunk)).on("end", () => resolve(hash.digest("hex"))).on("error", () => resolve(null));
+  });
+}
+
+/** The fingerprint of a named inbox file as it stands, or null when it is not a file of the inbox's own. */
+export async function inboxFileFingerprint(worldDir: string, name: string): Promise<string | null> {
+  const file = await contained(worldDir, name);
+  return file ? inboxFingerprint(file) : null;
+}
+
+/**
+ * Put back what a run that stopped mid-filing left claimed (Codex on PR 3671). The claim is a
+ * rename, so a Studio that exits between it and the filing leaves the only copy under a name no
+ * listing shows and no action can ask for. Any claim on the disk that this run does not hold is
+ * one of those: it goes back under its own name, or beside a newcomer that has taken it. One
+ * that had in fact reached the shelf is filed again to no effect, since the shelf knows its bytes.
+ */
+async function recoverClaims(worldDir: string): Promise<void> {
+  const names = await readdir(toExtendedLength(inboxPath(worldDir))).catch(() => []);
+  for (const left of names) {
+    const own = CLAIMED_NAME.exec(left)?.[1];
+    if (!own) continue;
+    if (claims.has(left)) continue;
+    const claimed = await contained(worldDir, left);
+    if (claimed) await putBack(claimed, join(dirname(claimed), own), own);
+  }
+}
+
+/** Back under its own name, unless something newer has taken it: then under a name that says what it is. */
+async function putBack(claimed: string, source: string, name: string): Promise<void> {
+  const free = !(await lstat(toExtendedLength(source)).then(() => true, () => false));
+  const back = free ? source : join(dirname(source), `not filed ${randomBytes(3).toString("hex")} ${name}`);
+  await rename(toExtendedLength(claimed), toExtendedLength(back)).catch(() => {});
+}
+
 /** What the inbox holds that could be filed, by name. A missing folder, or one that is not the world's own, holds nothing. */
 export async function listInbox(worldDir: string): Promise<InboxFile[]> {
+  await recoverClaims(worldDir);
   const names = await readdir(toExtendedLength(inboxPath(worldDir)), { withFileTypes: true }).catch(() => []);
   const files: InboxFile[] = [];
   for (const entry of names.filter(one => !one.name.startsWith(".")).sort((a, b) => a.name.localeCompare(b.name)).slice(0, INBOX_LISTED)) {
@@ -86,20 +140,19 @@ export async function listInbox(worldDir: string): Promise<InboxFile[]> {
  * not be filed after all; `done` removes one that was.
  */
 export async function claimInboxFile(worldDir: string, name: string): Promise<{ path: string; done(): Promise<void>; release(): Promise<void> } | null> {
+  // First, so that a file a stopped run left claimed can be asked for again by its own name.
+  await recoverClaims(worldDir);
   const source = await contained(worldDir, name);
   if (!source) return null;
-  const claimed = join(dirname(source), `${CLAIMED}${randomBytes(6).toString("hex")}-${name}`);
-  try { await rename(toExtendedLength(source), toExtendedLength(claimed)); } catch { return null; }
+  const held = `${CLAIMED}${randomBytes(6).toString("hex")}-${name}`;
+  const claimed = join(dirname(source), held);
+  claims.add(held);
+  try { await rename(toExtendedLength(source), toExtendedLength(claimed)); } catch { claims.delete(held); return null; }
   return {
     path: claimed,
-    // On the shelf now, so it waits no longer. Best effort: one left behind is hidden, and holds nothing the shelf does not.
-    done: async () => { await rm(toExtendedLength(claimed), { force: true }).catch(() => {}); },
-    release: async () => {
-      // Back under its own name, unless something newer has taken it: then under a name that says what it is.
-      const free = !(await lstat(toExtendedLength(source)).then(() => true, () => false));
-      const back = free ? source : join(dirname(source), `not filed ${randomBytes(3).toString("hex")} ${name}`);
-      await rename(toExtendedLength(claimed), toExtendedLength(back)).catch(() => {});
-    },
+    // On the shelf now, so it waits no longer. Best effort: one left behind is put back at the next look, and filed again to no effect.
+    done: async () => { await rm(toExtendedLength(claimed), { force: true }).catch(() => {}); claims.delete(held); },
+    release: async () => { await putBack(claimed, source, name); claims.delete(held); },
   };
 }
 

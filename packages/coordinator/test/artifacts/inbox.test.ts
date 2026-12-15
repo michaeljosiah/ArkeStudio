@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, symlink, truncate, writeFile } from "node:fs/
 import { join } from "node:path";
 import { it } from "node:test";
 import { LARGE_FILE_BYTES } from "../../src/artifacts/filing.js";
-import { claimInboxFile, inboxFile, inboxPath, inboxSize, listInbox } from "../../src/artifacts/inbox.js";
+import { claimInboxFile, inboxFile, inboxFileFingerprint, inboxPath, inboxSize, listInbox } from "../../src/artifacts/inbox.js";
 import { tempDir } from "../tmp.js";
 
 // The world's inbox (issue 3670): what a file there must be before an action may file it.
@@ -91,6 +91,46 @@ it("takes the file that was shown out to be filed, and leaves a newcomer under i
   assert.equal(await readFile(join(inboxPath(w.dir), "notes.txt"), "utf8"), "second");
   assert.ok(names.some(name => /^not filed [0-9a-f]{6} notes\.txt$/.test(name)), `kept beside it, by a name that says what it is: ${names.join(", ")}`);
   assert.equal(await claimInboxFile(w.dir, "gone.png"), null);
+});
+
+it("puts back a file a stopped Studio left claimed, and never over a newer one (Codex on PR 3671)", async () => {
+  const w = await world();
+  // What a run that exited between the rename and the filing leaves: the only copy, under a name nothing lists or can ask for.
+  await w.put(".filing-0123456789ab-front.png", "the only copy");
+  await w.put(".filing-ba9876543210-notes.txt", "an older draft");
+  await w.put("notes.txt", "a newer draft, put there since");
+  await w.put(".filing-not-a-claim.txt", "somebody's own dot file");
+  assert.deepEqual((await listInbox(w.dir)).map(file => file.name).filter(name => !name.startsWith("not filed")), ["front.png", "notes.txt"], "the next look finds it again, by its own name");
+  assert.equal(await readFile(join(inboxPath(w.dir), "front.png"), "utf8"), "the only copy");
+  assert.equal(await readFile(join(inboxPath(w.dir), "notes.txt"), "utf8"), "a newer draft, put there since", "the newcomer is not overwritten");
+  const names = await readdir(inboxPath(w.dir));
+  const kept = names.find(name => /^not filed [0-9a-f]{6} notes\.txt$/.test(name));
+  assert.ok(kept, `the older one is kept beside it: ${names.join(", ")}`);
+  assert.equal(await readFile(join(inboxPath(w.dir), kept), "utf8"), "an older draft");
+  assert.ok(names.includes(".filing-not-a-claim.txt"), "a name that is not a claim is nobody's to move");
+
+  // A claim this run holds is not an abandoned one: a look in the middle of filing leaves it where it is.
+  const held = (await claimInboxFile(w.dir, "front.png"))!;
+  await listInbox(w.dir);
+  assert.equal(await readFile(held.path, "utf8"), "the only copy", "still held while it is being filed");
+  await held.done();
+
+  // And asking for one by name puts it back first, so the retry after a restart files it.
+  await w.put(".filing-00aa11bb22cc-late.png", "left behind");
+  const retry = (await claimInboxFile(w.dir, "late.png"))!;
+  assert.equal(await readFile(retry.path, "utf8"), "left behind");
+  await retry.done();
+});
+
+it("knows a file by its content, which its size does not say (Codex on PR 3671)", async () => {
+  const w = await world();
+  await w.put("front.png", "one picture.");
+  const first = await inboxFileFingerprint(w.dir, "front.png");
+  await w.put("front.png", "another one.");
+  const second = await inboxFileFingerprint(w.dir, "front.png");
+  assert.match(first ?? "", /^[0-9a-f]{64}$/);
+  assert.notEqual(first, second, "the same length, and not the same file");
+  assert.equal(await inboxFileFingerprint(w.dir, "missing.png"), null);
 });
 
 it("says a size plainly enough to tell a changed file", () => {

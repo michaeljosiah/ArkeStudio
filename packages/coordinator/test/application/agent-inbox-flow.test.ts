@@ -140,6 +140,17 @@ it("refuses an inbox file by name before any card is made, and stales a card who
     assert.match(stale.detail ?? "", /has changed since it was made/);
     assert.equal(h.store.getBundle().artifacts.length, shelf, "nothing was filed");
     assert.deepEqual((await readdir(inbox)).filter(name => name.endsWith(".txt")), ["notes.txt"], "and the file stays where it was");
+
+    // The size on a card is rounded, and says nothing of what the bytes are (Codex on PR 3671): a file
+    // replaced by another of exactly its length is still not the file the card was made for.
+    await writeFile(join(inbox, "plan.txt"), "Meet at the north gate.");
+    const sameSize = await h.prepare({ kind: "file-inbox", files: ["plan.txt"] });
+    await writeFile(join(inbox, "plan.txt"), "Meet at the south gate.");
+    const swapped = await h.approve(sameSize.cardId);
+    assert.equal(swapped.state, "stale");
+    assert.match(swapped.detail ?? "", /has changed since it was made/);
+    assert.equal(h.store.getBundle().artifacts.length, shelf, "the replacement was not filed in its place");
+    assert.equal(await readFile(join(inbox, "plan.txt"), "utf8"), "Meet at the south gate.", "and it stays in the inbox, to be asked for as itself");
   } finally {
     await h.provider.close();
   }

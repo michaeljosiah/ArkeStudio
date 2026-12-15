@@ -109,7 +109,9 @@ inbox instead:
 
    Names only, never a path, and at most 40 a card. It needs no read first. Once approved, each
    is an artifact with an id (the result lists them, and `list_artifacts` reads them) and has
-   left the inbox.
+   left the inbox. A file is held to what it was when the card was made, by its content: one
+   replaced since, even by another of the same size, stales the card. A file a stopped Studio
+   left half-filed is put back under its own name at the next look, so ask for it again.
 4. To make a filed picture a character's main photo or character sheet, or a location's candidate
    view, pass its artifact id:
 
