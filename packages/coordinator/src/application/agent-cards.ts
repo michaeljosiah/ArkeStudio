@@ -114,9 +114,8 @@ export interface AgentThreadRef {
  * on remote access still cannot approve one; that restriction is the gateway's and is unchanged.
  *
  * What a phone on remote access may decide is another question, and the gateway's table answers
- * it kind by kind (REMOTE_AGENT_ACTION_ACCESS, issue 3673): a standing approval and the inbox's
- * two cards there, an install never. A standing approval is still Arke's alone to decide, on the
- * PC or on that phone: what it must not be is answered by the client it is for.
+ * it kind by kind (REMOTE_AGENT_ACTION_ACCESS, issue 3673): the inbox's two cards there, an
+ * install and a standing approval only on the PC.
  */
 export function decidedOnlyInArke(card: ConversationActionCard): string | null {
   // The client may answer these, whatever the gateway's table says of a phone: the inbox's cards open

@@ -21,12 +21,11 @@ it("every prepared action has an explicit policy and native work cannot hide in 
   for (const kind of ["rename-world", "world-chat-canon", "world-chat-production-stage-construct", "world-chat-world-export"]) assert.equal(isRemoteHostConversationAction(kind), false, kind);
   assert.equal(isRemoteHostConversationAction("future-unclassified-action"), true);
 });
-it("a paired agent's own cards that open nothing on the PC can be decided from a phone, and an install cannot (issue 3673)", () => {
-  // Decided here, not by the default: a kind no table knows is still the host's.
-  assert.deepEqual(REMOTE_AGENT_ACTION_ACCESS, { "agent-setup-install": "host", "agent-standing-approval": "studio", "agent-file-inbox": "studio", "agent-use-filed-picture": "studio" });
-  for (const kind of ["agent-standing-approval", "agent-file-inbox", "agent-use-filed-picture"]) assert.equal(isRemoteHostConversationAction(kind), false, kind);
-  assert.equal(isRemoteHostConversationAction("agent-setup-install"), true);
-  assert.equal(isRemoteHostConversationAction("agent-some-later-kind"), true);
+it("the inbox's cards, which open nothing on the PC, can be decided from a phone; an install and a standing approval cannot (issue 3673)", () => {
+  // Each decided here, not by the default: a kind no table knows is still the host's.
+  assert.deepEqual(REMOTE_AGENT_ACTION_ACCESS, { "agent-setup-install": "host", "agent-standing-approval": "host", "agent-file-inbox": "studio", "agent-use-filed-picture": "studio" });
+  for (const kind of ["agent-file-inbox", "agent-use-filed-picture"]) assert.equal(isRemoteHostConversationAction(kind), false, kind);
+  for (const kind of ["agent-setup-install", "agent-standing-approval", "agent-some-later-kind"]) assert.equal(isRemoteHostConversationAction(kind), true, kind);
 });
 it("host installers, deletion, native folders and chooser payloads stay on the PC", () => {
   const cases: ClientMessage[] = [

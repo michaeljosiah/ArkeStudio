@@ -637,20 +637,18 @@ it("asks for a standing approval in the coordinator's words, on a card decided o
   await assert.rejects(h.cards.prepare(h.ref, { actions: [{ kind: "standing-approval", scopes: ["spend"] }] }), /actions\[0\]\.scopes\[0\]/);
 });
 
-it("a paired phone can turn a standing approval on, and each of an agent's own kinds has the gateway's decision (issue 3673)", async () => {
+it("a standing approval is decided on the PC, not from a paired phone, and each of an agent's own kinds has the gateway's decision (issue 3673)", async () => {
   const h = await fixture();
   const card = await ask(h);
-  // A phone's Approve arrives marked by the gateway: what is the host's is refused there, and this is not the host's.
-  const answer = await h.service.decide({ kind: "conversation-action-decide", worldId: h.store.worldId, conversationId: h.thread.id, actionId: card.cardId as never,
+  // A phone's Approve arrives marked by the gateway, and a standing approval is the PC's to decide (R-25a).
+  const fromPhone = await h.service.decide({ kind: "conversation-action-decide", worldId: h.store.worldId, conversationId: h.thread.id, actionId: card.cardId as never,
     requestId: ulid() as never, decision: "approve", expectedConversationSeq: (await new WorldChatService(h.store.dir).load(h.thread.id))!.seq, expectedStatus: "pending",
     hostActions: "refuse" });
-  assert.equal(answer.disposition, "recorded");
-  assert.deepEqual(await openGrants(h), [[agentStandingGrantKind("changes"), card.cardId]], "on, as it is from the PC");
+  assert.deepEqual([fromPhone.disposition, fromPhone.reason], ["refused", "host-only"]);
+  assert.deepEqual(await openGrants(h), [], "nothing is on");
+  assert.equal((await h.inArke(card.cardId)).disposition, "recorded", "and the PC's own Approve still gives it");
   // No kind an agent prepares of its own is left to the default, which reads a kind it does not know as the host's.
   for (const kind of [AGENT_SETUP_INSTALL_KIND, AGENT_STANDING_APPROVAL_KIND, ...AGENT_FILE_KINDS]) assert.ok(kind in REMOTE_AGENT_ACTION_ACCESS, kind);
-  // And the client it is for still cannot answer it.
-  const second = await fixture();
-  assert.equal((await decide(second, (await ask(second)).cardId, "approve")).status, 409);
 });
 
 it("a standing approval is on the thread from the moment it is approved: one grant a scope, with its End", async () => {
