@@ -13,6 +13,8 @@ type Settings = z.infer<typeof Config>;
 
 /** How often a running Studio looks at the discovery file to see that it can still be found (issue 3665). */
 export const DISCOVERY_CHECK_MS = 15_000;
+/** For how many of those looks a Studio that has just started takes the file back from a live one. */
+const DISCOVERY_SETTLE_CHECKS = 3;
 
 /**
  * Your agents, on the desktop side (SPEC-067 R-1 – R-8, R-45). Desktop main owns the agent listener
@@ -33,6 +35,12 @@ export const DISCOVERY_CHECK_MS = 15_000;
  * with their world open, was not running. So a Studio removes only a file that still names it,
  * and one that is running puts its own entry back when the file is gone or names a process that
  * no longer exists, which is also what a crash leaves behind.
+ *
+ * Nothing serialises two Studios' writes, so putting an entry back can land a moment after another
+ * Studio has started and published its own (Codex on PR 3667): the older one would then hold the
+ * file, and the newer one, finding a live process named, would leave it. So for its first few
+ * looks a Studio takes the file back from a live one too. Only something written after it started
+ * can have displaced it then, and of two that both do this the one started later does it last.
  */
 export class DesktopAgentAccess {
   private config: Settings = { pairingDuration: 90 };
@@ -46,11 +54,13 @@ export class DesktopAgentAccess {
   /** What this Studio wrote to the discovery file, and the timer that sees it is still findable. */
   private discovery: AgentListenerDiscovery | null = null;
   private keeper: NodeJS.Timeout | null = null;
+  /** Until when this Studio, just started, still takes the file back from a live one (see the note at the top). */
+  private settlingUntil = 0;
 
   constructor(private readonly options: {
     root: string; discoveryPath: string; studioVersion: string; pid?: number; writeClipboard?: (text: string) => void;
-    /** How often the discovery file is looked at, and whether a pid it names is alive: tests pass their own. */
-    discoveryCheckMs?: number; alive?: (pid: number) => boolean;
+    /** How often the discovery file is looked at, for how long after starting a live Studio's entry is replaced, and whether a pid it names is alive: tests pass their own. */
+    discoveryCheckMs?: number; discoverySettleMs?: number; alive?: (pid: number) => boolean;
     trace?: (kind: string, detail?: Record<string, unknown>) => void;
     /** The command this channel installs (`arke-dev` for the development build); the page shows and copies its lines with it. */
     command?: string;
@@ -84,7 +94,9 @@ export class DesktopAgentAccess {
         const discovery: AgentListenerDiscovery = { version: 1, port, pid: this.options.pid ?? process.pid, studioVersion: this.options.studioVersion };
         await writeRemotePrivate(this.options.discoveryPath, discovery);
         this.discovery = discovery;
-        this.keeper = setInterval(() => { void this.keepDiscovery(); }, this.options.discoveryCheckMs ?? DISCOVERY_CHECK_MS);
+        const every = this.options.discoveryCheckMs ?? DISCOVERY_CHECK_MS;
+        this.settlingUntil = Date.now() + (this.options.discoverySettleMs ?? every * DISCOVERY_SETTLE_CHECKS);
+        this.keeper = setInterval(() => { void this.keepDiscovery(); }, every);
         this.keeper.unref();
         this.options.trace?.("agents.listening", { port, clients: this.clients.list().map(row => row.name) });
       } catch (error) {
@@ -172,14 +184,16 @@ export class DesktopAgentAccess {
   /**
    * Put this Studio's entry back when nothing live holds the file (see the note at the top). A file
    * that names another Studio whose process is alive is that Studio's, and is left: it started
-   * later. Queued behind the owner's commands like everything else here, and never after stop.
+   * later. The exception is a Studio that has only just started itself, which takes it back.
+   * Queued behind the owner's commands like everything else here, and never after stop.
    */
   private keepDiscovery(): Promise<void> {
     const work = this.tail.then(async () => {
       const own = this.discovery;
       if (this.closing || !own || !this.listener) return;
       const there = await this.readDiscovery();
-      if (there && (sameStudio(there, own) || (this.options.alive ?? pidAlive)(there.pid))) return;
+      if (there && sameStudio(there, own)) return;
+      if (there && (this.options.alive ?? pidAlive)(there.pid) && Date.now() >= this.settlingUntil) return;
       await writeRemotePrivate(this.options.discoveryPath, own);
       this.options.trace?.("agents.discovery-restored", { port: own.port, replaced: there?.pid ?? null });
     });

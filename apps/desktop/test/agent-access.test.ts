@@ -44,8 +44,9 @@ async function pair() {
   const root = await mkdtemp(join(tmpdir(), "arke-agents-two-"));
   const discoveryPath = join(root, "agent-listener.json");
   const traces: string[] = [];
-  const studio = (name: string, alive?: (pid: number) => boolean) => new DesktopAgentAccess({ root: join(root, name), discoveryPath, studioVersion: "9.9.9",
-    discoveryCheckMs: 20, ...(alive ? { alive } : {}), trace: kind => traces.push(`${name}:${kind}`) });
+  // No settling unless a test asks for it: a Studio defers to a live one from its first look.
+  const studio = (name: string, alive?: (pid: number) => boolean, settleMs = 0) => new DesktopAgentAccess({ root: join(root, name), discoveryPath, studioVersion: "9.9.9",
+    discoveryCheckMs: 20, discoverySettleMs: settleMs, ...(alive ? { alive } : {}), trace: kind => traces.push(`${name}:${kind}`) });
   const settle = async (holds: (file: Awaited<ReturnType<typeof discovered>> | null) => boolean) => {
     for (let i = 0; i < 200; i++) {
       const file = await discovered(discoveryPath).catch(() => null);
@@ -106,6 +107,24 @@ it("takes the discovery file back from a process that is gone, as a crash leaves
     await rm(h.discoveryPath);
     assert.deepEqual(await h.settle(file => file !== null), own);
   } finally { await studio.stop().catch(() => {}); await rm(h.root, { recursive: true, force: true }); }
+});
+
+it("a Studio that has just started takes the discovery file back from an older one's late write", async () => {
+  const h = await pair();
+  // The older Studio is long past its own start; the newer one is still within its first looks.
+  const first = h.studio("first"), second = h.studio("second", undefined, 60_000);
+  try {
+    await first.initialize();
+    const older = await discovered(h.discoveryPath);
+    await second.initialize();
+    const newer = await discovered(h.discoveryPath);
+    // What a race leaves: the older one, having read the file as gone, writes its entry a moment after the newer one published.
+    await writeFile(h.discoveryPath, JSON.stringify(older));
+    assert.deepEqual(await h.settle(file => file?.port === newer.port), newer, "the one started last holds the file again");
+    // The older one, well past its start, leaves that alone.
+    await new Promise(resolve => setTimeout(resolve, 120));
+    assert.deepEqual(await discovered(h.discoveryPath), newer);
+  } finally { await first.stop().catch(() => {}); await second.stop().catch(() => {}); await rm(h.root, { recursive: true, force: true }); }
 });
 
 it("pairs only on the owner's approval, with the expiry Remember agents sets (R-2, R-3)", async () => {
