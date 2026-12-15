@@ -126,8 +126,8 @@ inbox instead:
    `artifact`); the person accepts it.
 
 Both are an agent's own, like an install: Arke's assistant has no such action. Neither opens
-anything on the PC, so both can be answered in your client and are covered by "Approve all like
-this" and by a standing approval.
+anything on the PC, so both can be answered in your client, or on the person's paired phone, and
+are covered by "Approve all like this" and by a standing approval.
 
 **Ask for a standing approval, as a card.** For long work while the person is away from the PC,
 such as filling a world or filming a scene, pass `prepare_action` this in place of a World Chat
@@ -143,9 +143,9 @@ action:
   it only when the work needs it.
 
 The card says, in Arke's own words, what will be approved without a question and until when. You
-pass the scopes and nothing else. It is decided only in Arke Studio. Once it is approved, the
-thread shows one line for each scope, with End, and the cards it covers come back decided, saying
-`session-grant`. Each line lasts until the world or the Studio closes, a day passes, the person
+pass the scopes and nothing else. It is decided only in Arke Studio, on the PC or on the person's
+paired phone, never in your client. Once it is approved, the thread shows one line for each
+scope, with End, and the cards it covers come back decided, saying `session-grant`. Each line lasts until the world or the Studio closes, a day passes, the person
 ends it, or the agent is revoked. Unlike "Approve all like this", it does not end when your
 session does.
 It never covers a card that costs money, removes something, exports, installs, opens a file
