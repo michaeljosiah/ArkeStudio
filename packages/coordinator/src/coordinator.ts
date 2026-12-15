@@ -72,6 +72,7 @@ import { AgentThreadReads, type AgentCardWaiting } from "./application/agent-rea
 import { AgentCards } from "./application/agent-cards.js";
 import { studioStatus } from "./application/agent-studio-status.js";
 import { agentSetupInstallAdapter, type AgentSetupDeps } from "./application/agent-setup-card.js";
+import { agentStandingAdapter } from "./application/agent-standing-card.js";
 import { createEngine } from "./application/engine.js";
 import { createLocalWorldRepository } from "./application/local-worlds.js";
 import { createLocalEnginePolicy, LOCAL_ENGINE_CONTEXT } from "./application/local-policy.js";
@@ -1309,6 +1310,7 @@ export class Coordinator {
   private readonly worldQuery: WorldQueryServer;
   private readonly worldChatRunners = new WorldChatRunnerCache<WorldChatRunner>();
   private agentThreadReads: AgentThreadReads | null = null;
+  private agentCardOwner: AgentCards | null = null;
   /** An agent's setup card measures and installs through the setup service itself (application/agent-setup-card.ts). */
   private readonly agentSetupDeps: AgentSetupDeps = {
     plan: async id => this.setup ? this.setup.installPlan(id) : null,
@@ -21135,7 +21137,7 @@ export class Coordinator {
     return new ConversationActionService(store, {
       gate: this.opts.provider.gate?.() ?? null,
       actions: this.conversationActionDependencies(store),
-      supplied: [...(this.opts.conversationActionAdapters ?? []), agentSetupInstallAdapter(this.agentSetupDeps)],
+      supplied: [...(this.opts.conversationActionAdapters ?? []), agentSetupInstallAdapter(this.agentSetupDeps), agentStandingAdapter(this.agentCards().standingDeps(store))],
       now: () => this.nowIso(),
       isWorldOpen: () => !this.stopping && this.stillOpen(store),
       // As a failed turn is kept: the cause where an operator can read it, never on the card.
@@ -21232,14 +21234,23 @@ export class Coordinator {
       },
       summaryStale: async store => { if (this.stopping || !this.stillOpen(store)) return; await this.refreshConversations(store); this.transport.broadcastSnapshot(); },
       cardWaiting: (store, card) => { if (!this.stopping && this.stillOpen(store)) this.opts.agentCardWaiting?.({ ...card, worldId: store.worldId }); },
-      // Arke's own preparation, lifecycle and decision path: an agent's card is the card Arke makes.
-      cards: new AgentCards({
-        prepareActions: (store, turn) => prepareTurnActions(store, this.conversationActionLifecycle(store), this.conversationRunDeps(store), turn),
-        lifecycle: store => this.conversationActionLifecycle(store),
-        decide: (store, decision) => this.conversationActions(store).decide(decision),
-        cardChanged: async (store, id) => { if (!this.stopping && this.stillOpen(store)) await this.refreshConversationOutcome(store, id); },
-        project: (store, cards) => this.conversationActions(store).project(cards),
-      }),
+      cards: this.agentCards(),
+    });
+  }
+
+  /**
+   * A paired agent's cards; made once, and apart from the reads that use them because a standing
+   * approval's card has this owner for its authority (`standingDeps`), and that card is bound
+   * through `conversationActions` like any other.
+   */
+  private agentCards(): AgentCards {
+    // Arke's own preparation, lifecycle and decision path: an agent's card is the card Arke makes.
+    return this.agentCardOwner ??= new AgentCards({
+      prepareActions: (store, turn) => prepareTurnActions(store, this.conversationActionLifecycle(store), this.conversationRunDeps(store), turn),
+      lifecycle: store => this.conversationActionLifecycle(store),
+      decide: (store, decision) => this.conversationActions(store).decide(decision),
+      cardChanged: async (store, id) => { if (!this.stopping && this.stillOpen(store)) await this.refreshConversationOutcome(store, id); },
+      project: (store, cards) => this.conversationActions(store).project(cards),
     });
   }
 

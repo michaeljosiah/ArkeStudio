@@ -90,14 +90,36 @@ says why, when the component is already installed, on its way or paused, or when
 no licence on record for it. "Approve all like this" never covers an install. Updating,
 repairing and removing a component are done in the Studio's Settings.
 
+**Ask for a standing approval, as a card.** For long work while the person is away from the PC,
+such as filling a world or filming a scene, pass `prepare_action` this in place of a World Chat
+action:
+
+```json
+{ "actions": [{ "kind": "standing-approval", "scopes": ["changes"] }] }
+```
+
+- `changes`: small authored changes. Sheets, Canon entries, voice assignments, a production with
+  its scenes and shots, takes accepted, the cut assembled.
+- `free-generation`: generation quoted at no charge, such as a model on the person's own PC. Add
+  it only when the work needs it.
+
+The card says, in Arke's own words, what will be approved without a question and until when. You
+pass the scopes and nothing else. It is decided only in Arke Studio. Once it is approved, the
+cards it covers come back decided, saying `session-grant`, and the thread shows one line for each
+scope, with End. It lasts until the world or the Studio closes, a day passes, the person ends it,
+or the agent is revoked. Unlike "Approve all like this", it does not end when your session does.
+It never covers a card that costs money, removes something, exports, installs, opens a file
+chooser or clones a voice: those still ask. Ask once, for the scopes the job needs, and not again
+while one is on.
+
 ## The rules
 
 - **Cards are the person's.** No tool approves, denies or changes a card. Do not ask the person to
   approve something by saying so in chat; the card is the question.
 - **Only a submitted answer counts.** If the person dismisses or ignores the question, the card
   stays pending. They can still decide it in the Studio.
-- **"Approve all like this" is the person's.** On a small authored change, the question offers it
-  beside Approve and Deny. It approves that card and later cards of the same kind from the same
+- **"Approve all like this" is the person's.** On a small authored change (a sheet, a Canon entry,
+  a voice assignment, a scene), the question offers it beside Approve and Deny. It approves that card and later cards of the same kind from the same
   agent in that world, until the agent disconnects, the world closes, eight hours pass, or the
   person ends it on the agent's thread in the Studio. A card approved this way comes back
   decided, saying `session-grant`; report it as approved by their grant. It never covers a card

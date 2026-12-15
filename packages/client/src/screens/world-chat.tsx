@@ -1,7 +1,7 @@
 import { VoiceConversation } from "../components/voice-conversation.js";
 import { VoiceBackgroundActivity } from "../components/voice-background-activity.js";
 import { GlobalWorldChatEntry } from "../components/global-chat.js";
-import { AGENT_GRANT_MS, WORLD_CHAT_INPUT_BOUNDS, worldChatTextRefusal } from "@arke-studio/contracts";
+import { AGENT_GRANT_MS, WORLD_CHAT_INPUT_BOUNDS, agentStandingGrantKind, worldChatTextRefusal } from "@arke-studio/contracts";
 import { chatSurfaceForPage } from "../lib/global-chat.js";
 import { useClientRender } from "../components/production-studio-context.js";
 import { useConversationPresentation, useConversationState, useGlobalChat, useConversationNavigationGuard } from "../components/global-chat-context.js";
@@ -1199,11 +1199,22 @@ export function AgentDecisionLines({ decisions, actions }: {
   </div>;
 }
 
-/** The kinds a grant can cover (contracts' `groupApprovalEligible`), as the owner reads them. */
+/**
+ * The kinds a grant can cover (contracts' `agentGrantEligible`), as the owner reads them, and a
+ * standing approval's two grants, which are named for what they cover rather than for a kind
+ * (SPEC-067 R-25a).
+ */
 const GRANT_KIND_LABEL: Record<string, string> = {
   "world-chat-bible-edit": "Bible edits", "world-chat-scene-edit": "scene edits", "rename-world": "world renames",
   "world-chat-production-create": "new productions", "world-chat-production-metadata": "production details",
   "world-chat-production-scene": "scene changes", "world-chat-production-scene-command": "scene commands",
+  "world-chat-sheet": "sheets", "world-chat-canon": "Canon entries", "world-chat-world-metadata": "world details", "world-chat-art-direction": "art direction",
+  "world-chat-voice-assignment": "voice assignments", "world-chat-artifact-metadata": "artifact details", "world-chat-artifact-reference": "artifact references",
+  "world-chat-reference-result-use": "reference choices", "world-chat-production-episode": "episodes", "world-chat-production-season": "seasons",
+  "world-chat-production-overview": "story overviews", "world-chat-production-model": "production models", "world-chat-production-style": "production styles",
+  "world-chat-production-episode-order": "episode order", "world-chat-production-scene-order": "scene order", "world-chat-production-take-review": "take reviews",
+  "world-chat-production-take-file": "filed takes", "world-chat-production-timeline-operation": "cut changes",
+  [agentStandingGrantKind("changes")]: "changes to this world", [agentStandingGrantKind("free-generation")]: "generation with no charge",
 };
 
 /**

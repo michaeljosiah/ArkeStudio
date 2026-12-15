@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { UlidSchema } from "./ids.js";
 import { RemotePairingDurationSchema } from "./remote-access.js";
-import type { ConversationActionCard } from "./arke-actions.js";
+import { AgentGrantScopeSchema, type ConversationActionCard } from "./arke-actions.js";
 
 /**
  * A person's own agent client, paired with the Studio (SPEC-067 R-1 – R-8, R-45, R-60).
@@ -139,3 +139,41 @@ export const AgentSetupActionSchema = z.object({ kind: z.literal("setup-install"
 export type AgentSetupAction = z.infer<typeof AgentSetupActionSchema>;
 export const AgentSetupInstallActionSchema = z.object({ kind: z.literal("agent-setup-install"), worldId: UlidSchema, componentId: z.string().min(1).max(200) }).strict();
 export type AgentSetupInstallAction = z.infer<typeof AgentSetupInstallActionSchema>;
+
+/**
+ * A standing approval (SPEC-067 R-25a; issue 3668): a paired agent asks, on one card that is
+ * decided only in Arke Studio, for its later cards to be approved without a question. It is what
+ * lets an agent fill a world or film a scene while the person is away from the PC, which was the
+ * owner's aim (2026-12-14): "populate the world end to end with minimal human involvement".
+ *
+ * `standing-approval` is what the agent passes to `prepare_action`, beside World Chat's actions
+ * and never among them, as an install is. It names scopes and nothing else: the card's words are
+ * the coordinator's, and an agent has no sentence on it (R-18). `agent-standing-approval` is the
+ * same request bound to the world and the client whose thread carries the card.
+ *
+ * It is no new kind of approval. While it is on, the first card of each kind it covers is given
+ * the grant "Approve all like this" would have given, on the record as every grant is, and the
+ * cards after it are that grant's. So everything a grant never covers it never covers either:
+ * spend, removal, export, a host chooser, voice cloning, an install, a setting of the Studio's.
+ * What it adds is that the grants come back: after eight hours, and after the agent's sessions
+ * end, which for an agent driven from a terminal is every ten quiet minutes. It lasts until the
+ * world or the Studio closes, the client is revoked, a day passes, or the owner ends any grant
+ * it gave.
+ */
+export const AgentStandingActionSchema = z.object({ kind: z.literal("standing-approval"), scopes: z.array(AgentGrantScopeSchema).min(1).max(2) }).strict()
+  .refine(action => new Set(action.scopes).size === action.scopes.length, "each scope once");
+export type AgentStandingAction = z.infer<typeof AgentStandingActionSchema>;
+export const AgentStandingApprovalActionSchema = z.object({
+  kind: z.literal("agent-standing-approval"), worldId: UlidSchema,
+  client: z.object({ id: z.string().uuid(), name: z.string().min(1).max(60) }).strict(),
+  scopes: z.array(AgentGrantScopeSchema).min(1).max(2),
+}).strict();
+export type AgentStandingApprovalAction = z.infer<typeof AgentStandingApprovalActionSchema>;
+export const AGENT_STANDING_MS = 24 * 60 * 60_000;
+/**
+ * The name a standing approval's grant goes by on the thread, where an ordinary grant has the
+ * kind of card it covers. One grant a scope, not one a kind: a thread keeps sixteen open grants
+ * (`MAX_AGENT_GRANTS`), an agent filling a world and filming it prepares more kinds than that,
+ * and what the person reads is two lines that say what is being approved rather than twenty.
+ */
+export const agentStandingGrantKind = (scope: z.infer<typeof AgentGrantScopeSchema>): string => `agent-standing:${scope}`;

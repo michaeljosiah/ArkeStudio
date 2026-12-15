@@ -47,6 +47,10 @@ it("shows each live grant as what it approves and until when, with End for the o
   const plain = renderToStaticMarkup(<AgentGrantLines grants={grants} />);
   assert.match(plain, new RegExp(`>Approving Bible edits · until ${until}<`));
   assert.match(plain, new RegExp(`>Approving some new kind · until ${until}<`), "a kind with no label yet still reads as words");
+  // A standing approval's grant is named for what it covers, and a sheet's for what it is (issue 3668).
+  const standing = renderToStaticMarkup(<AgentGrantLines grants={[{ ...grants[0]!, actionKind: "agent-standing:changes" }, { ...grants[0]!, grantId: "01JZZZZZZZZZZZZZZZZZZZZZZS", actionKind: "world-chat-sheet" }]} />);
+  assert.match(standing, new RegExp(`>Approving changes to this world · until ${until}<`));
+  assert.match(standing, new RegExp(`>Approving sheets · until ${until}<`));
   assert.doesNotMatch(plain, /<button/, "no owner bridge (a browser, a phone): the line alone");
 
   const dom = parseHTML("<html><body></body></html>");

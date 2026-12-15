@@ -1,4 +1,4 @@
-import { AgentSetupInstallActionSchema, WorldChatChapterReviewActionSchema, WorldChatProductionJoinVerdictsActionSchema, WorldChatProductionVoicePinsActionSchema } from "@arke-studio/contracts";
+import { AgentSetupInstallActionSchema, AgentStandingApprovalActionSchema, WorldChatChapterReviewActionSchema, WorldChatProductionJoinVerdictsActionSchema, WorldChatProductionVoicePinsActionSchema } from "@arke-studio/contracts";
 import { WorldChatProductionTakeLooksActionSchema } from "@arke-studio/contracts";
 import { ProductionAudioStudioProposeModelActionSchema, WorldChatAudioStudioProposalActionSchema, ProductionPicturesProposeModelActionSchema, WorldChatPictureProposalActionSchema } from "@arke-studio/contracts";
 import { ProductionTimelineModelActionSchema, WorldChatProductionTimelineActionSchema, WorldChatProductionTimelineTranscribeActionSchema,
@@ -1093,6 +1093,14 @@ const WORLD_CHAT_ACTION_REGISTRY = {
     kind: "agent-setup-install",
     schema: AgentSetupInstallActionSchema,
     ...action("world", "setup", "setup", "external-network-action", []),
+  },
+  // A paired agent's standing approval (SPEC-067 R-25a; application/agent-standing-card.ts). As the
+  // install above: bound as a card, and reached only from an agent's prepare_action. A command
+  // card under an authority every build has, so its first use raises no world.
+  "agent-standing-approval": {
+    kind: "agent-standing-approval",
+    schema: AgentStandingApprovalActionSchema,
+    ...action("world", "command", "world-store", "world-administration", []),
   },
   "world-chat-proposal": {
     kind: "world-chat-proposal",
