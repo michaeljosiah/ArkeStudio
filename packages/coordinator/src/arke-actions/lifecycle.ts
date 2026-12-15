@@ -8,6 +8,7 @@ import {
   ConversationActionShownProjectionSchema,
   LOCAL_ACTOR_ID,
   isRemoteHostConversationAction,
+  agentGrantCovers,
   groupApprovalEligible,
   newId,
   type ArkePermissionReason,
@@ -530,6 +531,11 @@ export class ConversationActionLifecycle {
     const action = loaded.actions.find((one) => one.actionId === input.actionId);
     if (input.groupApprovalTurnId && (!action || input.decision !== "approve" ||
         action.turnId !== input.groupApprovalTurnId || !groupApprovalEligible(action))) {
+      return refuse("validation-refused", "This card requires an individual decision.", action?.status);
+    }
+    // A paired agent's grant approving a card (SPEC-067 R-25): held to the grant's own rule here
+    // as well as where the grant was looked up, against the card this decision folds itself.
+    if (input.agentGrant && (!action || input.decision !== "approve" || !agentGrantCovers(action, input.agentGrant))) {
       return refuse("validation-refused", "This card requires an individual decision.", action?.status);
     }
     // This must precede the idempotent path too: replaying a desktop approval may resume work.

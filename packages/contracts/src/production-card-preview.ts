@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SceneRecordSchema, orderedShots } from "./scene-flow.js";
 import type { SceneRecord } from "./scene-flow.js";
-import type { ConversationActionRecord } from "./arke-actions.js";
+import type { AgentGrantScope, ConversationActionRecord } from "./arke-actions.js";
 import { ProductionTimelineSchema, type ProductionTimeline } from "./timeline.js";
 import { SelectionsSchema, type ShotSelection } from "./scene.js";
 
@@ -91,6 +91,64 @@ export function groupApprovalEligible(action: ConversationActionRecord): boolean
   }
   // These registered authorities have no spend, host, export, privacy or deletion branch.
   return ["rename-world", "world-chat-bible-edit", "world-chat-scene-edit"].includes(action.actionKind);
+}
+
+/**
+ * The cards a paired agent's "Approve all like this" may cover beyond the group rule above
+ * (SPEC-067 R-25, amended 2026-12-15; issue 3668).
+ *
+ * The group rule is narrow for a reason of its own: its gesture approves cards drawn together,
+ * so it takes the kinds whose whole change the group draws. A grant approves a later card that
+ * nobody is looking at whichever kind it is, and R-25 gives its reach in words: authored changes
+ * with no spend, destruction, export, host chooser or private material. Held to the group's
+ * list, a grant was never offered on a sheet, a Canon entry or a voice assignment, which are the
+ * cards an agent fills a world with: sixty-seven of them had to be answered one at a time.
+ *
+ * Still a list and never a family label, for the reason the group rule gives: a command can
+ * remove something under an authored change. Each kind here was read for a branch that removes,
+ * spends, exports or reaches the host, and has none; what each writes keeps its history or is
+ * decided again the same way (a sheet and a Canon entry are versioned and restored, a voice
+ * assignment and a production's model are settings, a take accepted can be rejected). A scene
+ * command that removes a shot stays the group rule's to refuse, and a timeline operation is
+ * taken only when its preview removes no clip.
+ */
+const AGENT_GRANT_KINDS: ReadonlySet<string> = new Set([
+  // The world's records.
+  "world-chat-sheet", "world-chat-canon", "world-chat-world-metadata", "world-chat-art-direction", "world-chat-voice-assignment",
+  "world-chat-artifact-metadata", "world-chat-artifact-reference", "world-chat-reference-result-use",
+  // A production's.
+  "world-chat-production-episode", "world-chat-production-season", "world-chat-production-overview", "world-chat-production-model", "world-chat-production-style",
+  "world-chat-production-episode-order", "world-chat-production-scene-order", "world-chat-production-take-review", "world-chat-production-take-file",
+  "world-chat-production-timeline-operation",
+]);
+const AGENT_GRANT_FAMILIES: readonly string[] = ["authored-diff", "command", "setting", "take-review"];
+
+export function agentGrantEligible(action: ConversationActionRecord): boolean {
+  if (groupApprovalEligible(action)) return true;
+  if (!AGENT_GRANT_KINDS.has(action.actionKind) || !AGENT_GRANT_FAMILIES.includes(action.cardFamily) || action.shown.body.family !== action.cardFamily ||
+      action.shown.permissionReason !== "authored-change" || action.approvalBlockedReason) return false;
+  if (action.actionKind !== "world-chat-production-timeline-operation") return true;
+  const preview = action.shown.productionPreview;
+  return preview?.kind === "timeline" && ![...timelineReviewMarks(preview).before.values()].includes("removed");
+}
+
+/**
+ * A generation card with nothing to pay (SPEC-067 R-25a): its quote is a figure, and the figure
+ * is zero, as a model run on the person's own PC is. A card that names a cost and no figure is
+ * not, and neither is one whose reason is what it discloses rather than what it spends (a voice
+ * audition, a transcription). Never part of "Approve all like this": only a standing approval
+ * that names generation reaches these, because what they cost is the person's machine for as
+ * long as they run.
+ */
+export function agentFreeGenerationEligible(action: ConversationActionRecord): boolean {
+  const body = action.shown.body;
+  return action.cardFamily === "generation" && body.family === "generation" && action.shown.permissionReason === "spend-and-compute" &&
+    !action.approvalBlockedReason && body.estimatedMicroUsd === 0 && (body.enforceableCapMicroUsd ?? 0) === 0;
+}
+
+/** Whether a grant of this scope takes this card. Asked where a grant approves and again where the decision is recorded. */
+export function agentGrantCovers(action: ConversationActionRecord, scope: AgentGrantScope): boolean {
+  return scope === "changes" ? agentGrantEligible(action) : agentFreeGenerationEligible(action);
 }
 
 export function dependencyOrder<T extends { actionId: string; dependencies: readonly string[] }>(actions: readonly T[]): T[] {

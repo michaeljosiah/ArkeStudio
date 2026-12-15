@@ -1,8 +1,8 @@
 import { z } from "zod";
 import {
-  AGENT_DECISION_SCHEMA_VERSION, AGENT_FAST_ANSWER_MS, AGENT_GRANT_MS, AGENT_GRANT_SCHEMA_VERSION, AGENT_SETUP_SCHEMA_VERSION, AgentDecisionSurfaceSchema, AgentSetupActionSchema,
-  ModelWorldChatActionSchema, groupApprovalEligible, isRemoteHostConversationAction, newId, ulid, type AgentSetupAction, type ModelWorldChatAction,
-  type AgentDecision, type AgentGrantEndReason, type ConversationActionCard, type ConversationActionDecisionResult, type ConversationId,
+  AGENT_DECISION_SCHEMA_VERSION, AGENT_FAST_ANSWER_MS, AGENT_GRANT_MS, AGENT_GRANT_SCHEMA_VERSION, AGENT_SETUP_SCHEMA_VERSION, AGENT_STANDING_MS, AgentDecisionSurfaceSchema, AgentSetupActionSchema, MAX_AGENT_GRANTS,
+  AgentStandingActionSchema, ModelWorldChatActionSchema, agentGrantCovers, agentStandingGrantKind, isRemoteHostConversationAction, newId, ulid, type AgentSetupAction, type AgentStandingAction, type ModelWorldChatAction,
+  type AgentDecision, type AgentGrantEndReason, type AgentGrantScope, type AgentStandingApprovalAction, type ConversationActionCard, type ConversationActionDecisionResult, type ConversationId,
   type DecideConversationAction, type TurnId, type WorldChatCheckReceipt, type WorldChatLoaded,
 } from "@arke-studio/contracts";
 import type { ConversationActionLifecycle } from "../arke-actions/lifecycle.js";
@@ -11,6 +11,7 @@ import { WorldChatService } from "../world-chat/service.js";
 import { conversationDir, WorldChatStore } from "../world-chat/store.js";
 import type { WorldStore } from "../world/store.js";
 import { AGENT_SETUP_INSTALL_KIND } from "./agent-setup-card.js";
+import { AGENT_STANDING_APPROVAL_KIND, type AgentStandingDeps } from "./agent-standing-card.js";
 
 /**
  * A paired agent's cards (SPEC-067 R-14 – R-20, R-24, R-28).
@@ -38,12 +39,23 @@ import { AGENT_SETUP_INSTALL_KIND } from "./agent-setup-card.js";
  * memory and nowhere else, on purpose. It ends when the client's sessions are gone, when the world
  * closes, after eight hours, or when the owner ends it; and a Studio that restarts holds none,
  * because a grant must never outlive the session of the person who gave it.
+ *
+ * A standing approval (R-25a; issue 3668; agent-standing-card.ts) is the person saying that
+ * answer in advance, on one card decided only in Arke. It is nothing but grants: one for each
+ * scope it names, given as its card is approved and written to the thread as any grant is. They
+ * differ from "Approve all like this" in two ways, which are the whole of what a standing
+ * approval adds: each takes every card of its scope and not one kind, and each lasts a day and
+ * outlives the client's sessions, where an agent driven from a terminal has a new session every
+ * ten quiet minutes. So a standing approval is on the thread, with its End, from the moment it
+ * is approved until it is over (Codex on PR 3669: one that came back only as cards arrived had
+ * no line to end between sessions). Memory only, under the same rule: a Studio that restarts
+ * has none.
  */
 
 export const AGENT_CARD_TOOLS = [
   {
     name: "prepare_action",
-    description: "Prepare work in Arke Studio as a card for the person to approve. Pass the same actions Arke's own assistant proposes (read describe_action for a kind's fields first), with checkReceiptIds naming reads this session made. Nothing runs until the card is approved. To install a component that get_studio_status lists under setup, pass {\"kind\":\"setup-install\",\"componentId\":\"<its id>\"} instead: that card states the download, the space and the licence. The answer is the card's id, its state, the question the person is asked, and whether it can be decided in your client or only in Arke.",
+    description: "Prepare work in Arke Studio as a card for the person to approve. Pass the same actions Arke's own assistant proposes (read describe_action for a kind's fields first), with checkReceiptIds naming reads this session made. Nothing runs until the card is approved. To install a component that get_studio_status lists under setup, pass {\"kind\":\"setup-install\",\"componentId\":\"<its id>\"} instead: that card states the download, the space and the licence. To ask that your later cards be approved without a question, for long work while the person is away, pass {\"kind\":\"standing-approval\",\"scopes\":[\"changes\"]} (add \"free-generation\" for generation that costs nothing): that card is decided only in Arke Studio, and it never covers a card that spends, removes, exports, installs or opens a chooser. The answer is the card's id, its state, the question the person is asked, and whether it can be decided in your client or only in Arke.",
     inputSchema: {
       type: "object",
       properties: { actions: { type: "array", minItems: 1, maxItems: 8, items: { type: "object" }, description: "World Chat actions, as describe_action shows them" } },
@@ -75,6 +87,8 @@ export interface AgentCardsDeps {
   cardChanged?(store: WorldStore, conversationId: ConversationId): Promise<void>;
   /** A thread's cards as its own screen is given them (the lifecycle's `project`). Absent, as they fold. */
   project?(store: WorldStore, cards: readonly ConversationActionCard[]): Promise<ConversationActionCard[]>;
+  /** How many open grants a thread shows (the fold's `MAX_AGENT_GRANTS`); a test passes fewer. */
+  openGrants?: number;
   now?: () => number;
 }
 
@@ -100,6 +114,8 @@ export interface AgentThreadRef {
  */
 export function decidedOnlyInArke(card: ConversationActionCard): string | null {
   if (card.actionKind === AGENT_SETUP_INSTALL_KIND) return null;
+  // Asked by the agent for the agent: a client that could answer it would be approving its own later cards (R-28).
+  if (card.actionKind === AGENT_STANDING_APPROVAL_KIND) return "This card lets an agent's later cards be approved without a question. Decide it in Arke Studio.";
   if (isRemoteHostConversationAction(card.actionKind)) return "This card opens a chooser or clones a voice on the PC. Decide it in Arke Studio.";
   const body = card.shown.body as Record<string, unknown>;
   const quoted = [body["estimatedMicroUsd"], body["enforceableCapMicroUsd"]].filter((n): n is number => typeof n === "number");
@@ -108,12 +124,18 @@ export function decidedOnlyInArke(card: ConversationActionCard): string | null {
 }
 
 /**
- * Whether a card may be approved by a grant, or carry one (R-25). Arke's own rule for approving
- * cards as a group, which already leaves out spend, deletion, export, choosers and private
- * material, and then this surface's own: nothing that is decided only in Arke.
+ * Whether a card may be approved by "Approve all like this", or carry it (R-25): an authored
+ * change with no spend, removal, export, chooser or private material (contracts'
+ * `agentGrantEligible`, which is Arke's group rule and the cards a world is filled with), and
+ * then this surface's own: nothing that is decided only in Arke.
  */
 export function grantEligible(card: ConversationActionCard): boolean {
-  return groupApprovalEligible(card) && decidedOnlyInArke(card) === null;
+  return grantCovers(card, "changes");
+}
+
+/** Whether a grant of this scope takes this card. Generation that costs nothing is a standing approval's alone (R-25a). */
+function grantCovers(card: ConversationActionCard, scope: AgentGrantScope): boolean {
+  return agentGrantCovers(card, scope) && decidedOnlyInArke(card) === null;
 }
 
 /**
@@ -131,27 +153,38 @@ interface Grant {
   /** The thread the grant was given on, where its ending is written. */
   conversationId: ConversationId;
   actionKind: string;
+  /** What it was given for: a card it approves is held to this, not only to its kind. */
+  scope: AgentGrantScope;
+  /** A standing approval's: it takes its scope's cards of any kind, lasts a day, and stays when the client's sessions go. */
+  standing: boolean;
   grantedAt: number;
   timer: NodeJS.Timeout;
 }
 const grantKey = (clientId: string, worldId: string, actionKind: string) => `${clientId}\0${worldId}\0${actionKind}`;
 
+/** Requests remembered between a standing card's making and its deciding. Far more than wait at once. */
+const ASKED_KEPT = 64;
+const STANDING_SCOPES: readonly AgentGrantScope[] = ["changes", "free-generation"];
+
 export class AgentCards {
   private readonly now: () => number;
   /** Live grants, by client, world and action kind. Memory only: see the note at the top. */
   private readonly grants = new Map<string, Grant>();
+  /** Standing approvals asked for, whose card still waits: a card does not carry its payload. */
+  private readonly asked = new Map<string, AgentStandingApprovalAction>();
   private readonly watched = new WeakSet<WorldStore>();
   constructor(private readonly deps: AgentCardsDeps) { this.now = deps.now ?? Date.now; }
 
   async prepare(thread: AgentThreadRef, args: Record<string, unknown>): Promise<AgentPrepared> {
-    // World Chat's actions, and beside them the one that is an agent's alone: installing a managed component (R-30).
-    const parsed = z.object({ actions: z.array(z.union([AgentSetupActionSchema, ModelWorldChatActionSchema])).min(1).max(8) }).strict().safeParse(args);
+    // World Chat's actions, and beside them the two that are an agent's alone: installing a managed
+    // component (R-30), and asking that its later cards be approved without a question (R-25a).
+    const parsed = z.object({ actions: z.array(z.union([AgentSetupActionSchema, AgentStandingActionSchema, ModelWorldChatActionSchema])).min(1).max(8) }).strict().safeParse(args);
     if (!parsed.success) throw new Error(`Those actions do not match their kinds. Read describe_action for the fields. ${whereItFailed(args, parsed.error)}`.trim());
     const at = new Date(this.now()).toISOString();
     const turn: WorldChatActionTurn = {
       conversationId: thread.conversationId, turnId: newId("turn") as TurnId, entryContext: { kind: "world" },
       existingCandidates: [], existingGroups: [], candidates: [], groups: [], bibleEdits: [], bibleBaseVersion: 0,
-      sceneEdits: [], sceneBaseVersion: null, editorRequests: [], actions: parsed.data.actions.filter((action): action is ModelWorldChatAction => action.kind !== "setup-install"),
+      sceneEdits: [], sceneBaseVersion: null, editorRequests: [], actions: parsed.data.actions.filter((action): action is ModelWorldChatAction => !agentsOwn(action)),
       receipts: thread.receipts, at,
     };
     const lifecycle = this.deps.lifecycle(thread.store);
@@ -161,25 +194,32 @@ export class AgentCards {
      * its intent is made here, under its own kind, with nothing read behind it because it reads no
      * world. Its family is new to a world's history, so the world is raised before the first one.
      */
-    const setups = parsed.data.actions.filter((action): action is AgentSetupAction => action.kind === "setup-install");
-    if (setups.length > 0) await thread.store.ensureSchemaVersion(AGENT_SETUP_SCHEMA_VERSION, "agent-setup");
+    const own = parsed.data.actions.filter(agentsOwn);
+    if (own.some(action => action.kind === "setup-install")) await thread.store.ensureSchemaVersion(AGENT_SETUP_SCHEMA_VERSION, "agent-setup");
     type Bound = { intent: PreparedWorldChatAction["intent"]; payload: unknown };
-    const setup = (action: AgentSetupAction): Bound => {
-      const payload = { kind: AGENT_SETUP_INSTALL_KIND, worldId: thread.store.worldId, componentId: action.componentId };
+    /*
+     * A standing approval's card is a command card under an authority every build already has, so
+     * it raises nothing: a build from before it reads the thread, and has only no way to act on
+     * the card. It is bound to the client whose thread this is, by the pairing's own id and name.
+     */
+    const bind = (action: AgentSetupAction | AgentStandingAction): Bound => {
+      const [actionKind, payload] = action.kind === "setup-install"
+        ? [AGENT_SETUP_INSTALL_KIND, { kind: AGENT_SETUP_INSTALL_KIND, worldId: thread.store.worldId, componentId: action.componentId }] as const
+        : [AGENT_STANDING_APPROVAL_KIND, { kind: AGENT_STANDING_APPROVAL_KIND, worldId: thread.store.worldId, client: thread.client, scopes: action.scopes }] as const;
       return { payload, intent: lifecycle.createIntent({ conversationId: thread.conversationId, turnId: turn.turnId, worldId: thread.store.worldId,
-        actionKind: AGENT_SETUP_INSTALL_KIND, targets: [{ kind: "world", id: thread.store.worldId }], payload, baseObservations: [], createdAt: at }) };
+        actionKind, targets: [{ kind: "world", id: thread.store.worldId }], payload, baseObservations: [], createdAt: at }) };
     };
     // In the order the agent gave them, when World Chat's preparation answered one for one.
     let next = 0;
     const prepared: Array<Bound | (() => Bound)> = world.length === turn.actions.length
-      ? parsed.data.actions.map(action => action.kind === "setup-install" ? () => setup(action) : world[next++]!)
-      : [...world, ...setups.map(action => () => setup(action))];
+      ? parsed.data.actions.map(action => agentsOwn(action) ? () => bind(action) : world[next++]!)
+      : [...world, ...own.map(action => () => bind(action))];
     const cards: ConversationActionCard[] = [];
     let failed: { index: number; detail: string } | undefined;
     // In order: a later action may name an earlier one as its dependency, and its intent is only
     // valid once that one is durable.
     for (const [index, made] of prepared.entries()) {
-      // A setup intent is made in its turn, inside the try: an unknown kind of refusal there is that action's, not the call's.
+      // An agent's own intent is made in its turn, inside the try: an unknown kind of refusal there is that action's, not the call's.
       try { const item = typeof made === "function" ? made() : made; cards.push(await lifecycle.prepareIntent(item.intent, item.payload)); }
       catch (error) {
         // The earlier cards are bound and waiting (Codex on PR 3395). Answering with the error alone
@@ -200,22 +240,23 @@ export class AgentCards {
   }
 
   /**
-   * A card just bound, approved at once if a live grant of this client's covers its kind (R-25).
-   * It goes through the decision path a person's answer takes, provenance first, and says it was
-   * the grant. Null when no grant covers it; and a grant whose approval is refused (the card went
+   * A card just bound, approved at once if a live grant of this client's covers it: "Approve all
+   * like this" for its kind (R-25), or a standing approval's for its scope (R-25a). It goes
+   * through the decision path a person's answer takes, provenance first, and says it was the
+   * grant. Null when no grant covers it; and a grant whose approval is refused (the card went
    * stale, the thread moved, a dependency has not completed) leaves the card pending, as asked.
    */
   private async approveByGrant(thread: AgentThreadRef, bound: ConversationActionCard): Promise<AgentCardView | null> {
-    if (!this.grantFor(thread.client.id, thread.store, thread.conversationId, bound.actionKind)) return null;
+    if (!this.coveringGrant(thread, bound)) return null;
     try {
       // An agent reads while it prepares, and each read moves the thread: a person would be told
       // to answer again, and nobody is here to. So a moved thread is read again, a few times.
       for (let attempt = 0; ; attempt++) {
         const { card, loaded, decision } = await this.find(thread, bound.actionId);
-        const grant = this.grantFor(thread.client.id, thread.store, thread.conversationId, card.actionKind);
-        if (!grant || card.status !== "pending" || !grantEligible(card)) return attempt === 0 ? null : this.describe(card, decision);
+        const grant = card.status === "pending" ? this.coveringGrant(thread, card) : null;
+        if (!grant) return attempt === 0 ? null : this.describe(card, decision);
         const at = this.now();
-        const answer = await this.record(thread, card, loaded, { decision: "approve", surface: "session-grant", shownAt: at, answeredAt: at, grantId: grant.grantId });
+        const answer = await this.record(thread, card, loaded, { decision: "approve", surface: "session-grant", shownAt: at, answeredAt: at, grantId: grant.grantId, scope: grant.scope });
         // A recorded decision answers with the card as it then stands (`record`).
         if (answer.status === 200) return answer.body as AgentCardView;
         if (attempt < 2 && (answer.body as { refused?: string }).refused === "sequence-mismatch") continue;
@@ -223,6 +264,16 @@ export class AgentCards {
         return this.describe(now.card, now.decision);
       }
     } catch { return null; }
+  }
+
+  /** The live grant that takes this card: its kind's own, or a standing approval's for a scope that covers it. */
+  private coveringGrant(thread: Pick<AgentThreadRef, "client" | "store" | "conversationId">, card: ConversationActionCard): Grant | null {
+    const kinds = [card.actionKind, ...STANDING_SCOPES.map(agentStandingGrantKind)];
+    for (const kind of kinds) {
+      const grant = this.grantFor(thread.client.id, thread.store, thread.conversationId, kind);
+      if (grant && grantCovers(card, grant.scope)) return grant;
+    }
+    return null;
   }
 
   async get(thread: AgentThreadRef, cardId: string): Promise<unknown> {
@@ -284,7 +335,7 @@ export class AgentCards {
     const answer = await this.record(thread, card, loaded, { decision: input.decision, surface: input.surface,
       shownAt: Date.parse(input.shownAt), answeredAt: Date.parse(input.answeredAt), asGroup: input.grant === true });
     if (answer.status !== 200 || !input.grant) return answer;
-    const grant = await this.give(thread, card);
+    const grant = await this.give(thread, card, "changes", false);
     return { status: 200, body: { ...(answer.body as object), ...(grant
       ? { grant: { grantId: grant.grantId, actionKind: grant.actionKind, until: new Date(grant.grantedAt + AGENT_GRANT_MS).toISOString() } }
       : { grantNotGiven: "The card was approved, but the grant could not be recorded. Later cards will be asked." }) } };
@@ -295,7 +346,9 @@ export class AgentCards {
     decision: "approve" | "deny"; surface: AgentDecision["surface"]; shownAt: number; answeredAt: number;
     /** The grant approving this card. Its approval is nobody's quick answer, so it is never flagged fast. */
     grantId?: string;
-    /** The approval carries a grant, so the lifecycle holds the card to its group rule as it decides. */
+    /** What that grant was given for. Absent, an authored change. */
+    scope?: AgentGrantScope;
+    /** The approval carries a grant, so the lifecycle holds the card to a grant's rule as it decides. */
     asGroup?: boolean;
   }): Promise<{ status: number; body: unknown }> {
     const answeredInMs = Math.max(0, Math.round(input.answeredAt - input.shownAt));
@@ -335,8 +388,8 @@ export class AgentCards {
       kind: "conversation-action-decide", worldId: thread.store.worldId, conversationId: thread.conversationId,
       actionId: card.actionId, expectedConversationSeq: seq, expectedStatus: card.status === "stale" ? "stale" : "pending",
       decision: input.decision, requestId,
-      // A grant's reach is Arke's group rule, so the lifecycle checks it too, against the card it folds itself.
-      ...(input.grantId || input.asGroup ? { groupApprovalTurnId: card.turnId } : {}),
+      // A grant's reach is its scope's rule, so the lifecycle checks it too, against the card it folds itself.
+      ...(input.grantId || input.asGroup ? { agentGrant: input.scope ?? "changes" as const } : {}),
       // A client stands where a paired phone stands for host work: belt and braces beside the Arke-only
       // rule. A setup card is the one host kind a client may answer (`decidedOnlyInArke`).
       ...(card.actionKind === AGENT_SETUP_INSTALL_KIND ? {} : { hostActions: "refuse" as const }),
@@ -357,12 +410,24 @@ export class AgentCards {
    * grant with no record would approve cards that name a grant nobody can find. Null when it could
    * not be written, or when the world or the client went while it was.
    */
-  private async give(thread: AgentThreadRef, card: ConversationActionCard): Promise<Grant | null> {
+  private async give(thread: AgentThreadRef, card: Pick<ConversationActionCard, "actionKind" | "actionId">, scope: AgentGrantScope, standing: boolean): Promise<Grant | null> {
+    const lasts = standing ? AGENT_STANDING_MS : AGENT_GRANT_MS;
     const existing = this.grantFor(thread.client.id, thread.store, thread.conversationId, card.actionKind);
     if (existing) return existing;
     // One grant a client, world and kind: a grant given on another thread ends as this one begins.
     const elsewhere = this.grants.get(grantKey(thread.client.id, thread.store.worldId, card.actionKind));
     if (elsewhere) await this.end(elsewhere, "ended-in-arke");
+    /*
+     * A thread shows so many open grants and no more: past that, the fold drops the oldest line,
+     * and its End with it (Codex on PR 3669). Now that a grant may be given for more kinds than
+     * there are lines, a grant nobody can see or end must not go on approving. So the oldest
+     * makes room in writing, as one whose time is up, before this one takes its place; its kind
+     * is asked again. A standing approval's two are never the ones to go.
+     */
+    const shown = this.deps.openGrants ?? MAX_AGENT_GRANTS;
+    const open = [...this.grants.values()].filter(one => one.store === thread.store && one.conversationId === thread.conversationId);
+    const making = open.filter(one => !one.standing).sort((a, b) => a.grantedAt - b.grantedAt);
+    for (const oldest of making.slice(0, Math.max(0, open.length - shown + 1))) await this.end(oldest, "expired");
     const at = this.now(), grantId = ulid();
     try {
       await thread.store.ensureSchemaVersion(AGENT_GRANT_SCHEMA_VERSION, "agent-grant");
@@ -374,9 +439,9 @@ export class AgentCards {
     } catch { return null; }
     const key = grantKey(thread.client.id, thread.store.worldId, card.actionKind);
     // The clock is checked each time a grant is used; the timer only closes the record and the owner's line on time.
-    const timer = setTimeout(() => { void this.endGrant(grantId, "expired"); }, AGENT_GRANT_MS);
+    const timer = setTimeout(() => { void this.endGrant(grantId, "expired"); }, lasts);
     timer.unref?.();
-    const grant: Grant = { key, grantId, client: thread.client, store: thread.store, conversationId: thread.conversationId, actionKind: card.actionKind, grantedAt: at, timer };
+    const grant: Grant = { key, grantId, client: thread.client, store: thread.store, conversationId: thread.conversationId, actionKind: card.actionKind, scope, standing, grantedAt: at, timer };
     this.grants.set(key, grant);
     this.watch(thread.store);
     if (thread.store.closingSignal.aborted) { await this.end(grant, "world-closed"); return null; }
@@ -393,7 +458,7 @@ export class AgentCards {
     // End live there, so on another thread, or after that thread is deleted, it would approve
     // cards with nothing on screen to say why and nothing to stop it.
     if (!grant || grant.store !== store || grant.conversationId !== conversationId) return null;
-    if (this.now() - grant.grantedAt >= AGENT_GRANT_MS) { void this.end(grant, "expired"); return null; }
+    if (this.now() - grant.grantedAt >= (grant.standing ? AGENT_STANDING_MS : AGENT_GRANT_MS)) { void this.end(grant, "expired"); return null; }
     return grant;
   }
 
@@ -411,14 +476,47 @@ export class AgentCards {
     return true;
   }
 
-  /** Every grant of one client's, or of all: its sessions are gone, it was revoked, or the owner ended them. */
+  /**
+   * Every grant of one client's, or of all: its sessions are gone, it was revoked, or the owner
+   * ended them. A standing approval's grants stay when the sessions go, which is what one is
+   * for; a revoke and the owner's word end them like any other.
+   */
   async endGrantsFor(clientId: string | undefined, reason: AgentGrantEndReason): Promise<void> {
-    await Promise.all([...this.grants.values()].filter(grant => clientId === undefined || grant.client.id === clientId).map(grant => this.end(grant, reason)));
+    await Promise.all([...this.grants.values()]
+      .filter(grant => (clientId === undefined || grant.client.id === clientId) && !(grant.standing && reason === "client-disconnected"))
+      .map(grant => this.end(grant, reason)));
   }
 
   /** A world is closing: its grants end with it, and before its sessions do, so the record says why. */
   async worldClosed(store: WorldStore): Promise<void> {
     await Promise.all([...this.grants.values()].filter(grant => grant.store === store).map(grant => this.end(grant, "world-closed")));
+  }
+
+  /**
+   * What a standing-approval card's authority asks of this owner (agent-standing-card.ts), for one
+   * open world. What an agent asked is kept from the card's making to its deciding, because a card
+   * does not carry its payload; and it is this run's memory only, so a card from before a restart
+   * finds nothing here and goes stale.
+   */
+  standingDeps(store: WorldStore): AgentStandingDeps {
+    return {
+      asked: (actionId, request) => {
+        this.asked.set(actionId, request);
+        if (this.asked.size > ASKED_KEPT) this.asked.delete(this.asked.keys().next().value!);
+      },
+      request: actionId => this.asked.get(actionId) ?? null,
+      forget: actionId => { this.asked.delete(actionId); },
+      // On the thread that asks, and no other (Codex on PR 3669): a grant reaches only the thread
+      // it was given on, so one left on a thread since archived must not refuse its replacement.
+      live: (clientId, conversationId) => STANDING_SCOPES.filter(scope => this.grantFor(clientId, store, conversationId, agentStandingGrantKind(scope)) !== null),
+      start: async (card, request) => {
+        const thread: AgentThreadRef = { store, conversationId: card.conversationId as ConversationId, client: request.client, receipts: [] };
+        const given: AgentGrantScope[] = [];
+        // One grant a scope, in the order asked, each on the record before the next: what is on is what the thread says.
+        for (const scope of request.scopes) if (await this.give(thread, { actionKind: agentStandingGrantKind(scope), actionId: card.actionId }, scope, true)) given.push(scope);
+        return given;
+      },
+    };
   }
 
   private watch(store: WorldStore): void {
@@ -521,11 +619,16 @@ function whereItFailed(args: Record<string, unknown>, error: z.ZodError): string
   const actions = Array.isArray(args["actions"]) ? args["actions"] as unknown[] : [];
   for (const [index, action] of actions.entries()) {
     const kind = action !== null && typeof action === "object" ? (action as { kind?: unknown }).kind : undefined;
-    const own = (kind === "setup-install" ? AgentSetupActionSchema : ModelWorldChatActionSchema).safeParse(action);
+    const own = (kind === "setup-install" ? AgentSetupActionSchema : kind === "standing-approval" ? AgentStandingActionSchema : ModelWorldChatActionSchema).safeParse(action);
     if (!own.success) return named(["actions", index], deepest(own.error.issues));
   }
   // Every action is its kind's shape, so it is the call's own: no actions, more than eight, or a field beside them.
   return named([], deepest(error.issues));
+}
+
+/** The two actions that are an agent's alone, never World Chat's: an install and a standing approval. */
+function agentsOwn(action: { kind: string }): action is AgentSetupAction | AgentStandingAction {
+  return action.kind === "setup-install" || action.kind === "standing-approval";
 }
 
 export const AgentDecideBodySchema = z.object({
