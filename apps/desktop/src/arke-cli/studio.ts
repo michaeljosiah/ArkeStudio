@@ -4,7 +4,9 @@ import {
   AgentHelloSchema, AgentListenerDiscoverySchema, AgentPairReplySchema, AgentPairStateSchema,
   type AgentClientKind, type AgentHello, type AgentListenerDiscovery, type AgentPairReply, type AgentPairState,
 } from "@arke-studio/contracts";
-import { agentDiscoveryPath } from "../agent-home.js";
+import { agentDiscoveryPath, pidAlive } from "../agent-home.js";
+
+export { pidAlive };
 
 /**
  * The command's side of the agent listener (SPEC-067 R-45): find the running Studio, and speak to
@@ -17,12 +19,6 @@ import { agentDiscoveryPath } from "../agent-home.js";
  * that died that way would fail the next request, which may be a `prepare_action` that cannot
  * safely be sent twice.
  */
-
-/** Whether a pid names a live process. EPERM is a live process this user may not signal. */
-export function pidAlive(pid: number): boolean {
-  try { process.kill(pid, 0); return true; }
-  catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
-}
 
 /**
  * The running Studio, or null. A file left by a crash names a pid that is gone, and a port that

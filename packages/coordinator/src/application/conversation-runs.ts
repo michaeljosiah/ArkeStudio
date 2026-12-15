@@ -115,8 +115,8 @@ export interface ConversationReads {
  * set that minted it, and one set shared between two owners would let either verify the other's.
  */
 export function conversationReads(store: WorldStore, deps: ConversationRunDependencies,
-  options: { isRunActive?: (runId: RunId) => boolean } = {}): ConversationReads {
-  const leases = new QueryLeaseRegistry(() => deps.activeStore()?.worldId ?? null, undefined, options.isRunActive);
+  options: { isRunActive?: (runId: RunId) => boolean; now?: () => number } = {}): ConversationReads {
+  const leases = new QueryLeaseRegistry(() => deps.activeStore()?.worldId ?? null, options.now, options.isRunActive);
   const attachments = new WorldChatAttachmentStore(store.dir);
   const images = new ConversationImages(store, leases, { adapter: deps.adapter,
     ...(deps.imageRenditionMaker ? { maker: deps.imageRenditionMaker } : {}),

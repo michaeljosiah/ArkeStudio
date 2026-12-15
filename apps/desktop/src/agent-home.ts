@@ -18,6 +18,16 @@ export function agentHome(channel: string, appData: string): string {
 /** R-45: where a running Studio's listener is. It holds no credential. */
 export const agentDiscoveryPath = (home: string): string => join(home, "agent-listener.json");
 
+/**
+ * Whether a pid names a live process. EPERM is a live process this user may not signal. Here
+ * because both sides ask it of the discovery file: `arke` before it believes one, and a running
+ * Studio before it takes one back (agent-access.ts).
+ */
+export function pidAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; }
+  catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
+}
+
 /** R-4: one client kind's proof, protected for this user. The kind is a contract enum, never free text. */
 export const agentCredentialPath = (home: string, kind: string): string => join(home, "credentials", `${kind}.bin`);
 
