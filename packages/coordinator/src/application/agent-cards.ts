@@ -146,7 +146,7 @@ export class AgentCards {
   async prepare(thread: AgentThreadRef, args: Record<string, unknown>): Promise<AgentPrepared> {
     // World Chat's actions, and beside them the one that is an agent's alone: installing a managed component (R-30).
     const parsed = z.object({ actions: z.array(z.union([AgentSetupActionSchema, ModelWorldChatActionSchema])).min(1).max(8) }).strict().safeParse(args);
-    if (!parsed.success) throw new Error(`Those actions do not match their kinds. Read describe_action for the fields. ${parsed.error.issues[0]?.message ?? ""}`.trim());
+    if (!parsed.success) throw new Error(`Those actions do not match their kinds. Read describe_action for the fields. ${whereItFailed(args, parsed.error)}`.trim());
     const at = new Date(this.now()).toISOString();
     const turn: WorldChatActionTurn = {
       conversationId: thread.conversationId, turnId: newId("turn") as TurnId, entryContext: { kind: "world" },
@@ -490,6 +490,42 @@ export class AgentCards {
       ...(card.receipt ? { result: card.receipt.summary } : {}),
     };
   }
+}
+
+/**
+ * The first thing wrong with what an agent passed, and where: `actions[3].role: String must contain
+ * at most 28 character(s)` (issue 3666). The message alone left an agent with eight actions to
+ * bisect.
+ *
+ * Each action is read again against the schema its own `kind` selects, because the union the whole
+ * call is parsed with cannot say which branch was meant: a sheet with one field too long fails the
+ * setup branch as well, at `kind`, and that is not the news. Inside an action a wrong shape may
+ * still come back as one "Invalid input" holding each alternative's own issues; the deepest of
+ * those is the one about the field.
+ */
+function whereItFailed(args: Record<string, unknown>, error: z.ZodError): string {
+  const deepest = (issues: readonly z.ZodIssue[]): z.ZodIssue | undefined => {
+    let best: z.ZodIssue | undefined;
+    for (const issue of issues) {
+      const inner = issue.code === "invalid_union" ? deepest(issue.unionErrors.flatMap(one => one.issues)) : undefined;
+      const one = inner && inner.path.length > issue.path.length ? inner : issue;
+      if (!best || one.path.length > best.path.length) best = one;
+    }
+    return best;
+  };
+  const named = (prefix: ReadonlyArray<string | number>, issue: z.ZodIssue | undefined): string => {
+    if (!issue) return "";
+    const at = [...prefix, ...issue.path].reduce<string>((text, part) => typeof part === "number" ? `${text}[${part}]` : text ? `${text}.${part}` : part, "");
+    return at ? `${at}: ${issue.message}` : issue.message;
+  };
+  const actions = Array.isArray(args["actions"]) ? args["actions"] as unknown[] : [];
+  for (const [index, action] of actions.entries()) {
+    const kind = action !== null && typeof action === "object" ? (action as { kind?: unknown }).kind : undefined;
+    const own = (kind === "setup-install" ? AgentSetupActionSchema : ModelWorldChatActionSchema).safeParse(action);
+    if (!own.success) return named(["actions", index], deepest(own.error.issues));
+  }
+  // Every action is its kind's shape, so it is the call's own: no actions, more than eight, or a field beside them.
+  return named([], deepest(error.issues));
 }
 
 export const AgentDecideBodySchema = z.object({

@@ -264,6 +264,23 @@ it("hands back the cards already prepared when a later one fails", async () => {
   await assert.rejects(h.cards.prepare(h.ref, { actions: [two] }), "nothing prepared is an error, not an empty success");
 });
 
+it("refuses a malformed action by its place and its field, never by the message alone (issue 3666)", async () => {
+  const h = await fixture();
+  const good = { kind: "world-metadata", changes: { name: "New" }, checkReceiptIds: [newId("check")] };
+  const sheet = (role: unknown) => ({ kind: "sheet", change: { operation: "create", sheetType: "character", name: "Maren Kest", role,
+    sections: [{ heading: "Essence", body: "Steady." }] }, checkReceiptIds: [newId("check")] });
+  // The fourth of four, and the field that ran over: what the agent had to bisect to find.
+  await assert.rejects(h.cards.prepare(h.ref, { actions: [good, good, good, sheet("x".repeat(29))] }),
+    /match their kinds\. Read describe_action for the fields\. actions\[3\]\.change\.role: String must contain at most 28 character/);
+  // A wrong type is named the same way, and never as the setup branch's complaint about `kind`.
+  await assert.rejects(h.cards.prepare(h.ref, { actions: [good, sheet(7)] }), /actions\[1\]\.change\.role: Expected string, received number/);
+  await assert.rejects(h.cards.prepare(h.ref, { actions: [{ kind: "setup-install" }] }), /actions\[0\]\.componentId: Required/);
+  // The call's own shape, when every action is its kind's.
+  await assert.rejects(h.cards.prepare(h.ref, { actions: [] }), /match their kinds.*actions: Array must contain at least 1 element/);
+  const loaded = await new WorldChatService(h.store.dir).load(h.thread.id);
+  assert.equal(loaded?.actions.length, 0, "and nothing was prepared");
+});
+
 /**
  * "Approve all like this" (SPEC-067 R-25). The cards are Bible edits, which Arke's own group rule
  * takes; the first tests' world-metadata card is one it does not.
