@@ -1,7 +1,7 @@
 import { VoiceConversation } from "../components/voice-conversation.js";
 import { VoiceBackgroundActivity } from "../components/voice-background-activity.js";
 import { GlobalWorldChatEntry } from "../components/global-chat.js";
-import { AGENT_GRANT_MS, WORLD_CHAT_INPUT_BOUNDS, agentStandingGrantKind, worldChatTextRefusal } from "@arke-studio/contracts";
+import { AGENT_GRANT_MS, AGENT_STANDING_MS, WORLD_CHAT_INPUT_BOUNDS, agentStandingGrantKind, worldChatTextRefusal } from "@arke-studio/contracts";
 import { chatSurfaceForPage } from "../lib/global-chat.js";
 import { useClientRender } from "../components/production-studio-context.js";
 import { useConversationPresentation, useConversationState, useGlobalChat, useConversationNavigationGuard } from "../components/global-chat-context.js";
@@ -1224,14 +1224,15 @@ const GRANT_KIND_LABEL: Record<string, string> = {
  * is data alone.
  */
 export function AgentGrantLines({ grants, onEnd }: { grants: NonNullable<WorldChatLoaded["agentGrants"]>; onEnd?: (grantId: string) => void }) {
-  const until = (grantedAt: string) => {
-    const at = new Date(Date.parse(grantedAt) + AGENT_GRANT_MS);
+  // A standing approval's grant lasts its day; "Approve all like this" its eight hours (R-25a).
+  const until = (grant: { grantedAt: string; actionKind: string }) => {
+    const at = new Date(Date.parse(grant.grantedAt) + (grant.actionKind.startsWith("agent-standing:") ? AGENT_STANDING_MS : AGENT_GRANT_MS));
     return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
   };
   return <div className="fy-agent-decisions" aria-label="Approving for your agent">
     {grants.map(grant => <div key={grant.grantId} className="fy-agent-decisions__line">
       <span className="fy-set__dot" aria-hidden="true" />
-      <span>{`Approving ${GRANT_KIND_LABEL[grant.actionKind] ?? grant.actionKind.replace(/^world-chat-/, "").replaceAll("-", " ")} · until ${until(grant.grantedAt)}`}</span>
+      <span>{`Approving ${GRANT_KIND_LABEL[grant.actionKind] ?? grant.actionKind.replace(/^world-chat-/, "").replaceAll("-", " ")} · until ${until(grant)}`}</span>
       {onEnd && <Button size="sm" onClick={() => onEnd(grant.grantId)}>End</Button>}
     </div>)}
   </div>;

@@ -151,14 +151,13 @@ export type AgentSetupInstallAction = z.infer<typeof AgentSetupInstallActionSche
  * the coordinator's, and an agent has no sentence on it (R-18). `agent-standing-approval` is the
  * same request bound to the world and the client whose thread carries the card.
  *
- * It is no new kind of approval. While it is on, the first card of each kind it covers is given
- * the grant "Approve all like this" would have given, on the record as every grant is, and the
- * cards after it are that grant's. So everything a grant never covers it never covers either:
- * spend, removal, export, a host chooser, voice cloning, an install, a setting of the Studio's.
- * What it adds is that the grants come back: after eight hours, and after the agent's sessions
- * end, which for an agent driven from a terminal is every ten quiet minutes. It lasts until the
- * world or the Studio closes, the client is revoked, a day passes, or the owner ends any grant
- * it gave.
+ * It is no new kind of approval. Approved, it is a grant for each scope, on the thread's record
+ * as every grant is, and the cards it lets through are those grants'. So everything a grant
+ * never covers it never covers either: spend, removal, export, a host chooser, voice cloning, an
+ * install, a setting of the Studio's. What it adds is that its grants take a scope and not one
+ * kind of card, and last: a day, and through the end of the agent's sessions, which for an agent
+ * driven from a terminal comes every ten quiet minutes. Each ends when the world or the Studio
+ * closes, the client is revoked, its day is up, or the owner presses End on its line.
  */
 export const AgentStandingActionSchema = z.object({ kind: z.literal("standing-approval"), scopes: z.array(AgentGrantScopeSchema).min(1).max(2) }).strict()
   .refine(action => new Set(action.scopes).size === action.scopes.length, "each scope once");
@@ -174,6 +173,7 @@ export const AGENT_STANDING_MS = 24 * 60 * 60_000;
  * The name a standing approval's grant goes by on the thread, where an ordinary grant has the
  * kind of card it covers. One grant a scope, not one a kind: a thread keeps sixteen open grants
  * (`MAX_AGENT_GRANTS`), an agent filling a world and filming it prepares more kinds than that,
- * and what the person reads is two lines that say what is being approved rather than twenty.
+ * and what the person reads, from the moment they approve, is two lines that say what is being
+ * approved rather than twenty that arrive as the work does.
  */
 export const agentStandingGrantKind = (scope: z.infer<typeof AgentGrantScopeSchema>): string => `agent-standing:${scope}`;

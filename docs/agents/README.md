@@ -105,9 +105,10 @@ action:
 
 The card says, in Arke's own words, what will be approved without a question and until when. You
 pass the scopes and nothing else. It is decided only in Arke Studio. Once it is approved, the
-cards it covers come back decided, saying `session-grant`, and the thread shows one line for each
-scope, with End. It lasts until the world or the Studio closes, a day passes, the person ends it,
-or the agent is revoked. Unlike "Approve all like this", it does not end when your session does.
+thread shows one line for each scope, with End, and the cards it covers come back decided, saying
+`session-grant`. Each line lasts until the world or the Studio closes, a day passes, the person
+ends it, or the agent is revoked. Unlike "Approve all like this", it does not end when your
+session does.
 It never covers a card that costs money, removes something, exports, installs, opens a file
 chooser or clones a voice: those still ask. Ask once, for the scopes the job needs, and not again
 while one is on.

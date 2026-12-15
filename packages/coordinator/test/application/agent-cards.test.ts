@@ -613,20 +613,21 @@ it("asks for a standing approval in the coordinator's words, on a card decided o
   await assert.rejects(h.cards.prepare(h.ref, { actions: [{ kind: "standing-approval", scopes: ["spend"] }] }), /actions\[0\]\.scopes\[0\]/);
 });
 
-it("with a standing approval on, the cards it covers come back approved by one grant a scope", async () => {
+it("a standing approval is on the thread from the moment it is approved: one grant a scope, with its End", async () => {
   const h = await fixture();
-  const standing = await standingOn(h);
+  const standing = await standingOn(h, ["changes", "free-generation"]);
+  // Before the agent has prepared anything, the lines are there to be read and ended (Codex on PR 3669).
+  assert.deepEqual(await openGrants(h), [[agentStandingGrantKind("changes"), standing.cardId], [agentStandingGrantKind("free-generation"), standing.cardId]],
+    "on the thread's record, each naming the card it came from");
+  const [changes, generation] = (await new WorldChatService(h.store.dir).load(h.thread.id))!.agentGrants!.map(one => one.grantId);
+  assert.deepEqual([h.cards.grantLive(changes!), h.cards.grantLive(generation!)], [true, true]);
   h.use("world-chat-sheet");
   const sheet = await h.prepare();
-  assert.deepEqual([sheet.state, sheet.decision?.outcome, sheet.decision?.where], ["completed", "approved", "session-grant"]);
+  assert.deepEqual([sheet.state, sheet.decision?.outcome, sheet.decision?.where, sheet.decision?.grantId], ["completed", "approved", "session-grant", changes]);
   h.use("world-chat-world-metadata");
-  const other = await h.prepare();
-  assert.equal(other.decision?.grantId, sheet.decision?.grantId, "another kind, the same grant: a scope's, where an ordinary grant is a kind's");
-  assert.deepEqual(await openGrants(h), [[agentStandingGrantKind("changes"), standing.cardId]], "on the thread's record, naming the card it came from");
-  // What a grant never takes it never takes: a removal still waits, and so does generation it was not asked for.
+  assert.equal((await h.prepare()).decision?.grantId, changes, "another kind, the same grant: a scope's, where an ordinary grant is a kind's");
+  // What a grant never takes it never takes: a removal still waits.
   h.use("world-chat-sheet-retire");
-  assert.equal((await h.prepare()).state, "pending");
-  h.use("world-chat-bench-generation");
   assert.equal((await h.prepare()).state, "pending");
   assert.equal(h.executed(), 2);
   // Another client's cards are its own to ask for.
@@ -638,14 +639,15 @@ it("with a standing approval on, the cards it covers come back approved by one g
 
 it("approves generation that costs nothing only under the scope that names it, and never when it costs", async () => {
   const h = await fixture();
-  const standing = await standingOn(h, ["changes", "free-generation"]);
+  await standingOn(h);
   h.use("world-chat-bench-generation");
+  assert.equal((await h.prepare()).state, "pending", "changes alone leaves generation to be asked");
+  await standingOn(h, ["changes", "free-generation"]);
   const free = await h.prepare();
   assert.deepEqual([free.state, free.decision?.where], ["completed", "session-grant"]);
   h.quote(800_000);
   const paid = await h.prepare();
   assert.deepEqual([paid.state, paid.decidedIn], ["pending", "arke-only"], "a card that spends is the person's, in Arke");
-  assert.deepEqual(await openGrants(h), [[agentStandingGrantKind("free-generation"), standing.cardId]]);
   assert.equal(h.executed(), 1);
 });
 
@@ -654,38 +656,35 @@ it("a standing approval outlives the client's sessions and a grant's eight hours
   await standingOn(h);
   h.use("world-chat-sheet");
   const first = await h.prepare();
-  // The agent's last session goes, as from a terminal it does every ten quiet minutes: the grant ends, the approval does not.
+  // The agent's last session goes, as from a terminal it does every ten quiet minutes. Its own
+  // grant stays, on the thread with its End; "Approve all like this" would have ended.
   await h.cards.endGrantsFor(CLIENT.id, "client-disconnected");
-  assert.equal(h.cards.grantLive(first.decision!.grantId!), false);
-  const second = await h.prepare();
-  assert.deepEqual([second.state, second.decision?.where], ["completed", "session-grant"]);
-  assert.notEqual(second.decision?.grantId, first.decision?.grantId, "a new grant, on the record like the first");
+  assert.equal(h.cards.grantLive(first.decision!.grantId!), true);
+  assert.equal((await openGrants(h)).length, 1);
+  assert.equal((await h.prepare()).decision?.grantId, first.decision?.grantId);
   h.tick(AGENT_GRANT_MS);
-  assert.equal((await h.prepare()).decision?.where, "session-grant", "and again after a grant's eight hours");
-  // A day after the person approved it, it is over, and its last grant with it.
+  assert.equal((await h.prepare()).decision?.grantId, first.decision?.grantId, "and past a grant's eight hours");
+  // A day after the person approved it, it is over.
   h.tick(AGENT_STANDING_MS - AGENT_GRANT_MS);
   assert.equal((await h.prepare()).state, "pending");
-  assert.deepEqual(await endings(h, 3), ["client-disconnected", "expired", "expired"]);
+  assert.deepEqual(await endings(h, 1), ["expired"]);
   assert.deepEqual(await openGrants(h), []);
 });
 
-it("the owner's End on a standing approval's grant ends the approval, and so does a revoke", async () => {
+it("the owner's End on a standing approval's line ends it, and a revoke ends them all", async () => {
   const h = await fixture();
   await standingOn(h, ["changes", "free-generation"]);
   h.use("world-chat-sheet");
   const sheet = await h.prepare();
-  h.use("world-chat-bench-generation");
-  const take = await h.prepare();
   assert.equal(await h.cards.endGrant(sheet.decision!.grantId!), true);
-  assert.equal(h.cards.grantLive(take.decision!.grantId!), false, "its other grant goes with it");
-  h.use("world-chat-sheet");
-  assert.equal((await h.prepare()).state, "pending", "End ended it: the next card is asked, where a grant ended alone would have come back");
-  assert.deepEqual(await endings(h, 2), ["ended-in-arke", "ended-in-arke"]);
-  // Asked for again and approved again; then the client is revoked.
-  await standingOn(h);
+  assert.equal((await h.prepare()).state, "pending", "End ended it: the next card is asked");
+  // Each line is its own to end: generation was not ended, and goes on.
+  h.use("world-chat-bench-generation");
   assert.equal((await h.prepare()).decision?.where, "session-grant");
   await h.cards.endGrantsFor(CLIENT.id, "revoked");
   assert.equal((await h.prepare()).state, "pending");
+  assert.deepEqual(await endings(h, 2), ["ended-in-arke", "revoked"]);
+  assert.deepEqual(await openGrants(h), []);
 });
 
 it("a standing approval asked for before a restart turns nothing on, and one that is on is not asked for again", async () => {
@@ -695,6 +694,7 @@ it("a standing approval asked for before a restart turns nothing on, and one tha
   h.cards.standingDeps(h.store).forget(before.cardId);
   await h.inArke(before.cardId);
   assert.equal(((await h.cards.get(h.ref, before.cardId)) as Prepared).state, "stale");
+  assert.deepEqual(await openGrants(h), []);
   h.use("world-chat-sheet");
   assert.equal((await h.prepare()).state, "pending");
 
@@ -706,6 +706,18 @@ it("a standing approval asked for before a restart turns nothing on, and one tha
   assert.equal((await h.inArke(wider.cardId)).disposition, "recorded");
   h.use("world-chat-bench-generation");
   assert.equal((await h.prepare()).decision?.where, "session-grant");
+});
+
+it("a standing approval left on a thread since archived does not refuse the one asked for on the new thread", async () => {
+  const h = await fixture();
+  await standingOn(h);
+  // The person archives the agent's thread; its next session begins another (agent-reads.ts).
+  const next = await new WorldChatService(h.store.dir).create({ title: CLIENT.name, at: AT, agent: { clientId: CLIENT.id, name: CLIENT.name, kind: "claude-code" } });
+  const there = { ...h.ref, conversationId: next.id };
+  h.use("world-chat-sheet");
+  assert.equal((await h.prepare(there)).state, "pending", "the old thread's approval does not reach the new one");
+  const again = await ask(h, ["changes"], there);
+  assert.equal(again.state, "pending", "so it can be asked for there (Codex on PR 3669)");
 });
 
 it("a standing approval ends when its world closes", async () => {

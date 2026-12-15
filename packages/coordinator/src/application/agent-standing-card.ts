@@ -27,6 +27,9 @@ import { ConversationActionPreparationError, type ConversationActionAuthorityAda
  * has forgotten it, and the card then goes stale rather than turn something on that nobody in
  * this run of the Studio was asked about. That is also why recovery, which may run `execute`
  * again after a crash, can never start one.
+ *
+ * Approved, it is a grant for each scope, on the thread from that moment with its End, and
+ * nothing else: there is no standing approval apart from the lines a person can read and end.
  */
 
 export const AGENT_STANDING_APPROVAL_KIND = "agent-standing-approval";
@@ -36,10 +39,10 @@ export interface AgentStandingDeps {
   asked(actionId: string, request: AgentStandingApprovalAction): void;
   /** The request behind a card, or null once the Studio has restarted or the card was settled. */
   request(actionId: string): AgentStandingApprovalAction | null;
-  /** What this client already has on in this world, or null. */
-  live(clientId: string): { scopes: readonly AgentGrantScope[] } | null;
-  /** Turn it on, from its approved card. */
-  start(card: ConversationActionCard, request: AgentStandingApprovalAction): void;
+  /** The scopes this client has on, on this thread, now. */
+  live(clientId: string, conversationId: string): readonly AgentGrantScope[];
+  /** Turn it on, from its approved card: a grant for each scope, written to the card's thread. The scopes that were given. */
+  start(card: ConversationActionCard, request: AgentStandingApprovalAction): Promise<readonly AgentGrantScope[]>;
   forget(actionId: string): void;
 }
 
@@ -56,7 +59,7 @@ export function standingCardShown(request: AgentStandingApprovalAction, worldId:
     ...(request.scopes.includes("free-generation") ? [{ label: "Generation with no charge",
       detail: "Pictures, clips, speech and music a model makes at no cost, such as one on this PC. They use this PC for as long as they run." }] : []),
     { label: "Never", detail: "Anything that spends, removes, exports, installs, opens a file chooser or clones a voice. Those still ask." },
-    { label: "Until", detail: "This world or Arke Studio closes, a day passes, or you press End on a line this adds to the thread." },
+    { label: "Until", detail: "This world or Arke Studio closes, a day passes, or you press End on its line on this thread." },
   ];
   return {
     title: `Approve ${request.client.name}'s cards without asking`,
@@ -69,31 +72,33 @@ export function standingCardShown(request: AgentStandingApprovalAction, worldId:
 }
 
 export function agentStandingAdapter(deps: AgentStandingDeps): ConversationActionAuthorityAdapter {
-  /** Everything asked for is already on: the card would turn on nothing. */
-  const alreadyOn = (request: AgentStandingApprovalAction): boolean => {
-    const live = deps.live(request.client.id);
-    return live !== null && request.scopes.every(scope => live.scopes.includes(scope));
+  /** Everything asked for is already on, on the thread that asks: the card would turn on nothing. */
+  const alreadyOn = (request: AgentStandingApprovalAction, conversationId: string): boolean => {
+    const live = deps.live(request.client.id, conversationId);
+    return request.scopes.every(scope => live.includes(scope));
   };
   return {
     actionKind: AGENT_STANDING_APPROVAL_KIND,
     async prepare({ intent, payload }) {
       const request = AgentStandingApprovalActionSchema.parse(payload);
-      if (alreadyOn(request)) throw new StandingCardRefusal("That is already on. Prepare your cards: the ones it covers come back approved.");
+      if (alreadyOn(request, intent.conversationId)) throw new StandingCardRefusal("That is already on. Prepare your cards: the ones it covers come back approved.");
       deps.asked(intent.actionId, request);
       return { authority: { kind: "world-store", id: intent.worldId }, authorityRevision: 1, shown: standingCardShown(request, intent.worldId) };
     },
     async validate(card) {
       const request = deps.request(card.actionId);
       if (!request) return { ok: false, reason: "stale", detail: RESTARTED };
-      return alreadyOn(request) ? { ok: false, reason: "stale", detail: "That is already on." } : { ok: true };
+      return alreadyOn(request, card.conversationId) ? { ok: false, reason: "stale", detail: "That is already on." } : { ok: true };
     },
     async execute(card) {
       const request = deps.request(card.actionId);
       if (!request) return { status: "stale", detail: RESTARTED };
-      deps.start(card, request);
+      const given = await deps.start(card, request);
       deps.forget(card.actionId);
+      // A grant that could not be written to the thread approves nothing: say so rather than report one that is not on.
+      if (given.length === 0) return { status: "failed", detail: "The approval could not be recorded on the thread, so nothing is on. Ask again." };
       return { status: "completed", receipt: { kind: AGENT_STANDING_APPROVAL_KIND, id: card.actionId,
-        summary: "On for a day, or until this world or Arke Studio closes. The cards it covers come back approved by its grants; every other card still asks." } };
+        summary: `On for a day, or until this world or Arke Studio closes${given.length < request.scopes.length ? ", for part of what was asked" : ""}. The cards it covers come back approved by its grants; every other card still asks.` } };
     },
     async deny(card) { deps.forget(card.actionId); },
     async settleStale(card) { deps.forget(card.actionId); },

@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parseHTML } from "linkedom";
-import { AGENT_GRANT_MS, type WorldChatLoaded } from "@arke-studio/contracts";
+import { AGENT_GRANT_MS, AGENT_STANDING_MS, type WorldChatLoaded } from "@arke-studio/contracts";
 import { AgentDecisionLines, AgentGrantLines } from "../src/screens/world-chat.js";
 
 const client = { id: "11111111-1111-4111-8111-111111111111", name: "Codex" };
@@ -49,7 +49,9 @@ it("shows each live grant as what it approves and until when, with End for the o
   assert.match(plain, new RegExp(`>Approving some new kind · until ${until}<`), "a kind with no label yet still reads as words");
   // A standing approval's grant is named for what it covers, and a sheet's for what it is (issue 3668).
   const standing = renderToStaticMarkup(<AgentGrantLines grants={[{ ...grants[0]!, actionKind: "agent-standing:changes" }, { ...grants[0]!, grantId: "01JZZZZZZZZZZZZZZZZZZZZZZS", actionKind: "world-chat-sheet" }]} />);
-  assert.match(standing, new RegExp(`>Approving changes to this world · until ${until}<`));
+  // Its own line runs to the end of its day, where "Approve all like this" runs eight hours.
+  const day = new Date(Date.parse(grantedAt) + AGENT_STANDING_MS);
+  assert.match(standing, new RegExp(`>Approving changes to this world · until ${String(day.getHours()).padStart(2, "0")}:${String(day.getMinutes()).padStart(2, "0")}<`));
   assert.match(standing, new RegExp(`>Approving sheets · until ${until}<`));
   assert.doesNotMatch(plain, /<button/, "no owner bridge (a browser, a phone): the line alone");
 
