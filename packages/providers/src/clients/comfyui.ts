@@ -255,6 +255,13 @@ export class ComfyUiClient implements ProviderClient {
   private socketBase: string | null = null;
   private disposed = false;
   private readonly promptModels = new Map<string, string>();
+  /**
+   * Where each prompt was sent (issue 3677). The engine's address is asked for afresh at every
+   * call, so once a managed engine has exited there is no address at all, and `poll` and `cancel`
+   * could say nothing of a prompt that had died with its engine: the job polled on for good,
+   * holding the graphics card its engine's own recovery was waiting for.
+   */
+  private readonly promptBases = new Map<string, string>();
 
   private closeSocket(): void {
     const socket = this.socket;
@@ -325,12 +332,25 @@ export class ComfyUiClient implements ProviderClient {
   dispose(): void {
     this.disposed = true;
     this.promptModels.clear();
+    this.promptBases.clear();
     this.closeSocket();
   }
 
   resetTransport(): void {
     this.promptModels.clear();
+    this.promptBases.clear();
     this.closeSocket();
+  }
+
+  /**
+   * Whether the prompt's engine is known to have exited: an Arke-managed process, by its own
+   * confirmed exit (`isEndpointGone`), and nothing less. A URL engine that stops answering may be
+   * a cable or a restart, and its work may be carrying on; an owned process that no longer exists
+   * has no work left in it.
+   */
+  private diedWithItsEngine(remoteId: string): boolean {
+    const base = this.promptBases.get(remoteId);
+    return base !== undefined && this.isEndpointGone?.(base) === true;
   }
 
   /**
@@ -921,6 +941,8 @@ export class ComfyUiClient implements ProviderClient {
       throw new ProviderRequestRejectedError(`comfyui: the engine rejected the prompt (HTTP ${status})${named}${this.onEngine()}`);
     }
     this.promptModels.set(promptId, recipe.id);
+    this.promptBases.set(promptId, base);
+    if (this.promptBases.size > 256) this.promptBases.delete(this.promptBases.keys().next().value!);
     // What this prompt is doing, in the recipe's own words. Recorded here because `poll` knows
     // only a prompt id, and the alternative — the node id the socket sends — is exactly what R-1
     // keeps away from a user.
@@ -937,6 +959,12 @@ export class ComfyUiClient implements ProviderClient {
   async poll(_key: string, remoteId: string, _context?: ProviderCallContext): Promise<PollResult> {
     if (this.disposed) throw new Error("comfyui: the provider client is disposed");
     const model = _context?.model ?? this.promptModels.get(remoteId);
+    // Before an address is asked for: with its engine gone there is none, and the throw below
+    // reads as a network that may come back. This is terminal, and it is what lets the engine be
+    // started again: the job gives up the graphics card that the restart waits for.
+    if (this.diedWithItsEngine(remoteId)) {
+      return { state: "failed", error: "comfyui: the engine stopped while this was being made. Nothing was saved; make it again." };
+    }
     const base = this.require(model);
     this.listen(base);
     const queue = await jsonRequest(this.fetchImpl, this.id, `${base}/queue`, {});
@@ -1084,6 +1112,9 @@ export class ComfyUiClient implements ProviderClient {
    */
   async cancel(_key: string, remoteId: string, _context?: ProviderCallContext): Promise<void> {
     if (this.disposed) throw new Error("comfyui: the client is disposed; cancellation was not acknowledged");
+    // An engine that has exited runs nothing: there is no work left to stop, and saying so is the
+    // acknowledgement. Unanswered, the queue read it as "may still be running" and paused itself.
+    if (this.diedWithItsEngine(remoteId)) return;
     const base = this.require(_context?.model ?? this.promptModels.get(remoteId));
     const { status, body } = await jsonRequest(this.fetchImpl, this.id, `${base}/queue`, {});
     if (status < 200 || status >= 300) throw new Error(`comfyui: the engine answered HTTP ${status} to /queue`);

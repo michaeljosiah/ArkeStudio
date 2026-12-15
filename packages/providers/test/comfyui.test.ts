@@ -1095,6 +1095,27 @@ describe("poll maps the engine's two surfaces onto queue states, without inventi
     }
   });
 
+  it("a prompt whose managed engine has exited fails, and its cancel is acknowledged, where there is no address left to ask (issue 3677)", async () => {
+    // Accepted by a managed engine, which then exits: no healthy engine, so no address, and every route refuses.
+    let healthy = true, exited = false;
+    const { fetch } = engineFake([{ match: /\/prompt$/, status: 200, body: { prompt_id: "p-died", node_errors: {} } }]);
+    const client = new ComfyUiClient(fetch, () => (healthy ? "http://127.0.0.1:8188" : null), OK_PREFLIGHT, undefined, undefined, undefined, () => exited);
+    const request = { model: "comfyui-draft-image", capability: "image" as const, params: { prompt: "the tide-clock at dusk", output: { width: 1216, height: 832, aspect: "3:2" } } };
+    assert.equal((await client.submit("", request)).remoteId, "p-died");
+    healthy = false;
+    // Not answering is not yet gone: a poll still throws, which the queue reads as noise and waits through.
+    await assert.rejects(client.poll("", "p-died", { model: "comfyui-draft-image" }), /no engine is running/);
+    await assert.rejects(client.cancel("", "p-died", { model: "comfyui-draft-image" }), /no engine is running/);
+    // Its own process confirmed gone: the work went with it. A verdict, so the job ends and gives up the card.
+    exited = true;
+    const result = await client.poll("", "p-died", { model: "comfyui-draft-image" });
+    assert.equal(result.state, "failed");
+    assert.match(result.error!, /the engine stopped while this was being made/);
+    await client.cancel("", "p-died", { model: "comfyui-draft-image" });
+    // A prompt this client never sent is not judged by somebody else's engine: it throws as before.
+    await assert.rejects(client.poll("", "p-other", { model: "comfyui-draft-image" }), /no engine is running/);
+  });
+
   it("an id the engine no longer knows is a stated failure — its queue was in-memory", async () => {
     const { fetch } = engineFake([
       { match: /\/queue$/, status: 200, body: queueWith([], []) },
