@@ -264,19 +264,23 @@ export const REMOTE_PREPARED_ACTION_ACCESS = {
 /**
  * A paired agent's own cards (SPEC-067 R-11, R-25a, R-30, R-35; issue 3673). They are no World
  * Chat prepared action, so the table above cannot hold them, and a kind no table knows is the
- * host's. Left to that default, the inbox's two cards could be decided only at the desk, which is
- * where the person is not when an agent needs them: the inbox exists because a file dialog can be
- * answered only by somebody sitting at the computer. Neither opens anything on the PC, and the
- * agent's own client may already answer both, so a person's paired phone may too.
+ * host's. Left to that default, the three that open nothing on the PC could be decided only at
+ * the desk, which is where the person is not when an agent needs them: the inbox exists because
+ * a file dialog can be answered only by somebody sitting at the computer, and a standing
+ * approval so that the person need not answer every card.
  *
- * Two stay the PC's, each by a decision and not by the default. An install changes the machine,
- * and its progress and failures are shown there (the owner, 2026-12-01). A standing approval is
- * decided only on the PC (R-25a): whether a paired phone should be able to give one is the
- * owner's to say, and issue 3673 asks.
+ * A standing approval was the PC's alone at first (R-25a). The owner allowed it from a paired
+ * phone on 2026-12-15, away from the PC with the Studio about to be restarted: "Yes, from my
+ * phone too". From that phone they can already approve every card it covers, one at a time or
+ * with "Approve all like this", so it reaches nothing new; and a person on their own paired
+ * phone is still the person. The client it is for can still not answer it.
+ *
+ * An install stays the PC's (the owner, 2026-12-01): it changes the machine, and its progress
+ * and its failures are shown there.
  */
 export const REMOTE_AGENT_ACTION_ACCESS = {
   "agent-setup-install": "host",
-  "agent-standing-approval": "host",
+  "agent-standing-approval": "studio",
   "agent-file-inbox": "studio",
   "agent-use-filed-picture": "studio",
 } as const satisfies Record<string, "host" | "studio">;
