@@ -15,10 +15,13 @@ export const AGENT_GUIDE_URL = "https://github.com/michaeljosiah/ArkeStudio/blob
 
 // Turn 289 rule 2: the page's only prose, a stated exception to turn 137's labels-only rule.
 const LEAD = "Use Arke from your own AI agent. MCP is the standard way AI apps use other apps.";
+// The third point stays true with Approve without asking on (SPEC-067 R-25b): it names what the
+// switch lets through and what never goes through without a question, as the note under the
+// paired agents does.
 const POINTS = [
   ["Read", "Your characters, canon, scenes and productions."],
   ["Make", "Writing, shots, pictures, voices and video."],
-  ["You decide", "Every change and every cost asks you first."],
+  ["You decide", "Every change and every cost asks you first. Approve without asking lets an agent’s changes and free generation through. Anything that spends, removes, exports, installs, opens a file chooser or clones a voice always asks."],
 ] as const;
 
 export function SettingsYourAgentsScreen() {

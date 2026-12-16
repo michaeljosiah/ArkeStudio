@@ -49,6 +49,9 @@ it("nothing connected: the explanation is open, each client has its line, and no
     assert.equal(element.querySelector("h1")?.textContent, "Your agents");
     assert.equal(element.querySelector(".your-agents__lead")?.textContent, "Use Arke from your own AI agent. MCP is the standard way AI apps use other apps.");
     assert.deepEqual([...element.querySelectorAll(".your-agents__point strong")].map(point => point.textContent), ["Read", "Make", "You decide"]);
+    // True with Approve without asking on too (SPEC-067 R-25b): what it lets through, and what always asks.
+    assert.equal([...element.querySelectorAll(".your-agents__point span")].at(-1)?.textContent,
+      "Every change and every cost asks you first. Approve without asking lets an agent’s changes and free generation through. Anything that spends, removes, exports, installs, opens a file chooser or clones a voice always asks.");
     assert.equal(page.buttons().some(button => button.textContent === "What connecting does"), false, "nothing to fold until an agent is paired");
     assert.deepEqual(page.states(), { "Claude Code": "not connected", Codex: "not connected",
       OpenCode: "not connected", Guide: null, "Remember agents": "new approvals" });
