@@ -108,8 +108,8 @@ it("connected: the explanation folds into the Guide row, paired agents list with
   const now = Date.now();
   const until = new Date(2027, 1, 27, 12).getTime();
   const paired: AgentAccessStatus = { ...empty, clients: [
-    { id: CODE, name: "Claude Code", kind: "claude-code", user: "maren", createdAt: now - 86_400_000, expiresAt: until, lastUsedAt: now - 2 * 60_000 },
-    { id: CODEX, name: "Codex", kind: "codex", user: "maren", createdAt: now - 3 * 86_400_000, expiresAt: null, lastUsedAt: now - 30 * 3_600_000 }],
+    { id: CODE, name: "Claude Code", kind: "claude-code", user: "maren", createdAt: now - 86_400_000, expiresAt: until, lastUsedAt: now - 2 * 60_000, approveWithoutAsking: false },
+    { id: CODEX, name: "Codex", kind: "codex", user: "maren", createdAt: now - 3 * 86_400_000, expiresAt: null, lastUsedAt: now - 30 * 3_600_000, approveWithoutAsking: false }],
     connected: [CODE, CODEX] };
   const page = await mount(paired, (command, current) => command.kind === "revoke-all" ? { ...current, clients: [], connected: [] }
     : command.kind === "revoke" ? { ...current, clients: current.clients.filter(client => client.id !== command.id) } : current);
@@ -141,6 +141,32 @@ it("connected: the explanation folds into the Guide row, paired agents list with
     assert.ok(element.textContent?.includes("No paired agents."));
     assert.ok(element.querySelector(".your-agents__lead"), "open again with nothing paired");
     assert.ok(!element.textContent?.includes("Recent decisions"), "nothing records decisions yet");
+  } finally { await page.unmount(); }
+});
+
+// SPEC-067 R-25b (the owner, 2026-12-16): a switch on each paired agent's row, off until the person
+// turns it on, sent to the host by the agent's pairing id; what it never covers is said beside it.
+it("each paired agent has its own switch to approve its cards without asking, off until the person turns it on", async () => {
+  const now = Date.now();
+  const paired: AgentAccessStatus = { ...empty, clients: [
+    { id: CODE, name: "Claude Code", kind: "claude-code", user: "", createdAt: now, expiresAt: null, lastUsedAt: null, approveWithoutAsking: false },
+    { id: CODEX, name: "Codex", kind: "codex", user: "", createdAt: now, expiresAt: null, lastUsedAt: null, approveWithoutAsking: true }] };
+  const page = await mount(paired, (command, current) => command.kind === "approve-without-asking"
+    ? { ...current, clients: current.clients.map(client => client.id === command.id ? { ...client, approveWithoutAsking: command.on } : client) } : current);
+  try {
+    const switches = () => [...page.element.querySelectorAll<HTMLButtonElement>('button[role="switch"]')];
+    assert.deepEqual(switches().map(one => [one.getAttribute("aria-label"), one.getAttribute("aria-checked")]),
+      [["Approve Claude Code’s cards without asking", "false"], ["Approve Codex’s cards without asking", "true"]]);
+    await act(async () => { switches()[0]!.click(); await flush(); });
+    assert.deepEqual(page.calls.at(-1), { kind: "approve-without-asking", id: CODE, on: true });
+    assert.equal(switches()[0]!.getAttribute("aria-checked"), "true", "drawn as the host answered");
+    await act(async () => { switches()[1]!.click(); await flush(); });
+    assert.deepEqual(page.calls.at(-1), { kind: "approve-without-asking", id: CODEX, on: false });
+    assert.equal(switches()[1]!.getAttribute("aria-checked"), "false");
+    const section = [...page.element.querySelectorAll("section")].find(candidate => candidate.querySelector("h2")?.textContent === "Paired agents")!;
+    assert.deepEqual([...section.querySelectorAll(".remote-access__row > span")].map(span => span.textContent),
+      ["Claude Code · not used yet · never expires", "Codex · not used yet · never expires"], "the agent's own line is as it was");
+    assert.match(section.textContent ?? "", /spends, removes, exports, installs, opens a file chooser or clones a voice still asks/);
   } finally { await page.unmount(); }
 });
 

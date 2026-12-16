@@ -1715,6 +1715,8 @@ async function initialize(): Promise<{ port: number }> {
       if (event.type === "appearance.changed") applyHostTheme(event.preference);
     },
     agentCardWaiting: (card) => { if (!shuttingDown) agentAttention.cardWaiting(card); },
+    // The person's "Approve without asking" (SPEC-067 R-25b), kept with the pairing in Your agents and asked each time.
+    agentApprovesWithoutAsking: (clientId) => agentAccess?.approvesWithoutAsking(clientId) ?? false,
   });
   coordinator = studioHost.coordinator;
   studioServer = studioHost.server;

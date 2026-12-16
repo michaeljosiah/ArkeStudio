@@ -551,6 +551,14 @@ export const AgentDecisionSchema = z
   })
   .strict();
 export type AgentDecision = z.infer<typeof AgentDecisionSchema>;
+/**
+ * A decision as a thread's view gives it: the record, and the kind of the grant that approved it
+ * (that grant's own `agent.grant`), so its line can say whose approval it was (R-25b: the person's
+ * setting, or a grant they gave on a card) after the grant itself has ended. Derived by the fold
+ * and never written, so the record is unchanged and a build from before this reads it.
+ */
+export const AgentDecisionViewSchema = AgentDecisionSchema.extend({ grantKind: z.string().min(1).max(120).optional() }).strict();
+export type AgentDecisionView = z.infer<typeof AgentDecisionViewSchema>;
 
 /**
  * "Approve all like this" (SPEC-067 R-25): a person approving a card in their client may grant the
@@ -1667,7 +1675,7 @@ export const WorldChatLoadedSchema = z
     /** A paired agent's latest reads, oldest first; bounded like the media receipts. */
     agentReceipts: z.array(AgentThreadReceiptSchema).max(256).optional(),
     /** Where each card decided in the client was decided, newest last; a card decided in Arke has none. */
-    agentDecisions: z.array(AgentDecisionSchema).max(256).optional(),
+    agentDecisions: z.array(AgentDecisionViewSchema).max(256).optional(),
     /** Grants given on this thread with no ending on record. Open in writing, not necessarily alive. */
     agentGrants: z.array(AgentGrantSchema).max(MAX_AGENT_GRANTS).optional(),
     seq: z.number().int().min(0),
@@ -2094,7 +2102,7 @@ export const WorldChatWorkspaceSchema = z
     imageReceipts: z.array(WorldChatCheckReceiptSchema).optional(),
     mediaReceipts: z.array(WorldChatCheckReceiptSchema).max(256).optional(),
     /** On an agent thread: where each card decided in the client was decided (SPEC-067 R-20, R-28). */
-    agentDecisions: z.array(AgentDecisionSchema).max(256).optional(),
+    agentDecisions: z.array(AgentDecisionViewSchema).max(256).optional(),
     /** On an agent thread: the grants alive now, as the card owner holds them (SPEC-067 R-25). */
     agentGrants: z.array(AgentGrantSchema).max(MAX_AGENT_GRANTS).optional(),
     productionSetup: ProductionSetupStateSchema.optional(),

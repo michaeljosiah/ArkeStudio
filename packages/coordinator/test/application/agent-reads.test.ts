@@ -17,7 +17,7 @@ import { closeOnCleanup, tempDir } from "../tmp.js";
 import { emptyClientState } from "../client-state.js";
 
 const client = (name = "Claude Code"): AgentClientInfo => ({ id: randomUUID(), name, kind: "claude-code", user: "",
-  createdAt: Date.now(), expiresAt: null, lastUsedAt: null });
+  createdAt: Date.now(), expiresAt: null, lastUsedAt: null, approveWithoutAsking: false });
 
 async function openWorld(worldId?: string) {
   const dir = await makeTempWorld();

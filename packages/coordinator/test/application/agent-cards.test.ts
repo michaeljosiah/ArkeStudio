@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import {
   AGENT_DECISION_SCHEMA_VERSION, AGENT_GRANT_MS, AGENT_GRANT_SCHEMA_VERSION, AGENT_STANDING_MS, REMOTE_AGENT_ACTION_ACCESS, agentFreeGenerationEligible, agentGrantEligible,
-  agentStandingGrantKind, newId, ulid,
+  agentSettingGrantKind, agentStandingGrantKind, newId, ulid,
   type AgentGrantScope, type ConversationActionCard, type ConversationActionShownProjection, type ConversationId, type TurnId,
 } from "@arke-studio/contracts";
-import { AgentAttentionBodySchema, AgentCards, AgentDecideBodySchema, AGENT_CARD_TOOLS, decidedOnlyInArke, grantEligible, type AgentThreadRef } from "../../src/application/agent-cards.js";
+import { AgentAttentionBodySchema, AgentCards, AgentDecideBodySchema, AGENT_CARD_TOOLS, decidedOnlyInArke, grantCovers, grantEligible, type AgentThreadRef } from "../../src/application/agent-cards.js";
 import { AGENT_FILE_KINDS } from "../../src/application/agent-file-cards.js";
 import { AGENT_SETUP_INSTALL_KIND } from "../../src/application/agent-setup-card.js";
 import { AGENT_STANDING_APPROVAL_KIND, agentStandingAdapter, type AgentStandingDeps } from "../../src/application/agent-standing-card.js";
@@ -84,7 +84,9 @@ async function fixture(options: { openGrants?: number } = {}) {
   const thread = await new WorldChatService(store.dir).create({ title: CLIENT.name, at: AT, agent: { clientId: CLIENT.id, name: CLIENT.name, kind: "claude-code" } });
   const changed: ConversationId[] = [];
   let clock = Date.parse(AT);
-  const cards = new AgentCards({
+  /** The person's "Approve without asking" for CLIENT (R-25b), as desktop main keeps it with the pairing. */
+  let approving = false;
+  const make = () => new AgentCards({
     prepareActions: async (_store, turn) => turn.actions.map(() => {
       const payload = KINDS[kind]!.payload(store.worldId);
       return { payload, intent: service.lifecycle.createIntent({ conversationId: turn.conversationId, turnId: turn.turnId as TurnId, worldId: store.worldId,
@@ -98,14 +100,20 @@ async function fixture(options: { openGrants?: number } = {}) {
       : service.decide(decision),
     cardChanged: async (_store, id) => { changed.push(id); },
     ...(options.openGrants !== undefined ? { openGrants: options.openGrants } : {}),
+    approvesWithoutAsking: clientId => approving && clientId === CLIENT.id,
     now: () => clock,
   });
+  let cards = make();
   owner.cards = cards;
   const ref: AgentThreadRef = { store, conversationId: thread.id, client: CLIENT, receipts: [] };
   const action = { kind: "world-metadata", changes: { name: "New" }, checkReceiptIds: [newId("check")] };
   const prepare = async (as: AgentThreadRef = ref) => ((await cards.prepare(as, { actions: [action] })) as { cards: Prepared[] }).cards[0]!;
   const events = async (id: ConversationId = thread.id) => (await new WorldChatStore(conversationDir(store.dir, id)).read()).events;
-  return { store, service, thread, cards, ref, prepare, changed, events, executed: () => executed, tick: (ms: number) => { clock += ms; },
+  return { store, service, thread, get cards() { return cards; }, ref, prepare, changed, events, executed: () => executed, tick: (ms: number) => { clock += ms; },
+    /** The person turns "Approve without asking" on or off in Settings › Your agents (R-25b). */
+    setting: (on: boolean) => { approving = on; },
+    /** The Studio restarts: the card owner's memory is gone, and what desktop main keeps with the pairing is not. */
+    restart: () => { cards = make(); owner.cards = cards; },
     /** The kind the next prepared cards are. */
     use: (next: Kind) => { kind = next; },
     /** What the next generation card is quoted at. */
@@ -768,4 +776,184 @@ it("a standing approval ends when its world closes", async () => {
   await h.cards.worldClosed(h.store);
   assert.equal((await h.prepare()).state, "pending");
   assert.deepEqual(await endings(h, 1), ["world-closed"]);
+});
+
+/**
+ * "Approve <agent>'s cards without asking" (SPEC-067 R-25b; the owner, 2026-12-16: "this approval
+ * process is causing friction. We need to be able to turn it off in settings."). The person's
+ * switch in Settings › Your agents, kept with the pairing by desktop main; here it is the question
+ * the card owner asks (`approvesWithoutAsking`). The switch, its record and who may change it are
+ * desktop's test/agent-access.test.ts and this package's test/agent-access.test.ts.
+ */
+const settingLines = async (h: H) => (await openGrants(h)).filter(([kind]) => String(kind).startsWith("agent-setting:"));
+
+it("approving without asking is off until the person turns it on", async () => {
+  const h = await fixture();
+  h.use("world-chat-sheet");
+  const asked = await h.prepare();
+  assert.deepEqual([asked.state, asked.decision, asked.grantable], ["pending", undefined, true], "asked, as every card is by default");
+  assert.deepEqual(await openGrants(h), [], "and nothing on the thread approves for it");
+  assert.equal(h.executed(), 0);
+  assert.deepEqual(h.cards.standingDeps(h.store).live(CLIENT.id, h.thread.id), [], "so a standing approval may still be asked for");
+  // A card owner its host gives no setting to (a coordinator run on its own) never approves without asking.
+  const bare = new AgentCards({ prepareActions: async () => [], lifecycle: () => h.service.lifecycle, decide: async () => { throw new Error("unused"); } });
+  assert.deepEqual(bare.standingDeps(h.store).live(CLIENT.id, h.thread.id), []);
+});
+
+it("with the setting on, a card it covers is approved as it is prepared, and the thread says the setting approved it", async () => {
+  const h = await fixture();
+  h.setting(true);
+  h.use("world-chat-sheet");
+  const sheet = await h.prepare();
+  assert.deepEqual([sheet.state, sheet.decision?.outcome, sheet.decision?.where], ["completed", "approved", "session-grant"]);
+  assert.equal(h.executed(), 1, "approved at once, through the decision path a person's answer takes");
+  assert.ok(h.store.schemaVersion >= AGENT_GRANT_SCHEMA_VERSION, "the world raised as for any grant: no new event or family");
+  // One line for its scope, given as the first card it covers arrived, naming that card.
+  assert.deepEqual(await settingLines(h), [[agentSettingGrantKind("changes"), sheet.cardId]]);
+  const loaded = (await new WorldChatService(h.store.dir).load(h.thread.id))!;
+  const line = loaded.agentGrants!.find(one => one.actionKind === agentSettingGrantKind("changes"))!;
+  assert.equal(sheet.decision?.grantId, line.grantId);
+  const provenance = loaded.agentDecisions!.find(one => one.actionId === sheet.cardId)!;
+  assert.deepEqual([provenance.surface, provenance.grantId, provenance.grantKind, provenance.fast], ["session-grant", line.grantId, agentSettingGrantKind("changes"), false],
+    "each card it approves is on the record as the setting's grant's, and its line can say so");
+  const log = await h.events();
+  const said = log.findIndex(one => one.event.type === "agent.decision" && one.event.actionId === sheet.cardId);
+  const decided = log.findIndex(one => one.event.type === "action.decision-recorded" && one.event.actionId === sheet.cardId);
+  assert.ok(said >= 0 && said < decided, "provenance first, as for a person's answer");
+  // Every kind its scope takes, under that one line.
+  h.use("world-chat-world-metadata");
+  assert.equal((await h.prepare()).decision?.grantId, line.grantId);
+  h.use("world-chat-bible-edit");
+  assert.equal((await h.prepare()).decision?.grantId, line.grantId);
+  assert.equal((await settingLines(h)).length, 1);
+  assert.equal(h.executed(), 3);
+  const now = (await new WorldChatService(h.store.dir).load(h.thread.id))!;
+  assert.deepEqual(projectWorkspace(now, new Map(), { liveGrant: id => h.cards.grantLive(id) }).agentGrants?.map(one => one.actionKind), [agentSettingGrantKind("changes")],
+    "the owner sees the line alive");
+  // It is this agent's: another paired agent's cards are asked.
+  const codex = { id: "22222222-2222-4222-8222-222222222222", name: "Codex" };
+  const theirs = await new WorldChatService(h.store.dir).create({ title: codex.name, at: AT, agent: { clientId: codex.id, name: codex.name, kind: "codex" } });
+  h.use("world-chat-sheet");
+  assert.equal((await h.prepare({ ...h.ref, client: codex, conversationId: theirs.id })).state, "pending");
+});
+
+it("the setting takes what a standing approval takes and no more: spending, removal, export, an install, a chooser and a voice clone still ask", async () => {
+  const h = await fixture();
+  h.setting(true);
+  h.use("world-chat-sheet-retire");
+  const removal = await h.prepare();
+  assert.deepEqual([removal.state, removal.decision], ["pending", undefined], "a removal is asked");
+  h.use("world-chat-bench-generation");
+  h.quote(800_000);
+  const paid = await h.prepare();
+  assert.deepEqual([paid.state, paid.decidedIn], ["pending", "arke-only"], "a card that spends is the person's, in Arke");
+  assert.deepEqual(await openGrants(h), [], "and neither opened a line");
+  h.quote(0);
+  const free = await h.prepare();
+  assert.deepEqual([free.state, free.decision?.where], ["completed", "session-grant"], "generation quoted at nothing is a standing approval's, and so the setting's");
+  assert.deepEqual((await settingLines(h)).map(([kind]) => kind), [agentSettingGrantKind("free-generation")], "a line for the scope a card needed, and only that");
+  assert.equal(h.executed(), 1);
+  // The kinds no fixture card is drawn for, held to the one rule the setting approves by: contracts'
+  // `agentGrantCovers`, and nothing that is decided only in Arke. Neither scope takes any of them.
+  const card = (actionKind: string, cardFamily: string, permissionReason: string, body: Record<string, unknown> = {}) =>
+    ({ actionKind, cardFamily, authority: { kind: "world-store", id: "w" }, shown: { permissionReason, body: { family: cardFamily, ...body } } }) as unknown as ConversationActionCard;
+  const stillAsk: Record<string, ConversationActionCard> = {
+    "an export": card("world-chat-world-export", "host-action", "export"),
+    "an install": card(AGENT_SETUP_INSTALL_KIND, "setup", "external-network-action"),
+    "a file chooser": card("world-chat-artifact-import", "host-action", "host-file-access"),
+    "a voice clone": card("world-chat-voice-clone", "host-action", "privacy-sensitive", { estimatedMicroUsd: 0 }),
+    "a removal": card("world-chat-canon-retire", "destructive", "destructive-change"),
+    "a paid take": card("world-chat-production-take-generation", "generation", "spend-and-compute", { cost: "$0.80", estimatedMicroUsd: 800_000 }),
+    "a take whose cost has no figure": card("world-chat-production-take-generation", "generation", "spend-and-compute", { cost: "Included in your plan" }),
+    "a standing approval": card(AGENT_STANDING_APPROVAL_KIND, "command", "world-administration"),
+  };
+  for (const [what, one] of Object.entries(stillAsk)) for (const scope of ["changes", "free-generation"] as const) assert.equal(grantCovers(one, scope), false, `${what}, under ${scope}`);
+});
+
+it("the setting outlives the agent's sessions, every day that passes, a world closed and opened, and a restarted Studio", async () => {
+  const h = await fixture();
+  h.setting(true);
+  h.use("world-chat-sheet");
+  const first = await h.prepare();
+  const line = first.decision!.grantId!;
+  // The agent's last session goes, as from a terminal it does every ten quiet minutes.
+  await h.cards.endGrantsFor(CLIENT.id, "client-disconnected");
+  assert.equal(h.cards.grantLive(line), true, "an agent going quiet is not the person turning it off");
+  // Past a grant's eight hours and a standing approval's day, and well beyond.
+  h.tick(AGENT_STANDING_MS * 3);
+  assert.equal((await h.prepare()).decision?.grantId, line, "it has no day to run out");
+  // The world closes: what was given in it ends with it, and in the world open again the next card is approved all the same.
+  await h.cards.worldClosed(h.store);
+  assert.deepEqual(await endings(h, 1), ["world-closed"]);
+  const reopened = await h.prepare();
+  assert.equal(reopened.state, "completed");
+  assert.notEqual(reopened.decision?.grantId, line, "under a new line, in the world as it is open now");
+  // The Studio restarts: the card owner holds no grant, and nobody is asked for anything before the next card is approved.
+  h.restart();
+  assert.equal(h.cards.grantLive(reopened.decision!.grantId!), false);
+  const after = await h.prepare();
+  assert.deepEqual([after.state, after.decision?.where], ["completed", "session-grant"]);
+  assert.equal(h.executed(), 4);
+  assert.equal((await settingLines(h)).length, 1, "the thread shows one line for the scope: the one alive now");
+});
+
+it("turned off, the next card is asked and only the setting's lines close; a revoke closes them as revoked", async () => {
+  const h = await fixture();
+  // "Approve all like this", given by the person before the setting was on.
+  const { grantId: given } = await granted(h);
+  h.setting(true);
+  h.use("world-chat-sheet");
+  const first = await h.prepare();
+  assert.equal(first.state, "completed");
+  h.setting(false);
+  const asked = await h.prepare();
+  assert.deepEqual([asked.state, asked.decision], ["pending", undefined], "the card after it is turned off is asked, its line closed or not");
+  assert.equal(h.cards.grantLive(first.decision!.grantId!), false);
+  // What desktop does as the person turns it off: the lines it opened close now, in writing.
+  await h.cards.settingTurnedOff(CLIENT.id);
+  assert.deepEqual(await endings(h, 1), ["ended-in-arke"], "ended in Arke, by the person");
+  assert.deepEqual(await settingLines(h), [], "no line left saying Approving");
+  assert.equal(h.cards.grantLive(given), true, "a grant the person gave on a card is not the setting's to end");
+  h.use("world-chat-bible-edit");
+  assert.equal((await h.prepare()).decision?.grantId, given);
+  // On again, then the agent revoked: desktop removes the pairing record, the setting with it, then ends the agent's grants.
+  h.setting(true);
+  h.use("world-chat-sheet");
+  assert.equal((await h.prepare()).state, "completed");
+  h.setting(false);
+  await h.cards.endGrantsFor(CLIENT.id, "revoked");
+  assert.deepEqual(await endings(h, 3), ["ended-in-arke", "revoked", "revoked"]);
+  assert.equal((await h.prepare()).state, "pending");
+});
+
+it("while the setting is on, a standing approval is answered as on rather than made a card the person is called over for", async () => {
+  const h = await fixture();
+  h.setting(true);
+  await assert.rejects(ask(h, ["changes", "free-generation"]), /already on/);
+  await assert.rejects(ask(h, ["changes"]), /already on/);
+  assert.deepEqual(await openGrants(h), []);
+  // Off, the standing approval is what it was: a card decided in Arke, whose grants approve for a day.
+  h.setting(false);
+  const standing = await standingOn(h);
+  h.use("world-chat-sheet");
+  assert.equal((await h.prepare()).decision?.where, "session-grant");
+  assert.deepEqual(await openGrants(h), [[agentStandingGrantKind("changes"), standing.cardId]]);
+});
+
+it("an agent has no way to the setting: no action of its own, no answer and no standing approval turns it on", async () => {
+  const h = await fixture();
+  // As an action, in any shape an agent might try: refused by its place before any card is made.
+  for (const action of [{ kind: "approve-without-asking", on: true }, { kind: "standing-approval", scopes: ["changes"], untilTurnedOff: true },
+    { kind: "standing-approval", scopes: ["changes", "free-generation", "always"] }]) {
+    await assert.rejects(h.cards.prepare(h.ref, { actions: [action] }), /actions\[0\]/, JSON.stringify(action));
+  }
+  assert.equal((await new WorldChatService(h.store.dir).load(h.thread.id))!.actions.length, 0, "nothing was prepared");
+  // Its answer route carries an Approve or a Deny of one card, and nothing else.
+  const body = { cardId: "act_x", decision: "approve", surface: "client-form", shownAt: AT, answeredAt: AT };
+  assert.equal(AgentDecideBodySchema.safeParse({ ...body, approveWithoutAsking: true }).success, false);
+  // A standing approval the person approves is a day's grants and never the setting: once it is over, cards are asked again.
+  await standingOn(h, ["changes", "free-generation"]);
+  h.tick(AGENT_STANDING_MS);
+  h.use("world-chat-sheet");
+  assert.equal((await h.prepare()).state, "pending");
 });

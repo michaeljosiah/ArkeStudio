@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parseHTML } from "linkedom";
-import { AGENT_GRANT_MS, AGENT_STANDING_MS, type WorldChatLoaded } from "@arke-studio/contracts";
+import { AGENT_GRANT_MS, AGENT_STANDING_MS, agentSettingGrantKind, agentStandingGrantKind, type WorldChatLoaded } from "@arke-studio/contracts";
 import { AgentDecisionLines, AgentGrantLines } from "../src/screens/world-chat.js";
 
 const client = { id: "11111111-1111-4111-8111-111111111111", name: "Codex" };
@@ -65,4 +65,29 @@ it("shows each live grant as what it approves and until when, with End for the o
   await act(async () => { buttons[0]!.click(); });
   assert.deepEqual(ended, [GRANT]);
   await act(async () => root.unmount());
+});
+
+// SPEC-067 R-25b: the person's setting approves as a grant does, under lines of its own. A card it
+// approved names it, and its line has no time to run out and no End: ending the line alone would
+// leave the setting on, so it is turned off where it was turned on, in Settings.
+it("names the person's setting as what approved a card, and draws its lines with no time and no End", () => {
+  const actions = [{ actionId: "act_a", shown: { title: "Add a sheet" } }, { actionId: "act_b", shown: { title: "Rename scene 4" } }] as unknown as WorldChatLoaded["actions"];
+  const bySetting = { ...decision("act_a", 0), surface: "session-grant" as const, fast: false, grantId: GRANT, grantKind: agentSettingGrantKind("changes") };
+  const byStanding = { ...decision("act_b", 0), requestId: "01JZZZZZZZZZZZZZZZZZZZZZZY", surface: "session-grant" as const, fast: false, grantId: "01JZZZZZZZZZZZZZZZZZZZZZZS", grantKind: agentStandingGrantKind("changes") };
+  const decided = renderToStaticMarkup(<AgentDecisionLines decisions={[bySetting, byStanding]} actions={actions} />);
+  assert.match(decided, />Add a sheet · approved by your setting · Codex</);
+  assert.match(decided, />Rename scene 4 · approved by grant · Codex</, "a grant given on a card reads as before");
+
+  const grantedAt = "2026-11-30T12:00:00.000Z";
+  const grants = [
+    { client, grantId: GRANT, actionKind: agentSettingGrantKind("changes"), fromActionId: "act_a", grantedAt },
+    { client, grantId: "01JZZZZZZZZZZZZZZZZZZZZZZF", actionKind: agentSettingGrantKind("free-generation"), fromActionId: "act_c", grantedAt },
+    { client, grantId: "01JZZZZZZZZZZZZZZZZZZZZZZS", actionKind: agentStandingGrantKind("changes"), fromActionId: "act_d", grantedAt },
+  ] as unknown as NonNullable<WorldChatLoaded["agentGrants"]>;
+  const lines = renderToStaticMarkup(<AgentGrantLines grants={grants} onEnd={() => {}} />);
+  assert.match(lines, />Approving changes to this world · by your setting</);
+  assert.match(lines, />Approving generation with no charge · by your setting</);
+  const day = new Date(Date.parse(grantedAt) + AGENT_STANDING_MS);
+  assert.match(lines, new RegExp(`>Approving changes to this world · until ${String(day.getHours()).padStart(2, "0")}:${String(day.getMinutes()).padStart(2, "0")}<`));
+  assert.equal((lines.match(/<button/g) ?? []).length, 1, "End on the standing approval's line, none on the setting's");
 });

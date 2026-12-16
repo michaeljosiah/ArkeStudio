@@ -136,6 +136,12 @@ export function foldConversation(
    * A thread is one client's in one world, so a newer grant for a kind replaces the older.
    */
   const agentGrants = new Map<string, NonNullable<WorldChatLoaded["agentGrants"]>[number]>();
+  /**
+   * The kind each grant on this thread was given for, ended or not, by id: what a card a grant
+   * approved says it was approved by (SPEC-067 R-25b: the person's setting, or a grant given on a
+   * card), long after the grant itself is over.
+   */
+  const grantKinds = new Map<string, string>();
   /** Landed Bible edits, by the studio message that reported them (master §4.5). */
   const bibleEdits = new Map<string, BibleEditRecord>();
   /** Tools each turn was refused, by the studio message written despite them (#506). */
@@ -289,6 +295,8 @@ export function foldConversation(
         for (const [id, older] of agentGrants) if (older.actionKind === grant.actionKind) agentGrants.delete(id);
         agentGrants.set(grant.grantId, grant);
         if (agentGrants.size > MAX_AGENT_GRANTS) agentGrants.delete(agentGrants.keys().next().value!);
+        grantKinds.set(grant.grantId, grant.actionKind);
+        if (grantKinds.size > MAX_AGENT_RECEIPTS) grantKinds.delete(grantKinds.keys().next().value!);
         break;
       }
       case "agent.grant-ended":
@@ -790,7 +798,8 @@ export function foldConversation(
     ...(mediaReceipts.size ? { mediaReceipts: [...mediaReceipts.values()] } : {}),
     ...(agentReceipts.size ? { agentReceipts: [...agentReceipts.values()] } : {}),
     ...(() => {
-      const stood = [...agentDecisions.values()].filter(one => actions.get(one.actionId)?.decision?.requestId === one.requestId);
+      const stood = [...agentDecisions.values()].filter(one => actions.get(one.actionId)?.decision?.requestId === one.requestId)
+        .map(one => { const grantKind = one.grantId === undefined ? undefined : grantKinds.get(one.grantId); return grantKind ? { ...one, grantKind } : one; });
       return stood.length ? { agentDecisions: stood } : {};
     })(),
     ...(agentGrants.size ? { agentGrants: [...agentGrants.values()] } : {}),

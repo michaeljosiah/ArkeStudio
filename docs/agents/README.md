@@ -152,6 +152,17 @@ It never covers a card that costs money, removes something, exports, installs, o
 chooser or clones a voice: those still ask. Ask once, for the scopes the job needs, and not again
 while one is on.
 
+**The person may turn the asking off.** In Settings › Your agents on the PC, each paired agent has
+a switch, "Approve without asking", off until the person turns it on. While it is on, the cards a
+standing approval covers, both scopes, come back approved as they are prepared, saying
+`session-grant`, in every world. The thread shows one line for each scope that says it is the
+person's setting, and each card it approved says so too. It lasts through restarts, world
+switches and days, until the person turns it off or revokes the agent, so nothing has to be asked
+for again after a restart. It covers nothing a standing approval does not: a card that costs
+money, removes something, exports, installs, opens a file chooser or clones a voice still asks.
+While it is on, a standing approval is not needed, and asking for one is answered that it is
+already on. Only the person sets it: no tool, card or answer of yours reaches it.
+
 ## The rules
 
 - **Cards are the person's.** No tool approves, denies or changes a card. Do not ask the person to
@@ -169,7 +180,8 @@ while one is on.
   up on their screen with the card, with Approve and Deny. Tell the person to look for it.
 - **Reads target the open world.** To work in another world, ask the person to open it.
 - **Never from an agent:** provider keys, sign-ins, the Arke account, remote access, pairing and
-  revoking, and the workspace folder. Point the person to the Settings page that holds them.
+  revoking, approving without asking, and the workspace folder. Point the person to the Settings
+  page that holds them.
 - **Spend is quoted.** A card that costs money shows its price before anyone decides.
 
 ## When something is off

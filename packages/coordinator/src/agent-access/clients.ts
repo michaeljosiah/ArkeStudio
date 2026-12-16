@@ -17,7 +17,14 @@ import { writeRemotePrivate } from "../remote-access/devices.js";
  */
 const ClientSchema = z.object({ id: z.string().uuid(), name: z.string().min(1).max(60), kind: AgentClientKindSchema,
   user: z.string().max(60), hash: z.string().regex(/^[a-f0-9]{64}$/), createdAt: z.number(), expiresAt: z.number().nullable(),
-  lastUsedAt: z.number().nullable().default(null) }).strict();
+  lastUsedAt: z.number().nullable().default(null),
+  /**
+   * The person's "Approve without asking" (SPEC-067 R-25b), on the pairing it belongs to: a
+   * restart keeps it, a revoke or an expiry takes it with the record, and pairing again starts
+   * with it off. Present only while on, so a file in which nobody turned it on is the file every
+   * earlier build reads; one that holds it is refused by those builds, which fail closed.
+   */
+  approveWithoutAsking: z.literal(true).optional() }).strict();
 // Never more than the limit is written, so a longer file is damage, and damage fails closed.
 const RegistrySchema = z.object({ version: z.literal(1), clients: z.array(ClientSchema).max(AGENT_CLIENT_LIMIT) }).strict();
 type Client = z.infer<typeof ClientSchema>;
@@ -30,7 +37,7 @@ const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 const equal = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const active = (client: Client, now: number) => client.expiresAt === null || client.expiresAt > now;
-const info = ({ hash: _hash, ...client }: Client): AgentClientInfo => ({ ...client });
+const info = ({ hash: _hash, approveWithoutAsking, ...client }: Client): AgentClientInfo => ({ ...client, approveWithoutAsking: approveWithoutAsking === true });
 // lastUsedAt is shown, never trusted: a write per authenticated call would put a disk sync on
 // every tool call an agent makes, so it is kept in memory and written at most once a minute.
 const TOUCH_INTERVAL_MS = 60_000;
@@ -81,6 +88,10 @@ export class AgentClients {
   }
   /** Whether an id still names a paired, unexpired client: the listener's one-second sweep. */
   paired(id: string): boolean { return this.clients.some(row => row.id === id && active(row, this.now())); }
+  /** Whether a paired, unexpired client's cards are approved without asking (R-25b). Off for anything else. */
+  approvesWithoutAsking(id: string): boolean {
+    return this.clients.some(row => row.id === id && active(row, this.now()) && row.approveWithoutAsking === true);
+  }
 
   /** R-2: null while five requests already wait, which is also what bounds the unauthenticated route. */
   request(input: AgentPairRequest): AgentPairReply | null {
@@ -124,6 +135,23 @@ export class AgentClients {
   }
   reject(id: string): void {
     for (const [proof, request] of this.requests) if (request.id === id) { this.requests.delete(proof); this.changed(); }
+  }
+  /**
+   * The person's switch for one paired agent (R-25b), from Settings › Your agents: desktop main's
+   * owner channel calls this, and nothing the listener serves does. Written before it is believed,
+   * as every change here is, so a failed write leaves it as it was.
+   */
+  setApproveWithoutAsking(id: string, on: boolean): Promise<void> {
+    return this.serial(async () => {
+      const clients = this.clients.filter(row => active(row, this.now()));
+      const index = clients.findIndex(row => row.id === id);
+      if (index < 0) throw new Error("That agent is no longer paired.");
+      const { approveWithoutAsking: _was, ...row } = clients[index]!;
+      clients[index] = on ? { ...row, approveWithoutAsking: true } : row;
+      await this.write(clients);
+      this.clients = clients;
+      this.changed();
+    });
   }
   revoke(id: string): Promise<void> {
     return this.serial(async () => {

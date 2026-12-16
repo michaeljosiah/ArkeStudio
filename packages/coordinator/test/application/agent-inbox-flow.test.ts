@@ -18,7 +18,7 @@ import { makeTempRoot, WORLD_ID } from "../world/helpers.js";
  */
 
 const CLOCK = "2026-12-15T09:00:00.000Z";
-const who: AgentClientInfo = { id: randomUUID(), name: "Claude Code", kind: "claude-code", user: "", createdAt: Date.now(), expiresAt: null, lastUsedAt: null };
+const who: AgentClientInfo = { id: randomUUID(), name: "Claude Code", kind: "claude-code", user: "", createdAt: Date.now(), expiresAt: null, lastUsedAt: null, approveWithoutAsking: false };
 
 async function harness() {
   const { root, worldDir } = await makeTempRoot();

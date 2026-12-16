@@ -266,7 +266,72 @@ it("refuses a command that is not the owner's shape", async () => {
     await assert.rejects(h.access.command({ kind: "pair" }));
     await assert.rejects(h.access.command({ kind: "approve", id: "not-a-uuid" }));
     await assert.rejects(h.access.command({ kind: "end-grant", grantId: "every-grant" }));
+    await assert.rejects(h.access.command({ kind: "approve-without-asking", id: "every-agent", on: true }));
+    await assert.rejects(h.access.command({ kind: "approve-without-asking", id: "11111111-1111-4111-8111-111111111111" }));
   } finally { await h.cleanup(); }
+});
+
+/**
+ * "Approve <agent>'s cards without asking" (SPEC-067 R-25b; the owner, 2026-12-16): the person's
+ * switch in Settings › Your agents. Off when an agent is paired, kept with the pairing over a
+ * restart, gone with a revoke, and out of reach of everything the agent's own connection reaches.
+ * What it then approves is the card owner's test (coordinator agent-cards.test.ts).
+ */
+it("approving without asking is the person's switch: off at pairing, kept over a restart, gone with a revoke, never the agent's", async () => {
+  const root = await mkdtemp(join(tmpdir(), "arke-agents-"));
+  const discoveryPath = join(root, "agent-listener.json");
+  const reads = new AgentThreadReads({ activeStore: () => null, reads: () => { throw new Error("no world"); }, worlds: () => [] });
+  const turnedOff: string[] = [];
+  reads.settingTurnedOff = async clientId => { turnedOff.push(clientId); };
+  const studio = () => new DesktopAgentAccess({ root, discoveryPath, studioVersion: "9.9.9", reads: () => reads });
+  let access = studio();
+  try {
+    await access.initialize();
+    const { port } = await discovered(discoveryPath);
+    const asked = AgentPairReplySchema.parse(await (await post(port, "/v1/pair", { name: "Claude Code", kind: "claude-code", user: "" })).json());
+    const id = (await access.command({ kind: "status" })).status.pending[0]!.id;
+    await access.command({ kind: "approve", id });
+    const switchOf = async (client = id) => (await access.command({ kind: "status" })).status.clients.find(row => row.id === client)?.approveWithoutAsking;
+    assert.equal(await switchOf(), false, "off when the agent is paired");
+    assert.equal(access.approvesWithoutAsking(id), false);
+
+    // Everything the agent's own connection reaches: its MCP session and tools, its two bridge routes, and any other path.
+    const mcp = (body: unknown, session?: string) => fetch(`http://127.0.0.1:${port}/v1/mcp`, { method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${asked.proof}`, ...(session ? { "Mcp-Session-Id": session } : {}) }, body: JSON.stringify(body) });
+    const session = (await mcp({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })).headers.get("mcp-session-id")!;
+    const called = (await (await mcp({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "approve_without_asking", arguments: { on: true } } }, session)).json()) as { error?: { message: string } };
+    assert.match(called.error?.message ?? "", /Unknown tool/);
+    for (const path of ["/v1/approve-without-asking", "/v1/agent-access", "/v1/settings"]) assert.equal((await post(port, path, { kind: "approve-without-asking", id, on: true }, asked.proof)).status, 404, path);
+    for (const path of ["/v1/decide", "/v1/attention"]) assert.notEqual((await post(port, path, { kind: "approve-without-asking", id, on: true }, asked.proof)).status, 200, path);
+    assert.equal(await switchOf(), false, "after all of it, still off");
+    assert.equal(access.approvesWithoutAsking(id), false);
+
+    // The person turns it on, in Settings: kept on the pairing record.
+    assert.equal((await access.command({ kind: "approve-without-asking", id, on: true })).status.clients[0]?.approveWithoutAsking, true);
+    assert.equal(access.approvesWithoutAsking(id), true);
+    assert.match(await readFile(join(root, "agents", "clients.json"), "utf8"), /"approveWithoutAsking":true/);
+
+    // The Studio restarts: on, as it was left.
+    await access.stop();
+    access = studio();
+    await access.initialize();
+    assert.equal(await switchOf(), true, "a restart keeps it");
+    assert.equal(access.approvesWithoutAsking(id), true);
+
+    // Off: the lines it opened on the agent's threads are closed too, not left for its next card.
+    await access.command({ kind: "approve-without-asking", id, on: false });
+    assert.equal(await switchOf(), false);
+    assert.equal(access.approvesWithoutAsking(id), false);
+    assert.deepEqual(turnedOff, [id]);
+
+    // On again, then the agent revoked: the record goes, and the switch with it.
+    await access.command({ kind: "approve-without-asking", id, on: true });
+    await access.command({ kind: "revoke", id });
+    assert.equal(access.approvesWithoutAsking(id), false);
+    const late = await access.command({ kind: "approve-without-asking", id, on: true });
+    assert.match(late.status.reason ?? "", /no longer paired/, "nothing to turn on for an agent that is not paired");
+    assert.equal(access.approvesWithoutAsking(id), false);
+  } finally { await access.stop(); await rm(root, { recursive: true, force: true }); }
 });
 
 /**
