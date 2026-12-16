@@ -95,12 +95,18 @@ export const AgentAccessCommandSchema = z.discriminatedUnion("kind", [
   // The owner ends an "Approve all like this" (R-25) from the agent's thread. Here and not a
   // coordinator command, so neither a paired agent nor a paired phone can reach it.
   z.object({ kind: z.literal("end-grant"), grantId: UlidSchema }),
+  // "Approve <agent>'s cards without asking" (R-25b), on or off for one paired agent. Here, beside
+  // pairing and revoking, for the same reason: an agent that could reach it would be approving its
+  // own later cards (R-35), and the listener it talks to has no route to this channel.
+  z.object({ kind: z.literal("approve-without-asking"), id: z.string().uuid(), on: z.boolean() }),
 ]);
 export type AgentAccessCommand = z.infer<typeof AgentAccessCommandSchema>;
 
 export interface AgentClientInfo {
   id: string; name: string; kind: AgentClientKind; user: string;
   createdAt: number; expiresAt: number | null; lastUsedAt: number | null;
+  /** The person's switch in Settings › Your agents (R-25b): this agent's cards are approved as they are prepared. */
+  approveWithoutAsking: boolean;
 }
 export interface AgentPendingInfo { id: string; name: string; kind: AgentClientKind; user: string; code: string; expiresAt: number }
 export interface AgentAccessStatus {
@@ -177,6 +183,25 @@ export const AGENT_STANDING_MS = 24 * 60 * 60_000;
  * approved rather than twenty that arrive as the work does.
  */
 export const agentStandingGrantKind = (scope: z.infer<typeof AgentGrantScopeSchema>): string => `agent-standing:${scope}`;
+
+/**
+ * "Approve <agent>'s cards without asking" (SPEC-067 R-25b). The owner, 2026-12-16: "this approval
+ * process is causing friction. We need to be able to turn it off in settings." A standing approval
+ * ended with the world, the Studio or its day, so after every restart the agent asked again and
+ * the person had to find its card and approve it before any work moved.
+ *
+ * So it is also a switch in Settings › Your agents, one for each paired agent, off until the
+ * person turns it on, and kept with the pairing: it lasts across restarts, worlds and days until
+ * they turn it off or revoke the agent. Set there and nowhere else (R-35). It takes what a standing
+ * approval takes, both scopes, by the same rule (`agentGrantCovers`), and so never a card that
+ * spends, removes, exports, installs, opens a chooser or clones a voice.
+ *
+ * Its approvals are grants too, named here, one a scope on the agent's thread in each open world,
+ * given as the first card of its scope arrives there and naming that card as where it came from:
+ * every card it lets through is on the record as that grant's, and the line says it is the setting.
+ */
+export const agentSettingGrantKind = (scope: z.infer<typeof AgentGrantScopeSchema>): string => `agent-setting:${scope}`;
+export const isAgentSettingGrantKind = (kind: string): boolean => kind.startsWith("agent-setting:");
 
 /**
  * The world's inbox, and a filed picture used as a reference (issue 3670): how a paired agent on

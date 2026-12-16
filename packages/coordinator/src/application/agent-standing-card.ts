@@ -39,7 +39,11 @@ export interface AgentStandingDeps {
   asked(actionId: string, request: AgentStandingApprovalAction): void;
   /** The request behind a card, or null once the Studio has restarted or the card was settled. */
   request(actionId: string): AgentStandingApprovalAction | null;
-  /** The scopes this client has on, on this thread, now. */
+  /**
+   * The scopes this client has on, on this thread, now: a standing approval's, or every scope
+   * while the person's setting approves its cards without asking (R-25b), when a card asking for
+   * one would call them over to turn on what is on.
+   */
   live(clientId: string, conversationId: string): readonly AgentGrantScope[];
   /** Turn it on, from its approved card: a grant for each scope, written to the card's thread. The scopes that were given. */
   start(card: ConversationActionCard, request: AgentStandingApprovalAction): Promise<readonly AgentGrantScope[]>;

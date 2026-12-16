@@ -242,6 +242,14 @@ export class AgentThreadReads {
     return await this.deps.cards?.endGrant(grantId) ?? false;
   }
 
+  /**
+   * The person turned "Approve without asking" off for a client (R-25b): the lines the setting
+   * opened on that client's threads end now, in writing. Its next card is asked either way.
+   */
+  async settingTurnedOff(clientId: string): Promise<void> {
+    await this.deps.cards?.settingTurnedOff(clientId);
+  }
+
   /** Whether a grant on a thread is alive, for the workspace: only the card owner's memory knows. */
   grantLive(grantId: string): boolean {
     return this.deps.cards?.grantLive(grantId) ?? false;

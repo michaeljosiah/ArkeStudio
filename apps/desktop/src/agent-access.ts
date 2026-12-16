@@ -20,7 +20,9 @@ const DISCOVERY_SETTLE_CHECKS = 3;
  * Your agents, on the desktop side (SPEC-067 R-1 – R-8, R-45). Desktop main owns the agent listener
  * beside the remote-device gateway, as it owns that gateway: the coordinator is the one already
  * running, never a second writer over the app root (R-1). Owner commands arrive only over private
- * IPC from the window, never from the listener (R-35: pairing is never an agent's).
+ * IPC from the window, never from the listener (R-35: pairing is never an agent's). So does the
+ * person's switch to approve an agent's cards without asking (R-25b), which is kept on that
+ * agent's pairing record and read by the coordinator through `approvesWithoutAsking`.
  *
  * Unlike remote access there is no switch: the listener is loopback only, holds no credential an
  * agent did not earn by an approval here, and an agent that cannot find it is told to start the
@@ -109,6 +111,15 @@ export class DesktopAgentAccess {
     return work;
   }
 
+  /**
+   * Whether the person has a paired agent's cards approved without asking (SPEC-067 R-25b): what
+   * the coordinator asks as each card is prepared. Off while the records cannot be read, and once
+   * the Studio is closing.
+   */
+  approvesWithoutAsking(clientId: string): boolean {
+    return this.loaded && !this.closing && this.clients.approvesWithoutAsking(clientId);
+  }
+
   status(): AgentAccessStatus {
     return {
       running: this.listener !== null, command: this.options.command ?? "arke", reason: this.reason, pairingDuration: this.config.pairingDuration,
@@ -162,6 +173,16 @@ export class DesktopAgentAccess {
             // "Approve all like this" (R-25), ended from its line on the agent's thread.
             if (await this.options.reads?.()?.endGrant(command.grantId)) this.options.trace?.("agents.grant-ended", {});
             break;
+          case "approve-without-asking": {
+            // The person's switch (R-25b), kept on the pairing record. The coordinator asks for it
+            // as each card is prepared (`approvesWithoutAsking`); turned off, the lines it opened on
+            // the agent's threads also close now and say so, rather than at its next card.
+            const name = this.clients.list().find(row => row.id === command.id)?.name;
+            await this.clients.setApproveWithoutAsking(command.id, command.on);
+            if (!command.on) await this.options.reads?.()?.settingTurnedOff(command.id);
+            this.options.trace?.("agents.approve-without-asking", { client: name, on: command.on });
+            break;
+          }
         }
       } catch (error) {
         this.reason = error instanceof Error ? error.message : "Your agents could not complete that action.";

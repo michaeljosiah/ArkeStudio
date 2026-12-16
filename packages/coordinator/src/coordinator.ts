@@ -988,6 +988,12 @@ export interface CoordinatorOptions {
   observeEvent?: (event: DomainEvent) => void;
   /** A paired agent's card waits in the Studio (SPEC-067 R-26): the host's to call the person over. */
   agentCardWaiting?: (card: AgentCardWaiting & { worldId: string }) => void;
+  /**
+   * Whether the person has a paired agent's cards approved without asking (SPEC-067 R-25b): their
+   * switch in Settings › Your agents, which the host keeps with the pairing and alone changes.
+   * Asked as each card is prepared and each time its grant is used; absent, never.
+   */
+  agentApprovesWithoutAsking?: (clientId: string) => boolean;
   /** Host-only shutdown diagnostics, available after the transport closes. */
   onShutdownWait?: (owner: string) => void;
   adapter: HarnessAdapter | null;
@@ -21271,6 +21277,8 @@ export class Coordinator {
       decide: (store, decision) => this.conversationActions(store).decide(decision),
       cardChanged: async (store, id) => { if (!this.stopping && this.stillOpen(store)) await this.refreshConversationOutcome(store, id); },
       project: (store, cards) => this.conversationActions(store).project(cards),
+      // The person's switch (R-25b), asked of the host every time: it outlives this coordinator, and only the host's window changes it.
+      approvesWithoutAsking: clientId => this.opts.agentApprovesWithoutAsking?.(clientId) === true,
     });
   }
 

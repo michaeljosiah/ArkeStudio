@@ -1,7 +1,7 @@
 import { VoiceConversation } from "../components/voice-conversation.js";
 import { VoiceBackgroundActivity } from "../components/voice-background-activity.js";
 import { GlobalWorldChatEntry } from "../components/global-chat.js";
-import { AGENT_GRANT_MS, AGENT_STANDING_MS, WORLD_CHAT_INPUT_BOUNDS, agentStandingGrantKind, worldChatTextRefusal } from "@arke-studio/contracts";
+import { AGENT_GRANT_MS, AGENT_STANDING_MS, WORLD_CHAT_INPUT_BOUNDS, agentSettingGrantKind, agentStandingGrantKind, isAgentSettingGrantKind, worldChatTextRefusal } from "@arke-studio/contracts";
 import { chatSurfaceForPage } from "../lib/global-chat.js";
 import { useClientRender } from "../components/production-studio-context.js";
 import { useConversationPresentation, useConversationState, useGlobalChat, useConversationNavigationGuard } from "../components/global-chat-context.js";
@@ -1192,17 +1192,18 @@ export function AgentDecisionLines({ decisions, actions }: {
     {[...decisions].reverse().slice(0, 10).map(row => <div key={row.actionId} className={cx("fy-agent-decisions__line", row.fast && "is-fast")}
       title={row.fast ? "Answered in under 300 ms" : undefined}>
       <span className={cx("fy-set__dot", row.fast && "fy-set__dot--warn")} aria-hidden="true" />
-      {/* A grant's approval was nobody's answer just now (R-25): it names the grant and has no speed. */}
-      <span>{row.surface === "session-grant" ? `${title(row.actionId)} · approved by grant · ${row.client.name}`
+      {/* A grant's approval was nobody's answer just now (R-25): it names the grant and has no speed,
+          and the person's own setting by name (R-25b), so a card it approved never reads as one they gave a grant for. */}
+      <span>{row.surface === "session-grant" ? `${title(row.actionId)} · approved by ${row.grantKind !== undefined && isAgentSettingGrantKind(row.grantKind) ? "your setting" : "grant"} · ${row.client.name}`
         : `${title(row.actionId)} · ${row.decision === "approve" ? "approved" : "denied"} in ${row.client.name}${surface[row.surface]} · ${row.answeredInMs < 1_000 ? `${row.answeredInMs} ms` : `${(row.answeredInMs / 1_000).toFixed(1)} s`}`}</span>
     </div>)}
   </div>;
 }
 
 /**
- * The kinds a grant can cover (contracts' `agentGrantEligible`), as the owner reads them, and a
- * standing approval's two grants, which are named for what they cover rather than for a kind
- * (SPEC-067 R-25a).
+ * The kinds a grant can cover (contracts' `agentGrantEligible`), as the owner reads them, and the
+ * two grants a standing approval gives, and the person's setting, which are named for what they
+ * cover rather than for a kind (SPEC-067 R-25a, R-25b).
  */
 const GRANT_KIND_LABEL: Record<string, string> = {
   "world-chat-bible-edit": "Bible edits", "world-chat-scene-edit": "scene edits", "rename-world": "world renames",
@@ -1216,6 +1217,7 @@ const GRANT_KIND_LABEL: Record<string, string> = {
   "world-chat-production-take-file": "filed takes", "world-chat-production-timeline-operation": "cut changes",
   "agent-file-inbox": "inbox files", "agent-use-filed-picture": "filed pictures as references",
   [agentStandingGrantKind("changes")]: "changes to this world", [agentStandingGrantKind("free-generation")]: "generation with no charge",
+  [agentSettingGrantKind("changes")]: "changes to this world", [agentSettingGrantKind("free-generation")]: "generation with no charge",
 };
 
 /**
@@ -1223,6 +1225,10 @@ const GRANT_KIND_LABEL: Record<string, string> = {
  * approved for and until when, with the owner's End. Only grants alive now are sent here, so a
  * line is never a grant that ended with a restart. Without `onEnd` (a browser, a phone) the line
  * is data alone.
+ *
+ * The person's setting (R-25b) has a line of its own: no time, since it lasts until they turn it
+ * off, and no End, since ending the line alone would leave the setting on and the next card would
+ * open it again. It is turned off where it was turned on, in Settings › Your agents.
  */
 export function AgentGrantLines({ grants, onEnd }: { grants: NonNullable<WorldChatLoaded["agentGrants"]>; onEnd?: (grantId: string) => void }) {
   // A standing approval's grant lasts its day; "Approve all like this" its eight hours (R-25a).
@@ -1231,11 +1237,14 @@ export function AgentGrantLines({ grants, onEnd }: { grants: NonNullable<WorldCh
     return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
   };
   return <div className="fy-agent-decisions" aria-label="Approving for your agent">
-    {grants.map(grant => <div key={grant.grantId} className="fy-agent-decisions__line">
-      <span className="fy-set__dot" aria-hidden="true" />
-      <span>{`Approving ${GRANT_KIND_LABEL[grant.actionKind] ?? grant.actionKind.replace(/^world-chat-/, "").replaceAll("-", " ")} · until ${until(grant)}`}</span>
-      {onEnd && <Button size="sm" onClick={() => onEnd(grant.grantId)}>End</Button>}
-    </div>)}
+    {grants.map(grant => {
+      const bySetting = isAgentSettingGrantKind(grant.actionKind);
+      return <div key={grant.grantId} className="fy-agent-decisions__line">
+        <span className="fy-set__dot" aria-hidden="true" />
+        <span>{`Approving ${GRANT_KIND_LABEL[grant.actionKind] ?? grant.actionKind.replace(/^world-chat-/, "").replaceAll("-", " ")} · ${bySetting ? "by your setting" : `until ${until(grant)}`}`}</span>
+        {onEnd && !bySetting && <Button size="sm" onClick={() => onEnd(grant.grantId)}>End</Button>}
+      </div>;
+    })}
   </div>;
 }
 
