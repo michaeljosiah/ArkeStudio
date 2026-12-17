@@ -1170,6 +1170,22 @@ export function sceneStretches(production: Pick<ProductionBundle, "scenes" | "ta
   return stretches;
 }
 
+/*
+ * Arke's assembly of a scene is known on the Undo stack by its label (SPEC-039 R-46): the Cut puts
+ * a banner over the preview saying what it did while it is still there to undo. The coordinator
+ * writes the label and the Cut reads it, so both go through these two, and a change to its words
+ * cannot leave the banner unshown with every test green.
+ */
+const ASSEMBLY_LABEL = "Arke assembled ";
+/** The Undo label of Arke's assembly of a scene, or of its laying out again. */
+export function assemblyLabel(sceneTitle: string, again = false): string {
+  return `${ASSEMBLY_LABEL}${sceneTitle}${again ? " again" : ""}`;
+}
+/** Whether a history entry is one of Arke's assemblies, with the notes on what it did. */
+export function isAssemblyEntry(entry: TimelineHistoryEntry): entry is TimelineChangeHistoryEntry & { notes: string[] } {
+  return entry.kind === "change" && entry.label.startsWith(ASSEMBLY_LABEL) && entry.notes !== undefined;
+}
+
 /**
  * Where a scene not on the timeline goes (design turn 293e): straight after the nearest scene
  * before it in story order that is on the timeline, or, with none, where the first scene after
