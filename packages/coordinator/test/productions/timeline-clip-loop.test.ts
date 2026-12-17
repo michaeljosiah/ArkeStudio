@@ -3,11 +3,13 @@ import { test } from "node:test";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { newId, ProductionTimelineSchema, storyTimelineFingerprint, type TimelineCommand } from "@arke-studio/contracts";
+import { newId, ProductionTimelineSchema, storyTimelineFingerprint, type AgentMediaInventory, type TimelineCommand } from "@arke-studio/contracts";
 import { writeSpeechWav } from "../../src/audio/speech-wav.js";
 import { previewProductionEditorRequest } from "../../src/productions/editor-requests.js";
 import { applyHumanTimelineCommand, TimelineCommandRefused } from "../../src/productions/timeline.js";
 import { carriesClipLoop } from "../../src/productions/timeline-record.js";
+import { measureTimelineSound } from "../../src/productions/timeline-sound.js";
+import type { AgentMediaTools } from "../../src/media/agent-media-tools.js";
 import { EDITOR_CLIP_LOOP_SCHEMA_VERSION } from "../../src/world/commit.js";
 import { readWorldMeta } from "../../src/world/scan.js";
 import { WorldStore } from "../../src/world/store.js";
@@ -89,4 +91,23 @@ test("Arke's request can loop a room, and its card says so; a file never measure
   assert.deepEqual(ask([{ kind: "set-clip-loop", clipId: "cl_street", loop: true }]), { ok: false, reason: "This sound's length is not measured, so it cannot loop" });
   assert.equal(await raw(), before, "a preview writes nothing");
   assert.ok(await version() < EDITOR_CLIP_LOOP_SCHEMA_VERSION);
+});
+
+test("a loop is measured for a loudness where it plays: a split's right half round its file, and one that comes round whole", async () => {
+  const { store, rate, send } = await placed();
+  // The room drawn for ten seconds and split at seven: the right half starts seven seconds into a four-second file.
+  await send([{ kind: "set-clip-loop", clipId: "cl_room", loop: true }, { kind: "trim", clipId: "cl_room", edge: "end", deltaFrames: 6 * rate },
+    { kind: "split", clipId: "cl_room", atFrame: 7 * rate, newClipId: "cl_room-2" }]);
+  const heard: Array<[number, number]> = [];
+  const tools: Pick<AgentMediaTools, "probe" | "monoAudio" | "loudness"> = {
+    probe: async () => ({ durationSec: 4, streams: [{ index: 0, kind: "audio", codec: "pcm_s16le", sampleRate: RATE, channels: 1, durationSec: 4, startTimeSec: 0 }] }) as AgentMediaInventory,
+    monoAudio: async () => new Float32Array(0),
+    loudness: async (_path, _stream, from, to) => { heard.push([from, to]); return { integratedLufs: -40, rangeLu: 3, truePeakDbtp: -30, shortTermMaxLufs: -38 }; },
+  };
+  const measured = await measureTimelineSound(store, PRODUCTION, [{ kind: "match-loudness", clipId: "cl_room-2", lufs: -33 }, { kind: "match-loudness", clipId: "cl_room", lufs: -33 }],
+    tools, new AbortController().signal);
+  // The right half plays three seconds from seven in, which is three in: it runs to the file's end and round again, so the whole
+  // file is heard and measured. Read from seven, it was past the end and refused as too little sound. The left half goes round too.
+  assert.deepEqual(heard, [[0, 4], [0, 4]], "each comes round its file, and is measured over all of it");
+  assert.deepEqual(measured.map(command => command.kind === "set-clip-gain" ? command.gainDb : null), [7, 7]);
 });

@@ -47,6 +47,8 @@ export const EffectAudioContributionSchema = z.object({ path, clipId: z.string()
   // So do its track's rides and its own tamed dips (R-82, R-85): a track's hundred, and a piece's dips beside them.
   rides: z.array(z.object({ startSec: z.number().finite(), endSec: z.number().finite(), db: z.number().finite().min(-60).max(12),
     inSec: z.number().finite().positive(), outSec: z.number().finite().positive() }).strict()).max(500).optional(),
+  // A looped file's one pass (SPEC-038 R-105): what it plays comes round, and the analysis hears it come round as the film does.
+  loopSec: z.number().finite().positive().optional(),
 }).strict().refine(value => value.endSec > value.startSec, "audio contributions must have positive duration");
 export const EffectAudioSourceDescriptorSchema = z.object({
   profileId: z.literal("audible-pcm-v1"), binding: EffectAudioInputSchema,
