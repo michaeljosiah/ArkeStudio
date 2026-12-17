@@ -2445,7 +2445,7 @@ function CutEditorScreen() {
               playheadFrame={playheadFrame}
               ripple={openWindow !== null}
               {...(openScene !== null && production ? { scene: <ScenePanel scene={openScene}
-                facts={sceneFacts({ production, timeline: editableTimeline, scene: openScene, scenes, frameRate })}
+                facts={sceneFacts({ production, timeline: editableTimeline, scene: openScene, scenes, frameRate, artifacts: worldArtifacts ?? [] })}
                 disabled={commandsDisabled}
                 onOpenPage={() => navigate(`/w/${worldId}/p/${prodId}/scenes/${openScene.sceneId}`)}
                 onLayOutAgain={openStretch === null ? null : () => layOutScene(openScene.sceneId, true)} /> }

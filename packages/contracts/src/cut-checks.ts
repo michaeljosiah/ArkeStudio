@@ -5,7 +5,9 @@ import { currentJoinVerdict, cutJoins } from "./join-verdicts.js";
 import { audibleTracks } from "./render-plan.js";
 import { orderedShots, type SceneRecord } from "./scene-flow.js";
 import type { Shot } from "./scene.js";
-import { cutToASong } from "./set-up.js";
+import { sceneSetUps } from "./arke-score.js";
+import { sceneUnderLook } from "./production-look.js";
+import { comparedWords, cutToASong } from "./set-up.js";
 import {
   AUDIO_TRACK_KINDS, basePictureTrack, effectiveAudioRole, orderedTrackClips, sourceLengthFramesFor,
   type ProductionTimeline, type TimelineClip,
@@ -92,10 +94,11 @@ function joinsCheck({ production, timeline }: CutChecksInput): CutCheck | null {
     says: [holding > 0 ? `${holding} ${holding === 1 ? "holds" : "hold"}` : null, deliberate > 0 ? `${deliberate} deliberate` : null].filter((part) => part !== null).join(" · ") };
 }
 
-function read({ production, timeline, artifacts = [] }: CutChecksInput): CutCheck[] {
+/** What the checks read of a cut: its story's shots, its base Picture clips and the shots each shows, and where each plays from. Null with nothing to read. */
+function readingOf({ production, timeline, artifacts = [] }: CutChecksInput) {
   const rate = timeline.frameRate, base = basePictureTrack(timeline);
   // A muted Picture track renders black: there is no picture on screen to hold a line or a cut to.
-  if (base === null || base.muted) return [];
+  if (base === null || base.muted) return null;
   const story = new Map<string, { scene: SceneRecord; shot: Shot; at: number }>();
   for (const scene of production.scenes) {
     let shots: Shot[];
@@ -103,7 +106,6 @@ function read({ production, timeline, artifacts = [] }: CutChecksInput): CutChec
     shots.forEach((shot, at) => story.set(shot.id, { scene, shot, at }));
   }
   const takes = new Map(production.takes.map((take) => [take.id as string, take]));
-  const numberOf = (shotId: string) => story.get(shotId)!.shot.number;
   /** The story shots a clip's source is of: its own, its take's, or the ones a shelf file is linked to. */
   const shotsOf = (clip: TimelineClip): string[] => {
     const source = clip.source;
@@ -112,15 +114,30 @@ function read({ production, timeline, artifacts = [] }: CutChecksInput): CutChec
     if (source.kind === "artifact") return (artifacts.find((artifact) => artifact.id === source.artifactId)?.links ?? []).filter((id) => story.has(id));
     return [];
   };
+  const inStory = (a: string, b: string) => story.get(a)!.scene.number - story.get(b)!.scene.number || story.get(a)!.at - story.get(b)!.at;
+  const lengthOf = sourceLengthFramesFor(production, artifacts);
   const picture = orderedTrackClips(base).map((clip) => {
-    const shots = shotsOf(clip);
-    return { clip, start: clip.startFrame, end: clip.startFrame + clip.durationFrames, shotId: shots.length === 1 ? shots[0]! : null };
+    const shots = shotsOf(clip), ordered = [...shots].sort(inStory);
+    /*
+     * A take placed whole shows its shots one after another with no cut between them: it comes in
+     * on one and goes out on another, which is what a join to the clips either side is between. Which
+     * is known only where the clip plays that end of the take as made: trimmed into, played at
+     * another speed, or of a take whose length is unmeasured, an end is unknown and its join is left
+     * unjudged; played backwards, it comes in on its last and goes out on its first (codex on PR 3691).
+     */
+    let first = ordered[0] ?? null, last = ordered.at(-1) ?? null;
+    if (ordered.length > 1) {
+      const total = lengthOf(clip), speed = clip.speed ?? 1;
+      const headCut = clip.sourceInFrames > 0 || (clip.source.kind === "take" && (clip.source.offsetSec ?? 0) > 0);
+      const tailCut = total === undefined || clip.sourceInFrames + clip.durationFrames < total - 1;
+      if (speed !== 1 || headCut) first = null;
+      if (speed !== 1 || tailCut) last = null;
+      if (clip.reverse === true) [first, last] = [last, first];
+    }
+    return { clip, start: clip.startFrame, end: clip.startFrame + clip.durationFrames, shotId: shots.length === 1 ? shots[0]! : null, first, last };
   });
   // A cut with no story shot under it (a music video of placed clips, a reel of files) has no shots to hold anything to.
-  if (!picture.some((entry) => entry.shotId !== null)) return [];
-  const sound = audibleTracks(timeline).filter((track) => AUDIO_TRACK_KINDS.has(track.kind)).flatMap((track) => track.clips.map((clip) => (
-    { clip, role: effectiveAudioRole(track, clip), start: clip.startFrame, end: clip.startFrame + clip.durationFrames })));
-  const look = production.meta.look, items: CutCheck[] = [];
+  if (!picture.some((entry) => entry.shotId !== null || entry.first !== null)) return null;
   /**
    * What a clip plays, on its file's own clock, as the render resolves it: the pass a segment is a
    * range of, and where in it the clip starts once the segment's in-point, a placed take's offset
@@ -137,6 +154,21 @@ function read({ production, timeline, artifacts = [] }: CutChecksInput): CutChec
     const own = source.kind === "take" ? source.offsetSec ?? 0 : production.selections[source.shotId]?.trimInSec ?? 0;
     return { key: `take:${take.segment?.passTakeId ?? take.id}`, fromSec: (take.segment?.inSec ?? 0) + own + clip.sourceInFrames / rate };
   };
+  return { rate, story, takes, shotsOf, picture, sourceAt };
+}
+
+function read(input: CutChecksInput): CutCheck[] {
+  const reading = readingOf(input);
+  if (reading === null) return [];
+  const { production, timeline, artifacts = [] } = input;
+  const { rate, story, shotsOf, picture, sourceAt } = reading;
+  const numberOf = (shotId: string) => story.get(shotId)!.shot.number;
+  // The lines and the room are held to a clip's one shot. A cut of takes placed whole has none, and
+  // only its joins and the set-ups across them are read.
+  if (!picture.some((entry) => entry.shotId !== null)) return setUpCheck(production, reading);
+  const sound = audibleTracks(timeline).filter((track) => AUDIO_TRACK_KINDS.has(track.kind)).flatMap((track) => track.clips.map((clip) => (
+    { clip, role: effectiveAudioRole(track, clip), start: clip.startFrame, end: clip.startFrame + clip.durationFrames })));
+  const look = production.meta.look, items: CutCheck[] = [];
 
   /*
    * Lines. A line belongs under the picture of the shot it was made for. One lying wholly under
@@ -236,40 +268,7 @@ function read({ production, timeline, artifacts = [] }: CutChecksInput): CutChec
       : { id: "room", result: "pass", says: "no gap, none repeated" });
   }
 
-  /*
-   * Set-ups. Two shots in a row from one camera position read as a jump, or as a zoom when the
-   * second is only tighter: the eye sees the same picture change size. Read from the positions
-   * the shots were staged from on their place's plan. Not held against a film cut to a song,
-   * where a jump is the style; nor a shot written to carry on from the one before it; nor two
-   * ranges of one clip played straight on, which have no cut between them to jump. That last is
-   * what a board's unbroken take is in the cut while it stays as made (issue 3455): two shots of
-   * one take are two ranges of the board's clip, end to start. Trimmed apart, or with another
-   * take put in for one of them, there is a cut again and it is read.
-   */
-  if (!cutToASong(production)) {
-    const twice: Array<{ clipId: string; says: string }> = [];
-    let judged = 0;
-    for (let i = 1; i < picture.length; i++) {
-      const before = picture[i - 1]!, after = picture[i]!;
-      if (before.end !== after.start || before.shotId === null || after.shotId === null || before.shotId === after.shotId) continue;
-      const out = story.get(before.shotId)!, into = story.get(after.shotId)!;
-      const from = out.shot.staging?.position, to = into.shot.staging?.position;
-      if (out.scene.id !== into.scene.id || from === undefined || to === undefined) continue;
-      judged++;
-      if (from !== to) continue;
-      if (into.at === out.at + 1 && (into.shot.continuity?.openOnPrevious === true || into.shot.continuity?.continuesPrevious === true)) continue;
-      // Straight on means at its own speed, forwards: a clip played faster or backwards ends somewhere else in its file.
-      const plain = (clip: TimelineClip) => (clip.speed === undefined || clip.speed === 1) && clip.reverse !== true;
-      const a = sourceAt(before.clip), b = sourceAt(after.clip);
-      if (plain(before.clip) && plain(after.clip) && a !== null && b !== null && a.key === b.key
-        && Math.abs(a.fromSec + before.clip.durationFrames / rate - b.fromSec) <= 2 / rate) continue;
-      twice.push({ clipId: after.clip.id, says: `shots ${out.shot.number}, ${into.shot.number}` });
-    }
-    if (judged > 0) {
-      items.push(twice.length > 0 ? { id: "set-ups", result: "fix", says: `${twice[0]!.says}${more(twice.length)}`, clipIds: twice.map((pair) => pair.clipId) }
-        : { id: "set-ups", result: "pass", says: "none twice running" });
-    }
-  }
+  items.push(...setUpCheck(production, reading));
   return items;
 }
 
@@ -277,4 +276,79 @@ function read({ production, timeline, artifacts = [] }: CutChecksInput): CutChec
 export function cutChecksCount(items: readonly CutCheck[]): { passed: number; of: number; toFix: number } {
   const passed = items.filter((item) => item.result === "pass").length;
   return { passed, of: items.length, toFix: items.length - passed };
+}
+
+type Reading = NonNullable<ReturnType<typeof readingOf>>;
+export interface SetUpRepeat { clipId: string; shots: [number, number]; /** The Score's set-up letter both shots are from; null where their staged position is what is the same. */ setUp: string | null }
+
+/*
+ * Set-ups. Two shots in a row from one camera position read as a jump, or as a zoom when the
+ * second is only tighter: the eye sees the same picture change size. Two shots are from one set-up
+ * when they were staged from one position on their place's plan (SPEC-036) or, where they were not,
+ * when the scene's Score gives them one set-up letter from their cameras' words (SPEC-039 R-54): the
+ * Checks and a scene's own panel are one rule, so they cannot say different things of one join (the
+ * editor review, 2026-12-17). Only a cut is judged: clips that touch, of one scene, a take placed
+ * whole coming in on its first shot and going out on its last. Not held against a film cut to a
+ * song, where a jump is the style; nor a shot written to carry on from the one before it; nor two
+ * ranges of one clip played straight on, which have no cut between them to jump. That last is what
+ * a board's unbroken take is in the cut while it stays as made (issue 3455): two shots of one take
+ * are two ranges of the board's clip, end to start. Trimmed apart, or with another take put in for
+ * one of them, there is a cut again and it is read.
+ */
+function setUpPairs(production: ProductionBundle, { rate, story, picture, sourceAt }: Reading, within?: { sceneId: string; startFrame: number; endFrame: number }) {
+  const twice: SetUpRepeat[] = [];
+  let judged = 0;
+  const letters = new Map<string, Map<string, string>>();
+  /** A shot's set-up letter in its scene's Score, when its camera says where it stands; a camera with no words is no set-up to compare. */
+  const letterOf = (scene: SceneRecord, shot: Shot): string | undefined => {
+    if (comparedWords(shot.camera ?? "").length === 0) return undefined;
+    let of = letters.get(scene.id);
+    if (of === undefined) {
+      try { of = sceneSetUps(orderedShots(scene), sceneUnderLook(scene, production.meta.look).defaults, scene.score?.setUps ?? []).setUpOf; } catch { of = new Map(); }
+      letters.set(scene.id, of);
+    }
+    return of.get(shot.id);
+  };
+  for (let i = 1; i < picture.length; i++) {
+    const before = picture[i - 1]!, after = picture[i]!;
+    if (within !== undefined && (before.start < within.startFrame || after.end > within.endFrame)) continue;
+    if (before.end !== after.start || before.last === null || after.first === null || before.last === after.first) continue;
+    const out = story.get(before.last)!, into = story.get(after.first)!;
+    // A scene's own joins only: its stretch can hold another scene's clips where the two interleave (codex on PR 3691).
+    if (out.scene.id !== into.scene.id || (within !== undefined && out.scene.id !== within.sceneId)) continue;
+    const staged = out.shot.staging?.position !== undefined && into.shot.staging?.position !== undefined;
+    const from = staged ? out.shot.staging!.position : letterOf(out.scene, out.shot), to = staged ? into.shot.staging!.position : letterOf(into.scene, into.shot);
+    if (from === undefined || to === undefined) continue;
+    judged++;
+    if (from !== to) continue;
+    if (into.at === out.at + 1 && (into.shot.continuity?.openOnPrevious === true || into.shot.continuity?.continuesPrevious === true)) continue;
+    // Straight on means at its own speed, forwards: a clip played faster or backwards ends somewhere else in its file.
+    const plain = (clip: TimelineClip) => (clip.speed === undefined || clip.speed === 1) && clip.reverse !== true;
+    const a = sourceAt(before.clip), b = sourceAt(after.clip);
+    if (plain(before.clip) && plain(after.clip) && a !== null && b !== null && a.key === b.key
+      && Math.abs(a.fromSec + before.clip.durationFrames / rate - b.fromSec) <= 2 / rate) continue;
+    twice.push({ clipId: after.clip.id, shots: [out.shot.number, into.shot.number], setUp: staged ? null : String(from) });
+  }
+  return { judged, twice };
+}
+
+function setUpCheck(production: ProductionBundle, reading: Reading): CutCheck[] {
+  if (cutToASong(production)) return [];
+  const { judged, twice } = setUpPairs(production, reading);
+  if (judged === 0) return [];
+  return [twice.length > 0 ? { id: "set-ups", result: "fix", says: `shots ${twice[0]!.shots.join(", ")}${more(twice.length)}`, clipIds: twice.map((pair) => pair.clipId) }
+    : { id: "set-ups", result: "pass", says: "none twice running" }];
+}
+
+/**
+ * The set-ups of a stretch of the cut, a scene's, as the Checks read the whole: how many cuts
+ * there were judged and which joined one set-up to itself. Null with nothing to read, and for a film
+ * cut to a song.
+ */
+export function setUpRepeats(input: CutChecksInput, within: { sceneId: string; startFrame: number; endFrame: number }): { judged: number; twice: SetUpRepeat[] } | null {
+  try {
+    const reading = readingOf(input);
+    if (reading === null || cutToASong(input.production)) return null;
+    return setUpPairs(input.production, reading, within);
+  } catch { return null; }
 }

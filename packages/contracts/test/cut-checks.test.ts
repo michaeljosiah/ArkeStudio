@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  cutChecks, cutChecksCount, cutJoins, JoinVerdictInputSchema, JoinVerdictRecordSchema, ProductionBundleSchema, ProductionTimelineSchema, TakeSchema,
+  cutChecks, cutChecksCount, cutJoins, JoinVerdictInputSchema, JoinVerdictRecordSchema, ProductionBundleSchema, ProductionTimelineSchema, setUpRepeats, TakeSchema,
   type CutCheck, type ProductionBundle, type ProductionTimeline,
 } from "../src/index.js";
 
@@ -339,6 +339,46 @@ describe("the checks on a cut: joins", () => {
     // The same board placed twice, its second half after its first, is one take.
     const halves = timeline([{ ...whole("cl_b1", TK(41), 0), durationFrames: 120 }, { ...whole("cl_b1b", TK(41), 120), durationFrames: 120, sourceInFrames: 120 }]);
     assert.deepEqual(cutChecks({ production: p, timeline: halves }), []);
+  });
+});
+
+describe("the checks on a cut: set-ups at a take placed whole, and a scene's own (codex on PR 3691)", () => {
+  const base = { kind: "clip", provider: "test", model: "test", provenance: { canonRevision: 1, sheets: {}, sceneId: "sc_one", sceneVersion: 1 }, cost: { estimatedMicroUsd: 0, actualMicroUsd: 0 }, dispatchedAt: AT };
+  const board = TakeSchema.parse({ ...base, id: "tk_01M8CVTCHECK00000000000011", coversShots: ["sh_1", "sh_2"], media: "board.mp4" });
+  const measured = (p: ProductionBundle) => {
+    p.takeMediaInfo = { [board.id]: { sourceHash: `sha256:${"b".repeat(64)}`, mediaInfo: { durationSec: 8, hasAudio: true }, probedAt: AT } };
+    return p;
+  };
+  const whole = (extra: Clip = {}): Clip => ({ id: "cl_board", startFrame: 0, durationFrames: 240, sourceInFrames: 0, source: { kind: "take", takeId: board.id, label: "Board" }, ...extra });
+  const after = shotClip(3, 240);
+
+  it("reads a take played backwards as going out on its first shot", () => {
+    // Shot 1 and shot 3 from one position: played forwards the board goes out on shot 2, backwards on shot 1.
+    const p = measured(production([{ position: 1 }, { position: 2 }, { position: 1 }], { takes: [board] }));
+    assert.equal(item(cutChecks({ production: p, timeline: timeline([whole(), after]) }), "set-ups")?.result, "pass");
+    assert.deepEqual(item(cutChecks({ production: p, timeline: timeline([whole({ reverse: true }), after]) }), "set-ups"),
+      { id: "set-ups", result: "fix", says: "shots 1, 3", clipIds: ["cl_shot3"] });
+  });
+
+  it("leaves unjudged the end of a take that is trimmed, sped up or unmeasured", () => {
+    const p = measured(production([{ position: 1 }, { position: 2 }, { position: 2 }], { takes: [board] }));
+    assert.equal(item(cutChecks({ production: p, timeline: timeline([whole(), after]) }), "set-ups")?.result, "fix", "as made, it goes out on shot 2");
+    // Its tail trimmed, which shot it goes out on is not known.
+    assert.equal(item(cutChecks({ production: p, timeline: timeline([whole({ durationFrames: 150 }), { ...after, startFrame: 150 }]) }), "set-ups"), undefined);
+    assert.equal(item(cutChecks({ production: p, timeline: timeline([whole({ speed: 2, durationFrames: 120 }), { ...after, startFrame: 120 }]) }), "set-ups"), undefined);
+    const unmeasured = production([{ position: 1 }, { position: 2 }, { position: 2 }], { takes: [board] });
+    assert.equal(item(cutChecks({ production: unmeasured, timeline: timeline([whole(), after]) }), "set-ups"), undefined);
+  });
+
+  it("judges a scene's own joins only, where another scene's clips stand inside its stretch", () => {
+    // Scene one's shot 1, then scene two's two shots from one position, then scene one's shot 2.
+    const p = production([{ position: 1 }, { position: 2 }]);
+    p.scenes.push({ ...structuredClone(p.scenes[0]!), id: "sc_two", slug: "two", number: 2, title: "Two",
+      shots: [1, 2].map((n) => ({ id: `sh_2${n}`, number: n, title: "Shot", description: "A shot.", durationSec: 4, staging: still(5) })) } as (typeof p.scenes)[number]);
+    const two = (n: number, start: number): Clip => ({ id: `cl_two${n}`, startFrame: start, durationFrames: 120, source: { kind: "shot", shotId: `sh_2${n}`, sceneNumber: 2, shotNumber: n, label: `SC 2 · SH ${n}` } });
+    const cut = timeline([shotClip(1, 0), two(1, 120), two(2, 240), { ...shotClip(2, 360) }]);
+    assert.deepEqual(setUpRepeats({ production: p, timeline: cut }, { sceneId: "sc_one", startFrame: 0, endFrame: 480 }), { judged: 0, twice: [] }, "scene two's join is not scene one's");
+    assert.deepEqual(setUpRepeats({ production: p, timeline: cut }, { sceneId: "sc_two", startFrame: 120, endFrame: 360 })?.twice.map((repeat) => repeat.clipId), ["cl_two2"]);
   });
 });
 
