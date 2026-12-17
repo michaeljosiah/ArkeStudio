@@ -976,6 +976,9 @@ export function limiterFilter(ceilingDb: number): string {
   return `alimiter=limit=${Math.pow(10, ceilingDb / 20).toFixed(6)}:level=false`;
 }
 
+/** How much past its window a placed picture is read in a plain export: see its use. */
+const OVERLAY_READ_MARGIN_SEC = 1;
+
 /** The canonical audible graph shared by export and SPEC-053 analysis. Paths are resolved by the host.
  * Optional contribution taps preserve the complete mix; callers must consume every tap.
  * `preLimiter` replaces the final filter only when reconstructing a source's contribution. */
@@ -1142,13 +1145,17 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
   plan.overlays.forEach((overlay, i) => {
     const index = plan.items.length + i;
     /*
-     * Each is read for its own window and a frame more, no longer. A still held for the film's
+     * Each is read for its own window and a second more, no longer. A still held for the film's
      * length was scaled on every frame of the film, and a placed video was decoded to the end of
      * its file, whatever of it the window showed: an episode of a few hundred placed pictures paid
      * for each of them over its whole length (the editor review, 2026-12-17). The compositor's way
      * learnt the same when fifty stills took hours.
      */
-    const window = String(Number((overlay.endSec - overlay.startSec + 1 / fps).toFixed(6)));
+    // A second more, not a frame: a still's loop runs at its own 25 fps and a video at its own rate,
+    // and a frame of the film's at its window's end must still find one of theirs there. One frame of
+    // margin left a still with a fractional start black on its last frame at 30 fps (the overlay
+    // boundary smoke, scripts/smoke-cut-overlay-boundaries.mjs).
+    const window = String(Number((overlay.endSec - overlay.startSec + OVERLAY_READ_MARGIN_SEC).toFixed(6)));
     // A still has one frame: held for its window, so the window has something to show.
     if (overlay.still) args.push("-loop", "1", "-t", window);
     // A trimmed video starts inside its source: input seeking, the same `-ss` a shot's take uses.
