@@ -381,7 +381,8 @@ describe("the artifact panel and the overlay lane (82a)", () => {
 
   it("rounds the saved runtime and counts shots rather than clips (#707)", () => {
     const html = renderCut(editedStoryTimelineState());
-    assert.match(html, /14s · 1 of 2 shots covered · saved timeline/);
+    // The title is the scene picker (turn 293a): the line under it is the whole film's length.
+    assert.match(html, /Whole film · 0:14 · 1 scene/);
     assert.match(html, /1 of 2 shots placed/);
     assert.match(html, /fy-prodrail__label">Cut<\/span><span class="fy-prodrail__count">14s/);
     assert.doesNotMatch(html, /13\.958333333333/);
@@ -423,7 +424,7 @@ describe("the artifact panel and the overlay lane (82a)", () => {
     assert.match(html, /The Vigil, 00:00:02:00 to 00:00:06:00/, "by its own window");
     // A placed artifact is never coverage: it is counted as a clip, and the shot count is untouched.
     assert.match(html, /3 clips/, "two shots and the bells");
-    assert.match(html, /1 of 2 shots covered/);
+    assert.match(html, /1 of 2 shots placed/);
     assert.doesNotMatch(html, /2 of 2 shots/, "placing sound under the picture covers no shot");
   });
 });

@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import { afterEach, it } from "node:test";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { parseHTML } from "linkedom";
+import { MemoryRouter } from "react-router";
+import type { ClientMessage } from "@arke-studio/contracts";
+import { App } from "../src/App.js";
+import { __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
+import type { ArkeBridge } from "../src/arke-bridge.js";
+import { playFrom, viewerClock } from "../src/lib/viewer-range.js";
+import { cutScenes } from "../src/screens/cut-scenes.js";
+import { cutLayoutFixture } from "./cut-layout-fixture.js";
+
+/*
+ * The Cut by scene (design turn 293): the title is a scene picker, the scenes are a strip of
+ * bands, and a scene opened by its address is its own stretch of the one film timeline.
+ */
+
+const dom = parseHTML("<!doctype html><html><head></head><body></body></html>");
+const width = 1360;
+Object.assign(dom.window, {
+  innerWidth: width, innerHeight: 850, location: { origin: "http://fixture.test" }, getComputedStyle: () => ({ direction: "ltr" }),
+  matchMedia: (query: string) => ({
+    matches: query.split(",").some(part => !part.includes("orientation: landscape") && (!part.includes("hover:") || part.includes("hover: none")) && (!part.includes("pointer:") || part.includes("pointer: coarse")) && [...part.matchAll(/\((min|max)-width: (\d+)px\)/g)].every(([, kind, value]) => kind === "min" ? width >= Number(value) : width <= Number(value))),
+    addEventListener() {}, removeEventListener() {},
+  }),
+});
+Object.assign(dom.HTMLElement.prototype, {
+  getBoundingClientRect: () => ({ x: 0, y: 0, left: 0, top: 0, right: 1000, bottom: 60, width: 1000, height: 60 }),
+  showModal(this: HTMLElement) { this.setAttribute("open", ""); }, close(this: HTMLElement) { this.removeAttribute("open"); },
+  scrollIntoView() {}, setPointerCapture() {}, releasePointerCapture() {}, select() {},
+});
+Object.defineProperty(dom.HTMLElement.prototype, "clientWidth", { get: () => 1000, configurable: true });
+Object.assign(Object.getPrototypeOf(dom.document.createElement("video")), { pause() {}, play: () => Promise.resolve() });
+Object.assign(globalThis, { window: dom.window, document: dom.document, HTMLElement: dom.HTMLElement, Element: dom.Element, Node: dom.Node, Event: dom.Event, IS_REACT_ACT_ENVIRONMENT: true });
+
+let root: Root | null = null;
+let sent: ClientMessage[] = [];
+const find = (selector: string) => dom.document.querySelector<HTMLElement>(selector)!;
+const all = (selector: string) => [...dom.document.querySelectorAll<HTMLElement>(selector)];
+const props = (element: HTMLElement) => (element as unknown as Record<string, { onClick?: () => void }>)[Object.keys(element).find(key => key.startsWith("__reactProps"))!]!;
+const click = async (element: HTMLElement) => { await act(async () => { props(element).onClick!(); }); };
+
+/** The harbour and the verse on the timeline, and a third scene set up but not laid out. */
+function fixture() {
+  const state = cutLayoutFixture();
+  const production = state.world!.productions[0]!;
+  const verse = production.scenes.find(scene => scene.id === "sc_04")!;
+  if (!("shots" in verse)) throw new Error("Expected shot fixture");
+  production.scenes.push({ ...structuredClone(verse), id: "sc_05", number: 5, order: 5, slug: "the-ebb", title: "The ebb",
+    shots: verse.shots.slice(0, 3).map((shot, index) => ({ ...shot, id: `sh_9${index}`, number: 90 + index, title: `Ebb ${index + 1}`, durationSec: 4 })) });
+  return state;
+}
+
+async function mount(address: string) {
+  sent = [];
+  const host = dom.document.createElement("div"); dom.document.body.append(host); root = createRoot(host);
+  const bridge = { connect() {}, subscribe() { return () => {}; }, send(raw: string) { sent.push(JSON.parse(raw)); } } as unknown as ArkeBridge;
+  Object.assign(dom.window, { arke: bridge });
+  const state = fixture();
+  const base = "/w/" + state.world!.meta.worldId + "/p/saltlight";
+  await act(async () => { __setBridgeForTest(bridge); __setStateForTest(state); __connectionStatusForTest("open"); root!.render(<MemoryRouter initialEntries={[base + address]}><App /></MemoryRouter>); });
+}
+afterEach(async () => { await act(async () => { root?.unmount(); }); root = null; dom.document.body.replaceChildren(); __setBridgeForTest(null); __connectionStatusForTest("closed"); });
+
+it("titles the whole film as a picker, and keeps Import media to its icon (293a)", async () => {
+  await mount("/cut");
+  assert.equal(find(".fy-cutpick h1").textContent, "The cut");
+  assert.match(find(".fy-cutpick-title .fy-cuthead__meta").textContent!, /^Whole film · \d+:\d\d · 3 scenes$/);
+  const importPress = find(".fy-cut-import");
+  assert.equal(importPress.getAttribute("aria-label"), "Import media");
+  assert.equal(importPress.textContent, "", "the press is its icon alone");
+  assert.equal(find(".fy-cuthead .ui-btn").textContent, "Watch from top");
+  assert.deepEqual(all(".fy-scenestrip .fy-sceneband").map(band => band.getAttribute("aria-label")), ["Open 3 · At the harbour", "Open 4 · The verse rises"], "only scenes on the timeline are bands");
+});
+
+it("lists the whole film and every scene in story order, the scene not laid out too (293b)", async () => {
+  await mount("/cut");
+  await click(find(".fy-cutpick"));
+  assert.equal(find(".fy-cutpick").getAttribute("aria-expanded"), "true");
+  const rows = all(".fy-cutpick__menu [role=menuitem]");
+  assert.deepEqual(rows.map(row => row.querySelector(".fy-cutpick__name")!.textContent), ["Whole film", "3At the harbour", "4The verse rises", "5The ebb"]);
+  assert.match(rows[3]!.querySelector(".fy-cutpick__meta")!.textContent!, /^0:12 · 3 shots$/, "the scene not laid out has its planned length");
+  await click(rows[2]!);
+  assert.equal(dom.document.querySelector(".fy-cutpick__menu"), null, "choosing closes the list");
+  assert.equal(find(".fy-cutpick h1").textContent, "4 · The verse rises");
+});
+
+it("opens a scene as its stretch of the film, between its neighbours, with The cut the way back (293c)", async () => {
+  await mount("/cut?scene=sc_04");
+  assert.equal(find(".fy-cutpick h1").textContent, "4 · The verse rises");
+  const meta = find(".fy-cutpick-title .fy-cuthead__meta").textContent!;
+  assert.match(meta, /^The cut · \d+:\d\d · 4 shots · from 0:18$/);
+  assert.equal(all(".fy-cuthead .ui-btn").find(button => /Watch/.test(button.textContent!))!.textContent, "Watch scene");
+  assert.equal(find(".fy-scenecap--in").getAttribute("aria-label"), "Open 3 · At the harbour");
+  assert.equal(dom.document.querySelector(".fy-scenecap--out"), null, "nothing follows the last scene on the timeline");
+  assert.equal(find(".fy-scenecaps__here").textContent, "4 · The verse rises");
+  // The lanes stay the film's, widened so the scene fills the width; the ruler reads from its first frame.
+  assert.match(find(".fy-timeline__zoomwrap").getAttribute("style")!, /width: ?calc\(88px \+ \(100% - 88px\) \* 1\.3/);
+  assert.equal(find(".fy-timeline__tick .fy-mono").textContent, "0:00");
+  assert.match(all(".fy-cutfoot .fy-mono")[1]!.textContent!, /^4 of 4 shots placed · \d+ gaps?$/, "the foot counts the scene's own shots");
+  assert.equal(dom.document.querySelector(".fy-driftchip"), null, "how the cut differs from the story is the film's to say");
+  await click(find(".fy-cutpick__up"));
+  assert.equal(find(".fy-cutpick h1").textContent, "The cut");
+});
+
+it("opens a scene not laid out on its shots as ghosts, and lays it out with Arke's assembly (293e)", async () => {
+  await mount("/cut?scene=sc_05");
+  assert.equal(find(".fy-cutpick-title .fy-cuthead__meta").textContent, "The cut · 0:12 planned · not laid out");
+  assert.deepEqual(all(".fy-sceneghost").map(ghost => ghost.getAttribute("title")), ["Ebb 1", "Ebb 2", "Ebb 3"]);
+  assert.match(find("[data-testid=scene-notice]").textContent!, /The ebb is not on the timeline yet\./);
+  assert.equal(all(".fy-cutfoot .fy-mono")[1]!.textContent, "0 of 3 shots placed");
+  const layOut = all("[data-testid=scene-notice] button").find(button => button.textContent === "Lay out 3 shots")!;
+  await click(layOut);
+  const assemble = sent.find(message => message.kind === "timeline-assemble");
+  assert.ok(assemble && assemble.kind === "timeline-assemble" && assemble.sceneId === "sc_05" && assemble.again === undefined);
+});
+
+it("counts a shot placed only for the scene its clip is of, when two scenes hold one shot id", () => {
+  const state = fixture();
+  const production = state.world!.productions[0]!;
+  const ebb = production.scenes.find(scene => scene.id === "sc_05")!;
+  if (!("shots" in ebb)) throw new Error("Expected shot fixture");
+  ebb.shots[0] = { ...ebb.shots[0]!, id: "sh_06" };
+  if (production.timeline?.status !== "ready") assert.fail("the fixture saves a timeline");
+  const scenes = cutScenes(production, production.timeline.timeline, [], 24);
+  assert.equal(scenes.find(scene => scene.sceneId === "sc_03")!.placed, 2);
+  assert.equal(scenes.find(scene => scene.sceneId === "sc_05")!.placed, 0, "the harbour's sh_06 is not the ebb's");
+});
+
+it("plays a scene from its top to its own last frame, and reads its time from its first", () => {
+  const range = { startSec: 18, endSec: 67 };
+  assert.equal(playFrom(40, 100, range), null, "inside the scene, play goes on");
+  assert.equal(playFrom(67, 100, range), 18, "at its end, it starts again from its top");
+  assert.equal(playFrom(5, 100, range), 18, "before it, from its top");
+  assert.equal(playFrom(100, 100, null), 0, "the whole film from its own top");
+  assert.deepEqual(viewerClock(30, 100, range), { at: 12, of: 49 });
+  assert.deepEqual(viewerClock(30, 100, null), { at: 30, of: 100 });
+});

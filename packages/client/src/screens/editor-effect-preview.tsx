@@ -3,6 +3,7 @@ import { cueAtSec, type EffectRenderProjection, type RenderPlan } from "@arke-st
 import { cx } from "../components/ui.js";
 import { Play } from "../components/icons.js";
 import { clock } from "../components/player.js";
+import { playFrom, viewerClock } from "../lib/viewer-range.js";
 import { mediaUrl } from "../lib/media.js";
 import { EditorPicturePreview, previewProductionFrame } from "./editor-picture-preview.js";
 import { useEffectAnalyses, type EffectAnalysisContext, type EffectPreviewReadiness } from "./editor-effect-analysis.js";
@@ -11,7 +12,7 @@ import type { EffectAuthoringProps } from "../lib/editor-effect-authoring.js";
 import { EffectTargetArea } from "./editor-effect-target-area.js";
 
 /** Effects extend the existing viewer; its soundtrack continues to belong to usePlanAudio. */
-export function EffectCutPreview({ slug, plan, projection, transport, totalSec, compact = false, analysisContext, effectControls, pictureUrls, hidePlay = false }: {
+export function EffectCutPreview({ slug, plan, projection, transport, totalSec, compact = false, analysisContext, effectControls, pictureUrls, hidePlay = false, range = null }: {
   slug: string | undefined;
   plan: RenderPlan;
   projection: EffectRenderProjection;
@@ -23,6 +24,8 @@ export function EffectCutPreview({ slug, plan, projection, transport, totalSec, 
   /** A title's draft picture by the path the plan names it by: held in memory, never on the media route (SPEC-065 R-32). */
   pictureUrls?: ReadonlyMap<string, string>;
   hidePlay?: boolean;
+  /** A scene open in the Cut (design turn 293c): Play starts at its top and the time reads from it. */
+  range?: { startSec: number; endSec: number } | null;
 }) {
   const analysis = useEffectAnalyses(analysisContext, plan, previewProductionFrame(projection, transport.time));
   const [resolution, setResolution] = useState<1 | 0.5>(1);
@@ -75,10 +78,11 @@ export function EffectCutPreview({ slug, plan, projection, transport, totalSec, 
       {otherIssues.map(issue => <span key={issue.effectId}>{issue.reason}</span>)}
     </span>}
     {!areaActive && !transport.playing && !hidePlay && <button type="button" className="fy-playbtn" aria-label="Play" onClick={() => {
-      if (transport.timeRef.current >= totalSec) transport.seek(0);
+      const from = playFrom(transport.timeRef.current, totalSec, range);
+      if (from !== null) transport.seek(from);
       transport.setPlaying(true);
     }}><Play size={22} /></button>}
-    <span className="fy-viewer__tag">{clock(transport.time)}{!compact && <> / {clock(totalSec)}</>}</span>
+    <span className="fy-viewer__tag">{clock(viewerClock(transport.time, totalSec, range).at)}{!compact && <> / {clock(viewerClock(transport.time, totalSec, range).of)}</>}</span>
   </div>;
 }
 

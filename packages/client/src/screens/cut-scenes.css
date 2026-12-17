@@ -1,0 +1,60 @@
+/*
+ * Design turn 293 · the Cut by scene. The Cut's title as a scene picker, the scene bands as a
+ * strip of scenes over the picture track, a scene's neighbours as caps when it is open, and a
+ * scene's shots waiting as ghosts before it is laid out.
+ */
+
+/* ---------- The title is the picker: the cut, or the scene it is open on ---------- */
+.fy-cutpick-title { position: relative; min-width: 0; flex: 1 1 auto; }
+.fy-cutpick-title .fy-cuthead__meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fy-cutpick { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 0; border: 0; background: none; color: var(--foreground); cursor: pointer; }
+.fy-cutpick h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fy-cutpick svg { flex: none; color: var(--muted-foreground); }
+.fy-cutpick[aria-expanded="true"] svg { color: var(--foreground); }
+.fy-cutpick:focus-visible, .fy-cutpick__up:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 4px; }
+.fy-cutpick__up { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+/* Import media keeps its icon, as the Library's upload press does, so the title has the room. */
+.fy-cuthead > .fy-cut-import { flex: none; width: 28px; justify-content: center; padding: 0; }
+.fy-cuthead > :not(.fy-cuthead__title):not(.fy-h1row__push) { flex: none; }
+
+/* ---------- The picker, open ---------- */
+.fy-cutpick__menu { position: absolute; z-index: 50; top: calc(100% + 6px); left: 0; box-sizing: border-box; width: 340px; max-height: min(70vh, 560px); overflow-y: auto; padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--popover); box-shadow: var(--shadow-md); color: var(--popover-foreground, var(--foreground)); }
+.fy-cutpick__row { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 4px 6px; border: 0; border-radius: 6px; background: none; color: inherit; font: var(--type-ui); text-align: left; cursor: pointer; }
+.fy-cutpick__row:hover, .fy-cutpick__row:focus-visible { background: var(--muted); outline: none; }
+.fy-cutpick__row--on { box-shadow: inset 0 0 0 1px var(--border); }
+.fy-cutpick__row--film { min-height: 32px; }
+.fy-cutpick__row img, .fy-cutpick__blank { width: 56px; height: 32px; object-fit: cover; border-radius: 4px; }
+.fy-cutpick__blank { background: var(--muted); }
+.fy-cutpick__mark { display: inline-flex; justify-content: center; width: 56px; color: var(--foreground); }
+.fy-cutpick__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fy-cutpick__name b { display: inline-block; min-width: 14px; margin-right: 6px; font-weight: 600; }
+.fy-cutpick__meta { color: var(--muted-foreground); font-size: var(--text-2xs); white-space: nowrap; }
+.fy-cutpick__rule { height: 1px; margin: 4px 2px; background: var(--border); }
+
+/* ---------- The strip: each scene a band with its picture, its name and its length ---------- */
+.fy-scenes--framed.fy-scenestrip { height: 40px; }
+.fy-scenes--framed > .fy-sceneband { top: 2px; bottom: 2px; height: auto; display: flex; align-items: center; gap: 6px; overflow: hidden; margin: 0; padding: 2px 6px 2px 2px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--foreground); font: var(--type-ui); letter-spacing: normal; text-align: left; }
+button.fy-sceneband { cursor: pointer; }
+button.fy-sceneband:hover { border-color: var(--neutral-400); }
+button.fy-sceneband:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; z-index: 2; }
+.fy-sceneband img { flex: none; height: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; }
+.fy-sceneband__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-2xs); }
+.fy-sceneband__name b { margin-right: 4px; font-weight: 600; }
+.fy-sceneband__len { flex: none; margin-left: auto; color: var(--muted-foreground); font-size: var(--text-2xs); }
+.fy-sceneband--on { border-color: var(--foreground); box-shadow: inset 0 0 0 1px var(--foreground); }
+
+/* ---------- A scene open: its neighbours at the two ends, pinned over the scrolled lanes ---------- */
+.fy-scenes.fy-scenecaps { position: sticky; z-index: 6; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 2px; background: var(--card); }
+.fy-scenecap { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 40%; height: 22px; overflow: hidden; padding: 0 8px; border: 1px dashed var(--neutral-400); border-radius: 6px; background: repeating-linear-gradient(135deg, var(--muted) 0 4px, transparent 4px 8px); color: var(--muted-foreground); font: var(--type-ui); font-size: var(--text-2xs); white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
+.fy-scenecap:hover { color: var(--foreground); }
+.fy-scenecap:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.fy-scenecap img { height: 16px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 3px; }
+.fy-scenecaps__here { flex: 1; min-width: 0; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground); font: 600 var(--text-xs) / 1 var(--font-sans); }
+
+/* ---------- A scene's shots, waiting to be laid out ---------- */
+.fy-track__lane.fy-sceneghosts { position: relative; display: block; height: 60px; box-sizing: border-box; padding: 0; }
+.fy-sceneghost { position: absolute; top: 4px; bottom: 4px; box-sizing: border-box; overflow: hidden; border: 1px dashed var(--neutral-400); border-radius: 6px; background: var(--muted); opacity: .6; }
+.fy-sceneghost img { width: 100%; height: 100%; object-fit: cover; filter: grayscale(.7); }
+.fy-sceneghost__tag { position: absolute; left: 4px; right: 4px; bottom: 3px; overflow: hidden; color: var(--media-overlay-fg); font-size: var(--text-2xs); text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 2px var(--media-overlay-bg); }
+/* The notice's own rule draws its presses as plain text; Lay out is the scene's one action, so it is a press. */
+.fy-cutnotice .ui-btn.fy-cutnotice__act { height: 28px; padding: 0 12px; border-radius: 8px; background: var(--primary); color: var(--primary-foreground); font: var(--type-ui); font-weight: 600; }
