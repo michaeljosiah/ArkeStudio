@@ -15,11 +15,13 @@ import {
   sceneSetUps,
   sceneStretches,
   sceneUnderLook,
+  setUpRepeats,
   sortScenes,
   storyShotFrames,
   type FrameRate,
   type ProductionBundle,
   type ProductionTimeline,
+  type CutChecksInput,
   type SceneStretch,
   type Shot,
 } from "@arke-studio/contracts";
@@ -466,8 +468,10 @@ export function sceneFacts(input: {
   scene: CutScene;
   scenes: readonly CutScene[];
   frameRate: FrameRate;
+  /** The shelf, as the Checks are given it: a placed file is a shot's by its links. */
+  artifacts?: CutChecksInput["artifacts"];
 }): SceneFacts {
-  const { production, timeline, scene, scenes, frameRate } = input;
+  const { production, timeline, scene, scenes, frameRate, artifacts } = input;
   const stretch = scene.stretch;
   const length = stretch === null ? `${clock(scene.frames / frameRate)} planned` : `${clock(scene.frames / frameRate)} · from ${clock(stretch.startFrame / frameRate)}`;
   const shots = { text: `${scene.placed} of ${scene.shots} placed`, ok: scene.shots > 0 && scene.placed === scene.shots };
@@ -477,23 +481,27 @@ export function sceneFacts(input: {
   let setUps: SceneFacts["setUps"] = null;
   if (record && story.length > 0 && !cutToASong(production)) {
     const read = sceneSetUps(story, sceneUnderLook(record, production.meta.look).defaults, record.score?.setUps ?? []);
-    // In the order the cut plays them once laid out, and the story's before. A take placed whole
-    // shows each shot it covers, in the story's order (codex on PR 3534).
-    const position = new Map(story.map((shot, index) => [shot.id, index]));
-    const takes = new Map(production.takes.map((take) => [take.id as string, take]));
-    const order = stretch === null || timeline === null ? story.map((shot) => shot.id) : stretch.clipIds.flatMap((clipId) => {
-      const source = timeline.tracks.flatMap((track) => track.clips).find((candidate) => candidate.id === clipId)?.source;
-      if (source?.kind === "shot" || source?.kind === "performance") return [source.shotId];
-      if (source?.kind === "take") return (takes.get(source.takeId)?.coversShots ?? []).filter((shotId) => position.has(shotId)).sort((a, b) => position.get(a)! - position.get(b)!);
-      return [];
-    });
-    const twice = new Set<string>();
-    for (let index = 1; index < order.length; index++) {
-      const before = read.setUpOf.get(order[index - 1]!), after = read.setUpOf.get(order[index]!);
-      if (order[index] !== order[index - 1] && before !== undefined && before === after) twice.add(after);
+    const named = (repeats: readonly string[]) => repeats.length === 0 ? { text: `${read.setUps.length} · none twice in a row`, ok: true }
+      : { text: `${read.setUps.length} · ${[...new Set(repeats)].join(", ")} twice in a row`, ok: false };
+    if (stretch !== null && timeline !== null) {
+      /*
+       * Laid out, its joins are judged by the Checks' own rule (contracts setUpRepeats): one set-up
+       * by staged position or the Score's letter, only where there is a cut, a take placed whole
+       * coming in on its first shot and going out on its last. Read apart, the panel called a
+       * board's unbroken take "twice in a row" while the Checks passed it (the editor review).
+       * Nothing to judge leaves the row out, as the Checks leave their item out.
+       */
+      const judged = setUpRepeats({ production, timeline, ...(artifacts ? { artifacts } : {}) }, stretch);
+      if (judged !== null && judged.judged > 0) setUps = named(judged.twice.map((repeat) => repeat.setUp ?? `shots ${repeat.shots.join(", ")}`));
+    } else {
+      // Not laid out, in the story's order: what the Score plans to cut.
+      const order = story.map((shot) => shot.id), twice: string[] = [];
+      for (let index = 1; index < order.length; index++) {
+        const before = read.setUpOf.get(order[index - 1]!), after = read.setUpOf.get(order[index]!);
+        if (before !== undefined && before === after) twice.push(after);
+      }
+      setUps = named(twice);
     }
-    setUps = twice.size === 0 ? { text: `${read.setUps.length} · none twice in a row`, ok: true }
-      : { text: `${read.setUps.length} · ${[...twice].join(", ")} twice in a row`, ok: false };
   }
   const base = timeline === null ? null : basePictureTrack(timeline);
   const ordered = base === null ? [] : orderedTrackClips(base);

@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter } from "react-router";
-import { applyTimelineCommands, type ClientMessage, type ClientState, type TimelineClipCommand } from "@arke-studio/contracts";
+import { applyTimelineCommands, cutChecks, type ClientMessage, type ClientState, type TimelineClipCommand } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
 import { __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
@@ -301,25 +301,37 @@ it("counts a shot placed only for the scene its clip is of, when two scenes hold
   assert.equal(scenes.find(scene => scene.sceneId === "sc_05")!.placed, 0, "the harbour's sh_06 is not the ebb's");
 });
 
-it("reads a take placed whole as the shots it covers, and a kept hole after the last scene as black (293c)", () => {
+it("judges a take placed whole by the Checks' own rule, and reads a kept hole after the last scene as black (293c)", () => {
   const state = fixture();
   const production = state.world!.productions[0]!;
   if (production.timeline?.status !== "ready") assert.fail("the fixture saves a timeline");
   const timeline = production.timeline.timeline, base = timeline.tracks[0]!;
-  // Scene four's first two clips as one take over both shots, each shot on one camera.
-  const [first, second] = base.clips.filter(clip => clip.source.kind === "shot" && clip.source.sceneNumber === 4);
+  // Scene four's first two clips as one take over both shots, each shot on one camera; the third shot on another.
+  const [first, second, third] = base.clips.filter(clip => clip.source.kind === "shot" && clip.source.sceneNumber === 4);
   const verse = production.scenes.find(scene => scene.id === "sc_04")!;
-  if (!("shots" in verse) || first?.source.kind !== "shot" || second?.source.kind !== "shot") throw new Error("Expected shot fixture");
-  const covered = [first.source.shotId, second.source.shotId];
-  verse.shots = verse.shots.map(shot => covered.includes(shot.id) ? { ...shot, camera: "two shot over the rail", framing: undefined, view: undefined } : shot);
+  if (!("shots" in verse) || first?.source.kind !== "shot" || second?.source.kind !== "shot" || third?.source.kind !== "shot") throw new Error("Expected shot fixture");
+  const covered = [first.source.shotId, second.source.shotId], next = third.source.shotId;
+  const camera = (on: Record<string, string>) => {
+    verse.shots = verse.shots.map(shot => on[shot.id] ? { ...shot, camera: on[shot.id], framing: undefined, view: undefined } : shot);
+  };
+  camera({ [covered[0]!]: "two shot over the rail", [covered[1]!]: "two shot over the rail", [next]: "close on her from the stove" });
   const take = { ...structuredClone(production.takes[0]!), id: "tk_01J8F0000000000000000000ZZ" as typeof production.takes[0]["id"], coversShots: covered };
   production.takes.push(take);
   base.clips = base.clips.filter(clip => clip.id !== second.id).map(clip => clip.id === first.id ? { ...clip, durationFrames: clip.durationFrames + second.durationFrames, source: { kind: "take" as const, takeId: take.id, label: "both" } } : clip);
   base.endFrame = base.clips.reduce((end, clip) => Math.max(end, clip.startFrame + clip.durationFrames), 0) + 48;
-  const scenes = cutScenes(production, timeline, [], 24);
-  const facts = sceneFacts({ production, timeline, scene: scenes.find(scene => scene.sceneId === "sc_04")!, scenes, frameRate: 24 });
-  assert.equal(facts.setUps?.ok, false, "the two shots of one camera are twice in a row");
-  assert.equal(facts.out, "to black");
+  const facts = () => {
+    const scenes = cutScenes(production, timeline, [], 24);
+    return sceneFacts({ production, timeline, scene: scenes.find(scene => scene.sceneId === "sc_04")!, scenes, frameRate: 24 });
+  };
+  // One take played straight has no cut between its two shots to jump, as the Checks read it (SPEC-036).
+  assert.equal(facts().setUps?.ok, true, "the take's own two shots are not twice in a row");
+  assert.equal(facts().out, "to black");
+  // Its last shot cut to a shot on the same camera is a jump, and the panel and the Checks say so of the same join.
+  camera({ [next]: "two shot over the rail" });
+  assert.equal(facts().setUps?.ok, false);
+  const checked = cutChecks({ production, timeline }).find(item => item.id === "set-ups");
+  assert.equal(checked?.result, "fix");
+  assert.ok(checked?.clipIds?.includes(third.id), "the Checks, which read the whole film, name the same join");
 });
 
 it("names the picture across a join, and where Lay out will put a scene, as the timeline holds them (codex on PR 3534)", () => {
