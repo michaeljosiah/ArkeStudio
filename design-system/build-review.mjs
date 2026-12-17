@@ -29,9 +29,9 @@ const TOKENS = "_ds/specone-design-system-b87656f3-7e74-4657-8cc8-d1409352969e/t
  */
 const SCREENS = [
   // BEGIN CUT EPISODES 295
-  { group: "An episode in the Cut · turn 295", screen: "Choosing an episode", frame: "295a", route: "Production / Cut", status: "drawn", checked: "2026-12-17", controls: [], notes: ["Drawn 17 December 2026 from the draft that builds it. For the owner’s approval."] },
-  { group: "An episode in the Cut · turn 295", screen: "Episode 2, open in the Cut", frame: "295b", route: "Production / Cut", status: "drawn", checked: "2026-12-17", controls: [], notes: ["Drawn 17 December 2026 from the draft that builds it. For the owner’s approval."] },
-  { group: "An episode in the Cut · turn 295", screen: "A scene of the episode", frame: "295c", route: "Production / Cut", status: "drawn", checked: "2026-12-17", controls: [], notes: ["Drawn 17 December 2026 from the draft that builds it. For the owner’s approval."] },
+  { group: "An episode in the Cut · turn 295", screen: "Choosing an episode", frame: "295a", route: "Production / Cut", status: "drawn", checked: "2026-12-17", controls: [], notes: ["Drawn 17 December 2026 from the draft that builds it. Approved by the owner the same day."] },
+  { group: "An episode in the Cut · turn 295", screen: "Episode 2, open in the Cut", frame: "295b", route: "Production / Cut", status: "drawn", checked: "2026-12-17", controls: [], notes: ["Drawn 17 December 2026 from the draft that builds it. Approved by the owner the same day."] },
+  { group: "An episode in the Cut · turn 295", screen: "A scene of the episode", frame: "295c", route: "Production / Cut", status: "drawn", checked: "2026-12-17", controls: [], notes: ["Drawn 17 December 2026 from the draft that builds it. Approved by the owner the same day."] },
   // END CUT EPISODES 295
 
   // BEGIN SCORE SOUND 294
