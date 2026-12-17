@@ -1,0 +1,50 @@
+{
+  "film": {
+    "path": "saltlight-1/film.json",
+    "mediaType": "application/vnd.arke.film+json",
+    "byteLength": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "video": {
+    "path": "saltlight-1/film.mp4",
+    "mediaType": "video/mp4",
+    "byteLength": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "cover": {
+    "path": "saltlight-1/cover.jpg",
+    "mediaType": "image/jpeg",
+    "byteLength": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "tall": {
+    "path": "saltlight-1/tall.jpg",
+    "mediaType": "image/jpeg",
+    "byteLength": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "still-1": {
+    "path": "saltlight-1/stills/1.jpg",
+    "mediaType": "image/jpeg",
+    "byteLength": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "still-2": {
+    "path": "saltlight-1/stills/2.png",
+    "mediaType": "image/png",
+    "byteLength": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "captions": {
+    "path": "saltlight-1/captions.vtt",
+    "mediaType": "text/vtt",
+    "byteLength": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "narration": {
+    "path": "saltlight-1/narration.m4a",
+    "mediaType": "audio/mp4",
+    "byteLength": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+}

@@ -57,7 +57,7 @@ describe("a copy encoded in two passes", () => {
     assert.deepEqual(calls[0]!.slice(-3), ["-f", "null", "-"], "the first pass writes nothing");
     assert.equal(calls[1]!.at(-1), join(worldDir, ".cache", "exports", `${exportId}.mp4`), "the second writes the stage");
     // Two seconds into a four-second film is a quarter of the way, and three quarters in the second pass.
-    assert.deepEqual(percents, [24, 74]);
+    assert.deepEqual(percents, [25, 75]);
     assert.equal((await stat(join(worldDir, "exports", "copy.mp4"))).size, 900_000);
     assert.deepEqual(await readdir(join(worldDir, ".cache", "exports")), [], "the stage, its graph and the pass log are gone");
   });

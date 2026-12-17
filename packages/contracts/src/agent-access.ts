@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { UlidSchema } from "./ids.js";
+import { ArtifactIdSchema, SlugSchema, UlidSchema } from "./ids.js";
 import { RemotePairingDurationSchema } from "./remote-access.js";
-import type { ConversationActionCard } from "./arke-actions.js";
+import { AgentGrantScopeSchema, ConversationActionSemanticIdSchema, type ConversationActionCard } from "./arke-actions.js";
 
 /**
  * A person's own agent client, paired with the Studio (SPEC-067 R-1 – R-8, R-45, R-60).
@@ -95,12 +95,18 @@ export const AgentAccessCommandSchema = z.discriminatedUnion("kind", [
   // The owner ends an "Approve all like this" (R-25) from the agent's thread. Here and not a
   // coordinator command, so neither a paired agent nor a paired phone can reach it.
   z.object({ kind: z.literal("end-grant"), grantId: UlidSchema }),
+  // "Approve <agent>'s cards without asking" (R-25b), on or off for one paired agent. Here, beside
+  // pairing and revoking, for the same reason: an agent that could reach it would be approving its
+  // own later cards (R-35), and the listener it talks to has no route to this channel.
+  z.object({ kind: z.literal("approve-without-asking"), id: z.string().uuid(), on: z.boolean() }),
 ]);
 export type AgentAccessCommand = z.infer<typeof AgentAccessCommandSchema>;
 
 export interface AgentClientInfo {
   id: string; name: string; kind: AgentClientKind; user: string;
   createdAt: number; expiresAt: number | null; lastUsedAt: number | null;
+  /** The person's switch in Settings › Your agents (R-25b): this agent's cards are approved as they are prepared. */
+  approveWithoutAsking: boolean;
 }
 export interface AgentPendingInfo { id: string; name: string; kind: AgentClientKind; user: string; code: string; expiresAt: number }
 export interface AgentAccessStatus {
@@ -139,3 +145,111 @@ export const AgentSetupActionSchema = z.object({ kind: z.literal("setup-install"
 export type AgentSetupAction = z.infer<typeof AgentSetupActionSchema>;
 export const AgentSetupInstallActionSchema = z.object({ kind: z.literal("agent-setup-install"), worldId: UlidSchema, componentId: z.string().min(1).max(200) }).strict();
 export type AgentSetupInstallAction = z.infer<typeof AgentSetupInstallActionSchema>;
+
+/**
+ * A standing approval (SPEC-067 R-25a; issue 3668): a paired agent asks, on one card that is
+ * decided only in Arke Studio, for its later cards to be approved without a question. It is what
+ * lets an agent fill a world or film a scene while the person is away from the PC, which was the
+ * owner's aim (2026-12-14): "populate the world end to end with minimal human involvement".
+ *
+ * `standing-approval` is what the agent passes to `prepare_action`, beside World Chat's actions
+ * and never among them, as an install is. It names scopes and nothing else: the card's words are
+ * the coordinator's, and an agent has no sentence on it (R-18). `agent-standing-approval` is the
+ * same request bound to the world and the client whose thread carries the card.
+ *
+ * It is no new kind of approval. Approved, it is a grant for each scope, on the thread's record
+ * as every grant is, and the cards it lets through are those grants'. So everything a grant
+ * never covers it never covers either: spend, removal, export, a host chooser, voice cloning, an
+ * install, a setting of the Studio's. What it adds is that its grants take a scope and not one
+ * kind of card, and last: a day, and through the end of the agent's sessions, which for an agent
+ * driven from a terminal comes every ten quiet minutes. Each ends when the world or the Studio
+ * closes, the client is revoked, its day is up, or the owner presses End on its line.
+ */
+export const AgentStandingActionSchema = z.object({ kind: z.literal("standing-approval"), scopes: z.array(AgentGrantScopeSchema).min(1).max(2) }).strict()
+  .refine(action => new Set(action.scopes).size === action.scopes.length, "each scope once");
+export type AgentStandingAction = z.infer<typeof AgentStandingActionSchema>;
+export const AgentStandingApprovalActionSchema = z.object({
+  kind: z.literal("agent-standing-approval"), worldId: UlidSchema,
+  client: z.object({ id: z.string().uuid(), name: z.string().min(1).max(60) }).strict(),
+  scopes: z.array(AgentGrantScopeSchema).min(1).max(2),
+}).strict();
+export type AgentStandingApprovalAction = z.infer<typeof AgentStandingApprovalActionSchema>;
+export const AGENT_STANDING_MS = 24 * 60 * 60_000;
+/**
+ * The name a standing approval's grant goes by on the thread, where an ordinary grant has the
+ * kind of card it covers. One grant a scope, not one a kind: a thread keeps sixteen open grants
+ * (`MAX_AGENT_GRANTS`), an agent filling a world and filming it prepares more kinds than that,
+ * and what the person reads, from the moment they approve, is two lines that say what is being
+ * approved rather than twenty that arrive as the work does.
+ */
+export const agentStandingGrantKind = (scope: z.infer<typeof AgentGrantScopeSchema>): string => `agent-standing:${scope}`;
+
+/**
+ * "Approve <agent>'s cards without asking" (SPEC-067 R-25b). The owner, 2026-12-16: "this approval
+ * process is causing friction. We need to be able to turn it off in settings." A standing approval
+ * ended with the world, the Studio or its day, so after every restart the agent asked again and
+ * the person had to find its card and approve it before any work moved.
+ *
+ * So it is also a switch in Settings › Your agents, one for each paired agent, off until the
+ * person turns it on, and kept with the pairing: it lasts across restarts, worlds and days until
+ * they turn it off or revoke the agent. Set there and nowhere else (R-35). It takes what a standing
+ * approval takes, both scopes, by the same rule (`agentGrantCovers`), and so never a card that
+ * spends, removes, exports, installs, opens a chooser or clones a voice.
+ *
+ * Its approvals are grants too, named here, one a scope on the agent's thread in each open world,
+ * given as the first card of its scope arrives there and naming that card as where it came from:
+ * every card it lets through is on the record as that grant's, and the line says it is the setting.
+ */
+export const agentSettingGrantKind = (scope: z.infer<typeof AgentGrantScopeSchema>): string => `agent-setting:${scope}`;
+export const isAgentSettingGrantKind = (kind: string): boolean => kind.startsWith("agent-setting:");
+
+/**
+ * The world's inbox, and a filed picture used as a reference (issue 3670): how a paired agent on
+ * the same PC brings a file into a world, and makes a picture a sheet's, with nobody at the
+ * computer's own file dialog. Every other way in opens that dialog, which only somebody sitting
+ * at it can answer.
+ *
+ * Both are an agent's alone, as an install and a standing approval are: `prepare_action` takes
+ * them beside World Chat's actions and never among them. Arke's own assistant has no hands on
+ * the disk to put a file in an inbox with, and its guide has no room to spare for two more
+ * kinds; whether it should have either is its own design question.
+ *
+ * `file-inbox` names files in the folder `incoming/inbox` inside the open world by their own
+ * names and never by a path (SPEC-041 R-108), so it reaches that one folder and nothing else on
+ * the computer: whoever can put a file there could have copied it anywhere, and a client with no
+ * file tools can put nothing there at all. `use-filed-picture` is `reference-import`'s own
+ * change with a picture the shelf already holds named in place of the picker. Neither opens
+ * anything on the PC, so a client may answer either and a grant covers both.
+ */
+export const WORLD_INBOX_DIR = "incoming/inbox";
+export const INBOX_FILES_MAX = 40;
+const InboxFileNameSchema = z.string().min(1).max(200)
+  // No separator, no drive, nothing a folder's name could be read out of, no trailing dot or space
+  // (Windows drops them, so two names would be one file), and no control character, asked without a
+  // regex because the linter refuses them in one.
+  .refine(name => name === name.trim() && !name.startsWith(".") && !name.endsWith(".") && !/[\\/:*?"<>|]/.test(name) && ![...name].some(char => char.charCodeAt(0) < 32),
+    "a file's own name in the inbox, with no folder in it");
+const InboxFiles = {
+  files: z.array(InboxFileNameSchema).min(1).max(INBOX_FILES_MAX),
+  /** What the files are about: sheets and Canon entries, by id. */
+  links: z.array(ConversationActionSemanticIdSchema).max(40).default([]),
+  /** File them as this production's and not the world's. */
+  productionId: SlugSchema.optional(),
+};
+export const AgentFileInboxActionSchema = z.object({ kind: z.literal("file-inbox"), ...InboxFiles }).strict();
+export type AgentFileInboxAction = z.infer<typeof AgentFileInboxActionSchema>;
+export const AgentFileInboxPayloadSchema = z.object({ kind: z.literal("agent-file-inbox"), worldId: UlidSchema, ...InboxFiles }).strict();
+export type AgentFileInboxPayload = z.infer<typeof AgentFileInboxPayloadSchema>;
+
+/** What `reference-import` does with a picked picture, by the same names (world-chat-actions.ts `ReferenceImportSchema`). */
+export const FiledPictureUseSchema = z.discriminatedUnion("operation", [
+  z.object({ operation: z.literal("location-view-candidate"), sheetId: SlugSchema }).strict(),
+  z.object({ operation: z.literal("main-photo-candidate"), sheetId: SlugSchema }).strict(),
+  z.object({ operation: z.literal("main-photo"), sheetId: SlugSchema }).strict(),
+  z.object({ operation: z.literal("character-sheet"), sheetId: SlugSchema }).strict(),
+]);
+export type FiledPictureUse = z.infer<typeof FiledPictureUseSchema>;
+export const AgentUseFiledPictureActionSchema = z.object({ kind: z.literal("use-filed-picture"), artifactId: ArtifactIdSchema, change: FiledPictureUseSchema }).strict();
+export type AgentUseFiledPictureAction = z.infer<typeof AgentUseFiledPictureActionSchema>;
+export const AgentUseFiledPicturePayloadSchema = z.object({ kind: z.literal("agent-use-filed-picture"), worldId: UlidSchema, artifactId: ArtifactIdSchema, change: FiledPictureUseSchema }).strict();
+export type AgentUseFiledPicturePayload = z.infer<typeof AgentUseFiledPicturePayloadSchema>;

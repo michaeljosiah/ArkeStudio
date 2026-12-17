@@ -1,9 +1,11 @@
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { randomInt } from "node:crypto";
 import { DesignedVoiceModelSchema, productionShape } from "@arke-studio/contracts";
 import { SHIPPED_MANIFEST } from "@arke-studio/providers";
 import { designedTableReadNarrator, planTableRead } from "../packages/coordinator/src/audio/table-read.js";
 import { exportArkePlayer } from "../packages/coordinator/src/productions/arke-player-export.js";
+import { exportFilmPlayer, FilmPlayerSpecSchema } from "../packages/coordinator/src/productions/film-player-export.js";
 import { exportGuideAlone } from "../packages/coordinator/src/productions/arke-player-guide-export.js";
 import type { BeatVoices } from "../packages/coordinator/src/productions/interactive.js";
 import { createNodeFfmpegRunner } from "../packages/coordinator/src/media/node-media-host.js";
@@ -39,14 +41,21 @@ import { WorldStore } from "../packages/coordinator/src/world/store.js";
 // voice reads in either Gemini model and its reads are cached by the one the narrator chose:
 // --narrator-model gemini-3.8-flash-tts|gemini-3.8-flash-lite-tts names it, else the model the
 // voice was made in. The line printed before the result says how many narration lines went voiced.
+// A film, or one episode of a series (SPEC-058 R-104 – R-108; Player P30) makes its film package:
+//   npx tsx scripts/export-arke-player.mts WORLD_DIR --film SPEC.json FFMPEG
+// exports/<film id>-film-<date>.zip, schema 8 and alone: the film the Cut's Export already made, as one
+// MP4, and what SPEC.json says of it (FilmPlayerSpecSchema) — its id, title and pictures, its chapters'
+// starts in ms, where its titles run, its captions (.vtt), its series and number, how far into a book
+// of the world it goes, and who is in it. Every file it names is the world's, from its root.
 // FFMPEG is the installed app's own (…\Programs\Arke Studio\resources\ffmpeg\ffmpeg.exe): winget's
 // build on PATH has crashed on other exports. The package lands in WORLD_DIR/exports/ with its
 // record beside it; the last line printed is the export's result as JSON.
 const args = process.argv.slice(2);
 // `--story PRODUCTION_ID` stands where the production id does, as R-89 writes the form.
 const story = args[1] === "--story";
-const [worldArg, productionId, ffmpegPath, ...flags] = story ? [args[0], args[2], args[3], ...args.slice(4)] : args;
-if (!worldArg || !productionId || !ffmpegPath) throw Error("Usage: npx tsx scripts/export-arke-player.mts WORLD_DIR (PRODUCTION_ID | --guide-alone | --story PRODUCTION_ID) FFMPEG [--no-book] [--no-motion] [--cover FILE] [--tall FILE] [--size SIZE] [--narrator VOICE [--narrator-model MODEL]] [--part IDS [--day DAY] [--next DATE]]");
+const film = args[1] === "--film";
+const [worldArg, productionId, ffmpegPath, ...flags] = story || film ? [args[0], args[2], args[3], ...args.slice(4)] : args;
+if (!worldArg || !productionId || !ffmpegPath) throw Error("Usage: npx tsx scripts/export-arke-player.mts WORLD_DIR (PRODUCTION_ID | --guide-alone | --story PRODUCTION_ID | --film SPEC.json) FFMPEG [--no-book] [--no-motion] [--cover FILE] [--tall FILE] [--size SIZE] [--narrator VOICE [--narrator-model MODEL]] [--part IDS [--day DAY] [--next DATE]]");
 const valueOf = (flag: string, what: string) => {
   const at = flags.indexOf(flag);
   const value = at === -1 ? undefined : flags[at + 1];
@@ -112,6 +121,8 @@ try {
     : undefined;
   const result = productionId === "--guide-alone"
     ? await exportGuideAlone(store, shared)
+    : film
+      ? await exportFilmPlayer(store, FilmPlayerSpecSchema.parse(JSON.parse(await readFile(path.resolve(productionId), "utf8"))), shared)
     : story
       ? await exportArkePlayer(store, productionId, { ...shared, include: { book: false, motion: false }, ...(size !== undefined ? { pictureSize: size as "full" | "1280" | "960" } : {}), ...(cover !== undefined || tall !== undefined ? { publish: { ...(cover !== undefined ? { cover } : {}), ...(tall !== undefined ? { tall } : {}) } } : {}), ...(voices !== undefined ? { voices } : {}) })
       : await exportArkePlayer(store, productionId, { ...shared, include: { book: !flags.includes("--no-book"), motion: !flags.includes("--no-motion") }, ...(cover !== undefined ? { publish: { cover } } : {}), ...(part !== undefined ? { part } : {}) });

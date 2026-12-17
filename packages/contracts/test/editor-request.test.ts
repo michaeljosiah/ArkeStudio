@@ -112,6 +112,17 @@ const base: ProductionTimeline = ProductionTimelineSchema.parse({
 });
 
 describe("editor requests (issue 684)", () => {
+  it("classifies every timeline command for generic approval or its dedicated editor path", () => {
+    const generic = new Set(TIMELINE_EDITOR_COMMAND_NAMES.split(" | "));
+    const excluded = TimelineCommandSchema.options.map(option => option.shape.kind.value).filter(kind => !generic.has(kind));
+    assert.deepEqual(excluded.sort(), [
+      "detach-audio", // The direct editor resolves the selected media.
+      "transition-set", "transition-remove", "transition-protect", "transition-release",
+      "effect-create", "effect-patch", "effect-move", "effect-trim", "effect-split", "effect-duplicate",
+      "effect-remove", "effect-reorder", "effect-protect", "effect-release",
+      "picture-appearance", "picture-protect", "picture-release",
+    ].sort(), "Classify a new command explicitly before offering it to Arke.");
+  });
   it("a reply's prose carries no request; only the typed field does (A-7)", () => {
     const prose = WorldChatTurnResultSchema.parse({
       reply: "I moved the bell close-up to the front for you.",

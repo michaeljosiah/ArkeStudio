@@ -1,8 +1,6 @@
-import { pickableArtifacts, type Take } from "@arke-studio/contracts";
-import { artifactShortHash } from "../artifacts/short-hash.js";
-import { imageFormatOf } from "../queue/verify.js";
-import { readContainedMediaBytes } from "../world/reference-files.js";
+import type { Take } from "@arke-studio/contracts";
 import { WorldStateStaleError, type WorldStore } from "../world/store.js";
+import { filedPictureSource, readFiledPicture } from "./filed-picture.js";
 import { recordUploadedLocationViewTake } from "./takes.js";
 
 export type LocationViewImport = { status: "landed"; take: Take } | { status: "refused"; reason: string };
@@ -39,27 +37,14 @@ export async function importLocationViewFromArtifact(
   };
   const gone = placeGone();
   if (gone) return refused(gone);
-  // Only what a picker would offer: a retired or superseded artifact is not one to choose.
-  const artifact = pickableArtifacts(store.getBundle().artifacts).find((candidate) => candidate.id === input.artifactId);
-  if (!artifact) return refused("That picture is no longer in this world.");
-  if (artifact.kind !== "image" && artifact.kind !== "board") return refused("That file is not a picture.");
-  let data: Uint8Array;
+  // The read every reference made from the shelf shares (filed-picture.ts): pickable, contained, and still the bytes it filed.
+  const picture = await readFiledPicture(store, input.artifactId);
+  if ("error" in picture) return refused(picture.error);
+  const media = `location-view-upload-${Date.now().toString(36)}${picture.extension}`;
   try {
-    // Contained, unlinked and at most an upload's 50 MB, read once: the bytes checked below are
-    // the bytes written, with no second read for the file to change in between.
-    data = await readContainedMediaBytes(store.dir, `artifacts/${artifact.file}`, store.closingSignal);
-  } catch {
-    return refused("That picture could not be read from the world.");
-  }
-  if (artifactShortHash(data) !== artifact.hash) return refused("That picture has changed since it was filed.");
-  const format = imageFormatOf(data);
-  if (!format) return refused("That picture is not a PNG, JPEG or WebP image.");
-  const media = `location-view-upload-${Date.now().toString(36)}${format.extension}`;
-  try {
-    const take = await recordUploadedLocationViewTake(store, input.sheetId, media, data, {
+    const take = await recordUploadedLocationViewTake(store, input.sheetId, media, picture.data, {
       precondition: placeGone,
-      // Which artifact it was, while that is still known: the take is the record a view points at.
-      source: { params: { artifactId: artifact.id, copiedFrom: `artifacts/${artifact.file}` } },
+      source: filedPictureSource(picture.artifact),
     });
     return { status: "landed", take };
   } catch (error) {

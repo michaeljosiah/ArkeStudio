@@ -33,8 +33,9 @@ import { Plus } from "../../components/icons.js";
 import { Button, cx } from "../../components/ui.js";
 import { usePhone } from "../../lib/media-query.js";
 import { changePlacePlan, subscribeCommandFailures } from "../../lib/store.js";
-import { drawPlan, renderGreyView, type PlanPictureFigure } from "./plan-picture.js";
+import { drawPlan, planColour as colourOf, planPaint, type PlanPictureFigure } from "./plan-picture.js";
 import { Eyebrow, Link, Row, Stepper, fieldEscape } from "./stage-inspector.js";
+import { PositionPictures } from "./plan-position-pictures.js";
 import { figureColour } from "./stage-viewport.js";
 
 /**
@@ -57,12 +58,9 @@ const NO_FIGURES: ReadonlyArray<PlanPictureFigure & { name: string }> = [];
 const NO_WARN: readonly number[] = [];
 /** The room is fitted to the view with this much round it, in metres. */
 const MARGIN = 0.3;
-/** The ground the picture is rendered on, before the canvas has drawn and where it cannot. */
-const GROUND = 0xe6e3dd;
 /** A new position's lens, until its own is chosen. */
 const NEW_LENS_MM = 35;
 
-const colourOf = (colour: number): string => `#${colour.toString(16).padStart(6, "0")}`;
 const shotsWord = (count: number): string => `${count} ${count === 1 ? "shot" : "shots"}`;
 const centimetres = (value: number): number => Math.round(value * 100) / 100;
 
@@ -112,7 +110,7 @@ const overlaps = (a: Box, b: Box): boolean => Math.abs(a[0] - b[0]) * 2 < a[2] +
  * number always reads.
  * A label's size is reckoned from its letters, which is near enough to keep names off each other.
  */
-function planLabels(frame: PlanFrame, size: readonly [number, number], pieces: readonly PlanPiece[], cast: ReadonlyArray<PlanPictureFigure & { name: string }>, positions: readonly PlacePosition[], body: number): PlanLabel[] {
+export function planLabels(frame: PlanFrame, size: readonly [number, number], pieces: readonly PlanPiece[], cast: ReadonlyArray<PlanPictureFigure & { name: string }>, positions: readonly PlacePosition[], body: number, namePositions = false): PlanLabel[] {
   const at = (x: number, z: number) => planSpot(frame, x, z);
   const taken: Box[] = [];
   for (const position of positions) taken.push([...at(position.p[0], position.p[2]), body + 4, body + 4]);
@@ -128,6 +126,11 @@ function planLabels(frame: PlanFrame, size: readonly [number, number], pieces: r
     taken.push([x, y, w, h]);
     labels.push({ key, text, left: x, top: y, ...(colour === undefined ? {} : { colour }) });
   };
+  if (namePositions) for (const position of positions) {
+    const [x, y] = at(position.p[0], position.p[2]);
+    const w = position.name.length * 7 + 12, offset = body / 2 + w / 2 + 3;
+    write(`position:${position.n}`, position.name, w, [[x + offset, y], [x - offset, y], [x, y - body / 2 - 12], [x, y + body / 2 + 12]]);
+  }
   for (const member of cast) {
     const [x, y] = at(member.x, member.z);
     const w = member.name.length * 6.5 + 20, ring = 0.36 * frame.scale;
@@ -303,7 +306,7 @@ export function PlanView({ look, className, sets, cast = NO_FIGURES, sides = NO_
     <div
       ref={host}
       className={cx("pl-plan__picture", className)}
-      style={{ background: colourOf(GROUND) }}
+      style={{ background: colourOf(planPaint.ground) }}
       // A press on the floor selects nothing. The labels take no presses, so the floor is the
       // picture itself or the canvas over it.
       onClick={(event) => { if (event.target === event.currentTarget || event.target === canvas.current) onSelect(null); }}
@@ -492,30 +495,6 @@ function PositionForm({ position, ordinal, count, people, pieces, nameOf, stage,
   );
 }
 
-/** A position's grey view, as one of the Stage's picture-in-picture; nothing where it cannot be rendered. */
-function GreyView({ sets, position, aspect }: { sets: readonly StagingSet[]; position: PlacePosition; aspect: string }) {
-  const [picture, setPicture] = useState<string | null>(null);
-  const signature = JSON.stringify([sets, position.p, position.l, position.focalMm, aspect]);
-  useEffect(() => {
-    // The picture is half the inspector wide, or a phone's sheet wide; this is sharp at either.
-    setPicture(renderGreyView(sets, position, aspect, 640));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature]);
-  if (picture === null) return null;
-  return (
-    <div className="fy-swstage__block">
-      <Eyebrow title="View" meta={aspect} />
-      {/* Half the panel's width, as 285b draws it: the picture drawn from this view stands beside it. */}
-      <div className="pl-plan__views">
-        <div className="fy-swstage__pip pl-plan__view" style={{ "--pl-aspect": aspect.replace(":", " / ") } as CSSProperties}>
-          <img src={picture} alt="" />
-          <span>grey view</span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function ScenePlan({ world, production, scene, onOpenStage }: {
   world: WorldBundle;
   production: ProductionBundle;
@@ -623,7 +602,7 @@ export function ScenePlan({ world, production, scene, onOpenStage }: {
         onEdit={(change) => edit(current.n, change)}
         onRemove={() => remove(current.n)}
       />
-      <GreyView sets={sets} position={current} aspect={aspect} />
+      {plan && <PositionPictures key={`${plan.sheetId}/${current.n}/${aspect}`} world={world} productionId={production.meta.id} plan={plan} position={current} aspect={aspect} />}
     </>
   );
 

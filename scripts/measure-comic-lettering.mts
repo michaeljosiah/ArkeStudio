@@ -3,9 +3,10 @@ import { readFile, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
-  ComicPageRecordSchema, ComicScriptSchema, ComicSettingsSchema, comicPageHash, takePasses,
+  ChapterFrontmatterSchema, ComicPageRecordSchema, ComicScriptSchema, ComicSettingsSchema, comicPageHash, takePasses,
   type ComicPage, type ComicPageRecord, type ComicSettings,
 } from "../packages/contracts/src/index.js";
+import { MarkdownFile } from "../packages/coordinator/src/world/text-files.js";
 
 type PageCase = { page: ComicPage; settings: ComicSettings; record: ComicPageRecord | null };
 const hash = (bytes: string) => createHash("sha256").update(bytes).digest("hex");
@@ -53,12 +54,21 @@ export function summarizeComicLettering(cases: readonly PageCase[], model: strin
     readers: [...readers].sort(), comparisonRules: [...rules].sort(), pages };
 }
 
-/** Read only the comic documents. No WorldStore, ownership claim, repair, model call or write. */
+async function listFiles(folder: string, extension: ".md" | ".json") {
+  try { return (await readdir(folder)).filter(file => file.endsWith(extension)).sort(); }
+  catch (error) {
+    // Portable sets of comic receipts can omit the chapters directory entirely.
+    if (extension === ".md" && (error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+/** Read only chapter and comic documents. No WorldStore, ownership claim, repair, model call or write. */
 export async function measureComicLettering(directories: readonly string[], model: string, language = "en") {
   if (!directories.length || !model.trim() || !language.trim()) throw new Error("A model, language and at least one production folder are required.");
   const cases: PageCase[] = [];
   const sources: Array<{ file: string; digest: string | null }> = [];
-  const collections: Array<{ folder: string; files: string[] }> = [];
+  const collections: Array<{ folder: string; extension: ".md" | ".json"; files: string[] | null }> = [];
   const read = async (file: string, optional = false): Promise<string | null> => {
     let text: string | null;
     try { text = await readFile(file, "utf8"); }
@@ -68,11 +78,21 @@ export async function measureComicLettering(directories: readonly string[], mode
   };
   for (const directory of new Set(directories.map(directory => resolve(directory)))) {
     const settings = ComicSettingsSchema.parse(JSON.parse((await read(join(directory, "comic.json")))!));
+    const chapters = join(directory, "chapters");
+    const manuscripts = await listFiles(chapters, ".md");
+    collections.push({ folder: chapters, extension: ".md", files: manuscripts });
+    const active = new Set<string>();
+    for (const file of manuscripts ?? []) {
+      const doc = MarkdownFile.parse((await read(join(chapters, file)))!);
+      const chapter = ChapterFrontmatterSchema.parse(doc.data);
+      if (!chapter.retired) active.add(chapter.id);
+    }
     const folder = join(directory, "comic");
-    const files = (await readdir(folder)).filter(file => file.endsWith(".json")).sort();
-    collections.push({ folder, files });
+    const files = (await listFiles(folder, ".json"))!;
+    collections.push({ folder, extension: ".json", files });
     const ids = new Set<string>();
     for (const file of files) {
+      if (manuscripts !== null && !active.has(file.slice(0, -5))) continue;
       const script = ComicScriptSchema.parse(JSON.parse((await read(join(folder, file)))!));
       for (const page of script.pages) {
         if (ids.has(page.id)) throw new Error("A page appears in more than one chapter; resolve it before measuring.");
@@ -89,8 +109,8 @@ export async function measureComicLettering(directories: readonly string[], mode
     });
     if (current !== source.digest) throw new Error("Comic documents changed during measurement. Run the read-only report again.");
   }
-  for (const { folder, files } of collections) {
-    if (JSON.stringify((await readdir(folder)).filter(file => file.endsWith(".json")).sort()) !== JSON.stringify(files)) throw new Error("The comic chapter list changed during measurement.");
+  for (const { folder, extension, files } of collections) {
+    if (JSON.stringify(await listFiles(folder, extension)) !== JSON.stringify(files)) throw new Error("The comic chapter list changed during measurement.");
   }
   return { ...summarizeComicLettering(cases, model, language), measuredAt: new Date().toISOString(),
     sourceDigest: hash(JSON.stringify(sources.map(source => source.digest))) };

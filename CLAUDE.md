@@ -346,6 +346,19 @@ accepted or its lettering not cleared. Upload it under that name, pin it with Ar
 `pin_world`, paste the pin on the production as `comic` — never `package` or `story`: an older
 Player would fetch what it cannot read — raise the `serial`, and publish the list.
 
+**A film, or an episode of a series, as a package of its own** (SPEC-058 R-104 – R-108; Player P30):
+the same four steps, `npx tsx scripts/export-arke-player.mts <copy> --film <spec.json> <ffmpeg>`. The
+spec is the film the Cut's Export already made and what it cannot say: its chapters' starts, where its
+titles run, its series and number, the book chapter it reaches and who is in it
+(`FilmPlayerSpecSchema` in coordinator `src/productions/film-player-export.ts`). Every file it names is
+the copy's own, and a copy of the world's records alone is enough — leave the media out. It makes
+`exports/<film id>-film-<UTC date>.zip`, schema 8 and alone, read back before it is named. Upload it
+under that name, pin it with ArkePlayer's `pin_world --production`, and put the printed `film` and
+`series` on a listed production of its own — never `package`, `story` or `comic` — with the series named
+once on the world. The list's `docs/world-package.md` in ArkePlayer shows the shape. An episode that an
+older Player must still play keeps its `story` beside its `film`. Raise the `serial`, and publish the
+list.
+
 **A picture comes with the list** (SPEC-058 R-63 – R-67): a world's key art, a story's wide cover
 (16:9) or its upright cover (2:3), new or changed, needs no app release.
 1. Upload it under a name of its own, `<world id>-<keyArt|picture|tall>-<yyyymmdd>.<ext>`, to the

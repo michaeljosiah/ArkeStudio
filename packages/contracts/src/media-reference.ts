@@ -10,8 +10,41 @@ export const ReferenceMediaBindingsSchema = z.array(z.object({
 }).strict()).max(6);
 export type ReferenceMediaBindings = z.infer<typeof ReferenceMediaBindingsSchema>;
 
+/**
+ * The seconds a separation is priced at (issue 3564): the whole seconds its recording starts, and
+ * one more. Higgsfield's quote for Seed Audio's stem separation was 0.0264 credits a second of
+ * input counted up to a whole second, then up to a hundredth of a credit (20.04 s asked 0.56, 60 s
+ * 1.59, 600 s 15.86). The extra second covers a length its own reading of the MP3 rounds past ours.
+ */
+export function separationPricedSeconds(durationSec: number): number {
+  return Math.ceil(durationSec) + 1;
+}
+
+/**
+ * A separation's one recording (issue 3564): Seed Audio's own rules on Higgsfield are one audio
+ * reference, no video, no voices and a prompt (`model get seed_audio_1_5`), and its length is the
+ * row's to bound.
+ */
+function separationProblem(model: ManifestModel, params: Record<string, unknown>): string | null {
+  const prompt = params.prompt;
+  if (typeof prompt !== "string" || !prompt.trim() || Array.from(prompt).length > (model.limits.maxPromptChars ?? Infinity))
+    return `Separation needs a prompt of 1 to ${model.limits.maxPromptChars} characters.`;
+  const media = ReferenceMediaBindingsSchema.safeParse(params.referenceMedia ?? []);
+  if (!media.success) return "Invalid reviewed media references.";
+  const images = Array.isArray(params.references) ? params.references.length : 0;
+  const videos = Array.isArray(params.videoReferences) ? params.videoReferences.length : 0;
+  if (images || videos || params.audioReferences !== undefined || params.continuedFrom !== undefined || params.taskMode !== undefined ||
+      media.data.length !== 1 || media.data[0]!.kind !== "audio")
+    return "Separation takes one recording and nothing else.";
+  const seconds = media.data[0]!.durationSec;
+  if (seconds < (model.limits.minReferenceAudioFileSec ?? 0) || seconds > (model.limits.maxReferenceAudioFileSec ?? Infinity))
+    return `Separation takes a recording of up to ${model.limits.maxReferenceAudioFileSec} seconds.`;
+  return null;
+}
+
 /** Bench review and queue admission budget all audio together before a job becomes durable. */
 export function referenceInputProblem(model: ManifestModel, params: Record<string, unknown>): string | null {
+  if (model.capability === "sound-separation") return separationProblem(model, params);
   const sceneAudio = model.capability === "scene-audio";
   if (!sceneAudio && !model.limits.durationFromAudio && model.limits.referenceSyntax !== "minimax-h3" && model.limits.referenceSyntax !== "seedance" && model.limits.referenceSyntax !== "wan3") return null;
   const media = ReferenceMediaBindingsSchema.safeParse(params.referenceMedia ?? []);
@@ -64,12 +97,15 @@ export function referenceInputProblem(model: ManifestModel, params: Record<strin
       return "Video references exceed the route's combined duration limits.";
   }
   if (model.limits.referenceSyntax === "minimax-h3" && images + videos + audio.length === 0) return "H3 Reference Video needs at least one image, video or audio reference.";
-  // Wan 3.0 carries no clips from the Studio yet (issue 3348), and its voices are heard only beside
-  // the pictures they belong to.
+  // Wan 3.0 and Happy Wan carry no clips from the Studio yet (issues 3348, 3537), and their voices
+  // are heard only beside the pictures they belong to. Each is named for itself: one syntax serves
+  // both rows.
   if (model.limits.referenceSyntax === "wan3") {
-    if (videos > 0) return "Wan 3.0 on Higgsfield takes no video references.";
-    if (audio.length && images === 0) return "Wan 3.0 voice references need the speakers' pictures beside them.";
+    if (videos > 0) return `${model.displayName} on Higgsfield takes no video references.`;
+    if (audio.length && images === 0) return `${model.displayName} voice references need the speakers' pictures beside them.`;
     if (images + audio.length > (model.limits.maxCombinedReferences ?? Infinity)) return "Too many combined references.";
+    if (audio.some(seconds => seconds < (model.limits.minReferenceAudioFileSec ?? 0) || seconds > (model.limits.maxReferenceAudioFileSec ?? Infinity)))
+      return "A voice reference is outside this route's per-clip duration limits.";
   }
   if (audio.length > (model.accepts.referenceAudio ?? 0)) return "Standalone audio and character voices exceed the route's audio reference budget.";
   if (audio.reduce((sum, duration) => sum + duration, 0) > (model.limits.maxReferenceAudioSec ?? 0)) return "Standalone audio and character voices together exceed the route duration limit. Trim a reference before dispatch.";

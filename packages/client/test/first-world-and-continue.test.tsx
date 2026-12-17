@@ -33,10 +33,11 @@ const WORLD = FIXTURE_STATE.world!;
 const SALTLIGHT = WORLD.productions[0]!;
 
 describe("Continue on the world overview", () => {
-  const continueTitle = (amberlineUpdated: string): string | undefined => {
+  const continueTitle = (amberlineUpdated: string, saltlightUpdated = SALTLIGHT.meta.updated): string | undefined => {
     // The list arrives in name order, so the older one sorting first is the case that went wrong.
     const amberline = { ...SALTLIGHT, meta: { ...SALTLIGHT.meta, id: "amberline", title: "Amberline", updated: amberlineUpdated } };
-    __setStateForTest({ ...FIXTURE_STATE, world: { ...WORLD, productions: [amberline, SALTLIGHT] } });
+    const saltlight = { ...SALTLIGHT, meta: { ...SALTLIGHT.meta, updated: saltlightUpdated } };
+    __setStateForTest({ ...FIXTURE_STATE, world: { ...WORLD, productions: [amberline, saltlight] } });
     try {
       const html = renderToString(<MemoryRouter initialEntries={[`/w/${WORLD.meta.worldId}`]}><App /></MemoryRouter>);
       return /fy-cta__title">Continue (?:<!-- -->)?([^<]+)</.exec(html)?.[1];
@@ -48,6 +49,13 @@ describe("Continue on the world overview", () => {
   it("names the production changed most recently, not the first by name", () => {
     assert.equal(continueTitle("2026-01-01T00:00:00Z"), "Saltlight");
     assert.equal(continueTitle("2026-08-01T00:00:00Z"), "Amberline");
+  });
+
+  it("compares offsets and fractional seconds by instant, keeping the first production on a tie", () => {
+    assert.equal(continueTitle("2026-12-09T13:00:00+02:00", "2026-12-09T12:00:00Z"), "Saltlight");
+    assert.equal(continueTitle("2026-12-09T12:00:00Z", "2026-12-09T12:00:00.5Z"), "Saltlight");
+    assert.equal(continueTitle("2026-12-09T12:00:00.1234Z", "2026-12-09T12:00:00.12345Z"), "Saltlight");
+    assert.equal(continueTitle("2026-12-09T11:00:00.10-01:00", "2026-12-09T12:00:00.1000Z"), "Amberline");
   });
 });
 

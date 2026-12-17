@@ -10,7 +10,7 @@ because they share it.
 [![Latest release](https://img.shields.io/github/v/release/michaeljosiah/ArkeStudio?label=release)](https://github.com/michaeljosiah/ArkeStudio/releases/latest)
 [![Licence](https://img.shields.io/badge/licence-AGPL--3.0-black)](LICENSE)
 
-**[Write](#write-in-a-room-that-knows-your-world) · [Talk](#one-chat-from-anywhere) · [Listen](#the-book-reads-itself-aloud) · [Mix](#audio-studio) · [Publish](#publish-a-private-edition) · [Film](#from-script-to-screen) · [Drama](#audio-drama) · [Draw](#graphic-novels) · [Music](#music) · [Player](#arke-player-and-the-worlds-guide) · [Anywhere](#on-every-screen-you-use)**
+**[Download](#get-it) · [Write](#write-in-a-room-that-knows-your-world) · [Talk](#one-chat-from-anywhere) · [Listen](#the-book-reads-itself-aloud) · [Mix](#audio-studio) · [Publish](#publish-a-private-edition) · [Film](#from-script-to-screen) · [Drama](#audio-drama) · [Draw](#graphic-novels) · [Music](#music) · [Player](#arke-player-and-the-worlds-guide) · [Anywhere](#on-every-screen-you-use)**
 
 </div>
 
@@ -703,17 +703,37 @@ own, and a production its own again, each inheriting whatever it leaves unset.
 
 ## Get it
 
-Currently unsigned Windows installers are on the [releases page](https://github.com/michaeljosiah/ArkeStudio/releases/latest).
-Windows 11, x64 and ARM64. Free.
+[Download Arke Studio v0.5.174 for Windows 11 x64](https://github.com/michaeljosiah/ArkeStudio/releases/download/v0.5.174/ArkeStudio-Setup-0.5.174-x64.exe).
+The installer is free, unsigned and about 500 MiB. For newer versions, choose
+`ArkeStudio-Setup-<version>-x64.exe` under **Assets** on the
+[latest release](https://github.com/michaeljosiah/ArkeStudio/releases/latest).
 
-First run downloads the local runtimes it needs (Ollama for local text, Kokoro for speech,
-Whisper for dictation). Cloud providers are optional and you supply your own keys.
+### Create your first world
+
+1. Open Studio and choose **Continue Locally**. At **Make Arke yours**, choose **Start lightweight** to
+   write and use your own media with no account or extra AI downloads. Choose **Start using Arke**.
+2. On the worlds screen, choose **Create a world**. Studio saves your world in a local folder.
+   You can close Studio and open the saved world from the same screen.
+3. To back up the world, open **Settings → About → Your data → Open folder**, quit Studio and
+   copy the whole world folder from `worlds`, including its hidden files.
+
+For AI help during first run, choose **Set it up for me** to review the options for your computer
+and any downloads. You can **Skip downloads** when offered and manage tools in **Settings → AI models**
+afterward. An online writing account uses that provider's allowance.
+
+### Report a problem
+
+Open **Settings → About** for the app version. For a diagnostic summary, choose **Show report**
+in the **Diagnostics** row there. Include the steps you took, what you expected and what happened.
+Review any excerpt or screenshot for private text, file paths and credentials before sharing it in
+a [public bug report](https://github.com/michaeljosiah/ArkeStudio/issues/new?template=bug-report.yml).
+For a security issue, use the [private reporting instructions](CONTRIBUTING.md#reporting-a-security-issue).
 
 ## Principles
 
 **Your world remains yours.** Arke Studio runs on your machine. Worlds live on your disk in
-a readable, portable format. Nothing leaves except the generations you explicitly approve.
-An account is never required to open, create or continue a world.
+a readable, portable format. You can open, create and continue a world without an account.
+When you choose an online assistant or generation provider, it receives the inputs for that request.
 
 **You decide what becomes true.** Arke can propose boldly, but it cannot quietly rewrite
 accepted work. Material changes remain visible proposals, shown with what they would disturb,
@@ -873,9 +893,9 @@ after a take and on the cut.
 and albums export as packages, with the world's Guide. Listing a world in the Player is a
 separate, owner-run step.
 
-**Cloud experience is named but not yet connected.** The launch screen already offers "Arke Studio
-Cloud — access your worlds anywhere. Sync, collaborate, create" but integration with Aonik
-(the platform foundation) is not yet complete.
+**Creator submission is separate from local authoring.** An invited development pilot can submit
+a selected public Player package for review through AONIK. Public catalogue publication still
+requires the owner's approval. See the [publishing handoff](docs/development/aonik-publishing.md).
 
 **The audience journey is incomplete.** Episode creation and episode detail/chat screens have
 implementation, but do not yet establish a complete season-production and audience-publishing

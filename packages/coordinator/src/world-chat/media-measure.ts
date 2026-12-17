@@ -1,14 +1,14 @@
 import { AGENT_QUALITY_LIMITS, AGENT_REVIEW_LIMITS, AGENT_SCAN_LIMITS, AGENT_SHEET_LIMITS, AGENT_SYNC_LIMITS, AgentClipQualitySchema, AgentExportReviewSchema, AgentSongMapSchema, AgentSyncMeasurementSchema, EFFECT_ANALYSIS_PROFILE, SONG_SECTION_PROFILE,
-  basePictureTrack, buildRenderPlan, createEffectPcmAnalyzer, defaultExportPreset, findSongSections, productionExportFingerprint, type AgentClipQuality, type AgentContactSheet, type AgentExportReview, type AgentFrameScan, type AgentMediaInventory, type AgentMediaSource, type TimelineClip,
-  type AgentSongMap, type AgentSyncMeasurement, type ClipQualityArgs, type MeasureSyncArgs, type RenderPlan, type SongMapArgs } from "@arke-studio/contracts";
+  basePictureTrack, buildRenderPlan, clipSourceInSec, createEffectPcmAnalyzer, defaultExportPreset, findSongSections, productionExportFingerprint, type AgentClipQuality, type AgentContactSheet, type AgentExportReview, type AgentFrameScan, type AgentMediaInventory, type AgentMediaSource, type AgentMouthSync, type TimelineClip,
+  type AgentSongMap, type AgentSyncMeasurement, type ClipQualityArgs, type MeasureSyncArgs, type ReviewExportArgs, type SongMapArgs } from "@arke-studio/contracts";
 import { currentJoinVerdict, cutJoins, cutRangeOfFingerprint, orderedTrackClips, type JoinVerdict } from "@arke-studio/contracts";
 import { hashContainedProductionMedia, withContainedProductionMedia } from "../world/reference-files.js";
-import { parseStreamRate, regionGeometry, type AgentMediaTools } from "../media/agent-media-tools.js";
+import { matchesExportPictureClock, parseStreamRate, regionGeometry, type AgentMediaTools } from "../media/agent-media-tools.js";
 import { cadenceFromSteps, droppedFromSteps, measureCadence, measureDetail } from "../media/clip-quality.js";
 import { clockLabel, composeSeamPage, composeSheetPage, findCuts, tileLabel } from "../media/contact-sheet.js";
 import { encodePngAsync } from "../references/png-runner.js";
 import { IMAGE_MAX_BYTES } from "./image-rendition.js";
-import { readCompletedExports } from "../productions/export-receipts.js";
+import { completedFilmCutScope, readCompletedExports, uniqueCompletedVideoExport } from "../productions/export-receipts.js";
 import type { WorldStore } from "../world/store.js";
 import { frameMotion, measureMouthSync, measureSoundtrackSync } from "../media/measure-sync.js";
 import { SONG_MAP_PROFILE, songBeats, stepLevels, voiceIntervals } from "../media/song-map.js";
@@ -18,6 +18,7 @@ import { AGENT_REVIEW_SPEECH_LIMITS, orderedShots, type Shot } from "@arke-studi
 import { filmTurnsFinding, filmWordFindings, filmWordsAgainstScript, scriptLines, type FilmLine, type ScriptLine } from "../media/film-words.js";
 import { castNames, lineOf, type HeardWord } from "../takes/checks.js";
 import { laidKinds, levelProfileRefusal, mixBlocks, reviewSound, type LongDecode } from "./review-sound.js";
+import { dialogueSyncReader, mouthSyncOnExport } from "./review-dialogue-sync.js";
 
 /*
  * The measurements of epic #3070 that read a second source. The take is already open as a
@@ -54,7 +55,7 @@ export const SYNC_LIMITATIONS = {
 } as const;
 
 export const SONG_LIMITATIONS = [
-  "Signal measurement of the decoded sound. Beats are tracked from where notes start, in 10 ms steps; downbeats and bars are not found, a passage with no steady pulse gets no beats, and where the music is ambiguous the tempo can be read at double or half.",
+  "Signal measurement of the decoded sound. Beats are tracked from where notes start, in 10 ms steps; accent strengths compare the onsets of those beats within this window, downbeats and bars are not found, a passage with no steady pulse gets no beats, and where the music is ambiguous the tempo can be read at double or half.",
   "Sections are where the level and low end change, found as the Cut proposes them: boundaries, never names. A verse turning into a chorus at the same level is not found.",
   "Voice is where the named stem is louder than its threshold; other instruments bleeding into the stem count as voice. Without a stem nothing is said about singing.",
   "No listening, word recognition or judgement of the music was made.",
@@ -87,7 +88,7 @@ export async function songMapInSnapshot(worldDir: string, tools: AgentMediaTools
   if (!pcm) throw new RetrievalError("unavailable", "Local song measurement is unavailable on this host.");
   const length = song.endSec - song.startSec, rate = SONG_MAP_PROFILE.rate, view = (at: number) => Math.round((song.viewStartSec + at) * 1000) / 1000;
   const mono = (await decodeLong(pcm, song.path, song.stream, song.startSec, song.endSec, { rate, channels: 1 }, signal))!;
-  const { beatsSec, tempoBpm } = await songBeats(mono, signal);
+  const { beatsSec, accentStrengths, tempoBpm } = await songBeats(mono, signal);
   const fps = SONG_SECTION_PROFILE.frameRate, frames = Math.floor(length * fps);
   let starts = [0];
   if (frames >= 1) {
@@ -124,7 +125,7 @@ export async function songMapInSnapshot(worldDir: string, tools: AgentMediaTools
   });
   const beats = beatsSec.filter(at => at <= length).map(view);
   return AgentSongMapSchema.parse({ streamIndex: song.stream.index, startSec: view(0), endSec: view(length),
-    tempoBpm: beats.length ? tempoBpm : null, beats, sections, vocal: voice });
+    tempoBpm: beats.length ? tempoBpm : null, beats, accentStrengths: accentStrengths.slice(0, beats.length), sections, vocal: voice });
 }
 
 export const QUALITY_LIMITATIONS = [
@@ -177,31 +178,49 @@ type CutClip = TimelineClip & { startSec: number; endSec: number; layer: number 
  * other Picture tracks in their order, each over the last. Sorted by time, a scan once named an
  * insert on an upper track as the base clip that had started under it (codex on PR 3370).
  */
-async function exportCut(store: WorldStore, source: AgentMediaSource): Promise<{ productionId: string; rate: number; endSec: number | null; clips: CutClip[]; plan: RenderPlan | null } | null> {
+type CutMode = "whole" | "dialogue";
+async function matchingExportCut(store: WorldStore, source: AgentMediaSource, mode: CutMode) {
   if (source.kind !== "export") return null;
-  const record = (await readCompletedExports(store)).find(row => row.id === source.exportId), bundle = store.getBundle();
+  const record = uniqueCompletedVideoExport(await readCompletedExports(store), source.exportId), bundle = store.getBundle();
   const production = bundle.productions.find(row => row.meta.id === record?.productionId);
-  // An episode's export starts at its own range, and an unstamped or changed cut cannot vouch for the film's frames.
-  // Nor can a stretch's (issue 3427): its fingerprint names its frames, so it never matches the cut's.
-  if (!record || record.episodeId || !record.sourceFingerprint || !production || production.timeline?.status !== "ready" ||
-    productionExportFingerprint(bundle, production) !== record.sourceFingerprint) return null;
-  const timeline = production.timeline.timeline, rate = timeline.frameRate;
-  const planned = buildRenderPlan({ production, artifacts: bundle.artifacts, timeline: production.timeline, scope: { kind: "production" }, preset: defaultExportPreset(production.meta) });
+  const delivery = record && completedFilmCutScope(record);
+  if (!delivery || (mode === "whole" && delivery.scope.kind !== "production") || !production || production.timeline?.status !== "ready" ||
+    productionExportFingerprint(bundle, production) !== delivery.fingerprint) return null;
+  return { bundle, production, saved: production.timeline, scope: delivery.scope };
+}
+
+export async function exportStillMatchesCut(store: WorldStore, source: AgentMediaSource): Promise<boolean> {
+  return (await matchingExportCut(store, source, "dialogue")) !== null;
+}
+
+async function exportCut(store: WorldStore, source: AgentMediaSource, mode: CutMode = "whole") {
+  const match = await matchingExportCut(store, source, mode);
+  if (!match) return null;
+  const { bundle, production, saved, scope } = match, timeline = saved.timeline, rate = timeline.frameRate;
+  const planned = buildRenderPlan({ production, artifacts: bundle.artifacts, timeline: saved, scope, preset: defaultExportPreset(production.meta) });
+  if (scope.kind === "range" && !planned.ok) return null;
   // A muted Picture track puts nothing in the export (render-plan's overlaysFromTimeline): above the base it is left out, and a muted base is black.
   const base = basePictureTrack(timeline), shown = timeline.tracks.filter(track => track.kind === "picture" && !track.muted)
     .sort((a, b) => (a.id === base?.id ? -1 : b.id === base?.id ? 1 : a.order - b.order));
   // A muted base is still layer 0, black under the rest.
   const above = shown[0] !== undefined && shown[0].id === base?.id ? 0 : 1;
-  const clips = shown.flatMap((track, index) => track.clips.map(clip => ({ ...clip, startSec: clip.startFrame / rate, endSec: (clip.startFrame + clip.durationFrames) / rate,
+  // Keep a leading clip's start before zero when the delivery cuts off its head: its source must advance by those frames too.
+  const origin = scope.kind === "range" ? scope.startFrame : 0, end = scope.kind === "range" ? scope.endFrame : Infinity;
+  const clips = shown.flatMap((track, index) => track.clips.filter(clip => clip.startFrame < end && clip.startFrame + clip.durationFrames > origin)
+    .map(clip => ({ ...clip, startSec: (clip.startFrame - origin) / rate,
+    endSec: (Math.min(clip.startFrame + clip.durationFrames, end) - origin) / rate,
     layer: index + above })))
     .sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
   // The plan rides along: it is what says which clip plays on which track, and how loud (#3357).
-  return { productionId: production.meta.id, rate, endSec: planned.ok ? planned.plan.totalSec : null, clips, plan: planned.ok ? planned.plan : null };
+  return { bundle, productionId: production.meta.id, scope, rate, endSec: planned.ok ? planned.plan.totalSec : null, clips, plan: planned.ok ? planned.plan : null };
 }
 
 /** The export's own picture clips over a window, when its production still holds the cut it was made from; else null. */
 async function timelineShots(store: WorldStore, source: AgentMediaSource, from: number, to: number): Promise<{ productionId: string; shots: Array<SheetShot & { clip: CutClip }> } | null> {
-  const cut = await exportCut(store, source);
+  return shotsOfCut(await exportCut(store, source), from, to);
+}
+
+function shotsOfCut(cut: Awaited<ReturnType<typeof exportCut>>, from: number, to: number) {
   const shots = (cut?.clips ?? []).filter(clip => clip.endSec > from && clip.startSec < to)
     .map(clip => ({ startSec: Math.max(from, clip.startSec), endSec: Math.min(to, clip.endSec), label: clip.source.label.slice(0, 160), clipId: clip.id, layer: clip.layer, clip }));
   return cut && shots.length ? { productionId: cut.productionId, shots } : null;
@@ -476,13 +495,13 @@ export async function frameScanInSnapshot(store: WorldStore, tools: AgentMediaTo
 }
 
 export const REVIEW_LIMITATIONS = [
-  "Signal measurement: length, stream format, EBU R128 loudness, repeated frames per shot, and for each clip whose own sound is muted in the cut, that sound against the film's mix.",
+  "Signal measurements include film length, stream format, EBU R128 loudness and repeated frames per shot.",
   "Shots and their clips come from the production's timeline only when its cut is unchanged since this export; otherwise cuts are found in the picture and no clip's sync can be measured.",
-  "A muted clip's sound is set against the whole mix: a sung take that follows the song is in step; a clip whose sound is not meant to be heard (a film shot's own ambience) will show as not following, which is expected.",
+  "A muted clip's sound is compared with the film's whole mix. Where the matching timeline places dialogue, dialogueSync compares the picture soundtrack with the isolated dialogue before master limiting. The offset and correlation measure sound timing. They do not verify words or visible mouth movement.",
   "Lines are set against recognised words: a recogniser can mishear, and how a line is said (its delivery, its accent, whether a name is said right) was not judged. A turn's wait runs from the measured end of one line's last word to the first word of the next line, by another speaker of the same scene; a pause the scene means counts like one it does not.",
   "A named script's lines inside its action are read from its quotes: a quote taken for speech that is not (a text read off a phone) shows as a line not heard, and speech taken for a title as words nobody wrote.",
   "Sound levels are RMS over both channels, 0.4 s either side of a join. A film with no cut record is measured as its one mix, with its joins found in the picture: its dialogue, room and music cannot be told apart in it. A cut's own kinds of sound are measured as laid, from their sources: gain, level, fades and gate, without speech's dip and before the limiter.",
-  "Captions, colour, faces, likeness, the mix's balance and the meaning of the film were not reviewed.",
+  "Use caption_sheet on a matching export to inspect each subtitle cue at its midpoint. This numeric review leaves caption appearance, colour, faces, likeness, mix balance and meaning to the viewer.",
 ];
 
 /**
@@ -491,8 +510,8 @@ export const REVIEW_LIMITATIONS = [
  * read from its own contained snapshot and its bytes rechecked after it is decoded.
  */
 export async function reviewInSnapshot(store: WorldStore, tools: AgentMediaTools, signal: AbortSignal,
-  film: { path: string; video: Stream; audio: Stream | null; startSec: number; endSec: number; viewStartSec: number; whole: boolean }, source: AgentMediaSource,
-  resolve: (source: AgentMediaSource) => Promise<InspectionSource>, hearing?: FilmHearing, options: { levelStepSec?: number | undefined } = {}): Promise<AgentExportReview> {
+  film: { path: string; video: Stream; audio: Stream | null; containerDurationSec: number | null; startSec: number; endSec: number; viewStartSec: number; whole: boolean }, source: AgentMediaSource,
+  resolve: (source: AgentMediaSource) => Promise<InspectionSource>, hearing?: FilmHearing, options: { levelStepSec?: number | undefined; mouth?: ReviewExportArgs["mouth"] } = {}): Promise<AgentExportReview> {
   const { grayFrames, monoAudio, loudness } = tools;
   if (!grayFrames || !monoAudio || !loudness) throw new RetrievalError("unavailable", "Local film review is unavailable on this host.");
   const from = film.viewStartSec, length = film.endSec - film.startSec, to = from + length, rate = parseStreamRate(film.video.frameRate);
@@ -500,7 +519,19 @@ export async function reviewInSnapshot(store: WorldStore, tools: AgentMediaTools
   const tooMany = options.levelStepSec === undefined ? null : levelProfileRefusal(length, options.levelStepSec);
   if (tooMany) throw new RetrievalError("bad-argument", tooMany);
   const round = (value: number, places = 3) => Math.round(value * 10 ** places) / 10 ** places;
-  const cut = await exportCut(store, source), fromTimeline = await timelineShots(store, source, from, to);
+  const matched = await exportCut(store, source, "dialogue");
+  const dialogue = matched?.plan ? dialogueSyncReader(store.dir, matched.bundle, matched.productionId, matched.plan, matched.rate, from, to, tools, resolve) : null;
+  // A framed delivery gains timeline shots only when its dialogue is being compared. Other range reviews still find cuts in the picture.
+  const cut = matched?.scope.kind === "range" && !dialogue && !options.mouth ? null : matched, fromTimeline = shotsOfCut(cut, from, to);
+  const target = options.mouth && fromTimeline?.shots.filter(shot => shot.clipId === options.mouth!.clipId);
+  if (options.mouth && (!cut?.plan || !target || target.length !== 1)) {
+    throw new RetrievalError("unavailable", "A mouth comparison needs one visible timeline clip in this window of a uniquely identified, fingerprint-matched export.");
+  }
+  const targetShot = target?.[0];
+  if (targetShot && fromTimeline?.shots.some(other => other !== targetShot && other.layer >= targetShot.layer &&
+    other.startSec < targetShot.endSec && other.endSec > targetShot.startSec)) {
+    throw new RetrievalError("unavailable", "Another picture clip overlaps the selected shot on the same or a higher layer. Choose a window where the speaker is visible in that clip alone.");
+  }
   const shots = fromTimeline?.shots ?? (await pictureShots(tools, { path: film.path, stream: film.video, startSec: film.startSec, endSec: film.endSec }, from, to, signal))
     .map(shot => ({ ...shot, clip: null as CutClip | null }));
   if (shots.length > AGENT_REVIEW_LIMITS.maxShots) throw new RetrievalError("bad-argument", `This window holds ${shots.length} shots, more than a review covers (${AGENT_REVIEW_LIMITS.maxShots}); name a shorter window.`);
@@ -535,8 +566,24 @@ export async function reviewInSnapshot(store: WorldStore, tools: AgentMediaTools
   const mix = film.audio ? withSilenceTo(sounding > .05 ? await decodeMono(monoAudio, film.path, film.audio, film.startSec, film.startSec + sounding, signal) : new Float32Array(0),
     Math.round(length * MEASURE_RATE)) : null;
   // A window that opens inside a clip reads the clip's sound from that point in, not from its in-point.
-  const syncs = await inParallel(shots, signal, async (shot, each) => mix && cut && shot.clip ? clipSync(store, tools, each, resolve, cut, shot.clip, mix,
+  const syncs = await inParallel(shots, signal, async (shot, each) => mix && cut?.scope.kind === "production" && shot.clip ? clipSync(store, tools, each, resolve, cut, shot.clip, mix,
     shot.startSec - from, shot.endSec - shot.startSec, Math.max(0, shot.startSec - shot.clip.startSec)) : null);
+  const dialogues = dialogue && fromTimeline ? await inParallel(shots, signal, async (shot, each) => {
+    const endSec = Math.min(shot.endSec, from + sounding);
+    return endSec > shot.startSec ? dialogue({ ...shot, endSec }, each)
+      : { status: "unavailable" as const, reason: "The export has no audio covering this shot." };
+  }) : [];
+
+  const decodeOffsetSec = film.startSec - from;
+  let mouthSync: AgentMouthSync | null = null;
+  if (options.mouth && targetShot && cut?.plan) {
+    mouthSync = matchesExportPictureClock(film.video, film.containerDurationSec, cut.rate, cut.plan.totalSec)
+      ? await mouthSyncOnExport(store.dir, cut.bundle, cut.productionId, cut.plan, tools, resolve,
+        { path: film.path, video: film.video, decodeOffsetSec },
+        { startSec: Math.max(targetShot.startSec, (film.audio?.startTimeSec ?? 0) - decodeOffsetSec, (film.video.startTimeSec ?? 0) - decodeOffsetSec),
+          endSec: Math.min(targetShot.endSec, from + sounding, soundStopsAt(film.video, film.startSec, film.endSec) - decodeOffsetSec) }, options.mouth.region, signal)
+      : { status: "unavailable", region: options.mouth.region, reason: "The export's measured picture clock does not match the saved cut." };
+  }
 
   const loud = film.audio && sounding > .05 ? await loudness(film.path, film.audio, film.startSec, film.startSec + sounding, signal) : null;
   const findings: string[] = [];
@@ -548,13 +595,23 @@ export async function reviewInSnapshot(store: WorldStore, tools: AgentMediaTools
     if (cadence?.repeatPeriod && rate) findings.push(`${name(shot, i + 1)} repeats a frame about every ${cadence.repeatPeriod}: its motion moves at ${cadence.motionFps} fps in a ${round(rate, 2)} fps film, and will look choppy.`);
     const dropped = inside.length >= 8 ? droppedFromSteps(inside) : { jumps: null, jumpPeriod: null };
     if (dropped.jumpPeriod) findings.push(`${name(shot, i + 1)} steps twice as far about every ${dropped.jumpPeriod} frames, as dropped frames do (a faster take played at this film's rate): look at it for choppy motion.`);
-    const sync = syncs[i] ?? null;
-    if (sync?.follows && sync.lagSec !== null && rate && Math.abs(sync.lagSec) > 1 / rate) {
+    const sync = syncs[i] ?? null, dialogueSync = dialogues[i];
+    const mouth = shot.clipId === options.mouth?.clipId ? mouthSync : null;
+    const matchedDialogue = dialogueSync?.status === "measured" && dialogueSync.follows;
+    const matchedMouth = mouth?.status === "measured" && mouth.follows;
+    if (!matchedDialogue && !matchedMouth && sync?.follows && sync.lagSec !== null && rate && Math.abs(sync.lagSec) > 1 / rate) {
       findings.push(`${name(shot, i + 1)} is ${Math.round(Math.abs(sync.lagSec) * 1000)} ms ${sync.lagSec > 0 ? "late" : "early"} against the mix: start it ${Math.abs(sync.lagSec)} s ${sync.lagSec > 0 ? "later" : "earlier"} in its source.`);
+    }
+    if (matchedDialogue && rate && Math.abs(dialogueSync.lagSec) > 1 / rate) {
+      findings.push(`${name(shot, i + 1)}: the picture soundtrack is ${Math.round(Math.abs(dialogueSync.lagSec) * 1000)} ms ${dialogueSync.lagSec > 0 ? "late" : "early"} against the isolated placed dialogue (correlation ${dialogueSync.correlation}).`);
+    }
+    if (matchedMouth && Math.abs(mouth.lagSec) >= mouth.stepSec) {
+      findings.push(`${name(shot, i + 1)}: motion in the selected mouth region ${mouth.lagSec > 0 ? "trails" : "leads"} the isolated dialogue by ${Math.round(Math.abs(mouth.lagSec) * 1000)} ms (correlation ${mouth.correlation}).`);
     }
     return { number: i + 1, startSec: round(shot.startSec), endSec: round(shot.endSec), label: shot.label, clipId: shot.clipId,
       repeatedFrames: cadence?.repeatedFrames ?? null, repeatPeriod: cadence?.repeatPeriod ?? null, motionFps: cadence?.motionFps ?? null,
-      jumpedSteps: dropped.jumps, jumpPeriod: dropped.jumpPeriod, sync };
+      jumpedSteps: dropped.jumps, jumpPeriod: dropped.jumpPeriod, sync, ...(dialogueSync ? { dialogueSync } : {}),
+      ...(mouth ? { mouthSync: mouth } : {}) };
   });
   /*
    * The room under each shot: its quiet, the tenth of its tenth-of-a-second levels that is lowest.
@@ -757,7 +814,8 @@ async function clipSync(store: WorldStore, tools: AgentMediaTools, signal: Abort
   const length = Math.min(lengthSec, 60);
   return withContainedProductionMedia(store.dir, resolved.path, resolved.expectedHash, signal, async snapshot => {
     const inventory = await tools.probe(snapshot.path, signal), sound = inventory.streams.find(stream => stream.kind === "audio");
-    const sourceIn = resolved.startSec + clip.sourceInFrames / rate + headSec, end = resolved.endSec ?? inventory.durationSec;
+    const frozenOffset = clip.source.kind === "take" ? clip.source.offsetSec ?? 0 : 0;
+    const sourceIn = resolved.startSec + frozenOffset + clipSourceInSec(clip, rate) + headSec, end = resolved.endSec ?? inventory.durationSec;
     if (!sound || end === null || sourceIn + length > end + .05) return null;
     const own = await tools.monoAudio!(snapshot.path, sound, sourceIn, Math.min(end, sourceIn + length), 16000, signal);
     const from = Math.round(atSec * 16000), slice = mix.subarray(from, from + own.length);
@@ -779,14 +837,16 @@ export async function qualityInSnapshot(worldDir: string, tools: AgentMediaTools
   const grayFrames = tools.grayFrames;
   if (!grayFrames) throw new RetrievalError("unavailable", "Local clip measurement is unavailable on this host.");
   const limits = AGENT_QUALITY_LIMITS, length = clip.endSec - clip.startSec, detailLength = Math.min(limits.detailSeconds, length);
-  const measure = async (path: string, stream: Stream, startSec: number, size?: { width: number; height: number }) => {
+  const measure = async (path: string, stream: Stream, startSec: number, viewStartSec: number, size?: { width: number; height: number }) => {
     const all = await grayFrames(path, stream, startSec, startSec + length, { fps: null, edge: limits.cadenceEdge }, signal);
     const from = startSec + (length - detailLength) / 2;
-    const middle = await grayFrames(path, stream, from, from + detailLength, { fps: null, edge: limits.detailEdge, region: args.region, ...(size ? { size } : {}) }, signal);
+    const middle = await grayFrames(path, stream, from, from + detailLength, { fps: null, edge: limits.detailEdge, times: true, region: args.region, ...(size ? { size } : {}) }, signal);
     if (middle.frames.length < 2) throw new RetrievalError("unavailable", "The interval holds too few frames to measure detail.");
-    return { streamIndex: stream.index, cadence: measureCadence(all.frames, parseStreamRate(stream.frameRate)), detail: measureDetail(middle.frames, middle.width, middle.height) };
+    if (!middle.times || middle.times.length !== middle.frames.length) throw new RetrievalError("unavailable", "The detail frames carry no decoded presentation times.");
+    return { streamIndex: stream.index, cadence: measureCadence(all.frames, parseStreamRate(stream.frameRate)),
+      detail: measureDetail(middle.frames, middle.width, middle.height, { viewStartSec: viewStartSec + (length - detailLength) / 2, times: middle.times }) };
   };
-  if (!compareSource || !args.compare) return AgentClipQualitySchema.parse({ ...await measure(clip.path, clip.stream, clip.startSec), ...(args.region ? { region: args.region } : {}), compare: null });
+  if (!compareSource || !args.compare) return AgentClipQualitySchema.parse({ ...await measure(clip.path, clip.stream, clip.startSec, args.range.startSec), ...(args.region ? { region: args.region } : {}), compare: null });
   const compare = args.compare;
   return withContainedProductionMedia(worldDir, compareSource.path, compareSource.expectedHash, signal, async snapshot => {
     const inventory = await tools.probe(snapshot.path, signal), end = compareSource.endSec ?? inventory.durationSec;
@@ -802,7 +862,7 @@ export async function qualityInSnapshot(worldDir: string, tools: AgentMediaTools
     // The larger of the two, its longer side at most the detail edge: the smaller is enlarged to meet it.
     const larger = a.cropWidth * a.cropHeight >= b.cropWidth * b.cropHeight ? a : b, scale = Math.min(1, limits.detailEdge / Math.max(larger.cropWidth, larger.cropHeight));
     const even = (value: number) => Math.max(8, 2 * Math.round(value / 2)), size = { width: even(larger.cropWidth * scale), height: even(larger.cropHeight * scale) };
-    const first = await measure(clip.path, clip.stream, clip.startSec, size), second = await measure(snapshot.path, selected, startSec, size);
+    const first = await measure(clip.path, clip.stream, clip.startSec, args.range.startSec, size), second = await measure(snapshot.path, selected, startSec, range.startSec, size);
     return AgentClipQualitySchema.parse({ ...first, ...(args.region ? { region: args.region } : {}),
       compare: { ...second, source: compare.source, sourceHash: snapshot.sourceHash, range,
         sharpnessChangePct: percentChange(first.detail.sharpness, second.detail.sharpness), shimmerChangePct: percentChange(first.detail.shimmer, second.detail.shimmer) } });

@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
-import { ProductionSetupStateSchema, WorldChatWorkspaceSchema, newId, presetTarget, type ClientMessage, type ClientState, type ProductionSetupState } from "@arke-studio/contracts";
+import { ProductionSetupStateSchema, WorldChatWorkspaceSchema, newId, newScreenAdaptation, nollywoodTarget, presetTarget, type ClientMessage, type ClientState, type ProductionSetupState } from "@arke-studio/contracts";
 import { ProductionSetupScreen, ProductionSetupView } from "../src/screens/production-setup.js";
 import { GlobalConversationEntry, GlobalWorldChatEntry } from "../src/components/global-chat.js";
 import { GlobalChatContext } from "../src/components/global-chat-context.js";
@@ -92,6 +92,41 @@ async function answer(command: Extract<ClientMessage, { kind: "production-setup"
 }
 
 describe("production setup interaction (issue #976)", () => {
+  it("offers a single human decision and reopens an accepted checkpoint from the rail", async () => {
+    const setup = draft();
+    setup.draft.source = {productionId:"the-ledger-of-nights"};
+    setup.draft.adaptation = {...newScreenAdaptation(), offered:"target", targetReason:"One cut for the festival."};
+    const m = await mount(fixture(setup));
+    await answer(m.commands()[0]!, setup);
+    const card = m.container.querySelector('[aria-label="Target proposal"]')!;
+    assert.match(card.textContent!, /One cut for the festival/);
+    assert.equal(card.querySelectorAll("button").length, 2);
+    await click(m.container, "Accept Target");
+    assert.deepEqual(m.commands().at(-1)!.action, {operation:"adaptation-step",expectedRevision:3,step:"target",decision:"accept"});
+    const accepted = structuredClone(setup);
+    accepted.draft.revision = 4;
+    accepted.draft.adaptation!.steps = {...accepted.draft.adaptation!.steps,target:"accepted",spine:"current"};
+    delete accepted.draft.adaptation!.offered;
+    await answer(m.commands().at(-1)!, accepted);
+    assert.equal(m.container.querySelector('[aria-label="Target proposal"]'), null);
+    await click(m.container, "View Target");
+    await click(m.container, "Reopen Target");
+    assert.deepEqual(m.commands().at(-1)!.action, {operation:"adaptation-step",expectedRevision:4,step:"target",decision:"reopen"});
+  });
+  it("shows the quoted author words in the offered Invent and in the reopened accepted card", async () => {
+    const setup = draft(), words = "Give the ferryman a red umbrella.";
+    setup.draft.source = {productionId:"source"};
+    setup.draft.adaptation = {...newScreenAdaptation(),offered:"verdicts",steps:{target:"accepted",spine:"accepted",verdicts:"current",season:"todo",episodes:"todo"},
+      verdicts:[{id:"umbrella",kind:"thread",name:"The umbrella",verdict:"invent",reason:"Give the ferryman a visible sign.",chapters:[],authorQuote:{messageId:newId("msg"),quote:words}}]};
+    const m = await mount(fixture(setup)); await answer(m.commands()[0]!,setup);
+    assert.equal(m.container.querySelector('[aria-label="Verdicts proposal"] q')?.textContent,words);
+    await click(m.container,"Accept Verdicts");
+    const accepted = structuredClone(setup);
+    accepted.draft.adaptation!.steps.verdicts = "accepted"; delete accepted.draft.adaptation!.offered;
+    await answer(m.commands().at(-1)!,accepted); await click(m.container,"View Verdicts");
+    assert.equal(m.container.querySelector('[aria-label="Adaptation steps"] q')?.textContent,words);
+  });
+
   it("a direct production chat selects its conversation instead of leaving another page parked", async () => {
     const state = fixture(draft()), owner = new GlobalChatController();
     const production = state.world!.productions[0]!;
@@ -506,4 +541,40 @@ describe("production setup interaction (issue #976)", () => {
     await act(async () => { __setStateForTest(fixture(film), { connection: "open" }); });
     assert.equal(m.container.querySelector('[aria-label="Target"]'), null, "a film has no Target here");
   });
+});
+
+it("lets a micro drama set seven free episodes and narrow its duration range", async () => {
+  const micro = draft(), global = presetTarget("global-app");
+  Object.assign(micro.draft, { kind: "microdrama", target: global.target, defaults: global.defaults });
+  const m = await mount(fixture(micro));
+  await answer(m.commands()[0]!, micro);
+  const free = m.container.querySelector<HTMLInputElement>("#target-free")!;
+  free.value = "7";
+  await act(async () => free.dispatchEvent(new dom.Event("focusout", { bubbles: true })));
+  const command = m.commands().at(-1)!;
+  assert.deepEqual(command.action, { operation: "update", update: { expectedRevision: 3, fields: { target: { ...global.target, free: 7 } } } });
+  micro.draft.target = { ...global.target, free: 7 }; micro.draft.revision++;
+  await answer(command, micro);
+  const maximum = m.container.querySelector<HTMLInputElement>('[aria-label="Maximum seconds"]')!;
+  Object.defineProperty(maximum, "valueAsNumber", { value: 80 });
+  await act(async () => maximum.dispatchEvent(new dom.Event("focusout", { bubbles: true })));
+  assert.deepEqual(m.commands().at(-1)!.action, { operation: "update", update: { expectedRevision: 4, fields: {
+    target: { ...micro.draft.target, episodeSeconds: 80 }, defaults: { ...global.defaults, episodeSecondsMax: 80 },
+  } } });
+});
+
+it("offers both Nollywood release shapes on an existing film setup with a source", async () => {
+  const film = draft(); film.draft.source = { productionId: "the-book" };
+  const m = await mount(fixture(film)); await answer(m.commands()[0]!, film);
+  const audience = m.container.querySelector<HTMLSelectElement>("#target-audience")!;
+  assert.ok(audience.textContent?.includes("one 90–120 min cut"));
+  assert.ok(audience.textContent?.includes("3–8 parts of 15–40 min"));
+  Object.defineProperty(audience, "value", { value: "parts", configurable: true });
+  await act(async () => audience.dispatchEvent(new dom.Event("change", { bubbles: true })));
+  const cmd = m.commands().at(-1)!;
+  assert.deepEqual(cmd.action, { operation: "update", update: { expectedRevision: 3, fields: { filmTarget: nollywoodTarget("parts") } } });
+  film.draft.filmTarget = nollywoodTarget("parts"); film.draft.revision++; await answer(cmd, film);
+  assert.equal(m.container.querySelector<HTMLInputElement>("#target-parts")?.getAttribute("max"), "500");
+  assert.ok(m.container.querySelector('[aria-label="Maximum minutes"]'));
+  assert.equal(m.container.querySelector("#target-episodes"), null);
 });

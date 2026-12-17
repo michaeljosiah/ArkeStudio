@@ -27,7 +27,7 @@ import { ProductionTakeFiling } from "../../src/world-chat/production-take-filin
 import { BenchStore, sessionDir, sessionMediaDir } from "../../src/bench/store.js";
 import { createProp, addPropState } from "../../src/references/props.js";
 import { createSheetFromSentence } from "../../src/sheets/authoring.js";
-import { fileArtifact } from "../../src/artifacts/filing.js";
+import { fileArtifact, restoreArtifact, retireArtifact } from "../../src/artifacts/filing.js";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -54,6 +54,7 @@ import {
   type Job,
   type HarnessAdapter,
   type MessageId,
+  type PlacePlanChange,
   type Take,
   type WorldChangeCandidate,
   type WorldChatContext,
@@ -82,7 +83,7 @@ import { readKeyArtBrief } from "../../src/references/key-art-references.js";
 import { applyTurnBibleEdits, readBible } from "../../src/world/bible.js";
 import { WorldStore } from "../../src/world/store.js";
 import { readWorldMeta } from "../../src/world/scan.js";
-import { GUIDE_THEMES_SCHEMA_VERSION } from "../../src/world/commit.js";
+import { GUIDE_THEMES_SCHEMA_VERSION, SUBTITLE_TIMING_SCHEMA_VERSION } from "../../src/world/commit.js";
 import {
   currentWorldObservation,
   prepareWorldChatActions,
@@ -95,7 +96,10 @@ import { chapterDraftingBrief } from "../../src/world-chat/chapter-brief.js";
 import { projectHumanDecisions } from "../../src/world-chat/human-decisions.js";
 import { sequenceTurnActions } from "../../src/world-chat/action-sequencing.js";
 import { ACTION_GUIDE_ENTRIES, describeAction } from "../../src/world-chat/action-guide.js";
-import { preparationProblem } from "../../src/world-chat/turn-result.js";
+import { parseTurnResult, preparationProblem } from "../../src/world-chat/turn-result.js";
+import { applyPlacePlanChange, readPlacePlan } from "../../src/references/place-plan.js";
+import { readChanges } from "../../src/world/change-writer.js";
+import { WorldQueryServer } from "../../src/harness/world-query.js";
 import { WorldChatRetrieval } from "../../src/world-chat/retrieval.js";
 import { ConversationImages } from "../../src/world-chat/images.js";
 import { QueryLeaseRegistry } from "../../src/world-chat/lease.js";
@@ -139,6 +143,133 @@ import {
 const AT = "2026-09-04T12:00:00.000Z";
 const NOW = () => AT;
 const PRODUCTION = "saltlight";
+
+it("edits one shared place through Production Chat's leased read, model reply and approved cards", async () => {
+  const sheetId = "the-vigil", otherProduction = "the-ledger-of-nights", otherWorld = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
+  const sets = [{ name: "Chart table", x: 1, z: 2, w: 2, h: 1, d: 1 }];
+  const w = await setup({ kind: "production", productionId: PRODUCTION }, {}, async dir => {
+    for (const stem of ["04-the-verse-rises", "02-the-tables-say-neap"]) {
+      const path = join(dir, "productions", PRODUCTION, "scenes", stem + ".json");
+      const scene = JSON.parse(await readFile(path, "utf8"));
+      scene.blocking = { version: 1, cast: [], sets: stem.startsWith("04") ? sets : [] };
+      await writeFile(path, JSON.stringify(scene));
+    }
+  });
+  const leases = new QueryLeaseRegistry(() => w.store.worldId);
+  const retrieval = new WorldChatRetrieval({ leases, getBundle: () => w.store.getBundle(), getIndex: () => null,
+    attachments: new WorldChatAttachmentStore(w.store.dir), findAttachment: async () => null });
+  const server = new WorldQueryServer(() => w.store);
+  await server.start();
+  closeOnCleanup(() => server.stop());
+  const read = async (sceneId?: string, productionId = PRODUCTION, worldId = w.store.worldId) => {
+    const lease = leases.mint({ worldId, conversationId: w.conversationId, runId: newId("run"), productionId: PRODUCTION });
+    const receipts: WorldChatCheckReceipt[] = [];
+    server.attachLease(lease.token, { retrieval, onReceipt: receipt => receipts.push(receipt) });
+    const response = await fetch(server.leasedUrl(lease.token)!, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
+        name: "get_place_plan", arguments: { productionId, sheetId, ...(sceneId ? { sceneId } : {}) },
+      } }) });
+    assert.equal(response.status, 200);
+    const { result } = await response.json() as { result: { content: { text: string }[]; isError?: boolean } };
+    if (result.isError) throw new Error(result.content[0]!.text);
+    assert.equal(JSON.parse(result.content[1]!.text).checkReceiptId, receipts[0]!.id);
+    return { result: JSON.parse(result.content[0]!.text) as ArkeTargetReadPage, receipt: receipts[0]! };
+  };
+  const prepare = async (receipt: WorldChatCheckReceipt, change: PlacePlanChange,
+    sceneId?: string, productionId = PRODUCTION) => {
+    const model = parseTurnResult(JSON.stringify({ reply: "Review this camera position.", candidateOperations: [], groupOperations: [],
+      actions: [{ kind: "production-place-plan", productionId, sheetId, ...(sceneId ? { sceneId } : {}), change, checkReceiptIds: [receipt.id] }] }), true);
+    assert.ok(model.ok, JSON.stringify(model));
+    const one = turn(w.conversationId, w.entryContext, { receipts: [receipt], actions: model.value.actions });
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, one);
+    assert.equal(prepared.length, 1);
+    await appendTurn(w.log, one, prepared, receipt.runId);
+    await bindAll(w.lifecycle, prepared);
+    const card = (await loaded(w.log)).actions.find(card => card.actionId === prepared[0]!.intent.actionId)!;
+    assert.equal(card.status, "pending");
+    return card;
+  };
+  const disk = async () => (await readPlacePlan(w.store, sheetId))?.plan;
+  const add: PlacePlanChange = { op: "add-position", name: "Door camera", p: [0, 1.5, 3], l: [0, 1, 0], focalMm: 35 };
+  const seeded = await read("sc_04");
+  assert.deepEqual(seeded.receipt.target, { requirement: "place-plan", id: `${PRODUCTION}:place-plan:${sheetId}:sc_04` });
+  assert.equal(seeded.result.complete, true);
+  assert.match(JSON.stringify(seeded.result.items), /"state":"uninitialized"/);
+  await assert.rejects(read(undefined, otherProduction), /production/);
+  await assert.rejects(read(undefined, PRODUCTION, otherWorld), /world/);
+  await assert.rejects(prepare(seeded.receipt, add, "sc_04", otherProduction), /production/);
+  const card = await prepare(seeded.receipt, add, "sc_04");
+  assert.equal(await disk(), undefined, "the model reply and review card leave the plan untouched");
+  const wrongWorld = await w.lifecycle.decide({ kind: "conversation-action-decide", worldId: otherWorld,
+    conversationId: w.conversationId, actionId: card.actionId, expectedConversationSeq: (await loaded(w.log)).seq,
+    expectedStatus: "pending", decision: "approve", requestId: ulid() });
+  assert.equal(wrongWorld.reason, "wrong-world");
+  assert.equal(await disk(), undefined);
+  assert.equal((await decide(w.lifecycle, w.log, card)).status, "completed");
+  const created = (await disk())!;
+  assert.deepEqual(created.sets, sets);
+  assert.equal(created.positions[0]?.name, "Door camera");
+  const n = created.positions[0]!.n;
+  await w.store.reload();
+  const seenFromOtherScene = await read("sc_02");
+  assert.match(JSON.stringify(seenFromOtherScene.result.items), /Door camera/);
+  const second = w.store.getBundle().productions.find(production => production.meta.id === PRODUCTION)!.scenes.find(scene => scene.id === "sc_02")!;
+  assert.deepEqual(second.blocking?.sets, sets, "the second staged scene inherited the same set");
+
+  const move = await prepare((await read()).receipt, { op: "edit-position", n, p: [3, 2, 1], l: [1, 0, 0], focalMm: 50 });
+  assert.equal((await disk())!.positions[0]!.focalMm, 35);
+  assert.equal((await decide(w.lifecycle, w.log, move)).status, "completed");
+  assert.deepEqual((await disk())!.positions[0]!.p, [3, 2, 1]);
+  const rename = await prepare((await read("sc_02")).receipt, { op: "edit-position", n, name: "Port rail" }, "sc_02");
+  assert.equal((await decide(w.lifecycle, w.log, rename)).status, "completed");
+  assert.match(JSON.stringify((await read("sc_04")).result.items), /Port rail/);
+  const superseded = await prepare((await read()).receipt, { op: "remove-position", n });
+  await applyPlacePlanChange(w.store, { sheetId, change: { op: "edit-position", n, focalMm: 75 } });
+  assert.equal((await decide(w.lifecycle, w.log, superseded)).status, "stale", "a manual camera edit happened after the removal preview");
+  assert.equal((await disk())!.positions[0]!.focalMm, 75, "the old approval did not remove the revised camera");
+  const remove = await prepare((await read()).receipt, { op: "remove-position", n });
+  assert.equal(remove.shown.body.family, "destructive");
+  assert.equal((await decide(w.lifecycle, w.log, remove)).status, "completed");
+  await w.store.reload();
+  assert.deepEqual((await disk())!.positions, []);
+  assert.doesNotMatch(JSON.stringify((await read("sc_02")).result.items), /Port rail|Door camera/);
+  const completed = [card, move, rename, remove].map(action => action.actionId);
+  const actions = (await loaded(w.log)).actions;
+  assert.ok(completed.every(id => actions.find(action => action.actionId === id)?.status === "completed"));
+  assert.equal(actions.find(action => action.actionId === superseded.actionId)?.status, "stale");
+  const history = (await readChanges(join(w.store.dir, "changes.jsonl"))).filter(line => line.path === `references/${sheetId}/plan.json`);
+  assert.deepEqual(history.map(line => line.requestId), [card.actionId, move.actionId, rename.actionId, undefined, remove.actionId]);
+  assert.equal(new Set(history.map(line => line.commitId)).size, 5, "four approved edits and the manual lens change each committed once");
+
+  // Crash after the native authoring transaction and its cleanup, before the chat receives the outcome.
+  const interrupted = await prepare((await read()).receipt, add);
+  await w.log.append({ type: "action.decision-recorded", actionId: interrupted.actionId, decision: {
+    requestId: ulid(), decision: "approve", actorId: "local-user", expectedConversationSeq: (await loaded(w.log)).seq,
+    expectedStatus: "pending", decidedAt: AT,
+  } }, { at: AT });
+  const approval = (await loaded(w.log)).actions.find(action => action.actionId === interrupted.actionId)!;
+  const outcome = await w.adapters.find(adapter => adapter.actionKind === approval.actionKind)!.execute(approval);
+  assert.equal(outcome.status, "completed");
+  const committed = (await disk())!;
+  assert.deepEqual(committed.positions.map(position => position.n), [2]);
+  assert.equal(committed.next, 3);
+  await assert.rejects(readFile(join(w.store.dir, ".history", "world", "prepared", approval.actionId + ".json")), { code: "ENOENT" });
+  await w.store.close();
+  const reopened = await WorldStore.open(w.store.dir, { clock: NOW });
+  closeOnCleanup(() => reopened.close());
+  const recovery = new ConversationActionLifecycle({ worldPath: reopened.dir, worldId: reopened.worldId, now: NOW,
+    adapters: worldChatActionAdapters(reopened, new ProposalManager(reopened), NOW) });
+  assert.equal((await recovery.recoverConversation(w.conversationId)).reconciled, 1);
+  assert.equal((await recovery.recoverConversation(w.conversationId)).reconciled, 0);
+  const restored = (await loaded(w.log)).actions.find(action => action.actionId === approval.actionId)!;
+  assert.equal(restored.status, "completed");
+  assert.deepEqual(restored.receipt, outcome.receipt);
+  assert.equal(restored.receipt?.kind, "place-plan");
+  assert.equal(restored.receipt?.id, sheetId);
+  assert.deepEqual((await readPlacePlan(reopened, sheetId))!.plan, committed);
+  const records = (await readChanges(join(reopened.dir, "changes.jsonl"))).filter(line => line.path === `references/${sheetId}/plan.json` && line.requestId === approval.actionId);
+  assert.equal(records.length, 1);
+});
 
 describe("conversational props", () => {
   it("reports all missing prop reads together, including stale and partial receipts (#1911)", async () => {
@@ -1416,6 +1547,9 @@ describe("World Chat authority adapters", () => {
       nextCursor: null,
       at: AT,
     };
+    // A repeat diagnostic has its own target. Even a complete page at the current film revision cannot sign an edit.
+    const diagnostic = { ...receipt, target: { requirement: "timeline" as const, id: `${PRODUCTION}:cut-repeats:${timeline.revision}:0` } };
+    assert.throws(() => prepareWorldChatActions(w.store, w.lifecycle, { ...withoutRead, receipts: [diagnostic] }), /complete current timeline read/);
     const [prepared] = prepareWorldChatActions(w.store, w.lifecycle, { ...withoutRead, receipts: [receipt] });
     assert.equal(prepared!.intent.baseObservations[0]!.receiptId, receipt.id);
   });
@@ -5374,6 +5508,10 @@ describe("production whole cut from chat (SPEC-051 T-7)", () => {
     assert.deepEqual(state.timeline.tracks, preview.after.tracks, "Approve commits exactly the shown tracks");
     const undo = await prepare(w,{ operation: "undo" });
     assert.match(undo.shown.title,/Undo/);
+    const sibling = await createProduction(w.store,{title:"Another film",medium:"video"});
+    const artwork = join(w.store.dir,"poster.png");
+    await writeFile(artwork,Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aHRcAAAAASUVORK5CYII=","base64"));
+    assert.ok("artifact" in await fileArtifact(w.store,{sourcePath:artwork,production:sibling}));
     assert.equal(production(w).timeline?.status,"ready");
     await w.log.append({ type: "action.decision-recorded", actionId: undo.actionId, decision: { requestId: ulid(), decision: "approve", actorId: "local-user", expectedConversationSeq: (await loaded(w.log)).seq, expectedStatus: "pending", decidedAt: AT } }, { at: AT });
     const approved = (await loaded(w.log)).actions.find(a => a.actionId === undo.actionId)!;
@@ -5383,6 +5521,7 @@ describe("production whole cut from chat (SPEC-051 T-7)", () => {
     const undone = (await loaded(w.log)).actions.find(a => a.actionId === undo.actionId)!;
     assert.equal(undone.receipt?.kind,"timeline-history"); assert.ok(undone.receipt?.digest);
     const redo = await prepare(w,{ operation: "redo" });
+    await retireArtifact(w.store,w.store.getBundle().artifacts.find(art => art.production === sibling)!.id);
     assert.equal((await decide(w.lifecycle,w.log,redo)).status,"completed");
     const stale = await prepare(w,{ operation: "undo" });
     state = production(w).timeline;
@@ -5433,6 +5572,16 @@ describe("production whole cut from chat (SPEC-051 T-7)", () => {
     const remove = await prepare(w,{operation:"overlay-remove",clipId:clip.id});
     assert.equal((await decide(w.lifecycle,w.log,remove)).status,"completed");
     assert.ok(timeline().tracks.flatMap(t=>t.clips).some(c=>c.id===editedTwin.id),"Removing picture preserves separately edited audio");
+    const undoRemoval = await prepare(w,{operation:"undo"});
+    await retireArtifact(w.store,filed.artifact.id);
+    assert.equal((await decide(w.lifecycle,w.log,undoRemoval)).status,"stale","The source of the removed overlay changed");
+    await restoreArtifact(w.store,filed.artifact.id);
+    const targetTrack = timeline().tracks.find(track => track.clips.some(c => c.id === editedTwin.id))!;
+    await applyTimelineCommand(w.store,PRODUCTION,{kind:"commands",commands:[{kind:"set-track",trackId:targetTrack.id,muted:true}],
+      baseRevision:timeline().revision,sourceFingerprint:storyTimelineFingerprint(production(w))});
+    const unmute = await prepare(w,{operation:"undo"});
+    await retireArtifact(w.store,filed.artifact.id);
+    assert.equal((await decide(w.lifecycle,w.log,unmute)).status,"stale","Reversing a track mute would restore a changed source");
   });
   it("quotes local speech-to-text without dispatch, freezes bytes, produces cited editable cues and replays once", async () => {
     let calls=0;
@@ -5449,6 +5598,10 @@ describe("production whole cut from chat (SPEC-051 T-7)", () => {
     assert.equal(calls,0,"Preparing a card sends no audio to speech-to-text");
     const quotePath = (id: string) => join(w.store.dir,".history","timeline-transcription","prepared",id+".json");
     await readFile(quotePath(card.actionId));
+    const beforeRecognition = production(w).timeline;
+    if (beforeRecognition?.status !== "ready") throw new Error("No timeline");
+    await applyTimelineCommand(w.store,PRODUCTION,{kind:"commands",commands:[{kind:"add-track",trackId:"tr_unused",trackKind:"picture",name:"Unrelated picture layer"}],
+      baseRevision:beforeRecognition.timeline.revision,sourceFingerprint:storyTimelineFingerprint(production(w))});
     await w.log.append({ type: "action.decision-recorded", actionId: card.actionId, decision: { requestId: ulid(), decision: "approve", actorId: "local-user", expectedConversationSeq: (await loaded(w.log)).seq, expectedStatus: "pending", decidedAt: AT } }, { at: AT });
     await w.lifecycle.recoverConversation(w.conversationId);
     assert.equal((await loaded(w.log)).actions.find(a => a.actionId === card.actionId)!.status,"completed");
@@ -5457,6 +5610,7 @@ describe("production whole cut from chat (SPEC-051 T-7)", () => {
     const state=production(w).timeline;if(state?.status!=="ready")throw new Error("No timeline");
     const cue=state.timeline.tracks.find(t=>t.id==="tr_subtitles_local")!.cues![0]!;
     assert.equal(cue.text,"Locally spoken words.");assert.equal(cue.provenance?.kind,"speech-to-text");assert.deepEqual(cue.citation,{kind:"clip",clipId:"cl_dialogue"});
+    assert.equal(w.store.getBundle().meta.schemaVersion, SUBTITLE_TIMING_SCHEMA_VERSION);
     await decide(w.lifecycle,w.log,card);assert.equal(calls,1);
     const denied=await prepare(w,{operation:"transcribe",trackId:"tr_denied_subtitles",language:"en"});
     await readFile(quotePath(denied.actionId));
@@ -5484,7 +5638,9 @@ describe("production whole cut from chat (SPEC-051 T-7)", () => {
     await writeFile(join(w.store.dir,"artifacts",filed.artifact.file),wav(Array(48000).fill(2000)));
     assert.equal((await decide(w.lifecycle,w.log,changed)).status,"stale"); assert.equal(calls,3,"Changed bytes are refused before STT");
     await assert.rejects(readFile(quotePath(changed.actionId)),{code:"ENOENT"});
-    const offline={kind:"world-chat-production-timeline-transcribe" as const, worldId:w.store.worldId,action:ModelWorldChatActionSchema.parse({kind:"production-timeline-operation",productionId:PRODUCTION,request:{operation:"transcribe",trackId:"tr_subtitles",language:"en"},checkReceiptIds:[newId("check")]}),frozenHash:freezeProductionTimeline(w.store,PRODUCTION)};
+    const offlineAction = ModelWorldChatActionSchema.parse({kind:"production-timeline-operation",productionId:PRODUCTION,request:{operation:"transcribe",trackId:"tr_subtitles",language:"en"},checkReceiptIds:[newId("check")]});
+    if (offlineAction.kind !== "production-timeline-operation") throw new Error("Wrong action");
+    const offline={kind:"world-chat-production-timeline-transcribe" as const, worldId:w.store.worldId,action:offlineAction,frozenHash:freezeProductionTimeline(w.store,offlineAction)};
     await assert.rejects(productionTimelineBody(w.store,offline as Parameters<typeof productionTimelineBody>[1],{},newId("act")),/unavailable/);
   });
 });

@@ -27,6 +27,8 @@ export const CapabilitySchema = z.enum([
   "sound-effect",
   /** A scripted scene performed with dialogue, effects and ambience in one mix. */
   "scene-audio",
+  /** One recording split into its parts, of which the dialogue is kept: a clip's music removed in the Cut (issue 3564). */
+  "sound-separation",
   "llm",
   "voice-tts",
   "voice-conversion",
@@ -77,6 +79,7 @@ export const ProviderIdSchema = z.enum([
   "ming",
   "whispercpp",
   "comfyui",
+  "acemusic",
 ]);
 export type ProviderId = z.infer<typeof ProviderIdSchema>;
 
@@ -139,8 +142,9 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
   },
   higgsfield: {
     displayName: "Higgsfield",
-    // Scene audio is Seed Audio 1.5, a script performed from the characters' voice clips (issue 3519).
-    capabilities: ["image", "video", "scene-audio"],
+    // Scene audio is Seed Audio 1.5, a script performed from the characters' voice clips (issue 3519);
+    // the same model splits a clip's sound so its dialogue can be kept without the music (issue 3564).
+    capabilities: ["image", "video", "scene-audio", "sound-separation"],
     local: false,
     credential: "external",
     // Voice samples ride with Wan 3.0's pictures (issue 3348): the client hands each to the CLI as
@@ -212,6 +216,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
   kokoro: { displayName: "Kokoro", capabilities: ["voice-tts"], local: true, credential: "none" },
   ming: { displayName: "Ming 3", capabilities: ["voice-tts", "voice-clone"], local: true, credential: "none", requiresReadinessProbe: true },
   whispercpp: { displayName: "whisper.cpp", capabilities: ["voice-stt"], local: true, credential: "none" },
+  acemusic: { displayName: "ACE Music", capabilities: ["music"], local: true, credential: "none", requiresReadinessProbe: true },
   /**
    * The engine behind the local recipe catalogue (SPEC-021). Never exposed as an interface —
    * the dispatchable unit is an Arke-authored recipe, and this row is what puts those recipes

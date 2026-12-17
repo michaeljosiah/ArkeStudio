@@ -7,7 +7,7 @@ import {
   type AgentAccessCommand, type AgentAccessReply, type AgentAccessStatus, type AgentClientKind, type AgentConnectId,
 } from "@arke-studio/contracts";
 import { FactRow } from "./settings-providers.js";
-import { Button, Select } from "../components/ui.js";
+import { Button, Select, Switch } from "../components/ui.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { OnYourPC } from "../components/on-your-pc.js";
 
@@ -15,10 +15,13 @@ export const AGENT_GUIDE_URL = "https://github.com/michaeljosiah/ArkeStudio/blob
 
 // Turn 289 rule 2: the page's only prose, a stated exception to turn 137's labels-only rule.
 const LEAD = "Use Arke from your own AI agent. MCP is the standard way AI apps use other apps.";
+// The third point stays true with Approve without asking on (SPEC-067 R-25b): it names what the
+// switch lets through and what never goes through without a question, as the note under the
+// paired agents does.
 const POINTS = [
   ["Read", "Your characters, canon, scenes and productions."],
   ["Make", "Writing, shots, pictures, voices and video."],
-  ["You decide", "Every change and every cost asks you first."],
+  ["You decide", "Every change and every cost asks you first. Approve without asking lets an agent’s changes and free generation through. Anything that spends, removes, exports, installs, opens a file chooser or clones a voice always asks."],
 ] as const;
 
 export function SettingsYourAgentsScreen() {
@@ -153,8 +156,15 @@ function HostYourAgents() {
       <section><h2>Paired agents</h2>{status.clients.length === 0 ? <p>No paired agents.</p> : <>
         {status.clients.map(client => <div className="remote-access__row" key={client.id}>
           <span>{client.name} · {lastUsed(client.lastUsedAt)} · {client.expiresAt === null ? "never expires" : `until ${dayMonth(client.expiresAt)}`}</span>
+          {/* SPEC-067 R-25b, the owner's ask of 2026-12-16: a standing approval asked again after every restart was the friction. */}
+          <div className="your-agents__approve">
+            <Switch label={`Approve ${client.name}’s cards without asking`} checked={client.approveWithoutAsking} disabled={busy}
+              onChange={on => void command({ kind: "approve-without-asking", id: client.id, on })} />
+            <span aria-hidden="true">Approve without asking</span>
+          </div>
           <Button disabled={busy} onClick={() => void command({ kind: "revoke", id: client.id })}>Revoke {client.name}</Button>
         </div>)}
+        <p className="fy-set__note">Approve without asking: that agent’s changes and free generation, in every world, until you turn it off. Anything that spends, removes, exports, installs, opens a file chooser or clones a voice still asks.</p>
         <Button disabled={busy} title="Closes every agent’s connection" onClick={() => void command({ kind: "revoke-all" })}>Revoke all</Button>
       </>}</section>
       {/* Recent decisions (turn 289 rule 6) joins once something records decisions: nothing does

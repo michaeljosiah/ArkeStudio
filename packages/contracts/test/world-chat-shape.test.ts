@@ -19,6 +19,9 @@ import {
   MAX_AGENT_GRANTS,
   AgentAccessCommandSchema,
   AgentThreadOriginSchema,
+  agentSettingGrantKind,
+  agentStandingGrantKind,
+  isAgentSettingGrantKind,
   WorldChatLoadedSchema,
   WorldChatStoredEventSchema,
   WorldChatSummarySchema,
@@ -363,5 +366,30 @@ describe("a paired agent's thread", () => {
     assert.ok(AGENT_GRANT_SCHEMA_VERSION > AGENT_DECISION_SCHEMA_VERSION);
     assert.ok(AgentAccessCommandSchema.safeParse({ kind: "end-grant", grantId }).success);
     assert.equal(AgentAccessCommandSchema.safeParse({ kind: "end-grant", grantId: "all" }).success, false);
+  });
+
+  // SPEC-067 R-25b: the person's "Approve without asking" approves under grants of its own name,
+  // recorded as any grant is; a card's view says which grant approved it, and the record takes no
+  // new field, so no world is raised. The switch itself is the owner's command, for one agent.
+  it("records the setting's grants as grants, and lets a view, never the record, say which grant approved a card", () => {
+    const client = { id: agent.clientId, name: agent.name };
+    const grantId = "01J8F3K2QW9VZX4N7M0RTYB6HC", at = receipt.at;
+    assert.equal(agentSettingGrantKind("changes"), "agent-setting:changes");
+    assert.equal(isAgentSettingGrantKind(agentSettingGrantKind("free-generation")), true);
+    assert.equal(isAgentSettingGrantKind(agentStandingGrantKind("changes")), false, "a standing approval's grant is not the setting's");
+    const grant = { type: "agent.grant", client, grantId, actionKind: agentSettingGrantKind("changes"), fromActionId: "act_01J8F3K2QW9VZX4N7M0RTYB6HC", grantedAt: at };
+    assert.ok(WorldChatStoredEventSchema.safeParse(grant).success);
+    const decision = { client, actionId: grant.fromActionId, requestId: grantId, decision: "approve", surface: "session-grant",
+      shownAt: at, answeredAt: at, answeredInMs: 0, fast: false, grantId };
+    const viewed = { ...decision, grantKind: grant.actionKind };
+    assert.ok(WorldChatLoadedSchema.shape.agentDecisions.safeParse([viewed]).success);
+    assert.ok(WorldChatWorkspaceSchema.shape.agentDecisions.safeParse([viewed]).success);
+    assert.ok(WorldChatWorkspaceSchema.shape.agentDecisions.safeParse([decision]).success, "and a decision with no grant behind it reads as before");
+    assert.ok(WorldChatStoredEventSchema.safeParse({ type: "agent.decision", ...decision }).success);
+    assert.equal(WorldChatStoredEventSchema.safeParse({ type: "agent.decision", ...viewed }).success, false, "the record is unchanged: a build from before this reads it");
+    assert.ok(AgentAccessCommandSchema.safeParse({ kind: "approve-without-asking", id: agent.clientId, on: true }).success);
+    assert.ok(AgentAccessCommandSchema.safeParse({ kind: "approve-without-asking", id: agent.clientId, on: false }).success);
+    assert.equal(AgentAccessCommandSchema.safeParse({ kind: "approve-without-asking", id: agent.clientId }).success, false, "on or off, said");
+    assert.equal(AgentAccessCommandSchema.safeParse({ kind: "approve-without-asking", id: "every-agent", on: true }).success, false, "one paired agent, by its id");
   });
 });

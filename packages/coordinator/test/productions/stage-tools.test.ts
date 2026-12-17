@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { orderedShots, stageShot, type ClientMessage, type DomainEvent, type HarnessAdapter, type HarnessEvent } from "@arke-studio/contracts";
+import { orderedShots, placePositionKeys, stageShot, type ClientMessage, type DomainEvent, type HarnessAdapter, type HarnessEvent, type PlacePlan, type StageConstructionDraft } from "@arke-studio/contracts";
 import { StageConstructor } from "../../src/productions/stage-construction.js";
 import { WorldQueryServer, type LeasedTools } from "../../src/harness/world-query.js";
 import { WorldStore } from "../../src/world/store.js";
@@ -30,14 +30,22 @@ function channel() {
 }
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
+const deck: PlacePlan = {
+  sheetId: "the-vigil", version: 1, next: 2,
+  sets: [{ name: "rail", x: 0, z: -2, w: 1, h: 1, d: .2 }],
+  positions: [{ n: 1, name: "Over the rail", p: [4, 1.8, 1], l: [0, 1, -1], focalMm: 36 }],
+};
+
 /**
  * A scripted stage-designer: each turn reads the source images the prompt names, makes its tool
  * calls through the leased surface the run attached, and ends its message.
  */
 async function build(input: {
   turns: Array<(call: (name: string, args?: Record<string, unknown>) => Promise<{ text: string; isError: boolean }>) => Promise<void>>;
-  preserve?: "blocking" | "camera" | "none";
+  preserve?: Extract<ClientMessage, { kind: "stage-construct" }>["preserve"];
   staged?: boolean;
+  place?: "assigned" | "unassigned";
+  reply?: StageConstructionDraft;
   /** Frames the client returns for each render; three by default. */
   frames?: number;
 }) {
@@ -48,6 +56,11 @@ async function build(input: {
   const shot = orderedShots(scene).find((s) => s.id === "sh_12")!;
   shot.durationSec = 4;
   if (input.staged) shot.staging = structuredClone(stageShot(shot, { cast: ["maren-kest"], sets: [], durationSec: 4 }));
+  if (input.place) {
+    scene.inherits = { ...scene.inherits, location: deck.sheetId };
+    bundle.placePlans = [structuredClone(deck)];
+    if (input.place === "assigned") shot.staging = { ...shot.staging!, position: 1 };
+  }
   store.getBundle = () => bundle;
   const events = channel();
   let host: LeasedTools | undefined;
@@ -74,7 +87,7 @@ async function build(input: {
           return { text, isError: reply.isError === true };
         };
         await script?.(call);
-        events.push({ type: "message.completed", sessionId: "stage-tools", text: "Working with the tools." });
+        events.push({ type: "message.completed", sessionId: "stage-tools", text: input.reply ? JSON.stringify(input.reply) : "Working with the tools." });
       })();
       return { sessionId: "stage-tools", correlationId: String(turn) };
     },
@@ -194,6 +207,52 @@ it("refuses the camera when it is the protected half (issue 1823)", async () => 
   }] });
   assert.equal(terminal.status, "ready", terminal.detail);
   assert.equal(terminal.draft!.atmosphere?.time, "night");
+});
+
+it("starts from the place with fresh cast, the shared set and the assigned camera instead of the shot's nudge (#3268)", async () => {
+  const { results, terminal } = await build({ preserve: "place", staged: true, place: "assigned", turns: [async call => {
+    await call("stage_get");
+    await call("stage_update", { name: "rail", patch: { x: 9 } });
+    await call("stage_remove", { name: "rail" });
+    await call("stage_camera_key", { key: { t: 0, p: [1, 2, 3], l: [0, 0, 0] } });
+    await call("stage_add", { kind: "figure", item: { sheetId: "maren-kest", x: 1, z: -2 } });
+    await call("stage_render");
+    await call("stage_done", { assessment: "Maren on her new mark." });
+  }] });
+  assert.equal(terminal.status, "ready", terminal.detail);
+  assert.deepEqual(JSON.parse(results[0]!.text).cast, []);
+  assert.deepEqual(results.filter(result => result.isError).map(result => result.name), ["stage_update", "stage_remove", "stage_camera_key"]);
+  assert.deepEqual(terminal.draft?.sets, deck.sets);
+  assert.equal(terminal.draft?.staging.position, 1);
+  assert.deepEqual(terminal.draft?.staging.keys, placePositionKeys(deck.positions[0]!, 4));
+  assert.deepEqual(terminal.draft?.cast, [{ sheetId: "maren-kest", x: 1, z: -2 }]);
+});
+
+it("lets a place without an assigned position build its own shot camera (#3268)", async () => {
+  const { terminal, results } = await build({ preserve: "place", place: "unassigned", turns: [async call => {
+    await call("stage_camera_key", { key: { t: 0, p: [1, 2, 3], l: [0, 1, 0] } });
+    await call("stage_render");
+    await call("stage_done", { assessment: "Framed the rail." });
+  }] });
+  assert.equal(terminal.status, "ready", terminal.detail);
+  assert.equal(results[0]!.isError, false);
+  assert.equal(terminal.draft?.staging.position, undefined);
+  assert.deepEqual(terminal.draft?.sets, deck.sets);
+  assert.deepEqual(terminal.draft?.staging.keys[0]?.p, [1, 2, 3]);
+});
+
+it("also protects the place set and position when the model replies with the whole draft (#3268)", async () => {
+  for (const change of ["set", "camera"]) {
+    const reply: StageConstructionDraft = {
+      staging: { keys: placePositionKeys(deck.positions[0]!, 4) }, cast: [], sets: structuredClone(deck.sets), assumptions: [], assessment: "", inspected: [],
+    };
+    if (change === "set") reply.sets = [];
+    else reply.staging.keys[1] = { ...reply.staging.keys[1]!, focalMm: 50 };
+    const { terminal } = await build({ preserve: "place", place: "assigned", staged: true, turns: [], reply });
+    assert.equal(terminal.status, "failed");
+    assert.match(terminal.detail, change === "set" ? /protected set/ : /protected camera/);
+    assert.equal(terminal.draft, undefined);
+  }
 });
 
 it("asks twice for a build that stops short, then hands it over as unfinished (issue 1823)", async () => {

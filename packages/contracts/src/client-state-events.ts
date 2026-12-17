@@ -117,6 +117,8 @@ export function applyClientStateEvent(state: ClientState, event: DomainEvent): C
       return { ...state, app: { ...state.app, comfyui: event.comfyui } };
     case "ollama.status":
       return { ...state, app: { ...state.app, ollama: event.ollama } };
+    case "ace-music.status":
+      return { ...state, app: { ...state.app, aceMusic: event.aceMusic } };
     case "storage.health":
       return { ...state, app: { ...state.app, storageHealth: event.health } };
     case "system.resources":

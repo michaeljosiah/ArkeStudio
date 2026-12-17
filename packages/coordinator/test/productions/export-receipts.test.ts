@@ -54,6 +54,9 @@ it("publishes native legacy and saved-timeline video completion only after the w
     assert.ok(done,JSON.stringify(events.slice(before)));
     const records=await readCompletedExports(store),record=records.find(record=>record.id === done.exportId)!;
     assert.equal(record.sourceFingerprint,fingerprint); assert.equal(record.deliveryKind,"video"); assert.equal(record.output,done.output);
+    assert.deepEqual(record.filmDelivery,{timelineRevision:production.timeline?.status === "ready" ? production.timeline.timeline.revision : null,
+      options:{preset:"review-cut",fitsInMb:null,subtitles:null}});
+    assert.deepEqual(done.filmDelivery,record.filmDelivery);
   }
   await host["changeLog"].drain();
 });

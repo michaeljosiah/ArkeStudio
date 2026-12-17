@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "node:test";
 import { newId, AGENT_THREAD_SCHEMA_VERSION, type AgentClientInfo, type ConversationId, type RunId } from "@arke-studio/contracts";
@@ -17,7 +17,7 @@ import { closeOnCleanup, tempDir } from "../tmp.js";
 import { emptyClientState } from "../client-state.js";
 
 const client = (name = "Claude Code"): AgentClientInfo => ({ id: randomUUID(), name, kind: "claude-code", user: "",
-  createdAt: Date.now(), expiresAt: null, lastUsedAt: null });
+  createdAt: Date.now(), expiresAt: null, lastUsedAt: null, approveWithoutAsking: false });
 
 async function openWorld(worldId?: string) {
   const dir = await makeTempWorld();
@@ -77,7 +77,8 @@ async function fixture() {
   const calledOver: Array<AgentCardWaiting & { worldId: string }> = [];
   const reads = new AgentThreadReads({
     activeStore: () => active,
-    reads: (world, isRunActive) => conversationReads(world, runDeps(world), { isRunActive }),
+    // The leases keep this fixture's clock too, so a test can pass a run lease's thirty minutes.
+    reads: (world, isRunActive) => conversationReads(world, runDeps(world), { isRunActive, now: () => clock.at }),
     worlds: () => [],
     studioStatus: () => studioStatus(emptyClientState({ version: "9.9.9" }).app),
     threadCreated: async world => { created.push(world); },
@@ -115,12 +116,12 @@ it("offers exactly the agent allow-list, and refuses anything off it", async () 
   const names = offered.filter(name => !cardTools.includes(name));
   assert.deepEqual(names, [
     "search_canon", "get_entry", "get_sheet", "list_entities", "related", "get_production", "search_sheets",
-    "describe_action", "read_skill", "inspect_media", "analyze_audio_signal", "measure_sync", "song_map", "clip_quality",
-    "list_worlds", "get_studio_status", ...TARGET_READ_TOOL_NAMES,
+    "describe_action", "read_skill", "inspect_media", "analyze_audio_signal", "loudness_profile", "measure_sync", "song_map", "music_join", "voice_pitch", "clip_quality",
+    "list_worlds", "get_studio_status", "get_inbox", ...TARGET_READ_TOOL_NAMES.filter(name => name !== "get_place_plan"),
   ].sort());
   assert.deepEqual(names, AGENT_READ_TOOLS.map(tool => tool.name).sort());
-  for (const name of ["view_image", "sample_video", "transcribe_audio", "listen_audio", "review_export", "cut_contact_sheet",
-    "review_audio_content", "get_attachment_text", "fetch_url", "no_such_tool"]) {
+  for (const name of ["view_image", "sample_video", "transcribe_audio", "listen_audio", "review_export", "cut_contact_sheet", "caption_sheet",
+    "review_audio_content", "get_attachment_text", "fetch_url", "get_place_plan", "no_such_tool"]) {
     const refused = await call(h.reads, who, session, name, { kind: "attachment", id: "x" });
     assert.equal((refused.body as { error?: { code: number } }).error?.code, -32602, name);
   }
@@ -338,6 +339,43 @@ it("ends a client's grants with its last session, and passes the owner's endings
   assert.equal(await h.reads.endGrant("01JZZZZZZZZZZZZZZZZZZZZZZZ"), true);
   assert.deepEqual(h.grantsEnded.slice(2), [`${who.id}:revoked`, "all:ended-in-arke", "grant 01JZZZZZZZZZZZZZZZZZZZZZZZ"]);
   assert.deepEqual([h.reads.grantLive("live"), h.reads.grantLive("gone")], [true, false]);
+});
+
+it("keeps a session for as long as it is used: a run lease's thirty minutes are not its limit (issue 3664)", async () => {
+  const h = await fixture();
+  const who = client();
+  const session = await initialize(h.reads, who);
+  const read = async () => result(await call(h.reads, who, session, "list_entities", { kind: "character" }));
+  assert.notEqual((await read()).isError, true);
+  // Read every nine minutes for over an hour: never idle for ten, and long past a run's thirty.
+  for (let minute = 9; minute <= 63; minute += 9) {
+    h.clock.at += 9 * 60_000;
+    const answer = await read();
+    assert.notEqual(answer.isError, true, `still reading at ${minute} minutes: ${answer.content[0]?.text}`);
+  }
+  assert.deepEqual(h.grantsEnded, [], "so its grants were never ended as a disconnection (R-25)");
+  // Idleness still ends it, and the lease with it.
+  h.clock.at += AGENT_SESSION_IDLE_MS;
+  assert.equal((await call(h.reads, who, session, "list_entities", { kind: "character" })).status, 404);
+  assert.deepEqual(h.grantsEnded, [`${who.id}:client-disconnected`]);
+});
+
+it("says where the open world's inbox is and what waits in it, reading no file and writing no thread (issue 3670)", async () => {
+  const h = await fixture();
+  const who = client();
+  const session = await initialize(h.reads, who);
+  const inbox = join(h.store.dir, "incoming", "inbox");
+  assert.deepEqual(JSON.parse(result(await call(h.reads, who, session, "get_inbox")).content[0]!.text), { path: inbox, files: [] }, "a folder not yet made holds nothing");
+  await mkdir(join(inbox, "a folder"), { recursive: true });
+  await writeFile(join(inbox, "front.png"), "not read, only measured");
+  await writeFile(join(inbox, "tool.exe"), "MZ");
+  await writeFile(join(inbox, ".hidden.png"), "x");
+  assert.deepEqual(JSON.parse(result(await call(h.reads, who, session, "get_inbox")).content[0]!.text),
+    { path: inbox, files: [{ name: "front.png", bytes: 23, kind: "image" }] }, "only what could be filed: no folder, no hidden file, no kind the shelf does not hold");
+  assert.deepEqual(await agentThreads(h.store, who), [], "like list_worlds, it makes no thread");
+  // A path inside the open world, and only while one is open (R-11).
+  h.select(null);
+  assert.equal(result(await call(h.reads, who, session, "get_inbox")).isError, true);
 });
 
 /**

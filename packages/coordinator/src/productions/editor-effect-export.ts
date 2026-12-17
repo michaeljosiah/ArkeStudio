@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { lstat, open, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { buildFfmpegArgs, containedPictureRect, effectCapabilityProblem, effectRenderCapabilityProblem, ulid, EFFECT_ANALYSIS_PROFILE, EffectFeatureManifestSchema, effectAudioSourceFingerprintMaterial, effectManifestFingerprintMaterial, prepareEffectReactions, type EffectFeatureManifest, type EffectAlphaInput, type EffectClip, type ExportPlan, type SendCopyRate } from "@arke-studio/contracts";
-import { encodeSendCopy, runExport, SEND_COPY_PASS_FILES, type ExportHandle, type ExportSidecar, type FfmpegRunner } from "../takes/export.js";
+import { encodeSendCopy, exportPassProgress, runExport, SEND_COPY_PASS_FILES, type ExportHandle, type ExportSidecar, type FfmpegRunner } from "../takes/export.js";
 import type { EffectRasterHost } from "../media/node-effect-renderer.js";
 import { partitionEffectBlendLayers, type PictureBlendMode } from "@arke-studio/contracts";
 import { hashMediaFile } from "../media/node-media-host.js";
@@ -12,13 +12,28 @@ import type { WorldStore } from "../world/store.js";
 const MAX_INTERMEDIATE_BYTES = 8 * 1024 * 1024 * 1024;
 const MAX_GROUPS = 128;
 
+/** Merge overlapping and touching activity on the production clock, retaining authored layer order separately. */
+function activeRanges(effects: EffectClip[], start: number, end: number) {
+  const ranges: Array<{ startFrame: number; endFrame: number }> = [];
+  for (const effect of [...effects].sort((a, b) => a.startFrame - b.startFrame)) {
+    const startFrame = Math.max(start, effect.startFrame), endFrame = Math.min(end, effect.startFrame + effect.durationFrames);
+    if (startFrame >= endFrame) continue;
+    const previous = ranges.at(-1);
+    if (previous && startFrame <= previous.endFrame) previous.endFrame = Math.max(previous.endFrame, endFrame);
+    else ranges.push({ startFrame, endFrame });
+  }
+  return ranges;
+}
+
 /** Frozen effects use production frames throughout. Only the delivery graph rebases its clock.
  * The caller captures matching authored settings and ready analyses together. Subsequent edits
  * do not change that export snapshot; source bytes remain mutable and are fenced at publication. */
 export function runEffectExport(store: WorldStore, authored: ExportPlan, outName: string, runner: FfmpegRunner,
-  host: EffectRasterHost | undefined, onProgress: (percent: number) => void, sidecar?: ExportSidecar, exportId?: string, analysis?: ReadonlyMap<string, EffectFeatureManifest>,
+  host: EffectRasterHost | undefined, notifyProgress: (percent: number) => void, sidecar?: ExportSidecar, exportId?: string, analysis?: ReadonlyMap<string, EffectFeatureManifest>,
   copy?: SendCopyRate): ExportHandle {
   const plan = structuredClone(authored), id = exportId ?? `ex_${ulid()}`;
+  let lastPercent = -1;
+  const onProgress = (percent: number) => { if (percent > lastPercent) { lastPercent = percent; notifyProgress(percent); } };
   const manifests: Record<string, EffectFeatureManifest> = {}, manifestKeys: Record<string, string> = {};
   let analysisError: Error | undefined, manifestBytes = 0;
   const digest = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -57,7 +72,7 @@ export function runEffectExport(store: WorldStore, authored: ExportPlan, outName
     } catch { /* A disappeared or redirected cache path is no longer ours to remove. */ }
   };
   const sources = [...new Set([...(plan.effectRender?.pictureLayers.flatMap(layer => layer.path ? [layer.path] : []) ?? []), ...plan.audio.map(clip => clip.path), ...Object.values(manifests).flatMap(manifest => manifest.descriptor.sources.map(source => source.path))])];
-  return runExport(store.dir, () => { throw new Error("effect export requires its renderer"); }, outName, runner, onProgress, sidecar, id, {
+  return runExport(store, () => { throw new Error("effect export requires its renderer"); }, outName, runner, onProgress, sidecar, id, {
     signal: store.closingSignal,
     async prepare() {
       if (analysisError) throw analysisError;
@@ -116,10 +131,20 @@ export function runEffectExport(store: WorldStore, authored: ExportPlan, outName
       const composition = projection.effectLayers.map(layer => layer.effect).filter(effect => effect.target.kind === "composition" && intersects(effect, projection.startFrame, projection.endFrame));
       for (const group of partitionEffectBlendLayers(composition)) groups.push({ ...group, width: projection.width, height: projection.height, startFrame: projection.startFrame, endFrame: projection.endFrame });
       if (groups.length > MAX_GROUPS) throw new Error(`Effect export supports at most ${MAX_GROUPS} target groups per delivery`);
+      // Keep the existing encoder input budget. A heavily fragmented group can use its enclosing
+      // range, so adding gaps to an otherwise supported film cannot make it undeliverable.
+      let spareInputs = MAX_GROUPS - groups.length;
+      const windows = groups.flatMap(group => {
+        let ranges = activeRanges(group.effects, group.startFrame, group.endFrame);
+        if (ranges.length > spareInputs + 1) ranges = [{ startFrame: ranges[0]!.startFrame, endFrame: ranges.at(-1)!.endFrame }];
+        spareInputs -= Math.max(0, ranges.length - 1);
+        return ranges.map(range => ({ ...group, ...range, trimmed: range.startFrame !== group.startFrame || range.endFrame !== group.endFrame,
+          effects: group.effects.filter(effect => intersects(effect, range.startFrame, range.endFrame)) }));
+      });
       const alpha: EffectAlphaInput[] = [];
       let diskBytes = 0, completedFrames = 0;
-      const totalFrames = groups.reduce((sum, group) => sum + group.endFrame - group.startFrame, 0);
-      for (const [index, group] of groups.entries()) {
+      const totalFrames = windows.reduce((sum, group) => sum + group.endFrame - group.startFrame, 0);
+      for (const [index, group] of windows.entries()) {
         // The worker checks simultaneous active layers too; checking here refuses before doing
         // an expensive encode. Sequential clips do not consume a simultaneous-layer budget.
         for (const frame of new Set(group.effects.flatMap(effect => [Math.max(effect.startFrame, group.startFrame), Math.min(effect.startFrame + effect.durationFrames - 1, group.endFrame - 1)]))) {
@@ -136,7 +161,8 @@ export function runEffectExport(store: WorldStore, authored: ExportPlan, outName
         diskBytes += (await stat(path)).size;
         if (diskBytes > MAX_INTERMEDIATE_BYTES) throw new Error("Effect intermediates exceeded the 8 GiB job disk budget");
         completedFrames += group.endFrame - group.startFrame;
-        alpha.push({ path, startFrame: group.startFrame, endFrame: group.endFrame, blendMode: group.blendMode, ...(group.pictureClipId ? { pictureClipId: group.pictureClipId } : {}) });
+        alpha.push({ path, startFrame: group.startFrame, endFrame: group.endFrame, blendMode: group.blendMode,
+          ...(group.trimmed ? { transparentOutsideWindow: true } : {}), ...(group.pictureClipId ? { pictureClipId: group.pictureClipId } : {}) });
       }
       // Windows command lines are bounded. The graph is local job data, never shell code. Each graph
       // is written once and named by every encode that runs it: a copy's first pass meters its sound
@@ -156,8 +182,8 @@ export function runEffectExport(store: WorldStore, authored: ExportPlan, outName
         return args;
       };
       if (copy === undefined) {
-        await runner.run(await withGraph(buildFfmpegArgs(plan, store.dir, stage, runner.slateFont, alpha)), percent => onProgress(60 + Math.floor(percent * 0.39)), signal,
-          seconds => onProgress(Math.min(99, 60 + Math.floor(39 * seconds / plan.totalSec))));
+        const progress = exportPassProgress(plan.totalSec, onProgress, 60, 100);
+        await runner.run(await withGraph(buildFfmpegArgs(plan, store.dir, stage, runner.slateFont, alpha)), progress.percent, signal, progress.seconds);
         return undefined;
       }
       // A copy that fits a size (issue 3354): its pass log beside the stage this export already owns.
@@ -165,7 +191,7 @@ export function runEffectExport(store: WorldStore, authored: ExportPlan, outName
       return encodeSendCopy(copy, stage, passLog, async (pass, progress) => runner.run(
         await withGraph(buildFfmpegArgs(plan, store.dir, stage, runner.slateFont, alpha, pass)),
         progress.percent, signal, progress.seconds,
-      ), percent => onProgress(60 + Math.floor(percent * 0.39)));
+      ), percent => onProgress(60 + Math.floor(percent * 0.4)));
     },
     async publish(write, signal) {
       await store.ownedWrite(async () => {

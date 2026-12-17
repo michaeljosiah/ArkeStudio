@@ -1,0 +1,72 @@
+:root { color-scheme:dark; font:14px "Segoe UI",system-ui,sans-serif; color:#eaedee; background:#101315; --line:#32383b; --mint:#99e1cb; --muted:#a1afb3 }
+* { box-sizing:border-box }
+body,h1,h2,p { margin:0 }
+body { background:radial-gradient(ellipse at 20% 10%, #182124, transparent 58%); min-height:100vh }
+header,.brand,.row,.service,.transport,.fields,.toggle,.take { display:flex; align-items:center; gap:10px }
+header { padding:14px 4vw; border-bottom:1px solid var(--line); background:#141819; font-weight:500 }
+.brand { font-weight:650; font-size:17px; gap:9px }
+svg,a,.overline,output { color:var(--mint) }
+.divider { height:18px; border-left:1px solid #4a5559; margin:0 6px }
+.spacer { flex:1 }
+.badge { color:#b1c0c2; border:1px solid #3b4649; font-size:11px; padding:3px 8px; border-radius:20px }
+button,select,textarea,input:not([type=range],[type=checkbox]) {
+  padding:9px 12px; border-radius:7px; border:1px solid #374145; background:#22282b; font:inherit; color:inherit; min-width:0
+}
+button { cursor:pointer; font-weight:550; font-size:13px }
+button:disabled { opacity:.45; cursor:default }
+button:hover:enabled { border-color:#87aea3 }
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible { outline:2px solid var(--mint); outline-offset:2px }
+input { margin:0; accent-color:var(--mint) }
+main { display:grid; grid-template-columns:minmax(0,1fr) 354px; max-width:1340px; margin:0 auto; padding:28px 4vw; gap:clamp(25px,3vw,52px) }
+.overline { text-transform:uppercase; font-size:11px; letter-spacing:2px; font-weight:650 }
+h1 { font-size:clamp(25px,2.4vw,34px); font-weight:550; letter-spacing:-.8px; margin:5px 0 18px; overflow-wrap:anywhere }
+h2 { font-weight:600; font-size:17px }
+.monitor { position:relative; aspect-ratio:3; border-radius:11px; overflow:hidden; display:grid; place-items:center; background:#080a0b }
+.monitor:has(video:not([hidden])) { aspect-ratio:16 / 9; max-height:40vh; width:100% }
+.monitor video,.monitor img { height:100%; width:100%; object-fit:contain; position:absolute; inset:0 }
+#slate { color:#cedbdc; padding:20px; text-align:center; font-size:18px }
+#details { position:absolute; bottom:10px; left:12px; max-width:90%; font-size:12px; background:#0d1012dd; border-radius:5px; padding:6px 10px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+.transport { font-variant-numeric:tabular-nums; font-size:12px; gap:13px; margin:14px 0 5px }
+#play { border-radius:50%; background:var(--mint); width:38px; height:38px; color:#10231e; font-size:15px; padding:0; border:none }
+#mute[aria-pressed=true] { color:#ffc88d }
+.rail { flex:1; position:relative; height:25px; padding-top:2px }
+#speech { position:absolute; inset:auto 6px 0; height:3px }
+#speech i { position:absolute; height:100%; background:#efb476; border-radius:3px }
+#seek,#gain,#start { width:100%; cursor:pointer }
+#trim { font-size:13px; color:#c2cbce; font-variant-numeric:tabular-nums }
+.legend,.hint,.foot,#status { color:var(--muted); font-size:12px; line-height:1.55 }
+.legend { margin:5px 0 0 }
+.row { justify-content:space-between }
+.heading { margin:22px 0 10px }
+.take { text-align:left; width:100%; padding:11px 15px; margin:7px 0; background:#191d20; border-color:#2d3538; gap:16px; border-radius:9px }
+.take[aria-pressed=true] { background:#1e3330; border-color:#77b8a6 }
+.take b { color:var(--mint); font-size:15px }
+.take span { width:144px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.take small { color:var(--muted); display:block; font-weight:400; font-size:11px; margin-top:3px }
+.take canvas { flex:1; min-width:10px; height:32px }
+.take em { font:12px "Segoe UI",sans-serif; font-variant-numeric:tabular-nums }
+#empty { padding:22px; border:1px dashed #3c484b; color:var(--muted); border-radius:8px }
+.actions { margin:16px 0 8px; justify-content:flex-start }
+.strong { color:var(--mint); border-color:#54736c }
+aside { padding:23px; border:1px solid var(--line); border-radius:13px; background:#191e21; align-self:start; min-width:0 }
+aside label { display:block; color:#c2cbce; font-size:13px }
+aside>label { margin-top:20px }
+textarea,select,.fields input { margin-top:7px; width:100%; background:#101516!important }
+textarea { line-height:1.55; padding:11px 12px; resize:vertical }
+.fields { margin:14px 0 9px }
+.fields label { flex:1; min-width:0 }
+.fields label:nth-child(2) { flex:.72 }
+.service { font-size:12px; color:#bec7ca; gap:4px; margin:20px 0 10px }
+.service input { width:72px; padding:6px!important; margin-left:3px }
+.service label { font-size:12px }
+.primary { background:var(--mint); color:#10221e; font-size:14px; font-weight:650; width:100%; padding:12px; border:0 }
+.primary:hover:enabled,#play:hover { background:#baf4df }
+#status,#offline,.hint { margin-top:8px; overflow-wrap:anywhere }
+#status { color:#e8c599 }
+hr { border:none; border-top:1px solid var(--line); margin:18px 0 }
+.level { margin:15px 0 6px }
+.toggle { margin:11px 0 4px }
+.foot { border-top:1px solid var(--line); margin-top:20px; padding-top:15px }
+[hidden] { display:none!important }
+@media(max-width:940px) { main { grid-template-columns:1fr; padding:22px } header { flex-wrap:wrap } .take span { width:114px } }
+@media(max-width:540px) { header { gap:6px } .transport { gap:6px } main { padding:15px } .take { gap:8px } .badge { display:none } }

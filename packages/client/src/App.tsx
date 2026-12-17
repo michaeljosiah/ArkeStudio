@@ -3,7 +3,6 @@ import { Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearch
 import { Suspense, useEffect, useRef } from "react";
 import { isSettingsPath, rememberSettingsReturn, settingsReturnPath } from "./lib/settings-return.js";
 import { SessionRefusal, ShellChrome, WorldPickerScreen } from "./screens/shell.js";
-import { NewWorldScreen } from "./screens/new-world.js";
 import {
   SettingsAboutScreen, SettingsAppearanceScreen, SettingsLayout, SettingsIndex,
   SettingsHarnessScreen, SettingsNotificationsScreen, SettingsSampleWorldScreen,
@@ -28,6 +27,7 @@ import { Loading } from "./components/loading.js";
 import { preloadable, preloadScreens } from "./lib/preloadable.js";
 // Every screen but the first is its own chunk, loaded when its route is reached or after
 // start-up (issue 2797); the start-up script carries the shell and the launch screen.
+const NewWorldScreen = preloadable(() => import("./screens/new-world.js").then((m) => m.NewWorldScreen));
 const ProductionSetupScreen = preloadable(() => import("./screens/production-setup.js").then((m) => m.ProductionSetupScreen));
 const PublicationsScreen = preloadable(() => import("./screens/publications.js").then((m) => m.PublicationsScreen));
 const ProductionNarrativeScreen = preloadable(() => import("./screens/production-narrative.js").then((m) => m.ProductionNarrativeScreen));

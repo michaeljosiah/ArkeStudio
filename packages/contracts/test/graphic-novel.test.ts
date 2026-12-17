@@ -14,6 +14,7 @@ import {
   LAYOUT_TEMPLATES,
   EMPTY_COMIC_PAGE_RECORD,
   balloonBox,
+  comicPageAlt,
   comicPageFinishable,
   comicInk,
   comicPageHash,
@@ -112,6 +113,13 @@ describe("comic script (R-5 – R-11)", () => {
     bad.pages[0]!.panels = Array.from({ length: 5 }, (_, p) => ({ id: id(100 + p), description: "x", characters: [],
       lettering: Array.from({ length: 9 }, (_, l) => ({ id: id(200 + p * 10 + l), kind: "caption" as const, text: "x" })) }));
     assert.equal(ComicScriptSchema.safeParse(bad).success, false);
+  });
+  it("describes each panel with its lettering before moving on (R-53)", () => {
+    const page = FIXTURE.pages[0]!;
+    const name = (id: string) => id === "ife" ? "Ife Bell" : id;
+    assert.equal(comicPageAlt(page, name), "Ife at the harbour wall, looking out. The tide came in grey. Ife Bell: Where are you? The empty water. HSSSH");
+    assert.equal(comicPageAlt(FIXTURE.pages[1]!, name), "A boat, far out.");
+    assert.equal(comicPageAlt({ ...page, alt: "Author's description." }, name), "Author's description.");
   });
   it("reads in page, panel, lettering order", () => {
     assert.deepEqual(letteringInOrder(FIXTURE.pages).map((entry) => entry.item.text), ["The tide came in grey.", "Where are you?", "HSSSH"]);
@@ -249,6 +257,16 @@ describe("a page's layout follows its panels (turn 256)", () => {
     assert.equal(fitLayout("manga", 9), "grid-3x3");
     assert.equal(fitLayout("manga", 1), "splash");
     assert.equal(fitLayout("manga", 6), "manga");
+  });
+
+  it("specifies reading order only when the model must draw multiple lines in a panel", () => {
+    const brief = (page: ComicPage, mode: "baked" | "overlay") =>
+      comicPagePrompt({ page, settings: DEFAULT_COMIC_SETTINGS, mode, names: (sheet) => sheet, cited: [] });
+    const page = FIXTURE.pages[0]!;
+    const order = /place the lettering in the order listed, from top to bottom/;
+    assert.match(brief(page, "baked"), order);
+    assert.doesNotMatch(brief(page, "overlay"), order);
+    assert.doesNotMatch(brief({ ...page, panels: [page.panels[1]!] }, "baked"), order);
   });
 
   it("tells the model the page's own count when its layout draws another", () => {

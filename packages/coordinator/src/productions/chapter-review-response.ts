@@ -18,7 +18,7 @@ export type ChapterReviewResponse = z.infer<typeof ResponseSchema>;
 const responsePath = (review: ChapterReview, task: ReviewTask) => {
   ChapterReviewTargetSchema.parse({ worldId: review.worldId, productionId: review.productionId, chapterId: review.chapterId });
   z.string().uuid().parse(review.id);
-  if (!/^(script|prose|consolidation|visual-\d+|verify-\d+)$/.test(task.id)) throw new Error("Invalid review task identity.");
+  if (!/^(script|prose|consolidation|visual-\d+|verify-\d+|prose-p\d+-[0-9A-HJKMNP-TV-Z]{26})$/.test(task.id)) throw new Error("Invalid review task identity.");
   return `productions/${review.productionId}/.reviews/chapters/${review.chapterId}/${review.id}.responses/${task.id}.json`;
 };
 export function newChapterReviewResponse(review: ChapterReview, task: ReviewTask): ChapterReviewResponse {
@@ -43,4 +43,10 @@ export async function readChapterReviewResponse(store: WorldStore, review: Chapt
     throw new Error("Saved review response identity does not match.");
   if (!result.answer) throw new Error("Completed task has no reusable answer. Start a new review.");
   return result;
+}
+
+export async function hasChapterReviewResponse(store: WorldStore, review: ChapterReview, task: ReviewTask): Promise<boolean> {
+  if (store.worldId !== review.worldId) throw new Error("Wrong review world.");
+  try { await containedWorldFilePath(store.dir, responsePath(review, task)); return true; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return false; throw error; }
 }

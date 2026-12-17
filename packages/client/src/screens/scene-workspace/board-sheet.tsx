@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef } from "react";
 import {
   DEFAULT_SHOT_SEC,
-  hasOwnFrame,
+  activeShotFrame,
   orderedShots,
   type ArtifactSidecar,
   type FrameRunState,
@@ -95,20 +95,8 @@ function currentFrame(
   shotId: string,
 ): string | null {
   if (worldSlug === undefined) return null;
-  const selection = production.selections[shotId];
-  const artifactId = selection?.startFrameArtifactId ?? null;
-  const artifact = artifactId === null ? undefined : artifacts.find((candidate) => candidate.id === artifactId);
-  if (
-    hasOwnFrame(selection, artifacts) &&
-    artifact?.kind === "image" &&
-    !artifacts.some((candidate) => candidate.supersedes === artifact.id)
-  ) return mediaUrl(worldSlug, `artifacts/${artifact.file}`);
-
-  const takeId = selection?.acceptedTakeId ?? null;
-  const take = takeId === null ? undefined : production.takes.find((candidate) => candidate.id === takeId);
-  return take !== undefined && (take.kind === "frame" || take.kind === "still") && take.media !== undefined
-    ? mediaUrl(worldSlug, `productions/${production.meta.id}/takes/${take.id}/${take.media}`)
-    : null;
+  const frame = activeShotFrame(production, artifacts, shotId);
+  return frame ? mediaUrl(worldSlug, frame.path) : null;
 }
 
 export function BoardSheet({

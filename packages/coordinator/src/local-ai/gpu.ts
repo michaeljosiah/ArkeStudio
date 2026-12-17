@@ -1,5 +1,5 @@
 /** One graphics card shared by the local inference workers (SPEC-033, issue 984). */
-export type LocalGpuEngine = "Ollama" | "ComfyUI" | "Ming";
+export type LocalGpuEngine = "Ollama" | "ComfyUI" | "Ming" | "ACE Music";
 
 interface WaitingTurn {
   engine: LocalGpuEngine;

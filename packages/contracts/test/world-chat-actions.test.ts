@@ -5,11 +5,27 @@ import {
   SceneCommandSchema,
   WORLD_ACTION_DESCRIPTIONS,
   WorldChatProductionSceneCommandActionSchema,
+  WorldChatProductionPlacePlanActionSchema,
+  WorldChatProductionPlacePlanRemoveActionSchema,
   WorldAuthoredFieldChangesSchema,
   WorldAuthoredFieldsSchema,
 } from "../src/index.js";
 
 const CHECK = "check_01J8F3K2QW9VZX4N7M0RTYB6HC";
+
+it("limits shared camera edits to geometry and names and binds removal to the destructive action", () => {
+  const worldId = "01J8F3K2QW9VZX4N7M0RTYB6HC";
+  const move = { kind: "production-place-plan", productionId: "saltlight", sheetId: "the-vigil", checkReceiptIds: [CHECK],
+    change: { op: "edit-position", n: 2, p: [1, 2, 3] } };
+  const remove = { ...move, change: { op: "remove-position", n: 2 } };
+  assert.ok(ModelWorldChatActionSchema.safeParse(move).success);
+  for (const change of [{ ...move.change, words: null }, { ...move.change, pictures: [] }, { op: "move-prop", n: 2 }]) {
+    assert.equal(ModelWorldChatActionSchema.safeParse({ ...move, change }).success, false);
+  }
+  assert.equal(ModelWorldChatActionSchema.safeParse({ ...move, sceneFile: "a-scene" }).success, false);
+  assert.equal(WorldChatProductionPlacePlanActionSchema.safeParse({ kind: "world-chat-production-place-plan", worldId, action: remove }).success, false);
+  assert.ok(WorldChatProductionPlacePlanRemoveActionSchema.safeParse({ kind: "world-chat-production-place-plan-remove", worldId, action: remove }).success);
+});
 
 it("accepts typed production audio operations but refuses invented consent, prices, raw cut JSON and SFX", () => {
   const generation = { kind: "production-audio-generation", productionId: "saltlight", request: { operation: "voice-line", shotId: "sh_12" }, checkReceiptIds: [CHECK] };

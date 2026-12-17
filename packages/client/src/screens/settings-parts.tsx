@@ -45,12 +45,9 @@ export const CAPABILITY_ROWS: readonly CapabilityRow[] = [
   { label: "Speech-to-Text", capabilities: ["voice-stt"] },
   { label: "Text-to-Speech", capabilities: ["voice-tts"] },
   { label: "Voice clone", capabilities: ["voice-clone"], cloudOnly: true },
-  // No local engine makes music, and none is coming — so Local AI does not draw it and Cloud AI,
-  // which routes it, still has its word. The guard against forgetting this row when that changes
-  // is the R-47 test: a capability a local provider declares must land in exactly one drawn row,
-  // so a local music provider turns that assertion red rather than rendering nowhere.
-  { label: "Music", capabilities: ["music"], cloudOnly: true },
-  // Sound effects and ambiences for an audio drama's cues (SPEC-057 R-39): cloud only, as music is.
+  // The Cut's ACE Music engine shares this capability with cloud music providers.
+  { label: "Music", capabilities: ["music"] },
+  // Sound effects and ambiences for an audio drama's cues (SPEC-057 R-39) are cloud only.
   { label: "Sound effects", capabilities: ["sound-effect"], cloudOnly: true },
   { label: "Scene audio", capabilities: ["scene-audio"], cloudOnly: true },
   { label: "Language", capabilities: ["llm"] },
@@ -68,10 +65,12 @@ export const CAPABILITY_ROWS: readonly CapabilityRow[] = [
  */
 export const CAPABILITY_LABEL: Record<Capability, string> = Object.fromEntries([
   ...CAPABILITY_ROWS.flatMap((row) => row.capabilities.map((capability) => [capability, row.label])),
-  // The one capability no screen draws as a kind: only ElevenLabs' key probe answers for it. It
+  // The capabilities no screen draws as a kind: only a provider's probe answers for each. Each
   // still needs its word — without one the provider pane read "Text-to-Speech, Voice clone," and
   // "undefined — this key cannot read the subscription" (2026-10-07).
   ["voice-conversion", "Voice conversion"],
+  // Higgsfield's; the Cut's Remove music is the one thing that asks for it (issue 3564).
+  ["sound-separation", "Sound separation"],
 ]) as Record<Capability, string>;
 
 /**

@@ -3,6 +3,7 @@ import { FullSha256Schema } from "./audio.js";
 import { SceneIdSchema, SlugSchema, TakeIdSchema } from "./ids.js";
 import { ImageObservationSchema } from "./world-chat-images.js";
 import { AgentMediaRangeSchema, AgentMediaSourceSchema, AgentMediaStreamIndexSchema, agentMediaTime } from "./agent-media-source.js";
+import { TimelineClipIdSchema } from "./timeline.js";
 
 /*
  * Local measurements Arke can take of a cut (epic #3070). Each is signal measurement on the same
@@ -11,7 +12,35 @@ import { AgentMediaRangeSchema, AgentMediaSourceSchema, AgentMediaStreamIndexSch
  * refuses the world by name rather than dropping the receipt.
  */
 
+export const AGENT_LOUDNESS_PROFILE_SCHEMA_VERSION = 181;
+export const LOUDNESS_STEP_SEC = .25;
+/** An exclusive end on the grid can round a fraction above it when the source interval is subtracted. */
+export const loudnessRowCount = (duration: number) => Math.max(1, Math.ceil(duration / LOUDNESS_STEP_SEC - 1e-9));
+export const AgentLoudnessProfileSchema = z.object({
+  streamIndex: AgentMediaStreamIndexSchema,
+  rows: z.array(z.object({ atSec: agentMediaTime, momentaryLufs: z.number().finite().nullable(),
+    shortTermLufs: z.number().finite().nullable() }).strict()).min(1).max(240),
+}).strict();
+export type AgentLoudnessProfile = z.infer<typeof AgentLoudnessProfileSchema>;
+
 const fraction = z.number().finite().min(0).max(1);
+export const AGENT_VOICE_PITCH_SCHEMA_VERSION = 182;
+export const AgentVoiceSampleSourceSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("voice-sample"), sheetId: SlugSchema, hash: FullSha256Schema }).strict(),
+  z.object({ kind: z.literal("designed-voice"), voiceId: z.string().regex(/^dv_[0-9A-HJKMNP-TV-Z]{26}$/), revision: z.number().int().positive() }).strict(),
+]);
+export type AgentVoiceSampleSource = z.infer<typeof AgentVoiceSampleSourceSchema>;
+const [performanceSource, takeSource, benchSource] = AgentMediaSourceSchema.options;
+const pitchSource = z.union([AgentVoiceSampleSourceSchema, performanceSource, takeSource, benchSource]);
+const hz = z.number().finite().positive();
+const register = z.object({ minHz: hz, maxHz: hz }).strict().refine(r => r.minHz <= r.maxHz, "A register's low end must not exceed its high end");
+export const VoicePitchArgsSchema = z.object({ source: pitchSource, range: AgentMediaRangeSchema, streamIndex: AgentMediaStreamIndexSchema.optional(),
+  expectedRegister: register.optional() }).strict();
+export type VoicePitchArgs = z.infer<typeof VoicePitchArgsSchema>;
+export const AgentVoicePitchSchema = z.object({ streamIndex: AgentMediaStreamIndexSchema, medianHz: hz.nullable(), minHz: hz.nullable(), maxHz: hz.nullable(),
+  voicedFrames: z.number().int().nonnegative(), frames: z.number().int().nonnegative(), voicedFraction: fraction,
+  expectedRegister: register.optional(), comparison: z.enum(["below", "within", "above", "unmeasured"]).optional() }).strict();
+export type AgentVoicePitch = z.infer<typeof AgentVoicePitchSchema>;
 const correlation = z.number().finite().min(-1).max(1);
 
 /** A box inside the picture, as fractions of its width and height (a mouth, a face). */
@@ -125,6 +154,8 @@ export const AgentSongMapSchema = z.object({
   startSec: songTime, endSec: songTime,
   tempoBpm: z.number().finite().positive().nullable(),
   beats: z.array(songTime).max(AGENT_SONG_LIMITS.maxBeats),
+  /** One relative onset strength per beat, strongest = 1. Older saved maps contain the times alone. */
+  accentStrengths: z.array(fraction).max(AGENT_SONG_LIMITS.maxBeats).optional(),
   sections: z.array(songSpan.extend({ loudnessDbfs: z.number().finite().nullable(), vocalFraction: fraction.nullable() }).strict())
     .min(1).max(AGENT_SONG_LIMITS.maxSections),
   vocal: z.object({ source: AgentMediaSourceSchema, sourceHash: FullSha256Schema, streamIndex: AgentMediaStreamIndexSchema,
@@ -134,6 +165,7 @@ export const AgentSongMapSchema = z.object({
   const inside = (at: number) => at >= song.startSec - .000001 && at <= song.endSec + .000001;
   if (song.endSec <= song.startSec || song.endSec - song.startSec > AGENT_SONG_LIMITS.maxSeconds + .000001) issue("A song map covers a positive window of at most 15 minutes");
   if (song.beats.some((beat, i) => !inside(beat) || i > 0 && beat <= song.beats[i - 1]!)) issue("Beats are ascending and inside the window");
+  if (song.accentStrengths && song.accentStrengths.length !== song.beats.length) issue("Each tracked beat has one accent strength");
   if ((song.tempoBpm === null) !== (song.beats.length === 0)) issue("A tempo is reported with the beats that keep it");
   // Sections tile the window: the first starts it, each starts where the last ended, the last ends it.
   if (Math.abs(song.sections[0]!.startSec - song.startSec) > .001 || Math.abs(song.sections[song.sections.length - 1]!.endSec - song.endSec) > .001 ||
@@ -143,6 +175,21 @@ export const AgentSongMapSchema = z.object({
 });
 export type AgentSongMap = z.infer<typeof AgentSongMapSchema>;
 
+export const AGENT_MUSIC_JOIN_SCHEMA_VERSION = 183;
+export const MUSIC_JOIN_WINDOW_SEC = .5;
+const joinTimes = { fromSec: agentMediaTime.min(MUSIC_JOIN_WINDOW_SEC), toSec: agentMediaTime };
+export const MusicJoinArgsSchema = z.object({ source: AgentMediaSourceSchema, streamIndex: AgentMediaStreamIndexSchema.optional(), ...joinTimes }).strict()
+  .refine(value => value.toSec > value.fromSec, "A music edit continues from a later point in the same source");
+export type MusicJoinArgs = z.infer<typeof MusicJoinArgsSchema>;
+const joinComparison = z.object({ chromaSimilarity: fraction.nullable(), afterLufs: z.number().finite().nullable(), loudnessStepLu: z.number().finite().nullable() }).strict();
+export const AgentMusicJoinSchema = z.object({ streamIndex: AgentMediaStreamIndexSchema, ...joinTimes,
+  beforeLufs: z.number().finite().nullable(), candidate: joinComparison, continuation: joinComparison }).strict()
+  .refine(value => value.toSec > value.fromSec && [value.candidate, value.continuation].every(after =>
+    value.beforeLufs === null || after.afterLufs === null ? after.loudnessStepLu === null
+      : after.loudnessStepLu !== null && Math.abs(after.loudnessStepLu - (after.afterLufs - value.beforeLufs)) < .001),
+  "Music join measurements must retain their ordered edit points and signed level changes");
+export type AgentMusicJoin = z.infer<typeof AgentMusicJoinSchema>;
+
 /**
  * The quality of a generated clip (#3076). Measured on the music video: viewers called shots
  * "choppy" because 30 fps takes were played in a 24 fps cut that dropped a frame in five, and an
@@ -151,8 +198,9 @@ export type AgentSongMap = z.infer<typeof AgentSongMapSchema>;
  * seconds from the interval's middle.
  */
 export const AGENT_QUALITY_SCHEMA_VERSION = 142;
+export const AGENT_FRAME_SHARPNESS_SCHEMA_VERSION = 184;
 export const AGENT_QUALITY_LIMITS = Object.freeze({
-  cadenceEdge: 128, detailSeconds: 2, detailEdge: 960,
+  cadenceEdge: 128, detailSeconds: 2, detailEdge: 960, maxDetailSamples: 120,
   /** A step under this share of the median step is a repeated (or blended) frame. */
   repeatShare: .15,
   /** Under this median step (grey levels of 255) the picture is still and cadence cannot be read. */
@@ -192,11 +240,22 @@ export const AgentClipDetailSchema = z.object({
   width: z.number().int().positive(), height: z.number().int().positive(), frames: z.number().int().min(2),
   /** Mean absolute Laplacian, grey levels: fine detail. */
   sharpness: z.number().finite().min(0), sharpnessLow: z.number().finite().min(0), sharpnessHigh: z.number().finite().min(0),
+  /** Decoded frames from the detail window, in presentation order on the source view's clock. */
+  sharpnessByFrame: z.array(z.object({
+    frameIndex: z.number().int().nonnegative(), viewTimeSec: z.number().finite().nonnegative(), sharpness: z.number().finite().nonnegative(),
+  }).strict()).max(AGENT_QUALITY_LIMITS.maxDetailSamples).optional(),
   /** How much that detail changes from frame to frame, over the detail itself. */
   shimmer: z.number().finite().min(0),
   /** Frame-to-frame change of the blurred picture: movement, not detail. */
   motion: z.number().finite().min(0),
-}).strict();
+}).strict().superRefine((detail, context) => {
+  const samples = detail.sharpnessByFrame;
+  if (samples && (samples.length !== Math.min(detail.frames, AGENT_QUALITY_LIMITS.maxDetailSamples) ||
+    samples[0]?.frameIndex !== 0 || samples.at(-1)?.frameIndex !== detail.frames - 1 ||
+    samples.some((sample, i) => i > 0 && (sample.frameIndex <= samples[i - 1]!.frameIndex || sample.viewTimeSec <= samples[i - 1]!.viewTimeSec)))) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "Sharpness samples must span distinct decoded frames in presentation order" });
+  }
+});
 const quality = z.object({ streamIndex: AgentMediaStreamIndexSchema, cadence: AgentClipCadenceSchema, detail: AgentClipDetailSchema }).strict();
 export const AgentClipQualitySchema = quality.extend({
   region: AgentMediaRegionSchema.optional(),
@@ -209,6 +268,11 @@ export const AgentClipQualitySchema = quality.extend({
   }
 });
 export type AgentClipQuality = z.infer<typeof AgentClipQualitySchema>;
+
+export function clipQualitySchemaVersion(quality: AgentClipQuality) {
+  return quality.detail.sharpnessByFrame || quality.compare?.detail.sharpnessByFrame
+    ? AGENT_FRAME_SHARPNESS_SCHEMA_VERSION : AGENT_QUALITY_SCHEMA_VERSION;
+}
 
 /**
  * A contact sheet of a cut (#3072): one labelled frame per shot, so Arke can see a whole film at
@@ -374,6 +438,8 @@ export type AgentFrameScan = z.infer<typeof AgentFrameScanSchema>;
  * puts those measurements in one read, with plain findings for what needs attention.
  */
 export const AGENT_REVIEW_SCHEMA_VERSION = 144;
+export const AGENT_REVIEW_DIALOGUE_SCHEMA_VERSION = 185;
+export const AGENT_REVIEW_MOUTH_SCHEMA_VERSION = 186;
 export const AGENT_REVIEW_LIMITS = Object.freeze({ maxSeconds: 900, maxShots: 240, maxFindings: 60,
   /** EBU R128 / ITU-R BS.1770: a true peak over -1 dBTP can clip once the film is encoded for delivery. */
   truePeakCeilingDbtp: -1,
@@ -398,6 +464,7 @@ export type AgentReviewSoundKind = typeof AGENT_REVIEW_SOUND_KINDS[number];
  */
 export const AGENT_REVIEW_SPEECH_SCHEMA_VERSION = 152;
 export const AGENT_REVIEW_SPEECH_LIMITS = Object.freeze({ maxLines: 400, maxSeconds: 300 });
+const reviewClipId = z.string().max(200).pipe(TimelineClipIdSchema);
 export const ReviewExportArgsSchema = z.object({
   source: AgentMediaSourceSchema,
   window: AgentSongWindowSchema.optional(),
@@ -406,6 +473,8 @@ export const ReviewExportArgsSchema = z.object({
   script: z.object({ productionId: SlugSchema, sceneId: SceneIdSchema }).strict().optional(),
   /** The level over time across the window, a row every `stepSec`. */
   levels: z.object({ stepSec: z.number().finite().min(AGENT_REVIEW_LIMITS.minLevelStepSec).max(AGENT_REVIEW_LIMITS.maxLevelStepSec) }).strict().optional(),
+  /** One verified picture clip and the speaker's mouth in the exported frame. */
+  mouth: z.object({ clipId: reviewClipId, region: AgentMediaRegionSchema }).strict().optional(),
 }).strict();
 export type ReviewExportArgs = z.infer<typeof ReviewExportArgsSchema>;
 const dbOrNull = z.number().finite().nullable();
@@ -416,6 +485,20 @@ const dbOrNull = z.number().finite().nullable();
 const soundLevels = z.object({ mix: dbOrNull, dialogue: dbOrNull.optional(), picture: dbOrNull.optional(), ambience: dbOrNull.optional(),
   music: dbOrNull.optional(), unspecified: dbOrNull.optional() }).strict();
 export type AgentReviewSoundLevels = z.infer<typeof soundLevels>;
+const dialogueSync = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("measured"), source: AgentMediaSourceSchema, sourceHash: FullSha256Schema,
+    range: AgentMediaRangeSchema, lagSec: z.number().finite(), correlation, follows: z.boolean() }).strict(),
+  z.object({ status: z.literal("unavailable"), reason: z.string().trim().min(1).max(300) }).strict(),
+]);
+export type AgentDialogueSync = z.infer<typeof dialogueSync>;
+const mouthSync = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("measured"), region: AgentMediaRegionSchema, range: AgentMediaRangeSchema,
+    lagSec: z.number().finite().min(-AGENT_SYNC_LIMITS.defaultMaxLagSec).max(AGENT_SYNC_LIMITS.defaultMaxLagSec),
+    correlation, follows: z.boolean(), stepSec: z.number().finite().positive().max(.1) }).strict(),
+  z.object({ status: z.literal("unavailable"), region: AgentMediaRegionSchema, reason: z.string().trim().min(1).max(300) }).strict(),
+]).refine(value => value.status !== "measured" || value.follows === (value.correlation >= AGENT_SYNC_LIMITS.follows),
+  "A mouth tracking result must use the measured correlation threshold");
+export type AgentMouthSync = z.infer<typeof mouthSync>;
 export const AgentExportReviewSchema = z.object({
   startSec: agentMediaTime, endSec: agentMediaTime,
   shotsFrom: z.enum(["timeline", "picture"]), productionId: SlugSchema.nullable(),
@@ -433,6 +516,10 @@ export const AgentExportReviewSchema = z.object({
     jumpedSteps: z.number().int().min(0).nullable(), jumpPeriod: z.number().int().min(2).nullable(),
     /** A clip whose own sound is muted in the cut, set against the film's mix; null where there was nothing to measure. */
     sync: z.object({ source: AgentMediaSourceSchema, sourceHash: FullSha256Schema, lagSec: z.number().finite().nullable(), correlation: correlation.nullable(), follows: z.boolean() }).strict().nullable(),
+    /** The clip’s own audio against the dialogue stem, over this range on the film clock. Absent on legacy reviews. */
+    dialogueSync: dialogueSync.optional(),
+    /** Motion inside the speaker's marked box in the exported picture against the isolated dialogue. */
+    mouthSync: mouthSync.optional(),
   }).strict()).min(1).max(AGENT_REVIEW_LIMITS.maxShots),
   findings: z.array(z.string().min(1).max(300)).max(AGENT_REVIEW_LIMITS.maxFindings),
   /**
@@ -474,8 +561,17 @@ export const AgentExportReviewSchema = z.object({
     sound.levels?.rows.some((row, i) => Math.abs(row.atSec - (review.startSec + i * sound.levels!.stepSec)) > .001 || row.atSec >= review.endSec))) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: "Sound is measured apart only from a known cut, at joins inside the window and a step apart from its start" });
   }
-  if ((review.shotsFrom === "timeline") !== (review.productionId !== null) || review.shotsFrom === "picture" && review.shots.some(shot => shot.sync !== null)) {
+  if ((review.shotsFrom === "timeline") !== (review.productionId !== null) || review.shotsFrom === "picture" && review.shots.some(shot => shot.sync !== null || shot.dialogueSync !== undefined)) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: "Only a film whose cut is known names its production or measures its clips' sync" });
+  }
+  const mouths = review.shots.filter(shot => shot.mouthSync !== undefined);
+  if (mouths.length > 1 || mouths.some(shot => review.shotsFrom !== "timeline" || !reviewClipId.safeParse(shot.clipId).success)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "A mouth check belongs to one named clip of the known cut" });
+  }
+  if (review.shots.some(shot => [shot.dialogueSync, shot.mouthSync].some(sync => sync?.status === "measured" && (
+    sync.range.startSec < Math.max(review.startSec, shot.startSec) - .001 ||
+    sync.range.endSec > Math.min(review.endSec, shot.endSec) + .001)))) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "A dialogue comparison must be inside its reviewed shot" });
   }
 });
 export type AgentExportReview = z.infer<typeof AgentExportReviewSchema>;

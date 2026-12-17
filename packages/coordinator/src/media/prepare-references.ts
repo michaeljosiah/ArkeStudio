@@ -27,7 +27,8 @@ export async function validatePreparedReferences(store: WorldStore, job: Pick<Jo
 export async function prepareReferences(store: WorldStore, job: Pick<Job, "params">, model: ManifestModel | undefined,
   videos: DispatchVideoSource[], tools: { ffmpeg?: FfmpegRunner; probe?: MediaProbe }, signal: AbortSignal) {
   const audio: Array<DispatchVoiceReference & { durationSec: number }> = [];
-  if (model && (model.limits.referenceSyntax === "seedance" || model.capability === "scene-audio")) {
+  // A separation's one recording (issue 3564) is read and checked as a scene's voice clips are.
+  if (model && (model.limits.referenceSyntax === "seedance" || model.capability === "scene-audio" || model.capability === "sound-separation")) {
     const bindings = ReferenceMediaBindingsSchema.parse(job.params.referenceMedia ?? []);
     const videoBindings = bindings.filter(ref => ref.kind === "video");
     const paths = Array.isArray(job.params.videoReferences) ? job.params.videoReferences : [];

@@ -9,6 +9,7 @@ import type { FfmpegRunner } from "../takes/export.js";
 import { atomicWriteFile } from "../world/atomic.js";
 import { containedWorldFilePath } from "../world/contained-file.js";
 import type { WorldStore } from "../world/store.js";
+import { exportSignal, withExportOwnership } from "./package-writer.js";
 import { audiobookListening, anyNarrator } from "./audiobook-listening.js";
 import type { AudiobookExportResult } from "./audiobook-export.js";
 
@@ -44,13 +45,13 @@ export function retailParts(chapter: { seconds: number; blocks: readonly { at: n
  * Uses the canonical mix, including Audio Studio edits; no synthesis or lossy player input.
  * Today's ACX guidance recommends 1–5 seconds at both ends (R-23's older head was 0.5 s).
  */
-export async function exportAudiobookChapters(store: WorldStore, productionId: string, options: {
+export const exportAudiobookChapters = withExportOwnership(async (store: WorldStore, productionId: string, options: {
   clock: () => string; exportId?: string; scope?: AudiobookScope; signal?: AbortSignal;
   ffmpeg?: FfmpegRunner; tools?: RetailAudioTools; fileSpace?: ImportFileSpace;
   onStep?: (step: string, percent: number) => void;
-}): Promise<AudiobookExportResult> {
+}): Promise<AudiobookExportResult> => {
   if (!options.ffmpeg || !options.tools) return { ok: false, blockers: ["Chapter files need FFmpeg and ffprobe audio tools on this machine."] };
-  const signal = AbortSignal.any([options.signal ?? new AbortController().signal, store.closingSignal]);
+  const signal = exportSignal(store, options.signal);
   const scope = options.scope ?? { kind: "book" };
   const exportId = options.exportId ?? `ab_${ulid()}`;
   if (!/^ab_[0-9A-HJKMNP-TV-Z]{26}$/.test(exportId)) throw new Error("Invalid chapter export id.");
@@ -171,4 +172,4 @@ export async function exportAudiobookChapters(store: WorldStore, productionId: s
     try { await rm(staging, { recursive: true, force: true }); }
     finally { await Promise.all(leases.map(lease => lease.settle())); }
   }
-}
+});

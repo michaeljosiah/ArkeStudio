@@ -29,6 +29,7 @@ test("image parts use app-server image inputs and the pinned text-only model ref
   const f = await fixture(); t.after(f.cleanup);
   const session = await f.adapter.createSession({ cwd: f.root, purpose: "world-chat", agent: "world-builder" });
   assert.equal(f.adapter.imageInputForSession(session.sessionId), true);
+  assert.deepEqual(f.adapter.imageDestinationForSession(session.sessionId), { provider: "openai", local: false, model: "openai/image-model" });
   await f.adapter.sendMessage({ sessionId: session.sessionId, parts: [{ type: "text", text: "Compare these looks" },
     { type: "image", mimeType: "image/png", data: "cmVk" }, { type: "image", mimeType: "image/png", data: "Ymx1ZQ==" }] });
   const sent = (await f.requests()).find(request => request.method === "turn/start")!.params.input;

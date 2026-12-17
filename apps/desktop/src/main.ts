@@ -1,4 +1,5 @@
 import { createDesktopCreatorPublishing } from "./aonik-publishing.js";
+import { desktopAceMusic } from "./ace-music.js";
 import { desktopDistribution } from "./distribution.js";
 import { createWindowsCommitProbe } from "./windows-commit.js";
 import { createDesktopGpuProbe } from "./system-resources.js";
@@ -858,6 +859,14 @@ async function initialize(): Promise<{ port: number }> {
   // Stop-Process); the ledger sweep reaps them before this run spawns its own (R-5). One of
   // those orphans once held a file lock that broke packaging — this is not hypothetical.
   const childLedger = new ChildLedger(join(appRoot, "run", "children.json"));
+  const aceMusic = process.platform === "win32" && process.arch === "x64" ? desktopAceMusic(appRoot, childLedger, async () => {
+    const parent = window;
+    if (!parent || parent.isDestroyed()) return null;
+    const result = await dialog.showOpenDialog(parent, {
+      title: "Choose a trusted ACE Music folder containing cli, runtime and models", properties: ["openDirectory"],
+    });
+    return result.canceled ? null : result.filePaths[0] ?? null;
+  }) : undefined;
   const mingProcess = new MingProcess(childLedger);
   const transferMing = startupRuntimeOwners.own(mingProcess);
   const systemGpuProbe = createDesktopGpuProbe({ ledger: childLedger });
@@ -1027,6 +1036,7 @@ async function initialize(): Promise<{ port: number }> {
   // folder through the coordinator's external-dir resolver.
   const comfyUiWeightEntries = comfyUiWeightCatalogue(COMFYUI_RECIPES);
   const providerClients = createProviderClients({
+    aceMusicFailed: port => aceMusic?.failed(port) ?? false,
     ming: {
       status: model => coordinator?.mingSpeechStatus(model) ?? Promise.resolve({ready: false, reason: "Arke is starting."}),
       synthesize: (input, signal) => coordinator?.synthesizeMing(input, signal) ?? Promise.reject(new Error("Arke is not running.")),
@@ -1475,6 +1485,7 @@ async function initialize(): Promise<{ port: number }> {
       ),
     ],
     dispatchClients: providerClients,
+    aceMusic,
     // Exports encode locally (SPEC-013 R-19): the bundled ffmpeg in a packaged build
     // (SPEC-016 R-8, invoked as a subprocess, never linked — D6), else ARKE_FFMPEG; its
     // absence is stated, never silent.
@@ -1704,6 +1715,8 @@ async function initialize(): Promise<{ port: number }> {
       if (event.type === "appearance.changed") applyHostTheme(event.preference);
     },
     agentCardWaiting: (card) => { if (!shuttingDown) agentAttention.cardWaiting(card); },
+    // The person's "Approve without asking" (SPEC-067 R-25b), kept with the pairing in Your agents and asked each time.
+    agentApprovesWithoutAsking: (clientId) => agentAccess?.approvesWithoutAsking(clientId) ?? false,
   });
   coordinator = studioHost.coordinator;
   studioServer = studioHost.server;

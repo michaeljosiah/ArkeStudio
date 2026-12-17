@@ -24,7 +24,7 @@ export type LetteringKind = z.infer<typeof LetteringKindSchema>;
 /** Kinds nobody says: a caption is the book's voice, a sound effect is the world's (R-8). */
 const UNSPOKEN: ReadonlySet<LetteringKind> = new Set(["caption", "sfx"]);
 
-export const COMIC_LIMITS = { pagesPerChapter: 200, panelsPerPage: 12, letteringPerPage: 40, textMax: 400, descriptionMax: 2000, takesPerPage: 100, takesPerPanel: 30 } as const;
+export const COMIC_LIMITS = { pagesPerChapter: 200, panelsPerPage: 12, letteringPerPage: 40, textMax: 400, descriptionMax: 2000, altMax: 4000, takesPerPage: 100, takesPerPanel: 30 } as const;
 
 /**
  * One balloon, caption or sound (R-8). `text` is stored exactly as authored: setting it in capitals
@@ -92,7 +92,7 @@ export const ComicPageSchema = z.object({
   status: ComicPageStatusSchema.default("draft"),
   panels: z.array(ComicPanelSchema).max(COMIC_LIMITS.panelsPerPage).default([]),
   /** Alt text the author wrote; absent derives it from the panels (R-53). */
-  alt: z.string().trim().min(1).max(4000).optional(),
+  alt: z.string().trim().min(1).max(COMIC_LIMITS.altMax).optional(),
 }).strict().superRefine((page, ctx) => {
   const lettering = page.panels.reduce((count, panel) => count + panel.lettering.length, 0);
   if (lettering > COMIC_LIMITS.letteringPerPage) ctx.addIssue({ code: "custom", path: ["panels"],
@@ -226,7 +226,7 @@ export const DraftComicPageSchema = z.object({
   reading: ComicReadingSchema.optional(),
   aspect: z.string().min(3).max(12).optional(),
   panels: z.array(DraftComicPanelSchema).min(1).max(COMIC_LIMITS.panelsPerPage),
-  alt: z.string().trim().min(1).max(4000).optional(),
+  alt: z.string().trim().min(1).max(COMIC_LIMITS.altMax).optional(),
 }).strict();
 export type DraftComicPage = z.infer<typeof DraftComicPageSchema>;
 
@@ -555,6 +555,15 @@ export interface ComicReadingEntry { pageId: string; panelId: string; item: Lett
 export function letteringInOrder(pages: readonly ComicPage[], firstPage = 1): ComicReadingEntry[] {
   return pages.flatMap((page, p) => page.panels.flatMap((panel, panelIndex) =>
     panel.lettering.map((item) => ({ pageId: page.id, panelId: panel.id, item, panelIndex, pageNumber: firstPage + p }))));
+}
+
+/** Alt text follows authored panel and lettering order in every reading direction (R-9, R-53). */
+export function comicPageAlt(page: ComicPage, speakerName: (id: string) => string): string {
+  if (page.alt) return page.alt;
+  return page.panels.flatMap((panel) => [
+    panel.description.replace(/\s+/g, " ").trim(),
+    ...panel.lettering.map((item) => item.speaker ? `${speakerName(item.speaker)}: ${item.text}` : item.text),
+  ]).join(" ");
 }
 
 /**

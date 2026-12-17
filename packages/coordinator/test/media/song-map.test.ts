@@ -38,6 +38,20 @@ test("a steady 100 bpm groove: tempo 100, every tracked beat on a kick, not on t
   }
 });
 
+test("beat accents rank the louder attacks in an alternating groove without claiming a bar", async () => {
+  const { samples, beats } = groove(20, 100, .3, 12, false);
+  for (const [i, at] of beats.entries()) {
+    if (i % 2 === 0) continue;
+    const start = Math.round(at * RATE);
+    for (let s = start; s < Math.min(samples.length, start + .15 * RATE); s++) samples[s]! *= .18;
+  }
+  const { beatsSec, accentStrengths } = await songBeats(samples);
+  const expected = (strong: boolean) => accentStrengths.filter((_, i) => (Math.round((beatsSec[i]! - .3) / .6) % 2 === 0) === strong);
+  const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
+  assert.equal(accentStrengths.length, beatsSec.length); assert.ok(expected(false).length > 5);
+  assert.equal(Math.max(...accentStrengths), 1); assert.ok(mean(expected(true)) > mean(expected(false)) + .15);
+});
+
 test("a 128 bpm groove and a slow 72 bpm kick keep their own tempo; hats on every off-beat of the slow one read it at double", async () => {
   for (const bpm of [128, 72]) {
     const found = await songBeats(groove(40, bpm, .1, bpm, bpm !== 72).samples);

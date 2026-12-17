@@ -3,6 +3,9 @@ type StagedImage = string | Pick<WorldImageReference, "file" | "role">;
 import {
   characterImageEstimateIsUsable,
   characterImageOutput,
+  aspectSupport,
+  promptedShapeLine,
+  positionPictureReferenceCount,
   imageConstraintSuffix,
   estimateCharacterImageMicroUsd,
   headGate,
@@ -20,6 +23,7 @@ import {
   type CharacterImageWorkflow,
   type LookCarry,
   type ManifestModel,
+  type PlacePictureBinding,
   type ModelManifest,
   type ReferenceAngle,
   type ReferenceKit,
@@ -204,8 +208,9 @@ function pricedCharacterImage(
   workflow: CharacterImageWorkflow,
   referenceImages = 0,
   tier?: SizeTier,
+  aspect?: string,
 ): number {
-  const estimate = estimateCharacterImageMicroUsd(model, workflow, 1, referenceImages, tier);
+  const estimate = estimateCharacterImageMicroUsd(model, workflow, 1, referenceImages, tier, aspect);
   if (!characterImageEstimateIsUsable(model, estimate)) {
     throw new Error(`${model.displayName} could not be priced for the selected output size`);
   }
@@ -667,12 +672,19 @@ export function locationViewRequests(
     staged?: StagedImage;
     /** Pictures this view names to be drawn from, each with what it gives (issue 3456). World-relative. */
     references?: readonly ViewReference[];
+    positionPicture?: { binding: PlacePictureBinding; file: string };
   },
 ): CharacterGenerationRequest[] {
   if (sheet.type !== "location") {
     throw new Error(`${sheet.name} is not a location`);
   }
   const budget = referenceBudgetFor(model);
+  const position = input.positionPicture;
+  if (position) {
+    const required = positionPictureReferenceCount(input.anchorFile !== undefined, direction.masterLook !== undefined);
+    if (budget < required) throw new Error(`This position needs ${required} reference image${required === 1 ? "" : "s"} including its grey view; ${model.displayName} carries ${budget}`);
+    if (!aspectSupport(model, position.binding.aspect).ok) throw new Error(`${model.displayName} cannot draw a position picture at ${position.binding.aspect}`);
+  }
   if (input.anchorFile !== undefined && budget === 0) {
     throw new Error(
       `${model.displayName} cannot receive reference images, so it cannot be anchored to the establishing view`,
@@ -687,7 +699,9 @@ export function locationViewRequests(
   const carries = viewCarries(sheet.id, input.anchorFile, input.references, budget);
   const riding = carries.filter((carry) => carry.rides);
   const staged = withStaged(riding.map((carry) => carry.file), "environment", input.staged, model);
-  const references = staged.references;
+  const references = position
+    ? [position.file, ...(input.anchorFile ? [`references/${sheet.id}/${input.anchorFile}`] : []), ...(direction.masterLook ? [direction.masterLook] : [])]
+    : staged.references;
   // Recorded on the take as a staged picture's role is, so what a view was drawn from, and what
   // each picture was there for, can be read back. The place's own view nobody named keeps the
   // entry it always had.
@@ -697,7 +711,7 @@ export function locationViewRequests(
     return { ...entry, ...(carry.place ? {} : { role: "borrowed" }), gives: carry.gives };
   });
   const tier = tierFor(model, input.tier);
-  const estimatedMicroUsd = pricedCharacterImage(model, "location-view", references.length, tier);
+  const estimatedMicroUsd = pricedCharacterImage(model, "location-view", references.length, tier, position?.binding.aspect);
 
   const anchored =
     viewPictureWords(carries, references.length) ??
@@ -705,6 +719,12 @@ export function locationViewRequests(
       ? " The reference image is this same place; keep its architecture, materials, light and time of day, and show it from the stated angle."
       : "");
   const angle = input.prompt !== undefined && input.prompt.trim().length > 0 ? ` ${input.prompt.trim()}.` : "";
+  const positionPrompt = position ? [
+    style, locationDescription(sheet), `${sheet.name}. Draw the empty room with no people, grid, labels or text. Image 1 fixes the camera, framing and arrangement of the set.`,
+    input.anchorFile && references.length > 1 ? "Image 2 shows this same location; keep its architecture, materials and light." : "",
+    direction.masterLook && references.includes(direction.masterLook) ? `Image ${references.indexOf(direction.masterLook) + 1} supplies the world's visual style.` : "",
+    promptedShapeLine(model, position.binding.aspect), imageConstraintSuffix(direction),
+  ].filter(Boolean).join(" ") : undefined;
 
   // One job per candidate, for the reason main photos fan out: a failure that took every
   // candidate with it would re-spend on the ones that had already arrived (#138).
@@ -717,10 +737,10 @@ export function locationViewRequests(
       provider: model.provider,
       model: model.id,
       params: {
-        prompt: `${style}. ${sheet.name} — ${locationDescription(sheet)}.${angle} ${input.name}: an establishing photograph of this place with no people in frame, architecture and spatial layout legible, no text or montage.${anchored}${imageConstraintSuffix(direction)}`,
+        prompt: positionPrompt ?? `${style}. ${sheet.name} — ${locationDescription(sheet)}.${angle} ${input.name}: an establishing photograph of this place with no people in frame, architecture and spatial layout legible, no text or montage.${anchored}${imageConstraintSuffix(direction)}`,
         references,
-        referenceRoles,
-        output: characterImageOutput(model, "location-view", tier),
+        referenceRoles: position ? references.map(file => ({ file, role: file === direction.masterLook ? "style" : "environment" })) : referenceRoles,
+        output: characterImageOutput(model, "location-view", tier, position?.binding.aspect),
         artDirection: {
           version: direction.version,
           source: kit?.styleOverride ? "sheet" : "world",
@@ -728,6 +748,7 @@ export function locationViewRequests(
         },
         provenance: generationProvenance(world, direction, sheet, input.anchorFile),
         locationView: { name: input.name },
+        ...(position ? { positionPicture: position.binding } : {}),
       },
       estimatedMicroUsd,
       landing: {

@@ -383,7 +383,7 @@ const FOLLOW_ON_TARGETS = new Set([
  * recording a cloned voice was made from: part of an audiobook part's durable identity
  * (`priorPartJob`, SPEC-046 R-39), not a control of any reader.
  */
-const COORDINATOR_ONLY_PARAMS = new Set(["productionWork", "frameRun", "frameRunStep", "landing", "request", "engineOperation", "voiceClipHash", "designedBinding", "generationQuoteReferences", "generationQuoteVideoReferences", "generationQuoteProduction", "generationQuoteLocalIdentity", "generationQuotePendingSelection"]);
+const COORDINATOR_ONLY_PARAMS = new Set(["productionWork", "frameRun", "frameRunStep", "landing", "request", "engineOperation", "voiceClipHash", "designedBinding", "positionPicture", "generationQuoteReferences", "generationQuoteVideoReferences", "generationQuoteProduction", "generationQuoteLocalIdentity", "generationQuotePendingSelection"]);
 
 /** Attempts that count against the retry bound: refusals waited out as busy never reached the engine. */
 function spentAttempts(job: Job): number {
@@ -1596,7 +1596,9 @@ export class JobQueue {
       await this.terminalize(job, "failed", message, undefined, klass);
       return;
     }
-    if (!submissionRejected && !local && !client.declarations.supportsIdempotencyKey) {
+    // ACE persists songs outside the app. A lost POST response can already mean a
+    // complete song in its library, even though another attempt would cost no money.
+    if (!submissionRejected && (!local || job.provider === "acemusic") && !client.declarations.supportsIdempotencyKey) {
       await this.holdForUser(job, klass);
       if (klass === "provider-fault") this.pauseLane(job.provider, "fault", message);
       return;
@@ -1736,7 +1738,19 @@ export class JobQueue {
       this.pendingGpuReservations.add(runKey);
       let release: (() => void) | undefined;
       try {
-        release = this.gpuReservations.get(runKey) ?? await this.opts.acquireLocalGpu(job, abort.signal, () => {});
+        try {
+          release = this.gpuReservations.get(runKey) ?? await this.opts.acquireLocalGpu(job, abort.signal, () => {});
+        } catch (error) {
+          // Never strand an accepted ACE session behind a failed cold start after restart.
+          // Resuming this lane polls the original id, and cannot submit a second song.
+          if (job.provider !== "acemusic") throw error;
+          if (!abort.signal.aborted && !this.disposed && this.stillPolling(job) && !this.cancelling.has(job.id)) {
+            const message = describeCoordinatorError(error);
+            await this.transition({ ...job, failureClass: "provider-fault", error: message, updatedAt: this.clock() });
+            this.pauseLane(job.provider, "fault", message);
+          }
+          return;
+        }
         if (release) this.gpuReservations.set(runKey, release);
         this.pendingGpuReservations.delete(runKey);
         if (!abort.signal.aborted && !this.disposed) await this.pollToTerminal(job, client, key, true);
@@ -1842,6 +1856,8 @@ export class JobQueue {
   }
 
   private async reserveHeldGpu(job: Job): Promise<void> {
+    // A paused ACE job is a saved session reference. Only an explicit resume may start its model.
+    if (job.provider === "acemusic") return;
     if (!this.opts.acquireLocalGpu || !this.stillPolling(job)) return;
     const abort = new AbortController();
     const runKey = this.engineRunKey(job);
@@ -2535,7 +2551,7 @@ export class JobQueue {
         const client = this.opts.clients[job.provider];
         const local = (PROVIDERS as Record<string, { local: boolean } | undefined>)[job.provider]?.local === true;
         if (
-          !local &&
+          (!local || job.provider === "acemusic") &&
           !client?.declarations.supportsIdempotencyKey &&
           prior?.status === "submitting" &&
           job.submissionRejected !== true

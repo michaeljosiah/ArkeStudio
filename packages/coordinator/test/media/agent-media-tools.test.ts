@@ -5,9 +5,13 @@ import { writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { createAgentMediaTools, parseAgentMediaProbe } from "../../src/media/agent-media-tools.js";
 import { createNodeMediaProcessRunner } from "../../src/media/node-media-process.js";
+import { qualityInSnapshot } from "../../src/world-chat/media-measure.js";
+import { hashDistance, repeatHash } from "../../src/world-chat/cut-repeats.js";
 import { decodePng } from "../../src/references/png.js";
 import { tempDir } from "../tmp.js";
 import { readSpeechWav } from "../../src/audio/speech-wav.js";
+import { AnalyzeAudioArgsSchema } from "@arke-studio/contracts";
+import { compareMusicWindows } from "../../src/media/music-join.js";
 import { decodeWav } from "@arke-studio/voice";
 const signal = () => new AbortController().signal;
 const runner = createNodeMediaProcessRunner({ ffmpeg: process.env["ARKE_FFMPEG"] ?? "ffmpeg", ffprobe: process.env["ARKE_FFPROBE"] ?? "ffprobe" });
@@ -19,6 +23,25 @@ async function generate(args: string[]) {
   const result = await runner.run("ffmpeg", ["-hide_banner", "-nostdin", "-loglevel", "error", ...args], { signal: signal(), timeoutMs: 20000, maxStdoutBytes: 65536, maxStderrBytes: 65536 });
   assert.equal(result.code, 0, result.stderr);
 }
+test("native repeat review hashes the middle frame, tolerates a brighter composition and distinguishes a reversed gradient", { skip: !available }, async () => {
+  const folder = await tempDir("arke-repeat-frame-");
+  const make = async (name: string, lift: number) => {
+    const rgb = Buffer.alloc(36 * 32 * 3 * 4);
+    for (let frame = 0; frame < 4; frame++) for (let y = 0; y < 32; y++) for (let x = 0; x < 36; x++) {
+      const value = (frame < 2 ? x : 35 - x) * 5 + lift;
+      rgb.fill(value, ((frame * 32 + y) * 36 + x) * 3, ((frame * 32 + y) * 36 + x) * 3 + 3);
+    }
+    const raw = join(folder, name + ".rgb"), path = join(folder, name + ".mkv");
+    await writeFile(raw, rgb);
+    await generate(["-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "36x32", "-framerate", "4", "-i", raw, "-c:v", "ffv1", path]);
+    const stream = (await tools.probe(path, signal())).streams[0]!;
+    return async (at: number) => repeatHash(await tools.tile!(path, stream, at, { width: 36, height: 32 }, signal()));
+  };
+  const original = await make("original", 0), brighter = await make("brighter", 40);
+  assert.equal(hashDistance(await original(.5), await brighter(.5)), 0);
+  assert.equal(hashDistance(await original(0), await brighter(.5)), 64);
+});
+
 test("probe output is a whitelist with no tags, path or title and refuses excessive streams", () => {
   const probe = { format: { duration: "2.5", filename: "PRIVATE", tags: { title: "PRIVATE" } }, streams: [{ index: 3, codec_type: "audio", codec_name: "pcm_f32le", channels: 2, sample_rate: "32000", tags: { secret: "PRIVATE" } }] };
   const result = parseAgentMediaProbe(Buffer.from(JSON.stringify(probe)));
@@ -56,6 +79,68 @@ test("a full 60 s measurement window at a fractional offset is still the 60 s wi
 test("separately configured decoder and probe versions remain distinct", async () => {
   const versions = createAgentMediaTools({ run: async tool => ({ code: 0, stdout: Buffer.from(`${tool} version ${tool === "ffmpeg" ? "8-fixture" : "7-fixture"}\n`), stderr: "", timedOut: false, cancelled: false, outputLimitExceeded: false }) });
   assert.equal(await versions.version(signal()), "ffmpeg version 8-fixture"); assert.equal(await versions.probeVersion(signal()), "ffprobe version 7-fixture");
+});
+test("two film versions around the same music edit give exact quarter-second momentary and short-term LUFS", { skip: !available }, async () => {
+  const dir = await tempDir("arke-loudness-"), stop = join(dir, "stop.mkv"), bed = join(dir, "bed.mkv");
+  for (const [path, after] of [[stop, 0], [bed, .05]] as const) {
+    await generate(["-f", "lavfi", "-i", "color=s=32x32:r=1:d=9", "-f", "lavfi", "-i",
+      `aevalsrc=if(lt(t\\,4)\\,0.1\\,${after})*sin(2*PI*1000*t):s=48000:d=9`, "-c:v", "ffv1", "-c:a", "pcm_f32le", path]);
+  }
+  const stream = (await tools.probe(stop, signal())).streams.find(stream => stream.kind === "audio")!;
+  const profile = (path: string, startSec: number, endSec: number, sourceStartSec = 0) =>
+    tools.loudnessProfile!(path, stream, sourceStartSec, { startSec, endSec }, signal());
+  const before = await profile(stop, 3.75, 8), after = await profile(bed, 3.75, 8);
+  assert.deepEqual(before.rows.map(r => r.atSec), after.rows.map(r => r.atSec));
+  assert.equal(before.rows.length, 17);
+  assert.equal(before.rows[0]!.atSec, 3.75); assert.equal(before.rows.at(-1)!.atSec, 7.75);
+  const initial = before.rows[0]!;
+  assert.ok(Math.abs(initial.shortTermLufs! + 23) < .2);
+  assert.equal(initial.momentaryLufs, initial.shortTermLufs);
+  assert.equal(after.rows[0]!.momentaryLufs, initial.momentaryLufs);
+  const quarter = before.rows[2]!; // at 4.25 s the 400 ms window still contains 150 ms of tone
+  assert.ok(Math.abs(quarter.momentaryLufs! - (initial.momentaryLufs! + 10 * Math.log10(.15 / .4))) < .2);
+  assert.ok(Math.abs(quarter.shortTermLufs! - (initial.shortTermLufs! + 10 * Math.log10(2.75 / 3))) < .2);
+  // Moving the range start by a quarter switches which native meter supplies that same timestamp.
+  const shifted = await profile(stop, 4, 4.6);
+  assert.deepEqual(shifted.rows[1], quarter);
+  assert.equal(before.rows.at(-1)!.shortTermLufs, null); assert.equal(before.rows.at(-1)!.momentaryLufs, null);
+  assert.ok(Math.abs(after.rows.at(-1)!.shortTermLufs! - (initial.shortTermLufs! - 6.02)) < .2);
+  assert.equal(after.rows.at(-1)!.shortTermLufs, after.rows.at(-1)!.momentaryLufs);
+  // A segment that starts in the silence must not borrow the preceding loud sound from its parent.
+  const segment = await profile(stop, .25, .55, 4);
+  assert.deepEqual(segment.rows, [{ atSec: .25, momentaryLufs: null, shortTermLufs: null }, { atSec: .5, momentaryLufs: null, shortTermLufs: null }]);
+  await assert.rejects(profile(stop, 0, 60.01), /exceeds/);
+  await assert.rejects(profile(stop, 8, 11), /cover/);
+});
+test("a full 60-second loudness profile retains quiet stereo channels and all 240 fractional-source timestamps", { skip: !available }, async () => {
+  const dir = await tempDir("arke-loudness-span-"), path = join(dir, "opposite.wav");
+  await generate(["-f", "lavfi", "-i", "aevalsrc=0.0001*sin(2*PI*1000*t)|-0.0001*sin(2*PI*1000*t):s=48000:d=65", "-c:a", "pcm_f32le", path]);
+  const stream = (await tools.probe(path, signal())).streams[0]!;
+  const { range } = AnalyzeAudioArgsSchema.parse({ source: { kind: "artifact", id: "quiet" }, range: { startSec: 4.4, endSec: 64.4 } });
+  const { rows } = await tools.loudnessProfile!(path, stream, 0, range, signal());
+  assert.equal(rows.length, 240);
+  for (const [i, row] of rows.entries()) {
+    assert.equal(row.atSec, 4.4 + i * .25);
+    // The two channels cancel in a downmix. EBU R128 sums their weighted powers even below the integrated loudness gate.
+    assert.ok(Math.abs(row.momentaryLufs! + 80) < .2); assert.ok(Math.abs(row.shortTermLufs! + 80) < .2);
+  }
+});
+test("native music join compares a true chord continuation against a louder unrelated chord and silence", { skip: !available }, async () => {
+  const path = join(await tempDir("arke-music-join-"), "score.wav");
+  const chord = (notes: number[]) => notes.map(hz => `sin(2*PI*${hz}*t)`).join("+");
+  const c = chord([261.63, 329.63, 392]), fs = chord([369.99, 466.16, 554.37]);
+  const score = `if(lt(t\\,3)\\,0.08*(${c})\\,if(lt(t\\,5)\\,0.16*(${fs})\\,0))`;
+  // Opposite-phase stereo cancels in a mono downmix. Both channels must still contribute here.
+  await generate(["-f", "lavfi", "-i", `aevalsrc=${score}|-(${score}):s=48000:d=7`, "-c:a", "pcm_f32le", path]);
+  const stream = (await tools.probe(path, signal())).streams[0]!;
+  const read = (at: number) => tools.musicWindow!(path, stream, at, signal());
+  const before = await read(.5), continuation = compareMusicWindows(before, await read(1)), sameChord = compareMusicWindows(before, await read(2));
+  const changed = compareMusicWindows(before, await read(3.5)), silent = compareMusicWindows(before, await read(5.5));
+  assert.ok(continuation.chromaSimilarity! > .99 && sameChord.chromaSimilarity! > .99);
+  assert.ok(Math.abs(continuation.loudnessStepLu!) < .3 && Math.abs(sameChord.loudnessStepLu!) < .3);
+  assert.ok(changed.chromaSimilarity! < .1); assert.ok(changed.loudnessStepLu! > 5 && changed.loudnessStepLu! < 8);
+  assert.deepEqual(silent, { chromaSimilarity: null, afterLufs: null, loudnessStepLu: null });
+  await assert.rejects(read(6.8), /half-second|cover/);
 });
 test("native original-rate stereo stays distinct, including a silent channel and full-scale samples", { skip: !available }, async () => {
   const folder = await tempDir("arke-media-native-"), raw = join(folder, "source.f32"), wav = join(folder, "stereo.wav");
@@ -152,6 +237,15 @@ test("native: a variable-rate read gives each frame its own decoded time, which 
   assert.equal(read.frames.length, 84); assert.equal(read.times!.length, 84);
   assert.ok(Math.abs(read.times![59]! - 59 / 60) < .002, String(read.times![59])); assert.ok(Math.abs(read.times![60]! - 1) < .002, String(read.times![60]));
   assert.ok(Math.abs(read.times![83]! - (1 + 23 / 24)) < .002, String(read.times![83]));
+  // The public clip-quality measurement retains each frame's actual time and measured detail.
+  const range = { startSec: 0, endSec: 2 };
+  const quality = await qualityInSnapshot(folder, tools, signal(), { path: video, stream, ...range },
+    { source: { kind: "artifact", id: "ar_vfr" }, range }, null);
+  const samples = quality.detail.sharpnessByFrame!;
+  assert.equal(samples.length, 84);
+  assert.deepEqual(samples.map(sample => sample.viewTimeSec), read.times);
+  assert.ok(samples.every(sample => sample.sharpness > 0));
+  assert.equal(quality.detail.sharpness, samples.map(sample => sample.sharpness).sort((a, b) => a - b)[42]);
   // After a seek the times run from the read's own start.
   const later = await tools.grayFrames!(video, stream, 1, 2, { fps: null, edge: 48, times: true }, signal());
   assert.equal(later.frames.length, 24); assert.ok(Math.abs(later.times![0]!) < .002 && Math.abs(later.times![1]! - 1 / 24) < .002, later.times!.slice(0, 2).join());

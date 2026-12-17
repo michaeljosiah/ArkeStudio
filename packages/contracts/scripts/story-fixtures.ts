@@ -470,7 +470,7 @@ export function storyFixtures(): Map<string, string> {
   });
   // Schema 7 is a graphic novel (SPEC-064 R-50): a story at 7 is not one, and 8 is the newer one.
   manifest("world-story-in-schema-7.json", "notAPackage", (value) => void (value["schemaVersion"] = 7));
-  manifest("world-schema-8.json", "newerArke", (value) => void (value["schemaVersion"] = 8));
+  manifest("world-schema-9.json", "newerArke", (value) => void (value["schemaVersion"] = 9));
 
   files.set(
     "cases.json",

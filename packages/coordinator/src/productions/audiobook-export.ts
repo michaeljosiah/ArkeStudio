@@ -22,7 +22,7 @@ import type { WorldStore } from "../world/store.js";
 import { audiobookListening, anyNarrator } from "./audiobook-listening.js";
 import { madeAudiobookCredits } from "./audiobook-credits.js";
 import { containedWorldFile } from "./interactive.js";
-import { hashFile, PackageWriter } from "./package-writer.js";
+import { hashFile, PackageWriter, exportSignal, withExportOwnership } from "./package-writer.js";
 
 /**
  * The audiobook as the player (design turn 186e, SPEC-047 R-72): a web package like the visual
@@ -79,13 +79,14 @@ mountAudiobookPlayer(document.getElementById("app"), { title: manifest.title, co
 `;
 }
 
-export async function exportAudiobookPlayer(
+export const exportAudiobookPlayer = withExportOwnership(async (
   store: WorldStore,
   productionId: string,
   options: { clock: () => string; ffmpeg?: FfmpegRunner; exportId?: string; signal?: AbortSignal; scope?: AudiobookScope } ,
-): Promise<AudiobookExportResult> {
+): Promise<AudiobookExportResult> => {
   const scope = options.scope ?? { kind: "book" };
-  const listeningOptions = { ...(options.ffmpeg !== undefined ? { ffmpeg: options.ffmpeg } : {}), ...(options.signal ? { signal: options.signal } : {}), scope, finalAudio: true };
+  const signal = exportSignal(store, options.signal);
+  const listeningOptions = { ...(options.ffmpeg !== undefined ? { ffmpeg: options.ffmpeg } : {}), signal, scope, finalAudio: true };
   const listening: AudiobookListening = await audiobookListening(store, productionId, listeningOptions);
   const readWhole = listening.chapters.filter((chapter) => chapter.state === "read" && (chapter.blocks.length > 0 || chapter.audioStudio !== undefined && chapter.mix !== undefined));
   // The credits inside the first and last chapters (SPEC-047 R-218), for the whole book only.
@@ -94,12 +95,11 @@ export async function exportAudiobookPlayer(
   if (whole.length === 0) return { ok: false, blockers: [scope.kind === "chapter" ? "this chapter is not read whole yet" : "no chapter is read whole yet"] };
   const exportId = options.exportId ?? `ab_${ulid()}`;
   if (!EXPORT_ID.test(exportId)) throw new Error("invalid audiobook export id");
-  const signal = options.signal ?? new AbortController().signal;
   const staging = join(store.dir, ".staging", "audiobook-export", exportId);
   const outName = `audiobook-${productionId}-${exportId}`;
   try {
     // Copies are hashed as they stream and read back only if changed since (issue 2803).
-    const writer = await PackageWriter.stage(staging);
+    const writer = await PackageWriter.stage(staging, signal);
     // The encoder writes into media/ itself, before any copy has made the folder.
     await mkdir(toExtendedLength(join(staging, "media")), { recursive: true });
     // Every source is resolved to the world's own file before anything is copied: one that leaves
@@ -263,7 +263,7 @@ export async function exportAudiobookPlayer(
   } finally {
     await rm(toExtendedLength(staging), { recursive: true, force: true }).catch(() => {});
   }
-}
+});
 
 /**
  * The package re-read as a listener's browser would: the page, the manifest, and every file at its

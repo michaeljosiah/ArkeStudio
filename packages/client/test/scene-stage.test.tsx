@@ -4,11 +4,12 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter } from "react-router";
-import { orderedShots, resolvedShotStaging, stageProblems, STAGE_FRAME_RATE, type ClientMessage, type SceneRecord, type Shot } from "@arke-studio/contracts";
+import { orderedShots, placePositionKeys, resolvedShotStaging, stageProblems, STAGE_FRAME_RATE, type ClientMessage, type SceneRecord, type Shot, type WorldBundle } from "@arke-studio/contracts";
 import { SceneStage, keysLensWords } from "../src/screens/scene-workspace/stage.js";
 import { sameLine } from "../src/screens/scene-workspace/stage-inspector.js";
 import { SelectionProvider } from "../src/screens/scene-workspace/selection.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
+import { planState, vigilPlan } from "./scene-plan-fixture.js";
 import { openScenesOnStoryboard } from "./scene-opens-on-storyboard.js";
 
 const dom = parseHTML("<!doctype html><html><body></body></html>");
@@ -28,14 +29,14 @@ afterEach(async () => {
   frames.clear();
 });
 
-async function mount(configure?: (shot: Shot) => void) {
+async function mount(configure?: (shot: Shot, scene: SceneRecord, world: WorldBundle) => void) {
   const world = structuredClone(FIXTURE_STATE.world!);
   const production = world.productions.find(p => p.meta.id === "saltlight")!;
   const scene = production.scenes.find(s => s.id === "sc_04")!;
   const shot = orderedShots(scene).find(s => s.id === "sh_12")!;
   shot.durationSec = 4;
   shot.staging = { version: 1, cast: [], sets: [], keys: [0, 2, 4].map(t => ({ t, p: [0, 1.5, 3], l: [0, 1, 0] })) };
-  configure?.(shot);
+  configure?.(shot, scene, world);
   const container = dom.document.createElement("div") as unknown as HTMLElement;
   dom.document.body.append(container);
   root = createRoot(container);
@@ -102,6 +103,61 @@ it("links the blockout controls directly to the Stage designer model", async () 
   assert.equal(link.textContent, "Stage model");
   assert.equal(link.getAttribute("href"), "/settings/harness?agent=stage-designer");
   assert.ok(q('.fy-swstage__construction').textContent?.includes("Build with Arke"));
+});
+
+it("chooses and nudges a place position on the shot without moving the place camera (#3268)", async () => {
+  const plan = vigilPlan();
+  const north = plan.positions[1]!;
+  const { q, shot, sent } = await mount((shot, scene, world) => {
+    scene.inherits = { ...scene.inherits, location: plan.sheetId };
+    scene.blocking = { version: 1, cast: [], sets: plan.sets };
+    world.placePlans = [plan];
+    shot.staging = { version: 1, position: 1, keys: placePositionKeys(plan.positions[0]!, 4) };
+  });
+  assert.match(q('[data-testid="workspace-stage"]').textContent!, /set · 2 · The Vigil/);
+  assert.match(q('[aria-label="Start from"] option[value="place"]').textContent!, /set · position 1/);
+  await click(stageItem(q, "camera"));
+  const positions = q('[aria-label="Camera position"]') as HTMLSelectElement;
+  assert.equal(positions.value, "1");
+  assert.equal(positions.options[2]!.textContent, "2 · North");
+  await choose(positions, "2");
+  assert.equal((q('[aria-label="Camera back"]') as HTMLInputElement).value, "-4.00");
+  await click(q('[aria-label="Raise"]'));
+  await click([...q('[data-testid="stage-draft"]').querySelectorAll<HTMLElement>("button")].find(button => button.textContent === "Keep")!);
+  assert.equal(sent.length, 1);
+  const command = sent[0];
+  assert.ok(command?.kind === "edit-stage");
+  assert.equal(command.staging?.position, 2);
+  assert.deepEqual(command.staging?.keys.at(-1), placePositionKeys(north, 4)[1]);
+  assert.ok(command.staging!.keys[0]!.p[1] > north.p[1]);
+  assert.equal(north.p[1], 1.5);
+  assert.equal(command.blocking, undefined);
+  assert.equal(shot.staging!.position, 1, "only the coordinator lands the draft");
+});
+
+it("a layout started from the place shares the set and places fresh cast at the assigned camera (#3268)", async () => {
+  const plan = vigilPlan();
+  const { q, sent } = await mount((shot, scene, world) => {
+    scene.inherits = { ...scene.inherits, location: plan.sheetId };
+    scene.cast = { "iona-vale": { added: "2026-11-20T10:00:00.000Z" } };
+    world.sheets.push({ ...world.sheets.find(sheet => sheet.type === "character")!, id: "iona-vale", name: "Iona Vale" });
+    world.placePlans = [plan];
+    shot.staging!.position = 2;
+    shot.staging!.cast = [{ sheetId: "maren-kest", x: 23, z: -79 }];
+  });
+  await choose(q('[aria-label="Start from"]'), "place");
+  await click([...q('.fy-swstage__construction').querySelectorAll<HTMLElement>("button")].find(button => button.textContent === "Quick layout")!);
+  await click([...q('[data-testid="stage-draft"]').querySelectorAll<HTMLElement>("button")].find(button => button.textContent === "Keep")!);
+  const command = sent[0];
+  assert.ok(command?.kind === "edit-stage");
+  assert.deepEqual(command.staging?.keys, placePositionKeys(plan.positions[1]!, 4));
+  assert.equal(command.staging?.position, 2);
+  assert.equal(command.staging?.sets, undefined);
+  assert.deepEqual(command.blocking?.sets, plan.sets);
+  const maren = command.blocking?.cast.find(figure => figure.sheetId === "maren-kest");
+  assert.ok(maren);
+  assert.notEqual(maren.x, 23);
+  assert.ok(command.blocking?.cast.some(figure => figure.sheetId === "iona-vale"), "a hand-added cast member receives a mark too");
 });
 
 it("scrubs with pointer capture, pauses playback and clamps at the shot boundaries (#1040)", async () => {
@@ -929,6 +985,12 @@ async function mountBoard(stageSecond = true) {
   // The second cut brings in Bray, who walks: a figure only a later cut has.
   if (stageSecond) second!.staging = { version: 1, cast: [{ sheetId: "maren-kest", x: 0, z: 0 }, { sheetId: "bray-half-hitch", x: 2, z: 0 }], sets: [], keys: [0, 6].map(t => ({ t, p: [1, 1.6, 2.5], l: [0, 1, 0] })),
     performances: [{ sheetId: "bray-half-hitch", keys: [{ t: 0, x: 2, z: 0 }, { t: 6, x: 3, z: 0 }] }] };
+  return showBoard(world);
+}
+
+async function showBoard(world: WorldBundle) {
+  const production = world.productions.find(p => p.meta.id === "saltlight")!;
+  const scene = production.scenes.find(s => s.id === "sc_04")!;
   const container = dom.document.createElement("div") as unknown as HTMLElement;
   dom.document.body.append(container);
   root = createRoot(container);
@@ -974,6 +1036,15 @@ it("opens a board on one clock: the cut list, the line check, the shared action 
   assert.equal(render.disabled, true, "a board renders with its animatic once one is filed");
   await click(scopeButton(q, "This shot"));
   assert.equal(q('[data-testid="stage-board"]'), null);
+});
+
+it("names the same crossing shot on the board and the Plan (#3268)", async () => {
+  const { q } = await showBoard(planState({ second: "north" }).world!);
+  await click(scopeButton(q, "Board A"));
+  const form = q('[data-testid="stage-board"]');
+  assert.match(form.textContent!, /1 crossing/);
+  assert.match(form.textContent!, /Shot 13 crosses Maren · Iona/);
+  assert.doesNotMatch(form.textContent!, /opposite sides/);
 });
 
 it("keeps the board shut until every member is staged (issue 1824)", async () => {

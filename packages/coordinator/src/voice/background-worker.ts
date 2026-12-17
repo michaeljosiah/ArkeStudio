@@ -33,7 +33,7 @@ export async function executeVoiceBackground(deps: {
   const deadline = AbortSignal.any([signal, store.closingSignal, AbortSignal.timeout(90_000)]);
   const leases = new QueryLeaseRegistry(() => store.closingSignal.aborted ? null : store.worldId, Date.now, () => !deadline.aborted);
   const lease = leases.mint({ worldId: store.worldId, conversationId: operation.conversationId, runId, ttlMs: 95_000 });
-  const retrieval = new WorldChatRetrieval({ leases, getBundle: () => store.getBundle(), getIndex: () => store.getIndex(),
+  const retrieval = new WorldChatRetrieval({ leases, getBundle: () => store.getBundle(), getIndex: () => store.getIndex(), timelineReadGeneration: () => store.timelineReadGeneration,
     attachments: new WorldChatAttachmentStore(store.dir), findAttachment: async () => null, researchAllowed: () => false });
   const receipts: WorldChatCheckReceipt[] = [];
   let calls = 0;

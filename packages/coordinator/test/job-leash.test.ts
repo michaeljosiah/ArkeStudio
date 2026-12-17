@@ -29,13 +29,15 @@ function processGone(pid: number): boolean {
 }
 
 describe("job leash", () => {
-  for (const shared of [false, true]) {
+  for (const mode of ["leashed", "shared-reader", "self-binding storage reader"]) {
+  const shared = mode === "shared-reader";
+  const fixture = mode === "self-binding storage reader" ? join(here, "fixtures", "self-binding-reader-host.ts") : HOST;
   it(
-    `the kernel kills a ${shared ? "shared-reader" : "leashed"} child when its parent is force-killed (R-5)`,
+    `the kernel kills a ${mode} child when its parent is force-killed (R-5)`,
     { skip: !onWindows, timeout: (shared ? 4 : 1) * LEASH_CEILING_MS + 60_000 },
     async () => {
       // The host process plays the coordinator: spawn, leash, idle. tsx resolves its TS import.
-      const host = spawn(process.execPath, ["--import", "tsx", HOST, ...(shared ? ["--shared-readers"] : [])], {
+      const host = spawn(process.execPath, ["--import", "tsx", fixture, ...(shared ? ["--shared-readers"] : [])], {
         cwd: pkgRoot,
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
@@ -52,7 +54,7 @@ describe("job leash", () => {
           );
           host.stdout.on("data", (c: Buffer) => {
             out += c.toString();
-            const m = /leashed (\d+)/.exec(out);
+            const m = /^leashed (\d+)\r?\n/m.exec(out);
             if (m) {
               clearTimeout(timer);
               resolvePid(Number(m[1]));

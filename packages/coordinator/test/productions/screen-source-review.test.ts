@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { it } from "node:test";
+import { dramaSourceSnapshotPath, newScreenAdaptation, presetTarget, ulid } from "@arke-studio/contracts";
+import { openChapter, saveChapter, setChapterRetired } from "../../src/productions/ops.js";
+import { keepScreenSource } from "../../src/productions/screen-source-review.js";
+import { scanWorld } from "../../src/world/scan.js";
+import { WorldStore } from "../../src/world/store.js";
+import { sha256 } from "../../src/world/text-files.js";
+import { closeOnCleanup } from "../tmp.js";
+import { makeTempWorld } from "../world/helpers.js";
+
+it("keeps only the chapter revision the author compared, across scene and episode reopen", async () => {
+  const dir = await makeTempWorld(), productionId = "saltlight", storyId = "the-ledger-of-nights", chapterId = "neap";
+  const root = join(dir, "productions", productionId);
+  const path = join(root, "scenes", "02-the-tables-say-neap.json");
+  const scene = JSON.parse(await readFile(path, "utf8"));
+  const { bundle } = await scanWorld(dir);
+  const cited = bundle.productions.find(p => p.meta.id === storyId)?.chapters.find(c => c.id === chapterId);
+  assert.ok(cited?.bodyHash);
+  const pins = [{ chapter: chapterId, hash: cited.bodyHash, version: cited.version }];
+  await writeFile(path, JSON.stringify({ ...scene, source: pins }));
+  await mkdir(join(root, "episodes"), { recursive: true });
+  const episode = { id: "ep_quay", version: 1, title: "At the quay", order: 1, scenes: [scene.id], source: pins };
+  await writeFile(join(root, "episodes", "quay.json"), JSON.stringify(episode));
+  await writeFile(join(root, "adaptation.json"), JSON.stringify({ version: 1, source: { productionId: storyId, digestHash: cited.bodyHash },
+    target: presetTarget("nigeria-free-vertical").target, plan: newScreenAdaptation() }));
+  const store = await WorldStore.open(dir);
+  closeOnCleanup(() => store.close());
+  const input = { kind: "keep-screen-source" as const, worldId: store.worldId, productionId, storyId, chapterId,
+    requestId: ulid(), previousHash: cited.bodyHash, expectedVersion: scene.version, target: { sceneId: scene.id } };
+  await saveChapter(store, storyId, cited.file, "An earlier edit.");
+  const earlier = await openChapter(store, storyId, chapterId);
+  await saveChapter(store, storyId, cited.file, "The tide is turning.");
+  const reviewed = await openChapter(store, storyId, chapterId);
+  await assert.rejects(keepScreenSource(store, { ...input, reviewedHash: earlier.bodyHash }), /source changed/i);
+  await assert.rejects(keepScreenSource(store, { ...input, reviewedHash: reviewed.bodyHash, expectedVersion: scene.version + 1 }), /adaptation changed/i);
+  await keepScreenSource(store, { ...input, reviewedHash: reviewed.bodyHash });
+  const kept = JSON.parse(await readFile(path, "utf8"));
+  assert.deepEqual(kept, { ...scene, version: scene.version + 1, source: [{ chapter: chapterId, hash: reviewed.bodyHash, version: reviewed.version }] });
+  const snapshot = await readFile(join(dir, dramaSourceSnapshotPath(productionId, reviewed.bodyHash)), "utf8");
+  assert.equal(sha256(snapshot), reviewed.bodyHash);
+  assert.equal(snapshot, reviewed.body);
+  assert.deepEqual(JSON.parse(await readFile(join(root, "episodes", "quay.json"), "utf8")), episode);
+  const episodeKeep = { ...input, requestId: ulid(), reviewedHash: reviewed.bodyHash, expectedVersion: 1, target: { episodeId: episode.id } };
+  await setChapterRetired(store, storyId, cited.file, true);
+  await assert.rejects(keepScreenSource(store, episodeKeep), /no longer available/);
+  await setChapterRetired(store, storyId, cited.file, false);
+  await keepScreenSource(store, episodeKeep);
+  await store.close();
+  const reopened = await WorldStore.open(dir);
+  closeOnCleanup(() => reopened.close());
+  const production = reopened.getBundle().productions.find(p => p.meta.id === productionId)!;
+  assert.deepEqual(production.episodes.find(e => e.id === episode.id)?.source, kept.source);
+  assert.deepEqual(production.scenes.find(s => s.id === scene.id)?.source, kept.source);
+  assert.equal((await openChapter(reopened, storyId, chapterId)).bodyHash, reviewed.bodyHash);
+});

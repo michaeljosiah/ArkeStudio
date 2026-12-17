@@ -108,8 +108,10 @@ export function comicPagePrompt(input: {
   });
   const references = [referenceBriefLine(input.cited), input.cited.some((entry) => entry.kind === "character") ? PICTURE_IDENTITY_LINE : ""].filter(Boolean).join(" ");
   if (references) lines.push(references);
-  lines.push(mode === "baked"
-    ? "Letter every balloon, caption and sound effect with exactly the words given, spelled exactly, in clear comic lettering, fully inside the page and its panel. Add no other words, signs, titles, page numbers or credits."
-    : "Draw no lettering at all: no balloons, captions, sound effects, signs, titles or page numbers.");
+  if (mode === "baked") {
+    const order = page.panels.some((panel) => panel.lettering.length > 1)
+      ? " Within each panel, place the lettering in the order listed, from top to bottom." : "";
+    lines.push(`Letter every balloon, caption and sound effect with exactly the words given, spelled exactly, in clear comic lettering, fully inside the page and its panel.${order} Add no other words, signs, titles, page numbers or credits.`);
+  } else lines.push("Draw no lettering at all: no balloons, captions, sound effects, signs, titles or page numbers.");
   return lines.join("\n\n");
 }

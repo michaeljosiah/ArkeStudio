@@ -1,8 +1,13 @@
 import { createHash } from "node:crypto";
-import { AGENT_MEDIA_LIMITS, AgentMediaInventorySchema, measureAudioSignal, MIX_FORMAT, type AgentMediaInventory, type AgentMediaRegion, type AudioSignal } from "@arke-studio/contracts";
+import { AGENT_MEDIA_LIMITS, buildCanonicalAudioGraph, LOUDNESS_STEP_SEC, loudnessRowCount, type AgentLoudnessProfile, AgentMediaInventorySchema, measureAudioSignal, MIX_FORMAT, MUSIC_JOIN_WINDOW_SEC, type AgentMediaInventory, type AgentMediaRegion, type AudioSignal, type RenderPlan } from "@arke-studio/contracts";
 import type { MediaProcessRunner } from "../audio/media-tools.js";
 import { decodePngAsync as decodePng } from "../references/png-runner.js";
+import { MUSIC_CHROMA_RATE, musicChroma, type MusicWindow } from "./music-join.js";
 import { writeSpeechWav } from "../audio/speech-wav.js";
+
+type DialoguePlan = Pick<RenderPlan, "mix" | "speech" | "totalSec"> & {
+  audio: (RenderPlan["audio"][number] & { deliverySourceInSec?: number })[];
+};
 
 export interface AgentMediaTools {
   version(signal: AbortSignal): Promise<string>;
@@ -21,6 +26,11 @@ export interface AgentMediaTools {
    */
   loudness?(path: string, stream: AgentMediaInventory["streams"][number], startSec: number, endSec: number, signal: AbortSignal, as?: "film", gain?: string): Promise<{
     integratedLufs: number | null; rangeLu: number | null; truePeakDbtp: number | null; shortTermMaxLufs: number | null }>;
+  /** Trailing EBU R128 windows on the named source's clock. History can reach back to its start only. */
+  loudnessProfile?(path: string, stream: AgentMediaInventory["streams"][number], sourceStartSec: number,
+    range: { startSec: number; endSec: number }, signal: AbortSignal): Promise<AgentLoudnessProfile>;
+  /** A half-second of pitch-class energy and original-layout EBU R128 loudness for one side of a music edit. */
+  musicWindow?(path: string, stream: AgentMediaInventory["streams"][number], atSec: number, signal: AbortSignal): Promise<MusicWindow>;
   /**
    * One frame fitted, letterboxed, into exactly width x height of RGBA, for a contact sheet's tile;
    * of a box in the picture when `region` is given, cut at the source's resolution (a take strip's band, issue 3500).
@@ -31,6 +41,8 @@ export interface AgentMediaTools {
   speechAudio?(path: string, stream: AgentMediaInventory["streams"][number], startSec: number, endSec: number, signal: AbortSignal): Promise<{ bytes: Uint8Array; durationSec: number }>;
   /** A mono derivative at `rate` for measurement (#3070); like the speech derivative, never original-channel QC. */
   monoAudio?(path: string, stream: AgentMediaInventory["streams"][number], startSec: number, endSec: number, rate: number, signal: AbortSignal): Promise<Float32Array>;
+  /** A bounded, isolated dialogue bus through the export's gain, fades, gate and rides, before master limiting. */
+  dialoguePcm?(plan: DialoguePlan, paths: string[], signal: AbortSignal): Promise<Float32Array>;
   /** The same derivative with one or two channels interleaved (the effects analysis reads stereo at 48 kHz). */
   pcmAudio?(path: string, stream: AgentMediaInventory["streams"][number], startSec: number, endSec: number, format: { rate: number; channels: 1 | 2 }, signal: AbortSignal): Promise<Float32Array>;
   /**
@@ -65,6 +77,11 @@ export function parseStreamRate(value: string | undefined): number | null {
   if (!match) return null;
   const rate = Number(match[1]) / Number(match[2] ?? 1);
   return Number.isFinite(rate) && rate > 0 && rate <= 240 ? rate : null;
+}
+/** Match the complete delivered picture to the saved render, allowing a frame of duration rounding. */
+export function matchesExportPictureClock(picture: AgentMediaInventory["streams"][number], containerDurationSec: number | null, rate: number, durationSec: number): boolean {
+  const length = picture.durationSec ?? containerDurationSec, framesPerSecond = parseStreamRate(picture.frameRate);
+  return length !== null && framesPerSecond !== null && Math.abs(length - durationSec) <= 1 / rate + .001 && Math.abs(framesPerSecond - rate) <= .001;
 }
 /** A whole 60 s window of 1080p decodes on one thread in well under this; the 20 s default suits single frames. */
 const MEASURE_TIMEOUT_MS = 90_000;
@@ -146,6 +163,40 @@ export function createAgentMediaTools(runner: MediaProcessRunner): AgentMediaToo
   return {
     version: signal => version("ffmpeg", signal),
     probeVersion: signal => version("ffprobe", signal),
+    async dialoguePcm(plan, paths, signal) {
+      if (!(plan.totalSec > 0 && plan.totalSec <= AGENT_MEDIA_LIMITS.intervalSeconds + WINDOW_EPSILON) ||
+        !plan.audio.length || plan.audio.length > 32 || plan.audio.some(item => item.role !== "dialogue")) throw new Error("Dialogue window exceeds its profile");
+      // The export resets each input's first decoded audio sample to zero. When a window cuts
+      // into that placement, count its skipped samples from the later of the seek and the
+      // stream start. FFmpeg's input seeks are relative to the container start, not absolute PTS.
+      const offsets = new Map<string, number>(), audio: RenderPlan["audio"] = [];
+      for (const [i, clip] of plan.audio.entries()) {
+        if (clip.deliverySourceInSec === undefined || clip.sourceInSec <= clip.deliverySourceInSec) { audio.push(clip); continue; }
+        const path = paths[i]!;
+        let offset = offsets.get(path);
+        if (offset === undefined) {
+          const read = await run("ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", FORMATS,
+            "-select_streams", "a:0", "-show_entries", "format=start_time:stream=start_time", "-of", "json", path], signal, 4096);
+          const info = JSON.parse(Buffer.from(read.stdout).toString("utf8")) as { streams?: { start_time?: string }[]; format?: { start_time?: string } };
+          if (!info.streams?.[0]) throw new Error("Dialogue source has no audio stream");
+          offset = (finite(info.streams[0].start_time) ?? 0) - (finite(info.format?.start_time) ?? 0);
+          offsets.set(path, offset);
+        }
+        audio.push({ ...clip, sourceInSec: clip.sourceInSec + Math.max(0, offset - clip.deliverySourceInSec) });
+      }
+      const graph = buildCanonicalAudioGraph({ ...plan, audio }, paths);
+      // These are the same summed dialogue samples the export feeds to its master limiter. Giving
+      // this one bus its own limiter would move its peaks and introduce a delay the cut never laid.
+      graph.filters[graph.filters.length - 1] = `${graph.preLimiter},pan=mono|c0=0.5*c0+0.5*c1,aresample=16000[aout]`;
+      const args = graph.args.flatMap(arg => arg === "-i" ? ["-threads", "1", "-protocol_whitelist", "file,pipe", "-format_whitelist", FORMATS, "-i"] : [arg]);
+      const frames = Math.round(plan.totalSec * 16000);
+      const result = await run("ffmpeg", ["-hide_banner", "-nostdin", "-loglevel", "error", "-filter_complex_threads", "1", ...args,
+        "-filter_complex", graph.filters.join(";"), "-map", "[aout]", "-c:a", "pcm_f32le", "-f", "f32le", "pipe:1"], signal, (frames + 2) * 4, MEASURE_TIMEOUT_MS);
+      if (!result.stdout.length || result.stdout.length % 4 || Math.abs(result.stdout.length / 4 - frames) > 2) throw new Error("Incomplete dialogue window");
+      const samples = new Float32Array(Uint8Array.from(result.stdout).buffer);
+      if (samples.some(sample => !Number.isFinite(sample))) throw new Error("Non-finite dialogue samples");
+      return samples;
+    },
     async probe(path, signal) {
       const result = await run("ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", FORMATS,
         "-show_entries", "format=duration:stream=index,codec_type,codec_name,width,height,sample_rate,channels,time_base,avg_frame_rate,duration,start_time",
@@ -204,6 +255,52 @@ export function createAgentMediaTools(runner: MediaProcessRunner): AgentMediaToo
     // A plain function, not a method: callers take it off the object.
     monoAudio: (path, stream, startSec, endSec, rate, signal) => pcmAudio(path, stream, startSec, endSec, { rate, channels: 1 }, signal),
     pcmAudio,
+    async loudnessProfile(path, stream, sourceStartSec, range, signal) {
+      const { startSec, endSec } = range, duration = endSec - startSec;
+      if (stream.kind !== "audio" || !Number.isInteger(stream.index) || stream.index < 0 || stream.index >= 256 ||
+        !stream.channels || stream.channels > AGENT_MEDIA_LIMITS.channels || !Number.isFinite(sourceStartSec) || sourceStartSec < 0 ||
+        !Number.isFinite(startSec) || startSec < 0 || !Number.isFinite(duration) || duration <= 0 || duration > AGENT_MEDIA_LIMITS.intervalSeconds + WINDOW_EPSILON) {
+        throw new Error("Audio exceeds the quarter-second loudness profile");
+      }
+      const history = Math.min(3, startSec), seek = sourceStartSec + startSec - history;
+      // The meter emits every 100 ms. A second meter delayed by 50 ms covers the alternating
+      // quarter-second endpoints exactly, without interpolating LUFS or decoding the file twice.
+      // Leading padding aligns both clocks to the requested start. A partial history is never reported.
+      const padding = Math.round((3 - history) * 48000);
+      const graph = `[0:${stream.index}]aresample=48000:first_pts=0,adelay=${padding}S:all=1,asplit[a][b];`
+        + "[a]ebur128@even=framelog=info[even];[b]adelay=2400S:all=1,ebur128@odd=framelog=info[odd]";
+      const result = await run("ffmpeg", ["-hide_banner", "-nostats", "-loglevel", "info", "-threads", "1", "-protocol_whitelist", "file,pipe", "-format_whitelist", FORMATS,
+        "-ss", String(seek), "-t", String(history + duration), "-i", path, "-filter_complex_threads", "1", "-filter_complex", graph,
+        "-map", "[even]", "-map", "[odd]", "-map_metadata", "-1", "-f", "null", "-"], signal, 4096, MEASURE_TIMEOUT_MS, 512 * 1024);
+      // FFmpeg prints the last sample's timestamp, one sample before the endpoint. At 48 kHz
+      // that rounds to the exact tenth in milliseconds. A meter's -120.7 LUFS floor is silence.
+      const readings = new Map<number, { momentaryLufs: number | null; shortTermLufs: number | null }>();
+      const level = (value: string) => Number.isFinite(Number(value)) && Number(value) > -120.7 ? Number(value) : null;
+      for (const match of result.stderr.matchAll(/^\[ebur128@(even|odd) @ [^\]]+\]\s+t:\s*([\d.]+)\s+TARGET:[^\r\n]*?\bM:\s*(-?[\d.]+|-?inf|-?nan)\s+S:\s*(-?[\d.]+|-?inf|-?nan)/gim)) {
+        const ms = Math.round(Number(match[2]) * 1000) - 3000 - (match[1] === "odd" ? 50 : 0);
+        if (ms >= 0 && ms % 250 === 0) readings.set(ms, { momentaryLufs: level(match[3]!), shortTermLufs: level(match[4]!) });
+      }
+      const rows = Array.from({ length: loudnessRowCount(duration) }, (_, i) => {
+        const atSec = startSec + i * LOUDNESS_STEP_SEC, reading = readings.get(i * LOUDNESS_STEP_SEC * 1000);
+        if (!reading) throw new Error("Audio does not cover the loudness interval");
+        return { atSec, momentaryLufs: atSec + WINDOW_EPSILON >= .4 ? reading.momentaryLufs : null,
+          shortTermLufs: atSec + WINDOW_EPSILON >= 3 ? reading.shortTermLufs : null };
+      });
+      return { streamIndex: stream.index, rows };
+    },
+    async musicWindow(path, stream, atSec, signal) {
+      if (stream.kind !== "audio" || !Number.isFinite(atSec) || atSec < 0 || !Number.isInteger(stream.index) || stream.index < 0 || stream.index > 255 ||
+        !stream.channels || stream.channels > AGENT_MEDIA_LIMITS.channels) throw new Error("Invalid music window");
+      // Seek before the input: even two points far apart need only three half-seconds. The meter
+      // sees the original channel layout; only the chroma derivative is converted to 16 kHz stereo.
+      const frames = MUSIC_CHROMA_RATE * MUSIC_JOIN_WINDOW_SEC;
+      const graph = `[0:${stream.index}]atrim=duration=${MUSIC_JOIN_WINDOW_SEC},asplit[m][c];[m]ebur128=framelog=verbose,anullsink;[c]aresample=${MUSIC_CHROMA_RATE},atrim=end_sample=${frames}[chroma]`;
+      const result = await run("ffmpeg", ["-hide_banner", "-nostats", "-loglevel", "info", "-threads", "1", "-protocol_whitelist", "file,pipe", "-format_whitelist", FORMATS,
+        "-ss", String(atSec), "-t", String(MUSIC_JOIN_WINDOW_SEC), "-i", path, "-filter_complex_threads", "1", "-filter_complex", graph, "-map", "[chroma]",
+        "-ac", "2", "-ar", String(MUSIC_CHROMA_RATE), "-map_metadata", "-1", "-c:a", "pcm_f32le", "-f", "f32le", "pipe:1"], signal, frames * 2 * 4);
+      const { integratedLufs } = parseLoudness(result.stderr);
+      return { chroma: musicChroma(result.stdout), loudnessLufs: integratedLufs !== null && integratedLufs > -70 ? integratedLufs : null };
+    },
     async loudness(path, stream, startSec, endSec, signal, as, gain) {
       const duration = endSec - startSec;
       if (stream.kind !== "audio" || !Number.isFinite(startSec) || startSec < 0 || !Number.isFinite(duration) || duration <= 0 || duration > 900 + WINDOW_EPSILON) throw new Error("Audio exceeds the loudness profile");

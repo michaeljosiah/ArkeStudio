@@ -45,6 +45,17 @@ it("Wan 3.0 on Higgsfield carries two voice samples beside nine pictures, as the
   assert.equal(characterAudioRoute({ provider: "higgsfield", id: "wan3_0" }, "first-frame"), null);
   assert.equal(characterAudioRoute({ provider: "higgsfield", id: "text2image_soul_v2" }), null);
 });
+it("Happy Wan on Higgsfield carries voices at the model's own ceilings, not Wan 3's (issue 3537)", () => {
+  const route = characterAudioRoute({ provider: "higgsfield", id: "happy_wan" })!;
+  assert.equal(route.endpoint, "happy_wan"); assert.equal(route.field, "audio_references");
+  // fal's published schema for the same model: ten voices of 2 to 45 s, 45 s in all, fifty pictures.
+  assert.equal(route.maxFiles, 10); assert.equal(route.maxImages, 50); assert.equal(route.maxVideos, 0);
+  assert.equal(route.maxFileDurationSec, 45); assert.equal(route.maxTotalDurationSec, 45);
+  assert.equal(route.maxCombinedReferences, 60);
+  assert.equal(route.requiresImages, true);
+  assert.equal(route.supportsPerformanceSync, false, "the film's takes guided a voice; playback was never measured");
+  assert.equal(characterAudioRoute({ provider: "higgsfield", id: "happy_wan" }, "first-frame"), null);
+});
 
 /* A read chosen on the scene's cast rides in every pass where its character speaks and in none
    where they do not (SPEC-044 R-27), and a route with no audio takes no read without refusing. */

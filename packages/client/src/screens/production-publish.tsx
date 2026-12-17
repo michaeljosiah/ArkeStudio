@@ -7,6 +7,7 @@ import { EmptyState, Screen } from "../components/layout.js";
 import { madeCount, ProductionMade, useProductionMade } from "../components/production-made.js";
 import { StoryExportSheet } from "../components/story-export.js";
 import { StoryPublishSheet } from "../components/story-publish.js";
+import { FilmDeliverySource } from "../components/film-delivery-source.js";
 import { TriangleAlert } from "../components/icons.js";
 import { Button } from "../components/ui.js";
 import { publishReadiness, type PublishGo, type PublishOutputKey, type PublishReadiness, type PublishReads } from "../lib/publish-readiness.js";
@@ -136,6 +137,7 @@ function ProductionPublish({ world, production }: { world: WorldBundle; producti
               <h2 className="fy-publish-out__name">{output.name}</h2>
               <p className="fy-publish-out__formats">{output.formats}</p>
               <ReadinessLine readiness={publishReadiness(output.key, world, production, reads)} goTo={goTo} measuring={measuring} measureNote={measureNote} onMeasure={measure} />
+              {output.key === "film" && <FilmDeliverySource world={world} production={production} />}
             </div>
             <Button size="sm" variant={output.plate === "player" ? "primary" : "secondary"} onClick={() => open(output)}>{output.press}</Button>
           </section>
@@ -201,7 +203,10 @@ function ReadinessLine({ readiness, goTo, measuring, measureNote, onMeasure }: {
         <span>{readiness.measure !== undefined && measureNote !== null ? measureNote : readiness.first}</span>
         {readiness.measure !== undefined
           ? <Button size="sm" disabled={measuring} onClick={() => onMeasure(readiness.measure!)}>{measuring ? "Measuring…" : "Measure"}</Button>
-          : readiness.go !== undefined && <Button size="sm" onClick={() => goTo(readiness.go!)}>Go to</Button>}
+          : readiness.go !== undefined && <Button size="sm" onClick={() => goTo(readiness.go!)}>{
+            "path" in readiness.go && readiness.go.path === "cut?prepareAssembly=1" ? "Prepare assembly"
+              : "path" in readiness.go && readiness.go.path === "cut" ? "Open Cut" : "Go to"
+          }</Button>}
       </div>
     </>
   );

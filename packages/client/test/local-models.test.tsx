@@ -181,9 +181,24 @@ function render(state: ClientState, path = "/settings/providers?provider=ollama"
  * One engine's section on AI models (SPEC-042 R-12). The pane draws one kind at a time, so a row
  * assertion asks for the kind this fixture's model of that engine makes.
  */
-const KIND_OF_ENGINE: Record<EngineId, string> = { ollama: "llm", voxa: "voice-tts", comfyui: "video" };
+const KIND_OF_ENGINE: Record<EngineId, string> = { ollama: "llm", voxa: "voice-tts", comfyui: "video", "ace-music": "music" };
 const renderEngine = (state: ClientState, engine: EngineId): string =>
   render(state, `/settings/models?half=local&kind=${KIND_OF_ENGINE[engine]}`);
+
+it("offers ACE Music in local Music and shows on-demand state without adding a cloud model", () => {
+  const page = "/settings/models?half=local&kind=music";
+  const local = stateWith({ aceMusic: { state: "idle", configured: true } });
+  const html = render(local, page);
+  assert.match(html, /ACE Music V1 Flash/);
+  assert.match(html, /Starts on demand/);
+  assert.match(html, /Use manual service/);
+  assert.doesNotMatch(render(local, "/settings/models?half=cloud&kind=music"), /ACE Music V1 Flash/);
+  assert.match(render(stateWith({ aceMusic: { state: "idle", configured: false } }), page), /Choose ACE Music folder/);
+  const engine = render(stateWith({ aceMusic: { state: "starting", configured: true, port: 23765 } }), "/settings/providers?provider=ace-music");
+  assert.match(engine, /Warming up/);
+  assert.match(engine, /127.0.0.1:23765/);
+  assert.match(engine, /Open engine log/);
+});
 
 /** The engine's own pane on Providers: its machinery, and no model (SPEC-042 R-19). */
 const renderPane = (state: ClientState, engine: EngineId): string =>
