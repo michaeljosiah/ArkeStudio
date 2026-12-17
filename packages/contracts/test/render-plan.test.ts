@@ -730,7 +730,8 @@ describe("one render plan for preview and export (#680)", () => {
     assert.equal(pictureAtSec(plan, 2)?.sourceSec, 1, "0.4s into the source at its window's start, 0.6s later");
     const args = buildFfmpegArgs(plan, "/w", "/out.mp4", "/fonts/Geist-Regular.ttf");
     assert.deepEqual(ffmpegPictureAtSec(args, 2), { path: "artifacts/insert.mp4", layer: 1, sourceSec: 1 });
-    assert.equal(args[args.indexOf("/w/artifacts/insert.mp4") - 3], "-ss", "the input is sought to the in-point");
+    const input = args.indexOf("/w/artifacts/insert.mp4");
+    assert.deepEqual(args.slice(input - 5, input), ["-ss", "0.4", "-t", "2.6", "-i"], "sought to the in-point and read for its window and a second");
   });
 
   it("lets a muted base Picture track contribute no picture while keeping the film's length", () => {
@@ -797,6 +798,7 @@ describe("text in the cut's plan (SPEC-065)", () => {
     // Plain picture (#3542) and burned caption (#3073) windows exclude their end frame.
     // Its sound chains carry two steps added by hand, the 48 kHz stereo one (SPEC-038 R-51) and the recount after a delay (R-19): see the cases' header.
     // Every master's encode carries masterOutput's H.264, 4:2:0 and fast start, also added by hand (the editor review, 2026-12-17).
+    // A plain cut's placed pictures are read for their own windows and a second, a still shifted to its start as a clip is, also by hand (the editor review, 2026-12-17).
     const recorded: unknown = JSON.parse(readFileSync(new URL("./fixtures/render-plan-no-text.json", import.meta.url), "utf8"));
     assert.ok(Array.isArray(recorded));
     assert.equal(recorded.length, RENDER_PLAN_NO_TEXT_CASES.length);

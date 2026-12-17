@@ -91,12 +91,14 @@ describe("the arguments an overlay produces", () => {
     assert.ok(!plain.join(" ").includes("overlay="), "and nothing is laid over anything");
   });
 
-  it("holds a still for the film's length, so its window has something to show", () => {
+  it("holds a still for its own window and a second more, from where it was placed", () => {
     const withStill = args([{ path: "artifacts/plate.png", startSec: 2, endSec: 4, still: true }]);
     const loop = withStill.indexOf("-loop");
     assert.notEqual(loop, -1);
-    assert.deepEqual(withStill.slice(loop, loop + 4), ["-loop", "1", "-t", "6"], "held for the whole 6s film");
+    // Not the whole 6 s film: held that long, it was scaled on every frame of the film (the editor review).
+    assert.deepEqual(withStill.slice(loop, loop + 4), ["-loop", "1", "-t", "3"], "its 2 s window and a second");
     assert.equal(withStill[loop + 5], "/w/artifacts/plate.png");
+    assert.match(graphOf(withStill), /setpts=PTS-STARTPTS\+2\/TB\[o0\]/, "moved to where it was placed, as a clip is");
   });
 
   it("shifts a clip to where it was placed, and never holds it", () => {
@@ -104,6 +106,8 @@ describe("the arguments an overlay produces", () => {
     assert.ok(!withClip.includes("-loop"), "a clip has its own timeline; holding it would freeze a frame");
     const graph = graphOf(withClip);
     assert.match(graph, /setpts=PTS-STARTPTS\+2\/TB/, "moved to its start, or it plays from the top of the film");
+    const input = withClip.indexOf("/w/artifacts/insert.mp4");
+    assert.deepEqual(withClip.slice(input - 3, input), ["-t", "3", "-i"], "read for its window and a second, not decoded to the end of its file");
   });
 
   it("confines each to its own window and lets the film outlive it", () => {
