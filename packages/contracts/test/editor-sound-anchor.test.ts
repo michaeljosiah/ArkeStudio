@@ -10,6 +10,7 @@ import {
   finishTrustedTimelineSteps,
   redoTimelineHistory,
   soundAnchorProblem,
+  textLookForNewClip,
   undoTimelineHistory,
   type ArtifactSidecar,
   type ProductionBundle,
@@ -125,6 +126,23 @@ describe("a sound that follows its picture", () => {
     const copied = apply(film(), { kind: "duplicate", clipId: "cl_crunch", newClipId: "cl_crunch-2" });
     const copy = clipOf(copied, "cl_crunch-2")!;
     assert.deepEqual(copy.anchor, { clipId: "cl_b", atFrame: anchorFootageFrame(clipOf(copied, "cl_b")!, copy.startFrame) });
+  });
+
+  it("keeps every sound an edit of sounds moved where it was put, and a title's sounds where they are when the title is trimmed (codex on PR 3696)", () => {
+    // Two sounds spotted to one shot side by side; swapped on their track, both stay where the swap put them.
+    const pair = apply(film(), { kind: "place", trackId: "tr_fx", clip: fx("cl_pour", 168) as TimelineClip }, { kind: "anchor-sound", clipId: "cl_pour", to: "cl_b" });
+    const swapped = apply(pair, { kind: "move-adjacent", clipId: "cl_crunch", direction: "later" });
+    assert.deepEqual([at(swapped, "cl_pour"), at(swapped, "cl_crunch")], [156, 168]);
+    assert.deepEqual([clipOf(swapped, "cl_pour")!.anchor, clipOf(swapped, "cl_crunch")!.anchor], [{ clipId: "cl_b", atFrame: 60 }, { clipId: "cl_b", atFrame: 72 }]);
+    assert.equal(at(apply(swapped, { kind: "move-to-frame", clipId: "cl_b", startFrame: 720 }), "cl_crunch"), 768, "and then follow their picture from there: 720 + (72 − 24)");
+    // A title on a second Picture track, with a sound spotted half a second into it.
+    const titled = apply(film(), { kind: "add-track", trackId: "tr_titles", trackKind: "picture", name: "Titles" },
+      { kind: "place", trackId: "tr_titles", clip: { id: "cl_title", startFrame: 120, durationFrames: 72, sourceInFrames: 0,
+        source: { kind: "text", text: "Lagos", label: "Lagos", look: textLookForNewClip(film()) } } as TimelineClip },
+      { kind: "place", trackId: "tr_fx", clip: fx("cl_sting", 132) as TimelineClip }, { kind: "anchor-sound", clipId: "cl_sting", to: "cl_title" });
+    const trimmed = apply(titled, { kind: "trim", clipId: "cl_title", edge: "start", deltaFrames: 10 });
+    assert.deepEqual([at(trimmed, "cl_title"), clipOf(trimmed, "cl_title")!.sourceInFrames, at(trimmed, "cl_sting")], [130, 0, 132], "the title's head is trimmed; its sound stays");
+    assert.equal(at(apply(trimmed, { kind: "move-to-frame", clipId: "cl_title", startFrame: 330 }), "cl_sting"), 332, "and goes where the title goes");
   });
 
   it("refuses a move that would carry it onto another clip, and a start before the film, with the reason", () => {

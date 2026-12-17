@@ -1806,9 +1806,12 @@ function followPictures(working: Working, before: readonly TimelineTrack[], comm
   if (!working.tracks.some(track => track.clips.some(clip => clip.anchor !== undefined))) return;
   const pictures = (tracks: readonly TimelineTrack[]) => new Map(tracks.filter(track => track.kind === "picture").flatMap(track => track.clips.map(clip => [clip.id, clip] as const)));
   const now = pictures(working.tracks), was = pictures(before);
-  const soundsBefore = new Set(before.filter(track => AUDIO_TRACK_KINDS.has(track.kind)).flatMap(track => track.clips.map(clip => clip.id)));
+  const soundsBefore = new Map<string, number>(before.filter(track => AUDIO_TRACK_KINDS.has(track.kind)).flatMap(track => track.clips.map(clip => [clip.id, clip.startFrame] as const)));
   // A sound the command was about, or one it made (a duplicate, a split's right half, a placement), keeps where it was put.
   const named = new Set<string>(["clipId" in command ? command.clipId : undefined, "newClipId" in command ? command.newClipId : undefined].filter((id): id is string => typeof id === "string"));
+  // An edit of a sound moves only sounds: a swap or a reorder on an audio track moves its neighbour too, and
+  // every sound it moved is where the person put it (codex on PR 3696).
+  const target = "clipId" in command ? command.clipId : undefined, soundEdit = typeof target === "string" && soundsBefore.has(target);
   const split = command.kind === "split" && now.has(command.newClipId) ? { left: command.clipId, right: now.get(command.newClipId)! } : null;
   const changed = new Map<TimelineTrackId, Map<TimelineClipId, TimelineClip | null>>();
   for (const track of working.tracks) {
@@ -1830,7 +1833,12 @@ function followPictures(working: Working, before: readonly TimelineTrack[], comm
       // A split keeps the sound with the half its first frame plays in (R-25).
       if (split !== null && anchor.clipId === split.left && clip.startFrame >= split.right.startFrame) held = split.right;
       const footage = was.get(anchor.clipId);
-      const again = named.has(clip.id) || !soundsBefore.has(clip.id) || held !== picture || (footage !== undefined && anchorFootageChanged(footage, picture));
+      // A trim of the picture moves nothing it holds (R-24). For footage the frame arithmetic already
+      // says so; a title has no footage, its in-point is always 0, so a trimmed head would carry its
+      // sounds by the trim (codex on PR 3696). Held where they stand, they stay for both.
+      const trimmed = command.kind === "trim" && command.clipId === anchor.clipId;
+      const moved = soundEdit && soundsBefore.get(clip.id) !== clip.startFrame;
+      const again = named.has(clip.id) || !soundsBefore.has(clip.id) || moved || trimmed || held !== picture || (footage !== undefined && anchorFootageChanged(footage, picture));
       if (again) {
         // Held where it stands, to whatever of its picture now plays there (R-24, R-26).
         anchor = { clipId: held.id, atFrame: anchorFootageFrame(held, clip.startFrame) };
