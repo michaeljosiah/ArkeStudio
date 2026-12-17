@@ -141,13 +141,14 @@ describe("a copy's sound", () => {
     };
   }
 
-  it("raises a quiet copy to −20 LUFS ahead of the limiter, says what it did, and keeps the raise when it is made again", async () => {
+  it("raises a quiet copy to −20 LUFS after the mix's limiter, says what it did, and keeps the raise when it is made again", async () => {
     const worldDir = await tempDir("arke-send-copy-"), calls: string[][] = [], copy = sizedCopy();
     const result = await runExport(worldDir, buildSounding(worldDir), "quiet.mp4", metering(-23.94, [copy.limitBytes + 51_424, 900_000], calls), () => {}, undefined, exportId, undefined, copy).done;
     assert.deepEqual(result, { status: "done", output: "exports/quiet.mp4", bytes: 900_000, loudness: { measuredLufs: -23.9, gainDb: 3.9 } });
     assert.deepEqual(calls.map((args) => option(args, "-pass")), ["1", "2", "2"], "made again from the first pass's log");
     assert.match(soundOf(calls[0]!), /,alimiter=limit=0\.891251:level=false,ebur128=metadata=1:framelog=quiet,ametadata=mode=print:key=lavfi\.r128\.I:file=.+-pass-loudness\.txt\[aout\]$/, "the first pass meters the mix after its limiter");
-    for (const second of calls.slice(1)) assert.ok(soundOf(second).endsWith(`asetpts=PTS-STARTPTS,volume=3.9dB,${held}`), "the raise sits ahead of the limiter, held lower, in the retry too");
+    for (const second of calls.slice(1)) assert.ok(soundOf(second).endsWith(`asetpts=PTS-STARTPTS,alimiter=limit=0.891251:level=false,volume=3.9dB,${held}`),
+      "the raise is applied to the sound the first pass measured, held lower, in the retry too");
     assert.deepEqual(await readdir(join(worldDir, ".cache", "exports")), [], "the meter's file goes with the pass log");
   });
 

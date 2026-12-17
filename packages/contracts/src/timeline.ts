@@ -260,6 +260,14 @@ export function trackProps(track: TimelineTrack): TimelineTrackProps {
  * One production-level mix policy (SPEC-038 §2.2, R-14, R-15, R-17). A clip stores only what
  * differs per clip; five clips do not carry five copies of the same rule.
  */
+/**
+ * The loudness a master is brought to, in LUFS integrated (SPEC-038 R-107): the Audio Studio's
+ * range for a chapter's master, in tenths, so the figure a person types is the figure held.
+ */
+export const MASTER_LOUDNESS = Object.freeze({ minLufs: -30, maxLufs: -10 });
+export const MasterLoudnessSchema = z.number().finite().min(MASTER_LOUDNESS.minLufs).max(MASTER_LOUDNESS.maxLufs)
+  .refine(value => Math.abs(value * 10 - Math.round(value * 10)) < 1e-6, "a loudness is given in tenths");
+
 export const MixSettingsSchema = z
   .object({
     speechFirst: z.boolean(),
@@ -268,6 +276,8 @@ export const MixSettingsSchema = z
     lookAheadMs: z.number().int().min(0).max(2000),
     releaseMs: z.number().int().min(0).max(5000),
     limiterCeilingDb: z.number().min(-12).max(0),
+    /** The master's loudness: the export measures its mix and brings it here with one gain. Absent exports the mix as it is (R-107). */
+    targetLufs: MasterLoudnessSchema.optional(),
   })
   .strict();
 export type MixSettings = z.infer<typeof MixSettingsSchema>;
@@ -665,7 +675,8 @@ export const TimelineCommandSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("remove-track"), trackId: TimelineTrackIdSchema }).strict(),
   z.object({ kind: z.literal("add-to-library"), items: z.array(TimelineLibraryItemSchema).min(1).max(200) }).strict(),
   z.object({ kind: z.literal("remove-from-library"), items: z.array(TimelineLibraryItemSchema).min(1).max(200) }).strict(),
-  z.object({ kind: z.literal("set-mix"), mix: MixSettingsSchema.partial().strict() }).strict(),
+  // A target is taken away with null; every other figure of the mix always has one (R-107).
+  z.object({ kind: z.literal("set-mix"), mix: MixSettingsSchema.partial().extend({ targetLufs: MasterLoudnessSchema.nullable().optional() }).strict() }).strict(),
   TimelinePictureLookCommandSchema,
   TimelineLetterboxCommandSchema,
   /** Subtitles (SPEC-038 R-21..R-26): a language track, and the cues on it. */
@@ -2406,7 +2417,10 @@ function applyClipCommand(working: Working, command: TimelineClipCommand): void 
       return;
     }
     case "set-mix": {
-      working.mix = MixSettingsSchema.parse({ ...working.mix, ...command.mix });
+      const { targetLufs, ...rest } = command.mix;
+      const { targetLufs: held, ...mix } = { ...working.mix, ...rest };
+      const target = targetLufs === undefined ? held : targetLufs ?? undefined;
+      working.mix = MixSettingsSchema.parse({ ...mix, ...(target === undefined ? {} : { targetLufs: target }) });
       return;
     }
     case "set-picture-look": {

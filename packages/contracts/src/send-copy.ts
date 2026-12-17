@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ffmpegFilterPath } from "./ffmpeg-filter.js";
+import { loudnessMeter, measuredLufsFromLog } from "./master-loudness.js";
 
 /*
  * A copy of a film that fits a size (issue 3354; SPEC-038 R-76 – R-79).
@@ -139,7 +139,7 @@ export interface SendCopyPass {
   videoKbps: number;
   /** Where the first pass leaves what it measured for the second: a path prefix in the export's own staging. */
   passLog: string;
-  /** The second pass's raise of the sound, in dB, ahead of the mix's limiter (issue 3430). Absent leaves it as mixed. */
+  /** The second pass's raise of the sound, in dB, after the mix's limiter (issue 3430). Absent leaves it as mixed. */
   gainDb?: number;
 }
 
@@ -147,8 +147,8 @@ export interface SendCopyPass {
  * A copy's loudness (issue 3430; SPEC-038 R-79). The first pass already runs the whole graph and
  * throws its sound away, so it measures that sound on the way: the mix as the master has it, after
  * its limiter, metered by EBU R128. A copy measured under `SEND_COPY.loudnessLufs` is raised to it in
- * the second pass by one gain ahead of the mix's limiter, which then holds only the peaks the gain
- * lifts past the mix's ceiling. Nothing compresses the mix, and nothing ever turns a copy down.
+ * the second pass by one gain on that same sound, after the mix's limiter, and a second limiter at
+ * `raisedCeilingDb` then holds only the peaks the gain lifts past it. Nothing compresses the mix, and nothing ever turns a copy down.
  *
  * The runner hands back no output, so the meter writes to a file beside the pass log: its integrated
  * loudness so far, each 100 ms, the last of which is the whole film's.
@@ -159,7 +159,7 @@ export const SEND_COPY_LOUDNESS_FILE = "-loudness.txt";
 
 /** The step that ends a copy's first pass's sound: the mix metered, its loudness written to the pass log's file. */
 export function sendCopyMeter(passLog: string): string {
-  return `ebur128=metadata=1:framelog=quiet,ametadata=mode=print:key=lavfi.r128.I:file=${ffmpegFilterPath(passLog + SEND_COPY_LOUDNESS_FILE)}`;
+  return loudnessMeter(passLog + SEND_COPY_LOUDNESS_FILE);
 }
 
 /**
@@ -167,9 +167,7 @@ export function sendCopyMeter(passLog: string): string {
  * when it wrote none, or nothing above the meter's −70 LUFS floor, where there was no sound to meter.
  */
 export function sendCopyMeasuredLufs(log: string): number | null {
-  const last = [...log.matchAll(/lavfi\.r128\.I=(-?\d+(?:\.\d+)?)/g)].at(-1)?.[1];
-  const lufs = last === undefined ? NaN : Number(last);
-  return Number.isFinite(lufs) && lufs > -70 ? Math.round(lufs * 10) / 10 : null;
+  return measuredLufsFromLog(log);
 }
 
 /** The raise that brings a copy measured at `lufs` up to `SEND_COPY.loudnessLufs`, in tenths of a dB: none for one already there, or unmeasured. */

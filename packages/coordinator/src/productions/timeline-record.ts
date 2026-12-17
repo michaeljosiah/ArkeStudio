@@ -159,6 +159,21 @@ export function carriesClipLoop(raw: string): boolean {
   try { return carries(JSON.parse(raw)); } catch { return false; }
 }
 
+/**
+ * SPEC-038 R-110: a master's loudness target, on the mix, in Undo or Redo (the mix's before and
+ * after), or in a request's set-mix, a target taken away included. It is a strict field of the mix
+ * an older Cut refuses to read, and one that read past it would export the film at whatever its mix
+ * came to. No other key of a timeline or a request is `targetLufs`.
+ */
+export function carriesMasterLoudness(raw: string): boolean {
+  const carries = (value: unknown): boolean => {
+    if (Array.isArray(value)) return value.some(carries);
+    if (!value || typeof value !== "object") return false;
+    return Object.hasOwn(value, "targetLufs") || Object.values(value).some(carries);
+  };
+  try { return carries(JSON.parse(raw)); } catch { return false; }
+}
+
 /** New provenance can appear in a cue, a command, or the history of either. */
 export function carriesTranscriptionTiming(raw: string): boolean {
   if (!raw.includes('"speech-to-text"')) return false;

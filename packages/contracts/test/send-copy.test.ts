@@ -178,13 +178,14 @@ describe("a copy's loudness", () => {
     assert.equal(graphOf(buildFfmpegArgs(plan("master", false), "/world", "/world/out.mp4", font, undefined, pass(1))).includes("ebur128"), false);
   });
 
-  it("raises a quiet copy in its second pass by one gain ahead of the limiter, and leaves a loud one as mixed", () => {
+  it("raises a quiet copy in its second pass by one gain after the mix's limiter, and leaves a loud one as mixed", () => {
     const quiet = graphOf(buildFfmpegArgs(plan("master", true), "/world", "/world/out.mp4", font, undefined, raised(3.9)));
-    assert.ok(quiet.endsWith(`asetpts=PTS-STARTPTS,volume=3.9dB,${held}[aout]`), "the limiter then holds only the peaks the gain lifts past its lower ceiling");
+    // On the signal the first pass measured, after the mix's limiter; a second limiter then holds only the peaks the raise lifts (codex on PR 3695).
+    assert.ok(quiet.endsWith(`asetpts=PTS-STARTPTS,${limiter},volume=3.9dB,${held}[aout]`), "the raise is the measured sound's, and a lower ceiling holds what it lifts");
     assert.equal(quiet.includes("ebur128"), false, "the second pass meters nothing");
     const loud = graphOf(buildFfmpegArgs(plan("master", true), "/world", "/world/out.mp4", font, undefined, pass(2)));
     assert.ok(loud.endsWith(`asetpts=PTS-STARTPTS,${limiter}[aout]`), "an unraised copy keeps the mix's own ceiling");
-    assert.equal(quiet.replace(`volume=3.9dB,${held}`, limiter), loud, "the raise and its ceiling are all that differ");
+    assert.equal(quiet.replace(`,volume=3.9dB,${held}`, ""), loud, "the raise and its ceiling are all that differ");
   });
 
   it("never touches the master", () => {

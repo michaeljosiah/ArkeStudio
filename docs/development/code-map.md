@@ -654,11 +654,27 @@ carries `fitsInMb`, and a card with it raises the world to schema 158. Start wit
 The copy's sound (issue #3430): its first pass ends the mix with `sendCopyMeter`, EBU R128 written
 to `<passLog>-loudness.txt` because the runner hands back no output, and `encodeSendCopy` reads it
 (`sendCopyMeasuredLufs`). A copy under `SEND_COPY.loudnessLufs` (−20) is raised in its second pass,
-and its retry, by one `volume` ahead of the mix's limiter (`buildCanonicalAudioGraph`'s `copy`; a
-song's cut, which has no limiter, brings one); one at −20 or louder is left as mixed, and the master
+and its retry, by one `volume` on the sound it measured, after the mix's limiter, with a second
+limiter at −2 dB behind it (`buildCanonicalAudioGraph`'s `copy`; a song's cut, which has no limiter,
+brings one); one at −20 or louder is left as mixed, and the master
 never changes. The export's result carries `loudness`, which Arke's receipt says
 (`exportReceiptSummary`). The effects export writes each distinct pass graph once. The native check
 is coordinator `test/media/send-copy-loudness-native.test.ts`.
+
+A master's loudness target (SPEC-038 R-107..R-110) is the mix's `targetLufs` (−30 to −10, in
+tenths), set and taken away (`null`) by `set-mix`; floor 193 is `carriesMasterLoudness`. Contracts
+`master-loudness.ts` holds the meter both passes share (`loudnessMeter`, `measuredLufsFromLog`; the
+copy's names wrap them), the gain (`masterLoudnessGainDb`) and the receipt's sentence
+(`masterLoudnessLabel`), which says what was delivered. `cut.ts` `buildMasterLoudnessArgs` is the
+loudness pass: the mix alone through its limiter, metered, thrown away. `buildFfmpegArgs`' `master`
+carries the gain after the mix's limiter, on the sound the pass measured (a raise meets a second
+limiter at −2 dB, as a raised copy does; ahead of the limiter, a lowered mix lost its limiting) and
+meters what the encode delivers; a copy's first pass meters it instead. Coordinator
+`takes/export.ts` runs the pass on the front tenth of the bar (`measureMasterLoudness`,
+`masterLoudnessTarget`), and the effects export runs it after its alpha renders. The export's
+result carries `master`. Start with contracts `test/master-loudness.test.ts`, coordinator
+`test/productions/timeline-master-loudness.test.ts` and the real-FFmpeg
+`test/media/master-loudness-native.test.ts`.
 
 A stretch of the cut alone (issue #3427) is `export-cut`'s optional `range`, whole frames of the
 saved timeline. Contracts `cut-range.ts` holds its schema, where a cut ends in frames and the
