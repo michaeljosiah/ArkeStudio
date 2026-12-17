@@ -1,0 +1,3 @@
+/* Turn 295 · an episode open in the Cut. Every frame is the app's own screen, styled by
+   cut-episodes-295.app.css; the turn adds no rules of its own. */
+.ce295 { isolation: isolate; }
