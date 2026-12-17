@@ -649,7 +649,9 @@ function CutEditorScreen() {
     production.editorRequests.every(request => request.status !== "pending") &&
     !effectReview.active && !transitionReview.active && !pictureReview.active;
   const canvasVisible = !startCut;
-  const touchLanes = useTouchLanes({ canvasVisible, phone, transport, totalSec, zoom, setZoom });
+  /** How much wider a scene open in the Cut draws the lanes (useSceneWindow, below): a two-finger scrub reads it. */
+  const laneFactor = useRef(1);
+  const touchLanes = useTouchLanes({ canvasVisible, phone, transport, totalSec, zoom, setZoom, laneFactor });
   useEffectReviewPosition(effectReview, { ownerKey: `${worldId}/${prodId}`, frameRate, transport, canvas: touchLanes.canvas, canvasVisible, selected, onSelect: setSelected });
   // Where the cuts are, so a dragged clip lands on a boundary rather than near one — the snap the
   // LTX port has always offered and nothing had yet asked for.
@@ -1378,10 +1380,16 @@ function CutEditorScreen() {
     draft: textDraft, focusWords, commitRefusal: textCommitRefusal, onText: sendText,
     typefaceList: phone && typefaceList, onTypefaceList: setTypefaceList,
   };
+  /**
+   * Whether a frame of the film lies outside the scene open in the Cut. A scene not yet laid out holds
+   * no frame: its lanes are ghosts, and a clip located from there has nothing to scroll to until the
+   * whole film shows (codex on PR 3533).
+   */
+  const outsideOpenScene = (frame: number) => openScene !== null && (openStretch === null || frame < openStretch.startFrame || frame >= openStretch.endFrame);
   /** Locate (R-11, R-16): select the use and bring the playhead to it. Nothing is written. */
   const locateClip = (clipId: TimelineClipId, startFrame: number) => {
     // A use outside the scene open is in the film: the whole film shows it.
-    if (openStretch !== null && (startFrame < openStretch.startFrame || startFrame >= openStretch.endFrame)) openWholeFilm();
+    if (outsideOpenScene(startFrame)) openWholeFilm();
     selectPicture(clipId);
     transport.seek(startFrame / frameRate);
     // Zoomed in, the use can sit past the canvas edge; a locate that leaves it there is a no-op to the eye.
@@ -1391,7 +1399,7 @@ function CutEditorScreen() {
   const showCheckedClip = (clipId: string) => {
     const clip = editableTimeline?.tracks.flatMap((track) => track.clips).find((candidate) => candidate.id === clipId);
     if (!clip) return;
-    if (openStretch !== null && (clip.startFrame < openStretch.startFrame || clip.startFrame >= openStretch.endFrame)) openWholeFilm();
+    if (outsideOpenScene(clip.startFrame)) openWholeFilm();
     transport.seek(clip.startFrame / frameRate);
     queueMicrotask(() => document.querySelector<HTMLElement>(`[data-clip="${clipId}"]`)?.scrollIntoView?.({ block: "nearest", inline: "center" }));
   };
@@ -1658,7 +1666,8 @@ function CutEditorScreen() {
    * before the rough-cut start returns early: after it, the first edit that leaves the start screen
    * rendered one hook more than the render before and React stopped the Cut.
    */
-  const sceneWindow = useSceneWindow(touchLanes.canvas, openStretch, { totalFrames, zoom, gutter: laneGutter });
+  const sceneWindow = useSceneWindow(touchLanes.canvas, openStretch, { totalFrames, zoom, gutter: laneGutter, visible: canvasVisible });
+  laneFactor.current = sceneWindow.factor;
   if (startCut) {
     const openEditor = () => setSearchParams({ editor: "full" });
     return <RoughCutStart key={`${worldId}/${prodId}`} production={production} disabled={commandsDisabled}

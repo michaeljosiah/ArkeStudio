@@ -238,6 +238,28 @@ it("reads a take placed whole as the shots it covers, and a kept hole after the 
   assert.equal(facts.out, "to black");
 });
 
+it("names the picture across a join, and where Lay out will put a scene, as the timeline holds them (codex on PR 3534)", () => {
+  const state = fixture();
+  const production = state.world!.productions[0]!;
+  if (production.timeline?.status !== "ready") assert.fail("the fixture saves a timeline");
+  const timeline = production.timeline.timeline, base = timeline.tracks[0]!;
+  const of = (n: number) => base.clips.filter(clip => clip.source.kind === "shot" && clip.source.sceneNumber === n);
+  // The harbour's last picture becomes a title: what scene four cuts from is the title, not the harbour.
+  const harbourLast = of(3).at(-1)!;
+  base.clips = base.clips.map(clip => clip.id === harbourLast.id ? { ...clip, source: { kind: "artifact" as const, artifactId: "ar_01J8G0000000000000000000T1", label: "Title card" } } : clip);
+  let scenes = cutScenes(production, timeline, [], 24);
+  assert.equal(sceneFacts({ production, timeline, scene: scenes.find(scene => scene.sceneId === "sc_04")!, scenes, frameRate: 24 }).in, "cut from Title card");
+  // The verse played before the harbour: the ebb, not laid out, goes where Lay out puts it, straight after the verse.
+  const restored = fixture().world!.productions[0]!;
+  if (restored.timeline?.status !== "ready") assert.fail("the fixture saves a timeline");
+  const swapped = restored.timeline.timeline, track = swapped.tracks[0]!;
+  const by = (n: number) => track.clips.filter(clip => clip.source.kind === "shot" && clip.source.sceneNumber === n);
+  let at = 0;
+  for (const clip of [...by(4), ...by(3)]) { clip.startFrame = at; at += clip.durationFrames; }
+  scenes = cutScenes(restored, swapped, [], 24);
+  assert.equal(sceneFacts({ production: restored, timeline: swapped, scene: scenes.find(scene => scene.sceneId === "sc_05")!, scenes, frameRate: 24 }).goes, "between 4 and 3");
+});
+
 it("plays a scene from its top to its own last frame, and reads its time from its first", () => {
   const range = { startSec: 18, endSec: 67 };
   assert.equal(playFrom(40, 100, range), null, "inside the scene, play goes on");

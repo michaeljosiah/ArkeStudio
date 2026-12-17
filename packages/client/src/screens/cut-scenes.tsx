@@ -9,6 +9,7 @@ import {
   effectiveAudioRole,
   orderedShots,
   orderedTrackClips,
+  sceneInsertionFrame,
   sceneSetUps,
   sceneStretches,
   sceneUnderLook,
@@ -270,21 +271,25 @@ export function sceneNeighbours(scenes: readonly CutScene[], open: CutScene): { 
  */
 export function useSceneWindow(canvas: RefObject<HTMLDivElement | null>, stretch: { startFrame: number; endFrame: number } | null, input: {
   totalFrames: number; zoom: number; gutter: number;
-}): { width: string | null; viewWidth: number } {
-  const { totalFrames, zoom, gutter } = input;
+  /** Whether the lanes are drawn: the rough-cut start shows none, and its canvas mounts only when it leaves (codex on PR 3533). */
+  visible: boolean;
+}): { width: string | null; viewWidth: number; factor: number } {
+  const { totalFrames, zoom, gutter, visible } = input;
   const [viewWidth, setViewWidth] = useState(0);
   useLayoutEffect(() => {
     const element = canvas.current;
-    if (element === null) return;
+    if (element === null || !visible) return;
     const read = () => setViewWidth(element.clientWidth);
     read();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(read);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [canvas]);
+  }, [canvas, visible]);
   const frames = stretch === null ? 0 : Math.max(1, stretch.endFrame - stretch.startFrame);
-  const scale = stretch === null ? 1 : (zoom * Math.max(totalFrames, frames)) / frames;
+  /** How much wider than the film at this zoom the lanes are drawn, so the scene's stretch fills the view. */
+  const factor = stretch === null ? 1 : Math.max(totalFrames, frames) / frames;
+  const scale = zoom * factor;
   const start = stretch?.startFrame ?? 0;
   useLayoutEffect(() => {
     const element = canvas.current;
@@ -301,7 +306,7 @@ export function useSceneWindow(canvas: RefObject<HTMLDivElement | null>, stretch
     element.addEventListener("scroll", keep);
     return () => element.removeEventListener("scroll", keep);
   }, [canvas, stretch === null, start, frames, scale, zoom, gutter, viewWidth, totalFrames]);
-  return { width: stretch === null ? null : `calc(${gutter}px + (100% - ${gutter}px) * ${scale})`, viewWidth };
+  return { width: stretch === null ? null : `calc(${gutter}px + (100% - ${gutter}px) * ${scale})`, viewWidth, factor };
 }
 
 /** The scene's own length and start, as the film's frames say them. */
@@ -393,28 +398,44 @@ export function sceneFacts(input: {
     setUps = twice.size === 0 ? { text: `${read.setUps.length} · none twice in a row`, ok: true }
       : { text: `${read.setUps.length} · ${[...twice].join(", ")} twice in a row`, ok: false };
   }
-  const { before, after } = sceneNeighbours(scenes, scene);
-  const placedOrder = scenes.filter((candidate) => candidate.stretch !== null);
+  const base = timeline === null ? null : basePictureTrack(timeline);
+  const ordered = base === null ? [] : orderedTrackClips(base);
   let goes: string | null = null;
   if (stretch === null) {
-    const index = scenes.indexOf(scene);
-    const earlier = scenes.slice(0, Math.max(0, index)).reverse().find((candidate) => candidate.stretch !== null);
-    const later = scenes.slice(index + 1).find((candidate) => candidate.stretch !== null);
-    goes = earlier && later ? `between ${earlier.number} and ${later.number}` : earlier ? `after ${earlier.number}` : later ? `before ${later.number}` : placedOrder.length === 0 ? "first" : "at the end";
+    /*
+     * Where Lay out will put it, said by the scenes that will stand either side of it there: the
+     * frame is sceneInsertionFrame's, and its neighbours are read off the timeline at that frame,
+     * not off the story, since placed scenes can stand in another order than the story's (codex on
+     * PR 3534: with 3 before 1 on the timeline, scene 2 goes after 1, not "between 1 and 3").
+     */
+    const at = timeline === null ? 0 : sceneInsertionFrame(production, timeline, scene.sceneId).frame;
+    const placed = scenes.filter((candidate) => candidate.stretch !== null);
+    const earlier = placed.filter((candidate) => candidate.stretch!.endFrame <= at).sort((a, b) => b.stretch!.endFrame - a.stretch!.endFrame)[0];
+    const later = placed.filter((candidate) => candidate.stretch!.startFrame >= at).sort((a, b) => a.stretch!.startFrame - b.stretch!.startFrame)[0];
+    goes = earlier && later ? `between ${earlier.number} and ${later.number}` : earlier ? `after ${earlier.number}` : later ? `before ${later.number}`
+      : ordered.some((clip) => clip.startFrame < at) ? "at the end" : "first";
   }
-  const base = timeline === null ? null : basePictureTrack(timeline);
   const join = (left: string | undefined, right: string | undefined) => left !== undefined && right !== undefined
     && (timeline?.transitions ?? []).some((value) => value.leftClipId === left && value.rightClipId === right) ? "dissolve" : "cut";
-  const ordered = base === null ? [] : orderedTrackClips(base);
   const first = stretch?.clipIds[0], last = stretch?.clipIds[stretch.clipIds.length - 1];
   const previous = stretch === null ? undefined : [...ordered].reverse().find((clip) => clip.startFrame + clip.durationFrames <= stretch.startFrame);
   const next = stretch === null ? undefined : ordered.find((clip) => clip.startFrame >= stretch.endFrame);
   const joined = (clip: typeof previous, frame: number, side: "in" | "out") => clip !== undefined && (side === "in" ? clip.startFrame + clip.durationFrames === frame : clip.startFrame === frame);
-  const inText = stretch === null ? null : before !== null && joined(previous, stretch.startFrame, "in")
-    ? `${join(previous!.id, first)} from ${sceneName(before)}` : stretch.startFrame === 0 ? "the film's first frame" : "from black";
+  /*
+   * The picture across the join, named as what it is: the scene its clip is of, or, for a title or
+   * an imported picture that is no scene's, the clip itself. The nearest scene on the timeline is not
+   * always the picture beside the join (codex on PR 3534).
+   */
+  const sceneOfClip = timeline === null ? new Map<string, string>() : clipSceneIds(production, timeline);
+  const across = (clip: NonNullable<typeof previous>) => {
+    const owner = scenes.find((candidate) => candidate.sceneId === sceneOfClip.get(clip.id));
+    return owner === undefined ? clip.source.label : sceneName(owner);
+  };
+  const inText = stretch === null ? null : joined(previous, stretch.startFrame, "in")
+    ? `${join(previous!.id, first)} from ${across(previous!)}` : stretch.startFrame === 0 ? "the film's first frame" : "from black";
   // A hole the track keeps past its last clip is black the film still plays (codex on PR 3534).
-  const outText = stretch === null ? null : after !== null && joined(next, stretch.endFrame, "out")
-    ? `${join(last, next!.id)} to ${sceneName(after)}` : next === undefined && (base?.endFrame ?? 0) <= stretch.endFrame ? "the film's last frame" : "to black";
+  const outText = stretch === null ? null : joined(next, stretch.endFrame, "out")
+    ? `${join(last, next!.id)} to ${across(next!)}` : next === undefined && (base?.endFrame ?? 0) <= stretch.endFrame ? "the film's last frame" : "to black";
   // The room: what plays under the scene's stretch as Ambience, by its role or on an Ambience lane, by the name it is placed under.
   let room = "none";
   if (timeline !== null && stretch !== null) {
