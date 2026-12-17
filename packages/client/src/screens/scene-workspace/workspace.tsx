@@ -26,6 +26,7 @@ import {
   type WorldChatSubject,
   tableReadPlanNote,
   UNTITLED_SHOT,
+  sceneStretches,
 } from "@arke-studio/contracts";
 import { productionModel, resolveModel } from "../../components/dispatch-bar.js";
 import { initials, seconds } from "../../lib/format.js";
@@ -69,6 +70,7 @@ import { rememberedLayout, rememberLayout, rememberedSceneView, rememberSceneVie
 import { SceneScoreRead, ScoreStart, scoreDataLine, useSceneScore, type ScoreBook } from "./score.js";
 import { pendingScoreProposal } from "../../lib/score-proposal.js";
 import { SceneScoreDirect } from "./score-direct.js";
+import { SceneScoreSound } from "./score-sound.js";
 
 
 /**
@@ -266,6 +268,9 @@ export function SceneWorkspace({
     [workingScene, scoreProposal === null, JSON.stringify(scoreProposal?.score)]);
   const scoreProposed = scoreProposal !== null || staged !== undefined;
   const score = useSceneScore({ scene: scoreScene, production, sheets: world.sheets, boardPack });
+  // The film's cut, and whether this scene has a stretch of it: the Score's Sound view is drawn on that stretch (design turn 294).
+  const cutTimeline = production.timeline?.status === "ready" ? production.timeline.timeline : null;
+  const sceneOnCut = useMemo(() => cutTimeline !== null && sceneStretches(production, cutTimeline).has(scene.id), [production, cutTimeline, scene.id]);
   // The books a scene can be adapted from: the world's productions that have chapters (turn 292e).
   const books = useMemo((): ScoreBook[] => (state?.world?.productions ?? [])
     .filter((candidate) => candidate.meta.id !== production.meta.id && candidate.chapters.length > 0)
@@ -274,7 +279,7 @@ export function SceneWorkspace({
   // Read is the screenplay, Direct one beat on its clock (turn 292b); a beat chosen in Read opens there.
   // A shot's beat chip opens its beat here, on its clock: `?view=score&beat=9`, read once as the view is.
   const askedBeat = Number.parseInt(searchParams.get("beat") ?? "", 10);
-  const [scoreView, setScoreView] = useState<"read" | "direct">(() => (Number.isInteger(askedBeat) && askedBeat > 0 ? "direct" : "read"));
+  const [scoreView, setScoreView] = useState<"read" | "direct" | "sound">(() => (Number.isInteger(askedBeat) && askedBeat > 0 ? "direct" : "read"));
   const [directBeat, setDirectBeat] = useState(() => (Number.isInteger(askedBeat) && askedBeat > 0 ? askedBeat - 1 : 0));
   const stagedBoards =
     JSON.stringify(scene.boards) !== JSON.stringify(workingScene.boards) ||
@@ -731,11 +736,12 @@ export function SceneWorkspace({
                 ) : null}
                 {view === "score" && score.beats.length > 0 ? (
                   <div className="fy-sw__layouts" role="group" aria-label="Score view">
-                    {(["read", "direct"] as const).map((candidate) => (
+                    {/* Sound is offered once the scene has a stretch of the cut to spot it on (design turn 294). */}
+                    {(cutTimeline !== null && sceneOnCut ? ["read", "direct", "sound"] as const : ["read", "direct"] as const).map((candidate) => (
                       // Unlike Grid and List, these take focus: leaving Direct unmounts its editors, so an
                       // intent or stave being written is saved on the blur first (codex on PR 3518).
                       <button key={candidate} type="button" aria-pressed={scoreView === candidate} onClick={() => setScoreView(candidate)}>
-                        {candidate === "read" ? "Read" : "Direct"}
+                        {candidate === "read" ? "Read" : candidate === "direct" ? "Direct" : "Sound"}
                       </button>
                     ))}
                   </div>
@@ -774,7 +780,9 @@ export function SceneWorkspace({
             />
           )}
 
-          {view === "score" && score.beats.length > 0 && scoreView === "direct" ? (
+          {view === "score" && score.beats.length > 0 && scoreView === "sound" && cutTimeline !== null && sceneOnCut ? (
+            <SceneScoreSound world={world} production={production} scene={scoreScene} score={score} artifacts={artifacts} timeline={cutTimeline} />
+          ) : view === "score" && score.beats.length > 0 && scoreView === "direct" ? (
             <SceneScoreDirect
               world={world}
               production={production}

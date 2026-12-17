@@ -64,7 +64,7 @@ export function scoreDataLine(scene: SceneRecord, score: SceneScore): string {
 }
 
 /** The scene heading: where and when, as the screenplay sets it. */
-function sceneHeading(world: WorldBundle, scene: SceneRecord): string | null {
+export function sceneHeading(world: WorldBundle, scene: SceneRecord): string | null {
   const place = scene.inherits?.location === undefined ? undefined : world.sheets.find((sheet) => sheet.id === scene.inherits?.location)?.name;
   const parts = [place, scene.inherits?.timeOfDay].filter((part): part is string => part !== undefined && part.trim() !== "");
   return parts.length === 0 ? null : parts.join(" · ");
