@@ -317,8 +317,10 @@ it("judges a take placed whole by the Checks' own rule, and reads a kept hole af
   camera({ [covered[0]!]: "two shot over the rail", [covered[1]!]: "two shot over the rail", [next]: "close on her from the stove" });
   const take = { ...structuredClone(production.takes[0]!), id: "tk_01J8F0000000000000000000ZZ" as typeof production.takes[0]["id"], coversShots: covered };
   production.takes.push(take);
-  base.clips = base.clips.filter(clip => clip.id !== second.id).map(clip => clip.id === first.id ? { ...clip, durationFrames: clip.durationFrames + second.durationFrames, source: { kind: "take" as const, takeId: take.id, label: "both" } } : clip);
+  base.clips = base.clips.filter(clip => clip.id !== second.id).map(clip => clip.id === first.id ? { ...clip, sourceInFrames: 0, durationFrames: clip.durationFrames + second.durationFrames, source: { kind: "take" as const, takeId: take.id, label: "both" } } : clip);
   base.endFrame = base.clips.reduce((end, clip) => Math.max(end, clip.startFrame + clip.durationFrames), 0) + 48;
+  // The take as made, measured: which shot it goes out on is known only where it plays to its own end.
+  production.takeMediaInfo = { ...production.takeMediaInfo, [take.id]: { sourceHash: `sha256:${"c".repeat(64)}`, mediaInfo: { durationSec: (first.durationFrames + second.durationFrames) / 24, hasAudio: true }, probedAt: "2026-12-17T10:00:00Z" } };
   const facts = () => {
     const scenes = cutScenes(production, timeline, [], 24);
     return sceneFacts({ production, timeline, scene: scenes.find(scene => scene.sceneId === "sc_04")!, scenes, frameRate: 24 });
