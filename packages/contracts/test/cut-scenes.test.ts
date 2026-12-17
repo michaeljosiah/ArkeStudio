@@ -9,6 +9,7 @@ import {
   defaultEffectClip,
   genericEditorRequestRefusal,
   orderedTrackClips,
+  rippledEdit,
   sceneInsertionFrame,
   sceneStretches,
   seedEmptyPictureTimeline,
@@ -262,5 +263,44 @@ describe("a scene laid out between its neighbours", () => {
     (bundle.scenes[0] as Scene).shots.push({ id: "sh_6", number: 3, title: "sh_6", description: "Story beat sh_6", durationSec: 1 });
     const extended = assemble(bundle, timeline, "sc_one");
     assert.deepEqual(picture(extended), [["cl_sh-1", 0, 50], ["cl_sh-2", 50, 50], ["cl_sh-6", 100, 25], ["cl_sh-4", 125, 50], ["cl_sh-5", 175, 50]]);
+  });
+});
+
+describe("an edit inside a scene", () => {
+  it("ripples a trim of a picture clip from its edge, the ripple first when the edit needs room", () => {
+    const { timeline } = film();
+    assert.deepEqual(rippledEdit(timeline, [{ kind: "trim", clipId: "cl_sh-3", edge: "end", deltaFrames: -10 }]),
+      [{ kind: "trim", clipId: "cl_sh-3", edge: "end", deltaFrames: -10 }, { kind: "ripple", atFrame: 200, deltaFrames: -10 }]);
+    assert.deepEqual(rippledEdit(timeline, [{ kind: "trim", clipId: "cl_sh-3", edge: "end", deltaFrames: 10 }]),
+      [{ kind: "ripple", atFrame: 200, deltaFrames: 10 }, { kind: "trim", clipId: "cl_sh-3", edge: "end", deltaFrames: 10 }]);
+    assert.deepEqual(rippledEdit(timeline, [{ kind: "trim", clipId: "cl_sh-3", edge: "start", deltaFrames: 10 }]),
+      [{ kind: "trim", clipId: "cl_sh-3", edge: "start", deltaFrames: 10 }, { kind: "ripple", atFrame: 110, deltaFrames: -10 }]);
+    assert.deepEqual(rippledEdit(timeline, [{ kind: "trim", clipId: "cl_sh-3", edge: "start", deltaFrames: -10 }]),
+      [{ kind: "ripple", atFrame: 100, deltaFrames: 10 }, { kind: "trim", clipId: "cl_sh-3", edge: "start", deltaFrames: -10 }]);
+    assert.deepEqual(rippledEdit(timeline, [{ kind: "ripple-delete", clipId: "cl_sh-3" }]),
+      [{ kind: "delete", clipId: "cl_sh-3" }, { kind: "ripple", atFrame: 200, deltaFrames: -100 }]);
+    // A clip on another track, a split and a batch of two are left as they came.
+    assert.deepEqual(rippledEdit(timeline, [{ kind: "trim", clipId: "cl_line", edge: "end", deltaFrames: -5 }]), [{ kind: "trim", clipId: "cl_line", edge: "end", deltaFrames: -5 }]);
+    assert.deepEqual(rippledEdit(timeline, [{ kind: "split", clipId: "cl_sh-3", atFrame: 150, newClipId: "cl_half" }]), [{ kind: "split", clipId: "cl_sh-3", atFrame: 150, newClipId: "cl_half" }]);
+  });
+
+  it("keeps the scenes after an edit whole, only moved, and one Undo puts the film back", () => {
+    const { bundle, timeline } = film();
+    for (const edit of [
+      { kind: "trim", clipId: "cl_sh-3", edge: "end", deltaFrames: -30 },
+      { kind: "trim", clipId: "cl_sh-3", edge: "end", deltaFrames: 30 },
+      { kind: "trim", clipId: "cl_sh-3", edge: "start", deltaFrames: 30 },
+      { kind: "ripple-delete", clipId: "cl_sh-2" },
+    ] as const) {
+      const edited = applyTimelineCommands(timeline, rippledEdit(timeline, [edit]), { effectAuthority: "human" });
+      const before = sceneStretches(bundle, timeline).get("sc_three")!, after = sceneStretches(bundle, edited).get("sc_three")!;
+      assert.equal(after.endFrame - after.startFrame, before.endFrame - before.startFrame, `${edit.kind} leaves scene three its length`);
+      const shift = after.startFrame - before.startFrame;
+      const line = edited.tracks.find((track) => track.id === "tr_audio-1")!.clips.find((clip) => clip.id === "cl_line")!;
+      assert.equal(line.startFrame, 200 + shift, `${edit.kind} moves scene three's line with it`);
+      assert.deepEqual(cues(edited).find((cue) => cue[0] === "Home."), ["Home.", 200 + shift, 250 + shift]);
+      assert.deepEqual(undoTimelineHistory(edited).tracks, timeline.tracks);
+      assert.doesNotThrow(() => ProductionTimelineSchema.parse(edited));
+    }
   });
 });

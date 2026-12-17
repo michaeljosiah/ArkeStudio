@@ -1779,6 +1779,28 @@ function rippleFate(start: number, end: number, at: number, delta: number): Ripp
   return { kind: "tail", frames: Math.min(end, at) - from };
 }
 
+/**
+ * An edit to the base Picture track as a scene open in the Cut makes it (design turn 293d): a
+ * trim or a ripple delete of one of its clips moves the film after the edge with it, on every
+ * track, so the scenes after it keep their sound and words and only their place changes. The
+ * ripple goes first when the edit needs room, after it when the edit gives frames back. Anything
+ * else, and any batch of more than one command, is returned as it came.
+ */
+export function rippledEdit(timeline: Pick<ProductionTimeline, "tracks">, commands: readonly TimelineClipCommand[]): TimelineClipCommand[] {
+  const command = commands.length === 1 ? commands[0]! : null;
+  if (command === null || (command.kind !== "trim" && command.kind !== "ripple-delete")) return [...commands];
+  const clip = basePictureTrack(timeline)?.clips.find((candidate) => candidate.id === command.clipId);
+  if (clip === undefined) return [...commands];
+  const start = clip.startFrame, end = clipEnd(clip);
+  if (command.kind === "ripple-delete") return [{ kind: "delete", clipId: clip.id }, { kind: "ripple", atFrame: end, deltaFrames: start - end }];
+  const delta = command.deltaFrames;
+  if (command.edge === "end") {
+    return delta < 0 ? [command, { kind: "ripple", atFrame: end, deltaFrames: delta }] : [{ kind: "ripple", atFrame: end, deltaFrames: delta }, command];
+  }
+  // A head trim keeps the clip's first frame where it was: what it loses or gains is taken from or given to everything after.
+  return delta > 0 ? [command, { kind: "ripple", atFrame: start + delta, deltaFrames: -delta }] : [{ kind: "ripple", atFrame: start, deltaFrames: -delta }, command];
+}
+
 function applyRipple(working: Working, at: number, delta: number): void {
   if (at + delta < 0) throw new TimelineOperationRefused("the film cannot move before its first frame");
   const from = at + delta;
@@ -1843,12 +1865,14 @@ function applyRipple(working: Working, at: number, delta: number): void {
         return retimed ? EffectClipSchema.parse({ ...placed, cueOverrides }) : placed;
       });
     }
-    if (endFrame !== track.endFrame || rides !== track.rides) {
+    // A remembered end that no longer reaches past the clips says nothing, and is not written.
+    const kept = endFrame !== undefined && endFrame > trackEndFrame({ clips }) ? endFrame : undefined;
+    if (kept !== track.endFrame || rides !== track.rides) {
       touchTrack(working, track, trackProps(track));
       working.tracks = working.tracks.map((candidate) => {
         if (candidate.id !== track.id) return candidate;
         const { endFrame: _end, rides: _rides, ...rest } = candidate;
-        return { ...rest, ...(endFrame !== undefined ? { endFrame } : {}), ...(rides !== undefined ? { rides } : {}) };
+        return { ...rest, ...(kept !== undefined ? { endFrame: kept } : {}), ...(rides !== undefined ? { rides } : {}) };
       });
     }
     if (effects !== track.effects) working.tracks = working.tracks.map((candidate) => (candidate.id === track.id ? { ...candidate, effects: effects! } : candidate));

@@ -4,11 +4,13 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter } from "react-router";
-import type { ClientMessage } from "@arke-studio/contracts";
+import { applyTimelineCommands, type ClientMessage, type ClientState, type TimelineClipCommand } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
 import { __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { playFrom, viewerClock } from "../src/lib/viewer-range.js";
+import { pictureDragCommand, timingEntryCommand } from "../src/lib/picture-edit.js";
+import { rippleLine } from "../src/screens/cut.js";
 import { cutScenes, sceneFacts } from "../src/screens/cut-scenes.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
 
@@ -39,8 +41,9 @@ let root: Root | null = null;
 let sent: ClientMessage[] = [];
 const find = (selector: string) => dom.document.querySelector<HTMLElement>(selector)!;
 const all = (selector: string) => [...dom.document.querySelectorAll<HTMLElement>(selector)];
-const props = (element: HTMLElement) => (element as unknown as Record<string, { onClick?: () => void }>)[Object.keys(element).find(key => key.startsWith("__reactProps"))!]!;
-const click = async (element: HTMLElement) => { await act(async () => { props(element).onClick!(); }); };
+const props = (element: HTMLElement) => (element as unknown as Record<string, { onClick?: (event: unknown) => void }>)[Object.keys(element).find(key => key.startsWith("__reactProps"))!]!;
+const press = { shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, button: 0, detail: 1, stopPropagation() {}, preventDefault() {} };
+const click = async (element: HTMLElement) => { await act(async () => { props(element).onClick!({ ...press, currentTarget: element, target: element }); }); };
 
 /** The harbour and the verse on the timeline, and a third scene set up but not laid out. */
 function fixture() {
@@ -53,12 +56,15 @@ function fixture() {
   return state;
 }
 
-async function mount(address: string) {
+let mounted: ClientState | null = null;
+async function mount(address: string, prepare?: (state: ClientState) => void) {
   sent = [];
   const host = dom.document.createElement("div"); dom.document.body.append(host); root = createRoot(host);
   const bridge = { connect() {}, subscribe() { return () => {}; }, send(raw: string) { sent.push(JSON.parse(raw)); } } as unknown as ArkeBridge;
   Object.assign(dom.window, { arke: bridge });
   const state = fixture();
+  prepare?.(state);
+  mounted = state;
   const base = "/w/" + state.world!.meta.worldId + "/p/saltlight";
   await act(async () => { __setBridgeForTest(bridge); __setStateForTest(state); __connectionStatusForTest("open"); root!.render(<MemoryRouter initialEntries={[base + address]}><App /></MemoryRouter>); });
 }
@@ -153,6 +159,50 @@ it("opens the Cut on a scene from that scene's page (293f)", async () => {
   await mount("/scenes/sc_04");
   await click(all(".fy-sw__actions button").find(button => button.textContent === "Open in Cut")!);
   assert.equal(find(".fy-cutpick h1").textContent, "4 · The verse rises");
+});
+
+it("trims inside a scene as the film's edit: the scenes after it move with it, and the foot says so (293d)", async () => {
+  await mount("/cut?scene=sc_03");
+  await click(find('[data-clip="cl_7"]'));
+  await click(find('[aria-label="Out one frame earlier"]'));
+  const command = sent.find((message): message is Extract<ClientMessage, { kind: "timeline-command" }> => message.kind === "timeline-command")!;
+  const clip = (mounted!.world!.productions[0]!.timeline as { timeline: { tracks: Array<{ clips: Array<{ id: string; startFrame: number; durationFrames: number }> }> } }).timeline.tracks[0]!.clips.find(row => row.id === "cl_7")!;
+  const end = clip.startFrame + clip.durationFrames;
+  assert.deepEqual(command.commands, [{ kind: "trim", clipId: "cl_7", edge: "end", deltaFrames: -1 }, { kind: "ripple", atFrame: end, deltaFrames: -1 }]);
+  // The coordinator's answer: the same batch, one revision on.
+  const next = structuredClone(mounted!);
+  const production = next.world!.productions[0]!;
+  if (production.timeline?.status !== "ready") assert.fail("the fixture saves a timeline");
+  production.timeline.timeline = applyTimelineCommands(production.timeline.timeline, command.commands as TimelineClipCommand[], { effectAuthority: "human" });
+  await act(async () => { __setStateForTest(next); });
+  assert.match(find(".fy-cutfoot__ripple").textContent!, /^Scene 4 moves up 1 frame · film \d+:\d\d$/);
+});
+
+it("lengthens a clip inside a scene from the Inspector, past the neighbour that moves for it (293d)", async () => {
+  await mount("/cut?scene=sc_03", (state) => {
+    // The harbour's last take runs longer than its clip, so its tail has room to give.
+    const production = state.world!.productions[0]!;
+    const take = production.selections["sh_07"]!.acceptedTakeId!;
+    production.takeMediaInfo[take] = { ...production.takeMediaInfo[take]!, mediaInfo: { ...production.takeMediaInfo[take]!.mediaInfo, durationSec: 20 } };
+  });
+  await click(find('[data-clip="cl_7"]'));
+  await click(find('[aria-label="Out one frame later"]'));
+  const command = sent.find((message): message is Extract<ClientMessage, { kind: "timeline-command" }> => message.kind === "timeline-command")!;
+  assert.deepEqual(command.commands.map(one => one.kind), ["ripple", "trim"], "the room is made first, then the clip grows into it");
+});
+
+it("lets a trim inside a scene reach past its neighbour, which moves, and says it in plain words", () => {
+  const clips = [
+    { id: "cl_a" as const, startFrame: 0, durationFrames: 50, sourceInFrames: 0, source: { kind: "artifact" as const, artifactId: "ar_01J8G0000000000000000000R1", label: "a" } },
+    { id: "cl_b" as const, startFrame: 50, durationFrames: 50, sourceInFrames: 0, source: { kind: "artifact" as const, artifactId: "ar_01J8G0000000000000000000R1", label: "b" } },
+  ];
+  assert.equal(pictureDragCommand(clips, "cl_a", "trim-end", 20), null, "in the whole film the next clip stops it");
+  assert.deepEqual(pictureDragCommand(clips, "cl_a", "trim-end", 20, undefined, true), { kind: "trim", clipId: "cl_a", edge: "end", deltaFrames: 20 });
+  assert.equal(timingEntryCommand(clips, "cl_a", "out", "00:00:02:20", 24), null, "a typed Out stops at the neighbour in the whole film");
+  assert.deepEqual(timingEntryCommand(clips, "cl_a", "out", "00:00:02:20", 24, undefined, true), { kind: "trim", clipId: "cl_a", edge: "end", deltaFrames: 18 });
+  assert.equal(rippleLine({ deltaFrames: -34, scenes: [5, 6, 7] }, 24, 267), "Scenes 5–7 move up 1.4 s · film 4:27");
+  assert.equal(rippleLine({ deltaFrames: 48, scenes: [5, 7] }, 24, 270), "Scenes 5, 7 move back 2.0 s · film 4:30");
+  assert.equal(rippleLine({ deltaFrames: -2, scenes: [] }, 24, 100), "film 1:40");
 });
 
 it("counts a shot placed only for the scene its clip is of, when two scenes hold one shot id", () => {
