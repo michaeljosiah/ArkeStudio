@@ -1615,6 +1615,20 @@ function CutEditorScreen() {
   }, [startCut]);
 
   const laneCount = shownTimeline ? shownTimeline.tracks.length : spineCut ? 2 : 1;
+  const totalFrames = Math.max(
+    secondsToFrames(totalSec, frameRate),
+    views.reduce((end, view) => Math.max(end, view.clip.startFrame + view.clip.durationFrames), 0),
+    ...(shownTimeline?.tracks
+      .filter((track) => track.kind === "picture")
+      .flatMap((track) => track.clips.map((clip) => clip.startFrame + clip.durationFrames)) ?? []),
+  );
+  const laneGutter = compact ? (phone ? 44 : 146) : LANE_GUTTER_PX;
+  /**
+   * A scene open in the Cut: its stretch of the lanes fitted to the width (293c). A hook, so it runs
+   * before the rough-cut start returns early: after it, the first edit that leaves the start screen
+   * rendered one hook more than the render before and React stopped the Cut.
+   */
+  const sceneWindow = useSceneWindow(touchLanes.canvas, openStretch, { totalFrames, zoom, gutter: laneGutter });
   if (startCut) {
     const openEditor = () => setSearchParams({ editor: "full" });
     return <RoughCutStart key={`${worldId}/${prodId}`} production={production} disabled={commandsDisabled}
@@ -1628,16 +1642,6 @@ function CutEditorScreen() {
     typeof pending.destination === "object" && "trackId" in pending.destination
       ? [{ trackId: pending.destination.trackId, frame: pending.destination.frame, label: pending.files[0]?.name ?? "import" }]
       : []);
-  const totalFrames = Math.max(
-    secondsToFrames(totalSec, frameRate),
-    views.reduce((end, view) => Math.max(end, view.clip.startFrame + view.clip.durationFrames), 0),
-    ...(shownTimeline?.tracks
-      .filter((track) => track.kind === "picture")
-      .flatMap((track) => track.clips.map((clip) => clip.startFrame + clip.durationFrames)) ?? []),
-  );
-  const laneGutter = compact ? (phone ? 44 : 146) : LANE_GUTTER_PX;
-  /** A scene open in the Cut: its stretch of the lanes fitted to the width (293c). */
-  const sceneWindow = useSceneWindow(touchLanes.canvas, openStretch, { totalFrames, zoom, gutter: laneGutter });
 
   return (
     <TransitionProvider timeline={shownTimeline} artifacts={world?.artifacts ?? []} disabled={currentCommandsDisabled || !!pictureReview.active || !!effectReview.active || !!transitionReview.pending || !!transitionReview.stale || transitionReview.active?.comparison === "current"} pending={!!transitionReview.active}
