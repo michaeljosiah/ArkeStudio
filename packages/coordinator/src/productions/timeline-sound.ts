@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { AUDIO_TRACK_KINDS, clipSoundFile, clipSourceInSec, compileTrustedTimelineSteps, describeRoomShortfall, finishTrustedTimelineSteps, framesToSeconds, isLayRoomCommand,
+import { AUDIO_TRACK_KINDS, clipSoundFile, clipSourceInSec, loopSourceSec, compileTrustedTimelineSteps, describeRoomShortfall, finishTrustedTimelineSteps, framesToSeconds, isLayRoomCommand,
   isMatchLoudnessCommand, isSoundGateCommand, isSoundTameCommand, matchLoudnessTargetProblem, migrateLegacyCut, needsSoundMeasure, orderedTrackClips, resolveProductionArtifact,
   roomBedNarrowed, roomBedsPlayed, roomNeedsMeasure, roomShortfall, roomSourceWindow, seedFirstPictureTimeline, settleRoomSeed, soundGateFromLevels, soundGateProblem,
   soundRideExpression, soundTameFileWindows, soundTameFromLevels, soundTameProblem, sourceLengthFramesFor, SOUND_GATE, SOUND_TAME, TimelineOperationRefused,
@@ -183,11 +183,21 @@ export async function measureSoundGate(tools: SoundTools, path: string, signal: 
  * event is what a loudness hears most: measured with its thump still in it, a tamed line set to
  * -22 LUFS took the gain of the same line untamed and played at -34.9.
  */
-async function loudnessGain(tools: SoundTools, path: string, fromSec: number, toSec: number, lufs: number, track: TimelineTrack, label: string, signal: AbortSignal,
-  tame?: SoundTame): Promise<{ kind: "gain"; gainDb: number } | { kind: "unmeasured"; reason: string }> {
+async function loudnessGain(tools: SoundTools, path: string, askedFromSec: number, toSec: number, lufs: number, track: TimelineTrack, label: string, signal: AbortSignal,
+  tame?: SoundTame, loop = false): Promise<{ kind: "gain"; gainDb: number } | { kind: "unmeasured"; reason: string }> {
   const inventory = await tools.probe(path, signal), audio = inventory.streams.find(stream => stream.kind === "audio");
   if (!audio || !tools.loudness) return refuse("This sound cannot be measured on this host");
-  const end = Math.min(toSec, inventory.durationSec ?? toSec);
+  const length = inventory.durationSec ?? toSec;
+  /*
+   * A loop plays its file round from its in-point brought inside one pass (SPEC-038 R-105): the right
+   * half of a split loop can start past its file's end. One that comes round is heard whole, again
+   * and again, and is measured whole; one that does not is measured over what it plays.
+   */
+  let fromSec = askedFromSec, end = Math.min(toSec, length);
+  if (loop && length > 0) {
+    const at = loopSourceSec(askedFromSec, length), plays = toSec - askedFromSec;
+    [fromSec, end] = at + plays > length ? [0, length] : [at, at + plays];
+  }
   if (!(end - fromSec >= .4)) return { kind: "unmeasured", reason: `${label} plays too little sound to measure a loudness from` };
   // The dips are in seconds of the file, the clock `t` keeps after the measuring tool's trim.
   const through = tame === undefined ? null : soundRideExpression(soundTameFileWindows(tame), { startSec: fromSec, endSec: end });
@@ -229,7 +239,7 @@ async function trackLoudnessGains(store: WorldStore, production: ProductionBundl
         const own = clipSoundFile(clip, production, artifacts);
         if (!own.ok) return refuse(own.reason);
         const from = own.segmentInSec + clipSourceInSec(clip, rate), to = Math.min(from + framesToSeconds(clip.durationFrames, rate), own.sourceOutSec ?? Infinity);
-        const measured = await loudnessGain(tools, snapshot.path, from, to, lufs, track, clip.source.label, signal, clip.soundTame);
+        const measured = await loudnessGain(tools, snapshot.path, from, to, lufs, track, clip.source.label, signal, clip.soundTame, clip.loop === true);
         if (measured.kind === "unmeasured") left.push(`${measured.reason} (${clip.id})`);
         else gains.set(clip.id, measured.gainDb);
       }
@@ -301,7 +311,7 @@ export async function measureTimelineSound(store: WorldStore, productionId: stri
       const { clip, track, rate } = clipFor(command.clipId!, "loudness"), playsSec = framesToSeconds(clip.durationFrames, rate);
       const gain = await soundOf(store, production, clip, signal, file => {
         const from = file.inSec + clipSourceInSec(clip, rate), to = Math.min(from + playsSec, file.outSec ?? Infinity);
-        return loudnessGain(tools, file.path, from, to, command.lufs, track, clip.source.label, signal, clip.soundTame);
+        return loudnessGain(tools, file.path, from, to, command.lufs, track, clip.source.label, signal, clip.soundTame, clip.loop === true);
       });
       if (gain.kind === "unmeasured") return refuse(gain.reason);
       measured.push({ kind: "set-clip-gain", clipId: command.clipId!, gainDb: gain.gainDb });

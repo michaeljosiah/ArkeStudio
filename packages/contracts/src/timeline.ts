@@ -10,6 +10,7 @@ import { SoundGateSchema, SoundGateCommandSchema, MatchLoudnessCommandSchema, is
 import { SoundRidesSchema, SoundRideCommandSchema, isSoundRideCommand, applySoundRideCommand, describeSoundRideCommand, soundRideStructureProblem } from "./editor-sound-ride.js";
 import { SoundTameSchema, SoundTameCommandSchema, isSoundTameCommand, applySoundTameCommand, soundTameProblem } from "./editor-sound-tame.js";
 import { LayRoomCommandSchema, isLayRoomCommand, layRoomSteps } from "./editor-room.js";
+import { ClipLoopCommandSchema, isClipLoopCommand, applyClipLoopCommand, clipLoopProblem } from "./editor-clip-loop.js";
 import { ClipSpeedSchema, ClipSpeedCommandSchema, isClipSpeedCommand, clipRetimed, clipSourceInSec, clipSpeedProblem, clipSpeedStructureProblem,
   retimedClip, retimedSourceFrames, reversedClip, splitSourceIns, trimmedSourceIn } from "./editor-clip-speed.js";
 import { TimelinePictureLookSchema, TimelinePictureLookCommandSchema, timelinePictureLookWritten, type TimelinePictureLook, type TimelinePictureLookCommand } from "./editor-picture-look.js";
@@ -146,6 +147,8 @@ const TimelineClipObjectSchema = z
     soundGate: SoundGateSchema.optional(),
     /** Audio clips: where the sound's own loud events are pulled down to its median and 4 dB, measured (SPEC-038 R-85). */
     soundTame: SoundTameSchema.optional(),
+    /** Audio clips: a sound file that plays from its in-point to its end, then from the top, for as long as it is drawn (SPEC-038 R-102). */
+    loop: z.literal(true).optional(),
     /**
      * A video's speed and direction on a Picture track (SPEC-037 R-35). Absent is its own speed,
      * forwards. At another speed `sourceInFrames` and `durationFrames` count frames of the
@@ -602,6 +605,7 @@ export const TimelineCommandSchema = z.discriminatedUnion("kind", [
   LayRoomCommandSchema,
   SoundRideCommandSchema,
   SoundTameCommandSchema,
+  ClipLoopCommandSchema,
   ...ClipSpeedCommandSchema.options,
   ...PictureReframeCommandSchema.options,
   TextSetCommandSchema,
@@ -708,13 +712,18 @@ export type TimelineClipCommand = Exclude<TimelineCommand, { kind: "switch-take"
 
 /** Why a clip cannot sit on a track of this kind, or null when it can (R-22). */
 export function sourceProblem(kind: TimelineTrackKind,
-  clip: Pick<TimelineClip, "source" | "audio" | "performanceSourceClipId" | "role"> & Partial<Pick<TimelineClip, "gainDb" | "linkedClipId" | "sourceInFrames" | "soundFade" | "soundGate" | "soundTame" | "speed" | "reverse" | "reframe" | "mirror">>): string | null {
+  clip: Pick<TimelineClip, "source" | "audio" | "performanceSourceClipId" | "role"> & Partial<Pick<TimelineClip, "gainDb" | "linkedClipId" | "sourceInFrames" | "soundFade" | "soundGate" | "soundTame" | "loop" | "speed" | "reverse" | "reframe" | "mirror">>): string | null {
   // A placed or pasted clip can arrive with one; a video's kept sound has no fade, as it has no gain (SPEC-038 R-39).
   if (clip.soundFade !== undefined && !AUDIO_TRACK_KINDS.has(kind)) return "A sound fade belongs only to a clip on an audio track";
   // A gate is a sound clip's too, and only of a take's or a file's own sound (R-57).
   if (clip.soundGate !== undefined && soundGateProblem(kind, clip) !== null) return "A gate belongs only to a take's or a file's sound on an audio track";
   // So is a tame, for the same reason: it is measured from that sound's own file (R-85).
   if (clip.soundTame !== undefined && soundTameProblem(kind, clip) !== null) return "Taming belongs only to a take's or a file's sound on an audio track";
+  // A placed or pasted clip can arrive looped; only a sound file of its own, neither gated nor tamed, comes round again (R-103).
+  if (clip.loop !== undefined) {
+    const problem = clipLoopProblem(kind, clip);
+    if (problem !== null) return problem;
+  }
   // Text first, so it is named on whatever track it was put: it is picture, with no sound, gain, link or in-point (SPEC-065 R-2).
   if (clip.source.kind === "text") return kind === "picture" ? textClipProblem(clip) : "Text belongs on a Picture track";
   if (kind === "effect") return "an effect track holds procedural effects, not media clips";
@@ -750,6 +759,7 @@ export function describeTimelineCommand(command: TimelineCommand): string {
   if (isLayRoomCommand(command)) return command.tame ? "Lay a tamed room" : "Lay a room";
   if (isSoundRideCommand(command)) return describeSoundRideCommand(command);
   if (isSoundTameCommand(command)) return command.on ? "Tame sound" : "Remove tame";
+  if (isClipLoopCommand(command)) return command.loop ? "Loop sound" : "Stop looping";
   if (isClipSpeedCommand(command)) return command.kind === "set-clip-speed" ? `Set speed to ${command.speed}x` : command.reverse ? "Play backwards" : "Play forwards";
   if (isPictureReframeCommand(command)) return describePictureReframeCommand(command);
   if (isTextSetCommand(command)) return command.clipIds.length === 1 ? "Change text" : `Change text on ${command.clipIds.length} clips`;
@@ -2005,6 +2015,28 @@ function applyClipCommand(working: Working, command: TimelineClipCommand): void 
     } catch (error) { throw new TimelineOperationRefused(error instanceof Error ? error.message : String(error)); }
     return;
   }
+  if (isClipLoopCommand(command)) {
+    try {
+      /*
+       * A loop comes round at its file's measured end (R-105): a file never measured has no end to
+       * come round at. Asked only of a clip that could loop, so a still is told it is not a sound.
+       */
+      const track = command.loop ? working.tracks.find(row => row.clips.some(clip => clip.id === command.clipId)) : undefined;
+      const source = track?.clips.find(clip => clip.id === command.clipId)?.source;
+      const lengthSec = source?.kind === "artifact" ? working.sources?.artifacts.find(artifact => artifact.id === source.artifactId)?.mediaInfo?.durationSec : undefined;
+      if (track !== undefined && source?.kind === "artifact" && clipLoopProblem(track.kind, track.clips.find(clip => clip.id === command.clipId)!) === null
+        && working.sources !== undefined && !(lengthSec !== undefined && lengthSec > 0)) {
+        throw new Error("This sound's length is not measured, so it cannot loop");
+      }
+      // A loop already held comes back as the same clip, touches nothing and writes no revision.
+      const next = applyClipLoopCommand(working.tracks, command);
+      for (const track of working.tracks) for (const clip of track.clips) {
+        if (next.find(row => row.id === track.id)?.clips.find(row => row.id === clip.id) !== clip) touch(working, track.id, clip.id, clip);
+      }
+      working.tracks = next;
+    } catch (error) { throw new TimelineOperationRefused(error instanceof Error ? error.message : String(error)); }
+    return;
+  }
   if (isSoundTameCommand(command)) {
     try {
       // A tame already held comes back as the same clip, touches nothing and writes no revision (SPEC-038 R-86).
@@ -2647,7 +2679,8 @@ export function compileTrustedTimelineSteps(
     pictureLook: timeline.pictureLook,
     letterbox: timeline.letterbox,
     library: timeline.library,
-    sourceLength: options.sourceLength ?? (() => undefined),
+    // A loop runs as long as it is drawn: no length of its file bounds a trim or a drag (R-104).
+    sourceLength: clip => clip.loop === true ? undefined : options.sourceLength?.(clip),
     touched: new Map(),
     touchedTracks: new Map(),
     touchedCues: new Map(),
@@ -2991,6 +3024,8 @@ export function sourceLengthFramesFor(
   const own = (clip: TimelineClip): number | undefined => {
     // Text is drawn, not read from a file: no length bounds its tail (SPEC-065 R-1).
     if (clip.source.kind === "text") return undefined;
+    // Nor does a loop's, which comes round again for as long as it is drawn (SPEC-038 R-104).
+    if (clip.loop === true) return undefined;
     if (clip.source.kind === "artifact") {
       const seconds = artifacts.find((artifact) => artifact.id === (clip.source.kind === "artifact" ? clip.source.artifactId : ""))?.mediaInfo?.durationSec;
       return seconds === undefined ? undefined : secondsToFrames(seconds, frameRate);

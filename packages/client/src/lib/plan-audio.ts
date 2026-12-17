@@ -1,5 +1,5 @@
 import { useEffect, useRef, type MutableRefObject } from "react";
-import { audioLevelAt, type RenderAudioItem, type RenderPlan } from "@arke-studio/contracts";
+import { audioLevelAt, loopSourceSec, type RenderAudioItem, type RenderPlan } from "@arke-studio/contracts";
 
 /**
  * The browser executor's sound (SPEC-038 R-13..R-19, R-37..R-42, D1; issue 681).
@@ -26,9 +26,20 @@ interface Voice {
   playedAt: number;
 }
 
-/** How far into an item's source the transport is, for a moment inside its window. */
-export function itemSourceSec(item: Pick<RenderAudioItem, "startSec" | "sourceInSec">, sec: number): number {
-  return item.sourceInSec + Math.max(0, sec - item.startSec);
+/** How far into an item's source the transport is, for a moment inside its window: round its file again, for a loop (SPEC-038 R-105). */
+export function itemSourceSec(item: Pick<RenderAudioItem, "startSec" | "sourceInSec" | "loopSec">, sec: number): number {
+  const into = item.sourceInSec + Math.max(0, sec - item.startSec);
+  return item.loopSec === undefined ? into : loopSourceSec(into, item.loopSec);
+}
+
+/**
+ * How far an element is from where it should be. Round a loop the distance is the shorter way:
+ * an element a twentieth of a second from its file's end, asked for a twentieth past the top, is
+ * a tenth away and not a whole pass, and seeking it there would be a gap at every turn.
+ */
+export function itemSourceDistance(item: Pick<RenderAudioItem, "loopSec">, current: number, target: number): number {
+  const apart = Math.abs(current - target);
+  return item.loopSec === undefined ? apart : Math.min(apart, Math.abs(item.loopSec - apart));
 }
 
 const ACTIVATION_TOLERANCE_SEC = 0.12;
@@ -162,6 +173,7 @@ export function usePlanAudio(opts: {
            * playback stopped. Asking for the activation seek again costs one seek and no reload.
            */
           if (sourceOffset(existing.item) !== sourceOffset(item)) existing.started = false;
+          existing.element.loop = item.loopSec !== undefined;
           existing.item = item;
           continue;
         }
@@ -170,6 +182,8 @@ export function usePlanAudio(opts: {
         const element = new Audio(url);
         element.preload = "auto";
         element.crossOrigin = "anonymous";
+        // A loop's element comes round on its own at its file's end, as the export's input does.
+        element.loop = item.loopSec !== undefined;
         const source = ctx.createMediaElementSource(element);
         const gain = ctx.createGain();
         gain.gain.value = 0;
@@ -262,13 +276,13 @@ export function usePlanAudio(opts: {
         rampGain(voice, audioLevelAt(plan, item, at), ctx.currentTime);
         const target = itemSourceSec(item, at);
         if (!voice.started) {
-          if (forceSeek || Math.abs(element.currentTime - target) > ACTIVATION_TOLERANCE_SEC) element.currentTime = target;
+          if (forceSeek || itemSourceDistance(item, element.currentTime, target) > ACTIVATION_TOLERANCE_SEC) element.currentTime = target;
           voice.started = true;
           voice.playedAt = nowMs;
           void element.play().catch(() => {});
           continue;
         }
-        if (forceSeek || Math.abs(element.currentTime - target) > DRIFT_SEC) element.currentTime = target;
+        if (forceSeek || itemSourceDistance(item, element.currentTime, target) > DRIFT_SEC) element.currentTime = target;
         /*
          * A rejected `play()` is asked again.
          *

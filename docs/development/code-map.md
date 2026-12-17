@@ -767,6 +767,22 @@ says a shortfall in the entry's notes; contracts `previewEditorRequest` says it 
 Start with contracts `test/timeline-audio.test.ts` (its R-92 block), coordinator
 `test/productions/timeline-room.test.ts` and client `test/timeline-rides.test.tsx`.
 
+A sound file that loops (SPEC-038 R-102..R-106) is one clip drawn as long as its scene. Contracts
+`editor-clip-loop.ts` holds the clip's `loop`, the `set-clip-loop` command, `clipLoopProblem` (a
+placed sound file on an audio track, neither gated nor tamed) and `loopSourceSec`. A loop has no
+source bound: `sourceLengthFramesFor` and the timeline's own `sourceLength` answer nothing for it,
+so a trim or a drag runs past its file. `render-plan.ts` gives its item `loopSec`, the file's
+measured length, and brings its in-point back inside one pass (a split's right half, a window);
+`cut.ts` reads the input with `-stream_loop -1`, bounded by `-t`, and counts the chain's clock from
+its samples first, without which the second pass read as earlier than the first and a window ran
+long. The browser loops the element and wraps its position (`plan-audio.ts`
+`itemSourceSec`/`itemSourceDistance`); Arke's sound review reads a loop a pass at a time
+(`world-chat/review-sound.ts`); `roomBedsPlayed` counts a loop that comes round as its whole file
+heard, and the room check (`cut-checks.ts`) counts each pass as a use of its file, as it counts a
+bed laid twice by hand. Floor 192 is `carriesClipLoop`. Start with contracts `test/editor-clip-loop.test.ts`,
+coordinator `test/productions/timeline-clip-loop.test.ts` and the real-FFmpeg
+`test/media/clip-loop-native.test.ts`, and client `test/plan-audio.test.tsx`.
+
 Inspect `TimelineCommandRefused` and existing migration/history handling when changing edits. A client drag preview is not a successful persisted edit. Start with coordinator `test/productions/timeline.test.ts`, `timeline-migration.test.ts` and client `test/timeline-editing-guards.test.tsx`, `plan-playback.test.ts`.
 
 Render planning, migration and inspector validation receive the whole world's artifact catalog. Contracts `artifact-access.ts` (`resolveProductionArtifact`) distinguishes missing media from another production's scoped material; the same decision guards timeline/Library placement, editor-request preparation and legacy writes. Render planning's `legacyArtifactScopeRefusal` checks unmigrated audio and song masters before preview or export; `legacyCutArtifactReferences` normalizes both legacy audio encodings for the planner and bulk-save validation. New picker offers remain scoped to the current production, while existing unavailable Library memberships stay visible for removal (SPEC-020 R-13).

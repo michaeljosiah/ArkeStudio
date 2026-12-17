@@ -536,7 +536,11 @@ export interface ExportAudioClip {
   /** A gated clip's kept stretches, as windows in film seconds (SPEC-038 R-57). The clip's, like its fades: a part keeps the whole's. */
   gate?: SoundGateWindow[];
   /** Its track's rides and its own tamed dips, as windows in film seconds (SPEC-038 R-82, R-85). A part keeps the whole's, as a fade's. */
-  rides?: SoundRideWindow[];
+  rides?: SoundRideWindow[];  /**
+   * A looped sound file's one pass, in seconds (SPEC-038 R-105): the sound plays from its in-point to
+   * the end of its file, then from the top, for as long as its window runs. Absent plays the file once.
+   */
+  loopSec?: number;
 }
 
 /**
@@ -1000,10 +1004,19 @@ export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" 
   const ducked = (clip: ExportAudioClip): boolean => speech.length > 0 && (clip.role === "music" || clip.role === "ambience") && clip.ducks !== false;
   plan.audio.forEach((clip, i) => {
     const index = inputIndex + i;
+    const d = Math.max(clip.endSec - clip.startSec, 0);
+    /*
+     * A loop reads its file again from the top for as long as its window runs (R-105). The demuxer
+     * does the looping, so the in-point below is a seek into the first pass and the next passes
+     * start at the file's top, which is what a loop drawn from partway in plays. An endless input
+     * is bounded at the read, its window and a second past it, as an overlay's is: the chain's
+     * trim cuts it to the frame, and the margin keeps a seek's late first sample inside the read.
+     */
+    if (clip.loopSec !== undefined) args.push("-stream_loop", "-1");
     // Windowed at the input so the source starts where the clip's own in-point says (R-19).
     if (clip.sourceInSec !== undefined && clip.sourceInSec > 0) args.push("-ss", String(clip.sourceInSec));
+    if (clip.loopSec !== undefined) args.push("-t", String(Number((d + OVERLAY_READ_MARGIN_SEC).toFixed(6))));
     args.push("-i", paths[i]!);
-    const d = Math.max(clip.endSec - clip.startSec, 0);
     const delayMs = Math.round(clip.startSec * 1000);
     const volume = ducked(clip)
       ? `volume=eval=frame:volume='pow(10,(${clip.gainDb}+(${plan.mix!.duckingDb})*(${duckingExpression(speech, plan.mix!.lookAheadMs / 1000, plan.mix!.releaseMs / 1000)}))/20)'`
@@ -1045,8 +1058,15 @@ export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" 
      * it from them is exact. The expressions after this read `t`, which is now the film's clock
      * on every such film and is what it always was on the rest.
      */
+    /*
+     * Each pass of a loop counts its timestamps from the file's top again, so the chain's trim, which
+     * reads them, saw the second pass as earlier than the first and let a seven-second window run to
+     * ten. A loop's clock is counted from its samples before anything reads it (R-105); a sound read
+     * once keeps the clock it always had, which the delay below relies on.
+     */
+    const counted = clip.loopSec !== undefined ? "asetpts=N/SR/TB," : "";
     filters.push(
-      `[${index}:a]${MIX_FORMAT},apad=whole_dur=${d},atrim=duration=${d},asetpts=PTS-STARTPTS,adelay=${delayMs}:all=1,asetpts=N/SR/TB,${volume}${faded}[ac${i}]`,
+      `[${index}:a]${counted}${MIX_FORMAT},apad=whole_dur=${d},atrim=duration=${d},asetpts=PTS-STARTPTS,adelay=${delayMs}:all=1,asetpts=N/SR/TB,${volume}${faded}[ac${i}]`,
     );
     if (tapContributions) filters.push(`[ac${i}]asplit[am${i}][at${i}]`);
     audioLabels.push(tapContributions ? `[am${i}]` : `[ac${i}]`);

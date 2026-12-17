@@ -65,7 +65,7 @@ import {
 } from "../productions/scene-record.js";
 import { atomicWriteFile, renameWithRetry } from "./atomic.js";
 import { completesFoundingLook } from "../references/master-look.js";
-import { carriesEditorEffects, carriesEditorTransitions, carriesEditorAppearance, carriesPictureMotion, carriesEditorText, carriesClipSpeed, carriesSoundFade, carriesPictureLook, carriesSoundLevels, carriesSoundGate, carriesLaidRoom, carriesPictureFraming, carriesSoundRides } from "../productions/timeline-record.js";
+import { carriesEditorEffects, carriesEditorTransitions, carriesEditorAppearance, carriesPictureMotion, carriesEditorText, carriesClipSpeed, carriesSoundFade, carriesPictureLook, carriesSoundLevels, carriesSoundGate, carriesLaidRoom, carriesPictureFraming, carriesSoundRides, carriesClipLoop } from "../productions/timeline-record.js";
 import { carriesTranscriptionTiming } from "../productions/timeline-record.js";
 import { appendChanges, readChanges } from "./change-writer.js";
 import { fromPortable, toExtendedLength } from "./paths.js";
@@ -756,6 +756,12 @@ export const EDITOR_FRAMING_SCHEMA_VERSION = 157;
  * size's, PR 3365; renumber at merge if another branch lands first.)
  */
 export const EDITOR_SOUND_RIDES_SCHEMA_VERSION = 159;
+/**
+ * SPEC-038 R-106: a sound file's loop is a strict clip field an older Cut would refuse to read, and
+ * Set loop a command it would refuse, on the record, in Undo or Redo, or in a request. (191 is the
+ * Cut's music, from contracts; renumber at merge if another branch lands first.)
+ */
+export const EDITOR_CLIP_LOOP_SCHEMA_VERSION = 192;
 /** Older readers refuse strict measured/estimated and per-line subtitle provenance. */
 export const SUBTITLE_TIMING_SCHEMA_VERSION = 177;
 /**
@@ -1313,6 +1319,7 @@ export class Committer {
       files.some(f => /^productions\/[^/]+\/editor-requests\.json$/.test(f.path) && f.newContent != null && carriesLaidRoom(f.newContent)) ? EDITOR_ROOM_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesPictureFraming(f.newContent)) ? EDITOR_FRAMING_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesSoundRides(f.newContent)) ? EDITOR_SOUND_RIDES_SCHEMA_VERSION : 0,
+      files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesClipLoop(f.newContent)) ? EDITOR_CLIP_LOOP_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesTranscriptionTiming(f.newContent)) ? SUBTITLE_TIMING_SCHEMA_VERSION : 0,
       files.some(f => (classify(f.path).track === "production-meta" || classify(f.path).track === "scene") && f.newContent != null && CLIPS_FROM_KEY.test(f.newContent)) ? CLIPS_FROM_SCHEMA_VERSION : 0,
       files.some(f => classify(f.path).track === "production-meta" && f.newContent != null && PRODUCTION_LOOK_KEY.test(f.newContent)) ? PRODUCTION_LOOK_SCHEMA_VERSION : 0,

@@ -132,6 +132,8 @@ export function applySoundGateCommand(tracks: readonly TimelineTrack[], command:
   const problem = !track || !clip ? "Choose a clip on an audio track" : soundGateProblem(track.kind, clip);
   if (!track || !clip || problem !== null) throw new Error(problem ?? "Choose a clip on an audio track");
   if (command.on && command.gate === undefined) throw new Error("A gate is measured from the clip's sound before it is set");
+  // A gate is held in the file's own seconds and would open only on a loop's first pass (SPEC-038 R-103).
+  if (command.on && clip.loop === true) throw new Error("A looped sound is not gated");
   const { soundGate: was, ...rest } = clip;
   if (!command.on) return was === undefined ? [...tracks] : tracks.map(row => row.id !== track.id ? row : { ...row, clips: row.clips.map(value => value.id !== clip.id ? value : rest) });
   const gate = command.gate!;

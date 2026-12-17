@@ -40,9 +40,19 @@ export function roomBedsPlayed(timeline: Pick<ProductionTimeline, "tracks">, len
     if (!AUDIO_TRACK_KINDS.has(track.kind)) continue;
     for (const clip of track.clips) {
       if (clip.source.kind !== "artifact" || effectiveAudioRole(track, clip) !== "ambience") continue;
+      const id = clip.source.artifactId;
+      if (clip.loop === true) {
+        // A loop that comes round hears its file's top as well, up to where it stops (SPEC-038 R-104).
+        const { loop: _loop, ...once } = clip, total = lengthOf?.(once);
+        if (total !== undefined && total > 0) {
+          const from = clip.sourceInFrames % total, end = from + clip.durationFrames;
+          const heard = end <= total ? [{ from, to: end }] : end - total >= from ? [{ from: 0, to: total }] : [{ from, to: total }, { from: 0, to: end - total }];
+          played.set(id, [...(played.get(id) ?? []), ...heard]);
+          continue;
+        }
+      }
       const total = lengthOf?.(clip), frames = total === undefined ? clip.durationFrames : Math.min(clip.durationFrames, Math.max(0, total - clip.sourceInFrames));
       if (frames <= 0) continue;
-      const id = clip.source.artifactId;
       played.set(id, [...(played.get(id) ?? []), { from: clip.sourceInFrames, to: clip.sourceInFrames + frames }]);
     }
   }

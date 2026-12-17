@@ -107,6 +107,16 @@ describe("the checks on a cut: room tone", () => {
     assert.equal(item(cutChecks({ production: p, timeline: split }), "room")?.result, "pass");
   });
 
+  it("holds a loop to the same rule: it sounds for as long as it is drawn, and each pass that comes round is the file again (SPEC-038 R-104)", () => {
+    const artifacts = [{ id: AR(1), links: [], mediaInfo: { durationSec: 8 } }];
+    // Drawn for twelve seconds, an eight-second file that loops has no gap, and comes round once.
+    const looped = timeline(three, [{ kind: "ambience", clips: [{ ...room("cl_r1", AR(1), 0, 360), loop: true as const }] }]);
+    assert.deepEqual(item(cutChecks({ production: p, timeline: looped, artifacts }), "room"), { id: "room", result: "fix", says: "0001.wav used 2 times", clipIds: ["cl_r1"] });
+    // Drawn inside one pass it is any clip: no gap, nothing again.
+    const inside = timeline(three, [{ kind: "ambience", clips: [{ ...room("cl_r1", AR(1), 0, 180), loop: true as const }, room("cl_r2", AR(2), 180, 180)] }]);
+    assert.deepEqual(item(cutChecks({ production: p, timeline: inside, artifacts }), "room"), { id: "room", result: "pass", says: "no gap, none repeated" });
+  });
+
   it("finds the room dropping out under the scene, and a bed drawn longer than its file runs", () => {
     const hole = timeline(three, [{ kind: "ambience", clips: [room("cl_r1", AR(1), 0, 150), room("cl_r2", AR(2), 195, 165)] }]);
     assert.deepEqual(item(cutChecks({ production: p, timeline: hole }), "room"), { id: "room", result: "fix", says: "gap at 0:05 · 1.5 s" });

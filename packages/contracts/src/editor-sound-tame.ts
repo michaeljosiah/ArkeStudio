@@ -78,6 +78,8 @@ export function applySoundTameCommand(tracks: readonly TimelineTrack[], command:
   const problem = !track || !clip ? "Choose a clip on an audio track" : soundTameProblem(track.kind, clip);
   if (!track || !clip || problem !== null) throw new Error(problem ?? "Choose a clip on an audio track");
   if (command.on && command.tame === undefined) throw new Error("A tame is measured from the clip's sound before it is set");
+  // As a gate: its dips are the file's own seconds, and would hold only on a loop's first pass (SPEC-038 R-103).
+  if (command.on && clip.loop === true) throw new Error("A looped sound is not tamed");
   const { soundTame: was, ...rest } = clip;
   if (!command.on) return was === undefined ? [...tracks] : tracks.map(row => row.id !== track.id ? row : { ...row, clips: row.clips.map(value => value.id !== clip.id ? value : rest) });
   // Measured again from the same sound, it is the tame it was, and writes no revision.
