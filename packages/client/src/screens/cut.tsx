@@ -1232,7 +1232,18 @@ function CutEditorScreen() {
     selectedTimed !== null &&
     playheadFrame > selectedTimed.startFrame &&
     playheadFrame < selectedTimed.startFrame + selectedTimed.durationFrames;
-  const unpickedSplit = phone && !activeSelection ? orderedPictureClips.find(clip => playheadFrame > clip.startFrame && playheadFrame < clip.startFrame + clip.durationFrames) : undefined;
+  /*
+   * What Split acts on: the selected clip when the playhead is inside it, otherwise the Picture
+   * clip under the playhead, as the phone has always split. A press on the ruler to seek moves the
+   * focus to the ruler, and Split asked for a clip selected with the playhead inside it as well, so
+   * a person seeking and then splitting found it off (the editor review, 2026-12-17).
+   */
+  const pictureUnderPlayhead = playheadInsideSelected ? undefined : orderedPictureClips.find(clip => playheadFrame > clip.startFrame && playheadFrame < clip.startFrame + clip.durationFrames);
+  const canSplit = playheadInsideSelected || pictureUnderPlayhead !== undefined;
+  const splitAtPlayhead = () => {
+    if (pictureUnderPlayhead) sendCommands([{ kind: "split", clipId: pictureUnderPlayhead.id, atFrame: playheadFrame, newClipId: mintClipId() }], "Split at the playhead");
+    else selectedAction("split");
+  };
   /** Placement from the Library (SPEC-039 R-9, R-10): one `place` command, never a host path. */
   const placeArtifact = (artifact: ArtifactSidecar, trackId: TimelineTrackId | null, frame: number,
     options: { kind?: "picture" | "audio"; newTrack?: boolean } = {}) => {
@@ -1590,8 +1601,8 @@ function CutEditorScreen() {
   }
   const severalTitles = activeSelection?.kind === "texts";
   const canAddText = !commandsDisabled && editableTimeline !== null;
-  const shortcuts = useRef({ canUndo, canRedo, selectedPictureClip: selectedTimed, selectedCueId, severalTitles, commandsDisabled: selectionCommandsDisabled, keysOpen, canAddText });
-  shortcuts.current = { canUndo, canRedo, selectedPictureClip: selectedTimed, selectedCueId, severalTitles, commandsDisabled: selectionCommandsDisabled, keysOpen, canAddText };
+  const shortcuts = useRef({ canUndo, canRedo, selectedPictureClip: selectedTimed, selectedCueId, severalTitles, commandsDisabled: selectionCommandsDisabled, keysOpen, canAddText, canSplit });
+  shortcuts.current = { canUndo, canRedo, selectedPictureClip: selectedTimed, selectedCueId, severalTitles, commandsDisabled: selectionCommandsDisabled, keysOpen, canAddText, canSplit };
   const zoomBy = (delta: number) => setZoom((current) => Math.min(4, Math.max(1, Math.round((current + delta) * 2) / 2)));
   const deselect = (): boolean => {
     // Panes and dialogs own Escape first; the selection is only cleared when nothing else is open.
@@ -1608,8 +1619,8 @@ function CutEditorScreen() {
     if (!transport.playing && from !== null) transport.seek(from);
     transport.setPlaying((playing) => !playing);
   };
-  const shortcutActions = useRef({ sendHistory, selectedAction, toggle, zoom: zoomBy, keys: () => setKeysOpen((open) => !open), deselect, setTool, addText });
-  shortcutActions.current = { sendHistory, selectedAction, toggle, zoom: zoomBy, keys: () => setKeysOpen((open) => !open), deselect, setTool, addText };
+  const shortcutActions = useRef({ sendHistory, selectedAction, toggle, zoom: zoomBy, keys: () => setKeysOpen((open) => !open), deselect, setTool, addText, split: splitAtPlayhead });
+  shortcutActions.current = { sendHistory, selectedAction, toggle, zoom: zoomBy, keys: () => setKeysOpen((open) => !open), deselect, setTool, addText, split: splitAtPlayhead };
   useEffect(() => {
     if (startCut) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1646,6 +1657,12 @@ function CutEditorScreen() {
         // Add text (turn 277 rule 2). The typing guard above keeps a T typed into Words, a
         // number or Arke's composer from adding a title.
         if (state.canAddText) actions.addText();
+        else return;
+      } else if ((key === "s" || key === "S") && !meta && !event.altKey) {
+        // S splits from anywhere, as the Split press does. A clip, cue or effect in focus owns its
+        // own S: one that would not split (the playhead outside an audio clip) splits nothing behind it.
+        if (event.target instanceof HTMLElement && event.target.closest("[data-clip], [data-cue], .fy-effect-clip")) return;
+        if (state.canSplit && !state.commandsDisabled) actions.split();
         else return;
       } else if (key === "Escape" && !meta) {
         if (!actions.deselect()) return;
@@ -2009,10 +2026,10 @@ function CutEditorScreen() {
                 <button
                   type="button"
                   className="fy-tlbtn fy-tip"
-                  data-tip={playheadInsideSelected ? "Split at the playhead · S" : "Move the playhead over the selected clip to split it"}
+                  data-tip={canSplit ? "Split at the playhead · S" : "Move the playhead over a clip to split it"}
                   aria-label="Split"
-                  disabled={selectionCommandsDisabled || !playheadInsideSelected}
-                  onClick={() => selectedAction("split")}
+                  disabled={selectionCommandsDisabled || !canSplit}
+                  onClick={splitAtPlayhead}
                 >
                   <SplitMark size={12} />
                 </button>
@@ -2434,7 +2451,7 @@ function CutEditorScreen() {
                 onLayOutAgain={openStretch === null ? null : () => layOutScene(openScene.sceneId, true)} /> }
                 : openEpisode !== null ? { scene: <EpisodePanel episode={openEpisode} frameRate={frameRate} onExport={remote ? null : () => setExportOpen(true)} /> } : {})}
             />}
-            {compact && !phone && selectedTimed && <div className="fy-cut-detail-actions"><Button disabled={selectionCommandsDisabled || !playheadInsideSelected} onClick={() => selectedAction("split")}><Scissors size={16} />Split</Button><Button disabled={selectionCommandsDisabled} onClick={() => selectedAction("delete")}><Trash size={16} />Delete</Button></div>}
+            {compact && !phone && selectedTimed && <div className="fy-cut-detail-actions"><Button disabled={selectionCommandsDisabled || !canSplit} onClick={splitAtPlayhead}><Scissors size={16} />Split</Button><Button disabled={selectionCommandsDisabled} onClick={() => selectedAction("delete")}><Trash size={16} />Delete</Button></div>}
           </div>
         </EditorSheetSlot>
         <EditorSheetSlot sheet={compact} open={arkeOpen} title="Arke" onClose={() => setArkeOpen(false)} className="fy-cut-arke-sheet">
@@ -2489,7 +2506,7 @@ function CutEditorScreen() {
               tool in the foot after Library (277h), not in the Add lane sheet: R-29 is one action. A
               tablet's foot keeps its tools whatever is selected, as the header it stands in for does. */}
           {(!phone || !selectedTimed) && <button type="button" disabled={commandsDisabled} onClick={addText}><TypeMark size={20} /><span>Text</span></button>}
-          <button type="button" disabled={selectionCommandsDisabled || !playheadInsideSelected && !unpickedSplit} onClick={() => unpickedSplit ? sendCommands([{ kind: "split", clipId: unpickedSplit.id, atFrame: playheadFrame, newClipId: mintClipId() }], "Split clip") : selectedAction("split")}><Scissors size={20} /><span>Split</span></button>
+          <button type="button" disabled={selectionCommandsDisabled || !canSplit} onClick={splitAtPlayhead}><Scissors size={20} /><span>Split</span></button>
           {phone && selectedTimed && <button type="button" onClick={() => setRightOpen(true)}><Columns size={20} /><span>{selectedEffect ? "Inspector" : textSelected ? "Edit" : "Trim"}</span></button>}
           {(!phone || selectedTimed) && <><button type="button" disabled={selectionCommandsDisabled || !selectedTimed} onClick={() => selectedAction("duplicate")}><Copy size={20} /><span>Duplicate</span></button>
             <button type="button" disabled={selectionCommandsDisabled || !selectedTimed} onClick={() => selectedAction(phone || selectedEffect ? "delete" : "ripple")}><Trash2 size={20} /><span>{phone || selectedEffect ? "Delete" : "Ripple delete"}</span></button></>}
