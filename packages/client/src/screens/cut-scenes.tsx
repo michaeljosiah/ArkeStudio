@@ -144,9 +144,6 @@ export function cutEpisodes(production: ProductionBundle, timeline: ProductionTi
   });
 }
 
-/** An episode's name as the Cut writes it. */
-export const episodeName = (episode: Pick<CutEpisode, "order" | "title">) => `Episode ${episode.order} · ${episode.title}`;
-
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** A length or a place in the film as the Cut says it, to the nearest second: 4:29, as the rail rounds it (issue 707). */
@@ -226,7 +223,7 @@ export function CutTitle({ compact, scenes, episodes = [], open, openEpisode = n
     <div className="fy-cuthead__title fy-cutpick-title" ref={wrap}
       onBlur={(event) => { if (menu && !wrap.current?.contains(event.relatedTarget as Node | null)) setMenu(false); }}>
       <button type="button" className="fy-cutpick" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((value) => !value)}>
-        <h1>{open !== null ? sceneName(open) : openEpisode !== null ? episodeName(openEpisode) : compact ? "Cut" : "The cut"}</h1>
+        <h1>{open !== null ? sceneName(open) : openEpisode !== null ? `Episode ${openEpisode.order}` : compact ? "Cut" : "The cut"}</h1>
         <ChevronDown size={12} />
       </button>
       <span className="fy-cuthead__meta">
@@ -237,9 +234,10 @@ export function CutTitle({ compact, scenes, episodes = [], open, openEpisode = n
             ? open.stretch === null
               ? ` · ${clock(sec(open.frames))} planned · not laid out`
               : ` · ${clock(sec(open.frames))} · ${count(open.shots, "shot")} · from ${clock(sec(open.stretch.startFrame))}`
+            // An episode's title goes under its number: "Episode 2 · The creek" did not fit the head beside its presses.
             : openEpisode!.stretch === null
-              ? ` · ${clock(sec(openEpisode!.frames))} planned · not laid out`
-              : ` · ${clock(sec(openEpisode!.frames))} · ${count(openEpisode!.scenes.length, "scene")} · from ${clock(sec(openEpisode!.stretch.startFrame))}`}
+              ? ` · ${openEpisode!.title} · ${clock(sec(openEpisode!.frames))} planned · not laid out`
+              : ` · ${openEpisode!.title} · ${clock(sec(openEpisode!.frames))} · ${count(openEpisode!.scenes.length, "scene")} · from ${clock(sec(openEpisode!.stretch.startFrame))}`}
         </>}
       </span>
       {menu && (

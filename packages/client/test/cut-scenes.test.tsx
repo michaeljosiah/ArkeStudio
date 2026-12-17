@@ -171,13 +171,13 @@ it("lists each episode above its scenes in the picker (295)", async () => {
   assert.deepEqual(rows.map(row => row.classList.contains("fy-cutpick__row--within")), [false, false, true, false, true, true], "its scenes are set in under it");
   assert.match(rows[3]!.querySelector(".fy-cutpick__meta")!.textContent!, /^\d+:\d\d · 2 scenes$/);
   await click(rows[3]!);
-  assert.equal(find(".fy-cutpick h1").textContent, "Episode 2 · The verse");
+  assert.equal(find(".fy-cutpick h1").textContent, "Episode 2");
 });
 
 it("opens an episode as its stretch of the film, with its panel, its scenes and Watch episode (295)", async () => {
   await mount("/cut?episode=ep_two", season);
-  assert.equal(find(".fy-cutpick h1").textContent, "Episode 2 · The verse");
-  assert.match(find(".fy-cutpick-title .fy-cuthead__meta").textContent!, /^The cut · \d+:\d\d · 2 scenes · from 0:18$/);
+  assert.equal(find(".fy-cutpick h1").textContent, "Episode 2");
+  assert.match(find(".fy-cutpick-title .fy-cuthead__meta").textContent!, /^The cut · The verse · \d+:\d\d · 2 scenes · from 0:18$/);
   assert.equal(all(".fy-cuthead .ui-btn").find(button => /Watch/.test(button.textContent!))!.textContent, "Watch episode");
   // The lanes are the film's, widened so the episode's stretch fills the width, as a scene's are.
   assert.match(find(".fy-timeline__zoomwrap").getAttribute("style")!, /width: ?calc\(88px \+ \(100% - 88px\) \* 1\.3/);
@@ -197,7 +197,7 @@ it("gives a scene of an episode its episode as a way back (295)", async () => {
   const ups = all(".fy-cutpick-title .fy-cutpick__up");
   assert.deepEqual(ups.map(up => up.textContent), ["The cut", "Episode 2"]);
   await click(ups[1]!);
-  assert.equal(find(".fy-cutpick h1").textContent, "Episode 2 · The verse");
+  assert.equal(find(".fy-cutpick h1").textContent, "Episode 2");
 });
 
 it("reads an episode's stretch from its scenes', and a scene listed in two episodes as refused (295)", () => {
