@@ -30,6 +30,12 @@
 .fy-cutpick__name b { display: inline-block; min-width: 14px; margin-right: 6px; font-weight: 600; }
 .fy-cutpick__meta { color: var(--muted-foreground); font-size: var(--text-2xs); white-space: nowrap; }
 .fy-cutpick__rule { height: 1px; margin: 4px 2px; background: var(--border); }
+/* A series (design turn 295): each episode a row above its scenes, the scenes set in under it. */
+.fy-cutpick__row--episode { margin-top: 2px; }
+.fy-cutpick__row--episode .fy-cutpick__name b { font-weight: 600; }
+.fy-cutpick__row--within { grid-template-columns: 44px minmax(0, 1fr) auto; padding-left: 18px; min-height: 34px; }
+.fy-cutpick__row--within img, .fy-cutpick__row--within .fy-cutpick__blank { width: 44px; height: 25px; }
+.fy-cutpick__meta .fy-dot { margin-right: 6px; }
 
 /* ---------- The strip: each scene a band with its picture, its name and its length ---------- */
 .fy-scenes--framed.fy-scenestrip { height: 40px; }

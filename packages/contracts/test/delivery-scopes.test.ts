@@ -13,6 +13,7 @@ import {
   DEFAULT_MIX,
   VideoPublicationRequestSchema,
   cueAtSec,
+  episodePictureClips,
   episodeTimelineRange,
   serializeTimedText,
   pictureAtSec,
@@ -410,7 +411,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.deepEqual(episodeTimelineRange(value, swapped, "ep_two"), { ok: true, startFrame: 0, endFrame: 150 });
     assert.deepEqual(episodeTimelineRange(value, swapped, "ep_one"), { ok: true, startFrame: 150, endFrame: 238 });
     const emptied = applyTimelineCommands(seeded, [{ kind: "delete", clipId: "cl_sh-1" }, { kind: "delete", clipId: "cl_sh-2" }]);
-    assert.deepEqual(episodeTimelineRange(value, emptied, "ep_one"), { ok: false, reason: "one has no Picture clips on the timeline" });
+    assert.deepEqual(episodeTimelineRange(value, emptied, "ep_one"), { ok: false, reason: "one has no Picture clips on the timeline", empty: true });
     assert.equal(episodeTimelineRange(value, seeded, "ep_nine").ok, false);
   });
 
@@ -431,6 +432,20 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const across = production({ takes: [{ ...take(TAKE_A, "sh_1"), coversShots: ["sh_1"] }, { ...take(TAKE_C, "sh_3"), coversShots: ["sh_2", "sh_3"] }] });
     const straddle = applyTimelineCommands(cleared, [board("cl_one", TAKE_A, 0, 50), board("cl_mid", TAKE_C, 50, 60), board("cl_end", TAKE_A, 110, 25)]);
     assert.deepEqual(episodeTimelineRange(across, straddle, "ep_one"), { ok: false, reason: "one is interleaved with cl_mid (no episode); an episode delivers one contiguous range" });
+  });
+
+  it("counts a take across two scenes of one episode as that episode's clip, though it is neither scene's (codex on PR 3688)", () => {
+    // Both scenes in episode one; one take covers sh_2 (scene a) and sh_3 (scene b), so clipSceneIds gives it no scene.
+    const value = production({ episodes: [episode("ep_one", 1, ["sc_a", "sc_b"])],
+      takes: [{ ...take(TAKE_A, "sh_1"), coversShots: ["sh_1"] }, { ...take(TAKE_C, "sh_3"), coversShots: ["sh_2", "sh_3"] }] });
+    const board = (id: `cl_${string}`, takeId: string, startFrame: number, durationFrames: number) =>
+      ({ kind: "place", trackId: "tr_picture", clip: { id, startFrame, durationFrames, sourceInFrames: 0, source: { kind: "take", takeId, label: id } } }) as TimelineClipCommand;
+    const cleared = applyTimelineCommands(seedStoryPictureTimeline(value), (["cl_sh-1", "cl_sh-2", "cl_sh-3", "cl_sh-4"] as const).map((clipId): TimelineClipCommand => ({ kind: "delete", clipId })));
+    const across = applyTimelineCommands(cleared, [board("cl_across", TAKE_C, 0, 100)]);
+    assert.deepEqual(episodePictureClips(value, across, "ep_one").map(clip => clip.id), ["cl_across"]);
+    assert.deepEqual(episodeTimelineRange(value, across, "ep_one"), { ok: true, startFrame: 0, endFrame: 100 });
+    // Nothing of it on the timeline is the one refusal that says only that.
+    assert.deepEqual(episodeTimelineRange(value, cleared, "ep_one"), { ok: false, reason: "one has no Picture clips on the timeline", empty: true });
   });
 
   it("windows the production plan to an episode so every scope agrees at named frames", () => {

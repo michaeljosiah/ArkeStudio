@@ -7,6 +7,8 @@ import {
   cutToASong,
   deriveCut,
   effectiveAudioRole,
+  episodePictureClips,
+  episodeTimelineRange,
   orderedShots,
   orderedTrackClips,
   sceneInsertionFrame,
@@ -96,6 +98,59 @@ export function cutScenes(production: ProductionBundle, timeline: ProductionTime
   });
 }
 
+/**
+ * One episode of a series, as the picker and the Cut read it (design turn 295): its scenes, and its
+ * stretch of the one film timeline from the first of them on it to the last. An episode open in the
+ * Cut is that stretch, as a scene is; nothing is copied.
+ */
+export interface CutEpisode {
+  episodeId: string;
+  order: number;
+  title: string;
+  /** Its scenes as the season lists them, those the film has. */
+  scenes: CutScene[];
+  /** From the first frame of its first scene on the timeline to the last frame of its last; null while none is on it. */
+  stretch: { startFrame: number; endFrame: number } | null;
+  /** The stretch's length, or its scenes' planned length while it has none. */
+  frames: number;
+  shots: number;
+  placed: number;
+  /** Its first picture: its first scene's that has one. */
+  picture: string | null;
+  /** Why it is not one range of the film (another episode's picture inside it), as Export episode says it; null when it is. */
+  refusal: string | null;
+}
+
+/** Every episode in the season's order, read from the scenes the Cut already reads. */
+export function cutEpisodes(production: ProductionBundle, timeline: ProductionTimeline | null, scenes: readonly CutScene[]): CutEpisode[] {
+  const byId = new Map(scenes.map((scene) => [scene.sceneId, scene]));
+  return [...production.episodes].sort((a, b) => a.order - b.order).map((episode) => {
+    const mine = episode.scenes.flatMap((sceneId) => byId.get(sceneId) ?? []);
+    /*
+     * Its stretch is drawn from its own clips, as Export episode reads them, not from its scenes'
+     * stretches: a whole take covering two of its scenes is its clip and neither scene's (codex on
+     * PR 3688), and an episode of nothing else read as not laid out.
+     */
+    const clips = timeline === null ? [] : episodePictureClips(production, timeline, episode.id);
+    const stretch = clips.length === 0 ? null
+      : { startFrame: clips[0]!.startFrame, endFrame: Math.max(...clips.map((clip) => clip.startFrame + clip.durationFrames)) };
+    // Asked whenever there is a timeline: a scene listed in two episodes refuses both, the one that has no clips for it too.
+    const range = timeline === null ? null : episodeTimelineRange(production, timeline, episode.id);
+    return {
+      episodeId: episode.id,
+      order: episode.order,
+      title: episode.title,
+      scenes: mine,
+      stretch,
+      frames: stretch === null ? mine.reduce((sum, scene) => sum + scene.frames, 0) : stretch.endFrame - stretch.startFrame,
+      shots: mine.reduce((sum, scene) => sum + scene.shots, 0),
+      placed: mine.reduce((sum, scene) => sum + scene.placed, 0),
+      picture: mine.find((scene) => scene.picture !== null)?.picture ?? null,
+      refusal: range !== null && !range.ok && range.empty !== true ? range.reason : null,
+    };
+  });
+}
+
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** A length or a place in the film as the Cut says it, to the nearest second: 4:29, as the rail rounds it (issue 707). */
@@ -106,14 +161,19 @@ export const sceneName = (scene: Pick<CutScene, "number" | "title">) => `${scene
 
 /**
  * The Cut's title is the scene picker (293a–c): The cut, or the scene it is open on, with the
- * whole film and every scene a press away. The line under it is the film's, or the scene's with
- * The cut as the way back.
+ * whole film and every scene a press away. A series lists each episode above its scenes (295), and
+ * an episode opens as its stretch of the film as a scene does. The line under the title is the
+ * film's, or the open scene's or episode's with The cut (and a scene's episode) as the way back.
  */
-export function CutTitle({ compact, scenes, open, filmFrames, filmShots, frameRate, slug, meta, onScene, onWhole }: {
+export function CutTitle({ compact, scenes, episodes = [], open, openEpisode = null, filmFrames, filmShots, frameRate, slug, meta, onScene, onEpisode, onWhole }: {
   compact: boolean;
   scenes: readonly CutScene[];
-  /** The scene the Cut is open on; null for the whole film. */
+  /** The season's episodes, each with its scenes; empty for a film that is not a series. */
+  episodes?: readonly CutEpisode[];
+  /** The scene the Cut is open on; null for the whole film or an episode. */
   open: CutScene | null;
+  /** The episode the Cut is open on; null for the whole film or a scene. */
+  openEpisode?: CutEpisode | null;
   filmFrames: number;
   filmShots: number;
   frameRate: FrameRate;
@@ -121,23 +181,34 @@ export function CutTitle({ compact, scenes, open, filmFrames, filmShots, frameRa
   /** The line under a whole film's title. */
   meta: string;
   onScene: (sceneId: string) => void;
+  onEpisode?: (episodeId: string) => void;
   onWhole: () => void;
 }) {
   const [menu, setMenu] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const items = useRef<Array<HTMLButtonElement | null>>([]);
+  /*
+   * The rows in the order they show: the whole film, then each episode with its scenes under it,
+   * then any scene no episode lists; a film that is not a series lists its scenes alone.
+   */
+  const listed = new Set(episodes.flatMap((episode) => episode.scenes.map((scene) => scene.sceneId)));
+  type Row = { kind: "film" } | { kind: "episode"; episode: CutEpisode } | { kind: "scene"; scene: CutScene; within: boolean };
+  const rows: Row[] = [{ kind: "film" }, ...episodes.flatMap((episode): Row[] => [{ kind: "episode", episode }, ...episode.scenes.map((scene): Row => ({ kind: "scene", scene, within: true }))]),
+    ...scenes.filter((scene) => !listed.has(scene.sceneId)).map((scene): Row => ({ kind: "scene", scene, within: false }))];
+  const isOpen = (row: Row) => row.kind === "film" ? open === null && openEpisode === null
+    : row.kind === "episode" ? openEpisode?.episodeId === row.episode.episodeId : open?.sceneId === row.scene.sceneId;
   useEffect(() => {
     if (!menu) return;
     // The open row takes focus, so arrows and Enter work from the first key, and a press anywhere
     // else takes the focus away and so closes the list (below).
-    const at = open === null ? 0 : scenes.findIndex((scene) => scene.sceneId === open.sceneId) + 1;
+    const at = rows.findIndex(isOpen);
     queueMicrotask(() => items.current[Math.max(0, at)]?.focus());
     // Only as it opens: the rows are the ones it opened with.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [menu]);
-  const choose = (sceneId: string | null) => {
+  const choose = (row: Row) => {
     setMenu(false);
-    if (sceneId === null) onWhole(); else onScene(sceneId);
+    if (row.kind === "film") onWhole(); else if (row.kind === "episode") onEpisode?.(row.episode.episodeId); else onScene(row.scene.sceneId);
   };
   const onMenuKey = (event: React.KeyboardEvent) => {
     const list = items.current.filter((item): item is HTMLButtonElement => item !== null);
@@ -152,37 +223,63 @@ export function CutTitle({ compact, scenes, open, filmFrames, filmShots, frameRa
     event.stopPropagation();
   };
   const sec = (frames: number) => frames / frameRate;
+  // The episode a scene open in the Cut belongs to, as its second way back.
+  const parent = open === null ? null : episodes.find((episode) => episode.scenes.some((scene) => scene.sceneId === open.sceneId)) ?? null;
+  items.current.length = rows.length;
   return (
     <div className="fy-cuthead__title fy-cutpick-title" ref={wrap}
       onBlur={(event) => { if (menu && !wrap.current?.contains(event.relatedTarget as Node | null)) setMenu(false); }}>
       <button type="button" className="fy-cutpick" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((value) => !value)}>
-        <h1>{open === null ? (compact ? "Cut" : "The cut") : sceneName(open)}</h1>
+        <h1>{open !== null ? sceneName(open) : openEpisode !== null ? `Episode ${openEpisode.order}` : compact ? "Cut" : "The cut"}</h1>
         <ChevronDown size={12} />
       </button>
       <span className="fy-cuthead__meta">
-        {open === null ? meta : <>
+        {open === null && openEpisode === null ? meta : <>
           <button type="button" className="fy-cutpick__up" onClick={onWhole}>The cut</button>
-          {open.stretch === null
-            ? ` · ${clock(sec(open.frames))} planned · not laid out`
-            : ` · ${clock(sec(open.frames))} · ${count(open.shots, "shot")} · from ${clock(sec(open.stretch.startFrame))}`}
+          {parent !== null && onEpisode && <>{" › "}<button type="button" className="fy-cutpick__up" onClick={() => onEpisode(parent.episodeId)}>Episode {parent.order}</button></>}
+          {open !== null
+            ? open.stretch === null
+              ? ` · ${clock(sec(open.frames))} planned · not laid out`
+              : ` · ${clock(sec(open.frames))} · ${count(open.shots, "shot")} · from ${clock(sec(open.stretch.startFrame))}`
+            // An episode's title goes under its number: "Episode 2 · The creek" did not fit the head beside its presses.
+            : openEpisode!.stretch === null
+              ? ` · ${openEpisode!.title} · ${clock(sec(openEpisode!.frames))} planned · not laid out`
+              : ` · ${openEpisode!.title} · ${clock(sec(openEpisode!.frames))} · ${count(openEpisode!.scenes.length, "scene")} · from ${clock(sec(openEpisode!.stretch.startFrame))}`}
         </>}
       </span>
       {menu && (
-        <div className="fy-cutpick__menu" role="menu" aria-label="Scenes" onKeyDown={onMenuKey}>
-          <button type="button" role="menuitem" ref={(item) => { items.current[0] = item; }} className="fy-cutpick__row fy-cutpick__row--film" onClick={() => choose(null)}>
-            <span className="fy-cutpick__mark">{open === null && <Check size={12} />}</span>
-            <span className="fy-cutpick__name">Whole film</span>
-            <span className="fy-cutpick__meta fy-mono">{clock(sec(filmFrames))} · {count(filmShots, "shot")}</span>
-          </button>
-          <div className="fy-cutpick__rule" role="separator" />
-          {scenes.map((scene, index) => (
-            <button type="button" role="menuitem" key={scene.sceneId} ref={(item) => { items.current[index + 1] = item; }}
-              className={cx("fy-cutpick__row", open?.sceneId === scene.sceneId && "fy-cutpick__row--on")} onClick={() => choose(scene.sceneId)}>
-              {scene.picture !== null && slug ? <img alt="" src={mediaUrl(slug, scene.picture)} /> : <span className="fy-cutpick__blank" />}
-              <span className="fy-cutpick__name"><b>{scene.number}</b>{scene.title}</span>
-              <span className="fy-cutpick__meta fy-mono">{clock(sec(scene.frames))} · {count(scene.shots, "shot")}</span>
-            </button>
-          ))}
+        <div className="fy-cutpick__menu" role="menu" aria-label={episodes.length > 0 ? "Episodes and scenes" : "Scenes"} onKeyDown={onMenuKey}>
+          {rows.map((row, index) => {
+            const ref = (item: HTMLButtonElement | null) => { items.current[index] = item; };
+            if (row.kind === "film") return <div key="film">
+              <button type="button" role="menuitem" ref={ref} className="fy-cutpick__row fy-cutpick__row--film" onClick={() => choose(row)}>
+                <span className="fy-cutpick__mark">{isOpen(row) && <Check size={12} />}</span>
+                <span className="fy-cutpick__name">Whole film</span>
+                <span className="fy-cutpick__meta fy-mono">{clock(sec(filmFrames))} · {count(filmShots, "shot")}</span>
+              </button>
+              <div className="fy-cutpick__rule" role="separator" />
+            </div>;
+            if (row.kind === "episode") {
+              const episode = row.episode;
+              return (
+                <button type="button" role="menuitem" key={episode.episodeId} ref={ref} onClick={() => choose(row)}
+                  className={cx("fy-cutpick__row fy-cutpick__row--episode", isOpen(row) && "fy-cutpick__row--on")}>
+                  {episode.picture !== null && slug ? <img alt="" src={mediaUrl(slug, episode.picture)} /> : <span className="fy-cutpick__blank" />}
+                  <span className="fy-cutpick__name"><b>Episode {episode.order}</b>{episode.title}</span>
+                  <span className="fy-cutpick__meta fy-mono">{episode.refusal !== null && <span className="fy-dot fy-dot--warn" title={episode.refusal} />}{clock(sec(episode.frames))} · {count(episode.scenes.length, "scene")}</span>
+                </button>
+              );
+            }
+            const scene = row.scene;
+            return (
+              <button type="button" role="menuitem" key={scene.sceneId} ref={ref} onClick={() => choose(row)}
+                className={cx("fy-cutpick__row", row.within && "fy-cutpick__row--within", isOpen(row) && "fy-cutpick__row--on")}>
+                {scene.picture !== null && slug ? <img alt="" src={mediaUrl(slug, scene.picture)} /> : <span className="fy-cutpick__blank" />}
+                <span className="fy-cutpick__name"><b>{scene.number}</b>{scene.title}</span>
+                <span className="fy-cutpick__meta fy-mono">{clock(sec(scene.frames))} · {count(scene.shots, "shot")}</span>
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -310,7 +407,7 @@ export function useSceneWindow(canvas: RefObject<HTMLDivElement | null>, stretch
 }
 
 /** The scene's own length and start, as the film's frames say them. */
-export function useSceneRange(open: CutScene | null, frameRate: FrameRate): { startSec: number; endSec: number } | null {
+export function useSceneRange(open: { stretch: { startFrame: number; endFrame: number } | null } | null, frameRate: FrameRate): { startSec: number; endSec: number } | null {
   const start = open?.stretch?.startFrame, end = open?.stretch?.endFrame;
   return useMemo(() => (start === undefined || end === undefined ? null : { startSec: start / frameRate, endSec: end / frameRate }), [start, end, frameRate]);
 }
@@ -481,6 +578,43 @@ export function ScenePanel({ scene, facts, disabled, onOpenPage, onLayOutAgain }
         <Button variant="secondary" size="sm" onClick={onOpenPage}>Open scene page</Button>
         {onLayOutAgain !== null && <Button variant="ghost" size="sm" disabled={disabled} onClick={onLayOutAgain}>Lay out again</Button>}
       </div>
+      <div className="fy-cutinspect__eyebrow fy-scenepanel__film">THE FILM</div>
+    </div>
+  );
+}
+
+/**
+ * An episode open in the Cut has its own panel over the film's settings (295), as a scene has
+ * (293c): its length and start, its scenes and shots on the timeline, whether it is one range of
+ * the film, and Export episode.
+ */
+export function EpisodePanel({ episode, frameRate, onExport }: {
+  episode: CutEpisode;
+  frameRate: FrameRate;
+  onExport: (() => void) | null;
+}) {
+  const laid = episode.scenes.filter((scene) => scene.stretch !== null).length;
+  const row = (label: string, value: string, ok?: boolean) => (
+    <div className="fy-cutinspect__row" key={label}>
+      <span>{label}</span>
+      <strong>{ok !== undefined && <span className={`fy-dot fy-dot--${ok ? "ok" : "warn"}`} />}{value}</strong>
+    </div>
+  );
+  return (
+    <div className="fy-scenepanel" data-testid="episode-panel">
+      <div className="fy-cutinspect__eyebrow">EPISODE {episode.order}</div>
+      <h2>{episode.title}</h2>
+      <div className="fy-cutinspect__rows fy-scenepanel__rows">
+        {row("Length", episode.stretch === null ? `${clock(episode.frames / frameRate)} planned` : `${clock(episode.frames / frameRate)} · from ${clock(episode.stretch.startFrame / frameRate)}`)}
+        {row("Scenes", `${laid} of ${episode.scenes.length} laid out`, episode.scenes.length > 0 && laid === episode.scenes.length)}
+        {row("Shots", `${episode.placed} of ${episode.shots} placed`, episode.shots > 0 && episode.placed === episode.shots)}
+        {episode.stretch !== null && row("Range", episode.refusal === null ? "one stretch of the film" : "another episode inside it", episode.refusal === null)}
+      </div>
+      {onExport !== null && (
+        <div className="fy-scenepanel__actions">
+          <Button variant="secondary" size="sm" disabled={episode.stretch === null || episode.refusal !== null} onClick={onExport}>Export episode</Button>
+        </div>
+      )}
       <div className="fy-cutinspect__eyebrow fy-scenepanel__film">THE FILM</div>
     </div>
   );
