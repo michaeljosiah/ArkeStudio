@@ -218,6 +218,27 @@ it("reads an episode's stretch from its scenes', and a scene listed in two episo
   assert.match(shared[1]!.refusal ?? "", /a scene belongs to one episode/);
 });
 
+it("draws an episode's stretch from its own clips, a take across two of its scenes included (codex on PR 3688)", () => {
+  const state = fixture();
+  season(state);
+  const production = state.world!.productions[0]!;
+  if (production.timeline?.status !== "ready") assert.fail("the fixture saves a timeline");
+  const timeline = production.timeline.timeline, base = timeline.tracks[0]!;
+  const verse = base.clips.filter(clip => clip.source.kind === "shot" && clip.source.sceneNumber === 4);
+  const ebb = production.scenes.find(scene => scene.id === "sc_05")!, rises = production.scenes.find(scene => scene.id === "sc_04")!;
+  if (!("shots" in ebb) || !("shots" in rises)) throw new Error("Expected shot fixture");
+  // The verse's clips give way to one take over a shot of the verse and a shot of the ebb: episode two's, neither scene's.
+  const take = { ...structuredClone(production.takes[0]!), id: "tk_01J8F0000000000000000000ZY" as typeof production.takes[0]["id"], coversShots: [rises.shots[0]!.id, ebb.shots[0]!.id] };
+  production.takes.push(take);
+  const at = verse[0]!.startFrame, frames = verse.reduce((sum, clip) => sum + clip.durationFrames, 0);
+  base.clips = [...base.clips.filter(clip => !verse.includes(clip)), { id: "cl_across", startFrame: at, durationFrames: frames, sourceInFrames: 0, source: { kind: "take" as const, takeId: take.id, label: "across" } }];
+  const scenes = cutScenes(production, timeline, [], 24);
+  assert.equal(scenes.find(scene => scene.sceneId === "sc_04")!.stretch, null, "the take is neither scene's");
+  const two = cutEpisodes(production, timeline, scenes)[1]!;
+  assert.deepEqual(two.stretch, { startFrame: at, endFrame: at + frames }, "but it is the episode's");
+  assert.equal(two.refusal, null);
+});
+
 it("opens the Cut on a scene from that scene's page (293f)", async () => {
   await mount("/scenes/sc_04");
   await click(all(".fy-sw__actions button").find(button => button.textContent === "Open in Cut")!);

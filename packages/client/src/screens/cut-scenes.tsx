@@ -7,6 +7,7 @@ import {
   cutToASong,
   deriveCut,
   effectiveAudioRole,
+  episodePictureClips,
   episodeTimelineRange,
   orderedShots,
   orderedTrackClips,
@@ -125,10 +126,16 @@ export function cutEpisodes(production: ProductionBundle, timeline: ProductionTi
   const byId = new Map(scenes.map((scene) => [scene.sceneId, scene]));
   return [...production.episodes].sort((a, b) => a.order - b.order).map((episode) => {
     const mine = episode.scenes.flatMap((sceneId) => byId.get(sceneId) ?? []);
-    const placed = mine.filter((scene) => scene.stretch !== null);
-    const stretch = placed.length === 0 ? null
-      : { startFrame: Math.min(...placed.map((scene) => scene.stretch!.startFrame)), endFrame: Math.max(...placed.map((scene) => scene.stretch!.endFrame)) };
-    const range = stretch === null || timeline === null ? null : episodeTimelineRange(production, timeline, episode.id);
+    /*
+     * Its stretch is drawn from its own clips, as Export episode reads them, not from its scenes'
+     * stretches: a whole take covering two of its scenes is its clip and neither scene's (codex on
+     * PR 3688), and an episode of nothing else read as not laid out.
+     */
+    const clips = timeline === null ? [] : episodePictureClips(production, timeline, episode.id);
+    const stretch = clips.length === 0 ? null
+      : { startFrame: clips[0]!.startFrame, endFrame: Math.max(...clips.map((clip) => clip.startFrame + clip.durationFrames)) };
+    // Asked whenever there is a timeline: a scene listed in two episodes refuses both, the one that has no clips for it too.
+    const range = timeline === null ? null : episodeTimelineRange(production, timeline, episode.id);
     return {
       episodeId: episode.id,
       order: episode.order,
@@ -139,7 +146,7 @@ export function cutEpisodes(production: ProductionBundle, timeline: ProductionTi
       shots: mine.reduce((sum, scene) => sum + scene.shots, 0),
       placed: mine.reduce((sum, scene) => sum + scene.placed, 0),
       picture: mine.find((scene) => scene.picture !== null)?.picture ?? null,
-      refusal: range !== null && !range.ok ? range.reason : null,
+      refusal: range !== null && !range.ok && range.empty !== true ? range.reason : null,
     };
   });
 }

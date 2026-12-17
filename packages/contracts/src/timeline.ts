@@ -985,7 +985,54 @@ export function seedSpinePictureTimeline(production: ProductionBundle, spine: Pr
   };
 }
 
-export type EpisodeRange = { ok: true; startFrame: number; endFrame: number } | { ok: false; reason: string };
+/** `empty` marks the one refusal that says only that none of the episode is on the timeline yet. */
+export type EpisodeRange = { ok: true; startFrame: number; endFrame: number } | { ok: false; reason: string; empty?: true };
+
+/**
+ * Which episode each base Picture clip is of: its id; null for a story clip no one episode claims;
+ * undefined for a clip that is not the story's (a title, an imported file).
+ */
+function clipEpisodeReader(production: ProductionBundle, timeline: ProductionTimeline): (clip: TimelineClip) => string | null | undefined {
+  /*
+   * Which episode each Picture clip is of, read as the Cut's scene stretches read it (clipSceneIds):
+   * a shot's own clip, a performance, or a whole take through the shots it covers. Counting shot
+   * clips alone, an episode laid out from takes (the rough cut places takes, Arke's assembly places
+   * boards) had "no Picture clips" and Export episode refused it, while the scene bands beside it
+   * showed every scene on the timeline. A take covering shots of two scenes has no one scene; it
+   * belongs to an episode only when both scenes do.
+   */
+  const episodeOfScene = new Map<string, string>();
+  for (const candidate of production.episodes) for (const sceneId of candidate.scenes) episodeOfScene.set(sceneId, candidate.id);
+  const sceneOf = clipSceneIds(production, timeline);
+  const sceneOfShot = new Map<string, string>();
+  for (const scene of production.scenes) {
+    // A scene whose flow will not order owns no shots, as the scene stretches read it; it no longer throws here.
+    try { for (const shot of orderedShots(scene)) sceneOfShot.set(shot.id, scene.id); } catch { continue; }
+  }
+  const takes = new Map(production.takes.map((take) => [take.id as string, take]));
+  const episodeOf = (clip: TimelineClip): string | null | undefined => {
+    const source = clip.source;
+    if (source.kind !== "shot" && source.kind !== "performance" && source.kind !== "take") return undefined;
+    const sceneId = sceneOf.get(clip.id);
+    if (sceneId !== undefined) return episodeOfScene.get(sceneId) ?? null;
+    const shots = source.kind === "take" ? (takes.get(source.takeId)?.coversShots ?? []) : [source.shotId];
+    const episodes = new Set(shots.map((shotId) => episodeOfScene.get(sceneOfShot.get(shotId) ?? "") ?? null));
+    return episodes.size === 1 ? [...episodes][0]! : null;
+  };
+  return episodeOf;
+}
+
+/**
+ * One episode's base Picture clips, in timeline order: what its stretch in the Cut is drawn from
+ * (design turn 295), as Export episode delivers it. A whole take covering two scenes of the episode
+ * is its clip though it is neither scene's, so the stretch is not the scenes' stretches added up
+ * (codex on PR 3688).
+ */
+export function episodePictureClips(production: ProductionBundle, timeline: ProductionTimeline, episodeId: string): TimelineClip[] {
+  const episodeOf = clipEpisodeReader(production, timeline);
+  const base = basePictureTrack(timeline);
+  return (base === null ? [] : orderedTrackClips(base)).filter((clip) => episodeOf(clip) === episodeId);
+}
 
 /**
  * One episode's delivery range on the timeline (SPEC-037 R-33): from the first through the last
@@ -1006,37 +1053,11 @@ export function episodeTimelineRange(production: ProductionBundle, timeline: Pro
     const others = (owners.get(shared) ?? []).filter((id) => id !== episode.id);
     return { ok: false, reason: `${episode.title} shares ${shared} with ${others.join(", ")}; a scene belongs to one episode` };
   }
-  /*
-   * Which episode each Picture clip is of, read as the Cut's scene stretches read it (clipSceneIds):
-   * a shot's own clip, a performance, or a whole take through the shots it covers. Counting shot
-   * clips alone, an episode laid out from takes (the rough cut places takes, Arke's assembly places
-   * boards) had "no Picture clips" and Export episode refused it, while the scene bands beside it
-   * showed every scene on the timeline. A take covering shots of two scenes has no one scene; it
-   * belongs to an episode only when both scenes do.
-   */
-  const episodeOfScene = new Map<string, string>();
-  for (const candidate of production.episodes) for (const sceneId of candidate.scenes) episodeOfScene.set(sceneId, candidate.id);
-  const sceneOf = clipSceneIds(production, timeline);
-  const sceneOfShot = new Map<string, string>();
-  for (const scene of production.scenes) {
-    // A scene whose flow will not order owns no shots, as the scene stretches read it; it no longer throws here.
-    try { for (const shot of orderedShots(scene)) sceneOfShot.set(shot.id, scene.id); } catch { continue; }
-  }
-  const takes = new Map(production.takes.map((take) => [take.id as string, take]));
-  /** The clip's episode id; null for a story clip no one episode claims; undefined for a clip that is not the story's (a title, an imported file). */
-  const episodeOf = (clip: TimelineClip): string | null | undefined => {
-    const source = clip.source;
-    if (source.kind !== "shot" && source.kind !== "performance" && source.kind !== "take") return undefined;
-    const sceneId = sceneOf.get(clip.id);
-    if (sceneId !== undefined) return episodeOfScene.get(sceneId) ?? null;
-    const shots = source.kind === "take" ? (takes.get(source.takeId)?.coversShots ?? []) : [source.shotId];
-    const episodes = new Set(shots.map((shotId) => episodeOfScene.get(sceneOfShot.get(shotId) ?? "") ?? null));
-    return episodes.size === 1 ? [...episodes][0]! : null;
-  };
+  const episodeOf = clipEpisodeReader(production, timeline);
   const base = basePictureTrack(timeline);
   const clips = base === null ? [] : orderedTrackClips(base);
   const mine = clips.filter((clip) => episodeOf(clip) === episode.id);
-  if (mine.length === 0) return { ok: false, reason: `${episode.title} has no Picture clips on the timeline` };
+  if (mine.length === 0) return { ok: false, reason: `${episode.title} has no Picture clips on the timeline`, empty: true };
   const startFrame = mine[0]!.startFrame;
   const endFrame = clipEnd(mine[mine.length - 1]!);
   // Episode membership is the authority (SPEC-023 R-12): a shot from a scene no episode claims
