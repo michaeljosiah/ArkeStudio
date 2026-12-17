@@ -65,7 +65,7 @@ import {
 } from "../productions/scene-record.js";
 import { atomicWriteFile, renameWithRetry } from "./atomic.js";
 import { completesFoundingLook } from "../references/master-look.js";
-import { carriesEditorEffects, carriesEditorTransitions, carriesEditorAppearance, carriesPictureMotion, carriesEditorText, carriesClipSpeed, carriesSoundFade, carriesPictureLook, carriesSoundLevels, carriesSoundGate, carriesLaidRoom, carriesPictureFraming, carriesSoundRides, carriesClipLoop, carriesMasterLoudness } from "../productions/timeline-record.js";
+import { carriesEditorEffects, carriesEditorTransitions, carriesEditorAppearance, carriesPictureMotion, carriesEditorText, carriesClipSpeed, carriesSoundFade, carriesPictureLook, carriesSoundLevels, carriesSoundGate, carriesLaidRoom, carriesPictureFraming, carriesSoundRides, carriesClipLoop, carriesMasterLoudness, carriesSoundAnchor } from "../productions/timeline-record.js";
 import { carriesTranscriptionTiming } from "../productions/timeline-record.js";
 import { appendChanges, readChanges } from "./change-writer.js";
 import { fromPortable, toExtendedLength } from "./paths.js";
@@ -768,6 +768,12 @@ export const EDITOR_CLIP_LOOP_SCHEMA_VERSION = 192;
  * PR 3694; renumber at merge if another branch lands first.)
  */
 export const EDITOR_MASTER_LOUDNESS_SCHEMA_VERSION = 193;
+/**
+ * SPEC-043 R-27: a sound's anchor to its picture is a strict clip field an older Cut would refuse to
+ * read, and Anchor sound a command it would refuse, on the record, in Undo or Redo. (193 is the
+ * master's loudness target, PR 3695; renumber at merge if another branch lands first.)
+ */
+export const EDITOR_SOUND_ANCHOR_SCHEMA_VERSION = 194;
 /** Older readers refuse strict measured/estimated and per-line subtitle provenance. */
 export const SUBTITLE_TIMING_SCHEMA_VERSION = 177;
 /**
@@ -1327,6 +1333,7 @@ export class Committer {
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesSoundRides(f.newContent)) ? EDITOR_SOUND_RIDES_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesClipLoop(f.newContent)) ? EDITOR_CLIP_LOOP_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesMasterLoudness(f.newContent)) ? EDITOR_MASTER_LOUDNESS_SCHEMA_VERSION : 0,
+      files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesSoundAnchor(f.newContent)) ? EDITOR_SOUND_ANCHOR_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesTranscriptionTiming(f.newContent)) ? SUBTITLE_TIMING_SCHEMA_VERSION : 0,
       files.some(f => (classify(f.path).track === "production-meta" || classify(f.path).track === "scene") && f.newContent != null && CLIPS_FROM_KEY.test(f.newContent)) ? CLIPS_FROM_SCHEMA_VERSION : 0,
       files.some(f => classify(f.path).track === "production-meta" && f.newContent != null && PRODUCTION_LOOK_KEY.test(f.newContent)) ? PRODUCTION_LOOK_SCHEMA_VERSION : 0,

@@ -11,6 +11,7 @@ import { SoundRidesSchema, SoundRideCommandSchema, isSoundRideCommand, applySoun
 import { SoundTameSchema, SoundTameCommandSchema, isSoundTameCommand, applySoundTameCommand, soundTameProblem } from "./editor-sound-tame.js";
 import { LayRoomCommandSchema, isLayRoomCommand, layRoomSteps } from "./editor-room.js";
 import { ClipLoopCommandSchema, isClipLoopCommand, applyClipLoopCommand, clipLoopProblem } from "./editor-clip-loop.js";
+import { SoundAnchorSchema, SoundAnchorCommandSchema, isSoundAnchorCommand, anchorFilmFrame, anchorFootageFrame, anchorFootageChanged, soundAnchorProblem } from "./editor-sound-anchor.js";
 import { ClipSpeedSchema, ClipSpeedCommandSchema, isClipSpeedCommand, clipRetimed, clipSourceInSec, clipSpeedProblem, clipSpeedStructureProblem,
   retimedClip, retimedSourceFrames, reversedClip, splitSourceIns, trimmedSourceIn } from "./editor-clip-speed.js";
 import { TimelinePictureLookSchema, TimelinePictureLookCommandSchema, timelinePictureLookWritten, type TimelinePictureLook, type TimelinePictureLookCommand } from "./editor-picture-look.js";
@@ -149,6 +150,8 @@ const TimelineClipObjectSchema = z
     soundTame: SoundTameSchema.optional(),
     /** Audio clips: a sound file that plays from its in-point to its end, then from the top, for as long as it is drawn (SPEC-038 R-102). */
     loop: z.literal(true).optional(),
+    /** Audio clips: the picture clip, and the frame of its footage, the sound is held to; it goes where that frame goes (SPEC-043 R-23). */
+    anchor: SoundAnchorSchema.optional(),
     /**
      * A video's speed and direction on a Picture track (SPEC-037 R-35). Absent is its own speed,
      * forwards. At another speed `sourceInFrames` and `durationFrames` count frames of the
@@ -616,6 +619,7 @@ export const TimelineCommandSchema = z.discriminatedUnion("kind", [
   SoundRideCommandSchema,
   SoundTameCommandSchema,
   ClipLoopCommandSchema,
+  SoundAnchorCommandSchema,
   ...ClipSpeedCommandSchema.options,
   ...PictureReframeCommandSchema.options,
   TextSetCommandSchema,
@@ -723,13 +727,18 @@ export type TimelineClipCommand = Exclude<TimelineCommand, { kind: "switch-take"
 
 /** Why a clip cannot sit on a track of this kind, or null when it can (R-22). */
 export function sourceProblem(kind: TimelineTrackKind,
-  clip: Pick<TimelineClip, "source" | "audio" | "performanceSourceClipId" | "role"> & Partial<Pick<TimelineClip, "gainDb" | "linkedClipId" | "sourceInFrames" | "soundFade" | "soundGate" | "soundTame" | "loop" | "speed" | "reverse" | "reframe" | "mirror">>): string | null {
+  clip: Pick<TimelineClip, "source" | "audio" | "performanceSourceClipId" | "role"> & Partial<Pick<TimelineClip, "gainDb" | "linkedClipId" | "sourceInFrames" | "soundFade" | "soundGate" | "soundTame" | "loop" | "anchor" | "speed" | "reverse" | "reframe" | "mirror">>): string | null {
   // A placed or pasted clip can arrive with one; a video's kept sound has no fade, as it has no gain (SPEC-038 R-39).
   if (clip.soundFade !== undefined && !AUDIO_TRACK_KINDS.has(kind)) return "A sound fade belongs only to a clip on an audio track";
   // A gate is a sound clip's too, and only of a take's or a file's own sound (R-57).
   if (clip.soundGate !== undefined && soundGateProblem(kind, clip) !== null) return "A gate belongs only to a take's or a file's sound on an audio track";
   // So is a tame, for the same reason: it is measured from that sound's own file (R-85).
   if (clip.soundTame !== undefined && soundTameProblem(kind, clip) !== null) return "Taming belongs only to a take's or a file's sound on an audio track";
+  // A placed or pasted clip can arrive anchored; only a take's or a file's sound on an audio track follows a picture (SPEC-043 R-23).
+  if (clip.anchor !== undefined) {
+    const problem = soundAnchorProblem(kind, clip);
+    if (problem !== null) return problem;
+  }
   // A placed or pasted clip can arrive looped; only a sound file of its own, neither gated nor tamed, comes round again (R-103).
   if (clip.loop !== undefined) {
     const problem = clipLoopProblem(kind, clip);
@@ -771,6 +780,7 @@ export function describeTimelineCommand(command: TimelineCommand): string {
   if (isSoundRideCommand(command)) return describeSoundRideCommand(command);
   if (isSoundTameCommand(command)) return command.on ? "Tame sound" : "Remove tame";
   if (isClipLoopCommand(command)) return command.loop ? "Loop sound" : "Stop looping";
+  if (isSoundAnchorCommand(command)) return command.to === null ? "Free sound from its picture" : "Anchor sound to its picture";
   if (isClipSpeedCommand(command)) return command.kind === "set-clip-speed" ? `Set speed to ${command.speed}x` : command.reverse ? "Play backwards" : "Play forwards";
   if (isPictureReframeCommand(command)) return describePictureReframeCommand(command);
   if (isTextSetCommand(command)) return command.clipIds.length === 1 ? "Change text" : `Change text on ${command.clipIds.length} clips`;
@@ -1235,8 +1245,8 @@ function endOfBase(timeline: Pick<ProductionTimeline, "tracks">): { frame: numbe
 
 export interface SceneAssembly {
   // An assembly places shots and beds; it never changes words, so a request can carry what it makes (SPEC-065 R-25 is a person's command in slice 2).
-  // Nor does it set the film's look, which no request carries (SPEC-038 R-45..R-50).
-  commands: Exclude<TimelineClipCommand, { kind: "detach-audio" } | EffectCommand | TransitionCommand | PictureAppearanceCommand | PictureMotionCommand | TextSetCommand | TimelinePictureLookCommand>[];
+  // Nor does it set the film's look, which no request carries (SPEC-038 R-45..R-50), or anchor a sound (SPEC-043 R-23).
+  commands: Exclude<TimelineClipCommand, { kind: "detach-audio" } | { kind: "anchor-sound" } | EffectCommand | TransitionCommand | PictureAppearanceCommand | PictureMotionCommand | TextSetCommand | TimelinePictureLookCommand>[];
   /** What the assembly does, in the lines the banner and the Arke pane say (SPEC-039 R-34). */
   notes: string[];
   placed: string[];
@@ -1785,6 +1795,70 @@ function touch(working: Working, trackId: TimelineTrackId, clipId: TimelineClipI
   if (touched === undefined) working.touched.set(clipId, { trackId, before });
 }
 
+/**
+ * Each anchored sound goes where its picture's frame went (SPEC-043 R-23 – R-26), once a command has
+ * done its own work: the picture is the authority over its sounds, except where the command was
+ * about the sound itself. Run once per command a person or Arke sends, against the tracks before
+ * it, so a compound command (a room laid, a take detached) is followed once, as a whole.
+ */
+function followPictures(working: Working, before: readonly TimelineTrack[], command: TimelineClipCommand): void {
+  // A film with no anchored sound, which is every film made before this, pays nothing for it.
+  if (!working.tracks.some(track => track.clips.some(clip => clip.anchor !== undefined))) return;
+  const pictures = (tracks: readonly TimelineTrack[]) => new Map(tracks.filter(track => track.kind === "picture").flatMap(track => track.clips.map(clip => [clip.id, clip] as const)));
+  const now = pictures(working.tracks), was = pictures(before);
+  const soundsBefore = new Set(before.filter(track => AUDIO_TRACK_KINDS.has(track.kind)).flatMap(track => track.clips.map(clip => clip.id)));
+  // A sound the command was about, or one it made (a duplicate, a split's right half, a placement), keeps where it was put.
+  const named = new Set<string>(["clipId" in command ? command.clipId : undefined, "newClipId" in command ? command.newClipId : undefined].filter((id): id is string => typeof id === "string"));
+  const split = command.kind === "split" && now.has(command.newClipId) ? { left: command.clipId, right: now.get(command.newClipId)! } : null;
+  const changed = new Map<TimelineTrackId, Map<TimelineClipId, TimelineClip | null>>();
+  for (const track of working.tracks) {
+    if (!AUDIO_TRACK_KINDS.has(track.kind)) continue;
+    for (const clip of track.clips) {
+      if (clip.anchor === undefined) continue;
+      let anchor = clip.anchor;
+      const set = (next: TimelineClip | null) => { const row = changed.get(track.id) ?? new Map(); row.set(clip.id, next); changed.set(track.id, row); };
+      const picture = now.get(anchor.clipId);
+      if (picture === undefined) {
+        // Its picture went: the sound goes with it (R-25). An anchor to a picture this edit did not
+        // remove names nothing a person can see, and is let go rather than left to be read.
+        if (was.has(anchor.clipId)) { set(null); continue; }
+        const { anchor: _gone, ...free } = clip;
+        set(free);
+        continue;
+      }
+      let held = picture;
+      // A split keeps the sound with the half its first frame plays in (R-25).
+      if (split !== null && anchor.clipId === split.left && clip.startFrame >= split.right.startFrame) held = split.right;
+      const footage = was.get(anchor.clipId);
+      const again = named.has(clip.id) || !soundsBefore.has(clip.id) || held !== picture || (footage !== undefined && anchorFootageChanged(footage, picture));
+      if (again) {
+        // Held where it stands, to whatever of its picture now plays there (R-24, R-26).
+        anchor = { clipId: held.id, atFrame: anchorFootageFrame(held, clip.startFrame) };
+        if (anchor.clipId !== clip.anchor.clipId || anchor.atFrame !== clip.anchor.atFrame) set({ ...clip, anchor });
+        continue;
+      }
+      const startFrame = anchorFilmFrame(picture, anchor.atFrame);
+      if (startFrame === clip.startFrame) continue;
+      if (startFrame < 0) throw new TimelineOperationRefused(`${clip.source.label} follows ${picture.id} and would start before the film`);
+      set({ ...clip, startFrame });
+    }
+  }
+  for (const [trackId, rows] of changed) {
+    const track = working.tracks.find(candidate => candidate.id === trackId)!;
+    for (const clip of track.clips) if (rows.has(clip.id)) touch(working, trackId, clip.id, clip);
+    const next = track.clips.flatMap(clip => rows.has(clip.id) ? (rows.get(clip.id) === null ? [] : [rows.get(clip.id)!]) : [clip]);
+    // Refused by name: a sound carried onto another would otherwise be refused as two clip ids that overlap (R-26).
+    const ordered = orderedTrackClips({ clips: next });
+    for (let index = 1; index < ordered.length; index++) {
+      const previous = ordered[index - 1]!, clip = ordered[index]!;
+      if (clip.startFrame >= clipEnd(previous)) continue;
+      const moved = rows.has(clip.id) ? clip : previous, other = moved === clip ? previous : clip;
+      throw new TimelineOperationRefused(`${moved.source.label} follows its picture and would land on ${other.source.label} on ${track.name}`);
+    }
+    replaceTrackClips(working, trackId, next);
+  }
+}
+
 function replaceTrackClips(working: Working, trackId: TimelineTrackId, clips: TimelineClip[]): void {
   const track = working.tracks.find((candidate) => candidate.id === trackId);
   if (track === undefined) throw new TimelineOperationRefused(`track ${trackId} is not on the timeline`);
@@ -2024,6 +2098,27 @@ function applyClipCommand(working: Working, command: TimelineClipCommand): void 
       }
       working.tracks = next;
     } catch (error) { throw new TimelineOperationRefused(error instanceof Error ? error.message : String(error)); }
+    return;
+  }
+  if (isSoundAnchorCommand(command)) {
+    const { track, clip, ordered } = findClip(working, command.clipId);
+    const problem = soundAnchorProblem(track.kind, clip);
+    if (problem !== null) throw new TimelineOperationRefused(problem);
+    let next: TimelineClip;
+    if (command.to === null) {
+      if (clip.anchor === undefined) return;
+      const { anchor: _was, ...rest } = clip;
+      next = rest;
+    } else {
+      const picture = findClip(working, command.to);
+      if (picture.track.kind !== "picture") throw new TimelineOperationRefused("A sound follows a clip on a Picture track");
+      // Held to the footage frame under its first frame now: anchoring moves nothing (R-23).
+      const anchor = { clipId: command.to, atFrame: anchorFootageFrame(picture.clip, clip.startFrame) };
+      if (clip.anchor?.clipId === anchor.clipId && clip.anchor.atFrame === anchor.atFrame) return;
+      next = { ...clip, anchor };
+    }
+    touch(working, track.id, clip.id, clip);
+    replaceTrackClips(working, track.id, ordered.map(candidate => candidate.id === clip.id ? next : candidate));
     return;
   }
   if (isClipLoopCommand(command)) {
@@ -2710,7 +2805,9 @@ export function compileTrustedTimelineSteps(
     working.timeline = before;
     working.effectAuthority = step.authority;
     for (const command of step.commands) {
+      const tracks = working.tracks;
       applyClipCommand(working, command);
+      followPictures(working, tracks, command);
       commandCount++;
       onlyCommand = command;
     }
