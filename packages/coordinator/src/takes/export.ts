@@ -1,7 +1,8 @@
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { BYTES_PER_MB, megabytesLabel, SEND_COPY_LOUDNESS_FILE, sendCopyGainDb, sendCopyLoudnessLabel, sendCopyMeasuredLufs, sendCopyRetryKbps, ulid,
-  type CutRange, type SendCopyLoudness, type SendCopyPass, type SendCopyRate } from "@arke-studio/contracts";
+import { buildMasterLoudnessArgs, BYTES_PER_MB, MASTER_DELIVERED_FILE, MASTER_LOUDNESS_FILE, masterLoudnessGainDb, masterLoudnessLabel, measuredLufsFromLog, megabytesLabel, SEND_COPY_LOUDNESS_FILE, sendCopyGainDb,
+  sendCopyLoudnessLabel, sendCopyMeasuredLufs, sendCopyRetryKbps, ulid, type CutRange, type ExportPlan, type MasterLoudness, type MasterLoudnessPass, type SendCopyLoudness, type SendCopyPass,
+  type SendCopyRate } from "@arke-studio/contracts";
 import { toExtendedLength } from "../world/paths.js";
 import type { WorldStore } from "../world/store.js";
 export { exportWorld, WORLD_EXPORT_EXCLUDED } from "./export-world.js";
@@ -57,9 +58,10 @@ export interface ExportHandle {
   done: Promise<
     /**
      * `bytes` is how big the film it made is (issue 3354), where the export measured it; `loudness`
-     * is what a copy's first pass measured of its sound and its second applied (issue 3430).
+     * is what a copy's first pass measured of its sound and its second applied (issue 3430); `master`
+     * what a master's loudness pass measured and the gain it was brought to its target by (R-107).
      */
-    { status: "done"; output: string; sidecar?: string; bytes?: number; loudness?: SendCopyLoudness } | { status: "cancelled" } | { status: "failed"; error: string }
+    { status: "done"; output: string; sidecar?: string; bytes?: number; loudness?: SendCopyLoudness; master?: MasterLoudness } | { status: "cancelled" } | { status: "failed"; error: string }
   >;
 }
 
@@ -120,11 +122,51 @@ export async function encodeSendCopy(copy: SendCopyRate, stage: string, passLog:
  * taken for the whole film (issue 3427); what a copy made to fit a size came to, so Arke can tell the
  * person it fits (issue 3354); and what was done to a copy's sound (issue 3430).
  */
-export function exportReceiptSummary(range: CutRange | undefined, fitsInMb: number | undefined, result: { bytes?: number; loudness?: SendCopyLoudness }): string {
+export function exportReceiptSummary(range: CutRange | undefined, fitsInMb: number | undefined, result: { bytes?: number; loudness?: SendCopyLoudness; master?: MasterLoudness }): string {
   const what = range === undefined ? "The local production export" : `The local export of frames ${range.startFrame} to ${range.endFrame}`;
   const made = fitsInMb !== undefined && result.bytes !== undefined ? ` It came to ${megabytesLabel(result.bytes)} of ${fitsInMb} MB.` : "";
+  // The master's target first: a copy's raise, where there is one, is made from the master's sound (R-107).
+  const master = result.master === undefined ? "" : ` ${masterLoudnessLabel(result.master)}`;
   const sound = result.loudness === undefined ? "" : ` ${sendCopyLoudnessLabel(result.loudness)}`;
-  return `${what} completed.${made}${sound}`;
+  return `${what} completed.${made}${master}${sound}`;
+}
+
+/** A master's loudness target, as an export is asked for it (R-107): the figure, and its pass's arguments for a meter file. */
+export interface MasterLoudnessTarget {
+  targetLufs: number;
+  /** Null for a film with no sound to bring anywhere. */
+  meterArgs(meterFile: string): string[] | null;
+}
+
+/** The target an export plan's mix carries, as an export takes it; undefined where it has none (R-107). */
+export function masterLoudnessTarget(plan: ExportPlan, worldDir: string): MasterLoudnessTarget | undefined {
+  const targetLufs = plan.mix?.targetLufs;
+  return targetLufs === undefined ? undefined : { targetLufs, meterArgs: file => buildMasterLoudnessArgs(plan, worldDir, file) };
+}
+
+/**
+ * What a master delivered (R-109): its encode's meter, or, for a copy, what the copy's first pass
+ * measured, which is the master's sound with its gain; the copy's second pass is not metered.
+ */
+export async function withDelivered(master: MasterLoudness, from: string | SendCopyLoudness | undefined): Promise<MasterLoudness> {
+  const deliveredLufs = typeof from === "string" ? measuredLufsFromLog(await readFile(toExtendedLength(from), "utf8").catch(() => "")) : from?.measuredLufs ?? null;
+  return deliveredLufs === null ? master : { ...master, deliveredLufs };
+}
+
+/** The share of the bar a master's loudness pass takes: its sound alone, decoded in a fraction of the encode's time. */
+export const MASTER_LOUDNESS_SHARE = 10;
+
+/**
+ * A master's loudness pass (R-107): the mix alone through the export's own graph, metered. What it
+ * measured and the gain that brings it to its target, or undefined where it had nothing to meter.
+ */
+export async function measureMasterLoudness(target: MasterLoudnessTarget, meterFile: string,
+  run: (args: string[]) => Promise<void>): Promise<MasterLoudness | undefined> {
+  const args = target.meterArgs(meterFile);
+  if (args === null) return undefined;
+  await run(args);
+  const measuredLufs = measuredLufsFromLog(await readFile(toExtendedLength(meterFile), "utf8").catch(() => ""));
+  return measuredLufs === null ? undefined : { targetLufs: target.targetLufs, measuredLufs, gainDb: masterLoudnessGainDb(target.targetLufs, measuredLufs) };
 }
 
 /**
@@ -160,8 +202,8 @@ export interface ExportSidecar {
 export interface ExportLifecycle {
   signal: AbortSignal;
   prepare?(): Promise<void>;
-  /** Resolves with a copy's loudness where it made a copy (issue 3430). */
-  render(stage: string, signal: AbortSignal): Promise<SendCopyLoudness | undefined>;
+  /** Resolves with a copy's loudness where it made a copy (issue 3430), and a master's where it had a target (R-107). */
+  render(stage: string, signal: AbortSignal): Promise<{ loudness?: SendCopyLoudness | undefined; master?: MasterLoudness | undefined } | undefined>;
   publish(write: () => Promise<void>, signal: AbortSignal): Promise<void>;
   cleanup(): Promise<void>;
   cleanupStaging(): Promise<void>;
@@ -182,7 +224,7 @@ export function runExport(
    * timeline produced the arguments, and there is no reason for it to know. A copy that fits a size
    * asks it for each of its two passes.
    */
-  buildArgs: (stage: string, pass?: SendCopyPass) => string[],
+  buildArgs: (stage: string, pass?: SendCopyPass, master?: MasterLoudnessPass) => string[],
   outName: string,
   runner: FfmpegRunner,
   onProgress: (percent: number) => void,
@@ -197,6 +239,8 @@ export function runExport(
   copy?: SendCopyRate,
   /** Frozen output range; legacy opaque argument builders may omit its duration. */
   durationSec?: number,
+  /** A master's loudness target (R-107), measured before the encode. A lifecycle measures its own. */
+  master?: MasterLoudnessTarget,
 ): ExportHandle {
   const id = exportId ?? `ex_${ulid()}`;
   if (!/^ex_[0-9A-HJKMNP-TV-Z]{26}$/.test(id)) throw new Error("invalid export id");
@@ -212,6 +256,9 @@ export function runExport(
   const graphStage = join(worldDir, ".cache", "exports", `${id}.ffgraph`);
   // Where a copy's first pass leaves what it measured for the second; gone the same way.
   const passLog = join(worldDir, ".cache", "exports", `${id}-pass`);
+  // Where a master's loudness pass writes what it measured, and its encode what it delivered; gone the same way.
+  const meterFile = join(worldDir, ".cache", "exports", `${id}${MASTER_LOUDNESS_FILE}`);
+  const deliveredFile = join(worldDir, ".cache", "exports", `${id}${MASTER_DELIVERED_FILE}`);
   const render = async (): ExportHandle["done"] => {
     try {
       signal.throwIfAborted();
@@ -222,17 +269,26 @@ export function runExport(
       // signal never invokes listeners added later, so the check happens here.
       signal.throwIfAborted();
       if (sidecar !== undefined && sidecarStage !== null) await writeFile(toExtendedLength(sidecarStage), sidecar.text, "utf8");
-      let loudness: SendCopyLoudness | undefined;
-      if (lifecycle) loudness = await lifecycle.render(stage, signal);
+      let loudness: SendCopyLoudness | undefined, measured: MasterLoudness | undefined;
+      // A master with a target is measured first, on the front of the bar, and the encode takes the rest (R-107).
+      const from = master !== undefined && !lifecycle ? MASTER_LOUDNESS_SHARE : 0;
+      if (from > 0) {
+        const metered = durationSec === undefined ? undefined : exportPassProgress(durationSec, onProgress, 0, from);
+        measured = await measureMasterLoudness(master!, meterFile, async args => runner.run(await graphInFile(args, runner, graphStage, signal),
+          metered?.percent ?? (() => {}), signal, metered?.seconds));
+      }
+      const masterPass = measured === undefined ? undefined : { gainDb: measured.gainDb, meterFile: deliveredFile };
+      if (lifecycle) ({ loudness, master: measured } = (await lifecycle.render(stage, signal)) ?? {});
       else if (copy === undefined) {
-        const progress = durationSec === undefined ? undefined : exportPassProgress(durationSec, onProgress);
-        await runner.run(await graphInFile(buildArgs(stage), runner, graphStage, signal), progress?.percent ?? onProgress, signal, progress?.seconds);
+        const progress = durationSec === undefined ? undefined : exportPassProgress(durationSec, onProgress, from, 100);
+        await runner.run(await graphInFile(buildArgs(stage, undefined, masterPass), runner, graphStage, signal), progress?.percent ?? onProgress, signal, progress?.seconds);
       } else {
         loudness = await encodeSendCopy(copy, stage, passLog, async (pass, progress) => runner.run(
-          await graphInFile(buildArgs(stage, pass), runner, graphStage, signal),
+          await graphInFile(buildArgs(stage, pass, masterPass), runner, graphStage, signal),
           progress.percent, signal, progress.seconds,
-        ), onProgress);
+        ), percent => onProgress(from + Math.floor(percent * (100 - from) / 100)));
       }
+      if (!lifecycle && measured !== undefined) measured = await withDelivered(measured, copy === undefined ? deliveredFile : loudness);
       signal.throwIfAborted();
       // What it made, said with it: a film's size was otherwise found only by opening its folder.
       const bytes = (await stat(toExtendedLength(stage))).size;
@@ -253,7 +309,8 @@ export function runExport(
       if (lifecycle) await lifecycle.publish(publish, signal);
       else if (store) await store.ownedWrite(publish);
       else await publish();
-      return { status: "done" as const, output: `exports/${outName}`, ...(sidecar ? { sidecar: `exports/${sidecar.name}` } : {}), bytes, ...(loudness ? { loudness } : {}) };
+      return { status: "done" as const, output: `exports/${outName}`, ...(sidecar ? { sidecar: `exports/${sidecar.name}` } : {}), bytes, ...(loudness ? { loudness } : {}),
+        ...(measured ? { master: measured } : {}) };
     } catch (err) {
       if (lifecycle) await lifecycle.cleanupStaging().catch(() => {});
       else {
@@ -267,6 +324,7 @@ export function runExport(
       if (!lifecycle && copy !== undefined) {
         for (const file of SEND_COPY_PASS_FILES) await rm(toExtendedLength(passLog + file), { force: true }).catch(() => {});
       }
+      if (!lifecycle && master !== undefined) for (const file of [meterFile, deliveredFile]) await rm(toExtendedLength(file), { force: true }).catch(() => {});
       await lifecycle?.cleanup().catch(() => {});
     }
   };

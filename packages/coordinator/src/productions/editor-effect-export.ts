@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import { lstat, open, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { buildFfmpegArgs, containedPictureRect, effectCapabilityProblem, effectRenderCapabilityProblem, ulid, EFFECT_ANALYSIS_PROFILE, EffectFeatureManifestSchema, effectAudioSourceFingerprintMaterial, effectManifestFingerprintMaterial, prepareEffectReactions, type EffectFeatureManifest, type EffectAlphaInput, type EffectClip, type ExportPlan, type SendCopyRate } from "@arke-studio/contracts";
-import { encodeSendCopy, exportPassProgress, runExport, SEND_COPY_PASS_FILES, type ExportHandle, type ExportSidecar, type FfmpegRunner } from "../takes/export.js";
+import { encodeSendCopy, exportPassProgress, masterLoudnessTarget, measureMasterLoudness, runExport, withDelivered, MASTER_LOUDNESS_SHARE, SEND_COPY_PASS_FILES, type ExportHandle, type ExportSidecar,
+  type FfmpegRunner } from "../takes/export.js";
 import type { EffectRasterHost } from "../media/node-effect-renderer.js";
-import { partitionEffectBlendLayers, type PictureBlendMode } from "@arke-studio/contracts";
+import { MASTER_DELIVERED_FILE, MASTER_LOUDNESS_FILE, partitionEffectBlendLayers, type MasterLoudness, type PictureBlendMode } from "@arke-studio/contracts";
 import { hashMediaFile } from "../media/node-media-host.js";
 import { containedWorldFilePath } from "../world/contained-file.js";
 import type { WorldStore } from "../world/store.js";
@@ -181,17 +182,36 @@ export function runEffectExport(store: WorldStore, authored: ExportPlan, outName
         args.splice(graphIndex, 2, graphOption, graph);
         return args;
       };
+      // A master with a target is measured before it is encoded (SPEC-038 R-107), on its own share of the bar.
+      let master: MasterLoudness | undefined;
+      const target = plan.mix?.targetLufs, from = target === undefined ? 60 : 60 + MASTER_LOUDNESS_SHARE / 2;
+      if (target !== undefined) {
+        const meterFile = await ownedPath(`.cache/exports/${id}${MASTER_LOUDNESS_FILE}`, true), metered = exportPassProgress(plan.totalSec, onProgress, 60, from);
+        try {
+          master = await measureMasterLoudness(masterLoudnessTarget(plan, store.dir)!, meterFile,
+            async args => runner.run(await withGraph(args), metered.percent, signal, metered.seconds));
+        } finally {
+          await remember(meterFile).catch(() => {}); await discard(meterFile);
+        }
+      }
+      const delivered = master === undefined ? undefined : await ownedPath(`.cache/exports/${id}${MASTER_DELIVERED_FILE}`, true);
+      const masterPass = master === undefined ? undefined : { gainDb: master.gainDb, meterFile: delivered! };
       if (copy === undefined) {
-        const progress = exportPassProgress(plan.totalSec, onProgress, 60, 100);
-        await runner.run(await withGraph(buildFfmpegArgs(plan, store.dir, stage, runner.slateFont, alpha)), progress.percent, signal, progress.seconds);
-        return undefined;
+        const progress = exportPassProgress(plan.totalSec, onProgress, from, 100);
+        try {
+          await runner.run(await withGraph(buildFfmpegArgs(plan, store.dir, stage, runner.slateFont, alpha, undefined, masterPass)), progress.percent, signal, progress.seconds);
+          return { master: master === undefined ? undefined : await withDelivered(master, delivered) };
+        } finally {
+          if (delivered !== undefined) { await remember(delivered).catch(() => {}); await discard(delivered); }
+        }
       }
       // A copy that fits a size (issue 3354): its pass log beside the stage this export already owns.
       const passLog = join(dirname(await ownedPath(`.cache/exports/${id}.mp4`)), `${id}-pass`);
-      return encodeSendCopy(copy, stage, passLog, async (pass, progress) => runner.run(
-        await withGraph(buildFfmpegArgs(plan, store.dir, stage, runner.slateFont, alpha, pass)),
+      const loudness = await encodeSendCopy(copy, stage, passLog, async (pass, progress) => runner.run(
+        await withGraph(buildFfmpegArgs(plan, store.dir, stage, runner.slateFont, alpha, pass, masterPass)),
         progress.percent, signal, progress.seconds,
-      ), percent => onProgress(60 + Math.floor(percent * 0.4)));
+      ), percent => onProgress(from + Math.floor(percent * (100 - from) / 100)));
+      return { loudness, master: master === undefined ? undefined : await withDelivered(master, loudness) };
     },
     async publish(write, signal) {
       await store.ownedWrite(async () => {

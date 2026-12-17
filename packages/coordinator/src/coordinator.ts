@@ -165,6 +165,7 @@ import {
   spineExportRefusals,
   sendCopyRate,
   type SendCopyPass,
+  type MasterLoudnessPass,
   CUT_RANGE_NEEDS_TIMELINE,
   cutRangeFingerprint,
   episodeTimelineRange,
@@ -504,7 +505,7 @@ const ARTIFACT_POSTER_BACKFILL_MS = 5_000;
  */
 const OLLAMA_SHUTDOWN_RELEASE_MS = 2_000;
 
-import { exportReceiptSummary, exportWorld, runExport, type ExportHandle, type FfmpegRunner } from "./takes/export.js";
+import { exportReceiptSummary, exportWorld, masterLoudnessTarget, runExport, type ExportHandle, type FfmpegRunner, type MasterLoudnessTarget } from "./takes/export.js";
 import { runEffectExport } from "./productions/editor-effect-export.js";
 import { EditorEffectAnalysisService } from "./productions/editor-effect-analysis.js";
 import { SongSectionsService } from "./productions/song-sections.js";
@@ -11378,7 +11379,7 @@ export class Coordinator {
               (percent) => emitProgress(handle.id, "running", percent, null, null),
               sidecar === null ? undefined : sidecar(stem), requestedExportId, effectAnalysis, copy) : runExport(
               store,
-              (stage, pass) => buildFfmpegArgs(plan, store.dir, stage, slateFont, undefined, pass),
+              (stage, pass, gainDb) => buildFfmpegArgs(plan, store.dir, stage, slateFont, undefined, pass, gainDb),
               `${stem}.mp4`,
               runner,
               (percent) => emitProgress(handle.id, "running", percent, null, null),
@@ -11387,6 +11388,7 @@ export class Coordinator {
               undefined,
               copy,
               plan.totalSec,
+              masterLoudnessTarget(plan, store.dir),
             );
             this.exports.set(handle.id, handle);
             emitProgress(handle.id, "running", 0, null, null);
@@ -11518,7 +11520,7 @@ export class Coordinator {
             const attemptSuffix = requestedExportId ?? stamp;
             const handle = runExport(
               store,
-              (stage, pass) => buildFfmpegArgs(plan, store.dir, stage, slateFont, undefined, pass),
+              (stage, pass, gainDb) => buildFfmpegArgs(plan, store.dir, stage, slateFont, undefined, pass, gainDb),
               // The episode stem keeps filenames collision-free across episodes; the stamp keeps
               // retries from overwriting what a person may already have sent on.
               `${msg.productionId}-${stem}-${msg.preset}${sized}-${attemptSuffix}.mp4`,
@@ -11529,6 +11531,7 @@ export class Coordinator {
               undefined,
               fit?.ok ? fit.copy : undefined,
               plan.totalSec,
+              masterLoudnessTarget(plan, store.dir),
             );
             this.exports.set(handle.id, handle);
             emitProgress(handle.id, "running", 0, null, null);
@@ -11550,7 +11553,9 @@ export class Coordinator {
             return;
           }
 
-          let buildArgs: (stage: string, pass?: SendCopyPass) => string[];
+          let buildArgs: (stage: string, pass?: SendCopyPass, master?: MasterLoudnessPass) => string[];
+          // A spine's song is its own master; only a timeline's mix carries a target (SPEC-038 R-107).
+          let master: MasterLoudnessTarget | undefined;
           let durationSec: number;
           let sidecarFor: ((stem: string) => { name: string; text: string }) | null = null;
           let fit: ReturnType<typeof copyFor> = null;
@@ -11645,7 +11650,8 @@ export class Coordinator {
             }
             durationSec = plan.totalSec;
             fit = copyFor(durationSec, plan.audio.length > 0);
-            buildArgs = (stage, pass) => buildFfmpegArgs(plan, store.dir, stage, slateFont, undefined, pass);
+            buildArgs = (stage, pass, gainDb) => buildFfmpegArgs(plan, store.dir, stage, slateFont, undefined, pass, gainDb);
+            master = masterLoudnessTarget(plan, store.dir);
           }
           if (fit?.ok === false) {
             emitProgress(attemptId, "failed", 0, null, fit.reason);
@@ -11667,6 +11673,7 @@ export class Coordinator {
             undefined,
             fit?.ok ? fit.copy : undefined,
             durationSec,
+            master,
           );
           this.exports.set(handle.id, handle);
           emitProgress(handle.id, "running", 0, null, null);

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ffmpegFilterPath } from "./ffmpeg-filter.js";
+import { loudnessMeter, measuredLufsFromLog } from "./master-loudness.js";
 
 /*
  * A copy of a film that fits a size (issue 3354; SPEC-038 R-76 – R-79).
@@ -159,7 +159,7 @@ export const SEND_COPY_LOUDNESS_FILE = "-loudness.txt";
 
 /** The step that ends a copy's first pass's sound: the mix metered, its loudness written to the pass log's file. */
 export function sendCopyMeter(passLog: string): string {
-  return `ebur128=metadata=1:framelog=quiet,ametadata=mode=print:key=lavfi.r128.I:file=${ffmpegFilterPath(passLog + SEND_COPY_LOUDNESS_FILE)}`;
+  return loudnessMeter(passLog + SEND_COPY_LOUDNESS_FILE);
 }
 
 /**
@@ -167,9 +167,7 @@ export function sendCopyMeter(passLog: string): string {
  * when it wrote none, or nothing above the meter's −70 LUFS floor, where there was no sound to meter.
  */
 export function sendCopyMeasuredLufs(log: string): number | null {
-  const last = [...log.matchAll(/lavfi\.r128\.I=(-?\d+(?:\.\d+)?)/g)].at(-1)?.[1];
-  const lufs = last === undefined ? NaN : Number(last);
-  return Number.isFinite(lufs) && lufs > -70 ? Math.round(lufs * 10) / 10 : null;
+  return measuredLufsFromLog(log);
 }
 
 /** The raise that brings a copy measured at `lufs` up to `SEND_COPY.loudnessLufs`, in tenths of a dB: none for one already there, or unmeasured. */

@@ -18,6 +18,7 @@ import { soundRideExpression, type SoundRideWindow } from "./editor-sound-ride.j
 import { pictureSourceSec, PICTURE_SAMPLE_TOLERANCE_SEC } from "./editor-clip-speed.js";
 import { timelinePictureLookFilters, type TimelinePictureLook } from "./editor-picture-look.js";
 import { SEND_COPY, masterOutput, sendCopyMeter, sendCopyOutput, sendCopyScale, type SendCopyPass } from "./send-copy.js";
+import { loudnessMeter } from "./master-loudness.js";
 import { pictureReframeFilters } from "./editor-picture-reframe.js";
 import { letterboxFilters, type TimelineLetterbox } from "./editor-letterbox.js";
 
@@ -448,7 +449,7 @@ export interface ExportPlan {
    * Speech-first mixing (SPEC-038 R-14..R-17): where speech is expected and how far the
    * background drops. Absent on a legacy plan, which mixes exactly as it always did.
    */
-  mix?: { speechFirst: boolean; duckingDb: number; lookAheadMs: number; releaseMs: number; limiterCeilingDb: number };
+  mix?: { speechFirst: boolean; duckingDb: number; lookAheadMs: number; releaseMs: number; limiterCeilingDb: number; targetLufs?: number };
   speech?: Array<{ startSec: number; endSec: number }>;
   /**
    * Cues to burn into the picture (SPEC-038 R-27): pixels in the output only. Absent on every
@@ -980,6 +981,13 @@ export function limiterFilter(ceilingDb: number): string {
   return `alimiter=limit=${Math.pow(10, ceilingDb / 20).toFixed(6)}:level=false`;
 }
 
+/**
+ * What a master's loudness asks of the audio graph (R-107, R-109): the gain its loudness pass found,
+ * and a meter at the end of the chain. The pass itself is a meter alone; the encode carries the gain
+ * and meters what it delivers, which costs nothing, since the meter passes the sound through.
+ */
+export interface MasterLoudnessPass { gainDb?: number; meterFile?: string }
+
 /** How much past its window a placed picture is read in a plain export: see its use. */
 const OVERLAY_READ_MARGIN_SEC = 1;
 
@@ -989,7 +997,9 @@ const OVERLAY_READ_MARGIN_SEC = 1;
 export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" | "speech" | "totalSec">,
   paths: readonly string[], inputIndex = 0, tapContributions = false,
   /** A copy that fits a size: its first pass meters the mix, its second may raise it (issue 3430). */
-  copy?: SendCopyPass): {
+  copy?: SendCopyPass,
+  /** A master with a target (SPEC-038 R-107): its loudness pass meters the mix, and the export then brings it there by a gain. */
+  master?: MasterLoudnessPass): {
     args: string[]; filters: string[]; hasAudio: boolean; preLimiter: string; limiter: string;
   } {
   if (paths.length !== plan.audio.length) throw new Error("Every canonical audio input needs a resolved path");
@@ -1087,20 +1097,37 @@ export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" 
     limiter = limiterFilter(plan.mix?.limiterCeilingDb ?? -1);
     // A copy's second pass raises a quiet mix ahead of the limiter, which then holds only the peaks
     // the raise lifts past the ceiling; its first pass meters the mix after it, as the master has it
-    // (issue 3430). The master asks for neither and is the graph it always was.
-    const raised = copy?.pass === 2 && copy.gainDb !== undefined && copy.gainDb > 0;
-    const raise = raised ? `volume=${copy.gainDb}dB,` : "";
-    // A raised copy holds its peaks lower, so the encode's overshoot between samples stays under a
-    // true peak of −1 dB; the master and an unraised copy keep the mix's own ceiling (issue 3437).
+    // (issue 3430). A master with a target is brought to it by a gain in the same place, up or down
+    // (R-107), and a copy of it raises what is left. A master that asks for neither is the graph it
+    // always was.
+    const masterDb = master?.gainDb ?? 0;
+    const copyDb = copy?.pass === 2 && copy.gainDb !== undefined && copy.gainDb > 0 ? copy.gainDb : 0;
+    const gainDb = Math.round((masterDb + copyDb) * 10) / 10, raised = gainDb > 0;
+    const raise = gainDb !== 0 ? `volume=${gainDb}dB,` : "";
+    // A raised sound holds its peaks lower, so the encode's overshoot between samples stays under a
+    // true peak of −1 dB; one left as mixed, or lowered, keeps the mix's own ceiling (issue 3437).
     const held = raised ? limiterFilter(Math.min(plan.mix?.limiterCeilingDb ?? -1, SEND_COPY.raisedCeilingDb)) : limiter;
-    const meter = copy?.pass === 1 ? `,${sendCopyMeter(copy.passLog)}` : "";
+    // A copy meters its own first pass, which is the master's sound with its gain; its second is not metered (R-109).
+    const meter = copy?.pass === 1 ? `,${sendCopyMeter(copy.passLog)}` : copy === undefined && master?.meterFile !== undefined ? `,${loudnessMeter(master.meterFile)}` : "";
     filters.push(`${preLimiter},${raise}${held}${meter}[aout]`);
   }
 
   return { args, filters, hasAudio: audioLabels.length > 0, preLimiter, limiter };
 }
 
-export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: string, slateFont: string, effectAlpha?: readonly EffectAlphaInput[], copy?: SendCopyPass): string[] {
+/**
+ * A master's loudness pass (SPEC-038 R-107): its sound alone, through the export's own graph and
+ * limiter, metered and thrown away. Seconds of decoding against minutes of encoding, so a target
+ * costs a film little. Null for a film with no sound, which has nothing to bring anywhere.
+ */
+export function buildMasterLoudnessArgs(plan: ExportPlan, worldDir: string, meterFile: string): string[] | null {
+  const graph = buildCanonicalAudioGraph(plan, plan.audio.map(clip => `${worldDir}/${clip.path}`), 0, false, undefined, { meterFile });
+  return graph.hasAudio ? ["-y", ...graph.args, "-filter_complex", graph.filters.join(";"), "-map", "[aout]", "-f", "null", "-"] : null;
+}
+
+export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: string, slateFont: string, effectAlpha?: readonly EffectAlphaInput[], copy?: SendCopyPass,
+  /** A master with a target (R-107): the gain its loudness pass found, and where to meter what it delivers. Absent leaves the mix as it is. */
+  master?: MasterLoudnessPass): string[] {
   const p = PRESETS[plan.preset];
   const fps = plan.frameRate;
   const args: string[] = ["-y"];
@@ -1286,7 +1313,7 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
    * length whether the file runs long or short, so a bed that is thirty seconds of a four-minute
    * track occupies thirty seconds rather than the rest of the film.
    */
-  const audioGraph = buildCanonicalAudioGraph(plan, plan.audio.map(clip => `${worldDir}/${clip.path}`), inputIndex, false, copy);
+  const audioGraph = buildCanonicalAudioGraph(plan, plan.audio.map(clip => `${worldDir}/${clip.path}`), inputIndex, false, copy, master);
   args.push(...audioGraph.args); filters.push(...audioGraph.filters);
   args.push("-filter_complex", filters.join(";"), "-map", `[${last}]`);
   if (audioGraph.hasAudio) args.push("-map", "[aout]", ...(copy === undefined ? ["-c:a", "aac", "-b:a", "192k"] : []));
