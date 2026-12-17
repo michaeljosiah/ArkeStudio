@@ -1,17 +1,21 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  ProductionSetupDraftSchema, ProductionSetupStateSchema, ProductionSetupOriginSchema, PRODUCTION_SETUP_SCHEMA_VERSION,
+  SCREEN_ADAPTATION_RECORD_SCHEMA_VERSION, SCREEN_INVENT_QUOTE_SCHEMA_VERSION, hasScreenInventQuote,
+  FILM_RELEASE_TARGET_SCHEMA_VERSION, ProductionSetupDraftSchema, ProductionSetupStateSchema, ProductionSetupOriginSchema, PRODUCTION_SETUP_SCHEMA_VERSION,
   AUDIO_DRAMA_KIND, DEFAULT_AUDIO_DRAMA_PLAN, GRAPHIC_NOVEL_KIND, NEW_COMIC_PLAN, adaptableStories, applyProductionSetupUpdate, ulid,
   type ConversationId, type ProductionSetupCommand, type ProductionSetupDraft, type ProductionSetupState, type ProductionSetupUpdate,
   type WorldBundle, type WorldChatCheckReceipt, type WorldChatLoaded,
 } from "@arke-studio/contracts";
 import { chaptersReadWhole } from "../world-chat/source-reads.js";
+import { adaptationDecision, assertInventQuotes, SCREEN_ADAPTATION_DRAFT_SCHEMA_VERSION } from "./setup-adaptation.js";
+import { newScreenAdaptation, screenAdaptation, screenAdaptationSourceHash, type ScreenAdaptationStep } from "@arke-studio/contracts";
 import { chapterFence } from "../world-chat/target-reads.js";
 import { WriteQueue } from "../change-log.js";
 import { createProductionFromPlan } from "./ops.js";
 import { SCENE_SONG_WINDOW_SCHEMA_VERSION } from "./scene-record.js";
 import { planProductionSetup, setupSourceDigest } from "./setup-plan.js";
+import { screenSourceBeats } from "./screen-adaptation.js";
 import { WorldChatStore, conversationDir } from "../world-chat/store.js";
 import { foldConversation } from "../world-chat/fold.js";
 import { WorldChatService } from "../world-chat/service.js";
@@ -32,14 +36,22 @@ export function assertSourceReadForPlan(
   if (plansPages && !draft.source && update.fields!.graphicNovel!.chapters.some(chapter => chapter.about === undefined)) {
     throw new Error("Each chapter of an original book says what happens in it: give every chapter in fields.graphicNovel.chapters an about line, and send the whole plan again.");
   }
-  if ((!plansAudio && !plansPages) || !draft.source) return;
+  const spine = update.adaptation?.step === "spine" && screenAdaptation(draft.kind,draft.source);
+  if ((!plansAudio && !plansPages && !spine) || !draft.source) return;
   const story = bundle.productions.find(production => production.meta.id === draft.source!.productionId);
-  if (!story) return;
+  if (!story) { if (spine) throw new Error("The source story is no longer here."); return; }
   const selected = plansPages ? new Set(update.fields!.graphicNovel!.chapters.map(chapter => chapter.from)) : null;
   const chapters = story.chapters.filter(chapter => chapter.retired !== true && (!selected || selected.has(chapter.order))).sort((a, b) => a.order - b.order);
   const read = chaptersReadWhole(receipts, story.meta.id, chapterId => chapterFence(story, chapterId));
   const unread = chapters.filter(chapter => !read.has(chapter.id));
-  if (unread.length === 0) return;
+  if (unread.length === 0) {
+    // The snapshot certified by the receipts stays with this proposal until the author replaces the Spine.
+    if (spine && draft.adaptation) {
+      draft.adaptation.sourceHash = screenAdaptationSourceHash(story);
+      draft.adaptation.readChapters = chapters.length;
+    }
+    return;
+  }
   throw new Error(`${plansPages ? "Read every selected chapter of" : "Read all of"} “${story.meta.title}” before proposing the plan: ${chapters.length - unread.length} of ${chapters.length} chapters read whole. Still to read with get_chapter (no section): ${unread.slice(0, 40).map(chapter => chapter.id).join(", ")}${unread.length > 40 ? ", …" : ""}.`);
 }
 
@@ -65,6 +77,7 @@ export function assertAdaptableSource(world: WorldStore, update: ProductionSetup
  * the first draft naming one is written, as models are (design turn 153).
  */
 export async function fenceAdaptableSource(world: WorldStore, update: ProductionSetupUpdate): Promise<void> {
+  if (update.fields?.filmTarget) await world.ensureSchemaVersion(FILM_RELEASE_TARGET_SCHEMA_VERSION, "production-setup");
   if (update.fields?.source) await world.ensureSchemaVersion(ADAPT_FROM_SCHEMA_VERSION, "production-setup");
   // A Target is carried by the draft once it is a micro drama: chosen, or seeded by the change of
   // format (SPEC-052 R-6). Raised for either, since the seeding happens inside the update.
@@ -90,6 +103,7 @@ function initialState(worldId: string, setupId: ConversationId, seed?: Productio
     schemaVersion: 1, setupId, worldId, revision: 1, title: seed?.title ?? "", kind, aspect: "16:9", frameRate: 24,
     narrative: {}, arcs: [], references: [], openQuestions: [], episodes: [], scenes: [],
     ...(seed?.source ? { source: seed.source } : {}),
+    ...(screenAdaptation(kind,seed?.source) ? {adaptation:newScreenAdaptation()} : {}),
     // An audio drama opens on the default plan until Arke has read the story (SPEC-057 D-2).
     ...(kind === AUDIO_DRAMA_KIND ? { audioDrama: DEFAULT_AUDIO_DRAMA_PLAN } : {}),
     // A graphic novel opens on the default plan, in the style its door chose (turns 248a, 249b).
@@ -109,7 +123,7 @@ export class ProductionSetupService {
     return queue.enqueue(async () => { result = await work(); }).then(() => result);
   }
   private log(id: ConversationId) { return new WorldChatStore(conversationDir(this.world.dir, id)); }
-  private async read(id: ConversationId): Promise<WorldChatLoaded> {
+  private async read(id: ConversationId, allMessages = false): Promise<WorldChatLoaded> {
     const log = this.log(id);
     const meta = await log.readMeta();
     if (!meta) throw new Error("This production setup no longer exists.");
@@ -123,7 +137,7 @@ export class ProductionSetupService {
         entryContext: { kind: "production-setup", setupId: id } }, { at: this.world.now(), expectedSeq: 0 });
       return this.read(id);
     }
-    const view = foldConversation(id, meta.createdAt, events).view;
+    const view = foldConversation(id, meta.createdAt, events, allMessages ? {messageLimit: events.length} : {}).view;
     // Both appends are durable individually. If startup stopped after the context, complete
     // only that recognizable empty setup; never replace a malformed or unrelated conversation.
     if (!view.productionSetup && events.length === 1 && events[0]!.event.type === "conversation.created" &&
@@ -163,6 +177,7 @@ export class ProductionSetupService {
           ...(seed.kind ? { kind: seed.kind } : {}), ...(seed.source ? { source: seed.source } : {}),
         } };
         assertAdaptableSource(this.world, asUpdate);
+        if (screenAdaptation(seed.kind ?? "film", seed.source)) await this.world.ensureSchemaVersion(SCREEN_ADAPTATION_DRAFT_SCHEMA_VERSION, "production-setup");
         await fenceAdaptableSource(this.world, asUpdate);
       }
       return this.world.ownedWrite(async () => {
@@ -199,6 +214,18 @@ export class ProductionSetupService {
     });
   }
 
+  async adaptationStep(id: ConversationId, revision:number, step:ScreenAdaptationStep, decision:"accept"|"change"|"reopen"): Promise<ProductionSetupState> {
+    return this.serial(id, () => this.world.gateOp(async () => {
+      const acceptingVerdicts = step === "verdicts" && decision === "accept";
+      const view = await this.read(id, acceptingVerdicts);
+      const state = this.editable(view, revision, true);
+      if (acceptingVerdicts && hasScreenInventQuote(state.draft.adaptation)) assertInventQuotes(state.draft.adaptation!.verdicts!, view.messages);
+      const draft = adaptationDecision(state.draft, this.world.getBundle(), step, decision);
+      await this.world.ensureSchemaVersionInGate(hasScreenInventQuote(draft.adaptation) ? SCREEN_INVENT_QUOTE_SCHEMA_VERSION : SCREEN_ADAPTATION_DRAFT_SCHEMA_VERSION, "production-setup");
+      return this.append(id, view, {draft, status: "draft", review: null});
+    }, () => null));
+  }
+
   async update(id: ConversationId, update: ProductionSetupUpdate): Promise<ProductionSetupState> {
     return this.serial(id, async () => {
       // A draft carrying models is past their boundary (design turn 153): the strict draft of
@@ -206,7 +233,14 @@ export class ProductionSetupService {
       if (update.fields?.models && Object.keys(update.fields.models).length > 0) {
         await this.world.ensureSchemaVersion(WORLD_MODELS_SCHEMA_VERSION, "production-setup");
       }
+      if (update.adaptation) throw new Error("A setup turn proposes adaptation steps. Use the step decision to accept or reopen one.");
       assertAdaptableSource(this.world, update);
+      if (update.fields?.kind || update.fields?.source) {
+        const previous = await this.world.ownedWrite(async () => (await this.read(id)).productionSetup!.draft);
+        if (screenAdaptation(update.fields.kind ?? previous.kind, update.fields.source === undefined ? previous.source : update.fields.source)) {
+          await this.world.ensureSchemaVersion(SCREEN_ADAPTATION_DRAFT_SCHEMA_VERSION, "production-setup");
+        }
+      }
       await fenceAdaptableSource(this.world, update);
       return this.world.ownedWrite(async () => {
       const view = await this.read(id);
@@ -222,10 +256,11 @@ export class ProductionSetupService {
       const view = await this.read(id);
       const state = this.editable(view, expectedRevision, true);
       const bundle = this.world.getBundle();
-      const plan = planProductionSetup(bundle, state.draft, this.world.now());
+      const plan = planProductionSetup(bundle, state.draft, this.world.now(), await screenSourceBeats(this.world, state.draft));
+      if (plan.initialContent?.adaptation) await this.world.ensureSchemaVersionInGate(hasScreenInventQuote(plan.initialContent.adaptation.plan) ? SCREEN_INVENT_QUOTE_SCHEMA_VERSION : SCREEN_ADAPTATION_RECORD_SCHEMA_VERSION, "production-setup");
       return this.append(id, view, {
         draft: state.draft, status: "reviewed",
-        review: { id: ulid(), plan, sourceDigest: setupSourceDigest(bundle, state.draft.source?.productionId) },
+        review: { id: ulid(), plan, sourceDigest: setupSourceDigest(bundle, state.draft.source?.productionId, !!plan.initialContent?.adaptation) },
       });
     }, () => null));
   }
@@ -285,7 +320,7 @@ export class ProductionSetupService {
         if (review.plan.initialSeason?.target) await this.world.ensureSchemaVersion(PRODUCTION_TARGET_SCHEMA_VERSION, "production-setup");
         await createProductionFromPlan(this.world, review.plan, {
           source: "production-setup", requestId: review.id,
-          precondition: () => setupSourceDigest(this.world.getBundle(), state.draft.source?.productionId) === review.sourceDigest
+          precondition: () => setupSourceDigest(this.world.getBundle(), state.draft.source?.productionId, !!review.plan.initialContent?.adaptation) === review.sourceDigest
             ? null : "The world changed after review. Review the outline again.",
         });
       } catch (error) {

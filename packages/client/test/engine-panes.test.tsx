@@ -114,11 +114,15 @@ describe("Engines: one row per engine, and the components under it (R-68, R-71)"
     assert.doesNotMatch(html, /Not installed|NONE IN THIS BUILD/);
   });
 
-  it("mounts at its own route and rails the three engines", () => {
-    const html = render("/settings/providers");
+  it("lists every local engine when the desktop provides ACE Music", () => {
+    const html = render("/settings/providers", stateWith({ aceMusic: { state: "idle", configured: false } }));
     assert.match(html, /data-screen="settings-providers"/);
     const text = plain(html);
     for (const label of Object.values(ENGINE_LABEL)) assert.match(text, new RegExp(label), label);
+  });
+
+  it("leaves ACE Music out of the engine list on hosts without the runtime service", () => {
+    assert.doesNotMatch(plain(render("/settings/providers")), /ACE Music/);
   });
 
   it("a ?component= deep link opens the pane of the engine that owns it (SPEC-032 R-24)", () => {

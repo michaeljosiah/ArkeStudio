@@ -102,6 +102,13 @@ function unansweredSpineAsks(asks: StoreState["spineAsks"], state: ClientState):
 export function emitChange(next: StoreState): void {
   const was = current.state?.world?.meta.worldId ?? null;
   const now = next.state?.world?.meta.worldId ?? null;
+  if (Object.keys(next.positionDraws).length) {
+    if (now !== was || next.connection !== "open") next = { ...next, positionDraws: {} };
+    else if (next.state?.app.jobs !== current.state?.app.jobs || next.positionDraws !== current.positionDraws) {
+      const held = Object.entries(next.positionDraws).filter(([, draw]) => !draw.jobId || !next.state?.app.jobs.some(job => job.id === draw.jobId));
+      if (held.length !== Object.keys(next.positionDraws).length) next = { ...next, positionDraws: Object.fromEntries(held) };
+    }
+  }
   // A line held for a world that has since closed has nothing left to wait for (codex on PR
   // 1232): its answer belongs to that world's session, and coming back to it is no rejoin, so
   // it would never be asked after.
@@ -186,7 +193,7 @@ const LATE_SLICES = [
   "voiceClips", "voiceCloned", "voiceCatalogue", "voiceCatalogueHeld", "voiceCatalogueErrors",
   "cataloguePreview", "voicePreviews", "voiceAudio", "voiceParts", "dictation", "worldChatRefusals",
   "worldChatWrapUpRefusals", "worldChatRipples", "worldChatProgress", "worldOpenProgress",
-  "voiceSidecar", "voiceRuntimeTest", "mainPhotoAcceptance", "characterSheetAcceptance",
+  "voiceSidecar", "voiceRuntimeTest", "positionDraws", "mainPhotoAcceptance", "characterSheetAcceptance",
   "locationViewUpload", "importReport", "artifactNotices", "attached", "envCheck",
   "diagnosticsBundle", "diagnostics", "providerCallsByJob", "exportsState",
 ] as const;
@@ -419,6 +426,7 @@ export function handleFrame(json: string): void {
       // (PR 241 review). They describe an action just taken here, so they do not outlive it.
       // No "#" before that number anywhere under src/: the hard-coded-colour rule reads it as a
       // three-digit hex and fails the token test.
+      positionDraws: changedWorld || rejoined ? {} : current.positionDraws,
       mainPhotoAcceptance: changedWorld ? {} : current.mainPhotoAcceptance,
       characterSheetAcceptance: changedWorld ? {} : current.characterSheetAcceptance,
       locationViewUpload: changedWorld ? {} : current.locationViewUpload,

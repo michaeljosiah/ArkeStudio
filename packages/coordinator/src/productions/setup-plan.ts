@@ -9,9 +9,10 @@ import { stableJson } from "../arke-actions/digest.js";
 import { sha256 } from "../world/text-files.js";
 import { planProductionCreation } from "./ops.js";
 import { slugify, uniqueSlug } from "../world/slug.js";
+import { freezeScreenAdaptation } from "./screen-adaptation.js";
 
 /** Full relevant records, not a windowed search or just version numbers. */
-export function setupSourceDigest(bundle: WorldBundle, sourceId?: string): string {
+export function setupSourceDigest(bundle: WorldBundle, sourceId?: string, screenRecord = false): string {
   // The story a setup adapts, chapter by chapter (codex on PR 1866): an edit or a retirement
   // between Review and Create is a different source, so the reviewed plan must be reviewed again.
   // Absent for a setup that adapts nothing, so its digest is what it always was.
@@ -19,6 +20,7 @@ export function setupSourceDigest(bundle: WorldBundle, sourceId?: string): strin
   return sha256(stableJson({
     ...(sourceId !== undefined ? { source: source ? source.chapters.map(chapter => ({
       id: chapter.id, order: chapter.order, version: chapter.version ?? null, hash: chapter.hash ?? null, retired: chapter.retired === true,
+      ...(screenRecord && chapter.audiobook ? { audiobook: chapter.audiobook } : {}),
     })).sort((a, b) => a.id.localeCompare(b.id)) : null } : {}),
     worldId: bundle.meta.worldId,
     canon: bundle.canon,
@@ -29,7 +31,7 @@ export function setupSourceDigest(bundle: WorldBundle, sourceId?: string): strin
   }));
 }
 
-export function planProductionSetup(bundle: WorldBundle, raw: ProductionSetupDraft, at: string): ProductionCreationPlan {
+export function planProductionSetup(bundle: WorldBundle, raw: ProductionSetupDraft, at: string, namedBeats: ReadonlyMap<string, readonly string[]> = new Map()): ProductionCreationPlan {
   const draft = ProductionSetupDraftSchema.parse(raw);
   if (draft.worldId !== bundle.meta.worldId) throw new Error("This setup belongs to another world.");
   const problems = productionSetupProblems(draft, bundle.sheets, bundle.productions);
@@ -96,6 +98,7 @@ export function planProductionSetup(bundle: WorldBundle, raw: ProductionSetupDra
     ...(draft.defaults ? { defaults: draft.defaults } : {}),
     ...(draft.series ? { seriesTitle: draft.series.title } : {}),
   }, at);
+  if (draft.kind === "film" && draft.source && draft.filmTarget) base.production.filmTarget = draft.filmTarget;
   // The setup card's models become the production's own (design turn 153), through the same
   // field "Remember for this production" writes; absent entries follow Settings.
   if (draft.models && Object.keys(draft.models).length > 0) {
@@ -104,6 +107,7 @@ export function planProductionSetup(bundle: WorldBundle, raw: ProductionSetupDra
   // Keys, not titles, select stable ids and stems. Renaming an item changes no membership.
   const sceneId = (key: string) => `sc_${key}`;
   const episodeId = (key: string) => `ep_${key}`;
+  const adaptation = freezeScreenAdaptation(draft, bundle.productions, namedBeats);
   const scenes = draft.scenes.map((scene, index) => ({
     stem: scene.key,
     record: SceneRecordSchema.parse({
@@ -116,6 +120,7 @@ export function planProductionSetup(bundle: WorldBundle, raw: ProductionSetupDra
       // The scene keeps its place in the song (issue 3100): the header and the song's sections read it there.
       ...(scene.songWindow ? { songWindow: scene.songWindow } : {}),
       ...(scene.scriptBlocks ? { script: { blocks: scene.scriptBlocks } } : {}),
+      ...(adaptation?.scenes.has(scene.key) ? { source: adaptation.scenes.get(scene.key) } : {}),
     }),
   }));
   const episodes = draft.episodes.map((episode, index) => ({
@@ -124,6 +129,7 @@ export function planProductionSetup(bundle: WorldBundle, raw: ProductionSetupDra
       id: episodeId(episode.key), version: 1, order: index + 1, title: episode.title,
       ...(episode.promise ? { promise: episode.promise } : {}),
       scenes: episode.scenes.map(sceneId),
+      ...(adaptation ? { source: adaptation.episodes.get(episode.key) } : {}),
     }),
   }));
   if (base.initialSeason) {
@@ -154,6 +160,7 @@ export function planProductionSetup(bundle: WorldBundle, raw: ProductionSetupDra
       narrative: base.initialSeason || Object.keys(draft.narrative).length === 0
         ? null : ProductionNarrativeSchema.parse({ version: 1, ...draft.narrative }),
       episodes, scenes,
+      ...(adaptation ? { adaptation: adaptation.record } : {}),
     },
   });
 }

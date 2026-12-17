@@ -366,6 +366,26 @@ it("binds one cue card, denies without creation, and applies fenced take decisio
   assert.equal(admitted.length, 2);
 });
 
+it("prepares a two-person handoff with two distinct costume references and a free opening", async t => {
+  const { store, worldDir } = await setup(t);
+  const conversation = await new WorldChatService(worldDir, () => AT).create({ title: "Letter handoff" });
+  const attachments = new WorldChatAttachmentStore(worldDir, () => AT);
+  const giver = await attachments.ingest(conversation.id, { fileName: "giver-costume.png", bytes: pngBytes() });
+  const receiver = await attachments.ingest(conversation.id, {
+    fileName: "receiver-costume.png", bytes: encodePng(solidImage(4, 4, [60, 30, 20, 255])),
+  });
+  const brief = "One continuous shot. Maren (@Image 1) holds the letter. Sol (@Image 2) takes it. Maren's empty hand settles.";
+  const { session } = await prepareBenchChatSession(store, { kind: "bench-generation", composer: {
+    mode: "video", brief, provider: "comfyui", model: "comfyui-h3-reference-video",
+    params: { kind: "video", durationSec: 6, sound: false },
+    references: [giver, receiver].map(image => ({ kind: "attachment", attachmentId: image.id, role: "reference" })),
+  }, checkReceiptIds: [newId("check")] }, newId("act"), AT, { conversationId: conversation.id });
+  assert.equal(session.composer.brief, brief);
+  assert.deepEqual(session.composer.activeTokens, ["Image 1", "Image 2"]);
+  assert.deepEqual(session.composer.keyframeTokens, []);
+  assert.notDeepEqual(session.tokenRegistry[0]!.source, session.tokenRegistry[1]!.source);
+});
+
 it("retains conversation attachment bytes used by Bench, including immutable reruns", async t => {
   const { store, worldDir, deps } = await setup(t);
   const service = new WorldChatService(worldDir, () => AT);

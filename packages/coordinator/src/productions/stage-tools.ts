@@ -21,6 +21,7 @@ import {
   stageSpeedWarnings,
   stageTurnWarnings,
   type ResolvedShotStaging,
+  type ClientMessage,
   type SceneAtmosphere,
   type SceneRecord,
   type StageCameraMove,
@@ -69,7 +70,7 @@ export interface StageToolContext {
   lens: string | undefined;
   durationSec: number;
   sheets: ReadonlyArray<{ id: string; name: string }>;
-  preserve: "blocking" | "camera" | "none";
+  preserve: Extract<ClientMessage, { kind: "stage-construct" }>["preserve"];
   /** The resolved blockout the build starts from, when there is one. */
   original: ResolvedShotStaging | null;
   /** Whether the shot has its own kept camera, which is what `preserve: camera` protects. */
@@ -187,6 +188,7 @@ export class StageDraftTools {
     const parsed = StageConstructionDraftSchema.safeParse({
       staging: {
         keys: this.keys,
+        ...(this.context.original?.position === undefined ? {} : { position: this.context.original.position }),
         ...(this.rig === undefined ? {} : { rig: this.rig }),
         ...(this.seed === undefined ? {} : { seed: this.seed }),
         ...(this.rigIntensity === undefined ? {} : { rigIntensity: this.rigIntensity }),
@@ -208,10 +210,13 @@ export class StageDraftTools {
 
   private nameOf = (id: string) => this.context.sheets.find((sheet) => sheet.id === id)?.name ?? id;
 
-  private guard(part: "blocking" | "camera"): void {
-    if (part === "blocking" && this.context.preserve === "blocking" && this.context.original !== null)
+  private guard(part: "figure" | "set" | "camera"): void {
+    if (part !== "camera" && this.context.preserve === "blocking" && this.context.original !== null)
       throw new Error("Blocking is protected in this build: the figures, sets and their motion stay as they are. Work on the camera, lights and atmosphere.");
-    if (part === "camera" && this.context.preserve === "camera" && this.context.shotStaged && this.context.original !== null)
+    if (part === "set" && this.context.preserve === "place")
+      throw new Error("The place’s set is protected in this build. Place the cast on fresh marks.");
+    if (part === "camera" && ((this.context.preserve === "camera" && this.context.shotStaged && this.context.original !== null) ||
+        (this.context.preserve === "place" && this.context.original?.position !== undefined)))
       throw new Error("The camera is protected in this build: its keys, rig and seed stay as they are. Work on the blocking.");
   }
 
@@ -257,7 +262,7 @@ export class StageDraftTools {
       case "stage_add": {
         const kind = args["kind"];
         if (kind === "figure") {
-          this.guard("blocking");
+          this.guard("figure");
           const figure = StagingFigureSchema.parse(args["item"]);
           if (!this.context.sheets.some((sheet) => sheet.id === figure.sheetId)) throw new Error(`${figure.sheetId} is not one of this shot's cast sheets: ${this.context.sheets.map((sheet) => sheet.id).join(", ")}.`);
           if (this.cast.some((candidate) => candidate.sheetId === figure.sheetId)) throw new Error(`${figure.sheetId} is already on the stage; update it instead.`);
@@ -267,7 +272,7 @@ export class StageDraftTools {
           return { content: [text(`Added ${figure.sheetId}.`)] };
         }
         if (kind === "set") {
-          this.guard("blocking");
+          this.guard("set");
           const set = StagingSetSchema.parse(args["item"]);
           if (this.find(set.name) !== null) throw new Error(`Something called ${set.name} is already on the stage; name this one apart.`);
           if (this.sets.length >= 120) throw new Error("The stage holds 120 sets.");
@@ -291,12 +296,12 @@ export class StageDraftTools {
         const thing = this.find(target);
         if (thing === null) throw new Error(`Nothing called ${target} is on the stage.`);
         if (thing.kind === "figure") {
-          this.guard("blocking");
+          this.guard("figure");
           const next = StagingFigureSchema.parse(patched(this.cast[thing.index]!, patch));
           if (next.sheetId !== target) throw new Error("A figure keeps its sheet.");
           this.cast[thing.index] = next;
         } else if (thing.kind === "set") {
-          this.guard("blocking");
+          this.guard("set");
           const next = StagingSetSchema.parse(patched(this.sets[thing.index]!, patch));
           if (next.name !== target && this.find(next.name) !== null) throw new Error(`Something called ${next.name} is already on the stage.`);
           this.sets[thing.index] = next;
@@ -312,7 +317,7 @@ export class StageDraftTools {
         const target = String(args["name"] ?? "");
         const thing = this.find(target);
         if (thing === null) throw new Error(`Nothing called ${target} is on the stage.`);
-        if (thing.kind !== "light") this.guard("blocking");
+        if (thing.kind !== "light") this.guard(thing.kind);
         if (thing.kind === "figure") {
           this.cast.splice(thing.index, 1);
           this.performances = this.performances.filter((track) => track.sheetId !== target);
@@ -322,7 +327,7 @@ export class StageDraftTools {
         return { content: [text(`Removed ${target}.`)] };
       }
       case "stage_pose": {
-        this.guard("blocking");
+        this.guard("figure");
         const sheetId = String(args["sheetId"] ?? "");
         if (!this.cast.some((figure) => figure.sheetId === sheetId)) throw new Error(`${sheetId} is not on the stage; add the figure first.`);
         const key = StagePerformanceKeySchema.parse(args["key"]);
@@ -337,7 +342,7 @@ export class StageDraftTools {
         return { content: [text(`${this.nameOf(sheetId)} has ${keys.length} marks.`)] };
       }
       case "stage_object": {
-        this.guard("blocking");
+        this.guard("set");
         const group = String(args["group"] ?? "");
         if (!this.sets.some((set) => set.group === group)) throw new Error(`No set is in the group ${group}.`);
         const key = StageObjectMotionSchema.shape.keys.element.parse(args["key"]);

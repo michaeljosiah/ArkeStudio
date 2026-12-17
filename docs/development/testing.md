@@ -14,6 +14,14 @@ Use Node 22.12 or later; CI uses Node 22. Run `npm ci` from the repository root.
 
 ## Select the checks
 
+The Windows release workflow checks the candidate's latest main-push runs of CI, Engine package and Effects before building and again before publishing. Each must have finished successfully at the exact tagged commit. To check a candidate before tagging, set `GITHUB_REPOSITORY` to `michaeljosiah/ArkeStudio` and run `node scripts/release-qualification.mjs <full-commit-sha>` with an authenticated GitHub CLI. Add the existing version tag as a second argument to verify its target too. The command only reads GitHub. Offline gate regression tests run with `node --test scripts/release-qualification.test.mjs`.
+
+For ordinary Cut picture stacking (SPEC-038, issue 3541), run
+`node --import tsx scripts/smoke-cut-picture-stack.mjs` from the root with Chrome and FFmpeg
+installed. It samples the actual monitor and decoded MP4 through a transparent still, a
+letterboxed video insert and the lower picture layers. `ARKE_CHROME` and `ARKE_FFMPEG`
+can select the local executables.
+
 Work from narrow to wide. Run the focused test files for the code you touched from their owning
 workspace, then the affected workspaces' suites, then typecheck once the last source or test edit
 is made, then the complete gate. CI runs the same gate again, on both platforms.
@@ -182,6 +190,8 @@ Linux job catches. The notes add these platform facts.
   length limit: the effect analysis fixture passes an FFmpeg graph larger than that limit through a
   file with a spaced path. Platform checks should exercise both FFmpeg 6's legacy graph option and
   the option file of FFmpeg 7 to 9.
+- To exercise the Windows process argument limit, run `node --import tsx scripts/smoke-windows-cut-inputs.mjs` with FFmpeg on PATH on a hard-link-capable volume. The disposable 400-clip cut uses long Unicode names, cancels once, then compares every delivered picture frame and the decoded audio with a four-clip reference.
+- Add `--crossfade` to time 400 clips against four equivalent clips with a 12-frame authored crossfade. It checks all 892 decoded frames, PCM audio and the blue/red midpoint. An optional MP4 path after `--crossfade` also compares the result with a previously exported baseline.
 - Electron keeps a 1024px minimum window and reserves 138px for the Windows caption buttons, so
   phone widths are checked in a browser rather than in a shrunken Electron window.
 - Desktop smoke scripts need a display; on Linux, an appropriate display environment.
@@ -232,6 +242,33 @@ Real local-model qualification (`scripts/qualify-studio-local.mjs` and
 [Studio operational session boundary](#studio-operational-session-boundary).
 
 ## Visual and smoke checks
+
+For [ACE Music in the Cut](ace-scene-score.md), run these from the named packages with
+`node --import tsx --test`. The tests use simulated service replies and disposable worlds.
+
+| Package | Test file |
+|---|---|
+| contracts | `test/cut-music.test.ts`, `test/local-ai.test.ts`, `test/remote-command-access.test.ts` |
+| providers | `test/ace-music.test.ts` |
+| coordinator | `test/bench/cut-music.test.ts`, `test/local-ai/ace-music.test.ts`, `test/local-gpu.test.ts`, `test/queue/dispatcher.test.ts` |
+| client | `test/cut-song-on-timeline.test.tsx`, `test/local-models.test.tsx` |
+| desktop | `test/ace-music.test.ts` |
+
+For a live check use a disposable video production and the [managed setup](ace-scene-score.md#automatic-startup).
+Start with the port free. Verify opening the Cut leaves the GPU idle. Queue two takes, leave
+the Cut, and return after completion. Check one worker starts, exits after the three-second
+grace period and releases its GPU memory. Repeat with a manually started service and verify
+it remains running. Play both takes solo and with the picture. Verify that export stays
+unchanged, add the second take, undo once, and reopen the production with ACE stopped.
+Set different offsets and levels for the two takes. Restart Studio and reopen that batch.
+Check the selected take, switch between both mixes, and confirm playback stays stopped
+and the timeline revision stays unchanged until an explicit edit.
+
+For the [standalone prototype](ace-scene-score.md#standalone-prototype), run
+`node --import tsx --test scripts/ace-scene-score/score.test.mjs` and
+`npx --no-install electron scripts/ace-scene-score/main.mjs --smoke`. The hidden window
+uses a simulated provider and checks a real WAV download. Set `ARKE_TRIAL_VIDEO` to an optional
+local MP4 smaller than 10 MB to exercise picture playback. These checks need no model.
 
 - **Browser smoke scripts** are the `scripts/smoke-*.mjs` files at the repository root. Most bundle
   the real screens with the complete client stylesheet, serve disposable fixtures and drive
@@ -2014,6 +2051,8 @@ production reads, changed-record cursors, durable frame-run reads without provid
 explicit editor-request read requirements and the lazy schema-50 context boundary.
 Run client tests from `packages/client`, and typecheck after the last test edit.
 
+To check camera positions from production chat, run `node --import tsx --test test/world-chat/place-plan-read.test.ts test/world-chat/actions.test.ts test/world-chat/action-guide.test.ts test/world-chat/run.test.ts test/references/place-plan.test.ts` from `packages/coordinator`. Cover a read by location, the first position seeded by a scene, and the shared Plan after approval. A stale read, an unrelated scene or a denied removal must leave the place untouched.
+
 Bench chat changes also run coordinator `test/bench/chat.test.ts`,
 `test/bench/conversation-quotes.test.ts`, `test/bench/subject-coordinator.test.ts`,
 `test/world-chat/generation-quotes.test.ts` and `test/world-chat/service.test.ts`; contracts
@@ -2179,6 +2218,12 @@ legacy compatibility. They do not establish renderer or real-UI acceptance; that
 recorded with the subsequent implementation slices. Run the root lint/typecheck/build gates
 after the final test edit and run client tests from `packages/client`.
 
+For ordinary exported picture overlays, `node --import tsx scripts/smoke-cut-overlay-boundaries.mjs`
+compares each decoded MP4 frame with the Cut plan around adjacent, overlapping and subframe
+placements. It also decodes a captioned film and checks when each cue appears and disappears,
+including a one-frame cue at the end. It runs in the Production Chat film job and accepts
+`ARKE_FFMPEG` or FFmpeg on PATH.
+
 Editor effects T-2 adds contracts `test/editor-effect-renderer.test.ts`, client
 `test/editor-effect-preview.test.ts` and coordinator `test/media/editor-effect-native.test.ts`.
 The native tests use real FFmpeg/FFprobe (`ARKE_FFMPEG`/`ARKE_FFPROBE` or PATH); set
@@ -2197,11 +2242,14 @@ Ubuntu CI grants user-namespace access only to that exact installed fixture bina
 root-owned AppArmor profile, following Chromium's documented per-binary approach. The downloaded
 testing browser does not inherit Ubuntu's packaged-Chrome profile. The workflow preserves
 Chrome's sandbox and the system-wide namespace restriction; it changes no end-user installation.
+Measure a paused Cut monitor after an edit with `node scripts/benchmark-cut-spans.mjs`. It runs 1,000- and 4,000-slate cuts in Chromium, records span construction, monitor commit and two animation frames, and separately counts base-item reads. Each median excludes two warm-up edits and uses eleven trials.
+
 `node --import tsx scripts/benchmark-editor-effects.ts --output <report.json>` records the
 runtime, hardware, capability profile, frame digests, near/far seek times, worst overlap raster
 times and process memory. The native production acceptance CI job repeats these measurements
 on Windows and Linux and retains the reports. These fixtures establish renderer behaviour;
 the two real scratch-world manual/Arke music-video passes remain distinct acceptance evidence.
+Run `node --import tsx scripts/benchmark-sparse-effect.mjs full` and repeat with `active` in a fresh process. Both render the same seeded dust at frames 7,200–7,247 on a 64×64, 24 fps composition. The first requests the full 14,400-frame intermediate and the second requests 48 frames. The command records native alpha generation and verification time, the FFV1 intermediate's final size (its peak on disk), and peak resident memory for the Node process including its raster worker. Native compositor tests also compare full and sparse pictures for Normal, Screen and Add over transparent source edges.
 Host changes also require desktop `smoke:main` and a real sandboxed Electron file-page smoke.
 Run `node --import tsx apps/desktop/scripts/smoke-editor-effects.mjs` after the build to check
 the emitted worker under the built page's CSP and Electron sandbox; `ARKE_EFFECT_SMOKE_REPORT`
@@ -2278,6 +2326,31 @@ pending adjustment/Undo, sticky revision arrival, explicit Release/review, stale
 one-revision Apply. Check desktop, Fold and 390/320px sheets in both themes, one soundtrack and
 unchanged playhead across comparison. Component fixtures are not evidence of a real model run
 or a delivered video. Verify full-song exports and actual preview captures with FFprobe/FFmpeg.
+
+For a long-cut audio change, run `node scripts/benchmark-cut-audio.mjs eager` and repeat with `window`.
+Both use the same ten-minute fixture with 120 dialogue tones and 40 overlapping ambience placements,
+speech ducking and a fade. The eager run loads the monitor from Git revision `79216dcc9476`, so its
+source must be present locally. The window run exercises the current production hook.
+
+Three paired headless Chromium runs on Windows yielded these measurements. Each run used a fresh
+browser, five play/stop cycles and five distant seeks. The audio tap measures when the expected
+tone reaches the rendered mix. Physical speaker latency is outside the measurement.
+
+| Measured quantity | Eager | Two-second look-ahead |
+|---|---:|---:|
+| Peak attached media elements / Web Audio nodes | 160 / 321 | 2 / 5 |
+| Peak streams with newly decoded bytes per nominal 25 ms sample, median of runs | 125 | 2 |
+| Median peak JS heap | 3,632,459 bytes | 3,107,191 bytes |
+| Median sampled peak Chrome process-tree working set | 981,274,624 bytes | 796,446,720 bytes |
+| Median first audible dialogue / distant seek | 25.1 / 29.4 ms | 20.0 / 27.5 ms |
+| Slowest observed first dialogue / seek | 30.0 / 39.3 ms | 28.0 / 38.0 ms |
+
+The working-set total sums Chrome processes sampled with psutil at 25 ms and includes shared pages.
+The decoded-byte counter measures activity within a sample. Both tones were present in each
+run's sampled overlap, and both implementations released all source URLs and closed
+the audio context on unmount. The client tests also verify source inpoints and the individual
+gain values for overlaps, fades and ducking on a seek. New media at a distant destination now
+loads on demand, so cache and storage speed can affect seek latency.
 
 Whole-delivery Loop changes need client `test/editor-loop.test.tsx`, `editor-loop-media.test.ts`,
 `playback-engine.test.ts`, `plan-audio.test.tsx`, `cut-layout.test.tsx`,
@@ -2823,3 +2896,9 @@ Run coordinator `test/harness/model-routing.test.ts`, `test/setup/onboarding.tes
 ## Shared production navigation (#2806)
 
 Run client `test/productions-layout.test.tsx`, `test/production-navigation.test.ts`, `test/audio-drama-door.test.tsx`, `test/production-publish.test.tsx`, `test/music-album.test.tsx`, `test/comic-door.test.tsx`, `test/season-layout.test.tsx` and `test/development.test.tsx`, which holds the episodic rail's order and current item. `node scripts/smoke-production-navigation.mjs` checks the actual rail/phone links, selected destinations, source-dependent Adaptation and Fold drawer navigation in both themes; compare its `output/production-navigation-native/` captures to turn 281. Retain `node scripts/smoke-productions-layout.mjs` for the surrounding layout and switcher. These synthetic fixtures make no provider calls or author-world writes.
+
+## A place's Plan (#3268)
+
+From `packages/client`, run the Plan and Stage suites with `node --import tsx --test test/scene-plan.test.tsx test/location-plan.test.tsx test/scene-stage.test.tsx test/stage-plate-picker.test.tsx`. The coordinator suites exercise the preserved place during construction, the draw and acceptance path, and filing an exported PNG. From `packages/coordinator`, run `node --import tsx --test test/productions/stage-tools.test.ts test/references/place-plan.test.ts test/references/kits.test.ts`.
+
+For a visual check, export the same set from both its location sheet and a scene with marked cast. Open both filed PNGs. Check the 3200 px long side, scale, numbered camera names, place, date and set version. Only the scene should carry its production and scene names, cast, walks and sides.

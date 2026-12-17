@@ -4,7 +4,7 @@ import {
   ClientMessageSchema, MAX_PLACE_POSITIONS, PlacePlanRefused, PlacePlanSchema, SceneSchema, ShotStagingSchema,
   placePictureStale, placePlanAfter, placePositionCamera, placePositionKeys, placePositionShots, planBounds, planCast,
   planFrame, planMark, planSides, planSpot, sameStageSets, scenePlacePlan, shotNudged, shotPlacePosition,
-  stageSourceFingerprintInput, orderedShots,
+  stageSourceFingerprintInput, orderedShots, sceneCoverageFindings, stageLineCrossings, stageBoardLineFindings,
   type PlacePlan, type StagingSet,
 } from "../src/index.js";
 
@@ -179,6 +179,24 @@ describe("sides", () => {
     assert.deepEqual(pair!.crossings, ["sh_3"]);
     assert.deepEqual([pair!.left, pair!.right], ["tunde", "ade"], "one crossing does not turn the pair round");
     assert.equal(record.version, 1, "judging changes nothing");
+  });
+
+  it("carries a Plan crossing across singles to its shot and every board that includes it", () => {
+    const record = scene([{ keys: twoShot }, { keys: onTunde }, { keys: crossed }, { keys: onAde }]);
+    const flags = sceneCoverageFindings(record, "16:9", plan(), []);
+    assert.deepEqual(flags, [{ shotIds: ["sh_3"], pair: ["tunde", "ade"], message: "Shot 3 crosses tunde · ade" }]);
+    assert.deepEqual(sceneCoverageFindings(record, "16:9", plan(), [], ["sh_3", "sh_4"]), flags);
+    assert.deepEqual(sceneCoverageFindings(record, "16:9", plan(), [], ["sh_1", "sh_2"]), []);
+    assert.deepEqual(sceneCoverageFindings(record, "16:9", undefined, []), stageLineCrossings(record));
+    assert.deepEqual(sceneCoverageFindings(record, "16:9", undefined, [], ["sh_2", "sh_3"]), stageBoardLineFindings(record, ["sh_2", "sh_3"], "16:9"));
+  });
+
+  it("retains a camera's crossing within a shot when the place has a Plan", () => {
+    const moving = [twoShot[0], { t: 4, p: [-9, 1.2, .05], l: [-5.35, 1, .05] }];
+    const record = scene([{ keys: moving }, { keys: twoShot }]);
+    const warning = stageLineCrossings(record).find(finding => finding.kind === "within-shot");
+    assert.ok(warning);
+    assert.ok(sceneCoverageFindings(record, "16:9", plan(), []).some(finding => finding.message === warning.message));
   });
 
   it("takes the earliest shot's side on a tie, and needs two shots to make a pair", () => {

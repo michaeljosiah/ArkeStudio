@@ -88,6 +88,7 @@ export function __setStateForTest(state: ClientState, extra: Partial<StoreState>
     worldOpenProgress: null,
     voiceSidecar: null,
     voiceRuntimeTest: null,
+    positionDraws: {},
     mainPhotoAcceptance: {},
     characterSheetAcceptance: {},
     locationViewUpload: {},

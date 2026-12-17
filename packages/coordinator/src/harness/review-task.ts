@@ -7,6 +7,7 @@ import { extractJson } from "../canon/ask.js";
 import { imageRendition, IMAGE_RUN_ENCODED_BYTES, type ImageRenditionMaker } from "../world-chat/image-rendition.js";
 
 export interface ReviewTaskInput {
+  retryInvalidJson?: boolean;
   specialist: "script" | "visual" | "prose";
   phase?: "verification" | "consolidation";
   prompt: string;
@@ -21,7 +22,7 @@ export interface ImageJsonDeps {
   beforeDispatch(): Promise<void>;
   cloudAllowed(provider: string): Promise<boolean>;
 }
-export type ImageJsonRunner = (input: { agent: string; model?: string; timeoutMs?: number; skillFamily?: string; prompt: string; images: ReviewTaskInput["images"]; completedResponse?: ReviewTaskInput["completedResponse"] }, signal: AbortSignal,
+export type ImageJsonRunner = (input: { agent: string; model?: string; timeoutMs?: number; skillFamily?: string; prompt: string; images: ReviewTaskInput["images"]; completedResponse?: ReviewTaskInput["completedResponse"]; retryInvalidJson?: boolean }, signal: AbortSignal,
   receipt: (value: Pick<ReviewTask, "sessionId" | "model" | "provider" | "disclosure">) => Promise<void>) => Promise<unknown>;
 
 /** Named, bounded sessions are launched here; no model receives a general-purpose spawn tool. */
@@ -29,7 +30,7 @@ export function makeReviewTaskRunner(deps: ImageJsonDeps): ReviewTaskRunner {
   const ask = makeImageJsonRunner(deps);
   return async (input, signal, receipt) => {
     const agent = input.specialist === "script" ? "chapter-script-reviewer" : input.specialist === "prose" ? "chapter-prose-reviewer" : "chapter-visual-reviewer";
-    return ReviewAnswerReadSchema.parse(await ask({ agent, skillFamily: "chapter-review", prompt: input.prompt, images: input.images, completedResponse: input.completedResponse }, signal, receipt));
+    return ReviewAnswerReadSchema.parse(await ask({ agent, skillFamily: "chapter-review", prompt: input.prompt, images: input.images, completedResponse: input.completedResponse, retryInvalidJson: input.retryInvalidJson }, signal, receipt));
   };
 }
 
@@ -42,7 +43,7 @@ export function makeReviewTaskRunner(deps: ImageJsonDeps): ReviewTaskRunner {
 export class ReviewOutcomeUnknownError extends Error {}
 
 export function makeImageJsonRunner(deps: ImageJsonDeps): ImageJsonRunner {
-  return async ({ agent, model, timeoutMs, skillFamily, prompt, images, completedResponse }, signal, receipt) => {
+  return async ({ agent, model, timeoutMs, skillFamily, prompt, images, completedResponse, retryInvalidJson = true }, signal, receipt) => {
     signal.throwIfAborted();
     const input = { prompt, images };
     const root = resolve(deps.scratch);
@@ -60,12 +61,15 @@ export function makeImageJsonRunner(deps: ImageJsonDeps): ImageJsonRunner {
       const imageOrder = input.images.length ? `\nIMAGE ATTACHMENT ORDER (${input.images.length} images, in this exact order):\n${input.images.map((image, i) => `${i + 1}. Image block ${image.block}`).join("\n")}\nText labels may be collected before all images by the transport. Match each image by attachment order, not by the nearest text label.` : "";
       const parts: MessagePart[] = [{ type: "text", text: input.prompt + imageOrder }];
       let provider: string | undefined, disclosure: string | undefined, cloudProvider: string | undefined;
+      let readerModel = session.model;
       if (input.images.length) {
         if (deps.adapter.imageInput !== true || deps.adapter.imageInputForSession?.(session.sessionId) !== true)
           throw new Error("The selected visual reviewer cannot inspect images. No image content was sent.");
         const destination = deps.adapter.imageDestinationForSession?.(session.sessionId);
         provider = destination?.provider;
         if (!destination || !provider) throw new Error("The image inspection destination is unknown; no images were sent.");
+        // On the harness default only the adapter knows which model was selected for this image.
+        readerModel ??= destination.model;
         if (!destination.local) cloudProvider = provider;
         if (!destination.local && !await deps.cloudAllowed(provider)) throw new Error(`Cloud image inspection is disabled for ${provider}.`);
         disclosure = destination.local ? "Image inspection runs locally." : `Chapter text and selected image renditions are sent to ${provider} for this review.`;
@@ -78,7 +82,7 @@ export function makeImageJsonRunner(deps: ImageJsonDeps): ImageJsonRunner {
         }
       }
       // Durably record the destination before dispatch. This is not a completed inspection receipt.
-      await receipt({ sessionId: session.sessionId, ...(session.model ? { model: session.model } : {}),
+      await receipt({ sessionId: session.sessionId, ...(readerModel ? { model: readerModel } : {}),
         ...(provider ? { provider } : {}), ...(disclosure ? { disclosure } : {}) });
       // One turn of this session, under its own deadline. A resend goes to the same destination,
       // so the receipt above still describes it, but its checks run again.
@@ -102,6 +106,7 @@ export function makeImageJsonRunner(deps: ImageJsonDeps): ImageJsonRunner {
       let json: unknown;
       try { json = extractJson(answer); }
       catch (error) {
+        if (!retryInvalidJson) throw error;
         // A completed answer that is not JSON (2026-10-23: "Expected ',' or '}' after property
         // value", most likely a quotation mark left unescaped inside a quoted span) is asked for
         // once more in the session that wrote it, as canon Ask does. Once: a model that repeats

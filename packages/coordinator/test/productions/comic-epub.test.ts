@@ -18,11 +18,13 @@ describe("a graphic novel's EPUB parts", () => {
   it("drops the control characters XML forbids from authored text", () => {
     const entries = comicEpubEntries({
       id: "low-water-drawn", title: "Low\u000bWater", language: "en", rtl: false, modified: "2026-10-29T10:00:00Z",
-      chapterTitle: () => "The tide",
+      chapterTitle: () => "The tide", disclosure: "Art & lettering.",
       pages: [{ entry: { id: "p", chapter: "c", number: 1 } as never, bytes: Buffer.alloc(1), extension: "png", width: 40, height: 60, alt: "Before\u000bafter & <then>" }],
     });
     const page = entries.find(([path]) => path === "OEBPS/pages/0001.xhtml")![1].toString("utf8");
     assert.match(page, /alt="Beforeafter &amp; &lt;then&gt;"/);
-    assert.match(entries.find(([path]) => path === "OEBPS/content.opf")![1].toString("utf8"), /<dc:title>LowWater<\/dc:title>/);
+    const metadata = entries.find(([path]) => path === "OEBPS/content.opf")![1].toString("utf8");
+    assert.match(metadata, /<dc:title>LowWater<\/dc:title>/);
+    assert.match(metadata, /<dc:description>Art &amp; lettering\.<\/dc:description>/);
   });
 });

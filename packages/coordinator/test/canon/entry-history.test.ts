@@ -110,6 +110,14 @@ describe("reading one entity's history off the log", () => {
     assert.equal(history.truncated, true, "and the caller is told there are older ones");
   });
 
+  it("selects an old accepted rewrite before applying the result limit", async () => {
+    const chosen = { ts: "2026-08-01T12:00:00.000Z", entity: ENTITY, source: "Arke rewrite", toVersion: 3 };
+    const dir = await logOf([JSON.stringify(chosen), ...Array.from({ length: 260 }, (_, i) => record(i, ENTITY)),
+      JSON.stringify({ ...chosen, toVersion: 6 }), JSON.stringify({ ...chosen, entity: "other" })]);
+    const result = await changesForEntity(dir, ENTITY, { source: "Arke rewrite", matches: row => row.toVersion === 3, limit: 1 });
+    assert.deepEqual(result.records, [chosen]); assert.equal(result.truncated, false);
+  });
+
   it("tolerates a truncated final line and a malformed one mid-file (R-22)", async () => {
     const dir = await logOf(
       [record(1, ENTITY), "{not json at all", record(2, ENTITY), '{"ts":"2026-08-01T12:00'],

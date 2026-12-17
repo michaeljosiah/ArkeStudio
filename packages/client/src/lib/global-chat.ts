@@ -51,6 +51,7 @@ export function chatSurfaceForPage(state: Pick<ClientState, "world"> | null, pat
   if (route[0] !== "w" || route[1] !== world.meta.worldId) return null;
   let entry: WorldChatContext = { kind: "world" }, title = "World Chat", label = world.meta.name;
   let conversationId: string | undefined;
+  let reviewSubject: ProductionConversationProps["subject"];
   if (route[2] === "chat") conversationId = route[3];
   const production = route[2] === "p" ? world.productions.find(p => p.meta.id === route[3]) : undefined;
   if (production) {
@@ -66,6 +67,14 @@ export function chatSurfaceForPage(state: Pick<ClientState, "world"> | null, pat
       const generatedShot = shots.find(s => s.id === query.get("shot")) ?? shots[0];
       const generatedScene = generatedShot ? production.scenes.find(s => orderedShots(s).some(shot => shot.id === generatedShot.id)) : undefined;
       entry = { kind: "generate", productionId: production.meta.id, ...(generatedScene && generatedShot ? { sceneId: generatedScene.id, shotId: generatedShot.id } : {}) };
+      if (query.get("view") === "review" && generatedScene && generatedShot &&
+        generatedScene.id === query.get("scene") && generatedShot.id === query.get("shot")) {
+        const take = production.takes.find(item => item.id === query.get("take") && item.coversShots.includes(generatedShot.id));
+        if (take) {
+          entry = { kind: "takes", productionId: production.meta.id, sceneId: generatedScene.id, shotId: generatedShot.id };
+          reviewSubject = { kind: "take", takeId: take.id };
+        }
+      }
       label += ` / Generate${generatedShot ? " / Shot " + generatedShot.number : ""}`;
     }
     else if (scene && shot) {
@@ -96,7 +105,7 @@ export function chatSurfaceForPage(state: Pick<ClientState, "world"> | null, pat
   return { key: chatKey(world.meta.worldId, entry, conversationId), worldId: world.meta.worldId,
     worldName: world.meta.name, title, label, kind, entry, path,
     ...(conversationId ? { conversationId } : {}),
-    ...(kind === "production" ? { props: conversationProps(world.meta.worldId, entry) } : {}) };
+    ...(kind === "production" ? { props: { ...conversationProps(world.meta.worldId, entry), ...(reviewSubject ? { subject: reviewSubject } : {}) } } : {}) };
 }
 
 export function conversationProps(worldId: string, entry: WorldChatContext): ProductionConversationProps {

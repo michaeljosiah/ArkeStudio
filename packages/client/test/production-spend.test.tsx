@@ -52,10 +52,14 @@ it("opens one scoped receipt sheet and refreshes incomplete accounting without g
       source: "provider-reported", microUsd: 1_200_000, recordedMicroUsd: 1_200_000, shots: [], unallocatedMicroUsd: 1_200_000 }] } } };
   __setStateForTest(state, { connection: "open" });
   root = createRoot(dom.document.getElementById("test")!);
-  await act(async () => root!.render(<ProductionSpend production={production} />));
+  let sceneReads = 0;
+  const countedProduction = { ...production, get scenes() { sceneReads++; return production.scenes; } };
+  await act(async () => root!.render(<ProductionSpend production={countedProduction} />));
+  assert.equal(sceneReads, 0, "a closed spend sheet never enumerates the production for its shot picker");
   const button = (text: string) => [...dom.document.querySelectorAll("button")].find(button => button.textContent?.includes(text))!;
   await act(async () => button("Details").dispatchEvent(new dom.window.Event("click", { bubbles: true })));
   assert.equal(dom.document.querySelectorAll("dialog").length, 1);
+  assert.ok(dom.document.querySelector('dialog option[value^="shot:"]'), "opening the sheet populates its shot picker");
   assert.match(dom.document.querySelector("dialog")!.textContent!, /Failed/);
   assert.match(dom.document.querySelector("dialog")!.textContent!, /\$2.40 cannot be assigned/);
   assert.match(dom.document.querySelector("dialog")!.textContent!, /No video candidate is inferred/);

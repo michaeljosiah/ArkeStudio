@@ -109,8 +109,24 @@ kinds and what counts as one are defined in [AI tells](../research/ai-tells.md).
   specialists do not run. Prose-only checks do not read or depend on audiobook records or images.
   Pictures retains its evidence verification and consolidation. Narration records makes no model
   calls and does not listen to audio. Older reports and commands without a selection retain all checks.
-- **Not yet built.** The in-page marks, per-passage recheck and the checked
-  Rewrite are later slices of the issue.
+- **In the manuscript.** The Review margin shows numbered crowded passages and the provisional
+  line used by the saved reading. Choose a kind to highlight its quotations. On a phone the
+  gutter opens the passage note in a bottom sheet. Intentional and Dismiss save decisions in
+  the review. The editor draws its marks without writing to the chapter file.
+- **Check again.** Editing a crowded stretch lifts its old quotation marks. After saving, the
+  author can recheck just that stretch with one prose-specialist call. Overlapping windows
+  are read together so a second cluster cannot disappear behind a cleared first cluster.
+  The note retains the checked words and counts separately from the original report. Failed,
+  stopped and interrupted checks can be retried explicitly. Reopening a chapter or replaying
+  a command never starts a new check.
+- **Rewrite with Arke.** A writer can ask for a revision of the marked text across paragraphs,
+  with an optional focus on one kind. Arke receives its tags and the book's prose style.
+  The coordinator checks that spoken dialogue and linked names survive, then asks the prose
+  reviewer to score the revised stretch before staging it in the usual tracked-edit flow.
+  Each attempt uses one writer call and one check when the writer returns an eligible
+  candidate. A failed check is shown as **Not checked**. A full keep retains the measured
+  result, including **Still crowded**. A partial keep needs a fresh check. Compare versions
+  identifies accepted Arke rewrites. The three-attempt limit applies to each reviewed passage.
 
 Tests: contracts `test/chapter-tells.test.ts`; coordinator `test/productions/chapter-review.test.ts`
 and `test/harness/review-task.test.ts`; client `test/chapter-tells.test.tsx`.

@@ -9,6 +9,7 @@ import {
   type Take,
 } from "@arke-studio/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router";
 import { ProductionConversation } from "../components/conversation.js";
 import { PauseSolid, Play } from "../components/icons.js";
 import { EmptyState } from "../components/layout.js";
@@ -23,7 +24,7 @@ import { acceptTake } from "../lib/store.js";
 import { takeMediaView } from "../lib/take-presentation.js";
 import { EpisodePicker, type TakeEpisodeOption } from "./production-episode-picker.js";
 
-function TakeTileMedia({
+export function TakeTileMedia({
   production,
   take,
   number,
@@ -35,7 +36,7 @@ function TakeTileMedia({
   take: Take;
   number: number;
   worldSlug: string | undefined;
-  onPick: () => void;
+  onPick?: () => void;
   onPlay: (video: HTMLVideoElement) => void;
 }) {
   const view = takeMediaView(production, take);
@@ -103,7 +104,7 @@ function TakeTileMedia({
         onClick={() => {
           const video = videoRef.current;
           if (video === null) return;
-          onPick();
+          onPick?.();
           if (video.paused) {
             void video.play().catch((error: unknown) => {
               // Switching takes can interrupt a pending play request without a media failure.
@@ -136,20 +137,22 @@ export function TakesView({
   worldId,
   prodId,
   askedFor,
+  requestedScene,
+  requestedTake,
   generating,
+  generatorError,
   onGenerate,
-  onAdvanced,
   onContact,
 }: {
   worldId: string | undefined;
   prodId: string | undefined;
   /** The shot the press was about, carried in the address (`?shot=`). */
   askedFor: string | null;
+  requestedScene: string | null;
+  requestedTake: string | null;
   generating: boolean;
+  generatorError: { shotId: string; reason: string } | null;
   onGenerate: (shotId: string) => void;
-  /* Both doors carry the shot with them (review 2026-08-22): pressing Advanced used to replace
-     the whole query string, losing the shot one click after the address recovered it. */
-  onAdvanced: (shotId: string | null) => void;
   onContact: (shotId: string | null) => void;
 }) {
   const { world, production } = useProduction(worldId, prodId);
@@ -203,6 +206,7 @@ export function TakesView({
     ? selectedShotId
     : null;
   const shotId = selected ?? asked ?? all[0]?.id ?? null;
+  const failure = generatorError?.shotId === shotId ? generatorError.reason : null;
   const shot = all.find((s) => s.id === shotId) ?? null;
   const found = production?.scenes.find((s) => orderedShots(s).some((x) => x.id === shotId)) ?? null;
   const scene = found;
@@ -230,8 +234,9 @@ export function TakesView({
   const [pickedId, setPickedId] = useState<string | null>(null);
   const picked =
     takes.find((t) => t.id === pickedId) ??
-    takes.find((t) => t.id === accepted) ??
-    takes[takes.length - 1] ??
+    (requestedTake !== null && selectedShotId === null
+      ? takes.find((take) => take.id === requestedTake)
+      : takes.find((take) => take.id === accepted) ?? takes.at(-1)) ??
     null;
   const playingTakeVideo = useRef<HTMLVideoElement | null>(null);
   useEffect(() => () => {
@@ -282,6 +287,13 @@ export function TakesView({
       />
     </div>
   );
+  if (requestedTake !== null && selectedShotId === null &&
+    (!askedScene || (requestedScene !== null && askedScene.id !== requestedScene))) {
+    return <div className="fy-prodmain" data-screen="generate-workspace">
+      <EmptyState title="This review link no longer matches a shot" hint="Choose a shot from this production to continue." />
+      <Link to={`/w/${worldId}/p/${prodId}/generate`}>Browse takes</Link>
+    </div>;
+  }
   if (!scene || !shot) {
     return (
       <div className="fy-arkewrap fy-generate-wrap">
@@ -393,6 +405,7 @@ export function TakesView({
             </span>
           </div></>}
         </header>
+        {requestedTake !== null && selectedShotId === null && !picked && <p role="status">The requested take is no longer available for this shot. Choose another take or shot to review.</p>}
         {takes.length === 0 ? (
           <EmptyState
             title="No takes yet"
@@ -453,8 +466,9 @@ export function TakesView({
             disabled={generating || shotId === null}
             onClick={() => shotId !== null && onGenerate(shotId)}
           >
-            {generating ? "Opening…" : "Open in generator"}
+            {generating ? "Opening…" : failure ? "Retry opening generator" : "Open in generator"}
           </Button>
+          {failure && <span className="fy-mono" role="alert">{failure}</span>}
           <div className="fy-takes__verdict">
           <Button
             disabled={!picked || picked.id === accepted}
@@ -481,9 +495,6 @@ export function TakesView({
           <span className="fy-takes__links">
             <button type="button" className="fy-linkbtn" onClick={() => onContact(shotId)}>
               Contact sheet
-            </button>
-            <button type="button" className="fy-linkbtn" disabled={generating} onClick={() => onAdvanced(shotId)}>
-              Advanced
             </button>
           </span>
         </div>

@@ -13,6 +13,7 @@ import { analysisFixture } from "./effect-analysis-fixture.js";
 import { createNodeEffectRasterHost } from "../../src/media/node-effect-renderer.js";
 import { createNodeMediaProcessRunner, createNodeFfmpegRunner } from "../../src/media/node-media-host.js";
 import { paintTextPicture, textPicturePng } from "../../src/productions/editor-text-pictures.js";
+import { encodePng, solidImage } from "../../src/references/png.js";
 
 const ffmpeg = process.env["ARKE_FFMPEG"] ?? "ffmpeg", ffprobe = process.env["ARKE_FFPROBE"] ?? "ffprobe";
 const signal = () => new AbortController().signal;
@@ -39,6 +40,35 @@ async function processBytes(args: string[], input?: Uint8Array): Promise<Buffer>
 async function alphaFile(path: string, pixels: Uint8Array | Uint8ClampedArray, count = 4) {
   await processBytes(["-y", "-f", "rawvideo", "-pixel_format", "rgba", "-video_size", "2x2", "-framerate", "24", "-i", "pipe:0", "-c:v", "ffv1", "-pix_fmt", "bgra", "-f", "matroska", path], Buffer.concat(Array.from({ length: count }, () => Buffer.from(pixels))));
 }
+
+test("sparse Normal, Screen and Add match full transparent intermediates before, inside and after their windows", { skip: !hasFfmpeg }, async () => {
+  const dir = await fixtureDir("sparse-mask"), count = 9;
+  try {
+    const picture = Buffer.from([120, 50, 25, 255, 10, 80, 130, 128, 80, 40, 10, 0, 60, 30, 100, 64]);
+    const particles = Buffer.from([200, 120, 10, 120, 70, 20, 210, 220, 10, 240, 100, 0, 130, 180, 220, 255]);
+    await alphaFile(join(dir, "picture.mkv"), picture, count);
+    await alphaFile(join(dir, "active.mkv"), particles, 3);
+    const transparent = Buffer.alloc(16);
+    await processBytes(["-y", "-f", "rawvideo", "-pixel_format", "rgba", "-video_size", "2x2", "-framerate", "24", "-i", "pipe:0", "-c:v", "ffv1", "-pix_fmt", "bgra", join(dir, "full.mkv")],
+      Buffer.concat(Array.from({ length: count }, (_, i) => i >= 2 && i < 5 ? particles : transparent)));
+    const plan: ExportPlan = { preset: "review-cut", frameRate: 24, totalSec: count / 24, items: [], overlays: [], audio: [], effectRender: {
+      rendererVersion: "software-rgba-v2", width: 2, height: 2, frameRate: 24, startFrame: 48, endFrame: 57, issues: [], effectLayers: [], pictureLayers: [
+        { clipId: "source", trackId: "picture", order: 0, kind: "media", path: "picture.mkv", label: "source", still: false, sourceInSec: 0, sourceSize: { width: 2, height: 2 }, startFrame: 48, endFrame: 57, fit: "contain", matte: "source-alpha" }] } };
+    for (const blendMode of ["normal", "screen", "add"] as const) {
+      const decode = async (sparse: boolean) => {
+        const alpha = { path: join(dir, sparse ? "active.mkv" : "full.mkv"), startFrame: sparse ? 50 : 48, endFrame: sparse ? 53 : 57, blendMode,
+          ...(sparse ? { transparentOutsideWindow: true as const } : {}) };
+        const args = buildFfmpegArgs(plan, dir, "pipe:1", "unused", [{ ...alpha, pictureClipId: "source" }, alpha]);
+        args.splice(args.indexOf("-pix_fmt"), args.length, "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1");
+        return processBytes(args);
+      };
+      const full = await decode(false), sparse = await decode(true);
+      assert.equal(sparse.length, count * 16);
+      assert.notDeepEqual(full.subarray(16, 32), full.subarray(32, 48));
+      assert.deepEqual(sparse, full, blendMode);
+    }
+  } finally { if (!evidence) await rm(dir, { recursive: true, force: true }); }
+});
 
 test("native odd-frame crossfade with transparent stills, scoped effects and upper tracks matches preview at every cropped frame", { skip: !hasFfmpeg }, async () => {
   const dir = await fixtureDir("crossfade"), count = 5;
@@ -71,6 +101,44 @@ test("native odd-frame crossfade with transparent stills, scoped effects and upp
     }
     assert.ok(maxError <= 4, `crossfade channel error ${maxError}`); report.crossfade = { maxChannelError: maxError, frames: count, absoluteStartFrame: 48, durationFrames: 5 };
   } finally { if (!evidence) await rm(dir, { recursive: true, force: true }); await evidenceReport(); }
+});
+
+test("touching one-frame pictures keep their placement, gaps and transparent overlap in a cropped delivery", { skip: !hasFfmpeg }, async () => {
+  const dir = await fixtureDir("touching-run");
+  try {
+    await writeFile(join(dir, "blue.png"), encodePng(solidImage(4, 2, [0, 0, 200, 255])));
+    await writeFile(join(dir, "red.png"), encodePng(solidImage(2, 2, [200, 0, 0, 128])));
+    await writeFile(join(dir, "green.png"), encodePng(solidImage(4, 2, [0, 200, 0, 128])));
+    await alphaFile(join(dir, "short.mkv"), solidImage(2, 2, [255, 255, 255, 255]).pixels, 2);
+    const picture = (colour: string, startFrame: number, endFrame: number): RenderPictureLayer => ({
+      kind: "media", clipId: `${colour}-${startFrame}`, trackId: colour === "blue" ? "base" : "upper", order: startFrame,
+      startFrame, endFrame, path: `${colour}.png`, label: colour, still: true, sourceInSec: 0,
+      sourceSize: { width: colour === "red" ? 2 : 4, height: 2 }, fit: "contain", matte: "source-alpha",
+    });
+    const fade = { startFrame: 51, durationFrames: 2 };
+    const plan: ExportPlan = { preset: "review-cut", frameRate: 24, totalSec: 10 / 24, items: [], overlays: [], audio: [], effectRender: {
+      rendererVersion: "software-rgba-v2", width: 4, height: 2, frameRate: 24, startFrame: 48, endFrame: 58, issues: [], effectLayers: [],
+      pictureLayers: [picture("blue", 43, 60), picture("red", 49, 50), picture("green", 50, 51),
+        { ...picture("red", 51, 53), fadeOut: fade }, { ...picture("green", 51, 53), fadeIn: fade },
+        picture("green", 54, 55),
+        // Frame 55 samples beyond this video's EOF. The base must show for its full slot before red begins.
+        { ...picture("short", 55, 56), path: "short.mkv", sourceInSec: 1, sourceSize: { width: 2, height: 2 }, still: false },
+        picture("red", 56, 57)],
+    } };
+    const args = buildFfmpegArgs(plan, dir, "pipe:1", "unused.ttf", []);
+    args.splice(args.indexOf("-pix_fmt"), args.length, "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1");
+    const pixels = await processBytes(args);
+    const weights = [[0, 0], [1, 0], [0, 1], [1, 0], [.5, .5], [0, 0], [0, 1], [0, 0], [1, 0], [0, 0]] as const;
+    assert.equal(pixels.length, weights.length * 4 * 2 * 4);
+    for (const [frame, [red, green]] of weights.entries()) for (let pixel = 0; pixel < 8; pixel++) {
+      // The square red plate covers just the middle two columns; the blue base shows through both plates.
+      const redChannel = pixel % 4 === 1 || pixel % 4 === 2 ? red * 100 : 0, greenChannel = green * 100;
+      const expected = [redChannel, greenChannel, 200 - redChannel - greenChannel, 255];
+      const actual = pixels.subarray((frame * 8 + pixel) * 4, (frame * 8 + pixel + 1) * 4);
+      assert.ok(expected.every((value, channel) => Math.abs(actual[channel]! - value) <= 3),
+        `frame ${48 + frame}, pixel ${pixel}: expected ${expected}, received ${[...actual]}`);
+    }
+  } finally { if (!evidence) await rm(dir, { recursive: true, force: true }); }
 });
 
 test("native Screen/Add clip and scoped/composition blending agrees across an alpha crossfade", { skip: !hasFfmpeg }, async () => {

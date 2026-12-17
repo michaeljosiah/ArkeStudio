@@ -30,7 +30,7 @@ export const ActivationStateSchema = z.enum([
 export type ActivationState = z.infer<typeof ActivationStateSchema>;
 
 /**
- * The local services that host models (SPEC-033 R-68). Three, with independent lifecycles,
+ * The local services that host models (SPEC-033 R-68). They have independent lifecycles,
  * overlapping capabilities, and one of them — Voxa — hosting two providers.
  *
  * Not the same list as the local providers, and deliberately so: an engine is not a provider and
@@ -38,7 +38,7 @@ export type ActivationState = z.infer<typeof ActivationStateSchema>;
  * recipe. The authoring harness is not here at all — it governs agent execution, and R-5 puts it
  * on exactly one surface.
  */
-export const EngineIdSchema = z.enum(["comfyui", "ollama", "voxa"]);
+export const EngineIdSchema = z.enum(["comfyui", "ollama", "voxa", "ace-music"]);
 export type EngineId = z.infer<typeof EngineIdSchema>;
 
 /** A runtime observation, separate from whether weights are installed or a model may run. */
@@ -60,6 +60,7 @@ export const ENGINE_LABEL: Record<EngineId, string> = {
   comfyui: "ComfyUI",
   ollama: "Ollama",
   voxa: "Local speech",
+  "ace-music": "ACE Music",
 };
 
 /**
@@ -75,6 +76,7 @@ export const ENGINE_PROVIDERS: Record<EngineId, readonly ProviderId[]> = {
   comfyui: ["comfyui", "ming"],
   ollama: ["ollama"],
   voxa: ["kokoro", "whispercpp"],
+  "ace-music": ["acemusic"],
 };
 
 /** The engine that hosts a provider, where one does. Cloud providers have none. */

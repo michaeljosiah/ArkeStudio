@@ -1,0 +1,37 @@
+{
+  "format": "arke-world-package",
+  "schemaVersion": 8,
+  "id": "the-undersong",
+  "edition": "2026-12-09",
+  "name": "The Undersong",
+  "logline": "A drowned god still sings beneath the harbour of Saltmouth.",
+  "alone": true,
+  "productions": [
+    {
+      "id": "saltlight-1",
+      "title": "Saltlight: Episode 1",
+      "picture": "cover",
+      "film": "film"
+    }
+  ],
+  "assets": {
+    "film": {
+      "path": "saltlight-1/film.json",
+      "mediaType": "application/vnd.arke.film+json",
+      "byteLength": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "video": {
+      "path": "saltlight-1/film.mp4",
+      "mediaType": "video/mp4",
+      "byteLength": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "cover": {
+      "path": "saltlight-1/cover.jpg",
+      "mediaType": "image/jpeg",
+      "byteLength": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  }
+}

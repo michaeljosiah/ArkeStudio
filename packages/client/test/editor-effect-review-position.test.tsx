@@ -28,7 +28,7 @@ function harness() {
     const move = (seconds: number) => { timeRef.current = seconds; setTime(seconds); };
     useEffectReviewPosition({ active: review, rememberPosition: position => saves.push({ owner: ownerKey, position }) }, {
       ownerKey, frameRate: 24, transport: { time, timeRef, seek: seconds => { seeks.push({ owner: ownerKey, seconds }); move(seconds); } },
-      canvas, selected, onSelect: setSelected,
+      canvas, canvasVisible: true, selected, onSelect: setSelected,
     });
     latest = { time, selected, canvas: canvas.current, move, select: setSelected };
     return <div ref={canvas} data-testid="canvas" />;

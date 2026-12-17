@@ -6,6 +6,10 @@ import {
   DEFAULT_SHOT_SEC,
   effectiveStageBlocking,
   effectiveFraming,
+  placePositionKeys,
+  sceneCoverageFindings,
+  scenePlacePlan,
+  shotPlacePosition,
   STAGE_FRAME_RATE,
   STAGE_RIGS,
   orderedShots,
@@ -55,8 +59,9 @@ import { stageFrameKey, type StageFrameWords } from "@arke-studio/contracts";
 import { stageLightDefault, type SceneAtmosphere, type StageLight } from "@arke-studio/contracts";
 import { STAGE_KIT_SIZES } from "@arke-studio/contracts";
 import { stagePlateKey, type ScenePlate } from "@arke-studio/contracts";
-import { stageBoardAnimatic, stageBoardAnimaticIsStale, stageBoardAt, stageBoardCuts, stageBoardJumps, stageBoardLineFindings, stageBoardStagings } from "@arke-studio/contracts";
+import { stageBoardAnimatic, stageBoardAnimaticIsStale, stageBoardAt, stageBoardCuts, stageBoardJumps, stageBoardStagings } from "@arke-studio/contracts";
 import { selectedShotId, useWorkspaceSelection } from "./selection.js";
+import { sceneCast } from "./cast-picker.js";
 import { figureColour, StageViewport, type StageData, type StageSelection } from "./stage-viewport.js";
 import { readStageLook, rememberStageLook } from "../../lib/stage-look-preference.js";
 import { send, useStore, subscribeStageConstruction, beginStageExport, cancelStageExport, failStagePlayblastAction, stagePlayblast, writeStageExportFrame } from "../../lib/store.js";
@@ -87,7 +92,7 @@ function moveOf(staging: ResolvedShotStaging | null): string {
 
 function cameraOf(staging: ResolvedShotStaging | null): string {
   if (staging === null) return "";
-  return JSON.stringify({ keys: staging.keys, performances: staging.performances, objectMotions: staging.objectMotions, authorship: staging.authorship, rig: staging.rig, seed: staging.seed, rigIntensity: staging.rigIntensity });
+  return JSON.stringify({ keys: staging.keys, position: staging.position, performances: staging.performances, objectMotions: staging.objectMotions, authorship: staging.authorship, rig: staging.rig, seed: staging.seed, rigIntensity: staging.rigIntensity });
 }
 
 const round = (value: number): number => Math.round(value * 100) / 100;
@@ -231,6 +236,8 @@ export function SceneStage({
   const previous = index > 0 ? shots[index - 1] ?? null : null;
   const sheets = world.sheets;
   const persisted = shot?.staging ?? null;
+  const plan = scenePlacePlan(world.placePlans, scene);
+  const keptPosition = shot && shotPlacePosition(plan, shot);
   const durationSec = shot?.durationSec ?? DEFAULT_SHOT_SEC;
   const framing = shot === null ? {} : effectiveFraming(scene, shot);
   const sceneReferences = useMemo(
@@ -324,7 +331,7 @@ export function SceneStage({
   const [constructing, setConstructing] = useState(false);
   const [instruction, setInstruction] = useState("");
   // Start from (design turn 231e): what a build keeps. Null is the default for the stage as it is.
-  const [preserve, setPreserve] = useState<"blocking" | "camera" | "none" | null>(null);
+  const [preserve, setPreserve] = useState<Extract<ClientMessage, { kind: "stage-construct" }>["preserve"] | null>(null);
   const [inspectionRound, setInspectionRound] = useState<number | null>(null);
   // Build with Arke's working log (issue 1823, design turn 229f): a line per step as it lands, the
   // pictures a render looked at, and the build's clock.
@@ -336,7 +343,7 @@ export function SceneStage({
     const timer = setInterval(() => setClockNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [constructing]);
-  const construction = useRef<{ id: string; version: number } | null>(null);
+  const construction = useRef<{ id: string; version: number; fromPlace: boolean } | null>(null);
   // When the running build started and its calls so far, for Arke's notes once it ends.
   const buildRun = useRef({ started: 0, calls: 0 });
   const inspectionTimes = useRef<number[]>([]);
@@ -378,6 +385,7 @@ export function SceneStage({
   const boardCuts = useMemo(() => (board === null ? [] : stageBoardCuts(scene, board.memberShotIds)), [scene, board]);
   const boardStaged = board !== null && boardCuts.length >= 2 && stageBoardStagings(scene, board.memberShotIds) !== null;
   const boardOn = boardView && boardStaged;
+  const boardLines = useMemo(() => boardOn && board ? sceneCoverageFindings(scene, aspect, plan, sheets, board.memberShotIds) : [], [boardOn, board, scene, aspect, plan, sheets]);
   const boardTotal = boardCuts.at(-1)?.to ?? 0;
   const clock = boardOn ? boardTotal : durationSec;
   const boardHere = boardOn ? stageBoardAt(boardCuts, at) : null;
@@ -442,7 +450,7 @@ export function SceneStage({
         : { cast: resolvedPersisted.cast, sets: resolvedPersisted.sets };
       const rebased = {
         ...current,
-        ...(!cameraDirty.current ? { keys: resolvedPersisted.keys } : {}),
+        ...(!cameraDirty.current ? { keys: resolvedPersisted.keys, position: resolvedPersisted.position } : {}),
         ...(!blockingDirty.current ? rebasedBlocking : {}),
       };
       if (moveOf(rebased) !== moveOf(resolvedPersisted) || rebasedScope !== persistedScope) return rebased;
@@ -917,7 +925,8 @@ export function SceneStage({
       inspectionTimes.current = result.draft.sampleTimes ?? [];
       cameraDirty.current = true; blockingDirty.current = true; scopeDirty.current = true;
       aiDraftVersion.current = pending.version;
-      setScope("shot");
+      promotingBlocking.current = pending.fromPlace && scene.blocking === undefined;
+      setScope(pending.fromPlace ? "scene" : "shot");
       setDraft({ ...result.draft.staging, version: persisted?.version ?? 1, cast: result.draft.cast, sets: result.draft.sets });
       setDraftPlateCamera(result.draft.plateCamera ?? null);
       setDraftLook(result.draft.lights || result.draft.atmosphere ? { ...(result.draft.lights ? { lights: result.draft.lights } : {}), ...(result.draft.atmosphere ? { atmosphere: result.draft.atmosphere } : {}) } : null);
@@ -925,7 +934,7 @@ export function SceneStage({
     if (result.status === "inspect") setInspectionRound(result.round);
     if (result.status === "ready" && constructionRequest) retainedReviewId.current = pending.id;
     if (result.status === "ready" || result.status === "failed") { setConstructing(false); setInspectionRound(null); }
-  }), [world.meta.worldId, shot?.id, scene.id, scene.version, persisted?.version]);
+  }), [world.meta.worldId, shot?.id, scene.id, scene.version, scene.blocking, persisted?.version]);
   useEffect(() => {
     if (retained && retained.id !== hydratedReviewId.current) {
       if (draft !== null && moved && construction.current?.id !== retained.id && retainedReviewId.current !== retained.id) {
@@ -974,10 +983,7 @@ export function SceneStage({
   }, [shot?.id, world.meta.worldId]);
   // What rides is what Start from shows. An unstaged shot in a scene another shot had staged once
   // sent a blocking preserve it never showed, and the build was refused every set it tried (round 92).
-  // Start from (231e): Nothing builds the set, cast and camera fresh; This shot keeps the shot's own
-  // camera; The scene keeps the scene's shared blocking. The wire keeps its preserve values (none,
-  // camera, blocking). A choice with nothing to keep is drawn but cannot be chosen, and the default
-  // is the most there is to keep.
+  // A place can supply a set before this scene has marks. Its camera position is kept when assigned.
   // Each is offered only where the build can keep it (codex on PR 1905): This shot needs a camera
   // of two keys or more, which the build holds to; The scene needs a shared block with figures or
   // sets in it (a block holding only a plate or lights keeps nothing, yet refused every figure the
@@ -988,15 +994,16 @@ export function SceneStage({
     { value: "none" as const, label: "Nothing", missing: undefined },
     { value: "camera" as const, label: "This shot", missing: (persisted?.keys.length ?? 0) >= 2 ? undefined : "no marks yet" },
     { value: "blocking" as const, label: "The scene", missing: !sharedMarks ? "no blocking yet" : persistedScope === "shot" ? "shot has own marks" : undefined },
+    { value: "place" as const, label: "The place", missing: plan?.sets.length ? undefined : scene.inherits?.location ? "no set yet" : "no place yet" },
   ];
-  const startFromDefault = startFromChoices[2]!.missing === undefined ? "blocking" : startFromChoices[1]!.missing === undefined ? "camera" : "none";
+  const startFromDefault = startFromChoices[2]!.missing === undefined ? "blocking" : startFromChoices[1]!.missing === undefined ? "camera" : plan?.sets.length ? "place" : "none";
   const startFrom = startFromChoices.find((choice) => choice.value === preserve && choice.missing === undefined)?.value ?? startFromDefault;
   const construct = (request?: typeof constructionRequest) => {
     if (!shot || moved || frozen) return;
     stop();
     const id = crypto.randomUUID();
     if (send({ kind: "stage-construct", worldId: world.meta.worldId, productionId: production.meta.id, sceneId: scene.id, shotId: shot.id, baseVersion: scene.version, requestId: id, instruction: request?.instruction ?? instruction, preserve: request?.preserve ?? startFrom, ...(request ? { actionId: request.actionId, conversationId: request.conversationId } : {}) })) {
-      construction.current = { id, version: scene.version }; setConstructing(true); setNote(null);
+      construction.current = { id, version: scene.version, fromPlace: !request && startFrom === "place" }; setConstructing(true); setNote(null);
       const started = Date.now();
       setBuildLog({ steps: [], calls: 0, round: 0, started }); setClockNow(started); renderThumb.current = null; buildRun.current = { started, calls: 0 };
     }
@@ -1029,13 +1036,15 @@ export function SceneStage({
     if (frozen || locked || moved) return;
     stop();
     const inherited = effectiveStageBlocking(scene, undefined);
+    const fromPlace = startFrom === "place" && plan !== undefined;
+    const position = fromPlace ? keptPosition?.n : persisted?.position;
     // A shot with its own marks is laid out over them, and keeps them; otherwise over the scene's.
     // Only a scene with no blocking and a shot with none of its own gets a first shared block: a
     // shot that owns its marks (a kept build on an empty scene) had them replaced by generated
     // defaults, and no shared block was written either (codex on PR 1903).
-    const own = scope === "shot" && working !== null ? working : null;
-    const firstBlock = scene.blocking === undefined && own === null
-      ? stageShot(shot, { cast: sceneCastIds, sets: sceneLocationIds.map(nameOf), durationSec, framing, aspect })
+    const own = !fromPlace && scope === "shot" && working !== null ? working : null;
+    const firstBlock = fromPlace || (scene.blocking === undefined && own === null)
+      ? stageShot(shot, { cast: fromPlace ? sceneCast(scene, sheets) : sceneCastIds, sets: fromPlace ? [] : sceneLocationIds.map(nameOf), durationSec, framing, aspect })
       : null;
     const availableCast = own?.cast ?? firstBlock?.cast ?? inherited.cast;
     const cameraCastIds = shotCastIds.filter((id) => availableCast.some((figure) => figure.sheetId === id));
@@ -1056,14 +1065,17 @@ export function SceneStage({
     const { cast: _cast, sets: _sets, version: _version, playblast: _playblast, ...camera } = fresh;
     cameraDirty.current = true;
     // A scene with no blocking yet gets its first block shared, written with the camera on Keep.
-    if (firstBlock !== null) { blockingDirty.current = true; promotingBlocking.current = scope === "scene"; }
+    if (firstBlock !== null) { blockingDirty.current = true; promotingBlocking.current = (scope === "scene" || fromPlace) && scene.blocking === undefined; }
+    if (fromPlace) { scopeDirty.current = true; setScope("scene"); }
     // Held against this version, as a build's draft is: a snapshot that moves the scene retires it.
     aiDraftVersion.current = scene.version;
     setDraft({
       ...camera,
+      ...(fromPlace && keptPosition ? { keys: placePositionKeys(keptPosition, durationSec) } : {}),
+      ...(position === undefined ? {} : { position }),
       version: persisted?.version ?? 1,
       cast: own?.cast ?? firstBlock?.cast ?? inherited.cast,
-      sets: own?.sets ?? firstBlock?.sets ?? inherited.sets,
+      sets: fromPlace ? plan.sets : own?.sets ?? (firstBlock ? plan?.sets ?? firstBlock.sets : inherited.sets),
     } as ResolvedShotStaging);
     setDraftFrom({ who: "quick" });
     setNote(null);
@@ -1075,6 +1087,7 @@ export function SceneStage({
     if (cameraChanged || overrideChanged) {
       command.staging = {
         keys: working.keys,
+        ...(working.position === undefined ? {} : { position: working.position }),
         ...(working.performances ? { performances: working.performances } : {}),
         ...(working.objectMotions ? { objectMotions: working.objectMotions } : {}),
         ...(working.authorship ? { authorship: working.authorship } : {}),
@@ -1587,7 +1600,7 @@ export function SceneStage({
     // Key order is not a change: two records are the same when their sorted fields are.
     const stable = (value: unknown): string => JSON.stringify(value ?? null, (_key, inner: unknown) =>
       inner !== null && typeof inner === "object" && !Array.isArray(inner) ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => a.localeCompare(b))) : inner);
-    const cameraOfDraft = (staging: ResolvedShotStaging) => stable({ keys: staging.keys, rig: staging.rig, seed: staging.seed, rigIntensity: staging.rigIntensity });
+    const cameraOfDraft = (staging: ResolvedShotStaging) => stable({ position: staging.position, keys: staging.keys, rig: staging.rig, seed: staging.seed, rigIntensity: staging.rigIntensity });
     if (resolvedPersisted === null || cameraOfDraft(resolvedPersisted) !== cameraOfDraft(working)) {
       const size = working.keys[0]?.frame?.size;
       const word = stagingMotionWord(working, durationSec);
@@ -1666,7 +1679,6 @@ export function SceneStage({
   const ghostable = previous?.staging !== undefined;
   const boardPin = board === null ? null : stageBoardAnimatic(scene, board.memberShotIds);
   const boardStale = boardPin !== null && stageBoardAnimaticIsStale(scene, boardPin, aspect);
-  const boardLines = boardOn && board !== null ? stageBoardLineFindings(scene, board.memberShotIds, aspect) : [];
   const boardJumps = boardOn && board !== null && boardAction === "shared" ? stageBoardJumps(scene, board.memberShotIds) : [];
   const boardScope = board === null ? null : (
     <span className="fy-swstage__scope" role="radiogroup" aria-label="Stage scope" data-testid="stage-scope">
@@ -1752,12 +1764,12 @@ export function SceneStage({
       ) : (
         <div className="fy-swstage__construction">
           {head || fullscreen !== null ? null : boardScope}
-          {working === null || shot === null ? null : <PlateChip plate={scene.blocking?.plate} world={world} productionId={production.meta.id} locationId={sceneLocationIds[0]} disabled={frozen || locked || moved} disabledReason={sceneEditReason} onPick={pickPlate} />}
+          {working === null || shot === null ? null : <PlateChip plate={scene.blocking?.plate} world={world} productionId={production.meta.id} locationId={sceneLocationIds[0]} positionNumber={scene.inherits?.location ? working.position : undefined} disabled={frozen || locked || moved} disabledReason={sceneEditReason} onPick={pickPlate} />}
           <input aria-label="Blockout instruction" placeholder="Describe the blockout or changes…" value={instruction} onChange={e => setInstruction(e.target.value)} disabled={constructing} maxLength={4000} />
           {/* Drawn as 229's line draws it, a bordered box with the app's chevron, not the platform's. */}
           <Select label="Start from" mark="start from" wrapClassName="fy-swstage__preserve" value={startFrom} onChange={e => setPreserve(e.target.value as typeof startFrom)} disabled={constructing}>
             {startFromChoices.map((choice) => (
-              <option key={choice.value} value={choice.value} disabled={choice.missing !== undefined}>{choice.label}{choice.missing === undefined ? "" : ` · ${choice.missing}`}</option>
+              <option key={choice.value} value={choice.value} disabled={choice.missing !== undefined}>{choice.label}{choice.missing !== undefined ? ` · ${choice.missing}` : choice.value === "place" ? ` · set${keptPosition ? ` · position ${keptPosition.n}` : ""}` : ""}</option>
             ))}
           </Select>
           {constructing ? null : <Button size="sm" disabled={frozen || locked || moved} onClick={stage}>Quick layout</Button>}
@@ -1928,7 +1940,7 @@ export function SceneStage({
                     })()}
                   </button>
                 ))}
-                {working.sets.length === 0 ? null : <div className="fy-swstage__group">set · {working.sets.length}</div>}
+                {working.sets.length === 0 ? null : <div className="fy-swstage__group">set · {working.sets.length}{plan && scope === "scene" ? ` · ${nameOf(plan.sheetId)}` : ""}</div>}
                 {working.sets.map((set, position) => folded.has(position) ? (() => {
                   const fold = setFolds.find((candidate) => candidate.members[0] === position);
                   return fold === undefined ? null : (
@@ -2000,7 +2012,7 @@ export function SceneStage({
                       ? <Value><span className="fy-swstage__ok">180° · clear</span></Value>
                       : <Value><span className="fy-swstage__warnstate">{boardLines.length} {boardLines.length === 1 ? "crossing" : "crossings"}</span></Value>}
                   </Row>
-                  {boardLines.map((finding) => <span key={`${finding.pair.join("|")}:${finding.at}`} className="fy-swstage__quiet">{finding.message}</span>)}
+                  {boardLines.map((finding) => <span key={`${finding.shotIds.join("|")}:${finding.message}`} className="fy-swstage__quiet">{finding.message}</span>)}
                   <Row label="action" top>
                     <span className="fy-swstage__chips" role="radiogroup" aria-label="Board action">
                       {(["shared", "shot"] as const).map((candidate) => (
@@ -2035,6 +2047,7 @@ export function SceneStage({
                   world={world}
                   productionId={production.meta.id}
                   locationId={sceneLocationIds[0]}
+                  positionNumber={scene.inherits?.location ? working?.position : undefined}
                   light={{
                     time: shownAtmosphere?.time,
                     summary: shownLights.length === 0 && shownAtmosphere?.time === undefined ? undefined
@@ -2052,6 +2065,21 @@ export function SceneStage({
               {(selection?.kind === "rig" || selection?.kind === "aim") && activeKey !== null ? (
                 <div className="fy-swstage__block">
                   <Eyebrow title="Camera" meta={`key ${active + 1} of ${keys.length}`} />
+                  {plan && <Row label="position">
+                    <select className="fy-swstage__select" aria-label="Camera position" disabled={frozen || plan.positions.length === 0}
+                      value={shotPlacePosition(plan, { staging: working })?.n ?? ""} onChange={event => {
+                        const position = plan.positions.find(candidate => String(candidate.n) === event.target.value);
+                        stop();
+                        patchCamera(current => {
+                          const { position: _previous, ...camera } = current;
+                          return position ? { ...camera, position: position.n, keys: placePositionKeys(position, durationSec) } : camera;
+                        });
+                        setAt(0); setKeyIndex(0);
+                      }}>
+                      <option value="">None</option>
+                      {plan.positions.map(position => <option key={position.n} value={position.n}>{position.n} · {position.name}</option>)}
+                    </select>
+                  </Row>}
                   {warningsInList || waiting ? cameraWarnings.map((warning) => <span key={warning} className="fy-swstage__quiet fy-swstage__warnstate">{warning}</span>) : null}
                   <CameraWords
                     words={activeKey.frame}

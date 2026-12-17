@@ -9,6 +9,15 @@ import { writeSessionFiles } from "../../src/harness/session-files.js";
 import { TARGET_READ_TOOL_NAMES } from "../../src/world-chat/target-tool-catalog.js";
 import { tempDir } from "../tmp.js";
 
+it("grounds a short two-person action in one costume reference per person and a continuous camera", async () => {
+  const skill = (await loadCraftSkill("local-h3-video"))!;
+  const action = skill.body.split("## 7 · Two people, one short action")[1]!;
+  assert.match(action, /one picture per person, cropped to the\s+costume/);
+  assert.match(action, /Reference lane[\s\S]+each person's name[\s\S]+@Image 1/);
+  assert.match(action, /Leave start and end frames empty/);
+  assert.match(action, /one visible action, and a beat either side[\s\S]+continuous shot/);
+});
+
 it("captures shipped guidance at preparation with the same narrowed identity and fixed confinement", async () => {
   const input = {skillFamily:"seedance",skillModelId:"seedance-2.5"};
   let captured = {};
@@ -313,7 +322,7 @@ it("the first take of a chain decides every face after it, so its faces are chec
     assert.ok(added.length > 200, added);
     assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bTunde\b|\bJuju\b|\bcar\b|\bthe film\b|\bthe owner\b/i);
   }
-  assert.equal(craftSkill("directing-performance")!.version, 5);
+  assert.equal(craftSkill("directing-performance")!.version, 6);
 });
 
 it("a carried frame with a road in a window can drive a parked car away, so every take is checked for a world that moves (issue 3500)", async () => {
@@ -468,6 +477,32 @@ it("Wan's drafting skill says how one clip follows another, in general words (is
   // What it adds is craft for any production: nothing of the story it was learned on.
   const added = body.slice(body.indexOf("**From one clip to the next.**"), body.indexOf("**Lines.**"));
   assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bTunde\b|\bkitchen\b|\bhob\b|\bthe film\b|\bthe owner\b/i);
+});
+
+it("the sound skill paces a conversation: waits that differ, room for shared words, speech at an easy speed (the owner, 2026-12-11)", async () => {
+  // Replies laid on the last word of the line before were "a bit too fast", and a scene whose lines share words
+  // sounded as if they had played twice. The same takes with a wait for each reply were "perfect".
+  const { skill, body } = (await loadCraftSkill("sound-and-pace"))!;
+  assert.ok(skill.version >= 11);
+  assert.match(body, /Bring every reply in that\s+close and the scene plays as rushed/);
+  assert.match(body, /Give the waits different lengths/);
+  assert.match(body, /Leave room between lines that share words/);
+  assert.match(body, /Hear the speed of the speech as well as the waits/);
+  assert.match(body, /take it one side at a time/);
+  // Craft for any production: nothing of the story it was learned on.
+  const added = body.slice(body.indexOf("**Give the waits different lengths"), body.indexOf("- **Cut straight on the beats that land"));
+  assert.ok(added.length > 400, added);
+  assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bofada\b|\bsuya\b|\bcreek\b|\bthe owner\b/i);
+});
+
+it("the performance skill measures the laughs: the hearer's over the teller's, and few of them (the owner, 2026-12-11)", async () => {
+  const acting = (await loadCraftSkill("directing-performance"))!.body;
+  assert.match(acting, /## 11 · Measure the laughs/);
+  assert.match(acting, /Whoever says the funny line laughs less than whoever hears it/);
+  assert.match(acting, /Both laugh out loud together only there/);
+  assert.match(acting, /Choose the conversation's one loud laugh before you write its shots/);
+  // Craft for any production: nothing of the story it was learned on.
+  assert.doesNotMatch(acting.slice(acting.indexOf("## 11 ·")), /\bAde\b|\bIfe\b|\bcreek\b|\bsuya\b|\bthe owner\b/i);
 });
 
 it("a book's dialogue becomes talk: its lines word for word, the reported talk and the turns added and marked (issue 3504)", async () => {
@@ -627,6 +662,6 @@ it("teaches the Score: a beat's staves written once with set-score, an intent tu
     assert.ok(added.length > 400, added);
     assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bJuju\b|\bcreek\b|\bbangles?\b|\bthe film\b|\bthe owner\b/i);
   }
-  assert.equal(craftSkill("directing-performance")!.version, 5);
+  assert.equal(craftSkill("directing-performance")!.version, 6);
   assert.equal(craftSkill("continuity-across-cuts")!.version, 24);
 });

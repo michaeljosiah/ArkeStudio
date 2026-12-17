@@ -20,7 +20,7 @@ export const AgentMediaSourceSchema = z.discriminatedUnion("kind", [
 export type AgentMediaSource = z.infer<typeof AgentMediaSourceSchema>;
 export const agentMediaTime = z.number().finite().min(0);
 export const AgentMediaRangeSchema = z.object({ startSec: agentMediaTime, endSec: agentMediaTime }).strict().superRefine((range, context) => {
-  if (range.endSec <= range.startSec || range.endSec - range.startSec > AGENT_MEDIA_LIMITS.intervalSeconds) {
+  if (range.endSec <= range.startSec || range.endSec > range.startSec + AGENT_MEDIA_LIMITS.intervalSeconds) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: "Inspection needs a positive interval of at most 60 seconds" });
   }
 });

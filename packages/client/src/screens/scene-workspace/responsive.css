@@ -225,11 +225,16 @@
   :is([data-screen="scene-detail"], [data-screen="shot"]) .fy-sw__tab { min-height: 38px; padding: 0 14px; border-radius: 9px; font: var(--type-ui); }
   :is([data-screen="scene-detail"], [data-screen="shot"]) .fy-sw__tab[data-on="true"] { background: var(--background); color: var(--foreground); box-shadow: var(--shadow-xs); }
   [data-screen="scene-detail"] .fy-sw__coverage { margin-left: auto; gap: 4px; font: var(--type-meta); }
-  [data-screen="scene-detail"] .fy-sw__coverage > span, [data-screen="scene-detail"] .fy-sw__layouts, [data-screen="scene-detail"] .fy-sw__spacer { display: none; }
+  [data-screen="scene-detail"] .fy-sw__coverage > span, [data-screen="scene-detail"] .fy-sw__spacer { display: none; }
+  [data-screen="scene-detail"] .fy-sw__options summary, [data-screen="scene-detail"] .fy-sw__options button { min-height: 44px; }
+  [data-screen="scene-detail"] .fy-sw__current { width: 100%; }
+  [data-screen="scene-detail"] .fy-sw__current button { min-height: 44px; }
   [data-screen="scene-detail"] .fy-swrows[data-layout] { display: flex; flex-direction: column; gap: 12px; padding: 0; flex: none; overflow: visible; scrollbar-gutter: auto; }
-  [data-screen="scene-detail"] .fy-sw__boards-toggle { display: none; }
   [data-screen="scene-detail"] .fy-swrows[data-layout] .fy-swrow { padding: 0; }
   [data-screen="scene-detail"] .fy-swrows[data-layout] .fy-swrow__band { display: flex; flex-direction: column; min-height: 0; height: auto; padding: 0; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; background: var(--card); }
+  [data-screen="scene-detail"] .fy-swrows[data-layout="list"] .fy-swrow__band { display: grid; grid-template-columns: minmax(84px, 32%) minmax(0, 1fr); align-items: start; }
+  [data-screen="scene-detail"] .fy-swrows[data-layout="list"] .fy-swrow__framewrap { grid-column: 1; }
+  [data-screen="scene-detail"] .fy-swrows[data-layout="list"] .fy-swrow__body { grid-column: 2; }
   [data-screen="scene-detail"] .fy-swrows[data-layout] .fy-swrow__framewrap { width: 100%; padding: 0; }
   [data-screen="scene-detail"] .fy-swrows[data-layout] .fy-swrow__frame { width: 100%; aspect-ratio: var(--shot-aspect); border-radius: 0; }
   [data-screen="scene-detail"] .fy-swrows[data-layout] .fy-swrow__frame[data-empty] { height: auto; }

@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { TellRewriteAttemptSchema } from "./chapter-tell-rewrite.js";
 import { PictureShotSchema } from "./audiobook-illustrate.js";
-import { ReviewTellsSchema, TellDraftSchema, TELL_ANSWER_MAX } from "./chapter-tells.js";
+import { locateReviewedPassage, ReviewTellsSchema, TellDraftSchema, TellStretchSchema, TELL_ANSWER_MAX } from "./chapter-tells.js";
+import { resolveTellStretch, tellPassageRanges } from "./chapter-tell-stretch.js";
 
 export const CHAPTER_REVIEW_VERSION = 1;
 export const CHAPTER_REVIEW_CHECKS = ["script", "prose", "visual", "narration"] as const;
@@ -22,6 +24,11 @@ export const ChapterReviewTargetSchema = z.object({
 export type ChapterReviewTarget = z.infer<typeof ChapterReviewTargetSchema>;
 export const ReviewCertaintySchema = z.enum(["contradiction", "possible-confusion", "cannot-assess"]);
 export const ChapterReviewDecisionSchema = z.enum(["open", "intentional", "dismissed"]);
+export const ChapterReviewPassageIdSchema = z.string().max(4).regex(/^p[1-9]\d*$/);
+export const MAX_PASSAGE_DECISIONS = 200;
+const PassageDecisionSchema = z.object({
+  decision: ChapterReviewDecisionSchema.exclude(["open"]), note: z.string().max(1000).optional(),
+}).strict();
 export const ReviewFindingDraftSchema = z.object({
   category: z.enum(["clarity", "continuity", "image", "narration"]),
   certainty: ReviewCertaintySchema,
@@ -81,6 +88,11 @@ export const ReviewTaskSchema = z.object({ id: z.string(), specialist: z.enum(["
   skill: z.string(), completedAt: z.string().optional(),
   inputHash: z.string().optional(), responseSaved: z.boolean().optional(), reusedFrom: z.string().uuid().optional(),
 }).strict();
+const PassageCheckSchema = z.object({
+  text: z.string().min(1).max(60000), before: TellStretchSchema, task: ReviewTaskSchema,
+  reading: ReviewTellsSchema.optional(), densest: TellStretchSchema.optional(), decision: PassageDecisionSchema.optional(),
+}).strict();
+export type PassageCheck = z.infer<typeof PassageCheckSchema>;
 export const ChapterReviewSchema = ChapterReviewTargetSchema.extend({
   schemaVersion: z.literal(CHAPTER_REVIEW_VERSION), requestId: z.string().min(1).max(200), id: z.string().uuid(), title: z.string(),
   createdAt: z.string(), updatedAt: z.string(), status: z.enum(["running", "complete", "partial", "cancelled", "interrupted"]),
@@ -100,12 +112,50 @@ export const ChapterReviewSchema = ChapterReviewTargetSchema.extend({
   conflicts: z.array(ReviewConflictSchema).max(200).optional(),
   // Absent on reviews from before turn 232, and when the prose task did not complete.
   tells: ReviewTellsSchema.optional(),
+  passageDecisions: z.record(ChapterReviewPassageIdSchema, PassageDecisionSchema).optional(),
+  passageChecks: z.record(ChapterReviewPassageIdSchema, PassageCheckSchema).optional(),
+  passageRewrites: z.record(ChapterReviewPassageIdSchema, z.array(TellRewriteAttemptSchema).max(3)).optional(),
+  // Decisions for unchanged words absent from this reading (including script-only reviews).
+  retainedPassageDecisions: z.array(PassageDecisionSchema.extend({ start: z.number().int().nonnegative(), end: z.number().int().positive() })).max(MAX_PASSAGE_DECISIONS).optional(),
   checks: z.array(z.string().max(1000)).max(150), rejectedFindings: z.number().int().nonnegative(),
   stale: z.boolean().default(false), staleReasons: z.array(z.string()).default([]),
   audioListened: z.literal(false),
 }).strict();
 export type ChapterReview = z.infer<typeof ChapterReviewSchema>;
 export type ReviewTask = z.infer<typeof ReviewTaskSchema>;
+
+/** Carry the writer's decisions by exact reviewed words, even if this reading skips prose or renumbers passages. */
+export function carryPassageDecisions(previous: ChapterReview, current: ChapterReview): void {
+  const saved = [...previous.retainedPassageDecisions ?? []];
+  for (const passage of previous.tells?.passages ?? []) {
+    const decision = previous.passageDecisions?.[passage.id];
+    if (decision) saved.push({ start: passage.start, end: passage.end, ...decision });
+  }
+  delete current.passageDecisions;
+  delete current.retainedPassageDecisions;
+  for (const { start, end, ...decision } of saved) {
+    const span = locateReviewedPassage(previous.body, current.body, { start, end });
+    if (!span) continue;
+    const matched = current.tells?.passages.find(p => p.start === span.start && p.end === span.end);
+    if (matched) (current.passageDecisions ??= {})[matched.id] = decision;
+    else (current.retainedPassageDecisions ??= []).push({ ...span, ...decision });
+  }
+  if (!previous.tells || !Object.values(previous.passageChecks ?? {}).some(check => check.decision)) return;
+  const ranges = tellPassageRanges(previous.body, previous.tells);
+  for (const [id, check] of Object.entries(previous.passageChecks ?? {})) {
+    const bounds = ranges.get(id);
+    if (!check.decision || !check.reading || !bounds) continue;
+    const live = resolveTellStretch(previous.body, current.body, bounds);
+    if (live?.text !== check.text) continue;
+    for (const mark of check.reading.passages) {
+      const start = live.start + mark.start, end = live.start + mark.end;
+      const matched = current.tells?.passages.find(p => p.start === start && p.end === end);
+      if (matched) (current.passageDecisions ??= {})[matched.id] = check.decision;
+      else if ((current.retainedPassageDecisions?.length ?? 0) < MAX_PASSAGE_DECISIONS)
+        (current.retainedPassageDecisions ??= []).push({ start, end, ...check.decision });
+    }
+  }
+}
 
 /** A model cannot manufacture source citations or claim to have seen an unsupplied image. */
 export function verifiedReviewAnswer(body: string, answer: ReviewAnswer, suppliedImages: readonly string[]) {

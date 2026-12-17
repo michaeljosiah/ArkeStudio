@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { win32, join } from "node:path";
+import { createInterface } from "node:readline";
 import { z } from "zod";
-import { leashStorageReaderToParent } from "../job-leash.js";
+import { windowsStorageReaderCommand } from "../job-leash.js";
 import type { StorageProbeResult } from "./monitor.js";
 
 const rootSchema = z.object({ rootId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/), path: z.string().min(1).max(32767).refine(win32.isAbsolute) }).strict();
@@ -37,6 +38,7 @@ foreach ($sig in @(
   $m.SetCustomAttribute((New-Object Reflection.Emit.CustomAttributeBuilder($ctor, @('kernel32.dll'), $fields, @($true, [Runtime.InteropServices.CharSet]::Unicode))))
 }
 $k = $type.CreateType()
+[Console]::Error.WriteLine('volume-query-ready')
 $rows = @(foreach ($root in $roots) {
   $handle = [IntPtr]::Zero; $info = [IntPtr]::Zero; $again = [IntPtr]::Zero; $againInfo = [IntPtr]::Zero
   try {
@@ -76,7 +78,9 @@ $rows = @(foreach ($root in $roots) {
 })
 ConvertTo-Json -InputObject $rows -Compress -Depth 4
 `;
-const ENCODED = Buffer.from(QUERY, "utf16le").toString("base64");
+const QUERY_TIMEOUT_MS = 14_000;
+const READER_TIMEOUT_MS = 30_000; // Includes PowerShell startup and kernel lifetime binding.
+const READER = windowsStorageReaderCommand(QUERY);
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const unavailable = (state: "unavailable" | "unsupported" = "unavailable", cancelled = false): StorageProbeResult => ({
   state, source: "windows-volume-api", capacity: null, limitations: [cancelled ? "cancelled" : state === "unsupported" ? "unsupported-filesystem" : "probe-failed"],
@@ -85,28 +89,31 @@ const unavailable = (state: "unavailable" | "unsupported" = "unavailable", cance
 export async function queryWindowsStorageVolumes(roots: readonly Root[], signal: AbortSignal): Promise<string> {
   const input = JSON.stringify(roots);
   if (Buffer.byteLength(input) > 128 * 1024) throw new Error("Storage probe input exceeds its bound.");
-  const closed = new AbortController();
-  let leashed: Promise<unknown> = Promise.resolve();
-  const result = new Promise<string>((resolve, reject) => {
+  return new Promise<string>((resolve, reject) => {
     let failure: Error | null = null, output = "";
+    let phase: "binding" | "initialization" | "disk query" = "binding";
+    let queryTimer: ReturnType<typeof setTimeout> | undefined;
     const child = execFile(join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
-      ["-NoProfile", "-NonInteractive", "-EncodedCommand", ENCODED],
-      { windowsHide: true, timeout: 14_000, maxBuffer: 128 * 1024, signal, encoding: "utf8" },
+      ["-NoProfile", "-NonInteractive", "-EncodedCommand", READER.encodedCommand],
+      { env: { ...process.env, ...READER.env }, windowsHide: true, timeout: READER_TIMEOUT_MS, maxBuffer: 128 * 1024, signal, encoding: "utf8" },
       (error, stdout) => { failure = error; output = stdout; });
     child.stdin?.on("error", () => {});
-    // The query waits on stdin until kernel lifetime ownership is established. Reflection.Emit
-    // starts no compiler helpers, and the close event confirms this one owned reader has exited.
-    leashed = (async () => {
-      const leash = child.pid ? await leashStorageReaderToParent(child.pid, process.pid, AbortSignal.any([signal, closed.signal])) : { ok: false };
-      if (leash.ok && !signal.aborted && child.exitCode === null && child.signalCode === null) child.stdin?.end(input);
-      else child.kill("SIGKILL");
-    })().catch(() => { child.kill("SIGKILL"); });
+    // The reader binds itself before it receives a path. Its separate disk deadline starts
+    // after it has parsed those roots and loaded the native volume methods.
+    createInterface({ input: child.stderr! }).on("line", line => {
+      if (phase === "binding" && (line === "storage-reader-bound" || line === "storage-reader-bound-reused") && !signal.aborted) {
+        phase = "initialization";
+        child.stdin?.end(input);
+      } else if (phase === "initialization" && line === "volume-query-ready") {
+        phase = "disk query";
+        queryTimer = setTimeout(() => child.kill("SIGKILL"), QUERY_TIMEOUT_MS);
+      }
+    });
     child.once("close", () => {
-      closed.abort(); // A cancelled/timed-out reader must not leave its leash helper running.
-      if (failure) reject(new Error("Native storage measurement unavailable.", { cause: failure })); else resolve(output);
+      clearTimeout(queryTimer);
+      if (failure) reject(new Error(`Native storage measurement unavailable during ${phase}.`, { cause: failure })); else resolve(output);
     });
   });
-  try { return await result; } finally { await leashed; }
 }
 
 /** Windows host port: only registered handles, one coalesced native read, no paths in public facts. */

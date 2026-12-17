@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AgentClipCadenceSchema, AgentClipQualitySchema } from "@arke-studio/contracts";
+import { AGENT_QUALITY_LIMITS, AgentClipCadenceSchema, AgentClipQualitySchema, clipQualitySchemaVersion } from "@arke-studio/contracts";
 import { droppedFromSteps, measureCadence, measureDetail } from "../../src/media/clip-quality.js";
 import { createAgentMediaTools, parseLoudness, parseStreamRate } from "../../src/media/agent-media-tools.js";
 import { percentChange } from "../../src/world-chat/media-measure.js";
@@ -81,12 +81,36 @@ test("FFmpeg's ebur128 log reads as integrated loudness, range, true peak and th
   assert.throws(() => parseLoudness("no summary"));
 });
 
+test("per-frame sharpness keeps both detail-window endpoints, native timestamps and the all-frame summary", () => {
+  const count = AGENT_QUALITY_LIMITS.maxDetailSamples * 2 + 7;
+  const flat = new Uint8Array(8 * 8);
+  const edges = flat.map((_, i) => (i + Math.floor(i / 8)) % 2 ? 255 : 0);
+  const frames = Array.from({ length: count }, (_, i) => i === 0 || i === count - 1 ? edges : flat);
+  const times = frames.map((_, i) => i / 500 + (i > 100 ? .25 : 0));
+  const { sharpnessByFrame, ...summary } = measureDetail(frames, 8, 8, { viewStartSec: 10, times });
+  assert.deepEqual(summary, measureDetail(frames, 8, 8));
+  assert.equal(sharpnessByFrame!.length, AGENT_QUALITY_LIMITS.maxDetailSamples);
+  assert.equal(sharpnessByFrame![0]!.frameIndex, 0);
+  assert.equal(sharpnessByFrame!.at(-1)!.frameIndex, count - 1);
+  for (const { frameIndex, viewTimeSec, sharpness } of sharpnessByFrame!) {
+    assert.equal(viewTimeSec, 10 + times[frameIndex]!);
+    assert.equal(sharpness, frameIndex === 0 || frameIndex === count - 1 ? 1020 : 0);
+  }
+});
+
 test("the quality schema meets two clips at one size", () => {
   const cadence = { frameRate: 30, framesDecoded: 60, medianStep: 3, unevenness: .2, still: false, repeatedFrames: 0, repeatPeriod: null, motionFps: 30 };
   const detail = { width: 960, height: 540, frames: 60, sharpness: 5, sharpnessLow: 4, sharpnessHigh: 6, shimmer: 1, motion: 5 };
   const base = { streamIndex: 0, cadence, detail, compare: null };
   assert.equal(AgentClipQualitySchema.safeParse(base).success, true);
   const compare = { streamIndex: 0, cadence, detail, source: { kind: "artifact", id: "ar_b" }, sourceHash: `sha256:${"c".repeat(64)}`, range: { startSec: 0, endSec: 2 }, sharpnessChangePct: 16.6, shimmerChangePct: .3 };
-  assert.equal(AgentClipQualitySchema.safeParse({ ...base, compare }).success, true);
+  const oldReceipt = AgentClipQualitySchema.parse({ ...base, compare });
+  assert.equal(clipQualitySchemaVersion(oldReceipt), 142);
+  const sampled = { ...detail, frames: 2, sharpnessByFrame: [
+    { frameIndex: 0, viewTimeSec: 1, sharpness: 4 }, { frameIndex: 1, viewTimeSec: 1.05, sharpness: 6 },
+  ] };
+  assert.equal(clipQualitySchemaVersion(AgentClipQualitySchema.parse({ ...base, detail: sampled })), 184);
+  assert.equal(clipQualitySchemaVersion(AgentClipQualitySchema.parse({ ...base, compare: { ...compare, detail: sampled } })), 184);
+  assert.equal(AgentClipQualitySchema.safeParse({ ...base, detail: { ...sampled, frames: 3 } }).success, false);
   assert.equal(AgentClipQualitySchema.safeParse({ ...base, compare: { ...compare, detail: { ...detail, width: 1920 } } }).success, false);
 });

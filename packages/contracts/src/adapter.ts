@@ -375,7 +375,7 @@ export interface HarnessAdapter {
   /** Transport support alone is insufficient: the pinned session must also accept images. */
   readonly imageInput?: boolean;
   imageInputForSession?(sessionId: string): boolean;
-  imageDestinationForSession?(sessionId: string): { provider: string; local: boolean };
+  imageDestinationForSession?(sessionId: string): { provider: string; local: boolean; model?: string };
   /** Stable identifier, e.g. "opencode" | "mock". */
   readonly id: string;
   /**

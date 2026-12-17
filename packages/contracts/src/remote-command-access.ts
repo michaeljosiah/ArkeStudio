@@ -31,6 +31,7 @@ export const REMOTE_COMMAND_ACCESS = {
   "choose-comfyui-path": "host", "choose-comfyui-models-dir": "host", "clear-comfyui-models-dir": "host",
   "set-comfyui-url": "host", "clear-comfyui-engine": "host", "use-detected-comfyui": "host",
   "set-ollama-url": "host", "clear-ollama-engine": "host", "ollama-update-runtime": "host", "ollama-refresh": "studio",
+  "ace-music-setup": "host",
   "comfyui-restart": "host", "setup-install": "host", "setup-remove": "host",
   "set-speech-backend": "host",
   "repair-voice-models": "host", "open-model-folder": "host", "open-engine-log": "host",
@@ -54,13 +55,13 @@ export const REMOTE_COMMAND_ACCESS = {
   "publish-story": "studio", "list-story-publications": "studio",
   // studio
   "import-character-look": "studio",
-  "chapter-review-start": "studio", "chapter-review-read": "studio", "chapter-review-cancel": "studio", "chapter-review-decide": "studio", "chapter-review-preflight": "studio",
+  "chapter-review-start": "studio", "chapter-review-read": "studio", "chapter-review-cancel": "studio", "chapter-review-decide": "studio", "chapter-review-preflight": "studio", "chapter-review-recheck": "studio", "chapter-review-rewrite": "studio",
   "manuscript-review-start": "studio", "manuscript-review-read": "studio", "manuscript-review-resume": "studio", "manuscript-review-cancel": "studio", "manuscript-review-decide": "studio", "manuscript-review-export": "studio",
   "decide-audio-studio-proposal": "studio",
   "read-audio-studio": "studio", "edit-audio-studio": "studio", "read-audio-studio-source": "studio", "record-audio-heard": "studio", "read-audio-heard": "studio",
   "preview-audio-studio": "studio", "stop-audio-studio-preview": "studio",
   "catalogue-voice-preview": "studio", "stop-catalogue-voice-preview": "studio",
-  "production-setup": "studio", "save-production-narrative": "studio", "stage-construct": "studio",
+  "production-setup": "studio", "save-production-narrative": "studio", "keep-screen-source": "studio", "stage-construct": "studio",
   "stage-inspection": "studio", "stage-construct-cancel": "studio", "stage-review-discard": "studio", "hello": "studio",
   "open-world": "studio", "create-world": "studio", "read-sheet-section": "studio",
   "read-sheet-page": "studio", "read-prose": "studio", "read-prose-page": "studio",
@@ -106,7 +107,7 @@ export const REMOTE_COMMAND_ACCESS = {
   "choose-anchor": "studio", "generate-location-view": "studio", "accept-location-view": "studio",
   // The world's own picture, named by id: no chooser opens, so a phone may land a view (issue 3372).
   "import-location-view-from-artifact": "studio",
-  "create-prop": "studio", "add-prop-state": "studio", "accept-prop-state": "studio", "place-plan": "studio",
+  "create-prop": "studio", "add-prop-state": "studio", "accept-prop-state": "studio", "place-plan": "studio", "export-place-plan": "studio",
   "generate-main-photo": "studio", "convert-performance": "studio", "record-dialogue-feedback": "studio", "check-take": "studio", "recut-board": "studio",
   "propose-shot-visual-facts": "studio", "plan-table-read": "studio", "prepare-table-read": "studio",
   "save-rehearsal-note": "studio", "designate-performance-bible": "studio", "clear-performance-bible": "studio",
@@ -126,6 +127,8 @@ export const REMOTE_COMMAND_ACCESS = {
   "propose-season": "studio", "create-episode": "studio", "propose-episode": "studio",
   "reorder-episodes": "studio", "draft-scene": "studio", "create-scene": "studio",
   "restore-scene": "studio", "delete-scene": "studio", "scene-command": "studio",
+  // A clip's music removed in the Cut (issue 3564): a production's sound, priced and run at the author's press.
+  "remove-clip-music": "studio",
   "create-chapter": "studio", "open-chapter": "studio", "read-chapter-version": "studio", "save-chapter": "studio", "set-comic-lettering": "studio", "place-comic-lettering": "studio", "finish-comic-page": "studio", "save-episode-script": "studio", "save-comic-script": "studio", "quote-comic-page": "studio", "make-comic-page": "studio", "check-comic-take": "studio", "accept-comic-take": "studio", "see-comic-warning": "studio", "export-comic": "studio", "set-comic-settings": "studio", "hear-drama-lines": "studio", "generate-drama-sound": "studio", "decide-drama-take": "studio", "set-drama-role": "studio", "set-drama-verdict": "studio", "read-drama-source": "studio", "publish-drama-edition": "studio", "list-drama-editions": "studio", "decide-drama-note": "studio",
   "retire-chapter": "studio", "restore-chapter-retired": "studio", "edit-chapter-plan": "studio",
   "restore-chapter": "studio", "save-bible": "studio", "restore-bible": "studio",
@@ -188,6 +191,7 @@ const adapterAccess = { refresh: "studio", enable: "studio", "disable-content": 
 
 /** Recorded bytes and existing world references never open the PC file chooser. */
 export function isRemoteHostCommand(message: ClientMessage): boolean {
+  if (message.kind === "bench-dispatch" && (message.cutMusic || message.composer?.provider === "acemusic")) return true;
   // The gateway adds a restriction and the lifecycle checks the stored card, including replays.
   if (message.kind === "conversation-action-decide") return false;
   if (message.kind === "stage-voice-clip") return message.source?.from !== "recorded";
@@ -228,6 +232,7 @@ export const REMOTE_PREPARED_ACTION_ACCESS = {
   "world-chat-production-chapter-order": "studio", "world-chat-production-scene-order": "studio",
   "world-chat-production-scene-delete": "studio", "world-chat-production-scene-restore": "studio",
   "world-chat-production-style": "studio", "world-chat-production-scene-command": "studio",
+  "world-chat-production-place-plan": "studio", "world-chat-production-place-plan-remove": "studio",
   "world-chat-production-board-compile": "studio", "world-chat-production-board-export": "studio",
   "world-chat-production-take-import": "host", "world-chat-production-take-generation": "studio",
   "world-chat-production-frame-run-start": "studio",
@@ -256,8 +261,33 @@ export const REMOTE_PREPARED_ACTION_ACCESS = {
   "world-chat-production-timeline-transcribe": "studio",
 } as const satisfies Record<WorldChatPreparedAction["kind"], "host" | "studio">;
 
+/**
+ * A paired agent's own cards (SPEC-067 R-11, R-25a, R-30, R-35; issue 3673). They are no World
+ * Chat prepared action, so the table above cannot hold them, and a kind no table knows is the
+ * host's. Left to that default, the three that open nothing on the PC could be decided only at
+ * the desk, which is where the person is not when an agent needs them: the inbox exists because
+ * a file dialog can be answered only by somebody sitting at the computer, and a standing
+ * approval so that the person need not answer every card.
+ *
+ * A standing approval was the PC's alone at first (R-25a). The owner allowed it from a paired
+ * phone on 2026-12-15, away from the PC with the Studio about to be restarted: "Yes, from my
+ * phone too". From that phone they can already approve every card it covers, one at a time or
+ * with "Approve all like this", so it reaches nothing new; and a person on their own paired
+ * phone is still the person. The client it is for can still not answer it.
+ *
+ * An install stays the PC's (the owner, 2026-12-01): it changes the machine, and its progress
+ * and its failures are shown there.
+ */
+export const REMOTE_AGENT_ACTION_ACCESS = {
+  "agent-setup-install": "host",
+  "agent-standing-approval": "studio",
+  "agent-file-inbox": "studio",
+  "agent-use-filed-picture": "studio",
+} as const satisfies Record<string, "host" | "studio">;
+
 export function isRemoteHostConversationAction(kind: string): boolean {
   const access = (REMOTE_PREPARED_ACTION_ACCESS as Readonly<Record<string, string>>)[kind]
+    ?? (REMOTE_AGENT_ACTION_ACCESS as Readonly<Record<string, string>>)[kind]
     ?? (REMOTE_COMMAND_ACCESS as Readonly<Record<string, string>>)[kind];
   return access !== "studio";
 }

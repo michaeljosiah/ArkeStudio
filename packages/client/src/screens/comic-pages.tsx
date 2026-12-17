@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useParams } from "react-router";
 import {
   balanceFaulted,
   BLOCKING_FINDINGS,
+  COMIC_LIMITS,
   harnessModelReference,
   chapterCalled,
   chapterParagraphs,
@@ -11,6 +12,7 @@ import {
   DEFAULT_COMIC_SETTINGS,
   LAYOUT_TEMPLATES,
   comicBook,
+  comicPageAlt,
   comicPageHash,
   comicPanelStates,
   pageAspect,
@@ -24,6 +26,7 @@ import {
   ulid,
   type ComicPage,
   type ComicPageTake,
+  type ComicBookPage,
   type ComicChapterPlan,
   type ComicPanel,
   type ComicScriptRead,
@@ -594,6 +597,19 @@ function PageEditor({ world, page, number, change, remove, panels }: { world: Wo
       <div className="fy-comic__layouts">
         {["grid-2x2", "feature", "strip-3", "splash", "manga", "webtoon"].map((id) => <LayoutTile key={id} id={id} on={page.layout === id} pick={() => change((current) => ({ ...current, layout: id }))} />)}
       </div>
+      <details className="fy-comic__alt">
+        <summary>Alt text</summary>
+        <p id={`alt-help-${page.id}`}>Leave blank to use the panel descriptions and lettering.</p>
+        <textarea className="fy-comic__desc" aria-label="Page alt text" aria-describedby={`alt-help-${page.id}`} rows={2}
+          maxLength={COMIC_LIMITS.altMax} value={page.alt ?? ""} onChange={(event) => {
+            const value = event.target.value;
+            change((current) => {
+              if (value.trim()) current.alt = value;
+              else delete current.alt;
+              return current;
+            });
+          }} />
+      </details>
       {page.panels.map((current, index) => (
         <div key={current.id} className={cx("fy-comic__panel", panels?.selected === current.id && "fy-comic269__picked")} onClick={panels ? () => panels.select(current.id) : undefined}>
           <div className="fy-comic__ph"><b>Panel {index + 1}</b>{panels?.states[index] && <PanelMark state={panels.states[index]!} />}<span className="grow" /><span className="m">{current.lettering.length} {current.lettering.length === 1 ? "line" : "lines"}</span>
@@ -993,7 +1009,17 @@ export function ComicReader({ world, production, onClose }: { world: WorldBundle
   const [mode, setMode] = useState<ComicReading>(settings.reading);
   const [at, setAt] = useState(0);
   const entry = book[at];
-  const url = (index: number) => takeFile(world, book[index]?.take);
+  const names = useMemo(() => new Map(world.sheets.map((sheet) => [sheet.id, sheet.name])), [world.sheets]);
+  const speakerName = (id: string) => names.get(id) ?? id;
+  const preview = (item: ComicBookPage) => {
+    const src = takeFile(world, item.take);
+    const label = `Page ${item.number}`;
+    if (!src) return <div key={item.id} className="fy-comic-read__missing">{label} · {item.take ? "Picture unavailable" : "No accepted take"}</div>;
+    if (item.outOfDate) return <figure key={item.id} className="fy-comic-read__outdated">
+      <img src={src} alt={label} /><figcaption>Out of date · The script has changed.</figcaption>
+    </figure>;
+    return <img key={item.id} src={src} alt={comicPageAlt(item.page, speakerName) || label} />;
+  };
   // Right to left turns the other way: the arrow on the left goes forward.
   const back = () => setAt(Math.max(0, at - 1));
   const on = () => setAt(Math.min(book.length - 1, at + 1));
@@ -1017,13 +1043,13 @@ export function ComicReader({ world, production, onClose }: { world: WorldBundle
       </div>
       {mode === "scroll" ? (
         <div className="fy-comic-read__scroll">
-          {book.map((item, index) => url(index) !== null ? <img key={item.id} src={url(index)!} alt={item.page.alt ?? `Page ${item.number}`} /> : <div key={item.id} className="fy-comic-read__missing">Page {item.number}</div>)}
+          {book.map(preview)}
         </div>
       ) : (
         <>
           <div className="fy-comic-read__stage">
             <button type="button" className="fy-comic-read__arrow" aria-label={mode === "rtl" ? "Next page" : "Previous page"} onClick={mode === "rtl" ? on : back}><ChevronLeft size={16} /></button>
-            {entry === undefined ? <div className="fy-comic-read__missing">No pages</div> : url(at) !== null ? <img src={url(at)!} alt={entry.page.alt ?? `Page ${entry.number}`} /> : <div className="fy-comic-read__missing">Page {entry.number}</div>}
+            {entry === undefined ? <div className="fy-comic-read__missing">No pages</div> : preview(entry)}
             <button type="button" className="fy-comic-read__arrow" aria-label={mode === "rtl" ? "Previous page" : "Next page"} onClick={mode === "rtl" ? back : on}><ChevronRight size={16} /></button>
           </div>
           <div className="fy-comic-read__scrub"><i style={{ width: `${book.length ? ((at + 1) / book.length) * 100 : 0}%`, ...(mode === "rtl" ? { left: "auto", right: 0 } : {}) }} /></div>

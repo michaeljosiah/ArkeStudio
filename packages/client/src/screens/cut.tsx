@@ -1,5 +1,6 @@
 import { usePictureReview } from "../lib/editor-picture-review.js";
 import { PictureReviewBar } from "./editor-picture-review-bar.js";
+import { RoughCutStart } from "./rough-cut-start.js";
 import { isPictureAppearanceCommand } from "@arke-studio/contracts";
 import { pointerIsTouch } from "./editor-gesture.js";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -12,6 +13,7 @@ import {
   productionFrameRate,
   productionShape,
   type ProductionTimeline,
+  type RenderAudioItem,
   resolvePictureTimeline,
   previewEditorRequest,
   editorRequestStaleness,
@@ -98,7 +100,9 @@ import { TypedTrackRows, type TrackDrop } from "./editor-audio.js";
 import { fileKindsFromTransfer, snapCandidates, type DroppedKind } from "../lib/clip-gesture.js";
 import { SubtitleTrackRow, subtitleTracksOf } from "./editor-subtitles.js";
 import { EditorRequestCards } from "./editor-requests.js";
+import { RemoveMusicStatus } from "./editor-remove-music.js";
 import { usePlanAudio } from "../lib/plan-audio.js";
+import { CutScore } from "./editor-score.js";
 import { CutLoopControl } from "./editor-loop.js";
 import { TransitionProvider, TransitionLibrary, TransitionInspector, TransitionTouchJoins, TransitionPhoneNavigation } from "./editor-transitions.js";
 import { useMediaQuery } from "../lib/media-query.js";
@@ -134,6 +138,7 @@ import { CutPreview } from "./editor-preview.js";
 import { SpineCutTrack, EmptyEditorTrack, NewLaneStrip, SceneBands } from "./editor-tracks.js";
 import { type CutSelection, CutInspector } from "./editor-inspector.js";
 import { ExportSheet, exportViewFor } from "./editor-export.js";
+import { firstAssemblyScene } from "../lib/film-delivery.js";
 import { FrameScanSheet } from "./editor-frame-scan.js";
 import { ABSENT_TIMELINE, useRenderPlan } from "./editor-plan.js";
 import { CutTouchContext, EditorSheetSlot, LaneSheet, cutTime, useCutLayout, useTouchLanes } from "./editor-responsive.js";
@@ -411,6 +416,17 @@ function CutEditorScreen() {
   /** The scene the workspace's Generate handed off (R-44): assembled once as the editor opens. */
   const assembleSceneId = searchParams.get("assemble");
   const assembled = useRef<string | null>(null);
+  const preparingAssembly = searchParams.has("prepareAssembly");
+  const assemblyScene = useMemo(() => preparingAssembly && production && !edited.error && !editableTimeline?.tracks.some(track => track.clips.length > 0)
+    ? firstAssemblyScene(production) : null, [preparingAssembly, production, editableTimeline, edited.error]);
+  const finishPreparation = (sceneId?: string) => setSearchParams(params => {
+    params.delete("prepareAssembly");
+    if (sceneId) {
+      assembled.current = null;
+      params.set("assemble", sceneId);
+    }
+    return params;
+  }, { replace: true });
   /** A clip just placed: selected once the snapshot carries it, forgotten if the write is refused. */
   const pendingSelect = useRef<TimelineClipId | null>(null);
   /** A title Add text just placed: once selected, its Words field takes focus with its words selected (R-29). */
@@ -606,8 +622,16 @@ function CutEditorScreen() {
   /** Where play stops: a scene open in the Cut plays to its own last frame (design turn 293c). */
   const sceneStop = useRef<number | null>(null);
   const transport = useCutTransport(filmSec, sceneStop);
-  const touchLanes = useTouchLanes({ phone, transport, totalSec, zoom, setZoom });
-  useEffectReviewPosition(effectReview, { ownerKey: `${worldId}/${prodId}`, frameRate, transport, canvas: touchLanes.canvas, selected, onSelect: setSelected });
+  const startCut = production && productionShape(production.meta).kind === "film" && !production.spine &&
+    searchParams.size === 0 && !exportOpen && storyShotCount(production) > 0 && timelineError === null && editableTimeline !== null &&
+    editableTimeline.revision === 0 && editableTimeline.tracks.length === 1 &&
+    editableTimeline.tracks.every(track => !track.clips.length && !track.cues?.length && !track.effects?.length) &&
+    !editableTimeline.library.length &&
+    production.editorRequests.every(request => request.status !== "pending") &&
+    !effectReview.active && !transitionReview.active && !pictureReview.active;
+  const canvasVisible = !startCut;
+  const touchLanes = useTouchLanes({ canvasVisible, phone, transport, totalSec, zoom, setZoom });
+  useEffectReviewPosition(effectReview, { ownerKey: `${worldId}/${prodId}`, frameRate, transport, canvas: touchLanes.canvas, canvasVisible, selected, onSelect: setSelected });
   // Where the cuts are, so a dragged clip lands on a boundary rather than near one — the snap the
   // LTX port has always offered and nothing had yet asked for.
   /*
@@ -716,6 +740,13 @@ function CutEditorScreen() {
       : cut?.entries.map((entry) => entry.shot.id) ?? [],
   );
   const pictureTrack = editableTimeline ? basePictureTrack(editableTimeline) : null;
+  const requestedPlacement = searchParams.get("placeTake");
+  const placementScene = requestedPlacement ? production?.scenes.find(scene => scene.id === searchParams.get("scene")) : null;
+  const placementShot = placementScene && orderedShots(placementScene).find(shot => shot.id === searchParams.get("shot"));
+  const placementTake = placementShot && production?.selections[placementShot.id]?.acceptedTakeId === requestedPlacement
+    ? production.takes.find(take => take.id === requestedPlacement && take.kind === "clip" && take.coversShots.includes(placementShot.id))
+    : null;
+  const closePlacement = () => setSearchParams({ editor: "full" }, { replace: true });
   const orderedPictureClips = pictureTrack ? orderedTrackClips(pictureTrack) : [];
   const allClips = editableTimeline
     ? editableTimeline.tracks.flatMap((track) => track.clips.map((clip) => ({ clip, track })))
@@ -1145,7 +1176,11 @@ function CutEditorScreen() {
   void inFlight?.since;
   // The monitor mix reads the same plan the export does (SPEC-038 R-13, R-17).
   const urlFor = useCallback((path: string) => (slug ? mediaUrl(slug, path) : null), [slug]);
-  usePlanAudio({ plan: previewPlan, playing: transport.playing, timeRef: transport.timeRef, discontinuityRef: transport.discontinuityRef, urlFor });
+  const [audition, monitor] = useState<RenderAudioItem | null>(null);
+  // This copy reaches only the monitor. Export, history and the visible lanes keep the saved plan.
+  const monitorPlan = useMemo(() => previewPlan && audition
+    ? { ...previewPlan, audio: [...previewPlan.audio, audition] } : previewPlan, [previewPlan, audition]);
+  usePlanAudio({ plan: monitorPlan, playing: transport.playing, timeRef: transport.timeRef, discontinuityRef: transport.discontinuityRef, urlFor });
   const cuePlan = previewPlan;
   const cueAt = useMemo(() => (cuePlan === null ? null : (sec: number) => cueAtSec(cuePlan, sec)), [cuePlan]);
   const playheadInsideSelected =
@@ -1251,7 +1286,7 @@ function CutEditorScreen() {
     placeArtifact(artifact, null, Math.max(0, Math.round((x / Math.max(laneWidth, 1)) * Math.max(totalFrames, 1))), { kind: laneKindFor(artifact), newTrack: true });
   };
   /** The non-drag path for a shot the cut dropped (R-10): its clip lands on the base track at the playhead. */
-  const placeShot = (shotId: string, frameWanted: number = playheadFrame) => {
+  const placeShot = (shotId: string, frameWanted: number = playheadFrame, pinnedTake?: Take) => {
     if (!editableTimeline || !production) return;
     const found = production.scenes.flatMap((scene) => orderedShots(scene).map((shot) => ({ scene, shot }))).find(({ shot }) => shot.id === shotId);
     if (found === undefined) return;
@@ -1274,7 +1309,9 @@ function CutEditorScreen() {
             startFrame,
             durationFrames,
             sourceInFrames: 0,
-            source: { kind: "shot", shotId, sceneNumber: found.scene.number, shotNumber: found.shot.number, label: found.shot.title },
+            source: pinnedTake
+              ? { kind: "take", takeId: pinnedTake.id, offsetSec: production.selections[shotId]?.trimInSec ?? 0, label: found.shot.title }
+              : { kind: "shot", shotId, sceneNumber: found.scene.number, shotNumber: found.shot.number, label: found.shot.title },
           },
         },
       ],
@@ -1523,6 +1560,7 @@ function CutEditorScreen() {
   const shortcutActions = useRef({ sendHistory, selectedAction, toggle, zoom: zoomBy, keys: () => setKeysOpen((open) => !open), deselect, setTool, addText });
   shortcutActions.current = { sendHistory, selectedAction, toggle, zoom: zoomBy, keys: () => setKeysOpen((open) => !open), deselect, setTool, addText };
   useEffect(() => {
+    if (startCut) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (typingTarget(event.target)) return;
       const meta = event.ctrlKey || event.metaKey;
@@ -1574,9 +1612,15 @@ function CutEditorScreen() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [startCut]);
 
   const laneCount = shownTimeline ? shownTimeline.tracks.length : spineCut ? 2 : 1;
+  if (startCut) {
+    const openEditor = () => setSearchParams({ editor: "full" });
+    return <RoughCutStart key={`${worldId}/${prodId}`} production={production} disabled={commandsDisabled}
+      error={timelineCommandError} onApprove={(commands) => sendCommands(commands, "Assemble rough cut")}
+      onOpen={openEditor} {...(remote ? {} : { onImport: () => { importMedia("append"); openEditor(); } })} />;
+  }
   const importsInFlight = pendingImports.filter((pending) => pending.failures === null);
   const picturePending = importsInFlight.find((pending) => typeof pending.destination === "number");
   const pendingSlot = picturePending ? { frame: picturePending.destination as number, label: picturePending.files[0]?.name ?? "import" } : null;
@@ -1616,6 +1660,11 @@ function CutEditorScreen() {
         event.preventDefault(); importMedia("append", Array.from(event.dataTransfer.files));
       }}>
       <ArtifactPanel
+        score={!remote && worldId && slug && world && production && editableTimeline && productionShape(production.meta).medium === "video" ?
+          <CutScore key={worldId + "/" + prodId} worldId={worldId} slug={slug} production={production} timeline={editableTimeline}
+            sessions={world.benchSessions ?? []} artifacts={world.artifacts} transport={transport} playhead={playheadFrame}
+            filmSec={previewPlan?.totalSec ?? 0} disabled={commandsDisabled} fence={fence ?? ""}
+            onMonitor={monitor} onCommands={sendCommands} /> : null}
         transitions={<TransitionLibrary />}
         effects={<EffectLibrary timeline={effectTimeline} frameRate={frameRate} pictureDurationFrames={secondsToFrames(filmSec, frameRate)}
           selectedPictureId={selectedAny?.track.kind === "picture" ? selectedAny.clip.id : null} playheadFrame={playheadFrame}
@@ -1954,6 +2003,7 @@ function CutEditorScreen() {
           {timelineCommandError && (
             <div className="fy-timeline__refusal" role="alert">Edit refused · {timelineCommandError}</div>
           )}
+          {prodId && <RemoveMusicStatus productionId={prodId} />}
           <div
             className="fy-timeline__canvas"
             ref={touchLanes.canvas}
@@ -2196,6 +2246,13 @@ function CutEditorScreen() {
           open={exportOpen}
           playable={exportPlayable}
           onClose={() => { setExportOpen(false); setExportPlayable(false); }}
+          {...(edited.error || editableTimeline?.tracks.some(track => track.clips.length > 0) ? {} : {
+            onPrepareAssembly: () => {
+              setExportOpen(false);
+              setExportPlayable(false);
+              setSearchParams(params => { params.delete("export"); params.set("prepareAssembly", "1"); return params; });
+            },
+          })}
           worldId={worldId}
           prodId={prodId}
           world={world ?? null}
@@ -2204,9 +2261,20 @@ function CutEditorScreen() {
           onMix={(speechFirst) => sendCommands([{ kind: "set-mix", mix: { speechFirst } }], speechFirst ? "Duck under speech" : "Flat mix")}
           commandsDisabled={commandsDisabled}
         />
+        <EditorDialog open={preparingAssembly} title="Prepare assembly" subtitle="" width={430} onClose={() => finishPreparation()}>
+          {assemblyScene ? <>
+            <p>Place scene {assemblyScene.number} · {assemblyScene.title} on the cut in shot order.</p>
+            <p>{assemblyScene.ready} of {assemblyScene.shots} shots have media. {assemblyScene.ready < assemblyScene.shots ? "Shots without media will be marked as gaps." : ""}</p>
+          </> : <p>The cut has changed or there is no scene with media to assemble.</p>}
+          <div className="fy-libpick__foot">
+            <button type="button" className="fy-libpick__cancel" onClick={() => finishPreparation()}>Open Cut</button>
+            {assemblyScene && <button type="button" className="fy-libpick__confirm" disabled={commandsDisabled || fence === null} onClick={() => finishPreparation(assemblyScene.id)}>Assemble scene</button>}
+          </div>
+        </EditorDialog>
         {/* The cut's picture a step apart from the playhead, read off the plan the export renders (issue 3356). */}
         <FrameScanSheet open={scanFrom !== null} onClose={() => setScanFrom(null)} plan={renderPlan?.ok ? renderPlan.plan : null} slug={slug}
-          fromSec={scanFrom ?? 0} filmSec={renderPlan?.ok ? renderPlan.plan.totalSec : 0} onShow={transport.seek} />
+          fromSec={scanFrom ?? 0} filmSec={renderPlan?.ok ? renderPlan.plan.totalSec : 0} onShow={transport.seek}
+          aspect={(production?.meta.aspect ?? "16:9").replace(":", " / ")} />
         <AddToLibraryDialog
           open={pickerOpen}
           production={production ?? null}
@@ -2217,6 +2285,16 @@ function CutEditorScreen() {
             setPickerOpen(false);
           }}
         />
+        <EditorDialog open={requestedPlacement !== null} title="Review timeline placement" onClose={closePlacement}>
+          {placementShot && placementTake && pictureTrack ? <>
+            <p>Append the selected take for Scene {placementScene?.number} · Shot {placementShot.number}, {placementShot.title}, to Picture at {seconds(trackEndFrame(pictureTrack) / frameRate)}.</p>
+            <Button variant="primary" disabled={commandsDisabled} onClick={() => {
+              placeShot(placementShot.id, trackEndFrame(pictureTrack), placementTake);
+              closePlacement();
+            }}>Approve placement</Button>
+          </> : <p>The selected take or its destination has changed. Return to shot review to choose a placement.</p>}
+          <Button onClick={closePlacement}>Cancel</Button>
+        </EditorDialog>
         <EditorDialog open={keysOpen} title="Keyboard" subtitle="press ? to close" onClose={() => setKeysOpen(false)} width={372}>
           <div className="fy-keys">
             {EDITOR_KEYS.map(([key, what]) => (

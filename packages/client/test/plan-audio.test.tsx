@@ -3,7 +3,7 @@ import { describe, it, beforeEach } from "node:test";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
-import { DEFAULT_MIX, type RenderPlan } from "@arke-studio/contracts";
+import { audioLevelAt, DEFAULT_MIX, type RenderPlan } from "@arke-studio/contracts";
 
 /**
  * The monitor mix plays the plan without restarting it.
@@ -57,7 +57,7 @@ class FakeAudioElement implements FakeAudio {
     this.pauses += 1;
     this.paused = true;
   }
-  removeAttribute(): void {}
+  removeAttribute(name: string): void { if (name === "src") this.src = ""; }
 }
 
 /** An AudioParam that records the level it was last asked for, however it was asked. */
@@ -181,6 +181,34 @@ describe("the monitor mix survives a re-render", () => {
     frames = [];
     timeRef.current = 0;
     contexts.length = 0;
+  });
+
+  it("warms approaching voices on the frame clock and seeks straight to a faded dialogue/ducked ambience overlap", async () => {
+    const plan = bedPlan(), bed = plan.audio[0]!;
+    plan.mix.speechFirst = true;
+    plan.speech = [{ startSec: 300, endSec: 302 }];
+    plan.audio = [bed, { ...bed, clipId: "cl_later", path: "later.wav", role: "dialogue", startSec: 300, endSec: 302, sourceInSec: 2, fadeIn: { startSec: 300, durationSec: 1 } },
+      { ...bed, clipId: "cl_air", path: "air.wav", role: "ambience", startSec: 300, endSec: 305 }];
+    const root = createRoot(dom.document.createElement("div") as unknown as HTMLElement);
+    await act(async () => root.render(<Harness plan={plan} playing at={0} />));
+    try {
+      assert.equal(made.length, 1);
+      timeRef.current = 298.1;
+      await act(async () => runFrame(20));
+      assert.deepEqual(made.map(audio => audio.src), ["", urlFor("later.wav"), urlFor("air.wav")]);
+      assert.ok(made[1]!.paused && made[2]!.paused);
+      timeRef.current = 300.5;
+      await act(async () => runFrame(40));
+      assert.ok(!made[1]!.paused && !made[2]!.paused);
+      assert.equal(made[1]!.currentTime, 2.5);
+      assert.equal(gains[1]!.value, audioLevelAt(plan, plan.audio[1]!, 300.5));
+      assert.equal(gains[2]!.value, audioLevelAt(plan, plan.audio[2]!, 300.5));
+      timeRef.current = 0.5;
+      await act(async () => runFrame(60));
+      assert.deepEqual(made.slice(1).map(audio => audio.src), ["", "", urlFor(bed.path)]);
+      assert.equal(made.at(-1)!.currentTime, 0.5);
+    } finally { await act(async () => root.unmount()); }
+    assert.ok(made.every(audio => audio.src === "" && audio.paused));
   });
 
   /**

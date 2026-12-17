@@ -1,4 +1,5 @@
 import { benchProductionWork, ProductionWorkSchema } from "@arke-studio/contracts";
+import { ACE_MUSIC_MODEL, cutMusicDuration } from "@arke-studio/contracts";
 import { benchLineLanguage, benchVoiceDirection, directionSaysAnything, quoteSpeech, recogniseDirection, speechInputFits } from "@arke-studio/contracts";
 import { createHash } from "node:crypto";
 import { compileLine, type CompiledLine } from "../voice/direction.js";
@@ -738,12 +739,18 @@ export function planBenchDispatch(
         activeTokens: options.fromTake.request.references.map((r) => r.token),
       }
     : session.composer;
-  const model = manifest?.models.find((m) => m.id === composer.model && m.provider === composer.provider) ?? null;
+  const score = session.subject?.kind === "production" ? session.subject.cutMusic : undefined;
+  const model = score ? ACE_MUSIC_MODEL : manifest?.models.find((m) => m.id === composer.model && m.provider === composer.provider) ?? null;
   if (!model) return { ok: false, reason: "No model is chosen, or the chosen model is no longer in the manifest." };
   // An upscaler makes a take bigger and nothing from a brief (design turn 178); a re-run of an
   // upscale goes back through Upscale, never through here.
   if (model.upscale !== undefined) return { ok: false, reason: `${model.displayName} upscales a take — choose it from the take's tools.` };
   const params = composer.params;
+  if (score && (composer.model !== model.id || composer.provider !== model.provider ||
+    params.kind !== "music" || !params.instrumental || params.lengthSec !== cutMusicDuration(score) ||
+    params.count > 3 || score.seed + params.count - 1 > 2147483647)) {
+    return { ok: false, reason: "Check the local score settings in the Cut." };
+  }
   // A shot's aspect is composition intent on a provider-sized image, never a size guarantee.
   // World Bench size requests still refuse, and video keeps its exact production contract.
   const providerSizedShot = session.subject?.kind === "shot" && params.kind === "image" &&
@@ -1188,7 +1195,7 @@ export function planBenchDispatch(
   } else if (params.kind === "music" && params.lyrics.trim().length === 0) {
     return { ok: false, reason: "There are no lyrics yet — write them, or ask for a draft." };
   }
-  if (params.kind === "music" && params.lengthSec !== undefined && !musicTakesLength(model)) {
+  if (params.kind === "music" && params.lengthSec !== undefined && !score && !musicTakesLength(model)) {
     return { ok: false, reason: `${model.displayName} takes no length` };
   }
 
@@ -1264,6 +1271,7 @@ export function planBenchDispatch(
           }
         : {}),
       ...(local.seed !== undefined ? { requestedSeed: local.seed } : {}),
+      ...(score ? { requestedSeed: score.seed + index } : {}),
       ...(local.sampling !== undefined ? { sampling: local.sampling } : {}),
       params: params.kind === "video" ? { ...params, ...(recordingSec != null ? { durationSec: recordingSec } : {}) } : { ...params, count: 1 },
       ...(filingPlan?.ok
@@ -1421,9 +1429,11 @@ export function planBenchDispatch(
         capability: "music",
         provider: model.provider,
         model: model.id,
+        ...(score && session.subject ? { productionId: session.subject.productionId } : {}),
         params: {
           prompt: composer.brief,
           lyrics: params.lyrics,
+          ...(score ? { port: score.port, seed: score.seed + index } : {}),
           // Sent explicitly at the route's own default rather than left off. The fal client
           // refuses a length a model does not declare, and its comment is the reason this is
           // here at all: a request that runs at the provider's default while the estimate was

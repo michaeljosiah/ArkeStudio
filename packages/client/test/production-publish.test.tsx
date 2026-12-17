@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import type { AudiobookListening, ClientMessage, ClientState, DramaEdition, ProductionBundle, StoryEdition, StoryExportState } from "@arke-studio/contracts";
-import { applyTimelineCommands, seedStoryPictureTimeline } from "@arke-studio/contracts";
+import { applyTimelineCommands, cutRangeFingerprint, productionExportFingerprint, seedStoryPictureTimeline } from "@arke-studio/contracts";
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { __applyEventForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { ProductionPublishScreen, publishOutputs } from "../src/screens/production-publish.js";
@@ -109,6 +109,30 @@ const press = async (node: Element | null | undefined) => {
 };
 
 describe("The Publish page (276a)", () => {
+  it("compares the latest completed whole film with the current source and keeps a ranged export separate", async () => {
+    const state = productionsLayoutFixture();
+    const world = state.world!;
+    const film = world.productions.find(item => item.meta.id === "saltlight")!;
+    const { container } = await mount(state, film.meta.id);
+    const stamp = productionExportFingerprint(world, film);
+    const send = (id: string, fingerprint?: string) => act(async () => __applyEventForTest({
+      at: "2026-12-09T01:00:00Z", type: "export.progress", worldId: world.meta.worldId, productionId: film.meta.id,
+      exportId: id, status: "done", percent: 100, output: "exports/film.mp4", error: null, deliveryKind: "video",
+      ...(fingerprint ? { sourceFingerprint: fingerprint } : {}),
+    }));
+    const row = () => container.querySelector('[data-testid="film-delivery-source"]')?.textContent ?? "";
+    await send("ex_01J8F3K2QW9VZX4N7M0RTYB6HA");
+    assert.match(row(), /Source revision unavailable/);
+    await send("ex_01J8F3K2QW9VZX4N7M0RTYB6HB", stamp);
+    assert.match(row(), /Matches the current production/);
+    await send("ex_01J8F3K2QW9VZX4N7M0RTYB6HC", cutRangeFingerprint(stamp, { startFrame: 0, endFrame: 24 }));
+    assert.match(row(), /Matches the current production/);
+    const changed = structuredClone(state);
+    changed.world!.productions.find(item => item.meta.id === film.meta.id)!.meta.title += " revised";
+    await act(async () => __setStateForTest(changed, { connection: "open" }));
+    await send("ex_01J8F3K2QW9VZX4N7M0RTYB6HB", stamp);
+    assert.match(row(), /Production has changed/);
+  });
   it("shows a book's four outputs on their plates, and opens its Arke Player package over the page", async () => {
     const m = await mount(productionsLayoutFixture(), "ledger");
     assert.equal(dom.document.querySelector("h1")?.textContent, "Publish");
@@ -162,7 +186,7 @@ describe("Each card's readiness (turn 276 rule 6, 276b)", () => {
     const comic = { ...film, meta: { ...film.meta, kind: "graphic-novel" }, comicScripts: [] } as ProductionBundle;
     assert.deepEqual(publishReadiness("comic", world, comic, {}), { ready: false, count: 1, first: "no pages yet", go: { path: "story/pages" } });
     assert.deepEqual(publishReadiness("music-player", world, film, {}), { ready: false, count: 1, first: "no tracks yet", go: { path: "" } });
-    assert.deepEqual(publishReadiness("film", world, { ...film, timeline: undefined } as ProductionBundle, {}), { ready: false, count: 1, first: "nothing in the cut", go: { path: "cut" } });
+    assert.deepEqual(publishReadiness("film", world, { ...film, selections: {}, timeline: undefined } as ProductionBundle, {}), { ready: false, count: 1, first: "nothing in the cut", go: { path: "cut" } });
   });
 
   it("holds a playable edition where its own planner refuses, though the film exports (codex on PR 2981)", () => {

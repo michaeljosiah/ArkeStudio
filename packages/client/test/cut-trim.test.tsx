@@ -122,7 +122,7 @@ function renderCut(state: ClientState): string {
   __setStateForTest(state);
   const production = state.world!.productions[0]!;
   const html = renderToString(
-    <MemoryRouter initialEntries={[`/w/${FIXTURE_WORLD_ID}/p/${production.meta.id}/cut`]}>
+    <MemoryRouter initialEntries={[`/w/${FIXTURE_WORLD_ID}/p/${production.meta.id}/cut?editor=full`]}>
       <App />
     </MemoryRouter>,
   );
@@ -149,7 +149,7 @@ async function mountCut(state: ClientState): Promise<MountedCut> {
   const root = createRoot(container);
   await act(async () => {
     root.render(
-      <MemoryRouter initialEntries={[`/w/${FIXTURE_WORLD_ID}/p/${production.meta.id}/cut`]}>
+      <MemoryRouter initialEntries={[`/w/${FIXTURE_WORLD_ID}/p/${production.meta.id}/cut?editor=full`]}>
         <Routes>
           <Route path="/w/:worldId/p/:prodId/cut" element={<CutScreen />} />
         </Routes>

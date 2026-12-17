@@ -21,6 +21,7 @@ import {
   chapterCalled,
   CRAFT_SKILLS,
   cutJoins,
+  deriveProductionReadiness,
   JoinVerdictRecordSchema,
 } from "@arke-studio/contracts";
 import { WorldIndex } from "../../src/index-db/world-index.js";
@@ -49,6 +50,7 @@ const NOW = () => "2026-08-06T10:00:00Z";
 
 async function harness(options: {
   withIndex?: boolean;
+  timelineReadGeneration?: () => object;
   buildItems?: () => readonly ArkeBuildItemRead[];
   exports?: (worldId: string) => readonly ArkeExportReadRecord[];
   withDrafts?: boolean;
@@ -80,6 +82,7 @@ async function harness(options: {
   const retrieval = new WorldChatRetrieval({
     leases,
     getBundle: () => bundle,
+    timelineReadGeneration: options.timelineReadGeneration,
     getIndex: () => index,
     attachments,
     findAttachment: async (_lease, id) => known.get(id) ?? null,
@@ -1014,7 +1017,8 @@ describe("leased retrieval", () => {
   // The owner's film read as 3,500 rows: the library, every shot, every take with its whole prompt
   // and the shelf, after the few hundred that are the cut. Arke stopped at the first of 175 pages.
   it("reads the timeline's cut alone, fenced as the whole read (issue 3414)", async () => {
-    const h = await harness({ withIndex: false });
+    let generation = {};
+    const h = await harness({ withIndex: false, timelineReadGeneration: () => generation });
     const production = h.bundle.productions.find((entry) => entry.meta.id === "saltlight")!;
     const clip = (id: `cl_${string}`, startFrame: number, source: ProductionTimeline["tracks"][number]["clips"][number]["source"]) => ({ id, startFrame, durationFrames: 24, sourceInFrames: 0, source });
     production.timeline = { status: "ready", timeline: {
@@ -1044,6 +1048,16 @@ describe("leased retrieval", () => {
     assert.deepEqual(cut.items, whole.items.filter((item) => !["library-item", "available-shot", "available-take", "available-artifact"].includes(item.kind)), "what is on the timeline, unchanged and in order");
     assert.equal(cut.revisionOrDigest, whole.revisionOrDigest, "a card may cite either");
     assert.equal(cut.revisionOrDigest, timelineFence(production, h.bundle.artifacts));
+    const token = h.mint().token;
+    const first = await h.retrieval.call(token, "get_timeline", {productionId:"saltlight", section:"cut", limit:2});
+    const cursor = (first.result as {nextCursor:string}).nextCursor;
+    assert.ok(cursor);
+    production.takes = production.takes.map((take, index) => index === 0 ? {...take, prompt:"A different take prompt."} : take);
+    generation = {};
+    await assert.rejects(h.retrieval.call(token, "get_timeline", {productionId:"saltlight", section:"cut", limit:2, cursor}), /changed/);
+    const fresh = await read("cut");
+    assert.notEqual(fresh.revisionOrDigest, cut.revisionOrDigest);
+    assert.equal(fresh.revisionOrDigest, (await read()).revisionOrDigest);
     await assert.rejects(h.retrieval.call(h.mint().token, "get_timeline", { productionId: "saltlight", section: "everything" }), /section/);
     h.index?.close();
   });
@@ -1138,8 +1152,24 @@ describe("leased retrieval", () => {
     ], "each shot where its segment plays, held to the clip's own frames");
     assert.deepEqual(story("cl_board").shots![0]!.cast, ["maren-kest"]);
     assert.deepEqual(story("cl_harbour").shots!.map((shot) => [shot.shotId, shot.startFrame, shot.endFrame]), [["sh_24", 600, 648]], "a shot the trim leaves out is not said");
-    assert.deepEqual(story("cl_back").shots!.map((shot) => [shot.shotId, "startFrame" in shot]), [["sh_22", false], ["sh_23", false], ["sh_24", false]], "reversed, its shots are named, not timed");
+    assert.deepEqual(story("cl_back").shots!.map((shot) => [shot.shotId, shot.startFrame, shot.endFrame]), [["sh_22", 700, 748]], "reversing the first two seconds still plays only the first shot");
     assert.deepEqual(story("cl_cut"), { scene, cast: ["the-chorister"], place: "the-vigil" }, "one shot's take reads as its shot");
+    for (const [offset, expected] of [[0, ["sh_22"]], [6, ["sh_23"]], [12, ["sh_24"]], [11, ["sh_23","sh_24"]]] as const) {
+      // Half a second of trim plus a source offset: the last case crosses the cut at 12 s.
+      production.timeline.timeline.tracks[0]!.clips = [clip("cl_excerpt", 0, 24, 12, {
+        kind:"take",takeId:pass.id,label:"Board excerpt",offsetSec:offset,
+      })];
+      const {result} = await h.retrieval.call(h.mint().token, "get_timeline", {productionId:"saltlight",section:"cut",limit:20});
+      const rows = (result as ArkeTargetReadPage).items as Array<{kind:string;story?:{shots:Array<{shotId:string;partial?:boolean}>}}>;
+      const visible = rows.find(row => row.kind === "clip")!.story!.shots;
+      assert.deepEqual(visible.map(shot => shot.shotId), expected);
+      assert.ok(visible.every(shot => shot.partial));
+      const readiness = deriveProductionReadiness(h.bundle, production);
+      const coverage = readiness.scenes.find(s => s.sceneId === "sc_06")!.checks.find(c => c.key === "in-cut")!;
+      assert.deepEqual(pass.coversShots.filter(id => !coverage.missingIds.includes(id)), expected);
+      assert.equal(coverage.completed, expected.length);
+      assert.equal(readiness.checks.find(c => c.key === "cut")!.status, "missing");
+    }
     h.index?.close();
   });
 
@@ -1312,6 +1342,13 @@ describe("the served surface", () => {
     assert.ok(names.includes("get_production"), "the production read reaches leased callers (round 3)");
     assert.ok(names.includes("get_scene_script"), "complete target reads are leased");
     assert.ok(names.includes("get_timeline"), "the full timeline can be paged without entering prompts");
+    assert.ok(!names.includes("get_place_plan"), "a world conversation has no production-bound Plan");
+
+    const production = h.leases.mint({ worldId: h.bundle.meta.worldId, conversationId: h.conversationId, runId: h.runId, productionId: "saltlight" });
+    server.attachLease(production.token, { retrieval: h.retrieval, productionId: production.productionId, onReceipt: () => {} });
+    const productionList = await rpc(server.leasedUrl(production.token)!, "tools/list");
+    const productionNames = (productionList.body as { result: { tools: Array<{ name: string }> } }).result.tools.map(tool => tool.name);
+    assert.deepEqual(productionNames.filter(name => !names.includes(name)), ["get_place_plan"]);
 
     const ambient = await rpc(server.url()!, "tools/list");
     const ambientNames = (ambient.body as { result: { tools: Array<{ name: string }> } }).result.tools.map(

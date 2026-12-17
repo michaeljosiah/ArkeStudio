@@ -52,7 +52,7 @@ import { HEARMEMAN_ADAPTERS, H3_ADAPTER_BUNDLES, COMFYUI_RECIPES, recipeWithAdap
 import { ConversationActionService } from "./application/conversation-actions.js";
 import { DramaEditionService } from "./publications/drama.js";
 import { decideDramaNote, keepAllAdaptedText, readDramaSource, saveEpisodeScript, setDramaRole, setDramaVerdict } from "./productions/audio-drama.js";
-import { changeComicPage, comicMakeQuote, comicPageRecord, comicPageRequest, comicPageTake, comicPanelFix, comicPanelRequest, comicPanelsToMake, placeComicPage, reviewComicPanel, reviewComicTake, verifyComicTake } from "./productions/graphic-novel.js";
+import { changeComicPage, checkComicTake, comicMakeQuote, comicPageRecord, comicPageRequest, comicPageTake, comicPanelFix, comicPanelRequest, comicPanelsToMake, placeComicPage, reviewComicPanel } from "./productions/graphic-novel.js";
 import { harnessPageReader, type PageReader } from "./productions/graphic-novel-reader.js";
 import { harnessPagePlacer } from "./productions/graphic-novel-placer.js";
 import { harnessPageReviewer, type PageReviewer } from "./productions/graphic-novel-reviewer.js";
@@ -72,11 +72,13 @@ import { AgentThreadReads, type AgentCardWaiting } from "./application/agent-rea
 import { AgentCards } from "./application/agent-cards.js";
 import { studioStatus } from "./application/agent-studio-status.js";
 import { agentSetupInstallAdapter, type AgentSetupDeps } from "./application/agent-setup-card.js";
+import { agentStandingAdapter } from "./application/agent-standing-card.js";
+import { agentFileCardAdapters } from "./application/agent-file-cards.js";
 import { createEngine } from "./application/engine.js";
 import { createLocalWorldRepository } from "./application/local-worlds.js";
 import { createLocalEnginePolicy, LOCAL_ENGINE_CONTEXT } from "./application/local-policy.js";
 import { createStudioStorage, type StudioStorage } from "./application/studio-composition.js";
-import { referenceInputProblem, ollamaLlmAvailable } from "@arke-studio/contracts";
+import { referenceInputProblem, ollamaLlmAvailable, ReferenceMediaBindingsSchema } from "@arke-studio/contracts";
 import { LocalGpu } from "./local-ai/gpu.js";
 import type { MingBatchCommand } from "./local-ai/ming.js";
 import { MingSpeechService } from "./local-ai/ming-speech.js";
@@ -165,6 +167,7 @@ import {
   type SendCopyPass,
   CUT_RANGE_NEEDS_TIMELINE,
   cutRangeFingerprint,
+  episodeTimelineRange,
   type CutRange,
   ulid,
   chapterMix,
@@ -214,6 +217,7 @@ import {
   type ProviderStatus,
   type ProviderToolStatus,
   orderedLocationViews,
+  PlacePlanRefused,
   type QueueCommand,
   type RuntimeProbes,
   type RippleItem,
@@ -305,6 +309,7 @@ import { recordBenchOutcome } from "./bench/outcome.js";
 import type { AppLog } from "./app-log.js";
 import { type AppSettingsFile, routingFaults } from "./app-settings.js";
 import type { OllamaEngineService } from "./local-ai/ollama.js";
+import type { AceMusicService } from "./local-ai/ace-music.js";
 import { AskService } from "./canon/ask.js";
 import type { CredentialStore, Cipher } from "./credentials/store.js";
 import { CoalescedReads, ReadStalledError, type ReadTurn } from "./coalesced-reads.js";
@@ -420,7 +425,7 @@ import { chooseAudiobookMotion, quoteAudiobookMotion, saveAudiobookMotionCandida
 import type { AudiobookWordTimingState } from "@arke-studio/contracts";
 import { prepareAudiobookWordTiming } from "./productions/audiobook-word-timing.js";
 import { checkAudiobookWords, readAudiobookWords } from "./productions/audiobook-words.js";
-import { audiobookVideoState, exportAudiobookVideo, forgetVideoJob, listVideoExports, pendingVideoJobs } from "./productions/audiobook-video.js";
+import { audiobookVideoState, exportAudiobookVideo, listVideoExports, pendingVideoJobs } from "./productions/audiobook-video.js";
 import { bookReferenceCoverage } from "./productions/audiobook-reference-coverage.js";
 import { bookLookChoices, lookUsage } from "./productions/audiobook-look-book.js";
 import { chooseChapterLook, deriveChapterLook, makeAdapterLookDeriver, setChapterLook, linkChapterCharacter, writeDerivedLook, type LookDeriver } from "./productions/audiobook-look.js";
@@ -578,6 +583,8 @@ import { benchCommands } from "./commands/bench.js";
 import { worldChatCommands } from "./commands/world-chat.js";
 import { inboxCommands } from "./commands/inbox.js";
 import { placePlanCommands } from "./commands/place-plan.js";
+import { acceptPositionPicture, positionPictureRequests } from "./references/position-picture.js";
+import { clipMusicCommands } from "./commands/clip-music.js";
 import { locationViewCommands } from "./commands/location-views.js";
 import { characterLookCommands } from "./commands/character-looks.js";
 import { jobCommands } from "./commands/jobs.js";
@@ -602,6 +609,7 @@ import type { AudiobookVideoOptions, AudiobookVideoProgress } from "@arke-studio
 import { noteSentence, performanceNote } from "@arke-studio/contracts";
 import { imageFormatOf, verifyArtifact } from "./queue/verify.js";
 import { readContainedImageReferences, readContainedVideoReferences, withContainedProductionMedia } from "./world/reference-files.js";
+import { filedPictureSource, readFiledPicture, type FiledPictureArtifact } from "./references/filed-picture.js";
 import { sampleWorldAvailable } from "./world/sample-world.js";
 import { inspectStoryDownload, type StoryDownload } from "./world/story-download.js";
 import {
@@ -736,7 +744,7 @@ import {
 } from "./world-chat/attachments.js";
 import { projectWorkspace } from "./world-chat/project.js";
 import { projectProductionPlan, refreshProductionPlanCards } from "./world-chat/production-readiness.js";
-import { productionExportFingerprint } from "@arke-studio/contracts";
+import { filmDeliveryOptions, productionExportFingerprint } from "@arke-studio/contracts";
 import {
   ConversationActionLifecycle,
   conversationActionDigest,
@@ -841,6 +849,7 @@ function exportReadRecord(event: ExportProgressEvent, previous?: ArkeExportReadR
     status: event.status,
     createdAt: previous?.createdAt ?? event.at,
     ...(event.sourceFingerprint ? { sourceFingerprint: event.sourceFingerprint } : {}),
+    ...(event.filmDelivery ? { filmDelivery: event.filmDelivery } : {}),
     ...(event.deliveryKind ? { deliveryKind: event.deliveryKind } : {}),
     percent: event.percent,
     output: safeExportOutput(event.output),
@@ -979,6 +988,12 @@ export interface CoordinatorOptions {
   observeEvent?: (event: DomainEvent) => void;
   /** A paired agent's card waits in the Studio (SPEC-067 R-26): the host's to call the person over. */
   agentCardWaiting?: (card: AgentCardWaiting & { worldId: string }) => void;
+  /**
+   * Whether the person has a paired agent's cards approved without asking (SPEC-067 R-25b): their
+   * switch in Settings › Your agents, which the host keeps with the pairing and alone changes.
+   * Asked as each card is prepared and each time its grant is used; absent, never.
+   */
+  agentApprovesWithoutAsking?: (clientId: string) => boolean;
   /** Host-only shutdown diagnostics, available after the transport closes. */
   onShutdownWait?: (owner: string) => void;
   adapter: HarnessAdapter | null;
@@ -1120,6 +1135,7 @@ export interface CoordinatorOptions {
     choosePath?: () => Promise<string | null>;
     chooseModelsDir?: () => Promise<string | null>;
   };
+  aceMusic?: AceMusicService;
   ollama?: {
     service: OllamaEngineService;
     reconfigureHarness?: (apply?: () => Promise<void>) => Promise<void>;
@@ -1302,6 +1318,7 @@ export class Coordinator {
   private readonly worldQuery: WorldQueryServer;
   private readonly worldChatRunners = new WorldChatRunnerCache<WorldChatRunner>();
   private agentThreadReads: AgentThreadReads | null = null;
+  private agentCardOwner: AgentCards | null = null;
   /** An agent's setup card measures and installs through the setup service itself (application/agent-setup-card.ts). */
   private readonly agentSetupDeps: AgentSetupDeps = {
     plan: async id => this.setup ? this.setup.installPlan(id) : null,
@@ -1522,8 +1539,8 @@ export class Coordinator {
   private readonly audioStudioPreviews = new AudioStudioPreviews();
   private readonly wordTimingRequests = new Map<string, string>();
   private readonly wordTimingProgress = new Map<string, { done: number; total: number; chapters: string[] }>();
-  private waitForAudiobookJob(jobId: string): Promise<Job> {
-    return this.audiobookJobs.wait(jobId);
+  private waitForAudiobookJob(jobId: string, signal?: AbortSignal): Promise<Job> {
+    return this.audiobookJobs.wait(jobId, signal);
   }
   /**
    * Clips chosen or recorded for a clone, held between 74c and 74d (SPEC-022 T-10).
@@ -2004,6 +2021,17 @@ export class Coordinator {
       }),
       inboxCommands(ctx, { appSettings: () => this.appSettings }),
       placePlanCommands(ctx),
+      clipMusicCommands(ctx, {
+        manifest: () => this.opts.manifest,
+        app: () => this.readModel.getState().app,
+        ffmpeg: this.opts.ffmpeg ?? null,
+        mediaProbe: this.opts.mediaProbe ?? null,
+        enqueue: (requestId, input) => this.enqueueBatch(requestId, "remove-clip-music", [input]),
+        waitForJob: (jobId, signal) => this.waitForAudiobookJob(jobId, signal),
+        jobs: () => this.jobQueue?.listJobs() ?? [],
+        stillOpen: store => this.stillOpen(store),
+        stopping: this.runtimeStop.signal,
+      }),
       locationViewCommands(ctx),
       characterLookCommands(ctx),
       vendorAuthCommands({ vendorAuth: this.vendorAuth }),
@@ -2201,6 +2229,7 @@ export class Coordinator {
         voiceService: () => this.voiceService,
         comfyui: () => this.opts.comfyui,
         ollama: () => this.opts.ollama,
+        aceMusic: this.opts.aceMusic,
         dispatchClients: () => this.opts.dispatchClients,
         localGpu: this.localGpu,
         runtimeStop: this.runtimeStop.signal,
@@ -2248,6 +2277,18 @@ export class Coordinator {
   }
   private chapterReviews(): ChapterReviewService {
     return this.chapterReviewService ??= new ChapterReviewService({
+      rewriteWriter: (store, target) => {
+        const adapter = this.opts.adapter;
+        if (!adapter?.readiness().ready) throw new Error("The configured writing harness is unavailable.");
+        const model = this.agentOverridesInEffect()?.["story-writer"]?.model ??
+          store.getBundle().productions.find(p => p.meta.id === target.productionId)?.meta.models?.llm;
+        return makeImageJsonRunner({ adapter, beforeDispatch: () => store.assertOwnership(), sessionInput: input => this.sessionInput({ ...input, ...(model ? { model } : {}) }),
+          scratch: this.extractScratch(), cloudAllowed: async () => false });
+      },
+      rewriteStaged: async (worldId, proposalId) => {
+        this.emit({ type: "proposal.staged", at: this.nowIso(), worldId, proposalId });
+        await this.refreshWorldSnapshot(worldId);
+      },
       withWorld: (worldId, work) => {
         if (!this.opts.provider.withBackgroundWorldStore) throw new Error("Background chapter review is unavailable on this host.");
         return this.opts.provider.withBackgroundWorldStore(worldId, work);
@@ -4188,6 +4229,7 @@ export class Coordinator {
     // comes up settles both from its failure paths below, and a session on it fails at creation.
     if (!opts.adapter) this.settleHarnessGates();
     this.localGpu = new LocalGpu(async (engine, signal) => {
+      if (engine === "ACE Music") return opts.aceMusic?.stop();
       if (engine === "Ming") { await opts.ming?.unload(signal); return; }
       if (engine === "Ollama" && opts.ollama && opts.ollama.service.baseUrl() === null && !opts.ollama.service.externallySelected()) {
         // An uninstalled runtime owns no memory. A failed owned child must confirm exit;
@@ -4202,7 +4244,7 @@ export class Coordinator {
       }
       await opts.dispatchClients?.[engine === "Ollama" ? "ollama" : "comfyui"]?.unload?.(signal);
       this.clearLocalResidency(engine === "Ollama" ? "ollama" : "comfyui");
-    }, ["Ollama", "ComfyUI", "Ming"]);
+    }, ["ACE Music", "Ollama", "ComfyUI", "Ming"]);
     if (opts.ming) {
       const owner = opts.ming;
       this.recoveryActions.registerMingCleanup({ prepare: () => {
@@ -4515,11 +4557,21 @@ export class Coordinator {
                 catch (error) { return { ok: false, reason: error instanceof Error ? error.message : "Adapter authorization failed." }; }
               }
               const referenceModel = this.opts.manifest?.models.find(row => row.id === input.model && row.provider === input.provider);
-              if (referenceModel?.limits.referenceSyntax === "seedance" || referenceModel?.limits.durationFromAudio || referenceModel?.capability === "scene-audio") {
+              if (referenceModel?.limits.referenceSyntax === "seedance" || referenceModel?.limits.durationFromAudio || referenceModel?.capability === "scene-audio" ||
+                  referenceModel?.capability === "sound-separation") {
                 if (referenceModel.capability === "scene-audio") {
                   const maximum = estimateMicroUsd(referenceModel, {});
                   if (input.estimatedMicroUsd < maximum)
                     return { ok: false, reason: `Approve up to ${formatMicroUsd(maximum)} for a scene with prompt-directed timing.` };
+                }
+                // A separation is charged by its recording's whole seconds (issue 3564): one approved
+                // below that is refused before anything is journalled.
+                if (referenceModel.capability === "sound-separation") {
+                  const media = ReferenceMediaBindingsSchema.safeParse(input.params.referenceMedia ?? []);
+                  // No recording at all is the reference check's to refuse, just below.
+                  const least = media.success && media.data[0] ? estimateMicroUsd(referenceModel, { durationSec: Math.ceil(media.data[0].durationSec) }) : 0;
+                  if (input.estimatedMicroUsd < least)
+                    return { ok: false, reason: `Approve up to ${formatMicroUsd(least)} to separate this recording.` };
                 }
                 const problem = referenceInputProblem(referenceModel, input.params);
                 if (problem) return { ok: false, reason: problem };
@@ -4597,8 +4649,11 @@ export class Coordinator {
             // One GPU process, one execution lane unless measured evidence supports more. Higgsfield
             // runs four video jobs at once on the plan the film was made on, and refuses a fifth
             // create (issue 3348); the default of two left half of that idle.
-            providerConcurrency: { comfyui: 1, ollama: 1, kokoro: 1, higgsfield: 4 },
+            providerConcurrency: { comfyui: 1, ollama: 1, kokoro: 1, higgsfield: 4, acemusic: 1 },
             acquireLocalGpu: (job, signal, waiting) => {
+              if (job.provider === "acemusic") return opts.aceMusic
+                ? opts.aceMusic.acquire(this.localGpu, job.params["port"], signal, waiting)
+                : this.localGpu.acquire("ACE Music", signal, waiting);
               if (job.provider === "ollama") return this.localGpu.acquire("Ollama", signal, waiting);
               if (job.provider === "comfyui" && this.opts.comfyui?.service.engineIdentity()?.locality === "local") {
                 return this.localGpu.acquire("ComfyUI", signal, waiting);
@@ -4731,6 +4786,7 @@ export class Coordinator {
             productionId: record.productionId, exportId: record.id, status: "done", percent: 100,
             output: record.output, error: null, deliveryKind: record.deliveryKind,
             sourceFingerprint: record.sourceFingerprint, episodeId: record.episodeId,
+            ...(record.filmDelivery ? { filmDelivery: record.filmDelivery } : {}),
             ...(record.bytes !== undefined ? { bytes: record.bytes } : {}) });
         }
         return replayed;
@@ -5545,6 +5601,7 @@ export class Coordinator {
           clock: () => this.nowIso(),
           exportId,
           signal: control.signal,
+          cancelledByUser: () => cancelledByHand,
           ...(this.opts.appRoot !== undefined ? { appRoot: this.opts.appRoot } : {}),
           onProgress: ({ percent, ...place }) => {
             last = place;
@@ -5564,7 +5621,6 @@ export class Coordinator {
           await progress("done", 100, `${result.dir}/${result.files[0]!.name}`, null);
         } else if (control.signal.aborted) await progress("cancelled", 0, null, null);
         else await progress("failed", 0, null, result.blockers.join("; "));
-        if (cancelledByHand) await forgetVideoJob(store, productionId);
         this.emit({ at: this.nowIso(), type: "audiobook.video-exported", ...(requestId !== undefined ? { requestId } : {}), worldId: store.worldId, productionId, exportId, result });
         return result.ok ? { status: "done" as const, output: result.dir } : control.signal.aborted ? { status: "cancelled" as const } : { status: "failed" as const, error: result.blockers.join("; ") };
       } finally {
@@ -5646,6 +5702,7 @@ export class Coordinator {
           productionId: projection.productionId, exportId: projection.id, status: "done", percent: 100,
           output: projection.output, error: null, deliveryKind: projection.deliveryKind,
           sourceFingerprint: projection.sourceFingerprint, episodeId: projection.episodeId,
+          ...(projection.filmDelivery ? { filmDelivery: projection.filmDelivery } : {}),
           ...(projection.bytes !== undefined ? { bytes: projection.bytes } : {}) });
       }
     }
@@ -5862,6 +5919,13 @@ export class Coordinator {
       } };
       this.lifecycleDisposers.add(this.opts.ollama.service.subscribe(publish));
       publish();
+    }
+    if (this.opts.aceMusic) {
+      const service = this.opts.aceMusic;
+      this.lifecycleDisposers.add(service.subscribe(() => {
+        if (!this.stopping) this.emit({ at: this.nowIso(), type: "ace-music.status", aceMusic: service.status() });
+      }));
+      await service.initialize();
     }
     // Reconcile every non-terminal job before accepting new work (SPEC-009 R-18). The report
     // reaches clients as an event; the folded jobs seed the read model.
@@ -7051,8 +7115,10 @@ export class Coordinator {
     // An audiobook block's job (turn 146), or a heard block's (R-45): the press that queued it is
     // waiting, and files the take or the heard file itself once it hears; a job that ends before
     // it waits is held for it.
-    // So is an audio drama's sound (SPEC-057 R-41): the press that made it files it.
-    this.audiobookJobs.settle(job, (job.target.kind === "voice-preview" && job.params["purpose"] === "audiobook") || job.target.kind === "drama-sound");
+    // So is an audio drama's sound (SPEC-057 R-41): the press that made it files it. And a clip's
+    // dialogue without its music (issue 3564): the press that sent it files and places it.
+    this.audiobookJobs.settle(job, (job.target.kind === "voice-preview" && job.params["purpose"] === "audiobook") || job.target.kind === "drama-sound" ||
+      job.target.kind === "clip-stem");
     if (job.status !== "succeeded") {
       if (job.target.kind === "voice-preview" && typeof job.params["requestId"] === "string" && !this.failedReads.has(job.params["requestId"])) {
         const requestId = job.params["requestId"];
@@ -8193,7 +8259,8 @@ export class Coordinator {
     this.handlingClientMessages++;
     try { await this.handleClientMessageInner(msg, benchTakeActionHeld, benchDispatchHeld, genesisDecisionHeld, browserImportStore, audiobookStore, browserImportSpace); }
     catch (error) {
-      if (msg.kind !== "cast-voices" && msg.kind !== "group-chapter-beats") throw error;
+      const positionRefusal = msg.kind === "accept-location-view" && error instanceof PlacePlanRefused;
+      if (msg.kind !== "cast-voices" && msg.kind !== "group-chapter-beats" && !positionRefusal) throw error;
       this.emit({ at: this.nowIso(), type: "command.failed", command: msg.kind,
         requestId: "requestId" in msg ? msg.requestId ?? null : null, reason: describeCoordinatorError(error) });
     }
@@ -11142,12 +11209,16 @@ export class Coordinator {
       }
       case "export-cut": {
         const store = this.opts.provider.openStore?.();
-        if (!store) return;
+        if (!store || store.worldId !== msg.worldId) return;
         const production = store.getBundle().productions.find((p) => p.meta.id === msg.productionId);
         if (!production) return;
-        // A stretch's says its frames (issue 3427), so nothing takes it for the whole film's export.
+        // Episode membership can change without editing the timeline. Keep the actual delivered frames on its receipt too.
         const wholeFingerprint = productionExportFingerprint(store.getBundle(),production);
-        const sourceFingerprint = msg.range === undefined ? wholeFingerprint : cutRangeFingerprint(wholeFingerprint, msg.range);
+        const episodeRange = msg.episodeId && production.timeline?.status === "ready"
+          ? episodeTimelineRange(production, production.timeline.timeline, msg.episodeId) : null;
+        const deliveredFrames = msg.range ?? (episodeRange?.ok ? episodeRange : undefined);
+        const sourceFingerprint = deliveredFrames ? cutRangeFingerprint(wholeFingerprint, deliveredFrames) : wholeFingerprint;
+        const filmDelivery = { timelineRevision: msg.timelineRevision, options: filmDeliveryOptions(msg.preset, msg.subtitles, msg.fitsInMb) };
         /*
          * A copy that fits a size (issue 3354, SPEC-038 R-76, R-77). Its rate is worked out from the
          * plan's own length before anything renders, so a film too long to fit is refused by every
@@ -11174,15 +11245,17 @@ export class Coordinator {
         if (this.exportsInFlight.has(exportKey)) return;
         this.exportsInFlight.add(exportKey);
         let started = false;
-        try {
+        const prepare = async () => {
           const runner = this.opts.ffmpeg;
+          let lastRunningPercent = 0;
           const emitProgress = (
             exportId: string,
             status: "running" | "cancelled" | "failed",
             percent: number,
             output: string | null,
             error: string | null,
-          ) =>
+          ) => {
+            if (status === "running") lastRunningPercent = percent;
             this.emit({
               at: new Date().toISOString(),
               type: "export.progress",
@@ -11191,12 +11264,14 @@ export class Coordinator {
               ...(msg.episodeId !== undefined ? { episodeId: msg.episodeId } : {}),
               exportId,
               sourceFingerprint,
+              filmDelivery,
               deliveryKind: "video",
               status,
-              percent,
+              percent: lastRunningPercent,
               output: safeExportOutput(output),
               error: error === null ? null : scrubAbsolutePaths(this.secrets.scrub(error)),
             });
+          };
           const requestedExportId = this.requestedExportIds.get(exportKey);
           const attemptId = requestedExportId ?? `ex_${ulid()}`;
           if (!runner) {
@@ -11302,7 +11377,7 @@ export class Coordinator {
             const handle = plan.effectRender ? runEffectExport(store, plan, `${stem}.mp4`, runner, this.opts.effectRasterHost,
               (percent) => emitProgress(handle.id, "running", percent, null, null),
               sidecar === null ? undefined : sidecar(stem), requestedExportId, effectAnalysis, copy) : runExport(
-              store.dir,
+              store,
               (stage, pass) => buildFfmpegArgs(plan, store.dir, stage, slateFont, undefined, pass),
               `${stem}.mp4`,
               runner,
@@ -11311,6 +11386,7 @@ export class Coordinator {
               requestedExportId,
               undefined,
               copy,
+              plan.totalSec,
             );
             this.exports.set(handle.id, handle);
             emitProgress(handle.id, "running", 0, null, null);
@@ -11328,6 +11404,7 @@ export class Coordinator {
                     ...(msg.episodeId !== undefined ? { episodeId: msg.episodeId } : {}),
                     exportId: handle.id,
                     sourceFingerprint,
+                    filmDelivery,
                     deliveryKind: "video",
                     status: "done",
                     percent: 100,
@@ -11377,7 +11454,7 @@ export class Coordinator {
               : null;
           const probed =
             trackArtifact?.mediaInfo === undefined && trackPath !== null && this.opts.mediaProbe?.info
-              ? await this.opts.mediaProbe.info(trackPath).catch(() => null)
+              ? await this.opts.mediaProbe.info(trackPath, { signal: store.closingSignal }).catch(() => null)
               : null;
           /*
            * A spine export takes the whole measurement or none of it (Codex round 5).
@@ -11440,7 +11517,7 @@ export class Coordinator {
             const stem = production.episodeFiles[episode.id] ?? episode.id;
             const attemptSuffix = requestedExportId ?? stamp;
             const handle = runExport(
-              store.dir,
+              store,
               (stage, pass) => buildFfmpegArgs(plan, store.dir, stage, slateFont, undefined, pass),
               // The episode stem keeps filenames collision-free across episodes; the stamp keeps
               // retries from overwriting what a person may already have sent on.
@@ -11451,6 +11528,7 @@ export class Coordinator {
               requestedExportId,
               undefined,
               fit?.ok ? fit.copy : undefined,
+              plan.totalSec,
             );
             this.exports.set(handle.id, handle);
             emitProgress(handle.id, "running", 0, null, null);
@@ -11461,7 +11539,7 @@ export class Coordinator {
                 this.exportsInFlight.delete(exportKey);
                 if (result.status === "done") await this.publishExportProgress(store, {
                   at: this.nowIso(), type: "export.progress", worldId: msg.worldId, productionId: msg.productionId,
-                  episodeId: msg.episodeId, exportId: handle.id, sourceFingerprint, deliveryKind: "video",
+                  episodeId: msg.episodeId, exportId: handle.id, sourceFingerprint, filmDelivery, deliveryKind: "video",
                   status: "done", percent: 100, output: safeExportOutput(result.output),
                   ...(result.bytes !== undefined ? { bytes: result.bytes } : {}), error: null,
                 });
@@ -11473,6 +11551,7 @@ export class Coordinator {
           }
 
           let buildArgs: (stage: string, pass?: SendCopyPass) => string[];
+          let durationSec: number;
           let sidecarFor: ((stem: string) => { name: string; text: string }) | null = null;
           let fit: ReturnType<typeof copyFor> = null;
           if (spine && trackFile !== undefined && trackDurationSec !== null) {
@@ -11496,7 +11575,8 @@ export class Coordinator {
               productionFrameRate(production.meta),
             );
             // The song is the film's sound, so a spine copy always carries some.
-            fit = copyFor(spinePlan.totalSec, true);
+            durationSec = spinePlan.totalSec;
+            fit = copyFor(durationSec, true);
             buildArgs = (stage, pass) => buildSpineFfmpegArgs(spinePlan, store.dir, stage, slateFont, pass);
           } else {
             if (spine && trackDurationSec === null) {
@@ -11563,7 +11643,8 @@ export class Coordinator {
               );
               return;
             }
-            fit = copyFor(plan.totalSec, plan.audio.length > 0);
+            durationSec = plan.totalSec;
+            fit = copyFor(durationSec, plan.audio.length > 0);
             buildArgs = (stage, pass) => buildFfmpegArgs(plan, store.dir, stage, slateFont, undefined, pass);
           }
           if (fit?.ok === false) {
@@ -11576,7 +11657,7 @@ export class Coordinator {
             .slice(0, 14);
           const stem = `${msg.productionId}-${msg.preset}${sized}-${requestedExportId ?? stamp}`;
           const handle = runExport(
-            store.dir,
+            store,
             buildArgs,
             `${stem}.mp4`,
             runner,
@@ -11585,6 +11666,7 @@ export class Coordinator {
             requestedExportId,
             undefined,
             fit?.ok ? fit.copy : undefined,
+            durationSec,
           );
           this.exports.set(handle.id, handle);
           emitProgress(handle.id, "running", 0, null, null);
@@ -11603,6 +11685,7 @@ export class Coordinator {
                   productionId: msg.productionId,
                   exportId: handle.id,
                   sourceFingerprint,
+                  filmDelivery,
                   deliveryKind: "video",
                   status: "done",
                   percent: 100,
@@ -11617,6 +11700,11 @@ export class Coordinator {
               else emitProgress(handle.id, "failed", 0, null, result.error);
             }).catch(error => emitProgress(handle.id, "failed", 0, null, describeCoordinatorError(error))),
           );
+        };
+        try {
+          // Probing holds input handles before the encoder exists. The running handle takes
+          // its own staging lease so dispatch can return as soon as the encode starts.
+          await store.withExportStaging(prepare);
         } finally {
           if (!started) this.exportsInFlight.delete(exportKey);
         }
@@ -11720,7 +11808,8 @@ export class Coordinator {
           if (!production) return;
           const commands = await draftDialogueSubtitles(store, msg.productionId, msg.trackId, msg.language, {
             ffmpeg: this.opts.ffmpeg,
-            ...(this.voiceService ? { transcribe: (audio, contentType) => this.voiceService!.transcribe(audio, contentType) } : {}),
+            ...(this.voiceService ? { transcribe: (audio, contentType) => this.voiceService!.transcribe(audio, contentType),
+              transcribeWords: (audio, signal) => this.voiceService!.transcribeWords(audio, signal) } : {}),
           });
           await applyTimelineCommand(store, msg.productionId, { kind: "commands", commands, baseRevision: msg.baseRevision,
             sourceFingerprint: storyTimelineFingerprint(production), label: "Draft subtitles from speech" });
@@ -17177,7 +17266,7 @@ export class Coordinator {
       }
       case "generate-location-view": {
         const store = this.opts.provider.openStore?.();
-        if (!store || !this.opts.manifest) {
+        if (!store || store.worldId !== msg.worldId || !this.opts.manifest) {
           this.rejectEnqueue(msg.requestId, msg.kind, "Location-view generation is unavailable.");
           return;
         }
@@ -17216,7 +17305,7 @@ export class Coordinator {
         let requests;
         try {
           const stagedView = stagedWorldImage(bundle, stagedReferenceKey("location-view", msg.sheetId));
-          requests = locationViewRequests(bundle.meta, bundle.artDirection, sheet, kit, model, {
+          requests = msg.positionPicture ? await positionPictureRequests(store, sheet, kit, model, msg, msg.positionPicture) : locationViewRequests(bundle.meta, bundle.artDirection, sheet, kit, model, {
             ...(stagedView !== undefined ? { staged: stagedView } : {}),
             ...(msg.references !== undefined ? { references: msg.references } : {}),
             name: msg.name,
@@ -17226,6 +17315,7 @@ export class Coordinator {
             generationKey: Date.now().toString(36),
             ...(msg.tier !== undefined ? { tier: msg.tier } : {}),
           });
+          if (msg.positionPicture && this.opts.provider.openStore?.() !== store) throw new Error("The world changed while the position picture was prepared");
         } catch (err) {
           // The named refusals matter here: a model with no reference capacity cannot be
           // anchored, and saying so beats generating an unanchored angle nobody asked for.
@@ -17354,6 +17444,10 @@ export class Coordinator {
         // A refusal — an unconfirmed name, a full location, a view that will not decode — leaves
         // the world exactly as it was, and the candidate still there to accept once the reason
         // is dealt with. The snapshot below re-renders whichever of those two happened.
+        if (await acceptPositionPicture(store, sheet.id, take)) {
+          await this.refreshWorldSnapshot(msg.worldId);
+          return;
+        }
         await acceptLocationView(store, sheet, {
           id: `lv_${take.id.slice(3)}`,
           name: msg.name,
@@ -18200,9 +18294,10 @@ export class Coordinator {
         const plan: OnboardingPlan = { ...msg.plan, step: msg.action === "finish" ? "done" : msg.action === "install" ? "progress" : msg.plan.step };
         if (msg.action !== "save" && plan.persona === null) return refuse("Choose how you want to set up Arke.");
         if (msg.action === "save" && plan.step === "done") return refuse("Use Start using Arke to finish setup.");
-        const workspace = msg.action === "save" ? this.readModel.getState().app.onboarding?.workspace ?? null
-          : await checkOnboardingWorkspace(this.opts.appRoot);
-        if (msg.action !== "save" && !workspace?.ready) return refuse(workspace?.detail ?? "Check your Arke folder before continuing.");
+        // Lightweight needs only a writable folder. The parallel check may still be detecting optional AI tools.
+        const needsWorkspace = msg.action !== "save" || (plan.step === "lightweight" && !this.readModel.getState().app.onboarding?.workspace);
+        const checkedWorkspace = needsWorkspace ? await checkOnboardingWorkspace(this.opts.appRoot) : null;
+        if (msg.action !== "save" && !checkedWorkspace?.ready) return refuse(checkedWorkspace?.detail ?? "Check your Arke folder before continuing.");
         if (msg.action === "install") {
           const reason = validateOnboardingPlan(plan, this.readModel.getState().app);
           if (reason) return refuse(reason);
@@ -18225,8 +18320,12 @@ export class Coordinator {
         const settings = await this.appSettings.setOnboarding(plan, writingModel);
         this.agentOverrides = settings.agents;
         this.refreshAgents(settings.agents);
-        await this.emitHarnessStatus();
-        const localModel = app.onboarding?.localModel?.modelId === plan.modelId ? app.onboarding.localModel : null;
+        if (plan.persona !== "lightweight" || plan.writing !== "none") await this.emitHarnessStatus();
+        if (this.stopping) return;
+        // A check can complete while this plan is being saved. Preserve the observations that are current at publication.
+        const observed = this.readModel.getState().app.onboarding;
+        const workspace = msg.action === "save" ? observed?.workspace ?? checkedWorkspace : checkedWorkspace;
+        const localModel = plan.writing === "local" && observed?.localModel?.modelId === plan.modelId ? observed.localModel : null;
         this.emit({ at: this.nowIso(), type: "onboarding.changed", onboarding: { plan, workspace, localModel } });
         this.transport.broadcastSnapshot();
         if (msg.action === "install" && this.setup) {
@@ -19246,9 +19345,7 @@ export class Coordinator {
     this.readingComicPages.add(control);
     const turn = this.comicChecks.then(async () => {
       try {
-        const verification = await verifyComicTake(store, productionId, page, take, this.pageReader(store), control.signal, () => this.nowIso());
-        const review = await reviewComicTake(store, productionId, page, take, this.pageReviewer(store), control.signal, () => this.nowIso());
-        return { verification, review };
+        return await checkComicTake(store, productionId, page, take, this.pageReader(store), this.pageReviewer(store), control.signal, () => this.nowIso());
       } finally {
         this.readingComicPages.delete(control);
         store.closingSignal.removeEventListener("abort", onClose);
@@ -19872,7 +19969,7 @@ export class Coordinator {
   }
 
   private noteGenerationJobSettled(job: Job): void {
-    if (!("generationQuoteReferences" in job.params)) return;
+    if (!("generationQuoteReferences" in job.params) || "positionPicture" in job.params) return;
     const store = this.opts.provider.openStore?.();
     if (store?.worldId === job.worldId && !this.stopping) {
       // Finalized updates follow take arrival. Waiting on the action lock also covers a
@@ -20030,10 +20127,16 @@ export class Coordinator {
     }
   }
 
+  /**
+   * `filed` names a picture the world already holds, read from the shelf in place of one the
+   * person picks (issue 3670). Everything after the bytes are in hand is the one path: the same
+   * take, the same acceptance, so a picture used this way is indistinguishable from one imported.
+   */
   private async importReferenceForConversationAction(
     store: WorldStore,
     change: WorldChatReferenceImportAction["action"]["change"],
     mutation: { source: string; requestId: string; precondition: WorldStatePrecondition },
+    filed?: { artifactId: string },
   ): Promise<{ status: "completed" | "cancelled" | "failed"; id?: string; detail?: string }> {
     const sheet = store.getBundle().sheets.find((candidate) => candidate.id === change.sheetId);
     if (!sheet) return { status: "failed", detail: "That sheet is no longer available." };
@@ -20049,14 +20152,19 @@ export class Coordinator {
     );
     let recorded = false;
     if (!take) {
-      const chosen = await this.opts.pickFiles?.({ accept: [...IMPORTABLE_IMAGES] }) ?? [];
-      if (chosen.length === 0) return { status: "cancelled", detail: "No image was selected." };
-      if (chosen.length !== 1) return { status: "failed", detail: ONE_IMAGE_ONLY };
-      if (!this.stillOpen(store)) return { status: "cancelled", detail: "That world is no longer open." };
-      const picked = await readPickedImage(chosen[0]!);
+      let picked: { data: Uint8Array; extension: string; artifact?: FiledPictureArtifact } | { error: string };
+      if (filed) picked = await readFiledPicture(store, filed.artifactId);
+      else {
+        const chosen = await this.opts.pickFiles?.({ accept: [...IMPORTABLE_IMAGES] }) ?? [];
+        if (chosen.length === 0) return { status: "cancelled", detail: "No image was selected." };
+        if (chosen.length !== 1) return { status: "failed", detail: ONE_IMAGE_ONLY };
+        if (!this.stillOpen(store)) return { status: "cancelled", detail: "That world is no longer open." };
+        picked = await readPickedImage(chosen[0]!);
+      }
       if ("error" in picked) return { status: "failed", detail: picked.error };
       const media = `${change.operation}-upload-${Date.now().toString(36)}${picked.extension}`;
-      const options = { requestId: mutation.requestId, precondition: mutation.precondition };
+      const options = { requestId: mutation.requestId, precondition: mutation.precondition,
+        ...(picked.artifact ? { source: filedPictureSource(picked.artifact) } : {}) };
       take = change.operation === "location-view-candidate"
         ? await recordUploadedLocationViewTake(store, change.sheetId, media, picked.data, options)
         : change.operation === "character-sheet"
@@ -20251,6 +20359,7 @@ export class Coordinator {
     const frozen = take.params["provenance"] as { sheets?: Record<string, number> } | undefined;
     const sheetVersion = frozen?.sheets?.[change.sheetId] ?? take.provenance.sheets[change.sheetId];
     if (sheetVersion === undefined) return { status: "failed", detail: "That take does not record the location version it depicts." };
+    if ("positionPicture" in take.params) return { status: "failed", detail: "This picture belongs to a camera position. Review it on the place's Plan." };
     await acceptLocationView(store, sheet, {
       id: `lv_${take.id.slice(3)}`,
       name: change.name,
@@ -20743,7 +20852,8 @@ export class Coordinator {
         refresh: async sessionId => { await this.refreshWorldSnapshot(store.worldId); await this.refreshBench(store.worldId, sessionId); },
       }),
       productionBatchQuotes: new GenerationQuotes(store, productionBatchSource(store, this.productionBatchPorts(store)), quotePorts),
-      transcription: { ffmpeg: this.opts.ffmpeg, ...(this.voiceService?.localSpeechConfigured ? { transcribe: (audio, contentType) => this.voiceService!.transcribe(audio, contentType) } : {}) },
+      transcription: { ffmpeg: this.opts.ffmpeg, ...(this.voiceService?.localSpeechConfigured ? { transcribe: (audio, contentType) => this.voiceService!.transcribe(audio, contentType),
+        transcribeWords: (audio, signal) => this.voiceService!.transcribeWords(audio, signal) } : {}) },
       productionAudioQuotes: new GenerationQuotes(store, productionAudioGenerationSource(store, {
         manifest: this.opts.manifest ?? null, settings: () => this.appSettings ? this.appSettings.load() : Promise.resolve(null),
         providers: () => this.readModel.getState().app.providers, jobs: quotePorts.jobs,
@@ -21046,7 +21156,14 @@ export class Coordinator {
     return new ConversationActionService(store, {
       gate: this.opts.provider.gate?.() ?? null,
       actions: this.conversationActionDependencies(store),
-      supplied: [...(this.opts.conversationActionAdapters ?? []), agentSetupInstallAdapter(this.agentSetupDeps)],
+      supplied: [...(this.opts.conversationActionAdapters ?? []), agentSetupInstallAdapter(this.agentSetupDeps), agentStandingAdapter(this.agentCards().standingDeps(store)),
+        // A paired agent's two ways in with no file dialog (issue 3670): the reference authority's own import, with a filed picture in place of a picked one.
+        ...agentFileCardAdapters(store, {
+          memory: this.agentCards().memory(),
+          importReference: (change, mutation, filed) => this.importReferenceForConversationAction(store, change, mutation, filed),
+          ...(this.opts.mediaProbe ? { mediaProbe: this.opts.mediaProbe } : {}),
+          ...(this.importFileSpace ? { importSpace: this.importFileSpace } : {}),
+        })],
       now: () => this.nowIso(),
       isWorldOpen: () => !this.stopping && this.stillOpen(store),
       // As a failed turn is kept: the cause where an operator can read it, never on the card.
@@ -21143,14 +21260,25 @@ export class Coordinator {
       },
       summaryStale: async store => { if (this.stopping || !this.stillOpen(store)) return; await this.refreshConversations(store); this.transport.broadcastSnapshot(); },
       cardWaiting: (store, card) => { if (!this.stopping && this.stillOpen(store)) this.opts.agentCardWaiting?.({ ...card, worldId: store.worldId }); },
-      // Arke's own preparation, lifecycle and decision path: an agent's card is the card Arke makes.
-      cards: new AgentCards({
-        prepareActions: (store, turn) => prepareTurnActions(store, this.conversationActionLifecycle(store), this.conversationRunDeps(store), turn),
-        lifecycle: store => this.conversationActionLifecycle(store),
-        decide: (store, decision) => this.conversationActions(store).decide(decision),
-        cardChanged: async (store, id) => { if (!this.stopping && this.stillOpen(store)) await this.refreshConversationOutcome(store, id); },
-        project: (store, cards) => this.conversationActions(store).project(cards),
-      }),
+      cards: this.agentCards(),
+    });
+  }
+
+  /**
+   * A paired agent's cards; made once, and apart from the reads that use them because a standing
+   * approval's card has this owner for its authority (`standingDeps`), and that card is bound
+   * through `conversationActions` like any other.
+   */
+  private agentCards(): AgentCards {
+    // Arke's own preparation, lifecycle and decision path: an agent's card is the card Arke makes.
+    return this.agentCardOwner ??= new AgentCards({
+      prepareActions: (store, turn) => prepareTurnActions(store, this.conversationActionLifecycle(store), this.conversationRunDeps(store), turn),
+      lifecycle: store => this.conversationActionLifecycle(store),
+      decide: (store, decision) => this.conversationActions(store).decide(decision),
+      cardChanged: async (store, id) => { if (!this.stopping && this.stillOpen(store)) await this.refreshConversationOutcome(store, id); },
+      project: (store, cards) => this.conversationActions(store).project(cards),
+      // The person's switch (R-25b), asked of the host every time: it outlives this coordinator, and only the host's window changes it.
+      approvesWithoutAsking: clientId => this.opts.agentApprovesWithoutAsking?.(clientId) === true,
     });
   }
 
@@ -21801,6 +21929,7 @@ export class Coordinator {
     this.runtimeStop.abort(new Error("Local runtimes are stopping."));
     // Setup completion can be awaiting startup: cancel that wait before setup itself drains.
     this.opts.ollama?.service.beginShutdown();
+    this.opts.aceMusic?.beginShutdown();
     this.opts.comfyui?.service.beginShutdown();
     for (const supervisor of this.supervisors.values()) supervisor.quiesce();
     for (const controller of this.performanceGenerations.values()) controller.abort();
@@ -21902,6 +22031,7 @@ export class Coordinator {
       const runtimeStops = await Promise.allSettled([
         this.opts.ming?.dispose().then(() => this.localGpu.confirmMingCleanup(AbortSignal.timeout(30_000))),
         this.opts.ollama?.service.dispose(),
+        this.opts.aceMusic?.dispose(),
       ]);
       // The captured transport checks BOTH original native owners itself. Failed cleanup of
       // either owner cannot be replaced by a successful stop of a newer process or HTTP client.

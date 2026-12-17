@@ -1,0 +1,81 @@
+/* Turn 294 · the Score's Sound view. What the turn adds to a screen that is otherwise the app's own,
+   which score-sound-294.app.css styles (the client's rules, scoped to .app294): the Sound view in the
+   Score's card, a lane for each kind of sound on the scene's clock, a cue opened, the prompt in Arke's
+   card. The tabs, the Read / Direct / Sound control (the storyboard's layouts control), Arke's card and
+   its presses are the app's markup. Type through the tokens only (check-master's rule from turn 139);
+   each person in the colour the Plan gives them (turn 285: Ade #2f7fd8, Ife #d6336c). */
+
+/* ---------- The view's head: how long, how many cues, the dub's press ---------- */
+.app294 .ss294-head{display:flex;align-items:center;gap:10px;margin:0 0 12px}
+.app294 .ss294-sum{color:var(--muted-foreground);white-space:nowrap}
+.app294 .ss294-push{flex:1}
+.app294 .ss294-head svg{margin-right:4px}
+
+/* ---------- The board: the cut on its clock, then a lane for each kind of sound ---------- */
+.app294 .ss294-board{position:relative;--lab:76px;display:grid;gap:5px}
+.app294 .ss294-row{display:grid;grid-template-columns:var(--lab) 1fr;align-items:center}
+.app294 .ss294-label{display:flex;align-items:center;gap:6px;font:var(--type-label);color:var(--muted-foreground);white-space:nowrap}
+.app294 .ss294-face{width:22px;height:22px;flex:none;border-radius:999px;object-fit:cover;box-shadow:0 0 0 2px var(--card),0 0 0 3.5px var(--who)}
+.app294 .ss294-track{position:relative;height:30px;border-radius:6px;background:var(--muted)}
+.app294 .ss294-row--ruler .ss294-track{height:14px;background:none}
+.app294 .ss294-tick{position:absolute;top:0;font:var(--type-meta);color:var(--muted-foreground);white-space:nowrap}
+.app294 .ss294-tick::before{content:"";position:absolute;left:0;top:13px;width:1px;height:5px;background:var(--border)}
+.app294 .ss294-row--strip .ss294-track{height:44px;overflow:hidden;background:var(--foreground)}
+.app294 .ss294-shot{position:absolute;top:0;bottom:0;overflow:hidden;box-shadow:inset -1px 0 0 var(--card)}
+.app294 .ss294-shot img{width:100%;height:100%;object-fit:cover;display:block}
+.app294 .ss294-shot b{position:absolute;left:4px;top:3px;font:var(--type-label);color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.8)}
+
+/* A line: where its words are heard, in the speaker's colour. */
+.app294 .ss294-line{position:absolute;top:4px;height:22px;min-width:var(--span);max-width:calc(var(--room) - 4px);box-sizing:border-box;overflow:hidden;padding:0 9px;display:inline-flex;align-items:center;gap:4px;border-radius:999px;background:color-mix(in srgb,var(--who) 18%,var(--card));box-shadow:inset 3px 0 0 var(--who);font:var(--type-label);color:var(--foreground);white-space:nowrap}
+.app294 .ss294-line>span{overflow:hidden;text-overflow:ellipsis}
+/* An effect: a mark on its frame, its name beside it. */
+.app294 .ss294-fx{position:absolute;top:4px;height:22px;box-sizing:border-box;padding:0 8px 0 9px;display:inline-flex;align-items:center;gap:4px;border-radius:0 999px 999px 0;background:var(--card);box-shadow:inset 2px 0 0 var(--foreground),0 0 0 1px var(--border);font:var(--type-label);color:var(--foreground);white-space:nowrap}
+.app294 .ss294-fx--on{background:var(--foreground);color:var(--background);box-shadow:inset 2px 0 0 var(--foreground)}
+/* The room: one bed under the whole scene, and where it is told to fall away. */
+.app294 .ss294-room{position:absolute;left:0;right:0;top:4px;height:22px;padding:0 10px;display:flex;align-items:center;gap:4px;border-radius:999px;background:color-mix(in srgb,var(--foreground) 9%,var(--card));font:var(--type-label);color:var(--muted-foreground);white-space:nowrap}
+.app294 .ss294-dip{position:absolute;top:4px;height:22px;box-sizing:border-box;padding:0 10px;display:flex;align-items:center;justify-content:center;border-radius:999px;background:var(--card);box-shadow:inset 0 0 0 1px var(--border);font:var(--type-label);color:var(--muted-foreground);white-space:nowrap}
+.app294 .ss294-none{position:absolute;inset:4px 0;display:flex;align-items:center;padding:0 10px;border-radius:999px;background:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--foreground) 7%,transparent) 6px 8px);font:var(--type-label);color:var(--muted-foreground)}
+/* Proposed: Arke's spotting before a yes, drawn as Arke's proposals are, outlined. */
+.app294 .ss294-board--proposed .ss294-line,.app294 .ss294-board--proposed .ss294-fx,.app294 .ss294-board--proposed .ss294-room,.app294 .ss294-board--proposed .ss294-dip{background:var(--card);box-shadow:inset 0 0 0 1px var(--border);outline:1.5px dashed color-mix(in srgb,var(--foreground) 35%,transparent);outline-offset:-1.5px}
+/* Where the selected cue is: a line down through every lane. */
+.app294 .ss294-play{position:absolute;top:14px;bottom:0;left:calc(var(--lab) + (100% - var(--lab)) * var(--at));width:2px;margin-left:-1px;background:var(--destructive);pointer-events:none}
+
+/* A dub back: each lane taller, its own sound drawn under its cues, a tick where a cue was heard, a mark where one moved. */
+.app294 .ss294-board--dubbed .ss294-row:not(.ss294-row--ruler):not(.ss294-row--strip):not([data-lane="music"]) .ss294-track{height:46px}
+.app294 .ss294-board--dubbed .ss294-line,.app294 .ss294-board--dubbed .ss294-fx{top:3px;height:20px}
+.app294 .ss294-board--dubbed .ss294-line{padding:0 6px;gap:2px}
+.app294 .ss294-board--dubbed .ss294-room,.app294 .ss294-board--dubbed .ss294-dip{top:3px;height:20px}
+.app294 .ss294-wave{position:absolute;left:0;right:0;bottom:2px;width:100%;height:20px;fill:color-mix(in srgb,var(--foreground) 30%,transparent)}
+.app294 [data-lane="ade"] .ss294-wave{fill:color-mix(in srgb,#2f7fd8 45%,transparent)}
+.app294 [data-lane="ife"] .ss294-wave{fill:color-mix(in srgb,#d6336c 45%,transparent)}
+.app294 .ss294-board--dubbed .ss294-room{background:transparent}
+.app294 .ss294-board--dubbed .ss294-dip{background:color-mix(in srgb,var(--card) 70%,transparent)}
+.app294 .ss294-ok{display:inline-flex;color:var(--success)}
+.app294 .ss294-ok svg{width:9px;height:9px}
+.app294 .ss294-fx--on .ss294-ok{color:inherit}
+.app294 .ss294-moved{padding:1px 5px;border-radius:999px;background:var(--warning);color:#1a1a1a;font:var(--type-meta)}
+
+/* ---------- A cue, open: the frame it sits on and how it is to sound ---------- */
+.app294 .ss294-cue{display:grid;grid-template-columns:240px 1fr;gap:20px;margin:16px 0 0;padding:16px 0 0;border-top:1px solid var(--border)}
+.app294 .ss294-cue__frame{width:240px;height:135px;border-radius:8px;object-fit:cover;display:block}
+.app294 .ss294-cue__body{display:grid;gap:8px;align-content:start}
+.app294 .ss294-cue__top{display:flex;align-items:center;gap:10px}
+.app294 .ss294-cue__top h3{margin:0;font:var(--type-ui)}
+.app294 .ss294-from{padding:2px 8px;border-radius:999px;background:var(--muted);font:var(--type-meta);color:var(--muted-foreground)}
+.app294 .ss294-cue__row{display:flex;align-items:center;gap:10px;min-height:30px}
+.app294 .ss294-cue__row>span:first-child{width:44px;font:var(--type-label);color:var(--muted-foreground)}
+.app294 .ss294-cue__row>b{font:var(--type-mono);color:var(--foreground)}
+.app294 .ss294-nudge{width:28px;padding:0;justify-content:center}
+.app294 .ss294-seg button{font:var(--type-label)}
+
+/* ---------- Arke's card: the prompt one press away, as the generation card keeps it ---------- */
+.app294 .ss294-prompt{margin-top:6px}
+.app294 .ss294-prompt .ss294-open{font:var(--type-label);color:var(--muted-foreground)}
+/* A disclosure drawn open (the master's runtime shuts every <details>): its marker as the browser draws an open one. */
+.app294 .ss294-open{display:list-item;list-style:disclosure-open inside;cursor:pointer}
+.app294 .ss294-prompt pre{margin:6px 0 0;padding:10px;border-radius:8px;background:var(--muted);font:var(--type-meta);font-family:var(--font-mono);white-space:pre-wrap;color:var(--foreground)}
+/* The client's own rule for a press that cannot be pressed yet (ui.css), which the capture did not bring;
+   written for the mark the capture gives a disabled control (data-s-off), as its own rules are. */
+.app294 .ui-btn[data-s-off]{cursor:not-allowed;opacity:.5}
+/* The client's own rule for a finished card (fidelity.css), which the captured page had no card to bring. */
+.app294 .fy-actioncard[data-status="completed"]{border-left-color:var(--success)}

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { REVIEW_UNAVAILABLE, ulid, type ComicPage, type DomainEvent, type ManifestModel, type PageReviewFinding, type PageTextRegion } from "@arke-studio/contracts";
+import { REVIEW_UNAVAILABLE, takeBlocking, ulid, type ComicPage, type ComicPageTake, type DomainEvent, type ManifestModel, type PageReviewFinding, type PageTextRegion } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
 import { createChapter, createProduction } from "../../src/productions/ops.js";
-import { comicPageRecord, saveComicScript } from "../../src/productions/graphic-novel.js";
+import { checkComicTake, comicPageRecord, saveComicScript, setComicSettings } from "../../src/productions/graphic-novel.js";
+import { letteringReaderSupportsLanguage, letteringReaderSupportsText } from "../../src/productions/graphic-novel-reader.js";
 import type { PageReviewInput } from "../../src/productions/graphic-novel-reviewer.js";
 import { readWorldMeta } from "../../src/world/scan.js";
 import { IMAGE, WORLD_ID, withHarness, type Harness } from "./picture-harness.js";
@@ -54,6 +55,51 @@ const GOOD: PageTextRegion[] = [{ text: "WHERE ARE YOU?", box: { x: 0.2, y: 0.2,
 const TYPO: PageTextRegion[] = [{ text: "WHER ARE YOU?", box: { x: 0.2, y: 0.2, w: 0.3, h: 0.05 } }];
 
 describe("a page's lettering checked (SPEC-064 R-29 – R-33)", () => {
+  it("uses the written script named by the language tag, including explicit Latin and unsupported tags", () => {
+    for (const tag of ["en", "fr-CA", "sr-Latn", "zh-Latn", "und-Latn"]) assert.equal(letteringReaderSupportsLanguage(tag), true, tag);
+    for (const tag of ["mk", "yue", "sr-Cyrl", "en-Cyrl", "ff-Adlm", "en_US", "", "und", "zxx"]) {
+      assert.equal(letteringReaderSupportsLanguage(tag), false, tag);
+    }
+    assert.equal(letteringReaderSupportsText("“Café!” … L’Acade\u0301mie 123"), true);
+    assert.equal(letteringReaderSupportsText("Exit 出口"), false);
+  });
+
+  it("requires Latin lettering in both the saved script and the actual OCR", () =>
+    withHarness(async h => {
+      const cyrillic = "Добро утро!";
+      const latin = "Čujem te.";
+      const restore = readerAnswering([[...GOOD, { text: "字" }], [{ text: latin }]]);
+      try {
+        const { store, production, page, record, chapter, saved } = await book(h);
+        const address = { worldId: WORLD_ID, productionId: production, page: page.id };
+        const make = () => h.send({ ...address, kind: "make-comic-page", requestId: rid(), confirmedMicroUsd: 1_000_000 });
+        await make();
+        const extra = record().takes[0]!;
+        assert.equal(extra.verification?.status, "unavailable", "unsupported lettering on the image is never single-character noise");
+        assert.equal(extra.verification?.status === "unavailable" && extra.verification.reason, "language");
+
+        const changed = structuredClone(page);
+        changed.panels[0]!.lettering[0]!.text = cyrillic;
+        const unsupported = await saveComicScript(store, production, { chapter, pages: [changed], baseHash: saved.hash });
+        await make();
+        const scripted = record().takes[1]!;
+        assert.equal(scripted.language, "en");
+        assert.equal(scripted.verification?.status === "unavailable" && scripted.verification.reason, "language");
+        await h.send({ ...address, kind: "accept-comic-take", requestId: rid(), take: scripted.id });
+        assert.equal(last(h.events, "comic.take-result")?.disposition, "refused");
+
+        await setComicSettings(store, production, { language: "sr-Latn" });
+        changed.panels[0]!.lettering[0]!.text = latin;
+        await saveComicScript(store, production, { chapter, pages: [changed], baseHash: unsupported.hash });
+        await make();
+        const supported = record().takes[2]!;
+        assert.equal(supported.language, "sr-Latn");
+        assert.equal(supported.verification?.status, "compared");
+        await h.send({ ...address, kind: "accept-comic-take", requestId: rid(), take: supported.id });
+        assert.equal(last(h.events, "comic.take-result")?.disposition, "accepted");
+      } finally { restore(); }
+    }, { model: LETTERER }));
+
   it("records a check that could not run, and accepts it only with an override", () =>
     withHarness(async (h) => {
       const { production, page, record } = await book(h);
@@ -215,6 +261,66 @@ describe("a page looked at as a picture (SPEC-064 R-67 – R-73, turn 253)", () 
         assert.equal(last(h.events, "comic.page-made")?.passed, true, "and the take passes, with the reason on it");
         await h.send({ kind: "accept-comic-take", requestId: rid(), worldId: WORLD_ID, productionId: production, page: page.id, take: take.id });
         assert.equal(record().accepted.en, take.id);
+      } finally { restore(); }
+    }, { model: LETTERER }));
+
+  it("refuses to recheck an old take against edited words, including after undo", () =>
+    withHarness(async (h) => {
+      const restore = readerAnswering([TYPO]);
+      try {
+        const { production, page, record, store, chapter, saved } = await book(h);
+        const address = { worldId: WORLD_ID, productionId: production, page: page.id };
+        await h.send({ ...address, kind: "make-comic-page", requestId: rid(), confirmedMicroUsd: 1_000_000 });
+        const original = record().takes[0]!;
+        const edited = structuredClone(page);
+        edited.panels[0]!.lettering[0]!.text = TYPO[0]!.text;
+        const newer = await saveComicScript(store, production, { chapter, pages: [edited], baseHash: saved.hash });
+        await h.send({ ...address, kind: "check-comic-take", requestId: rid(), take: original.id });
+        assert.equal(last(h.events, "comic.take-result")?.disposition, "refused");
+        assert.deepEqual(record().takes[0], original);
+        await saveComicScript(store, production, { chapter, pages: [page], baseHash: newer.hash });
+        await h.send({ ...address, kind: "accept-comic-take", requestId: rid(), take: original.id });
+        assert.equal(last(h.events, "comic.take-result")?.disposition, "refused");
+      } finally { restore(); }
+    }, { model: LETTERER }));
+
+  it("publishes both reads together, never clearing new words with a previous review", () =>
+    withHarness(async h => {
+      const restore = readerAnswering([[{ text: "NEAP" }, ...GOOD]],
+        [{ findings: [], cleared: [{ finding: "extra:0", reason: "a ledger the script describes" }] }]);
+      try {
+        const { production, page, record, store, chapter, saved } = await book(h);
+        await h.send({ kind: "make-comic-page", requestId: rid(), worldId: WORLD_ID, productionId: production, page: page.id, confirmedMicroUsd: 1_000_000 });
+        const original = record().takes[0]!;
+        assert.deepEqual(takeBlocking(original), []);
+        const reader = { precise: true, read: async () => ({ regions: [{ text: "ADVERTISEMENT" }, ...GOOD], reader: { id: "test", version: "2" } }) };
+        let during: ComicPageTake | undefined;
+        let asked: PageReviewInput["extras"] | undefined;
+        const check = (control: AbortController, whileLooking: () => void | Promise<void>) =>
+          checkComicTake(store, production, page.id, original.id, reader, { review: async input => {
+            during = record().takes[0];
+            asked = input.extras;
+            await whileLooking();
+            return { reviewer: { id: "test", version: "2" }, findings: [], cleared: [] };
+          } }, control.signal, () => new Date().toISOString());
+
+        const cancelled = new AbortController();
+        await assert.rejects(check(cancelled, () => cancelled.abort(new Error("stopped"))), /stopped/);
+        assert.deepEqual(asked, [{ id: "extra:0", text: "ADVERTISEMENT" }]);
+        assert.deepEqual(during, original, "the old clearance is never published beside the new OCR");
+        assert.deepEqual(record().takes[0], original, "a cancelled pair leaves the old evidence intact");
+
+        const edited = structuredClone(page);
+        edited.panels[0]!.description = "Maren leaves the pier.";
+        let changedHash: string | null = null;
+        await assert.rejects(check(new AbortController(), async () => {
+          changedHash = (await saveComicScript(store, production, { chapter, pages: [edited], baseHash: saved.hash })).hash;
+        }), /script changed/);
+        assert.deepEqual(record().takes[0], original, "a script edit while the reviewer runs prevents publication");
+
+        await saveComicScript(store, production, { chapter, pages: [page], baseHash: changedHash });
+        await check(new AbortController(), () => {});
+        assert.deepEqual(takeBlocking(record().takes[0]!), ["extra:0"]);
       } finally { restore(); }
     }, { model: LETTERER }));
 

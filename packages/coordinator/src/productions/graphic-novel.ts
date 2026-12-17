@@ -10,14 +10,14 @@ import { fileArtifact } from "../artifacts/filing.js";
 import { referenceBudgetFor } from "../references/generate.js";
 import { pictureWho } from "./audiobook-picture-suggest.js";
 import { artDirectionFor } from "./audiobook-look.js";
-import type { PageReader } from "./graphic-novel-reader.js";
+import { letteringReaderSupportsLanguage, letteringReaderSupportsText, type PageReader } from "./graphic-novel-reader.js";
 import { clearOfFaces, tailClearOfFaces, type PagePlacer } from "./graphic-novel-placer.js";
 import { comicCardRedraws } from "./comic-make-run.js";
 import { PANEL_REVIEW_PROMPT, type PageReviewer } from "./graphic-novel-reviewer.js";
 import { pagesForReading, type ScriptReader } from "./graphic-novel-script-reader.js";
 import { fromPortable, toExtendedLength } from "../world/paths.js";
 import { sha256 } from "../world/text-files.js";
-import type { WorldStore } from "../world/store.js";
+import type { WorldStatePrecondition, WorldStore } from "../world/store.js";
 import { oneAtATime } from "./audio-drama.js";
 
 /**
@@ -130,7 +130,10 @@ export function comicPageRecord(production: ProductionBundle, pageId: string): C
 }
 
 /** A page's record changed in one write fenced on the bytes it was read from. */
-export async function changeComicPage(store: WorldStore, productionId: string, pageId: string, change: (record: ComicPageRecord) => ComicPageRecord): Promise<ComicPageRecord> {
+export async function changeComicPage(
+  store: WorldStore, productionId: string, pageId: string,
+  change: (record: ComicPageRecord) => ComicPageRecord, precondition?: WorldStatePrecondition,
+): Promise<ComicPageRecord> {
   graphicNovel(store, productionId);
   const path = comicPagePath(productionId, pageId);
   return oneAtATime(`${store.dir}/${path}`, async () => {
@@ -141,7 +144,7 @@ export async function changeComicPage(store: WorldStore, productionId: string, p
       kind: "comic-page",
       source: "comic-page",
       files: [{ path, action: live === null ? "create" : "replace", content: `${JSON.stringify(next, null, 2)}\n`, baseHash: live === null ? null : sha256(live) }],
-    });
+    }, undefined, precondition);
     return next;
   });
 }
@@ -207,52 +210,35 @@ export function comicPageRequest(store: WorldStore, productionId: string, pageId
 // ---------------------------------------------------------------------------
 
 /**
- * Languages the reader and the normalisation do not cover yet (R-35, D-8): Latin scripts first.
- * A page in one of these is `unavailable`, never passing (R-32).
+ * Reads a whole-page take back against its generation script (R-29 – R-32).
+ * A reader that cannot run reports unavailable with its reason.
  */
-const UNREAD_LANGUAGES = new Set(["ja", "zh", "ko", "ar", "he", "fa", "ur", "th", "hi", "bn", "ta", "te", "ru", "uk", "bg", "sr", "el", "ka", "hy", "am"]);
-
-/**
- * Reads a take back and compares it with the script (R-29 – R-32), and writes what was found on
- * the take. Overlay art is compared with no lettering at all, so any words in it are extra. Every
- * way the check cannot run is recorded as `unavailable` with its reason, and that is not a pass.
- */
-export async function verifyComicTake(store: WorldStore, productionId: string, pageId: string, takeId: string, reader: PageReader | null, signal: AbortSignal, at: () => string): Promise<LetteringVerification> {
-  const production = graphicNovel(store, productionId);
-  const found = findComicPage(production, pageId);
-  const take = comicPageRecord(production, pageId).takes.find((candidate) => candidate.id === takeId);
-  if (!found || !take) throw new Error("that take is no longer on the page");
-  const settings = production.comic ?? DEFAULT_COMIC_SETTINGS;
-  const page = take.mode === "overlay" ? { ...found.page, panels: found.page.panels.map((panel) => ({ ...panel, lettering: [] })) } : found.page;
+async function readComicLettering(
+  store: WorldStore, page: ComicPage, settings: ComicSettings, take: ComicPageTake,
+  reader: PageReader | null, signal: AbortSignal, at: () => string,
+): Promise<LetteringVerification> {
   const unavailable = (reason: "no-reader" | "reader-failed" | "unreadable" | "language", detail?: string): LetteringVerification =>
     ({ status: "unavailable", reason, ...(detail ? { detail: detail.slice(0, 400) } : {}), at: at() });
-  let verification: LetteringVerification;
-  const artifact = store.getBundle().artifacts.find((candidate) => candidate.id === take.artifact);
-  if (UNREAD_LANGUAGES.has(take.language.split("-")[0]!.toLowerCase())) verification = unavailable("language", `${take.language} is not read yet`);
-  else if (reader === null) verification = unavailable("no-reader", "no harness that inspects images is ready");
-  else if (!artifact) verification = unavailable("unreadable", "the page picture is not in the world");
-  else {
-    const bytes = await readFile(toExtendedLength(join(store.dir, "artifacts", fromPortable(artifact.file)))).catch(() => null);
-    if (bytes === null) verification = unavailable("unreadable", "the page picture could not be read");
-    else {
-      try {
-        const read = await reader.read(bytes, artifact.file.split(".").at(-1) ?? "png", signal);
-        verification = compareLettering({ page, reading: pageReading(found.page, settings), regions: read.regions, thresholds: settings.thresholds,
-          reader: read.reader, at: at(), precise: reader.precise });
-      } catch (err) {
-        if (signal.aborted) throw err;
-        verification = unavailable("reader-failed", err instanceof Error ? err.message : String(err));
-      }
-    }
+  if (!letteringReaderSupportsLanguage(take.language)) return unavailable("language", `${take.language} is not supported by the Latin-script reader`);
+  if (page.panels.some(panel => panel.lettering.some(item => !letteringReaderSupportsText(item.text)))) {
+    return unavailable("language", "the script contains lettering outside the Latin reader’s coverage");
   }
-  await changeComicPage(store, productionId, pageId, (record) => ({ ...record,
-    // A new read is a new verdict: an override the author gave the old one does not carry to it.
-    takes: record.takes.map((candidate) => {
-      if (candidate.id !== takeId) return candidate;
-      const { override: _old, ...rest } = candidate;
-      return { ...rest, verification };
-    }) }));
-  return verification;
+  if (reader === null) return unavailable("no-reader", "no harness that inspects images is ready");
+  const artifact = store.getBundle().artifacts.find((candidate) => candidate.id === take.artifact);
+  if (!artifact) return unavailable("unreadable", "the page picture is not in the world");
+  const bytes = await readFile(toExtendedLength(join(store.dir, "artifacts", fromPortable(artifact.file)))).catch(() => null);
+  if (bytes === null) return unavailable("unreadable", "the page picture could not be read");
+  try {
+    const read = await reader.read(bytes, artifact.file.split(".").at(-1) ?? "png", signal);
+    if (read.regions.some(region => !letteringReaderSupportsText(region.text))) {
+      return unavailable("language", "the picture contains lettering outside the Latin reader’s coverage");
+    }
+    return compareLettering({ page, reading: pageReading(page, settings), regions: read.regions, thresholds: settings.thresholds,
+      reader: read.reader, at: at(), precise: reader.precise });
+  } catch (err) {
+    if (signal.aborted) throw err;
+    return unavailable("reader-failed", err instanceof Error ? err.message : String(err));
+  }
 }
 
 /**
@@ -311,11 +297,10 @@ async function pictureBytes(store: WorldStore, file: string): Promise<{ bytes: U
  * references of the people and places it names, and the accepted page before it. Every way the
  * review cannot run is `unavailable` with its reason, and that is not a pass.
  */
-export async function reviewComicTake(store: WorldStore, productionId: string, pageId: string, takeId: string, reviewer: PageReviewer | null, signal: AbortSignal, at: () => string): Promise<PageReview> {
-  const production = graphicNovel(store, productionId);
-  const found = findComicPage(production, pageId);
-  const take = comicPageRecord(production, pageId).takes.find((candidate) => candidate.id === takeId);
-  if (!found || !take) throw new Error("that take is no longer on the page");
+async function readComicPicture(
+  store: WorldStore, production: ProductionBundle, page: ComicPage, take: ComicPageTake, verification: LetteringVerification,
+  reviewer: PageReviewer | null, signal: AbortSignal, at: () => string,
+): Promise<PageReview> {
   const unavailable = (reason: "no-reviewer" | "reviewer-failed" | "unreadable", detail?: string): PageReview =>
     ({ status: "unavailable", reason, ...(detail ? { detail: detail.slice(0, 400) } : {}), at: at() });
   const bundle = store.getBundle();
@@ -328,11 +313,11 @@ export async function reviewComicTake(store: WorldStore, productionId: string, p
   else {
     // The page before it in the book, as it was accepted (R-21).
     const book = comicBook(production);
-    const index = book.findIndex((entry) => entry.id === pageId);
+    const index = book.findIndex((entry) => entry.id === page.id);
     const before = index > 0 ? book[index - 1]!.take : undefined;
     const beforeArtifact = before ? artifact(before.artifact) : undefined;
     const previous = beforeArtifact ? await pictureBytes(store, `artifacts/${beforeArtifact.file}`) : null;
-    const named = [...new Set(found.page.panels.flatMap((panel) => [...panel.characters, ...(panel.location ? [panel.location] : [])]))];
+    const named = [...new Set(page.panels.flatMap((panel) => [...panel.characters, ...(panel.location ? [panel.location] : [])]))];
     const references: Array<{ name: string; bytes: Uint8Array; extension: string }> = [];
     // The reviewer's image budget goes to the page and the page before it first; references fill what is left (R-67).
     for (const sheet of named.slice(0, 6)) {
@@ -340,10 +325,10 @@ export async function reviewComicTake(store: WorldStore, productionId: string, p
       const bytes = file ? await pictureBytes(store, file) : null;
       if (bytes) references.push({ name: bundle.sheets.find((candidate) => candidate.id === sheet)?.name ?? sheet, ...bytes });
     }
-    const extras = take.verification?.status === "compared"
-      ? take.verification.findings.filter((entry) => entry.kind === "extra" && entry.found).map((entry) => ({ id: entry.id, text: entry.found! })) : [];
+    const extras = verification.status === "compared"
+      ? verification.findings.filter((entry) => entry.kind === "extra" && entry.found).map((entry) => ({ id: entry.id, text: entry.found! })) : [];
     try {
-      const answer = await reviewer.review({ script: scriptForReview(store, found.page), extras, page: picture, ...(previous ? { previous } : {}), references }, signal);
+      const answer = await reviewer.review({ script: scriptForReview(store, page), extras, page: picture, ...(previous ? { previous } : {}), references }, signal);
       review = { status: "compared", reviewer: answer.reviewer, references: references.map((entry) => entry.name),
         ...(before && previous ? { previous: before.id } : {}), findings: answer.findings, cleared: answer.cleared, at: at() };
     } catch (err) {
@@ -351,16 +336,45 @@ export async function reviewComicTake(store: WorldStore, productionId: string, p
       review = unavailable("reviewer-failed", err instanceof Error ? err.message : String(err));
     }
   }
+  return review;
+}
+
+/**
+ * Both readers judge one generation (R-25, R-32, R-70). Publish their results together because
+ * a clearance such as extra:0 identifies a region in this particular lettering read.
+ */
+export async function checkComicTake(
+  store: WorldStore, productionId: string, pageId: string, takeId: string,
+  reader: PageReader | null, reviewer: PageReviewer | null, signal: AbortSignal, at: () => string,
+) {
+  const production = graphicNovel(store, productionId);
+  const found = findComicPage(production, pageId);
+  const take = comicPageRecord(production, pageId).takes.find((candidate) => candidate.id === takeId);
+  if (!found || !take) throw new Error("that take is no longer on the page");
+  if (take.mode === "overlay") throw new Error("a finished page has no check; check its panels");
+  const settings = production.comic ?? DEFAULT_COMIC_SETTINGS;
+  const staleReason = "the script changed since this take was made; make the page again";
+  if (take.hash !== comicPageHash(found.page, settings, take.mode)) throw new Error(staleReason);
+  signal.throwIfAborted();
+  const verification = await readComicLettering(store, found.page, settings, take, reader, signal, at);
+  signal.throwIfAborted();
+  const review = await readComicPicture(store, production, found.page, take, verification, reviewer, signal, at);
   await changeComicPage(store, productionId, pageId, (record) => ({ ...record,
-    // A new review is a new verdict: an override the author gave the old one does not carry to it,
-    // and nor does a warning they saw on it.
+    // A fresh pair also retires the author's override and Seen warnings for the old pair.
     acknowledged: Object.fromEntries(Object.entries(record.acknowledged).filter(([id]) => id !== takeId)),
     takes: record.takes.map((candidate) => {
       if (candidate.id !== takeId) return candidate;
       const { override: _old, ...rest } = candidate;
-      return { ...rest, review };
-    }) }));
-  return review;
+      return { ...rest, verification, review };
+    }) }), () => {
+    signal.throwIfAborted();
+    const live = graphicNovel(store, productionId);
+    const now = findComicPage(live, pageId);
+    const current = comicPageRecord(live, pageId).takes.find((candidate) => candidate.id === takeId);
+    if (!now || current?.hash !== take.hash || current.artifact !== take.artifact) return "that take is no longer on the page";
+    return take.hash === comicPageHash(now.page, live.comic ?? DEFAULT_COMIC_SETTINGS, take.mode) ? null : staleReason;
+  });
+  return { verification, review };
 }
 
 /** A review warning on a take marked Seen (R-69, turn 253c): looked at, kept on the page record. */

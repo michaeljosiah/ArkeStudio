@@ -83,21 +83,21 @@ test("a plain cut's Viewer grades its videos and its still and lays the grain ov
   const view = (look: TimelinePictureLook | undefined, time: number) =>
     <CutPreview slug="test-world" spans={spans} totalSec={4} restartToken={0} transport={transport(time)} plan={plan(look)} cueAt={() => cue} />;
   const host = await mount(view(undefined, 0));
-  assert.deepEqual(worn(host), ["fy-cutviewer__video", "fy-cutviewer__video", "fy-cutviewer__cue"], "a film with no look is drawn as it was");
+  assert.deepEqual(worn(host), ["fy-cutviewer__video", "fy-cutviewer__cue"], "a film with no look is drawn as it was");
 
   await act(async () => root!.render(view({ grade: "film", grain: "light" }, 0)));
-  assert.deepEqual(worn(host), ["fy-cutviewer__video fy-cutlook-film", "fy-cutviewer__video fy-cutlook-film", "fy-cutlook-grain fy-cutlook-grain--light", "fy-cutviewer__cue"]);
+  assert.deepEqual(worn(host), ["fy-cutviewer__video fy-cutlook-film", "fy-cutlook-grain fy-cutlook-grain--light", "fy-cutviewer__cue"]);
   assert.equal(host.querySelector(".fy-cutviewer")!.className, "fy-cutviewer", "the stage itself is not graded");
   assert.equal(host.querySelector(".fy-cutlook-grain")!.getAttribute("aria-hidden"), "true");
 
   // On a still, the image the frame loop made is a picture too.
   await act(async () => root!.render(view({ grade: "film", grain: "light" }, 2.5)));
-  assert.deepEqual(worn(host), ["fy-cutviewer__video fy-cutlook-film", "fy-cutviewer__video fy-cutlook-film", "fy-cutviewer__video fy-cutlook-film", "fy-cutlook-grain fy-cutlook-grain--light", "fy-cutviewer__cue"]);
+  assert.deepEqual(worn(host), ["fy-cutviewer__video fy-cutlook-film", "fy-cutlook-grain fy-cutlook-grain--light", "fy-cutviewer__cue"]);
   // The grade taken away while that still is on screen leaves it at once; the grain stays, stronger.
   await act(async () => root!.render(view({ grain: "medium" }, 2.5)));
-  assert.deepEqual(worn(host), ["fy-cutviewer__video", "fy-cutviewer__video", "fy-cutviewer__video", "fy-cutlook-grain fy-cutlook-grain--medium", "fy-cutviewer__cue"]);
+  assert.deepEqual(worn(host), ["fy-cutviewer__video", "fy-cutlook-grain fy-cutlook-grain--medium", "fy-cutviewer__cue"]);
   await act(async () => root!.render(view(undefined, 2.5)));
-  assert.deepEqual(worn(host), ["fy-cutviewer__video", "fy-cutviewer__video", "fy-cutviewer__video", "fy-cutviewer__cue"]);
+  assert.deepEqual(worn(host), ["fy-cutviewer__video", "fy-cutviewer__cue"]);
 });
 
 test("the compositor's Viewer grades its canvas and lays the grain inside the stage, under what is drawn on the picture", async () => {

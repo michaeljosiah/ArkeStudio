@@ -14,6 +14,8 @@ import { validateStoryProgram, type StoryProgram } from "./story-state.js";
  * (R-68 – R-70) is a production package: one production published alone, beside the world's
  * edition, which may be a music production with its music document. Schema 6 (R-79, R-80) is a
  * story package: an interactive movie or a visual novel published alone, with its story document.
+ * Schema 7 (SPEC-064 R-50) is a graphic novel's, and schema 8 (R-104) a film's: one episode, or a
+ * whole film, published alone with its film document.
  *
  * One reader in two languages (R-16): this one and Arke Player's `arke_world` (Dart) read the same
  * shared fixtures to the same verdicts. Both are strict as SPEC-048 R-17 asks: a key, schema or
@@ -26,7 +28,7 @@ import { validateStoryProgram, type StoryProgram } from "./story-state.js";
 
 export const WORLD_MANIFEST_FILE = "world.json";
 export const WORLD_PACKAGE_FORMAT = "arke-world-package";
-export const WORLD_SCHEMA_VERSION = 7;
+export const WORLD_SCHEMA_VERSION = 8;
 export const LISTENING_MEDIA_TYPE = "application/vnd.arke.listening+json";
 export const LISTENING_FORMAT = "arke-listening";
 export const LISTENING_VERSION = 1;
@@ -47,6 +49,12 @@ export const STORY_VERSION = 1;
 export const COMIC_MEDIA_TYPE = "application/vnd.arke.comic+json";
 export const COMIC_FORMAT = "arke-comic";
 export const COMIC_VERSION = 1;
+/** A film, or one episode of a series (SPEC-058 R-104, R-105): schema 8, published alone, one video. */
+export const FILM_MEDIA_TYPE = "application/vnd.arke.film+json";
+export const FILM_FORMAT = "arke-film";
+export const FILM_VERSION = 1;
+export const FILM_VIDEO_MEDIA_TYPES: readonly string[] = ["video/mp4"];
+export const FILM_CAPTION_MEDIA_TYPES: readonly string[] = ["text/vtt"];
 
 /** A world's media, by the role it plays. */
 export const WORLD_BOOK_MEDIA_TYPES: readonly string[] = ["application/epub+zip"];
@@ -110,7 +118,9 @@ const ProductionV5Schema = z.object({ ...productionShape, listening: z.string().
 const ProductionV6Schema = ProductionV5Schema.extend({ story: z.string().optional(), tall: z.string().optional() }).strict();
 // Schema 7 lets a production be a graphic novel: its comic document in place of the others (SPEC-064 R-50).
 const ProductionV7Schema = ProductionV6Schema.extend({ comic: z.string().optional() }).strict();
-export type WorldProduction = z.infer<typeof ProductionV7Schema>;
+// Schema 8 lets a production be a film: its film document in place of the others (SPEC-058 R-104).
+const ProductionV8Schema = ProductionV7Schema.extend({ film: z.string().optional() }).strict();
+export type WorldProduction = z.infer<typeof ProductionV8Schema>;
 
 const manifestFields = {
   format: z.literal(WORLD_PACKAGE_FORMAT),
@@ -166,6 +176,7 @@ const ManifestV5Schema = z.object({
 }).strict();
 const ManifestV6Schema = ManifestV5Schema.extend({ productions: z.array(ProductionV6Schema).max(64) }).strict();
 const ManifestV7Schema = ManifestV5Schema.extend({ productions: z.array(ProductionV7Schema).max(64) }).strict();
+const ManifestV8Schema = ManifestV5Schema.extend({ productions: z.array(ProductionV8Schema).max(64) }).strict();
 
 export interface WorldManifest {
   schemaVersion: number;
@@ -214,10 +225,10 @@ export function readWorldManifest(source: string): WorldManifestRead {
   if (!Array.isArray(requires)) return notAPackage("requires is not a list");
   if (requires.length > 0) return newer(`requires ${requires.join(", ")}`);
 
-  const parsed = (version >= 7 ? ManifestV7Schema : version === 6 ? ManifestV6Schema : version === 5 ? ManifestV5Schema : version === 4 ? ManifestV4Schema : version === 3 ? ManifestV3Schema : version === 2 ? ManifestV2Schema : ManifestV1Schema).safeParse(raw);
+  const parsed = (version >= 8 ? ManifestV8Schema : version === 7 ? ManifestV7Schema : version === 6 ? ManifestV6Schema : version === 5 ? ManifestV5Schema : version === 4 ? ManifestV4Schema : version === 3 ? ManifestV3Schema : version === 2 ? ManifestV2Schema : ManifestV1Schema).safeParse(raw);
   if (!parsed.success) return refusedBy(parsed.error, "world.json");
-  // Every older manifest is a schema 7 one with less in it.
-  const manifest: z.infer<typeof ManifestV7Schema> = parsed.data;
+  // Every older manifest is a schema 8 one with less in it.
+  const manifest: z.infer<typeof ManifestV8Schema> = parsed.data;
   const guide = manifest.guide;
   if (manifest.productions.length === 0 && guide === undefined) return notAPackage("productions");
   if (version === 4) {
@@ -241,7 +252,9 @@ export function readWorldManifest(source: string): WorldManifestRead {
   // so a Player that reads 5 and not 6 is never kept from a package it could play.
   if (version === 6 && manifest.productions[0]!.story === undefined) return notAPackage("a schema 6 package is a story published alone");
   // Schema 7 exists for graphic novels (SPEC-064 R-50), so a Player that reads 6 is never kept from a story.
-  if (version >= 7 && manifest.productions[0]!.comic === undefined) return notAPackage("a schema 7 package is a comic published alone");
+  if (version === 7 && manifest.productions[0]!.comic === undefined) return notAPackage("a schema 7 package is a comic published alone");
+  // And schema 8 for films (R-104), so a Player that reads 7 is never kept from a graphic novel.
+  if (version >= 8 && manifest.productions[0]!.film === undefined) return notAPackage("a schema 8 package is a film published alone");
 
   const assetIds = Object.keys(manifest.assets);
   if (assetIds.length === 0 || assetIds.length > MAX_WORLD_ASSETS) return notAPackage("assets");
@@ -267,7 +280,7 @@ export function readWorldManifest(source: string): WorldManifestRead {
   for (const production of manifest.productions) {
     if (productionIds.has(production.id)) return notAPackage("production id or title");
     productionIds.add(production.id);
-    const { listening, music, story, tall, comic } = production;
+    const { listening, music, story, tall, comic, film } = production;
     if (
       !role(production.picture, WORLD_PICTURE_MEDIA_TYPES) ||
       !role(tall, WORLD_PICTURE_MEDIA_TYPES) ||
@@ -276,7 +289,8 @@ export function readWorldManifest(source: string): WorldManifestRead {
       !role(listening, [LISTENING_MEDIA_TYPE]) ||
       !role(music, [MUSIC_MEDIA_TYPE]) ||
       !role(story, [STORY_MEDIA_TYPE]) ||
-      !role(comic, [COMIC_MEDIA_TYPE])
+      !role(comic, [COMIC_MEDIA_TYPE]) ||
+      !role(film, [FILM_MEDIA_TYPE])
     ) {
       return notAPackage(`production ${production.id} names an asset it cannot use`);
     }
@@ -287,12 +301,14 @@ export function readWorldManifest(source: string): WorldManifestRead {
     if (story !== undefined && (production.book !== undefined || production.narration !== undefined || listening !== undefined || music !== undefined)) return notAPackage(`production ${production.id} names a story beside a book, a narration or music`);
     // A comic is read on its own (SPEC-064 R-50): its document in place of everything else.
     if (comic !== undefined && (production.book !== undefined || production.narration !== undefined || listening !== undefined || music !== undefined || story !== undefined)) return notAPackage(`production ${production.id} names a comic beside something else`);
-    if (production.book === undefined && production.narration === undefined && listening === undefined && music === undefined && story === undefined && comic === undefined) return notAPackage(`production ${production.id} has nothing to play`);
+    // And a film is watched on its own (R-104).
+    if (film !== undefined && (production.book !== undefined || production.narration !== undefined || listening !== undefined || music !== undefined || story !== undefined || comic !== undefined)) return notAPackage(`production ${production.id} names a film beside something else`);
+    if (production.book === undefined && production.narration === undefined && listening === undefined && music === undefined && story === undefined && comic === undefined && film === undefined) return notAPackage(`production ${production.id} has nothing to play`);
   }
   // Every file is one the world uses (SPEC-048 R-13). A listening document's, a music document's, a
-  // story's or a guide's files are known only once it is read, so with one the package check makes
+  // story's, a comic's, a film's or a guide's files are known only once it is read, so with one the package check makes
   // this check instead.
-  if (guide === undefined && manifest.productions.every((production) => production.listening === undefined && production.music === undefined && production.story === undefined && production.comic === undefined)) {
+  if (guide === undefined && manifest.productions.every((production) => production.listening === undefined && production.music === undefined && production.story === undefined && production.comic === undefined && production.film === undefined)) {
     const unused = assetIds.filter((assetId) => !used.has(assetId));
     if (unused.length > 0) return notAPackage(`unused assets ${unused.join(", ")}`);
   }
@@ -1138,4 +1154,82 @@ export function readComic(source: string, assets: Readonly<Record<string, WorldA
 /** Every asset a comic document names, so a package can be checked for files nothing uses. */
 export function comicAssetIds(document: ComicDocument): Set<string> {
   return new Set(document.chapters.flatMap((chapter) => chapter.pages.map((page) => page.picture)));
+}
+
+// ---- The film document (SPEC-058 R-105) -----------------------------------------------------------
+
+export const FILM_LIMITS = { chapters: 200, durationMs: 12 * 60 * 60_000, episode: 9999, people: 64 } as const;
+const FilmMsSchema = z.number().int().min(0).max(FILM_LIMITS.durationMs);
+const FilmChapterSchema = z.object({
+  title: text(200),
+  startMs: FilmMsSchema,
+  /** A picture of it, for the Chapters list. */
+  still: SlugSchema.optional(),
+  metadata: Ignorable,
+}).strict();
+export const FilmDocumentSchema = z.object({
+  format: z.literal(FILM_FORMAT),
+  version: z.literal(FILM_VERSION),
+  /** The film itself: one MP4. */
+  video: SlugSchema,
+  durationMs: z.number().int().min(1).max(FILM_LIMITS.durationMs),
+  /** In order, the first at 0; none when the film has no chapters. */
+  chapters: z.array(FilmChapterSchema).max(FILM_LIMITS.chapters),
+  /** Where its titles run, so a watcher can skip them (P30 rule 10). */
+  titles: z.object({ startMs: FilmMsSchema, endMs: FilmMsSchema, metadata: Ignorable }).strict().optional(),
+  captions: z.object({ file: SlugSchema, language: z.string().min(2).max(35), metadata: Ignorable }).strict().optional(),
+  /** Set on an episode: the series it belongs to, and its number in it. */
+  series: z.object({ id: SlugSchema, title: text(200), number: z.number().int().min(1).max(FILM_LIMITS.episode), metadata: Ignorable }).strict().optional(),
+  /** How far into one of the world's books it goes: watched to its end counts as reading that far (P30 rule 14). */
+  reaches: z.object({ production: SlugSchema, chapter: z.number().int().min(1).max(9999), metadata: Ignorable }).strict().optional(),
+  /** Who is in it, by the ids the world's guide knows them by, in the order to show them (P30 rule 7). */
+  people: z.array(SlugSchema).max(FILM_LIMITS.people).optional(),
+  requires: z.array(z.unknown()).max(0).optional(),
+  metadata: Ignorable,
+}).strict();
+export type FilmDocument = z.infer<typeof FilmDocumentSchema>;
+export type FilmRead = { ok: true; document: FilmDocument } | { ok: false; refusal: WorldRefusal; reason: string };
+
+/**
+ * Reads a film document (R-105), as strictly as a comic's: a key or version it does not know is
+ * newer; a video that is not one of the package's MP4s, chapters that do not start at 0 and run in
+ * order inside the film, titles that end before they start, or a still or captions of the wrong
+ * kind, is not an Arke package.
+ */
+export function readFilm(source: string, assets: Readonly<Record<string, WorldAsset>>): FilmRead {
+  const notAPackage = (reason: string) => ({ ok: false as const, refusal: "not-a-package" as const, reason });
+  let json: unknown;
+  try {
+    json = JSON.parse(source);
+  } catch {
+    return notAPackage("the film document is not JSON");
+  }
+  if (typeof json !== "object" || json === null || Array.isArray(json) || (json as Record<string, unknown>)["format"] !== FILM_FORMAT) return notAPackage(`not an ${FILM_FORMAT}`);
+  const raw = json as Record<string, unknown>;
+  const version = raw["version"];
+  if (typeof version !== "number" || !Number.isInteger(version)) return notAPackage("no version");
+  if (version > FILM_VERSION) return { ok: false, refusal: "newer-arke", reason: `film version ${version}` };
+  if (version !== FILM_VERSION) return notAPackage(`film version ${version}`);
+  const requires = raw["requires"] ?? [];
+  if (!Array.isArray(requires)) return notAPackage("requires is not a list");
+  if (requires.length > 0) return { ok: false, refusal: "newer-arke", reason: `requires ${requires.join(", ")}` };
+  const parsed = FilmDocumentSchema.safeParse(raw);
+  if (!parsed.success) return refusedBy(parsed.error, "the film document");
+  const film = parsed.data;
+  const is = (assetId: string, mediaTypes: readonly string[]) => assets[assetId] !== undefined && mediaTypes.includes(assets[assetId]!.mediaType);
+  if (!is(film.video, FILM_VIDEO_MEDIA_TYPES)) return notAPackage("the video is not one of the package's");
+  let before = -1;
+  for (const [index, chapter] of film.chapters.entries()) {
+    if ((index === 0 && chapter.startMs !== 0) || chapter.startMs <= before || chapter.startMs >= film.durationMs) return notAPackage(`chapter ${index + 1} start`);
+    before = chapter.startMs;
+    if (chapter.still !== undefined && !is(chapter.still, WORLD_PICTURE_MEDIA_TYPES)) return notAPackage(`chapter ${index + 1} names a still it cannot show`);
+  }
+  if (film.titles !== undefined && (film.titles.startMs >= film.titles.endMs || film.titles.endMs > film.durationMs)) return notAPackage("titles");
+  if (film.captions !== undefined && !is(film.captions.file, FILM_CAPTION_MEDIA_TYPES)) return notAPackage("the captions are not one of the package's");
+  return { ok: true, document: film };
+}
+
+/** Every asset a film document names, so a package can be checked for files nothing uses. */
+export function filmAssetIds(document: FilmDocument): Set<string> {
+  return new Set([document.video, ...document.chapters.flatMap((chapter) => chapter.still ?? []), ...(document.captions !== undefined ? [document.captions.file] : [])]);
 }

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ConversationActionCardSchema, CUT_RANGE_NEEDS_TIMELINE, cutRangeFingerprint, deriveProductionReadiness, newId, productionExportFingerprint, ProductionCutExportModelActionSchema,
+import { ConversationActionCardSchema, CUT_RANGE_NEEDS_TIMELINE, cutRangeFingerprint, deriveProductionReadiness, episodeTimelineRange, newId, productionExportFingerprint, ProductionCutExportModelActionSchema,
   sendCopyRate, ulid, type ClientMessage, type DomainEvent } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
-import type { FfmpegRunner } from "../../src/takes/export.js";
+import { exportPassProgress, type FfmpegRunner } from "../../src/takes/export.js";
 import { WorldStore } from "../../src/world/store.js";
 import { assembleStory } from "../productions/assemble.js";
 import { makeTempWorld, WORLD_ID } from "../world/helpers.js";
@@ -38,12 +38,12 @@ function encoder(calls: string[][], ready: Promise<void> = Promise.resolve()): F
   };
 }
 
-async function studio(ready?: Promise<void>) {
+async function studio(ready?: Promise<void>, ffmpeg?: FfmpegRunner) {
   const dir = await makeTempWorld(), store = await WorldStore.open(dir);
   closeOnCleanup(() => store.close());
   const events: DomainEvent[] = [], calls: string[][] = [];
   const coordinator = new Coordinator({ provider: { listWorlds: async () => [], loadWorld: async () => store.getBundle(), openStore: () => store }, adapter: null, appVersion: "test",
-    changeLogPath: join(dir, ".cache/test-events.jsonl"), observeEvent: (event) => { events.push(event); }, ffmpeg: encoder(calls, ready) });
+    changeLogPath: join(dir, ".cache/test-events.jsonl"), observeEvent: (event) => { events.push(event); }, ffmpeg: ffmpeg ?? encoder(calls, ready) });
   const progress = (from: number) => events.slice(from).filter((event): event is Progress => event.type === "export.progress");
   // Each command's own word: what it set going, or why it would not.
   const exportOnce = async (command: Omit<Extract<ClientMessage, { kind: "export-cut" }>, "kind" | "worldId" | "productionId">) => {
@@ -52,8 +52,90 @@ async function studio(ready?: Promise<void>) {
     return progress(from);
   };
   const finished = (exportId: string) => progress(0).find((event) => event.exportId === exportId && event.status === "done");
-  return { dir, store, coordinator, calls, exportOnce, finished };
+  return { dir, store, coordinator, calls, exportOnce, finished, progress };
 }
+
+describe("native output time against the frozen delivery", () => {
+  it("closes an ordinary Cut only after its lingering encoder and staging files are gone", async () => {
+    let announce!: (signal: AbortSignal) => void;
+    const running = new Promise<AbortSignal>(resolve => { announce = resolve; });
+    let exit!: () => void;
+    const exited = new Promise<void>(resolve => { exit = resolve; });
+    const { store, dir, exportOnce, coordinator } = await studio(undefined, {
+      slateFont: font, async run(args, _progress, signal) {
+        await writeFile(args.at(-1)!, "partial");
+        announce(signal);
+        // Even a successful late exit must not publish after the world started closing.
+        await exited;
+      },
+    });
+    const { revision } = await assembleStory(store, "saltlight");
+    const events = await exportOnce({ preset: "review-cut", timelineRevision: revision });
+    const signal = await running;
+    const close = store.close();
+    try {
+      assert.ok(signal.aborted);
+      assert.ok(await readFile(join(dir, "world.lock")));
+      assert.ok((await readdir(join(dir, ".cache/exports"))).includes(`${events[0]!.exportId}.mp4`));
+    } finally { exit(); await close; }
+    await Promise.all(coordinator["backgroundWork"]);
+    assert.deepEqual(await readdir(join(dir, ".cache/exports")), []);
+    assert.ok(!(await readdir(join(dir, "exports"))).some(file => file.endsWith(".mp4")));
+  });
+  it("records the physical frames of a timeline episode in its completed export receipt", async () => {
+    const { coordinator, store, dir, exportOnce, finished } = await studio();
+    const { revision } = await assembleStory(store, "saltlight");
+    await store.commit({ kind: "episode-fixture", source: "test", files: [{ path: "productions/saltlight/episodes/one.json", action: "create", baseHash: null,
+      content: JSON.stringify({ id: "ep_one", version: 1, order: 1, title: "One", scenes: ["sc_04"] }) }] });
+    const bundle = store.getBundle(), production = bundle.productions.find(p => p.meta.id === "saltlight")!;
+    assert.ok(production.timeline?.status === "ready");
+    const range = episodeTimelineRange(production, production.timeline.timeline, "ep_one");
+    assert.ok(range.ok);
+    const [started] = await exportOnce({ preset: "review-cut", timelineRevision: revision, episodeId: "ep_one" });
+    assert.equal(started?.status, "running", JSON.stringify(started));
+    await Promise.all(coordinator["backgroundWork"]);
+    assert.ok(finished(started!.exportId));
+    const receipt = JSON.parse(await readFile(join(dir, "exports", ".completed", started!.exportId + ".json"), "utf8"));
+    assert.equal(receipt.episodeId, "ep_one");
+    assert.equal(receipt.sourceFingerprint, cutRangeFingerprint(productionExportFingerprint(bundle, production), range));
+    await coordinator["changeLog"].drain();
+  });
+  it("counts a ten-minute single pass, ignores late timestamps and reserves its completion", () => {
+    const percents: number[] = [], progress = exportPassProgress(600, percent => percents.push(percent));
+    for (const seconds of [0, 99, 98, 300, 599.9, 600, 601, NaN]) {
+      progress.seconds(seconds);
+      progress.percent(Math.min(99, Math.floor(seconds)));
+    }
+    assert.deepEqual(percents, [0, 16, 50, 99]);
+  });
+
+  for (const outcome of ["done", "failed", "cancelled"] as const) it(`reports a twelve-second frame range and persists its ${outcome} outcome correctly`, async () => {
+    let started!: () => void;
+    const running = new Promise<void>(resolve => { started = resolve; });
+    const runner: FfmpegRunner = { slateFont: font, async run(args, legacy, signal, clock) {
+      assert.ok(clock);
+      for (const time of [6, 2, 6, 12, 30]) { clock(time); legacy(Math.floor(time)); }
+      started();
+      if (outcome === "failed") throw new Error("encoder failed");
+      if (outcome === "cancelled") await new Promise<void>((_, reject) => signal.addEventListener("abort", () => reject(new Error("cancelled")), { once: true }));
+      await writeFile(args.at(-1)!, "movie");
+    } };
+    const { coordinator, store, dir, exportOnce, progress } = await studio(undefined, runner);
+    const { revision } = await assembleStory(store, "saltlight");
+    const initial = await exportOnce({ preset: "review-cut", timelineRevision: revision, range: { startFrame: 240, endFrame: 528 } });
+    const id = initial[0]!.exportId;
+    await running;
+    if (outcome === "cancelled") await coordinator.dispatch({ kind: "cancel-export", worldId: WORLD_ID, exportId: id });
+    await Promise.all(coordinator["backgroundWork"]);
+    const events = progress(0).filter(event => event.exportId === id);
+    assert.deepEqual(events.filter(event => event.status === "running").map(event => event.percent), [0, 50, 99]);
+    assert.equal(events.at(-1)?.status, outcome);
+    const receipt = readFile(join(dir, "exports", ".completed", id + ".json"), "utf8");
+    if (outcome === "done") { assert.equal(events.at(-1)?.percent, 100); assert.ok(await receipt); }
+    else { assert.deepEqual(events.map(event => event.percent), [0, 50, 99, 99]); await assert.rejects(receipt, { code: "ENOENT" }); }
+    await coordinator["changeLog"].drain();
+  });
+});
 
 describe("a stretch of the cut through export-cut (issue 3427)", () => {
   it("is refused in words before anything runs when it is empty, turned round, past the cut, with an episode or with no timeline", async () => {

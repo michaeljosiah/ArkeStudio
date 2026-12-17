@@ -1,5 +1,7 @@
+import { assertInventQuotes } from "../productions/setup-adaptation.js";
 import { runVoiceTurn, voiceModelBinding, type VoiceModelBinding } from "./voice-turn.js";
 import {
+  hasScreenInventQuote, SCREEN_INVENT_QUOTE_SCHEMA_VERSION,
   harnessModelFailureReason,
   newId,
   advanceWorldChatInputQueue,
@@ -11,6 +13,8 @@ import {
   type ProductionSetupState,
   REFUSED_TOOLS_MAX,
   PRODUCTION_READINESS_SCHEMA_VERSION,
+  PRODUCTION_PLAN_STEP_SCHEMA_VERSION,
+  PLACE_PLAN_CHAT_SCHEMA_VERSION,
   CONVERSATION_CANDIDATE_READ_SCHEMA_VERSION,
   CHAPTER_DRAFT_INTENT_SCHEMA_VERSION,
   type ProductionPlanRequest,
@@ -1185,11 +1189,25 @@ export class WorldChatRunner {
         return { ok: false, problems: [{ code: "setup-stale", safeMessage: "Production so far changed while this reply was being written. Read the latest draft and try again." }] };
       }
       try {
+        const fields = outcome.turn.setupUpdate?.fields;
+        if (state.draft.adaptation && fields?.kind && fields.kind !== state.draft.kind) {
+          throw new Error("Changing format resets the adaptation. Ask the author to select the new Format in Production so far.");
+        }
+        if (state.draft.adaptation && state.draft.source && fields?.source !== undefined && fields.source?.productionId !== state.draft.source.productionId) {
+          throw new Error("Changing the story clears its adaptation steps. Ask the author to confirm the new source under Adapt from.");
+        }
         const draft = outcome.turn.setupUpdate ? applyProductionSetupUpdate(state.draft, outcome.turn.setupUpdate) : state.draft;
+        const proposed = outcome.turn.setupUpdate?.adaptation;
+        const citedVerdicts = proposed?.step === "verdicts" && hasScreenInventQuote(proposed) ? proposed.verdicts : undefined;
+        if (citedVerdicts) assertInventQuotes(citedVerdicts, folded.messages);
         if (outcome.turn.setupUpdate) await this.deps.checkSetupUpdate?.(outcome.turn.setupUpdate, {
           draft,
           receipts: [...events.flatMap(({ event }) => event.type === "turn.completed" ? event.receipts : []), ...this.deps.receiptsFor(runId)],
         });
+        if (citedVerdicts) {
+          if (!this.deps.raiseSchemaBoundary) throw new Error("This host cannot preserve an author-sourced Invent verdict.");
+          await this.deps.raiseSchemaBoundary(SCREEN_INVENT_QUOTE_SCHEMA_VERSION);
+        }
         productionSetup = { draft, status: "draft", review: null };
       } catch (error) {
         return { ok: false, problems: [{ code: "setup-update", safeMessage: error instanceof Error ? error.message.slice(0, 500) : "The outline update could not be read." }] };
@@ -1342,13 +1360,18 @@ export class WorldChatRunner {
       try { await this.deps.validateProductionPlan({ request: outcome.turn.productionPlan, entryContext: folded.entryContext, receipts: this.deps.receiptsFor(runId) }); }
       catch { return { ok: false, problems: [{ code: "production-plan", safeMessage: "The production or readiness changed. Read get_readiness again for this thread before proposing a plan." }] }; }
     }
+    if (this.deps.receiptsFor(runId).some(r => r.target?.requirement === "place-plan")) {
+      if (!this.deps.raiseSchemaBoundary) return { ok: false, problems: [{ code: "place-plan-read", safeMessage: "This host cannot preserve place Plan receipts." }] };
+      await this.deps.raiseSchemaBoundary(PLACE_PLAN_CHAT_SCHEMA_VERSION);
+    }
     if (this.deps.receiptsFor(runId).some(r => r.target?.requirement === "conversation-candidate")) {
       if (!this.deps.raiseSchemaBoundary) return { ok: false, problems: [{ code: "candidate-read", safeMessage: "This host cannot preserve retained draft receipts." }] };
       await this.deps.raiseSchemaBoundary(CONVERSATION_CANDIDATE_READ_SCHEMA_VERSION);
     }
     if (outcome.turn.productionPlan || this.deps.receiptsFor(runId).some(r => r.target?.requirement === "readiness")) {
       if (!this.deps.raiseSchemaBoundary) return { ok: false, problems: [{ code: "production-plan", safeMessage: "This host cannot preserve readiness receipts. Answer without a readiness read or plan." }] };
-      await this.deps.raiseSchemaBoundary(PRODUCTION_READINESS_SCHEMA_VERSION);
+      const typedStep = outcome.turn.productionPlan?.nextSteps.some(step => typeof step !== "string");
+      await this.deps.raiseSchemaBoundary(typedStep ? PRODUCTION_PLAN_STEP_SCHEMA_VERSION : PRODUCTION_READINESS_SCHEMA_VERSION);
     }
     // A shot proposition that says how the shot is played (issue 3449) is kept in this log in a
     // strict shape, so it is the note's first write: the world is raised before the turn is

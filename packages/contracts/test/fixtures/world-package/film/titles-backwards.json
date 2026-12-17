@@ -1,0 +1,43 @@
+{
+  "format": "arke-film",
+  "version": 1,
+  "video": "video",
+  "durationMs": 1666000,
+  "chapters": [
+    {
+      "title": "The harbour",
+      "startMs": 0,
+      "still": "still-1"
+    },
+    {
+      "title": "Low water",
+      "startMs": 177000,
+      "still": "still-2"
+    },
+    {
+      "title": "The light",
+      "startMs": 668000
+    }
+  ],
+  "titles": {
+    "startMs": 177000,
+    "endMs": 128000
+  },
+  "captions": {
+    "file": "captions",
+    "language": "en"
+  },
+  "series": {
+    "id": "saltlight",
+    "title": "Saltlight",
+    "number": 1
+  },
+  "reaches": {
+    "production": "the-ledger-of-nights",
+    "chapter": 3
+  },
+  "people": [
+    "maren-kest",
+    "dena-mott"
+  ]
+}

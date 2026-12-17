@@ -2,6 +2,7 @@ import { productionSetupBrief } from "../productions/setup-brief.js";
 import { designDramaDraft } from "../productions/drama-sound-design.js";
 import type { ImageJsonRunner } from "../harness/review-task.js";
 import { DRAMA_SOUND_DESIGN_SCHEMA_VERSION } from "@arke-studio/contracts";
+import { SCREEN_ADAPTATION_DRAFT_SCHEMA_VERSION } from "../productions/setup-adaptation.js";
 import { assertAdaptableSource, assertSourceReadForPlan, fenceAdaptableSource } from "../productions/setup.js";
 import { validateProductionPlan } from "../world-chat/production-readiness.js";
 import { cutLookProblem } from "../world-chat/cut-look.js";
@@ -114,8 +115,8 @@ export interface ConversationReads {
  * set that minted it, and one set shared between two owners would let either verify the other's.
  */
 export function conversationReads(store: WorldStore, deps: ConversationRunDependencies,
-  options: { isRunActive?: (runId: RunId) => boolean } = {}): ConversationReads {
-  const leases = new QueryLeaseRegistry(() => deps.activeStore()?.worldId ?? null, undefined, options.isRunActive);
+  options: { isRunActive?: (runId: RunId) => boolean; now?: () => number } = {}): ConversationReads {
+  const leases = new QueryLeaseRegistry(() => deps.activeStore()?.worldId ?? null, options.now, options.isRunActive);
   const attachments = new WorldChatAttachmentStore(store.dir);
   const images = new ConversationImages(store, leases, { adapter: deps.adapter,
     ...(deps.imageRenditionMaker ? { maker: deps.imageRenditionMaker } : {}),
@@ -126,6 +127,7 @@ export function conversationReads(store: WorldStore, deps: ConversationRunDepend
     publish: id => deps.publishImageDisclosure?.(id) ?? Promise.resolve(), });
   const retrieval = new WorldChatRetrieval({
     readMedia: (lease, name, args) => media.read(lease, name, args),
+    getCutRepeatRows: (lease, productionId, revision, block, fingerprint) => media.cutRepeats(lease, productionId, revision, block, fingerprint),
     readImage: (lease, args) => images.read(lease, args),
     leases,
     // The same window the prompt is budgeted from: a run that may be handed a whole library
@@ -133,6 +135,7 @@ export function conversationReads(store: WorldStore, deps: ConversationRunDepend
     textBudgetChars: () =>
       Math.max(MAX_TEXT_PER_RUN_CHARS, budgetFor(deps.adapter?.knownInputTokenLimit?.() ?? undefined)),
     getBundle: () => deps.activeStore()?.getBundle() ?? null,
+    timelineReadGeneration: () => deps.activeStore()?.timelineReadGeneration,
     getIndex: () => deps.activeStore()?.getIndex() ?? null,
     getConversationDrafts: async lease => {
       const loaded = await new WorldChatService(store.dir).load(lease.conversationId);
@@ -347,6 +350,7 @@ export function conversationRunDependencies(store: WorldStore, deps: Conversatio
        */
       deps.query.attachLease(lease.token, {
         retrieval,
+        productionId: lease.productionId,
         onToolsListed: tools => toolDiagnostic({ runId, phase: "catalog", tools }),
         onReceipt: (receipt) => {
           const seen = receipts.get(receipt.runId) ?? [];
@@ -383,6 +387,7 @@ export function conversationRunDependencies(store: WorldStore, deps: Conversatio
     checkSetupUpdate: async (update, { draft, receipts }) => {
       assertAdaptableSource(store, update);
       await fenceAdaptableSource(store, update);
+      if (draft.adaptation) await store.ensureSchemaVersion(SCREEN_ADAPTATION_DRAFT_SCHEMA_VERSION, "production-setup");
       assertSourceReadForPlan(store.getBundle(), update, draft, receipts);
     },
     setupBrief: ({ leaseToken, draft, budgetChars }) => productionSetupBrief(

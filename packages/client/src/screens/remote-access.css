@@ -31,6 +31,9 @@
 .your-agents .remote-access__row > .remote-access__code { flex: none; margin-right: 6px; }
 /* Revoke all at its own width after the rows; inside a section the grid would stretch it. */
 .your-agents section > .ui-btn { justify-self: start; }
+/* A paired agent's "Approve without asking" (SPEC-067 R-25b): the switch and its label, between the
+   agent's line and Revoke, kept together when the row wraps. */
+.your-agents__approve { display: flex; flex: none; align-items: center; gap: 8px; font: var(--type-ui); font-size: var(--text-sm); color: var(--muted-foreground); }
 /* A phone asking to pair, asked on the PC over whatever it shows (design turn 158j). */
 .fy-pairask__phone { width: 56px; height: 56px; border-radius: 14px; display: grid; place-items: center; background: var(--muted); color: var(--foreground); }
 .fy-pairask .fy-upd__title { margin-top: 18px; }

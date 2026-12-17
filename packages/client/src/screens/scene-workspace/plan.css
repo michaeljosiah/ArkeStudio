@@ -46,6 +46,8 @@
 .pl-plan__views { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pl-plan__view { position: relative; aspect-ratio: var(--pl-aspect, 16 / 9); box-shadow: none; }
 .pl-plan__view > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pl-plan__view > span { pointer-events: none; }
+.pl-plan__candidate { display: grid; gap: 6px; margin-top: 10px; }
 
 @media (max-width: 900px) {
   /* The Stage's work row stacks here, so the Plan is as tall as what it holds. */
