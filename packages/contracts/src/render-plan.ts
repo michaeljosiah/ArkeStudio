@@ -46,6 +46,7 @@ import { textPictureFrame, textPicturePath } from "./editor-text-pictures.js";
 import { clipRetimed, clipSourceInSec } from "./editor-clip-speed.js";
 import type { TextFrame } from "./editor-text.js";
 import { soundFadeAt } from "./editor-sound-fade.js";
+import { loopSourceSec } from "./editor-clip-loop.js";
 import { soundGateAt, soundGateWindows } from "./editor-sound-gate.js";
 import { soundRideAt, type SoundRideWindow } from "./editor-sound-ride.js";
 import { soundTameWindows } from "./editor-sound-tame.js";
@@ -473,14 +474,15 @@ export function soundRideWindows(track: Pick<TimelineTrack, "rides">, clip: Pick
  * R-59): a gate measured from another file than the plan plays would keep the wrong stretches.
  */
 export function clipSoundFile(clip: Pick<TimelineClip, "source">, production: ProductionBundle, artifacts: readonly RenderArtifact[]):
-  { ok: true; path: string; segmentInSec: number; sourceOutSec: number | undefined } | { ok: false; reason: string } {
+  { ok: true; path: string; segmentInSec: number; sourceOutSec: number | undefined; lengthSec?: number } | { ok: false; reason: string } {
   if (clip.source.kind === "artifact") {
     const resolved = resolveProductionArtifact(artifacts, clip.source.artifactId, production.meta.id);
     if (!resolved.ok) return { ok: false, reason: `${clip.source.label} cites ${resolved.reason}` };
     const artifact = resolved.artifact;
     const carries = artifact.kind === "audio" || (artifact.kind === "video" && artifact.mediaInfo?.hasAudio === true);
     if (!carries) return { ok: false, reason: `${clip.source.label} is not known to carry sound` };
-    return { ok: true, path: `artifacts/${artifact.file}`, segmentInSec: 0, sourceOutSec: undefined };
+    const lengthSec = artifact.mediaInfo?.durationSec;
+    return { ok: true, path: `artifacts/${artifact.file}`, segmentInSec: 0, sourceOutSec: undefined, ...(lengthSec !== undefined ? { lengthSec } : {}) };
   }
   if (clip.source.kind === "take") {
     // A pass segment plays its pass's file from the segment's in-point (round nine), the
@@ -510,10 +512,17 @@ function audioFromTimeline(
       let segmentInSec = 0;
       let physicalInSec: number | undefined;
       let sourceOutSec: number | undefined;
+      let loopSec: number | undefined;
       if (clip.source.kind === "artifact" || clip.source.kind === "take") {
         const file = clipSoundFile(clip, production, artifacts);
         if (!file.ok) return file;
         ({ path, segmentInSec, sourceOutSec } = file);
+        /*
+         * A loop comes round after one pass of its file (SPEC-038 R-105), and the pass is the file's
+         * measured length. A file never measured has none to come round at: it plays once, as any
+         * clip drawn past its file does, rather than guessing where its top is.
+         */
+        if (clip.loop === true && file.lengthSec !== undefined && file.lengthSec > 0) loopSec = file.lengthSec;
       } else if (clip.source.kind === "performance") {
         const calculated = performanceClipTiming(clip, production.performances, slots, frameRate);
         if (!calculated.ok) return calculated;
@@ -528,7 +537,9 @@ function audioFromTimeline(
       } else {
         return { ok: false, reason: `${clip.source.label} is a shot on ${track.name}; shots are picture` };
       }
-      const sourceInSec = physicalInSec ?? (segmentInSec + clipSourceInSec(clip, frameRate));
+      const playedInSec = physicalInSec ?? (segmentInSec + clipSourceInSec(clip, frameRate));
+      // The right half of a split loop can start past its file's end: its in-point is brought back inside one pass.
+      const sourceInSec = loopSec === undefined ? playedInSec : loopSourceSec(playedInSec, loopSec);
       const sound = segmentSound({
         path,
         startSec,
@@ -537,6 +548,7 @@ function audioFromTimeline(
         role: effectiveAudioRole(track, clip),
         sourceInSec,
         clipId: clip.id,
+        ...(loopSec !== undefined ? { loopSec } : {}),
         // Said only where it differs, so a plan from a cut with no such track is the plan it was (R-53).
         ...(track.ducks === false ? { ducks: false as const } : {}),
         ...soundFadeWindows(clip, frameRate),
@@ -988,7 +1000,9 @@ export function windowPlan(plan: RenderPlan, startSec: number, endSec: number, s
       // And a ride's, whole: a part that opens halfway up a rise starts there, as the whole film does (R-82).
       ...(clip.rides ? { rides: clip.rides.map((ride) => ({ ...ride, startSec: ride.startSec - startSec, endSec: ride.endSec - startSec })) } : {}),
     };
-    return [{ ...cut, ...fades, ...(head === 0 ? {} : { sourceInSec: clip.sourceInSec + head }) }];
+    // A loop's in-point moves on round its file, never past it (SPEC-038 R-105).
+    const sourceInSec = head === 0 ? clip.sourceInSec : clip.loopSec === undefined ? clip.sourceInSec + head : loopSourceSec(clip.sourceInSec + head, clip.loopSec);
+    return [{ ...cut, ...fades, ...(head === 0 ? {} : { sourceInSec }) }];
   });
   /*
    * A speech region outside the window still ducks inside it through its look-ahead and release

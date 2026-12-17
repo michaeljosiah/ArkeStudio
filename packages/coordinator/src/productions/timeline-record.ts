@@ -141,6 +141,24 @@ export function carriesSoundRides(raw: string): boolean {
   try { return carries(JSON.parse(raw)); } catch { return false; }
 }
 
+/**
+ * SPEC-038 R-106: a sound file's loop, on a clip, in Undo or Redo, or in a request's commands. It is
+ * a strict clip field an older Cut refuses to read, and one that read past it would play a room's
+ * tone once and leave the rest of the scene with none. An effect's settings are the one other place
+ * a `loop` could sit, so the key is counted only where a clip holds it, as a clip's speed is.
+ */
+export function carriesClipLoop(raw: string): boolean {
+  const carries = (value: unknown): boolean => {
+    if (Array.isArray(value)) return value.some(carries);
+    if (!value || typeof value !== "object") return false;
+    const row = value as Record<string, unknown>;
+    if (row.kind === "set-clip-loop") return true;
+    if (Object.hasOwn(row, "loop") && Object.hasOwn(row, "durationFrames") && Object.hasOwn(row, "source")) return true;
+    return Object.values(row).some(carries);
+  };
+  try { return carries(JSON.parse(raw)); } catch { return false; }
+}
+
 /** New provenance can appear in a cue, a command, or the history of either. */
 export function carriesTranscriptionTiming(raw: string): boolean {
   if (!raw.includes('"speech-to-text"')) return false;

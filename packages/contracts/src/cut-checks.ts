@@ -208,7 +208,8 @@ function read(input: CutChecksInput): CutCheck[] {
    * Room tone. A scene that has a room has it throughout: a gap is the room dropping out under
    * the talk. And no stretch of a sound is used twice: a room looped under a scene brings its
    * laugh and its glass back on the same beat, and the ear finds it within a minute. A clip
-   * sounds only as far as its file runs, however long it was drawn.
+   * sounds only as far as its file runs, however long it was drawn, unless it loops; and a loop's
+   * every pass is a use of its file, as the same bed laid again by hand is (SPEC-038 R-104).
    */
   const beds = sound.filter((entry) => entry.role === "ambience");
   if (beds.length > 0) {
@@ -249,8 +250,11 @@ function read(input: CutChecksInput): CutCheck[] {
     for (const bed of sounding) {
       const played = sourceAt(bed.clip);
       if (played === null) continue;
-      const from = Math.round(played.fromSec * rate);
-      uses.set(played.key, [...(uses.get(played.key) ?? []), { from, to: from + (bed.end - bed.start), clip: bed.clip }]);
+      const from = Math.round(played.fromSec * rate), { loop: _loop, ...once } = bed.clip, pass = bed.clip.loop === true ? lengthOf(once) : undefined;
+      const ranges: Array<{ from: number; to: number }> = [];
+      if (pass === undefined || pass <= 0) ranges.push({ from, to: from + (bed.end - bed.start) });
+      else for (let at = bed.start, into = from % pass; at < bed.end; at += pass - into, into = 0) ranges.push({ from: into, to: into + Math.min(pass - into, bed.end - at) });
+      uses.set(played.key, [...(uses.get(played.key) ?? []), ...ranges.map(range => ({ ...range, clip: bed.clip }))]);
     }
     const repeated = [...uses.values()].map((ranges) => {
       const sorted = [...ranges].sort((a, b) => a.from - b.from);
@@ -263,7 +267,7 @@ function read(input: CutChecksInput): CutCheck[] {
     }).filter((source) => source.again.length > 0);
     gaps.sort((a, b) => a.at - b.at);
     items.push(repeated.length > 0 ? { id: "room", result: "fix", says: `${short(repeated[0]!.first.source.label)} used ${repeated[0]!.again.length + 1} times${more(repeated.length)}`,
-        clipIds: repeated.flatMap((source) => source.again.map((clip) => clip.id)) }
+        clipIds: [...new Set(repeated.flatMap((source) => source.again.map((clip) => clip.id)))] }
       : gaps.length > 0 ? { id: "room", result: "fix", says: `gap at ${clock(gaps[0]!.at / rate)} · ${(gaps[0]!.frames / rate).toFixed(1)} s${more(gaps.length)}` }
       : { id: "room", result: "pass", says: "no gap, none repeated" });
   }

@@ -1,4 +1,4 @@
-import { AGENT_REVIEW_LIMITS, audioLevelAt, type AgentExportReview, type AgentMediaInventory, type AgentMediaSource, type AgentReviewSoundKind,
+import { AGENT_REVIEW_LIMITS, audioLevelAt, loopSourceSec, type AgentExportReview, type AgentMediaInventory, type AgentMediaSource, type AgentReviewSoundKind,
   type AgentReviewSoundLevels, type RenderAudioItem, type RenderPlan, type WorldBundle } from "@arke-studio/contracts";
 import type { AgentMediaTools } from "../media/agent-media-tools.js";
 import { withContainedProductionMedia } from "../world/reference-files.js";
@@ -128,15 +128,22 @@ export async function laidKinds(input: { worldDir: string; bundle: Pick<WorldBun
       const streamEnd = stream.durationSec !== null ? (stream.startTimeSec ?? 0) + stream.durationSec : inventory.durationSec ?? Infinity;
       const channels: 1 | 2 = stream.channels === 1 || input.filmChannels === 1 ? 1 : 2;
       for (const item of group) {
-        const spanStart = Math.max(fromSec, item.startSec), spanEnd = Math.min(toSec, item.endSec);
-        const sourceStart = resolved.startSec + item.sourceInSec + (spanStart - item.startSec), sourceEnd = Math.min(streamEnd, sourceStart + (spanEnd - spanStart));
-        // Past its source's end a clip is padded with silence, as the export pads it.
-        if (sourceEnd - sourceStart <= .02) continue;
-        const blocks = kinds.get(soundKindOf(item))!, level = (block: number) => audioLevelAt(laid, item, fromSec + (block + .5) * BLOCK_SEC);
-        let offset = Math.round((spanStart - fromSec) * RATE);
-        await decode(snapshot.path, stream, sourceStart, sourceEnd, { rate: RATE, channels }, signal, chunk => {
-          addBlockPowers(blocks, chunk, channels, offset, level); offset += chunk.length / channels;
-        });
+        const spanEnd = Math.min(toSec, item.endSec), blocks = kinds.get(soundKindOf(item))!, level = (block: number) => audioLevelAt(laid, item, fromSec + (block + .5) * BLOCK_SEC);
+        // A loop is read a pass at a time from its file's top, as the export reads it (SPEC-038 R-105); any other sound once.
+        for (let spanStart = Math.max(fromSec, item.startSec); spanStart < spanEnd;) {
+          const into = item.sourceInSec + (spanStart - item.startSec), at = item.loopSec === undefined ? into : loopSourceSec(into, item.loopSec);
+          const sourceStart = resolved.startSec + at, sourceEnd = Math.min(streamEnd, sourceStart + (spanEnd - spanStart));
+          // Past its source's end a clip is padded with silence, as the export pads it.
+          if (sourceEnd - sourceStart > .02) {
+            let offset = Math.round((spanStart - fromSec) * RATE);
+            await decode(snapshot.path, stream, sourceStart, sourceEnd, { rate: RATE, channels }, signal, chunk => {
+              addBlockPowers(blocks, chunk, channels, offset, level); offset += chunk.length / channels;
+            });
+          }
+          if (item.loopSec === undefined) break;
+          // The next pass starts where the plan's does, at the top, a whole pass after this one's.
+          spanStart += Math.max(.02, item.loopSec - at);
+        }
       }
     }).catch(error => { if (signal.aborted) throw error; for (const item of group) unread.add(soundKindOf(item)); });
   }

@@ -264,6 +264,7 @@ export * from "./editor-sound-tame.js";
 export * from "./editor-room.js";
 export * from "./editor-room-beds.js";
 export * from "./editor-clip-speed.js";
+export * from "./editor-clip-loop.js";
 export * from "./editor-picture-look.js";
 export * from "./editor-picture-reframe.js";
 export * from "./editor-letterbox.js";

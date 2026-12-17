@@ -21,6 +21,8 @@ interface FakeAudio {
   src: string;
   preload: string;
   crossOrigin: string | null;
+  /** Set by the hook on a looped sound file's element. */
+  loop: boolean;
   paused: boolean;
   currentTime: number;
   plays: number;
@@ -37,6 +39,7 @@ class FakeAudioElement implements FakeAudio {
   src: string;
   preload = "";
   crossOrigin: string | null = null;
+  loop = false;
   paused = true;
   currentTime = 0;
   plays = 0;
@@ -259,6 +262,28 @@ describe("the monitor mix survives a re-render", () => {
       assert.equal(bed.currentTime, .01); assert.equal(bed.paused, false);
       assert.equal(bed.plays, plays + 1, "a short source that naturally ended resumes immediately");
       assert.equal(contexts.length, 1); assert.equal(made.length, 2);
+    } finally { await act(async () => root.unmount()); }
+  });
+
+  it("plays a looped file round again, and never seeks across the turn at its end", async () => {
+    const container = dom.document.createElement("div"), root = createRoot(container as unknown as HTMLElement);
+    // A four-second room drawn for twelve, from a second in (SPEC-038 R-105).
+    const plan = bedPlan();
+    plan.audio[0] = { ...plan.audio[0]!, role: "ambience", sourceInSec: 1, loopSec: 4 };
+    try {
+      await act(async () => root.render(<Harness plan={plan} playing at={9.5} />));
+      await act(async () => runFrame(100));
+      const bed = made[0]!;
+      assert.equal(bed.loop, true, "the element comes round on its own at its file's end");
+      assert.equal(bed.currentTime, 2.5, "9.5 s into the window is 10.5 s of a four-second file: 2.5 s into its third pass");
+      // The element turned at its file's end a moment before the transport did: a tenth apart, not a pass.
+      bed.currentTime = 0.05;
+      await act(async () => root.render(<Harness plan={plan} playing at={10.95} />));
+      await act(async () => runFrame(200));
+      assert.equal(bed.currentTime, 0.05, "the shorter way round is inside the drift tolerance");
+      await act(async () => root.render(<Harness plan={{ ...plan, audio: [(({ loopSec: _loop, ...once }) => once)(plan.audio[0]!)] }} playing at={2} />));
+      await act(async () => runFrame(300));
+      assert.equal(bed.loop, false, "the same element plays once when the loop is taken off");
     } finally { await act(async () => root.unmount()); }
   });
 

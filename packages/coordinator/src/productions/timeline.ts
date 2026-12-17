@@ -488,6 +488,14 @@ export function refuseUnrenderablePlacements(
       if (source?.kind === "text") refuse("Text has no speed");
       if (source?.kind === "artifact" && artifacts.some(artifact => artifact.id === source.artifactId && artifact.kind !== "video")) refuse("Speed and direction need a video");
     }
+    // And for a loop (SPEC-038 R-105): a sound file comes round at its measured end, and one never measured has none.
+    if (command.kind === "set-clip-loop" && command.loop) {
+      const source = sources.get(command.clipId);
+      const lengthSec = source?.kind === "artifact" ? artifacts.find(artifact => artifact.id === source.artifactId)?.mediaInfo?.durationSec : undefined;
+      if (source?.kind === "artifact" && artifacts.some(artifact => artifact.id === source.artifactId && artifact.kind === "audio") && !(lengthSec !== undefined && lengthSec > 0)) {
+        refuse("This sound's length is not measured, so it cannot loop");
+      }
+    }
     // A room's beds are held to what a placed sound clip is (SPEC-038 R-64): a file this production may use, that carries sound.
     if (command.kind === "lay-room") {
       for (const bed of command.sources) {
