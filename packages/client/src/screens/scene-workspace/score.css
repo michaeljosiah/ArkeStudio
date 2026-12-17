@@ -301,7 +301,41 @@ button.fy-score__still[data-empty] { cursor: pointer; }
 .fy-sound__shot { position: absolute; top: 0; bottom: 0; overflow: hidden; box-shadow: inset -1px 0 0 var(--card); }
 .fy-sound__shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .fy-sound__shot b { position: absolute; left: 4px; top: 3px; font: var(--type-label); color: var(--media-overlay-fg); text-shadow: 0 1px 2px var(--media-overlay-bg); }
-/* A line in the speaker's colour. Until a cue times it, it sits in its shot and is drawn outlined, as the design draws what is not yet settled. */
+/* A line in the speaker's colour. Until a cue times it, it sits in its shot and is drawn outlined, as the design draws what is not yet settled. Every mark is a press. */
 .fy-sound__line { position: absolute; top: 4px; height: 22px; box-sizing: border-box; overflow: hidden; padding: 0 9px; display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; background: color-mix(in srgb, var(--who) 18%, var(--card)); box-shadow: inset 3px 0 0 var(--who); font: var(--type-label); color: var(--foreground); white-space: nowrap; }
 .fy-sound__line > span { overflow: hidden; text-overflow: ellipsis; }
-.fy-sound__board[data-timed="false"] .fy-sound__line { background: var(--card); box-shadow: inset 3px 0 0 var(--who), inset 0 0 0 1px var(--border); outline: 1.5px dashed color-mix(in srgb, var(--foreground) 35%, transparent); outline-offset: -1.5px; }
+.fy-sound__line[data-timed="false"] { background: var(--card); box-shadow: inset 3px 0 0 var(--who), inset 0 0 0 1px var(--border); outline: 1.5px dashed color-mix(in srgb, var(--foreground) 35%, transparent); outline-offset: -1.5px; }
+
+/* Cues (design turn 294b, step 2 of its build). */
+.fy-sound__line, .fy-sound__fx, .fy-sound__room, .fy-sound__dip, .fy-sound__none, .fy-sound__music { margin: 0; border: 0; text-align: left; cursor: pointer; }
+.fy-sound__track[data-pressable="true"] { cursor: crosshair; }
+/* An effect: a mark on its frame, its name beside it. */
+.fy-sound__fx { position: absolute; top: 4px; height: 22px; box-sizing: border-box; overflow: hidden; padding: 0 8px 0 9px; display: inline-flex; align-items: center; gap: 4px; border-radius: 0 999px 999px 0; background: var(--card); box-shadow: inset 2px 0 0 var(--foreground), 0 0 0 1px var(--border); font: var(--type-label); color: var(--foreground); white-space: nowrap; }
+.fy-sound__fx > span, .fy-sound__room > span, .fy-sound__music > span { overflow: hidden; text-overflow: ellipsis; }
+/* The room: one bed under the scene, and where it is told to fall away; music's in, out and feel, or None. */
+.fy-sound__room { position: absolute; top: 4px; height: 22px; box-sizing: border-box; padding: 0 10px; display: flex; align-items: center; gap: 4px; border-radius: 999px; background: color-mix(in srgb, var(--foreground) 9%, var(--card)); font: var(--type-label); color: var(--muted-foreground); white-space: nowrap; }
+.fy-sound__dip, .fy-sound__music { position: absolute; top: 4px; height: 22px; box-sizing: border-box; overflow: hidden; padding: 0 10px; display: flex; align-items: center; justify-content: center; border-radius: 999px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border); font: var(--type-label); color: var(--muted-foreground); white-space: nowrap; }
+.fy-sound__music { justify-content: flex-start; color: var(--foreground); }
+.fy-sound__none { position: absolute; top: 4px; height: 22px; display: flex; align-items: center; padding: 0 10px; border-radius: 999px; background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--foreground) 7%, transparent) 6px 8px); font: var(--type-label); color: var(--muted-foreground); }
+/* The open cue, and where it is: a line down through every lane. */
+.fy-sound__fx[aria-pressed="true"], .fy-sound__dip[aria-pressed="true"], .fy-sound__music[aria-pressed="true"] { background: var(--foreground); color: var(--background); box-shadow: inset 2px 0 0 var(--foreground); }
+.fy-sound__room[aria-pressed="true"], .fy-sound__none[aria-pressed="true"], .fy-sound__line[aria-pressed="true"] { outline: 2px solid var(--foreground); outline-offset: -2px; }
+.fy-sound__play { position: absolute; top: 14px; bottom: 0; left: calc(var(--lab) + (100% - var(--lab)) * var(--at)); width: 2px; margin-left: -1px; background: var(--destructive); pointer-events: none; }
+/* A cue, open: the frame it sits on and how it is to sound. */
+.fy-sound__cue { display: grid; grid-template-columns: 240px 1fr; gap: 20px; margin: 16px 0 0; padding: 16px 0 0; border-top: 1px solid var(--border); }
+.fy-sound__frame { width: 240px; height: 135px; border-radius: 8px; object-fit: cover; display: block; background: var(--muted); }
+.fy-sound__cuebody { display: grid; gap: 8px; align-content: start; min-width: 0; }
+.fy-sound__cuetop { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.fy-sound__cuetop h3 { margin: 0; overflow: hidden; font: var(--type-ui); text-overflow: ellipsis; white-space: nowrap; }
+.fy-sound__what { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); font: var(--type-ui); color: var(--foreground); }
+.fy-sound__push { flex: 1; }
+.fy-sound__from { padding: 2px 8px; border-radius: 999px; background: var(--muted); font: var(--type-meta); color: var(--muted-foreground); }
+.fy-sound__cuerow { display: flex; align-items: center; gap: 10px; min-height: 30px; }
+.fy-sound__cuerow > span:first-child { width: 44px; font: var(--type-label); color: var(--muted-foreground); }
+.fy-sound__cuerow > b { font: var(--type-mono); color: var(--foreground); }
+.fy-sound__nudge { width: 28px; padding: 0; justify-content: center; }
+.fy-sound__seg button { font: var(--type-label); }
+@media (max-width: 720px) {
+  .fy-sound__cue { grid-template-columns: 1fr; }
+  .fy-sound__frame { width: 100%; height: auto; aspect-ratio: 16 / 9; }
+}

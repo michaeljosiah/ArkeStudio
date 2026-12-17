@@ -781,7 +781,9 @@ export function SceneWorkspace({
           )}
 
           {view === "score" && score.beats.length > 0 && scoreView === "sound" && cutTimeline !== null && sceneOnCut ? (
-            <SceneScoreSound world={world} production={production} scene={scoreScene} score={score} artifacts={artifacts} timeline={cutTimeline} />
+            <SceneScoreSound world={world} production={production} scene={scoreScene} score={score} artifacts={artifacts} timeline={cutTimeline}
+              locked={scoreProposed || sceneFile === undefined || commandPending} refusalVersion={refusalVersion}
+              onScore={(patch) => write({ kind: "set-score", score: patch })} />
           ) : view === "score" && score.beats.length > 0 && scoreView === "direct" ? (
             <SceneScoreDirect
               world={world}

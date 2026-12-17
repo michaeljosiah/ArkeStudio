@@ -10,6 +10,7 @@ import {
   ScorePatchRefused,
   ScorePatchSchema,
   SceneSchema,
+  scoreWithin,
   orderedShots,
   type SceneRecord,
   type Shot,
@@ -162,5 +163,36 @@ describe("the Score read with its records", () => {
     assert.equal(goingInFor(record, { goingIn: "After the news." }), "After the news.");
     assert.deepEqual(personIn(record, { people: { ife: { want: "to cross the line" } } }, "ife"), { want: "to cross the line", hide: "it" });
     assert.equal(personIn(record, undefined, "ade"), undefined);
+  });
+});
+
+describe("a Score's spotted sounds (turn 294, step 2)", () => {
+  const take = "tk_01J8E0000000000000000000T1";
+  it("keeps a spot in its take's own seconds, merges a change, takes a flag away, and keeps them in the order heard", () => {
+    const placed = applyScorePatch(undefined, ScorePatchSchema.parse({ spots: {
+      sp_crack: { lane: "effect", takeId: take, atSec: 19.6, what: "Plastic bottle cracks in his fist", loud: "loud", near: "close" },
+      sp_wait: { lane: "line", takeId: take, atSec: 2.1, endSec: 2.6, blockId: "blk_wait", offScreen: true },
+    } }), blocks)!;
+    assert.deepEqual(placed.spots?.map((spot) => [spot.id, spot.atSec, spot.by]), [["sp_wait", 2.1, "person"], ["sp_crack", 19.6, "person"]]);
+    const nudged = applyScorePatch(placed, { spots: { sp_crack: { atSec: 19.642, loud: null }, sp_wait: { offScreen: false } } }, blocks)!;
+    assert.deepEqual(nudged.spots?.find((spot) => spot.id === "sp_crack"), { id: "sp_crack", lane: "effect", takeId: take, atSec: 19.642, what: "Plastic bottle cracks in his fist", near: "close", by: "person" });
+    assert.equal(nudged.spots?.find((spot) => spot.id === "sp_wait")?.offScreen, undefined, "a flag set false is not kept");
+    assert.equal(applyScorePatch(nudged, { spots: { sp_crack: null, sp_wait: null } }, blocks), undefined, "the last spot taken away leaves no Score");
+  });
+
+  it("refuses a spot with no take or time, a line with no line, a line the script does not hold, and one that ends before it starts", () => {
+    assert.throws(() => applyScorePatch(undefined, { spots: { sp_a: { lane: "effect", what: "A knock" } } }, blocks), /sp_a needs its lane, its take and when/);
+    assert.throws(() => applyScorePatch(undefined, { spots: { sp_b: { lane: "line", takeId: take, atSec: 1 } } }, blocks), /sp_b is a line and names no line/);
+    assert.throws(() => applyScorePatch(undefined, { spots: { sp_c: { lane: "line", takeId: take, atSec: 1, blockId: "blk_gone" } } }, blocks), /blk_gone is not a line of this scene's script/);
+    assert.throws(() => applyScorePatch(undefined, { spots: { sp_d: { lane: "room", takeId: take, atSec: 8, endSec: 6, dip: true } } }, blocks), /sp_d ends before it starts/);
+    assert.equal(ScorePatchSchema.safeParse({ spots: { "Bad id": { lane: "effect" } } }).success, false, "a spot's id is sp_<slug>");
+  });
+
+  it("lets a line's spot go with its line when the script loses it, and keeps every other spot: they are the picture's", () => {
+    const score = { spots: [
+      { id: "sp_wait", lane: "line" as const, takeId: take, atSec: 2.1, blockId: "blk_wait", by: "arke" as const },
+      { id: "sp_seat", lane: "effect" as const, takeId: take, atSec: 6.4, what: "Leather seat creaks", by: "arke" as const },
+    ] };
+    assert.deepEqual(scoreWithin(score, new Set(["blk_reach"]))?.spots?.map((spot) => spot.id), ["sp_seat"]);
   });
 });
