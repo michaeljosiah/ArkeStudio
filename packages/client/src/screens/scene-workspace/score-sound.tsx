@@ -1,8 +1,8 @@
 import { useMemo, type CSSProperties } from "react";
-import { characterLabels, sceneSoundBoard, type ArtifactSidecar, type ProductionBundle, type ProductionTimeline, type SceneRecord, type SceneScore, type WorldBundle } from "@arke-studio/contracts";
+import { characterLabels, orderedShots, sceneSoundBoard, type ArtifactSidecar, type ProductionBundle, type ProductionTimeline, type SceneRecord, type SceneScore, type WorldBundle } from "@arke-studio/contracts";
 import { mediaUrl } from "../../lib/media.js";
 import { characterPortraitPath, Portrait } from "../../components/portrait.js";
-import { shotPicturePath } from "./boards.js";
+import { shotPicturePath, takePicturePath } from "./boards.js";
 import { sceneHeading, scoreColours } from "./score.js";
 
 /*
@@ -28,7 +28,9 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
   artifacts: readonly ArtifactSidecar[];
   timeline: ProductionTimeline;
 }) {
-  const board = useMemo(() => sceneSoundBoard({ production, timeline, sceneId: scene.id, score }), [production, timeline, scene.id, score]);
+  // The scene's shots in its order, each with the blocks it covers: a scene whose flow will not order has none to offer.
+  const shots = useMemo(() => { try { return orderedShots(scene); } catch { return []; } }, [scene]);
+  const board = useMemo(() => sceneSoundBoard({ production, timeline, sceneId: scene.id, score, shots }), [production, timeline, scene.id, shots, score]);
   const colours = useMemo(() => scoreColours(scene, world.sheets), [scene, world.sheets]);
   const labels = useMemo(() => characterLabels(world.sheets), [world.sheets]);
   if (board === null) return null;
@@ -37,8 +39,9 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
   const pct = (sec: number) => `${(sec / board.sec) * 100}%`;
   const step = rulerStep(board.sec);
   const ticks = Array.from({ length: Math.floor(board.sec / step) + 1 }, (_, index) => index * step).filter(sec => sec < board.sec);
-  const picture = (shotId: string | undefined) => {
-    const path = shotId === undefined ? null : shotPicturePath(production, artifacts, shotId);
+  // The take a clip plays by its own choice is its picture; a shot's clip plays the shot's accepted take (codex on PR 3699).
+  const picture = (shotId: string | undefined, takeId: string | undefined) => {
+    const path = takeId !== undefined ? takePicturePath(production, takeId) : shotId === undefined ? null : shotPicturePath(production, artifacts, shotId);
     return path === null || slug === undefined ? null : mediaUrl(slug, path);
   };
   const nameOf = (sheetId: string) => labels.get(sheetId)?.label ?? world.sheets.find(sheet => sheet.id === sheetId)?.name ?? sheetId;
@@ -55,7 +58,7 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
         </div></div>
         <div className="fy-sound__row fy-sound__row--strip"><span className="fy-sound__label" /><div className="fy-sound__track">
           {board.shots.map(shot => {
-            const src = picture(shot.shotId);
+            const src = picture(shot.shotId, shot.takeId);
             return <span key={shot.clipId} className="fy-sound__shot" style={{ left: pct(shot.atSec), width: pct(shot.sec) }} title={shot.setUp === undefined ? shot.title : `Set-up ${shot.setUp} · ${shot.title}`}>
               {src === null ? null : <img src={src} alt="" draggable={false} loading="lazy" />}
               {shot.setUp === undefined ? null : <b>{shot.setUp}</b>}

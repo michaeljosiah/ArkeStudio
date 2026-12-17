@@ -22,6 +22,8 @@ export interface SoundBoardShot {
   sec: number;
   /** The scene shot the clip shows first, and its set-up letter where the Score has one. */
   shotId?: string;
+  /** The take a clip plays by its own choice, not the shot's accepted one: its picture is that take's (codex on PR 3699). */
+  takeId?: string;
   setUp?: string;
   title: string;
 }
@@ -67,6 +69,11 @@ export function sceneSoundBoard(input: {
   timeline: Pick<ProductionTimeline, "tracks" | "frameRate">;
   sceneId: string;
   score: Pick<SceneScore, "beats" | "setUpOf">;
+  /**
+   * The scene's shots in its order, with the script blocks each covers. The Score gives a line the
+   * first shot that covers it; the cut may hold another angle of it instead (codex on PR 3699).
+   */
+  shots?: readonly { id: string; covers?: readonly { blockId: string }[] }[];
 }): SoundBoard | null {
   const { production, timeline, sceneId, score } = input;
   const stretch = sceneStretches(production, timeline).get(sceneId);
@@ -82,22 +89,28 @@ export function sceneSoundBoard(input: {
   for (const clip of clips) {
     const atSec = sec(clip.startFrame - stretch.startFrame), length = sec(clip.durationFrames), shown = clipShots(clip, takes);
     const first = shown[0];
-    shots.push({ clipId: clip.id, atSec, sec: length, title: clip.source.label,
+    shots.push({ clipId: clip.id, atSec, sec: length, title: clip.source.label, ...(clip.source.kind === "take" ? { takeId: clip.source.takeId } : {}),
       ...(first !== undefined ? { shotId: first } : {}), ...(first !== undefined && score.setUpOf.has(first) ? { setUp: score.setUpOf.get(first)! } : {}) });
     shown.forEach((shotId, index) => {
       if (!spans.has(shotId)) spans.set(shotId, { atSec: atSec + length * index / shown.length, endSec: atSec + length * (index + 1) / shown.length });
     });
   }
   const spoken = score.beats.flatMap(beat => beat.lines).filter(line => line.kind === "dialogue" && line.speaker !== undefined);
-  const placed = spoken.filter(line => line.shotId !== undefined && spans.has(line.shotId));
+  // A line is in the cut where any shot that covers its block is: the first of them the cut plays.
+  const covering = new Map<string, string[]>();
+  for (const shot of input.shots ?? []) for (const cover of shot.covers ?? []) covering.set(cover.blockId, [...(covering.get(cover.blockId) ?? []), shot.id]);
+  const playedIn = (line: (typeof spoken)[number]): string | undefined =>
+    (line.blockId === undefined ? [] : covering.get(line.blockId) ?? []).find(shotId => spans.has(shotId))
+      ?? (line.shotId !== undefined && spans.has(line.shotId) ? line.shotId : undefined);
+  const placed = spoken.flatMap(line => { const shotId = playedIn(line); return shotId === undefined ? [] : [{ line, shotId }]; });
   const byShot = new Map<string, typeof placed>();
-  for (const line of placed) byShot.set(line.shotId!, [...(byShot.get(line.shotId!) ?? []), line]);
+  for (const entry of placed) byShot.set(entry.shotId, [...(byShot.get(entry.shotId) ?? []), entry]);
   const lanes: SoundBoardLane[] = [];
-  for (const line of placed) {
-    const span = spans.get(line.shotId!)!, siblings = byShot.get(line.shotId!)!, index = siblings.indexOf(line), share = (span.endSec - span.atSec) / siblings.length;
+  for (const entry of placed) {
+    const { line, shotId } = entry, span = spans.get(shotId)!, siblings = byShot.get(shotId)!, index = siblings.indexOf(entry), share = (span.endSec - span.atSec) / siblings.length;
     let lane = lanes.find(row => row.speaker === line.speaker);
     if (lane === undefined) lanes.push(lane = { speaker: line.speaker!, lines: [] });
-    lane.lines.push({ key: line.key, speaker: line.speaker!, text: line.text, added: line.added, shotId: line.shotId!,
+    lane.lines.push({ key: line.key, speaker: line.speaker!, text: line.text, added: line.added, shotId,
       atSec: span.atSec + share * index, endSec: span.atSec + share * (index + 1) });
   }
   return { startFrame: stretch.startFrame, endFrame: stretch.endFrame, sec: sec(stretch.endFrame - stretch.startFrame), shots, lanes, unplaced: spoken.length - placed.length };

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { sceneSoundBoard, seedStoryPictureTimeline, type ProductionBundle, type Scene, type SceneScore, type ScoreLine } from "../src/index.js";
+import { applyTimelineCommands, sceneSoundBoard, seedStoryPictureTimeline, type ProductionBundle, type Scene, type SceneScore, type ScoreLine } from "../src/index.js";
 
 /**
  * The Score's Sound view, its board (design turn 294, step 1): the scene's stretch of the cut on its
@@ -58,5 +58,23 @@ describe("the Score's sound board", () => {
     assert.equal(at("l3").added, true);
     assert.deepEqual([at("l4").atSec, at("l4").endSec], [6, 12]);
     assert.equal(board.unplaced, 1, "a line with no shot in the cut is counted, not drawn; an action is neither");
+  });
+
+  it("finds a line in whichever angle of it the cut plays, and draws a placed take's own picture (codex on PR 3699)", () => {
+    const made = production();
+    // The first angle on the line is cut out; the third covers the same block and stays.
+    const timeline = applyTimelineCommands(seedStoryPictureTimeline({ ...made, scenes: made.scenes.slice(0, 2) }), [{ kind: "delete", clipId: "cl_sh-c1" }]);
+    const covered = { ...line("l1", "ife", "Wait.", "sh_c1"), blockId: "blk_wait" };
+    const shots = [{ id: "sh_c1", covers: [{ blockId: "blk_wait" }] }, { id: "sh_c2" }, { id: "sh_c3", covers: [{ blockId: "blk_wait" }] }];
+    const board = sceneSoundBoard({ production: made, timeline, sceneId: "sc_creek", score: score([covered]), shots })!;
+    assert.deepEqual(board.lanes.flatMap(lane => lane.lines).map(entry => entry.shotId), ["sh_c3"]);
+    assert.equal(board.unplaced, 0);
+    assert.equal(sceneSoundBoard({ production: made, timeline, sceneId: "sc_creek", score: score([covered]) })!.unplaced, 1, "without the shots' covers, the Score's own first angle is all there is");
+    // A take placed by its own choice keeps its id on the board, so its picture is that take's.
+    const take = { id: "tk_01J8E0000000000000000000T9", jobId: "jb_01J8E0000000000000000000J9", coversShots: ["sh_c2"], kind: "clip", provider: "fal", model: "m",
+      provenance: { canonRevision: 1, sheets: {} }, prompt: "p", references: [], params: {}, cost: { estimatedMicroUsd: 1, actualMicroUsd: null }, dispatchedAt: AT, media: "clip.mp4" } as ProductionBundle["takes"][number];
+    const withTake = { ...made, takes: [take] };
+    const swapped = { ...timeline, tracks: timeline.tracks.map(track => ({ ...track, clips: track.clips.map(clip => clip.id === "cl_sh-c2" ? { ...clip, source: { kind: "take" as const, takeId: take.id, label: "Take 9" } } : clip) })) };
+    assert.equal(sceneSoundBoard({ production: withTake, timeline: swapped, sceneId: "sc_creek", score: score([]) })!.shots.find(shot => shot.shotId === "sh_c2")?.takeId, take.id);
   });
 });
