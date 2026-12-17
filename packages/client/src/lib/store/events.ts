@@ -326,6 +326,10 @@ export function subscribeCommandFailures(listener: (event: CommandFailure) => vo
 export type HostOnlyRefusal = Extract<RemoteCommandRefusal, { refused: "host-only" }>;
 export function refuseInvalidCommand(refusal: Extract<RemoteCommandRefusal, { refused: "invalid" }>): void {
   if (refusal.requestId !== undefined) pendingQueueRequests.delete(refusal.requestId);
+  if (refusal.command === "generate-location-view" && refusal.requestId) {
+    const positionDraws = Object.fromEntries(Object.entries(current.positionDraws).filter(([, draw]) => draw.requestId !== refusal.requestId));
+    emitChange({ ...current, positionDraws });
+  }
   if (refusal.requestId !== undefined && current.spineAsks[refusal.requestId] !== undefined) {
     const { [refusal.requestId]: _refused, ...spineAsks } = current.spineAsks;
     emitChange({ ...current, spineAsks });
@@ -379,6 +383,10 @@ export function subscribeDramaHeard(listener: (result: DramaHeard) => void): () 
 /** A sound for an audio drama's cue (SPEC-057 R-39..R-42): a quote, or the artifacts made. */
 export type DramaSound = Extract<DomainEvent, { type: "drama.sound" }>;
 export function subscribeDramaSound(listener: (result: DramaSound) => void): () => void { return onEvent("drama.sound", listener); }
+
+/** Remove music on a Cut clip (issue 3564): a quote, the separation under way, or the dialogue made. */
+export type ClipMusic = Extract<DomainEvent, { type: "clip.music" }>;
+export function subscribeClipMusic(listener: (result: ClipMusic) => void): () => void { return onEvent("clip.music", listener); }
 
 /** What became of one comic script save (SPEC-064 R-10): the new base, or a refusal by name. */
 export type ComicScriptSaveResult = Extract<DomainEvent, { type: "comic-script.save-result" }>;

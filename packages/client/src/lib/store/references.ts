@@ -1,4 +1,4 @@
-import { ONE_IMAGE_ONLY, type PlacePlanChange, type PlacePlanSource, type SizeTier, type ViewReference, ulid, type DomainEvent } from "@arke-studio/contracts";
+import { ONE_IMAGE_ONLY, type PlacePictureBinding, type PlacePlanChange, type PlacePlanSource, type SizeTier, type ViewReference, ulid, type DomainEvent } from "@arke-studio/contracts";
 import type { AttachTarget } from "../../arke-bridge.js";
 import { current, emitChange, send, type FrameSlices, type Folded } from "./core.js";
 import { useStoreSelector } from "./hooks.js";
@@ -210,13 +210,22 @@ export function acceptCharacterSheet(worldId: string, sheetId: string, takeId: s
 
 // ---- Location views (issue 243) -------------------------------------------------
 
+const positionDrawKey = (sheetId: string, n: number, aspect: string) => `${sheetId}/${n}/${aspect}`;
+
+export function usePositionDrawRequest(sheetId: string, n: number, aspect: string) {
+  return useStoreSelector(store => store.positionDraws[positionDrawKey(sheetId, n, aspect)]?.requestId);
+}
+
 export function generateLocationView(
   worldId: string,
   sheetId: string,
   /** `references`: the pictures the view names besides the place's own, each with what it gives (issue 3456). */
-  input: { name: string; prompt?: string; count: number; establishing?: boolean; references?: ViewReference[] },
+  input: { name: string; prompt?: string; count: number; establishing?: boolean; references?: ViewReference[]; positionPicture?: PlacePictureBinding & { jpegBase64: string } },
   choice: { modelId?: string; tier?: SizeTier } = {},
 ): string | null {
+  const draw = input.positionPicture;
+  const key = draw && positionDrawKey(sheetId, draw.n, draw.aspect);
+  if (key && current.positionDraws[key]) return null;
   const requestId = queueRequest("generate-location-view", input.name);
   const sent = send({
     kind: "generate-location-view",
@@ -229,12 +238,14 @@ export function generateLocationView(
     count: input.count,
     ...(input.establishing !== undefined ? { establishing: input.establishing } : {}),
     ...(input.references !== undefined && input.references.length > 0 ? { references: input.references } : {}),
+    ...(input.positionPicture !== undefined ? { positionPicture: input.positionPicture } : {}),
     requestId,
   });
   if (!sent) {
     pendingQueueRequests.delete(requestId);
     return null;
   }
+  if (key) emitChange({ ...current, positionDraws: { ...current.positionDraws, [key]: { requestId } } });
   return requestId;
 }
 
@@ -308,6 +319,10 @@ export function clearLocationViewUpload(sheetId: string): void {
  */
 export function changePlacePlan(worldId: string, sheetId: string, change: PlacePlanChange, from?: PlacePlanSource): boolean {
   return send({ kind: "place-plan", worldId, sheetId, ...(from === undefined ? {} : { from }), change });
+}
+
+export function exportPlacePlan(message: Extract<import("@arke-studio/contracts").ClientMessage, { kind: "export-place-plan" }>): boolean {
+  return send(message);
 }
 
 export function generateCharacterLooks(
@@ -456,7 +471,14 @@ export function acceptPropState(
 
 /** handleFrame's arms for main-photo.acceptance … location-view.upload, in their order (issue 2800). */
 export function foldReferenceEvent(slices: FrameSlices, event: DomainEvent): Folded {
-  if (event.type === "main-photo.acceptance") {
+  if ((event.type === "queue.enqueue-result" || event.type === "command.failed") && event.command === "generate-location-view") {
+    const entry = Object.entries(slices.positionDraws).find(([, draw]) => draw.requestId === event.requestId);
+    if (!entry) return "none";
+    const [key, draw] = entry;
+    slices.positionDraws = { ...slices.positionDraws };
+    if (event.type === "queue.enqueue-result" && event.acceptedJobIds[0]) slices.positionDraws[key] = { ...draw, jobId: event.acceptedJobIds[0] };
+    else delete slices.positionDraws[key];
+  } else if (event.type === "main-photo.acceptance") {
     // A cancelled dialog leaves no trace: it releases the button and says nothing, because
     // there is nothing to say about a choice the user declined to make.
     slices.mainPhotoAcceptance = { ...slices.mainPhotoAcceptance };

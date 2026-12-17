@@ -99,6 +99,7 @@ export const ArkeReadRequirementSchema = z.enum([
   "scenes",
   "shots",
   "stage",
+  "place-plan",
   "boards",
   "takes",
   "frame-runs",
@@ -718,6 +719,14 @@ export const ConversationActionTombstoneSchema = z
   .strict();
 export type ConversationActionTombstone = z.infer<typeof ConversationActionTombstoneSchema>;
 
+/**
+ * What a paired agent's grant reaches (SPEC-067 R-25, R-25a): authored changes, or generation
+ * that has nothing to pay. Which cards each takes is `agentGrantCovers`, in
+ * production-card-preview.ts beside Arke's own group rule.
+ */
+export const AgentGrantScopeSchema = z.enum(["changes", "free-generation"]);
+export type AgentGrantScope = z.infer<typeof AgentGrantScopeSchema>;
+
 /** The one renderer frame that may cross the conversation permission boundary. */
 export const DecideConversationActionSchema = z
   .object({
@@ -732,6 +741,8 @@ export const DecideConversationActionSchema = z
     /** The paired gateway always adds this restriction; only stored action facts decide its scope. */
     hostActions: z.literal("refuse").optional(),
     groupApprovalTurnId: TurnIdSchema.optional(),
+    /** A grant is approving this card (SPEC-067 R-25): a restriction as the two above are, checked against the card the lifecycle folds itself. */
+    agentGrant: AgentGrantScopeSchema.optional(),
   })
   .strict();
 export type DecideConversationAction = z.infer<typeof DecideConversationActionSchema>;

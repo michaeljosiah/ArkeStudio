@@ -121,7 +121,7 @@ test("a plain cut's Viewer draws the bars over the picture and its grain and und
   const host = await mount(view());
   assert.equal(host.querySelector(".fy-letterbox"), null, "a film with no bars is drawn as it was");
   await act(async () => root!.render(view(CHAPTER)));
-  assert.deepEqual(layers(host), ["fy-cutviewer__video", "fy-cutviewer__video", "fy-cutlook-grain", "fy-letterbox", "fy-cutviewer__cue"]);
+  assert.deepEqual(layers(host), ["fy-cutviewer__video", "fy-cutlook-grain", "fy-letterbox", "fy-cutviewer__cue"]);
   assert.equal(host.querySelector(".fy-letterbox")!.parentElement!.className, "fy-cutviewer", "its box is sized against the Viewer, where the pictures are contained");
   assert.equal(host.querySelector(".fy-letterbox")!.getAttribute("aria-hidden"), "true");
   assert.deepEqual(bars(host), [["fy-letterbox__bar fy-letterbox__bar--top", "5.5556%"], ["fy-letterbox__bar fy-letterbox__bar--bottom", "5.5556%"]]);

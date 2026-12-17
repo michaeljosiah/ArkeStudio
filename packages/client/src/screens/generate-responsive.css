@@ -1,6 +1,10 @@
 /* Turn 169: the same takes, citations and run commands at each width. */
 .fy-takes__verdict { display: contents; }
 .fy-contact-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.fy-contact-grid button.fy-shotcard__frame { padding: 0; border: 0; background: transparent; cursor: zoom-in; }
+.fy-contact-grid button.fy-shotcard__frame:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.fy-contact-preview { display: block; width: 100%; max-height: 75dvh; object-fit: contain; }
+.fy-contact-history { color: var(--muted-foreground); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .fy-gen__shot { flex: 1; min-width: 0; }
 @media (min-width: 1100px) {
   .fy-gen__shot { display: contents; }

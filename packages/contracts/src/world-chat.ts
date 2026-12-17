@@ -393,9 +393,9 @@ export const CheckToolSchema = z.enum([
   "related",
   "get-attachment-text",
   "view-image",
-  "inspect-media", "sample-video", "analyze-audio-signal", "transcribe-audio", "review-audio-content", "listen-audio",
+  "inspect-media", "sample-video", "analyze-audio-signal", "loudness-profile", "transcribe-audio", "review-audio-content", "listen-audio",
   /** Local measurements of a cut (epic #3070): lip sync against a reference (#3205), a song's beats, sections and voice (#3075). */
-  "measure-sync", "song-map", "clip-quality", "cut-contact-sheet", "review-export",
+  "measure-sync", "song-map", "music-join", "voice-pitch", "clip-quality", "cut-contact-sheet", "review-export",
   /** Reading a page from the web, kept as an attachment so its quotes stay checkable. */
   "fetch-url",
   /*
@@ -448,9 +448,9 @@ export const WorldChatCheckReceiptSchema = z
   })
   .strict()
   .superRefine((receipt, context) => {
-    const coverage = { "inspect-media": "metadata-only", "sample-video": "sampled-frames-only", "analyze-audio-signal": "decoded-audio-samples",
+    const coverage = { "inspect-media": "metadata-only", "sample-video": "sampled-frames-only", "analyze-audio-signal": "decoded-audio-samples", "loudness-profile": "measured-loudness",
       "transcribe-audio": "recognized-speech", "review-audio-content": "recognized-speech", "listen-audio": "model-audio-listening",
-      "measure-sync": "measured-sync", "song-map": "measured-song", "clip-quality": "measured-quality", "cut-contact-sheet": "contact-sheet", "review-export": "export-review" } as const;
+      "measure-sync": "measured-sync", "song-map": "measured-song", "music-join": "measured-music-join", "voice-pitch": "measured-pitch", "clip-quality": "measured-quality", "cut-contact-sheet": "contact-sheet", "review-export": "export-review" } as const;
     const expected = coverage[receipt.tool as keyof typeof coverage];
     // A contact sheet asked for a step is a frame scan (#3356): the same tool, its own evidence.
     const matches = receipt.media?.coverage === expected || receipt.tool === "cut-contact-sheet" && receipt.media?.coverage === "frame-scan";
@@ -551,6 +551,14 @@ export const AgentDecisionSchema = z
   })
   .strict();
 export type AgentDecision = z.infer<typeof AgentDecisionSchema>;
+/**
+ * A decision as a thread's view gives it: the record, and the kind of the grant that approved it
+ * (that grant's own `agent.grant`), so its line can say whose approval it was (R-25b: the person's
+ * setting, or a grant they gave on a card) after the grant itself has ended. Derived by the fold
+ * and never written, so the record is unchanged and a build from before this reads it.
+ */
+export const AgentDecisionViewSchema = AgentDecisionSchema.extend({ grantKind: z.string().min(1).max(120).optional() }).strict();
+export type AgentDecisionView = z.infer<typeof AgentDecisionViewSchema>;
 
 /**
  * "Approve all like this" (SPEC-067 R-25): a person approving a card in their client may grant the
@@ -1667,7 +1675,7 @@ export const WorldChatLoadedSchema = z
     /** A paired agent's latest reads, oldest first; bounded like the media receipts. */
     agentReceipts: z.array(AgentThreadReceiptSchema).max(256).optional(),
     /** Where each card decided in the client was decided, newest last; a card decided in Arke has none. */
-    agentDecisions: z.array(AgentDecisionSchema).max(256).optional(),
+    agentDecisions: z.array(AgentDecisionViewSchema).max(256).optional(),
     /** Grants given on this thread with no ending on record. Open in writing, not necessarily alive. */
     agentGrants: z.array(AgentGrantSchema).max(MAX_AGENT_GRANTS).optional(),
     seq: z.number().int().min(0),
@@ -2094,7 +2102,7 @@ export const WorldChatWorkspaceSchema = z
     imageReceipts: z.array(WorldChatCheckReceiptSchema).optional(),
     mediaReceipts: z.array(WorldChatCheckReceiptSchema).max(256).optional(),
     /** On an agent thread: where each card decided in the client was decided (SPEC-067 R-20, R-28). */
-    agentDecisions: z.array(AgentDecisionSchema).max(256).optional(),
+    agentDecisions: z.array(AgentDecisionViewSchema).max(256).optional(),
     /** On an agent thread: the grants alive now, as the card owner holds them (SPEC-067 R-25). */
     agentGrants: z.array(AgentGrantSchema).max(MAX_AGENT_GRANTS).optional(),
     productionSetup: ProductionSetupStateSchema.optional(),
@@ -2854,6 +2862,10 @@ const exampleWorldActions = {
   },
   // An insert, because its position is the shape nothing else shows (issue 3084): with a prompt
   // override as the only example, Arke guessed {"kind":"end"}, then {"index":1}, and the turn failed.
+  "production-place-plan": {
+    kind: "production-place-plan", productionId: "saltlight", sheetId: "the-vigil",
+    change: { op: "edit-position", n: 2, name: "At the hatch" }, checkReceiptIds: [`check_${EXAMPLE_ULID}`],
+  },
   "production-scene-command": {
     kind: "production-scene-command",
     productionId: "saltlight",
@@ -3100,6 +3112,7 @@ export const WORLD_ACTION_DESCRIPTIONS = {
   "production-model": "Set the model a production uses for one capability.",
   "production-series": "Create or edit the Series record: title, engine, continuity and seasons. Recurring cast stays in world sheets.",
   "production-overview": "Change the story overview: question, ending, logline, spine, acts and target length.",
+  "production-place-plan": "Add, move, rename or remove one numbered camera position on a place's shared Plan. Read get_place_plan first. Use add-position with p, l and focalMm, edit-position with n and the fields to change, or remove-position with n.",
   "production-season": "Change the season's question, ending, direction, arcs and episode defaults.",
   "production-episode": "Create or edit an episode: title, order, promise, scenes, links and release details.",
   "production-chapter": "Outline chapters, create one, or edit a chapter's text, plan or a passage.",
@@ -3178,7 +3191,7 @@ const exampleEditorRequest = {
 } satisfies ModelEditorRequest;
 
 const exampleProductionPlan = { productionId: "saltlight", checkReceiptIds: [`check_${EXAMPLE_ULID}`],
-  nextSteps: ["Select the missing takes."] } satisfies z.infer<typeof ProductionPlanRequestSchema>;
+  nextSteps: [{ operation: "prepare-start-frame", sceneId: "sc_04", shotId: "sh_13" }, "Select the missing takes."] } satisfies z.infer<typeof ProductionPlanRequestSchema>;
 
 /** Shaped exactly as the coordinator accepts it (SPEC-036 R-38). */
 const exampleSceneEdit = { kind: "rename", title: "The tide answers" } satisfies ModelSceneEdit;
@@ -3505,7 +3518,7 @@ actions holds operations reviewed on permission cards. Use only kinds listed und
 
 ### Production plan
 
-Read get_readiness through complete=true in a production thread, then propose productionPlan. Its checklist is derived live; nextSteps are suggestions with no Approve. Requested steps get separate cards.
+Read get_readiness through complete=true in a production thread, then propose productionPlan. For a missing start frame use a typed next step {"operation":"prepare-start-frame","sceneId":"…","shotId":"…"} with the actual scene and missing shot ids. Other nextSteps are text suggestions. Preparing a step does not authorize generation.
 
 ${JSON.stringify(exampleProductionPlan)}
 

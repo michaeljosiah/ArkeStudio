@@ -1,11 +1,37 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { deriveProductionReadiness, ProductionBundleSchema, ProductionReadinessSchema, ProductionPlanRequestSchema, SheetSchema,
+import { RENDER_PLAN_NO_TEXT_CASES } from "./fixtures/render-plan-no-text-cases.js";
+import { activeShotFrame, deriveProductionReadiness, ProductionBundleSchema, ProductionReadinessSchema, ProductionPlanRequestSchema, SheetSchema,
   TakeSchema, ArtifactSidecarSchema, RoutingSchema, PerformanceRecordSchema, performanceLineKey, productionExportFingerprint,
   cutRangeFingerprint, isCutRangeFingerprint,
   newId, seedStoryPictureTimeline, applyTimelineCommands, productionShape, type ReadinessExport, type ReadinessWorld, type ProductionBundle } from "../src/index.js";
 
 const WORLD = "01J8F3K2QW9VZX4N7M0RTYB6HC", AT = "2026-10-04T00:00:00Z";
+it("keeps the last export current only for the same rendered transition, across protection changes", () => {
+  const { args } = RENDER_PLAN_NO_TEXT_CASES.find(item => item.name === "crossfade, master")!;
+  assert.ok(args.timeline?.status === "ready");
+  const withFade = args.timeline.timeline;
+  const transition = withFade.transitions![0]!;
+  const { trackId, leftClipId, rightClipId } = transition;
+  const pair = { trackId, leftClipId, rightClipId };
+  const w = world(), film = { ...args.production, timeline: { status: "ready" as const, timeline: withFade } };
+  const check = (timeline: typeof withFade, receipt: ReadinessExport) =>
+    deriveProductionReadiness(w, { ...film, timeline: { status: "ready", timeline } }, [receipt]).checks.find(c => c.key === "export")!.status;
+  const receipt = doneExport(w, film);
+  const artifacts = args.artifacts.filter(a => a.kind === "image").map(({id, file, kind}) =>
+    ArtifactSidecarSchema.parse({ id, file, kind, created: AT, links: [], origin: {by: "user"}, hash: `sha256:${"a".repeat(64)}` }));
+  const direct = { effectAuthority: "human" as const, sources: { production: film, artifacts } };
+  const noFade = applyTimelineCommands(withFade, [{ kind: "transition-remove", ...pair }], direct);
+  assert.equal(check(noFade, receipt), "missing");
+  const beforeAdd = doneExport(w, { ...film, timeline: { status: "ready", timeline: noFade } });
+  assert.equal(check(withFade, beforeAdd), "missing");
+  const changed = applyTimelineCommands(withFade, [{ kind: "transition-set", ...pair, durationFrames: transition.durationFrames - 2 }], direct);
+  assert.equal(check(changed, receipt), "missing");
+  const protectedFade = applyTimelineCommands(withFade, [{ kind: "transition-protect", ...pair, setting: "duration" }], direct);
+  assert.equal(check(protectedFade, receipt), "ready");
+  assert.match(receipt.sourceFingerprint!, /^production-export-v2:/);
+  assert.equal(check(noFade, { ...beforeAdd, sourceFingerprint: beforeAdd.sourceFingerprint!.replace("v2:", "v1:") }), "missing");
+});
 function world(): ReadinessWorld { return { meta: { worldId: WORLD }, sheets: [], props: [], artifacts: [], referenceKits: [] }; }
 function production(): ProductionBundle {
   return ProductionBundleSchema.parse({ meta: { id: "film", title: "Film", format: "video", status: "in-progress", created: AT, updated: AT, failureModes: [] },
@@ -182,6 +208,26 @@ it("does not confuse a produced frame, claimed completion or dangling selection 
   delete clip.media; assert.equal(sceneCheck(p,"selected-takes").status,"missing");
   p.selections.sh_one.acceptedTakeId = newId("tk"); assert.equal(sceneCheck(p,"selected-takes").status,"missing");
   assert.equal(deriveProductionReadiness(world(),p).ready,false);
+});
+it("reads the current frame after accept, clear and replacement even with both old takes on disk", () => {
+  const p = production(), w = world(), first = take("frame"), second = take("frame");
+  p.takes.push(first, second);
+  const firstImage = image(w), secondImage = image(w);
+  const state = (expected: string | null) => {
+    const reopened = ProductionBundleSchema.parse(JSON.parse(JSON.stringify(p)));
+    assert.equal(activeShotFrame(reopened, w.artifacts, "sh_one")?.artifact?.id ?? null, expected);
+    assert.equal(sceneCheck(reopened, "start-frames", w).status, expected === null ? "missing" : "ready");
+  };
+  state(null);
+  p.reviews.push({takeId:first.id, decision:"accept", by:"user", ts:AT});
+  p.selections.sh_one = {acceptedTakeId:first.id, trimInSec:0, startFrameArtifactId:firstImage.id};
+  state(firstImage.id);
+  p.selections.sh_one.startFrameArtifactId = null;
+  p.selections.sh_one.startFrameTakeId = null;
+  state(null);
+  p.selections.sh_one.startFrameArtifactId = secondImage.id;
+  state(secondImage.id);
+  assert.deepEqual(p.takes.map(t => t.id), [first.id, second.id]);
 });
 it("resolves named cast and places, refuses retired sheets and requires usable cast references", () => {
   const p = production(), w = world(); scene(p).shots[0]!.description = "@maren waits at @harbour.";

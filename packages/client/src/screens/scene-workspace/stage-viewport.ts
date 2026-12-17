@@ -372,6 +372,8 @@ export class StageViewport {
   private cam: CamRefs | null = null;
   private aim: AimRefs | null = null;
   private path: Line | null = null;
+  private pathInputs = "";
+  private pathNeedsCheck = true;
   private marks: Array<{ index: number; mesh: Mesh }> = [];
   private data: StageData;
   private samplingKeys: StagingKey[] = [];
@@ -538,6 +540,7 @@ export class StageViewport {
     }
     const previous = this.data;
     this.data = data;
+    this.pathNeedsCheck = true;
     if (data.fov !== this.shot.fov || data.aspect !== this.shot.aspect) {
       this.shot.fov = data.fov;
       this.shot.aspect = data.aspect;
@@ -625,6 +628,8 @@ export class StageViewport {
     this.cam = null;
     this.aim = null;
     this.path = null;
+    this.pathInputs = "";
+    this.pathNeedsCheck = true;
     this.lookRig.apply({ look: data.look ?? "greybox", lights: data.lights ?? [], atmosphere: data.atmosphere, plate: data.plate ?? null });
 
     // A kit item (issue 1819) is drawn as its parts; each part picks as the item it belongs to, and
@@ -1275,7 +1280,15 @@ export class StageViewport {
 
   /** The true animated path: anchored keys curve around their subject rather than joining dots. */
   private drawPath(): void {
-    if (this.path === null || this.data.keys.length < 2) return;
+    if (!this.pathNeedsCheck || this.path === null || this.data.keys.length < 2) return;
+    const { durationSec, keys, cast, sets, performances, objectMotions } = this.data;
+    // The trail samples the entire shot on its own clock. Only authored motion (including
+    // moving cast and set anchors) or a new line can change it, never the playhead or orbit.
+    const inputs = JSON.stringify([durationSec, keys, cast, sets.map(set => set.group), performances, objectMotions]);
+    if (inputs === this.pathInputs) {
+      this.pathNeedsCheck = false;
+      return;
+    }
     const position = this.path.geometry.attributes["position"] as BufferAttribute;
     for (let index = 0; index < PATH_POINTS; index += 1) {
       // Each sample resolves its anchor at ITS OWN time: a camera riding a walker crosses the
@@ -1286,6 +1299,8 @@ export class StageViewport {
     }
     position.needsUpdate = true;
     this.path.geometry.computeBoundingSphere();
+    this.pathInputs = inputs;
+    this.pathNeedsCheck = false;
   }
 
   /** The viewport's data in the shape the shared posing helpers read (issue 1821). */

@@ -18,7 +18,7 @@ import { devCipher } from "../../src/credentials/dev-cipher.js";
 import { FsWorldProvider } from "../../src/world/provider.js";
 import { AUDIOBOOK_PICTURE_FOCUS_SCHEMA_VERSION } from "../../src/world/commit.js";
 import { exportAudiobookVideo, forgetVideoJob, pendingVideoJobs, readPictureSize, videoCacheFolder } from "../../src/productions/audiobook-video.js";
-import type { WorldStore } from "../../src/world/store.js";
+import { WorldStore } from "../../src/world/store.js";
 import type { FfmpegRunner } from "../../src/takes/export.js";
 import { makeTempRoot, WORLD_ID } from "../world/helpers.js";
 import { fileArtifact } from "../../src/artifacts/filing.js";
@@ -201,6 +201,43 @@ async function render(h: Harness, options: Partial<AudiobookVideoOptions>): Prom
 const near = (actual: number, expected: number, within: number, what: string) => assert.ok(Math.abs(actual - expected) <= within, `${what}: ${actual} is not within ${within} of ${expected}`);
 
 describe("the audiobook as a video (turn 197)", () => {
+  for (const reason of ["user cancel", "world close"] as const) {
+    it(`recovers a resumed video job correctly after ${reason} during planning`, async (t) => {
+      const { worldDir } = await makeTempRoot();
+      const store = await WorldStore.open(worldDir, { clock: () => CLOCK });
+      const folder = join(worldDir, videoCacheFolder(LEDGER));
+      const note = { exportId: exportId(), options: DEFAULT_VIDEO_OPTIONS, startedAt: CLOCK };
+      const user = new AbortController();
+      const encode = t.mock.fn(async () => assert.fail("preflight must not reach the encoder"));
+      let outcome;
+      try {
+        await mkdir(folder, { recursive: true });
+        await writeFile(join(folder, "job.json"), JSON.stringify(note));
+        const [job] = await pendingVideoJobs(store);
+        assert.ok(job && job.exportId === note.exportId, "restart can discover the original job");
+        const getBundle = store.getBundle.bind(store);
+        // The planner has the resumed job and is reading the book, before it writes a new note.
+        t.mock.method(store, "getBundle", () => {
+          if (reason === "user cancel") user.abort();
+          else void store.close();
+          return getBundle();
+        }, { times: 1 });
+        outcome = await exportAudiobookVideo(store, job.productionId, job.options, {
+          ffmpeg: { slateFont: FONT, run: encode }, clock: () => CLOCK, exportId: job.exportId,
+          signal: user.signal, cancelledByUser: () => user.signal.aborted,
+        }).catch((error: unknown) => error);
+      } finally { await store.close(); }
+
+      const reopened = await WorldStore.open(worldDir, { clock: () => CLOCK });
+      try {
+        const jobs = await pendingVideoJobs(reopened);
+        assert.deepEqual(jobs.map(job => job.exportId), reason === "world close" ? [note.exportId] : []);
+        assert.deepEqual(outcome, { ok: false, blockers: ["the render was cancelled"] });
+        assert.equal(encode.mock.callCount(), 0);
+      } finally { await reopened.close(); }
+    });
+  }
+
   it("keeps a chapter's video scope through readiness, cache reuse, job recovery and delivery receipts", () =>
     withHarness(async (h) => {
       await read(h.send, "01-neap");

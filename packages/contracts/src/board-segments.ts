@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { TakeIdSchema } from "./ids.js";
 import type { Take } from "./take.js";
+import type { TimelineClip } from "./timeline.js";
+import { clipSourceInSec, clipSpeed } from "./editor-clip-speed.js";
 
 /*
  * Where a board's segments were cut (issue 3410).
@@ -69,6 +71,53 @@ export function currentPassSegments(takes: readonly Take[], passTakeId: string):
     byShot.set(shotId, [...(byShot.get(shotId) ?? []), take]);
   }
   return byShot;
+}
+
+export interface PlacedShotWindow {
+  shotId: string;
+  /** Missing when the pass names the shot but has no segment locating it in the footage. */
+  startFrame?: number;
+  endFrame?: number;
+  partial?: true;
+}
+
+/** Resolve which part of each shot appears on Picture, on the timeline's clock.
+ * Multiple clips of one pass reuse the same current segment selection. */
+export function placedShotWindows(takes: readonly Take[]) {
+  const byId = new Map(takes.map(take => [take.id, take]));
+  const byPass = new Map<string, Take[]>();
+  for (const take of takes) if (take.segment) {
+    const id = take.segment.passTakeId;
+    if (!byPass.has(id)) byPass.set(id, []);
+    byPass.get(id)!.push(take);
+  }
+  const current = new Map<string, Map<string, Take[]>>();
+  return (clip: TimelineClip, rate: number): PlacedShotWindow[] => {
+    const { source, startFrame, durationFrames } = clip;
+    const endFrame = startFrame + durationFrames;
+    if (source.kind === "shot") return [{shotId:source.shotId, startFrame, endFrame}];
+    if (source.kind !== "take") return [];
+    const take = byId.get(source.takeId);
+    if (!take) return [];
+    if (take.coversShots.length === 1) return [{shotId:take.coversShots[0]!, startFrame, endFrame}];
+    if (take.kind !== "clip" || take.segment) return [];
+    if (!current.has(take.id)) current.set(take.id, currentPassSegments(byPass.get(take.id) ?? [], take.id));
+    const segments = current.get(take.id)!;
+    const speed = clipSpeed(clip);
+    const sourceStart = (source.offsetSec ?? 0) + clipSourceInSec(clip, rate);
+    const sourceEnd = sourceStart + durationFrames * speed / rate;
+    const frameAt = (sec: number) => Math.min(durationFrames, Math.max(0, Math.ceil((sec - sourceStart) * rate / speed - 1e-9)));
+    const ids = clip.reverse ? [...take.coversShots].reverse() : take.coversShots;
+    return ids.flatMap((shotId): PlacedShotWindow[] => {
+      const segment = segments.get(shotId)?.at(-1)?.segment;
+      if (!segment) return [{shotId}];
+      const first = frameAt(segment.inSec), last = frameAt(segment.outSec);
+      if (first >= last) return [];
+      return [{shotId, startFrame:clip.reverse ? endFrame - last : startFrame + first,
+        endFrame:clip.reverse ? endFrame - first : startFrame + last,
+        ...(sourceStart > segment.inSec || sourceEnd < segment.outSec ? {partial:true} : {})}];
+    });
+  };
 }
 
 /**

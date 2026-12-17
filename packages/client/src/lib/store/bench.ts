@@ -1,5 +1,5 @@
 import {
-  type BenchParams, type ClientMessage, type ClientState, type BenchMode, ulid,
+  type BenchParams, type ClientMessage, type ClientState, type BenchMode, ulid, cutMusicComposer, type CutMusic,
 } from "@arke-studio/contracts";
 import { send } from "./core.js";
 import { useStoreSelector } from "./hooks.js";
@@ -11,6 +11,13 @@ import { queueRequest } from "./events.js";
 
 export function useBench(): ClientState["bench"] {
   return useStoreSelector(store => store.state?.bench ?? null);
+}
+
+export function sendCutMusic(worldId: string, productionId: string, window: CutMusic, brief: string, count: number) {
+  const requestId = queueRequest("bench-dispatch");
+  const sessionId = `sess_${requestId}` as const;
+  return send({ kind: "bench-dispatch", worldId, requestId, sessionId, cutMusic: { productionId, window },
+    composer: cutMusicComposer(window, brief, count) }) ? { requestId, sessionId } : null;
 }
 
 export function sendBenchOpen(worldId: string, sessionId?: string): void {

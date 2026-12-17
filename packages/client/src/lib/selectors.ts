@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { orderedShots, type ProductionBundle, type Sheet, type WorldBundle } from "@arke-studio/contracts";
+import { orderedShots, type ProductionBundle, type Sheet, type Shot, type WorldBundle } from "@arke-studio/contracts";
 import { openWorld, useConnection, useWorld } from "./store.js";
 import type { TakeDecision } from "../domain/domain.js";
 
@@ -124,7 +124,23 @@ export function takesForShot(production: ProductionBundle, shotId: string): Take
 }
 
 type Scenes = ProductionBundle["scenes"];
-const numbersByScenes = new WeakMap<Scenes, Map<string, number>>();
+const shotsByScenes = new WeakMap<Scenes, Map<string, Shot>>();
+
+export function shotById(production: Pick<ProductionBundle, "scenes"> | null | undefined, shotId: string | undefined): Shot | null {
+  if (!production || shotId === undefined) return null;
+  let index = shotsByScenes.get(production.scenes);
+  if (index === undefined) {
+    index = new Map();
+    for (const scene of production.scenes) {
+      let shots;
+      try { shots = orderedShots(scene); } catch { continue; }
+      for (const shot of shots) index.set(shot.id, shot);
+    }
+    shotsByScenes.set(production.scenes, index);
+  }
+  return index.get(shotId) ?? null;
+}
+
 
 /**
  * A shot's number as its scene shows it, the shot's own `number` (the scene's rows and the Takes view
@@ -133,18 +149,7 @@ const numbersByScenes = new WeakMap<Scenes, Map<string, number>>();
  * editor's inspector called it "Shot 499" (0.5.141).
  */
 export function shotNumberOf(production: Pick<ProductionBundle, "scenes"> | null | undefined, shotId: string): number | null {
-  if (!production) return null;
-  let index = numbersByScenes.get(production.scenes);
-  if (index === undefined) {
-    index = new Map();
-    for (const scene of production.scenes) {
-      let shots;
-      try { shots = orderedShots(scene); } catch { continue; }
-      for (const shot of shots) index.set(shot.id, shot.number);
-    }
-    numbersByScenes.set(production.scenes, index);
-  }
-  return index.get(shotId) ?? null;
+  return shotById(production, shotId)?.number ?? null;
 }
 
 /** "shot 15" by its place in its scene, or by its id's own digits for a shot no scene holds. */

@@ -4,7 +4,7 @@ import { audioLevelAt, type RenderAudioItem, type RenderPlan } from "@arke-studi
 /**
  * The browser executor's sound (SPEC-038 R-13..R-19, R-37..R-42, D1; issue 681).
  *
- * One `<audio>` element per plan item, each through its own gain node into one limiter and out.
+ * Each active or imminent audio item has an element and gain node feeding one shared limiter.
  * Every animation frame asks the plan what each sound plays at — its own gain after any ducking,
  * times how far through a fade it is — so the monitor mix is the same arithmetic the FFmpeg
  * builder spells into its volume expressions. Nothing here decides a mix; the plan already did.
@@ -47,6 +47,15 @@ const DRIFT_SEC = 0.5;
 const RAMP_SEC = 0.008;
 /** Five time constants: near enough to silence that pausing the element there is inaudible. */
 const RELEASE_SEC = RAMP_SEC * 5;
+const LOOK_AHEAD_SEC = 2;
+
+function releaseVoice(voice: Voice) {
+  voice.element.pause();
+  voice.source.disconnect();
+  voice.gain.disconnect();
+  voice.element.removeAttribute("src");
+  voice.element.load?.();
+}
 
 /**
  * A rejected `play()` — or a context autoplay left suspended — is asked again on this interval.
@@ -74,6 +83,7 @@ export function usePlanAudio(opts: {
   const context = useRef<AudioContext | null>(null);
   const limiter = useRef<DynamicsCompressorNode | null>(null);
   const voices = useRef<Map<string, Voice>>(new Map());
+  const reconcileRef = useRef<((at: number) => void) | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.AudioContext !== "function") return;
@@ -90,12 +100,7 @@ export function usePlanAudio(opts: {
     guard.connect(ctx.destination);
     limiter.current = guard;
     return () => {
-      for (const voice of graph.values()) {
-        voice.element.pause();
-        voice.source.disconnect();
-        voice.gain.disconnect();
-        voice.element.removeAttribute("src");
-      }
+      for (const voice of graph.values()) releaseVoice(voice);
       graph.clear();
       limiter.current = null;
       context.current = null;
@@ -103,7 +108,7 @@ export function usePlanAudio(opts: {
     };
   }, []);
 
-  // Voices follow the plan: one per audio item, created when the item appears and dropped when it goes.
+  // Preload upcoming sounds and retain the fade-out tail. Only a window boundary or edit rebuilds the working set.
   useEffect(() => {
     const ctx = context.current;
     const guard = limiter.current;
@@ -119,44 +124,67 @@ export function usePlanAudio(opts: {
      * a clip is, is the window the tick already reads off `item` every frame — updated in place
      * below — and the only change the element itself cannot absorb is a change of file.
      */
-    const wanted = new Map<string, RenderAudioItem>((plan?.audio ?? []).map((item, index) => [`${item.clipId ?? index}:${item.path}`, item]));
-    for (const [key, voice] of graph) {
-      if (wanted.has(key)) continue;
-      voice.element.pause();
-      voice.source.disconnect();
-      voice.gain.disconnect();
-      voice.element.removeAttribute("src");
-      graph.delete(key);
-    }
-    for (const [key, item] of wanted) {
-      const existing = graph.get(key);
-      if (existing !== undefined) {
-        /*
-         * A retained voice whose window moved is re-seeked, not left to drift.
-         *
-         * Keeping the element across a move is what stops the file being refetched, but the
-         * element is still playing the old mapping from film seconds to source seconds, and the
-         * loop only corrects past half a second. An edit smaller than that — which is most of
-         * them — would leave the monitor quietly playing the wrong part of the file until
-         * playback stopped. Asking for the activation seek again costs one seek and no reload.
-         */
-        if (sourceOffset(existing.item) !== sourceOffset(item)) existing.started = false;
-        existing.item = item;
-        continue;
+    let from = Infinity, to = -Infinity;
+    const reconcile = (at: number) => {
+      if (at >= from && at < to) return;
+      from = -Infinity; to = Infinity;
+      const wanted = new Map<string, RenderAudioItem>();
+      for (const [index, item] of (plan?.audio ?? []).entries()) {
+        const enter = item.startSec - LOOK_AHEAD_SEC, leave = item.endSec + RELEASE_SEC;
+        if (at < enter) to = Math.min(to, enter);
+        else if (at >= leave) from = Math.max(from, leave);
+        else {
+          from = Math.max(from, enter); to = Math.min(to, leave);
+          wanted.set(`${item.clipId ?? index}:${item.path}`, item);
+        }
       }
-      const url = urlFor(item.path);
-      if (url === null) continue;
-      const element = new Audio(url);
-      element.preload = "auto";
-      element.crossOrigin = "anonymous";
-      const source = ctx.createMediaElementSource(element);
-      const gain = ctx.createGain();
-      gain.gain.value = 0;
-      source.connect(gain);
-      gain.connect(guard);
-      graph.set(key, { element, source, gain, item, started: false, gainAt: 0, releasedAt: null, playedAt: 0 });
-    }
-  }, [plan, urlFor]);
+      for (const [key, voice] of graph) {
+        if (wanted.has(key)) continue;
+        // A late animation frame can cross the entire release tail. Let the mixer finish
+        // its anti-click ramp before freeing a voice that has just ended.
+        if (!voice.element.paused && at >= voice.item.endSec && at < voice.item.endSec + LOOK_AHEAD_SEC) {
+          to = -Infinity;
+          continue;
+        }
+        releaseVoice(voice);
+        graph.delete(key);
+      }
+      for (const [key, item] of wanted) {
+        const existing = graph.get(key);
+        if (existing !== undefined) {
+          /*
+           * A retained voice whose window moved is re-seeked, not left to drift.
+           *
+           * Keeping the element across a move is what stops the file being refetched, but the
+           * element is still playing the old mapping from film seconds to source seconds, and the
+           * loop only corrects past half a second. An edit smaller than that — which is most of
+           * them — would leave the monitor quietly playing the wrong part of the file until
+           * playback stopped. Asking for the activation seek again costs one seek and no reload.
+           */
+          if (sourceOffset(existing.item) !== sourceOffset(item)) existing.started = false;
+          existing.item = item;
+          continue;
+        }
+        const url = urlFor(item.path);
+        if (url === null) continue;
+        const element = new Audio(url);
+        element.preload = "auto";
+        element.crossOrigin = "anonymous";
+        const source = ctx.createMediaElementSource(element);
+        const gain = ctx.createGain();
+        gain.gain.value = 0;
+        source.connect(gain);
+        gain.connect(guard);
+        graph.set(key, { element, source, gain, item, started: false, gainAt: 0, releasedAt: null, playedAt: 0 });
+      }
+    };
+    reconcileRef.current = reconcile;
+    reconcile(timeRef.current);
+    return () => { reconcileRef.current = null; };
+  }, [plan, urlFor, timeRef]);
+
+  // A scrub while paused warms the destination before Play; the cached range makes ordinary renders cheap.
+  useEffect(() => { reconcileRef.current?.(timeRef.current); });
 
   /*
    * The loop reads the plan through a ref, and restarts only when the transport does.
@@ -194,6 +222,7 @@ export function usePlanAudio(opts: {
     const tick = (nowMs: number) => {
       const plan = planRef.current;
       const at = timeRef.current;
+      reconcileRef.current?.(at);
       const discontinuity = discontinuityRef?.current;
       const forceSeek = discontinuity !== undefined && discontinuity !== observedDiscontinuity;
       observedDiscontinuity = discontinuity;

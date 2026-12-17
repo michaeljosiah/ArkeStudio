@@ -9,6 +9,7 @@ import { MentionMenu } from "./mention-menu.js";
 import { filterMentions, insertMention, readMentionState, type Mention, type MentionMenuState } from "./mentions.js";
 import { currentMatch, findKey, reviewMarksKey, WritingAids, type FindState, type ReviewMark } from "./writing-aids.js";
 import { marginsKey, type MarginItem } from "./margins.js";
+import { tellMarksKey, type TellMarks } from "./tell-marks.js";
 import { dropStrandedEmptyBlocks, normalizeSoftBreaks } from "./normalize.js";
 import { documentMarkdown, serializeMarkdown } from "./round-trip.js";
 import { SlashMenu } from "./slash-menu.js";
@@ -102,6 +103,7 @@ interface RichMarkdownEditorProps {
   onlyExtraCommands?: boolean;
   /** A review's notes to mark in the prose, and which is open (R-29). */
   reviewMarks?: { marks: readonly ReviewMark[]; current: number | null };
+  tellMarks?: TellMarks | null;
 }
 
 /**
@@ -150,6 +152,7 @@ export function RichMarkdownEditor({
   extraCommands,
   onContinue,
   reviewMarks,
+  tellMarks,
   onlyExtraCommands = false,
 }: RichMarkdownEditorProps) {
   const onSelectRef = useRef(onSelect);
@@ -530,6 +533,13 @@ export function RichMarkdownEditor({
   }, [editor]);
 
   const reviewText = JSON.stringify(reviewMarks ?? { marks: [], current: null });
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !withAids) return;
+    // After adopting any external value above. A kind press during the typing debounce
+    // may only paint the projection once the owner has received the current document.
+    const marks = !timer.current && tellMarks?.body === value ? tellMarks : null;
+    editor.view.dispatch(editor.state.tr.setMeta(tellMarksKey, marks).setMeta("addToHistory", false));
+  }, [editor, withAids, tellMarks, value]);
   useEffect(() => {
     if (!editor || !withAids || editor.isDestroyed) return;
     editor.view.dispatch(editor.state.tr.setMeta(reviewMarksKey, JSON.parse(reviewText)).setMeta("addToHistory", false));

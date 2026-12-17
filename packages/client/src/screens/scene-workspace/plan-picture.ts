@@ -77,6 +77,9 @@ const EDGE = 0x9a9187;
 const PLAN_EDGE = 0x6f675d;
 const INK = 0x111111;
 const WARN = 0xd97706;
+/** The drawing's own paper and ink, also used for the lettering on a filed still. */
+export const planPaint = { ground: GROUND, ink: INK, warning: WARN };
+export const planColour = (colour: number): string => `#${colour.toString(16).padStart(6, "0")}`;
 const rad = MathUtils.degToRad;
 
 type Floor = readonly [number, number];

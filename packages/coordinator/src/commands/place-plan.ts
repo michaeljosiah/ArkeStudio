@@ -1,4 +1,5 @@
 import { applyPlacePlanChange } from "../references/place-plan.js";
+import { filePlanExport } from "../references/plan-export.js";
 import type { CommandContext } from "./context.js";
 import type { CommandModule } from "./router.js";
 
@@ -7,8 +8,16 @@ import type { CommandModule } from "./router.js";
  * (no set to stand a camera in, a name already taken, a twenty-fifth position) throws, and the
  * router says it on the toaster every command failure reaches.
  */
-export function placePlanCommands(ctx: Pick<CommandContext, "refreshWorldSnapshot">) {
+export function placePlanCommands(ctx: Pick<CommandContext, "refreshWorldSnapshot" | "emit" | "nowIso">) {
   return {
+    "export-place-plan": {
+      scope: "open-world",
+      async handle(msg, store) {
+        const id = await filePlanExport(store, msg, ctx.nowIso());
+        await ctx.refreshWorldSnapshot(msg.worldId);
+        ctx.emit({ type: "artifact.filed-batch", at: ctx.nowIso(), worldId: msg.worldId, requestId: msg.requestId, artifactIds: [id] });
+      },
+    },
     "place-plan": {
       scope: "open-world",
       async handle(msg, store) {

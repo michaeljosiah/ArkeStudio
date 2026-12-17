@@ -26,6 +26,9 @@ export function clearComfyUiEngine(): void {
 
 export function setOllamaUrl(url: string): void { send({ kind: "set-ollama-url", url }); }
 export function useManagedOllama(): void { send({ kind: "clear-ollama-engine" }); }
+export function configureAceMusic(action: "choose" | "disconnect" | "release"): void {
+  send({ kind: "ace-music-setup", action });
+}
 export function refreshOllama(): void { send({ kind: "ollama-refresh" }); }
 export function updateOllamaRuntime(): void { send({ kind: "ollama-update-runtime" }); }
 
@@ -124,7 +127,7 @@ export function useReconcileReport(): ReconcileAction[] | null {
 }
 
 /** The Logs control on a spawned engine's row (SPEC-033 R-70; issue 585): the host opens the file. */
-export function openEngineLog(engine: "comfyui" | "voxa" | "ollama"): void {
+export function openEngineLog(engine: "comfyui" | "voxa" | "ollama" | "ace-music"): void {
   send({ kind: "open-engine-log", engine });
 }
 

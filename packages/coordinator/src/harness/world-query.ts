@@ -101,7 +101,8 @@ const TOOLS = [
       "Fetch one production's records whole: story, season (question, ending, direction, defaults, arcs), episodes with their promises and scene memberships, the scene index, the cast its shots cite with each one's costume looks (the ids a shot's looks name), and the places its scenes are set in with each one's views (the ids a shot's view names). Read this before deciding anything a season or episode thread should honour — the briefing carries the shape, this carries the decisions.",
     inputSchema: {
       type: "object",
-      properties: { id: { type: "string", description: "Production id, e.g. saltlight" } },
+      properties: { id: { type: "string", description: "Production id, e.g. saltlight" },
+        section: { type: "string", enum: ["adaptation"], description: "The complete approved screen adaptation and its source fingerprint." } },
       required: ["id"],
       additionalProperties: false,
     },
@@ -187,6 +188,9 @@ export const WORLD_CHAT_TOOLS = [
   },
 ] as const;
 
+/** World-level conversations and paired agent sessions have no production-bound Plan to read. */
+export const WORLD_SCOPE_CHAT_TOOLS = WORLD_CHAT_TOOLS.filter(tool => tool.name !== "get_place_plan");
+
 /**
  * A leased tool set (issue 1823): a run that edits something the coordinator owns — the Stage's
  * draft — rather than reading the world. Its token lists its own tools and answers its own calls;
@@ -199,6 +203,8 @@ export interface LeasedTools {
 
 export interface LeasedSurface {
   retrieval: WorldChatRetrieval;
+  /** Pinned by the lease at mint time. */
+  productionId?: string | undefined;
   /** Every call's receipt, including the ones that failed or could not run (§9.3). */
   onReceipt: (receipt: WorldChatCheckReceipt) => void;
   /** The catalogue actually served, never tool arguments or the lease capability. */
@@ -337,7 +343,7 @@ export class WorldQueryServer {
             reply({});
             return;
           case "tools/list": {
-            const offered = tools?.tools ?? (token === null ? TOOLS : WORLD_CHAT_TOOLS);
+            const offered = tools?.tools ?? (token === null ? TOOLS : surface?.productionId ? WORLD_CHAT_TOOLS : WORLD_SCOPE_CHAT_TOOLS);
             reply({ tools: offered });
             try { surface?.onToolsListed?.(offered.map(tool => tool.name)); } catch { /* Diagnostics cannot break retrieval. */ }
             return;
@@ -442,7 +448,7 @@ export class WorldQueryServer {
       }
       case "get_production": {
         const id = String(args["id"] ?? "");
-        const record = productionRecord(bundle, id);
+        const record = productionRecord(bundle, id, args["section"]);
         if (!record) throw new Error(`no production ${id}`);
         return record;
       }

@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { join, win32 } from "node:path";
+import { createInterface } from "node:readline";
 import { z } from "zod";
 import { leashStorageReaderToParent } from "../job-leash.js";
 
@@ -90,6 +91,7 @@ function nodeInfo($handle) {
   return @{dev=([BitConverter]::ToUInt32($bytes,28)).ToString();ino=$ino.ToString();created=([BitConverter]::ToInt64($bytes,4)).ToString()}
  } finally {[Runtime.InteropServices.Marshal]::FreeHGlobal($ptr)}
 }
+[Console]::Error.WriteLine('cache-operation-ready')
 $rows=@(foreach($item in $inputData.items) {
  $root=[IntPtr]::Zero; $file=[IntPtr]::Zero; $stream=$null; $attempted=$false; $why='identity'; $answer=$null
  try {
@@ -191,15 +193,19 @@ async function run(input: Input, signal: AbortSignal, admitWorker?: (pid: number
       (error, stdout) => { failure = error; output = stdout; });
     child.stdin?.on("error", () => {});
     const startupTimer = setTimeout(() => child.kill("SIGKILL"), STARTUP_TIMEOUT_MS);
+    // A write to stdin can finish while PowerShell is still starting. The worker signals
+    // after reading its authorized input and loading the native methods, before opening files.
+    createInterface({ input: child.stderr! }).on("line", line => {
+      if (line !== "cache-operation-ready" || executionTimer) return;
+      if (performance.now() - startedAt >= STARTUP_TIMEOUT_MS) { child.kill("SIGKILL"); return; }
+      clearTimeout(startupTimer);
+      executionTimer = setTimeout(() => child.kill("SIGKILL"), EXECUTION_TIMEOUT_MS);
+    });
     leashed = (async () => {
       const leash = child.pid ? await leashStorageReaderToParent(child.pid, process.pid, AbortSignal.any([signal, closed.signal])) : { ok: false };
       const admitted = leash.ok && !signal.aborted && child.pid !== undefined &&
         (input.mode !== "remove" || !admitWorker || await admitWorker(child.pid));
       if (admitted && performance.now() - startedAt < STARTUP_TIMEOUT_MS && !signal.aborted && child.exitCode === null && child.signalCode === null) {
-        // Waiting for the original grant cannot spend the native execution allowance. No
-        // input reaches the worker before admission, and the overall deadline still bounds
-        // startup/admission. Cancellation retains the original task until its close settles.
-        clearTimeout(startupTimer); executionTimer = setTimeout(() => child.kill("SIGKILL"), EXECUTION_TIMEOUT_MS);
         child.stdin?.end(text);
       }
       else child.kill("SIGKILL");

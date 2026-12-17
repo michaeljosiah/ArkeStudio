@@ -16,6 +16,8 @@ it("refuses a plan for another production or stale readiness and projects the cu
     observedRevisionOrDigest:productionReadinessFence(deriveProductionReadiness(bundle,production))};
   const context = {kind:"production" as const,productionId:"saltlight"};
   validateProductionPlan(bundle,[],request,context,[receipt]);
+  assert.throws(() => validateProductionPlan(bundle, [], { ...request,
+    nextSteps: [{ operation: "prepare-start-frame", sceneId: "sc_other", shotId: "sh_13" }] }, context, [receipt]), /missing shot/);
   assert.throws(()=>validateProductionPlan(bundle,[],request,{...context,productionId:"other"},[receipt]),/thread's production/);
   assert.throws(()=>validateProductionPlan(bundle,[],request,context,[{...receipt,status:"failed"}]),/fresh complete/);
   const initial = projectProductionPlan(bundle,[],request);

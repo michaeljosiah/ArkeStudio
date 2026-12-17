@@ -24,9 +24,16 @@ export const AudioUseRequestSchema = z.discriminatedUnion("intent", [
     performanceSource, z.object({ kind: z.literal("master-slice"), sliceId: z.string().min(1), hash: FullSha256Schema }).strict(),
   ]) }).strict(),
 ]);
+/**
+ * The most voices one plan carries, and the labels they are cited by: Happy Wan's ten (issue 3537).
+ * Each route still holds a plan to its own count (`characterAudioRoute().maxFiles`, three on
+ * Seedance, two on Wan 3), so a larger ceiling here admits nothing a route would refuse.
+ */
+export const MAX_PLAN_VOICES = 10;
+const AudioLabelSchema = z.string().regex(/^@Audio(?:[1-9]|10)$/);
 export const FrozenCharacterAudioSchema = z.object({
   intent: z.literal("voice-reference"), sheetId: SlugSchema, characterName: z.string().min(1),
-  label: z.string().regex(/^@Audio[1-3]$/), sample: CharacterVoiceSampleSchema,
+  label: AudioLabelSchema, sample: CharacterVoiceSampleSchema,
 }).strict();
 export const PerformanceAudioRequestSchema = z.object({
   prepared: z.object({ operationId: z.string().uuid(), hash: FullSha256Schema }).strict().optional(),
@@ -49,7 +56,7 @@ export const PreparedReferenceAudioSchema = z.object({ file: z.string().regex(/^
 export const FrozenPerformanceAudioSchema = z.object({
   intent: z.enum(["voice-reference", "performance-sync"]), sheetId: SlugSchema, characterName: z.string().min(1),
   prepared: PreparedReferenceAudioSchema.optional(),
-  label: z.string().regex(/^@Audio[1-3]$/), performance: PerformanceRecordSchema, acceptedReviewAt: IsoDateTimeSchema,
+  label: AudioLabelSchema, performance: PerformanceRecordSchema, acceptedReviewAt: IsoDateTimeSchema,
   warningCodes: z.array(z.string()), attestations: z.array(AudioAttestationSchema),
   /** Absent for a read resolved for a local route: no cloud-upload right was written, and a cloud route finds none. */
   acknowledgementId: z.string().min(1).optional(),
@@ -67,7 +74,7 @@ export const MasterAudioRequestSchema = z.object({ operationId: z.string().uuid(
   binding: MasterAudioBindingSchema, warningCodes: z.array(z.string()), cloudBasis: z.enum(["self", "authorized", "licensed"]) }).strict();
 export type MasterAudioRequest = z.infer<typeof MasterAudioRequestSchema>;
 export const FrozenMasterAudioSchema = z.object({ intent: z.literal("performance-sync"), sheetId: z.undefined().optional(),
-  characterName: z.string().min(1), label: z.string().regex(/^@Audio[1-3]$/), master: MasterAudioBindingSchema,
+  characterName: z.string().min(1), label: AudioLabelSchema, master: MasterAudioBindingSchema,
   prepared: PreparedReferenceAudioSchema, warningCodes: z.array(z.string()), acknowledgementId: z.string().min(1),
 }).strict();
 export type FrozenMasterAudio = z.infer<typeof FrozenMasterAudioSchema>;
@@ -130,7 +137,7 @@ export const AudioReferenceEffectsSchema = z.object({
 export const CharacterAudioPlanSchema = z.object({
   version: z.literal(1), disabled: z.boolean(), route: z.string().nullable(),
   effects: AudioReferenceEffectsSchema.optional(),
-  references: z.array(z.union([FrozenCharacterAudioSchema, FrozenPerformanceAudioSchema, FrozenMasterAudioSchema])).max(3), problems: z.array(z.string()),
+  references: z.array(z.union([FrozenCharacterAudioSchema, FrozenPerformanceAudioSchema, FrozenMasterAudioSchema])).max(MAX_PLAN_VOICES), problems: z.array(z.string()),
 }).strict();
 export type CharacterAudioPlan = z.infer<typeof CharacterAudioPlanSchema>;
 export function referenceAudioAsset(ref: CharacterAudioPlan["references"][number]) {
@@ -160,16 +167,23 @@ export function referenceAudioMediaPath(ref: CharacterAudioPlan["references"][nu
  * own ceiling of ten and five; the fifteen seconds of voice in all is Alibaba's. Performance sync
  * (playing a recorded line) was only ever measured on topview's Wan, never on Higgsfield's, so it
  * is not claimed here.
+ *
+ * Happy Wan (Wan 4.0, issue 3537) takes the same kind of job at its own ceilings, as fal publishes
+ * them for the same model: ten voices of 2 to 45 seconds and 45 in all, beside up to fifty pictures.
+ * The film was standardised on it on 2026-12-08; its takes followed the samples' timbre, but not
+ * their accent unless the prompt named it (issue 3536).
  */
 export function characterAudioRoute(model: { provider: string; id: string }, taskMode = "generate") {
   if (!(["generate", "keyframe-sequence"].includes(taskMode))) return null;
   const local = model.provider === "comfyui" && model.id === "comfyui-h3-reference-video";
-  const wan = model.provider === "higgsfield" && model.id === "wan3_0";
+  const happy = model.provider === "higgsfield" && model.id === "happy_wan";
+  const wan = (model.provider === "higgsfield" && model.id === "wan3_0") || happy;
   if (!local && !wan && (model.provider !== "fal" || !["seedance-2.0", "seedance-2.0-fast"].includes(model.id))) return null;
   return { endpoint: local || wan ? model.id : model.id === "seedance-2.0-fast" ? "bytedance/seedance-2.0/fast/reference-to-video" : "bytedance/seedance-2.0/reference-to-video",
-    field: local ? "ref_audios" : wan ? "audio_references" : "audio_urls", maxFiles: wan ? 2 : 3,
-    local, requiresImages: !local, supportsPerformanceSync: !local && !wan, maxFileDurationSec: 15,
-    maxBytesPerFile: 15_000_000, maxTotalDurationSec: 15, maxImages: 9, maxVideos: wan ? 0 : 3, maxCombinedReferences: local ? 15 : wan ? 11 : 12,
+    field: local ? "ref_audios" : wan ? "audio_references" : "audio_urls", maxFiles: happy ? 10 : wan ? 2 : 3,
+    local, requiresImages: !local, supportsPerformanceSync: !local && !wan, maxFileDurationSec: happy ? 45 : 15,
+    maxBytesPerFile: 15_000_000, maxTotalDurationSec: happy ? 45 : 15, maxImages: happy ? 50 : 9, maxVideos: wan ? 0 : 3,
+    maxCombinedReferences: local ? 15 : happy ? 60 : wan ? 11 : 12,
     formats: ["audio/wav", "audio/mpeg"], incrementalInputMicroUsd: 0, providerDurationMode: "requested",
     effects: { wording: "prompt-guided", timing: "not-preserved", identity: "guidance", cadence: "guidance",
       lipSync: "generated", generatedAudio: true, suppliedAudioPreserved: false, separateAudioArtifact: false } } as const;
@@ -321,7 +335,7 @@ function checkPlanAgainstRoute(plan: CharacterAudioPlan, route: ReturnType<typeo
     }
     const visualProblem = characterAudioReferenceProblem(route, imageCount, videoCount, plan.references.length);
     if (visualProblem) plan.problems.push(visualProblem);
-    if (plan.references.reduce((n, r) => n + (referenceAudioAsset(r).provenance.outputTechnical.durationSec ?? Infinity), 0) > 15) plan.problems.push("Voice samples exceed the route's combined 15 second limit. Review shorter samples or explicitly disable references.");
+    if (plan.references.reduce((n, r) => n + (referenceAudioAsset(r).provenance.outputTechnical.durationSec ?? Infinity), 0) > route.maxTotalDurationSec) plan.problems.push(`Voice samples exceed the route's combined ${route.maxTotalDurationSec} second limit. Review shorter samples or explicitly disable references.`);
   }
 }
 

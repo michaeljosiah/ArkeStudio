@@ -2,7 +2,7 @@ import { spawn as nodeSpawn } from "node:child_process";
 import { createReadStream, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { ffmpegFilterPath } from "@arke-studio/contracts";
-import { probeFfmpegGraphFileOption, type FfmpegRunner } from "@arke-studio/coordinator";
+import { probeFfmpegGraphFileOption, runWithWindowsFfmpegArgs, type FfmpegRunner } from "@arke-studio/coordinator";
 import { createMediaProcessRunner } from "./media-tools.js";
 
 type SpawnLike = typeof nodeSpawn;
@@ -60,7 +60,7 @@ export function createExportFfmpegRunner(
     onSeconds?: (seconds: number) => void,
   ): Promise<void> => {
     if (signal.aborted) return Promise.reject(new Error("cancelled before start"));
-    return new Promise((resolve, reject) => {
+    return runWithWindowsFfmpegArgs(ffmpeg, ["-hide_banner", ...args], signal, (argv, cwd) => new Promise<void>((resolve, reject) => {
       let settled = false;
       let abort = (): void => {};
       const finish = (error?: Error): void => {
@@ -72,7 +72,7 @@ export function createExportFfmpegRunner(
       };
       let child: ReturnType<SpawnLike>;
       try {
-        child = spawn(ffmpeg, ["-hide_banner", ...args], { windowsHide: true });
+        child = spawn(ffmpeg, argv, { cwd, windowsHide: true });
       } catch (error) {
         finish(
           slateProbe
@@ -89,30 +89,29 @@ export function createExportFfmpegRunner(
         const match = /time=(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(chunk.toString());
         if (match) {
           const seconds = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
-          onProgress(Math.min(99, Math.floor(seconds)));
-          // The same clock uncapped, for a caller that knows the length (design turn 197d).
           onSeconds?.(seconds);
+          onProgress(Math.min(99, Math.floor(seconds)));
         }
       });
-      child.on("error", (error) =>
-        finish(
-          slateProbe
-            ? new Error(`ffmpeg could not verify export slate drawing with the bundled font: ${error.message}`)
-            : error,
-        ),
-      );
+      // A failed kill emits an error while the encoder can still hold world files.
+      // Node emits close after either a spawn error or an actual process exit.
+      let failure: Error | undefined;
+      child.on("error", (error) => {
+        failure ??= slateProbe ? new Error(`ffmpeg could not verify export slate drawing with the bundled font: ${error.message}`) : error;
+      });
       child.on("close", (code) =>
         finish(
-          code === 0
+          failure ?? (code === 0
             ? undefined
             : new Error(
                 slateProbe
                   ? "ffmpeg could not draw an export slate with the bundled font"
                   : `ffmpeg exited ${code}`,
-              ),
+              )),
         ),
       );
-    });
+      if (signal.aborted) abort();
+    }));
   };
 
   const startVerification = (): NonNullable<typeof verification> => {

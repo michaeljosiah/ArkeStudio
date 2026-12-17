@@ -1,4 +1,5 @@
 import { ScorePatchSchema } from "./score-record.js";
+import { PlacePlanChangeSchema } from "./place-plan.js";
 import { TraversalEvidenceSchema, UnavailableChoiceSchema } from "./routing.js";
 import { StoryFactSchema, StoryPredicateSchema, StoryEffectSchema, StoryPresentationSchema, StoryEndingSchema } from "./story-state-schema.js";
 import { z } from "zod";
@@ -7,7 +8,7 @@ import { DraftScriptBlockSchema } from "./audio-drama.js";
 import { COMIC_LIMITS, ComicChapterPlanSchema, ComicModeSchema, ComicScriptReadSchema, DraftComicPageSchema } from "./graphic-novel.js";
 import { PropAuthoringChangeSchema, PropIdSchema, PropStateIdSchema } from "./prop.js";
 export { ProductionCreationPlanSchema, type ProductionCreationPlan } from "./production-creation.js";
-import { ProductionCreationPlanSchema } from "./production-creation.js";
+import { ProductionCreationPlanSchema, type ProductionCreationPlan } from "./production-creation.js";
 import { ProductionLookInputSchema } from "./production-look.js";
 import { ArkeReadObservationSchema, ConversationActionSemanticIdSchema, type ArkeReadObservation } from "./arke-actions.js";
 import { AudioPolicySchema, FailureModesSchema, KeyArtIntentSchema } from "./art-direction.js";
@@ -1023,6 +1024,14 @@ export const ChatSceneCommandSchema = z.discriminatedUnion("kind", SceneCommandS
   return authored.extend(targets) as unknown as ChatSceneCommandOption;
 }) as [ChatSceneCommandOption, ...ChatSceneCommandOption[]]);
 
+const [nativeAddPosition, nativeEditPosition, removePosition] = PlacePlanChangeSchema.options;
+// The Stage solves framing words alongside its coordinates; a numeric chat edit must not author them independently.
+const addPosition = nativeAddPosition.omit({ words: true }), editPosition = nativeEditPosition.omit({ words: true });
+const ProductionPlacePlanModelActionSchema = z.object({
+  kind: z.literal("production-place-plan"), productionId: SlugSchema, sheetId: SlugSchema,
+  sceneId: SceneIdSchema.optional(), change: z.discriminatedUnion("op", [addPosition, editPosition, removePosition]), checkReceiptIds: CompleteReadIdsSchema,
+}).strict();
+
 const ProductionSceneCommandModelActionSchema = z
   .object({
     kind: z.literal("production-scene-command"),
@@ -1639,6 +1648,7 @@ export const ModelWorldChatActionSchema = z.discriminatedUnion("kind", [
   ProductionEpisodeScriptModelActionSchema.extend(ActionSequencingShape),
   ProductionComicScriptModelActionSchema.extend(ActionSequencingShape),
   ProductionSceneCommandModelActionSchema.extend(ActionSequencingShape),
+  ProductionPlacePlanModelActionSchema.extend(ActionSequencingShape),
   ProductionBoardCompileModelActionSchema.extend(ActionSequencingShape),
   ProductionBoardExportModelActionSchema.extend(ActionSequencingShape),
   ProductionTakeImportModelActionSchema.extend(ActionSequencingShape),
@@ -1746,12 +1756,14 @@ export const WorldChatVoiceCloneActionSchema = preparedAction("world-chat-voice-
 export const WorldChatVoiceClipReviewActionSchema = preparedAction("world-chat-voice-clip-review", VoiceClipReviewActionSchema);
 export const WorldChatWorldArchiveActionSchema = preparedAction("world-chat-world-archive", WorldArchiveModelActionSchema.extend(ActionSequencingShape));
 export const WorldChatWorldExportActionSchema = preparedAction("world-chat-world-export", WorldExportModelActionSchema.extend(ActionSequencingShape));
+// Name the complete frozen plan once in the prepared-action declaration (TS7056).
+const CreationPlanPayloadSchema: z.ZodType<ProductionCreationPlan, z.ZodTypeDef, z.input<typeof ProductionCreationPlanSchema>> = ProductionCreationPlanSchema;
 export const WorldChatProductionCreateActionSchema = z
   .object({
     kind: z.literal("world-chat-production-create"),
     worldId: UlidSchema,
     action: ProductionCreateModelActionSchema,
-    plan: ProductionCreationPlanSchema,
+    plan: CreationPlanPayloadSchema,
     dependencyPreview: WorldChatDependencyPreviewSchema.optional(),
   })
   .strict();
@@ -1783,6 +1795,10 @@ export const WorldChatProductionSceneCommandActionSchema = preparedAction("world
 })).extend({ scenePlan: z.object({ before: SceneRecordSchema, after: SceneRecordSchema,
   expectedObservations: z.array(ArkeReadObservationSchema),
 }).strict().optional() });
+export const WorldChatProductionPlacePlanActionSchema = preparedAction("world-chat-production-place-plan",
+  ProductionPlacePlanModelActionSchema.extend({ change: z.discriminatedUnion("op", [addPosition, editPosition]) }));
+export const WorldChatProductionPlacePlanRemoveActionSchema = preparedAction("world-chat-production-place-plan-remove",
+  ProductionPlacePlanModelActionSchema.extend({ change: removePosition }));
 export const WorldChatProductionBoardCompileActionSchema = preparedAction("world-chat-production-board-compile", ProductionBoardCompileModelActionSchema);
 export const WorldChatProductionBoardExportActionSchema = preparedAction("world-chat-production-board-export", ProductionBoardExportModelActionSchema);
 export const WorldChatProductionTakeImportActionSchema = preparedAction("world-chat-production-take-import", ProductionTakeImportModelActionSchema);
@@ -2062,6 +2078,8 @@ export const WorldChatPreparedActionSchema = z.discriminatedUnion("kind", [
   WorldChatProductionSceneRestoreActionSchema,
   WorldChatProductionStyleActionSchema,
   WorldChatProductionSceneCommandActionSchema,
+  WorldChatProductionPlacePlanActionSchema,
+  WorldChatProductionPlacePlanRemoveActionSchema,
   WorldChatProductionBoardCompileActionSchema,
   WorldChatProductionBoardExportActionSchema,
   WorldChatProductionTakeImportActionSchema,

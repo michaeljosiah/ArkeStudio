@@ -158,7 +158,7 @@
       "expect": "newerArke"
     },
     {
-      "file": "world-schema-8.json",
+      "file": "world-schema-9.json",
       "reader": "manifest",
       "expect": "newerArke"
     }

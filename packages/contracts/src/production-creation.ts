@@ -5,6 +5,7 @@ import { SceneRecordSchema, validateSceneFlow } from "./scene-flow.js";
 import { ProductionNarrativeSchema } from "./production-narrative.js";
 import { AudioDramaRecordSchema } from "./audio-drama.js";
 import { ComicCreationSchema } from "./graphic-novel.js";
+import { ScreenAdaptationRecordSchema, ScreenAdaptationSourceSchema } from "./screen-adaptation.js";
 
 /** Delivery defaults shared by direct creation and conversational setup. Story endings remain authored. */
 export const MICRODRAMA_DEFAULTS = {
@@ -18,6 +19,7 @@ export const MICRODRAMA_DEFAULTS = {
 export const ProductionSetupOriginSchema = z.object({
   worldId: UlidSchema, setupId: ConversationIdSchema, revision: z.number().int().min(1),
   productionId: SlugSchema, requestId: UlidSchema,
+  source: ScreenAdaptationSourceSchema.optional(),
 }).strict();
 
 /** Every id and record is frozen before review; paths are derived only by the coordinator. */
@@ -38,6 +40,7 @@ export const ProductionCreationPlanSchema = z.object({
     scenes: z.array(z.object({ stem: SlugSchema, record: SceneRecordSchema }).strict()).max(300),
     /** An audio drama's plan and source, written as `audio-drama.json` (SPEC-057 R-7). */
     audioDrama: AudioDramaRecordSchema.optional(),
+    adaptation: ScreenAdaptationRecordSchema.optional(),
     /**
      * A graphic novel made from a plan (SPEC-064 R-4, turn 249b): how it reads, its shape and style,
      * the story it adapts, and its chapters, each a new chapter file named by `stem`. Only what the

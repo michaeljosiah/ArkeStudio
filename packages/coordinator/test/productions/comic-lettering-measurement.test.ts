@@ -43,6 +43,27 @@ it("retains ungenerated pages in the denominator and never qualifies an empty or
   assert.equal(summary([take(1)]).qualification, "not-established");
 });
 
+it("measures only scripts belonging to active chapter IDs, even when the chapter filenames differ", async () => {
+  const directory = await tempDir("comic-measurement-");
+  for (const folder of ["chapters", "comic", "comic-pages"]) await mkdir(join(directory, folder));
+  await writeFile(join(directory, "comic.json"), JSON.stringify(settings));
+  const chapter = (key: string, retired: boolean) => `---\nid: ${key}\ntitle: Test\nversion: 1\nretired: ${retired}\n---\n`;
+  await writeFile(join(directory, "chapters", "01-start.md"), chapter("active", false));
+  await writeFile(join(directory, "chapters", "02-old.md"), chapter("retired", true));
+  for (const [index, key] of ["active", "retired", "removed"].entries()) {
+    const script = { version: 1, pages: [{ ...page, id: id(50 + index) }] };
+    await writeFile(join(directory, "comic", key + ".json"), JSON.stringify(script));
+  }
+  await writeFile(join(directory, "comic-pages", id(51) + ".json"), JSON.stringify({ ...EMPTY_COMIC_PAGE_RECORD, takes: [take(1)] }));
+  const result = await measureComicLettering([directory], "fixture-image");
+  assert.deepEqual(result.pages.map(entry => entry.page), [id(50)]);
+  assert.equal(result.observed.firstRetainedRate, 0, "only the ungenerated active page counts");
+  await writeFile(join(directory, "chapters", "02-old.md"), chapter("retired", false));
+  const restored = await measureComicLettering([directory], "fixture-image");
+  assert.equal(restored.observed.firstRetainedRate, 0.5);
+  assert.notEqual(restored.sourceDigest, result.sourceDigest);
+});
+
 it("reads portable records without modifying them and excludes pages outside the proposed lettering range", async () => {
   const directory = await tempDir("comic-measurement-");
   await mkdir(join(directory, "comic"));

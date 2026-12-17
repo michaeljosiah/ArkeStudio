@@ -108,7 +108,7 @@ describe("the arguments an overlay produces", () => {
 
   it("confines each to its own window and lets the film outlive it", () => {
     const graph = graphOf(args([{ path: "artifacts/plate.png", startSec: 2, endSec: 4, still: true }]));
-    assert.match(graph, /enable='between\(t,2,4\)'/, "outside its window the picture is unchanged");
+    assert.ok(graph.includes("enable='gte(round(t*24),48)*lt(round(t*24),96)'"), "the end frame exposes the layer beneath");
     assert.match(graph, /eof_action=pass/, "a clip running out must not end the film");
   });
 

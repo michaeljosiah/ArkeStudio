@@ -6,14 +6,55 @@ import type { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { markdownExtensions } from "../src/components/editor/extensions.js";
 import { caretBlockKey, caretBlockPlugin, currentMatch, findKey, findMatches, findPlugin } from "../src/components/editor/writing-aids.js";
 import { marginsKey, marginsPlugin } from "../src/components/editor/margins.js";
+import { tellMarksKey, tellMarksPlugin, type TellMarks } from "../src/components/editor/tell-marks.js";
+import { commitMarkdown } from "../src/components/editor/commit.js";
+import { documentMarkdown, serializeMarkdown } from "../src/components/editor/round-trip.js";
 
 /** The writing room's aids over a plain state, as the linked names' tests do (Tiptap builds plugins only on a page). */
 function open(source: string) {
   const editor = new Editor({ element: null, extensions: markdownExtensions(), content: source, contentType: "markdown" });
   const doc = editor.state.doc;
   editor.destroy();
-  return EditorState.create({ doc, plugins: [caretBlockPlugin(), findPlugin(), marginsPlugin()] });
+  return EditorState.create({ doc, plugins: [caretBlockPlugin(), findPlugin(), marginsPlugin(), tellMarksPlugin()] });
 }
+
+describe("AI tell decorations (turn 232)", () => {
+  it("lights the reviewed occurrence across bold; putting the marks away preserves the original Markdown bytes", () => {
+    const body = "The bell rang.\r\n\r\nThe __bell__ rang.\r\n";
+    const from = body.lastIndexOf("bell"), to = body.lastIndexOf(".");
+    const passage = { id: "p1", number: 1, start: from, end: to, kept: false, tells: [{ start: from, end: to, kind: "pivot" as const }] };
+    const marks: TellMarks = { body, passages: [passage], bars: [0], passage: "p1", kind: "pivot" };
+    const editor = new Editor({ element: null, extensions: markdownExtensions(), content: body, contentType: "markdown" });
+    try {
+      editor.view.updateState(EditorState.create({ doc: editor.state.doc, plugins: [tellMarksPlugin()] }));
+      const baselines = { originalSource: { current: body }, lastCommitted: { current: body }, baseCanonical: { current: documentMarkdown(editor) } };
+      const paint = (data: TellMarks | null) => {
+        editor.view.updateState(editor.state.apply(editor.state.tr.setMeta(tellMarksKey, data)));
+        assert.deepEqual(commitMarkdown(editor, baselines, serializeMarkdown), { markdown: body, changed: false });
+        return tellMarksKey.getState(editor.state)!.find();
+      };
+      const lit = paint(marks).find(d => (d as unknown as { type: { attrs?: { class?: string } } }).type.attrs?.class?.includes("fy-tell-mark--lit"));
+      assert.ok(lit && lit.from > editor.state.doc.firstChild!.nodeSize);
+      assert.equal(editor.state.doc.textBetween(lit.from, lit.to), "bell rang");
+      const kept = paint({ ...marks, passages: [{ ...passage, kept: true }] });
+      assert.equal(kept.filter(d => d.from !== d.to).length, 1, "only the kept gutter remains");
+      assert.equal(paint(null).length, 0);
+    } finally { editor.destroy(); }
+  });
+
+  it("never transfers a link destination to equal visible words, and immediately lifts the marks on edit", () => {
+    const body = "[map](bell) and bell.";
+    const from = body.indexOf("bell"), to = from + 4;
+    let state = open(body);
+    const marks: TellMarks = { body, bars: [], passage: "p1", kind: null, passages: [{ id: "p1", number: 1, start: from, end: to, kept: false, tells: [{ start: from, end: to, kind: "metaphor" }] }] };
+    const paint = (data: TellMarks) => { state = state.apply(state.tr.setMeta(tellMarksKey, data)); return tellMarksKey.getState(state)!.find(); };
+    assert.equal(paint(marks).length, 0);
+    const at = body.indexOf("and");
+    assert.ok(paint({ ...marks, passages: [{ ...marks.passages[0]!, start: at, end: at + 3, tells: [{ start: at, end: at + 3, kind: "pivot" }] }] }).length > 0);
+    state = state.apply(state.tr.insertText("New ", 1));
+    assert.equal(tellMarksKey.getState(state)!.find().length, 0);
+  });
+});
 
 const classes = (state: EditorState, key: typeof caretBlockKey | typeof findKey) => {
   const plugin = key.get(state)!;

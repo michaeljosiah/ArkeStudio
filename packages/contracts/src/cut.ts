@@ -425,6 +425,14 @@ export interface ExportOverlay {
   sourceInSec?: number;
 }
 
+/** The first output sample at or after a timeline second. The monitor includes the start
+ * and excludes the end, including legacy placements that fall between whole frames. Comparing
+ * sample times handles a frame number whose round trip through seconds lands just off integer. */
+function firstPictureFrame(seconds: number, rate: number): number {
+  const below = Math.floor(seconds * rate);
+  return below / rate < seconds ? below + 1 : below;
+}
+
 export interface ExportPlan {
   effectRender?: EffectRenderProjection;
   preset: ExportPreset;
@@ -721,11 +729,22 @@ export function buildExportPlan(
  */
 export interface EffectAlphaInput {
   blendMode?: PictureBlendMode;
+  /** This file holds an active run only. Its omitted mask samples are transparent. */
+  transparentOutsideWindow?: true;
   /** Absent for the final composition layer; a clip id for a source-atop picture layer. */
   pictureClipId?: string;
   path: string;
   startFrame: number;
   endFrame: number;
+}
+
+/** Masked merges need a transparent sample on every backdrop frame. Synthesize the inactive
+ * margins at composition time instead of storing and decoding them in an alpha intermediate. */
+function maskedAlphaClock(alpha: EffectAlphaInput, from: number, to: number, deliveryStart: number) {
+  if (!alpha.transparentOutsideWindow) return `setpts=N+${alpha.startFrame - deliveryStart}`;
+  const before = alpha.startFrame - from, after = to - alpha.endFrame;
+  const pad = before || after ? `setpts=N,tpad=start=${before}:stop=${after}:color=black@0,` : "";
+  return `${pad}setpts=N+${from - deliveryStart}`;
 }
 
 /** A picture's opacity and fades as one expression of `N`, the frame counted from `first`. */
@@ -817,7 +836,7 @@ function effectPictureGraph(plan: ExportPlan, worldDir: string, slateFont: strin
       for (const [layer, overlay] of alpha.filter(value => value.pictureClipId === picture.clipId).entries()) {
         args.push("-i", overlay.path);
         const effect = `ea${number}_${layer}`, mask = `em${number}_${layer}`, next = `es${number}_${layer}`;
-        filters.push(`[${inputIndex++}:v]format=gbrap,settb=expr=1/${fps},setpts=N+${overlay.startFrame - startFrame},split[${effect}][${mask}Source]`);
+        filters.push(`[${inputIndex++}:v]format=gbrap,settb=expr=1/${fps},${maskedAlphaClock(overlay, from, to, startFrame)},split[${effect}][${mask}Source]`);
         filters.push(`[${mask}Source]alphaextract,format=gbrap[${mask}]`);
         // Source-atop preserves the picture's alpha. Multiplying both alphas and then using
         // ordinary overlay would wrongly increase coverage at transparent edges (R-18).
@@ -831,7 +850,10 @@ function effectPictureGraph(plan: ExportPlan, worldDir: string, slateFont: strin
     }
     const next = `ec${number}`;
     if (blending) {
-      tracks.set(picture.trackId, [...(tracks.get(picture.trackId) ?? []), { source, label: next, picture, rect, from, to }]);
+      const entry = { source, label: next, picture, rect, from, to };
+      const track = tracks.get(picture.trackId);
+      if (track) track.push(entry);
+      else tracks.set(picture.trackId, [entry]);
       continue;
     }
     // FFmpeg 6's overlay enable counter can diverge when its secondary stream starts late.
@@ -852,11 +874,32 @@ function effectPictureGraph(plan: ExportPlan, worldDir: string, slateFont: strin
       args.push("-f", "lavfi", "-t", String(duration), "-i", `color=c=black@0:s=${width}x${height}:r=${fps},format=gbrap`);
       let track = `transitionBase${index}`;
       filters.push(`[${inputIndex++}:v]format=gbrap[${track}]`);
-      for (const [i, { source, picture, rect, from }] of entries.entries()) {
-        const weighted = `pictureWeighted${index}_${i}`, sum = `transitionSum${index}_${i}`;
-        filters.push(`[${source}]${pictureWeightFilters(picture, from)}premultiply=inplace=1,pad=${width}:${height}:${rect.x}:${rect.y}:color=black@0[${weighted}]`);
-        // Before a picture starts and after it ends there is no second frame, and the sum passes.
-        filters.push(`[${track}][${weighted}]blend=all_mode=addition:eof_action=pass[${sum}]`); track = sum;
+      // Touching clips contribute in sequence. Concatenate their exact frames so one crossfade
+      // doesn't send every frame of the film through a separate addition filter for every clip.
+      for (let first = 0; first < entries.length;) {
+        let end = first + 1;
+        while (end < entries.length && entries[end - 1]!.to === entries[end]!.from) end++;
+        const count = end - first;
+        let inputs = "";
+        for (let i = first; i < end; i++) {
+          const { source, picture, rect, from, to } = entries[i]!;
+          const label = `pictureWeighted${index}_${i}`;
+          // A source ending before its in-point can yield no frames to clone. Keep its empty
+          // slot transparent so the next picture still starts at its authored frame.
+          const clock = count > 1 ? `,tpad=stop=${to - from}:color=black@0,trim=end_frame=${to - from},setpts=PTS-STARTPTS` : "";
+          filters.push(`[${source}]${pictureWeightFilters(picture, from)}premultiply=inplace=1,pad=${width}:${height}:${rect.x}:${rect.y}:color=black@0${clock}[${label}]`);
+          inputs += `[${label}]`;
+        }
+        if (count > 1) {
+          const run = `[pictureRun${index}_${first}]`;
+          // Concat uses microseconds. Restore the production clock from the frame count, including
+          // one-frame clips and delivery windows starting partway through the production.
+          filters.push(`${inputs}concat=n=${count}:v=1:a=0,settb=expr=1/${fps},setpts=N+${entries[first]!.from - startFrame}${run}`);
+          inputs = run;
+        }
+        const sum = `transitionSum${index}_${first}`;
+        filters.push(`[${track}]${inputs}blend=all_mode=addition:eof_action=pass[${sum}]`); track = sum;
+        first = end;
       }
       filters.push(`[${track}]unpremultiply=inplace=1[${straight}]`);
       filters.push(`[${last}][${straight}]overlay=0:0:format=gbrp:alpha=straight:eof_action=pass[${next}]`); last = next;
@@ -894,8 +937,10 @@ function effectPictureGraph(plan: ExportPlan, worldDir: string, slateFont: strin
   for (const [layer, composition] of alpha.filter(value => value.pictureClipId === undefined).entries()) {
     args.push("-i", composition.path);
     const plate = `compositionAlpha${layer}`, next = `effectComposition${layer}`;
-    filters.push(`[${inputIndex++}:v]format=gbrap,settb=expr=1/${fps},setpts=N+${composition.startFrame - startFrame}[${plate}]`);
-    if (composition.blendMode && composition.blendMode !== "normal") {
+    const nonNormal = composition.blendMode && composition.blendMode !== "normal";
+    const clock = nonNormal ? maskedAlphaClock(composition, startFrame, endFrame, startFrame) : `setpts=N+${composition.startFrame - startFrame}`;
+    filters.push(`[${inputIndex++}:v]format=gbrap,settb=expr=1/${fps},${clock}[${plate}]`);
+    if (nonNormal) {
       filters.push(`[${last}]split[${next}Base][${next}Backdrop]`);
       filters.push(`[${plate}]split[${next}Colour][${next}MaskSource]`);
       filters.push(`[${next}MaskSource]alphaextract,format=gbrap[${next}Mask]`);
@@ -1106,8 +1151,10 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
     const shift = overlay.still ? "" : `,setpts=PTS-STARTPTS+${overlay.startSec}/TB`;
     filters.push(`[${index}:v]scale=${p.width}:${p.height}:force_original_aspect_ratio=decrease${shift}[o${i}]`);
     const next = `ov${i}`;
+    const frame = `round(t*${fps})`;
+    const from = firstPictureFrame(overlay.startSec, fps), to = firstPictureFrame(overlay.endSec, fps);
     filters.push(
-      `[${last}][o${i}]overlay=(W-w)/2:(H-h)/2:eof_action=pass:enable='between(t,${overlay.startSec},${overlay.endSec})'[${next}]`,
+      `[${last}][o${i}]overlay=(W-w)/2:(H-h)/2:eof_action=pass:enable='gte(${frame},${from})*lt(${frame},${to})'[${next}]`,
     );
     last = next;
   });
@@ -1165,8 +1212,11 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
       for (const line of lines) assertSlateLabelSupported(line);
       const text = ffmpegDrawtextText(lines.join("\n"));
       const next = `st${i}`;
+      // Use the same half-open frame clock as overlays, including one-frame cues at the end.
+      const frame = `round(t*${fps})`;
+      const from = Math.round(cue.startSec * fps), to = Math.round(cue.endSec * fps);
       filters.push(
-        `[${last}]drawtext=expansion=none:fontfile=${ffmpegFilterPath(slateFont)}:text='${text}':fontcolor=${colour}:fontsize=${fontsize}:x=(w-tw)/2:y=h-th-${margin}${decoration}:enable='between(t,${cue.startSec},${cue.endSec})'[${next}]`,
+        `[${last}]drawtext=expansion=none:fontfile=${ffmpegFilterPath(slateFont)}:text='${text}':fontcolor=${colour}:fontsize=${fontsize}:x=(w-tw)/2:y=h-th-${margin}${decoration}:enable='gte(${frame},${from})*lt(${frame},${to})'[${next}]`,
       );
       last = next;
     });

@@ -171,6 +171,7 @@ export function ArtifactPanel({
   foot,
   effects,
   transitions,
+  score,
 }: {
   worldId: string | undefined;
   artifacts: readonly ArtifactSidecar[];
@@ -225,8 +226,9 @@ export function ArtifactPanel({
   foot?: React.ReactNode;
   effects?: React.ReactNode;
   transitions?: React.ReactNode;
+  score?: React.ReactNode;
 }) {
-  const [section, setSection] = useState<"media" | "effects" | "transitions">("media");
+  const [section, setSection] = useState<"media" | "effects" | "transitions" | "score">("media");
   const navigate = useNavigate();
   const { phone } = useCutLayout();
   const touch = useMediaQuery(COARSE_QUERY);
@@ -615,7 +617,7 @@ export function ArtifactPanel({
 
   return (
     <EditorSheetSlot sheet={phone} open={open} onClose={onClose} title="Library" className="fy-cut-library-sheet"
-      footer={<><span>{section === "effects" ? "Effect presets" : `${shown} items`}</span><button type="button" className="ui-btn" onClick={onClose}>Done</button></>}>
+      footer={<><span>{section === "score" ? "Scene music" : section === "effects" ? "Effect presets" : `${shown} items`}</span><button type="button" className="ui-btn" onClick={onClose}>Done</button></>}>
     <aside ref={panelRef} className={cx("fy-artpanel", filesOver && "fy-artpanel--dropping")} id="cut-library" data-open={open} aria-label="Library"
       onDragOver={event => {
         if (remote && Array.from(event.dataTransfer.types).includes("Files")) { event.preventDefault(); event.dataTransfer.dropEffect = "none"; return; }
@@ -663,8 +665,9 @@ export function ArtifactPanel({
         <button type="button" aria-pressed={section === "media"} onClick={() => setSection("media")}>Media</button>
         <button type="button" aria-pressed={section === "effects"} onClick={() => setSection("effects")}>Effects</button>
         {transitions && <button type="button" aria-pressed={section === "transitions"} onClick={() => setSection("transitions")}>Transitions</button>}
+        {score && <button type="button" aria-pressed={section === "score"} onClick={() => setSection("score")}>Score</button>}
       </div>}
-      {section === "effects" && effects ? effects : section === "transitions" && transitions ? transitions : <>
+      {section === "score" && score ? score : section === "effects" && effects ? effects : section === "transitions" && transitions ? transitions : <>
       <div className="fy-artpanel__find" data-find-open={!phone || findOpen || undefined}>
         <label className="fy-artpanel__search" hidden={phone && !findOpen}>
           <Search size={12} />

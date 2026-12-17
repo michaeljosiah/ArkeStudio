@@ -10,6 +10,22 @@ They began as scripts written while making the "Why You Do Me Like That" music v
 check of a round had to be done by hand outside the Studio. The methods below are those scripts,
 rebuilt here.
 
+## `voice_pitch` — the register of a voice (#3077)
+
+After a voice is designed, use `list_voice_samples` to find its saved audition, acoustic revision and original brief. `voice_pitch` measures a named interval of up to 60 seconds. It also accepts a hash-pinned designated character sample, a named production or Bench take, or a performance. Supply `streamIndex` when several audio streams are present.
+
+The coordinator measures periodic sound locally on an 8 kHz mono derivative. Results give median, lowest and highest fundamental frequency in Hz, voiced-frame count and voiced share. Short, silent or unvoiced intervals return null frequencies. Pass an explicit `expectedRegister: {minHz, maxHz}` from the brief to compare the median with that interval. Music and other speakers can affect the result. Pitch alone does not establish identity, gender, age or quality. The first receipt raises the world to schema 182.
+
+## Loudness around a moment (#3074)
+
+Call `loudness_profile` with an immutable `source`, a source-relative `range` of up to 60 seconds,
+and `streamIndex` when the file contains several audio streams. For a score that vanishes before a
+line at 12 s, request 9–15 s from each finished export and compare rows with the same `atSec`.
+The first row is at 9 s, the last at 14.75 s. Each reports momentary (preceding 400 ms) and
+short-term (preceding 3 s) EBU R128 loudness in LUFS for the selected stream's channel layout.
+A null reading indicates insufficient history in that source or a level below the meter floor.
+Earlier sound within a take's named segment contributes to its first row. Original audio stays local.
+
 ## `measure_sync`: lip sync against a reference (#3205)
 
 **Inputs:**
@@ -92,6 +108,21 @@ loudness. They are boundaries, never names.
 
 Receipts raise the world to schema 141.
 
+## Music accents and edits (#3075)
+
+`song_map.accentStrengths[i]` measures the onset at `beats[i]`, relative to the strongest
+tracked beat in the requested window (1). Compare accents within one map. A strong accent
+can help place a title; the beat tracker does not identify bars.
+
+Call `music_join` with one immutable `source`, `fromSec` (where playback leaves) and a
+later `toSec` (where it resumes). Select `streamIndex` for a source with several audio tracks.
+The reader takes the half-second before the cut, its original continuation and the proposed
+continuation. It compares the two continuations to the same lead-in. Each reports the cosine
+similarity of the twelve pitch-class energies between 55 Hz and 4 kHz, and the signed change
+in half-second EBU R128 loudness in LU. Chroma uses both channels of a stereo derivative.
+Loudness retains the source's channel layout. A silent half has no chroma; levels below the
+EBU gate have no step. Rhythm, phase and timbre can still make an edit audible.
+
 ## `clip_quality`: cadence and detail (#3076)
 
 **Input:** a clip and an interval (at most 60 s), an optional `region` (a face, a texture), and an
@@ -109,7 +140,11 @@ not hidden:
 
 **Detail** reads the region at full resolution (longer side at most 960) over at most 2 s from the
 interval's middle:
-- **Sharpness:** mean absolute Laplacian, with its 10th and 90th percentile frames.
+- **Sharpness** measures the mean absolute Laplacian of each decoded frame. The summary gives the
+  median and the 10th and 90th percentiles across the whole detail window. `sharpnessByFrame` lists
+  the measured value, zero-based detail-window frame index and decoded time in the source view
+  for up to 120 frames. Longer series retain evenly spaced indices including both endpoints.
+  Each compared clip uses its own decoded times.
 - **Shimmer:** the mean change of the Laplacian from frame to frame over its mean. Detail that is
   real moves with the picture and leaves shimmer where it was; detail that flickers raises it.
   Fast motion raises it too, so compare like with like.
@@ -126,7 +161,7 @@ the change in sharpness and shimmer. Clips of different shapes are refused rathe
 - Topaz Proteus against bicubic, at 1080p, is 17–30% sharper (whole frame and face) with shimmer
   −5% to +6%: added detail, not flicker.
 
-Receipts raise the world to schema 142.
+Summary-only receipts remain readable at schema 142. Recording per-frame sharpness in either clip raises the world to schema 184.
 
 ## `cut_contact_sheet`: the whole film at once (#3072)
 
@@ -538,7 +573,15 @@ recogniser, a Voxa process it starts and holds a private key to, which a script 
   - for each clip whose own sound is muted in the cut, placed from an artifact or a take at normal
     speed: that sound against the film's mix over the clip's time, by `measure_sync`'s method. A
     window that opens inside a clip reads its sound from that point in. Each clip source is read
-    from its own contained snapshot and its bytes rechecked.
+    from its own contained snapshot and its bytes rechecked. This comparison is `shots[].sync`.
+  - `shots[].dialogueSync` compares the picture source's audio with the dialogue laid under it on
+    the timeline. It works for a named take, a video artifact, or a shot whose accepted take is
+    verified against the export. Music, ambience and picture audio are excluded from
+    the reference, which is measured before the master limiter. The result gives the film interval,
+    source hash, correlation and offset.
+    A positive offset means the picture soundtrack is late. A comparison with too little changing
+    sound or no verifiable reference gives a reason. Signal agreement cannot identify the words
+    or judge a visible mouth.
 - **Findings:** plain sentences, each with its shot number (and its label, cut to 60 characters;
   the shot table keeps it whole):
   - the film is longer or shorter than its cut by more than a frame;
@@ -549,8 +592,44 @@ recogniser, a Voxa process it starts and holds a private key to, which a script 
   - how many muted clips' sound does not follow the mix (expected for a film shot's own ambience, a
     fault for a sung or spoken one).
 
-**Limits:** dropped frames show only where the motion is steady, so some converted shots are not
-caught. Clips placed as shots, which play whichever take is accepted at render, are not synced.
+**Limits:** dropped frames show only where motion is steady. Comparing a source soundtrack with
+isolated dialogue requires a matching timeline, overlapping dialogue and a normal-speed picture source. Each shot compares up to 60 s,
+searching 600 ms either side of zero. A range or episode needs its original frame bounds. An
+outside film or changed cut can still be reviewed for its picture and its mix.
+
+**Check a visible mouth.** In production chat, read the clip ID from the export review and use
+`sample_video` to locate the speaker's mouth in the finished picture. Pick a window in which the
+lips stay inside the same box. This call checks a three-second close-up.
+
+```json
+{
+  "source": { "kind": "export", "exportId": "ex_scene" },
+  "window": { "startSec": 4, "endSec": 7 },
+  "mouth": { "clipId": "cl_closeup", "region": { "x": 0.42, "y": 0.58, "width": 0.15, "height": 0.10 } }
+}
+```
+
+`review_export` runs the existing `measure_sync` mouth method on that region of the delivered
+video, using only the dialogue placed on the timeline as its reference. A video-only take can
+be checked this way. The selected shot's `mouthSync` gives the measured film interval,
+correlation and signed lag in 40 ms steps. For example, +0.24 s means the visible motion
+trails the voice by six steps. If the box stays still or the dialogue is silent, the result
+gives a reason. Camera or head motion also moves pixels in the box. Check the images before
+attributing a lag to the speaker. If an insert overlaps the selected clip, narrow the window
+to the visible speaking interval. The export's measured picture duration and frame rate must
+agree with the saved cut. No images or audio are sent by the measurement.
+
+**Inspect captions from production chat.** Call `caption_sheet` with the finished `exportId`.
+Each page shows up to two actual exported frames, with cue IDs, authored words, midpoint and decoded
+time. Follow `next` until it is null. The recorded subtitle track is selected by default. Use
+`trackId` to inspect another authored track. For a range or episode the times are on the exported
+film's clock. Check burn-in readability in the image. Sidecar words are listed beside the image
+and their appearance depends on the player. The tool labels the delivery mode and refuses a
+changed cut. Re-export an older episode if its receipt has no frame bounds. Each page uses one
+image under the normal image-disclosure policy.
+Export receipts identify the saved cut. The first inspection hashes the file then present at the
+recorded path. If someone replaced that file manually beforehand with another film on the same
+clock, the receipt alone cannot authenticate the original bytes.
 
 **On the music video:**
 - The 3:47 30 fps film reviews in 29 s: 48 kHz stereo, −13.6 LUFS integrated, 4.2 LU range,
@@ -559,4 +638,14 @@ caught. Clips placed as shots, which play whichever take is accepted at render, 
 - The earlier 24 fps export, where 30 fps takes were played at 24, shows three shots stepping twice
   as far every 4 frames.
 
-Receipts raise the world to schema 144.
+The original review uses schema 144. Saving a review with isolated dialogue evidence requires
+schema 185. A review with visible-mouth evidence requires schema 186. Caption pages use the
+existing image receipt.
+
+## Repeated shots in a saved cut (#3071)
+
+`review_cut_repeats` takes a production ID and the saved revision from `get_timeline`. Read each page, then request its next comparison block with the picture fingerprint from block 0. The fingerprint also covers the take currently behind each shot. Each pair of blocks is compared once, including pairs far apart in the film.
+
+The clip table gives global cut numbers, IDs, tracks, times and physical source windows. The findings distinguish multiple placements of a source, overlapping source ranges, a split or skipped stretch, and a return after an insert. For different sources it compares a 64-bit difference hash of each original middle frame. Distances of six bits or less are visual candidates. This comparison is before timeline reframing, mirroring, overlays and grading; inspect the final composition on the export. The table reports unread frames, and the summary distinguishes incomplete coverage from a measured block with no candidates. Muted tracks and text remain in the table.
+
+Each block compares up to 32 clips against 32 others. Frames are measured locally from hash-verified snapshots, with at most three decoders active and a 90-second block limit. Pagination reuses the block already measured. The result contains numbers and identifiers and sends no image bytes. To prepare an edit, read the timeline itself.

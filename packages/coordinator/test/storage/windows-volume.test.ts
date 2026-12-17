@@ -53,7 +53,7 @@ describe("Windows volume identity port", () => {
     } finally { await port.stop(); }
   });
 
-  it("drains a cancelled real reader and its pending leash helper", { skip: process.platform !== "win32", timeout: 30_000 }, async () => {
+  it("drains a cancelled Windows reader before starting a replacement measurement", { skip: process.platform !== "win32", timeout: 30_000 }, async () => {
     const dir = await tempDir("arke-volume-cancel-"), control = new AbortController();
     const timer = setTimeout(() => control.abort(), 20);
     try { await assert.rejects(queryWindowsStorageVolumes([{ rootId: "cancelled", path: dir }], control.signal)); }

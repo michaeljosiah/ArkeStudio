@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { artifactDisplayName, linkNameResolver, orderedLocationViews, productionAspect, scenePlatePath, stagedReferenceKey, stagePlateHorizon, type ScenePlate, type Shot, type SizeTier, type WorldBundle } from "@arke-studio/contracts";
+import { artifactDisplayName, linkNameResolver, orderedLocationViews, placePictureStale, placePositionPicture, productionAspect, scenePlatePath, stagedReferenceKey, stagePlateHorizon, type ScenePlate, type Shot, type SizeTier, type WorldBundle } from "@arke-studio/contracts";
 import { productionShelf } from "../../lib/artifact-view.js";
 import { mediaUrl } from "../../lib/media.js";
 import { clearStagedReference, generateLocationView, pickStagedReference, subscribeQueueResults, uploadArtifacts, useStore } from "../../lib/store.js";
@@ -27,6 +27,7 @@ export interface PlateCandidate {
   location: string | null;
   /** What the tile says: the location and its view, or what the shelf calls the picture. */
   label: string;
+  stale?: boolean;
   /** The job that made a view still waiting to be named, so a Generate knows its own result. */
   jobId?: string;
 }
@@ -39,11 +40,25 @@ export interface PlateCandidate {
  * production's shelf: another production's scoped pictures are not its to use, and a retired or
  * superseded one is not offered (the coordinator refuses the first either way).
  */
-export function plateCandidates(world: WorldBundle, productionId: string): PlateCandidate[] {
+export function plateCandidates(world: WorldBundle, productionId: string, locationId?: string, positionNumber?: number): PlateCandidate[] {
   const locations = new Map(world.sheets.filter((sheet) => sheet.type === "location").map((sheet) => [sheet.id, sheet.name]));
   const takes = new Map((world.referenceTakes ?? []).map((take) => [take.id, take]));
   const reviewed = new Set((world.referenceReviews ?? []).map((review) => review.takeId));
   const views: PlateCandidate[] = [];
+  const plan = positionNumber === undefined ? undefined : world.placePlans.find(plan => plan.sheetId === locationId);
+  const position = plan?.positions.find(position => position.n === positionNumber);
+  const production = world.productions.find(production => production.meta.id === productionId);
+  if (plan && position && production) {
+    const picture = placePositionPicture(position, productionAspect(production.meta));
+    const take = picture && takes.get(picture.sourceTakeId);
+    const location = locations.get(plan.sheetId);
+    if (picture && location && take?.kind === "location-view" && take.media && take.mediaHash && take.reference?.sheetId === plan.sheetId
+      && picture.file === `takes/${take.id}/${take.media}` && world.referenceReviews.findLast(review => review.takeId === take.id)?.decision !== "reject") {
+      const path = `references/${plan.sheetId}/${picture.file}`;
+      views.push({ key: path, path, source: { source: "world-file", path, hash: take.mediaHash }, location,
+        label: `${location} · ${position.name}`, stale: placePictureStale(plan, position, picture) });
+    }
+  }
   for (const kit of world.referenceKits) {
     const location = locations.get(kit.sheetId);
     if (location === undefined) continue;
@@ -57,7 +72,7 @@ export function plateCandidates(world: WorldBundle, productionId: string): Plate
   for (const take of world.referenceTakes ?? []) {
     const sheetId = take.reference?.sheetId;
     const location = sheetId === undefined ? undefined : locations.get(sheetId);
-    if (take.kind !== "location-view" || location === undefined || reviewed.has(take.id) || take.media === undefined || take.mediaHash === undefined) continue;
+    if (take.kind !== "location-view" || take.params?.["positionPicture"] !== undefined || location === undefined || reviewed.has(take.id) || take.media === undefined || take.mediaHash === undefined) continue;
     const path = `references/${sheetId}/takes/${take.id}/${take.media}`;
     views.push({ key: path, source: { source: "world-file", path, hash: take.mediaHash }, path, location, label: `${location} · new`, ...(take.jobId === undefined ? {} : { jobId: take.jobId }) });
   }
@@ -91,12 +106,13 @@ export function platePicture(plate: ScenePlate, world: WorldBundle): string | nu
 }
 
 /** The blockout line's first control: the plate's thumbnail and name, or a dashed Add plate. */
-export function PlateChip({ plate, world, productionId, locationId, disabled, disabledReason, onPick }: {
+export function PlateChip({ plate, world, productionId, locationId, positionNumber, disabled, disabledReason, onPick }: {
   plate: ScenePlate | undefined;
   world: WorldBundle;
   productionId: string;
   /** The scene's location, whose own picture flow Generate opens. */
   locationId?: string | undefined;
+  positionNumber?: number | undefined;
   disabled: boolean;
   /** Why it is shut, when a person can do something about it (issue 1865 §5). */
   disabledReason?: string;
@@ -120,7 +136,7 @@ export function PlateChip({ plate, world, productionId, locationId, disabled, di
         {plate === undefined ? "Add plate" : `${plate.label} · plate`}
       </button>
       {anchor === null ? null : (
-        <PlatePicker world={world} productionId={productionId} locationId={locationId} current={plateKey(plate)} anchor={anchor}
+        <PlatePicker world={world} productionId={productionId} locationId={locationId} positionNumber={positionNumber} current={plateKey(plate)} anchor={anchor}
           onCancel={() => setAnchor(null)} onUse={(candidate) => { setAnchor(null); onPick(candidate); }} />
       )}
     </span>
@@ -134,16 +150,17 @@ export function PlateChip({ plate, world, productionId, locationId, disabled, di
  * Upload is the world's import; what either brings in is the picture chosen once it lands. It is
  * drawn on the page's body, where neither the inspector's scroll nor the line can clip it.
  */
-function PlatePicker({ world, productionId, locationId, current, anchor, onCancel, onUse }: {
+function PlatePicker({ world, productionId, locationId, positionNumber, current, anchor, onCancel, onUse }: {
   world: WorldBundle;
   productionId: string;
   locationId: string | undefined;
+  positionNumber: number | undefined;
   current: string | null;
   anchor: DOMRect;
   onCancel: () => void;
   onUse: (candidate: PlateCandidate) => void;
 }) {
-  const candidates = useMemo(() => plateCandidates(world, productionId), [world, productionId]);
+  const candidates = useMemo(() => plateCandidates(world, productionId, locationId, positionNumber), [world, productionId, locationId, positionNumber]);
   const location = locationId === undefined ? undefined : world.sheets.find((sheet) => sheet.id === locationId && sheet.type === "location");
   const kit = location === undefined ? undefined : world.referenceKits.find((candidate) => candidate.sheetId === location.id);
   const establishing = kit === undefined || orderedLocationViews(kit).length === 0;
@@ -205,7 +222,7 @@ function PlatePicker({ world, productionId, locationId, current, anchor, onCance
     <button key={candidate.key} type="button" role="option" className="fy-plate-picker__tile" aria-selected={candidate.key === chosen}
       data-on={candidate.key === chosen ? "true" : undefined} title={candidate.label} onClick={() => setChosen(candidate.key)}>
       <i style={{ backgroundImage: `url("${mediaUrl(world.meta.slug, candidate.path)}")` }} aria-hidden="true" />
-      <span>{candidate.label}</span>
+      <span>{candidate.label}{candidate.stale ? " · stale" : ""}</span>
     </button>
   );
   const width = typeof window === "undefined" || typeof window.innerWidth !== "number" ? 1360 : window.innerWidth;
@@ -315,11 +332,12 @@ function PlatePicker({ world, productionId, locationId, current, anchor, onCance
 }
 
 /** The plate's form (229c): picture and Replace, the shot it matches, its lens and horizon, whether it rides, Match camera. */
-export function PlateForm({ plate, world, productionId, locationId, shots, currentShotId, disabled, light, onChange, onReplace, onMatch, onRemove }: {
+export function PlateForm({ plate, world, productionId, locationId, positionNumber, shots, currentShotId, disabled, light, onChange, onReplace, onMatch, onRemove }: {
   plate: ScenePlate;
   world: WorldBundle;
   productionId: string;
   locationId?: string | undefined;
+  positionNumber?: number | undefined;
   shots: readonly Shot[];
   currentShotId: string;
   disabled: boolean;
@@ -358,7 +376,7 @@ export function PlateForm({ plate, world, productionId, locationId, shots, curre
           <span className="fy-swstage__plateanchor">
             <Link disabled={disabled} onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); setReplacing((open) => (open === null ? rect : null)); }}>Replace</Link>
             {replacing === null ? null : (
-              <PlatePicker world={world} productionId={productionId} locationId={locationId} current={plateKey(plate)} anchor={replacing}
+              <PlatePicker world={world} productionId={productionId} locationId={locationId} positionNumber={positionNumber} current={plateKey(plate)} anchor={replacing}
                 onCancel={() => setReplacing(null)} onUse={(candidate) => { setReplacing(null); onReplace(candidate); }} />
             )}
           </span>

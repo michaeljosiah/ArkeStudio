@@ -163,8 +163,12 @@ describe("conversation action folding and decisions", () => {
       baseObservations: [{ requirement: "artifacts", target: WORLD_ID, revisionOrDigest: "v1", complete: true }],
     }));
     assert.equal((await lifecycle.decide(decision(host, (await loaded(worldPath, conversationId)).seq, { groupApprovalTurnId: host.turnId }))).reason, "validation-refused");
+    // A paired agent's grant is held to its own rule here too (SPEC-067 R-25), whichever scope it claims.
+    assert.equal((await lifecycle.decide(decision(host, (await loaded(worldPath, conversationId)).seq, { agentGrant: "changes" }))).reason, "validation-refused");
+    assert.equal((await lifecycle.decide(decision(host, (await loaded(worldPath, conversationId)).seq, { agentGrant: "free-generation" }))).reason, "validation-refused");
     assert.equal(counter.executions, 0);
     const safe = await prepare(lifecycle, conversationId);
+    assert.equal((await lifecycle.decide(decision(safe, (await loaded(worldPath, conversationId)).seq, { agentGrant: "free-generation" }))).reason, "validation-refused", "an authored change is no generation");
     const request = decision(safe, (await loaded(worldPath, conversationId)).seq, { groupApprovalTurnId: safe.turnId });
     assert.equal((await lifecycle.decide(request)).status, "completed");
     assert.equal((await lifecycle.decide(request)).deduplicated, true);

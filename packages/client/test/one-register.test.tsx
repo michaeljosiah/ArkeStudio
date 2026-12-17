@@ -81,7 +81,7 @@ describe("a repeated row verb is a glyph, not a band of words (U1)", () => {
   });
 
   it("keeps the cut's toolbar to one register: every control a glyph with a tip", () => {
-    const html = renderRoute(`/w/${WORLD_ID}/p/saltlight/cut`);
+    const html = renderRoute(`/w/${WORLD_ID}/p/saltlight/cut?editor=full`);
     const toolbar = /<div class="fy-timeline__toolbar">([\s\S]*?)<\/div><div class="fy-timeline__canvas"/.exec(html);
     assert.ok(toolbar, "the toolbar renders");
     for (const word of ["Add audio track", "Scene labels", "Split", "snap", "duck"]) {

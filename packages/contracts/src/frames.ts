@@ -9,7 +9,8 @@ import { OnboardingPlanSchema } from "./onboarding.js";
 import { DraftGuideDescriptionRequestSchema, GuideVoiceLinesRequestSchema, SetGuideEntrySchema, SetGuideStorySchema, SetGuideTeasersSchema } from "./world-guide.js";
 import { ARKE_PLAYER_PICTURE_SIZES } from "./world-package.js";
 import { ArkePlayerPartRequestSchema } from "./arke-player-release.js";
-import { ChapterReviewDecisionSchema, ChapterReviewChecksSchema } from "./chapter-review.js";
+import { ChapterReviewDecisionSchema, ChapterReviewChecksSchema, ChapterReviewPassageIdSchema } from "./chapter-review.js";
+import { TellKindSchema } from "./chapter-tells.js";
 import { ManuscriptReviewDecisionSchema } from "./manuscript-review.js";
 import { StoryPublishActionSchema } from "./story-publication.js";
 import { valueSchema } from "./value-schema.js";
@@ -55,7 +56,7 @@ import { RecoveryHistoryCommandSchema, RecoveryHistoryQuerySchema } from "./reco
 import { RecoveryActionCommandSchema } from "./recovery-actions.js";
 import { CharacterAliasesInputSchema } from "./world.js";
 import { RoutingCommandSchema } from "./world-chat-actions.js";
-import { BenchModeSchema, BenchParamsSchema, WorldFilePathSchema } from "./bench.js";
+import { BenchModeSchema, BenchParamsSchema, CutMusicSchema, WorldFilePathSchema } from "./bench.js";
 import { MusicSequenceSchema, MusicTrackEditSchema } from "./music.js";
 import { AudioSpineCommandSchema } from "./spine.js";
 import { ClientStateSchema, type ClientState } from "./client-state.js";
@@ -82,7 +83,7 @@ import { PropIdSchema, PropStateIdSchema, PropStateSelectionSchema } from "./pro
 import { ProseReadSourceSchema, CHAPTER_GOAL_LIMITS } from "./prose.js";
 import { BROWSER_ATTACHMENT_MAX_BYTES } from "./world-chat.js";
 import { SceneCommandSchema } from "./scene-operations.js";
-import { PlacePlanChangeSchema, PlacePlanSourceSchema } from "./place-plan.js";
+import { PlacePictureBindingSchema, PlacePlanChangeSchema, PlacePlanSourceSchema, PlanPrintPositionsSchema } from "./place-plan.js";
 import { SizeTierSchema } from "./manifest.js";
 import { CapabilitySchema, ModelChoicesSchema, ProviderIdSchema } from "./provider.js";
 import { ReferenceAngleSchema, ViewReferencesSchema } from "./reference.js";
@@ -197,9 +198,13 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
   TextTypefacesCommandSchema,
   WorldCleanupCommandSchema,
   ProductionSetupCommandSchema,
+  z.object({ kind: z.literal("keep-screen-source"), worldId: UlidSchema, productionId: SlugSchema, requestId: UlidSchema,
+    target: z.union([z.object({ episodeId: EpisodeIdSchema }).strict(), z.object({ sceneId: SceneIdSchema }).strict()]),
+    expectedVersion: z.number().int().positive(), storyId: SlugSchema, chapterId: SlugSchema,
+    previousHash: FullSha256Schema, reviewedHash: FullSha256Schema }).strict(),
   z.object({ kind: z.literal("save-production-narrative"), worldId: UlidSchema, productionId: SlugSchema,
     requestId: UlidSchema, expectedVersion: z.number().int().min(1).nullable(), narrative: NarrativeFieldsSchema }).strict(),
-  z.object({ kind: z.literal("stage-construct"), conversationId: z.string().optional(), actionId: z.string().optional(), worldId: z.string(), productionId: z.string(), sceneId: z.string(), shotId: z.string(), requestId: z.string().uuid(), instruction: z.string().max(4000), preserve: z.enum(["blocking", "camera", "none"]), baseVersion: z.number().int().positive() }).strict(),
+  z.object({ kind: z.literal("stage-construct"), conversationId: z.string().optional(), actionId: z.string().optional(), worldId: z.string(), productionId: z.string(), sceneId: z.string(), shotId: z.string(), requestId: z.string().uuid(), instruction: z.string().max(4000), preserve: z.enum(["blocking", "camera", "place", "none"]), baseVersion: z.number().int().positive() }).strict(),
   z.object({ kind: z.literal("stage-inspection"), worldId: z.string(), requestId: z.string().uuid(), round: z.number().int().min(1).max(2), frames: z.array(StageInspectionFrameSchema).min(3).max(8) }).strict(),
   z.object({ kind: z.literal("stage-construct-cancel"), worldId: z.string(), requestId: z.string().uuid() }).strict(),
 
@@ -1534,6 +1539,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("clear-comfyui-engine") }).strict(),
   z.object({ kind: z.literal("set-ollama-url"), url: z.string().min(1).max(2000) }).strict(),
   z.object({ kind: z.literal("clear-ollama-engine") }).strict(),
+  z.object({ kind: z.literal("ace-music-setup"), action: z.enum(["choose", "disconnect", "release"]) }).strict(),
   z.object({ kind: z.literal("ollama-refresh") }).strict(),
   z.object({ kind: z.literal("ollama-update-runtime") }).strict(),
   z.object({ kind: z.literal("use-detected-comfyui"), location: z.string().min(1) }).strict(),
@@ -1558,7 +1564,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("repair-voice-models") }).strict(),
   z.object({ kind: z.literal("open-model-folder") }).strict(),
   /** Open what a spawned engine said, host-owned end to end (SPEC-033 R-70; issue 585). */
-  z.object({ kind: z.literal("open-engine-log"), engine: z.enum(["comfyui", "voxa", "ollama"]) }).strict(),
+  z.object({ kind: z.literal("open-engine-log"), engine: z.enum(["comfyui", "voxa", "ollama", "ace-music"]) }).strict(),
   z.object({ kind: z.literal("test-local-voice"), requestId: UlidSchema }).strict(),
   z
     .object({
@@ -1691,6 +1697,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
        * it gives (issue 3456). Absent, the request is the one it always was.
        */
       references: ViewReferencesSchema.optional(),
+      positionPicture: PlacePictureBindingSchema.extend({ jpegBase64: z.string().min(1).max(4_000_000) }).optional(),
     })
     .strict(),
   /**
@@ -1766,6 +1773,13 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
       change: PlacePlanChangeSchema,
     })
     .strict(),
+  /** A still of the scene or location Plan. The host chooses its path and files it in the open world. */
+  z.object({
+    kind: z.literal("export-place-plan"), worldId: UlidSchema, requestId: UlidSchema, sheetId: SlugSchema,
+    scene: z.object({ productionId: SlugSchema, sceneId: SceneIdSchema, version: z.number().int().positive() }).strict().optional(),
+    setVersion: z.number().int().positive(), positions: PlanPrintPositionsSchema,
+    png: z.string().min(4).max(16 * 1024 * 1024).regex(/^[A-Za-z0-9+/]+={0,2}$/),
+  }).strict(),
   /** A prop is born as a name with no states (design turn 105; issue 537); states are added by name. */
   z.object({ kind: z.literal("create-prop"), worldId: UlidSchema, name: z.string().trim().min(1).max(80) }).strict(),
   z
@@ -2449,6 +2463,11 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
    * `chapter.open-result` (turn 126). The summary in the bundle stays body-free on purpose.
    */
   z.object({ kind: z.literal("chapter-review-start"), worldId: UlidSchema, productionId: SlugSchema, chapterId: SlugSchema, requestId: UlidSchema, checks: ChapterReviewChecksSchema.optional(), recoverFrom: z.string().uuid().optional() }).strict(),
+  z.object({ kind: z.literal("chapter-review-recheck"), worldId: UlidSchema, productionId: SlugSchema, chapterId: SlugSchema,
+    requestId: UlidSchema, reviewId: z.string().uuid(), passageId: ChapterReviewPassageIdSchema, baseHash: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict(),
+  z.object({ kind: z.literal("chapter-review-rewrite"), worldId: UlidSchema, productionId: SlugSchema, chapterId: SlugSchema,
+    requestId: UlidSchema, reviewId: z.string().uuid(), passageId: ChapterReviewPassageIdSchema,
+    baseHash: z.string().regex(/^sha256:[a-f0-9]{64}$/), tellKind: TellKindSchema.optional() }).strict(),
   z.object({ kind: z.literal("chapter-review-preflight"), worldId: UlidSchema, productionId: SlugSchema, chapterId: SlugSchema, requestId: UlidSchema, checks: ChapterReviewChecksSchema.optional() }).strict(),
   z.object({ kind: z.literal("manuscript-review-start"), worldId: UlidSchema, productionId: SlugSchema, requestId: UlidSchema, brief: z.string().max(6000) }).strict(),
   z.object({ kind: z.literal("manuscript-review-read"), worldId: UlidSchema, productionId: SlugSchema, requestId: UlidSchema, reviewId: UlidSchema.optional() }).strict(),
@@ -2459,7 +2478,7 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("chapter-review-read"), worldId: UlidSchema, productionId: SlugSchema, chapterId: SlugSchema, requestId: UlidSchema }).strict(),
   z.object({ kind: z.literal("chapter-review-cancel"), worldId: UlidSchema, productionId: SlugSchema, chapterId: SlugSchema, requestId: UlidSchema }).strict(),
   z.object({ kind: z.literal("chapter-review-decide"), worldId: UlidSchema, productionId: SlugSchema, chapterId: SlugSchema, requestId: UlidSchema,
-    reviewId: z.string().uuid(), findingId: z.string().uuid(), decision: ChapterReviewDecisionSchema, note: z.string().max(1000).optional() }).strict(),
+    reviewId: z.string().uuid(), findingId: z.union([z.string().uuid(), ChapterReviewPassageIdSchema]), decision: ChapterReviewDecisionSchema, note: z.string().max(1000).optional() }).strict(),
   z
     .object({
       kind: z.literal("open-chapter"),
@@ -2547,6 +2566,22 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
       durationSec: z.number().min(0.5).max(300).nullable(),
       loop: z.boolean().optional(),
       name: z.string().trim().min(1).max(120),
+      quoteOnly: z.boolean().optional(),
+      quoteToken: z.string().min(1).max(200).optional(),
+    })
+    .strict(),
+  /**
+   * Remove the music from a clip's own sound in the Cut (issue 3564): priced first (`quoteOnly`),
+   * then run against the token quoted. The dialogue is filed as the production's artifact and
+   * replaces the clip's sound as one timeline revision. Answered as `clip.music`.
+   */
+  z
+    .object({
+      kind: z.literal("remove-clip-music"),
+      requestId: UlidSchema,
+      worldId: UlidSchema,
+      productionId: SlugSchema,
+      clipId: TimelineClipIdSchema,
       quoteOnly: z.boolean().optional(),
       quoteToken: z.string().min(1).max(200).optional(),
     })
@@ -4653,6 +4688,8 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("bench-open-subject"),
+      /** A checklist handoff must still be needed when the coordinator prepares the shot. */
+      requireMissingStartFrame: z.literal(true).optional(),
       worldId: UlidSchema,
       requestId: UlidSchema,
       productionId: SlugSchema,
@@ -4842,6 +4879,8 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("bench-dispatch"),
+      /** A fresh, production-owned batch. The coordinator binds it to this request id. */
+      cutMusic: z.object({ productionId: SlugSchema, window: CutMusicSchema }).strict().optional(),
       confirmedSpeechMicroUsd: z.number().int().nonnegative().safe().optional(),
       worldId: UlidSchema,
       sessionId: SessionIdSchema,

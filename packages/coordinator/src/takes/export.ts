@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { BYTES_PER_MB, megabytesLabel, SEND_COPY_LOUDNESS_FILE, sendCopyGainDb, sendCopyLoudnessLabel, sendCopyMeasuredLufs, sendCopyRetryKbps, ulid,
   type CutRange, type SendCopyLoudness, type SendCopyPass, type SendCopyRate } from "@arke-studio/contracts";
 import { toExtendedLength } from "../world/paths.js";
+import type { WorldStore } from "../world/store.js";
 export { exportWorld, WORLD_EXPORT_EXCLUDED } from "./export-world.js";
 
 /**
@@ -93,14 +94,14 @@ export type SendCopyEncode = (pass: SendCopyPass, progress: PassProgress) => Pro
  * and applied comes back, for a copy that has sound to measure.
  */
 export async function encodeSendCopy(copy: SendCopyRate, stage: string, passLog: string, encode: SendCopyEncode, onProgress: (percent: number) => void): Promise<SendCopyLoudness | undefined> {
-  await encode({ pass: 1, videoKbps: copy.videoKbps, passLog }, passProgress(0, copy.durationSec, onProgress));
+  await encode({ pass: 1, videoKbps: copy.videoKbps, passLog }, exportPassProgress(copy.durationSec, onProgress, 0, 50));
   // A film with no sound has no meter in its graph, and nothing to raise.
   const measuredLufs = copy.audioKbps === null ? null
     : sendCopyMeasuredLufs(await readFile(toExtendedLength(passLog + SEND_COPY_LOUDNESS_FILE), "utf8").catch(() => ""));
   const gainDb = sendCopyGainDb(measuredLufs);
   const second = (videoKbps: number): SendCopyPass => ({ pass: 2, videoKbps, passLog, ...(gainDb > 0 ? { gainDb } : {}) });
   const loudness = measuredLufs === null ? undefined : { measuredLufs, gainDb };
-  await encode(second(copy.videoKbps), passProgress(50, copy.durationSec, onProgress));
+  await encode(second(copy.videoKbps), exportPassProgress(copy.durationSec, onProgress, 50, 100));
   let made = (await stat(toExtendedLength(stage))).size;
   if (made <= copy.limitBytes) return loudness;
   const lower = sendCopyRetryKbps(copy, made);
@@ -131,9 +132,13 @@ export function exportReceiptSummary(range: CutRange | undefined, fitsInMb: numb
  * the second the rest. A runner's percent has only ever been its clock capped at 99 (`FfmpegRunner`),
  * so it is read as seconds too, and only from a runner that never gives the clock itself.
  */
-function passProgress(from: 0 | 50, durationSec: number, onProgress: (percent: number) => void): PassProgress {
-  let timed = false;
-  const at = (seconds: number) => onProgress(from + Math.min(49, Math.floor(49 * seconds / durationSec)));
+export function exportPassProgress(durationSec: number, onProgress: (percent: number) => void, from = 0, to = 100): PassProgress {
+  let timed = false, last = -1;
+  const at = (seconds: number) => {
+    if (!Number.isFinite(seconds) || !Number.isFinite(durationSec) || durationSec <= 0) return;
+    const percent = Math.max(from, Math.min(to - 1, from + Math.floor((to - from) * seconds / durationSec)));
+    if (percent > last) { last = percent; onProgress(percent); }
+  };
   return {
     percent: (percent) => {
       if (!timed) at(percent);
@@ -168,7 +173,7 @@ export interface ExportLifecycle {
  * whole or not at all, and cancellation deletes the stage.
  */
 export function runExport(
-  worldDir: string,
+  world: WorldStore | string,
   /**
    * The encode, built against the staging path rather than the destination.
    *
@@ -190,13 +195,15 @@ export function runExport(
   lifecycle?: ExportLifecycle,
   /** A copy that fits a size (issue 3354), its rate worked out before this was called. A lifecycle encodes its own. */
   copy?: SendCopyRate,
+  /** Frozen output range; legacy opaque argument builders may omit its duration. */
+  durationSec?: number,
 ): ExportHandle {
   const id = exportId ?? `ex_${ulid()}`;
   if (!/^ex_[0-9A-HJKMNP-TV-Z]{26}$/.test(id)) throw new Error("invalid export id");
+  const store = typeof world === "string" ? undefined : world;
+  const worldDir = typeof world === "string" ? world : world.dir;
   const controller = new AbortController();
-  const close = () => controller.abort();
-  lifecycle?.signal.addEventListener("abort", close, { once: true });
-  if (lifecycle?.signal.aborted) close();
+  const signal = AbortSignal.any([controller.signal, ...(store ? [store.closingSignal] : []), ...(lifecycle ? [lifecycle.signal] : [])]);
   const stage = join(worldDir, ".cache", "exports", `${id}.mp4`);
   const output = join(worldDir, "exports", outName);
   const sidecarStage = sidecar === undefined ? null : join(worldDir, ".cache", "exports", `${id}-${sidecar.name}`);
@@ -205,42 +212,47 @@ export function runExport(
   const graphStage = join(worldDir, ".cache", "exports", `${id}.ffgraph`);
   // Where a copy's first pass leaves what it measured for the second; gone the same way.
   const passLog = join(worldDir, ".cache", "exports", `${id}-pass`);
-  const done = (async () => {
+  const render = async (): ExportHandle["done"] => {
     try {
+      signal.throwIfAborted();
       await lifecycle?.prepare?.();
       await mkdir(toExtendedLength(join(worldDir, ".cache", "exports")), { recursive: true });
       await mkdir(toExtendedLength(join(worldDir, "exports")), { recursive: true });
       // A cancel that lands before the encoder starts must still cancel: an already-aborted
       // signal never invokes listeners added later, so the check happens here.
-      if (controller.signal.aborted) throw new Error("cancelled before start");
+      signal.throwIfAborted();
       if (sidecar !== undefined && sidecarStage !== null) await writeFile(toExtendedLength(sidecarStage), sidecar.text, "utf8");
       let loudness: SendCopyLoudness | undefined;
-      if (lifecycle) loudness = await lifecycle.render(stage, controller.signal);
-      else if (copy === undefined) await runner.run(await graphInFile(buildArgs(stage), runner, graphStage, controller.signal), onProgress, controller.signal);
-      else {
+      if (lifecycle) loudness = await lifecycle.render(stage, signal);
+      else if (copy === undefined) {
+        const progress = durationSec === undefined ? undefined : exportPassProgress(durationSec, onProgress);
+        await runner.run(await graphInFile(buildArgs(stage), runner, graphStage, signal), progress?.percent ?? onProgress, signal, progress?.seconds);
+      } else {
         loudness = await encodeSendCopy(copy, stage, passLog, async (pass, progress) => runner.run(
-          await graphInFile(buildArgs(stage, pass), runner, graphStage, controller.signal),
-          progress.percent, controller.signal, progress.seconds,
+          await graphInFile(buildArgs(stage, pass), runner, graphStage, signal),
+          progress.percent, signal, progress.seconds,
         ), onProgress);
       }
-      if (controller.signal.aborted) throw new Error("cancelled");
+      signal.throwIfAborted();
       // What it made, said with it: a film's size was otherwise found only by opening its folder.
       const bytes = (await stat(toExtendedLength(stage))).size;
       const publish = async () => {
-      await rename(toExtendedLength(stage), toExtendedLength(output));
-      if (sidecar !== undefined && sidecarStage !== null && sidecarOutput !== null) {
-        try {
-          await rename(toExtendedLength(sidecarStage), toExtendedLength(sidecarOutput));
-        } catch (error) {
-          // The video is already in exports/. Both or neither: a film without the subtitles it
-          // promised is not the export that was asked for, so the video goes too (round three).
-          if (lifecycle) await lifecycle.rollbackOutput(output).catch(() => {});
-          else await rm(toExtendedLength(output), { force: true }).catch(() => {});
-          throw error;
+        signal.throwIfAborted();
+        await rename(toExtendedLength(stage), toExtendedLength(output));
+        if (sidecar !== undefined && sidecarStage !== null && sidecarOutput !== null) {
+          try {
+            await rename(toExtendedLength(sidecarStage), toExtendedLength(sidecarOutput));
+          } catch (error) {
+            // The video and subtitles are one delivery. If the second rename fails, remove the first.
+            if (lifecycle) await lifecycle.rollbackOutput(output).catch(() => {});
+            else await rm(toExtendedLength(output), { force: true }).catch(() => {});
+            throw error;
+          }
         }
-      }
       };
-      if (lifecycle) await lifecycle.publish(publish, controller.signal); else await publish();
+      if (lifecycle) await lifecycle.publish(publish, signal);
+      else if (store) await store.ownedWrite(publish);
+      else await publish();
       return { status: "done" as const, output: `exports/${outName}`, ...(sidecar ? { sidecar: `exports/${sidecar.name}` } : {}), bytes, ...(loudness ? { loudness } : {}) };
     } catch (err) {
       if (lifecycle) await lifecycle.cleanupStaging().catch(() => {});
@@ -248,16 +260,18 @@ export function runExport(
         await rm(toExtendedLength(stage), { force: true }).catch(() => {});
         if (sidecarStage !== null) await rm(toExtendedLength(sidecarStage), { force: true }).catch(() => {});
       }
-      if (controller.signal.aborted) return { status: "cancelled" as const };
+      if (signal.aborted) return { status: "cancelled" as const };
       return { status: "failed" as const, error: err instanceof Error ? err.message : String(err) };
     } finally {
-      lifecycle?.signal.removeEventListener("abort", close);
       if (!lifecycle) await rm(toExtendedLength(graphStage), { force: true }).catch(() => {});
       if (!lifecycle && copy !== undefined) {
         for (const file of SEND_COPY_PASS_FILES) await rm(toExtendedLength(passLog + file), { force: true }).catch(() => {});
       }
       await lifecycle?.cleanup().catch(() => {});
     }
-  })();
+  };
+  const done = store ? store.withExportStaging(render).catch((error: unknown) => signal.aborted
+    ? { status: "cancelled" as const }
+    : { status: "failed" as const, error: error instanceof Error ? error.message : String(error) }) : render();
   return { id, cancel: () => controller.abort(), done };
 }

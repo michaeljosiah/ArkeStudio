@@ -50,6 +50,7 @@ export function hostOnlyCommandFixtures(sourcePath: string) {
       "set-comfyui-url": { url: "http://127.0.0.1:8188" },
       "set-ollama-url": { url: "http://127.0.0.1:11434" },
       "clear-ollama-engine": {},
+      "ace-music-setup": { action: "choose" },
       "ollama-update-runtime": {},
       "use-detected-comfyui": { location: "test-install" },
       "upload-world-image": {"worldId":"01ARZ3NDEKTSV4RRFFQ69G5FAV","requestId":"01ARZ3NDEKTSV4RRFFQ69G5FAV"},

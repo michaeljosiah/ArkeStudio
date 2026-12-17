@@ -3,7 +3,7 @@ import {
   AGENT_THREAD_SCHEMA_VERSION, WORLD_RESULT_USE_SCHEMA_VERSION, newId,
   type AgentApprovalCard, type AgentClientInfo, type AgentGrantEndReason, type ConversationId, type RunId, type WorldChatCheckReceipt, type WorldSummary,
 } from "@arke-studio/contracts";
-import { WORLD_CHAT_TOOLS } from "../harness/world-query.js";
+import { WORLD_SCOPE_CHAT_TOOLS } from "../harness/world-query.js";
 import {
   initializeResult, leasedToolCall, rpcError, rpcResult, toolErrorContent, type JsonRpcRequest, type ToolResult,
 } from "../harness/mcp-rpc.js";
@@ -14,6 +14,7 @@ import { MAX_AGENT_RECEIPTS } from "../world-chat/fold.js";
 import type { WorldStore } from "../world/store.js";
 import type { ConversationReads } from "./conversation-runs.js";
 import { AGENT_CARD_TOOLS, AGENT_CARD_TOOL_NAMES, AgentAttentionBodySchema, AgentDecideBodySchema, type AgentCards } from "./agent-cards.js";
+import { inboxPath, listInbox } from "../artifacts/inbox.js";
 
 /**
  * World Chat's reads, for a paired outside agent (SPEC-067): Claude Code and the like, talking to
@@ -32,9 +33,17 @@ import { AGENT_CARD_TOOLS, AGENT_CARD_TOOL_NAMES, AgentAttentionBodySchema, Agen
  * A session is an MCP session: minted by `initialize`, named by the `Mcp-Session-Id` header, and
  * bound to the open world at its first read with one lease and one run. It ends on revoke, when
  * its client's pairing expires, when its world closes or another is opened, after ten minutes
- * idle, at its lease's own limit, or when the listener stops. An ended session answers 404, which
- * is MCP's word for "initialize again" — so a world switch refuses the old session and the client
- * starts a new one against the world now open. The old lease is never redirected (#70 §9.1).
+ * idle, or when the listener stops. An ended session answers 404, which is MCP's word for
+ * "initialize again" — so a world switch refuses the old session and the client starts a new one
+ * against the world now open. The old lease is never redirected (#70 §9.1).
+ *
+ * Its lease has no limit of its own (issue 3664). A run's lease lasts thirty minutes, "longer than
+ * a turn", and a session is not a turn: an agent filling a world reads for hours. Minted with that
+ * default, a session in constant use was refused its next read at the thirty-first minute and
+ * ended, and with it went every receipt it held and, as the client's last session, every "Approve
+ * all like this" the person had given (R-25 promises those eight hours). Everything that ends a
+ * session revokes its lease, and the registry also asks whether the run is still live, so the
+ * lease cannot outlast the session that holds it.
  */
 
 /** The reads a world was always going to show its author, by name. */
@@ -47,7 +56,7 @@ const GUIDANCE = ["describe_action", "read_skill"];
  * take_strip, transcribe_audio, review_audio_content, listen_audio, review_export — wait for a disclosure an
  * outside agent can be held to, as do attachments and fetching pages.
  */
-const MEASUREMENTS = ["inspect_media", "analyze_audio_signal", "measure_sync", "song_map", "clip_quality"];
+const MEASUREMENTS = ["inspect_media", "analyze_audio_signal", "loudness_profile", "measure_sync", "song_map", "music_join", "voice_pitch", "clip_quality"];
 
 const LIST_WORLDS = {
   name: "list_worlds",
@@ -62,9 +71,21 @@ const GET_STUDIO_STATUS = {
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
 } as const;
 
+/**
+ * Where a paired agent on this PC puts files for the open world, and what waits there (issue 3670;
+ * artifacts/inbox.ts). The one read that gives a path, and it is R-11's own case: a folder inside
+ * the open world, to a client the person paired. It names what is in the folder and reads none
+ * of it, so like `list_worlds` it makes no thread and no receipt.
+ */
+const GET_INBOX = {
+  name: "get_inbox",
+  description: "The open world's inbox: the folder on this PC where you, or the person, put pictures, recordings and documents for Arke Studio to file as artifacts, and what waits in it. Put files there with your own file tools (make the folder if it is not there), then prepare an artifact-inbox action that names them. It gives the folder's path and each file's name, kind and size. It reads no file's content and changes nothing.",
+  inputSchema: { type: "object", properties: {}, additionalProperties: false },
+} as const;
+
 const ALLOWED: ReadonlySet<string> = new Set([...AMBIENT, ...GUIDANCE, ...MEASUREMENTS, ...TARGET_READ_TOOL_NAMES]);
 /** Exactly what a paired agent is offered, and so exactly what it may call. */
-export const AGENT_READ_TOOLS = [...WORLD_CHAT_TOOLS.filter(tool => ALLOWED.has(tool.name)), LIST_WORLDS, GET_STUDIO_STATUS];
+export const AGENT_READ_TOOLS = [...WORLD_SCOPE_CHAT_TOOLS.filter(tool => ALLOWED.has(tool.name)), LIST_WORLDS, GET_STUDIO_STATUS, GET_INBOX];
 export const AGENT_READ_TOOL_NAMES: ReadonlySet<string> = new Set(AGENT_READ_TOOLS.map(tool => tool.name));
 
 export const AGENT_SESSION_IDLE_MS = 10 * 60_000;
@@ -219,6 +240,14 @@ export class AgentThreadReads {
   /** One grant, from its line on the agent's thread. */
   async endGrant(grantId: string): Promise<boolean> {
     return await this.deps.cards?.endGrant(grantId) ?? false;
+  }
+
+  /**
+   * The person turned "Approve without asking" off for a client (R-25b): the lines the setting
+   * opened on that client's threads end now, in writing. Its next card is asked either way.
+   */
+  async settingTurnedOff(clientId: string): Promise<void> {
+    await this.deps.cards?.settingTurnedOff(clientId);
   }
 
   /** Whether a grant on a thread is alive, for the workspace: only the card owner's memory knows. */
@@ -434,6 +463,11 @@ export class AgentThreadReads {
       return status === undefined ? toolErrorContent(new Error("This host does not report what Arke Studio has set up."))
         : { content: [{ type: "text", text: JSON.stringify(status, null, 2) }] };
     }
+    if (name === "get_inbox") {
+      const store = this.deps.activeStore();
+      if (!store || store.closingSignal.aborted) return toolErrorContent(new Error("No world is open. Open one in Arke Studio; list_worlds names them."));
+      return { content: [{ type: "text", text: JSON.stringify({ path: inboxPath(store.dir), files: await listInbox(store.dir) }, null, 2) }] };
+    }
     let bound: Bound;
     try { bound = await this.bind(session); }
     catch (error) { return toolErrorContent(error); }
@@ -468,7 +502,8 @@ export class AgentThreadReads {
     if (store.closingSignal.aborted || !this.sessions.has(session.id)) throw new Error("The world closed before this session could read it.");
     const runId = newId("run") as RunId;
     this.liveRuns.add(runId);
-    const lease = reads.leases.mint({ worldId: store.worldId, conversationId, runId, allowedAttachmentIds: [] });
+    // The session's, for as long as the session lasts (see the note at the top): never a run's thirty minutes.
+    const lease = reads.leases.mint({ worldId: store.worldId, conversationId, runId, allowedAttachmentIds: [], ttlMs: Number.POSITIVE_INFINITY });
     reads.media.start(runId, session.controller.signal);
     session.bound = { store, reads, conversationId, runId, token: lease.token };
     return session.bound;

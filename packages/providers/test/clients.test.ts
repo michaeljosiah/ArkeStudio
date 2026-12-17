@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { describe, it } from "node:test";
-import { estimateMicroUsd, frameDispatchFor, providerFaultCategory, PROVIDERS, type ProviderId } from "@arke-studio/contracts";
+import { CharacterAudioPlanSchema, estimateMicroUsd, frameDispatchFor, HIGGSFIELD_MICRO_USD_PER_CREDIT, providerFaultCategory, PROVIDERS, referenceInputProblem, separationPricedSeconds, type ProviderId } from "@arke-studio/contracts";
 import { AnthropicClient } from "../src/clients/anthropic.js";
 import { ElevenLabsClient } from "../src/clients/elevenlabs.js";
 import { SHIPPED_MANIFEST } from "../src/manifest-data.js";
@@ -966,6 +966,59 @@ describe("higgsfield drives the CLI (issue #137)", () => {
         "refused before anything was sent, and said so");
       assert.equal(calls.length, 0, "nothing was asked of Higgsfield for any of them");
     });
+
+    /*
+     * Issue 3537. Happy Wan takes the same job at its own ceilings: a scene of up to ten speakers
+     * carries ten voices, cited @Audio1 to @Audio10, priced at Happy Wan's own rate. The shared
+     * plan held three until Codex's review of PR 3538, so a fourth voice failed validation in
+     * every parser before it reached the route's own count.
+     */
+    const voicePlan = (count: number, route: string) => {
+      const bytes = Array.from({ length: count }, (_, i) => new Uint8Array([7, 7, 7, i + 1]));
+      const plan = { version: 1, disabled: false, route, problems: [],
+        references: bytes.map((b, i) => ({ intent: "voice-reference", sheetId: `speaker-${i + 1}`, characterName: `Speaker ${i + 1}`, label: `@Audio${i + 1}`, sample: voiceSample(b) })) };
+      return { plan, clips: bytes.map((data, i) => ({ name: `audio-${i + 1}.mp3`, contentType: "audio/mpeg" as const, data })) };
+    };
+
+    it("sends a Happy Wan take with ten voices, at its own price", async () => {
+      const { plan, clips } = voicePlan(10, "happy_wan");
+      const { run, calls } = fakeExec([
+        // 12 s at 720p is 33 credits on the row, so a quote of 33 is the price accepted.
+        { match: /generate cost happy_wan/, stdout: JSON.stringify({ credits: 33 }) },
+        ...UPLOADS.filter((upload) => !/voice/.test(String(upload.match))),
+        ...clips.map((_, i) => ({ match: new RegExp(`^upload create .*voice-${i + 1}\\.mp3 `), stdout: JSON.stringify({ id: `up-v${i + 1}`, type: "audio" }) })),
+        { match: /generate create happy_wan/, stdout: JSON.stringify(["job-h"]) },
+      ]);
+      const take = board({ model: "happy_wan", audioReferences: clips });
+      take.params = { ...take.params, audioReferences: plan };
+      const accepted = await new HiggsfieldClient(run, unreachableFetch, toMp3).submit("", take);
+      assert.equal(accepted.remoteId, "job-h");
+      const create = creates(calls)[0]!;
+      assert.deepEqual(create.slice(0, 3), ["generate", "create", "happy_wan"]);
+      const voices = create.flatMap((arg, at) => (arg === "--audio-references" ? [create[at + 1]!] : []));
+      assert.deepEqual(voices, clips.map((_, i) => `up-v${i + 1}`), "in the order @Audio1 to @Audio10");
+
+      // Wan 3 refuses even three of them before asking anything: two is its budget.
+      const three = voicePlan(3, "wan3_0");
+      const refused = fakeExec([]);
+      const wan3 = board({ audioReferences: three.clips });
+      wan3.params = { ...wan3.params, audioReferences: three.plan };
+      await assert.rejects(new HiggsfieldClient(refused.run, unreachableFetch, toMp3).submit("", wan3), /unsupported audio reference route or budget/);
+      assert.equal(refused.calls.length, 0);
+    });
+
+    it("validates a plan of four to ten voices, and no more, wherever a plan is read", () => {
+      const happy = SHIPPED_MANIFEST.models.find((row) => row.provider === "higgsfield" && row.id === "happy_wan")!;
+      for (const count of [4, 7, 10]) {
+        const { plan } = voicePlan(count, "happy_wan");
+        assert.ok(CharacterAudioPlanSchema.safeParse(plan).success, `${count} voices parse`);
+        // Each sample is 4.2 s: ten are 42 s, inside Happy Wan's 45.
+        assert.equal(referenceInputProblem(happy, { references: ["a.png"], audioReferences: plan }), null, `${count} voices are admitted`);
+      }
+      const eleven = voicePlan(11, "happy_wan").plan;
+      assert.equal(CharacterAudioPlanSchema.safeParse(eleven).success, false, "past the model's ten");
+      assert.equal(referenceInputProblem(happy, { references: ["a.png"], audioReferences: eleven }), "Invalid reviewed character audio.");
+    });
   });
 
   /**
@@ -1060,6 +1113,109 @@ describe("higgsfield drives the CLI (issue #137)", () => {
     });
   });
 
+  /**
+   * Seed Audio 1.5's stem separation through Higgsfield (issue 3564): a clip's sound split so the
+   * Cut keeps its dialogue without the music, with the arguments that passed the CLI on 2026-12-08.
+   */
+  describe("a Seed Audio 1.5 separation", () => {
+    const recording = new Uint8Array([7, 7, 7, 7]);
+    const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+    const separation = (overrides: Partial<Parameters<HiggsfieldClient["submit"]>[1]> = {}): Parameters<HiggsfieldClient["submit"]>[1] => ({
+      model: "seed_audio_1_5_separation",
+      capability: "sound-separation",
+      params: {
+        prompt: "Separate the dialogue from the background music. Keep every spoken word; remove the music completely.",
+        referenceMedia: [{ kind: "audio", file: ".staging/remove-music/film/a.mp3", durationSec: 20.04, hash: `sha256:${hash(recording)}` }],
+        durationSec: 20.04, clipId: "cl_a", from: { kind: "take", takeId: "tk_a" }, inSec: 0,
+      },
+      mediaAudioReferences: [{ name: "audio-1.mp3", contentType: "audio/mpeg", durationSec: 20.04, data: recording }],
+      ...overrides,
+    });
+    const UPLOAD = { match: /^upload create .*recording\.mp3 /, stdout: JSON.stringify({ id: "up-rec", type: "audio" }) };
+
+    it("is a row of its own, under a capability no scene picker offers, priced by the recording's seconds", () => {
+      const row = SHIPPED_MANIFEST.models.find((m) => m.provider === "higgsfield" && m.id === "seed_audio_1_5_separation")!;
+      assert.equal(row.capability, "sound-separation");
+      assert.ok(PROVIDERS.higgsfield.capabilities.includes("sound-separation"));
+      assert.equal(row.accepts.referenceAudio, 1);
+      assert.deepEqual(row.pricing, { kind: "perSecond", microUsdPerSecond: 1_325 });
+      assert.ok(!SHIPPED_MANIFEST.models.some((m) => m.capability === "scene-audio" && m.id === row.id));
+      // Every quote Higgsfield gave sits at or under the price the Studio shows for the same recording.
+      for (const [seconds, credits] of [[20.04, 0.56], [22.04, 0.61], [28.05, 0.77], [35.04, 0.96], [36.04, 0.98], [60, 1.59], [600, 15.86]] as const) {
+        const priced = estimateMicroUsd(row, { durationSec: separationPricedSeconds(seconds) }) / HIGGSFIELD_MICRO_USD_PER_CREDIT;
+        assert.ok(credits <= priced + 0.01, `${seconds} s was quoted ${credits}, priced ${priced}`);
+      }
+    });
+
+    it("sends the recording up as MP3, asks the price with it, and creates as seed_audio_1_5 with every setting the CLI's rules want", async () => {
+      const { run, calls } = fakeExec([
+        UPLOAD,
+        { match: /generate cost seed_audio_1_5 /, stdout: JSON.stringify({ credits: 0.56 }) },
+        { match: /generate create seed_audio_1_5 /, stdout: JSON.stringify(["job-sep"]) },
+      ]);
+      const accepted = await new HiggsfieldClient(run, unreachableFetch, toMp3).submit("", separation());
+      assert.equal(accepted.remoteId, "job-sep");
+      assert.deepEqual(calls.map((argv) => argv.slice(0, 2).join(" ")), ["upload create", "generate cost", "generate create"]);
+      const cost = calls[1]!, create = creates(calls)[0]!;
+      assert.equal(cost[2], "seed_audio_1_5", "the job type, not the row's id");
+      assert.equal(create[2], "seed_audio_1_5");
+      // The price goes by the recording's length, so it is asked with the recording.
+      assert.equal(flagValue(cost, "--audio-references"), "up-rec");
+      assert.equal(flagValue(create, "--audio-references"), "up-rec");
+      // Without each of these the CLI refused the separation on its own rules (2026-12-08).
+      for (const [flag, value] of [["--mode", "stem_separation"], ["--format", "wav"], ["--dialogue_enhancement", "off"], ["--speech_rate", "0"],
+        ["--loudness_rate", "0"], ["--pitch_rate", "0"], ["--batch_size", "1"]] as const) assert.equal(flagValue(create, flag), value, flag);
+      assert.match(flagValue(create, "--prompt")!, /Separate the dialogue/);
+      for (const internal of ["--clipId", "--from", "--inSec", "--referenceMedia", "--durationSec"]) assert.ok(!create.includes(internal), internal);
+    });
+
+    it("encodes a WAV recording to MP3 before it goes up", async () => {
+      const { run, calls } = fakeExec([
+        UPLOAD,
+        { match: /generate cost/, stdout: JSON.stringify({ credits: 0.56 }) },
+        { match: /generate create/, stdout: JSON.stringify(["job-wav"]) },
+      ]);
+      encodedVoices.length = 0;
+      await new HiggsfieldClient(run, unreachableFetch, toMp3).submit("", separation({
+        mediaAudioReferences: [{ name: "audio-1.wav", contentType: "audio/wav", durationSec: 20.04, data: recording }],
+      }));
+      assert.deepEqual(encodedVoices.map((pair) => pair.map((file) => file.replace(/^.*[\\/]/, ""))), [["recording.wav", "recording.mp3"]]);
+      assert.equal(calls[0]![2]!.replace(/^.*[\\/]/, ""), "recording.mp3");
+    });
+
+    it("refuses a quote above the price shown, and makes nothing", async () => {
+      const { run, calls } = fakeExec([UPLOAD, { match: /generate cost/, stdout: JSON.stringify({ credits: 3 }) }]);
+      await assert.rejects(new HiggsfieldClient(run, unreachableFetch, toMp3).submit("", separation()), /now asks 3 credits/);
+      assert.equal(creates(calls).length, 0);
+    });
+
+    it("refuses a recording that is not the one priced, a second one, a voice, and a missing prompt, before anything goes up", async () => {
+      const { run, calls } = fakeExec([{ match: /./, stdout: JSON.stringify({ credits: 0.1, id: "x" }) }]);
+      const client = new HiggsfieldClient(run, unreachableFetch, toMp3);
+      const other = new Uint8Array([8, 8, 8, 8]);
+      await assert.rejects(client.submit("", separation({ mediaAudioReferences: [{ name: "a.mp3", contentType: "audio/mpeg", durationSec: 20.04, data: other }] })),
+        /does not match the one priced/);
+      await assert.rejects(client.submit("", separation({ mediaAudioReferences: [{ name: "a.mp3", contentType: "audio/mpeg", durationSec: 25, data: recording }] })),
+        /does not match the one priced/);
+      const two = separation().params["referenceMedia"] as unknown[];
+      await assert.rejects(client.submit("", separation({ params: { ...separation().params, referenceMedia: [...two, ...two] } })), /one recording/);
+      await assert.rejects(client.submit("", separation({ audioReferences: [{ name: "v.mp3", contentType: "audio/mpeg", data: recording }] })), /one recording/);
+      await assert.rejects(client.submit("", separation({ params: { ...separation().params, prompt: " " } })), /prompt/);
+      const long = { kind: "audio", file: "a.mp3", durationSec: 121, hash: `sha256:${hash(recording)}` };
+      await assert.rejects(client.submit("", separation({ params: { ...separation().params, referenceMedia: [long] } })), /up to 120 seconds/);
+      assert.equal(calls.length, 0, "nothing was asked of Higgsfield for any of them");
+    });
+
+    it("is offered with the account's other work, and refused with it when the account cannot pay", async () => {
+      const signedIn = fakeExec([{ match: /account status/, stdout: JSON.stringify({ credits: 12 }) }]);
+      const probes = await new HiggsfieldClient(signedIn.run, unreachableFetch).validateKey("");
+      assert.equal(probes.find((probe) => probe.capability === "sound-separation")?.available, true);
+      const broke = fakeExec([{ match: /account status/, stdout: JSON.stringify({ credits: 0 }) }]);
+      const none = await new HiggsfieldClient(broke.run, unreachableFetch).validateKey("");
+      assert.equal(none.find((probe) => probe.capability === "sound-separation")?.available, false);
+    });
+  });
+
   it("maps job status onto the queue's states, and names one it does not know", async () => {
     const states = async (status: string) => {
       const { run } = fakeExec([{ match: /generate get/, stdout: JSON.stringify({ id: "j", status }) }]);
@@ -1120,6 +1276,7 @@ describe("higgsfield drives the CLI (issue #137)", () => {
       { capability: "image", available: true },
       { capability: "video", available: true },
       { capability: "scene-audio", available: true },
+      { capability: "sound-separation", available: true },
     ]);
     // Never a real generation (§2.4): the probe reads the balance and nothing else.
     assert.deepEqual(ok.calls[0]!.slice(0, 2), ["account", "status"]);

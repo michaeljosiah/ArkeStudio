@@ -233,6 +233,12 @@ export function CueInspector({
             <strong>{cue.provenance.kind === "speech-to-text" ? `speech-to-text · ${cue.provenance.model}` : `${cue.provenance.format.toUpperCase()} import`}</strong>
           </div>
         )}
+        {cue.provenance?.kind === "speech-to-text" && cue.provenance.timing && (
+          <div className="fy-cutinspect__row"><span>Timing</span><strong>{cue.provenance.timing === "measured" ? "Measured from speech" : "Estimated · review against audio"}</strong></div>
+        )}
+        {cue.provenance?.kind === "speech-to-text" && cue.provenance.lines?.map((line, index) => (
+          <div className="fy-cutinspect__row" key={index}><span>{line.speaker ?? line.clipId}</span><strong>{line.text}</strong></div>
+        ))}
       </div>
       <button type="button" className="fy-takepick__use" disabled={disabled} onClick={() => onCommands([{ kind: "delete-cue", cueId: cue.id }], "Delete subtitle")}>
         Delete subtitle

@@ -884,7 +884,7 @@ describe("edit-scene names the title as well as the synopsis (SPEC-036 R-2, amen
         baseVersion: before.version,
         command: { kind: "edit-scene" },
       }),
-      (err: unknown) => err instanceof SceneCommandRefused && /names neither a title, a synopsis, the inherited context, the cast nor the camera/.test(err.message),
+      (err: unknown) => err instanceof SceneCommandRefused && /names neither a title, a synopsis, the inherited context, the cast, the camera nor a source/.test(err.message),
     );
     assert.equal(await worldPrint(dir), print);
   });

@@ -47,6 +47,7 @@ import type { FfmpegRunner } from "../takes/export.js";
 import { atomicWriteFile } from "../world/atomic.js";
 import { toExtendedLength } from "../world/paths.js";
 import type { WorldStore } from "../world/store.js";
+import { exportSignal, withExportOwnership } from "./package-writer.js";
 import { madeAudiobookCredits } from "./audiobook-credits.js";
 import { anyNarrator, audiobookListening } from "./audiobook-listening.js";
 import { containedWorldFile } from "./interactive.js";
@@ -124,9 +125,9 @@ async function fileStamp(store: WorldStore, file: string | null): Promise<string
  * pictures, its words and its digest. `render` false reads only the mixes already made, so the
  * sheet can say what a render would make without making anything.
  */
-async function planBook(store: WorldStore, productionId: string, options: AudiobookVideoOptions, ffmpeg: FfmpegRunner | undefined): Promise<Book> {
+async function planBook(store: WorldStore, productionId: string, options: AudiobookVideoOptions, ffmpeg: FfmpegRunner | undefined, signal?: AbortSignal): Promise<Book> {
   const scope = options.scope ?? { kind: "book" };
-  const listening = await audiobookListening(store, productionId, { ...(ffmpeg !== undefined ? { ffmpeg } : {}), mixAll: true, scope, finalAudio: true });
+  const listening = await audiobookListening(store, productionId, { ...(ffmpeg !== undefined ? { ffmpeg } : {}), ...(signal ? { signal, abandoned: signal } : {}), mixAll: true, scope, finalAudio: true });
   // A book with a narrator to a part (R-195) credits each of them, in the order they first read.
   const voices: string[] = [];
   for (const chapter of listening.chapters.length > 0 ? listening.chapters : [undefined]) {
@@ -184,19 +185,18 @@ const exists = (path: string) => stat(toExtendedLength(path)).then((info) => inf
 type PictureSize = { width: number; height: number };
 
 /**
- * A picture's size from its header (PNG, WebP, JPEG), for the crop that fills the frame. Null when
- * it cannot be read — or when a JPEG says it is turned, since whether ffmpeg turns it first is the
- * build's business: the graph then crops in ffmpeg's own terms instead (`chapterGraph`).
+ * A picture's size from its header (PNG, WebP, JPEG). Display sizing applies JPEG orientation.
+ * The default ffmpeg crop defers turned JPEGs to the decoder, whose autorotation depends on the build.
  */
-export async function readPictureSize(path: string): Promise<PictureSize | null> {
+export async function readPictureSize(source: string | Buffer, mode: "ffmpeg-crop" | "display" = "ffmpeg-crop"): Promise<PictureSize | null> {
   let handle: Awaited<ReturnType<typeof open>> | null = null;
   const sized = (width: number, height: number) => (width > 0 && height > 0 ? { width, height } : null);
   try {
-    handle = await open(toExtendedLength(path), "r");
-    const file = handle;
+    if (typeof source === "string") handle = await open(toExtendedLength(source), "r");
     const read = async (at: number, length: number) => {
+      if (Buffer.isBuffer(source)) return source.subarray(at, at + length);
       const bytes = Buffer.alloc(length);
-      const { bytesRead } = await file.read(bytes, 0, length, at);
+      const { bytesRead } = await handle!.read(bytes, 0, length, at);
       return bytes.subarray(0, bytesRead);
     };
     const head = await read(0, 32);
@@ -212,21 +212,34 @@ export async function readPictureSize(path: string): Promise<PictureSize | null>
       return null;
     }
     if (head.length < 4 || head[0] !== 0xff || head[1] !== 0xd8) return null;
-    // A JPEG: walk the markers to the first frame header, which carries height then width.
+    // The frame header carries height then width. Orientation can precede or follow it before the scan.
     let at = 2;
+    let turned = false;
+    let dimensions: PictureSize | null = null;
     for (let step = 0; step < 1000; step++) {
       const marker = await read(at, 10);
-      if (marker.length < 4 || marker[0] !== 0xff) return null;
+      if (marker.length < 2 || marker[0] !== 0xff) return null;
       const kind = marker[1]!;
+      if (kind === 0xda || kind === 0xd9) {
+        return turned && dimensions ? sized(dimensions.height, dimensions.width) : dimensions;
+      }
+      if (marker.length < 4) return null;
       if (kind === 0xff) {
         at += 1;
         continue;
       }
       const length = marker.readUInt16BE(2);
-      if (kind === 0xe1 && length >= 16 && marker.toString("latin1", 4, 10) === "Exif\0\0" && exifTurned(await read(at + 10, length - 8))) return null;
+      if (kind === 0xe1 && length >= 16 && marker.toString("latin1", 4, 10) === "Exif\0\0" && exifTurned(await read(at + 10, length - 8))) {
+        if (mode === "ffmpeg-crop") return null;
+        turned = true;
+      }
       const frame = kind >= 0xc0 && kind <= 0xcf && kind !== 0xc4 && kind !== 0xc8 && kind !== 0xcc;
-      if (frame) return marker.length >= 9 ? sized(marker.readUInt16BE(7), marker.readUInt16BE(5)) : null;
-      if (kind === 0xda || kind === 0xd9 || length < 2) return null;
+      if (frame) {
+        if (marker.length < 9) return null;
+        dimensions = sized(marker.readUInt16BE(7), marker.readUInt16BE(5));
+        if (mode === "ffmpeg-crop") return dimensions;
+      }
+      if (length < 2) return null;
       at += 2 + length;
     }
     return null;
@@ -567,6 +580,8 @@ export interface VideoRunContext {
   clock: () => string;
   exportId: string;
   signal: AbortSignal;
+  /** An explicit Cancel discards the resume note. Closing the world preserves it. */
+  cancelledByUser?: () => boolean;
   appRoot?: string;
   /** Where the render stands, with its percent measured against the chapters' length. */
   onProgress?: (progress: AudiobookVideoProgress & { percent: number }) => void;
@@ -586,14 +601,27 @@ async function place(source: string, target: string): Promise<void> {
   await rename(toExtendedLength(temp), toExtendedLength(target));
 }
 
-export async function exportAudiobookVideo(store: WorldStore, productionId: string, options: AudiobookVideoOptions, context: VideoRunContext): Promise<AudiobookVideoResult> {
+export const exportAudiobookVideo = withExportOwnership(async (store: WorldStore, productionId: string, options: AudiobookVideoOptions, context: VideoRunContext): Promise<AudiobookVideoResult> => {
   if (!EXPORT_ID.test(context.exportId)) throw new Error("invalid audiobook video export id");
+  const signal = exportSignal(store, context.signal);
+  try {
+    return await renderAudiobookVideo(store, productionId, options, { ...context, signal });
+  } catch (error) {
+    if (!signal.aborted) throw error;
+    return { ok: false, blockers: ["the render was cancelled"] };
+  } finally {
+    // A resumed job already has a note when its first chapter is being prepared.
+    if (context.cancelledByUser?.()) await forgetVideoJob(store, productionId);
+  }
+});
+
+async function renderAudiobookVideo(store: WorldStore, productionId: string, options: AudiobookVideoOptions, context: VideoRunContext): Promise<AudiobookVideoResult> {
   const ffmpeg = context.ffmpeg;
   if (ffmpeg === undefined) return { ok: false, blockers: ["making a video needs ffmpeg, which this machine does not have"] };
   const now = context.now ?? (() => Date.now() / 1000);
   // A chapter is one chapter file, even if a caller kept the book's partition setting (R-179).
   if (options.scope?.kind === "chapter") options = { ...options, files: "chapter" };
-  const book = await planBook(store, productionId, options, ffmpeg);
+  const book = await planBook(store, productionId, options, ffmpeg, context.signal);
   if (book.chapters.length === 0) return { ok: false, blockers: book.blockers.length > 0 ? book.blockers : ["no chapter is read whole yet"] };
   const cannot = undrawable([...book.chapters.flatMap((planned) => [...planned.burned.map((cue) => cue.text), ...(options.titleCards ? [planned.chapter.title] : [])]), ...(options.files === "book" ? [book.readBy] : [])]);
   if (cannot !== null) return { ok: false, blockers: [cannot] };
@@ -710,8 +738,7 @@ export async function exportAudiobookVideo(store: WorldStore, productionId: stri
     // A cancel ends the chapter in hand and keeps those finished; the job note stays only when
     // the app is closing under the render, so the next start resumes it (the caller decides).
     if (files.length === 0 && fresh) await rm(toExtendedLength(dir), { recursive: true, force: true }).catch(() => {});
-    if (context.signal.aborted) return { ok: false, blockers: ["the render was cancelled"] };
-    await forgetVideoJob(store, productionId);
+    if (!context.signal.aborted) await forgetVideoJob(store, productionId);
     throw err;
   } finally {
     await rm(toExtendedLength(work), { recursive: true, force: true }).catch(() => {});

@@ -1,4 +1,4 @@
-import { CODEX_IMAGE_PLAN_LABEL, usesCodexImagePlan, speechSettlement, type FoundingBuildState, type Job, type ModelManifest } from "@arke-studio/contracts";
+import { ACE_MUSIC_MODEL_ID, CODEX_IMAGE_PLAN_LABEL, usesCodexImagePlan, speechSettlement, type FoundingBuildState, type Job, type ModelManifest } from "@arke-studio/contracts";
 import { humanNumber, shortDate, usd } from "../lib/format.js";
 import type { QueueEnqueueResult } from "../lib/store.js";
 
@@ -172,7 +172,8 @@ function title(subject: string | null, what: string, verb: string): string {
 /** The manifest's own name for the row, so the notification and the picker agree. */
 function modelName(job: Job, manifest: ModelManifest | null): string {
   const row = manifest?.models.find((m) => m.id === job.model && m.provider === job.provider);
-  return row?.displayName ?? job.model;
+  // ACE Music runs on this computer and has no row in the provider manifest.
+  return row?.displayName ?? (job.model === ACE_MUSIC_MODEL_ID ? "ACE Music V1 Flash" : job.model);
 }
 
 /**

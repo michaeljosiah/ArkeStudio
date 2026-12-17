@@ -23,6 +23,7 @@ import {
 import { useCompact, usePhone } from "../lib/media-query.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { OnYourPC } from "../components/on-your-pc.js";
+import { AceMusicControls, aceMusicLabel } from "../components/ace-music.js";
 import { cx } from "../components/ui.js";
 import { Check, ChevronRight, Cloud, Download, LinkMark, Monitor, Pencil, RefreshCw, Trash, User, X } from "../components/icons.js";
 import { SetupTransferControl } from "../components/setup-transfer-control.js";
@@ -33,6 +34,7 @@ import {
   refreshProviderTool,
   selectProviderWorkspace,
   setCredential,
+  openEngineLog,
   setModelEnabled,
   setProviderPlan,
   setupRetry,
@@ -737,6 +739,8 @@ export function SettingsProvidersScreen() {
     note: engineNote(engine),
     kind: "engine",
   }));
+  const ace = isRemoteSession() ? undefined : state?.app.aceMusic;
+  if (ace) engines.push({ id: "ace-music", label: ENGINE_LABEL["ace-music"], note: aceMusicLabel(ace), kind: "engine" });
   // A component required by neither an engine nor a provider keeps a place, and that place is
   // drawn only where such a component exists (SPEC-034 R-8).
   const other: Row[] =
@@ -782,7 +786,7 @@ export function SettingsProvidersScreen() {
         <button type="button" className="fy-src" onClick={() => setSearchParams({ provider: r.id }, { replace: true })}>
           {!phone && <i className={cx("fy-set__dot", r.note === null && "fy-set__dot--ok")} />}<span><strong>{r.label}</strong>{phone && <small><i className={cx("fy-set__dot", r.note === null && "fy-set__dot--ok")} />{r.note ?? "connected"}</small>}</span>{!phone && <ChevronRight size={14} />}
         </button>
-        {phone && r.kind !== "other" && <button type="button" role="switch" aria-label={`${r.label} models`} aria-checked={on} disabled={!usable || models.length === 0} className={cx("fy-prov__switch", on && "is-on")} onClick={() => { for (const m of models) setModelEnabled(m.id, !on); }}><span /></button>}
+        {phone && r.kind !== "other" && r.id !== "ace-music" && <button type="button" role="switch" aria-label={`${r.label} models`} aria-checked={on} disabled={!usable || models.length === 0} className={cx("fy-prov__switch", on && "is-on")} onClick={() => { for (const m of models) setModelEnabled(m.id, !on); }}><span /></button>}
       </div>;
     })() : (
       <button
@@ -812,6 +816,20 @@ export function SettingsProvidersScreen() {
       <div className="fy-cols__pane">
         {currentRow.kind === "service" ? (
           <ServicePane id={current as ProviderId} />
+        ) : current === "ace-music" && ace ? (
+          <div className="fy-pane">
+            <div className="fy-pane__head">
+              <span className="fy-pane__name">ACE Music</span>
+              <span className="fy-pane__where">{aceMusicLabel(ace)}</span>
+            </div>
+            <FactRow what="Service">This computer{ace.port ? " · 127.0.0.1:" + ace.port : ""}</FactRow>
+            <FactRow what="Runtime">{ace.configured ? "v0.1.2 · Windows x64 · Staged INT8" : "User-managed service"}</FactRow>
+            <AceMusicControls status={ace} />
+            <div className="fy-rt__actions">
+              <ActionButton icon={<LinkMark size={13} />} onClick={() => openEngineLog("ace-music")}>Open engine log</ActionButton>
+            </div>
+            <MachineRow />
+          </div>
         ) : currentRow.kind === "other" ? (
           <div className="fy-pane">
             <OtherComponentsDetail components={unowned} />

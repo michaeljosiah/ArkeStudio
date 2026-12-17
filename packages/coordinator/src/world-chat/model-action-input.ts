@@ -11,7 +11,7 @@ function executionRefusal(kind: string): string | null {
   return descriptor.support.execution.state === "blocked" ? descriptor.support.execution.reason : null;
 }
 
-export const ModelWorldChatActionInputSchema = ModelWorldChatActionSchema.superRefine((action, context) => {
+export const ModelWorldChatActionInputSchema: z.ZodEffects<typeof ModelWorldChatActionSchema> = ModelWorldChatActionSchema.superRefine((action, context) => {
   const refusal = executionRefusal(action.kind);
   if (refusal) {
     context.addIssue({

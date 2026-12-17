@@ -54,3 +54,20 @@ export function planState(options: { second?: "south" | "north"; plan?: boolean;
 export function planScene(state: ClientState): SceneRecord {
   return state.world!.productions.find((production) => production.meta.id === "saltlight")!.scenes.find((scene) => scene.id === "sc_04")!;
 }
+
+/** An older accepted picture and one new candidate photographed from the south position. */
+export function planPictureState(): ClientState {
+  const state = planState(), world = state.world!, plan = world.placePlans[0]!, south = plan.positions[0]!;
+  const camera = { p: south.p, l: south.l, focalMm: south.focalMm };
+  const drawing = { n: south.n, aspect: "16:9", setVersion: plan.version, camera };
+  const take = {
+    id: "tk_01J8F0000000000000000000P1", kind: "location-view" as const, reference: { sheetId: plan.sheetId },
+    coversShots: [], provider: "openai" as const, model: "gpt-image-2", provenance: { canonRevision: 1, sheets: { [plan.sheetId]: 1 } },
+    references: [], params: { positionPicture: drawing }, cost: { estimatedMicroUsd: 0, actualMicroUsd: 0 },
+    dispatchedAt: "2026-11-18T09:00:00Z", media: "view.png", mediaHash: "sha256:1111222233334444",
+  };
+  world.referenceTakes.push(take, { ...take, id: "tk_01J8F0000000000000000000P2", mediaHash: "sha256:2222333344445555" });
+  south.pictures = [{ aspect: drawing.aspect, camera, setVersion: plan.version - 1, acceptedAt: take.dispatchedAt,
+    file: `takes/${take.id}/${take.media}`, sourceTakeId: take.id }];
+  return state;
+}

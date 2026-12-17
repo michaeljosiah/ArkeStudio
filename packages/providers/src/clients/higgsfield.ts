@@ -10,6 +10,7 @@ import {
   ReferenceMediaBindingsSchema,
   referenceAudioAsset,
   referenceInputProblem,
+  separationPricedSeconds,
   type CapabilityProbe,
   type ClientDeclarations,
 } from "@arke-studio/contracts";
@@ -117,6 +118,19 @@ function jobSeconds(model: string, params: Record<string, unknown>): number | nu
 }
 
 /**
+ * The job type `generate create` dispatches a row to, where the row's id is not one (issue 3564).
+ * Rows are keyed on the CLI's `job_type`; a separation is the scene row's model in another mode,
+ * and a second row named `seed_audio_1_5` would answer every lookup by id for both.
+ */
+const JOB_TYPE = new Map<string, string>([["seed_audio_1_5_separation", "seed_audio_1_5"]]);
+
+/** The seconds a separation was priced at, from its one recording; null where it carries none. */
+function separatedSeconds(params: Record<string, unknown>): number | null {
+  const media = ReferenceMediaBindingsSchema.safeParse(params["referenceMedia"] ?? []);
+  return media.success && media.data.length === 1 ? separationPricedSeconds(media.data[0]!.durationSec) : null;
+}
+
+/**
  * What the estimate was made of, in Higgsfield's credits: seconds × the row's rate at this size
  * for a video, the row's rate at this size for one picture. Null where the row prices neither way,
  * or a video job names no length.
@@ -126,8 +140,10 @@ function pricedCredits(request: SubmitRequest): number | null {
   const pricing = row?.pricing;
   if (pricing?.kind === "perSecond") {
     // A scene's length is the model's to choose from its script, so it is priced at the row's
-    // ceiling, as its estimate and its admission are (prompt-directed timing).
-    const seconds = row?.capability === "scene-audio" ? (row.limits.maxDurationSec ?? null) : jobSeconds(request.model, request.params);
+    // ceiling, as its estimate and its admission are (prompt-directed timing). A separation's is
+    // the recording's, which it returns whole.
+    const seconds = row?.capability === "scene-audio" ? (row.limits.maxDurationSec ?? null)
+      : row?.capability === "sound-separation" ? separatedSeconds(request.params) : jobSeconds(request.model, request.params);
     if (seconds === null) return null;
     const resolution = typeof request.params["resolution"] === "string" ? request.params["resolution"] : undefined;
     const rate = (resolution !== undefined ? pricing.byResolution?.[resolution] : undefined) ?? pricing.microUsdPerSecond;
@@ -236,6 +252,7 @@ export class HiggsfieldClient implements ProviderClient {
       { capability: "image", available: false, reason },
       { capability: "video", available: false, reason },
       { capability: "scene-audio", available: false, reason },
+      { capability: "sound-separation", available: false, reason },
     ];
     let body: unknown;
     try {
@@ -256,6 +273,7 @@ export class HiggsfieldClient implements ProviderClient {
       { capability: "image", available: true },
       { capability: "video", available: true },
       { capability: "scene-audio", available: true },
+      { capability: "sound-separation", available: true },
     ];
   }
 
@@ -286,6 +304,7 @@ export class HiggsfieldClient implements ProviderClient {
   async submit(_key: string, request: SubmitRequest): Promise<SubmitResult> {
     const row = SHIPPED_MANIFEST.models.find((entry) => entry.provider === "higgsfield" && entry.id === request.model);
     if (row?.capability === "scene-audio" || request.capability === "scene-audio") return this.submitSceneAudio(request);
+    if (row?.capability === "sound-separation" || request.capability === "sound-separation") return this.submitSeparation(request);
     const durable = request.params["references"];
     const withReferences = Array.isArray(durable) && durable.length > 0;
     const prepared = request.imageReferences ?? [];
@@ -446,6 +465,54 @@ export class HiggsfieldClient implements ProviderClient {
   }
 
   /**
+   * Seed Audio 1.5's stem separation (issue 3564): one recording split, as the Cut's Remove music
+   * asks it, with the arguments that passed the CLI's own rules on 2026-12-08. Its defaults fail
+   * them: without the dubbing setting said off it refuses with "dubbing settings are only supported
+   * for translation", without the three voice controls said 0 "voice controls are only supported
+   * for generation", and without one variation "translation and separation support one variation".
+   *
+   * The recording is checked against the one priced, byte for byte and second for second, before it
+   * goes up. It goes up before the price is asked: the price is the recording's length, so a quote
+   * without it is no quote, and an upload is free and makes nothing.
+   */
+  private async submitSeparation(request: SubmitRequest): Promise<SubmitResult> {
+    const row = SHIPPED_MANIFEST.models.find((entry) => entry.provider === "higgsfield" && entry.id === request.model);
+    const jobType = row === undefined ? undefined : JOB_TYPE.get(row.id) ?? row.id;
+    if (row?.capability !== "sound-separation" || request.capability !== "sound-separation" || jobType === undefined) {
+      throw new ProviderRequestRejectedError("higgsfield: incompatible separation model");
+    }
+    const problem = referenceInputProblem(row, request.params);
+    if (problem) throw new ProviderRequestRejectedError(`higgsfield: ${problem}`);
+    if ((request.imageReferences?.length ?? 0) > 0 || (request.videoReferences?.length ?? 0) > 0 || request.videoSource ||
+        (request.audioReferences?.length ?? 0) > 0 || request.voiceReference || request.audioSource || (request.audioInputs?.length ?? 0) > 0) {
+      throw new ProviderRequestRejectedError("higgsfield: a separation takes one recording and nothing else");
+    }
+    const binding = ReferenceMediaBindingsSchema.parse(request.params["referenceMedia"])[0]!;
+    const recording = request.mediaAudioReferences?.length === 1 ? request.mediaAudioReferences[0] : undefined;
+    if (!recording || !["audio/mpeg", "audio/wav", "audio/x-wav"].includes(recording.contentType) || recording.data.byteLength > 15_000_000 ||
+        !createHash("sha256").update(recording.data).digest("hex").startsWith(binding.hash.replace(/^sha256:/, "")) ||
+        !Number.isFinite(recording.durationSec) || Math.abs(recording.durationSec - binding.durationSec) > 0.15) {
+      throw new ProviderRequestRejectedError("higgsfield: the recording does not match the one priced");
+    }
+    if (this.voiceToMp3 === undefined && recording.contentType !== "audio/mpeg") {
+      throw new ProviderRequestRejectedError("higgsfield: recordings go up as MP3, and this host has no encoder for them");
+    }
+    const args = ["generate", "create", jobType, "--prompt", request.params["prompt"] as string,
+      "--mode", "stem_separation", "--format", "wav", "--dialogue_enhancement", "off",
+      "--speech_rate", "0", "--loudness_rate", "0", "--pitch_rate", "0", "--batch_size", "1"];
+    const dir = await mkdtemp(join(tmpdir(), "arke-higgsfield-"));
+    try {
+      const file = join(dir, `recording.${recording.contentType === "audio/mpeg" ? "mp3" : "wav"}`);
+      await writeFile(file, recording.data);
+      args.push("--audio-references", await this.upload(await this.asMp3(file, recording.contentType, request.signal), request.signal));
+      await this.checkPrice(request, args);
+      return await this.create(args, request.signal);
+    } finally {
+      await rm(dir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  /**
    * A voice sample as Higgsfield takes it: MP3 (issue 3394). For a WAV, its upload service signs a
    * URL for a `.mp3` object, and the WAV bytes the CLI sends never match it: all thirteen voiced
    * boards of 2026-11-30 were refused with SignatureDoesNotMatch, while the same sample converted
@@ -527,10 +594,12 @@ export class HiggsfieldClient implements ProviderClient {
    * Higgsfield's price has moved, and the job is refused rather than charged at a rate nobody saw.
    * `generate cost` is free, and is asked without the media, which the price does not depend on:
    * the film's boards were quoted 1.5 credits a second at 720p carrying nine pictures and two
-   * voices, and so was a bare prompt.
+   * voices, and so was a bare prompt. A separation is the exception: it is priced by its recording,
+   * which is asked with it, and one that cannot say its price is not made (issue 3564).
    */
   private async checkPrice(request: SubmitRequest, createArgs: readonly string[]): Promise<void> {
     const priced = pricedCredits(request);
+    if (priced === null && request.capability === "sound-separation") throw new ProviderRequestRejectedError("higgsfield: a separation needs its recording's length to be priced");
     if (priced === null) return;
     let body: unknown;
     try {

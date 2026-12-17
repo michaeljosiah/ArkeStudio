@@ -153,3 +153,21 @@ leaning in, slow motion). Offer it as one `set-score` card for the beat. Concret
 plays; mood words come back as staring or mugging. Where the beat turns on something small, a glance on a
 word or a breath held, plan it in short shots the edit can time (the touch, one face, the other's
 glance), each its own set-up, and expect two to four takes of it.
+
+## 11 · Measure the laughs
+
+A model asked for delight or amusement laughs at every line, and has people laugh at their own jokes. Real
+people do neither.
+
+- **Whoever says the funny line laughs less than whoever hears it.** They keep a straight face, or smile at
+  having got the laugh. The laugh is the hearer's, and it comes once the line has landed, never before it or
+  under it.
+- **A laugh out loud is for a line worth remembering,** and above all for one that calls back to something the
+  two of them share. Both laugh out loud together only there. Every other joke gets a smile, a look, or a
+  breath that is nearly a laugh.
+- **Choose the conversation's one loud laugh before you write its shots.** A second one soon after takes from
+  both.
+- **Say in the note who laughs, how hard, for how long and on which word,** and what the other person does
+  instead: "he does not laugh; he goes on eating, and watches her".
+- **Judge it in the take.** Someone laughing hard at their own line is a fault, and so is a laugh that starts
+  before the joke has been told.

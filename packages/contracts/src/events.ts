@@ -48,10 +48,12 @@ import { ArtifactKindSchema } from "./artifact.js";
 import { BorrowableArtifactSchema } from "./editor-media.js";
 import { AskCandidateSchema, AskResultSchema } from "./ask.js";
 import { BenchPresetSchema } from "./bench.js";
+import { FilmDeliveryReviewSchema } from "./film-delivery.js";
 import { MusicHeardRowSchema, MusicTakeViewSchema, MusicWaveformSchema } from "./music.js";
 import { ChangeRecordSchema } from "./change.js";
 import { ComfyUiStatusSchema } from "./comfyui.js";
 import { OllamaRuntimeStatusSchema } from "./ollama.js";
+import { AceMusicRuntimeStatusSchema } from "./cut-music.js";
 import { StorageHealthSnapshotSchema } from "./storage-health.js";
 import { SystemResourcesSchema } from "./system-resources.js";
 import { RecoveryHistorySnapshotSchema, RecoveryNoticeSchema } from "./recovery-incidents.js";
@@ -139,6 +141,8 @@ export type WorldOpenPhase = z.infer<typeof WorldOpenPhaseSchema>;
 export const QueueCommandSchema = z.enum([
   // An audio drama's sound for a cue (SPEC-057 R-41).
   "generate-drama-sound",
+  // A clip's music removed in the Cut (issue 3564).
+  "remove-clip-music",
   "design-voice",
   "hear-designed-voice",
   "dispatch-scene",
@@ -150,7 +154,7 @@ export const QueueCommandSchema = z.enum([
   "read-bible-section",
   "read-prose",
   "read-prose-page",
-  "chapter-review-start", "chapter-review-read", "chapter-review-cancel", "chapter-review-decide", "chapter-review-preflight",
+  "chapter-review-start", "chapter-review-read", "chapter-review-cancel", "chapter-review-decide", "chapter-review-preflight", "chapter-review-recheck", "chapter-review-rewrite",
   "manuscript-review-start", "manuscript-review-read", "manuscript-review-resume", "manuscript-review-cancel", "manuscript-review-decide", "manuscript-review-export",
   "read-audiobook-chapter",
   "read-audiobook-book",
@@ -396,6 +400,8 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
        * with no v1–v3 to put back, and a Restore that always fails is worse than none.
        */
       versions: z.array(z.number().int().min(1)).optional(),
+      /** Versions created by keeping a checked passage-rewrite proposal. */
+      rewriteVersions: z.array(z.number().int().min(1)).optional(),
       /**
        * The continuity record beside the chapter (turn 129, SPEC-012 R-42): the lines come with
        * the chapter, because the summary in the bundle carries only the stamp and the placings.
@@ -496,6 +502,25 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
           estimatedMicroUsd: z.number().int().min(0) }).strict()),
       }).strict().optional(),
       artifactIds: z.array(z.string()).optional(),
+      reason: z.string().min(1).optional(),
+    })
+    .strict(),
+  /**
+   * `remove-clip-music` answered (issue 3564): the price and the seconds sent, the separation
+   * started, or the dialogue made — placed in the Cut, or kept on the shelf with the reason.
+   */
+  z
+    .object({
+      ...base,
+      type: z.literal("clip.music"),
+      requestId: UlidSchema,
+      worldId: UlidSchema,
+      productionId: SlugSchema,
+      clipId: z.string().min(1),
+      disposition: z.enum(["quoted", "running", "made", "refused"]),
+      quote: z.object({ token: z.string().min(1), estimatedMicroUsd: z.number().int().min(0), durationSec: z.number().positive() }).strict().optional(),
+      artifactId: z.string().min(1).optional(),
+      placed: z.boolean().optional(),
       reason: z.string().min(1).optional(),
     })
     .strict(),
@@ -2355,6 +2380,7 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
       status: z.enum(["running", "done", "cancelled", "failed"]),
       /** The source record snapshot captured when this export began, for current readiness. */
       sourceFingerprint: z.string().min(1).max(200).optional(),
+      filmDelivery: FilmDeliveryReviewSchema.optional(),
       deliveryKind: z.enum(["video", "manuscript", "interactive", "audiobook-video"]).optional(),
       percent: z.number().min(0).max(100),
       /** An audiobook video's place (design turn 197d): the chapter in hand and the length done, for Activity. */
@@ -2671,6 +2697,7 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
   /** The ComfyUI engine and its recipes, whole each time (SPEC-021 §2.12). */
   z.object({ ...base, type: z.literal("comfyui.status"), comfyui: ComfyUiStatusSchema }).strict(),
   z.object({ ...base, type: z.literal("ollama.status"), ollama: OllamaRuntimeStatusSchema }).strict(),
+  z.object({ ...base, type: z.literal("ace-music.status"), aceMusic: AceMusicRuntimeStatusSchema }).strict(),
   z.object({ ...base, type: z.literal("storage.health"), health: StorageHealthSnapshotSchema }).strict(),
   z.object({ ...base, type: z.literal("system.resources"), resources: SystemResourcesSchema }).strict(),
   z.object({ ...base, type: z.literal("recovery.history"), history: RecoveryHistorySnapshotSchema }).strict(),

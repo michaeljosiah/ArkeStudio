@@ -210,8 +210,8 @@ describe("subtitle tracks and cues (#683)", () => {
     if (!burned.ok) return;
     const graph = buildFfmpegArgs(burned.plan, "/w", "/out.mp4", "/f.ttf");
     const filters = graph[graph.indexOf("-filter_complex") + 1]!;
-    assert.match(filters, /\[out\]drawtext=expansion=none:fontfile=\/f\.ttf:text='Hello, harbour\.':fontcolor=0xffffff:fontsize=49:x=\(w-tw\)\/2:y=h-th-65:borderw=2:bordercolor=black:enable='between\(t,0\.4,2\)'\[st0\]/);
-    assert.match(filters, /\[st0\]drawtext=[^;]*text='The bells,\nfar under\.'[^;]*enable='between\(t,2\.4,4\.8\)'\[st1\]/, "an authored line break reaches the pixels as a line break");
+    assert.match(filters, /\[out\]drawtext=expansion=none:fontfile=\/f\.ttf:text='Hello, harbour\.':fontcolor=0xffffff:fontsize=49:x=\(w-tw\)\/2:y=h-th-65:borderw=2:bordercolor=black:enable='gte\(round\(t\*25\),10\)\*lt\(round\(t\*25\),50\)'\[st0\]/);
+    assert.match(filters, /\[st0\]drawtext=[^;]*text='The bells,\nfar under\.'[^;]*enable='gte\(round\(t\*25\),60\)\*lt\(round\(t\*25\),120\)'\[st1\]/, "an authored line break reaches the pixels as a line break");
     assert.equal(graph[graph.indexOf("-map") + 1], "[st1]", "the burned picture is what is encoded");
     assert.equal(JSON.stringify(timeline), before, "burn-in changed no saved cue");
 
@@ -228,5 +228,17 @@ describe("subtitle tracks and cues (#683)", () => {
     assert.deepEqual(refused, { ok: false, reason: "English is muted; unmute it or choose another subtitle track" });
     const missing = buildRenderPlan({ production: production(), artifacts, timeline: { status: "ready", timeline }, scope: { kind: "production" }, preset: "master", subtitles: { trackId: "tr_subs-de", mode: "sidecar" } });
     assert.deepEqual(missing, { ok: false, reason: "subtitle track tr_subs-de is not on the timeline" });
+  });
+
+  it("burns adjacent one-frame captions on their own frames through the last frame of a range", () => {
+    const timeline = apply(withSubtitles(),
+      { kind: "add-cue", trackId: "tr_subs-en", cue: { id: "cu_flash", text: "Flash", startFrame: 143, endFrame: 144 } },
+      { kind: "add-cue", trackId: "tr_subs-en", cue: { id: "cu_end", text: "End", startFrame: 144, endFrame: 145 } });
+    const burned = buildRenderPlan({ production: production(), artifacts: [], timeline: { status: "ready", timeline },
+      scope: { kind: "range", startFrame: 121, endFrame: 145 }, preset: "review-cut", subtitles: { trackId: "tr_subs-en", mode: "burn-in" } });
+    assert.ok(burned.ok);
+    const graph = buildFfmpegArgs(burned.plan, "/w", "/out.mp4", "/font.ttf").join(" ");
+    assert.match(graph, /text='Flash'[^;]*enable='gte\(round\(t\*25\),22\)\*lt\(round\(t\*25\),23\)'/);
+    assert.match(graph, /text='End'[^;]*enable='gte\(round\(t\*25\),23\)\*lt\(round\(t\*25\),24\)'/);
   });
 });

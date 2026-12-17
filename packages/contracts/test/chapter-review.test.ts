@@ -8,6 +8,25 @@ it("accepts legacy review commands and nonempty distinct check selections", () =
   for (const checks of [[], ["prose", "prose"], ["unknown"]]) assert.equal(ClientMessageSchema.safeParse({ ...command, checks }).success, false);
 });
 import { ReviewAnswerSchema, ReviewAnswerReadSchema, ChapterReviewSchema, verifiedReviewAnswer, ChapterReviewTargetSchema, chapterReviewSummary, sameReviewFinding, sameChapterReviewSource, validateReviewAssessments, validateReviewGroups, validateReviewConflicts, effectiveReviewVerdict, reviewHasNoCorrection, type ChapterReview } from "../src/chapter-review.js";
+import { locateReviewedPassage } from "../src/chapter-tells.js";
+
+it("accepts ordinary finding decisions and canonical passage IDs on the existing decision command", () => {
+  const command = { kind: "chapter-review-decide", worldId: "01K00000000000000000000000", productionId: "book", chapterId: "one",
+    requestId: "01K00000000000000000000001", reviewId: "00000000-0000-4000-a000-000000000001", decision: "intentional" };
+  for (const findingId of [command.reviewId, "p1", "p200"])
+    assert.equal(ClientMessageSchema.safeParse({ ...command, findingId }).success, true);
+  for (const findingId of ["p0", "p01", "p", "../p1", "p1.0"])
+    assert.equal(ClientMessageSchema.safeParse({ ...command, findingId }).success, false);
+});
+
+it("relocates only unambiguous unchanged passages when the chapter was edited", () => {
+  const span = { start: 0, end: 3 };
+  assert.deepEqual(locateReviewedPassage("red fox", "a red fox", span), { start: 2, end: 5 });
+  assert.deepEqual(locateReviewedPassage("red red", "red red", span), span);
+  assert.equal(locateReviewedPassage("red fox", "red red fox", span), null);
+  assert.equal(locateReviewedPassage("red red fox", "red fox", span), null);
+  assert.equal(locateReviewedPassage("red fox", "blue fox", span), null);
+});
 
 it("requires exact prose and supplied images while preserving uncertainty", () => {
   const finding = { category: "image" as const, certainty: "possible-confusion" as const, quote: "She turned the tablet toward him.", imageBlocks: ["p0.0"], observation: "Screen appears turned away.", impact: "The action is unclear.", correction: "Use a shared view behind the reader." };

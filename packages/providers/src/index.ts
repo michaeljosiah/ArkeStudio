@@ -56,6 +56,8 @@ export { CodexClient, type CodexImageRunner } from "./clients/codex.js";
 export { WhisperCppClient, type WhisperTranscribe } from "./clients/whispercpp.js";
 export { jsonRequest, tryProbe } from "./clients/http.js";
 export { requireModel, SHIPPED_MANIFEST } from "./manifest-data.js";
+export { AceMusicClient } from "./clients/ace-music.js";
+export { ACE_MUSIC_MODEL } from "@arke-studio/contracts";
 export { HEARMEMAN_ADAPTERS } from "./comfyui/hearmeman.generated.js";
 export { H3_ADAPTER_BUNDLES } from "./comfyui/adapter-bundles.js";
 export { recipeWithAdapters } from "./comfyui/adapters.js";

@@ -5,6 +5,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   newId,
+  TakeSchema,
   type Job,
   type ConversationId,
   type ManifestModel,
@@ -228,6 +229,13 @@ describe("frame-run coordinator service", () => {
     };
     await assert.rejects(() => start(f, "per-shot", "missing", production, { ...f.world, artifacts }), /zero shots/);
     assert.deepEqual(await listFrameRuns(f.store, production.meta.id), []);
+    const cleared = shots[0]!;
+    const retained = TakeSchema.parse({id:newId("tk"), kind:"still", coversShots:[cleared.id], provider:"test", model:"test", media:"still.png",
+      provenance:{canonRevision:1, sheets:{}, sceneId:f.scene.id, sceneVersion:1}, cost:{estimatedMicroUsd:0,actualMicroUsd:0}, dispatchedAt:CLOCK()});
+    const afterClear = {...production, takes:[...production.takes, retained], selections:{...production.selections,
+      [cleared.id]:{trimInSec:0, acceptedTakeId:retained.id, startFrameArtifactId:null}}};
+    const run = await start(f, "per-shot", "missing", afterClear, {...f.world, artifacts});
+    assert.deepEqual(run.steps.flatMap(step => step.request.panels.map(panel => panel.shotId)), [cleared.id]);
   });
 
   it("a visual novel's scene-wide run leaves out a beat that keeps the picture before (turn 174)", async () => {

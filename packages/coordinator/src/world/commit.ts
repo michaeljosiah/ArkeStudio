@@ -1,4 +1,4 @@
-import { GUIDE_RECORD_FILE, PLACE_PLAN_SCHEMA_VERSION } from "@arke-studio/contracts";
+import { GUIDE_RECORD_FILE, PLACE_PLAN_SCHEMA_VERSION, SCREEN_ADAPTATION_RECORD_SCHEMA_VERSION, SCREEN_INVENT_QUOTE_SCHEMA_VERSION, ScreenAdaptationRecordSchema, hasScreenInventQuote } from "@arke-studio/contracts";
 import { mkdir, readdir, readFile, rm, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -66,6 +66,7 @@ import {
 import { atomicWriteFile, renameWithRetry } from "./atomic.js";
 import { completesFoundingLook } from "../references/master-look.js";
 import { carriesEditorEffects, carriesEditorTransitions, carriesEditorAppearance, carriesPictureMotion, carriesEditorText, carriesClipSpeed, carriesSoundFade, carriesPictureLook, carriesSoundLevels, carriesSoundGate, carriesLaidRoom, carriesPictureFraming, carriesSoundRides } from "../productions/timeline-record.js";
+import { carriesTranscriptionTiming } from "../productions/timeline-record.js";
 import { appendChanges, readChanges } from "./change-writer.js";
 import { fromPortable, toExtendedLength } from "./paths.js";
 import { JsonFile, MarkdownFile, sha256 } from "./text-files.js";
@@ -238,6 +239,7 @@ type Classified =
   | { track: "routing"; production: string }
   | { track: "season"; production: string }
   | { track: "narrative"; production: string }
+  | { track: "adaptation"; production: string }
   | { track: "episode"; production: string; file: string }
   | { track: "episode-script"; production: string; file: string }
   | { track: "comic-script"; production: string; file: string }
@@ -251,6 +253,8 @@ type Classified =
 export function classify(path: string): Classified {
   const narrative = /^productions\/([a-z0-9-]+)\/narrative\.json$/.exec(path);
   if (narrative) return { track: "narrative", production: narrative[1]! };
+  const adaptation = /^productions\/([a-z0-9-]+)\/adaptation\.json$/.exec(path);
+  if (adaptation) return { track: "adaptation", production: adaptation[1]! };
   if (path === BIBLE_PATH) return { track: "bible" };
   // A world's Guide (SPEC-059 R-8) is versioned as a sheet is, a JSON record like a story's.
   if (path === GUIDE_RECORD_FILE) return { track: "guide" };
@@ -672,6 +676,13 @@ export const DRAMA_TAKE_SCHEMA_VERSION = 92;
 /** A generated sound's sidecar (SPEC-057 R-48): `source: "sound"` is unreadable to a build before it. */
 export const SOUND_ARTIFACT_SCHEMA_VERSION = 93;
 /**
+ * A clip's dialogue without its music (issue 3564): `source: "stem"` on an artifact's strict
+ * sidecar. A build before it drops the artifact as unreadable, and the Cut that places it then
+ * refuses to play, so the world is raised with the first one filed. (176 follows 175, a scene's
+ * score; renumber at merge if another branch lands first.)
+ */
+export const DIALOGUE_STEM_SCHEMA_VERSION = 176;
+/**
  * An audio drama's cast notes and review decisions (SPEC-057 R-53, R-85): strict fields of
  * `audio-drama.json`, which a build before them refuses to parse, dropping the whole plan.
  */
@@ -720,6 +731,8 @@ export const EDITOR_CLIP_SPEED_SCHEMA_VERSION = 132;
 export const EDITOR_SOUND_FADE_SCHEMA_VERSION = 133;
 /** SPEC-038 R-45..R-50: a cut's picture look is a strict timeline field an older Cut would refuse to read, on the record or in Undo or Redo. */
 export const EDITOR_PICTURE_LOOK_SCHEMA_VERSION = 134;
+/** Older builds can read a graded timeline but reject a saved generic request asking for that grade. */
+export const EDITOR_PICTURE_LOOK_REQUEST_SCHEMA_VERSION = 180;
 /**
  * SPEC-038 R-55: a track's level and hold under speech, and a fade's even-power shape, are strict
  * fields an older Cut would refuse to read, on the record, in Undo or Redo, or in a request.
@@ -743,6 +756,8 @@ export const EDITOR_FRAMING_SCHEMA_VERSION = 157;
  * size's, PR 3365; renumber at merge if another branch lands first.)
  */
 export const EDITOR_SOUND_RIDES_SCHEMA_VERSION = 159;
+/** Older readers refuse strict measured/estimated and per-line subtitle provenance. */
+export const SUBTITLE_TIMING_SCHEMA_VERSION = 177;
 /**
  * Issue 3185: what a production's or a shot's clips are made from is a strict field on
  * production.json and on a shot's continuity. An older build would refuse the production or the
@@ -811,6 +826,7 @@ function sidecarBoundary(files: ReadonlyArray<{ path: string; newContent?: strin
       if (file.path.startsWith("artifacts/") && record?.generation?.source === "audiobook" && (record.generation.grouped !== undefined || record.generation.loudness !== undefined)) boundary = Math.max(boundary, AUDIOBOOK_GROUPED_SCHEMA_VERSION);
       if (file.path.startsWith("artifacts/") && record?.generation?.source === "audiobook" && record.generation.episode !== undefined) boundary = Math.max(boundary, DRAMA_TAKE_SCHEMA_VERSION);
       if (file.path.startsWith("artifacts/") && record?.generation?.source === "sound") boundary = Math.max(boundary, SOUND_ARTIFACT_SCHEMA_VERSION);
+      if (file.path.startsWith("artifacts/") && record?.generation?.source === "stem") boundary = Math.max(boundary, DIALOGUE_STEM_SCHEMA_VERSION);
       const info = record?.mediaInfo;
       if (info == null) continue;
       if ("hasVideo" in info) boundary = Math.max(boundary, MEDIA_HAS_VIDEO_SCHEMA_VERSION);
@@ -894,6 +910,7 @@ export function changesAnything(path: string, live: string, proposed: string): b
       track === "routing" ||
       track === "season" ||
       track === "narrative" ||
+      track === "adaptation" ||
       track === "episode" ||
       track === "episode-script" ||
       track === "comic-script" ||
@@ -1071,6 +1088,7 @@ export class Committer {
         kind.track === "routing" ||
         kind.track === "season" ||
         kind.track === "narrative" ||
+        kind.track === "adaptation" ||
         kind.track === "episode" ||
         kind.track === "episode-script" ||
         kind.track === "comic-script" ||
@@ -1190,6 +1208,10 @@ export class Committer {
         contentHashBefore:
           f.committedBaseHash !== undefined ? f.committedBaseHash : base === null ? null : fileHash(base, f.encoding),
         contentHashAfter: newContent === null ? null : fileHash(newContent, f.encoding),
+        // Same-version autosaves can replace the live words after a keep. The review compares
+        // the words actually committed here with the candidate its checker read.
+        ...(kind.track === "chapter" && input.proposalId && input.source === "Arke rewrite" && newContent !== null
+          ? { chapterBodyHash: sha256(MarkdownFile.parse(newContent).body) } : {}),
         ...(f.action === "delete" ? { deleted: true } : {}),
         fromVersion,
         ...(toVersion !== undefined ? { toVersion } : {}),
@@ -1284,12 +1306,14 @@ export class Committer {
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesEditorText(f.newContent)) ? EDITOR_TEXT_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesClipSpeed(f.newContent)) ? EDITOR_CLIP_SPEED_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesSoundFade(f.newContent)) ? EDITOR_SOUND_FADE_SCHEMA_VERSION : 0,
-      files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesPictureLook(f.newContent)) ? EDITOR_PICTURE_LOOK_SCHEMA_VERSION : 0,
+      files.some(f => /^productions\/[^/]+\/timeline\.json$/.test(f.path) && f.newContent != null && carriesPictureLook(f.newContent)) ? EDITOR_PICTURE_LOOK_SCHEMA_VERSION : 0,
+      files.some(f => /^productions\/[^/]+\/editor-requests\.json$/.test(f.path) && f.newContent != null && carriesPictureLook(f.newContent)) ? EDITOR_PICTURE_LOOK_REQUEST_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesSoundLevels(f.newContent)) ? EDITOR_SOUND_LEVELS_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesSoundGate(f.newContent)) ? EDITOR_SOUND_GATE_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/editor-requests\.json$/.test(f.path) && f.newContent != null && carriesLaidRoom(f.newContent)) ? EDITOR_ROOM_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesPictureFraming(f.newContent)) ? EDITOR_FRAMING_SCHEMA_VERSION : 0,
       files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesSoundRides(f.newContent)) ? EDITOR_SOUND_RIDES_SCHEMA_VERSION : 0,
+      files.some(f => /^productions\/[^/]+\/(timeline|editor-requests)\.json$/.test(f.path) && f.newContent != null && carriesTranscriptionTiming(f.newContent)) ? SUBTITLE_TIMING_SCHEMA_VERSION : 0,
       files.some(f => (classify(f.path).track === "production-meta" || classify(f.path).track === "scene") && f.newContent != null && CLIPS_FROM_KEY.test(f.newContent)) ? CLIPS_FROM_SCHEMA_VERSION : 0,
       files.some(f => classify(f.path).track === "production-meta" && f.newContent != null && PRODUCTION_LOOK_KEY.test(f.newContent)) ? PRODUCTION_LOOK_SCHEMA_VERSION : 0,
       files.some(f => classify(f.path).track === "scene" && f.newContent != null && LIP_SYNC_KEY.test(f.newContent)) ? LIP_SYNC_SCHEMA_VERSION : 0,
@@ -1335,6 +1359,14 @@ export class Committer {
       sidecarBoundary(files),
       landsProseStyle ? PROSE_STYLE_SCHEMA_VERSION : 0,
       files.some(f => classify(f.path).track === "narrative" && f.newContent != null) ? 19 : 0,
+      files.some(f => {
+        if (f.newContent == null) return false;
+        const track = classify(f.path).track;
+        return track === "adaptation" || ((track === "scene" || track === "episode") && f.newContent.includes('"source"')
+          && Array.isArray(JsonFile.parse(f.newContent).value["source"]));
+      }) ? SCREEN_ADAPTATION_RECORD_SCHEMA_VERSION : 0,
+      files.some(f => f.newContent != null && classify(f.path).track === "adaptation" &&
+        hasScreenInventQuote(ScreenAdaptationRecordSchema.parse(JsonFile.parse(f.newContent).value).plan)) ? SCREEN_INVENT_QUOTE_SCHEMA_VERSION : 0,
       // Any presence of this strict field needs the retirement-aware scanner, including
       // retired: false adopted from a portable chapter (issue 888).
       files.some((f) => classify(f.path).track === "chapter" && f.newContent != null &&

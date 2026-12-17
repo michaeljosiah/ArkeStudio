@@ -10,7 +10,9 @@ const make = (h: Harness, block: string, n = 0) => h.send({
   requestId: `01J0000000000000000000000${n}`,
 });
 
-it("ends the picture wait with existing local recovery when Bench finalization failed", { timeout: 10_000 }, () =>
+// If recovery misses the failed finalization, the fake queue cancels the held job after
+// its generation deadline. That cancellation fails the assertion regardless of fixture I/O time.
+it("ends the picture wait with existing local recovery when Bench finalization failed", () =>
   withHarness(async h => {
     await make(h, "p0.0");
     assert.equal(h.enqueued.length, 1);

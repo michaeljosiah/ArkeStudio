@@ -41,7 +41,7 @@ export {
   subscribeCommandFailures, subscribeSceneRefusals, subscribeTimelineRefusals,
   subscribeWorldChatCreateResults, subscribeNarrativeSaved, subscribeProductionSetupResults,
   subscribeProductionCreateResults, subscribeChapterCreateResults, subscribeChapterOpenResults,
-  subscribeDramaHeard, subscribeDramaSound, subscribeComicScriptSaveResults, subscribeComicPages,
+  subscribeDramaHeard, subscribeDramaSound, subscribeClipMusic, subscribeComicScriptSaveResults, subscribeComicPages,
   subscribeComicExported, subscribeEpisodeScriptSaveResults, subscribeDramaEditions,
   publishDramaEdition, listDramaEditions, readDramaSource, subscribeChapterSaveResults,
   subscribeSceneCreateResults, subscribeSheetEditResults, subscribeSingleActResults,
@@ -55,7 +55,7 @@ export {
 export type { TextDraftFrame, TextTypefacesFrame, WorldCleanupFrame } from "./store/events.js";
 export {
   subscribeManuscriptReview, requestManuscriptReview, subscribeChapterReview, requestChapterReview,
-  requestChapterReviewPreflight, decideChapterReview,
+  requestChapterReviewPreflight, decideChapterReview, recheckChapterPassage, rewriteChapterPassage,
 } from "./store/manuscript.js";
 export {
   subscribeWorldChatInputResults, sendWorldChatInput, worldChatInputStatus, removeWorldChatInput,
@@ -73,7 +73,7 @@ export type {
   WorldChatMediaOpened, ConversationActionDecisionResult, LyricsDrafted, MusicLyricsDrafted,
   MusicHeardIn, MusicRendered, MusicTakes, MusicWaveformAnswer, VoiceDeleteResult,
   ProductionCreateResult, TimelineCommandRefusal, ProductionSetupResult, WorldChatCreateResult,
-  ChapterCreateResult, ChapterOpenResult, ChapterVersionResult, DramaHeard, DramaSound,
+  ChapterCreateResult, ChapterOpenResult, ChapterVersionResult, DramaHeard, DramaSound, ClipMusic,
   ComicScriptSaveResult, ComicPageQuote, ComicPageMade, ComicTakeResult, ComicPageLettered,
   ComicLetteringPlaced, ComicExported, EpisodeScriptSaveResult, ChapterSaveResult,
   SceneCreateResult, SheetEditResult, SingleActResult, CanonContradictions, PlanResult,
@@ -129,6 +129,7 @@ export {
 export {
   chooseComfyUiPath, chooseComfyUiModelsDir, clearComfyUiModelsDir, setComfyUiUrl,
   clearComfyUiEngine, setOllamaUrl, useManagedOllama, refreshOllama, updateOllamaRuntime,
+  configureAceMusic,
   useDetectedComfyUi, refreshComfyUi, setupInstall, setupRemove, restartComfyUi,
   verifyComfyUiRecipe, openModelFolder, testLocalVoice, setBackgroundNotifications, markInboxSeen,
   settleFileProblems, markWhatsNewSeen, cancelJob, retryJobFinalization, deleteJob, resolveHeldJob,
@@ -138,9 +139,9 @@ export {
   chooseAnchor, useMainPhotoAcceptance, clearMainPhotoAcceptance, importMainPhotoCandidate,
   importMainPhoto, importCharacterSheet, useCharacterSheetAcceptance, clearCharacterSheetAcceptance,
   dropMainPhoto, dropMainPhotoCandidate, dropCharacterSheet,
-  generateMainPhoto, generateCharacterSheet, acceptCharacterSheet, generateLocationView,
+  generateMainPhoto, generateCharacterSheet, acceptCharacterSheet, generateLocationView, usePositionDrawRequest,
   acceptLocationView, importLocationViewCandidate, importLocationViewFromArtifact, useLocationViewUpload, clearLocationViewUpload,
-  changePlacePlan, generateCharacterLooks, acceptCharacterLook, makeChapterLook, acceptChapterLook,
+  changePlacePlan, exportPlacePlan, generateCharacterLooks, acceptCharacterLook, makeChapterLook, acceptChapterLook,
   readAudiobookLooks, chooseAudiobookLook, rejectReferenceTake, promoteCharacterLook,
   attachCharacterLook, setCharacterBodyReference, setStyleOverride, createProp, addPropState, importPropStateCandidate,
   acceptPropState,
@@ -161,7 +162,7 @@ export {
   restoreScene, deleteScene, saveBible, setGuideEntry, setGuideTeasers, setGuideStory,
   draftGuideDescription, stopGuideDrafting, listGuideVoiceLines, restoreBible, createChapter,
   isOwnChapterCreate, stopProsePage, openChapter, saveChapter, saveEpisodeScript, hearDramaLines,
-  generateDramaSound, setDramaRole, setDramaVerdict, decideDramaNote, decideDramaTake,
+  generateDramaSound, removeClipMusic, setDramaRole, setDramaVerdict, decideDramaNote, decideDramaTake,
   readChapterVersion, restoreChapter, setChapterRetired, editChapterPlan, reorderChapters,
   reorderScenes, setProductionAspect, setProductionClips, setProductionLook, dispatchScenePlanned, planContinue, planReconfirm, planCancel,
   listPlans, planTableRead, prepareTableRead, saveRouting, sendRoutingCommand, recordTraversal,
@@ -238,7 +239,7 @@ export {
   setWorldChatInitiative, archiveWorldChat, unarchiveWorldChat, sendProposalBack,
 } from "./store/world-chat.js";
 export {
-  useBench, sendBenchOpen, sendBenchOpenSubject, sendBenchRebuildSubject, sendBenchNewSession,
+  useBench, sendBenchOpen, sendBenchOpenSubject, sendBenchRebuildSubject, sendBenchNewSession, sendCutMusic,
   sendBenchClose, sendBenchTitle, sendBenchCompose, sendBenchAddReference, sendBenchEnhanceBrief,
   sendBenchDraftLyrics, sendBenchPresetSave, sendBenchPresetDelete, sendBenchRemoveReference,
   sendBenchUploadReferences, sendBenchDispatch, sendBenchRerun, sendBenchUpscale, sendBenchKeep,

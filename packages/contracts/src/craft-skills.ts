@@ -115,7 +115,7 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // v8: general craft only, nothing of any one story: no production, character, line or shot (the owner,
     // 2026-11-26). A mouth with no line is cut out in the edit before a take is made again.
     id: "local-h3-video",
-    version: 8,
+    version: 9,
     title: "Writing for local H3 Reference Video",
     when: "before you write or change a shot's prompt for either local H3 video route (Reference Video, or the first-frame H3 Video)",
     bodyPath: "local-h3-video.md",
@@ -144,10 +144,12 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // "Ades response is a second or so too late"; measured, 1.4 to 2.9 s, each take's ready second left in); the
     // room's music may come up a little on a wordless shot of the room; and a sound the page names is not owed to
     // the screen (the owner on a laid effect for a sound the book describes: "It does not work as an adaption").
-    // v9: `review_export` counts the replies that wait more than 1.2 s, as its Turns finding (issue 3451: the
-    // waits were measured by hand, line by line, on one scene and on no other).
+    // v10: the agent can check a visible mouth against isolated dialogue in the finished film.
+    // v11: how a conversation is paced (the owner, 2026-12-11). One scene was first stop-start; then every reply came
+    // in on the last word of the line before ("a bit too fast and it sounds like you have some words repeating", though
+    // no word was); then each reply had a wait of its own, the rushed lines were slowed, and it was "perfect".
     id: "sound-and-pace",
-    version: 9,
+    version: 11,
     title: "Sound and pace in the cut",
     when: "before you change the Cut's music, mix or effects, or where a clip starts and ends, and before you show anyone a cut or an export",
     bodyPath: "sound-and-pace.md",
@@ -216,8 +218,11 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     // v5 (epic 3511): where a scene has a Score, its direction is written there with set-score, a beat's intent
     // turned into staves (turn 291 rule 13): a verb a line, every look with its moment, the nots that would make it
     // obvious. A night of a feature's second chapter played a seduction as a stare.
+    // v6: laughs are measured (the owner, 2026-12-11): the teller laughs less than the hearer, both laugh out loud
+    // only at a line worth remembering, and a conversation has few such laughs. In one shot she laughed before the
+    // joke was told and he laughed at it as hard as she did.
     id: "directing-performance",
-    version: 5,
+    version: 6,
     title: "Directing performance",
     when: "before you write or revise a shot with a person in it, and when you judge a take of one",
     bodyPath: "directing-performance.md",

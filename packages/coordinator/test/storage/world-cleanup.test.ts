@@ -27,7 +27,12 @@ async function world() {
   });
   const ask = (request: WorldCleanupOp) => new Promise<Extract<WorldCleanupAnswer, { ok: true }>>((resolve, reject) =>
     void cleanup.handle({ kind: "world-cleanup", requestId: randomUUID(), worldId: store.worldId, request }, answer => answer.ok ? resolve(answer) : reject(new Error(answer.reason))));
-  const settle = async () => { for (let i = 0; i < 200; i++) { const { status } = await ask({ op: "status" }); if (!status.running) return status; await new Promise(r => setTimeout(r, 10)); } throw new Error("run never ended"); };
+  const settle = async () => {
+    await cleanup["execution"];
+    const { status } = await ask({ op: "status" });
+    assert.equal(status.running, false);
+    return status;
+  };
   return { dir, store, cleanup, ask, settle, tick: (ms: number) => { now += ms; } };
 }
 
