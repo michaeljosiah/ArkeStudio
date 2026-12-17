@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   AUDIO_TRACK_KINDS,
   assembleSceneCommands,
+  assemblyLabel,
   ProductionTimelineSchema,
   SelectionsSchema,
   TimelineOperationRefused,
@@ -174,7 +175,7 @@ export async function assembleTimelineScene(store: WorldStore, productionId: str
   if ("refused" in assembly) throw new TimelineCommandRefused(assembly.refused);
   // Laid out again is still Arke's assembly, so the Cut's banner says what it did (SPEC-039 R-46).
   return applyTimelineCommand(store, productionId, { kind: "commands", commands: assembly.commands, ...fence,
-    label: `Arke assembled ${scene.title}${again ? " again" : ""}`, notes: assembly.notes });
+    label: assemblyLabel(scene.title, again), notes: assembly.notes });
 }
 
 /**

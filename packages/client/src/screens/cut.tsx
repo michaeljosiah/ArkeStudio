@@ -30,6 +30,7 @@ import {
   type TimelineClipCommand,
   type TimelineTrackId,
   basePictureTrack,
+  isAssemblyEntry,
   trackEndFrame,
   mediaPlacementCommands,
   newAudioTrack,
@@ -188,7 +189,7 @@ function assemblyEntry(timeline: ProductionTimeline): { entry: TimelineChangeHis
   // stays until it is hidden or the assembly itself is undone.
   for (let index = timeline.history.undo.length - 1; index >= 0; index -= 1) {
     const entry = timeline.history.undo[index]!;
-    if (entry.kind === "change" && entry.label.startsWith("Arke assembled ") && entry.notes !== undefined) return { entry, index };
+    if (isAssemblyEntry(entry)) return { entry, index };
   }
   return null;
 }
