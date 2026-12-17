@@ -64,13 +64,19 @@ export function LaneSheet({ track, baseTrackId, disabled, onCommands, onClose }:
 }
 
 /** The phone's fixed line and the Fold's two-finger scrub both use the production clock. */
-export function useTouchLanes({ canvasVisible, phone, transport, totalSec, zoom, setZoom }: {
+export function useTouchLanes({ canvasVisible, phone, transport, totalSec, zoom, setZoom, laneFactor }: {
   canvasVisible: boolean;
   phone: boolean; transport: Transport; totalSec: number; zoom: number; setZoom: (value: number) => void;
+  /**
+   * How much wider than the film at this zoom the lanes are drawn: a scene open in the Cut widens
+   * them so its stretch fills the view (design turn 293c). Read when a finger moves, so a scrub on
+   * a scene goes as far as the scene's own lanes show, not the whole film's (codex on PR 3533).
+   */
+  laneFactor?: { readonly current: number };
 }) {
   const canvas = useRef<HTMLDivElement>(null);
-  const live = useRef({ phone, transport, totalSec, zoom, setZoom });
-  live.current = { phone, transport, totalSec, zoom, setZoom };
+  const live = useRef({ phone, transport, totalSec, zoom, setZoom, laneFactor });
+  live.current = { phone, transport, totalSec, zoom, setZoom, laneFactor };
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const element = canvas.current;
@@ -115,7 +121,7 @@ export function useTouchLanes({ canvasVisible, phone, transport, totalSec, zoom,
         state.setZoom(Math.max(1, Math.min(32, startZoom * distance / startDistance)));
       }
       const lane = Math.max(1, (element.clientWidth || element.getBoundingClientRect().width) - (state.phone ? 44 : 146));
-      state.transport.seek(startTime - (x - startX) * state.totalSec / (lane * startZoom));
+      state.transport.seek(startTime - (x - startX) * state.totalSec / (lane * startZoom * (state.laneFactor?.current ?? 1)));
     };
     const up = (event: PointerEvent) => { pointers.delete(event.pointerId); if (pointers.size) reset(); };
     const click = (event: MouseEvent) => { if (moved) { event.preventDefault(); event.stopPropagation(); moved = false; } };

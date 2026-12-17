@@ -263,21 +263,25 @@ export function sceneNeighbours(scenes: readonly CutScene[], open: CutScene): { 
  */
 export function useSceneWindow(canvas: RefObject<HTMLDivElement | null>, stretch: { startFrame: number; endFrame: number } | null, input: {
   totalFrames: number; zoom: number; gutter: number;
-}): { width: string | null; viewWidth: number } {
-  const { totalFrames, zoom, gutter } = input;
+  /** Whether the lanes are drawn: the rough-cut start shows none, and its canvas mounts only when it leaves (codex on PR 3533). */
+  visible: boolean;
+}): { width: string | null; viewWidth: number; factor: number } {
+  const { totalFrames, zoom, gutter, visible } = input;
   const [viewWidth, setViewWidth] = useState(0);
   useLayoutEffect(() => {
     const element = canvas.current;
-    if (element === null) return;
+    if (element === null || !visible) return;
     const read = () => setViewWidth(element.clientWidth);
     read();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(read);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [canvas]);
+  }, [canvas, visible]);
   const frames = stretch === null ? 0 : Math.max(1, stretch.endFrame - stretch.startFrame);
-  const scale = stretch === null ? 1 : (zoom * Math.max(totalFrames, frames)) / frames;
+  /** How much wider than the film at this zoom the lanes are drawn, so the scene's stretch fills the view. */
+  const factor = stretch === null ? 1 : Math.max(totalFrames, frames) / frames;
+  const scale = zoom * factor;
   const start = stretch?.startFrame ?? 0;
   useLayoutEffect(() => {
     const element = canvas.current;
@@ -294,7 +298,7 @@ export function useSceneWindow(canvas: RefObject<HTMLDivElement | null>, stretch
     element.addEventListener("scroll", keep);
     return () => element.removeEventListener("scroll", keep);
   }, [canvas, stretch === null, start, frames, scale, zoom, gutter, viewWidth, totalFrames]);
-  return { width: stretch === null ? null : `calc(${gutter}px + (100% - ${gutter}px) * ${scale})`, viewWidth };
+  return { width: stretch === null ? null : `calc(${gutter}px + (100% - ${gutter}px) * ${scale})`, viewWidth, factor };
 }
 
 /** The scene's own length and start, as the film's frames say them. */
