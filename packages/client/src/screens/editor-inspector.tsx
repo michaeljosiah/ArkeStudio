@@ -33,6 +33,7 @@ import {
   TakePicker,
 } from "./editor-timeline.js";
 import { ClipGain, ClipSoundFade, ClipSoundMeasure, MixPanel, AudioClipSettings, PictureOwnSound } from "./editor-audio.js";
+import { ClipAnchor, ClipLoop } from "./editor-sound-follow.js";
 import { LookPanel } from "./editor-look.js";
 import { LayRoomPanel } from "./editor-room-panel.js";
 import { CueInspector, SubtitleSources } from "./editor-subtitles.js";
@@ -201,6 +202,9 @@ export function CutInspector({
         <PictureClipTiming clip={selectedClip} clips={selectedTrack?.clips ?? [selectedClip]} frameRate={frameRate} disabled={commandsDisabled} onCommands={onCommands} onScrub={onScrub} sourceLength={sourceLength} timeline={timeline} ripple={ripple} sourceTimes={compact} />
         {AUDIO_TRACK_KINDS.has(selectedTrack.kind) && <ClipGain clip={selectedClip} disabled={commandsDisabled} onCommands={onCommands} />}
         {AUDIO_TRACK_KINDS.has(selectedTrack.kind) && <ClipSoundMeasure key={`measure-${selectedClip.id}`} clip={selectedClip} disabled={commandsDisabled} onCommands={onCommands} />}
+        {/* Loop and Anchor sit with Gate and Tame, and read as they do (design turn 296). */}
+        {AUDIO_TRACK_KINDS.has(selectedTrack.kind) && <ClipLoop clip={selectedClip} track={selectedTrack} artifacts={artifacts} disabled={commandsDisabled} onCommands={onCommands} />}
+        {AUDIO_TRACK_KINDS.has(selectedTrack.kind) && timeline !== null && <ClipAnchor clip={selectedClip} track={selectedTrack} timeline={timeline} disabled={commandsDisabled} onCommands={onCommands} />}
         {AUDIO_TRACK_KINDS.has(selectedTrack.kind) && <ClipSoundFade key={`fade-${selectedClip.id}`} clip={selectedClip} frameRate={frameRate} disabled={commandsDisabled} onCommands={onCommands} resetToken={timeline?.revision} />}
         {AUDIO_TRACK_KINDS.has(selectedTrack.kind) && timeline !== null && (
           <AudioClipSettings clip={selectedClip} track={selectedTrack} disabled={commandsDisabled} onCommands={onCommands} timeline={timeline} frameRate={frameRate} playheadFrame={playheadFrame} />

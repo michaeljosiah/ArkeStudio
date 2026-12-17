@@ -12,6 +12,7 @@ import {
   type ArtifactSidecar,
   type ProductionBundle,
   DEFAULT_MIX,
+  MASTER_LOUDNESS,
   basePictureTrack,
   formatFrames,
   orderedTrackClips,
@@ -486,7 +487,7 @@ export function TypedTrackRows({
                 const selected = clip.id === selectedClipId || selectedClipIds?.has(clip.id) === true;
                 const name = shownName(clip);
                 // A text chip shows its first line; its name aloud is all its words (SPEC-065 R-33).
-                const label = `${clipSpokenName(clip, name)}, ${formatFrames(clip.startFrame, frameRate)} to ${formatFrames(clip.startFrame + clip.durationFrames, frameRate)}${silenced ? ", silent" : ""}${clip.gainDb !== undefined && clip.gainDb !== 0 ? `, ${clip.gainDb} dB` : ""}${clip.soundFade?.inFrames ? ", fades in" : ""}${clip.soundFade?.outFrames ? ", fades out" : ""}${clip.soundFade?.power ? ", even power" : ""}${clip.soundGate !== undefined ? ", gated" : ""}${clip.soundTame !== undefined ? ", tamed" : ""}${clip.audio === "mute" ? ", own sound muted" : ""}`;
+                const label = `${clipSpokenName(clip, name)}, ${formatFrames(clip.startFrame, frameRate)} to ${formatFrames(clip.startFrame + clip.durationFrames, frameRate)}${silenced ? ", silent" : ""}${clip.gainDb !== undefined && clip.gainDb !== 0 ? `, ${clip.gainDb} dB` : ""}${clip.soundFade?.inFrames ? ", fades in" : ""}${clip.soundFade?.outFrames ? ", fades out" : ""}${clip.soundFade?.power ? ", even power" : ""}${clip.soundGate !== undefined ? ", gated" : ""}${clip.soundTame !== undefined ? ", tamed" : ""}${clip.loop ? ", loops" : ""}${clip.anchor !== undefined ? ", anchored to its picture" : ""}${clip.audio === "mute" ? ", own sound muted" : ""}`;
                 const isGhost = moving && clip.id === laneDrag.clipId;
                 const artifact = artifactOf(clip);
                 const picture = !audio && artifact !== null ? artifactPicturePath(artifact) : null;
@@ -528,6 +529,8 @@ export function TypedTrackRows({
                     {clip.soundFade !== undefined && <span className="fy-typedclip__gain">FADE</span>}
                     {clip.soundGate !== undefined && <span className="fy-typedclip__gain">GATE</span>}
                     {clip.soundTame !== undefined && <span className="fy-typedclip__gain">TAME</span>}
+                    {clip.loop && <span className="fy-typedclip__gain">LOOP</span>}
+                    {clip.anchor !== undefined && <span className="fy-typedclip__gain">ANCHOR</span>}
                     {clip.audio === "mute" && <span className="fy-typedclip__gain">MUTE</span>}
                     <span className="fy-pictclip__grip fy-pictclip__grip--end" onPointerDown={begin(track, clip.id, "trim-end")} aria-hidden="true"><i /></span>
                   </button>
@@ -763,6 +766,9 @@ export function ClipSoundFade({ clip, frameRate, disabled, onCommands, resetToke
 }
 
 /** The production's one mix policy (SPEC-038 §2.2, SPEC-039 R-20, R-23). */
+/** Where a master loudness starts when it is turned on: what phones and streaming services play a film at. */
+const MASTER_LOUDNESS_START = -16;
+
 export function MixPanel({
   mix,
   disabled,
@@ -800,6 +806,23 @@ export function MixPanel({
             <span className="fy-mono">{mix.duckingDb} dB</span>
             <button type="button" className="fy-trim__step" aria-label="Duck 1 dB less" disabled={disabled || mix.duckingDb >= 0} onClick={() => set({ duckingDb: mix.duckingDb + 1 }, "Duck less")}>
               +
+            </button>
+          </strong>
+        </div>
+        {/* The master's loudness (SPEC-038 R-107; design turn 296): off, or a figure the export brings the film to. */}
+        <div className="fy-cutinspect__row fy-framestep">
+          <span>Master loudness</span>
+          <strong>
+            {mix.targetLufs !== undefined && <>
+              <button type="button" className="fy-trim__step" aria-label="Master 1 LUFS quieter" disabled={disabled || mix.targetLufs <= MASTER_LOUDNESS.minLufs}
+                onClick={() => set({ targetLufs: mix.targetLufs! - 1 }, "Master quieter")}>−</button>
+              <span className="fy-mono">{mix.targetLufs} LUFS</span>
+              <button type="button" className="fy-trim__step" aria-label="Master 1 LUFS louder" disabled={disabled || mix.targetLufs >= MASTER_LOUDNESS.maxLufs}
+                onClick={() => set({ targetLufs: mix.targetLufs! + 1 }, "Master louder")}>+</button>
+            </>}
+            <button type="button" className="fy-takepick__use" aria-label={mix.targetLufs === undefined ? "Set a master loudness" : "No master loudness"} aria-pressed={mix.targetLufs !== undefined} disabled={disabled}
+              onClick={() => onCommands([{ kind: "set-mix", mix: { targetLufs: mix.targetLufs === undefined ? MASTER_LOUDNESS_START : null } }], mix.targetLufs === undefined ? "Set master loudness" : "Clear master loudness")}>
+              {mix.targetLufs === undefined ? "Off" : "On"}
             </button>
           </strong>
         </div>
