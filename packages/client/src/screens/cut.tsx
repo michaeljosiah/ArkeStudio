@@ -133,7 +133,7 @@ import { SongSectionsNotice } from "./song-sections-notice.js";
 import { storyShotCount } from "./production-story.js";
 import { type PendingImport, type LibraryFilter, ArtifactPanel, AddToLibraryDialog, LIBRARY_DRAWER_QUERY } from "./editor-library.js";
 import { seekDrag, CutScrubber, LANE_GUTTER_PX, LANE_PRESS_OWNERS, CutPlayhead, useCutTransport } from "./editor-transport.js";
-import { CutTitle, SceneCaps, SceneGhosts, ScenePanel, SceneStrip, clock, cutScenes, sceneFacts, sceneNeighbours, useSceneRange, useSceneWindow } from "./cut-scenes.js";
+import { CutTitle, EpisodePanel, SceneCaps, SceneGhosts, ScenePanel, SceneStrip, clock, cutEpisodes, cutScenes, sceneFacts, sceneNeighbours, useSceneRange, useSceneWindow } from "./cut-scenes.js";
 import { playFrom } from "../lib/viewer-range.js";
 import { CutPreview } from "./editor-preview.js";
 import { SpineCutTrack, EmptyEditorTrack, NewLaneStrip, SceneBands } from "./editor-tracks.js";
@@ -735,24 +735,36 @@ function CutEditorScreen() {
     // The views are new every render; their pictures are what is read of them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [byScene, production, editableTimeline, frameRate, posterKey]);
+  /*
+   * A series: its episodes, each the stretch of its scenes (design turn 295). An episode opened by
+   * its address is that stretch of the one timeline, as a scene is; a scene and an episode are not
+   * open at once.
+   */
+  const episodes = useMemo(() => (byScene && production && production.episodes.length > 0 ? cutEpisodes(production, editableTimeline, scenes) : []),
+    [byScene, production, editableTimeline, scenes]);
   const sceneParam = phone ? null : searchParams.get("scene");
+  const episodeParam = phone ? null : searchParams.get("episode");
   const openScene = scenes.find((scene) => scene.sceneId === sceneParam) ?? null;
+  const openEpisode = openScene !== null ? null : episodes.find((episode) => episode.episodeId === episodeParam) ?? null;
   const openStretch = openScene?.stretch ?? null;
-  const sceneRange = useSceneRange(openScene, frameRate);
+  /** The stretch of the film the Cut is open on: a scene's or an episode's; null for the whole film. */
+  const openWindow = openScene !== null ? openStretch : openEpisode?.stretch ?? null;
+  const sceneRange = useSceneRange(openScene ?? openEpisode, frameRate);
   sceneStop.current = sceneRange?.endSec ?? null;
-  const openSceneById = (sceneId: string) => setSearchParams((params) => { params.set("scene", sceneId); return params; });
-  const openWholeFilm = () => setSearchParams((params) => { params.delete("scene"); return params; });
-  useEffect(() => { setRippleNote(null); }, [sceneParam, worldId, prodId]);
+  const openSceneById = (sceneId: string) => setSearchParams((params) => { params.set("scene", sceneId); params.delete("episode"); return params; });
+  const openEpisodeById = (episodeId: string) => setSearchParams((params) => { params.set("episode", episodeId); params.delete("scene"); return params; });
+  const openWholeFilm = () => setSearchParams((params) => { params.delete("scene"); params.delete("episode"); return params; });
+  useEffect(() => { setRippleNote(null); }, [sceneParam, episodeParam, worldId, prodId]);
   useEffect(() => { if (timelineCommandError !== null) setRippleNote(null); }, [timelineCommandError]);
   // A scene opened with the playhead elsewhere brings it to the scene's top.
-  const openStart = openStretch?.startFrame ?? null, openEnd = openStretch?.endFrame ?? null;
+  const openStart = openWindow?.startFrame ?? null, openEnd = openWindow?.endFrame ?? null;
   useEffect(() => {
     if (openStart === null || openEnd === null) return;
     const at = transport.timeRef.current * frameRate;
     if (at < openStart || at >= openEnd) transport.seek(openStart / frameRate);
     // Only as a scene opens: a playhead moved within it afterwards is the person's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openScene?.sceneId, openStart === null]);
+  }, [openScene?.sceneId, openEpisode?.episodeId, openStart === null]);
   /** Whenever the film has more than one scene and any is on the timeline, its scenes are a strip of bands over the picture (293a). */
   const showStrip = byScene && scenes.length > 1 && scenes.some((scene) => scene.stretch !== null);
   const notLaidOut = openScene !== null && openScene.stretch === null;
@@ -967,13 +979,13 @@ function CutEditorScreen() {
     if (commandsDisabled || !worldId || !prodId || !production || fence === null) return;
     setTimelineCommandError(null);
     effectDraft.preview(null);
-    // Inside a scene a trim or a ripple delete is the film's edit, and the scenes after it move with it (293d).
-    const batch = openStretch !== null && editableTimeline !== null ? rippledEdit(editableTimeline, commands as TimelineClipCommand[]) as TimelineCommand[] : commands;
+    // Inside a scene or an episode a trim or a ripple delete is the film's edit, and the scenes after it move with it (293d, 295).
+    const batch = openWindow !== null && editableTimeline !== null ? rippledEdit(editableTimeline, commands as TimelineClipCommand[]) as TimelineCommand[] : commands;
     const ripple = batch.find((command): command is Extract<TimelineCommand, { kind: "ripple" }> => command.kind === "ripple");
-    setRippleNote(ripple === undefined || openScene === null ? null : {
+    setRippleNote(ripple === undefined || openWindow === null ? null : {
       revision: timelineRevision,
       deltaFrames: ripple.deltaFrames,
-      scenes: scenes.filter((scene) => scene.stretch !== null && scene.sceneId !== openScene.sceneId && scene.stretch.startFrame >= ripple.atFrame).map((scene) => scene.number),
+      scenes: scenes.filter((scene) => scene.stretch !== null && scene.sceneId !== openScene?.sceneId && scene.stretch.startFrame >= ripple.atFrame).map((scene) => scene.number),
     });
     setInFlight({ revision: timelineRevision, since: Date.now() });
     sendTimelineCommands(worldId, prodId, batch, timelineRevision, fence, label);
@@ -1385,7 +1397,7 @@ function CutEditorScreen() {
    * no frame: its lanes are ghosts, and a clip located from there has nothing to scroll to until the
    * whole film shows (codex on PR 3533).
    */
-  const outsideOpenScene = (frame: number) => openScene !== null && (openStretch === null || frame < openStretch.startFrame || frame >= openStretch.endFrame);
+  const outsideOpenScene = (frame: number) => (openScene !== null || openEpisode !== null) && (openWindow === null || frame < openWindow.startFrame || frame >= openWindow.endFrame);
   /** Locate (R-11, R-16): select the use and bring the playhead to it. Nothing is written. */
   const locateClip = (clipId: TimelineClipId, startFrame: number) => {
     // A use outside the scene open is in the film: the whole film shows it.
@@ -1666,7 +1678,7 @@ function CutEditorScreen() {
    * before the rough-cut start returns early: after it, the first edit that leaves the start screen
    * rendered one hook more than the render before and React stopped the Cut.
    */
-  const sceneWindow = useSceneWindow(touchLanes.canvas, openStretch, { totalFrames, zoom, gutter: laneGutter, visible: canvasVisible });
+  const sceneWindow = useSceneWindow(touchLanes.canvas, openWindow, { totalFrames, zoom, gutter: laneGutter, visible: canvasVisible });
   laneFactor.current = sceneWindow.factor;
   if (startCut) {
     const openEditor = () => setSearchParams({ editor: "full" });
@@ -1787,10 +1799,10 @@ function CutEditorScreen() {
             Library
           </button>
           {byScene && production ? (
-            <CutTitle compact={compact} scenes={scenes} open={openScene} filmFrames={secondsToFrames(filmSec, frameRate)}
+            <CutTitle compact={compact} scenes={scenes} episodes={episodes} open={openScene} openEpisode={openEpisode} filmFrames={secondsToFrames(filmSec, frameRate)}
               filmShots={storyShotCount(production)} frameRate={frameRate} slug={slug}
               meta={`Whole film · ${clock(filmSec)} · ${scenes.length} scene${scenes.length === 1 ? "" : "s"}`}
-              onScene={openSceneById} onWhole={openWholeFilm} />
+              onScene={openSceneById} onEpisode={openEpisodeById} onWhole={openWholeFilm} />
           ) : (
             <div className="fy-cuthead__title">
               <h1>{compact ? "Cut" : "The cut"}</h1>
@@ -1803,7 +1815,7 @@ function CutEditorScreen() {
           <span className="fy-h1row__push" />
           <Button size="sm" onClick={() => setWatchToken((n) => n + 1)}>
             <Play size={12} />
-            {sceneRange ? "Watch scene" : "Watch from top"}
+            {openEpisode !== null && sceneRange ? "Watch episode" : sceneRange ? "Watch scene" : "Watch from top"}
           </Button>
           <Button size="sm" disabled={!renderPlan?.ok} onClick={() => setScanFrom(transport.time)}>Frame scan</Button>
           <CutChecks items={cutCheckItems} onShow={showCheckedClip} />
@@ -2076,7 +2088,7 @@ function CutEditorScreen() {
               transport={transport}
               held={phone}
               gutter={compact ? phone ? 44 : 146 : undefined}
-              originSec={openStretch ? openStretch.startFrame / frameRate : 0}
+              originSec={openWindow ? openWindow.startFrame / frameRate : 0}
             />
             {/*
               * Pressing the lanes moves the playhead.
@@ -2136,7 +2148,7 @@ function CutEditorScreen() {
                       : <SceneStrip scenes={scenes} totalFrames={totalFrames} frameRate={frameRate} slug={slug} openId={openScene?.sceneId ?? null} onScene={phone ? null : openSceneById} />)
                       : showScenes && <SceneBands views={views} totalFrames={totalFrames} names={compact ? new Map(production.scenes.map(scene => [scene.number, scene.title])) : undefined} />}
                     <PictureTrack
-                      ripple={openStretch !== null}
+                      ripple={openWindow !== null}
                       production={production ?? undefined}
                       artifacts={world?.artifacts ?? []}
                       onFileDrop={(files, frame) => importMedia(frame, files)}
@@ -2238,6 +2250,8 @@ function CutEditorScreen() {
               {openScene !== null
                 // A scene open counts its own shots, and its own gaps (293c, 293e).
                 ? `${openScene.placed} of ${openScene.shots} shots placed${openStretch === null ? "" : ` · ${sceneGaps} gap${sceneGaps === 1 ? "" : "s"}`}`
+                : openEpisode !== null
+                ? `${openEpisode.placed} of ${openEpisode.shots} shots placed · ${openEpisode.scenes.filter((scene) => scene.stretch !== null).length} of ${openEpisode.scenes.length} scenes`
                 : spineCut
                 ? `${spineCut.segments.filter((seg) => seg.kind === "clip").length} of ${spineCut.segments.filter((seg) => seg.kind !== "black").length} anchors covered`
                 : mediaOnly
@@ -2251,7 +2265,7 @@ function CutEditorScreen() {
             )}
             <span className="fy-h1row__push" />
             {/* How the cut differs from the story is the film's to say, not one scene's. */}
-            {openScene === null && drift && (drift.reordered || drift.missing.length > 0 || drift.repeated.length > 0) && (
+            {openScene === null && openEpisode === null && drift && (drift.reordered || drift.missing.length > 0 || drift.repeated.length > 0) && (
               <span className="fy-driftchip" role="status">
                 <span className="fy-dot fy-dot--warn" />
                 {[
@@ -2279,7 +2293,7 @@ function CutEditorScreen() {
                     {spineCut.segments.filter((seg) => seg.kind === "black").length} black · {seconds(spineCut.blackSec)} uncovered
                   </span>
                 )
-              : openScene === null && cut && cut.gaps > 0 && (
+              : openScene === null && openEpisode === null && cut && cut.gaps > 0 && (
                   <span className="fy-warnchip">
                     <span className="fy-dot fy-dot--warn" />
                     {cut.gaps} gap{cut.gaps === 1 ? "" : "s"} · {runtimeSeconds(cut.uncoveredSec)} uncovered
@@ -2411,12 +2425,13 @@ function CutEditorScreen() {
               selectedTexts={shownTexts}
               text={textContext}
               playheadFrame={playheadFrame}
-              ripple={openStretch !== null}
+              ripple={openWindow !== null}
               {...(openScene !== null && production ? { scene: <ScenePanel scene={openScene}
                 facts={sceneFacts({ production, timeline: editableTimeline, scene: openScene, scenes, frameRate })}
                 disabled={commandsDisabled}
                 onOpenPage={() => navigate(`/w/${worldId}/p/${prodId}/scenes/${openScene.sceneId}`)}
-                onLayOutAgain={openStretch === null ? null : () => layOutScene(openScene.sceneId, true)} /> } : {})}
+                onLayOutAgain={openStretch === null ? null : () => layOutScene(openScene.sceneId, true)} /> }
+                : openEpisode !== null ? { scene: <EpisodePanel episode={openEpisode} frameRate={frameRate} onExport={remote ? null : () => setExportOpen(true)} /> } : {})}
             />}
             {compact && !phone && selectedTimed && <div className="fy-cut-detail-actions"><Button disabled={selectionCommandsDisabled || !playheadInsideSelected} onClick={() => selectedAction("split")}><Scissors size={16} />Split</Button><Button disabled={selectionCommandsDisabled} onClick={() => selectedAction("delete")}><Trash size={16} />Delete</Button></div>}
           </div>

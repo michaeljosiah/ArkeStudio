@@ -11,7 +11,7 @@ import type { ArkeBridge } from "../src/arke-bridge.js";
 import { playFrom, viewerClock } from "../src/lib/viewer-range.js";
 import { pictureDragCommand, timingEntryCommand } from "../src/lib/picture-edit.js";
 import { rippleLine } from "../src/screens/cut.js";
-import { cutScenes, sceneFacts } from "../src/screens/cut-scenes.js";
+import { cutEpisodes, cutScenes, sceneFacts } from "../src/screens/cut-scenes.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
 
 /*
@@ -153,6 +153,69 @@ it("says where a scene not laid out goes, and has nothing to lay out again (293e
   assert.equal(rows.Goes, "after 4");
   assert.equal(rows.In, undefined);
   assert.equal(all("[data-testid=scene-panel] button").some(button => button.textContent === "Lay out again"), false);
+});
+
+/** A series of two: the harbour is episode one; the verse and the ebb, not laid out, are episode two. */
+const season = (state: ClientState) => {
+  const production = state.world!.productions[0]!;
+  production.episodes = [{ id: "ep_one", version: 1, order: 1, title: "The harbour", scenes: ["sc_03"] },
+    { id: "ep_two", version: 1, order: 2, title: "The verse", scenes: ["sc_04", "sc_05"] }] as typeof production.episodes;
+};
+
+it("lists each episode above its scenes in the picker (295)", async () => {
+  await mount("/cut", season);
+  await click(find(".fy-cutpick"));
+  const rows = all(".fy-cutpick__menu [role=menuitem]");
+  assert.deepEqual(rows.map(row => row.querySelector(".fy-cutpick__name")!.textContent),
+    ["Whole film", "Episode 1The harbour", "3At the harbour", "Episode 2The verse", "4The verse rises", "5The ebb"]);
+  assert.deepEqual(rows.map(row => row.classList.contains("fy-cutpick__row--within")), [false, false, true, false, true, true], "its scenes are set in under it");
+  assert.match(rows[3]!.querySelector(".fy-cutpick__meta")!.textContent!, /^\d+:\d\d · 2 scenes$/);
+  await click(rows[3]!);
+  assert.equal(find(".fy-cutpick h1").textContent, "Episode 2 · The verse");
+});
+
+it("opens an episode as its stretch of the film, with its panel, its scenes and Watch episode (295)", async () => {
+  await mount("/cut?episode=ep_two", season);
+  assert.equal(find(".fy-cutpick h1").textContent, "Episode 2 · The verse");
+  assert.match(find(".fy-cutpick-title .fy-cuthead__meta").textContent!, /^The cut · \d+:\d\d · 2 scenes · from 0:18$/);
+  assert.equal(all(".fy-cuthead .ui-btn").find(button => /Watch/.test(button.textContent!))!.textContent, "Watch episode");
+  // The lanes are the film's, widened so the episode's stretch fills the width, as a scene's are.
+  assert.match(find(".fy-timeline__zoomwrap").getAttribute("style")!, /width: ?calc\(88px \+ \(100% - 88px\) \* 1\.3/);
+  assert.ok(dom.document.querySelector(".fy-scenestrip"), "its scenes stay bands to open");
+  const panel = find("[data-testid=episode-panel]");
+  const rows = Object.fromEntries([...panel.querySelectorAll(".fy-cutinspect__row")].map(row => [row.querySelector("span")!.textContent, row.querySelector("strong")!.textContent]));
+  assert.equal(rows.Scenes, "1 of 2 laid out");
+  assert.equal(rows.Shots, "4 of 7 placed");
+  assert.equal(rows.Range, "one stretch of the film");
+  assert.match(all(".fy-cutfoot .fy-mono")[1]!.textContent!, /^4 of 7 shots placed · 1 of 2 scenes$/);
+  await click(find(".fy-cutpick__up"));
+  assert.equal(find(".fy-cutpick h1").textContent, "The cut");
+});
+
+it("gives a scene of an episode its episode as a way back (295)", async () => {
+  await mount("/cut?scene=sc_04", season);
+  const ups = all(".fy-cutpick-title .fy-cutpick__up");
+  assert.deepEqual(ups.map(up => up.textContent), ["The cut", "Episode 2"]);
+  await click(ups[1]!);
+  assert.equal(find(".fy-cutpick h1").textContent, "Episode 2 · The verse");
+});
+
+it("reads an episode's stretch from its scenes', and a scene listed in two episodes as refused (295)", () => {
+  const state = fixture();
+  season(state);
+  const production = state.world!.productions[0]!;
+  if (production.timeline?.status !== "ready") assert.fail("the fixture saves a timeline");
+  const timeline = production.timeline.timeline;
+  const scenes = cutScenes(production, timeline, [], 24);
+  const [one, two] = cutEpisodes(production, timeline, scenes);
+  const harbour = scenes.find(scene => scene.sceneId === "sc_03")!.stretch!, verse = scenes.find(scene => scene.sceneId === "sc_04")!.stretch!;
+  assert.deepEqual(one!.stretch, { startFrame: harbour.startFrame, endFrame: harbour.endFrame });
+  assert.deepEqual(two!.stretch, { startFrame: verse.startFrame, endFrame: verse.endFrame }, "the ebb is not laid out, so the verse is all of it");
+  assert.equal(two!.refusal, null);
+  // The harbour in episode two's list as well: a scene belongs to one episode, and both refuse.
+  production.episodes[1]!.scenes = ["sc_03", "sc_04"];
+  const shared = cutEpisodes(production, timeline, scenes);
+  assert.match(shared[1]!.refusal ?? "", /a scene belongs to one episode/);
 });
 
 it("opens the Cut on a scene from that scene's page (293f)", async () => {
