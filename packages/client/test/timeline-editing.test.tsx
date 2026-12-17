@@ -160,6 +160,28 @@ describe("semantic Picture editing (#679)", () => {
     }
   });
 
+  it("splits the picture under the playhead with nothing selected, by its press and by S from anywhere (editor review)", async () => {
+    const state = savedState();
+    const screen = await mountCut(state);
+    try {
+      assert.equal(screen.container.querySelector("[data-clip][aria-pressed='true']"), null, "nothing is selected");
+      assert.equal(button(screen, "Split").disabled, true, "the playhead sits between clips, on the first frame");
+      const scrubber = screen.container.querySelector<HTMLElement>("[role='slider'][aria-label='Seek']");
+      assert.ok(scrubber);
+      await act(async () => keydown(scrubber, "ArrowRight"));
+      await act(async () => keydown(scrubber, "ArrowRight"));
+      // The ruler has the focus, as a press on it leaves it: S still splits the clip under the playhead.
+      assert.equal(button(screen, "Split").disabled, false);
+      await act(async () => keydown(scrubber, "s"));
+      const [sent] = commandsSent(screen);
+      assert.ok(sent && sent.commands[0]?.kind === "split");
+      assert.equal(sent.commands[0].clipId, "cl_sh-13");
+      assert.equal(sent.commands[0].atFrame, 48);
+    } finally {
+      await close(screen);
+    }
+  });
+
   it("offers split only with the playhead inside the clip, and mints one new id per split", async () => {
     const state = savedState();
     const screen = await mountCut(state);
