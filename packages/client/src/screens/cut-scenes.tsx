@@ -1,10 +1,18 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import {
+  AUDIO_TRACK_KINDS,
+  audibleTracks,
   basePictureTrack,
   clipSceneIds,
+  cutToASong,
   deriveCut,
+  effectiveAudioRole,
   orderedShots,
+  orderedTrackClips,
+  sceneInsertionFrame,
+  sceneSetUps,
   sceneStretches,
+  sceneUnderLook,
   sortScenes,
   storyShotFrames,
   type FrameRate,
@@ -15,7 +23,7 @@ import {
 } from "@arke-studio/contracts";
 import { Check, ChevronDown, Film } from "../components/icons.js";
 import { clock as playerClock } from "../components/player.js";
-import { cx } from "../components/ui.js";
+import { Button, cx } from "../components/ui.js";
 import { mediaUrl } from "../lib/media.js";
 import { posterize } from "../lib/poster.js";
 import type { PictureClipView } from "./editor-timeline.js";
@@ -333,6 +341,147 @@ export function SceneGhosts({ scene, slug }: { scene: CutScene; slug: string | u
           );
         })}
       </div>
+    </div>
+  );
+}
+
+/** What the scene's own panel says (293c, 293e), each with whether it holds. */
+export interface SceneFacts {
+  length: string;
+  shots: { text: string; ok: boolean };
+  /** Its set-ups against turn 291's rule, none twice in a row; null for a film cut to a song, where a jump is the style. */
+  setUps: { text: string; ok: boolean } | null;
+  /** How it comes in and goes out of its neighbours; a scene not laid out says where it goes instead. */
+  in: string | null;
+  out: string | null;
+  goes: string | null;
+  /** The room under it: its Ambience, by name. */
+  room: string;
+}
+
+/**
+ * The scene, read for its panel from the record the Cut edits. Nothing here is decoded: the
+ * room is what the Ambience under it is called, a join is a cut unless a crossfade is filed on it.
+ */
+export function sceneFacts(input: {
+  production: ProductionBundle;
+  timeline: ProductionTimeline | null;
+  scene: CutScene;
+  scenes: readonly CutScene[];
+  frameRate: FrameRate;
+}): SceneFacts {
+  const { production, timeline, scene, scenes, frameRate } = input;
+  const stretch = scene.stretch;
+  const length = stretch === null ? `${clock(scene.frames / frameRate)} planned` : `${clock(scene.frames / frameRate)} · from ${clock(stretch.startFrame / frameRate)}`;
+  const shots = { text: `${scene.placed} of ${scene.shots} placed`, ok: scene.shots > 0 && scene.placed === scene.shots };
+  const record = production.scenes.find((candidate) => candidate.id === scene.sceneId);
+  let story: Shot[] = [];
+  try { if (record) story = orderedShots(record); } catch { /* a flow that will not order has no set-ups to read */ }
+  let setUps: SceneFacts["setUps"] = null;
+  if (record && story.length > 0 && !cutToASong(production)) {
+    const read = sceneSetUps(story, sceneUnderLook(record, production.meta.look).defaults, record.score?.setUps ?? []);
+    // In the order the cut plays them once laid out, and the story's before. A take placed whole
+    // shows each shot it covers, in the story's order (codex on PR 3534).
+    const position = new Map(story.map((shot, index) => [shot.id, index]));
+    const takes = new Map(production.takes.map((take) => [take.id as string, take]));
+    const order = stretch === null || timeline === null ? story.map((shot) => shot.id) : stretch.clipIds.flatMap((clipId) => {
+      const source = timeline.tracks.flatMap((track) => track.clips).find((candidate) => candidate.id === clipId)?.source;
+      if (source?.kind === "shot" || source?.kind === "performance") return [source.shotId];
+      if (source?.kind === "take") return (takes.get(source.takeId)?.coversShots ?? []).filter((shotId) => position.has(shotId)).sort((a, b) => position.get(a)! - position.get(b)!);
+      return [];
+    });
+    const twice = new Set<string>();
+    for (let index = 1; index < order.length; index++) {
+      const before = read.setUpOf.get(order[index - 1]!), after = read.setUpOf.get(order[index]!);
+      if (order[index] !== order[index - 1] && before !== undefined && before === after) twice.add(after);
+    }
+    setUps = twice.size === 0 ? { text: `${read.setUps.length} · none twice in a row`, ok: true }
+      : { text: `${read.setUps.length} · ${[...twice].join(", ")} twice in a row`, ok: false };
+  }
+  const base = timeline === null ? null : basePictureTrack(timeline);
+  const ordered = base === null ? [] : orderedTrackClips(base);
+  let goes: string | null = null;
+  if (stretch === null) {
+    /*
+     * Where Lay out will put it, said by the scenes that will stand either side of it there: the
+     * frame is sceneInsertionFrame's, and its neighbours are read off the timeline at that frame,
+     * not off the story, since placed scenes can stand in another order than the story's (codex on
+     * PR 3534: with 3 before 1 on the timeline, scene 2 goes after 1, not "between 1 and 3").
+     */
+    const at = timeline === null ? 0 : sceneInsertionFrame(production, timeline, scene.sceneId).frame;
+    const placed = scenes.filter((candidate) => candidate.stretch !== null);
+    const earlier = placed.filter((candidate) => candidate.stretch!.endFrame <= at).sort((a, b) => b.stretch!.endFrame - a.stretch!.endFrame)[0];
+    const later = placed.filter((candidate) => candidate.stretch!.startFrame >= at).sort((a, b) => a.stretch!.startFrame - b.stretch!.startFrame)[0];
+    goes = earlier && later ? `between ${earlier.number} and ${later.number}` : earlier ? `after ${earlier.number}` : later ? `before ${later.number}`
+      : ordered.some((clip) => clip.startFrame < at) ? "at the end" : "first";
+  }
+  const join = (left: string | undefined, right: string | undefined) => left !== undefined && right !== undefined
+    && (timeline?.transitions ?? []).some((value) => value.leftClipId === left && value.rightClipId === right) ? "dissolve" : "cut";
+  const first = stretch?.clipIds[0], last = stretch?.clipIds[stretch.clipIds.length - 1];
+  const previous = stretch === null ? undefined : [...ordered].reverse().find((clip) => clip.startFrame + clip.durationFrames <= stretch.startFrame);
+  const next = stretch === null ? undefined : ordered.find((clip) => clip.startFrame >= stretch.endFrame);
+  const joined = (clip: typeof previous, frame: number, side: "in" | "out") => clip !== undefined && (side === "in" ? clip.startFrame + clip.durationFrames === frame : clip.startFrame === frame);
+  /*
+   * The picture across the join, named as what it is: the scene its clip is of, or, for a title or
+   * an imported picture that is no scene's, the clip itself. The nearest scene on the timeline is not
+   * always the picture beside the join (codex on PR 3534).
+   */
+  const sceneOfClip = timeline === null ? new Map<string, string>() : clipSceneIds(production, timeline);
+  const across = (clip: NonNullable<typeof previous>) => {
+    const owner = scenes.find((candidate) => candidate.sceneId === sceneOfClip.get(clip.id));
+    return owner === undefined ? clip.source.label : sceneName(owner);
+  };
+  const inText = stretch === null ? null : joined(previous, stretch.startFrame, "in")
+    ? `${join(previous!.id, first)} from ${across(previous!)}` : stretch.startFrame === 0 ? "the film's first frame" : "from black";
+  // A hole the track keeps past its last clip is black the film still plays (codex on PR 3534).
+  const outText = stretch === null ? null : joined(next, stretch.endFrame, "out")
+    ? `${join(last, next!.id)} to ${across(next!)}` : next === undefined && (base?.endFrame ?? 0) <= stretch.endFrame ? "the film's last frame" : "to black";
+  // The room: what plays under the scene's stretch as Ambience, by its role or on an Ambience lane, by the name it is placed under.
+  let room = "none";
+  if (timeline !== null && stretch !== null) {
+    const beds = audibleTracks(timeline).filter((track) => AUDIO_TRACK_KINDS.has(track.kind)).flatMap((track) => track.clips
+      .filter((clip) => (track.kind === "ambience" || effectiveAudioRole(track, clip) === "ambience") && clip.startFrame < stretch.endFrame && clip.startFrame + clip.durationFrames > stretch.startFrame));
+    const names = [...new Set(beds.map((clip) => clip.source.label))];
+    if (names.length > 0) room = names.length === 1 ? names[0]! : `${names[0]} · ${names.length - 1} more`;
+  }
+  return { length, shots, setUps, in: inText, out: outText, goes, room };
+}
+
+/**
+ * The scene's own panel, over the film's settings (293c): its length and start, its shots placed,
+ * its set-ups, how it comes in and goes out, its room; Open scene page and Lay out again.
+ */
+export function ScenePanel({ scene, facts, disabled, onOpenPage, onLayOutAgain }: {
+  scene: CutScene;
+  facts: SceneFacts;
+  disabled: boolean;
+  onOpenPage: () => void;
+  onLayOutAgain: (() => void) | null;
+}) {
+  const row = (label: string, value: string, ok?: boolean) => (
+    <div className="fy-cutinspect__row" key={label}>
+      <span>{label}</span>
+      <strong>{ok !== undefined && <span className={`fy-dot fy-dot--${ok ? "ok" : "warn"}`} />}{value}</strong>
+    </div>
+  );
+  return (
+    <div className="fy-scenepanel" data-testid="scene-panel">
+      <div className="fy-cutinspect__eyebrow">SCENE {scene.number}</div>
+      <h2>{scene.title}</h2>
+      <div className="fy-cutinspect__rows fy-scenepanel__rows">
+        {row("Length", facts.length)}
+        {row("Shots", facts.shots.text, facts.shots.ok)}
+        {facts.setUps !== null && row("Set-ups", facts.setUps.text, facts.setUps.ok)}
+        {facts.in !== null && row("In", facts.in)}
+        {facts.out !== null && row("Out", facts.out)}
+        {facts.goes !== null && row("Goes", facts.goes)}
+        {row("Room", facts.room)}
+      </div>
+      <div className="fy-scenepanel__actions">
+        <Button variant="secondary" size="sm" onClick={onOpenPage}>Open scene page</Button>
+        {onLayOutAgain !== null && <Button variant="ghost" size="sm" disabled={disabled} onClick={onLayOutAgain}>Lay out again</Button>}
+      </div>
+      <div className="fy-cutinspect__eyebrow fy-scenepanel__film">THE FILM</div>
     </div>
   );
 }

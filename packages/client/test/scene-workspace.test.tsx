@@ -3748,11 +3748,13 @@ describe("the header's cast row and place chip (SPEC-044 R-1, R-2, R-4; T-1, T-2
     assert.equal(sent.some((message) => message.kind === "scene-command"), false);
   });
 
-  it("keeps the header to the breadcrumb, title, primary action, synopsis, chips, count and cast (T-13)", async () => {
+  it("keeps the header to the breadcrumb, title, Open in Cut, primary action, synopsis, chips, count and cast (T-13, turn 293f)", async () => {
     const mounted = await mountState(FIXTURE_STATE);
     const header = q(mounted, "header.fy-sw__head")!;
     assert.ok(header.querySelector(".fy-sw__breadcrumb") && header.querySelector("h1") && header.querySelector(".fy-sbsynopsis, textarea"));
-    assert.equal(header.querySelectorAll(".fy-sw__actions button").length, 1);
+    // Open in Cut sits before the one primary action (design turn 293f); Review scene is a scene tool.
+    assert.equal(header.querySelector(".fy-sw__actions button")?.textContent, "Open in Cut");
+    assert.equal(header.querySelectorAll(".fy-sw__actions button").length, 2);
     assert.match(q(mounted, ".fy-sw__options")?.textContent ?? "", /Review scene/);
     assert.ok(header.querySelector(".fy-sw__context") && header.querySelector(".fy-sw__metrics") && header.querySelector('[aria-label="Cast"]'));
     assert.equal(header.querySelector("input[type=checkbox]"), null, "no checkbox computed for a dispatch");

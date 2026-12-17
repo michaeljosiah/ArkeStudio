@@ -568,6 +568,12 @@ export function SceneWorkspace({
                 />
               </h1>
               <div className="fy-sw__actions">
+                {/* Set a scene up here, then edit it in the Cut (design turn 293f): the Cut opens on this scene. */}
+                {!playsAsBeats && production.spine === null && (
+                  <Button variant="outline" size="sm" className="fy-sw__opencut" onClick={() => navigate(`/w/${world.meta.worldId}/p/${production.meta.id}/cut?scene=${scene.id}`)}>
+                    <Film size={12} />Open in Cut
+                  </Button>
+                )}
                 {selectedShot ? <section className="fy-sw__current" aria-label="Selected shot">
                   {thumbnailSrc && <img src={thumbnailSrc} alt="" />}
                   <div><strong>Shot {selectedShot.number} · {selectedShot.title}</strong><span>{focusedFrame?.hasFrame ? "Frame filed" : "Frame missing"}</span></div>
