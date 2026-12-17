@@ -796,6 +796,7 @@ describe("text in the cut's plan (SPEC-065)", () => {
     // Recorded from the planner before the text member existed; never regenerated after it.
     // Plain picture (#3542) and burned caption (#3073) windows exclude their end frame.
     // Its sound chains carry two steps added by hand, the 48 kHz stereo one (SPEC-038 R-51) and the recount after a delay (R-19): see the cases' header.
+    // Every master's encode carries masterOutput's H.264, 4:2:0 and fast start, also added by hand (the editor review, 2026-12-17).
     const recorded: unknown = JSON.parse(readFileSync(new URL("./fixtures/render-plan-no-text.json", import.meta.url), "utf8"));
     assert.ok(Array.isArray(recorded));
     assert.equal(recorded.length, RENDER_PLAN_NO_TEXT_CASES.length);

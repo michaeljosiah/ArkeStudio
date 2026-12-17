@@ -1,6 +1,6 @@
 import { limiterFilter, PRESETS, type ExportPreset } from "./cut.js";
 import { assertSlateLabelSupported, ffmpegFilterPath } from "./ffmpeg-filter.js";
-import { SEND_COPY, sendCopyMeter, sendCopyOutput, sendCopyScale, type SendCopyPass } from "./send-copy.js";
+import { SEND_COPY, masterOutput, sendCopyMeter, sendCopyOutput, sendCopyScale, type SendCopyPass } from "./send-copy.js";
 import { DEFAULT_MIX } from "./timeline.js";
 import type { DerivedSpineCut, SpineCutSegment } from "./spine-cut.js";
 import type { FrameRate } from "./world.js";
@@ -243,7 +243,7 @@ export function buildSpineFfmpegArgs(plan: SpineExportPlan, worldDir: string, ou
     `[${picture}]`,
     "-map",
     "[aout]",
-    ...(copy === undefined ? ["-crf", String(p.crf)] : []),
+    ...(copy === undefined ? masterOutput(p.crf) : []),
     // The song is the clock, so the encode ends when the song does.
     "-t",
     String(plan.totalSec),
