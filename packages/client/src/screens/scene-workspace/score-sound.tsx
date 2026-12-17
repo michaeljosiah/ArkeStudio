@@ -104,6 +104,21 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
   };
   const flush = () => pending.current();
   useEffect(() => () => pending.current(), []);
+  // The record answers the open cue (codex on PR 3700). Once a write lands, the draft is clean again; a
+  // clean draft follows what others write to its cue (another window, Arke), and closes if they delete
+  // it. Only an edit the record has not yet taken is written, so nothing is ever written back over it.
+  const seen = useRef<string | null>(null);
+  useEffect(() => {
+    if (draft === null) return;
+    const kept = saved.find(spot => spot.id === draft.id);
+    if (kept !== undefined) seen.current = draft.id;
+    if (touched) {
+      if (kept !== undefined && sameSpot(kept, draft)) setTouched(false);
+      return;
+    }
+    if (kept !== undefined && !sameSpot(kept, draft)) setDraft(kept);
+    else if (kept === undefined && seen.current === draft.id) setDraft(null);
+  }, [saved, draft, touched]);
   const refusals = useRef(refusalVersion);
   useEffect(() => {
     if (refusals.current === refusalVersion) return;
@@ -181,14 +196,16 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
     if (take === null) return;
     change({ ...draft, takeId: take.takeId, atSec: take.sec, ...(draft.endSec === undefined ? {} : { endSec: Math.round((take.sec + draft.endSec - draft.atSec) * 1000) / 1000 }) });
   };
+  // Deleting is never a write of the cue first: an unkept cue is let go of, a kept one taken away (codex on PR 3700).
   const remove = () => {
     if (draft === null) return;
     if (saved.some(spot => spot.id === draft.id) && !write.current({ spots: { [draft.id]: null } })) return;
-    close();
+    setDraft(null);
+    setTouched(false);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (draft === null) return;
-    const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
+    const typing = ["INPUT", "TEXTAREA"].includes((event.target as HTMLElement).tagName);
     if (event.key === "Escape") { close(); event.stopPropagation(); return; }
     if (typing) return;
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {

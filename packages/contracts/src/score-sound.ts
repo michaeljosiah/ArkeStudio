@@ -43,7 +43,8 @@ export interface SoundBoardLine {
   text: string;
   /** An adaptation's join, not the book's words (`screen-dialogue` v1): drawn with its +. */
   added: boolean;
-  shotId: string;
+  /** The scene shot it is drawn in: the one its spot falls in, or the first covering it that the cut plays. */
+  shotId?: string;
   /** Its place, in seconds from the scene's first frame: its spot's, or its share of its shot's span until it has one. */
   atSec: number;
   endSec: number;
@@ -170,9 +171,6 @@ export function sceneSoundBoard(input: {
   const playedIn = (line: (typeof spoken)[number]): string | undefined =>
     (line.blockId === undefined ? [] : covering.get(line.blockId) ?? []).find(shotId => spans.has(shotId))
       ?? (line.shotId !== undefined && spans.has(line.shotId) ? line.shotId : undefined);
-  const placed = spoken.flatMap(line => { const shotId = playedIn(line); return shotId === undefined ? [] : [{ line, shotId }]; });
-  const byShot = new Map<string, typeof placed>();
-  for (const entry of placed) byShot.set(entry.shotId, [...(byShot.get(entry.shotId) ?? []), entry]);
   const length = sec(stretch.endFrame - stretch.startFrame);
   const placeSpot = (spot: ScoreSpot): SoundBoardCue => {
     // A room's bed and the scene's "no music" are the scene's, start to end, wherever they were placed.
@@ -183,17 +181,32 @@ export function sceneSoundBoard(input: {
     return { spot, atSec: at.sec, ...(spot.endSec === undefined ? {} : { endSec: Math.min(length, at.sec + (spot.endSec - spot.atSec) / at.speed) }), outside: false };
   };
   const lineSpots = new Map((input.spots ?? []).filter(spot => spot.lane === "line" && spot.blockId !== undefined).map(spot => [spot.blockId!, placeSpot(spot)] as const));
+  // A line its spot places is drawn there, whatever became of the shot that first covered it (codex on
+  // PR 3700); one with no spot in the cut sits in the shot that plays it, its shot's untimed lines sharing its span.
+  const shotAt = (at: number) => shots.find(row => at >= row.atSec && at < row.atSec + row.sec)?.shotId;
+  // `timed`: the cue that places it; `spot`: its spot, placed or kept outside the cut.
+  type Placed = { line: (typeof spoken)[number]; shotId: string | undefined; timed?: SoundBoardCue; spot?: ScoreSpot };
+  const placed = spoken.flatMap((line): Placed[] => {
+    const cue = line.blockId === undefined ? undefined : lineSpots.get(line.blockId);
+    if (cue !== undefined && !cue.outside) return [{ line, shotId: shotAt(cue.atSec!) ?? playedIn(line), timed: cue, spot: cue.spot }];
+    const shotId = playedIn(line);
+    return shotId === undefined ? [] : [{ line, shotId, ...(cue === undefined ? {} : { spot: cue.spot }) }];
+  });
+  const untimed = new Map<string, Placed[]>();
+  for (const entry of placed) if (entry.timed === undefined) untimed.set(entry.shotId!, [...(untimed.get(entry.shotId!) ?? []), entry]);
   const lanes: SoundBoardLane[] = [];
   for (const entry of placed) {
-    const { line, shotId } = entry, span = spans.get(shotId)!, siblings = byShot.get(shotId)!, index = siblings.indexOf(entry), share = (span.endSec - span.atSec) / siblings.length;
+    const { line, shotId, timed, spot } = entry;
     let lane = lanes.find(row => row.speaker === line.speaker);
     if (lane === undefined) lanes.push(lane = { speaker: line.speaker!, lines: [] });
-    const cue = line.blockId === undefined ? undefined : lineSpots.get(line.blockId);
-    const timed = cue !== undefined && !cue.outside;
-    lane.lines.push({ key: line.key, speaker: line.speaker!, text: line.text, added: line.added, shotId,
-      ...(timed ? { atSec: cue.atSec!, endSec: cue.endSec ?? Math.min(cue.atSec! + LINE_SEC, length) }
-        : { atSec: span.atSec + share * index, endSec: span.atSec + share * (index + 1) }),
-      timed, ...(cue !== undefined ? { spotId: cue.spot.id } : {}) });
+    let at: { atSec: number; endSec: number };
+    if (timed !== undefined) at = { atSec: timed.atSec!, endSec: timed.endSec ?? Math.min(timed.atSec! + LINE_SEC, length) };
+    else {
+      const span = spans.get(shotId!)!, siblings = untimed.get(shotId!)!, index = siblings.indexOf(entry), share = (span.endSec - span.atSec) / siblings.length;
+      at = { atSec: span.atSec + share * index, endSec: span.atSec + share * (index + 1) };
+    }
+    lane.lines.push({ key: line.key, speaker: line.speaker!, text: line.text, added: line.added, ...(shotId === undefined ? {} : { shotId }), ...at,
+      timed: timed !== undefined, ...(spot !== undefined ? { spotId: spot.id } : {}) });
   }
   const cues = (input.spots ?? []).filter(spot => spot.lane !== "line").map(placeSpot);
   // A line's spot outside the cut counts once: as a spot where its line is drawn, as the line where it is not.

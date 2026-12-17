@@ -37,9 +37,9 @@ afterEach(async () => { await act(async () => root?.unmount()); container?.remov
 const view0 = (props: Partial<Parameters<typeof SceneScoreSound>[0]> = {}) => <SceneScoreSound world={world} production={production} scene={creek} score={score} artifacts={[]} timeline={timeline}
   locked={false} refusalVersion={0} onScore={() => true} {...props} />;
 /** A handler as React holds it: linkedom raises no pointer or input event React listens for. */
-async function fire(el: Element, handler: "onClick" | "onChange", event: Record<string, unknown> = {}): Promise<void> {
+async function fire(el: Element, handler: "onClick" | "onChange" | "onKeyDown", event: Record<string, unknown> = {}): Promise<void> {
   const key = Object.keys(el).find(candidate => candidate.startsWith("__reactProps$"))!;
-  await act(async () => (el as unknown as Record<string, Record<string, (event: unknown) => void>>)[key]![handler]!({ target: el, currentTarget: el, shiftKey: false, ...event }));
+  await act(async () => (el as unknown as Record<string, Record<string, (event: unknown) => void>>)[key]![handler]!({ target: el, currentTarget: el, shiftKey: false, preventDefault() {}, stopPropagation() {}, ...event }));
 }
 const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 450)); });
 async function render(node: React.ReactNode): Promise<HTMLElement> {
@@ -148,6 +148,44 @@ describe("the Score's Sound view", () => {
       Object.assign(track, { getBoundingClientRect: () => ({ left: 0, width: 600, top: 0, height: 30, right: 600, bottom: 30 }) });
       await fire(track, "onClick", { clientX: 300 });
       assert.equal(page.querySelector("[data-testid=sound-cue]"), null);
+    });
+
+    it("lets go of an unkept cue deleted before its write was due, and writes nothing (codex on PR 3700)", async () => {
+      const written: ScorePatch[] = [];
+      const page = await render(view0({ production: shot, scene: spotted([]), onScore: patch => { written.push(patch); return true; } }));
+      const track = page.querySelector(".fy-sound__row[data-lane=effect] .fy-sound__track")!;
+      Object.assign(track, { getBoundingClientRect: () => ({ left: 0, width: 600, top: 0, height: 30, right: 600, bottom: 30 }) });
+      await fire(track, "onClick", { clientX: 300 });
+      const input = page.querySelector(".fy-sound__what") as HTMLInputElement;
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")?.set?.call(input, "A knock");
+      await fire(input, "onChange");
+      // Delete pressed on a nudge before the write is due.
+      await fire(page.querySelector(".fy-sound")!, "onKeyDown", { key: "Delete", target: page.querySelector("[aria-label='A frame later']") });
+      assert.equal(page.querySelector("[data-testid=sound-cue]"), null);
+      await settle();
+      assert.deepEqual(written, []);
+    });
+
+    it("stops writing a cue once its write lands, follows what others write to it, and closes when they delete it (codex on PR 3700)", async () => {
+      const written: ScorePatch[] = [];
+      const onScore = (patch: ScorePatch) => { written.push(patch); return true; };
+      const crack = all[1]!;
+      const page = await render(view0({ production: shot, scene: spotted([crack]), onScore }));
+      await fire(page.querySelector(".fy-sound__fx")!, "onClick");
+      await fire(page.querySelector("[aria-label='A frame later']")!, "onClick");
+      await settle();
+      assert.equal(written.length, 1);
+      const landed = { ...crack, atSec: written[0]!.spots!.sp_crack!.atSec! };
+      await act(async () => root!.render(view0({ production: shot, scene: spotted([landed]), onScore })));
+      // Another window moves it a second on: the open cue follows, and writes nothing back.
+      await act(async () => root!.render(view0({ production: shot, scene: spotted([{ ...crack, atSec: 2 }]), onScore })));
+      await settle();
+      assert.equal(written.length, 1, "nothing is written back over another's change");
+      assert.equal(page.querySelector(".fy-sound__cuerow b")?.textContent, "4.00 s · shot 2");
+      await act(async () => root!.render(view0({ production: shot, scene: spotted([]), onScore })));
+      await settle();
+      assert.equal(page.querySelector("[data-testid=sound-cue]"), null, "deleted elsewhere, it closes");
+      assert.equal(written.length, 1, "and is not brought back");
     });
   });
 });
