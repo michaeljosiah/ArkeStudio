@@ -120,10 +120,15 @@ describe("the two passes' arguments", () => {
     assert.equal(review.includes("[aout]"), false);
   });
 
-  it("builds the arguments it always did when no copy is asked for", () => {
+  it("encodes a master as H.264 4:2:0 at its preset's quality, its index at the front, when no copy is asked for", () => {
     const args = buildFfmpegArgs(plan("master", true), "/world", "/world/out.mp4", font);
-    assert.deepEqual(args.slice(args.indexOf("-map")), ["-map", "[out]", "-map", "[aout]", "-c:a", "aac", "-b:a", "192k", "-crf", "18", "/world/out.mp4"]);
+    assert.deepEqual(args.slice(args.indexOf("-map")), ["-map", "[out]", "-map", "[aout]", "-c:a", "aac", "-b:a", "192k",
+      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart", "/world/out.mp4"]);
     assert.equal(args.includes("-pass"), false);
+    // The compositor's output asks for 4:2:0 itself, so a composited master asks once.
+    const composited: ExportPlan = { ...plan("master", false), effectRender: { rendererVersion: "software-rgba-v2", width: 1920, height: 1080, frameRate: 24,
+      startFrame: 0, endFrame: 96, pictureLayers: [], effectLayers: [], issues: [] } };
+    assert.equal(buildFfmpegArgs(composited, "/world", "/world/out.mp4", font, []).filter((arg) => arg === "-pix_fmt").length, 1);
   });
 
   it("scales the compositor's frame and asks it for 4:2:0 once", () => {
@@ -138,7 +143,7 @@ describe("the two passes' arguments", () => {
   it("does the same for a production cut to its song, which always has sound and ends with it", () => {
     const song: SpineExportPlan = { preset: "vertical-master", frameRate: 24, trackPath: "artifacts/song.wav", items: [{ type: "black", durationSec: 4 }], totalSec: 4 };
     const plain = buildSpineFfmpegArgs(song, "/world", "/world/out.mp4", font);
-    assert.deepEqual(plain.slice(plain.indexOf("-map")), ["-map", "[out]", "-map", "[aout]", "-crf", "18", "-t", "4", "/world/out.mp4"]);
+    assert.deepEqual(plain.slice(plain.indexOf("-map")), ["-map", "[out]", "-map", "[aout]", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart", "-t", "4", "/world/out.mp4"]);
     const first = buildSpineFfmpegArgs(song, "/world", "/world/out.mp4", font, pass(1));
     const second = buildSpineFfmpegArgs(song, "/world", "/world/out.mp4", font, pass(2));
     assert.ok(graphOf(second).includes("[out]scale=720:1280,setsar=1[copy]"), "upright, the copy is 720 across");
