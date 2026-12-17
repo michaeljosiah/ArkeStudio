@@ -1141,14 +1141,23 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
    */
   plan.overlays.forEach((overlay, i) => {
     const index = plan.items.length + i;
-    // A still has one frame: held for the film's length, so its window has something to show.
-    if (overlay.still) args.push("-loop", "1", "-t", String(plan.totalSec));
+    /*
+     * Each is read for its own window and a frame more, no longer. A still held for the film's
+     * length was scaled on every frame of the film, and a placed video was decoded to the end of
+     * its file, whatever of it the window showed: an episode of a few hundred placed pictures paid
+     * for each of them over its whole length (the editor review, 2026-12-17). The compositor's way
+     * learnt the same when fifty stills took hours.
+     */
+    const window = String(Number((overlay.endSec - overlay.startSec + 1 / fps).toFixed(6)));
+    // A still has one frame: held for its window, so the window has something to show.
+    if (overlay.still) args.push("-loop", "1", "-t", window);
     // A trimmed video starts inside its source: input seeking, the same `-ss` a shot's take uses.
     if (!overlay.still && overlay.sourceInSec !== undefined && overlay.sourceInSec > 0) args.push("-ss", String(overlay.sourceInSec));
+    if (!overlay.still) args.push("-t", window);
     args.push("-i", `${worldDir}/${overlay.path}`);
-    // A clip carries its own timeline and must be moved to where it was placed, or it plays from
-    // the top of the film and the window shows the wrong seconds of it.
-    const shift = overlay.still ? "" : `,setpts=PTS-STARTPTS+${overlay.startSec}/TB`;
+    // Each carries its own timeline from its first frame and must be moved to where it was placed,
+    // or it plays from the top of the film and the window shows the wrong seconds of it, or nothing.
+    const shift = `,setpts=PTS-STARTPTS+${overlay.startSec}/TB`;
     filters.push(`[${index}:v]scale=${p.width}:${p.height}:force_original_aspect_ratio=decrease${shift}[o${i}]`);
     const next = `ov${i}`;
     const frame = `round(t*${fps})`;
