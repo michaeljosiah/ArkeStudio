@@ -160,6 +160,24 @@ export function carriesClipLoop(raw: string): boolean {
 }
 
 /**
+ * SPEC-043 R-27: a sound's anchor to its picture, on a clip, in Undo or Redo, or in a command. It is
+ * a strict clip field an older Cut refuses to read, and one that read past it would leave every
+ * spotted sound behind at the next re-cut. A picture reframed has no `anchor`, and an effect's
+ * settings are the one other place the word could sit, so the key is counted only where a clip holds it.
+ */
+export function carriesSoundAnchor(raw: string): boolean {
+  const carries = (value: unknown): boolean => {
+    if (Array.isArray(value)) return value.some(carries);
+    if (!value || typeof value !== "object") return false;
+    const row = value as Record<string, unknown>;
+    if (row.kind === "anchor-sound") return true;
+    if (Object.hasOwn(row, "anchor") && Object.hasOwn(row, "durationFrames") && Object.hasOwn(row, "source")) return true;
+    return Object.values(row).some(carries);
+  };
+  try { return carries(JSON.parse(raw)); } catch { return false; }
+}
+
+/**
  * SPEC-038 R-110: a master's loudness target, on the mix, in Undo or Redo (the mix's before and
  * after), or in a request's set-mix, a target taken away included. It is a strict field of the mix
  * an older Cut refuses to read, and one that read past it would export the film at whatever its mix

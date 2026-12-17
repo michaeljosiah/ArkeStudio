@@ -117,6 +117,8 @@ describe("editor requests (issue 684)", () => {
     const excluded = TimelineCommandSchema.options.map(option => option.shape.kind.value).filter(kind => !generic.has(kind));
     assert.deepEqual(excluded.sort(), [
       "detach-audio", // The direct editor resolves the selected media.
+      // Offered to Arke once its guide has room to say what an anchor does (SPEC-043 R-27); the direct editor anchors until then.
+      "anchor-sound",
       "transition-set", "transition-remove", "transition-protect", "transition-release",
       "effect-create", "effect-patch", "effect-move", "effect-trim", "effect-split", "effect-duplicate",
       "effect-remove", "effect-reorder", "effect-protect", "effect-release",

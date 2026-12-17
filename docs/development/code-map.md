@@ -799,6 +799,19 @@ bed laid twice by hand. Floor 192 is `carriesClipLoop`. Start with contracts `te
 coordinator `test/productions/timeline-clip-loop.test.ts` and the real-FFmpeg
 `test/media/clip-loop-native.test.ts`, and client `test/plan-audio.test.tsx`.
 
+A sound that follows its picture (SPEC-043 R-23..R-27) is a sound clip's `anchor`, `{clipId,
+atFrame}`: a picture clip and the frame of its footage, counted as `sourceInFrames` is, that the
+sound starts on. Contracts `editor-sound-anchor.ts` holds it, the `anchor-sound` command (set from
+where the sound stands; `to: null` frees it) and `anchorFilmFrame`/`anchorFootageFrame`, which read
+a reversed picture last first. `timeline.ts` `followPictures` runs once after every command a step
+compiles, against the tracks before it: a sound goes where its frame went; a trim moves nothing; a
+deleted picture takes its sounds; a split keeps each with the half its start plays in; a sound the
+command named or made, or whose picture changed speed, direction or source, is anchored again where
+it stands; a sound carried onto another clip refuses the edit by name. Undo holds the sounds with
+their picture, through `touch`. A film with no anchor skips it. Not offered to Arke yet (its guide
+has no room); floor 194 is `carriesSoundAnchor`. Start with contracts
+`test/editor-sound-anchor.test.ts` and coordinator `test/productions/timeline-sound-anchor.test.ts`.
+
 Inspect `TimelineCommandRefused` and existing migration/history handling when changing edits. A client drag preview is not a successful persisted edit. Start with coordinator `test/productions/timeline.test.ts`, `timeline-migration.test.ts` and client `test/timeline-editing-guards.test.tsx`, `plan-playback.test.ts`.
 
 Render planning, migration and inspector validation receive the whole world's artifact catalog. Contracts `artifact-access.ts` (`resolveProductionArtifact`) distinguishes missing media from another production's scoped material; the same decision guards timeline/Library placement, editor-request preparation and legacy writes. Render planning's `legacyArtifactScopeRefusal` checks unmigrated audio and song masters before preview or export; `legacyCutArtifactReferences` normalizes both legacy audio encodings for the planner and bulk-save validation. New picker offers remain scoped to the current production, while existing unavailable Library memberships stay visible for removal (SPEC-020 R-13).
