@@ -768,6 +768,12 @@ export function ClipSoundFade({ clip, frameRate, disabled, onCommands, resetToke
 /** The production's one mix policy (SPEC-038 §2.2, SPEC-039 R-20, R-23). */
 /** Where a master loudness starts when it is turned on: what phones and streaming services play a film at. */
 const MASTER_LOUDNESS_START = -16;
+/**
+ * A step of a LUFS, stopped at the range's ends and held to a tenth. A figure set in tenths
+ * (−10.5) would otherwise step past an end the record refuses (codex on PR 3698).
+ */
+export const masterStep = (lufs: number, by: 1 | -1): number =>
+  Math.round(Math.min(MASTER_LOUDNESS.maxLufs, Math.max(MASTER_LOUDNESS.minLufs, lufs + by)) * 10) / 10;
 
 export function MixPanel({
   mix,
@@ -815,10 +821,10 @@ export function MixPanel({
           <strong>
             {mix.targetLufs !== undefined && <>
               <button type="button" className="fy-trim__step" aria-label="Master 1 LUFS quieter" disabled={disabled || mix.targetLufs <= MASTER_LOUDNESS.minLufs}
-                onClick={() => set({ targetLufs: mix.targetLufs! - 1 }, "Master quieter")}>−</button>
+                onClick={() => set({ targetLufs: masterStep(mix.targetLufs!, -1) }, "Master quieter")}>−</button>
               <span className="fy-mono">{mix.targetLufs} LUFS</span>
               <button type="button" className="fy-trim__step" aria-label="Master 1 LUFS louder" disabled={disabled || mix.targetLufs >= MASTER_LOUDNESS.maxLufs}
-                onClick={() => set({ targetLufs: mix.targetLufs! + 1 }, "Master louder")}>+</button>
+                onClick={() => set({ targetLufs: masterStep(mix.targetLufs!, 1) }, "Master louder")}>+</button>
             </>}
             <button type="button" className="fy-takepick__use" aria-label={mix.targetLufs === undefined ? "Set a master loudness" : "No master loudness"} aria-pressed={mix.targetLufs !== undefined} disabled={disabled}
               onClick={() => onCommands([{ kind: "set-mix", mix: { targetLufs: mix.targetLufs === undefined ? MASTER_LOUDNESS_START : null } }], mix.targetLufs === undefined ? "Set master loudness" : "Clear master loudness")}>

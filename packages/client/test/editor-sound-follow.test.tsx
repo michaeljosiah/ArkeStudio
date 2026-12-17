@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { DEFAULT_MIX, type ArtifactSidecar, type MixSettings, type ProductionTimeline, type TimelineClip, type TimelineClipCommand, type TimelineTrack } from "@arke-studio/contracts";
 import { ClipAnchor, ClipLoop, pictureUnder } from "../src/screens/editor-sound-follow.js";
-import { MixPanel } from "../src/screens/editor-audio.js";
+import { masterStep, MixPanel } from "../src/screens/editor-audio.js";
 
 /**
  * Turn 296's rows: Loop and Anchor under Gate and Tame, and Master loudness in the mix (SPEC-038 R-102,
@@ -84,5 +84,11 @@ describe("turn 296's rows", () => {
     await act(async () => button(view, "Master 1 LUFS quieter").click());
     await act(async () => button(view, "No master loudness").click());
     assert.deepEqual(sent, [[{ kind: "set-mix", mix: { targetLufs: -16 } }], [{ kind: "set-mix", mix: { targetLufs: -17 } }], [{ kind: "set-mix", mix: { targetLufs: null } }]]);
+    // A figure in tenths steps to the range's end, never past it (codex on PR 3698).
+    assert.deepEqual([masterStep(-10.5, 1), masterStep(-29.5, -1), masterStep(-16.3, -1), masterStep(-10, 1)], [-10, -30, -17.3, -10]);
+    await act(async () => root!.unmount()); container!.remove();
+    view = await render(panel({ ...DEFAULT_MIX, targetLufs: -10.5 }));
+    await act(async () => button(view, "Master 1 LUFS louder").click());
+    assert.deepEqual(sent.at(-1), [{ kind: "set-mix", mix: { targetLufs: -10 } }]);
   });
 });
