@@ -71,7 +71,7 @@ const route = { a: 'Production / Cut', b: 'Production / Cut', c: 'Production / C
 const entries = frames.map(f => `  { group: "An episode in the Cut · turn 295", screen: ${JSON.stringify(f.title)}, frame: "${f.id}", route: "${route[f.id.slice(3)]}", status: "drawn", checked: "2026-12-17", controls: [], notes: ["Drawn 17 December 2026 from the draft that builds it. Approved by the owner the same day."] },`);
 build = build.replace('const SCREENS = [', 'const SCREENS = [\n  // BEGIN CUT EPISODES 295\n' + entries.join('\n') + '\n  // END CUT EPISODES 295\n');
 const pageEntry = '{ file: "cut-episodes-295.review.html", what: "Turn 295: an episode in the Cut. The Cut’s picker lists each episode above its scenes; an episode opens as its stretch of the one timeline, as a scene does, with its own panel, Watch episode and Export episode; a scene of an episode has its episode as a way back.", state: "approved 17 December 2026" }';
-if (build.includes('file: "cut-episodes-295.review.html"')) build = build.replace(/\{ file: "score-sound-295\.review\.html",[^\n]+?\}/, pageEntry);
+if (build.includes('file: "cut-episodes-295.review.html"')) build = build.replace(/\{ file: "cut-episodes-295\.review\.html",[^\n]+?\}/, pageEntry);
 else build = build.replace('const PAGES = [', 'const PAGES = [\n  ' + pageEntry + ',');
 for (const link of [APP, STYLE]) if (!build.includes(link)) build = build.replace('<link rel="stylesheet" href="${TOKENS}/fonts.css">', link + '\n<link rel="stylesheet" href="${TOKENS}/fonts.css">');
 write('build-review.mjs', build);
