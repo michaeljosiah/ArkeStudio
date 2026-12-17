@@ -7,6 +7,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import {
   applyTimelineCommands,
   assembleSceneCommands,
+  assemblyLabel,
   movePictureClip,
   seedEmptyPictureTimeline,
   seedStoryPictureTimeline,
@@ -259,7 +260,7 @@ describe("durable Picture controls (#678)", () => {
     production.timeline = {
       status: "ready",
       timeline: applyTimelineCommands(seedEmptyPictureTimeline(production), assembly.commands, {
-        label: "Arke assembled The verse rises",
+        label: assemblyLabel("The verse rises"),
         notes: assembly.notes,
       }),
     };

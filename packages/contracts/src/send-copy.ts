@@ -213,6 +213,17 @@ export function sendCopyScale(width: number, height: number, from: string, to: s
  * raw samples are the cheapest way to throw it away. The second pass writes the copy, its index at the
  * front so a phone can play it while it is still arriving.
  */
+/**
+ * How a master is encoded: H.264, 4:2:0, at the preset's quality, with its index at the front.
+ * Left to FFmpeg, a film made of still pictures came out 4:4:4, which phones, QuickTime and
+ * browsers' players will not play, and its index sat at the end of the file, so nothing could start
+ * playing it until the whole had arrived; a send copy (R-79) already set all three (the editor
+ * review, 2026-12-17). `pixelFormat: false` where the compositor's own output already asks for 4:2:0.
+ */
+export function masterOutput(crf: number, pixelFormat = true): string[] {
+  return ["-c:v", "libx264", ...(pixelFormat ? ["-pix_fmt", "yuv420p"] : []), "-crf", String(crf), "-movflags", "+faststart"];
+}
+
 export function sendCopyOutput(copy: SendCopyPass, hasAudio: boolean, outFile: string, pixelFormat: boolean): string[] {
   return [
     ...(hasAudio ? (copy.pass === 1 ? ["-c:a", "pcm_s16le"] : ["-c:a", "aac", "-b:a", `${SEND_COPY.audioKbps}k`]) : []),

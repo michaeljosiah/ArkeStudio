@@ -17,7 +17,7 @@ import { SOUND_GATE, type SoundGateWindow } from "./editor-sound-gate.js";
 import { soundRideExpression, type SoundRideWindow } from "./editor-sound-ride.js";
 import { pictureSourceSec, PICTURE_SAMPLE_TOLERANCE_SEC } from "./editor-clip-speed.js";
 import { timelinePictureLookFilters, type TimelinePictureLook } from "./editor-picture-look.js";
-import { SEND_COPY, sendCopyMeter, sendCopyOutput, sendCopyScale, type SendCopyPass } from "./send-copy.js";
+import { SEND_COPY, masterOutput, sendCopyMeter, sendCopyOutput, sendCopyScale, type SendCopyPass } from "./send-copy.js";
 import { pictureReframeFilters } from "./editor-picture-reframe.js";
 import { letterboxFilters, type TimelineLetterbox } from "./editor-letterbox.js";
 
@@ -1272,7 +1272,7 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
   if (audioGraph.hasAudio) args.push("-map", "[aout]", ...(copy === undefined ? ["-c:a", "aac", "-b:a", "192k"] : []));
   if (plan.effectRender) args.push("-frames:v", String(plan.effectRender.endFrame - plan.effectRender.startFrame), "-pix_fmt", "yuv420p");
   // A copy is encoded to a rate in two passes, not to the preset's quality (R-79).
-  if (copy === undefined) args.push("-crf", String(PRESETS[plan.preset].crf), outFile);
+  if (copy === undefined) args.push(...masterOutput(PRESETS[plan.preset].crf, plan.effectRender === undefined), outFile);
   else args.push(...sendCopyOutput(copy, audioGraph.hasAudio, outFile, plan.effectRender === undefined));
   return args;
 }

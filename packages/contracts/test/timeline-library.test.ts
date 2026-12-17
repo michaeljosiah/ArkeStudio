@@ -4,12 +4,15 @@ import {
   ProductionTimelineSchema,
   applyTimelineCommands,
   assembleSceneCommands,
+  assemblyLabel,
+  isAssemblyEntry,
   orderedTrackClips,
   redoTimelineHistory,
   seedEmptyPictureTimeline,
   seedFirstPictureTimeline,
   undoTimelineHistory,
   type ProductionBundle,
+  type TimelineHistoryEntry,
   type Scene,
 } from "../src/index.js";
 
@@ -231,5 +234,17 @@ describe("what the assembly may lay", () => {
     const laid = applied.tracks.flatMap((track) => track.clips.flatMap((clip) => (clip.source.kind === "artifact" ? [clip.source.artifactId] : [])));
     assert.deepEqual(laid, [BELLS], "only the production's own bed is laid");
     assert.ok(!applied.library.some((item) => item.kind === "artifact" && item.artifactId === foreign.id), "and only it joins the Library");
+  });
+});
+
+describe("Arke's assembly on the Undo stack (SPEC-039 R-46)", () => {
+  it("is known by the label the coordinator writes, and only with its notes", () => {
+    const entry = (label: string, notes?: string[]) => ({ kind: "change" as const, label, at: "2026-12-17T10:00:00Z", clips: [], cues: [], ...(notes ? { notes } : {}) }) as unknown as TimelineHistoryEntry;
+    assert.equal(assemblyLabel("The creek"), "Arke assembled The creek");
+    assert.equal(assemblyLabel("The creek", true), "Arke assembled The creek again");
+    assert.equal(isAssemblyEntry(entry(assemblyLabel("The creek"), ["3 shots"])), true);
+    assert.equal(isAssemblyEntry(entry(assemblyLabel("The creek", true), ["3 shots"])), true);
+    assert.equal(isAssemblyEntry(entry(assemblyLabel("The creek"))), false, "an assembly says what it did");
+    assert.equal(isAssemblyEntry(entry("Trim Take 4", ["note"])), false);
   });
 });
