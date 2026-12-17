@@ -1806,7 +1806,7 @@ function followPictures(working: Working, before: readonly TimelineTrack[], comm
   if (!working.tracks.some(track => track.clips.some(clip => clip.anchor !== undefined))) return;
   const pictures = (tracks: readonly TimelineTrack[]) => new Map(tracks.filter(track => track.kind === "picture").flatMap(track => track.clips.map(clip => [clip.id, clip] as const)));
   const now = pictures(working.tracks), was = pictures(before);
-  const soundsBefore = new Map<string, number>(before.filter(track => AUDIO_TRACK_KINDS.has(track.kind)).flatMap(track => track.clips.map(clip => [clip.id, clip.startFrame] as const)));
+  const soundsBefore = new Map<string, TimelineClip>(before.filter(track => AUDIO_TRACK_KINDS.has(track.kind)).flatMap(track => track.clips.map(clip => [clip.id, clip] as const)));
   // A sound the command was about, or one it made (a duplicate, a split's right half, a placement), keeps where it was put.
   const named = new Set<string>(["clipId" in command ? command.clipId : undefined, "newClipId" in command ? command.newClipId : undefined].filter((id): id is string => typeof id === "string"));
   // An edit of a sound moves only sounds: a swap or a reorder on an audio track moves its neighbour too, and
@@ -1837,8 +1837,12 @@ function followPictures(working: Working, before: readonly TimelineTrack[], comm
       // says so; a title has no footage, its in-point is always 0, so a trimmed head would carry its
       // sounds by the trim (codex on PR 3696). Held where they stand, they stay for both.
       const trimmed = command.kind === "trim" && command.clipId === anchor.clipId;
-      const moved = soundEdit && soundsBefore.get(clip.id) !== clip.startFrame;
-      const again = named.has(clip.id) || !soundsBefore.has(clip.id) || moved || trimmed || held !== picture || (footage !== undefined && anchorFootageChanged(footage, picture));
+      const earlier = soundsBefore.get(clip.id);
+      const moved = soundEdit && earlier?.startFrame !== clip.startFrame;
+      // A sound whose own head the edit cut (a ripple that takes out the frames it starts in) starts
+      // later in its own file: it keeps what the edit did, held where it now stands (codex on PR 3696).
+      const cut = earlier !== undefined && earlier.sourceInFrames !== clip.sourceInFrames;
+      const again = named.has(clip.id) || earlier === undefined || moved || cut || trimmed || held !== picture || (footage !== undefined && anchorFootageChanged(footage, picture));
       if (again) {
         // Held where it stands, to whatever of its picture now plays there (R-24, R-26).
         anchor = { clipId: held.id, atFrame: anchorFootageFrame(held, clip.startFrame) };

@@ -143,6 +143,13 @@ describe("a sound that follows its picture", () => {
     const trimmed = apply(titled, { kind: "trim", clipId: "cl_title", edge: "start", deltaFrames: 10 });
     assert.deepEqual([at(trimmed, "cl_title"), clipOf(trimmed, "cl_title")!.sourceInFrames, at(trimmed, "cl_sting")], [130, 0, 132], "the title's head is trimmed; its sound stays");
     assert.equal(at(apply(trimmed, { kind: "move-to-frame", clipId: "cl_title", startFrame: 330 }), "cl_sting"), 332, "and goes where the title goes");
+    // A ripple that takes out the frames a sound starts in cuts its head: it keeps what the ripple did (codex on PR 3696).
+    const long = apply(film(), { kind: "add-track", trackId: "tr_room", trackKind: "ambience", name: "Room" },
+      { kind: "place", trackId: "tr_room", clip: { ...fx("cl_bed", 130), durationFrames: 100 } as TimelineClip },
+      { kind: "anchor-sound", clipId: "cl_bed", to: "cl_a" });
+    const rippled = apply(long, { kind: "ripple", atFrame: 150, deltaFrames: -30 });
+    assert.deepEqual([at(rippled, "cl_bed"), clipOf(rippled, "cl_bed")!.sourceInFrames, clipOf(rippled, "cl_bed")!.durationFrames], [120, 20, 80]);
+    assert.deepEqual(clipOf(rippled, "cl_bed")!.anchor, { clipId: "cl_a", atFrame: 120 });
   });
 
   it("refuses a move that would carry it onto another clip, and a start before the film, with the reason", () => {
