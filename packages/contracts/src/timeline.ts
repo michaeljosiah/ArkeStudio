@@ -1006,30 +1006,49 @@ export function episodeTimelineRange(production: ProductionBundle, timeline: Pro
     const others = (owners.get(shared) ?? []).filter((id) => id !== episode.id);
     return { ok: false, reason: `${episode.title} shares ${shared} with ${others.join(", ")}; a scene belongs to one episode` };
   }
-  const owner = new Map<string, string>();
-  for (const candidate of production.episodes) {
-    for (const sceneId of candidate.scenes) {
-      const scene = production.scenes.find((item) => item.id === sceneId);
-      for (const shot of scene === undefined ? [] : orderedShots(scene)) owner.set(shot.id, candidate.id);
-    }
+  /*
+   * Which episode each Picture clip is of, read as the Cut's scene stretches read it (clipSceneIds):
+   * a shot's own clip, a performance, or a whole take through the shots it covers. Counting shot
+   * clips alone, an episode laid out from takes (the rough cut places takes, Arke's assembly places
+   * boards) had "no Picture clips" and Export episode refused it, while the scene bands beside it
+   * showed every scene on the timeline. A take covering shots of two scenes has no one scene; it
+   * belongs to an episode only when both scenes do.
+   */
+  const episodeOfScene = new Map<string, string>();
+  for (const candidate of production.episodes) for (const sceneId of candidate.scenes) episodeOfScene.set(sceneId, candidate.id);
+  const sceneOf = clipSceneIds(production, timeline);
+  const sceneOfShot = new Map<string, string>();
+  for (const scene of production.scenes) {
+    // A scene whose flow will not order owns no shots, as the scene stretches read it; it no longer throws here.
+    try { for (const shot of orderedShots(scene)) sceneOfShot.set(shot.id, scene.id); } catch { continue; }
   }
+  const takes = new Map(production.takes.map((take) => [take.id as string, take]));
+  /** The clip's episode id; null for a story clip no one episode claims; undefined for a clip that is not the story's (a title, an imported file). */
+  const episodeOf = (clip: TimelineClip): string | null | undefined => {
+    const source = clip.source;
+    if (source.kind !== "shot" && source.kind !== "performance" && source.kind !== "take") return undefined;
+    const sceneId = sceneOf.get(clip.id);
+    if (sceneId !== undefined) return episodeOfScene.get(sceneId) ?? null;
+    const shots = source.kind === "take" ? (takes.get(source.takeId)?.coversShots ?? []) : [source.shotId];
+    const episodes = new Set(shots.map((shotId) => episodeOfScene.get(sceneOfShot.get(shotId) ?? "") ?? null));
+    return episodes.size === 1 ? [...episodes][0]! : null;
+  };
   const base = basePictureTrack(timeline);
   const clips = base === null ? [] : orderedTrackClips(base);
-  const mine = clips.filter((clip) => clip.source.kind === "shot" && owner.get(clip.source.shotId) === episode.id);
+  const mine = clips.filter((clip) => episodeOf(clip) === episode.id);
   if (mine.length === 0) return { ok: false, reason: `${episode.title} has no Picture clips on the timeline` };
   const startFrame = mine[0]!.startFrame;
   const endFrame = clipEnd(mine[mine.length - 1]!);
   // Episode membership is the authority (SPEC-023 R-12): a shot from a scene no episode claims
   // is as much an intruder as one from another episode, since the episode cut never carried it.
   const intruders = clips.filter((clip) => {
-    if (clip.source.kind !== "shot") return false;
-    return owner.get(clip.source.shotId) !== episode.id && clip.startFrame < endFrame && clipEnd(clip) > startFrame;
+    const of = episodeOf(clip);
+    return of !== undefined && of !== episode.id && clip.startFrame < endFrame && clipEnd(clip) > startFrame;
   });
   if (intruders.length > 0) {
     const named = intruders
       .map((clip) => {
-        const shotId = clip.source.kind === "shot" ? clip.source.shotId : null;
-        const owned = shotId === null ? undefined : production.episodes.find((candidate) => candidate.id === owner.get(shotId));
+        const owned = production.episodes.find((candidate) => candidate.id === episodeOf(clip));
         return `${clip.source.label} (${owned?.title ?? "no episode"})`;
       })
       .join(", ");

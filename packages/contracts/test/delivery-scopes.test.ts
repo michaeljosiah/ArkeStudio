@@ -33,6 +33,7 @@ import {
   type Scene,
   type TextLook,
   type TimelineClip,
+  type TimelineClipCommand,
   type TimelineState,
   type VideoPublicationRequest,
 } from "../src/index.js";
@@ -411,6 +412,25 @@ describe("one timeline, three delivery scopes (#682)", () => {
     const emptied = applyTimelineCommands(seeded, [{ kind: "delete", clipId: "cl_sh-1" }, { kind: "delete", clipId: "cl_sh-2" }]);
     assert.deepEqual(episodeTimelineRange(value, emptied, "ep_one"), { ok: false, reason: "one has no Picture clips on the timeline" });
     assert.equal(episodeTimelineRange(value, seeded, "ep_nine").ok, false);
+  });
+
+  it("finds an episode laid out from whole takes, as the Cut's scene stretches do", () => {
+    // Boards: one take covers both shots of a scene. Counting shot clips alone, both episodes had
+    // "no Picture clips" and Export episode refused a cut the scene bands showed laid out.
+    const value = production({ takes: [{ ...take(TAKE_A, "sh_1"), coversShots: ["sh_1", "sh_2"] }, { ...take(TAKE_C, "sh_3"), coversShots: ["sh_3", "sh_4"] }] });
+    const board = (id: `cl_${string}`, takeId: string, startFrame: number, durationFrames: number) =>
+      ({ kind: "place", trackId: "tr_picture", clip: { id, startFrame, durationFrames, sourceInFrames: 0, source: { kind: "take", takeId, label: id } } }) as TimelineClipCommand;
+    const cleared = applyTimelineCommands(seedStoryPictureTimeline(value), (["cl_sh-1", "cl_sh-2", "cl_sh-3", "cl_sh-4"] as const).map((clipId): TimelineClipCommand => ({ kind: "delete", clipId })));
+    const boards = applyTimelineCommands(cleared, [board("cl_one", TAKE_A, 0, 75), board("cl_two", TAKE_C, 75, 150)]);
+    assert.deepEqual(episodeTimelineRange(value, boards, "ep_one"), { ok: true, startFrame: 0, endFrame: 75 });
+    assert.deepEqual(episodeTimelineRange(value, boards, "ep_two"), { ok: true, startFrame: 75, endFrame: 225 });
+    // A take is named as an intruder as a shot is: episode one's board laid between two of episode two's.
+    const inside = applyTimelineCommands(cleared, [board("cl_two_a", TAKE_C, 0, 50), board("cl_one", TAKE_A, 50, 25), board("cl_two_b", TAKE_C, 75, 50)]);
+    assert.deepEqual(episodeTimelineRange(value, inside, "ep_two"), { ok: false, reason: "two is interleaved with cl_one (one); an episode delivers one contiguous range" });
+    // A take covering scenes of two episodes belongs to neither, and stands in either's way.
+    const across = production({ takes: [{ ...take(TAKE_A, "sh_1"), coversShots: ["sh_1"] }, { ...take(TAKE_C, "sh_3"), coversShots: ["sh_2", "sh_3"] }] });
+    const straddle = applyTimelineCommands(cleared, [board("cl_one", TAKE_A, 0, 50), board("cl_mid", TAKE_C, 50, 60), board("cl_end", TAKE_A, 110, 25)]);
+    assert.deepEqual(episodeTimelineRange(across, straddle, "ep_one"), { ok: false, reason: "one is interleaved with cl_mid (no episode); an episode delivers one contiguous range" });
   });
 
   it("windows the production plan to an episode so every scope agrees at named frames", () => {
