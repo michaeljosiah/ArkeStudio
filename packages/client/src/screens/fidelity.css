@@ -5969,6 +5969,8 @@ span.fy-bench__who { border-bottom: 0; }
 .fy-typedclip__gain { flex: none; font: 500 7.5px var(--font-mono); letter-spacing: .06em; color: var(--neutral-400); border: 1px solid var(--border); border-radius: 3px; padding: 1px 3px; }
 .fy-mixpanel { margin-top: 14px; }
 .fy-mixpanel > .fy-takepick__use { margin-top: 8px; }
+/* An anchored sound's row names the picture it follows, before its Free (design turn 296). */
+.fy-soundfollow__picture { margin-right: 8px; color: var(--muted-foreground); }
 /* A sound's name is no label: in the 72 px label column a long one ran down five lines. */
 .fy-mixpanel .fy-cutinspect__row > .fy-mixpanel__bed { width: auto; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fy-mixpanel .fy-cutinspect__row:has(> .fy-mixpanel__bed) > strong { flex: none; }
