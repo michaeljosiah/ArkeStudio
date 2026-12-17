@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  EffectAudioContributionSchema,
   ModelEditorRequestSchema,
   ProductionTimelineSchema,
   TIMELINE_EDITOR_COMMAND_GUIDE,
@@ -150,6 +151,8 @@ describe("a sound file that loops", () => {
     // The right half starts eleven seconds into a four-second file: three seconds into its third pass.
     assert.deepEqual([right.startSec, right.endSec, right.sourceInSec, right.loopSec], [10, 12, 3, 4]);
     assert.equal(itemOf(plan, "cl_song").loopSec, undefined, "a sound that does not loop says nothing of it");
+    // An audio-reactive effect's analysis freezes every sound of the plan, a loop's pass with it (codex on PR 3694).
+    assert.equal(EffectAudioContributionSchema.parse({ ...left, trackId: "tr_room" }).loopSec, 4);
     // A window that opens six seconds in moves the in-point on round the file, never past it.
     assert.equal(itemOf(windowPlan(plan, 6, 12, { kind: "production" }), "cl_room").sourceInSec, 3);
     const args = buildFfmpegArgs(plan, "/w", "/out.mp4", "/f.ttf"), room = args.indexOf("-stream_loop");
