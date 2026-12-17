@@ -139,7 +139,7 @@ export interface SendCopyPass {
   videoKbps: number;
   /** Where the first pass leaves what it measured for the second: a path prefix in the export's own staging. */
   passLog: string;
-  /** The second pass's raise of the sound, in dB, ahead of the mix's limiter (issue 3430). Absent leaves it as mixed. */
+  /** The second pass's raise of the sound, in dB, after the mix's limiter (issue 3430). Absent leaves it as mixed. */
   gainDb?: number;
 }
 
@@ -147,8 +147,8 @@ export interface SendCopyPass {
  * A copy's loudness (issue 3430; SPEC-038 R-79). The first pass already runs the whole graph and
  * throws its sound away, so it measures that sound on the way: the mix as the master has it, after
  * its limiter, metered by EBU R128. A copy measured under `SEND_COPY.loudnessLufs` is raised to it in
- * the second pass by one gain ahead of the mix's limiter, which then holds only the peaks the gain
- * lifts past the mix's ceiling. Nothing compresses the mix, and nothing ever turns a copy down.
+ * the second pass by one gain on that same sound, after the mix's limiter, and a second limiter at
+ * `raisedCeilingDb` then holds only the peaks the gain lifts past it. Nothing compresses the mix, and nothing ever turns a copy down.
  *
  * The runner hands back no output, so the meter writes to a file beside the pass log: its integrated
  * loudness so far, each 100 ms, the last of which is the whole film's.

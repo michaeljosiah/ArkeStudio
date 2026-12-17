@@ -53,18 +53,19 @@ describe("a master's loudness target", () => {
     assert.equal(buildMasterLoudnessArgs({ ...plan(), audio: [] }, "/w", "/w/m.txt"), null, "a film with no sound has nothing to measure");
   });
 
-  it("is reached by one gain ahead of the limiter, up or down, and the encode meters what it delivers", () => {
+  it("is reached by one gain after the mix's limiter, up or down, and the encode meters what it delivers", () => {
+    // The gain goes on the signal its pass measured. Ahead of the limiter, lowering a mix in it took the limiting away (codex on PR 3695).
     const lowered = ending(buildFfmpegArgs(plan(), "/w", "/out.mp4", "/f.ttf", undefined, undefined, { gainDb: -6.5, meterFile: "/w/d.txt" }));
-    assert.match(lowered, /volume=-6\.5dB,alimiter=limit=0\.891251:level=false,ebur128=.*d\.txt\[aout\]$/, "lowered, the mix keeps its own ceiling");
+    assert.match(lowered, /alimiter=limit=0\.891251:level=false,volume=-6\.5dB,ebur128=.*d\.txt\[aout\]$/, "lowered, it needs no limiter past the mix's");
     const raised = ending(buildFfmpegArgs(plan(), "/w", "/out.mp4", "/f.ttf", undefined, undefined, { gainDb: 8.2 }));
-    assert.match(raised, /volume=8\.2dB,alimiter=limit=0\.794328:level=false\[aout\]$/, "raised, it holds its peaks a decibel lower, as a raised copy does");
+    assert.match(raised, /alimiter=limit=0\.891251:level=false,volume=8\.2dB,alimiter=limit=0\.794328:level=false\[aout\]$/, "raised, a second limiter holds its peaks a decibel lower, as a raised copy's does");
     assert.doesNotMatch(ending(buildFfmpegArgs(plan(), "/w", "/out.mp4", "/f.ttf")), /volume=|ebur128/, "a master with no target is the graph it always was");
     // A copy's second pass carries the master's gain and its own raise as one, and is not metered.
     const copy = ending(buildFfmpegArgs(plan(), "/w", "/out.mp4", "/f.ttf", undefined, { pass: 2, videoKbps: 900, passLog: "/w/p", gainDb: 4 }, { gainDb: -13.8, meterFile: "/w/d.txt" }));
-    assert.match(copy, /volume=-9\.8dB,alimiter=limit=0\.891251:level=false\[aout\]$/);
+    assert.match(copy, /alimiter=limit=0\.891251:level=false,volume=-9\.8dB\[aout\]$/);
     // Its first pass meters the master's sound, its gain on, and the copy's own meter is the one written.
     const first = ending(buildFfmpegArgs(plan(), "/w", "/out.mp4", "/f.ttf", undefined, { pass: 1, videoKbps: 900, passLog: "/w/p" }, { gainDb: -13.8, meterFile: "/w/d.txt" }));
-    assert.match(first, /volume=-13\.8dB,alimiter=.*file=.*p-loudness\.txt\[aout\]$/);
+    assert.match(first, /alimiter=limit=0\.891251:level=false,volume=-13\.8dB,ebur128=.*file=.*p-loudness\.txt\[aout\]$/);
   });
 
   it("says what the master reached, never only what was asked", () => {

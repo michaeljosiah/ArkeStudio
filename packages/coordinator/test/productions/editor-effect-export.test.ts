@@ -196,7 +196,7 @@ test("a composited copy meters its sound in its first graph and raises it in its
   assert.deepEqual(result, { status: "done", output: "exports/copy.mp4", bytes: 5, loudness: { measuredLufs: -26, gainDb: 6 } });
   assert.deepEqual(seen.map(entry => entry.pass), ["1", "2", "2"]);
   assert.match(seen[0]!.text, /,ebur128=metadata=1:framelog=quiet,ametadata=mode=print/);
-  assert.match(seen[1]!.text, /asetpts=PTS-STARTPTS,volume=6dB,alimiter=/);
+  assert.match(seen[1]!.text, /asetpts=PTS-STARTPTS,alimiter=limit=0\.891251:level=false,volume=6dB,alimiter=/);
   assert.notEqual(seen[0]!.graph, seen[1]!.graph, "the meter's graph is not the raise's");
   assert.equal(seen[2]!.graph, seen[1]!.graph, "the retry reads the raise's graph");
   assert.deepEqual(await readdir(join(store.dir, ".cache/exports")), []);

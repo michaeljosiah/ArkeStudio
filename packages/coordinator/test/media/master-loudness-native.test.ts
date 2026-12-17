@@ -137,3 +137,23 @@ test("a master raised into its limiter keeps clear of full scale", { skip: !avai
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+/*
+ * A mix already in its limiter, lowered (codex on PR 3695). A loud tone at a clip's most, +12 dB,
+ * is held by the mix's limiter, and that held sound is what the loudness pass measures. A gain put
+ * ahead of the limiter took the limiting away with it: measured −3.2, lowered 15 dB toward −18.2,
+ * it came out at −6.1. On the sound that was measured, it reaches its target.
+ */
+test("a mix already in its limiter is lowered to its target, not past the limiting it measured", { skip: !available }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "arke-master-limited-"));
+  try {
+    const hot = await film(dir, 0.9, -18);
+    const plan: ExportPlan = { ...hot.plan, audio: [{ ...hot.plan.audio[0]!, gainDb: 12 }] };
+    const made = await exported(dir, plan);
+    assert.ok(made.result.master !== undefined && made.result.master.measuredLufs > -6, `the mix is in its limiter: ${JSON.stringify(made.result.master)}`);
+    assert.ok(Math.abs(made.lufs - -18) <= 0.3, `the master plays at ${made.lufs} LUFS`);
+    assert.ok(made.result.master.deliveredLufs !== undefined && Math.abs(made.result.master.deliveredLufs - -18) <= 0.3, JSON.stringify(made.result.master));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

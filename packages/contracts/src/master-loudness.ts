@@ -10,7 +10,7 @@ import { ffmpegFilterPath } from "./ffmpeg-filter.js";
  *
  * A target is one figure on the mix. The export measures the mix it is about to make, alone and
  * quickly, by the same graph the film's sound comes from, and brings it to the target with one gain
- * ahead of the mix's limiter: up or down, never compressed. It is a copy's raise (R-79) with a
+ * on what it measured, after the mix's limiter: up or down, never compressed. It is a copy's raise (R-79) with a
  * figure the person chose, and both may happen to one film: a copy then measures the master's
  * sound, already at its target, and raises it only if it is still under the copy's floor.
  */

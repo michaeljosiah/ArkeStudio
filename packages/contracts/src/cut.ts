@@ -1095,21 +1095,24 @@ export function buildCanonicalAudioGraph(plan: Pick<ExportPlan, "audio" | "mix" 
     // limiter holds, applied after every gain and duck, and transparent when nothing reaches it.
     preLimiter = `${mixed}apad=whole_dur=${plan.totalSec},atrim=duration=${plan.totalSec},asetpts=PTS-STARTPTS`;
     limiter = limiterFilter(plan.mix?.limiterCeilingDb ?? -1);
-    // A copy's second pass raises a quiet mix ahead of the limiter, which then holds only the peaks
-    // the raise lifts past the ceiling; its first pass meters the mix after it, as the master has it
-    // (issue 3430). A master with a target is brought to it by a gain in the same place, up or down
-    // (R-107), and a copy of it raises what is left. A master that asks for neither is the graph it
-    // always was.
+    /*
+     * A master with a target is brought to it by a gain (R-107), and a copy's second pass raises a
+     * quiet mix (issue 3430); a copy of a master with a target raises what is left. Both figures were
+     * measured after the mix's limiter, so both are applied after it, to the signal that was
+     * measured. Ahead of it, a gain that lowered a mix already in its limiter took the limiting away
+     * with it: a mix measured at −3.2 LUFS, lowered 15 dB toward −18.2, came out at −6.1 (codex on
+     * PR 3695). A raise then meets a second limiter, which holds only the peaks the raise lifts past
+     * it. A master that asks for neither is the graph it always was.
+     */
     const masterDb = master?.gainDb ?? 0;
     const copyDb = copy?.pass === 2 && copy.gainDb !== undefined && copy.gainDb > 0 ? copy.gainDb : 0;
-    const gainDb = Math.round((masterDb + copyDb) * 10) / 10, raised = gainDb > 0;
-    const raise = gainDb !== 0 ? `volume=${gainDb}dB,` : "";
+    const gainDb = Math.round((masterDb + copyDb) * 10) / 10;
     // A raised sound holds its peaks lower, so the encode's overshoot between samples stays under a
-    // true peak of −1 dB; one left as mixed, or lowered, keeps the mix's own ceiling (issue 3437).
-    const held = raised ? limiterFilter(Math.min(plan.mix?.limiterCeilingDb ?? -1, SEND_COPY.raisedCeilingDb)) : limiter;
+    // true peak of −1 dB; one left as mixed, or lowered, needs nothing past the mix's own (issue 3437).
+    const after = gainDb === 0 ? "" : `,volume=${gainDb}dB${gainDb > 0 ? `,${limiterFilter(Math.min(plan.mix?.limiterCeilingDb ?? -1, SEND_COPY.raisedCeilingDb))}` : ""}`;
     // A copy meters its own first pass, which is the master's sound with its gain; its second is not metered (R-109).
     const meter = copy?.pass === 1 ? `,${sendCopyMeter(copy.passLog)}` : copy === undefined && master?.meterFile !== undefined ? `,${loudnessMeter(master.meterFile)}` : "";
-    filters.push(`${preLimiter},${raise}${held}${meter}[aout]`);
+    filters.push(`${preLimiter},${limiter}${after}${meter}[aout]`);
   }
 
   return { args, filters, hasAudio: audioLabels.length > 0, preLimiter, limiter };
