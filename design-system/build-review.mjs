@@ -28,6 +28,12 @@ const TOKENS = "_ds/specone-design-system-b87656f3-7e74-4657-8cc8-d1409352969e/t
  * (drawn, not built). `checked` dates the notes — a note is as good as its date.
  */
 const SCREENS = [
+  // BEGIN CUT SOUND 296
+  { group: "Sound in the Cut · turn 296", screen: "A room bed looped under the creek", frame: "296a", route: "Production / Cut", status: "drawn", checked: "2026-12-17", controls: [], notes: ["Drawn 17 December 2026 from the draft that builds it, for the owner’s approval."] },
+  { group: "Sound in the Cut · turn 296", screen: "A sound anchored to its shot", frame: "296b", route: "Production / Cut", status: "drawn", checked: "2026-12-17", controls: [], notes: ["Drawn 17 December 2026 from the draft that builds it, for the owner’s approval."] },
+  { group: "Sound in the Cut · turn 296", screen: "The film’s Master loudness", frame: "296c", route: "Production / Cut", status: "drawn", checked: "2026-12-17", controls: [], notes: ["Drawn 17 December 2026 from the draft that builds it, for the owner’s approval."] },
+  // END CUT SOUND 296
+
   // BEGIN CUT EPISODES 295
   { group: "An episode in the Cut · turn 295", screen: "Choosing an episode", frame: "295a", route: "Production / Cut", status: "drawn", checked: "2026-12-17", controls: [], notes: ["Drawn 17 December 2026 from the draft that builds it. Approved by the owner the same day."] },
   { group: "An episode in the Cut · turn 295", screen: "Episode 2, open in the Cut", frame: "295b", route: "Production / Cut", status: "drawn", checked: "2026-12-17", controls: [], notes: ["Drawn 17 December 2026 from the draft that builds it. Approved by the owner the same day."] },
@@ -1261,6 +1267,7 @@ const SCREENS = [
 
 /** Standalone pages in this folder and where they stand. Listed here so it is findable at all. */
 const PAGES = [
+  { file: "cut-sound-296.review.html", what: "Turn 296: sound in the Cut. A sound clip’s Loop and Anchor rows under Gate and Tame, LOOP and ANCHOR on its lane, and the film’s Master loudness in its mix.", state: "for approval, 17 December 2026; drafted, not merged" },
   { file: "cut-episodes-295.review.html", what: "Turn 295: an episode in the Cut. The Cut’s picker lists each episode above its scenes; an episode opens as its stretch of the one timeline, as a scene does, with its own panel, Watch episode and Export episode; a scene of an episode has its episode as a way back.", state: "for approval, 17 December 2026; drafted, not merged" },
   { file: "score-sound-294.review.html", what: "Turn 294: the Score’s Sound view. After the shoot, a scene’s sounds spotted on its cut to the frame: a lane for each speaker, Effects, Room and Music, proposed by Arke; a cue opened on its frame; one Seed Audio dub for the scene, priced with its prompt; the dub back, split under its cues, checked, and laid on the Cut.", state: "approved 12 December 2026; not built" },
   { file: "cut-scenes-293.review.html", what: "Turn 293: the Cut by scene. A scene picker in the Cut and a strip of scenes over its picture track; a scene chosen opens alone with its shots, its neighbours at the ends and its own panel, its edits the film’s; a scene not yet laid out waits as ghosts with Lay out; Open in Cut on a scene’s page.", state: "approved 7 December 2026; not built" },
@@ -1523,6 +1530,8 @@ const page = `<!doctype html>
 <link rel="stylesheet" href="score-sound-294.css">
 <link rel="stylesheet" href="cut-episodes-295.app.css">
 <link rel="stylesheet" href="cut-episodes-295.css">
+<link rel="stylesheet" href="cut-sound-296.app.css">
+<link rel="stylesheet" href="cut-sound-296.css">
 <link rel="stylesheet" href="${TOKENS}/fonts.css">
 <link rel="stylesheet" href="${TOKENS}/colors.css">
 <link rel="stylesheet" href="${TOKENS}/typography.css">
