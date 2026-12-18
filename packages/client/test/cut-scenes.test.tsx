@@ -11,7 +11,7 @@ import type { ArkeBridge } from "../src/arke-bridge.js";
 import { playFrom, viewerClock } from "../src/lib/viewer-range.js";
 import { pictureDragCommand, timingEntryCommand } from "../src/lib/picture-edit.js";
 import { rippleLine } from "../src/screens/cut.js";
-import { cutEpisodes, cutScenes, sceneFacts } from "../src/screens/cut-scenes.js";
+import { cutEpisodes, cutScenes, episodeTitle, sceneFacts } from "../src/screens/cut-scenes.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
 
 /*
@@ -378,4 +378,11 @@ it("counts a shot clip with no accepted take as a gap, not a placed shot", () =>
   delete production.selections[harbour.shots[0]!.id];
   const after = cutScenes(production, production.timeline.timeline, [], 24).find(scene => scene.sceneId === "sc_03")!.placed;
   assert.equal(after, before - 1, "the clip is still on the timeline, but it shows no picture");
+});
+
+it("does not name an episode again when its title is only its number", () => {
+  assert.equal(episodeTitle({ order: 1, title: "Episode 01" }), null, "the default title for a new episode");
+  assert.equal(episodeTitle({ order: 12, title: "episode 12" }), null);
+  assert.equal(episodeTitle({ order: 2, title: "Episode 01" }), "Episode 01", "a title naming another number is the author's");
+  assert.equal(episodeTitle({ order: 2, title: "The creek" }), "The creek");
 });
