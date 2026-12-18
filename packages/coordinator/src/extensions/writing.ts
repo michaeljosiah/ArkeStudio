@@ -97,15 +97,21 @@ export class WritingBridge {
       }
       return chapter;
     };
-    const chapter = await capture().catch(() => null);
-    if (!chapter) return failed("Save a chapter up to 32 KiB before requesting a review.");
-    if (!await dialogs.confirm("Send chapter", "Send “" + chapter.title + "” for review?",
-      id + "/" + runtime + " · " + descriptor.model + "\nOne read of this saved chapter. The runtime is an independent app and may retain what it receives. No Studio tools for edits or spending.")) {
-      return { status: "cancelled" };
-    }
-    if (!valid() || session !== this.session || session.request || !session.wire.open) return failed(unavailable);
+    // Closing the editor during a native confirmation must invalidate the pending request too.
     session.request = request;
-    session.progress = { status: "writing-bridge", phase: "reviewing", text: "" };
+    try {
+      const chapter = await capture().catch(() => null);
+      if (!chapter) return failed("Save a chapter up to 32 KiB before requesting a review.");
+      if (session !== this.session) return failed(unavailable);
+      if (!await dialogs.confirm("Send chapter", "Send “" + chapter.title + "” for review?",
+        id + "/" + runtime + " · " + descriptor.model + "\nOne read of this saved chapter. The runtime is an independent app and may retain what it receives. No Studio tools for edits or spending.")) {
+        return { status: "cancelled" };
+      }
+      if (!valid() || session !== this.session || !session.wire.open) return failed(unavailable);
+      session.progress = { status: "writing-bridge", phase: "reviewing", text: "" };
+    } finally {
+      if (session.progress.phase === "paired") delete session.request;
+    }
     session.valid = valid;
     clearTimeout(session.timer);
     const detach = session.release;
