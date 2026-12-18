@@ -11,7 +11,7 @@ ran at `c6737074f`. The additional recipe check is in this report's revision.
 | Check | Result | Observed |
 | --- | --- | --- |
 | External consumer, Windows x64, Node 24.11.1 | Pass twice | The SDK installed outside Studio. Both runs gave identical SDK and archive hashes below. |
-| [Windows and Linux consumer](https://github.com/michaeljosiah/ArkeStudio/actions/runs/50233103993) | Pending | Compare the six archive digests after both Other workspaces jobs finish. |
+| [Windows and Linux consumer](https://github.com/michaeljosiah/ArkeStudio/actions/runs/50233103993) | Pass | Both Node 22.24.0 jobs produced the same six archive digests. The SDK tarball hash below is for Windows. |
 | Windows x64, Electron 43.2.0, packaged file page | Pass | Cancel, install Fantasy 1.0.0, refuse added access, update to 2.0.0, roll back, disable, enable, remove and reinstall. |
 | Starter and portability | Pass | Packaged Settings staged one proposal with no live sheets. The consumer accepted both sheets and opened the copy with their link intact in a second profile before reinstall. API 99 was refused. |
 | Effects | Pass in host tests | Edited firefly frames survived removal. Timeline playback in the packaged app was skipped. |

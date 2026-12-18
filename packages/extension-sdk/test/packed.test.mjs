@@ -2,7 +2,7 @@ import { mockWriter } from "../../../docs/extensions/mock-writer.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { it } from "node:test";
@@ -125,6 +125,18 @@ it("installs outside the workspace, builds a repeatable pack and opens it in Stu
   const report = { platform: process.platform, node: process.version, sdk: packed.version, api: 1,
     tarball: createHash("sha256").update(await readFile(join(cwd, packed.filename))).digest("hex"), archives };
   t.diagnostic("Extension consumer " + JSON.stringify(report));
+  if (process.env.ARKE_EXTENSION_ARTIFACTS) {
+    // Export only tested files. The temporary project also holds negative fixtures and local profiles.
+    const directory = process.env.ARKE_EXTENSION_ARTIFACTS;
+    await mkdir(directory);
+    for (const name of [packed.filename, "package.json", "package-lock.json", "examples.test.mjs", "checksums.mjs"]) {
+      await cp(join(cwd, name), join(directory, "workshop", name));
+    }
+    for (const name of Object.keys(archives)) await cp(join(cwd, name), join(directory, "samples", name));
+    const lines = Object.entries(archives).map(([name, digest]) => digest + "  " + name);
+    await writeFile(join(directory, "samples/SHA256SUMS"), lines.join("\n") + "\n");
+    await writeFile(join(directory, "qualification.json"), JSON.stringify(report, null, 2) + "\n");
+  }
   if (process.env.ARKE_EXTENSION_REPORT)
     await writeFile(process.env.ARKE_EXTENSION_REPORT, JSON.stringify(report, null, 2) + "\n", { flag: "wx" });
 });
