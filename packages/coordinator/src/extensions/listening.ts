@@ -15,11 +15,13 @@ const Checkpoint = z.object({
   run: UlidSchema, source: Sha256Schema, digest: z.string().regex(/^[0-9a-f]{64}$/), revision: z.string().uuid(),
   phase: z.enum(["reviewed", "waiting", "listenable", "exporting", "completed", "cancelled"]),
   audio: z.string().optional(),
+  delivery: UlidSchema.optional(),
 }).strict();
 type Checkpoint = z.infer<typeof Checkpoint>;
 
 export interface ListeningHost {
   root: string;
+  ffmpeg?: import("../takes/export.js").FfmpegRunner;
   registry: ExtensionRegistry;
   current(): boolean;
   jobs(): readonly Pick<Job, "worldId" | "status" | "params">[];
@@ -86,7 +88,7 @@ export async function listeningCopy(store: WorldStore, command: ListeningCommand
     if (action !== "inspect" && saved?.run !== command.run) throw new Error("Refresh this run.");
     const summary = chapter.title + " · v" + chapter.version + " · " + chapter.body.trim().split(/\s+/u).length + " words";
     const stale = saved && (saved.source !== chapter.hash || saved.digest !== pack.digest || saved.revision !== revision);
-    const exportId = "ab_" + saved?.run;
+    const exportId = "ab_" + (saved?.delivery ?? saved?.run);
     if (saved && host.exporting(exportId)) {
       if (action === "cancel") {
         host.cancelExport(exportId);
@@ -127,7 +129,8 @@ export async function listeningCopy(store: WorldStore, command: ListeningCommand
       return progress("working", "Narration in progress. Check Activity, then resume.");
     }
     const scope = { kind: "chapter" as const, chapterId };
-    const listening = await audiobookListening(store, productionId, { scope });
+    const listening = await audiobookListening(store, productionId, { scope, ffmpeg: host.ffmpeg });
+    if (!current()) throw new Error("The chapter or pack changed during the audio check.");
     const audio = listening.chapters.find(item => item.chapterId === chapterId && item.state === "read");
     if (!audio) {
       if (action === "narrate" && saved.phase === "reviewed") {
@@ -144,6 +147,12 @@ export async function listeningCopy(store: WorldStore, command: ListeningCommand
       return progress("reviewed", "No complete audio yet. Check the voice, price and Activity before requesting narration.");
     }
     const fingerprint = sha256Hex(JSON.stringify(audio));
+    if (saved.phase === "exporting") {
+      // The prior attempt is no longer running and has no published manifest. Its exclusive
+      // staging directory may still exist. Leave it intact and reserve a fresh attempt ID.
+      await write({ ...saved, delivery: ulid(), audio: fingerprint, phase: "listenable" });
+      return progress("listenable", "No delivery yet. Check Activity and the audio tools before retrying.");
+    }
     if (saved.audio !== fingerprint) {
       await write({ ...saved, audio: fingerprint, phase: "listenable" });
       return progress("listenable", "Listen to the current takes before exporting.");
@@ -154,8 +163,6 @@ export async function listeningCopy(store: WorldStore, command: ListeningCommand
       start(file, () => host.deliver(exportId));
       return progress("exporting", "Preparing MP3 chapter files. Check Activity for progress.");
     }
-    if (saved.phase === "exporting") await write({ ...saved, phase: "listenable" });
-    return progress("listenable", saved.phase === "exporting"
-      ? "No delivery yet. Check Activity and the audio tools before retrying." : "Ready to export the current takes.");
+    return progress("listenable", "Ready to export the current takes.");
   });
 }

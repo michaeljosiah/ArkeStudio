@@ -285,6 +285,7 @@ async function electronMain() {
     await click(install);
     if (config.workflow) {
       await wait(pane + "?.innerText.includes('Listening copy')");
+      config.chapterRoute = config.chapterRoute.replace("view=manuscript", "view=audiobook");
       await js("location.hash=" + JSON.stringify(config.chapterRoute));
       const summary = "Array.from(document.querySelectorAll('summary')).find(s => s.textContent.includes('Make a listening copy'))";
       await wait("Boolean(" + summary + ")");

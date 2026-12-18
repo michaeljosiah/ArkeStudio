@@ -11,7 +11,7 @@ npx arke-extension pack writer.audio --out audio.arke-extension
 ```
 
 1. Install the archive under **Settings → Extensions**. Set up a narrator and save a chapter in a story production.
-2. In the desktop chapter workspace, expand **Make a listening copy**. Choose **Check saved chapter**. Review the prose, title, version and word count, then choose **Approve chapter for review**.
+2. Open the **Audiobook** view for your chapter on desktop and expand **Make a listening copy**. Choose **Check saved chapter**. Review the prose, title, version and word count, then choose **Approve chapter for review**.
 3. Choose **Request narration**. It uses the book’s current voice settings. Free work can begin immediately. Answer any price and voice upload prompts in the normal chapter controls. Decline to leave paid work unsubmitted.
 4. Check Activity, then choose **Resume**. If the chapter already has complete audio, Studio reuses it. Listen to the chapter. Resolve any missing or flagged takes through the normal audiobook controls.
 5. Choose **Export this chapter**. Follow Chapter files in Activity. Choose **Resume** to see the finished folder under the world’s `exports/`. Check the MP3 and its validation report.
@@ -44,7 +44,7 @@ The chapter remains under Studio’s normal editing and approval rules. There is
 
 ## Restart and recovery
 
-- Reopen the same world, chapter and workflow on the same device, then check the saved chapter. A local checkpoint identifies the run, package digest, enabled revision, chapter hash and completed audio. The run ID also identifies the chapter export. Studio looks for its published manifest before offering a retry.
+- Reopen the same world, chapter and workflow on the same device, then check the saved chapter. A local checkpoint identifies the run, package digest, enabled revision, chapter hash and completed audio. Each export attempt has a stable ID. An interrupted attempt with no published files gets a fresh ID on resume so its staging directory can stay intact. Studio looks for its published manifest before offering a retry.
 - If a request is running, let it finish. If submission is uncertain, inspect it in Activity and reconcile it with the provider. Resume after the queue knows the outcome. A retry uses the normal chapter reader, including its checks for already submitted parts.
 - If a voice is unavailable, configure it in Studio. If export fails, review Activity, check the audio tools and available space, then resume. A failed or missing prerequisite never starts the next step.
 - **Cancel workflow** stops further steps and requests cancellation of a running export. Stop an already submitted narration in Activity. Completed takes and recorded charges remain. Closing the panel alone does not cancel work.
