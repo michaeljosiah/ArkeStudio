@@ -29,8 +29,10 @@ const ExtensionSkillSchema = z.object({
   bodyPath: z.string().max(100).regex(bodyPath, "Use skills/<slug>.md with a portable filename."),
 }).strict();
 
+export const ExtensionIdSchema = z.string().max(100).regex(packageId, "Use publisher.package outside the arke, arke-studio and core namespaces.");
+
 export const ExtensionManifestSchema = z.object({
-  id: z.string().max(100).regex(packageId, "Use publisher.package outside the arke, arke-studio and core namespaces."),
+  id: ExtensionIdSchema,
   name: label(100),
   version: z.string().max(80).regex(semver, "Use a semantic version such as 1.0.0."),
   apiVersion: z.literal(EXTENSION_API_VERSION),

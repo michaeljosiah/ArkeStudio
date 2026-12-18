@@ -1,4 +1,5 @@
 export { AppLog } from "./app-log.js";
+export { ExtensionStore, type ExtensionPreview, type InstalledExtension } from "./extensions/store.js";
 export { SystemResourceService, createNodeSystemResourceProbe } from "./system-resources.js";
 export { SetupProcessRunner } from "./setup/process.js";
 export { OllamaEngineService } from "./local-ai/ollama.js";

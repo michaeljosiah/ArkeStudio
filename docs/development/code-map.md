@@ -12,6 +12,9 @@ Use this map to locate a change, then follow imports and exact message/event nam
 Extension API 1 (SPEC-068) starts in contracts `src/extension-manifest.ts`. Its
 [format guide](../extensions/README.md) includes the generated schema and skill fixture.
 Contracts `test/extension-manifest.test.ts` checks the published sample and schema against the reader.
+Coordinator `src/extensions/archive.ts` verifies a bounded ZIP and reads the skill bodies.
+`src/extensions/store.ts` owns local preview, install, rollback and removal (SPEC-068 R-5).
+See `test/extensions/store.test.ts` for interrupted writes and conflicting updates.
 
 The repository is an npm workspaces monorepo, `packages/*` and `apps/*`, shipped as an Electron
 desktop app. Worlds are portable folders; the app presents and operates on them. Where new code
