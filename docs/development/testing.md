@@ -60,7 +60,12 @@ node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --formats
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --tools
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --panel
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --sheets
+node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --workflow
 ```
+
+The workflow check reviews the saved chapter and cancels before generation. In `packages/coordinator`, run
+`node --import tsx --test --test-name-pattern="listening workflow" test/extensions/listening-restart.test.ts test/productions/audiobook-listening.test.ts test/productions/audiobook.test.ts`.
+The restart fixture uses a second Node process and a synthetic running job. Local speech, media and price fixtures cover the native actions without contacting a provider.
 
 The sheet check installs Mythology and opens a deity proposal. In `packages/coordinator`, run
 `node --import tsx --test test/extensions/sheets.test.ts test/world-chat/actions.test.ts test/world-chat/retrieval.test.ts test/sheets/*.test.ts`
