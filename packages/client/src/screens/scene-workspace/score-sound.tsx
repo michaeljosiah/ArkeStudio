@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import {
   characterLabels,
+  dubCheckCount,
+  DUB_CHECK_FRAMES,
   estimateMicroUsd,
   formatMicroUsd,
   orderedShots,
@@ -23,10 +25,10 @@ import {
 import { mediaUrl } from "../../lib/media.js";
 import { useStoreSelector } from "../../lib/store.js";
 import { characterPortraitPath, Portrait } from "../../components/portrait.js";
-import { ChevronLeft, ChevronRight, Trash } from "../../components/icons.js";
+import { Check, ChevronLeft, ChevronRight, Trash } from "../../components/icons.js";
 import { shotPicturePath, takePicturePath } from "./boards.js";
 import { sceneHeading, scoreColours } from "./score.js";
-import { DUB_SPLIT_MODEL, LayOnCutPress, sceneDubState } from "./lay-dub.js";
+import { DUB_SPLIT_MODEL, LayOnCutPress, sceneDubState, useDubCheck } from "./lay-dub.js";
 
 /*
  * The Score's Sound view (design turn 294): the scene as it is cut, on its own clock, a lane for each
@@ -155,7 +157,20 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
     setDraft(current => current === null ? null : saved.find(spot => spot.id === current.id) ?? null);
   }, [refusalVersion, saved]);
 
+  // The checks after a dub (rule 9), once it is split: asked again a moment after a cue or a lane changes.
+  const checkOf = useMemo(() => board === null || dubState === null || dubState.split.size === 0 ? null : JSON.stringify([[...dubState.split].sort(),
+    board.lanes.flatMap(row => row.lines.map(line => [line.key, line.atSec, line.endSec, line.text])),
+    board.cues.map(cue => [cue.spot.id, cue.spot.lane, cue.atSec ?? null, cue.endSec ?? null, cue.outside])]), [board, dubState]);
+  const check = useDubCheck(world.meta.worldId, production.meta.id, scene.id, checkOf);
+  const checked = useMemo(() => check === null ? null : {
+    lines: new Map(check.lines.map(line => [line.key, line] as const)),
+    effects: new Map(check.effects.map(effect => [effect.spotId, effect] as const)),
+    room: new Map(check.room.map(bed => [bed.spotId, bed] as const)),
+    count: dubCheckCount(check),
+    unasked: check.unasked.length,
+  }, [check]);
   if (board === null) return null;
+  const heardMark = <i className="fy-sound__ok" aria-label="Heard"><Check size={9} /></i>;
   const heading = sceneHeading(world, scene);
   const slug = world.meta.slug;
   const pct = (sec: number) => `${(sec / board.sec) * 100}%`;
@@ -259,11 +274,20 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
       "data-proposed": proposed?.has(spot.id) ? "true" : undefined };
     if (spot.lane === "effect") {
       const next = board.cues.filter(other => other.spot.lane === "effect" && !other.outside && (other.atSec ?? 0) > cue.atSec!).map(other => other.atSec!).sort((a, b) => a - b)[0] ?? board.sec;
-      return <button {...common} className="fy-sound__fx" style={{ left: pct(cue.atSec), maxWidth: `calc(${pct(next - cue.atSec)} - 4px)` }}><span>{spot.what}</span></button>;
+      // Checked: heard on its frame, so many frames off it, or not heard (rule 9).
+      const judged = checked?.effects.get(spot.id);
+      const on = judged?.heard === true && judged.offsetFrames !== null && Math.abs(judged.offsetFrames) <= DUB_CHECK_FRAMES;
+      const off = judged?.heard === true && !on && judged.offsetFrames !== null ? judged.offsetFrames : null;
+      return <button {...common} className="fy-sound__fx" style={{ left: pct(cue.atSec), maxWidth: `calc(${pct(next - cue.atSec)} - 4px)` }}
+        data-heard={judged === undefined ? undefined : on ? "yes" : off !== null ? "off" : "no"} title={judged !== undefined && !judged.heard ? `${spot.what} · Not heard` : spot.what}>
+        {on ? heardMark : off !== null ? <i className="fy-sound__off fy-mono">{off > 0 ? "+" : "−"}{Math.abs(off)} fr</i> : null}<span>{spot.what}</span></button>;
     }
     if (spot.lane === "room") {
       if (spot.dip === true) return <button {...common} className="fy-sound__dip" style={{ left: pct(cue.atSec), width: pct((cue.endSec ?? board.sec) - cue.atSec) }}>Falls away</button>;
-      return <button {...common} className="fy-sound__room" style={{ left: pct(cue.atSec), width: pct((cue.endSec ?? board.sec) - cue.atSec) }}><span>{spot.what}</span></button>;
+      const bed = checked?.room.get(spot.id);
+      return <button {...common} className="fy-sound__room" style={{ left: pct(cue.atSec), width: pct((cue.endSec ?? board.sec) - cue.atSec) }}
+        data-heard={bed === undefined ? undefined : bed.heard ? "yes" : "no"} title={bed !== undefined && !bed.heard ? `${spot.what} · Not heard` : spot.what}>
+        {bed?.heard === true ? heardMark : null}<span>{spot.what}</span></button>;
     }
     if (spot.none === true) return <button {...common} className="fy-sound__none" style={{ left: pct(cue.atSec), width: pct((cue.endSec ?? board.sec) - cue.atSec) }}>None</button>;
     return <button {...common} className="fy-sound__music" style={{ left: pct(cue.atSec), width: pct((cue.endSec ?? Math.min(board.sec, cue.atSec + 2)) - cue.atSec) }}><span>{spot.what}</span></button>;
@@ -286,7 +310,7 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
     <section className="fy-score fy-sound" aria-label="Score" data-testid="scene-score" data-view="sound" onKeyDown={onKeyDown}>
       {heading === null ? null : <p className="fy-score__slug">{heading}</p>}
       <div className="fy-sound__head">
-        <span className="fy-sound__sum fy-mono">{clock(board.sec)} · {board.shots.length} {board.shots.length === 1 ? "shot" : "shots"}{cues > 0 ? ` · ${cues} ${cues === 1 ? "cue" : "cues"}` : ""}{away > 0 ? ` · ${away} not in the cut` : ""}</span>
+        <span className="fy-sound__sum fy-mono">{clock(board.sec)} · {board.shots.length} {board.shots.length === 1 ? "shot" : "shots"}{checked !== null ? ` · ${checked.count.heard} of ${checked.count.cues} cues heard` : cues > 0 ? ` · ${cues} ${cues === 1 ? "cue" : "cues"}` : ""}{away > 0 ? ` · ${away} not in the cut` : ""}{checked !== null && checked.unasked > 0 ? ` · ${checked.unasked} not asked for` : ""}</span>
         {dubState !== null && !dubState.laid && splitModel !== undefined ? (
           <LayOnCutPress worldId={world.meta.worldId} productionId={production.meta.id} sceneId={scene.id} artifacts={artifacts}
             parts={dubState.parts} split={dubState.split} model={splitModel} locked={locked} refusal={dubState.refusal} />
@@ -323,12 +347,17 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
                 const room = Math.max(line.endSec, row.lines.slice(index + 1).map(next => next.atSec).find(at => at > line.atSec) ?? board.sec) - line.atSec;
                 const id = line.spotId ?? `line:${line.key}`;
                 const pressed = openLineKey === line.key;
-                return <button key={line.key} type="button" className="fy-sound__line" data-timed={line.timed ? "true" : "false"} aria-pressed={pressed} title={line.text}
+                // Checked: heard where it is timed, in the speaker's voice, with its words (rule 9).
+                const judged = checked?.lines.get(line.key);
+                const right = judged !== undefined && judged.heard && judged.voice !== "wrong" && judged.words !== "wrong";
+                const why = judged === undefined || right ? null : !judged.heard ? "Not heard" : judged.voice === "wrong" ? "Another voice" : judged.said ? `Heard “${judged.said}”` : "Other words";
+                return <button key={line.key} type="button" className="fy-sound__line" data-timed={line.timed ? "true" : "false"} aria-pressed={pressed} title={why === null ? line.text : `${line.text} · ${why}`}
+                  data-heard={judged === undefined ? undefined : right ? "yes" : "no"}
                   data-proposed={line.spotId !== undefined && proposed?.has(line.spotId) ? "true" : undefined}
                   style={{ left: pct(line.atSec), minWidth: pct(line.endSec - line.atSec), maxWidth: `calc(${pct(room)} - 4px)` }}
                   onClick={blockId === undefined ? undefined : () => { if (pressed) close(); else { const spot = lineSpot(blockId, line.atSec); if (spot !== null) open(spot); } }}
                   data-cue={id}>
-                  <span>{line.text}</span>{line.added ? <i className="fy-score__added" title="Added to the book's words">+</i> : null}
+                  {right ? heardMark : null}<span>{line.text}</span>{line.added ? <i className="fy-score__added" title="Added to the book's words">+</i> : null}
                 </button>;
               })}
             </div>

@@ -1,9 +1,9 @@
 import { useEffect, useId, useState } from "react";
 import {
   estimateMicroUsd, formatMicroUsd, sceneDubSet,
-  type ArtifactSidecar, type DubSetPart, type ManifestModel, type ProductionTimeline,
+  type ArtifactSidecar, type DubCheck, type DubSetPart, type ManifestModel, type ProductionTimeline,
 } from "@arke-studio/contracts";
-import { layDubOnCut, subscribeDubLaid } from "../../lib/store.js";
+import { checkDub, layDubOnCut, subscribeDubChecked, subscribeDubLaid } from "../../lib/store.js";
 
 /*
  * Lay on Cut (design turn 294, step 5; 294d): once a scene's dub is back, the Sound view's head
@@ -84,4 +84,25 @@ export function LayOnCutPress({ worldId, productionId, sceneId, artifacts, parts
       Lay on Cut{shown > 0 ? ` · ${formatMicroUsd(shown)}` : ""}
     </button>
   </>;
+}
+
+/**
+ * The checks after a dub (design turn 294, rule 9): asked for once the dub is split, and again a
+ * moment after its cues or its lanes change. The coordinator measures on this machine and keeps what
+ * it measured, so a second ask for the same dub and cues costs nothing. Null until it answers, and
+ * where there is nothing split to check.
+ */
+export function useDubCheck(worldId: string | undefined, productionId: string, sceneId: string, of: string | null): DubCheck | null {
+  const [check, setCheck] = useState<{ of: string; check: DubCheck } | null>(null);
+  useEffect(() => {
+    if (worldId === undefined || of === null) return;
+    let asked: string | null = null;
+    const off = subscribeDubChecked((event) => {
+      if (event.requestId !== asked) return;
+      setCheck(event.check === undefined ? null : { of, check: event.check });
+    });
+    const timer = setTimeout(() => { asked = checkDub(worldId, productionId, sceneId); }, 600);
+    return () => { clearTimeout(timer); off(); };
+  }, [worldId, productionId, sceneId, of]);
+  return check !== null && check.of === of ? check.check : null;
 }

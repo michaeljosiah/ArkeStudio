@@ -261,6 +261,25 @@ describe("the Score's Sound view", () => {
         const laid = await render(view0({ production: shot, scene: spotted(all), artifacts: [dub, voices], timeline: cut, dubModel, splitModel, onAskArke: () => {} }));
         assert.equal(laid.querySelector('[data-action="lay-on-cut"]'), null);
         assert.match(laid.querySelector(".fy-sound__dub")!.textContent!, /^Dub scene/);
+
+        // Split, the dub is checked (rule 9): asked a moment after the board settles, and each cue marked as it was heard.
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 700)); });
+        const checks = sent.filter((message): message is Extract<ClientMessage, { kind: "check-dub" }> => message.kind === "check-dub");
+        assert.deepEqual(checks.map(message => message.sceneId), ["sc_creek"], "asked once, for this scene");
+        assert.equal(laid.querySelectorAll(".fy-sound__ok").length, 0, "nothing ticked before the answer");
+        await act(async () => __applyEventForTest({ type: "dub.checked", at: AT, requestId: checks[0]!.requestId, worldId: world.meta.worldId, productionId: production.meta.id,
+          sceneId: "sc_creek", check: {
+            lines: [{ key: "l1", heard: true, words: "right", voice: "right" }, { key: "l2", heard: false, words: "unchecked", voice: "unchecked" }],
+            effects: [{ spotId: "sp_crack", heard: true, offsetFrames: 12 }],
+            room: [{ spotId: "sp_room", heard: true }],
+            unasked: [{ lane: "voices", atSec: 5.2 }],
+            wordsChecked: true,
+          } } as never));
+        assert.equal(laid.querySelectorAll(".fy-sound__ok").length, 2, "the line heard as asked, and the room");
+        assert.equal(laid.querySelector('.fy-sound__line[data-heard="yes"] .fy-sound__ok') !== null, true);
+        assert.match(laid.querySelector('.fy-sound__line[data-heard="no"]')!.getAttribute("title")!, / · Not heard$/);
+        assert.equal(laid.querySelector('.fy-sound__fx[data-heard="off"] .fy-sound__off')?.textContent, "+12 fr", "the crack half a second late, said by how much");
+        assert.match(laid.querySelector(".fy-sound__sum")!.textContent!, / · 2 of 4 cues heard · 1 not asked for$/);
       } finally {
         __setBridgeForTest(null);
       }

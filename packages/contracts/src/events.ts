@@ -120,6 +120,7 @@ import { MediaOpportunityMediumSchema } from "./world-chat.js";
 import { ProductionSetupStateSchema } from "./production-setup.js";
 import { SingleActOperationSchema, SingleActUndoSchema } from "./single-act.js";
 import { ConversationActionDecisionResultSchema, ConversationTakeReviewPreparationResultSchema } from "./arke-actions.js";
+import { DubCheckSchema } from "./score-dub-check.js";
 
 /**
  * The normalised domain-event union (SPEC-001 R-2, R-3). Everything the coordinator pushes to
@@ -544,6 +545,22 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
       quote: z.object({ token: z.string().min(1), estimatedMicroUsd: z.number().int().min(0), durationSec: z.number().positive() }).strict().optional(),
       placed: z.boolean().optional(),
       music: z.boolean().optional(),
+      reason: z.string().min(1).optional(),
+    })
+    .strict(),
+  /**
+   * `check-dub` answered (design turn 294, rule 9; SPEC-036 R-55): each cue of the scene judged
+   * against its lane of the split dub, or why it could not be. No dub split yet answers with neither.
+   */
+  z
+    .object({
+      ...base,
+      type: z.literal("dub.checked"),
+      requestId: UlidSchema,
+      worldId: UlidSchema,
+      productionId: SlugSchema,
+      sceneId: SceneIdSchema,
+      check: DubCheckSchema.optional(),
       reason: z.string().min(1).optional(),
     })
     .strict(),

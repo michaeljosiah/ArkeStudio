@@ -6,6 +6,9 @@ import { basePictureTrack, estimateMicroUsd, newId, seedStoryPictureTimeline, st
 import { SHIPPED_MANIFEST } from "@arke-studio/providers";
 import type { MediaProbe } from "../../src/media/probe.js";
 import { LAY_DUB_TARGET, layDubOnCut, type LayDubDeps } from "../../src/productions/lay-dub.js";
+import { checkSceneDub } from "../../src/productions/dub-check.js";
+import type { AgentMediaTools } from "../../src/media/agent-media-tools.js";
+import type { WorldBundle } from "@arke-studio/contracts";
 import { fileLandedDubs, SCENE_DUB_TARGET, sceneBoardFor } from "../../src/productions/scene-dub.js";
 import { applyTimelineCommand } from "../../src/productions/timeline.js";
 import type { EnqueueInput } from "../../src/queue/dispatcher.js";
@@ -168,3 +171,69 @@ describe("Lay on Cut (design turn 294, step 5)", () => {
     await assert.rejects(layDubOnCut(store, PRODUCTION, { sceneId: SCENE, quoteOnly: true }, deps), /when it was dubbed and is .+ now\. Dub it again\./);
   });
 });
+
+describe("the checks after a dub (design turn 294, rule 9)", () => {
+  it("ticks each line heard with its words and each effect on its frame, says one off by how many frames, and a sound no cue asked for", async () => {
+    const { store: real, deps } = await dubbed(NIGHT);
+    const quoted = await layDubOnCut(real, PRODUCTION, { sceneId: SCENE, quoteOnly: true }, deps);
+    assert.ok(quoted.disposition === "quoted");
+    await layDubOnCut(real, PRODUCTION, { sceneId: SCENE, quoteToken: quoted.quote.token }, deps);
+    // Three cues on the scene's first take: a crack, a slam, and the room under it all.
+    const first = (sceneBoardFor(real, PRODUCTION, SCENE) as { board: { shots: Array<{ atSec: number; clock?: { takeId: string; inSec: number; speed: number } }> } }).board.shots[0]!;
+    const take = first.clock!.takeId, at = (sec: number) => first.clock!.inSec + sec * first.clock!.speed;
+    const spots = [
+      { id: "sp_crack", lane: "effect", takeId: take, atSec: at(1), what: "A bottle cracks", by: "arke" },
+      { id: "sp_slam", lane: "effect", takeId: take, atSec: at(2.5), what: "A door slams", by: "arke" },
+      { id: "sp_room", lane: "room", takeId: take, atSec: at(0), what: "The harbour at night", by: "arke" },
+    ];
+    const bundle = real.getBundle();
+    const spotted = { ...bundle, productions: bundle.productions.map(production => production.meta.id !== PRODUCTION ? production : { ...production,
+      scenes: production.scenes.map(scene => scene.id !== SCENE ? scene : { ...scene, score: { ...scene.score, spots } }) }) } as unknown as WorldBundle;
+    const store = Object.assign(Object.create(real) as WorldStore, { getBundle: () => spotted });
+    const { board } = sceneBoardFor(store, PRODUCTION, SCENE) as unknown as { board: { sec: number; lanes: Array<{ lines: Array<{ key: string; text: string; atSec: number; endSec: number }> }>; cues: Array<{ spot: { id: string }; atSec?: number }> } };
+    const cueAt = (id: string) => board.cues.find(cue => cue.spot.id === id)!.atSec!;
+    const lines = board.lanes.flatMap(lane => lane.lines);
+    assert.ok(lines.length >= 2, "the fixture's scene has lines to hear");
+
+    // The dub's lanes as the split filed them: a voice under every line, the crack a frame late, the
+    // slam half a second late, a louder knock where nothing asked for one, and the room low throughout.
+    const fill = (rate: number, spans: Array<[number, number]>, sample: (i: number) => number) => {
+      const pcm = new Float32Array(Math.ceil(board.sec * rate));
+      for (const [from, to] of spans) for (let i = Math.max(0, Math.floor(from * rate)); i < Math.min(pcm.length, Math.floor(to * rate)); i++) pcm[i] = sample(i);
+      return pcm;
+    };
+    let seed = 7; const noise = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; };
+    const knock = board.sec - 0.6;
+    const tools = {
+      probe: async () => ({ durationSec: board.sec, streams: [{ index: 0, kind: "audio", codec: "pcm_s16le", durationSec: board.sec, startTimeSec: 0 }] }),
+      monoAudio: async (path: string, _stream: unknown, _from: number, _to: number, rate: number) =>
+        path.includes("dub-voices") ? fill(rate, lines.map(line => [line.atSec, line.endSec]), i => 0.3 * Math.sin(2 * Math.PI * 150 * i / rate))
+          : path.includes("dub-effects") ? (() => {
+            const pcm = fill(rate, [[cueAt("sp_crack") + 1 / 24, cueAt("sp_crack") + 1 / 24 + 0.02], [cueAt("sp_slam") + 0.5, cueAt("sp_slam") + 0.52]], () => 0.5 * noise());
+            for (let i = Math.floor(knock * rate); i < Math.floor((knock + 0.02) * rate); i++) pcm[i] = noise();
+            return pcm;
+          })()
+          : fill(rate, [[0, board.sec]], () => 0.01 * noise()),
+      speechAudio: async (_path: string, _stream: unknown, from: number, to: number) => ({ bytes: new TextEncoder().encode(String(from)), durationSec: to - from }),
+    } as unknown as AgentMediaTools;
+    const heardAt = (bytes: Uint8Array) => Number(new TextDecoder().decode(bytes));
+    const transcribe = async (bytes: Uint8Array) => {
+      const line = lines.find(candidate => Math.abs(Math.max(0, candidate.atSec - 0.2) - heardAt(bytes)) < 1e-6)!;
+      return line === lines[0] ? "something else entirely" : line.text;
+    };
+    const check = await checkSceneDub(store, PRODUCTION, SCENE, { tools, transcribe, mediaProbe: null, signal: new AbortController().signal });
+    assert.ok(check !== null);
+    assert.equal(check.wordsChecked, true);
+    assert.deepEqual(check.lines.map(line => [line.key, line.heard, line.words]), lines.map((line, index) => [line.key, true, index === 0 ? "wrong" : "right"]));
+    assert.equal(check.lines[0]!.said, "something else entirely");
+    assert.ok(check.lines.every(line => line.voice === "unchecked"), "no voice was given for the fixture's speakers, so no register to hold them to");
+    const crack = check.effects.find(effect => effect.spotId === "sp_crack")!, slam = check.effects.find(effect => effect.spotId === "sp_slam")!;
+    assert.deepEqual([crack.heard, crack.offsetFrames], [true, 1], "the crack a frame late: on its cue, within three");
+    assert.deepEqual([slam.heard, slam.offsetFrames], [true, 12], "the slam half a second late");
+    assert.deepEqual(check.room, [{ spotId: "sp_room", heard: true }]);
+    assert.ok(check.unasked.some(sound => sound.lane === "effects" && Math.abs(sound.atSec - knock) < 0.1), "the knock no cue asked for");
+    // No dub split, nothing to check.
+    assert.equal(await checkSceneDub(store, PRODUCTION, productionOf(store).scenes.find(scene => scene.id !== SCENE)!.id, { tools, mediaProbe: null, signal: new AbortController().signal }).catch(() => null), null);
+  });
+});
+
