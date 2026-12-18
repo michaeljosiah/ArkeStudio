@@ -2277,6 +2277,7 @@ export class Coordinator {
       benchCommands(ctx, {
         manifest: this.opts.manifest,
         mediaProbe: this.opts.mediaProbe,
+        ffmpeg: this.opts.ffmpeg,
         pickFiles: this.opts.pickFiles,
         boundaryFrameMaker: this.opts.boundaryFrameMaker,
         boardCuts: this.boardCutsMeasure(),
@@ -8484,12 +8485,13 @@ export class Coordinator {
     // Delete joins Accept, Keep and Not this on one key per take, so a filing and a delete
     // pressed together cannot both act on the same files (design turn 180): Keep copying from a
     // folder Delete is removing would file an artifact whose take is gone.
-    if (!benchTakeActionHeld && (msg.kind === "bench-accept" || msg.kind === "bench-keep" || msg.kind === "bench-discard" || msg.kind === "bench-delete")) {
+    // Fix a spot reads its source's file (design turn 297), so a delete of that take waits for it.
+    if (!benchTakeActionHeld && (msg.kind === "bench-accept" || msg.kind === "bench-keep" || msg.kind === "bench-discard" || msg.kind === "bench-delete" || msg.kind === "bench-fix-spot")) {
       const key = `${msg.worldId}/${msg.sessionId}/${msg.takeId}`;
       return this.serialiseBenchTakeAction(key, () => this.handleClientMessage(msg, true));
     }
     // Chat approval and the original Bench controls share one composer/dispatch fence.
-    if (!benchDispatchHeld && (msg.kind === "bench-dispatch" || msg.kind === "bench-rerun" || msg.kind === "bench-upscale"
+    if (!benchDispatchHeld && (msg.kind === "bench-dispatch" || msg.kind === "bench-rerun" || msg.kind === "bench-upscale" || msg.kind === "bench-fix-spot"
       || msg.kind === "bench-compose" || msg.kind === "bench-set-title" || msg.kind === "bench-add-reference" || msg.kind === "bench-remove-reference"
       || msg.kind === "bench-upload-references" || msg.kind === "bench-select-take" || msg.kind === "bench-rebuild-subject"
       || msg.kind === "bench-accept" || msg.kind === "bench-keep" || msg.kind === "bench-discard" || msg.kind === "bench-delete")) {

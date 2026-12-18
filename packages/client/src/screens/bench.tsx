@@ -10,7 +10,8 @@ import { ProductionConversation } from "../components/conversation.js";
 import { BodyLayer } from "../components/body-layer.js";
 import { AdapterPicker } from "../components/adapter-picker.js";
 import { SamplingChip, hasSampling } from "../components/local-sampling.js";
-import { benchUpscalePlan, hasAdultAdapter, matchingAdapterBundle, upscaleFrameCopy } from "@arke-studio/contracts";
+import { benchFixApplies, benchFixLine, benchUpscalePlan, hasAdultAdapter, matchingAdapterBundle, upscaleFrameCopy } from "@arke-studio/contracts";
+import { FixSpotBar, FixSpotPicture, FixSpotTool, useFixSpot } from "../components/bench-fix-spot.js";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import {
@@ -118,6 +119,7 @@ import {
   ImageMark,
   Message,
   PlaySolid,
+  Brush,
   Plus,
   Scroll,
   Speaker,
@@ -949,6 +951,9 @@ function BenchWorkspace({
       const gone = !session.takes.some((candidate) => candidate.id === upscale.sourceTakeId);
       return [name, upscale.size, `from Take ${upscale.sourceN}${gone ? " · deleted" : ""}`, upscaleFrameCopy(upscale)].join(" · ");
     }
+    // A fix says what was done and where it came from, never the generation's model (design 297b).
+    const fix = take.request.fix;
+    if (fix !== undefined) return benchFixLine(fix, !session.takes.some((candidate) => candidate.id === fix.sourceTakeId));
     const route = job?.params.route;
     const mode = job?.params.taskMode;
     const pictures = take.request.referenceRoute?.pictures.length;
@@ -990,12 +995,20 @@ function BenchWorkspace({
   const [compareTakeId, setCompareTakeId] = useState<string | null>(null);
   const [compareScale, setCompareScale] = useState<CompareScale>("fit");
   const [compareRefusal, setCompareRefusal] = useState<{ takeId: string; text: string } | null>(null);
+  const adultHidden = (take: BenchTake) => hasAdultAdapter(take.request.params) && !state?.app.adapters?.adultContent.enabled;
+  /** The picture a fix was painted from (design turn 297), compared as an upscale is with its source. */
+  const fixSource: BenchTake | null = selected?.request.fix !== undefined
+    ? (session.takes.find((t) => t.id === selected.request.fix!.sourceTakeId) ?? null)
+    : null;
   const compareWith: BenchTake | null =
-    selected?.request.mode === "video" && selected.media !== undefined && upscaleSource?.media !== undefined &&
-    !(hasAdultAdapter(upscaleSource.request.params) && !state?.app.adapters?.adultContent.enabled)
+    selected?.request.mode === "video" && selected.media !== undefined && upscaleSource?.media !== undefined && !adultHidden(upscaleSource)
       ? upscaleSource
-      : null;
+      : selected?.request.mode === "image" && selected.media !== undefined && fixSource?.media !== undefined && !adultHidden(fixSource)
+        ? fixSource
+        : null;
   const showCompare = compareWith !== null && selected !== null && compareTakeId === selected.id;
+  // Fix a spot (design turn 297): a finished picture's brush, put away when another take is chosen.
+  const fixSpot = useFixSpot(worldId, session.id, selected, selected !== null && benchFixApplies(selected) && !adultHidden(selected) && worldSlug !== undefined);
   // Pixels pans by hover, which a phone does not have; there Compare stays at Fit (273).
   const finePointer = !(typeof window !== "undefined" && window.matchMedia?.(COARSE_QUERY).matches);
   // Another take leaves Compare for the player, and coming back does not re-enter it.
@@ -2749,7 +2762,7 @@ function BenchWorkspace({
           {selected && (
             <div className="fy-bench__briefrow">
               <span className="fy-bench__briefline">
-                {[takeRouteName(selected), takeSamplingLine(selected), selected.request.brief].filter(Boolean).join(" · ")}
+                {[takeRouteName(selected), takeSamplingLine(selected), selected.request.fix === undefined ? selected.request.brief : null].filter(Boolean).join(" · ")}
               </span>
               {/* The take's tools (design turn 180): run it again, download, what was sent, not
                   this, delete. "What was sent" puts the snapshot back in the composer — the brief
@@ -2763,7 +2776,8 @@ function BenchWorkspace({
                 onRerun={
                   // An upscale is made again from its source, through Upscale's own command; with
                   // the source deleted there is nothing to make it from (design turns 178, 180).
-                  selected.request.upscale !== undefined
+                  // A fix was painted, not generated: it is fixed again from its take (297).
+                  selected.request.fix !== undefined ? null : selected.request.upscale !== undefined
                     ? upscaleSource !== null && benchUpscalePlan(upscaleSource) !== null
                       ? () => {
                           // Correlated like any dispatch, so a refusal ("Needs ComfyUI 0.38") is said.
@@ -2779,8 +2793,8 @@ function BenchWorkspace({
                       }
                 }
                 onSent={
-                  // An upscale was sent a take, not a brief: its line already says which.
-                  selected.request.upscale !== undefined
+                  // An upscale was sent a take, not a brief: its line already says which. So was a fix.
+                  selected.request.upscale !== undefined || selected.request.fix !== undefined
                     ? null
                     : () => {
                         restore(selected);
@@ -2794,6 +2808,9 @@ function BenchWorkspace({
                     <UpscaleTool worldId={worldId} sessionId={session.id} take={selected} model={upscaler} />
                   ) : undefined
                 }
+                fix={selected.media !== undefined && benchFixApplies(selected) && !adultHidden(selected) && worldSlug !== undefined
+                  ? <FixSpotTool on={fixSpot.on} onToggle={() => { setCompareTakeId(null); fixSpot.toggle(); }} />
+                  : undefined}
                 sentExpanded={selected.request.referenceRoute !== undefined ? sentOpen === selected.id : undefined}
                 discardHeld={pendingAccept?.takeId === selected.id}
               />
@@ -2904,6 +2921,30 @@ function BenchWorkspace({
               ) : worldSlug ? (
                 /* A take has no name but its number, and that is the name it saves under (issue
                    478) — the wall bar's download does the saving for a picture and a clip alike. */
+                fixSpot.on ? (
+                  <FixSpotPicture
+                    key={selected.id}
+                    src={mediaUrl(worldSlug, `.sessions/${session.id}/media/${selected.id}/${selected.media.file}`)}
+                    alt={`Take ${selected.n}`}
+                    size={fixSpot.size}
+                    marks={fixSpot.marks}
+                    onMark={fixSpot.mark}
+                  />
+                ) : showCompare && compareWith?.media !== undefined ? (
+                  // A fix beside the picture it was painted from (design turn 297), as 273 compares an upscale.
+                  <CompareWipe
+                    key={selected.id}
+                    before={{ src: mediaUrl(worldSlug, `.sessions/${session.id}/media/${compareWith.id}/${compareWith.media.file}`), kind: "image", label: compareLabel(compareWith) }}
+                    after={{ src: mediaUrl(worldSlug, `.sessions/${session.id}/media/${selected.id}/${selected.media.file}`), kind: "image", label: compareLabel(selected) }}
+                    width={selected.media.info?.width ?? compareWith.media.info?.width ?? 16}
+                    height={selected.media.info?.height ?? compareWith.media.info?.height ?? 9}
+                    scale={finePointer ? compareScale : "fit"}
+                    onFail={(side) => {
+                      setCompareTakeId(null);
+                      if (side === "before") setCompareRefusal({ takeId: selected.id, text: `Take ${compareWith.n} did not load` });
+                    }}
+                  />
+                ) : (
                 <img
                   src={mediaUrl(
                     worldSlug,
@@ -2914,6 +2955,7 @@ function BenchWorkspace({
                   data-crop={showCrop || undefined}
                   style={showCrop ? { "--bench-crop-aspect": cropAspect } as CSSProperties : undefined}
                 />
+                )
               ) : null}
               {/* Compare labels its own two sides (273). */}
               {!showCompare && (
@@ -2980,6 +3022,7 @@ function BenchWorkspace({
             </button>
           )}
 
+          {fixSpot.on ? <FixSpotBar fix={fixSpot} /> : (
           <div className="fy-bench__wallactions">
             <span style={{ flex: 1 }} />
             {selected && selected.disposition === "filed" && (
@@ -3046,6 +3089,7 @@ function BenchWorkspace({
               </span>
             )}
           </div>
+          )}
         </div>
 
         {/* ---- the strip -------------------------------------------------- */}
@@ -3076,6 +3120,11 @@ function BenchWorkspace({
                         label={`take ${take.n}`}
                         radius={0}
                       />
+                      {take.request.fix !== undefined && (
+                        <span className="fy-bench__takefix" aria-label="fix">
+                          <Brush size={9} />
+                        </span>
+                      )}
                       {take.request.mode === "video" && (
                         <span className="fy-bench__takeplay" aria-hidden="true">
                           <span>

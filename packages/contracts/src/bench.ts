@@ -366,6 +366,27 @@ export function unresolvedBenchMentions(text: string, attached: Iterable<string>
 // take restorable after the composer has moved on.
 // ---------------------------------------------------------------------------
 
+/**
+ * One press of Fix a spot's brush (design turn 297): where, as shares of the picture's width and
+ * height, and how big, as a share of its width, so a mark means the same place whatever size the
+ * picture is drawn at. A drag is a run of them.
+ */
+export const BenchSpotMarkSchema = z
+  .object({
+    x: z.number().min(0).max(1),
+    y: z.number().min(0).max(1),
+    r: z.number().positive().max(0.25),
+  })
+  .strict();
+export type BenchSpotMark = z.infer<typeof BenchSpotMarkSchema>;
+/** The most marks one fix carries: a long drag is thinned to this many before it is sent. */
+export const BENCH_FIX_MARKS_MOST = 400;
+/**
+ * A take whose request says `fix` is a strict field a build before it refuses to parse, dropping
+ * the session's log; the world is raised before the first one is written (design turn 297).
+ */
+export const BENCH_SPOT_FIX_SCHEMA_VERSION = 199;
+
 export const BenchRequestSnapshotSchema = z
   .object({
     mode: BenchModeSchema,
@@ -452,6 +473,24 @@ export const BenchRequestSnapshotSchema = z
         from: z.object({ width: z.number().int().positive(), height: z.number().int().positive() }).strict(),
         to: z.object({ width: z.number().int().positive(), height: z.number().int().positive() }).strict(),
         crop: z.object({ edge: z.enum(["top and bottom", "each side"]).nullable(), percent: z.number().int().min(0).max(100) }).strict(),
+      })
+      .strict()
+      .optional(),
+    /**
+     * A spot fixed (design turn 297): this take is another picture with spots painted out on this
+     * computer, never a generation, and free. The source is named as an upscale names its own, so
+     * the fix keeps saying where it came from after the source is deleted, and the fill refuses a
+     * source file that changed since the press. The marks are where the brush was pressed; `spots`
+     * how many separate places they made.
+     */
+    fix: z
+      .object({
+        sourceTakeId: TakeIdSchema,
+        sourceN: z.number().int().min(1),
+        sourceHash: Sha256Schema,
+        fill: z.literal("local"),
+        marks: z.array(BenchSpotMarkSchema).min(1).max(BENCH_FIX_MARKS_MOST),
+        spots: z.number().int().min(1).max(BENCH_FIX_MARKS_MOST),
       })
       .strict()
       .optional(),
@@ -545,6 +584,9 @@ export const BenchRequestSnapshotSchema = z
     }
     if (request.upscale !== undefined && (request.mode !== "video" || request.filing !== undefined)) {
       ctx.addIssue({ code: "custom", message: "an upscale is a video take of the world bench" });
+    }
+    if (request.fix !== undefined && (request.mode !== "image" || request.upscale !== undefined)) {
+      ctx.addIssue({ code: "custom", message: "a fix is a picture take" });
     }
   });
 export type BenchRequestSnapshot = z.infer<typeof BenchRequestSnapshotSchema>;
@@ -1385,6 +1427,20 @@ export function benchUpscalePlan(take: Pick<BenchTake, "status" | "request" | "m
   const height = take.media?.info?.height;
   if (width === undefined || height === undefined || take.media?.info?.hasVideo === false) return null;
   return upscalePlan({ width, height });
+}
+
+/**
+ * Whether Fix a spot applies to a take (design turn 297): a finished picture with its file, not
+ * one set aside. Pure, so the screen that offers the brush and the command that does the work
+ * answer the same.
+ */
+export function benchFixApplies(take: Pick<BenchTake, "status" | "request" | "media" | "disposition">): boolean {
+  return take.request.mode === "image" && take.status === "succeeded" && take.media !== undefined && take.disposition !== "discarded";
+}
+
+/** A fix said back in the wall's line (design 297b): `Local fill · 1 spot · from Take 3`. */
+export function benchFixLine(fix: NonNullable<BenchRequestSnapshot["fix"]>, sourceGone = false): string {
+  return ["Local fill", `${fix.spots} ${fix.spots === 1 ? "spot" : "spots"}`, `from Take ${fix.sourceN}${sourceGone ? " · deleted" : ""}`].join(" · ");
 }
 
 /** The one clause a filed take's Delete answers with (design turn 180). */

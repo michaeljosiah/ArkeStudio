@@ -192,6 +192,9 @@ export function subscribeBenchSubjectAccepted(listener: (answer: BenchSubjectAcc
 /** What a take's Delete would remove, and the answer to the Delete itself (design turn 180). */
 export type BenchTakeFiles = Extract<DomainEvent, { type: "bench.take-files" }>;
 export function subscribeBenchTakeFiles(listener: (answer: BenchTakeFiles) => void): () => void { return onEvent("bench.take-files", listener); }
+/** The answer to Fix a spot (design turn 297), by requestId: the new take, or why not. */
+export type BenchSpotFixed = Extract<DomainEvent, { type: "bench.spot-fixed" }>;
+export function subscribeBenchSpotFixed(listener: (answer: BenchSpotFixed) => void): () => void { return onEvent("bench.spot-fixed", listener); }
 export type BenchTakeDeleted = Extract<DomainEvent, { type: "bench.take-deleted" }>;
 export function subscribeBenchTakeDeleted(listener: (answer: BenchTakeDeleted) => void): () => void { return onEvent("bench.take-deleted", listener); }
 

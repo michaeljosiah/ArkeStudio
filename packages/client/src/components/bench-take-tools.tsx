@@ -13,7 +13,7 @@ import {
 } from "../lib/store.js";
 
 /**
- * A generated take's tools (design turn 180; SPEC-021 R-36, R-37): Run it again · Upscale · Download, then What was
+ * A generated take's tools (design turn 180; SPEC-021 R-36, R-37): Run it again · Upscale · Download · Fix a spot (297), then What was
  * sent, then Not this · Delete — each a glyph whose hint names it and nothing beneath it. A tool
  * that does not apply is absent rather than disabled, so the row only ever offers what it can do.
  *
@@ -24,11 +24,12 @@ import {
  */
 
 /** Which tools a take carries, in order — pure so the rule can be asserted without a screen. */
-export function benchTakeTools(take: BenchTake, extra: { upscale?: boolean; rerun?: boolean; sent?: boolean } = {}): string[] {
+export function benchTakeTools(take: BenchTake, extra: { upscale?: boolean; rerun?: boolean; sent?: boolean; fix?: boolean } = {}): string[] {
   const tools: string[] = [];
   if (extra.rerun !== false) tools.push("rerun");
   if (extra.upscale === true) tools.push("upscale");
   if (take.media !== undefined) tools.push("download");
+  if (extra.fix === true) tools.push("fix");
   if (extra.sent !== false) tools.push("sent");
   if (take.disposition === "open" && take.media !== undefined) tools.push("not-this");
   if (benchDeleteRefusal(take)?.absent !== true) tools.push("delete");
@@ -94,6 +95,7 @@ export function BenchTakeTools({
   sentExpanded,
   discardHeld,
   upscale,
+  fix,
 }: {
   worldId: string;
   worldSlug: string | undefined;
@@ -110,6 +112,8 @@ export function BenchTakeTools({
   discardHeld: boolean;
   /** The Upscale tool, where it applies (design turn 178); absent otherwise. */
   upscale?: ReactNode;
+  /** Fix a spot's brush, where it applies (design turn 297); absent otherwise. */
+  fix?: ReactNode;
 }) {
   const [flow, setFlow] = useState<DeleteFlow>({ step: "idle" });
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -145,7 +149,7 @@ export function BenchTakeTools({
     [],
   );
 
-  const tools = benchTakeTools(take, { upscale: upscale !== undefined && upscale !== null, rerun: onRerun !== null, sent: onSent !== null });
+  const tools = benchTakeTools(take, { upscale: upscale !== undefined && upscale !== null, rerun: onRerun !== null, sent: onSent !== null, fix: fix !== undefined && fix !== null });
   const press = () => {
     setRefusal(null);
     const why = benchDeleteRefusal(take);
@@ -184,6 +188,7 @@ export function BenchTakeTools({
             className="fy-bench__rowicon fy-bench__rowicon--bar"
           />
         )}
+        {tools.includes("fix") && fix}
         <span className="fy-bench__toolsep" aria-hidden="true" />
         {tools.includes("sent") && onSent !== null && (
           <>
