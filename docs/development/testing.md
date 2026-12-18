@@ -42,6 +42,9 @@ installed app's real picker, confirmation and restart in release qualification.
 
 ### Packaged extension checks
 
+For extension file transfers, follow [the stream tests](../extensions/transfers.md#test-recovery).
+
+
 Run each command from the repository root against the same Windows package.
 Each run creates a fresh profile. The starter must stop at review, the model must
 appear without a key, and the mock service must reconnect with zero submissions.
