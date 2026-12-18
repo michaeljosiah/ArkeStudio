@@ -47,6 +47,12 @@ export function shotFramePath(
  * accepted take, a clip's poster beside it. A film whose takes are all clips made from references
  * has no frames at all, and its Score read as a page of blank tiles where every line's set-up is.
  */
+/** A take's own picture: its poster, where it has media. */
+export function takePicturePath(production: ProductionBundle, takeId: string): string | null {
+  const take = production.takes.find((candidate) => candidate.id === takeId);
+  return typeof take?.media === "string" ? `productions/${production.meta.id}/takes/${take.id}/${posterNameFor(take.media)}` : null;
+}
+
 export function shotPicturePath(production: ProductionBundle, artifacts: readonly ArtifactSidecar[], shotId: string): string | null {
   const frame = shotFramePath(production, artifacts, shotId).path;
   if (frame !== null) return frame;

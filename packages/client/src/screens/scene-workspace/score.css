@@ -284,3 +284,24 @@ button.fy-score__still[data-empty] { cursor: pointer; }
 .fy-score__menurow { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 0; border-radius: 7px; background: none; color: var(--foreground); font: var(--type-ui); text-align: left; cursor: pointer; }
 .fy-score__menurow:hover, .fy-score__menurow:focus-visible { background: var(--muted); }
 .fy-score__menurow .fy-score__num { min-width: 22px; height: 22px; }
+
+/* ---------- Sound (design turn 294a): the scene as cut on its clock, a lane for each kind of sound ---------- */
+.fy-sound__head { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
+.fy-sound__sum { color: var(--muted-foreground); white-space: nowrap; }
+.fy-sound__board { position: relative; --lab: 76px; display: grid; gap: 5px; }
+.fy-sound__row { display: grid; grid-template-columns: var(--lab) 1fr; align-items: center; }
+.fy-sound__label { display: flex; align-items: center; gap: 6px; overflow: hidden; font: var(--type-label); color: var(--muted-foreground); white-space: nowrap; }
+.fy-sound__face { width: 22px; height: 22px; flex: none; border-radius: 999px; overflow: hidden; box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--who); }
+.fy-sound__face img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fy-sound__track { position: relative; height: 30px; border-radius: 6px; background: var(--muted); }
+.fy-sound__row--ruler .fy-sound__track { height: 14px; background: none; }
+.fy-sound__tick { position: absolute; top: 0; font: var(--type-meta); color: var(--muted-foreground); white-space: nowrap; }
+.fy-sound__tick::before { content: ""; position: absolute; left: 0; top: 13px; width: 1px; height: 5px; background: var(--border); }
+.fy-sound__row--strip .fy-sound__track { height: 44px; overflow: hidden; background: var(--foreground); }
+.fy-sound__shot { position: absolute; top: 0; bottom: 0; overflow: hidden; box-shadow: inset -1px 0 0 var(--card); }
+.fy-sound__shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fy-sound__shot b { position: absolute; left: 4px; top: 3px; font: var(--type-label); color: var(--media-overlay-fg); text-shadow: 0 1px 2px var(--media-overlay-bg); }
+/* A line in the speaker's colour. Until a cue times it, it sits in its shot and is drawn outlined, as the design draws what is not yet settled. */
+.fy-sound__line { position: absolute; top: 4px; height: 22px; box-sizing: border-box; overflow: hidden; padding: 0 9px; display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; background: color-mix(in srgb, var(--who) 18%, var(--card)); box-shadow: inset 3px 0 0 var(--who); font: var(--type-label); color: var(--foreground); white-space: nowrap; }
+.fy-sound__line > span { overflow: hidden; text-overflow: ellipsis; }
+.fy-sound__board[data-timed="false"] .fy-sound__line { background: var(--card); box-shadow: inset 3px 0 0 var(--who), inset 0 0 0 1px var(--border); outline: 1.5px dashed color-mix(in srgb, var(--foreground) 35%, transparent); outline-offset: -1.5px; }
