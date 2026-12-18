@@ -3,6 +3,7 @@ import type { ExtensionCatalogue, ExtensionCommand, WorldDependency } from "@ark
 import { Button } from "../components/ui.js";
 import { openDataFolder, useStoreSelector } from "../lib/store.js";
 import { isRemoteSession } from "../lib/remote-session.js";
+import { ReportShortcut, reportItems } from "./selection-reports.js";
 import { ExtensionStarter } from "./extension-starter.js";
 
 export function SettingsExtensionsScreen() {
@@ -56,6 +57,7 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
       target="_blank" rel="noreferrer">Extension guide ↗</a>
     {catalogue?.status === "safe-mode" && <p>Safe mode skipped installed packs. Move the affected pack out of the extensions folder, then restart Studio normally.</p>}
     {(!catalogue || catalogue.status === "unavailable") && <p>The extension library is unavailable.</p>}
+    {manage && catalogue && reportItems(catalogue).length > 0 && <ReportShortcut />}
     {!manage && <p>Install and manage packs in Studio on your PC.</p>}
     {manage && ready && <Button disabled={busy} onClick={() => void run({ kind: "install" })}>Install from file…</Button>}
     {manage && recovery && <Button variant="secondary" onClick={() => openDataFolder()}>Open data folder</Button>}

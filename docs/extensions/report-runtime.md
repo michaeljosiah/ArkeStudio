@@ -4,6 +4,23 @@ A report is a small WebAssembly function. It reads a copy of a selected passage
 and returns plain text. Windows x64 desktop requires your approval for each run.
 Installation, opening the world and changing the selection grant no access.
 
+## Check a passage
+
+1. Install the example below. On Windows, open a story chapter in Manuscript.
+   Write “Beyond the river Río Azul Río Azul appears twice.” Wait for it to save.
+2. Select “Río Azul Río Azul”. Choose **Reports** or press **Alt+Shift+R**.
+   **Selection length** runs in Studio. To use the pack, choose **Check repeated
+   phrases**. Check the publisher and pack ID next to the name if titles match.
+3. Read the chapter, size and excerpt. Choose **Run once** to get “Repeated
+   phrase: Río Azul”. Use **Cancel report** to revoke an active run.
+4. Change the selection to clear the result. Disable or remove the pack in
+   Settings → Extensions. Your chapter stays as written.
+
+The shortcut opens the menu. No pack can claim it. Turn it off in Settings →
+Extensions. If the selected Markdown occurs more than once, switch to
+**Markdown source** and select the exact occurrence. Pending changes, conflicts,
+touch mode and remote browsers do not offer this desktop command.
+
 ## Make a report
 
 In a [project with the SDK](../../packages/extension-sdk/README.md), run these commands.

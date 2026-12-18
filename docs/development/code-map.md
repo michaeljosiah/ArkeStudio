@@ -15,6 +15,9 @@ Desktop `src/report-runner.ts` supervises the [report worker](../extensions/repo
 in `src/report-worker.cjs`. The desktop build copies the trusted entry to `dist/bin`.
 Desktop `src/selection-reports.ts` owns one-run confirmation and cancellation.
 Coordinator `src/extensions/report.ts` resolves saved text from the captured store.
+Client `src/screens/selection-reports.tsx` owns the chapter report menu and
+clears the result on a change of selection. `src/lib/report-shortcut.ts`
+keeps just the device shortcut preference.
 Client `src/screens/editor-effect-library.tsx` resolves [pack presets](../extensions/effects.md)
 through the same contracts `defaultEffectClip` factory as built-in effects.
 Contracts `test/extension-manifest.test.ts` checks the published sample and schema against the reader.

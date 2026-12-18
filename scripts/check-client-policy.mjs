@@ -154,6 +154,8 @@ if (!/--font-sans:\s*"Geist Sans"/.test(typography) || /--font-sans:\s*"Geist"[;
   // Each strips that one word; keys, auth and decryption still fail.
   const stripped = new Map([
     [join("lib", "chapter-dock.ts"), "localStorage"],
+    // A single on/off keyboard preference. No selections, results or approval.
+    [join("lib", "report-shortcut.ts"), "localStorage"],
     [join("lib", "dev-session.ts"), "sessionStorage"],
     // SPEC-051 / approved turn 224: thread/draft/model presentation only, never credentials or authority.
     [join("lib", "global-chat.ts"), "sessionStorage"],

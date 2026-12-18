@@ -51,7 +51,13 @@ node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --starter
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --model
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --service
+node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --report
 ```
+
+The report check uses the packaged executable and worker. It installs a local
+report, selects a passage in the real manuscript, opens the menu by shortcut
+and verifies the report contains the repeated phrase. For worker and access
+tests, follow [the runtime guide](../extensions/report-runtime.md).
 
 For one real local generation, prepare the [isolated SDXL engine](comfyui-recipes.md#installable-recipes)
 and set `ARKE_RECIPE_MODELS` and `ARKE_RECIPE_URL` as described there. Use a
