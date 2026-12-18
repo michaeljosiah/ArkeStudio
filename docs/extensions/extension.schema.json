@@ -255,6 +255,103 @@
           },
           "minItems": 1,
           "maxItems": 8
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+              },
+              "displayName": {
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^\\S(?:[^\\r\\n]*\\S)?$"
+              },
+              "provider": {
+                "type": "string",
+                "const": "fal"
+              },
+              "capability": {
+                "type": "string",
+                "const": "image"
+              },
+              "profile": {
+                "type": "string",
+                "const": "fal-image-v1"
+              },
+              "vendorModel": {
+                "type": "string",
+                "maxLength": 128,
+                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*\\/[a-z0-9]+(?:-[a-z0-9]+)*$"
+              },
+              "limits": {
+                "type": "object",
+                "properties": {
+                  "maxPromptChars": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 32000
+                  },
+                  "referenceImages": {
+                    "type": "number",
+                    "const": 0
+                  }
+                },
+                "required": [
+                  "maxPromptChars",
+                  "referenceImages"
+                ],
+                "additionalProperties": false
+              },
+              "pricing": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "perImage"
+                  },
+                  "microUsdPerImage": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1000000000
+                  },
+                  "source": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^\\S(?:[^\\r\\n]*\\S)?$"
+                  },
+                  "asOf": {
+                    "type": "string",
+                    "format": "date"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "microUsdPerImage",
+                  "source",
+                  "asOf"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "displayName",
+              "provider",
+              "capability",
+              "profile",
+              "vendorModel",
+              "limits",
+              "pricing"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 8
         }
       },
       "additionalProperties": false,
@@ -267,6 +364,11 @@
         {
           "required": [
             "effects"
+          ]
+        },
+        {
+          "required": [
+            "models"
           ]
         },
         {

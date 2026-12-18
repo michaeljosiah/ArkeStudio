@@ -2,6 +2,10 @@ import { createHash } from "node:crypto";
 import { ARTIFACT_RESULT_LIMITS, artifactResultReadLimit, artifactTransferLimits, ReferenceMediaBindingsSchema, CharacterAudioPlanSchema, characterAudioRoute, referenceAudioAsset } from "@arke-studio/contracts";
 import {
   PROVIDERS,
+  FrozenPackModelSchema,
+  isPackModelId,
+  missingPackModel,
+  packImagePayload,
   durationLimitsFor,
   referenceInputProblem,
   type CapabilityProbe,
@@ -199,6 +203,14 @@ export class FalClient implements ProviderClient {
   }
 
   async submit(key: string, request: SubmitRequest): Promise<SubmitResult> {
+    if (request.packModel || isPackModelId(request.model)) {
+      if (!request.packModel) throw new Error(missingPackModel);
+      const source = FrozenPackModelSchema.parse(request.packModel);
+      if (request.imageReferences?.length || request.videoReferences?.length || request.audioReferences?.length ||
+          request.mediaAudioReferences?.length || request.voiceReference || request.videoSource || request.audioSource || request.audioInputs?.length)
+        throw new Error("This model takes only a text prompt.");
+      return this.enqueue(key, source.model.vendorModel, packImagePayload(source, request));
+    }
     const row = MODELS.get(request.model);
     const sceneAudio = row?.capability === "scene-audio";
     if (sceneAudio || request.capability === "scene-audio") {
@@ -400,10 +412,7 @@ export class FalClient implements ProviderClient {
             }
           : { image_size: { width: size.width, height: size.height } }
         : {};
-    const { status, body } = await jsonRequest(this.fetchImpl, this.id, `${this.baseUrl}/${endpoint}`, {
-      method: "POST",
-      headers: this.headers(key),
-      body: JSON.stringify(sceneAudio ? {
+    return this.enqueue(key, endpoint, sceneAudio ? {
         prompt: request.params.prompt,
         output_format: row.limits.audioFormat,
         ...imagePayload,
@@ -422,7 +431,14 @@ export class FalClient implements ProviderClient {
         ...imagePayload,
         ...(allAudioUrls.length ? { audio_urls: allAudioUrls } : {}),
         ...(audioUrls.length ? { generate_audio: audioPlan!.references[0]!.intent !== "performance-sync" } : {}),
-      }),
+      });
+  }
+
+  private async enqueue(key: string, endpoint: string, payload: object): Promise<SubmitResult> {
+    const { status, body } = await jsonRequest(this.fetchImpl, this.id, `${this.baseUrl}/${endpoint}`, {
+      method: "POST",
+      headers: this.headers(key),
+      body: JSON.stringify(payload),
       // Deliberately NOT abortable, unlike the synchronous providers. This POST is an enqueue:
       // fal takes the work and answers with the `request_id` that `cancel()` needs to call it off.
       // Aborting discards that id while the remote job keeps running — the request was still

@@ -52,6 +52,9 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
         ...("starter" in manifest.contributes ? ["Starter sheets are copied only after you approve a proposal."] : []),
         ...(manifest.contributes.skills.length ? ["Review the guidance before sharing it with a model."] : []),
         ...(manifest.contributes.effects ?? []).map(effect => "Effect · " + effect.label + " (" + effect.base.id + ")"),
+        ...(manifest.contributes.models ?? []).map(model => "Unverified fal model · " + model.vendorModel +
+          " · $" + model.pricing.microUsdPerImage / 1e6 + " per image according to " + model.pricing.source +
+          " (" + model.pricing.asOf + "). Check the provider's price before use. Paid requests use your existing fal key."),
         "",
         ...manifest.contributes.skills.map(skill => "• " + skill.title),
       ].join("\n");

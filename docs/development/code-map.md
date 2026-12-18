@@ -14,6 +14,10 @@ Extension API 1 (SPEC-068) starts in contracts `src/extension-manifest.ts`. Its
 Client `src/screens/editor-effect-library.tsx` resolves [pack presets](../extensions/effects.md)
 through the same contracts `defaultEffectClip` factory as built-in effects.
 Contracts `test/extension-manifest.test.ts` checks the published sample and schema against the reader.
+For [pack models](../extensions/models.md), providers `src/pack-models.ts` projects the
+descriptor. Coordinator `src/extensions/registry.ts` supplies installed rows to the served
+manifest. Queue `src/queue/dispatcher.ts` freezes the model before journal append.
+Providers `src/clients/fal.ts` sends the fixed profile payload.
 Coordinator `src/extensions/archive.ts` verifies a bounded ZIP and reads the skill bodies.
 `src/extensions/store.ts` owns local preview, install, rollback and removal (SPEC-068 R-5).
 See `test/extensions/store.test.ts` for interrupted writes and conflicting updates.

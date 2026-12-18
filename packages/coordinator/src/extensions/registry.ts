@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { falImageModel } from "@arke-studio/providers";
+import type { ManifestModel, ModelManifest } from "@arke-studio/contracts";
 import { extensionSkillId, type ExtensionCatalogue, type ReviewedSkill, type WorldDependency } from "@arke-studio/contracts";
 import { loadCraftSkill } from "../harness/skills.js";
 import { ExtensionStore } from "./store.js";
@@ -12,6 +14,12 @@ export class ExtensionRegistry {
   private readonly listeners = new Set<(value: ExtensionCatalogue) => void>();
   private scan = 0;
   private digests = new Map<string, string>();
+  private models: ManifestModel[] = [];
+
+  withModels(manifest: ModelManifest): ModelManifest {
+    if (!this.models.length) return manifest;
+    return { ...manifest, models: [...manifest.models, ...this.models] };
+  }
 
   constructor(readonly store: ExtensionStore, private readonly safeMode = false) {}
 
@@ -27,6 +35,7 @@ export class ExtensionRegistry {
   async refresh(): Promise<void> {
     const scan = ++this.scan;
     const packages: Row[] = [];
+    const models: ManifestModel[] = [];
     const digests = new Map<string, string>();
     let status: ExtensionCatalogue["status"] = this.safeMode ? "safe-mode" : "ready";
     if (!this.safeMode) {
@@ -37,10 +46,15 @@ export class ExtensionRegistry {
             const record = await this.store.get(id);
             if (!record) continue;
             const { manifest } = record.pack;
+            const descriptors = manifest.contributes.models;
+            if (record.enabled && descriptors) models.push(...descriptors.map(model => falImageModel({
+              model, packageId: manifest.id, version: manifest.version, digest: record.pack.digest,
+            })));
             digests.set(id, record.pack.digest);
             packages.push({ id, revision: record.revision, name: manifest.name, version: manifest.version,
               ...(manifest.contributes.starter ? { hasStarter: true as const } : {}),
               ...(manifest.contributes.effects ? { effects: manifest.contributes.effects } : {}),
+              ...(descriptors ? { models: descriptors.map(model => model.displayName) } : {}),
               previousVersion: record.previousVersion, enabled: record.enabled,
               skills: manifest.contributes.skills.map(skill => ({ id: extensionSkillId(manifest, skill), title: skill.title })) });
           } catch {
@@ -53,6 +67,7 @@ export class ExtensionRegistry {
     }
     if (scan !== this.scan) return;
     this.digests = digests;
+    this.models = status === "ready" ? models : [];
     this.catalogue = { revision: randomUUID(), status, packages };
     for (const listener of this.listeners) listener(this.snapshot());
   }

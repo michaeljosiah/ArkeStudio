@@ -324,6 +324,12 @@ export interface EligibilityInputs {
   readonly gated?: readonly { readonly modelId: string; readonly fit?: FitVerdict }[];
 }
 
+export function packModelRefusal(model: ManifestModel, inputs: EligibilityInputs): string | null {
+  if (!model.packModel || modelEligible(model, inputs)) return null;
+  if (inputs.disabled.includes(model.id)) return "Enable this model in AI models.";
+  return "Check your fal key, image access and balance in Providers.";
+}
+
 export function modelEligible(model: ManifestModel, inputs: EligibilityInputs): boolean {
   if (inputs.disabled.includes(model.id)) return false;
   const unlocked = new Set(

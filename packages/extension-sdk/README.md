@@ -23,6 +23,10 @@ To scaffold a world starter, use `npx arke-extension init writer.river --templat
 
 Run `npx arke-extension init writer.summer --template effect`. Change the colour or size in `extension.json`, validate and pack as above. Install on desktop, then choose **Summer fireflies** in the Effects library.
 
+## Describe an image model
+
+Run `npx arke-extension init writer.ink --template model`. Validate and pack as above. The sample vendor ID and price are fictional. Use it to inspect the model in Settings without sending a generation.
+
 ## Read a manifest from TypeScript
 
 ```ts
@@ -34,4 +38,4 @@ export function skillNames(bytes: Uint8Array) {
 }
 ```
 
-Use `@arke-studio/extension-sdk/extension.schema.json` for editor hints. The [format guide](https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/README.md) covers limits, versioning and common errors. SDK 0.1 supports extension API 1 skills, starters and effect presets.
+Use `@arke-studio/extension-sdk/extension.schema.json` for editor hints. The [format guide](https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/README.md) covers limits, versioning and common errors. SDK 0.1 supports extension API 1 skills, starters, effect presets and fal image descriptions.

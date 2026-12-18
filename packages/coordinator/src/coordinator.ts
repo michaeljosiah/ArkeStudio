@@ -181,6 +181,7 @@ import {
   designatedCompilation,
   comfyUiRecoveryDecision,
   modelEligible,
+  packModelRefusal,
   modelForCapability,
   productionVideoModel,
   harnessModelReference,
@@ -4371,6 +4372,14 @@ export class Coordinator {
             journalPath: join(opts.appRoot, "queue", "jobs.jsonl"),
             clients: opts.dispatchClients,
             speechModel: (provider, id) => this.opts.manifest?.models.find(model => model.provider === provider && model.id === id),
+            packModel: id => {
+              const row = this.opts.manifest?.models.find(model => model.id === id);
+              if (!row?.packModel) return undefined;
+              const app = this.readModel.getState().app;
+              const reason = packModelRefusal(row, { providers: app.providers, disabled: app.models.disabled, recipes: [], comfyUiLocality: undefined });
+              if (reason) throw new Error(reason);
+              return row.packModel;
+            },
             onFreePlanBilled: job => { void this.markFreePlanBilled(job.provider).catch(() => {}); },
             // The numbers only: Google's message is never copied, and no key is in it to copy.
             onFreeLimit: limit => { void this.appLog?.append({ kind: "provider.free-limit", ...limit }); },
@@ -5881,7 +5890,12 @@ export class Coordinator {
     await this.seed();
     if (this.extensions) {
       this.lifecycleDisposers.add(this.extensions.subscribe(catalogue => {
-        if (!this.stopping) this.emit({ type: "extensions.changed", at: this.nowIso(), catalogue });
+        if (this.stopping) return;
+        const previous = this.plannedManifest?.manifest;
+        this.plannedManifest = null;
+        const manifest = this.opts.manifest;
+        this.emit({ type: "extensions.changed", at: this.nowIso(), catalogue,
+          ...(previous?.models.some(row => row.packModel) || manifest?.models.some(row => row.packModel) ? { manifest } : {}) });
       }));
       await this.extensions.refresh();
     }
@@ -6985,7 +6999,7 @@ export class Coordinator {
     if (base === undefined) return undefined;
     const cached = this.plannedManifest;
     if (cached !== null && cached.base === base && cached.plans === this.providerPlans) return cached.manifest;
-    const manifest = applyProviderPlans(base, this.providerPlans);
+    const manifest = applyProviderPlans(this.extensions?.withModels(base) ?? base, this.providerPlans);
     this.plannedManifest = { base, plans: this.providerPlans, manifest };
     return manifest;
   }

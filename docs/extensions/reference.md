@@ -41,3 +41,18 @@ Include at least one contribution and one control per effect. The [format guide]
 | `contributes.effects[].controls.size` | No | 0 to 1 |
 | `contributes.effects[].controls.opacity` | No | 0 to 1 |
 | `contributes.effects[].controls.colour` | No | string |
+| `contributes.models` | No | 1 to 8 items |
+| `contributes.models[].id` | Yes | Up to 64 characters |
+| `contributes.models[].displayName` | Yes | Up to 100 characters |
+| `contributes.models[].provider` | Yes | fal |
+| `contributes.models[].capability` | Yes | image |
+| `contributes.models[].profile` | Yes | fal-image-v1 |
+| `contributes.models[].vendorModel` | Yes | Up to 128 characters |
+| `contributes.models[].limits` | Yes | object |
+| `contributes.models[].limits.maxPromptChars` | Yes | 1 to 32000 |
+| `contributes.models[].limits.referenceImages` | Yes | 0 |
+| `contributes.models[].pricing` | Yes | object |
+| `contributes.models[].pricing.kind` | Yes | perImage |
+| `contributes.models[].pricing.microUsdPerImage` | Yes | undefined to 1000000000 |
+| `contributes.models[].pricing.source` | Yes | Up to 100 characters |
+| `contributes.models[].pricing.asOf` | Yes | string |

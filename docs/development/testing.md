@@ -6,6 +6,9 @@ offline authoring commands and repeatable package check. See [SDK releases](main
 For changes to the [extension guides](../extensions/README.md), run `npm test -w @arke-studio/extension-sdk`.
 This checks the field reference, local links and the external workshop. Keep the
 [release checklist](../extensions/qualification.md) with the matching samples.
+For model packs, run `node --import tsx --test packages/coordinator/test/extensions/models.test.ts`.
+After a build, `node --import tsx apps/desktop/scripts/smoke-extensions.mjs --model`
+checks discovery in Settings with a synthetic model and no provider key.
 
 For Extensions, run `npm run build` then `node --import tsx apps/desktop/scripts/smoke-extensions.mjs`
 from the repository root. This opens the built Settings page in a hidden sandboxed

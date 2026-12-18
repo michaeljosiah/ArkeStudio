@@ -16,7 +16,9 @@ import { manageExtensions } from "../src/extensions.ts";
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const dir = await mkdtemp(join(tmpdir(), "arke-extension-smoke-"));
 const provider = new FsWorldProvider(dir);
+const model = process.argv.includes("--model");
 const { server, coordinator } = createStudioHost({ provider, adapter: null, appRoot: dir, appVersion: "smoke",
+  ...(model ? { manifest: { manifestVersion: 1, generated: "2026-12-01", models: [] } } : {}),
   transportAuth: { token: randomBytes(32).toString("hex"), allowedOrigins: ["file://", "null"] },
   changeLogPath: join(dir, "changes.jsonl"), storageHealth: null, systemResources: null,
   recoveryControl: null, recoveryHistory: null });
@@ -35,6 +37,11 @@ try {
   const selections = [undefined, source, await update("excess", ["chapter:read"]), await update("upgrade", []), source];
   const session = await server.start();
   const starter = process.argv.includes("--starter");
+  if (model) {
+    const data = await readFile(join(root, "docs/extensions/ink/extension.json"));
+    await writeFile(source, await writeZip([{ name: "extension.json", data }]));
+    selections.unshift(source);
+  }
   if (starter) {
     const { worldId } = await provider.createWorld({ name: "Tales of the River" });
     await coordinator.openWorld(worldId);
@@ -57,10 +64,14 @@ try {
     if (child.connected) child.send(reply);
   });
   const resources = process.argv.includes("--packaged") ? join(root, "apps/desktop/release/win-unpacked/resources") : undefined;
-  child.send({ root, dir, resources, starter, screenshots: process.argv.includes("--screenshots"), ...session });
+  child.send({ root, dir, resources, starter, model, screenshots: process.argv.includes("--screenshots"), ...session });
   const [code] = await once(child, "exit");
   assert.equal(code, 0);
-  if (starter) {
+  if (model) {
+    assert.deepEqual(actions, ["install"]);
+    assert.equal(coordinator.getState().app.manifest.models[0].providerModelId, "example/ink-v1");
+    console.log("The synthetic fal model appears in Settings without credentials or a live call.");
+  } else if (starter) {
     assert.deepEqual(actions, ["install", "preview-starter", "stage-starter"]);
     assert.equal(provider.openStore().getBundle().sheets.length, 0);
     assert.equal((await provider.gate().listOpen()).length, 1);
@@ -121,7 +132,7 @@ async function electronMain() {
     await require("node:fs/promises").writeFile(join(config.root, "docs/extensions/" + name + ".png"), bytes);
   }
   const install = "Install from file…";
-  if (config.starter) {
+  if (config.starter || config.model) {
     async function click(label) {
       const button = "Array.from(document.querySelectorAll('button')).find(b => b.textContent === " +
         JSON.stringify(label) + " && !b.disabled)";
@@ -129,6 +140,14 @@ async function electronMain() {
       await js(button + ".click()");
     }
     await click(install);
+    if (config.model) {
+      await wait(pane + "?.innerText.includes('Ink study demo')");
+      await js("document.querySelector('a[href$=\"/settings/models\"]').click()");
+      await wait("document.querySelector('[data-screen=settings-models]')?.innerText.includes('Ink study')");
+      await capture("ink-model");
+      app.exit(0);
+      return;
+    }
     await click("Preview starter…");
     const checks = "Array.from(document.querySelectorAll('[role=dialog] input[type=checkbox]'))";
     await wait(checks + ".length === 2");
