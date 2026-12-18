@@ -37,7 +37,7 @@ export const DubCheckEffectSchema = z.object({
   /** Frames from the cue to the sound: positive late, negative early. Null when nothing was heard near it. */
   offsetFrames: z.number().int().min(-240).max(240).nullable(),
   /** How far its piece was moved on the Cut to bring it there: negative earlier. Absent where it plays where the dub put it. */
-  movedFrames: z.number().int().min(-240).max(240).optional(),
+  movedFrames: z.number().int().min(-1_000_000).max(1_000_000).optional(),
 }).strict();
 export type DubCheckEffect = z.infer<typeof DubCheckEffectSchema>;
 

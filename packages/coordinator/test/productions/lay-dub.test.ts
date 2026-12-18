@@ -6,7 +6,7 @@ import { basePictureTrack, estimateMicroUsd, newId, seedStoryPictureTimeline, st
 import { SHIPPED_MANIFEST } from "@arke-studio/providers";
 import type { MediaProbe } from "../../src/media/probe.js";
 import { LAY_DUB_TARGET, layDubOnCut, type LayDubDeps } from "../../src/productions/lay-dub.js";
-import { checkSceneDub, decodeLane, moveDubEffect } from "../../src/productions/dub-check.js";
+import { checkSceneDub, decodeLane, moveDubEffect, placedOnsets } from "../../src/productions/dub-check.js";
 import { applySceneCommand } from "../../src/productions/scene-commands.js";
 import type { AgentMediaTools } from "../../src/media/agent-media-tools.js";
 import type { WorldBundle } from "@arke-studio/contracts";
@@ -335,6 +335,18 @@ describe("a dub's sound moved onto its cue on the Cut (design turn 294, rule 9)"
     assert.deepEqual(await moveDubEffect(store, PRODUCTION, SCENE, "sp_crack", true, { tools, signal }), { frames: 12 });
     assert.deepEqual(await effect(), { spotId: "sp_crack", heard: true, offsetFrames: 12 }, "back where the dub put it");
     await assert.rejects(moveDubEffect(store, PRODUCTION, SCENE, "sp_crack", true, { tools, signal }), /plays where the dub put it/);
+  });
+});
+
+describe("a lane's sounds where the Cut plays them", () => {
+  it("places a sound in every clip that plays it, moved by each clip's shift, and drops one no clip plays (codex on PR 3779)", () => {
+    const piece = (clipId: string, startFrame: number, durationFrames: number, sourceInFrames: number) =>
+      ({ clipId: clipId as `cl_${string}`, startFrame, durationFrames, sourceInFrames, shiftFrames: startFrame - sourceInFrames });
+    // The lane laid at frame 0, then its first second duplicated to frame 240.
+    const pieces = [piece("cl_a", 0, 120, 0), piece("cl_b", 240, 24, 0)];
+    const placed = placedOnsets([{ sec: 0.5, strength: 3 }, { sec: 6, strength: 2 }], pieces, 24);
+    assert.deepEqual(placed.map(onset => [onset.sec, onset.piece?.clipId]), [[0.5, "cl_a"], [10.5, "cl_b"]], "the sound at 0.5 s plays twice; the one at 6 s in no clip");
+    assert.deepEqual(placedOnsets([{ sec: 6, strength: 2 }], null, 24).map(onset => onset.sec), [6], "a lane not on the Cut is judged where the dub put it");
   });
 });
 

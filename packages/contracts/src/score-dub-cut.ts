@@ -223,10 +223,16 @@ export function moveDubPieceCommands(timeline: ProductionTimeline, clipId: Timel
     commands.push({ kind: "trim", clipId: after.id, edge: "start", deltaFrames: newEnd - after.start });
   }
   commands.push({ kind: "move-to-frame", clipId: pieceId, startFrame: newStart });
-  // Moved later, the clip before lengthens back into its own sound, never into the piece's.
+  // Moved later, the clip before lengthens back into its own sound, never into the piece's; moved
+  // earlier, the clip after does the same at its head. A move and its reverse so leave the lane as it
+  // was, whichever way the first one went (codex on PR 3779).
   if (deltaFrames > 0 && before !== undefined && before.source === sourceOf(clip) && before.end < newStart) {
     const room = Math.min(newStart - before.end, pieceSourceIn - (before.sourceIn + (before.end - before.start)));
     if (room > 0) commands.push({ kind: "trim", clipId: before.id, edge: "end", deltaFrames: room });
+  }
+  if (deltaFrames < 0 && after !== undefined && after.source === sourceOf(clip) && after.start > newEnd) {
+    const room = Math.min(after.start - newEnd, after.sourceIn - (pieceSourceIn + (to - from)));
+    if (room > 0) commands.push({ kind: "trim", clipId: after.id, edge: "start", deltaFrames: -room });
   }
   return commands;
 }

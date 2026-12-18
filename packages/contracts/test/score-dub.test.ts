@@ -270,6 +270,9 @@ describe("a dub's sound moved onto its cue (design turn 294, rule 9)", () => {
     const ids = () => `cl_piece-${++n}` as const;
     const later = applyTimelineCommands(timeline, moveDubPieceCommands(timeline, "cl_lane", { fromFrame: 100, toFrame: 130 }, 6, ids)!);
     assert.deepEqual(laneOf(later), [[0, 100, 0], [106, 30, 100], [136, 104, 136]]);
+    // Back, the clip after lengthens at its head into its own sound again (codex on PR 3779).
+    const back = moveDubPieceCommands(later, laneTrack(later).clips[1]!.id, { fromFrame: 106, toFrame: 136 }, -6, ids)!;
+    assert.deepEqual(laneOf(applyTimelineCommands(later, back)), [[0, 100, 0], [100, 30, 100], [130, 110, 130]], "every frame of the file where it was");
     assert.equal(moveDubPieceCommands(timeline, "cl_lane", { fromFrame: 10, toFrame: 40 }, -12, ids), null, "no room before the lane's first frames");
     assert.equal(moveDubPieceCommands(timeline, "cl_lane", { fromFrame: 100, toFrame: 130 }, 0, ids), null);
   });

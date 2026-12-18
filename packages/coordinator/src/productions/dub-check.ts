@@ -64,7 +64,8 @@ export function dubCheckKey(store: WorldStore, productionId: string, sceneId: st
   const ids = new Set(set.parts.flatMap(part => Object.values(dubLanesOf(artifacts, part.artifactId)).map(stem => stem.id)));
   const placed = read.timeline.tracks.flatMap(track => track.clips.flatMap(clip => clip.source.kind === "artifact" && ids.has(clip.source.artifactId)
     ? [[clip.source.artifactId, clip.startFrame, clip.durationFrames, clip.sourceInFrames]] : [])).sort((a, b) => String(a).localeCompare(String(b)));
-  return JSON.stringify([productionId, sceneId, stems, placed, wordsChecked, board.frameRate, board.endFrame - board.startFrame,
+  // The scene's own place on the Cut as well: moved along it while its lanes stay put, every sound is judged anew (codex on PR 3779).
+  return JSON.stringify([productionId, sceneId, stems, placed, wordsChecked, board.frameRate, board.startFrame, board.endFrame,
     board.lanes.flatMap(lane => lane.lines.map(line => [line.key, line.speaker, line.text, line.atSec, line.endSec])),
     board.cues.map(cue => [cue.spot.id, cue.spot.lane, cue.spot.dip === true, cue.outside, cue.atSec ?? null, cue.endSec ?? null])]);
 }
@@ -115,10 +116,11 @@ export function lanePieces(timeline: ProductionTimeline, stemId: string, baseFra
 export function placedOnsets(onsets: ReadonlyArray<{ sec: number; strength: number }>, pieces: readonly LanePiece[] | null, frameRate: number):
   Array<{ sec: number; strength: number; piece: LanePiece | null }> {
   if (pieces === null) return onsets.map(onset => ({ ...onset, piece: null }));
+  // Every clip that plays it: a lane's clip duplicated on the Cut plays its sounds twice (codex on PR 3779).
   return onsets.flatMap(onset => {
     const frame = onset.sec * frameRate;
-    const piece = pieces.find(candidate => frame >= candidate.sourceInFrames - 1e-6 && frame < candidate.sourceInFrames + candidate.durationFrames);
-    return piece === undefined ? [] : [{ sec: onset.sec + piece.shiftFrames / frameRate, strength: onset.strength, piece }];
+    return pieces.filter(candidate => frame >= candidate.sourceInFrames - 1e-6 && frame < candidate.sourceInFrames + candidate.durationFrames)
+      .map(piece => ({ sec: onset.sec + piece.shiftFrames / frameRate, strength: onset.strength, piece }));
   });
 }
 
