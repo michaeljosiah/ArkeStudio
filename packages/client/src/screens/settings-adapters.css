@@ -16,6 +16,11 @@
 .fy-adapters .fy-fact > label { display: flex; gap: 10px; align-items: center; overflow-wrap: anywhere; font-weight: 600; }
 .fy-adapters input[type="checkbox"] { flex: none; width: 16px; height: 16px; accent-color: var(--foreground); }
 .fy-adapters details { margin: 12px 0; }
+.fy-adapters__packhead { display: flex; gap: 8px; align-items: center; }
+.fy-adapters__packhead .ui-iconbtn { margin: 0; }
+.fy-adapters__files { margin-top: 12px; }
+.fy-adapters__file { padding: 12px 0; border-top: 1px solid var(--border); }
+.fy-adapters__file p { margin: 4px 0; overflow-wrap: anywhere; }
 .fy-adapters summary { cursor: pointer; }
 .fy-adapters details p { font-size: 12px; overflow-wrap: anywhere; }
 /* The acknowledgement sheet is drawn on the body, so it no longer sits under .fy-adapters and
