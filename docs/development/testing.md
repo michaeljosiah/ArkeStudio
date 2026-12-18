@@ -57,13 +57,15 @@ node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --service
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --report
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --report-save
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --formats
-node --import tsx apps/desktop/scripts/smoke-extensions.mjs --tools
+node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --tools
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --panel
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --sheets
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --workflow
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --writer
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --catalogue
 ```
+
+To keep the SDK and the 13 tested archives for independent walkthroughs, use the [qualification export](../extensions/qualification.md#automated-checks).
 
 The [catalogue check](../extensions/catalogue.md) uses temporary keys and simulated GitHub responses.
 Run `node --import tsx --test apps/desktop/test/extension-publishing.test.ts` for the [support exercise](../extensions/publishing.md#launch-checks).

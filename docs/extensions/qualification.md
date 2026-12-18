@@ -4,22 +4,25 @@ Run this checklist for the exact desktop build and SDK intended for distribution
 
 ## Automated checks
 
-See the [0.5.184 candidate results](qualification-0.5.184.md) and
+See the [13-pack preview results](preview-checks.md), [earlier six-pack results](qualification-0.5.184.md) and
 [packaged Windows commands](../development/testing.md#packaged-extension-checks).
 
 From the repository root in PowerShell, use a new report name for each build.
 
 ```powershell
-$env:ARKE_EXTENSION_REPORT = Join-Path $env:TEMP "studio-consumer-$([guid]::NewGuid()).json"
+$env:ARKE_EXTENSION_ARTIFACTS = Join-Path $env:TEMP "studio-samples-$([guid]::NewGuid())"
 try { npm test -w @arke-studio/extension-sdk }
-finally { Write-Output $env:ARKE_EXTENSION_REPORT; Remove-Item Env:ARKE_EXTENSION_REPORT }
+finally { Write-Output $env:ARKE_EXTENSION_ARTIFACTS; Remove-Item Env:ARKE_EXTENSION_ARTIFACTS }
 node --import tsx scripts/measure-extensions.mjs
 ```
 
 On Linux run the same npm and Node commands. The test prints the report in the log.
-The three workshop packs cover skills, starters and effects. The consumer also builds
-the model, recipe, provider and report templates, checks their installed digests, tests refusal
-of API 99 and opens a copied world in a fresh profile.
+Set `ARKE_EXTENSION_ARTIFACTS` to a fresh absolute directory whose parent already exists.
+Keep `workshop/` (including the SDK and lockfile), `samples/`, `samples/SHA256SUMS` and
+`qualification.json` together. Share them only after the test passes. The consumer
+builds all 13 templates, checks installed digests, tests refusal of API 99 and opens a
+copied world in a fresh profile. To save only the report, set `ARKE_EXTENSION_REPORT`
+to a new filename instead.
 
 - [ ] Follow [Maintain the contract](README.md#maintain-the-contract). Review schema and reference changes. The SDK suite checks guide links, typechecks the published TypeScript snippet and runs the [workshop](workshop.md) in a temporary project outside Studio. It inspects each archive and installs it through the profile store.
 - [ ] Run the workshop on a clean machine. Retain all three archives and `SHA256SUMS`. Compare against an independent build from the same inputs. Record the SDK tarball checksum separately. Inspect the package inventory for unexpected files.

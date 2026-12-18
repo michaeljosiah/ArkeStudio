@@ -6,8 +6,9 @@
 
 ## What works in this build
 
-The [0.5.184 compatibility report](qualification-0.5.184.md) records the tested
-API 1 examples, build revisions, platform coverage and remaining manual checks.
+The rows below target **Studio 0.5.184 preview, revision `1cf40df9d`**, Windows x64,
+SDK 0.1.0 and API 1. Check the [tested build and hashes](preview-checks.md) before
+trying a sample. Earlier builds with the same version can support fewer contributions.
 
 | Task and example | API | Expected result | If it doesn't appear |
 | --- | --- | --- | --- |
@@ -26,7 +27,7 @@ API 1 examples, build revisions, platform coverage and remaining manual checks.
 | [Report repeated phrases](report-runtime.md) · [source](repetition/) | 1 | Reports appears on saved text in Windows x64 | Select an unambiguous range or use Markdown source |
 
 For a Windows desktop with selection reports, try [Check repeated phrases](report-runtime.md)
-using the [example](repetition/). The 0.5.184 report above predates this addition.
+using the [example](repetition/). The [earlier six-pack report](qualification-0.5.184.md) predates this addition.
 The [catalogue pilot](catalogue.md) explains signed releases, offline browsing and withdrawal. The [creator handbook](publishing.md) covers submission, review and support. Public distribution is pending.
 Earlier readers can reject an unfamiliar contribution even within API 1.
 
