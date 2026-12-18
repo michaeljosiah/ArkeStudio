@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { readExtensionManifest } from "@arke-studio/contracts";
 import { test } from "node:test";
 import { spawn } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
@@ -248,9 +250,10 @@ test("real native worker alpha is byte-identical to shared raster, probes images
       Buffer.from(renderEffectLayersRgba(reactiveLayers, 48 + frame, 24, 64, 64, prepared)));
     report.reactiveWorker = { alphaByteError: 0, independentlyBoundEffects: 2, frames: 3, absoluteStartFrame: 48, property: "speed" };
     const parity: Array<Record<string, unknown>> = [];
-    for (const preset of EFFECT_PRESET_CATALOGUE) for (const fps of [24, 25, 30]) for (const [width, height] of [[128, 72], [72, 128]]) {
-      const layer = defaultEffectClip({ id: `cl_${preset.id}`, lineageId: `ef_${preset.id}`, seed: 42, startFrame: 0, durationFrames: 240, preset: preset.id });
-      layer.appearance = { ...layer.appearance, amount: 1, opacity: 0.9, size: 0.8 };
+    const summer = readExtensionManifest(readFileSync(new URL("../../../../docs/extensions/fireflies/extension.json", import.meta.url)));
+    for (const preset of [...EFFECT_PRESET_CATALOGUE, ...summer.contributes.effects!]) for (const fps of [24, 25, 30]) for (const [width, height] of [[128, 72], [72, 128]]) {
+      const layer = defaultEffectClip({ id: `cl_${preset.id}`, lineageId: `ef_${preset.id}`, seed: 42, startFrame: 0, durationFrames: 240,
+        preset: "base" in preset ? preset.base.id : preset.id }, "controls" in preset ? preset.controls : { amount: 1, opacity: 0.9, size: 0.8 });
       const path = join(dir, `${preset.id}-${fps}-${width}x${height}.mkv`);
       await host.renderAlpha({ effects: [layer], width: width!, height: height!, frameRate: fps, startFrame: 73, frameCount: 1, output: path, signal: signal() });
       const actual = await processBytes(["-i", path, "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]);

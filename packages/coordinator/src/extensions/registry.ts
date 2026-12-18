@@ -39,7 +39,8 @@ export class ExtensionRegistry {
             const { manifest } = record.pack;
             digests.set(id, record.pack.digest);
             packages.push({ id, revision: record.revision, name: manifest.name, version: manifest.version,
-              ...("starter" in manifest.contributes ? { hasStarter: true as const } : {}),
+              ...(manifest.contributes.starter ? { hasStarter: true as const } : {}),
+              ...(manifest.contributes.effects ? { effects: manifest.contributes.effects } : {}),
               previousVersion: record.previousVersion, enabled: record.enabled,
               skills: manifest.contributes.skills.map(skill => ({ id: extensionSkillId(manifest, skill), title: skill.title })) });
           } catch {
@@ -73,7 +74,7 @@ export class ExtensionRegistry {
     const record = await this.store.get(id);
     if (!record?.enabled || record.revision !== revision || !this.catalogue.packages.includes(row)) return null;
     const { contributes } = record.pack.manifest;
-    return "starter" in contributes ? contributes.starter : null;
+    return contributes.starter ?? null;
   }
 
   async reviewedSkill({ id, revision, digest }: ReviewedSkill) {

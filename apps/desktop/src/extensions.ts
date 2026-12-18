@@ -1,4 +1,4 @@
-import { ExtensionCommandSchema, UnsupportedExtensionAccess, type ExtensionReply } from "@arke-studio/contracts";
+import { ExtensionCommandSchema, InvalidExtensionEffect, UnsupportedExtensionAccess, type ExtensionReply } from "@arke-studio/contracts";
 import type { ExtensionRegistry } from "@arke-studio/coordinator";
 
 interface ExtensionDialogs {
@@ -50,7 +50,8 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
         plan.currentVersion ? "Version " + plan.currentVersion + " → " + manifest.version : "Version " + manifest.version,
         "No additional permissions.",
         ...("starter" in manifest.contributes ? ["Starter sheets are copied only after you approve a proposal."] : []),
-        "Review the guidance before sharing it with a model.",
+        ...(manifest.contributes.skills.length ? ["Review the guidance before sharing it with a model."] : []),
+        ...(manifest.contributes.effects ?? []).map(effect => "Effect · " + effect.label + " (" + effect.base.id + ")"),
         "",
         ...manifest.contributes.skills.map(skill => "• " + skill.title),
       ].join("\n");
@@ -77,6 +78,7 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
     if (error instanceof UnsupportedExtensionAccess) return {
       status: "failed", reason: "Studio refused this file. Skill packs must request no permissions. Your installed packs are unchanged.",
     };
+    if (error instanceof InvalidExtensionEffect) return { status: "failed", reason: error.message.slice(0, 300) };
     if (selecting) return { status: "failed", reason: "Check the pack's extension.json and Markdown files. Choose a valid .arke-extension up to 3 MiB." };
     return { status: "failed", reason: "The pack could not be changed. Check the file and review the latest version." };
   }

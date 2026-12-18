@@ -2,13 +2,30 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { it } from "node:test";
 import { Ajv } from "ajv";
-import { zodToJsonSchema } from "zod-to-json-schema";
+import { editorSchema } from "../scripts/extension-editor-schema.js";
 import { ExtensionManifestSchema, extensionSkillId, readExtensionManifest } from "../src/extension-manifest.js";
 
 const docs = new URL("../../../docs/extensions/", import.meta.url);
 const example = readFileSync(new URL("example/extension.json", docs));
 const manifest = readExtensionManifest(example);
 const skill = manifest.contributes.skills[0]!;
+
+it("accepts only bounded native appearance presets with distinct IDs", () => {
+  const sample = readExtensionManifest(readFileSync(new URL("fireflies/extension.json", docs)));
+  const look = sample.contributes.effects![0]!;
+  const parse = (effects: unknown[]) => readExtensionManifest(Buffer.from(JSON.stringify({
+    ...sample, contributes: { skills: [skill], effects },
+  })));
+  assert.deepEqual(parse([look]).contributes.effects, [look]);
+  assert.throws(() => parse([{ ...look, id: skill.id }]), /effects.0.id/);
+  assert.throws(() => parse([look, look]), /effects.1.id/);
+  assert.throws(() => parse(Array(9).fill(look)), /effects/);
+  for (const base of [{ id: "code", version: 1 }, { id: "lights", version: 2 }])
+    assert.throws(() => parse([{ ...look, base }]), /effects.0.base/);
+  for (const controls of [{}, { amount: 1.1 }, { opacity: -1 }, { size: 1.2 }, { colour: "red" },
+    { reaction: { enabled: true } }, { maxParticles: 1e8 }, { seed: 0 }])
+    assert.throws(() => parse([{ ...look, controls }]), /effects.0.controls/);
+});
 
 it("accepts standalone native starters and refuses broken links, collisions and hidden headings", () => {
   const input = JSON.parse(readFileSync(new URL("starter/extension.json", docs), "utf8"));
@@ -31,7 +48,7 @@ it("keeps the published API 1 example readable and its identity independent of v
 
 it("keeps the editor schema current and checks the same structural fixtures in Studio", () => {
   const schema = JSON.parse(readFileSync(new URL("extension.schema.json", docs), "utf8"));
-  assert.deepEqual(schema, zodToJsonSchema(ExtensionManifestSchema, { $refStrategy: "none" }));
+  assert.deepEqual(schema, editorSchema());
   const validate = new Ajv().compile(schema);
   function check(change: object, expected: boolean) {
     const input = { ...manifest, ...change };

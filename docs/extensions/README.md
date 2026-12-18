@@ -2,13 +2,13 @@
 
 An extension pack describes what it adds to Studio. Start with the [Fantasy toolkit](example/extension.json) and its [skill](example/skills/magic.md). Together they describe a way to check the cost of magic in a story.
 
-API 1 supports local Markdown skills and native world starters. [Try a skill in World Chat](skills.md), [create linked sheets](starters.md) or follow [the extension roadmap](https://github.com/michaeljosiah/ArkeStudio/issues/3702).
+API 1 supports local Markdown skills, world starters and native effects. [Try a skill in World Chat](skills.md), [create linked sheets](starters.md), [add fireflies to a cut](effects.md) or follow [the extension roadmap](https://github.com/michaeljosiah/ArkeStudio/issues/3702).
 
 ## Install a pack
 
 The [illustrated Settings guide](settings.md) covers installation, access, rollback and safe startup. Developers can follow [registration and host support](../development/extensions.md).
 
-On your PC, open **Settings → Extensions → Install from file**. Select a `.arke-extension` file. Check the name, publisher ID, version and skills, then choose **Install**. A local package's publisher name is self-declared. These packs carry text and request no additional permissions.
+On your PC, open **Settings → Extensions → Install from file**. Select a `.arke-extension` file. Check the name, publisher ID, version and contents, then choose **Install**. A local package's publisher name is self-declared. These packs carry data and request no additional permissions.
 
 To update, select the new file the same way. **Disable** keeps the pack installed. **Roll back** exchanges the installed version with the previous one. **Remove** deletes both copies. Connected browsers can see the list. Manage the files on the desktop.
 
@@ -36,7 +36,8 @@ All fields are required. A slug starts with a lowercase English letter. It can c
 | `version` | Package version in SemVer, up to 80 characters, for example `1.0.0`. |
 | `apiVersion` | The format major. Use the number `1`. |
 | `permissions` | Use `[]`. A skill supplies guidance and grants no access. |
-| `contributes.skills` | One to 32 skills. Optional when a starter is present. |
+| `contributes.skills` | Up to 32 skills. Include at least one contribution in the pack. |
+| `contributes.effects` | Optional array of one to eight [native effect presets](effects.md). |
 | `contributes.starter` | Optional [set of native sheets and prose guidance](starters.md). |
 
 Each skill has five fields. Keep labels on one line and trim surrounding whitespace.

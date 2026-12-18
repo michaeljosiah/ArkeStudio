@@ -1,0 +1,15 @@
+{
+  "id": "example.summer",
+  "name": "Summer nights",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "permissions": [],
+  "contributes": {
+    "effects": [{
+      "id": "fireflies",
+      "label": "Summer fireflies",
+      "base": { "id": "lights", "version": 1 },
+      "controls": { "amount": 0.55, "size": 0.42, "opacity": 0.65, "colour": "#f4ef82" }
+    }]
+  }
+}

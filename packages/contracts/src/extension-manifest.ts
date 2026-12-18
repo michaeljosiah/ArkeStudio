@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { SHEET_SHAPES } from "./sheet-shapes.js";
+import { EffectAppearanceSchema, EffectPresetSchema } from "./editor-effects.js";
 
 // SPEC-068 R-1..R-4. API 1 starts with Markdown. Every accepted contribution must
 // have a host implementation before it can appear in an installed catalogue.
@@ -32,6 +33,15 @@ const ExtensionSkillSchema = z.object({
 
 export const ExtensionIdSchema = z.string().max(100).regex(packageId, "Use publisher.package outside the arke, arke-studio and core namespaces.");
 
+export const ExtensionEffectSchema = z.object({
+  id: z.string().max(64).regex(skillId),
+  label: label(100),
+  base: EffectPresetSchema,
+  controls: EffectAppearanceSchema.pick({ amount: true, size: true, opacity: true, colour: true })
+    .partial().strict().refine(value => Object.keys(value).length > 0, "Choose at least one appearance control."),
+}).strict();
+export type ExtensionEffect = z.infer<typeof ExtensionEffectSchema>;
+
 // Only pack readers need the full validator. The client consumes the smaller catalogue.
 function manifestSchema() {
   const id = z.string().max(48).regex(skillId).refine(value => !/^(aux|con|nul|prn|com[0-9]|lpt[0-9])$/.test(value));
@@ -62,18 +72,24 @@ function manifestSchema() {
       }
     });
   });
-  const skills = z.array(ExtensionSkillSchema).max(32);
   return z.object({
     id: ExtensionIdSchema,
     name: label(100),
     version: z.string().max(80).regex(semver, "Use a semantic version such as 1.0.0."),
     apiVersion: z.literal(EXTENSION_API_VERSION),
     permissions: z.array(z.string()).max(0),
-    contributes: z.union([
-      z.object({ starter, skills: skills.default([]) }).strict(),
-      z.object({ skills: skills.min(1) }).strict(),
-    ]),
+    contributes: z.object({
+      starter: starter.optional(),
+      skills: z.array(ExtensionSkillSchema).max(32).default([]),
+      effects: z.array(ExtensionEffectSchema).min(1).max(8).optional(),
+    }).strict().refine(c => c.starter || c.skills.length || c.effects, "Include at least one contribution."),
   }).strict().superRefine(({ contributes }, ctx) => {
+    const ids = new Set(contributes.skills.map(skill => skill.id));
+    contributes.effects?.forEach((effect, index) => {
+      if (ids.has(effect.id)) ctx.addIssue({ code: "custom", path: ["contributes", "effects", index, "id"],
+        message: "Choose a unique contribution ID." });
+      ids.add(effect.id);
+    });
     for (const field of ["id", "bodyPath"] as const) {
       const seen = new Set<string>();
       contributes.skills.forEach((skill, index) => {
@@ -89,7 +105,7 @@ function manifestSchema() {
 
 export const ExtensionManifestSchema = /* @__PURE__ */ manifestSchema();
 export type ExtensionManifest = z.infer<typeof ExtensionManifestSchema>;
-export type ExtensionStarter = Extract<ExtensionManifest["contributes"], { starter: unknown }>["starter"];
+export type ExtensionStarter = NonNullable<ExtensionManifest["contributes"]["starter"]>;
 
 export function extensionSkillId(pack: ExtensionManifest, skill: ExtensionManifest["contributes"]["skills"][number]): string {
   return pack.id + "/" + skill.id;
@@ -113,6 +129,7 @@ function checkDuplicateKeys(text: string): void {
 }
 
 export class UnsupportedExtensionAccess extends Error {}
+export class InvalidExtensionEffect extends Error {}
 
 export function readExtensionManifest(bytes: Uint8Array): ExtensionManifest {
   if (bytes.length > EXTENSION_MANIFEST_BYTES) throw new Error("Keep extension.json within 64 KiB.");
@@ -129,6 +146,9 @@ export function readExtensionManifest(bytes: Uint8Array): ExtensionManifest {
   if (!parsed.success) {
     const issue = parsed.error.issues[0]!;
     const path = ["extension.json", ...issue.path].join(".");
+    if (issue.path[1] === "effects") {
+      throw new InvalidExtensionEffect(path + ": Use a built-in preset at version 1 and only amount, size, opacity (0 to 1) or colour (#RRGGBB). " + issue.message);
+    }
     if (issue.path[0] === "permissions") throw new UnsupportedExtensionAccess(path + ": Skill packs require an empty permissions array.");
     throw new Error(path + ": " + issue.message);
   }
