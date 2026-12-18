@@ -288,6 +288,12 @@ describe("the Score's Sound view", () => {
         assert.equal(laid.querySelectorAll(".fy-sound__ok").length, 0, "the old verdict is not shown against new lanes");
         await act(async () => { await new Promise(resolve => setTimeout(resolve, 700)); });
         assert.equal(sent.filter(message => message.kind === "check-dub").length, 2, "asked again for the new lanes");
+        // A line given to another speaker is held to another voice: checked again (codex on PR 3775).
+        const other = world.sheets.filter(sheet => sheet.type === "character").find(sheet => sheet.id !== speaker)?.id ?? "someone-else";
+        const regiven = { ...score, beats: score.beats.map(beat => ({ ...beat, lines: beat.lines.map(line => line.key === "l1" ? { ...line, speaker: other } : line) })) } as SceneScore;
+        await act(async () => root!.render(view0({ production: shot, scene: spotted(all), score: regiven, artifacts: [dub, voices, effects], timeline: cut, dubModel, splitModel, onAskArke: () => {} })));
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 700)); });
+        assert.equal(sent.filter(message => message.kind === "check-dub").length, 3, "asked again for the line's new speaker");
       } finally {
         __setBridgeForTest(null);
       }

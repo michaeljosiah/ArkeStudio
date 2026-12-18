@@ -245,6 +245,40 @@ describe("the checks after a dub (design turn 294, rule 9)", () => {
   });
 });
 
+describe("the checks after a dub, at their edges (codex on PR 3775)", () => {
+  async function laid() {
+    const { store, deps } = await dubbed(NIGHT);
+    const quoted = await layDubOnCut(store, PRODUCTION, { sceneId: SCENE, quoteOnly: true }, deps);
+    assert.ok(quoted.disposition === "quoted");
+    await layDubOnCut(store, PRODUCTION, { sceneId: SCENE, quoteToken: quoted.quote.token }, deps);
+    const { board } = sceneBoardFor(store, PRODUCTION, SCENE) as unknown as { board: { sec: number; startFrame: number; endFrame: number; lanes: Array<{ lines: unknown[] }> } };
+    return { store, board };
+  }
+  const steady = (sec: number) => ({
+    probe: async () => ({ durationSec: sec, streams: [{ index: 0, kind: "audio", codec: "pcm_s16le", durationSec: sec, startTimeSec: 0 }] }),
+    // Voice from end to end, with no quiet to hang a level from; the other lanes silent.
+    monoAudio: async (path: string, _stream: unknown, from: number, to: number, rate: number) => Float32Array.from({ length: Math.round((to - from) * rate) },
+      (_, i) => path.includes("dub-voices") ? 0.3 * Math.sin(2 * Math.PI * 150 * (from + i / rate)) : 0),
+  }) as unknown as AgentMediaTools;
+
+  it("hears the lines of a lane that is voice from end to end", async () => {
+    const { store, board } = await laid();
+    const check = await checkSceneDub(store, PRODUCTION, SCENE, { tools: steady(board.sec), mediaProbe: null, signal: new AbortController().signal });
+    assert.ok(check !== null && check.lines.length > 0);
+    assert.ok(check.lines.every(line => line.heard), "every line heard, though the lane has no quiet");
+    assert.equal(check.wordsChecked, false, "no transcriber, so the words are not checked");
+  });
+
+  it("refuses to check a dub against a scene recut to another length since", async () => {
+    const { store, board } = await laid();
+    const last = basePictureTrack(timelineOf(store))!.clips.filter(clip => clip.startFrame >= board.startFrame && clip.startFrame < board.endFrame).at(-1)!;
+    await applyTimelineCommand(store, PRODUCTION, { kind: "commands", baseRevision: timelineOf(store).revision, sourceFingerprint: storyTimelineFingerprint(productionOf(store)),
+      commands: [{ kind: "trim", clipId: last.id, edge: "end", deltaFrames: -12 }] });
+    await assert.rejects(checkSceneDub(store, PRODUCTION, SCENE, { tools: steady(board.sec), mediaProbe: null, signal: new AbortController().signal }),
+      /when it was dubbed and is .+ now\. Dub it again\./);
+  });
+});
+
 describe("a dub lane decoded for the checks", () => {
   it("reads a lane of two and a half minutes a minute at a time, each piece on the lane's own clock (codex on PR 3775)", async () => {
     const asked: Array<[number, number]> = [];

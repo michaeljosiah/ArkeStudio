@@ -159,7 +159,8 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
 
   // The checks after a dub (rule 9), once it is split: asked again a moment after a cue or a lane changes.
   const checkOf = useMemo(() => board === null || dubState === null || dubState.stems.length === 0 ? null : JSON.stringify([dubState.stems,
-    board.lanes.flatMap(row => row.lines.map(line => [line.key, line.atSec, line.endSec, line.text])),
+    // The speaker too: a line given to another is held to another voice (codex on PR 3775).
+    board.lanes.flatMap(row => row.lines.map(line => [line.key, line.speaker, line.atSec, line.endSec, line.text])),
     board.cues.map(cue => [cue.spot.id, cue.spot.lane, cue.atSec ?? null, cue.endSec ?? null, cue.outside])]), [board, dubState]);
   const check = useDubCheck(world.meta.worldId, production.meta.id, scene.id, checkOf);
   const checked = useMemo(() => check === null ? null : {

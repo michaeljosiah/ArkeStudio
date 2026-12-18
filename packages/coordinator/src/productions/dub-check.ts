@@ -58,7 +58,7 @@ export function dubCheckKey(store: WorldStore, productionId: string, sceneId: st
   const stems = set.parts.map(part => Object.values(dubLanesOf(artifacts, part.artifactId)).map(stem => `${stem.id}:${stem.hash}`).sort());
   if (stems.every(lanes => lanes.length === 0)) return null;
   const { board } = read;
-  return JSON.stringify([productionId, sceneId, stems, wordsChecked, board.frameRate,
+  return JSON.stringify([productionId, sceneId, stems, wordsChecked, board.frameRate, board.endFrame - board.startFrame,
     board.lanes.flatMap(lane => lane.lines.map(line => [line.key, line.speaker, line.text, line.atSec, line.endSec])),
     board.cues.map(cue => [cue.spot.id, cue.spot.lane, cue.spot.dip === true, cue.outside, cue.atSec ?? null, cue.endSec ?? null])]);
 }
@@ -100,8 +100,14 @@ export async function decodeLane(tools: AgentMediaTools, file: Decoded, rate: nu
 function voiceRuns(pcm: Float32Array, rate: number, thresholdDbfs: number | null): Array<{ startSec: number; endSec: number }> {
   if (thresholdDbfs === null) return [];
   const stepSec = SPEECH_STRETCH_PROFILE.stepSec, levels = stepLevels(pcm, rate, stepSec), runs: Array<{ startSec: number; endSec: number }> = [];
+  // A lane that is voice from end to end has no quiet to hang a level from: its "quiet" is the voice,
+  // and a level 10 dB over it hears nothing (codex on PR 3775). The level is held 6 dB under the lane's
+  // loud end, and never under the floor below which an empty track's hiss would count as a voice.
+  const sorted = [...levels].sort((a, b) => a - b);
+  const loud = sorted[Math.floor(sorted.length * 0.9)] ?? -120;
+  const threshold = Math.max(SPEECH_STRETCH_PROFILE.floorDbfs, Math.min(thresholdDbfs, loud - 6));
   for (let i = 0; i < levels.length; i++) {
-    if (levels[i]! < thresholdDbfs) continue;
+    if (levels[i]! < threshold) continue;
     const startSec = i * stepSec, endSec = (i + 1) * stepSec, last = runs.at(-1);
     if (last !== undefined && startSec - last.endSec < 0.15) last.endSec = endSec;
     else runs.push({ startSec, endSec });
@@ -128,6 +134,13 @@ export async function checkSceneDub(store: WorldStore, productionId: string, sce
   const set = sceneDubSet(artifacts, productionId, sceneId);
   if (set === null) return null;
   if ("refusal" in set) throw new Error(set.refusal);
+  // A dub is checked against the scene it was made for: recut to another length, cues past its end
+  // would drop out of the count and "every cue heard" would be said of a dub that never had them
+  // (codex on PR 3775). Lay on Cut refuses the same scene for the same reason.
+  const then = set.parts.at(-1)!.endFrame - set.parts[0]!.startFrame, now = board.endFrame - board.startFrame;
+  if (then !== now) {
+    throw new Error(`Scene ${read.scene.number} was ${(then / board.frameRate).toFixed(1)} s when it was dubbed and is ${(now / board.frameRate).toFixed(1)} s now. Dub it again.`);
+  }
   const parts = set.parts.map(part => ({ part, lanes: dubLanesOf(artifacts, part.artifactId) }));
   if (parts.every(({ lanes }) => Object.keys(lanes).length === 0)) return null;
   const { signal } = deps;
