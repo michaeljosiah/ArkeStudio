@@ -1367,20 +1367,27 @@ export class Coordinator {
   }
 
   async listeningWorkflow(command: import("@arke-studio/contracts").ListeningCommand) {
-    const store = this.opts.provider.openStore?.();
-    if (!store || !this.extensions || !this.opts.appRoot) throw new Error("Open the chapter on desktop.");
     const { worldId, productionId, chapterId } = command;
-    return listeningCopy(store, command, {
-      root: this.opts.appRoot, registry: this.extensions,
-      current: () => !this.stopping && this.stillOpen(store),
-      jobs: () => this.jobQueue?.listJobs() ?? [],
-      recording: () => this.audiobookBusy(worldId, productionId),
-      exporting: id => this.exports.has(id),
-      cancelExport: id => this.exports.get(id)?.cancel(),
-      narrate: () => this.handleClientMessage({ kind: "read-audiobook-chapter",
-        worldId, productionId, chapterFile: chapterId }),
-      deliver: exportId => this.handleClientMessage({ kind: "export-audiobook-chapters",
-        worldId, productionId, exportId, requestId: ulid(), scope: { kind: "chapter", chapterId } }),
+    const { provider, appRoot, ffmpeg } = this.opts;
+    const selected = provider.openStore?.(), registry = this.extensions;
+    if (!selected || selected.worldId !== worldId || !provider.withBackgroundWorldStore || !registry || !appRoot) {
+      throw new Error("Open the chapter on desktop.");
+    }
+    // Checking listening readiness can render a missing mix. Retain ownership until it settles.
+    return provider.withBackgroundWorldStore(worldId, async store => {
+      if (store !== selected) throw new Error("World changed.");
+      return listeningCopy(store, command, {
+        root: appRoot, registry, ffmpeg,
+        current: () => !this.stopping && this.stillOpen(store),
+        jobs: () => this.jobQueue?.listJobs() ?? [],
+        recording: () => this.audiobookBusy(worldId, productionId),
+        exporting: id => this.exports.has(id),
+        cancelExport: id => this.exports.get(id)?.cancel(),
+        narrate: () => this.handleClientMessage({ kind: "read-audiobook-chapter",
+          worldId, productionId, chapterFile: chapterId }),
+        deliver: exportId => this.handleClientMessage({ kind: "export-audiobook-chapters",
+          worldId, productionId, exportId, requestId: ulid(), scope: { kind: "chapter", chapterId } }),
+      });
     });
   }
 

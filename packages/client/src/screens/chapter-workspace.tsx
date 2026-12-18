@@ -3830,6 +3830,9 @@ export function ChapterWorkspace({
         <div className={cx("fy-ch__body", view !== "manuscript" && "fy-ch__body--audiobook")} hidden={view === "chapter"} data-brief={room ? (brief ? "open" : "closed") : undefined}>
           {view === "audiobook" && (
             <div className="fy-ch__manuscript" data-testid="audiobook-column" ref={audiobookColumn}>
+              {!locked && !stagedDraft && !draftConflict && !saveRefusal && record &&
+                <ChapterWorkflows source={{ worldId, productionId: prodId, chapterId: chapter.id, hash: record.hash }}
+                  ready={connection === "open" && draft === null && !saving} />}
               {audiobook.sounding !== null && (
                 <div className="fy-ch__band" data-testid="audiobook-band">
                   <span className="fy-ch__band-who">{audiobook.sounding.mark}</span>
@@ -3946,9 +3949,6 @@ export function ChapterWorkspace({
             )}
             {room && !locked && !stagedDraft && !draftConflict && !saveRefusal && record &&
               <ChapterWriters source={{ worldId, productionId: prodId, chapterId: chapter.id, hash: record.hash }}
-                ready={connection === "open" && draft === null && !saving} />}
-            {room && !locked && !stagedDraft && !draftConflict && !saveRefusal && record &&
-              <ChapterWorkflows source={{ worldId, productionId: prodId, chapterId: chapter.id, hash: record.hash }}
                 ready={connection === "open" && draft === null && !saving} />}
             {room && !locked && !stagedDraft && !draftConflict && !saveRefusal && record && searchParams.has("reports") &&
               <ChapterReports worldId={worldId} productionId={prodId} chapterId={chapter.id} file={chapter.file}
