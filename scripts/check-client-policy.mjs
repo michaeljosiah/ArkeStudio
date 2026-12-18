@@ -168,6 +168,8 @@ if (!/--font-sans:\s*"Geist Sans"/.test(typography) || /--font-sans:\s*"Geist"[;
     // SPEC-055: the same validated version/Review reference, never credentials or authority.
     [join("lib", "editor-picture-review.ts"), "sessionStorage"],
     [join("lib", "continuity.ts"), "sessionStorage"],
+    // SPEC-068. Only inspector placement, sensitivity and their schema version.
+    [join("lib", "inspector.ts"), "localStorage"],
     [join("lib", "storyboard-layout.ts"), "localStorage"],
     [join("lib", "publication-preferences.ts"), "localStorage"],
     [join("components", "character-voice-sample.tsx"), "localStorage"],

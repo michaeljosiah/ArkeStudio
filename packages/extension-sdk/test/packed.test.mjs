@@ -56,13 +56,17 @@ it("installs outside the workspace, builds a repeatable pack and opens it in Stu
   await run("pack", "writer.rules", "--out", "rules.arke-extension");
   assert.deepEqual(JSON.parse((await run("inspect", "rules.arke-extension")).stdout).tools,
     [{ id: "writer.rules/cost", name: "ext_writer_rules_cost", access: "read" }]);
+  await run("init", "writer.inspector", "--template", "panel");
+  await run("pack", "writer.inspector", "--out", "inspector.arke-extension");
+  assert.deepEqual(JSON.parse((await run("inspect", "inspector.arke-extension")).stdout).panels,
+    [{ id: "writer.inspector/continuity", slot: "chapter.inspector" }]);
   const { ExtensionStore } = await import("../../coordinator/src/extensions/store.ts");
   const store = new ExtensionStore(join(cwd, "profile"));
   const sums = new Map((await readFile(join(cwd, "SHA256SUMS"), "utf8")).trim().split("\n")
     .map(line => line.split("  ").reverse()));
   assert.equal(sums.size, 3);
   const archives = {};
-  for (const name of ["fantasy", "river", "summer", "ink", "pencil", "sunrise", "repeat", "files", "rules"]) {
+  for (const name of ["fantasy", "river", "summer", "ink", "pencil", "sunrise", "repeat", "files", "rules", "inspector"]) {
     const archive = name + ".arke-extension";
     const inspected = JSON.parse((await run("inspect", archive)).stdout);
     assert.equal(inspected.id, "writer." + name);

@@ -63,6 +63,7 @@ try {
   const starter = process.argv.includes("--starter");
   const afterSave = process.argv.includes("--report-save");
   const report = afterSave || process.argv.includes("--report");
+  const panel = process.argv.includes("--panel");
   const tools = process.argv.includes("--tools");
   const formats = process.argv.includes("--formats");
   let chapterRoute;
@@ -70,7 +71,7 @@ try {
     await writeFile(join(dir, "sample.json"), JSON.stringify({ chapters: [{ title: "海", body: "Café <img>" }] }));
     await writeFile(join(dir, "sample.wav"), Buffer.concat([Buffer.from(stereoWavHeader(48000)), Buffer.alloc(192000)]));
   }
-  if (report || formats || tools) {
+  if (report || formats || tools || panel) {
     const { worldId, slug } = await provider.createWorld({ name: "Selection reports" });
     const store = await WorldStore.open(join(dir, "worlds", slug));
     try {
@@ -80,7 +81,7 @@ try {
     } finally { await store.close(); }
     await coordinator.openWorld(worldId);
     chapterRoute = "/w/" + worldId + "/p/story/story/chapters/river?view=manuscript";
-    const data = await readFile(join(root, tools ? "docs/extensions/continuity/extension.json" : formats ? "docs/extensions/formats/extension.json" : "docs/extensions/repetition/extension.json"));
+    const data = await readFile(join(root, panel ? "docs/extensions/inspector/extension.json" : tools ? "docs/extensions/continuity/extension.json" : formats ? "docs/extensions/formats/extension.json" : "docs/extensions/repetition/extension.json"));
     await writeFile(source, await writeZip([{ name: "extension.json", data }]));
     selections.unshift(source);
   }
@@ -142,7 +143,7 @@ try {
     if (child.connected) child.send({ sequence, reply });
   });
   const resources = process.argv.includes("--packaged") ? join(root, "apps/desktop/release/win-unpacked/resources") : undefined;
-  child.send({ root, dir, resources, starter, model, live, chapterRoute, formats, tools, afterSave, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
+  child.send({ root, dir, resources, starter, model, live, chapterRoute, formats, tools, panel, afterSave, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
   const [code] = await once(child, "exit");
   assert.equal(code, 0);
   if (live) {
@@ -175,6 +176,9 @@ try {
     assert.deepEqual(actions, ["install"]);
     assert.equal(coordinator.getState().app.manifest.models[0].providerModelId, "example/ink-v1");
     console.log("The synthetic fal model appears in Settings without credentials or a live call.");
+  } else if (panel) {
+    assert.deepEqual(actions, ["install"]);
+    console.log("Verified inspector pinning, theme changes, a narrow sheet and focus return.");
   } else if (tools) {
     assert.deepEqual(actions, ["install", "tool-access", "tool-access", "tool-access"]);
     await checkToolClients(dir, coordinator);
@@ -232,7 +236,7 @@ async function electronMain() {
     replies.set(++sequence, resolve);
     process.send({ sequence, command });
   }));
-  const window = new BrowserWindow({ show: false, width: 1024, height: 768,
+  const window = new BrowserWindow({ show: false, width: config.panel ? 1600 : 1024, height: config.panel ? 960 : 768,
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
       preload: config.resources ? join(config.resources, "app.asar/dist/preload.cjs") : join(config.root, "apps/desktop/dist/preload.cjs") } });
   const client = config.resources ? join(config.resources, "client") : join(config.root, "packages/client/dist");
@@ -267,6 +271,57 @@ async function electronMain() {
       await js(button + ".click()");
     }
     await click(install);
+    if (config.panel) {
+      console.log("Checking inspector preferences");
+      await wait(pane + "?.innerText.includes('Reset inspector')");
+      await js(`(() => {
+        const set = value => {
+          const field = document.querySelector('option[value="' + value + '"]').parentElement;
+          field.value = value;
+          field.dispatchEvent(new Event("change", { bubbles: true }));
+        };
+        set("pinned");
+      })()`);
+      await wait(pane + "?.innerText.includes('Saved on this device.')");
+      await js(`(() => {
+        const high = document.querySelector('option[value=high]').parentElement;
+        high.value = "high";
+        high.dispatchEvent(new Event("change", { bubbles: true }));
+      })()`);
+      console.log("Opening pinned inspector");
+      await js("location.hash = " + JSON.stringify(config.chapterRoute));
+      const selector = "[data-testid=chapter-inspectors]";
+      await wait("document.querySelector('" + selector + "')?.innerText.includes('Check for repeats')");
+      await click("Check for repeats");
+      await wait("document.body.innerText.includes('repeat words')");
+      for (const theme of ["light", "dark"]) {
+        await js("document.documentElement.dataset.theme='" + theme +
+          "';document.documentElement.classList.toggle('dark'," + (theme === "dark") + ")");
+        await wait("document.querySelector('" + selector + "').scrollWidth <= 282");
+        await new Promise(resolve => setTimeout(resolve, 150));
+        console.log("Checked pinned inspector in " + theme);
+      }
+      window.setContentSize(390, 800);
+      await wait("document.body.innerText.includes('Inspectors')");
+      await js("document.querySelector('" + selector + " button').focus()");
+      async function press(key, code) {
+        const input = window.webContents.debugger;
+        input.attach();
+        try {
+          await input.sendCommand("Input.dispatchKeyEvent", { type: "keyDown", key, code: key,
+            windowsVirtualKeyCode: code, ...(key === "Enter" ? { text: "\r" } : {}) });
+          await input.sendCommand("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode: code });
+        } finally { input.detach(); }
+      }
+      await press("Enter", 13);
+      await wait("document.querySelector('[role=dialog],dialog[open]')?.innerText.includes('Check for repeats')");
+      await click("Check for repeats");
+      await wait("document.body.innerText.includes('repeat words')");
+      await press("Escape", 27);
+      await wait("document.activeElement?.textContent === 'Inspectors'");
+      app.exit(0);
+      return;
+    }
     if (config.tools) {
       await click("Manage access · cost");
       await wait("document.body.innerText.includes('ext_writer_rules_cost')");

@@ -99,6 +99,7 @@ export class ExtensionRegistry {
               installed.set(row.model, source);
             }
             packages.push({ id, revision: record.revision, name: manifest.name, version: manifest.version,
+              ...(manifest.contributes.panels ? { panels: manifest.contributes.panels } : {}),
               ...(manifest.contributes.tools ? { tools: manifest.contributes.tools.map(({ id }) => ({ id })) } : {}),
               ...(manifest.contributes.formats ? { formats: manifest.contributes.formats } : {}),
               ...(manifest.contributes.reports ? { reports: manifest.contributes.reports.map(({ id, title, chapter }) =>

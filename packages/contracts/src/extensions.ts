@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ExtensionPanelSchema } from "./extension-panels.js";
 import { ExtensionFormatSchema, ExtensionEffectSchema, ExtensionIdSchema, type ExtensionStarter } from "./extension-manifest.js";
 import { SlugSchema, UlidSchema } from "./ids.js";
 
@@ -15,6 +16,7 @@ export const ExtensionCatalogueSchema = z.object({
       version: z.string().max(80),
       previousVersion: z.string().max(80).optional(),
       enabled: z.boolean(),
+      panels: z.array(ExtensionPanelSchema).max(4).optional(),
       tools: z.array(z.object({ id: SlugSchema }).strict()).max(4).optional(),
       formats: z.array(ExtensionFormatSchema).max(8).optional(),
       reports: z.array(z.object({ id: z.string().max(64), title: z.string().max(80),

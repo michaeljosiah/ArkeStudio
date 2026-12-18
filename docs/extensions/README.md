@@ -17,13 +17,14 @@ API 1 examples, build revisions, platform coverage and remaining manual checks.
 | [Describe an image model](models.md) · [source](ink/) | 1 | Ink study appears under AI models with an unverified price | Enable the pack and check the provider status. The example is synthetic |
 | [Make a local recipe](recipes.md) · [source](sketchbook/) | 1 | Pencil study appears in the image picker | Check Draft Image and the local engine in Settings |
 | [Connect an image service](image-jobs.md) · [source](image-service/) | 1 | Paper sunrise draws a 256 × 256 image | Start the mock and check access in Extensions |
+| [Pin a chapter inspector](panels.md) · [source](inspector/) | 1 | Local report beside a manuscript or in a sheet | Choose placement and sensitivity in Settings |
 | [Add a continuity check](../agents/README.md#add-a-continuity-check) · [source](continuity/) | 1 | Manage access appears in an open world | Allow each assistant and start a new session |
 | [Import outlines, export HTML and adjust WAV gain](transfers.md) · [source](formats/) | 1 | File formats appears in Chapters | Enable the pack and open a writable story on desktop |
 | [Report repeated phrases](report-runtime.md) · [source](repetition/) | 1 | Reports appears on saved text in Windows x64 | Select an unambiguous range or use Markdown source |
 
 For a Windows desktop with selection reports, try [Check repeated phrases](report-runtime.md)
 using the [example](repetition/). The 0.5.184 report above predates this addition.
-Panels and a marketplace are planned. Use the guide for your build.
+A marketplace is planned. Use the guide for your build.
 Earlier readers can reject an unfamiliar contribution even within API 1.
 
 An extension pack describes what it adds to Studio. Start with the [Fantasy toolkit](example/extension.json) and its [skill](example/skills/magic.md). Together they describe a way to check the cost of magic in a story.
@@ -67,6 +68,7 @@ All top-level fields are required. Choose one or more entries under `contributes
 | `contributes.models` | Optional array of one to eight [fal image descriptions](models.md). |
 | `contributes.recipes` | Optional array of one to four [SDXL variations](recipes.md). |
 | `contributes.providers` | Optional array of one to four [image services](image-jobs.md). Each connection needs desktop approval. |
+| `contributes.panels` | Up to four [inspectors](panels.md) with host controls. |
 | `contributes.tools` | One to four [continuity checks](../agents/README.md#add-a-continuity-check), off until granted. |
 | `contributes.formats` | One to eight [file formats](transfers.md) when supplied. Preview before saving. |
 | `contributes.reports` | One to four [local reports](report-runtime.md) when supplied. Approve one saved passage per run. |

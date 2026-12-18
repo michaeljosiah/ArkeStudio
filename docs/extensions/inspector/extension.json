@@ -1,0 +1,22 @@
+{
+  "id": "writer.inspector",
+  "name": "Continuity inspector",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "permissions": [],
+  "contributes": {
+    "panels": [{
+      "id": "continuity",
+      "version": 1,
+      "slot": "chapter.inspector",
+      "title": "Continuity",
+      "controls": [
+        { "kind": "text", "value": "Find repeated phrases in the saved chapter." },
+        { "kind": "list", "items": ["Check for a duplicated passage.", "Keep deliberate echoes."] },
+        { "kind": "field", "name": "sensitivity", "label": "Sensitivity" },
+        { "kind": "button", "command": "check-repetition", "label": "Check for repeats" },
+        { "kind": "diagnostics" }
+      ]
+    }]
+  }
+}

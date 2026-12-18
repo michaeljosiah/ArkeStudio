@@ -81,6 +81,7 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
         manifest.id + " · Unverified publisher",
         plan.currentVersion ? "Version " + plan.currentVersion + " → " + manifest.version : "Version " + manifest.version,
         "No additional permissions on install.",
+        ...(manifest.contributes.panels ?? []).map(item => "Chapter inspector · " + item.title + " · local display only"),
         ...(manifest.contributes.tools ?? []).map(item => "Read-only continuity check · " + item.id + " · off until granted"),
         ...(manifest.contributes.formats ?? []).map(item => "File format · " + item.title + " · " + item.target),
         ...(manifest.contributes.reports ?? []).map(item => "WebAssembly report · " + item.title + " · requires approval for each selection."),

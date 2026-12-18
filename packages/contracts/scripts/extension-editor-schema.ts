@@ -4,10 +4,10 @@ import { ExtensionManifestSchema } from "../src/extension-manifest.js";
 export function editorSchema() {
   const schema = zodToJsonSchema(ExtensionManifestSchema, { $refStrategy: "none" });
   // JSON Schema cannot infer the cross-field refinement from TypeScript.
-  if ("properties" in schema) Object.assign(schema.properties["contributes"]!, {
+  const contributions = "properties" in schema && schema.properties["contributes"];
+  if (contributions && "properties" in contributions) Object.assign(contributions, {
     anyOf: [
-      { required: ["starter"] }, { required: ["effects"] }, { required: ["models"] }, { required: ["recipes"] },
-      { required: ["providers"] }, { required: ["reports"] },
+      ...Object.keys(contributions.properties).filter(key => key !== "skills").map(key => ({ required: [key] })),
       { required: ["skills"], properties: { skills: { type: "array", minItems: 1 } } },
     ],
   });

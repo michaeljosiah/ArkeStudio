@@ -4,6 +4,7 @@ import { Button } from "../components/ui.js";
 import { openDataFolder, useStoreSelector } from "../lib/store.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { ReportShortcut, reportItems } from "./selection-reports.js";
+import { InspectorSettings } from "./chapter-inspectors.js";
 import { ToolAccessControl } from "./tool-access.js";
 import { ExtensionStarter } from "./extension-starter.js";
 
@@ -82,6 +83,7 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
         <p>{pack.id} · v{pack.version} · {pack.enabled ? "Enabled" : "Disabled"}</p>
         <details>
           <summary>{[pack.hasStarter && "World starter",
+            pack.panels && "Chapter inspectors",
             pack.tools && "Continuity checks",
             pack.formats && "File formats",
             pack.reports && "Selection reports",
@@ -89,6 +91,7 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
             pack.models && (pack.models.length === 1 ? "1 model" : pack.models.length + " models"),
             pack.effects && (pack.effects.length === 1 ? "1 effect" : pack.effects.length + " effects")].filter(Boolean).join(" · ")}</summary>
           <ul>{pack.skills.map(skill => <li key={skill.id}>{skill.title}</li>)}
+            {pack.panels?.map(panel => <li key={panel.id}>{panel.title} · Chapter inspector</li>)}
             {pack.tools?.map(item => <li key={item.id}>{item.id} · Read-only check · Allow each assistant separately</li>)}
             {pack.formats?.map(item => <li key={item.id}>{item.title} · Chapters → File formats</li>)}
             {pack.reports?.map(item => <li key={item.id}>{item.title} · Local WebAssembly · Approve each selection</li>)}
@@ -96,6 +99,8 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
             {pack.effects?.map(effect => <li key={effect.id}>{effect.label} · Effects library</li>)}</ul>
           <p>Unverified publisher · No additional permissions</p>
         </details>
+        {ready && pack.enabled && pack.panels?.map(panel => <InspectorSettings key={pack.revision + "/" + panel.id}
+          id={pack.id + "/" + panel.id} title={panel.title} world={world?.worldId} />)}
         {manage && world && pack.enabled && pack.tools?.map(tool => <ToolAccessControl
           key={catalogue?.revision + "/" + tool.id} manage={manage}
           command={{ kind: "tool-access", id: pack.id, revision: pack.revision, worldId: world.worldId, tool: tool.id }} />)}

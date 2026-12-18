@@ -971,6 +971,190 @@
           "minItems": 1,
           "maxItems": 4
         },
+        "panels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+              },
+              "version": {
+                "type": "number",
+                "const": 1
+              },
+              "slot": {
+                "type": "string",
+                "const": "chapter.inspector"
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 60,
+                "allOf": [
+                  {
+                    "pattern": "^\\S(?:[^\\r\\n]*\\S)?$"
+                  },
+                  {
+                    "pattern": "^[^<>\\p{Cc}\\p{Cf}]+$"
+                  }
+                ]
+              },
+              "controls": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "text"
+                        },
+                        "value": {
+                          "type": "string",
+                          "maxLength": 160,
+                          "allOf": [
+                            {
+                              "pattern": "^\\S(?:[^\\r\\n]*\\S)?$"
+                            },
+                            {
+                              "pattern": "^[^<>\\p{Cc}\\p{Cf}]+$"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "list"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 160,
+                            "allOf": [
+                              {
+                                "pattern": "^\\S(?:[^\\r\\n]*\\S)?$"
+                              },
+                              {
+                                "pattern": "^[^<>\\p{Cc}\\p{Cf}]+$"
+                              }
+                            ]
+                          },
+                          "minItems": 1,
+                          "maxItems": 4
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "items"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "field"
+                        },
+                        "label": {
+                          "type": "string",
+                          "maxLength": 160,
+                          "allOf": [
+                            {
+                              "pattern": "^\\S(?:[^\\r\\n]*\\S)?$"
+                            },
+                            {
+                              "pattern": "^[^<>\\p{Cc}\\p{Cf}]+$"
+                            }
+                          ]
+                        },
+                        "name": {
+                          "type": "string",
+                          "const": "sensitivity"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "label",
+                        "name"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "diagnostics"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "button"
+                        },
+                        "label": {
+                          "type": "string",
+                          "maxLength": 160,
+                          "allOf": [
+                            {
+                              "pattern": "^\\S(?:[^\\r\\n]*\\S)?$"
+                            },
+                            {
+                              "pattern": "^[^<>\\p{Cc}\\p{Cf}]+$"
+                            }
+                          ]
+                        },
+                        "command": {
+                          "type": "string",
+                          "const": "check-repetition"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "label",
+                        "command"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "minItems": 2,
+                "maxItems": 5
+              }
+            },
+            "required": [
+              "id",
+              "version",
+              "slot",
+              "title",
+              "controls"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 4
+        },
         "tools": {
           "type": "array",
           "items": {
@@ -1202,6 +1386,21 @@
         {
           "required": [
             "providers"
+          ]
+        },
+        {
+          "required": [
+            "panels"
+          ]
+        },
+        {
+          "required": [
+            "tools"
+          ]
+        },
+        {
+          "required": [
+            "formats"
           ]
         },
         {
