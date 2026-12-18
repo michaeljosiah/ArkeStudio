@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { SHEET_SHAPES } from "./sheet-shapes.js";
 import { PackModelSchema } from "./extension-model.js";
+import { PackRecipeSchema } from "./extension-recipe.js";
 import { contributionId, ExtensionIdSchema, label, slug } from "./extension-names.js";
 export { ExtensionIdSchema } from "./extension-names.js";
 import { EffectAppearanceSchema, EffectPresetSchema } from "./editor-effects.js";
@@ -79,10 +80,11 @@ function manifestSchema() {
       skills: z.array(skillSchema()).max(32).default([]),
       effects: z.array(ExtensionEffectSchema).min(1).max(8).optional(),
       models: z.array(PackModelSchema).min(1).max(8).optional(),
-    }).strict().refine(c => c.starter || c.skills.length || c.effects || c.models, "Include at least one contribution."),
+      recipes: z.array(PackRecipeSchema).min(1).max(4).optional(),
+    }).strict().refine(c => c.starter || c.skills.length || c.effects || c.models || c.recipes, "Include at least one contribution."),
   }).strict().superRefine(({ contributes }, ctx) => {
     const ids = new Set(contributes.skills.map(skill => skill.id));
-    for (const kind of ["effects", "models"] as const) {
+    for (const kind of ["effects", "models", "recipes"] as const) {
       contributes[kind]?.forEach(({ id }, index) => {
         if (ids.has(id)) ctx.addIssue({ code: "custom", path: ["contributes", kind, index, "id"],
           message: "Choose a unique contribution ID." });

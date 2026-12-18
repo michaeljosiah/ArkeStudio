@@ -5,9 +5,11 @@ import { dirname, extname, join } from "node:path";
 import {
   ARTIFACT_RETRIEVAL_HELD_MESSAGE,
   isPackModelId,
+  isPackRecipe,
   missingPackModel,
   packImagePayload,
   type FrozenPackModel,
+  type PackRecipeSource,
   ArtifactTransferSettingsSchema,
   type ArtifactTransferSettings,
   canDeleteJob,
@@ -140,6 +142,7 @@ export interface DispatchClient {
       /** The recipe identity frozen at enqueue, so the client can refuse a moved catalogue (R-15). */
       recipe?: RecipeIdentity;
       packModel?: FrozenPackModel;
+      packRecipe?: PackRecipeSource;
     },
     context?: { jobId?: string; attempt?: number; model?: string },
   ): Promise<{ remoteId: string; artifacts?: DispatchArtifact[]; speechUsage?: SpeechUsage; costMicroUsd?: number; error?: string }>;
@@ -217,6 +220,7 @@ export interface JobQueueOptions {
   /** Resolve qualified speech pricing at admission and immediately before paid I/O. */
   speechModel?: (provider: string, model: string) => ManifestModel | undefined;
   packModel?: (id: string) => FrozenPackModel | undefined;
+  packRecipe?: (id: string) => PackRecipeSource | undefined;
   /**
    * A read on a key the author marked free was billed or refused for payment (design turn 182).
    * The host records it so later reads are priced; the switch itself is never turned off here.
@@ -875,7 +879,7 @@ export class JobQueue {
       throw new Error("Speech pricing changed. Review the new quote before reading.");
     }
     let packModel: FrozenPackModel | undefined;
-    if (isPackModelId(input.model)) {
+    if (isPackModelId(input.model) && !isPackRecipe(input.model)) {
       packModel = this.opts.packModel?.(input.model);
       if (!packModel || input.provider !== packModel.model.provider) throw new Error(missingPackModel);
       packImagePayload(packModel, input);
@@ -1438,6 +1442,7 @@ export class JobQueue {
           signal: submitAbort.signal,
           params: providerParams(job.params),
           ...(job.packModel ? { packModel: job.packModel } : {}),
+          ...(isPackRecipe(job.model) ? { packRecipe: this.opts.packRecipe?.(job.model) } : {}),
           ...(designedVoice ? { designedVoice } : {}),
           ...(job.target.kind === "voice-design" ? { voiceDesign: true as const } : {}),
           ...(imageReferences ? { imageReferences } : {}),

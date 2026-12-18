@@ -19,6 +19,7 @@ import type {
 
 export interface SubmitRequest {
   packModel?: import("@arke-studio/contracts").FrozenPackModel;
+  packRecipe?: import("@arke-studio/contracts").PackRecipeSource;
   voiceDesign?: true;
   /** Host-resolved stable world target, never supplied directly by the renderer. */
   designedVoice?: { target: string; remoteId: string };

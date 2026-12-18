@@ -182,6 +182,8 @@ import {
   comfyUiRecoveryDecision,
   modelEligible,
   packModelRefusal,
+  isPackModelId,
+  isPackRecipe,
   modelForCapability,
   productionVideoModel,
   harnessModelReference,
@@ -321,6 +323,7 @@ import type { SystemResourceService } from "./system-resources.js";
 import type { ExtensionRegistry } from "./extensions/registry.js";
 import { worldDependencies } from "./world/extension-data.js";
 import { starterProposal } from "./extensions/starter.js";
+import { recipeRefusal } from "./extensions/recipe-admission.js";
 import type { AppStorageService } from "./storage/service.js";
 import { SetupFileStorage } from "./storage/setup-files.js";
 import { SetupArchiveStorage } from "./storage/setup-archive.js";
@@ -4372,6 +4375,7 @@ export class Coordinator {
             journalPath: join(opts.appRoot, "queue", "jobs.jsonl"),
             clients: opts.dispatchClients,
             speechModel: (provider, id) => this.opts.manifest?.models.find(model => model.provider === provider && model.id === id),
+            packRecipe: id => this.extensions?.recipeSource(id),
             packModel: id => {
               const row = this.opts.manifest?.models.find(model => model.id === id);
               if (!row?.packModel) return undefined;
@@ -4580,6 +4584,8 @@ export class Coordinator {
             // refused with the readiness reason before anything is journalled. `unknown`
             // dispatches (D15) — the floor could not be checked, which is not a refusal.
             admit: async (input) => {
+              if (isPackRecipe(input.model) && input.provider !== "comfyui")
+                return { ok: false, reason: "Select the local ComfyUI recipe again." };
               try { await this.requireSpeechInputsAvailable([input], this.speechAdmissionChecks.get(input)); }
               catch (error) { return { ok: false, reason: describeCoordinatorError(error) }; }
               if (input.params.adapters !== undefined) {
@@ -4624,6 +4630,11 @@ export class Coordinator {
               if (!service) return { ok: false, reason: "local recipes are not configured in this build" };
               const status = await service.status(this.readModel.getState().app.runtime?.probes ?? null);
               const recipe = status.recipes.find((r) => r.recipeId === input.model);
+              if (isPackRecipe(input.model)) {
+                const reason = recipeRefusal(input, this.extensions?.recipeSource(input.model), service.identityFor(input.model),
+                  this.readModel.getState().app.models.disabled.includes(input.model));
+                if (reason) return { ok: false, reason };
+              }
               if (!recipe) return { ok: false, reason: `"${input.model}" is not a shipped recipe` };
               if (recipe.state === "disabled") {
                 return { ok: false, reason: recipe.reason ?? "the recipe is not ready on this machine" };
@@ -4644,6 +4655,11 @@ export class Coordinator {
             // Per-source recovery for local-engine jobs (SPEC-021 §2.11): the pure decision
             // table over the identity frozen at enqueue, against the engine resolved now.
             beforeSubmit: async (job) => {
+              if (isPackRecipe(job.model)) {
+                const reason = recipeRefusal(job, this.extensions?.recipeSource(job.model),
+                  this.opts.comfyui?.service.identityFor(job.model) ?? null, this.readModel.getState().app.models.disabled.includes(job.model));
+                if (reason) throw new Error(reason);
+              }
               await this.guardAdapters(job.model, job.params.adapters);
               if (job.capability === "voice-tts" && this.readModel.getState().app.models.disabled.includes(job.model)) throw new Error("That voice model is turned off in AI models.");
             },
@@ -5892,10 +5908,11 @@ export class Coordinator {
       this.lifecycleDisposers.add(this.extensions.subscribe(catalogue => {
         if (this.stopping) return;
         const previous = this.plannedManifest?.manifest;
+        this.opts.comfyui?.service.setPackRecipes?.(this.extensions?.recipeFacts() ?? []);
         this.plannedManifest = null;
         const manifest = this.opts.manifest;
         this.emit({ type: "extensions.changed", at: this.nowIso(), catalogue,
-          ...(previous?.models.some(row => row.packModel) || manifest?.models.some(row => row.packModel) ? { manifest } : {}) });
+          ...(previous?.models.some(row => isPackModelId(row.id)) || manifest?.models.some(row => isPackModelId(row.id)) ? { manifest } : {}) });
       }));
       await this.extensions.refresh();
     }

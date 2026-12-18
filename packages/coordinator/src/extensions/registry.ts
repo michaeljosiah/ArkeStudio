@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { falImageModel } from "@arke-studio/providers";
+import { compilePackRecipe, comfyUiRecipeIdentity, falImageModel, packRecipeModel } from "@arke-studio/providers";
+import type { PackRecipeSource } from "@arke-studio/contracts";
 import type { ManifestModel, ModelManifest } from "@arke-studio/contracts";
 import { extensionSkillId, type ExtensionCatalogue, type ReviewedSkill, type WorldDependency } from "@arke-studio/contracts";
 import { loadCraftSkill } from "../harness/skills.js";
@@ -15,6 +16,20 @@ export class ExtensionRegistry {
   private scan = 0;
   private digests = new Map<string, string>();
   private models: ManifestModel[] = [];
+  private recipes = new Map<string, PackRecipeSource>();
+
+  recipeSource(id: string): PackRecipeSource | undefined {
+    return structuredClone(this.recipes.get(id));
+  }
+
+  recipeFacts() {
+    return Array.from(this.recipes.values(), source => {
+      const recipe = compilePackRecipe(source);
+      return { id: recipe.id, displayName: recipe.displayName, version: recipe.recipeVersion,
+        identity: comfyUiRecipeIdentity(recipe), minEngineVersion: recipe.engine.minVersion,
+        exercisedThroughVersion: recipe.engine.exercisedThroughVersion };
+    });
+  }
 
   withModels(manifest: ModelManifest): ModelManifest {
     if (!this.models.length) return manifest;
@@ -36,6 +51,7 @@ export class ExtensionRegistry {
     const scan = ++this.scan;
     const packages: Row[] = [];
     const models: ManifestModel[] = [];
+    const recipes = new Map<string, PackRecipeSource>();
     const digests = new Map<string, string>();
     let status: ExtensionCatalogue["status"] = this.safeMode ? "safe-mode" : "ready";
     if (!this.safeMode) {
@@ -47,6 +63,13 @@ export class ExtensionRegistry {
             if (!record) continue;
             const { manifest } = record.pack;
             const descriptors = manifest.contributes.models;
+            const local = manifest.contributes.recipes;
+            if (record.enabled && local) {
+              const sources = local.map(recipe => ({ packageId: manifest.id, recipe }));
+              const compiled = sources.map(compilePackRecipe);
+              compiled.forEach((recipe, index) => recipes.set(recipe.id, sources[index]!));
+              models.push(...compiled.map(packRecipeModel));
+            }
             if (record.enabled && descriptors) models.push(...descriptors.map(model => falImageModel({
               model, packageId: manifest.id, version: manifest.version, digest: record.pack.digest,
             })));
@@ -54,7 +77,10 @@ export class ExtensionRegistry {
             packages.push({ id, revision: record.revision, name: manifest.name, version: manifest.version,
               ...(manifest.contributes.starter ? { hasStarter: true as const } : {}),
               ...(manifest.contributes.effects ? { effects: manifest.contributes.effects } : {}),
-              ...(descriptors ? { models: descriptors.map(model => model.displayName) } : {}),
+              ...(descriptors || local ? { models: [
+                ...(descriptors ?? []).map(model => model.displayName + " · unverified price"),
+                ...(local ?? []).map(recipe => recipe.displayName + " · Local SDXL"),
+              ] } : {}),
               previousVersion: record.previousVersion, enabled: record.enabled,
               skills: manifest.contributes.skills.map(skill => ({ id: extensionSkillId(manifest, skill), title: skill.title })) });
           } catch {
@@ -68,6 +94,7 @@ export class ExtensionRegistry {
     if (scan !== this.scan) return;
     this.digests = digests;
     this.models = status === "ready" ? models : [];
+    this.recipes = status === "ready" ? recipes : new Map();
     this.catalogue = { revision: randomUUID(), status, packages };
     for (const listener of this.listeners) listener(this.snapshot());
   }

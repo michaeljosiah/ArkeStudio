@@ -17,7 +17,7 @@ export const ExtensionCatalogueSchema = z.object({
       enabled: z.boolean(),
       hasStarter: z.literal(true).optional(),
       effects: z.array(ExtensionEffectSchema).max(8).optional(),
-      models: z.array(z.string().max(100)).max(8).optional(),
+      models: z.array(z.string().max(130)).max(12).optional(),
       skills: z.array(z.object({ id: z.string(), title: z.string() }).strict()).max(32),
     }).strict(),
     z.object({ id: ExtensionIdSchema, problem: z.literal("unreadable") }).strict(),

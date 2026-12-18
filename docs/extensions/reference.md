@@ -56,3 +56,66 @@ Include at least one contribution and one control per effect. The [format guide]
 | `contributes.models[].pricing.microUsdPerImage` | Yes | undefined to 1000000000 |
 | `contributes.models[].pricing.source` | Yes | Up to 100 characters |
 | `contributes.models[].pricing.asOf` | Yes | string |
+| `contributes.recipes` | No | 1 to 4 items |
+| `contributes.recipes[].id` | Yes | Up to 64 characters |
+| `contributes.recipes[].displayName` | Yes | Up to 80 characters |
+| `contributes.recipes[].profile` | Yes | sdxl-core-v1 |
+| `contributes.recipes[].revision` | Yes | undefined to 2147483647 |
+| `contributes.recipes[].engine` | Yes | object |
+| `contributes.recipes[].engine.minVersion` | Yes | 0.3.45 |
+| `contributes.recipes[].engine.exercisedThroughVersion` | Yes | 0.38.1 |
+| `contributes.recipes[].checkpoint` | Yes | object |
+| `contributes.recipes[].checkpoint.file` | Yes | sd_xl_base_1.0.safetensors |
+| `contributes.recipes[].checkpoint.sizeBytes` | Yes | 6938078334 |
+| `contributes.recipes[].checkpoint.sha256` | Yes | 31e35c80fc4829d14f90153f4c74cd59c90b779f6afe05a74cd6120b893f7e5b |
+| `contributes.recipes[].params` | Yes | object |
+| `contributes.recipes[].params.prompt` | Yes | object |
+| `contributes.recipes[].params.prompt.kind` | Yes | string |
+| `contributes.recipes[].params.prompt.required` | Yes | true |
+| `contributes.recipes[].params.prompt.maxChars` | Yes | 1 to 2000 |
+| `contributes.recipes[].params.prompt.bind` | Yes | 1 to 1 items |
+| `contributes.recipes[].graph` | Yes | object |
+| `contributes.recipes[].graph.3` | Yes | object |
+| `contributes.recipes[].graph.3.class_type` | Yes | KSampler |
+| `contributes.recipes[].graph.3.inputs` | Yes | object |
+| `contributes.recipes[].graph.3.inputs.seed` | Yes | 0 |
+| `contributes.recipes[].graph.3.inputs.steps` | Yes | 1 to 25 |
+| `contributes.recipes[].graph.3.inputs.cfg` | Yes | 1 to 10 |
+| `contributes.recipes[].graph.3.inputs.sampler_name` | Yes | euler |
+| `contributes.recipes[].graph.3.inputs.scheduler` | Yes | normal |
+| `contributes.recipes[].graph.3.inputs.denoise` | Yes | 1 |
+| `contributes.recipes[].graph.3.inputs.model` | Yes | 2 to 2 items |
+| `contributes.recipes[].graph.3.inputs.positive` | Yes | 2 to 2 items |
+| `contributes.recipes[].graph.3.inputs.negative` | Yes | 2 to 2 items |
+| `contributes.recipes[].graph.3.inputs.latent_image` | Yes | 2 to 2 items |
+| `contributes.recipes[].graph.4` | Yes | object |
+| `contributes.recipes[].graph.4.class_type` | Yes | CheckpointLoaderSimple |
+| `contributes.recipes[].graph.4.inputs` | Yes | object |
+| `contributes.recipes[].graph.4.inputs.ckpt_name` | Yes | sd_xl_base_1.0.safetensors |
+| `contributes.recipes[].graph.5` | Yes | object |
+| `contributes.recipes[].graph.5.class_type` | Yes | EmptyLatentImage |
+| `contributes.recipes[].graph.5.inputs` | Yes | object |
+| `contributes.recipes[].graph.5.inputs.width` | Yes | 1024 |
+| `contributes.recipes[].graph.5.inputs.height` | Yes | 1024 |
+| `contributes.recipes[].graph.5.inputs.batch_size` | Yes | 1 |
+| `contributes.recipes[].graph.6` | Yes | object |
+| `contributes.recipes[].graph.6.class_type` | Yes | CLIPTextEncode |
+| `contributes.recipes[].graph.6.inputs` | Yes | object |
+| `contributes.recipes[].graph.6.inputs.text` | Yes |  |
+| `contributes.recipes[].graph.6.inputs.clip` | Yes | 2 to 2 items |
+| `contributes.recipes[].graph.7` | Yes | object |
+| `contributes.recipes[].graph.7.class_type` | Yes | CLIPTextEncode |
+| `contributes.recipes[].graph.7.inputs` | Yes | object |
+| `contributes.recipes[].graph.7.inputs.text` | Yes | Up to 500 characters |
+| `contributes.recipes[].graph.7.inputs.clip` | Yes | 2 to 2 items |
+| `contributes.recipes[].graph.8` | Yes | object |
+| `contributes.recipes[].graph.8.class_type` | Yes | VAEDecode |
+| `contributes.recipes[].graph.8.inputs` | Yes | object |
+| `contributes.recipes[].graph.8.inputs.samples` | Yes | 2 to 2 items |
+| `contributes.recipes[].graph.8.inputs.vae` | Yes | 2 to 2 items |
+| `contributes.recipes[].graph.9` | Yes | object |
+| `contributes.recipes[].graph.9.class_type` | Yes | SaveImage |
+| `contributes.recipes[].graph.9.inputs` | Yes | object |
+| `contributes.recipes[].graph.9.inputs.images` | Yes | 2 to 2 items |
+| `contributes.recipes[].graph.9.inputs.filename_prefix` | Yes | arke |
+| `contributes.recipes[].outputNode` | Yes | 9 |

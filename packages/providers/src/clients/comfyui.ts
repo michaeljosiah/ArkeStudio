@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isPackRecipe } from "@arke-studio/contracts";
 import { recipeWithAdapters } from "../comfyui/adapters.js";
 import type { CapabilityProbe, ClientDeclarations } from "@arke-studio/contracts";
 import { ARTIFACT_RESULT_LIMITS, artifactResultReadLimit, artifactTransferLimits, COMFYUI_VERSION_FLOOR, JobSamplingSchema, UPSCALE_DIMENSIONS, compareComfyUiVersions, meetsComfyUiVersion } from "@arke-studio/contracts";
@@ -6,6 +7,7 @@ import {
   callerParamNames,
   comfyUiRecipeById,
   comfyUiRecipeIdentity,
+  compilePackRecipe,
   comfyUiRouteRecipe,
   IMAGE_DIMENSIONS,
   IMAGE_TIER_DIMENSIONS,
@@ -573,7 +575,7 @@ export class ComfyUiClient implements ProviderClient {
       const output = params["output"] as { width?: unknown; height?: unknown; aspect?: unknown; resolution?: unknown } | undefined;
       // A recipe with tiers sizes from the chosen tier's canvases; its resolution word says which.
       const tiered = typeof output?.resolution === "string" ? IMAGE_TIER_DIMENSIONS[recipe.id]?.[output.resolution] : undefined;
-      const buckets = tiered ?? IMAGE_DIMENSIONS[recipe.id];
+      const buckets = tiered ?? IMAGE_DIMENSIONS[isPackRecipe(recipe.id) ? "comfyui-draft-image" : recipe.id];
       if (buckets === undefined) throw new Error(`comfyui: ${recipe.displayName} has no image dimensions`);
       const requestedAspect = output?.aspect ?? params["aspect"] ?? params["aspect_ratio"];
       const aspect =
@@ -751,7 +753,15 @@ export class ComfyUiClient implements ProviderClient {
 
   async submit(_key: string, request: SubmitRequest, _context?: ProviderCallContext): Promise<SubmitResult> {
     if (this.disposed) throw new Error("comfyui: the provider client is disposed");
-    const baseRecipe = comfyUiRecipeById(request.model);
+    const baseRecipe = request.packRecipe ? compilePackRecipe(request.packRecipe) : comfyUiRecipeById(request.model);
+    const packEndpoint = request.packRecipe && this.require(request.model);
+    if (isPackRecipe(request.model) || request.packRecipe) {
+      if (baseRecipe?.id !== request.model || !request.recipe?.engineVersion)
+        throw new ProviderRequestRejectedError("The installed recipe or engine changed. Preview the request again.");
+      if (request.params.adapters || request.params.recipeRoute || request.params.sampling || request.imageReferences?.length ||
+          request.videoReferences?.length || request.audioReferences?.length)
+        throw new ProviderRequestRejectedError("This SDXL profile accepts only a prompt and seed.");
+    }
     if (!baseRecipe) throw new Error(`comfyui: "${request.model}" is not a shipped recipe`);
     if (request.capability !== baseRecipe.capability) {
       throw new ProviderRequestRejectedError(`comfyui: ${baseRecipe.displayName} does not support ${request.capability}`);
@@ -813,6 +823,7 @@ export class ComfyUiClient implements ProviderClient {
      */
     if (frozen?.engineVersion !== undefined) {
       const live = await this.engineVersion(request.signal, recipe.id);
+      if (packEndpoint && !live) throw new ProviderRequestRejectedError("Reconnect to the local engine to verify its version.");
       if (live !== null) {
         this.engineVersionSeen = live;
         if (compareComfyUiVersions(live, frozen.engineVersion) !== 0) {
@@ -921,6 +932,8 @@ export class ComfyUiClient implements ProviderClient {
     const graph = dropUnusedReferences(recipe, substituteRecipeParams(recipe, values), prepared.length, media.videos.length, media.audio.length);
     for (const [index, name] of adapterNames.entries()) graph[`arke_adapter_${index}`]!.inputs.lora_name = name;
     if (recipe !== routedRecipe) await this.adapterGuard!(recipe.id, request.params.adapters);
+    if (packEndpoint && (base !== packEndpoint || base !== this.require(recipe.id)))
+      throw new ProviderRequestRejectedError("The local engine changed. Preview the request again.");
     const { status, body } = await jsonRequest(this.fetchImpl, this.id, `${base}/prompt`, {
       method: "POST",
       redirect: "manual",
@@ -1026,7 +1039,9 @@ export class ComfyUiClient implements ProviderClient {
     limits: ReturnType<typeof artifactTransferLimits>): Promise<FetchedArtifact[]> {
     if (this.disposed) throw new Error("comfyui: the provider client is disposed");
     const model = context?.model;
-    const recipe = model !== undefined ? comfyUiRecipeById(model) : null;
+    // Every supported SDXL variant uses the same authoritative output slot.
+    // Polling an already submitted job remains possible after a pack is removed.
+    const recipe = model !== undefined ? comfyUiRecipeById(isPackRecipe(model) ? "comfyui-draft-image" : model) : null;
     if (!recipe) {
       throw new Error("comfyui: cannot select the authoritative output without the recipe id");
     }

@@ -6,7 +6,7 @@ export function editorSchema() {
   // JSON Schema cannot infer the cross-field refinement from TypeScript.
   if ("properties" in schema) Object.assign(schema.properties["contributes"]!, {
     anyOf: [
-      { required: ["starter"] }, { required: ["effects"] }, { required: ["models"] },
+      { required: ["starter"] }, { required: ["effects"] }, { required: ["models"] }, { required: ["recipes"] },
       { required: ["skills"], properties: { skills: { type: "array", minItems: 1 } } },
     ],
   });

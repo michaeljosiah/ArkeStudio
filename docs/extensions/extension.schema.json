@@ -352,6 +352,528 @@
           },
           "minItems": 1,
           "maxItems": 8
+        },
+        "recipes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+              },
+              "displayName": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^\\S(?:[^\\r\\n]*\\S)?$"
+              },
+              "profile": {
+                "type": "string",
+                "const": "sdxl-core-v1"
+              },
+              "revision": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 2147483647
+              },
+              "engine": {
+                "type": "object",
+                "properties": {
+                  "minVersion": {
+                    "type": "string",
+                    "const": "0.3.45"
+                  },
+                  "exercisedThroughVersion": {
+                    "type": "string",
+                    "const": "0.38.1"
+                  }
+                },
+                "required": [
+                  "minVersion",
+                  "exercisedThroughVersion"
+                ],
+                "additionalProperties": false
+              },
+              "checkpoint": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "const": "sd_xl_base_1.0.safetensors"
+                  },
+                  "sizeBytes": {
+                    "type": "number",
+                    "const": 6938078334
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "const": "31e35c80fc4829d14f90153f4c74cd59c90b779f6afe05a74cd6120b893f7e5b"
+                  }
+                },
+                "required": [
+                  "file",
+                  "sizeBytes",
+                  "sha256"
+                ],
+                "additionalProperties": false
+              },
+              "params": {
+                "type": "object",
+                "properties": {
+                  "prompt": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "string"
+                      },
+                      "required": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "maxChars": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2000
+                      },
+                      "bind": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 1,
+                        "items": [
+                          {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": [
+                              {
+                                "type": "string",
+                                "const": "6"
+                              },
+                              {
+                                "type": "string",
+                                "const": "text"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "required",
+                      "maxChars",
+                      "bind"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "prompt"
+                ],
+                "additionalProperties": false
+              },
+              "graph": {
+                "type": "object",
+                "properties": {
+                  "3": {
+                    "type": "object",
+                    "properties": {
+                      "class_type": {
+                        "type": "string",
+                        "const": "KSampler"
+                      },
+                      "inputs": {
+                        "type": "object",
+                        "properties": {
+                          "seed": {
+                            "type": "number",
+                            "const": 0
+                          },
+                          "steps": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 25
+                          },
+                          "cfg": {
+                            "type": "number",
+                            "minimum": 1,
+                            "maximum": 10
+                          },
+                          "sampler_name": {
+                            "type": "string",
+                            "const": "euler"
+                          },
+                          "scheduler": {
+                            "type": "string",
+                            "const": "normal"
+                          },
+                          "denoise": {
+                            "type": "number",
+                            "const": 1
+                          },
+                          "model": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": [
+                              {
+                                "type": "string",
+                                "const": "4"
+                              },
+                              {
+                                "type": "number",
+                                "const": 0
+                              }
+                            ]
+                          },
+                          "positive": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": [
+                              {
+                                "type": "string",
+                                "const": "6"
+                              },
+                              {
+                                "type": "number",
+                                "const": 0
+                              }
+                            ]
+                          },
+                          "negative": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": [
+                              {
+                                "type": "string",
+                                "const": "7"
+                              },
+                              {
+                                "type": "number",
+                                "const": 0
+                              }
+                            ]
+                          },
+                          "latent_image": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": [
+                              {
+                                "type": "string",
+                                "const": "5"
+                              },
+                              {
+                                "type": "number",
+                                "const": 0
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "seed",
+                          "steps",
+                          "cfg",
+                          "sampler_name",
+                          "scheduler",
+                          "denoise",
+                          "model",
+                          "positive",
+                          "negative",
+                          "latent_image"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "class_type",
+                      "inputs"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "4": {
+                    "type": "object",
+                    "properties": {
+                      "class_type": {
+                        "type": "string",
+                        "const": "CheckpointLoaderSimple"
+                      },
+                      "inputs": {
+                        "type": "object",
+                        "properties": {
+                          "ckpt_name": {
+                            "type": "string",
+                            "const": "sd_xl_base_1.0.safetensors"
+                          }
+                        },
+                        "required": [
+                          "ckpt_name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "class_type",
+                      "inputs"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "5": {
+                    "type": "object",
+                    "properties": {
+                      "class_type": {
+                        "type": "string",
+                        "const": "EmptyLatentImage"
+                      },
+                      "inputs": {
+                        "type": "object",
+                        "properties": {
+                          "width": {
+                            "type": "number",
+                            "const": 1024
+                          },
+                          "height": {
+                            "type": "number",
+                            "const": 1024
+                          },
+                          "batch_size": {
+                            "type": "number",
+                            "const": 1
+                          }
+                        },
+                        "required": [
+                          "width",
+                          "height",
+                          "batch_size"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "class_type",
+                      "inputs"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "6": {
+                    "type": "object",
+                    "properties": {
+                      "class_type": {
+                        "type": "string",
+                        "const": "CLIPTextEncode"
+                      },
+                      "inputs": {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "type": "string",
+                            "const": ""
+                          },
+                          "clip": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": [
+                              {
+                                "type": "string",
+                                "const": "4"
+                              },
+                              {
+                                "type": "number",
+                                "const": 1
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "clip"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "class_type",
+                      "inputs"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "7": {
+                    "type": "object",
+                    "properties": {
+                      "class_type": {
+                        "type": "string",
+                        "const": "CLIPTextEncode"
+                      },
+                      "inputs": {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "type": "string",
+                            "maxLength": 500
+                          },
+                          "clip": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": [
+                              {
+                                "type": "string",
+                                "const": "4"
+                              },
+                              {
+                                "type": "number",
+                                "const": 1
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "clip"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "class_type",
+                      "inputs"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "8": {
+                    "type": "object",
+                    "properties": {
+                      "class_type": {
+                        "type": "string",
+                        "const": "VAEDecode"
+                      },
+                      "inputs": {
+                        "type": "object",
+                        "properties": {
+                          "samples": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": [
+                              {
+                                "type": "string",
+                                "const": "3"
+                              },
+                              {
+                                "type": "number",
+                                "const": 0
+                              }
+                            ]
+                          },
+                          "vae": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": [
+                              {
+                                "type": "string",
+                                "const": "4"
+                              },
+                              {
+                                "type": "number",
+                                "const": 2
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "samples",
+                          "vae"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "class_type",
+                      "inputs"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "9": {
+                    "type": "object",
+                    "properties": {
+                      "class_type": {
+                        "type": "string",
+                        "const": "SaveImage"
+                      },
+                      "inputs": {
+                        "type": "object",
+                        "properties": {
+                          "images": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": [
+                              {
+                                "type": "string",
+                                "const": "8"
+                              },
+                              {
+                                "type": "number",
+                                "const": 0
+                              }
+                            ]
+                          },
+                          "filename_prefix": {
+                            "type": "string",
+                            "const": "arke"
+                          }
+                        },
+                        "required": [
+                          "images",
+                          "filename_prefix"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "class_type",
+                      "inputs"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "3",
+                  "4",
+                  "5",
+                  "6",
+                  "7",
+                  "8",
+                  "9"
+                ],
+                "additionalProperties": false
+              },
+              "outputNode": {
+                "type": "string",
+                "const": "9"
+              }
+            },
+            "required": [
+              "id",
+              "displayName",
+              "profile",
+              "revision",
+              "engine",
+              "checkpoint",
+              "params",
+              "graph",
+              "outputNode"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 4
         }
       },
       "additionalProperties": false,
@@ -369,6 +891,11 @@
         {
           "required": [
             "models"
+          ]
+        },
+        {
+          "required": [
+            "recipes"
           ]
         },
         {

@@ -137,6 +137,15 @@ describe("a local row's time beside its price (issue 2401)", () => {
   };
   const at = "2026-11-03T12:00:00.000Z";
 
+  it("quotes a selected local pack and blocks its missing revision", () => {
+    const id = "sdxl-core-v1:example.sketchbook/pencil-study@" + "b".repeat(64);
+    assert.equal(figure({ ...LOCAL, id, displayName: "Pencil study" }, undefined), "~$0.00");
+    assert.match(bar(), /Pencil study/);
+    __setStateForTest(stateWith({ routedImage: id }));
+    assert.match(bar(), /reinstall the original pack in Extensions/);
+    __setStateForTest(FIXTURE_STATE);
+  });
+
   it("is the price alone until there is a figure, then says whose it is", () => {
     assert.equal(figure(LOCAL, undefined), "~$0.00");
     assert.equal(figure({ ...LOCAL, pricing: { kind: "unmetered", typicalRunSec: 636 } }, undefined), "~$0.00 · ~11 min · reference");

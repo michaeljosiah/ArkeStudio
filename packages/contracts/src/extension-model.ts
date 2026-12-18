@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { contributionId, ExtensionIdSchema, label, slug } from "./extension-names.js";
+import { isPackRecipe } from "./extension-recipe.js";
 
 // SPEC-068 R-15. One known payload, one result and one unit price per paid job.
 export const PackModelSchema = z.object({
@@ -34,9 +35,9 @@ export function packModelId(source: FrozenPackModel): string {
 
 const qualified = new RegExp("^" + slug + "\\." + slug + "/" + slug + "@[a-f0-9]{64}$");
 export function isPackModelId(id: string): boolean {
-  return qualified.test(id);
+  return qualified.test(id) || isPackRecipe(id);
 }
-export const missingPackModel = "Enable or reinstall the original pack in Extensions, or choose another model.";
+export const missingPackModel = "Enable or reinstall the original pack in Extensions.";
 
 /** Map only fields implemented by fal-image-v1. Never forward arbitrary job params. */
 export function packImagePayload(source: FrozenPackModel, request: {

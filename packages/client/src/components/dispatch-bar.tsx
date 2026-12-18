@@ -241,7 +241,7 @@ export function resolveModel(
     const known = all.find((m) => m.id === candidateId) ?? null;
     return { model: known, stranded: known };
   }
-  return { model: usable.find(row => !row.packModel) ?? null, stranded: null };
+  return { model: usable.find(row => !isPackModelId(row.id)) ?? null, stranded: null };
 }
 
 /**
