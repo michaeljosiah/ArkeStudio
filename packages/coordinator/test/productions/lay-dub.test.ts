@@ -6,7 +6,7 @@ import { basePictureTrack, estimateMicroUsd, newId, seedStoryPictureTimeline, st
 import { SHIPPED_MANIFEST } from "@arke-studio/providers";
 import type { MediaProbe } from "../../src/media/probe.js";
 import { LAY_DUB_TARGET, layDubOnCut, type LayDubDeps } from "../../src/productions/lay-dub.js";
-import { checkSceneDub } from "../../src/productions/dub-check.js";
+import { checkSceneDub, decodeLane } from "../../src/productions/dub-check.js";
 import type { AgentMediaTools } from "../../src/media/agent-media-tools.js";
 import type { WorldBundle } from "@arke-studio/contracts";
 import { fileLandedDubs, SCENE_DUB_TARGET, sceneBoardFor } from "../../src/productions/scene-dub.js";
@@ -204,27 +204,35 @@ describe("the checks after a dub (design turn 294, rule 9)", () => {
     };
     let seed = 7; const noise = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; };
     const knock = board.sec - 0.6;
-    const tools = {
-      probe: async () => ({ durationSec: board.sec, streams: [{ index: 0, kind: "audio", codec: "pcm_s16le", durationSec: board.sec, startTimeSec: 0 }] }),
-      monoAudio: async (path: string, _stream: unknown, _from: number, _to: number, rate: number) =>
-        path.includes("dub-voices") ? fill(rate, lines.map(line => [line.atSec, line.endSec]), i => 0.3 * Math.sin(2 * Math.PI * 150 * i / rate))
+    // The second line is never said: it follows a line that is, and must not be heard in that line's voice (codex on PR 3775).
+    const silent = lines[1]!;
+    const whole = (path: string, rate: number) =>
+        path.includes("dub-voices") ? fill(rate, lines.filter(line => line !== silent).map(line => [line.atSec, line.endSec]), i => 0.3 * Math.sin(2 * Math.PI * 150 * i / rate))
           : path.includes("dub-effects") ? (() => {
             const pcm = fill(rate, [[cueAt("sp_crack") + 1 / 24, cueAt("sp_crack") + 1 / 24 + 0.02], [cueAt("sp_slam") + 0.5, cueAt("sp_slam") + 0.52]], () => 0.5 * noise());
             for (let i = Math.floor(knock * rate); i < Math.floor((knock + 0.02) * rate); i++) pcm[i] = noise();
             return pcm;
           })()
-          : fill(rate, [[0, board.sec]], () => 0.01 * noise()),
-      speechAudio: async (_path: string, _stream: unknown, from: number, to: number) => ({ bytes: new TextEncoder().encode(String(from)), durationSec: to - from }),
+          : fill(rate, [[0, board.sec]], () => 0.01 * noise());
+    const tools = {
+      probe: async () => ({ durationSec: board.sec, streams: [{ index: 0, kind: "audio", codec: "pcm_s16le", durationSec: board.sec, startTimeSec: 0 }] }),
+      // As the Studio's own decoder: a window of at most a minute, from where it is asked.
+      monoAudio: async (path: string, _stream: unknown, from: number, to: number, rate: number) => {
+        assert.ok(to - from <= 60, "a decode reads at most a minute");
+        return whole(path, rate).slice(Math.round(from * rate), Math.round(to * rate));
+      },
+      speechAudio: async (_path: string, _stream: unknown, from: number, to: number) => ({ bytes: new TextEncoder().encode(String((from + to) / 2)), durationSec: to - from }),
     } as unknown as AgentMediaTools;
     const heardAt = (bytes: Uint8Array) => Number(new TextDecoder().decode(bytes));
     const transcribe = async (bytes: Uint8Array) => {
-      const line = lines.find(candidate => Math.abs(Math.max(0, candidate.atSec - 0.2) - heardAt(bytes)) < 1e-6)!;
+      const line = lines.find(candidate => candidate.atSec <= heardAt(bytes) && heardAt(bytes) <= candidate.endSec)!;
       return line === lines[0] ? "something else entirely" : line.text;
     };
     const check = await checkSceneDub(store, PRODUCTION, SCENE, { tools, transcribe, mediaProbe: null, signal: new AbortController().signal });
     assert.ok(check !== null);
     assert.equal(check.wordsChecked, true);
-    assert.deepEqual(check.lines.map(line => [line.key, line.heard, line.words]), lines.map((line, index) => [line.key, true, index === 0 ? "wrong" : "right"]));
+    assert.deepEqual(check.lines.map(line => [line.key, line.heard, line.words]),
+      lines.map((line, index) => [line.key, line !== silent, line === silent ? "unchecked" : index === 0 ? "wrong" : "right"]));
     assert.equal(check.lines[0]!.said, "something else entirely");
     assert.ok(check.lines.every(line => line.voice === "unchecked"), "no voice was given for the fixture's speakers, so no register to hold them to");
     const crack = check.effects.find(effect => effect.spotId === "sp_crack")!, slam = check.effects.find(effect => effect.spotId === "sp_slam")!;
@@ -234,6 +242,22 @@ describe("the checks after a dub (design turn 294, rule 9)", () => {
     assert.ok(check.unasked.some(sound => sound.lane === "effects" && Math.abs(sound.atSec - knock) < 0.1), "the knock no cue asked for");
     // No dub split, nothing to check.
     assert.equal(await checkSceneDub(store, PRODUCTION, productionOf(store).scenes.find(scene => scene.id !== SCENE)!.id, { tools, mediaProbe: null, signal: new AbortController().signal }).catch(() => null), null);
+  });
+});
+
+describe("a dub lane decoded for the checks", () => {
+  it("reads a lane of two and a half minutes a minute at a time, each piece on the lane's own clock (codex on PR 3775)", async () => {
+    const asked: Array<[number, number]> = [];
+    const rate = 100;
+    const tools = { monoAudio: async (_path: string, _stream: unknown, from: number, to: number) => {
+      asked.push([from, to]);
+      assert.ok(to - from <= 60);
+      return Float32Array.from({ length: Math.round((to - from) * rate) }, (_, i) => from + i / rate);
+    } } as unknown as AgentMediaTools;
+    const pcm = await decodeLane(tools, { path: "lane.wav", stream: { index: 0 } as never, durationSec: 150 }, rate, new AbortController().signal);
+    assert.deepEqual(asked, [[0, 60], [60, 120], [120, 150]]);
+    assert.equal(pcm.length, 15_000);
+    for (const sec of [0, 59.99, 60, 119.5, 149.99]) assert.ok(Math.abs(pcm[Math.round(sec * rate)]! - sec) < 1e-3, `the sample at ${sec} s is the lane's own`);
   });
 });
 

@@ -28,6 +28,13 @@ describe("the checks after a dub", () => {
     assert.equal(wordsMatch("Adéyẹmí Olúwaṣeun Akínọlá", "adeyemi oluwaseun akinola"), true, "tone marks are not words");
     assert.equal(wordsMatch("Wait.", "More water?"), false);
     assert.equal(wordsMatch("You have something on your lips.", "you have"), false);
+    // Every script's words count, and none is passed for being unreadable (codex on PR 3775).
+    assert.equal(wordsMatch("Ты где?", "ты где"), true);
+    assert.equal(wordsMatch("Ты где?", ""), false, "a Cyrillic line not said is not heard");
+    assert.equal(wordsMatch("أين أنت؟", "أين أنت"), true);
+    assert.equal(wordsMatch("你在哪里？", "你在哪里"), true, "Chinese is read a character at a time");
+    assert.equal(wordsMatch("你在哪里？", "我很好"), false);
+    assert.equal(wordsMatch("…", "anything"), null, "a line with no words cannot be checked, so is not passed");
   });
 
   it("tells a speaker's voice by register, a man's from a woman's, as the film's dubs measured them", () => {

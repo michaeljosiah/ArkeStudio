@@ -280,6 +280,14 @@ describe("the Score's Sound view", () => {
         assert.match(laid.querySelector('.fy-sound__line[data-heard="no"]')!.getAttribute("title")!, / · Not heard$/);
         assert.equal(laid.querySelector('.fy-sound__fx[data-heard="off"] .fy-sound__off')?.textContent, "+12 fr", "the crack half a second late, said by how much");
         assert.match(laid.querySelector(".fy-sound__sum")!.textContent!, / · 2 of 4 cues heard · 1 not asked for$/);
+
+        // A lane come back, or one taken off the shelf, is a dub to check again (codex on PR 3775).
+        const effects = { ...voices, id: "ar_01J8E0000000000000000000E1", hash: "sha256:1",
+          generation: { ...(voices.generation as object), name: "effects", kept: "effects" } } as unknown as ArtifactSidecar;
+        await act(async () => root!.render(view0({ production: shot, scene: spotted(all), artifacts: [dub, voices, effects], timeline: cut, dubModel, splitModel, onAskArke: () => {} })));
+        assert.equal(laid.querySelectorAll(".fy-sound__ok").length, 0, "the old verdict is not shown against new lanes");
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 700)); });
+        assert.equal(sent.filter(message => message.kind === "check-dub").length, 2, "asked again for the new lanes");
       } finally {
         __setBridgeForTest(null);
       }

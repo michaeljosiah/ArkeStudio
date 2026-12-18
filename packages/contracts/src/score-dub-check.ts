@@ -100,18 +100,25 @@ export function judgeEffect(cueSec: number, onsets: ReadonlyArray<{ sec: number;
   return { heard: true, offsetFrames: Math.round((sound.sec - cueSec) * frameRate), sound };
 }
 
-const wordsOf = (text: string) => text.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "")
-  .replace(/[^a-z0-9' ]+/g, " ").split(/\s+/).map(word => word.replace(/^'+|'+$/g, "")).filter(word => word !== "");
+/**
+ * A text's words, in any script: letters and numbers of every alphabet are kept and marks dropped, so a
+ * Yoruba name's tone marks are not words. A script written without spaces (Chinese, Japanese) is read
+ * a character at a time, since it has no other word to compare (codex on PR 3775).
+ */
+const wordsOf = (text: string) => text.toLowerCase().normalize("NFKD").replace(/\p{M}+/gu, "")
+  .replace(/[^\p{L}\p{N}' ]+/gu, " ").split(/\s+/).map(word => word.replace(/^'+|'+$/g, "")).filter(word => word !== "")
+  .flatMap(word => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word) ? [...word] : [word]);
 
 /**
  * The line's words against what was heard, as a bag: at least four in five of the line's words are
  * heard. A transcriber drops and mishears a word in an otherwise right line (the film's checks of
  * 14 December 2026), so one word missing is not a wrong line; a line the dub never said, or said as
- * something else, is.
+ * something else, is. A line with no word to compare (only a pause or a mark) cannot be checked: null,
+ * never passed.
  */
-export function wordsMatch(line: string, heard: string): boolean {
+export function wordsMatch(line: string, heard: string): boolean | null {
   const asked = wordsOf(line), said = wordsOf(heard);
-  if (asked.length === 0) return true;
+  if (asked.length === 0) return null;
   const pool = new Map<string, number>();
   for (const word of said) pool.set(word, (pool.get(word) ?? 0) + 1);
   let found = 0;

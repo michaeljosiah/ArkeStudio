@@ -158,7 +158,7 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
   }, [refusalVersion, saved]);
 
   // The checks after a dub (rule 9), once it is split: asked again a moment after a cue or a lane changes.
-  const checkOf = useMemo(() => board === null || dubState === null || dubState.split.size === 0 ? null : JSON.stringify([[...dubState.split].sort(),
+  const checkOf = useMemo(() => board === null || dubState === null || dubState.stems.length === 0 ? null : JSON.stringify([dubState.stems,
     board.lanes.flatMap(row => row.lines.map(line => [line.key, line.atSec, line.endSec, line.text])),
     board.cues.map(cue => [cue.spot.id, cue.spot.lane, cue.atSec ?? null, cue.endSec ?? null, cue.outside])]), [board, dubState]);
   const check = useDubCheck(world.meta.worldId, production.meta.id, scene.id, checkOf);

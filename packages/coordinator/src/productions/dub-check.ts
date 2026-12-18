@@ -1,11 +1,11 @@
 import { join } from "node:path";
 import {
-  DUB_LANES, judgeEffect, onsetsOf, sceneDubSet, voiceMatches, wordsMatch,
+  AGENT_MEDIA_LIMITS, DUB_LANES, judgeEffect, onsetsOf, sceneDubSet, voiceMatches, wordsMatch,
   type AgentMediaInventory, type ArtifactSidecar, type DubCheck, type DubLane, type SoundBoard,
 } from "@arke-studio/contracts";
 import type { AgentMediaTools } from "../media/agent-media-tools.js";
 import type { MediaProbe } from "../media/probe.js";
-import { onsetCurve, SONG_MAP_PROFILE } from "../media/song-map.js";
+import { onsetCurve, SONG_MAP_PROFILE, stepLevels } from "../media/song-map.js";
 import { voicedStretches, SPEECH_STRETCH_PROFILE } from "../media/speech-stretches.js";
 import { measureVoicePitch, VOICE_PITCH_RATE } from "../media/voice-pitch.js";
 import { toExtendedLength } from "../world/paths.js";
@@ -63,7 +63,7 @@ export function dubCheckKey(store: WorldStore, productionId: string, sceneId: st
     board.cues.map(cue => [cue.spot.id, cue.spot.lane, cue.spot.dip === true, cue.outside, cue.atSec ?? null, cue.endSec ?? null])]);
 }
 
-interface Decoded { path: string; stream: AgentMediaInventory["streams"][number]; durationSec: number }
+export interface Decoded { path: string; stream: AgentMediaInventory["streams"][number]; durationSec: number }
 
 async function opened(store: WorldStore, tools: AgentMediaTools, artifact: ArtifactSidecar, signal: AbortSignal): Promise<Decoded> {
   const path = toExtendedLength(join(store.dir, "artifacts", artifact.file));
@@ -73,9 +73,40 @@ async function opened(store: WorldStore, tools: AgentMediaTools, artifact: Artif
   return { path, stream, durationSec: stream.durationSec ?? inventory.durationSec ?? 0 };
 }
 
-async function mono(tools: AgentMediaTools, file: Decoded, rate: number, signal: AbortSignal): Promise<Float32Array> {
+/**
+ * A lane decoded whole, a minute at a time: the media tools decode at most a minute in one read, and
+ * a dub part runs to three (codex on PR 3775). Each piece starts on its own whole sample, so the
+ * pieces join on the lane's own clock.
+ */
+export async function decodeLane(tools: AgentMediaTools, file: Decoded, rate: number, signal: AbortSignal): Promise<Float32Array> {
   if (!tools.monoAudio) throw new Error("The Studio's media tools cannot decode sound for the checks");
-  return tools.monoAudio(file.path, file.stream, 0, file.durationSec, rate, signal);
+  const total = Math.ceil(file.durationSec * rate), out = new Float32Array(total);
+  const step = AGENT_MEDIA_LIMITS.intervalSeconds;
+  for (let from = 0; from < file.durationSec; from += step) {
+    const to = Math.min(file.durationSec, from + step);
+    const piece = await tools.monoAudio(file.path, file.stream, from, to, rate, signal);
+    const at = Math.round(from * rate);
+    out.set(piece.subarray(0, Math.max(0, Math.min(piece.length, total - at))), at);
+  }
+  return out;
+}
+
+/**
+ * Where a voice actually sounds, as runs of the lane's own 50 ms steps over the level `voicedStretches`
+ * finds for it, joined only across a gap shorter than a syllable's. The stretches made for the
+ * transcriber are padded and bridge a second of silence, so a line missing between two spoken ones
+ * would be heard in them (codex on PR 3775).
+ */
+function voiceRuns(pcm: Float32Array, rate: number, thresholdDbfs: number | null): Array<{ startSec: number; endSec: number }> {
+  if (thresholdDbfs === null) return [];
+  const stepSec = SPEECH_STRETCH_PROFILE.stepSec, levels = stepLevels(pcm, rate, stepSec), runs: Array<{ startSec: number; endSec: number }> = [];
+  for (let i = 0; i < levels.length; i++) {
+    if (levels[i]! < thresholdDbfs) continue;
+    const startSec = i * stepSec, endSec = (i + 1) * stepSec, last = runs.at(-1);
+    if (last !== undefined && startSec - last.endSec < 0.15) last.endSec = endSec;
+    else runs.push({ startSec, endSec });
+  }
+  return runs;
 }
 
 const slice = (pcm: Float32Array, rate: number, fromSec: number, toSec: number) =>
@@ -111,7 +142,7 @@ export async function checkSceneDub(store: WorldStore, productionId: string, sce
       const inventory = await deps.tools.probe(file.path, signal);
       const stream = inventory.streams.find(candidate => candidate.kind === "audio");
       if (stream === undefined) continue;
-      const pitch = await measureVoicePitch(await mono(deps.tools, { ...file, stream }, VOICE_PITCH_RATE, signal), stream.index, undefined, signal);
+      const pitch = await measureVoicePitch(await decodeLane(deps.tools, { ...file, stream }, VOICE_PITCH_RATE, signal), stream.index, undefined, signal);
       if (pitch.medianHz !== null) registers.set(voice.sheetId, pitch.medianHz);
     } catch (error) {
       if (signal.aborted) throw error;
@@ -131,11 +162,18 @@ export async function checkSceneDub(store: WorldStore, productionId: string, sce
     if (lanes.voices !== undefined) {
       const file = await opened(store, deps.tools, lanes.voices, signal);
       const rate = SONG_MAP_PROFILE.rate;
-      const pcm = await mono(deps.tools, file, rate, signal), low = await mono(deps.tools, file, VOICE_PITCH_RATE, signal);
-      const { stretches } = voicedStretches(pcm, rate);
-      const windows = lines.map(line => ({ line, from: Math.max(0, line.atSec - part.fromSec - LINE_LEAD_SEC), to: line.endSec - part.fromSec + LINE_TAIL_SEC }));
+      const pcm = await decodeLane(deps.tools, file, rate, signal), low = await decodeLane(deps.tools, file, VOICE_PITCH_RATE, signal);
+      const runs = voiceRuns(pcm, rate, voicedStretches(pcm, rate).thresholdDbfs);
+      // Each line's window reaches a little either side of it, but never into the lines beside it:
+      // where lines abut, a missing one would otherwise be heard in its neighbours' voices.
+      const windows = lines.map(line => {
+        const before = lines.filter(other => other !== line && other.atSec < line.atSec).reduce((end, other) => Math.max(end, other.endSec), -Infinity);
+        const after = lines.filter(other => other !== line && other.atSec > line.atSec).reduce((at, other) => Math.min(at, other.atSec), Infinity);
+        const from = Math.max(line.atSec - LINE_LEAD_SEC, Math.min(line.atSec, before)), to = Math.min(line.endSec + LINE_TAIL_SEC, Math.max(line.endSec, after));
+        return { line, from: Math.max(0, from - part.fromSec), to: to - part.fromSec };
+      });
       for (const { line, from, to } of windows) {
-        const voiced = stretches.reduce((sum, stretch) => sum + Math.max(0, Math.min(to, stretch.endSec) - Math.max(from, stretch.startSec)), 0);
+        const voiced = runs.reduce((sum, run) => sum + Math.max(0, Math.min(to, run.endSec) - Math.max(from, run.startSec)), 0);
         const heard = voiced >= Math.min(0.4, (to - from) * 0.4);
         let voice: DubCheck["lines"][number]["voice"] = "unchecked", words: DubCheck["lines"][number]["words"] = "unchecked", said: string | undefined;
         const register = registers.get(line.speaker);
@@ -147,7 +185,8 @@ export async function checkSceneDub(store: WorldStore, productionId: string, sce
           try {
             const piece = await deps.tools.speechAudio(file.path, file.stream, from, Math.min(to, file.durationSec), signal);
             const text = await deps.transcribe(piece.bytes, signal);
-            words = wordsMatch(line.text, text) ? "right" : "wrong";
+            const matched = wordsMatch(line.text, text);
+            words = matched === null ? "unchecked" : matched ? "right" : "wrong";
             if (words === "wrong") said = text.trim().slice(0, 400);
           } catch (error) {
             if (signal.aborted) throw error;
@@ -155,9 +194,8 @@ export async function checkSceneDub(store: WorldStore, productionId: string, sce
         }
         check.lines.push({ key: line.key, heard, voice, words, ...(said !== undefined ? { said } : {}) });
       }
-      const pad = SPEECH_STRETCH_PROFILE.padSec;
-      for (const stretch of stretches) {
-        const start = stretch.startSec + pad, end = stretch.endSec - pad;
+      for (const run of runs) {
+        const start = run.startSec, end = run.endSec;
         if (end - start < UNASKED_VOICE_SEC) continue;
         if (windows.some(window => start < window.to + 0.3 && end > window.from - 0.3)) continue;
         check.unasked.push({ lane: "voices", atSec: Math.round((part.fromSec + start) * 100) / 100 });
@@ -173,7 +211,7 @@ export async function checkSceneDub(store: WorldStore, productionId: string, sce
       // The curve rises as a sound enters its window, half a window before the sound itself: measured
       // on a click, every onset came a frame early without this.
       const lead = SONG_MAP_PROFILE.fftSize / 2 / rate;
-      const onsets = onsetsOf(await onsetCurve(await mono(deps.tools, file, rate, signal), signal), SONG_MAP_PROFILE.hop / rate)
+      const onsets = onsetsOf(await onsetCurve(await decodeLane(deps.tools, file, rate, signal), signal), SONG_MAP_PROFILE.hop / rate)
         .map(onset => ({ ...onset, sec: onset.sec + lead }));
       const matched: number[] = [];
       for (const cue of effects) {
@@ -196,7 +234,7 @@ export async function checkSceneDub(store: WorldStore, productionId: string, sce
     // The room: heard where its lane sounds through the bed's stretch of this part.
     if (lanes.room !== undefined && beds.length > 0) {
       const file = await opened(store, deps.tools, lanes.room, signal);
-      const pcm = await mono(deps.tools, file, SONG_MAP_PROFILE.rate, signal);
+      const pcm = await decodeLane(deps.tools, file, SONG_MAP_PROFILE.rate, signal);
       for (const bed of beds) {
         const from = Math.max(0, bed.atSec! - part.fromSec), to = Math.min(part.toSec, bed.endSec ?? board.sec) - part.fromSec;
         const heard = levelDbfs(slice(pcm, SONG_MAP_PROFILE.rate, from, to)) > ROOM_FLOOR_DBFS;
