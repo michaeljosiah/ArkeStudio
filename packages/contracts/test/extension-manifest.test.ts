@@ -57,7 +57,9 @@ it("keeps the editor schema current and checks the same structural fixtures in S
     assert.equal(ExtensionManifestSchema.safeParse(input).success, expected, JSON.stringify(change));
   }
   check({}, true);
-  check(JSON.parse(readFileSync(new URL("ink/extension.json", docs), "utf8")), true);
+  for (const sample of ["ink", "inspector", "continuity", "formats"]) {
+    check(JSON.parse(readFileSync(new URL(sample + "/extension.json", docs), "utf8")), true);
+  }
   check({ version: "1.2.3-beta.2+build.01" }, true);
   for (const version of ["01.2.3", "1.2", "v1.2.3", "1.2.3-01"]) check({ version }, false);
   for (const id of ["core.pack", "arke.pack", "arke-studio.pack", "Example.pack", "a..b"]) check({ id }, false);

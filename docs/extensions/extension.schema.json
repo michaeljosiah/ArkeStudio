@@ -1390,6 +1390,21 @@
         },
         {
           "required": [
+            "panels"
+          ]
+        },
+        {
+          "required": [
+            "tools"
+          ]
+        },
+        {
+          "required": [
+            "formats"
+          ]
+        },
+        {
+          "required": [
             "reports"
           ]
         },
