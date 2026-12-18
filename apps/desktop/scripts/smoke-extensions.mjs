@@ -10,6 +10,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createStudioHost, FsWorldProvider } from "@arke-studio/coordinator";
 import { writeZip } from "../../../packages/coordinator/src/productions/zip.ts";
+import { SelectionReports } from "../src/selection-reports.ts";
+import { runReport } from "../src/report-runner.ts";
+import { createChapter, createProduction, saveChapter } from "../../../packages/coordinator/src/productions/ops.ts";
+import { WorldStore } from "../../../packages/coordinator/src/world/store.ts";
 import { manageExtensions } from "../src/extensions.ts";
 import { devCipher } from "../../../packages/coordinator/src/credentials/dev-cipher.ts";
 import { mockImageService } from "../../../docs/extensions/mock-image-service.mjs";
@@ -55,6 +59,22 @@ try {
   const selections = [undefined, source, await update("excess", ["chapter:read"]), await update("upgrade", []), source];
   const session = await server.start();
   const starter = process.argv.includes("--starter");
+  const report = process.argv.includes("--report");
+  let chapterRoute;
+  if (report) {
+    const { worldId, slug } = await provider.createWorld({ name: "Selection reports" });
+    const store = await WorldStore.open(join(dir, "worlds", slug));
+    try {
+      await createProduction(store, { title: "Story", format: "story" });
+      const file = await createChapter(store, "story", { title: "River", order: 1 });
+      await saveChapter(store, "story", file, "Beyond the river Río Azul Río Azul appears twice.");
+    } finally { await store.close(); }
+    await coordinator.openWorld(worldId);
+    chapterRoute = "/w/" + worldId + "/p/story/story/chapters/river?view=manuscript";
+    const data = await readFile(join(root, "docs/extensions/repetition/extension.json"));
+    await writeFile(source, await writeZip([{ name: "extension.json", data }]));
+    selections.unshift(source);
+  }
   if (live) {
     await engine.service.applySettings({ enginePath: null, engineUrl: process.env.ARKE_RECIPE_URL, modelsDir: process.env.ARKE_RECIPE_MODELS });
     const { worldId } = await provider.createWorld({ name: "Local recipe verification" });
@@ -89,17 +109,26 @@ try {
     stdio: ["ignore", "inherit", "inherit", "ipc"], windowsHide: true,
   });
   const actions = [];
+  const reports = new SelectionReports((program, text, signal) => {
+    assert.equal(text, "Río Azul Río Azul");
+    const worker = join(resources ?? join(root, "apps/desktop/dist"), "bin/report-worker.cjs");
+    return runReport(worker, program, text, signal,
+      resources ? join(resources, "../Arke Studio.exe") : createRequire(import.meta.url)("electron"));
+  });
   child.on("message", async command => {
     actions.push(command.kind);
     const reply = await manageExtensions(coordinator.extensions, command, {
       ready: () => true, pick: async () => selections.shift(), confirm: async () => true,
       readToken: () => service?.token,
+      report: input => reports.handle(input, coordinator.extensions, {
+        ready: () => true, confirm: async () => true, capture: c => coordinator.captureReport(c),
+      }),
       starter: input => coordinator.starter(input),
     });
     if (child.connected) child.send(reply);
   });
   const resources = process.argv.includes("--packaged") ? join(root, "apps/desktop/release/win-unpacked/resources") : undefined;
-  child.send({ root, dir, resources, starter, model, live, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
+  child.send({ root, dir, resources, starter, model, live, chapterRoute, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
   const [code] = await once(child, "exit");
   assert.equal(code, 0);
   if (live) {
@@ -132,6 +161,9 @@ try {
     assert.deepEqual(actions, ["install"]);
     assert.equal(coordinator.getState().app.manifest.models[0].providerModelId, "example/ink-v1");
     console.log("The synthetic fal model appears in Settings without credentials or a live call.");
+  } else if (report) {
+    assert.deepEqual(actions, ["install", "run-report"]);
+    console.log("Ran the selection report with a keyboard shortcut and read its result.");
   } else if (starter) {
     assert.deepEqual(actions, ["install", "preview-starter", "stage-starter"]);
     assert.equal(provider.openStore().getBundle().sheets.length, 0);
@@ -196,7 +228,7 @@ async function electronMain() {
     await require("node:fs/promises").writeFile(join(config.root, "docs/extensions/" + name + ".png"), bytes);
   }
   const install = "Install from file…";
-  if (config.starter || config.model || config.service || config.live) {
+  if (config.starter || config.model || config.service || config.live || config.chapterRoute) {
     async function click(label) {
       const button = "Array.from(document.querySelectorAll('button')).find(b => b.textContent === " +
         JSON.stringify(label) + " && !b.disabled)";
@@ -204,6 +236,27 @@ async function electronMain() {
       await js(button + ".click()");
     }
     await click(install);
+    if (config.chapterRoute) {
+      await wait(pane + "?.innerText.includes('Repeated phrases')");
+      await js("location.hash = " + JSON.stringify(config.chapterRoute));
+      await wait("document.querySelector('.ProseMirror')?.innerText.includes('Río Azul')");
+      await js(`(() => {
+        const editor = document.querySelector('.ProseMirror');
+        editor.focus();
+        const text = editor.querySelector('p').firstChild;
+        const start = text.data.indexOf('Río Azul');
+        getSelection().setBaseAndExtent(text, start, text, start + 'Río Azul Río Azul'.length);
+        document.dispatchEvent(new Event('selectionchange'));
+      })()`);
+      await wait("Boolean(document.querySelector('[data-testid=selection-reports]'))");
+      await js("document.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyR',altKey:true,shiftKey:true,bubbles:true}))");
+      const item = "Array.from(document.querySelectorAll('[role=menuitem]')).find(b => b.textContent.includes('Check repeated phrases'))";
+      await wait("Boolean(" + item + ")");
+      await js(item + ".click()");
+      await wait("document.querySelector('[data-testid=selection-report-result]')?.innerText.includes('Repeated phrase: Río Azul')");
+      app.exit(0);
+      return;
+    }
     if (config.live) {
       await wait(pane + "?.innerText.includes('Sketchbook')");
       await js("document.querySelector('a[href$=\"/settings/models\"]').click()");

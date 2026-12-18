@@ -18,7 +18,10 @@ API 1 examples, build revisions, platform coverage and remaining manual checks.
 | [Make a local recipe](recipes.md) · [source](sketchbook/) | 1 | Pencil study appears in the image picker | Check Draft Image and the local engine in Settings |
 | [Connect an image service](image-jobs.md) · [source](image-service/) | 1 | Paper sunrise draws a 256 × 256 image | Start the mock and check access in Extensions |
 
-Commands, panels, exporters and a marketplace are planned. Use the guide for your build. Earlier readers can reject an unfamiliar contribution even within API 1.
+For a Windows desktop with selection reports, try [Check repeated phrases](report-runtime.md)
+using the [example](repetition/). The 0.5.184 report above predates this addition.
+Panels, exporters and a marketplace are planned. Use the guide for your build.
+Earlier readers can reject an unfamiliar contribution even within API 1.
 
 An extension pack describes what it adds to Studio. Start with the [Fantasy toolkit](example/extension.json) and its [skill](example/skills/magic.md). Together they describe a way to check the cost of magic in a story.
 
