@@ -39,3 +39,22 @@ A host without an extension registry reports no library. Built-in craft skills k
 Start with the [contracts and code map](code-map.md#repository-layout). Define its data, limits, identifier rules and compatibility tests. Add an inventory check before accepting its files. Give the owning service one resolver for the selected contribution. Decide whether the result is copied or needs a [live dependency](../extensions/portable-worlds.md). Route any writes through the existing world owner and approvals. Extend the public schema, SDK fixture and examples at the same time.
 
 Exercise the feature with two publishers using the same local name, a disabled pack, a replacement after preview and a missing profile. Run the [desktop smoke check](testing.md) for new bridge behavior.
+
+## Tool leases
+
+A check starts with a grant for Arke or for one pairing in an open world.
+Each new run or MCP session sees only the grants it started with. Removing
+a grant takes effect in an existing session. Restoring it requires a new
+session. The CLI opens a session for each command.
+
+For a continuity check, Studio verifies the production scope and reads a
+saved chapter up to 1 MiB. It checks its hash against the current bundle.
+The result has a 512-byte ceiling. The thread receipt records the source,
+version and outcome. It carries no target or consulted entities. An action
+still needs its own native reads and checks.
+
+From `packages/coordinator` run
+
+```sh
+node --import tsx --test test/extensions/tools.test.ts test/application/agent-reads.test.ts test/world-chat/lease.test.ts
+```

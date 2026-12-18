@@ -11,6 +11,7 @@ import { ConversationActionLifecycle } from "../../src/arke-actions/lifecycle.js
 import { discoverConversations } from "../../src/world-chat/discover.js";
 import { WorldChatService } from "../../src/world-chat/service.js";
 import { TARGET_READ_TOOL_NAMES } from "../../src/world-chat/target-tool-catalog.js";
+import { ToolGrants } from "../../src/extensions/tools.js";
 import { WorldStore } from "../../src/world/store.js";
 import { makeTempWorld } from "../world/helpers.js";
 import { closeOnCleanup, tempDir } from "../tmp.js";
@@ -30,7 +31,7 @@ async function openWorld(worldId?: string) {
   return store;
 }
 
-async function fixture() {
+async function fixture(toolGrants?: ToolGrants) {
   const store = await openWorld();
   const scratchRoot = await tempDir("arke-agent-reads-");
   let active: WorldStore | null = store;
@@ -76,6 +77,7 @@ async function fixture() {
   const stale: WorldStore[] = [];
   const calledOver: Array<AgentCardWaiting & { worldId: string }> = [];
   const reads = new AgentThreadReads({
+    toolGrants,
     activeStore: () => active,
     // The leases keep this fixture's clock too, so a test can pass a run lease's thirty minutes.
     reads: (world, isRunActive) => conversationReads(world, runDeps(world), { isRunActive, now: () => clock.at }),
@@ -103,6 +105,44 @@ const call = (reads: Reads, who: AgentClientInfo, session: string, name: string,
 const result = (answer: AgentRpcAnswer) => (answer.body as { result: { content: Array<{ text: string }>; isError?: boolean } }).result;
 const agentThreads = async (store: WorldStore, who: AgentClientInfo) =>
   (await discoverConversations(store.dir)).summaries.filter(row => row.agent?.clientId === who.id);
+
+it("offers a continuity check only to its paired client and records advice without an action target", async () => {
+  const grants = new ToolGrants();
+  const h = await fixture(grants);
+  const first = client();
+  const other = client();
+  const name = "ext_writer_rules_cost";
+  grants.allow(h.store, `agent:${first.id}`, {
+    packageId: "writer.rules", version: "1.0.0", current: async () => true,
+    tool: { id: "cost", target: "continuity-pair-v1", access: "read", when: "river", expect: "toll" },
+  });
+  const one = await initialize(h.reads, first);
+  const two = await initialize(h.reads, other);
+  const listed = async (who: AgentClientInfo, session: string) => {
+    const reply = await h.reads.rpc(who, session, { jsonrpc: "2.0", id: 3, method: "tools/list" });
+    return (reply.body as { result: { tools: { name: string }[] } }).result.tools.some(t => t.name === name);
+  };
+  const args = { productionId: "the-ledger-of-nights", chapterId: "neap" };
+  assert.equal(await listed(first, one), true);
+  assert.equal(await listed(other, two), false);
+  assert.match(JSON.stringify((await call(h.reads, other, two, name, args)).body), /Unknown tool/);
+  assert.deepEqual(await agentThreads(h.store, other), []);
+  const answer = result(await call(h.reads, first, one, name, args));
+  assert.equal(JSON.parse(answer.content[0]!.text).identity, "writer.rules/cost@1.0.0");
+  const [thread] = await agentThreads(h.store, first);
+  const loaded = await new WorldChatService(h.store.dir).load(thread!.id);
+  const receipt = loaded!.agentReceipts![0]!.receipt;
+  assert.equal(receipt.tool, "extension-check");
+  assert.match(receipt.querySummary!, /writer.rules\/cost@1.0.0/);
+  assert.equal(receipt.target, undefined);
+  assert.deepEqual(receipt.consulted, []);
+  assert.equal(result(await call(h.reads, first, one, name, { ...args, extra: 1 })).isError, true);
+  grants.revoke(h.store, `agent:${first.id}`, name);
+  assert.equal(await listed(first, one), false);
+  assert.match(JSON.stringify((await call(h.reads, first, one, name, args)).body), /Unknown tool/);
+  h.clock.at += AGENT_SESSION_IDLE_MS + 1;
+  assert.equal((await call(h.reads, first, one, name, args)).status, 404);
+});
 
 it("offers exactly the agent allow-list, and refuses anything off it", async () => {
   const h = await fixture();

@@ -1,3 +1,4 @@
+import type { ToolLease } from "../extensions/tools.js";
 import { randomBytes } from "node:crypto";
 import type { ChatAttachmentId, ConversationId, ReviewedSkill, RunId } from "@arke-studio/contracts";
 import { TARGET_READ_TOOL_NAMES } from "./target-tool-catalog.js";
@@ -68,6 +69,7 @@ export interface QueryLease {
   readonly productionId?: string;
   /** Only these attachments are readable, and only as text (§9.2, §13.2). */
   readonly allowedAttachmentIds: readonly ChatAttachmentId[];
+  readonly extensionTools?: ToolLease;
   readonly reviewedSkill?: ReviewedSkill;
   readonly expiresAt: number;
 }
@@ -78,6 +80,7 @@ export interface MintOptions {
   runId: RunId;
   productionId?: string;
   allowedAttachmentIds?: readonly ChatAttachmentId[];
+  extensionTools?: ToolLease;
   reviewedSkill?: ReviewedSkill;
   /** Default 30 minutes: comfortably longer than a turn, far shorter than a session. */
   ttlMs?: number;
@@ -137,6 +140,7 @@ export class QueryLeaseRegistry {
       runId: options.runId,
       ...(options.productionId !== undefined ? { productionId: options.productionId } : {}),
       allowedAttachmentIds: [...(options.allowedAttachmentIds ?? [])],
+      ...(options.extensionTools ? { extensionTools: options.extensionTools } : {}),
       ...(options.reviewedSkill ? { reviewedSkill: { ...options.reviewedSkill } } : {}),
       expiresAt: this.now() + (options.ttlMs ?? DEFAULT_TTL_MS),
     };
