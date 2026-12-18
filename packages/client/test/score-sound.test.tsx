@@ -3,7 +3,8 @@ import { afterEach, describe, it } from "node:test";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
-import { seedStoryPictureTimeline, type ProductionBundle, type SceneRecord, type SceneScore, type ScorePatch, type ScoreSpot, type WorldBundle } from "@arke-studio/contracts";
+import { applyTimelineCommands, estimateMicroUsd, formatMicroUsd, seedStoryPictureTimeline, type ArtifactSidecar, type ClientMessage, type ClientState, type ProductionBundle, type SceneRecord, type SceneScore, type ScorePatch, type ScoreSpot, type WorldBundle } from "@arke-studio/contracts";
+import { __applyEventForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { SceneScoreSound } from "../src/screens/scene-workspace/score-sound.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
 
@@ -212,6 +213,57 @@ describe("the Score's Sound view", () => {
       assert.equal((silent.querySelector(".fy-sound__dub") as HTMLButtonElement).disabled, true, "nothing spotted, nothing to dub");
       const off = await render(view0({ production: shot, scene: spotted(all), onAskArke: () => {} }));
       assert.equal(off.querySelector(".fy-sound__dub"), null, "no route, no press");
+    });
+
+    it("lays the dub on the Cut once it is back, sent only at the split's price it shows (294d)", async () => {
+      const dubModel = { id: "seed-audio-1.5-dub", provider: "fal", capability: "scene-dub", displayName: "Seed Audio 1.5 dubbing",
+        accepts: { referenceImages: 0, startFrame: false, endFrame: false }, limits: {}, pricing: { kind: "perSecond", microUsdPerSecond: 10000 } } as never;
+      const splitModel = { id: "seed-audio-1.5-separation", provider: "fal", capability: "sound-separation", displayName: "Seed Audio 1.5 separation",
+        accepts: { referenceImages: 0, referenceAudio: 1, startFrame: false, endFrame: false }, limits: {}, pricing: { kind: "perSecond", microUsdPerSecond: 834 } } as never;
+      const dub = { id: "ar_01J8E0000000000000000000D1", kind: "audio", file: "dub.wav", hash: "sha256:0", origin: "generated", links: [], production: production.meta.id,
+        created: AT, mediaInfo: { durationSec: 6, hasAudio: true },
+        generation: { source: "dub", productionId: production.meta.id, sceneId: "sc_creek", name: "Dub · The creek", part: 1, parts: 1, fromSec: 0, toSec: 6, startFrame: 0, endFrame: 144,
+          voices: [], prompt: "p", provider: "fal", model: "seed-audio-1.5-dub", estimatedMicroUsd: 60_000, costMicroUsd: null } } as unknown as ArtifactSidecar;
+      const sent: ClientMessage[] = [];
+      const bridge = { appVersion: "test", platform: "test", connect() {}, subscribe() {}, send(json: string) { sent.push(JSON.parse(json)); } };
+      __setBridgeForTest(bridge);
+      __setStateForTest(structuredClone(FIXTURE_STATE) as ClientState);
+      try {
+        const page = await render(view0({ production: shot, scene: spotted(all), artifacts: [dub], dubModel, splitModel, onAskArke: () => {} }));
+        const press = () => page.querySelector<HTMLButtonElement>('[data-action="lay-on-cut"]');
+        const price = formatMicroUsd(estimateMicroUsd(splitModel, { durationSec: 6 }));
+        assert.equal(press()?.textContent, `Lay on Cut · ${price}`, "the dub back, the head lays it, priced for its split");
+        assert.equal(page.querySelectorAll(".fy-sound__dub").length, 1, "in place of Dub scene");
+        const answer = (requestId: string, rest: Record<string, unknown>) => act(async () => __applyEventForTest({ type: "dub.laid", at: AT, requestId,
+          worldId: world.meta.worldId, productionId: production.meta.id, sceneId: "sc_creek", ...rest } as never));
+        const asked = () => sent.filter((message): message is Extract<ClientMessage, { kind: "lay-dub-on-cut" }> => message.kind === "lay-dub-on-cut");
+
+        // A price other than the one shown is shown, and nothing is sent until another press.
+        await fire(press()!, "onClick");
+        assert.deepEqual([asked()[0]!.sceneId, asked()[0]!.quoteOnly, asked()[0]!.quoteToken], ["sc_creek", true, undefined]);
+        await answer(asked()[0]!.requestId, { disposition: "quoted", quote: { token: "t1", estimatedMicroUsd: 9_000, durationSec: 6 } });
+        assert.equal(asked().length, 1);
+        assert.equal(press()!.textContent, `Lay on Cut · ${formatMicroUsd(9_000)}`);
+        // At the price shown, it is sent with the token.
+        await fire(press()!, "onClick");
+        await answer(asked()[1]!.requestId, { disposition: "quoted", quote: { token: "t2", estimatedMicroUsd: 9_000, durationSec: 6 } });
+        assert.deepEqual([asked()[2]!.quoteToken, asked()[2]!.quoteOnly], ["t2", undefined]);
+        assert.equal(press()!.disabled, true, "held while it runs");
+        await answer(asked()[2]!.requestId, { disposition: "made", placed: false, music: true, reason: "The scene changed. The dub's voices, effects and room are on the production's shelf." });
+        assert.equal(page.querySelector(".fy-sound__note")?.textContent, "The scene changed. The dub's voices, effects and room are on the production's shelf. · Music in the dub left off");
+        assert.equal(press()!.disabled, false);
+
+        // Laid: the head offers the dub again.
+        const voices = { ...dub, id: "ar_01J8E0000000000000000000V1", generation: { source: "stem", productionId: production.meta.id, name: "voices", kept: "dialogue",
+          from: { kind: "artifact", artifactId: dub.id }, inSec: 0, durationSec: 6, prompt: "p", provider: "fal", model: "seed-audio-1.5-separation", estimatedMicroUsd: 0, costMicroUsd: 0 } } as unknown as ArtifactSidecar;
+        const cut = applyTimelineCommands(timeline, [{ kind: "add-track", trackId: "tr_dialogue-1", trackKind: "dialogue", name: "Dialogue 1" },
+          { kind: "place", trackId: "tr_dialogue-1", clip: { id: "cl_voices", startFrame: 0, durationFrames: 144, sourceInFrames: 0, source: { kind: "artifact", artifactId: voices.id, label: "voices" } } }]);
+        const laid = await render(view0({ production: shot, scene: spotted(all), artifacts: [dub, voices], timeline: cut, dubModel, splitModel, onAskArke: () => {} }));
+        assert.equal(laid.querySelector('[data-action="lay-on-cut"]'), null);
+        assert.match(laid.querySelector(".fy-sound__dub")!.textContent!, /^Dub scene/);
+      } finally {
+        __setBridgeForTest(null);
+      }
     });
   });
 });

@@ -353,6 +353,17 @@ export function generateDramaSound(
   return send({ kind: "generate-drama-sound", requestId, worldId, productionId, ...input }) ? requestId : null;
 }
 
+/** Price, then run, Lay on Cut for a scene's dub (design turn 294, step 5); answered as `dub.laid`. */
+export function layDubOnCut(
+  worldId: string,
+  productionId: string,
+  sceneId: string,
+  options: { quoteOnly?: boolean; quoteToken?: string } = {},
+): string | null {
+  const requestId = ulid();
+  return send({ kind: "lay-dub-on-cut", requestId, worldId, productionId, sceneId, ...options }) ? requestId : null;
+}
+
 /** Price, then run, Remove music on a Cut clip (issue 3564); answered as `clip.music`. */
 export function removeClipMusic(
   worldId: string,

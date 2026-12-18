@@ -1,0 +1,170 @@
+import assert from "node:assert/strict";
+import { access, mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { basePictureTrack, estimateMicroUsd, newId, seedStoryPictureTimeline, stemFileName, storyTimelineFingerprint, type Job, type ProductionBundle } from "@arke-studio/contracts";
+import { SHIPPED_MANIFEST } from "@arke-studio/providers";
+import type { MediaProbe } from "../../src/media/probe.js";
+import { LAY_DUB_TARGET, layDubOnCut, type LayDubDeps } from "../../src/productions/lay-dub.js";
+import { fileLandedDubs, SCENE_DUB_TARGET, sceneBoardFor } from "../../src/productions/scene-dub.js";
+import { applyTimelineCommand } from "../../src/productions/timeline.js";
+import type { EnqueueInput } from "../../src/queue/dispatcher.js";
+import { DUB_STEMS_SCHEMA_VERSION } from "../../src/world/commit.js";
+import { readWorldMeta } from "../../src/world/scan.js";
+import { WorldStore } from "../../src/world/store.js";
+import { closeOnCleanup } from "../tmp.js";
+import { makeTempWorld } from "../world/helpers.js";
+
+/*
+ * Lay on Cut (design turn 294, step 5): a scene's filed dub split into its voices, effects and room,
+ * each filed and laid on a track of its own with the takes' sound muted, as one edit. The queue, the
+ * encoder and the probe are stand-ins: nothing is sent, and each split answers as fal's toast split
+ * and night split did, a track for each thing heard.
+ */
+
+const PRODUCTION = "saltlight", SCENE = "sc_04";
+const row = SHIPPED_MANIFEST.models.find(model => model.id === "seed-audio-1.5-separation")!;
+const productionOf = (store: WorldStore): ProductionBundle => store.getBundle().productions.find(p => p.meta.id === PRODUCTION)!;
+const timelineOf = (store: WorldStore) => {
+  const timeline = productionOf(store).timeline;
+  assert.ok(timeline?.status === "ready");
+  return timeline.timeline;
+};
+
+/** The fixture's story on a saved Cut, and scene 4 dubbed against it as one part, filed as the dub card files it. */
+async function dubbed(tracks: Array<{ type: string; description: string }>) {
+  const store = await WorldStore.open(await makeTempWorld(), { clock: () => "2026-12-18T12:00:00.000Z" });
+  closeOnCleanup(() => store.close());
+  // The story's shots on a saved Cut, each take where the story puts it (a story's Cut starts empty).
+  await applyTimelineCommand(store, PRODUCTION, { kind: "commands", baseRevision: null, sourceFingerprint: storyTimelineFingerprint(productionOf(store)),
+    commands: basePictureTrack(seedStoryPictureTimeline(productionOf(store)))!.clips.map(clip => ({ kind: "place" as const, trackId: "tr_picture" as const, clip })) });
+  const read = sceneBoardFor(store, PRODUCTION, SCENE);
+  assert.ok(read.ok, "the scene is on the Cut");
+  const { board } = read;
+  await mkdir(join(store.dir, ".staging", "scene-dub", PRODUCTION), { recursive: true });
+  await writeFile(join(store.dir, ".staging", "scene-dub", PRODUCTION, "a-0.wav"), Buffer.from("RIFF the dub"));
+  const input = { worldId: store.worldId, productionId: PRODUCTION, target: { kind: SCENE_DUB_TARGET, id: SCENE }, capability: "scene-dub" as const,
+    provider: "fal", model: "seed-audio-1.5-dub", estimatedMicroUsd: 200_000, idempotencyKey: "01J8F0000000000000000000K1",
+    params: { prompt: "Re-perform the lines.", sceneId: SCENE, part: 1, parts: 1, fromSec: 0, toSec: board.sec, startFrame: board.startFrame, endFrame: board.endFrame,
+      voices: [], videoReferences: [".staging/scene-dub/saltlight/gone.mp4"] } };
+  const dubJob = { ...input, id: "jb_01J8F0000000000000000000J1", status: "succeeded", landedFiles: [".staging/scene-dub/saltlight/a-0.wav"], providerCostMicroUsd: 195_000 } as unknown as Job;
+  await fileLandedDubs(store, PRODUCTION, "Harbour bells", [input], [dubJob], null);
+  const dub = store.getBundle().artifacts.find(artifact => artifact.generation?.source === "dub")!;
+
+  const sent: EnqueueInput[] = [], encoded: string[][] = [];
+  const probe: MediaProbe = { durationSec: async () => board.sec, info: async () => ({ durationSec: board.sec + 0.02, hasAudio: true }) };
+  const deps: LayDubDeps = {
+    worldId: store.worldId, models: SHIPPED_MANIFEST.models, mediaProbe: probe,
+    ffmpeg: { slateFont: "", run: async (args) => { encoded.push(args); await writeFile(args.at(-1)!, "the encoder's output"); } },
+    enqueue: async (input) => {
+      sent.push(input);
+      await mkdir(join(store.dir, input.landing!.dir), { recursive: true });
+      for (const [index, track] of tracks.entries()) await writeFile(join(store.dir, input.landing!.dir, stemFileName(index, track.type, track.description, "wav")), `RIFF ${track.type}`);
+      return newId("jb");
+    },
+    waitForJob: async (jobId) => {
+      const input = sent.at(-1)!;
+      return { id: jobId, status: "succeeded", target: input.target, worldId: input.worldId, productionId: input.productionId, model: input.model,
+        params: input.params, estimatedMicroUsd: input.estimatedMicroUsd, providerCostMicroUsd: 21_000,
+        landedFiles: tracks.map((track, index) => `${input.landing!.dir}/${stemFileName(index, track.type, track.description, "wav")}`) } as unknown as Job;
+    },
+  };
+  return { store, board, dub, sent, encoded, deps };
+}
+
+const NIGHT = [
+  { type: "speaker", description: "Human voices: conversation and laughter of a man and a woman" },
+  { type: "sfx", description: "A bronze bell under the water" },
+  { type: "sfx", description: "Footsteps on the boards" },
+  { type: "sfx", description: "Background ambience: the harbour at night, water and gulls" },
+];
+
+describe("Lay on Cut (design turn 294, step 5)", () => {
+  it("prices the split by the dub's seconds and sends nothing until pressed with the token", async () => {
+    const { store, board, sent, deps } = await dubbed(NIGHT);
+    const quoted = await layDubOnCut(store, PRODUCTION, { sceneId: SCENE, quoteOnly: true }, deps);
+    assert.ok(quoted.disposition === "quoted");
+    assert.equal(quoted.quote.estimatedMicroUsd, estimateMicroUsd(row, { durationSec: Math.ceil(board.sec) }), "the dub's whole seconds at five cents a minute");
+    assert.equal((await layDubOnCut(store, PRODUCTION, { sceneId: SCENE, quoteToken: "not-the-token" }, deps)).disposition, "quoted", "another price is quoted again, never sent");
+    assert.equal(sent.length, 0);
+  });
+
+  it("splits the dub, files its voices, effects and room, and lays them beside the scene's takes, muted and kept, as one edit", async () => {
+    const { store, board, dub, sent, encoded, deps } = await dubbed(NIGHT);
+    const quoted = await layDubOnCut(store, PRODUCTION, { sceneId: SCENE, quoteOnly: true }, deps);
+    assert.ok(quoted.disposition === "quoted");
+    const revision = timelineOf(store).revision;
+    const made = await layDubOnCut(store, PRODUCTION, { sceneId: SCENE, quoteToken: quoted.quote.token }, deps);
+    assert.deepEqual(made, { disposition: "made", music: false, placed: true });
+
+    // One split, of the dub as MP3, named with the scene's cues, landing in a folder of its own.
+    const [input] = sent;
+    assert.deepEqual([sent.length, input!.capability, input!.provider, input!.model, input!.target], [1, "sound-separation", "fal", row.id, { kind: LAY_DUB_TARGET, id: SCENE }]);
+    assert.equal(input!.params["dubArtifactId"], dub.id);
+    assert.match(String(input!.params["prompt"]), /^Split this recording into separate tracks[^]*\nRoom tone: [^]*Keep any music as a track of its own\.$/, "the prompt made by code (its cues' words are the contract's test)");
+    assert.equal(encoded[0]![encoded[0]!.indexOf("-i") + 1], join(store.dir, "artifacts", dub.file));
+    assert.equal(encoded[0]![encoded[0]!.indexOf("-c:a") + 1], "libmp3lame");
+    // The two effect tracks are mixed into one file; the voices and the room are filed as they came.
+    const mix = encoded.find(args => args.includes("-filter_complex"))!;
+    assert.equal(mix[mix.indexOf("-filter_complex") + 1], "amix=inputs=2:duration=longest:normalize=0");
+
+    const order = ["dialogue", "effects", "room"];
+    const stems = store.getBundle().artifacts.filter(artifact => artifact.generation?.source === "stem")
+      .sort((a, b) => order.indexOf(a.generation?.source === "stem" ? a.generation.kept : "") - order.indexOf(b.generation?.source === "stem" ? b.generation.kept : ""));
+    const title = productionOf(store).scenes.find(scene => scene.id === SCENE)!.title;
+    assert.deepEqual(stems.map(stem => stem.generation?.source === "stem" ? [stem.generation.kept, stem.generation.from, stem.generation.name] : null), [
+      ["dialogue", { kind: "artifact", artifactId: dub.id }, `${title} · dub voices`],
+      ["effects", { kind: "artifact", artifactId: dub.id }, `${title} · dub effects`],
+      ["room", { kind: "artifact", artifactId: dub.id }, `${title} · dub room`],
+    ]);
+    const costs = stems.map(stem => stem.generation?.source === "stem" ? stem.generation.costMicroUsd : null);
+    assert.deepEqual(costs, [21_000, 0, 0], "the split is one purchase, counted once");
+    assert.ok((await readWorldMeta(store.dir)).schemaVersion >= DUB_STEMS_SCHEMA_VERSION, "a build before dub stems no longer opens the world");
+    await assert.rejects(access(join(store.dir, String((input!.params["referenceMedia"] as Array<{ file: string }>)[0]!.file))), "the MP3 sent is let go");
+    await assert.rejects(access(join(store.dir, input!.landing!.dir)), "the landed tracks and the mix are let go");
+
+    const timeline = timelineOf(store);
+    assert.equal(timeline.revision, revision + 1, "one revision");
+    const on = (kind: string, name?: string) => timeline.tracks.find(track => track.kind === kind && (name === undefined || track.name.startsWith(name)))!.clips;
+    const ids = Object.fromEntries(stems.map(stem => [stem.generation?.source === "stem" ? stem.generation.kept : "", stem.id]));
+    assert.deepEqual(on("dialogue").map(clip => [clip.startFrame, clip.durationFrames, clip.source.kind === "artifact" ? clip.source.artifactId : null]),
+      [[board.startFrame, board.endFrame - board.startFrame, ids.dialogue]]);
+    assert.deepEqual(on("audio", "Effects").map(clip => clip.source.kind === "artifact" ? clip.source.artifactId : null), [ids.effects]);
+    assert.deepEqual(on("ambience").map(clip => clip.source.kind === "artifact" ? clip.source.artifactId : null), [ids.room]);
+    const inScene = basePictureTrack(timeline)!.clips.filter(clip => clip.startFrame < board.endFrame && clip.startFrame + clip.durationFrames > board.startFrame);
+    assert.ok(inScene.length > 0 && inScene.every(clip => clip.audio === "mute"), "the takes' own sound is muted, not deleted");
+    assert.ok(basePictureTrack(timeline)!.clips.some(clip => clip.startFrame >= board.endFrame && clip.audio !== "mute"), "the next scene's takes keep theirs");
+
+    // Laid once: a second press says so, and spends nothing.
+    await assert.rejects(layDubOnCut(store, PRODUCTION, { sceneId: SCENE, quoteOnly: true }, deps), /dub is on the Cut already/);
+    assert.equal(sent.length, 1);
+    // One Undo takes it all back, and the lanes stay on the shelf; laying again splits nothing.
+    await applyTimelineCommand(store, PRODUCTION, { kind: "undo", baseRevision: timelineOf(store).revision });
+    assert.ok(!timelineOf(store).tracks.some(track => track.clips.some(clip => clip.source.kind === "artifact" && Object.values(ids).includes(clip.source.artifactId))));
+    const relaid = await layDubOnCut(store, PRODUCTION, { sceneId: SCENE, quoteOnly: true }, deps);
+    assert.ok(relaid.disposition === "quoted");
+    assert.equal(relaid.quote.estimatedMicroUsd, 0, "the split is on the shelf: laying it again costs nothing");
+    assert.deepEqual(await layDubOnCut(store, PRODUCTION, { sceneId: SCENE, quoteToken: relaid.quote.token }, deps), { disposition: "made", music: false, placed: true });
+    assert.equal(sent.length, 1);
+  });
+
+  it("says music the dub was told not to play, and leaves it off the Cut", async () => {
+    const { store, deps } = await dubbed([...NIGHT, { type: "bgm", description: "All background music" }]);
+    const quoted = await layDubOnCut(store, PRODUCTION, { sceneId: SCENE, quoteOnly: true }, deps);
+    assert.ok(quoted.disposition === "quoted");
+    assert.deepEqual(await layDubOnCut(store, PRODUCTION, { sceneId: SCENE, quoteToken: quoted.quote.token }, deps), { disposition: "made", music: true, placed: true });
+    assert.equal(timelineOf(store).tracks.filter(track => track.kind === "music").flatMap(track => track.clips).length, 0);
+  });
+
+  it("refuses a scene with no dub, and one recut to another length since its dub", async () => {
+    const { store, deps } = await dubbed(NIGHT);
+    const other = productionOf(store).scenes.find(scene => scene.id !== SCENE)!.id;
+    await assert.rejects(layDubOnCut(store, PRODUCTION, { sceneId: other, quoteOnly: true }, deps), /has no dub to lay\. Dub it first\./);
+    // The scene's last shot made half a second shorter: everything after the change would play off its picture.
+    const { board } = sceneBoardFor(store, PRODUCTION, SCENE) as { board: { startFrame: number; endFrame: number } };
+    const last = basePictureTrack(timelineOf(store))!.clips.filter(clip => clip.startFrame >= board.startFrame && clip.startFrame < board.endFrame).at(-1)!;
+    await applyTimelineCommand(store, PRODUCTION, { kind: "commands", baseRevision: timelineOf(store).revision, sourceFingerprint: storyTimelineFingerprint(productionOf(store)),
+      commands: [{ kind: "trim", clipId: last.id, edge: "end", deltaFrames: -12 }] });
+    await assert.rejects(layDubOnCut(store, PRODUCTION, { sceneId: SCENE, quoteOnly: true }, deps), /when it was dubbed and is .+ now\. Dub it again\./);
+  });
+});

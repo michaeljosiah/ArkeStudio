@@ -9,6 +9,7 @@ import {
   durationLimitsFor,
   dubInputProblem,
   referenceInputProblem,
+  stemFileName,
   type CapabilityProbe,
   type ClientDeclarations,
   type TaskMode,
@@ -214,6 +215,7 @@ export class FalClient implements ProviderClient {
     }
     const row = MODELS.get(request.model);
     if (row?.capability === "scene-dub" || request.capability === "scene-dub") return this.submitDub(key, request);
+    if (row?.capability === "sound-separation" || request.capability === "sound-separation") return this.submitSeparation(key, request);
     const sceneAudio = row?.capability === "scene-audio";
     if (sceneAudio || request.capability === "scene-audio") {
       if (!sceneAudio || request.capability !== row.capability) throw new Error("fal: incompatible scene audio model");
@@ -506,6 +508,33 @@ export class FalClient implements ProviderClient {
     return { remoteId: `${endpoint}::${requestId}`, acceptedAt: new Date().toISOString() };
   }
 
+  /**
+   * A recording split into its tracks by Seed Audio's stem separation (design turn 294, step 5): the
+   * one recording the job was priced for, inline, and the prompt saying which tracks to make. Every
+   * track comes back (`fetchResult`), each named with what the split said of it.
+   */
+  private async submitSeparation(key: string, request: SubmitRequest): Promise<SubmitResult> {
+    const row = MODELS.get(request.model);
+    if (row?.capability !== "sound-separation" || request.capability !== "sound-separation") throw new Error("fal: incompatible separation model");
+    const problem = referenceInputProblem(row, request.params);
+    if (problem) throw new Error(`fal: ${problem}`);
+    if (request.imageReferences?.length || request.videoReferences?.length || request.videoSource || request.audioReferences?.length ||
+        request.voiceReference || request.audioSource || request.audioInputs?.length)
+      throw new Error("fal: a separation takes one recording and nothing else");
+    const binding = ReferenceMediaBindingsSchema.parse(request.params.referenceMedia ?? []).filter(ref => ref.kind === "audio");
+    const recording = request.mediaAudioReferences?.length === 1 ? request.mediaAudioReferences[0] : undefined;
+    if (binding.length !== 1 || recording === undefined || !["audio/mpeg", "audio/wav", "audio/x-wav"].includes(recording.contentType) ||
+        recording.data.byteLength > 15_000_000 ||
+        !createHash("sha256").update(recording.data).digest("hex").startsWith(binding[0]!.hash.replace(/^sha256:/, "")) ||
+        !Number.isFinite(recording.durationSec) || Math.abs(recording.durationSec - binding[0]!.durationSec) > 0.15)
+      throw new Error("fal: the recording does not match the one priced");
+    return this.enqueue(key, this.endpointFor(request.model, false), {
+      audio_url: `data:${recording.contentType};base64,${Buffer.from(recording.data).toString("base64")}`,
+      prompt: request.params.prompt,
+      output_format: row.limits.audioFormat ?? "wav",
+    });
+  }
+
   private split(remoteId: string): { endpoint: string; requestId: string } {
     const i = remoteId.lastIndexOf("::");
     return { endpoint: remoteId.slice(0, i), requestId: remoteId.slice(i + 2) };
@@ -573,8 +602,9 @@ export class FalClient implements ProviderClient {
       images?: Array<{ url?: string; content_type?: string }>;
       video?: { url?: string };
       audio?: { url?: string; content_type?: string };
+      stems?: Array<{ audio?: { url?: string; content_type?: string }; type?: string; description?: string }>;
     } | null;
-    const urls: Array<{ url: string; contentType: string }> = [];
+    const urls: Array<{ url: string; contentType: string; name?: string }> = [];
     if (Array.isArray(payload?.images) && payload.images.length > limits.maxFiles) throw new ProviderArtifactLimitError();
     for (const img of payload?.images ?? []) {
       if (img.url) urls.push({ url: img.url, contentType: img.content_type ?? "application/octet-stream" });
@@ -586,6 +616,15 @@ export class FalClient implements ProviderClient {
     // about. The route declares its content type, so it is read rather than assumed.
     if (payload?.audio?.url) {
       urls.push({ url: payload.audio.url, contentType: payload.audio.content_type ?? "audio/wav" });
+    }
+    // A stem separation's tracks (design turn 294, step 5), each named with its type and what the
+    // split said it holds: the landed job keeps files and not words, and the Studio sorts each track
+    // into the dub's voices, effects or room by that name.
+    if (Array.isArray(payload?.stems) && payload.stems.length > limits.maxFiles) throw new ProviderArtifactLimitError();
+    for (const [index, stem] of (payload?.stems ?? []).entries()) {
+      if (!stem.audio?.url) continue;
+      const contentType = stem.audio.content_type ?? "audio/wav";
+      urls.push({ url: stem.audio.url, contentType, name: stemFileName(index, stem.type ?? "track", stem.description ?? "", extensionFor(contentType)) });
     }
     if (urls.length > limits.maxFiles) throw new ProviderArtifactLimitError();
     let received = 0;
@@ -599,7 +638,7 @@ export class FalClient implements ProviderClient {
       const data = await readArtifactBody(res, artifactResultReadLimit(received, limits), signal);
       received += data.byteLength;
       const ext = extensionFor(item.contentType);
-      out.push({ name: `output-${i + 1}.${ext}`, contentType: item.contentType, data });
+      out.push({ name: item.name ?? `output-${i + 1}.${ext}`, contentType: item.contentType, data });
     }
     signal.throwIfAborted();
     return out;

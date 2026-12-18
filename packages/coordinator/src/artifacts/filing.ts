@@ -597,10 +597,11 @@ function generatedIdentity(
   if (generation.source === "stem") {
     // A clip's dialogue without its music (issue 3564): one job made it once, so a replayed filing
     // finds it; the clip's name, then the job's tail, so two separations of one clip are two files.
+    // A dub's split (design turn 294, step 5) makes its voices, effects and room from one job, each once.
     return {
       producedBy: "stem",
       isSame: (artifact) => artifact.generation?.source === "stem" && artifact.generation.productionId === generation.productionId &&
-        artifact.generation.jobId === generation.jobId,
+        artifact.generation.jobId === generation.jobId && artifact.generation.kept === generation.kept,
       stem: `${slugify(generation.name).slice(0, 60) || "dialogue"}-${(generation.jobId ?? originalStem).slice(-6).toLowerCase()}`,
       links: [],
     };

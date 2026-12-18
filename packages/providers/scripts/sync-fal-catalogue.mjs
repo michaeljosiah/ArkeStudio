@@ -475,6 +475,21 @@ const CURATED = {
       referenceVideoFps: { min: 12, max: 60 }, referenceVideoPixels: { min: 172800, max: 2086876 }, referenceVideoAspect: { min: 0.4, max: 2.5 },
     },
   },
+  // Its stem separation (design turn 294, step 5): one recording (wav or mp3, 2–360 s, 90 MB) and a prompt
+  // saying which tracks to make; each track comes back with its type (speaker, sfx, bgm) and what it holds.
+  // A scene's dub is split into its voices, effects and room by it. $0.05 a minute (fal's page, read
+  // 12 December 2026; its schema read 18 December 2026).
+  "bytedance/seed-audio-1.5/stem-separation": {
+    id: "seed-audio-1.5-separation",
+    displayName: "Seed Audio 1.5 separation",
+    capability: "sound-separation",
+    accepts: { referenceImages: 0, referenceAudio: 1, startFrame: false, endFrame: false },
+    priceWhenCatalogueIsSilent: { kind: "perSecond", microUsdPerSecond: 834 },
+    limits: {
+      maxPromptChars: 10000, audioFormat: "wav", referenceAudioField: "audio_url",
+      minReferenceAudioFileSec: 2, maxReferenceAudioFileSec: 360, maxReferenceAudioSec: 360,
+    },
+  },
   // ---- music ------------------------------------------------------------
   // The route id carries no `fal-ai/` prefix — it is `minimax/music-3`, the same shape as the H3
   // rows above. Worth stating because most families here do carry the prefix, and a wrong guess

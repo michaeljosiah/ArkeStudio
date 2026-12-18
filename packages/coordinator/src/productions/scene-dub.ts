@@ -143,20 +143,31 @@ export interface SceneDubQuote {
  * The dub of a scene as a card prices it: the parts its cut is sent in, each drawn and timed, the
  * voices, the prompts and the jobs, or what stands in the way, in the words the card shows.
  */
+/**
+ * The scene's Sound board as `get_scene_sound` reads it: its cut, its lines and its cues on the scene's
+ * clock. The dub is planned from it, and Lay on Cut names the scene's sounds to the split from it.
+ */
+export function sceneBoardFor(store: WorldStore, productionId: string, sceneId: string) {
+  const bundle = store.getBundle();
+  const production = bundle.productions.find(candidate => candidate.meta.id === productionId);
+  const scene = production?.scenes.find(candidate => candidate.id === sceneId);
+  if (!production || !scene) return { ok: false, refusal: "That scene is no longer in this production." } as const;
+  const timeline = production.timeline?.status === "ready" ? production.timeline.timeline : null;
+  if (timeline === null) return { ok: false, refusal: "The production has no cut to dub from." } as const;
+  const names = new Map(bundle.sheets.map(sheet => [sheet.id, sheet.name]));
+  const score = sceneScore({ scene, beats: [], defaults: sceneUnderLook(scene, production.meta.look).defaults, nameOf: id => names.get(id) });
+  const board = sceneSoundBoard({ production, timeline, sceneId: scene.id, score, spots: scene.score?.spots ?? [], shots: orderedShots(scene) });
+  if (board === null) return { ok: false, refusal: `Scene ${scene.number} has no stretch of the cut to dub.` } as const;
+  return { ok: true, production, scene, timeline, score, names, board } as const;
+}
+
 export async function sceneDubQuote(store: WorldStore, input: {
   productionId: string; sceneId: string; model: ManifestModel; landingStem: string;
   runner: FfmpegRunner; probe: MediaProbe; signal: AbortSignal;
 }): Promise<SceneDubQuote | { refusals: string[] }> {
-  const bundle = store.getBundle();
-  const production = bundle.productions.find(candidate => candidate.meta.id === input.productionId);
-  const scene = production?.scenes.find(candidate => candidate.id === input.sceneId);
-  if (!production || !scene) return { refusals: ["That scene is no longer in this production."] };
-  const timeline = production.timeline?.status === "ready" ? production.timeline.timeline : null;
-  if (timeline === null) return { refusals: ["The production has no cut to dub from."] };
-  const names = new Map(bundle.sheets.map(sheet => [sheet.id, sheet.name]));
-  const score = sceneScore({ scene, beats: [], defaults: sceneUnderLook(scene, production.meta.look).defaults, nameOf: id => names.get(id) });
-  const board = sceneSoundBoard({ production, timeline, sceneId: scene.id, score, spots: scene.score?.spots ?? [], shots: orderedShots(scene) });
-  if (board === null) return { refusals: [`Scene ${scene.number} has no stretch of the cut to dub.`] };
+  const read = sceneBoardFor(store, input.productionId, input.sceneId);
+  if (!read.ok) return { refusals: [read.refusal] };
+  const { production, scene, timeline, score, names, board } = read;
   const playing = new Map(score.beats.flatMap(beat => beat.lines).flatMap(line => line.blockId !== undefined && line.staves?.playing ? [[line.blockId, line.staves.playing] as const] : []));
   const speakerIds = [...new Set(board.lanes.map(lane => lane.speaker))];
   const { voices, problems } = await dubVoices(store, speakerIds, input.probe);

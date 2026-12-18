@@ -26,6 +26,7 @@ import { characterPortraitPath, Portrait } from "../../components/portrait.js";
 import { ChevronLeft, ChevronRight, Trash } from "../../components/icons.js";
 import { shotPicturePath, takePicturePath } from "./boards.js";
 import { sceneHeading, scoreColours } from "./score.js";
+import { DUB_SPLIT_MODEL, LayOnCutPress, sceneDubState } from "./lay-dub.js";
 
 /*
  * The Score's Sound view (design turn 294): the scene as it is cut, on its own clock, a lane for each
@@ -68,7 +69,7 @@ const newSpotId = () => `sp_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)
 /** A bed under the whole scene, and the scene's no music: they are the scene's, and have no moment of their own. */
 const sceneWide = (spot: ScoreSpot) => spot.endSec === undefined && ((spot.lane === "room" && spot.dip !== true) || (spot.lane === "music" && spot.none === true));
 
-export function SceneScoreSound({ world, production, scene, score, artifacts, timeline, locked, proposed, refusalVersion, onScore, dubModel: givenDubModel, onAskArke }: {
+export function SceneScoreSound({ world, production, scene, score, artifacts, timeline, locked, proposed, refusalVersion, onScore, dubModel: givenDubModel, splitModel: givenSplitModel, onAskArke }: {
   world: WorldBundle;
   production: ProductionBundle;
   scene: SceneRecord;
@@ -90,10 +91,15 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
    */
   onAskArke?: (text: string) => void;
   dubModel?: ManifestModel;
+  /** The split Lay on Cut sends a dub to; as with `dubModel`, one given is used as it is (the tests). */
+  splitModel?: ManifestModel;
 }) {
   const models = useStoreSelector(store => store.state?.app.manifest?.models);
   const disabled = useStoreSelector(store => store.state?.app.models.disabled);
   const dubModel = givenDubModel ?? models?.find(model => model.capability === "scene-dub" && !(disabled ?? []).includes(model.id));
+  // Once the dub is back, the head lays it on the Cut (294d): split by the route the Studio has on.
+  const splitModel = givenSplitModel ?? models?.find(model => model.provider === "fal" && model.id === DUB_SPLIT_MODEL && !(disabled ?? []).includes(model.id));
+  const dubState = useMemo(() => sceneDubState(artifacts, timeline, production.meta.id, scene.id), [artifacts, timeline, production.meta.id, scene.id]);
   const onDub = onAskArke === undefined ? undefined
     : () => onAskArke(`Dub scene ${scene.number}, "${scene.title}": read get_scene_sound and propose one production-audio-generation card, operation dub, for this scene. Don't make anything else.`);
   // The scene's shots in its order, each with the blocks it covers: a scene whose flow will not order has none to offer.
@@ -281,7 +287,10 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
       {heading === null ? null : <p className="fy-score__slug">{heading}</p>}
       <div className="fy-sound__head">
         <span className="fy-sound__sum fy-mono">{clock(board.sec)} · {board.shots.length} {board.shots.length === 1 ? "shot" : "shots"}{cues > 0 ? ` · ${cues} ${cues === 1 ? "cue" : "cues"}` : ""}{away > 0 ? ` · ${away} not in the cut` : ""}</span>
-        {onDub === undefined || dubModel === undefined ? null : (
+        {dubState !== null && !dubState.laid && splitModel !== undefined ? (
+          <LayOnCutPress worldId={world.meta.worldId} productionId={production.meta.id} sceneId={scene.id} artifacts={artifacts}
+            parts={dubState.parts} split={dubState.split} model={splitModel} locked={locked} refusal={dubState.refusal} />
+        ) : onDub === undefined || dubModel === undefined ? null : (
           <button type="button" className="ui-btn ui-btn--primary ui-btn--sm fy-sound__dub" disabled={locked || cues === 0} onClick={onDub}>
             Dub scene{dubPrice === undefined || cues === 0 ? "" : ` · ${formatMicroUsd(dubPrice)}`}
           </button>

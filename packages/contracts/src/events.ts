@@ -144,6 +144,8 @@ export const QueueCommandSchema = z.enum([
   "generate-drama-sound",
   // A clip's music removed in the Cut (issue 3564).
   "remove-clip-music",
+  // A scene's dub split and laid on the Cut (design turn 294, step 5).
+  "lay-dub-on-cut",
   "design-voice",
   "hear-designed-voice",
   "dispatch-scene",
@@ -522,6 +524,26 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
       quote: z.object({ token: z.string().min(1), estimatedMicroUsd: z.number().int().min(0), durationSec: z.number().positive() }).strict().optional(),
       artifactId: z.string().min(1).optional(),
       placed: z.boolean().optional(),
+      reason: z.string().min(1).optional(),
+    })
+    .strict(),
+  /**
+   * `lay-dub-on-cut` answered (design turn 294, step 5; SPEC-036 R-54): the split's price and the
+   * seconds it splits, the split started, or the dub laid on the Cut, or kept on the shelf with the
+   * reason. `music` says the split heard music the dub was told not to play; it is left off the Cut.
+   */
+  z
+    .object({
+      ...base,
+      type: z.literal("dub.laid"),
+      requestId: UlidSchema,
+      worldId: UlidSchema,
+      productionId: SlugSchema,
+      sceneId: SceneIdSchema,
+      disposition: z.enum(["quoted", "running", "made", "refused"]),
+      quote: z.object({ token: z.string().min(1), estimatedMicroUsd: z.number().int().min(0), durationSec: z.number().positive() }).strict().optional(),
+      placed: z.boolean().optional(),
+      music: z.boolean().optional(),
       reason: z.string().min(1).optional(),
     })
     .strict(),

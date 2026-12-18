@@ -692,6 +692,13 @@ export const DIALOGUE_STEM_SCHEMA_VERSION = 176;
  */
 export const SCENE_DUB_SCHEMA_VERSION = 196;
 /**
+ * A scene's dub laid on the Cut (design turn 294, step 5; SPEC-036 R-54): a stem artifact that keeps
+ * a dub's effects or room (`kept: "effects" | "room"`), which a build before it drops as unreadable
+ * from its strict sidecar, so the world is raised with the first one filed. A dub's voices keep
+ * `kept: "dialogue"`, which builds from 176 read. (198 follows 197, extension data.)
+ */
+export const DUB_STEMS_SCHEMA_VERSION = 198;
+/**
  * An audio drama's cast notes and review decisions (SPEC-057 R-53, R-85): strict fields of
  * `audio-drama.json`, which a build before them refuses to parse, dropping the whole plan.
  */
@@ -843,7 +850,7 @@ function sidecarBoundary(files: ReadonlyArray<{ path: string; newContent?: strin
       // A place's plan (design turn 285): a file a build before it never looks for, so the set and
       // positions a person made there would simply not be in the world it opened.
       if (/^references\/[^/]+\/plan\.json$/.test(file.path)) boundary = Math.max(boundary, PLACE_PLAN_SCHEMA_VERSION);
-      const record = JSON.parse(file.newContent) as { mediaInfo?: Record<string, unknown>; retiredAt?: unknown; generation?: { source?: unknown; workflow?: unknown; directionHash?: unknown; remakeOf?: unknown; recording?: unknown; grouped?: unknown; loudness?: unknown; episode?: unknown } } | null;
+      const record = JSON.parse(file.newContent) as { mediaInfo?: Record<string, unknown>; retiredAt?: unknown; generation?: { source?: unknown; workflow?: unknown; directionHash?: unknown; remakeOf?: unknown; recording?: unknown; grouped?: unknown; loudness?: unknown; episode?: unknown; kept?: unknown } } | null;
       if (file.path.startsWith("artifacts/") && (record?.generation?.source === "founding" || record?.generation?.workflow === "location-view-candidate")) boundary = Math.max(boundary, FOUNDING_IMAGES_SCHEMA_VERSION);
       if (file.path.startsWith("artifacts/") && record?.retiredAt !== undefined) boundary = Math.max(boundary, ARTIFACT_RETIREMENT_SCHEMA_VERSION);
       if (file.path.startsWith("artifacts/") && record?.generation?.source === "audiobook") boundary = Math.max(boundary, AUDIOBOOK_TAKE_SCHEMA_VERSION);
@@ -855,6 +862,7 @@ function sidecarBoundary(files: ReadonlyArray<{ path: string; newContent?: strin
       if (file.path.startsWith("artifacts/") && record?.generation?.source === "sound") boundary = Math.max(boundary, SOUND_ARTIFACT_SCHEMA_VERSION);
       if (file.path.startsWith("artifacts/") && record?.generation?.source === "stem") boundary = Math.max(boundary, DIALOGUE_STEM_SCHEMA_VERSION);
       if (file.path.startsWith("artifacts/") && record?.generation?.source === "dub") boundary = Math.max(boundary, SCENE_DUB_SCHEMA_VERSION);
+      if (file.path.startsWith("artifacts/") && record?.generation?.source === "stem" && record.generation.kept !== undefined && record.generation.kept !== "dialogue") boundary = Math.max(boundary, DUB_STEMS_SCHEMA_VERSION);
       const info = record?.mediaInfo;
       if (info == null) continue;
       if ("hasVideo" in info) boundary = Math.max(boundary, MEDIA_HAS_VIDEO_SCHEMA_VERSION);

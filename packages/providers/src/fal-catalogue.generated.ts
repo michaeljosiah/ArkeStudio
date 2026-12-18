@@ -810,6 +810,30 @@ export const FAL_MODELS: readonly ManifestModel[] = [
     }
   },
   {
+    "id": "seed-audio-1.5-separation",
+    "provider": "fal",
+    "capability": "sound-separation",
+    "displayName": "Seed Audio 1.5 separation",
+    "accepts": {
+      "referenceImages": 0,
+      "referenceAudio": 1,
+      "startFrame": false,
+      "endFrame": false
+    },
+    "limits": {
+      "maxPromptChars": 10000,
+      "audioFormat": "wav",
+      "referenceAudioField": "audio_url",
+      "minReferenceAudioFileSec": 2,
+      "maxReferenceAudioFileSec": 360,
+      "maxReferenceAudioSec": 360
+    },
+    "pricing": {
+      "kind": "perSecond",
+      "microUsdPerSecond": 834
+    }
+  },
+  {
     "id": "minimax-music-3",
     "provider": "fal",
     "capability": "music",
@@ -857,6 +881,7 @@ export const FAL_ENDPOINTS: Record<string, string> = {
   "kling-3-standard": "fal-ai/kling-video/v3/standard/text-to-video",
   "seed-audio-1.5": "bytedance/seed-audio-1.5/text-to-audio",
   "seed-audio-1.5-dub": "bytedance/seed-audio-1.5/video-dubbing",
+  "seed-audio-1.5-separation": "bytedance/seed-audio-1.5/stem-separation",
   "minimax-music-3": "minimax/music-3"
 };
 
