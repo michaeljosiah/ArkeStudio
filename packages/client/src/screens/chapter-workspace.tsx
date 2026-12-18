@@ -89,6 +89,7 @@ import { manuscriptPassageViews, manuscriptTellStrip } from "../lib/chapter-pass
 import { placeReviewNotes, quoteText, type PlacedNote, type ReviewFinding } from "../lib/review-notes.js";
 import { acceptChapterReviewUpdate } from "../lib/chapter-review.js";
 import { PassageReports } from "./selection-reports.js";
+import { ChapterInspectors } from "./chapter-inspectors.js";
 import { ChapterReports, type ChapterWatch } from "./chapter-reports.js";
 import { ArkePrompt, passageRefusal, SelectionBar, type BarAt } from "./chapter-ask.js";
 import type { SlashCommand } from "../components/editor/slash-commands.js";
@@ -4280,6 +4281,11 @@ export function ChapterWorkspace({
               )}
             </div>
           </div>
+
+          {view === "manuscript" && !focus && !comparing && !stagedDraft && record &&
+            <ChapterInspectors key={chapter.id} world={worldId} production={prodId} chapter={chapter.id}
+              hash={record.hash} saved={connection === "open" && draft === null && !saving &&
+                !draftConflict && !saveRefusal ? record.body : null} />}
 
           {/* In the Audiobook view the side is the block's panel, then Voices (turn 188): the rest of
               the manuscript's rail is hidden there by chapter-responsive.css, not unmounted, so

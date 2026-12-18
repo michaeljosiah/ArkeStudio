@@ -58,7 +58,10 @@ node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --report
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --report-save
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --formats
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --tools
+node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --panel
 ```
+
+The panel check installs an inspector, pins it, runs a local check and tests keyboard focus after a resize. Repeat the [accessibility checklist](../extensions/panels.md#accessibility-checklist) in a paired browser. In `packages/client`, run `node --import tsx --test test/inspector.test.ts` for migration and validation.
 
 The tools check exercises desktop access controls and pairs two temporary clients.
 It runs CLI and MCP reads over loopback, checks denial of a metadata card and revokes access.

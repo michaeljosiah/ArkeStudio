@@ -25,6 +25,8 @@ Coordinator `src/extensions/transfer.ts` stages streamed output and removes
 interrupted partials on writable open. `src/extensions/pcm.ts` reads and
 transforms bounded WAV blocks. `format-documents.ts` prepares draft imports and HTML reading copies. `file-formats.tsx` sends desktop requests to `extensions/formats.ts` via the trusted picker and approval dialog. See [file transfers](../extensions/transfers.md).
 
+The [inspector gallery](../extensions/panels.md) uses `contracts/src/extension-panels.ts` for control validation, `client/src/screens/chapter-inspectors.tsx` for native rendering and `client/src/lib/inspector.ts` for profile and world overrides.
+
 `contracts/src/extension-tools.ts` defines the read-only continuity check.
 `coordinator/src/extensions/tools.ts` holds grants for each open world. The desktop Settings control in `screens/tool-access.tsx` uses `extensions/tool-access.ts` to confirm each assistant. World Chat
 and paired sessions capture them when a lease starts. `world-chat/retrieval.ts`
