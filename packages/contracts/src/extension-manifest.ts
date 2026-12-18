@@ -39,7 +39,7 @@ function manifestSchema() {
     id, kind: z.enum(["character", "location", "faction"]), name: label(100),
     sections: z.array(z.object({
       heading: label(80),
-      body: z.string().min(1).max(8000).refine(value => !!value.trim() && !value.includes("\0") && !/(?:^|[\r\n])##\s/.test(value)),
+      body: z.string().min(1).max(8000).refine(value => !!value.trim() && !value.includes("\0") && !/(?:^|[\r\n])##\s/.test(value.trim())),
     }).strict()).min(1).max(8),
     links: z.array(id).max(16).default([]),
   }).strict();

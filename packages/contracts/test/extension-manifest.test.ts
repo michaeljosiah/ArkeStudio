@@ -15,7 +15,8 @@ it("accepts standalone native starters and refuses broken links, collisions and 
   assert.deepEqual(ExtensionManifestSchema.parse(input).contributes.skills, []);
   for (const change of [{ links: ["absent"] }, { id: "forgotten-ford" }, { id: "com0" },
     { name: "Forgotten Ford" }, { sections: [{ heading: "Look", body: "X" }] },
-    { sections: [{ heading: "Essence", body: "Text\n## Another" }] }]) {
+    { sections: [{ heading: "Essence", body: "Text\n## Another" }] },
+    { sections: [{ heading: "Essence", body: "  ## Appearance\nHidden" }] }]) {
     const invalid = structuredClone(input);
     Object.assign(invalid.contributes.starter.sheets[0], change);
     assert(!ExtensionManifestSchema.safeParse(invalid).success);

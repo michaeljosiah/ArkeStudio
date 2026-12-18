@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { buildSheetContent } from "../../src/sheets/authoring.js";
 import { cp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "node:test";
@@ -80,6 +81,22 @@ it("adds prose guidance to a populated story without overwriting its other sheet
   assert.equal((await gate.accept(staged.proposalId)).status, "accepted");
   assert.equal(store.getBundle().sheets.length, before + 2);
   assert.equal(store.getBundle().productions.find(p => p.meta.id === productionId)?.proseStyle?.tense, "past");
+});
+
+it("detects a proposed sheet with a different ID and the same name before and after preview", async () => {
+  const { store, gate, registry, command, apply } = await fixture(true);
+  const content = buildSheetContent({ id: "guardian", name: "River KEEPER", type: "character",
+    status: "sketch", sections: { Essence: "A ferryman" }, date: store.now().slice(0, 10) });
+  const pending = await gate.stage({ kind: "worldbuilding", source: "form", summary: "Another keeper",
+    targets: [{ path: "characters/guardian.md", content, expectedBaseHash: null }] });
+  assert.equal((await apply()).status, "failed");
+  const fresh = await starterProposal(store, gate, registry, { kind: "preview-starter", id: command.id,
+    revision: command.revision, worldId: command.worldId }, () => true);
+  assert(fresh.status === "starter");
+  assert.equal(fresh.conflicts[0]?.id, "river-keeper");
+  assert.equal((await starterProposal(store, gate, registry, { ...command, base: fresh.base }, () => true)).status, "failed");
+  await gate.discard(pending.id);
+  assert.equal((await apply()).status, "staged");
 });
 
 it("refuses a stale world or lost ownership before staging", async () => {
