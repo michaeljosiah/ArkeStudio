@@ -40,6 +40,37 @@ check with `--packaged` to load the unpacked delivery's client and ASAR preload.
 This tests those packaged assets against the smoke host. Separately exercise the
 installed app's real picker, confirmation and restart in release qualification.
 
+### Packaged extension checks
+
+Run each command from the repository root against the same Windows package.
+Each run creates a fresh profile. The starter must stop at review, the model must
+appear without a key, and the mock service must reconnect with zero submissions.
+
+```powershell
+node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged
+node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --starter
+node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --model
+node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --service
+```
+
+For one real local generation, prepare the [isolated SDXL engine](comfyui-recipes.md#installable-recipes)
+and set `ARKE_RECIPE_MODELS` and `ARKE_RECIPE_URL` as described there. Use a
+dedicated models folder with just the pinned checkpoint. Keep this step out of CI.
+
+```powershell
+$env:ARKE_RECIPE_SMOKE = '1'
+try { node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --recipe }
+finally { Remove-Item Env:ARKE_RECIPE_SMOKE }
+```
+
+Expect Pencil study in the built Settings page, then one local 1024 × 1024 image
+through the same coordinator. Save the printed seed, template and image digest.
+Stop the disposable engine. Check its queue and history before retrying a timeout.
+For a failed install, save the pack hash and compare the unpacked manifest with
+`arke-extension inspect`. If only the packaged page fails, check that the preload
+and client came from the same build. Reproduce with a fresh profile before
+changing any settings. Keep logs free of paths, tokens, prompts and world content.
+
 This guide is the reading to do before a first change: the commands that make up the gate, how to
 choose the focused checks for a change, what CI runs, where Windows and Linux differ, how to bound
 memory and concurrency, and how fixtures are set up and cleaned up. The operational rules it relies

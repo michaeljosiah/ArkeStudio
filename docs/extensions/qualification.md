@@ -4,6 +4,9 @@ Run this checklist for the exact desktop build and SDK intended for distribution
 
 ## Automated checks
 
+See the [0.5.184 candidate results](qualification-0.5.184.md) and
+[packaged Windows commands](../development/testing.md#packaged-extension-checks).
+
 From the repository root in PowerShell, use a new report name for each build.
 
 ```powershell
