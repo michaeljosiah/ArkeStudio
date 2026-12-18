@@ -1034,6 +1034,7 @@ export interface CoordinatorOptions {
   /** Turn 240: on-demand, host-owned observations; never world or financial authority. */
   systemResources?: SystemResourceService | null;
   extensions?: ExtensionRegistry | null;
+  writingBridge?: import("./extensions/writing.js").WritingBridge;
   /** Persistent restart authority, separate from removable diagnostic history. */
   recoveryControl?: RecoveryControlService | null;
   recoveryHistory?: RecoveryHistoryService | null;
@@ -1355,6 +1356,14 @@ export class Coordinator {
     const store = this.opts.provider.openStore?.();
     if (!store || store.worldId !== command.worldId) return null;
     return capturePassage(store, command, () => this.stillOpen(store));
+  }
+
+  async writingRuntime(command: import("@arke-studio/contracts").WritingCommand,
+    dialogs: import("./extensions/writing.js").WritingDialogs) {
+    const store = this.opts.provider.openStore?.() ?? undefined;
+    if (!this.extensions || !this.opts.writingBridge) throw new Error("Writing bridge unavailable.");
+    return this.opts.writingBridge.handle(command, this.extensions, store,
+      () => !!store && !this.stopping && this.stillOpen(store), dialogs);
   }
 
   async listeningWorkflow(command: import("@arke-studio/contracts").ListeningCommand) {
@@ -22057,6 +22066,7 @@ export class Coordinator {
     this.stageConstructor.cancel();
     if (this.stopPromise) return this.stopPromise;
     this.stopping = true;
+    this.opts.writingBridge?.close();
     // A clean-up run stops before its next item; the one under way is waited for before the world is let go.
     const cleanupStopped = this.worldCleanup.stop();
     clearTimeout(this.productionSpendTimer);

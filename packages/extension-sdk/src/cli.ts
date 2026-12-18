@@ -9,7 +9,7 @@ import { inspectExtension, readPackFile } from "../../coordinator/src/extensions
 import { writeZip } from "../../coordinator/src/productions/zip.js";
 
 const usage = [
-  "arke-extension init publisher.package [--template skill|starter|effect|model|recipe|provider|report|formats|tool|panel|sheets|workflow]",
+  "arke-extension init publisher.package [--template skill|starter|effect|model|recipe|provider|report|formats|tool|panel|sheets|workflow|writing]",
   "arke-extension validate <folder>",
   "arke-extension pack <folder> --out <file.arke-extension>",
   "arke-extension inspect <file.arke-extension>",
@@ -18,7 +18,7 @@ const usage = [
 async function init(id: string, template = "skill") {
   if (!ExtensionIdSchema.safeParse(id).success) throw new Error("Use a lowercase publisher.package ID.");
   const samples: Record<string, string> = { skill: "example", starter: "starter", effect: "fireflies", model: "ink",
-    recipe: "sketchbook", provider: "image-service", report: "repetition", formats: "formats", tool: "continuity", panel: "inspector", sheets: "mythology", workflow: "listening" };
+    recipe: "sketchbook", provider: "image-service", report: "repetition", formats: "formats", tool: "continuity", panel: "inspector", sheets: "mythology", workflow: "listening", writing: "writing" };
   const sample = fileURLToPath(new URL("./" + samples[template] + "/", import.meta.url));
   const manifest = readExtensionManifest(await readFile(join(sample, "extension.json")));
   manifest.id = id;
@@ -58,7 +58,7 @@ async function main() {
   if (values.help) return console.log(usage);
   const [command, source] = positionals;
   if (positionals.length !== 2 || !source || (command !== "pack" && values.out !== undefined)) throw new Error(usage);
-  if (values.template !== undefined && (command !== "init" || !["skill", "starter", "effect", "model", "recipe", "provider", "report", "formats", "tool", "panel", "sheets", "workflow"].includes(values.template))) throw new Error(usage);
+  if (values.template !== undefined && (command !== "init" || !["skill", "starter", "effect", "model", "recipe", "provider", "report", "formats", "tool", "panel", "sheets", "workflow", "writing"].includes(values.template))) throw new Error(usage);
   if (command === "init") return init(source, values.template);
   if (command !== "validate" && command !== "inspect" && command !== "pack") throw new Error(usage);
   const bytes = command === "inspect" ? await readPackFile(source) : await pack(source);
@@ -69,6 +69,7 @@ async function main() {
   }
   console.log(JSON.stringify({ id: manifest.id, version: manifest.version, apiVersion: manifest.apiVersion,
     skills: manifest.contributes.skills.map(skill => extensionSkillId(manifest, skill)),
+    ...(manifest.contributes.writing ? { writing: manifest.id + "/" + manifest.contributes.writing.id } : {}),
     ...(manifest.contributes.workflows ? { workflows: manifest.contributes.workflows.map(item => manifest.id + "/" + item.id) } : {}),
     ...(manifest.contributes.sheets ? { sheets: manifest.contributes.sheets.map(item => manifest.id + "/" + item.id) } : {}),
     ...(manifest.contributes.panels ? { panels: manifest.contributes.panels.map(p => ({

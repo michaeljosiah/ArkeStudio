@@ -1,3 +1,5 @@
+import { WritingBridge } from "../extensions/writing.js";
+import { pairWriter } from "./writing-wire.js";
 import { mkdir, readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -38,6 +40,10 @@ import { ManagedStudioProviderBridge } from "../studio-assistant/managed-provide
 
 // This package owns shared desktop/dev composition, so every adapter is a runtime dependency.
 // Keep concrete adapter imports here; Coordinator itself consumes the HarnessAdapter contract.
+export function assembleWritingBridge() {
+  return new WritingBridge(pairWriter);
+}
+
 export { describeClaudeAvailability } from "@arke-studio/adapter-claude";
 export { describeCodexAvailability } from "@arke-studio/adapter-codex";
 

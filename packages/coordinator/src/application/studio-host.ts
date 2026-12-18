@@ -1,3 +1,4 @@
+import { assembleWritingBridge } from "../harness/v2-launch.js";
 import { Coordinator, type CoordinatorOptions } from "../coordinator.js";
 import { createStudioStorage } from "./studio-composition.js";
 import { StudioServer } from "../studio-server.js";
@@ -13,7 +14,8 @@ import { ExtensionStore } from "../extensions/store.js";
 
 /** Production desktop/dev assembly. Direct Coordinator construction remains supported by fixtures. */
 export function createStudioCoordinator(options: CoordinatorOptions): Coordinator {
-  return new Coordinator({ ...options, storage: options.storage ?? createStudioStorage(options),
+  return new Coordinator({ ...options, writingBridge: options.writingBridge ?? assembleWritingBridge(),
+    storage: options.storage ?? createStudioStorage(options),
     extensions: options.extensions === undefined && options.appRoot ? new ExtensionRegistry(new ExtensionStore(options.appRoot)) : options.extensions,
     systemResources: options.systemResources === undefined && options.appRoot ? new SystemResourceService() : options.systemResources,
     storageHealth: options.storageHealth === undefined && options.appRoot ? new AppStorageService({ appRoot: options.appRoot }) : options.storageHealth,
