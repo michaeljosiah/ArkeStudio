@@ -184,6 +184,7 @@ import {
   packModelRefusal,
   isPackModelId,
   isPackRecipe,
+  isImageProviderId,
   modelForCapability,
   productionVideoModel,
   harnessModelReference,
@@ -324,6 +325,7 @@ import type { ExtensionRegistry } from "./extensions/registry.js";
 import { worldDependencies } from "./world/extension-data.js";
 import { starterProposal } from "./extensions/starter.js";
 import { recipeRefusal } from "./extensions/recipe-admission.js";
+import { ImageServices } from "./extensions/image-services.js";
 import type { AppStorageService } from "./storage/service.js";
 import { SetupFileStorage } from "./storage/setup-files.js";
 import { SetupArchiveStorage } from "./storage/setup-archive.js";
@@ -4332,6 +4334,10 @@ export class Coordinator {
       void this.appLog?.append({ kind: "world.lock-heartbeat-failed", worldId, message, consecutive });
     });
     this.credentials = storage.credentials;
+    if (this.extensions && storage.imageCredentials) {
+      this.extensions.services = new ImageServices(storage.imageCredentials, storage.secrets, opts.providerCalls,
+        id => this.jobQueue?.resume(id));
+    }
     this.providerService = new ProviderService(this.credentials, opts.validators ?? {}, this.appLog);
     for (const [id, probe] of Object.entries(opts.toolProbes ?? {})) {
       if (!probe) continue;
@@ -4376,6 +4382,13 @@ export class Coordinator {
             clients: opts.dispatchClients,
             speechModel: (provider, id) => this.opts.manifest?.models.find(model => model.provider === provider && model.id === id),
             packRecipe: id => this.extensions?.recipeSource(id),
+            imageClient: job => this.extensions?.services?.clientFor(job),
+            imageService: (id, provider) => {
+              const model = this.opts.manifest?.models.find(row => row.id === id && row.provider === provider);
+              if (!model?.imageService?.ready || this.readModel.getState().app.models.disabled.includes(id))
+                throw new Error("Enable this model and check its connection in Extensions.");
+              return this.extensions?.serviceSource(id);
+            },
             packModel: id => {
               const row = this.opts.manifest?.models.find(model => model.id === id);
               if (!row?.packModel) return undefined;
@@ -4387,8 +4400,9 @@ export class Coordinator {
             onFreePlanBilled: job => { void this.markFreePlanBilled(job.provider).catch(() => {}); },
             // The numbers only: Google's message is never copied, and no key is in it to copy.
             onFreeLimit: limit => { void this.appLog?.append({ kind: "provider.free-limit", ...limit }); },
-            getKey: async (provider) =>
-              this.credentials ? this.credentials.get(provider as ProviderId) : null,
+            getKey: async (provider, job) => isImageProviderId(provider)
+              ? this.extensions?.services?.keyFor(job) ?? null
+              : this.credentials ? this.credentials.get(provider as ProviderId) : null,
             emit: (event) => {
               // A screen that asked for a picture shows it there. Told apart here because a job's
               // params reach the provider, and each of a chapter's panels stacked a lasting notice.
@@ -4568,7 +4582,11 @@ export class Coordinator {
               if (!store || store.worldId !== job.worldId) throw new Error("the owning world is unavailable");
               return prepare(store);
             },
-            onProviderFault: (provider, message) => this.reportProviderFault(provider as ProviderId, message),
+            onProviderFault: (provider, message) => {
+              if (!isImageProviderId(provider)) return this.reportProviderFault(provider as ProviderId, message);
+              this.extensions?.services?.markFault(provider);
+              void this.extensions?.refresh();
+            },
             onTerminal: (job) => this.onJobTerminal(job),
             onFinalizationFailure: (job, cause) => {
               void this.appLog?.append({

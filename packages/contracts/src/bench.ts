@@ -21,6 +21,7 @@ import { JobStatusSchema } from "./job.js";
 import { SizeTierSchema, modeSpec, modeUnavailableReason, supportsMode, type ManifestModel, type TaskMode } from "./manifest.js";
 import { MediaInfoSchema } from "./media.js";
 import { PROVIDERS, type Capability } from "./provider.js";
+import { isImageProviderId } from "./extension-provider.js";
 import { ReferenceKindSchema, type ReferenceKind } from "./reference-budget.js";
 import { ProvenanceSchema, TakeCostSchema } from "./take.js";
 import { DeliverySchema } from "./voice.js";
@@ -1529,6 +1530,8 @@ export function presetFault(
   if (disabled.includes(preset.model)) {
     return { ok: false, reason: `${model.displayName} is switched off in AI models` };
   }
+  if (isImageProviderId(model.provider)) return model.imageService?.ready
+    ? { ok: true } : { ok: false, reason: "Connect this image service in Extensions." };
   if (unlocked !== undefined && !unlocked.includes(preset.provider) && PROVIDERS[model.provider]?.local !== true) {
     return { ok: false, reason: `no provider key unlocks ${model.displayName}` };
   }

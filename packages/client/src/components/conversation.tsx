@@ -32,7 +32,7 @@ import type {
   WorldChatSubject,
   WorldChatWorkspace,
 } from "@arke-studio/contracts";
-import { CODEX_IMAGE_PLAN_LABEL, formatMicroUsd, providerCreditsLabel, usesCodexImagePlan, findHarnessModel, harnessModelManifestEntry, harnessModelReference, PROVIDERS, proposalDecisionOf, isRemoteHostConversationAction } from "@arke-studio/contracts";
+import { CODEX_IMAGE_PLAN_LABEL, formatMicroUsd, providerCreditsLabel, usesCodexImagePlan, findHarnessModel, harnessModelManifestEntry, harnessModelReference, modelProviderInfo, proposalDecisionOf, isRemoteHostConversationAction } from "@arke-studio/contracts";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { OnYourPC } from "./on-your-pc.js";
 import { Composer } from "./composer.js";
@@ -1123,7 +1123,7 @@ export function ProductionConversationBody({
   const effectiveLanguageModelId = languageModelId ?? agentLanguageModel ?? rememberedLanguageModel;
   const model = effectiveLanguageModelId ? findHarnessModel(effectiveLanguageModelId, state?.app.harnessModels ?? [], state?.app.manifest?.models) : undefined;
   const modelEntry = model ? harnessModelManifestEntry(model, state?.app.manifest?.models) : undefined;
-  const authorLocation = modelEntry ? (PROVIDERS[modelEntry.provider].local ? "local" : "cloud")
+  const authorLocation = modelEntry ? (modelProviderInfo(modelEntry).local ? "local" : "cloud")
       : ["claude", "codex"].includes(state?.app.harnessInfo?.generation ?? "") ? "cloud" : "model";
   const languageUnavailableReason = languageChoiceReason(state, effectiveLanguageModelId);
   // The effort belongs to a model, so it is kept by the model's reference: this chat's own choice,

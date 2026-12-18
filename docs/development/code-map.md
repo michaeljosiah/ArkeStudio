@@ -22,7 +22,9 @@ For [local recipe packs](../extensions/recipes.md), contracts `src/extension-rec
 defines the supported graph. Providers `src/comfyui/recipes.ts` compiles it and coordinator
 `src/extensions/recipe-admission.ts` checks the frozen selection before submission.
 The [Image Jobs protocol](../extensions/image-jobs.md) uses contracts `src/extension-provider.ts`
-and the fixed host client in providers `src/clients/image-jobs.ts`.
+and the fixed host client in providers `src/clients/image-jobs.ts`. Coordinator
+`src/extensions/image-services.ts` owns scoped access and job recovery. Desktop
+`src/extensions.ts` confirms the destination before reading a token.
 Coordinator `src/extensions/archive.ts` verifies a bounded ZIP and reads the skill bodies.
 `src/extensions/store.ts` owns local preview, install, rollback and removal (SPEC-068 R-5).
 See `test/extensions/store.test.ts` for interrupted writes and conflicting updates.

@@ -119,3 +119,18 @@ Include at least one contribution and one control per effect. The [format guide]
 | `contributes.recipes[].graph.9.inputs.images` | Yes | 2 to 2 items |
 | `contributes.recipes[].graph.9.inputs.filename_prefix` | Yes | arke |
 | `contributes.recipes[].outputNode` | Yes | 9 |
+| `contributes.providers` | No | 1 to 4 items |
+| `contributes.providers[].id` | Yes | Up to 64 characters |
+| `contributes.providers[].displayName` | Yes | Up to 100 characters |
+| `contributes.providers[].capability` | Yes | image |
+| `contributes.providers[].limits` | Yes | object |
+| `contributes.providers[].limits.maxPromptChars` | Yes | 1 to 32000 |
+| `contributes.providers[].limits.referenceImages` | Yes | 0 |
+| `contributes.providers[].pricing` | Yes | object |
+| `contributes.providers[].pricing.kind` | Yes | perImage |
+| `contributes.providers[].pricing.microUsdPerImage` | Yes | undefined to 1000000000 |
+| `contributes.providers[].pricing.source` | Yes | Up to 100 characters |
+| `contributes.providers[].pricing.asOf` | Yes | string |
+| `contributes.providers[].protocol` | Yes | image-jobs-v1 |
+| `contributes.providers[].authentication` | Yes | bearer |
+| `contributes.providers[].origin` | Yes | Up to 255 characters |

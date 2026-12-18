@@ -2,10 +2,11 @@ import { ModelDialogueGuidanceSchema } from "./provider-guidance.js";
 import { CadenceCapabilitiesSchema } from "./cadence.js";
 import { quoteSpeech, SpeechTokenPricingSchema } from "./speech-pricing.js";
 import { FrozenPackModelSchema, isPackModelId } from "./extension-model.js";
+import { FrozenImageProviderSchema, ImageProviderIdSchema, isImageProviderId } from "./extension-provider.js";
 import { z } from "zod";
 import { IsoDateSchema } from "./ids.js";
 import { formatMicroUsd } from "./money.js";
-import { CapabilitySchema, ProviderIdSchema, type Capability, type ModelChoices } from "./provider.js";
+import { CapabilitySchema, PROVIDERS, ProviderIdSchema, type Capability, type ModelChoices, type ProviderInfo } from "./provider.js";
 import type { RoutingDefaults } from "./settings.js";
 import { ModelSamplingSchema } from "./local-sampling.js";
 
@@ -386,9 +387,10 @@ export const ManifestModelSchema = z
     /** The provider or harness spelling when it differs from the stable manifest id. */
     providerModelId: z.string().min(1).optional(),
     packModel: FrozenPackModelSchema.optional(),
+    imageService: FrozenImageProviderSchema.extend({ ready: z.boolean() }).optional(),
     dispatchEndpoints: z.object({ text: z.string().min(1), reference: z.string().min(1).optional(), version: z.string().min(1) }).strict().optional(),
     cadence: CadenceCapabilitiesSchema.optional(),
-    provider: ProviderIdSchema,
+    provider: z.union([ProviderIdSchema, ImageProviderIdSchema]),
     capability: CapabilitySchema,
     displayName: z.string().min(1),
     accepts: ModelAcceptsSchema,
@@ -524,6 +526,13 @@ export const ManifestModelSchema = z
   })
   .strict();
 export type ManifestModel = z.infer<typeof ManifestModelSchema>;
+
+/** Keep credential settings and local runtime enumeration limited to built-in providers. */
+export function modelProviderInfo(model: ManifestModel): ProviderInfo {
+  if (!isImageProviderId(model.provider)) return PROVIDERS[model.provider];
+  return { displayName: model.imageService?.provider.origin ?? "Image service", capabilities: ["image"],
+    credential: "in-app", local: false, requiresReadinessProbe: true };
+}
 
 /** The identifier sent to the provider-facing harness, kept explicit where its spelling differs. */
 export function providerModelId(model: Pick<ManifestModel, "id" | "providerModelId">): string {
@@ -1302,7 +1311,7 @@ export function modelPriceCopy(model: ManifestModel): string {
       if (model.capability === "scene-audio") return `${formatMicroUsd(pricing.microUsdPerSecond * 60)} / minute`;
       return `${formatMicroUsd(pricing.microUsdPerSecond)} / second`;
     case "perImage":
-      return model.packModel ? "$" + pricing.microUsdPerImage / 1e6 + " / image" : formatMicroUsd(pricing.microUsdPerImage);
+      return model.packModel || model.imageService ? "$" + pricing.microUsdPerImage / 1e6 + " / image" : formatMicroUsd(pricing.microUsdPerImage);
     case "perMegapixel":
       return `${formatMicroUsd(pricing.microUsdPerMegapixel)} / megapixel`;
     case "perCharacter": {
@@ -1339,7 +1348,7 @@ export function usesCodexImagePlan(value: { provider: string; model: string }): 
 
 /** Shared by the image controls and their confirmation surfaces. */
 export function imagePriceCopy(model: ManifestModel, estimate: number): string {
-  if (model.packModel) return "~$" + estimate / 1e6 + " · unverified";
+  if (model.packModel || model.imageService) return "~$" + estimate / 1e6 + " · unverified";
   return model.pricing.kind === "included-plan" ? CODEX_IMAGE_PLAN_LABEL : `~${formatMicroUsd(estimate)}`;
 }
 

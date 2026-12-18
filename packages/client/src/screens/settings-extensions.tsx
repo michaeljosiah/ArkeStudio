@@ -87,6 +87,28 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
             {pack.effects?.map(effect => <li key={effect.id}>{effect.label} · Effects library</li>)}</ul>
           <p>Unverified publisher · No additional permissions</p>
         </details>
+        {pack.services?.map(service => {
+          const act = (action: "connect" | "check" | "forget") =>
+            run({ kind: "image-service", action, model: service.model, revision: pack.revision });
+          return <div key={service.model}>
+            <strong>{service.name}</strong> · {service.origin}
+            <p>{!pack.enabled ? "Enable the pack to manage this service." : service.ready
+              ? "Connected · Review the unverified price in AI models."
+              : service.configured ? "Check access to use this service." : "Not connected"}</p>
+            {manage && pack.enabled && <>
+              <p>To connect, copy a token issued for this address. Studio will ask before reading your clipboard.</p>
+              <div className="remote-access__row">
+                <Button size="sm" variant="secondary" disabled={busy} onClick={() => act("connect")}>
+                  {service.configured ? "Replace token" : "Connect service"}
+                </Button>
+                {service.configured && <>
+                  <Button size="sm" variant="secondary" disabled={busy} onClick={() => act("check")}>Check access</Button>
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => act("forget")}>Forget token</Button>
+                </>}
+              </div>
+            </>}
+          </div>;
+        })}
         {manage && pack.enabled && pack.hasStarter && (world
           ? <ExtensionStarter key={pack.revision} id={pack.id} revision={pack.revision} world={world} manage={manage} />
           : <p>Open a world to preview the starter.</p>)}

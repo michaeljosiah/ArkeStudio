@@ -19,11 +19,11 @@ export function settingsLayoutFixture(): ClientState {
 /** Populated machine rows exercise paths that the cloud-provider design frame leaves empty. */
 export function settingsMachineLayoutFixture(): ClientState {
   const state = settingsLayoutFixture();
-  const model: ManifestModel = {
+  const model = {
     id: "gemma4-12b", provider: "ollama", capability: "llm", displayName: "Gemma 4 12B",
     accepts: { referenceImages: 0, startFrame: false, endFrame: false },
     limits: { maxContextTokens: 256000 }, pricing: { kind: "unmetered" }, requires: { vramMb: 9600 },
-  };
+  } satisfies ManifestModel;
   state.app.manifest!.models.push(model);
   state.app.runtime = {
     probes: { vramMb: 24576, memMb: 65536, diskFreeMb: 400000, accelerators: ["cuda"], platform: "win32" },

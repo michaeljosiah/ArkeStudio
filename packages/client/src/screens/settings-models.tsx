@@ -15,6 +15,7 @@ import {
   engineOfProvider,
   modelPriceCopy,
   packModelRefusal,
+  isImageProviderId,
   modelEligible,
   modelCapabilityCopy,
   residencyNote,
@@ -77,7 +78,7 @@ const HALF_LABEL: Record<Half, string> = { cloud: "Cloud", local: "On this machi
 
 /** Which half a model is drawn in (R-8): the provider table's own flag, which SPEC-033 R-2 splits on. */
 function halfOf(model: ManifestModel): Half {
-  return PROVIDER_TABLE[model.provider].local ? "local" : "cloud";
+  return !isImageProviderId(model.provider) && PROVIDER_TABLE[model.provider].local ? "local" : "cloud";
 }
 
 /** A kind that earns a picture (R-13): the two whose output is something you look at. */
@@ -500,7 +501,8 @@ function RecipeRow({ facts }: { facts: LocalFacts }) {
  */
 // Ming runs its own speech worker; sharing setup dependencies does not make it a ComfyUI model.
 type ModelSupplier = EngineId | "ming";
-const modelSupplier = (provider: ProviderId): ModelSupplier | undefined => provider === "ming" ? "ming" : engineOfProvider(provider);
+const modelSupplier = (provider: ManifestModel["provider"]): ModelSupplier | undefined =>
+  isImageProviderId(provider) ? undefined : provider === "ming" ? "ming" : engineOfProvider(provider);
 
 function LocalSection({ engine, models, visual }: { engine: ModelSupplier; models: ManifestModel[]; visual: boolean }) {
   const { state } = useStore();
@@ -540,7 +542,7 @@ function LocalSection({ engine, models, visual }: { engine: ModelSupplier; model
         ),
       };
     }
-    const entry = entriesByProvider.get(model.provider)?.find((e) => e.model.id === model.id);
+    const entry = isImageProviderId(model.provider) ? undefined : entriesByProvider.get(model.provider)?.find((e) => e.model.id === model.id);
     return { model, entry, facts: entry !== undefined ? entryFacts(entry, onOpenDownloads) : undefined };
   });
   const ready = items.filter((i) => i.facts?.ready === true).length;
@@ -646,14 +648,24 @@ export function SettingsModelsScreen() {
   // Providers lists them (R-12).
   const sections: ReactNode =
     current === null ? null : currentHalf === "cloud" ? (
-      KEYED_PROVIDERS.filter((id) => current.models.some((m) => m.provider === id)).map((id) => (
+      <>{KEYED_PROVIDERS.filter((id) => current.models.some((m) => m.provider === id)).map((id) => (
         <CloudSection
           key={id}
           provider={id}
           models={current.models.filter((m) => m.provider === id)}
           visual={isVisual(current.row)}
         />
-      ))
+      ))}
+      {current.models.map(model => model.imageService && (
+        <Section key={model.id} id={model.provider} name={model.displayName}
+          right={<ModelSwitch model={model} enabled={!state?.app.models.disabled.includes(model.id)} usable={model.imageService.ready} />}>
+          <div style={{ overflowWrap: "anywhere" }}>
+            {model.imageService.provider.origin} · {modelPriceCopy(model)} · Unverified
+            <div>{model.imageService.provider.pricing.source} · {model.imageService.provider.pricing.asOf}</div>
+            {model.imageService.ready ? "Connected" : "Connect in Extensions"}
+          </div>
+        </Section>
+      ))}</>
     ) : (
       (["comfyui", "ming", "ollama", "voxa"] as const)
         .filter((engine) => current.models.some((m) => modelSupplier(m.provider) === engine))

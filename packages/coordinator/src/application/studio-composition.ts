@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import type { ImageProviderId } from "@arke-studio/contracts";
 import { AppLog } from "../app-log.js";
 import { ChangeLog } from "../change-log.js";
 import { CredentialStore, type Cipher } from "../credentials/store.js";
@@ -25,6 +26,8 @@ export function createStudioStorage(options: StudioStorageOptions) {
     appLog: options.appRoot ? new AppLog(join(options.appRoot, "logs", "app.jsonl"), secrets, () => onLogChanged()) : null,
     credentials: options.appRoot && options.cipher
       ? new CredentialStore(join(options.appRoot, options.credentialsFileName ?? "credentials.dat"), options.cipher, secrets) : null,
+    imageCredentials: options.appRoot && options.cipher
+      ? new CredentialStore<ImageProviderId>(join(options.appRoot, "image-services.dat"), options.cipher, secrets) : null,
     ledger: options.appRoot ? new LedgerFile(join(options.appRoot, "ledger.jsonl")) : null,
     appSettings: options.appRoot ? new AppSettingsFile(join(options.appRoot, "settings.json")) : null,
     operations: new FileEngineOperationStore(options.appRoot

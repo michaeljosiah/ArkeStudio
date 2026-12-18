@@ -874,6 +874,102 @@
           },
           "minItems": 1,
           "maxItems": 4
+        },
+        "providers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+              },
+              "displayName": {
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^\\S(?:[^\\r\\n]*\\S)?$"
+              },
+              "capability": {
+                "type": "string",
+                "const": "image"
+              },
+              "limits": {
+                "type": "object",
+                "properties": {
+                  "maxPromptChars": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 32000
+                  },
+                  "referenceImages": {
+                    "type": "number",
+                    "const": 0
+                  }
+                },
+                "required": [
+                  "maxPromptChars",
+                  "referenceImages"
+                ],
+                "additionalProperties": false
+              },
+              "pricing": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "perImage"
+                  },
+                  "microUsdPerImage": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1000000000
+                  },
+                  "source": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^\\S(?:[^\\r\\n]*\\S)?$"
+                  },
+                  "asOf": {
+                    "type": "string",
+                    "format": "date"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "microUsdPerImage",
+                  "source",
+                  "asOf"
+                ],
+                "additionalProperties": false
+              },
+              "protocol": {
+                "type": "string",
+                "const": "image-jobs-v1"
+              },
+              "authentication": {
+                "type": "string",
+                "const": "bearer"
+              },
+              "origin": {
+                "type": "string",
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "id",
+              "displayName",
+              "capability",
+              "limits",
+              "pricing",
+              "protocol",
+              "authentication",
+              "origin"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 4
         }
       },
       "additionalProperties": false,
@@ -896,6 +992,11 @@
         {
           "required": [
             "recipes"
+          ]
+        },
+        {
+          "required": [
+            "providers"
           ]
         },
         {

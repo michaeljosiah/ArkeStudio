@@ -6,6 +6,9 @@ import {
   ARTIFACT_RETRIEVAL_HELD_MESSAGE,
   isPackModelId,
   isPackRecipe,
+  imageProviderPrompt,
+  isImageProviderId,
+  type FrozenImageProvider,
   missingPackModel,
   packImagePayload,
   type FrozenPackModel,
@@ -221,6 +224,8 @@ export interface JobQueueOptions {
   speechModel?: (provider: string, model: string) => ManifestModel | undefined;
   packModel?: (id: string) => FrozenPackModel | undefined;
   packRecipe?: (id: string) => PackRecipeSource | undefined;
+  imageService?: (id: string, provider: string) => FrozenImageProvider | undefined;
+  imageClient?: (job: Job) => DispatchClient | undefined;
   /**
    * A read on a key the author marked free was billed or refused for payment (design turn 182).
    * The host records it so later reads are priced; the switch itself is never turned off here.
@@ -879,7 +884,14 @@ export class JobQueue {
       throw new Error("Speech pricing changed. Review the new quote before reading.");
     }
     let packModel: FrozenPackModel | undefined;
-    if (isPackModelId(input.model) && !isPackRecipe(input.model)) {
+    let imageService: FrozenImageProvider | undefined;
+    if (isImageProviderId(input.provider)) {
+      imageService = this.opts.imageService?.(input.model, input.provider);
+      if (!imageService) throw new Error(missingPackModel);
+      imageProviderPrompt(imageService, input);
+      if (input.estimatedMicroUsd !== imageService.provider.pricing.microUsdPerImage)
+        throw new Error("Review this service's per-image price before submitting.");
+    } else if (isPackModelId(input.model) && !isPackRecipe(input.model)) {
       packModel = this.opts.packModel?.(input.model);
       if (!packModel || input.provider !== packModel.model.provider) throw new Error(missingPackModel);
       packImagePayload(packModel, input);
@@ -898,6 +910,7 @@ export class JobQueue {
       params: durableParams,
       estimatedMicroUsd: input.estimatedMicroUsd,
       ...(packModel ? { packModel: structuredClone(packModel) } : {}),
+      ...(imageService ? { imageService } : {}),
       ...(speechQuote ? { speechQuote } : {}),
       // Identity frozen before the journal line exists (SPEC-021 §2.11): what this job IS can
       // never depend on what the catalogue or Settings hold by the time it runs.
@@ -1133,7 +1146,7 @@ export class JobQueue {
 
   private async runQueuedJob(job: Job): Promise<void> {
     if (this.disposed || this.opts.runtimeReady?.(job) === false) return;
-    const client = this.opts.clients[job.provider];
+    const client = this.clientFor(job);
     if (!client) {
       await this.terminalize({ ...job, attempt: job.attempt }, "failed", `no client for provider "${job.provider}"`);
       return;
@@ -1459,7 +1472,14 @@ export class JobQueue {
           ...(job.recipe !== undefined ? { recipe: job.recipe } : {}),
         },
         { jobId: job.id, attempt: submitting.attempt, model: job.model },
-      );
+      ).catch(async (error: unknown): Promise<Awaited<ReturnType<DispatchClient["submit"]>>> => {
+        if (!job.imageService || !client.lookupByKey || submitAbort.signal.aborted ||
+            (error as { submissionRejected?: boolean } | null)?.submissionRejected) throw error;
+        const found = await client.lookupByKey(key, job.idempotencyKey,
+          { jobId: job.id, attempt: submitting.attempt, model: job.model });
+        if (!found) throw error;
+        return found;
+      });
       if (this.disposed) return; // killed between accept and the record landing → reconciliation
       if (this.jobs.get(job.id)?.status === "cancelled") {
         // Cancelled while the submit was in flight: cancel remotely, never resurrect (§2.10).
@@ -1619,7 +1639,8 @@ export class JobQueue {
     }
     // ACE persists songs outside the app. A lost POST response can already mean a
     // complete song in its library, even though another attempt would cost no money.
-    if (!submissionRejected && (!local || job.provider === "acemusic") && !client.declarations.supportsIdempotencyKey) {
+    const noSafeRetry = (local === false || job.provider === "acemusic") && !client.declarations.supportsIdempotencyKey;
+    if (!submissionRejected && (job.imageService || noSafeRetry)) {
       await this.holdForUser(job, klass);
       if (klass === "provider-fault") this.pauseLane(job.provider, "fault", message);
       return;
@@ -2255,7 +2276,7 @@ export class JobQueue {
 
   private async appendLedgerEntry(job: Job, costMicroUsd?: number): Promise<void> {
     const outcome = job.status as "succeeded" | "failed" | "cancelled";
-    const client = this.opts.clients[job.provider];
+    const client = this.clientFor(job);
     const local = (PROVIDERS as Record<string, { local: boolean } | undefined>)[job.provider]?.local === true;
     let actualMicroUsd: number | null;
     let actualSource: LedgerEntry["actualSource"];
@@ -2379,7 +2400,7 @@ export class JobQueue {
     if (TERMINAL.has(this.jobs.get(jobId)?.status ?? "")) return;
     // Attempt the remote cancel where there is remote work to cancel; best-effort.
     if (job.providerJobId) {
-      const client = this.opts.clients[job.provider];
+      const client = this.clientFor(job);
       const key = await this.keyFor(job);
       // `key !== null`, not a truthiness test: keyFor returns the EMPTY STRING for every
       // provider whose credential is not ours to hold — every local runtime, and Higgsfield,
@@ -2529,7 +2550,7 @@ export class JobQueue {
         await this.transition(held); report.push({ jobId: job.id, action: "held-for-user", detail: held.error }); continue;
       }
       if (inline !== null) {
-        const client = this.opts.clients[job.provider];
+        const client = this.clientFor(job);
         if (!client) {
           const reason = `no client for provider "${job.provider}"`;
           await this.terminalize(job, "failed", reason);
@@ -2569,7 +2590,7 @@ export class JobQueue {
           report.push({ jobId: job.id, action: "held-for-user", detail: job.error ?? "provider fault" });
           continue;
         }
-        const client = this.opts.clients[job.provider];
+        const client = this.clientFor(job);
         const local = (PROVIDERS as Record<string, { local: boolean } | undefined>)[job.provider]?.local === true;
         if (
           (!local || job.provider === "acemusic") &&
@@ -2665,7 +2686,7 @@ export class JobQueue {
 
   private async resumePolling(job: Job): Promise<void> {
     if (!this.stillPolling(job)) return;
-    const client = this.opts.clients[job.provider];
+    const client = this.clientFor(job);
     const key = await this.keyFor(job);
     if (!client || key === null) {
       this.pauseLane(job.provider, "credential", "no credential stored for this provider");
@@ -2694,7 +2715,7 @@ export class JobQueue {
     const task = (async () => {
       for (const id of ids) {
         if (this.disposed) return;
-        const job = this.jobs.get(id), client = job && this.opts.clients[job.provider];
+        const job = this.jobs.get(id), client = job && this.clientFor(job);
         if (!job || !client || !this.stillActiveRun(job) || !job.providerJobId || job.status !== "running" || this.lane(job.provider).paused) continue;
         this.artifactLimitHeld.delete(id);
         const key = await this.opts.getKey(job.provider, job).catch(() => null);
@@ -2720,7 +2741,7 @@ export class JobQueue {
     // The durable-artifact recovery above has already tried the local response. An id from
     // an inline-only response cannot recover audio that was never saved.
     if (job.providerResultKind === "inline") return this.holdForUser(job);
-    const client = this.opts.clients[job.provider];
+    const client = this.clientFor(job);
     const key = client ? await this.keyFor(job) : null;
     if (!client || key === null) {
       this.pauseLane(job.provider, "credential", "no credential stored for this provider");
@@ -3041,7 +3062,7 @@ export class JobQueue {
       return { status: "ignored" };
     }
     const provider = providerName(job.provider);
-    const client = this.opts.clients[job.provider];
+    const client = this.clientFor(job);
     if (!client) return { status: "unchanged", reason: `${provider} is not available here` };
     this.recovering.add(jobId);
     try {
@@ -3096,6 +3117,10 @@ export class JobQueue {
   }
 
   // ---- misc -----------------------------------------------------------------
+
+  private clientFor(job: Job): DispatchClient | undefined {
+    return isImageProviderId(job.provider) ? this.opts.imageClient?.(job) : this.opts.clients[job.provider];
+  }
 
   private async keyFor(job: Job): Promise<string | null> {
     const provider = job.provider;

@@ -7,6 +7,7 @@ export function editorSchema() {
   if ("properties" in schema) Object.assign(schema.properties["contributes"]!, {
     anyOf: [
       { required: ["starter"] }, { required: ["effects"] }, { required: ["models"] }, { required: ["recipes"] },
+      { required: ["providers"] },
       { required: ["skills"], properties: { skills: { type: "array", minItems: 1 } } },
     ],
   });

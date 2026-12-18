@@ -1,4 +1,5 @@
 import {
+  isImageProviderId,
   sumMicroUsd,
   type LedgerEntry,
   type ManifestDrift,
@@ -81,7 +82,7 @@ export function detectDrift(read: LedgerRead, manifest: ModelManifest): Manifest
     const median = sorted[Math.floor(sorted.length / 2)]!;
     if (median <= DRIFT_PER_MILLE) continue;
     const model = manifest.models.find((m) => m.id === modelId);
-    if (!model) continue; // a retired model is a routing fault, not drift
+    if (!model || isImageProviderId(model.provider)) continue; // Image Jobs v1 never reports actual charges.
     reports.push({
       modelId,
       provider: model.provider,

@@ -39,6 +39,10 @@ it("installs outside the workspace, builds a repeatable pack and opens it in Stu
   await run("init", "writer.pencil", "--template", "recipe");
   await run("pack", "writer.pencil", "--out", "pencil.arke-extension");
   assert.deepEqual(JSON.parse((await run("inspect", "pencil.arke-extension")).stdout).recipes, ["writer.pencil/pencil-study"]);
+  await run("init", "writer.sunrise", "--template", "provider");
+  await run("pack", "writer.sunrise", "--out", "sunrise.arke-extension");
+  assert.deepEqual(JSON.parse((await run("inspect", "sunrise.arke-extension")).stdout).providers,
+    [{ id: "writer.sunrise/illustrator", origin: "http://127.0.0.1:49184" }]);
   for (const archive of ["first.arke-extension", "second.arke-extension"]) {
     await run("pack", "writer.fantasy", "--out", archive);
     assert.deepEqual(JSON.parse((await run("inspect", archive)).stdout), valid);
