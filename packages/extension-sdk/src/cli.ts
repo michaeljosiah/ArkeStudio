@@ -1,0 +1,74 @@
+#!/usr/bin/env node
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { ExtensionIdSchema, EXTENSION_MANIFEST_BYTES, extensionSkillId, readExtensionManifest } from "../../contracts/src/extension-manifest.js";
+import { inspectExtension, readPackFile } from "../../coordinator/src/extensions/archive.js";
+import { writeZip } from "../../coordinator/src/productions/zip.js";
+
+const usage = [
+  "arke-extension init publisher.package [--template skill]",
+  "arke-extension validate <folder>",
+  "arke-extension pack <folder> --out <file.arke-extension>",
+  "arke-extension inspect <file.arke-extension>",
+].join("\n");
+
+async function init(id: string) {
+  if (!ExtensionIdSchema.safeParse(id).success) throw new Error("Use a lowercase publisher.package ID.");
+  const sample = fileURLToPath(new URL("./example/", import.meta.url));
+  const manifest = readExtensionManifest(await readFile(join(sample, "extension.json")));
+  manifest.id = id;
+  await mkdir(id);
+  await mkdir(join(id, "skills"));
+  for (const skill of manifest.contributes.skills) {
+    await writeFile(join(id, skill.bodyPath), await readFile(join(sample, skill.bodyPath)), { flag: "wx" });
+  }
+  await writeFile(join(id, "extension.json"), JSON.stringify(manifest, null, 2) + "\n", { flag: "wx" });
+  console.log("Created " + id + ". Edit extension.json and skills/magic.md.");
+}
+
+// Only visit the two defined levels. Never walk an arbitrary directory or
+// follow a skill folder symlink into a different project.
+async function pack(folder: string) {
+  const entries = await readdir(folder, { withFileTypes: true });
+  if (entries.length !== 2 || !entries.some(file => file.name === "skills" && file.isDirectory()) ||
+      !entries.some(file => file.name === "extension.json" && file.isFile())) {
+    throw new Error("The pack folder should contain only extension.json and the skills directory.");
+  }
+  const data = await readPackFile(join(folder, "extension.json"), EXTENSION_MANIFEST_BYTES);
+  const manifest = readExtensionManifest(data);
+  const files = [{ name: "extension.json", data }];
+  const names = new Set(await readdir(join(folder, "skills")));
+  for (const skill of manifest.contributes.skills) {
+    if (!names.delete(skill.bodyPath.slice("skills/".length))) throw new Error("Missing " + skill.bodyPath);
+    files.push({ name: skill.bodyPath, data: await readPackFile(join(folder, skill.bodyPath), EXTENSION_MANIFEST_BYTES) });
+  }
+  if (names.size) throw new Error("Remove unlisted files from the skills directory.");
+  return writeZip(files);
+}
+
+async function main() {
+  const { positionals, values } = parseArgs({ allowPositionals: true, options: {
+    out: { type: "string" }, template: { type: "string" }, help: { type: "boolean", short: "h" },
+  } });
+  if (values.help) return console.log(usage);
+  const [command, source] = positionals;
+  if (positionals.length !== 2 || !source || (command !== "pack" && values.out !== undefined)) throw new Error(usage);
+  if (values.template !== undefined && (command !== "init" || values.template !== "skill")) throw new Error(usage);
+  if (command === "init") return init(source);
+  if (command !== "validate" && command !== "inspect" && command !== "pack") throw new Error(usage);
+  const bytes = command === "inspect" ? await readPackFile(source) : await pack(source);
+  const { manifest, digest } = await inspectExtension(bytes);
+  if (command === "pack") {
+    if (!values.out?.endsWith(".arke-extension")) throw new Error(usage);
+    await writeFile(values.out, bytes, { flag: "wx" });
+  }
+  console.log(JSON.stringify({ id: manifest.id, version: manifest.version, apiVersion: manifest.apiVersion,
+    skills: manifest.contributes.skills.map(skill => extensionSkillId(manifest, skill)), sha256: digest }, null, 2));
+}
+
+main().catch(error => {
+  console.error(error instanceof Error ? error.message : "Could not process the extension.");
+  process.exitCode = 1;
+});

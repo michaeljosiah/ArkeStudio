@@ -24,6 +24,10 @@ Client `screens/settings-extensions.tsx` shows this projection. Only the desktop
 preload exposes the management command. Desktop `src/extensions.ts` handles
 selection and confirmation through the main process (SPEC-068 R-7). See desktop
 `test/extensions.test.ts` and `scripts/smoke-extensions.mjs`.
+The [extension SDK](../../packages/extension-sdk/README.md) bundles the same
+manifest reader and archive verifier. Its `src/index.ts` defines the public API,
+`src/cli.ts` owns the commands and `test/packed.test.mjs` exercises the installed
+tarball outside the workspace (SPEC-068 R-8).
 
 The repository is an npm workspaces monorepo, `packages/*` and `apps/*`, shipped as an Electron
 desktop app. Worlds are portable folders; the app presents and operates on them. Where new code

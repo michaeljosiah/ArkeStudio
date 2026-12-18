@@ -1,5 +1,19 @@
 # Generated files, assets and delivery
 
+## Extension SDK
+
+The release input is `packages/extension-sdk`. Run `npm test -w @arke-studio/extension-sdk`
+from the root. This packages the SDK, installs it outside the repository, checks the
+public TypeScript declaration, compares two builds and installs the result in a clean
+Studio profile. The temporary install needs access to npm for the declared dependencies.
+The CLI itself works offline.
+
+Run `npm pack -w @arke-studio/extension-sdk` to produce the distributable tarball.
+Prepack builds the two entry points and copies the editor schema and Fantasy toolkit
+from `docs/extensions`. Check the archive inventory and publish its SHA-256 alongside
+the tested Studio and SDK versions when releasing it. Update the SDK version and
+compatibility notes for a new release. Keep breaking changes for a new API major.
+
 Runtime staging retries transient rename locks for up to 30 seconds, starting at 250 ms and
 doubling to a 2-second cap. Exhaustion reports the attempt and elapsed time while retaining
 the filesystem error code. OpenCode's version probe runs on the verified extracted copy before

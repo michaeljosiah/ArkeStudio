@@ -14,6 +14,8 @@ If Studio has trouble starting, close it and start its executable with `--arke-s
 
 ## Make a skill pack
 
+The [extension SDK quickstart](../../packages/extension-sdk/README.md) walks through creating, checking and packing a folder from a released SDK tarball. To work directly from the example, follow these steps.
+
 1. Copy the [example folder](example). Give the pack your own publisher and package name in `extension.json`.
 2. Write the guidance in a UTF-8 Markdown file inside `skills/`. Give each skill its own file.
 3. Set `bodyPath` to that file and write a short `when` phrase explaining when the skill helps. For instance, “checking a timeline for impossible journeys”.

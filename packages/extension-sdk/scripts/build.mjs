@@ -1,0 +1,14 @@
+import { build } from "esbuild";
+import { generateDtsBundle } from "dts-bundle-generator";
+import { copyFile, cp, writeFile } from "node:fs/promises";
+
+await build({
+  entryPoints: ["src/index.ts", "src/cli.ts"], outdir: "dist",
+  bundle: true, platform: "node", format: "esm", target: "node22",
+  external: ["zod", "yauzl", "yazl"],
+});
+const [types] = generateDtsBundle([{ filePath: "src/index.ts", output: { noBanner: true, exportReferencedTypes: false } }],
+  { preferredConfigPath: "tsconfig.json" });
+await writeFile("dist/index.d.ts", types);
+await copyFile("../../docs/extensions/extension.schema.json", "dist/extension.schema.json");
+await cp("../../docs/extensions/example", "dist/example", { recursive: true });
