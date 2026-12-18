@@ -55,7 +55,7 @@ export function checkSuccessor(previous: DirectoryIndex, next: DirectoryIndex) {
   for (const old of previous.releases) {
     const current = next.releases.find(r => r.id === old.id && r.version === old.version);
     if (!current || current.sha256 !== old.sha256 || current.bytes !== old.bytes ||
-        current.publisherId !== old.publisherId || current.asset !== old.asset ||
+        current.publisherId !== old.publisherId || current.asset !== old.asset || current.sourceCommit !== old.sourceCommit ||
         (old.review === "withdrawn" && current.review !== "withdrawn")) {
       throw new Error("Preserve release identity and withdrawals.");
     }

@@ -16,7 +16,7 @@ An expired list is for browsing only. A withdrawal blocks catalogue installation
 
 Build and test using the [workshop](workshop.md). Use a stable publisher namespace. Publish source under a tag in a repository controlled by that GitHub account. Attach the exact SDK-built `.arke-extension` to the tagged release. Use immutable releases, retain the source and never replace bytes under an existing version. Use a fresh version and tag for corrections.
 
-Supply the tag, asset URL, byte count, SHA-256, licence, support route, change summary, host and API, all contributions, access and any cost, plus an example and clean-profile test evidence. Never submit credentials, private worlds or working keys.
+Use the [submission form and reviewer workflow](publishing.md). Supply the tag, asset URL, byte count, SHA-256, licence, support route, change summary, host and API, all contributions, access and any cost, plus an example and clean-profile test evidence. Never submit credentials, private worlds or working keys.
 
 ## Signed format 1
 
@@ -31,14 +31,16 @@ Supply the tag, asset URL, byte count, SHA-256, licence, support route, change s
 | `host`, `categories` | `windows-x64` for the current desktop, or `other`. List all nonempty contribution keys. |
 | `publisher`, `publisherId`, `repository` | GitHub owner login, stable numeric account ID and repository name. One owner per namespace. |
 | `asset`, `bytes`, `sha256` | HTTPS GitHub release URL under this owner and repository, exact size up to 3 MiB and lowercase hex digest. One redirect to the GitHub release CDN is allowed. |
-| `review`, `license`, `changes` | `approved`, `superseded` or `withdrawn`, redistribution licence and user-facing release notes. |
+| `review`, `license`, `changes` | `approved`, `superseded`, `delisted` or `withdrawn`, redistribution licence and user-facing release notes. |
+
+The `sourceCommit` field pins the reviewed source by Git commit. `testedStudio` records the verified Studio version and `access` explains what the publisher says the pack will use.
 
 ## Release checklist
 
 - [ ] Reviewers verify GitHub account and repository control, source tag, redistribution rights and support route. Rebuild or inspect the SDK archive and compare its inventory and digest to the published asset.
 - [ ] Test on a clean supported host. Check compatibility, accessibility, offline use, disable, rollback, missing packs and the absence of undeclared access. For code, inspect source and containment. For network or paid work, inspect destinations, credentials, price disclosure, cancellation and recovery. Record named reviewers, exact digest, evidence and reasons.
 - [ ] The release maintainer compares the draft with the last signed list and approvals. Keep historical records and mark an old release superseded. Never change its asset, bytes, digest or publisher. Increment the sequence. Confirm authority and dates independently.
-- [ ] Sign offline using `node --import tsx scripts/extension-catalogue.mts draft.json /secure/private.pem index.json` with a protected Ed25519 key outside the repository. The command creates a new file. It cannot publish. Keep the private key out of CI, logs and Studio.
+- [ ] Export [verified approval results](publishing.md#triage-and-review) for the approved releases. Sign offline using `node --import tsx scripts/extension-catalogue.mts draft.json approvals.json /secure/private.pem index.json` with a protected Ed25519 key outside the repository. The command creates a new file. It cannot publish. Keep the private key out of CI, logs and Studio.
 - [ ] Verify in staging. Publish only the reviewed envelope as `catalogue/index.json` on the main branch of `michaeljosiah/ArkeStudio`. Check the public file, expiry, offline refresh failure and an actual download before announcing availability.
 
 ## Trust, rotation and incident recovery

@@ -6,7 +6,7 @@ import { EXTENSION_API_VERSION, ExtensionVersionSchema, type ExtensionManifest }
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const sequence = z.number().int().positive().safe();
 const line = (max: number) => label(max).regex(/^[^\p{Cc}\p{Cf}]+$/u);
-const release = z.object({
+export const DirectoryReleaseSchema = z.object({
   id: ExtensionIdSchema,
   name: line(100),
   version: ExtensionVersionSchema,
@@ -18,22 +18,25 @@ const release = z.object({
   asset: z.string().max(512).regex(/^https:\/\/github\.com\/[\w-]+\/[\w.-]+\/releases\/download\/[\w-][\w.+-]*\/[\w-][\w.+-]*\.arke-extension$/),
   bytes: sequence.max(3 * 1024 * 1024),
   sha256: digest,
-  review: z.enum(["approved", "withdrawn", "superseded"]),
+  review: z.enum(["approved", "withdrawn", "superseded", "delisted"]),
   categories: z.array(z.enum(["skills", "starter", "effects", "models", "recipes", "providers", "writing",
     "workflows", "sheets", "panels", "tools", "formats", "reports"])).min(1).max(13),
   permissions: z.array(z.string()).max(0),
   license: line(80),
   changes: line(500),
+  sourceCommit: z.string().regex(/^[0-9a-f]{40}$/),
+  testedStudio: ExtensionVersionSchema,
+  access: line(400),
 }).strict().refine(item => item.asset.startsWith("https://github.com/" + item.publisher + "/" + item.repository + "/releases/download/"),
   "Use the verified publisher's GitHub release.");
-export type DirectoryRelease = z.infer<typeof release>;
+export type DirectoryRelease = z.infer<typeof DirectoryReleaseSchema>;
 
 export const ExtensionDirectorySchema = z.object({
   format: z.literal(1),
   sequence,
   issued: z.string().datetime(),
   expires: z.string().datetime(),
-  releases: z.array(release).max(256),
+  releases: z.array(DirectoryReleaseSchema).max(256),
 }).strict().superRefine(({ issued, expires, releases }, ctx) => {
   const duration = Date.parse(expires) - Date.parse(issued);
   if (!(duration > 0 && duration <= 30 * 86400000)) {

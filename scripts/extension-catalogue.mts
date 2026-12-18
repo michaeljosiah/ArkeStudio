@@ -2,7 +2,9 @@
 import { createPrivateKey, sign, type KeyObject } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
-import { ExtensionDirectorySchema } from "@arke-studio/contracts";
+import { approvedRelease } from "./extension-review.mjs";
+import { isDeepStrictEqual } from "node:util";
+import { ExtensionDirectorySchema, type DirectoryIndex } from "@arke-studio/contracts";
 
 export function signDirectory(draft: unknown, key: KeyObject) {
   if (key.asymmetricKeyType !== "ed25519") throw new Error("Use the offline Ed25519 signing key.");
@@ -13,9 +15,21 @@ export function signDirectory(draft: unknown, key: KeyObject) {
   return body;
 }
 
+// The release operator supplies a trusted export of independent review results.
+export function checkApprovals(draft: DirectoryIndex, results: unknown) {
+  if (!Array.isArray(results)) throw new Error("Supply a list of approval results.");
+  const approvals = results.map(approvedRelease);
+  for (const release of draft.releases) {
+    if (release.review !== "approved") continue;
+    if (!approvals.some(item => isDeepStrictEqual(item, release))) throw new Error("Missing exact approval for " + release.id);
+  }
+}
+
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const [, , draft, pem, output] = process.argv;
-  if (!draft || !pem || !output) throw new Error("Usage: node --import tsx scripts/extension-catalogue.mts draft.json private.pem index.json");
-  const body = signDirectory(JSON.parse(await readFile(draft, "utf8")), createPrivateKey(await readFile(pem)));
+  const [, , draft, approvals, pem, output] = process.argv;
+  if (!draft || !approvals || !pem || !output) throw new Error("Usage: node --import tsx scripts/extension-catalogue.mts draft.json approvals.json private.pem index.json");
+  const index = ExtensionDirectorySchema.parse(JSON.parse(await readFile(draft, "utf8")));
+  checkApprovals(index, JSON.parse(await readFile(approvals, "utf8")));
+  const body = signDirectory(index, createPrivateKey(await readFile(pem)));
   await writeFile(output, body, { flag: "wx" });
 }

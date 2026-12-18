@@ -1,0 +1,94 @@
+// SPEC-068 R-39. Offline intake. The operator supplies verified GitHub identities
+// and an independent reviewer decision. Nothing from the submitted project runs.
+import { createHash } from "node:crypto";
+import { pathToFileURL } from "node:url";
+import { z } from "zod";
+import {
+  contributionKinds, DirectoryReleaseSchema, ExtensionIdSchema, ExtensionVersionSchema, supportsRelease,
+} from "@arke-studio/contracts";
+import { inspectExtension, readPackFile } from "../packages/coordinator/src/extensions/archive.js";
+
+const account = z.number().int().positive().safe();
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const text = z.string().trim().min(1).max(500).regex(/^[^\p{Cc}\p{Cf}]+$/u);
+const owners = z.array(z.object({
+  namespace: z.string().regex(/^[a-z][a-z0-9-]*$/),
+  publisher: text, publisherId: account, maintainers: z.array(account).min(1),
+}).strict());
+const submission = z.object({
+  id: ExtensionIdSchema, version: ExtensionVersionSchema, sha256: digest,
+  asset: text, sourceCommit: z.string().regex(/^[0-9a-f]{40}$/), license: text,
+  changes: text, access: text, example: text, testedStudio: ExtensionVersionSchema, evidence: text,
+  host: z.literal("windows-x64"), apiVersion: z.literal(1), permissions: z.array(z.string()).max(0),
+  free: z.literal(true),
+}).strict();
+const decision = z.object({
+  outcome: z.enum(["changes", "rejected", "approved"]),
+  fingerprint: digest, reviewer: account, checks: z.array(text), reason: text,
+}).strict();
+
+function fingerprintOf(author: number, owner: unknown, request: unknown, release: unknown, required: string[]) {
+  return createHash("sha256").update(JSON.stringify({ author, owner, request, release, required })).digest("hex");
+}
+
+// Detect accidental edits between the independent review and the signing ceremony.
+export function approvedRelease(input: unknown) {
+  const result = z.object({
+    status: z.literal("approved"), review: decision, fingerprint: digest, author: account,
+    owner: owners.element, request: submission, release: DirectoryReleaseSchema, required: z.array(text),
+  }).parse(input);
+  const { author, owner, request, release, required, review } = result;
+  if (review.outcome !== "approved" || review.fingerprint !== result.fingerprint ||
+      review.fingerprint !== fingerprintOf(author, owner, request, release, required) ||
+      required.some(check => !review.checks.includes(check)) || owner.maintainers.includes(review.reviewer) ||
+      review.reviewer === owner.publisherId || !owner.maintainers.includes(author) || request.sha256 !== release.sha256) {
+    throw new Error("Approval no longer matches the review.");
+  }
+  return release;
+}
+
+export async function reviewExtension(registry: unknown, author: number, input: unknown, bytes: Uint8Array, record?: unknown) {
+  const request = submission.parse(input);
+  const matches = owners.parse(registry).filter(row => row.namespace === request.id.split(".")[0]);
+  const owner = matches[0];
+  if (!owner || matches.length !== 1 || !owner.maintainers.includes(author)) {
+    throw new Error("Check namespace ownership and the authenticated submitter.");
+  }
+  const { manifest, digest } = await inspectExtension(bytes);
+  if (digest !== request.sha256 || manifest.id !== request.id || manifest.version !== request.version ||
+      manifest.apiVersion !== request.apiVersion) throw new Error("Archive differs from the submission.");
+  const categories = contributionKinds(manifest);
+  const required = ["ownership", "source", "license", "example", "compatibility", "access", "support"];
+  if (categories.some(kind => ["reports", "writing"].includes(kind))) required.push("execution");
+  if (categories.some(kind => ["models", "providers", "workflows", "writing"].includes(kind))) required.push("network-cost");
+  const release = DirectoryReleaseSchema.parse({
+    id: manifest.id, version: manifest.version, name: manifest.name, apiVersion: manifest.apiVersion,
+    host: request.host, permissions: manifest.permissions, categories, publisher: owner.publisher,
+    publisherId: owner.publisherId, repository: request.asset.split("/")[4], asset: request.asset,
+    sourceCommit: request.sourceCommit, testedStudio: request.testedStudio, bytes: bytes.length, sha256: digest,
+    review: "approved", license: request.license, changes: request.changes, access: request.access,
+  });
+  if (!supportsRelease(release)) throw new Error("Require a compatible build.");
+  const fingerprint = fingerprintOf(author, owner, request, release, required);
+  const result = { release: undefined, owner, fingerprint, required, sha256: digest, categories, request, author, publisher: owner.publisher };
+  if (!record) return { ...result, status: "awaiting-review" };
+  const review = decision.parse(record);
+  if (review.fingerprint !== fingerprint) throw new Error("Submission or ownership changed. Request a fresh review.");
+  if (owner.maintainers.includes(review.reviewer) || owner.publisherId === review.reviewer) {
+    throw new Error("Require an independent reviewer.");
+  }
+  if (review.outcome !== "approved") return { ...result, status: review.outcome, review };
+  if (required.some(check => !review.checks.includes(check))) throw new Error("Complete all required manual checks.");
+  return { ...result, status: review.outcome, review, release };
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  const [, , roster, author, form, pack, review] = process.argv;
+  if (!roster || !author || !form || !pack) {
+    throw new Error("Usage: node --import tsx scripts/extension-review.mts owners.json submitterId form.json pack.arke-extension [decision.json]");
+  }
+  const read = async (path: string) => JSON.parse((await readPackFile(path, 65536)).toString("utf8"));
+  const result = await reviewExtension(await read(roster), Number(author), await read(form),
+    await readPackFile(pack), review ? await read(review) : undefined);
+  console.log(JSON.stringify(result, null, 2));
+}

@@ -1,0 +1,38 @@
+name: Submit a free extension
+description: Request a catalogue review for a new package or update.
+title: "[Extension submission] publisher.package 1.0.0"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read the [creator handbook](https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/publishing.md).
+        The pilot is limited to staged reviews. Remove private writing, credentials and personal information.
+  - type: input
+    id: ownership
+    attributes:
+      label: Publisher account and namespace
+      description: Link your public GitHub organisation and repository. Submit from an authorised account.
+    validations:
+      required: true
+  - type: textarea
+    id: form
+    attributes:
+      label: Submission JSON
+      description: Use the handbook example. Include the exact digest, public evidence and change summary.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: risks
+    attributes:
+      label: Support, special requirements and costs
+      description: Link the support tracker and describe executable code, network destinations and any required paid services.
+    validations:
+      required: true
+  - type: checkboxes
+    id: redistribution
+    attributes:
+      label: Distribution
+      options:
+        - label: I can distribute this release under the stated licence and offer it free of charge.
+          required: true

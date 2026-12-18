@@ -1,0 +1,27 @@
+name: Report a catalogue listing
+description: Ask maintainers to investigate, correct or withdraw an extension listing.
+title: "[Extension report] publisher.package 1.0.0"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. For suspected compromise or a security problem use
+        [private reporting](https://github.com/michaeljosiah/ArkeStudio/blob/main/CONTRIBUTING.md#reporting-a-security-issue).
+        Leave out world files, tokens, private prompts and local paths.
+  - type: input
+    id: version
+    attributes:
+      label: Pack ID, version and Studio version
+    validations:
+      required: true
+  - type: input
+    id: digest
+    attributes:
+      label: SHA-256 and catalogue sequence if known
+  - type: textarea
+    id: details
+    attributes:
+      label: What happened, steps to reproduce and requested change
+      description: Include a link to the publisher support issue if available.
+    validations:
+      required: true
