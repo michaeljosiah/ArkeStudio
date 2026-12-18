@@ -112,6 +112,26 @@ export function lanePieces(timeline: ProductionTimeline, stemId: string, baseFra
   return pieces.length === 0 ? null : pieces.sort((a, b) => a.startFrame - b.startFrame);
 }
 
+/**
+ * A lane's level on the board's steps, through its clips: each step measured from whatever of a clip
+ * falls in it, however little, so a clip shorter than a step, or the last sliver of a longer one, is
+ * still drawn (codex on PR 3783). `row` holds the scene's steps from its first frame; where clips
+ * overlap a step, the louder wins.
+ */
+export function drawLaneLevels(row: number[], pcm: Float32Array, rate: number,
+  pieces: ReadonlyArray<Pick<LanePiece, "sourceInFrames" | "durationFrames" | "shiftFrames">>, partFromSec: number, frameRate: number): void {
+  for (const piece of pieces) {
+    const fromT = piece.sourceInFrames / frameRate, toT = (piece.sourceInFrames + piece.durationFrames) / frameRate;
+    const offset = partFromSec + piece.shiftFrames / frameRate;
+    const first = Math.max(0, Math.floor((offset + fromT) / DUB_LEVEL_STEP_SEC + 1e-9));
+    const last = Math.min(row.length, Math.ceil((offset + toT) / DUB_LEVEL_STEP_SEC - 1e-9));
+    for (let index = first; index < last; index++) {
+      const samples = slice(pcm, rate, Math.max(fromT, index * DUB_LEVEL_STEP_SEC - offset), Math.min(toT, (index + 1) * DUB_LEVEL_STEP_SEC - offset));
+      if (samples.length > 0) row[index] = Math.max(row[index]!, dubLevel(levelDbfs(samples)));
+    }
+  }
+}
+
 /** A lane's onsets placed where the Cut plays them, in seconds from the part's first frame, each with the clip that carries it; a sound the Cut no longer plays is dropped. */
 export function placedOnsets(onsets: ReadonlyArray<{ sec: number; strength: number }>, pieces: readonly LanePiece[] | null, frameRate: number):
   Array<{ sec: number; strength: number; piece: LanePiece | null }> {
@@ -209,13 +229,7 @@ export async function checkSceneDub(store: WorldStore, productionId: string, sce
     const row = levels[lane] ??= Array.from({ length: steps }, () => 0);
     const fps = board.frameRate;
     const pieces = lanePieces(timeline, stemId, baseOf(part)) ?? [{ sourceInFrames: 0, durationFrames: Math.round(pcm.length / rate * fps), shiftFrames: 0 }];
-    for (const piece of pieces) {
-      const fromT = piece.sourceInFrames / fps, toT = (piece.sourceInFrames + piece.durationFrames) / fps;
-      const at = Math.round((part.fromSec + fromT + piece.shiftFrames / fps) / DUB_LEVEL_STEP_SEC);
-      stepLevels(slice(pcm, rate, fromT, toT), rate, DUB_LEVEL_STEP_SEC).forEach((dbfs, index) => {
-        if (at + index >= 0 && at + index < steps) row[at + index] = Math.max(row[at + index]!, dubLevel(dbfs));
-      });
-    }
+    drawLaneLevels(row, pcm, rate, pieces, part.fromSec, fps);
   };
   const inPart = (sec: number, part: { fromSec: number; toSec: number }, last: boolean) => sec >= part.fromSec - 1e-6 && (sec < part.toSec - 1e-6 || (last && sec <= part.toSec + 1e-6));
   for (const [index, { part, lanes }] of parts.entries()) {

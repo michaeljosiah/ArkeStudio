@@ -6,7 +6,7 @@ import { basePictureTrack, estimateMicroUsd, newId, seedStoryPictureTimeline, st
 import { SHIPPED_MANIFEST } from "@arke-studio/providers";
 import type { MediaProbe } from "../../src/media/probe.js";
 import { LAY_DUB_TARGET, layDubOnCut, type LayDubDeps } from "../../src/productions/lay-dub.js";
-import { checkSceneDub, decodeLane, moveDubEffect, placedOnsets } from "../../src/productions/dub-check.js";
+import { checkSceneDub, decodeLane, drawLaneLevels, moveDubEffect, placedOnsets } from "../../src/productions/dub-check.js";
 import { applySceneCommand } from "../../src/productions/scene-commands.js";
 import { renderSceneWatch } from "../../src/productions/scene-watch.js";
 import type { FfmpegRunner } from "../../src/takes/export.js";
@@ -395,6 +395,20 @@ describe("watching a scene with its dub, and with its takes' own sound (design t
     const louder = await renderSceneWatch(store, PRODUCTION, SCENE, "dub", runner, signal);
     assert.notEqual(louder.file, dub.file);
     await assert.rejects(access(join(store.dir, dub.file)), "the older drawing is gone");
+  });
+});
+
+describe("a lane drawn on the board's steps", () => {
+  it("draws a clip shorter than a step, and the last sliver of a longer one (codex on PR 3783)", () => {
+    const rate = 1000, loud = Float32Array.from({ length: 2 * rate }, (_, i) => 0.5 * Math.sin(i));
+    // A two-frame clip at 24 fps (0.083 s) from half a second into the file, where the dub put it.
+    const short = Array.from({ length: 20 }, () => 0);
+    drawLaneLevels(short, loud, rate, [{ sourceInFrames: 12, durationFrames: 2, shiftFrames: 0 }], 0, 24);
+    assert.deepEqual(short.flatMap((level, index) => level > 0 ? [index] : []), [5], "drawn in the one step it plays in");
+    // A clip of 1.25 s: its last step holds only 0.05 s of it, and is still drawn.
+    const long = Array.from({ length: 20 }, () => 0);
+    drawLaneLevels(long, loud, rate, [{ sourceInFrames: 0, durationFrames: 30, shiftFrames: 0 }], 0, 24);
+    assert.deepEqual(long.flatMap((level, index) => level > 0 ? [index] : []), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   });
 });
 
