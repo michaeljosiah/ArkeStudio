@@ -18,6 +18,7 @@
     "packages/coordinator/src/**/*.ts",
     "packages/coordinator/test/**/*.ts",
     "packages/engine/src/**/*.ts",
+    "packages/extension-sdk/src/**/*.ts",
     "packages/providers/src/**/*.ts",
     "packages/providers/test/**/*.ts",
     "packages/voice/src/**/*.ts",

@@ -1,5 +1,8 @@
 # Running and validating changes
 
+Run `npm test -w @arke-studio/extension-sdk` for the external TypeScript consumer,
+offline authoring commands and repeatable package check. See [SDK releases](maintenance.md#extension-sdk).
+
 For Extensions, run `npm run build` then `node --import tsx apps/desktop/scripts/smoke-extensions.mjs`
 from the repository root. This opens the built Settings page in a hidden sandboxed
 Electron window with the built preload and an authenticated coordinator. It supplies
