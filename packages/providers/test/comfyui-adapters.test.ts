@@ -184,7 +184,7 @@ test("the motion + anatomy bundle chains the publisher's three, anatomy undernea
   // Each recipe declares its own bundle; the same three selections match the 768p one, so a saved
   // 480p choice carries over when the model changes.
   const at480 = H3_ADAPTER_BUNDLES.find(row => row.id === "minimax-h3-motion-anatomy-v1")!;
-  assert.equal(H3_ADAPTER_BUNDLES.filter(row => row.recipeId === "comfyui-h3-video-768").length, 1);
+  assert.equal(H3_ADAPTER_BUNDLES.filter(row => row.recipeId === "comfyui-h3-video-768").length, 2);
   assert.ok(recipeWithAdapters(comfyUiRecipeById("comfyui-h3-video-768")!, at480.selections));
 });
 
@@ -207,5 +207,18 @@ test("adapter transport follows the engine's filename spelling and rejects missi
       else { await dispatch; assert.equal(sent, name); }
       assert.equal(candidate.graph.arke_adapter_0!.inputs.lora_name, `arke/${release.source.sha256}.safetensors`);
     } finally { client.dispose(); }
+  }
+});
+
+test("the Motion 4 bundle follows the publisher's V4 recipe, detail underneath, untested, on 480p and 768p", () => {
+  for (const [id, recipeId] of [["minimax-h3-motion4-anatomy-v1", "comfyui-h3-video"], ["minimax-h3-motion4-anatomy-768-v1", "comfyui-h3-video-768"]] as const) {
+    const base = comfyUiRecipeById(recipeId)!, bundle = H3_ADAPTER_BUNDLES.find(row => row.id === id)!;
+    const members = bundle.selections.map(row => HEARMEMAN_ADAPTERS.find(release => release.id === row.releaseId && release.source.sha256 === row.sha256)!);
+    assert.deepEqual(members.map(release => release.displayName), ["HMPussyV2", "HMBreastsV2", "HMPenis_v2_e35", "HMNSFW_V4"]);
+    assert.ok(members.every(release => release.availability === "current"));
+    assert.deepEqual(bundle.selections.map(row => row.strength), [0.3, 0.3, 0.3, 0.8]);
+    const composed = recipeWithAdapters(base, bundle.selections);
+    assert.deepEqual(composed.graph[base.adapterSlot![0]]!.inputs.model, ["arke_adapter_3", 0]);
+    assert.deepEqual(composed.hardware, base.hardware);
   }
 });

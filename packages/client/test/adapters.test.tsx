@@ -47,6 +47,11 @@ test("one bundle is one chip; its members' strengths open in the popover and a b
   assert.match(render(), /Member 14: Disabled by the user/);
   set({ ...available, entries: entries.map((row, i) => i === 13 ? { ...row, installed: false } : row) });
   assert.match(render(), /Member 14: Not installed/);
+  // A withdrawn member keeps a saved bundle visible and clearable, but takes it off the list otherwise.
+  const gone = entries.map((row, i) => i === 13 ? { ...row, release: { ...row.release, availability: "withdrawn" as const } } : row);
+  set({ ...available, entries: gone });
+  assert.match(render(), /data-value="bundle:fixture-bundle"/);
+  assert.doesNotMatch(renderToString(<MemoryRouter><AdapterPicker recipeId="test-recipe" selected={[]} onChange={() => {}} initialOpen /></MemoryRouter>), /bundle:fixture-bundle/);
   set({ ...available, entries: entries.slice(0, 13) });
   assert.match(render(), /A bundle member is unavailable for this model/);
   assert.match(render("another-model"), /Saved adapter unavailable/);

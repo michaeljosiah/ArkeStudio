@@ -50,8 +50,12 @@ export function AdapterPicker({ recipeId, selected, onChange, initialOpen = fals
   }
   const rows = library.entries.filter(row => row.release.compatibility.some(pair => pair.recipeId === recipeId));
   if (!rows.length && !selected.length) return null;
-  const bundles = (library.bundles ?? []).filter(bundle => bundle.recipeId === recipeId);
-  const selectedBundle = matchingAdapterBundle(selected, recipeId, bundles);
+  const declared = (library.bundles ?? []).filter(bundle => bundle.recipeId === recipeId);
+  const selectedBundle = matchingAdapterBundle(selected, recipeId, declared);
+  // A bundle whose frozen membership names a withdrawn release can never run again, so it is not
+  // offered; a take already saved with it still shows it, so it stays nameable and clearable.
+  const withdrawn = new Set(rows.filter(row => row.release.availability === "withdrawn").map(row => row.release.id));
+  const bundles = declared.filter(bundle => bundle.id === selectedBundle?.id || !bundle.selections.some(member => withdrawn.has(member.releaseId)));
   const value = selected.length > 1 ? selectedBundle ? `bundle:${selectedBundle.id}` : "saved-bundle" : selected[0]?.releaseId ?? "";
   const selectedRow = rows.find(row => row.release.id === value);
   const selectedPair = selectedRow?.release.compatibility.find(pair => pair.recipeId === recipeId);

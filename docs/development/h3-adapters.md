@@ -143,7 +143,7 @@ reason. Windows packaged startup and Linux CI are separate from source-level uni
 
 ### Bundles
 
-Two presets sit under the H3 480p model. Each applies its pinned releases in catalogue order as a
+Three presets sit under the H3 480p model, two under 768p. Each applies its pinned releases in catalogue order as a
 chain of model-only loaders — one UI preset, not a merged weight file. Expand **View N adapters
 and strengths** to see and tune the members; choose **None** to clear the whole bundle.
 
@@ -154,8 +154,13 @@ and strengths** to see and tune the members; choose **None** to clear the whole 
   0.5 / 0.4 / 0.8 after a 480p take at those values (2026-09-30). Declared for 480p and, for
   testing, 768p. Use this one.
 - **All MiniMax adult adapters** — the fourteen first-intake files, starting at 1 each. Its frozen
-  membership includes HMMisDogV2, now withdrawn, so the bundle is unavailable until a new bundle
-  replaces it. At 1 each it washed H3 out
+  membership includes HMMisDogV2, now withdrawn, so the picker no longer offers it; a take saved
+  with it still names it and can clear it. At nineteen releases, an all-current bundle would exceed
+  the fourteen-adapter limit, so none replaces it.
+- **Motion 4 + detail** — HMPussyV2, HMBreastsV2 and HMPenis underneath at 0.3 each, HMNSFW V4 on
+  top at 0.8: the publisher's V4 recipe (README @ 4ef8eece), anatomy at 0.2–0.45 under V4 at
+  0.6–1.0. The starting values are the middle of those ranges; it is untested in Arke and labelled
+  so. Declared for 480p and 768p. At 1 each it washed H3 out
   to a flat grey-purple field on 30 September 2026 (frame colour spread ~3 on a 0–255 scale by
   mid-clip, against ~40–60 for real footage). It stays for experiments at lower strengths.
 
