@@ -450,6 +450,16 @@ function registerHostIpc(): void {
       return result.response === 1;
     };
     return manageExtensions(registry, input, {
+      format: command => coordinator!.format(command, {
+        ready, confirm,
+        pick: async extension => {
+          if (!ready()) return undefined;
+          const name = extension === "json" ? "JSON outline" : "PCM WAV";
+          const result = await dialog.showOpenDialog(parent, { title: "Choose a " + name, properties: ["openFile"],
+            filters: [{ name, extensions: [extension] }] });
+          return result.canceled || !ready() ? undefined : result.filePaths[0];
+        },
+      }),
       report: command => reports.handle(command, registry, { ready, confirm, capture: input => coordinator!.captureReport(input) }),
       readToken: () => clipboard.readText(),
       dependencies: id => coordinator!.extensionDependencies(id),

@@ -324,6 +324,7 @@ import type { SystemResourceService } from "./system-resources.js";
 import type { ExtensionRegistry } from "./extensions/registry.js";
 import { worldDependencies } from "./world/extension-data.js";
 import { starterProposal } from "./extensions/starter.js";
+import { FormatTransfers, type FormatDialogs } from "./extensions/formats.js";
 import { capturePassage } from "./extensions/report.js";
 import { recipeRefusal } from "./extensions/recipe-admission.js";
 import { ImageServices } from "./extensions/image-services.js";
@@ -1319,6 +1320,25 @@ const restoredExport = (id: string) => id.startsWith("ms_") || id.startsWith("vb
 
 export class Coordinator {
   get extensions(): ExtensionRegistry | null { return this.opts.extensions ?? null; }
+
+  private readonly formatTransfers = new FormatTransfers();
+  async format(command: import("@arke-studio/contracts").FormatCommand, dialogs: FormatDialogs) {
+    const store = this.opts.provider.openStore?.();
+    const registry = this.extensions;
+    if (!store || !registry) return { status: "failed" as const, reason: "Open a writable world." };
+    return this.formatTransfers.handle(command, {
+      ...dialogs, store, registry, space: this.exportFileSpace,
+      ready: () => dialogs.ready() && this.stillOpen(store),
+      saved: async () => { await Promise.all(this.chapterSaves); },
+      append: async commit => {
+        const run = this.importLane.then(commit);
+        this.importLane = run.catch(() => {});
+        const result = await run;
+        if (this.stillOpen(store)) await this.refreshWorldSnapshot(store.worldId);
+        return result.created.length;
+      },
+    });
+  }
 
   captureReport(command: import("@arke-studio/contracts").ReportCommand) {
     const store = this.opts.provider.openStore?.();

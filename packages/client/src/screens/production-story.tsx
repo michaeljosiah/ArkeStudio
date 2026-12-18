@@ -1,3 +1,4 @@
+import { FileFormats } from "./file-formats.js";
 import { PageSheet } from "../components/page-sheet.js";
 import { ArkeEdge } from "../components/arke-edge.js";
 import { ProductionConversation } from "../components/conversation.js";
@@ -605,6 +606,7 @@ export function ChapterTreeScreen() {
         <span className="fy-h1row__push" />
         {isStory && (
           <>
+            {worldId && prodId && <FileFormats worldId={worldId} productionId={prodId} chapters={chapters} />}
             {worldId && prodId && bookWords > 0 && <ManuscriptReviewControl worldId={worldId} productionId={prodId} chapters={chapters.length} words={bookWords} />}
             {bookWords > 0 && <Button className="fy-chapters-wide-action" onClick={publish} data-testid="export-manuscript">
               <Download size={13} />

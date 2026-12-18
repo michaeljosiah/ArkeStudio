@@ -971,6 +971,117 @@
           "minItems": 1,
           "maxItems": 4
         },
+        "formats": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "allOf": [
+                      {
+                        "pattern": "^\\S(?:[^\\r\\n]*\\S)?$"
+                      },
+                      {
+                        "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+                      }
+                    ]
+                  },
+                  "target": {
+                    "type": "string",
+                    "const": "html-reading-v1"
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "target"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "allOf": [
+                      {
+                        "pattern": "^\\S(?:[^\\r\\n]*\\S)?$"
+                      },
+                      {
+                        "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+                      }
+                    ]
+                  },
+                  "target": {
+                    "type": "string",
+                    "const": "outline-json-v1"
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "target"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "allOf": [
+                      {
+                        "pattern": "^\\S(?:[^\\r\\n]*\\S)?$"
+                      },
+                      {
+                        "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+                      }
+                    ]
+                  },
+                  "target": {
+                    "type": "string",
+                    "const": "pcm16-gain-v1"
+                  },
+                  "gain": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 2
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "target",
+                  "gain"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 8
+        },
         "reports": {
           "type": "array",
           "items": {
