@@ -35,6 +35,7 @@ const ProductionArtifactsScreen = preloadable(() => import("./screens/production
 const SettingsDownloadsScreen = preloadable(() => import("./screens/settings-downloads.js").then((m) => m.SettingsDownloadsScreen));
 const SettingsRemoteAccessScreen = preloadable(() => import("./screens/settings-remote-access.js").then((m) => m.SettingsRemoteAccessScreen));
 const SettingsYourAgentsScreen = preloadable(() => import("./screens/settings-your-agents.js").then((m) => m.SettingsYourAgentsScreen));
+const SettingsExtensionsScreen = preloadable(() => import("./screens/settings-extensions.js").then((m) => m.SettingsExtensionsScreen));
 const SettingsDiagnosticsScreen = preloadable(() => import("./screens/settings-diagnostics.js").then((m) => m.SettingsDiagnosticsScreen));
 const SettingsModelsScreen = preloadable(() => import("./screens/settings-models.js").then((m) => m.SettingsModelsScreen));
 const SettingsProvidersScreen = preloadable(() => import("./screens/settings-providers.js").then((m) => m.SettingsProvidersScreen));
@@ -226,6 +227,7 @@ function SettingsRoutes() {
         {/* Always answers, rail or not: until the arke command ships the page is reached by
             address only (AGENT_CONNECT_READY, SPEC-067 §3.1). */}
         <Route path="your-agents" element={<SettingsYourAgentsScreen />} />
+        <Route path="extensions" element={<SettingsExtensionsScreen />} />
         {/* Cloud AI became General when a default stopped having to be a cloud model
             (SPEC-034 R-14). The old address answers. */}
         <Route path="cloud-ai" element={<Navigate to="/settings/general" replace />} />

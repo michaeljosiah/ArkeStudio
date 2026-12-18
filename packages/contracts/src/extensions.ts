@@ -21,3 +21,15 @@ export const ExtensionCatalogueSchema = z.object({
 }).strict();
 
 export type ExtensionCatalogue = z.infer<typeof ExtensionCatalogueSchema>;
+
+// Desktop IPC only. File selection and the review decision stay in the host.
+export const ExtensionCommandSchema = z.union([
+  z.object({ kind: z.literal("install") }).strict(),
+  z.object({
+    kind: z.enum(["enable", "disable", "rollback", "remove"]),
+    id: ExtensionIdSchema,
+    revision: z.string().uuid(),
+  }).strict(),
+]);
+export type ExtensionCommand = z.infer<typeof ExtensionCommandSchema>;
+export type ExtensionReply = { status: "changed" | "cancelled" } | { status: "failed"; reason: string };
