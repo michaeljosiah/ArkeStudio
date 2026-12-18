@@ -56,6 +56,7 @@ import { OllamaRuntimeStatusSchema } from "./ollama.js";
 import { AceMusicRuntimeStatusSchema } from "./cut-music.js";
 import { StorageHealthSnapshotSchema } from "./storage-health.js";
 import { SystemResourcesSchema } from "./system-resources.js";
+import { ExtensionCatalogueSchema } from "./extensions.js";
 import { RecoveryHistorySnapshotSchema, RecoveryNoticeSchema } from "./recovery-incidents.js";
 import { RecoveryPolicySnapshotSchema, RecoveryCommandResultSchema, RecoveryHistoryPageSchema } from "./recovery-settings.js";
 import { RecoveryActionResultSchema } from "./recovery-actions.js";
@@ -2700,6 +2701,7 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("ace-music.status"), aceMusic: AceMusicRuntimeStatusSchema }).strict(),
   z.object({ ...base, type: z.literal("storage.health"), health: StorageHealthSnapshotSchema }).strict(),
   z.object({ ...base, type: z.literal("system.resources"), resources: SystemResourcesSchema }).strict(),
+  z.object({ ...base, type: z.literal("extensions.changed"), catalogue: ExtensionCatalogueSchema }).strict(),
   z.object({ ...base, type: z.literal("recovery.history"), history: RecoveryHistorySnapshotSchema }).strict(),
   z.object({ ...base, type: z.literal("recovery.notice"), notice: RecoveryNoticeSchema }).strict(),
   z.object({ ...base, type: z.literal("recovery.policy"), policy: RecoveryPolicySnapshotSchema }).strict(),

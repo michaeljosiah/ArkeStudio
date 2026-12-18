@@ -15,6 +15,11 @@ Contracts `test/extension-manifest.test.ts` checks the published sample and sche
 Coordinator `src/extensions/archive.ts` verifies a bounded ZIP and reads the skill bodies.
 `src/extensions/store.ts` owns local preview, install, rollback and removal (SPEC-068 R-5).
 See `test/extensions/store.test.ts` for interrupted writes and conflicting updates.
+The shared host in `application/studio-host.ts` supplies `extensions/registry.ts` to
+desktop, development and standalone servers. `extensions.changed` folds into
+`app.extensions` in contracts `client-state-events.ts` for both live clients and
+reconnects. Coordinator `test/extensions/registry.test.ts` exercises this over an
+authenticated socket (SPEC-068 R-6).
 
 The repository is an npm workspaces monorepo, `packages/*` and `apps/*`, shipped as an Electron
 desktop app. Worlds are portable folders; the app presents and operates on them. Where new code
