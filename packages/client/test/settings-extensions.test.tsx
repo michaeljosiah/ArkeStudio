@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { readFileSync } from "node:fs";
+import { readExtensionManifest } from "@arke-studio/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -68,6 +70,27 @@ it("shows the same catalogue on a paired browser without desktop management", ()
   const owner = renderToStaticMarkup(<ExtensionLibrary catalogue={catalogue} manage={manage} />);
   for (const label of ["Install from file", "Enable", "Roll back to 1.0.0", "Remove", "Open data folder"]) {
     assert.ok(owner.includes(label), label);
+  }
+});
+
+it("identifies single-purpose packs without a world, even before enabling them", () => {
+  for (const [folder, summary, contribution] of [
+    ["mythology", "Custom sheets", "Deity"],
+    ["listening", "Chapter workflows", "Make a listening copy"],
+    ["writing", "Writing runtime", "Local proofreader"],
+    ["image-service", "Image services", "Paper sunrise"],
+  ] as const) {
+    const { id, name, version, contributes } = readExtensionManifest(
+      readFileSync(new URL("../../../docs/extensions/" + folder + "/extension.json", import.meta.url)));
+    const { sheets, workflows, writing, skills, providers } = contributes;
+    const services = providers?.map(item => ({
+      name: item.displayName, origin: item.origin, model: item.id, ready: false, configured: false,
+    }));
+    const pack = { id, name, version, enabled: false, revision: "sample", skills, sheets, workflows, writing, services };
+    const html = renderToStaticMarkup(<ExtensionLibrary catalogue={{ ...catalogue, packages: [pack] }} />);
+    assert.ok(html.includes("<summary>" + summary + "</summary>"), folder);
+    assert.ok(html.includes(contribution), folder);
+    assert.doesNotMatch(html, /<button/);
   }
 });
 

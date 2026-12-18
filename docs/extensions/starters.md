@@ -2,9 +2,24 @@
 
 The [example starter](starter/extension.json) supplies a character, the place they guard and an optional prose style for a story. Installing the file adds the starter to your library. The world changes only after you accept a proposal.
 
-## Try the example
+## Copy the two sheets
 
-With the [SDK installed](../../packages/extension-sdk/README.md), open an empty working folder in your project and run
+You need Studio on your PC and `river.arke-extension`. The walkthrough kit includes it in `samples`. If you only have source files, [build the pack](#build-the-pack) first.
+
+1. Open a blank test world. In **Settings → Extensions**, choose **Install from file…** and select `river.arke-extension`. Check **The Forgotten Ford**, version 1.0.0, then choose **Install**. If the pack is already installed, check that it says **Enabled**.
+2. Choose **Preview starter…** under **The Forgotten Ford**. Check the world named in **Copy into**. If the button is missing, open a world and return to Extensions.
+3. Select **River Keeper** and **Forgotten Ford**. The keeper links to the location, so select both. Leave **Skip prose style** selected. A story is optional.
+4. Choose **Create proposal**, then **Review proposals**. Check the two proposed sheets before accepting the proposal. Discarding it leaves the world unchanged.
+
+![Preview of the two selected sheets and optional prose guidance](preview-starter.png)
+
+Open **River Keeper** in **Characters**. Check the oath in **Essence** and the link to **Forgotten Ford**. To check that the sheets belong to the world, return to **Settings → Extensions**, choose **Disable** and then **Remove** for this pack, and confirm removal. Reopen the world. Both sheets and the link should still be there. Keep the original archive to reinstall later.
+
+To copy the suggested prose style on a future install, choose a story with an empty style in step 3. Previewing and copying sheets or a style works offline and makes no model calls.
+
+## Build the pack
+
+With the [SDK installed](../../packages/extension-sdk/README.md), run these commands from a project folder where `writer.river` and `river.arke-extension` do not already exist.
 
 ```sh
 npx arke-extension init writer.river --template starter
@@ -13,16 +28,7 @@ npx arke-extension pack writer.river --out river.arke-extension
 npx arke-extension inspect river.arke-extension
 ```
 
-The output lists `river-keeper` and `forgotten-ford`. [Install the archive](settings.md) and open an existing world or create a blank one.
-
-1. Open **Settings → Extensions → Preview starter**. Check the world name at the top.
-2. Select **River Keeper** and **Forgotten Ford**. You can take the location alone. The keeper links to it, so the keeper needs both.
-3. If you have a story without a style, select it to copy the writing guidance. Otherwise leave **Skip prose style** selected.
-4. Choose **Create proposal → Review proposals**. Look for the entry named after your pack. Check the proposed files and accept or discard the whole set.
-
-![Preview of the two selected sheets and optional prose guidance](preview-starter.png)
-
-Edit the keeper’s oath in **Essence**. Disable the pack and reopen the world. The text and the link remain editable. The operation does not start generation or use a model.
+The output lists `river-keeper` and `forgotten-ford`. [Copy the two sheets](#copy-the-two-sheets) to try the pack.
 
 ## Make your own starter
 

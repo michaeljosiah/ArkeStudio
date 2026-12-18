@@ -2,6 +2,8 @@
 
 **Using a pack?** Start with [Install and inspect](settings.md), then choose a task below. You can [move your world](portable-worlds.md) without copying your whole profile.
 
+**Trying the walkthrough kit?** Unzip it, then follow [Copy the two sheets](starters.md#copy-the-two-sheets) with `samples/river.arke-extension`. You can do this offline.
+
 **Making a pack?** Follow the [workshop](workshop.md) from an empty project. The [field reference](reference.md) lists the limits for API 1. Maintainers can use the [release checklist](qualification.md).
 
 ## What works in this build
@@ -18,9 +20,9 @@ trying a sample. Earlier builds with the same version can support fewer contribu
 | [Describe an image model](models.md) · [source](ink/) | 1 | Ink study appears under AI models with an unverified price | Enable the pack and check the provider status. The example is synthetic |
 | [Make a local recipe](recipes.md) · [source](sketchbook/) | 1 | Pencil study appears in the image picker | Check Draft Image and the local engine in Settings |
 | [Connect an image service](image-jobs.md) · [source](image-service/) | 1 | Paper sunrise draws a 256 × 256 image | Start the mock and check access in Extensions |
-| [Connect a chapter reviewer](writing.md) · [source](writing/) | 1 | Local proofreader | Pair and approve one chapter |
-| [Make a listening copy](workflows.md) · [source](listening/) | 1 | Guided narration and MP3 export | Review a saved chapter |
-| [Create custom sheets](sheets.md) · [source](mythology/) | 1 | Deity and Magic System | Review a linked world sheet |
+| [Connect a chapter reviewer](writing.md) · [source](writing/) | 1 | Review with Local proofreader appears in the manuscript | Pair the mock reviewer and save the chapter |
+| [Make a listening copy](workflows.md) · [source](listening/) | 1 | Make a listening copy appears under Audiobook | Set up a narrator and open a saved story chapter |
+| [Create custom sheets](sheets.md) · [source](mythology/) | 1 | New Deity appears in Characters → Custom sheets | Open a world on desktop and enable Mythology |
 | [Pin a chapter inspector](panels.md) · [source](inspector/) | 1 | Local report beside a manuscript or in a sheet | Choose placement and sensitivity in Settings |
 | [Add a continuity check](../agents/README.md#add-a-continuity-check) · [source](continuity/) | 1 | Manage access appears in an open world | Allow each assistant and start a new session |
 | [Import outlines, export HTML and adjust WAV gain](transfers.md) · [source](formats/) | 1 | File formats appears in Chapters | Enable the pack and open a writable story on desktop |
@@ -47,7 +49,7 @@ If Studio has trouble starting, close it and start its executable with `--arke-s
 
 ## Make a skill pack
 
-The [extension SDK quickstart](../../packages/extension-sdk/README.md) walks through creating, checking and packing a folder from a released SDK tarball. To work directly from the example, follow these steps.
+The [extension SDK quickstart](../../packages/extension-sdk/README.md) walks through creating, checking and packing a folder from an SDK tarball. To work directly from the example, follow these steps.
 
 1. Copy the [example folder](example). Give the pack your own publisher and package name in `extension.json`.
 2. Write the guidance in a UTF-8 Markdown file inside `skills/`. Give each skill its own file.
