@@ -13,6 +13,8 @@ Extension API 1 (SPEC-068) starts in contracts `src/extension-manifest.ts`. Its
 [format guide](../extensions/README.md) includes the generated schema and fixtures.
 The [curated catalogue](../extensions/catalogue.md) uses contracts `src/extension-directory.ts`,
 coordinator `src/extensions/directory.ts` and client `src/screens/extension-browser.tsx`.
+The [review workflow](../extensions/publishing.md) uses `scripts/extension-review.mts` for intake,
+`scripts/extension-catalogue.mts` for offline signing and client `src/lib/directory-filter.ts` for discovery.
 Desktop `src/extensions.ts` shares native installation review between local files and verified downloads.
 Desktop `src/report-runner.ts` supervises the [report worker](../extensions/report-runtime.md)
 in `src/report-worker.cjs`. The desktop build copies the trusted entry to `dist/bin`.

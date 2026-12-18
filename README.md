@@ -706,6 +706,7 @@ own, and a production its own again, each inheriting whatever it leaves unset.
 Share a writing skill, start a world with linked sheets or add an editable effect to a film.
 The [extension guide](docs/extensions/README.md) walks through installing a pack on your PC,
 checking what it adds and creating your own with the public SDK.
+See the [catalogue pilot](docs/extensions/publishing.md) for free distribution and support.
 
 ## Get it
 

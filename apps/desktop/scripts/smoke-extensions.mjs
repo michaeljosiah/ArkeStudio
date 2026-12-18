@@ -304,6 +304,10 @@ async function electronMain() {
       await click("Browse cached catalogue");
       await click("Refresh catalogue");
       await wait(pane + "?.innerText.includes('Continuity inspector')");
+      await js("(() => { const filter = " + pane + ".querySelector('select'); filter.value = 'skills';" +
+        "filter.dispatchEvent(new Event('change', { bubbles: true })); })()");
+      await wait("!" + pane + "?.innerText.includes('Continuity inspector')");
+      await wait(pane + "?.innerText.includes('Publisher support')");
       await click("Download and review Fantasy toolkit");
       await wait(pane + "?.innerText.includes('Installed version 1.0.0')");
       app.exit(0);

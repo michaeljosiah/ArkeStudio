@@ -66,6 +66,7 @@ node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --catalog
 ```
 
 The [catalogue check](../extensions/catalogue.md) uses temporary keys and simulated GitHub responses.
+Run `node --import tsx --test apps/desktop/test/extension-publishing.test.ts` for the [support exercise](../extensions/publishing.md#launch-checks).
 Run `node --import tsx --test apps/desktop/test/extension-directory.test.ts` for rotation, rollback protection and interrupted downloads.
 
 The writer check uses the [mock reviewer](../extensions/mock-writer.mjs) with simulated pairing and approval.

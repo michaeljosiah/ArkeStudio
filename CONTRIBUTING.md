@@ -48,6 +48,10 @@ CLA version changes — in which case you add a new row for the new version.
 Contributing on behalf of an employer, or as a company? Open an issue before you start; a
 corporate agreement is a different document.
 
+## Submitting an extension
+
+Use the [creator handbook](docs/extensions/publishing.md) to prepare an independent pack, request a review or report an issue with a listing. Public catalogue distribution is still in staging.
+
 ## Getting set up
 
 To run against your own persistent root without Electron, see
