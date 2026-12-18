@@ -27,6 +27,10 @@ Run `npx arke-extension init writer.summer --template effect`. Change the colour
 
 Run `npx arke-extension init writer.ink --template model`. Validate and pack as above. The sample vendor ID and price are fictional. Use it to inspect the model in Settings without sending a generation.
 
+## Make a local recipe
+
+Run `npx arke-extension init writer.sketchbook --template recipe`. Adjust the negative prompt at node 7, validate and pack. Generating with **Pencil study** requires a local ComfyUI engine ready for Draft Image.
+
 ## Read a manifest from TypeScript
 
 ```ts
@@ -38,4 +42,4 @@ export function skillNames(bytes: Uint8Array) {
 }
 ```
 
-Use `@arke-studio/extension-sdk/extension.schema.json` for editor hints. The [format guide](https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/README.md) covers limits, versioning and common errors. SDK 0.1 supports extension API 1 skills, starters, effect presets and fal image descriptions.
+Use `@arke-studio/extension-sdk/extension.schema.json` for editor hints. The [format guide](https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/README.md) covers limits, versioning and common errors. SDK 0.1 supports extension API 1 skills, starters, effect presets, fal image descriptions and SDXL recipes.

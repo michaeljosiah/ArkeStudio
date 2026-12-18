@@ -24,6 +24,8 @@ export {
   comfyUiRecipeById,
   comfyUiRouteRecipe,
   comfyUiRecipeIdentity,
+  compilePackRecipe,
+  packRecipeModel,
   H3_DIMENSIONS,
   h3FramesForSeconds,
   recipeDependencyDigest,

@@ -12,12 +12,13 @@
 | [Create linked sheets](starters.md) · [source](starter/) | 1 | A proposal links River Keeper to Forgotten Ford | Open a world and check pending proposals for duplicate names |
 | [Add fireflies](effects.md) · [source](fireflies/) | 1 | An editable lights clip appears on the timeline | Check the pack is enabled and open a production timeline |
 | [Describe an image model](models.md) · [source](ink/) | 1 | Ink study appears under AI models with an unverified price | Enable the pack and check the provider status. The example is synthetic |
+| [Make a local recipe](recipes.md) · [source](sketchbook/) | 1 | Pencil study appears in the image picker | Check Draft Image and the local engine in Settings |
 
-Recipes, new providers, commands, panels, exporters and a marketplace are planned. Use the guide for your build. Earlier readers can reject an unfamiliar contribution even within API 1.
+New providers, commands, panels, exporters and a marketplace are planned. Use the guide for your build. Earlier readers can reject an unfamiliar contribution even within API 1.
 
 An extension pack describes what it adds to Studio. Start with the [Fantasy toolkit](example/extension.json) and its [skill](example/skills/magic.md). Together they describe a way to check the cost of magic in a story.
 
-API 1 supports local Markdown skills, world starters and native effects. [Try a skill in World Chat](skills.md), [create linked sheets](starters.md), [add fireflies to a cut](effects.md) or follow [the extension roadmap](https://github.com/michaeljosiah/ArkeStudio/issues/3702).
+Follow [the extension roadmap](https://github.com/michaeljosiah/ArkeStudio/issues/3702) for upcoming additions.
 
 ## Install a pack
 
@@ -54,6 +55,7 @@ All top-level fields are required. Choose one or more entries under `contributes
 | `contributes.skills` | Up to 32 skills. Include at least one contribution in the pack. |
 | `contributes.effects` | Optional array of one to eight [native effect presets](effects.md). |
 | `contributes.models` | Optional array of one to eight [fal image descriptions](models.md). |
+| `contributes.recipes` | Optional array of one to four [SDXL variations](recipes.md). |
 | `contributes.starter` | Optional [set of native sheets and prose guidance](starters.md). |
 
 Each skill has five fields. Keep labels on one line and trim surrounding whitespace.

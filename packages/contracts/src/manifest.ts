@@ -577,7 +577,7 @@ export function modelForCapability(
     if (model) return model;
     if (isPackModelId(routed)) return null;
   }
-  return manifest.models.find((candidate) => candidate.capability === capability && candidate.upscale === undefined && !candidate.packModel) ?? null;
+  return manifest.models.find((candidate) => candidate.capability === capability && candidate.upscale === undefined && !isPackModelId(candidate.id)) ?? null;
 }
 
 /**

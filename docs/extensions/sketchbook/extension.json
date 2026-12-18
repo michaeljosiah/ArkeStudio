@@ -1,0 +1,126 @@
+{
+  "id": "example.sketchbook",
+  "name": "Sketchbook",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "permissions": [],
+  "contributes": {
+    "recipes": [
+      {
+        "id": "pencil-study",
+        "displayName": "Pencil study",
+        "profile": "sdxl-core-v1",
+        "revision": 1,
+        "engine": {
+          "minVersion": "0.3.45",
+          "exercisedThroughVersion": "0.38.1"
+        },
+        "checkpoint": {
+          "file": "sd_xl_base_1.0.safetensors",
+          "sizeBytes": 6938078334,
+          "sha256": "31e35c80fc4829d14f90153f4c74cd59c90b779f6afe05a74cd6120b893f7e5b"
+        },
+        "params": {
+          "prompt": {
+            "kind": "string",
+            "required": true,
+            "maxChars": 1200,
+            "bind": [
+              [
+                "6",
+                "text"
+              ]
+            ]
+          }
+        },
+        "graph": {
+          "3": {
+            "class_type": "KSampler",
+            "inputs": {
+              "seed": 0,
+              "steps": 18,
+              "cfg": 6,
+              "sampler_name": "euler",
+              "scheduler": "normal",
+              "denoise": 1,
+              "model": [
+                "4",
+                0
+              ],
+              "positive": [
+                "6",
+                0
+              ],
+              "negative": [
+                "7",
+                0
+              ],
+              "latent_image": [
+                "5",
+                0
+              ]
+            }
+          },
+          "4": {
+            "class_type": "CheckpointLoaderSimple",
+            "inputs": {
+              "ckpt_name": "sd_xl_base_1.0.safetensors"
+            }
+          },
+          "5": {
+            "class_type": "EmptyLatentImage",
+            "inputs": {
+              "width": 1024,
+              "height": 1024,
+              "batch_size": 1
+            }
+          },
+          "6": {
+            "class_type": "CLIPTextEncode",
+            "inputs": {
+              "text": "",
+              "clip": [
+                "4",
+                1
+              ]
+            }
+          },
+          "7": {
+            "class_type": "CLIPTextEncode",
+            "inputs": {
+              "text": "saturation, bold colours, watermark, text",
+              "clip": [
+                "4",
+                1
+              ]
+            }
+          },
+          "8": {
+            "class_type": "VAEDecode",
+            "inputs": {
+              "samples": [
+                "3",
+                0
+              ],
+              "vae": [
+                "4",
+                2
+              ]
+            }
+          },
+          "9": {
+            "class_type": "SaveImage",
+            "inputs": {
+              "images": [
+                "8",
+                0
+              ],
+              "filename_prefix": "arke"
+            }
+          }
+        },
+        "outputNode": "9"
+      }
+    ]
+  }
+}

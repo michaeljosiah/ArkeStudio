@@ -18,6 +18,9 @@ For [pack models](../extensions/models.md), providers `src/pack-models.ts` proje
 descriptor. Coordinator `src/extensions/registry.ts` supplies installed rows to the served
 manifest. Queue `src/queue/dispatcher.ts` freezes the model before journal append.
 Providers `src/clients/fal.ts` sends the fixed profile payload.
+For [local recipe packs](../extensions/recipes.md), contracts `src/extension-recipe.ts`
+defines the supported graph. Providers `src/comfyui/recipes.ts` compiles it and coordinator
+`src/extensions/recipe-admission.ts` checks the frozen selection before submission.
 Coordinator `src/extensions/archive.ts` verifies a bounded ZIP and reads the skill bodies.
 `src/extensions/store.ts` owns local preview, install, rollback and removal (SPEC-068 R-5).
 See `test/extensions/store.test.ts` for interrupted writes and conflicting updates.

@@ -15,3 +15,4 @@ await cp("../../docs/extensions/example", "dist/example", { recursive: true });
 await cp("../../docs/extensions/starter", "dist/starter", { recursive: true });
 await cp("../../docs/extensions/fireflies", "dist/fireflies", { recursive: true });
 await cp("../../docs/extensions/ink", "dist/ink", { recursive: true });
+await cp("../../docs/extensions/sketchbook", "dist/sketchbook", { recursive: true });
