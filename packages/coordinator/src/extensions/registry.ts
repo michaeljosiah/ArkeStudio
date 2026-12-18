@@ -1,3 +1,4 @@
+import { ToolGrants } from "./tools.js";
 import { randomUUID } from "node:crypto";
 import { compilePackRecipe, comfyUiRecipeIdentity, falImageModel, packRecipeModel } from "@arke-studio/providers";
 import type { PackRecipeSource } from "@arke-studio/contracts";
@@ -13,6 +14,7 @@ type Row = ExtensionCatalogue["packages"][number];
 // SPEC-068 R-6. Bundled skills keep their short names. An installed skill always
 // uses publisher.package/skill and can never satisfy a bundled receipt by name.
 export class ExtensionRegistry {
+  readonly toolGrants = new ToolGrants();
   services?: ImageServices;
   private installedServices = new Map<string, FrozenImageProvider>();
 
@@ -122,6 +124,7 @@ export class ExtensionRegistry {
     this.models = status === "ready" ? models : [];
     this.recipes = status === "ready" ? recipes : new Map();
     this.installedServices = status === "ready" ? installed : new Map();
+    this.toolGrants.release();
     this.catalogue = { revision: randomUUID(), status, packages };
     for (const listener of this.listeners) listener(this.snapshot());
   }

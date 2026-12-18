@@ -330,6 +330,7 @@ export function conversationRunDependencies(store: WorldStore, deps: Conversatio
         runId,
         ...(productionId !== undefined ? { productionId } : {}),
         allowedAttachmentIds: attachmentIds,
+        extensionTools: deps.extensions?.toolGrants.lease(store, "arke"),
         ...(reviewedSkill ? { reviewedSkill } : {}),
       });
       /*

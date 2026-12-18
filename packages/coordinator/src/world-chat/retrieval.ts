@@ -156,6 +156,11 @@ export class WorldChatRetrieval {
     this.targetReads = new WorldChatTargetReads(deps);
   }
 
+  extensionTools(token: string) {
+    try { return this.deps.leases.verify(token).extensionTools?.list() ?? []; }
+    catch { return []; }
+  }
+
   /**
    * Run one tool call under a lease, and return its result with the receipt it produced.
    *
@@ -164,10 +169,11 @@ export class WorldChatRetrieval {
    * be the worst place to lose it.
    */
   async call(token: string, toolName: string, args: Record<string, unknown>): Promise<RetrievalOutcome> {
-    const tool = TOOL_BY_NAME[toolName];
+    const extension = toolName.startsWith("ext_");
+    const tool = extension ? "extension-check" : TOOL_BY_NAME[toolName];
     if (!tool) throw new RetrievalError("unknown-tool", `unknown tool: ${toolName}`);
 
-    const lease = this.deps.leases.verify(token, toolName);
+    const lease = this.deps.leases.verify(token, extension ? undefined : toolName);
     const receipt = (
       status: WorldChatCheckReceipt["status"],
       extra: Partial<WorldChatCheckReceipt> = {},
@@ -182,6 +188,16 @@ export class WorldChatRetrieval {
     });
 
     try {
+      if (extension) {
+        const checks = lease.extensionTools;
+        if (!checks?.list().some(item => item.name === toolName))
+          throw new RetrievalError("unknown-tool", "This extension check is unavailable.");
+        const answer = await checks.check(toolName, args, lease).catch(() => null);
+        this.deps.leases.verify(token);
+        if (!answer || !checks.list().some(item => item.name === toolName))
+          throw new RetrievalError("bad-argument", "Check the granted tool, chapter and arguments.");
+        return { result: answer.result, receipt: receipt("complete", { querySummary: answer.summary }) };
+      }
       return await this.dispatch(lease, toolName, args, receipt);
     } catch (err) {
       if (err instanceof LeaseDeniedError) throw err;

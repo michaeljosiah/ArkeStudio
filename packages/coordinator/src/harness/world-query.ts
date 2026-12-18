@@ -343,7 +343,10 @@ export class WorldQueryServer {
             reply({});
             return;
           case "tools/list": {
-            const offered = tools?.tools ?? (token === null ? TOOLS : surface?.productionId ? WORLD_CHAT_TOOLS : WORLD_SCOPE_CHAT_TOOLS);
+            const offered = tools?.tools ?? (token === null ? TOOLS : [
+              ...(surface?.productionId ? WORLD_CHAT_TOOLS : WORLD_SCOPE_CHAT_TOOLS),
+              ...(surface?.retrieval.extensionTools?.(token) ?? []),
+            ]);
             reply({ tools: offered });
             try { surface?.onToolsListed?.(offered.map(tool => tool.name)); } catch { /* Diagnostics cannot break retrieval. */ }
             return;

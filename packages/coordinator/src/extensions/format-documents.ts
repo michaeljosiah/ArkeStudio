@@ -72,23 +72,24 @@ function escape(text: string) {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
+export async function verifiedChapter(store: WorldStore, id: string, chapter: { file: string; hash?: string }, signal: AbortSignal) {
+  const root = toExtendedLength(store.dir);
+  const path = join(root, "productions", id, "chapters", chapter.file + ".md");
+  if (relative(await realpath(root), await realpath(path)) !== relative(root, path)) throw new Error("Linked chapter.");
+  const raw = await readText(path, 1024 * 1024, signal);
+  if (sha256(raw) !== chapter.hash) throw new Error("The chapter changed.");
+  return raw;
+}
+
 export function readingCopy(store: WorldStore, id: string, selected: { id: string; hash: string }[], signal: AbortSignal) {
   const story = production(store, id);
   const chapters = story.chapters.filter(c => !c.retired && selected.some(s => c.id === s.id && c.hash === s.hash));
   if (!chapters.length || chapters.length !== selected.length || new Set(chapters.map(c => c.id)).size !== selected.length)
     throw new Error("Select current chapters once.");
-  async function read(chapter: typeof chapters[number]) {
-    const root = toExtendedLength(store.dir);
-    const path = join(root, "productions", id, "chapters", chapter.file + ".md");
-    if (relative(await realpath(root), await realpath(path)) !== relative(root, path)) throw new Error("Linked chapter.");
-    const raw = await readText(path, 1024 * 1024, signal);
-    if (sha256(raw) !== chapter.hash) throw new Error("The chapter changed.");
-    return raw;
-  }
   async function* render() {
     yield Buffer.from(`<!doctype html><html lang="und"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'"><title>Reading copy</title><body>`);
     for (const chapter of chapters) {
-      const doc = MarkdownFile.parse(await read(chapter));
+      const doc = MarkdownFile.parse(await verifiedChapter(store, id, chapter, signal));
       if (doc.data["id"] !== chapter.id) throw new Error("Chapter identity changed.");
       const bytes = Buffer.from("<h1>" + escape(chapter.title) + "</h1><pre>\n" + escape(doc.body) + "</pre>\n");
       for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES) yield bytes.subarray(offset, offset + CHUNK_BYTES);
@@ -98,7 +99,7 @@ export function readingCopy(store: WorldStore, id: string, selected: { id: strin
   return {
     titles: chapters.map(c => c.title), render,
     async current() {
-      for (const chapter of chapters) await read(chapter);
+      for (const chapter of chapters) await verifiedChapter(store, id, chapter, signal);
       return true;
     },
   };

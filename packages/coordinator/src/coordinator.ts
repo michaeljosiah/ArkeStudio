@@ -21361,6 +21361,7 @@ export class Coordinator {
   /** A paired agent's reads, through the same retrieval a runner has (SPEC-067); made once. */
   agentReads(): AgentThreadReads {
     return this.agentThreadReads ??= new AgentThreadReads({
+      toolGrants: this.extensions?.toolGrants,
       activeStore: () => this.opts.provider.openStore?.() ?? null,
       reads: (store, isRunActive) => conversationReads(store, this.conversationRunDeps(store), { isRunActive }),
       worlds: () => this.getState().worlds,

@@ -1,5 +1,6 @@
 export * from "./ids.js";
 export * from "./extension-manifest.js";
+export * from "./extension-tools.js";
 export * from "./extension-model.js";
 export * from "./extension-recipe.js";
 export * from "./extension-provider.js";

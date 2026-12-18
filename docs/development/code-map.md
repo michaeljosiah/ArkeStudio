@@ -24,6 +24,11 @@ For a whole-chapter run, `src/screens/production-dashboard.tsx` opens
 Coordinator `src/extensions/transfer.ts` stages streamed output and removes
 interrupted partials on writable open. `src/extensions/pcm.ts` reads and
 transforms bounded WAV blocks. `format-documents.ts` prepares draft imports and HTML reading copies. `file-formats.tsx` sends desktop requests to `extensions/formats.ts` via the trusted picker and approval dialog. See [file transfers](../extensions/transfers.md).
+
+`contracts/src/extension-tools.ts` defines the read-only continuity check.
+`coordinator/src/extensions/tools.ts` holds grants for each open world. World Chat
+and paired sessions capture them when a lease starts. `world-chat/retrieval.ts`
+checks access again before returning advice. See [tool leases](extensions.md#tool-leases).
 Client `src/screens/editor-effect-library.tsx` resolves [pack presets](../extensions/effects.md)
 through the same contracts `defaultEffectClip` factory as built-in effects.
 Contracts `test/extension-manifest.test.ts` checks the published sample and schema against the reader.
