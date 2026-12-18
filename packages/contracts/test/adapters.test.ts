@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AdultAcknowledgementSchema, AdapterSelectionsSchema, AdapterReleaseSchema, AdapterBundleSchema, AdapterDecisionSchema, AdapterActionSchema, AdapterLibraryStateSchema, adapterCombinationProblem, adapterPolicyProblem, adapterCompatibilityProblem, adapterStartingStrength } from "../src/adapters.js";
+import { AdultAcknowledgementSchema, AdapterSelectionsSchema, AdapterReleaseSchema, AdapterBundleSchema, AdapterDecisionSchema, AdapterActionSchema, AdapterLibraryStateSchema, adapterCombinationProblem, adapterPolicyProblem, adapterCompatibilityProblem, adapterStartingStrength, adapterLabel, adapterPairingTested } from "../src/adapters.js";
 
 const sha = "a".repeat(64);
 const release = AdapterReleaseSchema.parse({ id: "fixture", adapterId: "fixture", publisher: "Test", displayName: "Test adapter",
@@ -36,7 +36,16 @@ test("verified pairings require measured evidence; compatibility and permission 
   assert.equal(AdapterReleaseSchema.safeParse({ ...release, compatibility: [{ recipeId: "recipe", state: "verified", reason: "Works" }] }).success, false);
   const on = { enabled: true, acknowledgedAt: "2026-09-24T00:00:00.000Z", acknowledgementVersion: 1 as const };
   assert.equal(adapterPolicyProblem(release, on, null, false), null, "no assessment is awaited once adult content is on");
-  assert.equal(adapterCompatibilityProblem(release, "recipe", 1), "Needs validation");
+  // Untested runs, labelled where it is chosen, inside the schema's range (2026-12-18); incompatible does not.
+  assert.equal(adapterCompatibilityProblem(release, "recipe", 1), null);
+  assert.match(adapterCompatibilityProblem(release, "recipe", 2.5)!, /between 0 and 2/);
+  const bounded = AdapterReleaseSchema.parse({ ...release, compatibility: [{ recipeId: "recipe", state: "unverified", reason: "Untested", minStrength: 0.6, maxStrength: 1 }] });
+  assert.match(adapterCompatibilityProblem(bounded, "recipe", 0.5)!, /between 0.6 and 1/);
+  assert.equal(adapterPairingTested(bounded, "recipe"), false);
+  const broken = AdapterReleaseSchema.parse({ ...release, compatibility: [{ recipeId: "recipe", state: "incompatible", reason: "Fuses bodies" }] });
+  assert.equal(adapterCompatibilityProblem(broken, "recipe", 1), "Fuses bodies");
+  assert.equal(adapterLabel(release), release.displayName);
+  assert.equal(adapterLabel({ ...release, label: "Motion 1" }), "Motion 1");
   assert.match(adapterPolicyProblem(release, on, null, true)!, /Removed/);
   assert.match(adapterPolicyProblem(release, { ...on, enabled: false }, null, false)!, /off/);
   assert.match(adapterPolicyProblem(release, { ...on, acknowledgedAt: null }, null, false)!, /off/);

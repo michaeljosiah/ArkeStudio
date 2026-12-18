@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { adapterCompatibilityProblem, adapterPolicyProblem, adapterStartingStrength, matchingAdapterBundle, type AdapterSelection } from "@arke-studio/contracts";
+import { adapterCompatibilityProblem, adapterLabel, adapterPairingTested, adapterPolicyProblem, adapterStartingStrength, matchingAdapterBundle, type AdapterSelection } from "@arke-studio/contracts";
 import { Link } from "react-router";
 import { useStore } from "../lib/store.js";
 import { cx } from "./ui.js";
@@ -13,6 +13,10 @@ import { cx } from "./ui.js";
  * Manage adapters. Rows carry names only. Status, descriptions and approval reasons stay in
  * Settings; the one thing a row still says is why it cannot be chosen, in one clause, because a
  * choice that is listed but will not take needs its reason where it is refused.
+ *
+ * Rows show the catalogue's plain label, never the publisher's file name (owner's direction,
+ * 2026-12-18), and an untested pairing is choosable but says so: "Untested" is a fact about what
+ * Arke has checked, which a person deciding what to spend a GPU run on should see at the choice.
  */
 export function AdapterPicker({ recipeId, selected, onChange, initialOpen = false }: {
   recipeId: string; selected: AdapterSelection[]; onChange(rows: AdapterSelection[]): void;
@@ -57,7 +61,7 @@ export function AdapterPicker({ recipeId, selected, onChange, initialOpen = fals
     if (!row) return "A bundle member is unavailable for this model.";
     const problem = row.reason ?? adapterPolicyProblem(row.release, library.adultContent, row.decision, row.removed) ??
       (!row.installed ? "Not installed" : adapterCompatibilityProblem(row.release, recipeId, selection.strength));
-    return problem ? `${row.release.displayName}: ${problem}` : null;
+    return problem ? `${adapterLabel(row.release)}: ${problem}` : null;
   };
   const rowProblem = (row: (typeof rows)[number]): string | null => {
     const pair = row.release.compatibility.find(item => item.recipeId === recipeId)!;
@@ -68,7 +72,7 @@ export function AdapterPicker({ recipeId, selected, onChange, initialOpen = fals
     <input aria-label={label} type="number" min={pair.minStrength ?? 0} max={pair.maxStrength ?? 2} step="0.05" value={strength}
       onChange={event => { const next = Number(event.target.value); if (Number.isFinite(next)) set(next); }} name={name} />
   );
-  const chipName = selectedBundle?.displayName ?? selectedRow?.release.displayName ?? (unavailable ? "Adapter unavailable" : "No adapter");
+  const chipName = selectedBundle?.displayName ?? (selectedRow ? adapterLabel(selectedRow.release) : undefined) ?? (unavailable ? "Adapter unavailable" : "No adapter");
   const chipCount = selectedBundle ? String(selected.length) : selectedRow && selected[0] ? String(selected[0].strength) : null;
   return <span className="fy-samp__chipwrap" ref={root}>
     <button type="button" className={cx("fy-samp__chip", unavailable && "fy-adapter-chip--bad")} data-testid="adapter-chip"
@@ -84,16 +88,20 @@ export function AdapterPicker({ recipeId, selected, onChange, initialOpen = fals
       {bundles.map(bundle => {
         const problem = bundle.selections.map(selectionProblem).find(Boolean) ?? null;
         const chosen = selectedBundle?.id === bundle.id;
+        const untested = bundle.selections.some(member => {
+          const release = rows.find(item => item.release.id === member.releaseId)?.release;
+          return !!release && !adapterPairingTested(release, recipeId);
+        });
         return <span key={bundle.id} className="fy-adapter-pop__block">
           <button type="button" className={cx("fy-samp__item", chosen && "is-on")} aria-pressed={chosen} disabled={!!problem && !chosen}
             data-value={`bundle:${bundle.id}`} onClick={() => onChange(bundle.selections.map(row => ({ ...row })))}>
-            <span>{bundle.displayName}</span><small>{bundle.selections.length}</small>
+            <span>{bundle.displayName}</span><small>{untested ? `Untested · ${bundle.selections.length}` : bundle.selections.length}</small>
           </button>
           {problem && <span className="fy-adapter-pop__why">{problem}</span>}
           {chosen && selected.map((row, index) => {
             const release = rows.find(item => item.release.id === row.releaseId)?.release;
             const pair = release?.compatibility.find(item => item.recipeId === recipeId);
-            const name = release?.displayName ?? "Unavailable adapter";
+            const name = release ? adapterLabel(release) : "Unavailable adapter";
             return <span key={row.sha256} className="fy-adapter-pop__member">
               <span>{name}</span>
               {pair ? strengthField(`strength-${row.sha256}`, `Strength for ${name}`, pair, row.strength,
@@ -111,7 +119,8 @@ export function AdapterPicker({ recipeId, selected, onChange, initialOpen = fals
           <button type="button" className={cx("fy-samp__item", chosen && "is-on")} aria-pressed={chosen} disabled={!!problem && !chosen}
             data-value={row.release.id}
             onClick={() => onChange([{ releaseId: row.release.id, sha256: row.release.source.sha256, strength: adapterStartingStrength(row.release, recipeId) }])}>
-            <span>{row.release.displayName}</span>
+            <span>{adapterLabel(row.release)}</span>
+            {!adapterPairingTested(row.release, recipeId) && <small>Untested</small>}
           </button>
           {problem && <span className="fy-adapter-pop__why">{problem}</span>}
           {chosen && selected[0] && selectedPair && <span className="fy-adapter-pop__member">

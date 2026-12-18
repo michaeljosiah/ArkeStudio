@@ -7,14 +7,27 @@ import { recipeWithAdapters, adapterValidationCandidate } from "../src/comfyui/a
 import { ComfyUiClient } from "../src/clients/comfyui.js";
 import { comfyUiRecipeById, comfyUiRecipeIdentity } from "../src/comfyui/recipes.js";
 
-test("pinned inventory accounts for all 14 artifacts without claiming GPU verification", () => {
-  assert.equal(HEARMEMAN_ADAPTERS.length, 14);
-  assert.equal(HEARMEMAN_ADAPTERS.reduce((sum, row) => sum + row.source.bytes, 0), 4061177176);
+// The first intake (de4c3bc6, 2026-09-24) was fourteen files; 4ef8eece (2026-12-14) added five and
+// dropped HMMisDogV2, which stays pinned as withdrawn so saved takes still resolve.
+const FIRST_INTAKE = HEARMEMAN_ADAPTERS.filter(row => row.source.revision === "de4c3bc6122e68b88407c03dfecf521c803f098d");
+
+test("pinned inventory accounts for all 19 artifacts without claiming GPU verification", () => {
+  assert.equal(HEARMEMAN_ADAPTERS.length, 19);
+  assert.equal(FIRST_INTAKE.length, 14);
+  assert.equal(HEARMEMAN_ADAPTERS.reduce((sum, row) => sum + row.source.bytes, 0), 6549083376);
+  assert.deepEqual(HEARMEMAN_ADAPTERS.filter(row => row.availability === "withdrawn").map(row => row.displayName), ["HMMisDogV2"]);
   for (const row of HEARMEMAN_ADAPTERS) {
     assert.ok(row.id.endsWith(row.source.sha256));
-    assert.equal(row.source.revision, "de4c3bc6122e68b88407c03dfecf521c803f098d");
+    assert.match(row.source.revision, /^(de4c3bc6|4ef8eece)/);
+    assert.ok(row.label, `${row.displayName} has a plain label`);
     assert.ok(row.compatibility.every(pair => pair.state !== "verified"));
+    // Untested pairings run now, so the reference checkpoint's known failure is recorded as such.
+    assert.equal(row.compatibility.find(pair => pair.recipeId === "comfyui-h3-reference-video")!.state, "incompatible");
     for (const id of row.supersedes) assert.ok(HEARMEMAN_ADAPTERS.some(prior => prior.id === id && prior.adapterId === row.adapterId));
+  }
+  assert.equal(new Set(HEARMEMAN_ADAPTERS.map(row => row.label)).size, 19);
+  for (const row of HEARMEMAN_ADAPTERS.filter(row => row.source.revision.startsWith("4ef8eece"))) {
+    assert.ok(row.compatibility.every(pair => pair.state !== "owner-approved"), `${row.displayName} arrives untested`);
   }
 });
 
@@ -24,7 +37,7 @@ test("the experimental bundle chains all fourteen pinned adapters and freezes ev
   const base = comfyUiRecipeById("comfyui-h3-video")!, before = structuredClone(base);
   const bundle = allFourteen(), selected = bundle.selections;
   assert.equal(selected.length, 14);
-  assert.deepEqual(selected.map(row => row.releaseId), HEARMEMAN_ADAPTERS.map(row => row.id));
+  assert.deepEqual(selected.map(row => row.releaseId).sort(), FIRST_INTAKE.map(row => row.id).sort());
   const composed = recipeWithAdapters(base, selected);
   assert.deepEqual(base, before);
   selected.forEach((row, i) => {
@@ -40,15 +53,16 @@ test("the experimental bundle chains all fourteen pinned adapters and freezes ev
   assert.equal(bundle.status, "experimental");
   assert.throws(() => recipeWithAdapters(base, selected.slice(1)), /bundle/);
   assert.throws(() => recipeWithAdapters(base, [...selected].reverse()), /bundle/);
-  assert.throws(() => recipeWithAdapters(comfyUiRecipeById("comfyui-h3-video-768")!, selected), /validation/);
+  // The bundle is declared for 480p only; on 768p it is refused as an undeclared combination.
+  assert.throws(() => recipeWithAdapters(comfyUiRecipeById("comfyui-h3-video-768")!, selected), /bundle/);
   // Tuning a member inside its pairing's range keeps the bundle; leaving the range does not.
   const tuned = selected.map((row, i) => i === 6 ? { ...row, strength: 0.4 } : row);
   assert.equal(recipeWithAdapters(base, tuned).graph["arke_adapter_6"]!.inputs.strength_model, 0.4);
   assert.throws(() => recipeWithAdapters(base, selected.map((row, i) => i === 6 ? { ...row, strength: 0.1 } : row)), /strength/);
   const altered = structuredClone(HEARMEMAN_ADAPTERS);
-  altered[13]!.compatibility[0]!.state = "unverified";
-  altered[13]!.compatibility[0]!.reason = "Fixture validation pending";
-  assert.throws(() => recipeWithAdapters(base, selected, altered), /validation pending/);
+  const member = altered.find(row => row.id === selected[13]!.releaseId)!;
+  member.compatibility[0] = { recipeId: base.id, state: "incompatible", reason: "Fixture incompatible" };
+  assert.throws(() => recipeWithAdapters(base, selected, altered), /Fixture incompatible/);
 });
 
 test("bundle submission resolves every engine filename and retains all frozen choices", async () => {
@@ -91,19 +105,23 @@ test("selection changes only the declared model slot, freezes exact provenance a
   assert.notEqual(comfyUiRecipeIdentity(composed).templateDigest, comfyUiRecipeIdentity(base).templateDigest);
   assert.notEqual(comfyUiRecipeIdentity(composed).dependencyDigest, comfyUiRecipeIdentity(base).dependencyDigest);
   assert.throws(() => recipeWithAdapters(base, [{ ...selection[0], strength: 1.5 }], [release]), /strength/);
-  assert.throws(() => recipeWithAdapters(base, selection, [{ ...release, compatibility: [{ recipeId: base.id, state: "unverified", reason: "GPU validation pending" }] }]), /validation/);
+  // An untested pairing runs under the base recipe's own guards, inventing no floors (2026-12-18).
+  const untested = recipeWithAdapters(base, selection, [{ ...release, compatibility: [{ recipeId: base.id, state: "unverified", reason: "GPU validation pending" }] }]);
+  assert.deepEqual(untested.hardware, base.hardware);
+  assert.deepEqual(untested.engine, base.engine);
+  assert.throws(() => recipeWithAdapters(base, selection, [{ ...release, compatibility: [{ recipeId: base.id, state: "incompatible", reason: "Fixture incompatible" }] }]), /incompatible/);
   assert.throws(() => recipeWithAdapters(base, [{ ...selection[0], sha256: "f".repeat(64) }], [release]), /changed/);
 });
 
 test("the maintainer candidate does not grant production verification or bypass the host guard", async () => {
   const base = comfyUiRecipeById("comfyui-h3-video")!;
-  const release = { ...HEARMEMAN_ADAPTERS[0]!, compatibility: [{ recipeId: base.id, state: "unverified" as const, reason: "GPU validation pending" }] };
+  const release = { ...HEARMEMAN_ADAPTERS[0]!, compatibility: [{ recipeId: base.id, state: "incompatible" as const, reason: "Fixture incompatible" }] };
   const selections = [{ releaseId: release.id, sha256: release.source.sha256, strength: 1 }];
   const before = structuredClone(release);
   const candidate = adapterValidationCandidate(base, selections, [release]);
   assert.deepEqual(release, before);
   assert.deepEqual(candidate.adapters, selections);
-  assert.throws(() => recipeWithAdapters(base, selections, [release]), /validation/);
+  assert.throws(() => recipeWithAdapters(base, selections, [release]), /incompatible/);
   const client = new ComfyUiClient(async () => { throw new Error("Must refuse before HTTP"); }, () => "http://127.0.0.1:8188",
     async () => ({ ok: true }), undefined, undefined, undefined, undefined, undefined,
     adapterValidationCandidate);
@@ -116,7 +134,7 @@ test("the maintainer candidate does not grant production verification or bypass 
 test("all fourteen owner approvals preserve actual coverage and the base recipe guards", () => {
   const base = comfyUiRecipeById("comfyui-h3-video")!;
   const outcomes: Record<string, number> = {};
-  for (const release of HEARMEMAN_ADAPTERS) {
+  for (const release of FIRST_INTAKE) {
     const pair = release.compatibility.find(row => row.recipeId === base.id)!;
     assert.equal(pair.state, "owner-approved");
     const coverage = pair.ownerApproval!.generation;
@@ -138,9 +156,11 @@ test("all fourteen owner approvals preserve actual coverage and the base recipe 
       assert.equal(pair768.ownerApproval!.generation, "not-run");
       assert.deepEqual(recipeWithAdapters(at768, selected).hardware, at768.hardware);
     } else {
-      assert.throws(() => recipeWithAdapters(at768, selected), /validation/);
+      // Untested at 768p: it runs on the base recipe's guards (2026-12-18).
+      assert.equal(release.compatibility.find(row => row.recipeId === at768.id)!.state, "unverified");
+      assert.deepEqual(recipeWithAdapters(at768, selected).hardware, at768.hardware);
     }
-    assert.throws(() => recipeWithAdapters(comfyUiRecipeById("comfyui-h3-reference-video")!, selected), /validation/);
+    assert.throws(() => recipeWithAdapters(comfyUiRecipeById("comfyui-h3-reference-video")!, selected), /FL2VA/);
   }
   assert.deepEqual(outcomes, { completed: 10, "memory-blocked": 2, "not-run": 2 });
 });

@@ -7,9 +7,22 @@ releases installable; it installs no weights by itself. The setting is stored ou
 
 ## Current status
 
-The inventory covers all **14 safetensors artifacts (4,061,177,176 bytes)** in
-`Hearmeman/minimax-h3-loras` at `de4c3bc6122e68b88407c03dfecf521c803f098d`.
-All fourteen have **owner approval** for `comfyui-h3-video` at strength **0.2–1**. The approval was
+The inventory covers **19 safetensors artifacts (6,549,083,376 bytes)** in
+`Hearmeman/minimax-h3-loras`. Fourteen came from the first intake at
+`de4c3bc6122e68b88407c03dfecf521c803f098d`; five came from `4ef8eece967323967eae096e17c916299e3d1fcb`
+(2026-12-14): HMNSFW V4 and V3 (Extreme Realism), HMCumshot V4 and V3, and HMPussy V2. The publisher
+removed HMMisDogV2 in that revision; it stays pinned as `withdrawn`, so saved takes still resolve
+but it cannot be installed or chosen. Each release carries a plain `label` ("Motion 4", "Detail B2"),
+and the studio shows that, never the file name, outside the pack's file list (owner's direction,
+2026-12-18). Settings shows the catalogue as one item, the Adult video pack, with its files behind
+the info button.
+
+**Untested pairings run, labelled "Untested"** (owner's direction, 2026-12-18). Only `incompatible`
+refuses. An untested pairing keeps the base recipe's resource and version guards and invents no
+floors; its strength range is the publisher's where the README gives one, else 0-2. Every
+reference-video pairing is `incompatible`, for the failure below.
+
+The fourteen first-intake files have **owner approval** for `comfyui-h3-video` at strength **0.2–1**. The approval was
 first given at exactly 1; the owner widened it on 30 September 2026, because the publisher's own
 guidance is a range (HMNSFW-AIO V2.5 at 0.5–0.9, V2 at 0.5 or below) and a pinned 1 made the
 combination below unusable. Where the publisher states a starting strength, the pairing records it
@@ -22,7 +35,7 @@ unverified. See the [acceptance and evidence record](h3-adapter-validation.md).
 
 H3 Video's reference route (design turn 179) uses the same 480p pairings and bundles, because it
 is the same fl2va checkpoint with the same adapter slot. H3 Reference Video (ref2va) stays
-blocked. On 2026-10-01 the Motion + anatomy bundle fused two bodies into one there. See
+blocked: its pairings are recorded as `incompatible`. On 2026-10-01 the Motion + anatomy bundle fused two bodies into one there. See
 [Local H3 reference video](h3-reference-video.md).
 Other Hearmeman repositories, H3's existing acceleration adapters and Gemma remain separate.
 
@@ -140,7 +153,9 @@ and strengths** to see and tune the members; choose **None** to clear the whole 
   adapter on top. At 0.7 each the anatomy adapters distorted bodies; the owner locked in
   0.5 / 0.4 / 0.8 after a 480p take at those values (2026-09-30). Declared for 480p and, for
   testing, 768p. Use this one.
-- **All MiniMax adult adapters** — all fourteen, starting at 1 each. At 1 each it washed H3 out
+- **All MiniMax adult adapters** — the fourteen first-intake files, starting at 1 each. Its frozen
+  membership includes HMMisDogV2, now withdrawn, so the bundle is unavailable until a new bundle
+  replaces it. At 1 each it washed H3 out
   to a flat grey-purple field on 30 September 2026 (frame colour spread ~3 on a 0–255 scale by
   mid-clip, against ~40–60 for real footage). It stays for experiments at lower strengths.
 
@@ -181,8 +196,9 @@ audio before treating a generated report as success. Memory minima are sampled, 
 instantaneous peaks, and a strength-one smoke establishes no broader usable strength range.
 
 The smoke uses the real provider client with an explicitly injected maintainer candidate builder.
-Production hosts retain `recipeWithAdapters`, which refuses unverified pairings and permits
-explicitly recorded owner approvals only within their declared scope. The candidate
+Production hosts retain `recipeWithAdapters`, which refuses incompatible pairings, runs untested
+ones under the base recipe's guards, and permits explicitly recorded owner approvals only within
+their declared scope. The candidate
 builder shares the same catalogue-bound graph construction; the smoke's host guard verifies its
 exact release/hash choice. It never edits the shipped catalogue, content acknowledgement or
 decision journal. Candidate execution therefore creates evidence without first fabricating a

@@ -39,6 +39,8 @@ export function hasAdultAdapter(params: unknown): boolean {
 
 export const AdapterReleaseSchema = z.object({
   id: Id, adapterId: Id, publisher: z.string().min(1), displayName: z.string().min(1),
+  /** The plain name the studio shows; displayName stays the publisher's, for the pack's file list. */
+  label: z.string().min(1).optional(),
   source: z.object({ repository: z.string().regex(/^[\w.-]+\/[\w.-]+$/), revision: z.string().regex(/^[a-f0-9]{40}$/),
     file: z.string().regex(/^[\w.-]+\.safetensors$/), bytes: z.number().int().positive().safe(), sha256: Digest }).strict(),
   license: z.object({ name: z.string().min(1), url: z.string().url() }).strict(),
@@ -120,6 +122,17 @@ export function adapterPolicyProblem(release: AdapterRelease, content: z.infer<t
   return null;
 }
 
+/** The name a picker or bundle row shows: the catalogue's plain label, else the publisher's name. */
+export function adapterLabel(release: Pick<AdapterRelease, "label" | "displayName">): string {
+  return release.label ?? release.displayName;
+}
+
+/** Whether Arke has checked this pairing (verified or owner-approved). Untested pairings still run, labelled. */
+export function adapterPairingTested(release: AdapterRelease, recipeId: string): boolean {
+  const state = release.compatibility.find(item => item.recipeId === recipeId)?.state;
+  return state === "verified" || state === "owner-approved";
+}
+
 /** Where a new choice of this adapter starts: the publisher's suggestion, else 1 held inside the range. */
 export function adapterStartingStrength(release: AdapterRelease, recipeId: string): number {
   const row = release.compatibility.find(item => item.recipeId === recipeId);
@@ -129,7 +142,10 @@ export function adapterStartingStrength(release: AdapterRelease, recipeId: strin
 export function adapterCompatibilityProblem(release: AdapterRelease, recipeId: string, strength: number): string | null {
   const row = release.compatibility.find(item => item.recipeId === recipeId);
   if (!row) return "This adapter does not support the selected recipe.";
-  if (row.state !== "verified" && row.state !== "owner-approved") return row.reason;
-  if (strength < row.minStrength! || strength > row.maxStrength!) return `Adapter strength must be between ${row.minStrength} and ${row.maxStrength}.`;
+  if (row.state === "incompatible") return row.reason;
+  // An untested pairing runs, labelled as untested where it is chosen (owner's direction,
+  // 2026-12-18). Its range is the publisher's where the catalogue records one, else the schema's.
+  const min = row.minStrength ?? 0, max = row.maxStrength ?? 2;
+  if (strength < min || strength > max) return `Adapter strength must be between ${min} and ${max}.`;
   return null;
 }

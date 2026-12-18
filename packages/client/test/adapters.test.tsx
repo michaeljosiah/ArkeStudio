@@ -72,30 +72,49 @@ test("turning access off changes a loaded take's media URL without rewriting its
   assert.deepEqual(take.params.adapters, [{ releaseId: release.id, sha256: release.source.sha256, strength: 0.5 }]);
 });
 
-test("settings hide the catalogue when off and show it installable when on, with no assessment step", () => {
+test("settings show the adapters as one pack, with the files and their state behind the info button", () => {
   set({ ...library, adultContent: { ...library.adultContent, enabled: false } });
   const off = renderToString(<MemoryRouter><SettingsAdaptersScreen /></MemoryRouter>);
-  assert.doesNotMatch(off, /Fixture adapter/);
+  assert.doesNotMatch(off, /Fixture adapter|Adult video pack/);
   assert.match(off, /Enable adult content/);
   set(library);
-  const on = renderToString(<MemoryRouter><SettingsAdaptersScreen /></MemoryRouter>);
-  assert.match(on, /Fixture adapter/);
-  assert.match(on, /GPU validation pending/);
+  const on = renderToString(<MemoryRouter><SettingsAdaptersScreen /></MemoryRouter>).replaceAll("<!-- -->", "");
+  // Closed, the pack is one item: no publisher names or file names on the page (2026-12-18).
+  assert.match(on, /Adult video pack/);
+  assert.match(on, /aria-label="Files in this pack"[^>]*aria-expanded="false"/);
+  assert.doesNotMatch(on, /Fixture adapter|fixture\.safetensors/);
+  assert.match(on, /1 adapters · 0 of 1 on disk · 1 MB · 1 untested/);
   assert.doesNotMatch(on, /[Cc]ompliance/);
-  assert.match(on, /Available/);
-  assert.doesNotMatch(on.replaceAll("<!-- -->", ""), /<button[^>]*disabled=""[^>]*>Install<\/button>/);
+  assert.doesNotMatch(on, /<button[^>]*disabled=""[^>]*>Install pack/);
+  const files = renderToString(<MemoryRouter><SettingsAdaptersScreen initialFiles /></MemoryRouter>).replaceAll("<!-- -->", "");
+  assert.match(files, /Fixture adapter/);
+  assert.match(files, /fixture\.safetensors/);
+  assert.match(files, /Untested · Available/);
+  assert.match(files, /test-recipe: Untested\. GPU validation pending/);
+  const labelled = AdapterReleaseSchema.parse({ ...release, label: "Motion 1" });
+  set({ ...library, entries: [{ ...library.entries[0]!, release: labelled }] });
+  assert.match(renderToString(<MemoryRouter><SettingsAdaptersScreen initialFiles /></MemoryRouter>).replaceAll("<!-- -->", ""), /<b>Motion 1<\/b> · <code>fixture\.safetensors/);
   set({ ...library, entries: [{ ...library.entries[0]!, reason: "Disabled by the user." }] });
-  const disabled = renderToString(<MemoryRouter><SettingsAdaptersScreen /></MemoryRouter>);
+  const disabled = renderToString(<MemoryRouter><SettingsAdaptersScreen initialFiles /></MemoryRouter>).replaceAll("<!-- -->", "");
   assert.match(disabled, /Disabled by the user/);
   assert.match(disabled, /Request fresh review/);
-  assert.match(disabled.replaceAll("<!-- -->", ""), /<button[^>]*disabled=""[^>]*>Install<\/button>/);
+  assert.match(disabled, /<button[^>]*disabled=""[^>]*>Install pack<\/button>/, "nothing to install is not the same as installed");
+  assert.match(disabled, /<button[^>]*disabled=""[^>]*>Install<\/button>/);
+  set({ ...library, entries: [{ ...library.entries[0]!, installed: true }] });
+  assert.match(renderToString(<MemoryRouter><SettingsAdaptersScreen /></MemoryRouter>), /disabled=""[^>]*>Installed</);
 });
 
-test("picker never advertises an unverified entry as selectable and retains a removable hidden saved choice", () => {
+test("picker labels an untested entry, refuses it until installed, and retains a removable hidden saved choice", () => {
   set(library);
   const picker = renderToString(<MemoryRouter><AdapterPicker recipeId="test-recipe" selected={[]} onChange={() => {}} initialOpen /></MemoryRouter>);
   assert.match(picker, /disabled=""[^>]*data-value="test-release"/);
   assert.match(picker, /fy-adapter-pop__why">Not installed/);
+  // An untested pairing is choosable once installed, and says so at the choice (2026-12-18).
+  set({ ...library, entries: [{ ...library.entries[0]!, installed: true, release: AdapterReleaseSchema.parse({ ...release, label: "Motion 1" }) }] });
+  const untested = renderToString(<MemoryRouter><AdapterPicker recipeId="test-recipe" selected={[]} onChange={() => {}} initialOpen /></MemoryRouter>);
+  assert.doesNotMatch(untested, /disabled=""[^>]*data-value="test-release"/);
+  assert.match(untested, /<span>Motion 1<\/span><small>Untested<\/small>/);
+  assert.doesNotMatch(untested, /Fixture adapter/);
   set({ ...library, adultContent: { ...library.adultContent, enabled: false } });
   const off = renderToString(<MemoryRouter><AdapterPicker recipeId="test-recipe" selected={[{ releaseId: release.id, sha256: release.source.sha256, strength: 1 }]} onChange={() => {}} initialOpen /></MemoryRouter>);
   assert.doesNotMatch(off, /Fixture adapter/);

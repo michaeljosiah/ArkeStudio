@@ -164,7 +164,7 @@ test("a bundle chains between the turbo LoRA and the sigma shift, as on text-to-
 
 test("H3 Reference Video (ref2va) refuses the bundle and every adapter", () => {
   assert.throws(() => recipeWithAdapters(H3_REFERENCE, motionAnatomy));
-  assert.throws(() => recipeWithAdapters(H3_REFERENCE, motionAnatomy.slice(0, 1)), /validation/);
+  assert.throws(() => recipeWithAdapters(H3_REFERENCE, motionAnatomy.slice(0, 1)), /FL2VA/);
   assert.ok(!H3_ADAPTER_BUNDLES.some((bundle) => bundle.recipeId === H3_REFERENCE.id));
 });
 
