@@ -14,6 +14,8 @@ Only the first path creates an installable pack. A pack cannot pair an agent or 
 
 ## Prepare a project
 
+**Using a walkthrough kit?** Copy its entire `workshop` folder outside Studio. It already contains the SDK tarball and lockfile. Open a terminal in that copy and go to step 3. If you have already cached the dependencies, start at `npm ci --offline --ignore-scripts`.
+
 1. Copy the three files in [workshop](workshop/) to a new folder outside the repository. Keep the SDK and your test project outside the folders that go into each pack.
 2. Put `arke-studio-extension-sdk-0.1.0.tgz` beside `package.json`. If you are building from source, first run `npm ci` and `npm pack --workspace @arke-studio/extension-sdk` at the repository root. Copy the resulting tarball into the new folder.
 3. In the new folder, install the SDK. The first install may need internet access to fetch dependencies and creates a lockfile. Save that file and the tarball. The second command verifies that the local npm cache is sufficient for this machine.
@@ -27,7 +29,7 @@ npm test
 npm run pack
 ```
 
-Expect three passing tests, `fantasy.arke-extension`, `river.arke-extension`, `summer.arke-extension` and `SHA256SUMS`. Install [the river starter](starters.md) from the desktop while offline. You should see the two sheets in the preview. You decide whether to stage the proposal and whether to accept it.
+Expect three passing tests, `fantasy.arke-extension`, `river.arke-extension`, `summer.arke-extension` and `SHA256SUMS`. Install [the river starter](starters.md#copy-the-two-sheets) from the desktop while offline. You should see the two sheets in the preview. You decide whether to stage the proposal and whether to accept it.
 
 ## Make it yours
 

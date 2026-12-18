@@ -10,7 +10,11 @@ Choose **Install from file…** and pick a `.arke-extension` file. Review its na
 
 Installation works offline. If the publisher supplies a checksum separately, compare it with the file before installing. In PowerShell run `Get-FileHash .\fantasy.arke-extension -Algorithm SHA256`. A match confirms the bytes. It cannot verify the publisher.
 
-Choose **Install**, then expand the skill list. The [Fantasy toolkit example](example/) should show **Magic consistency**. Follow [Review a spell](skills.md) to try it.
+Choose **Install**. Find the pack by name and check that it says **Enabled**. What you see next depends on the file.
+
+- **River starter** (`river.arke-extension`) appears as **The Forgotten Ford**. Open a world, return to Extensions and choose **Preview starter…**. Follow [Copy the two sheets](starters.md#copy-the-two-sheets). You can do this offline without developer tools.
+- **Fantasy toolkit** (`fantasy.arke-extension`) shows **1 skill**. Expand it to see **Magic consistency**. Follow [Review a spell](skills.md) to try it.
+- For another pack, expand its summary and find the matching task in the [example gallery](README.md#what-works-in-this-build).
 
 ![The enabled Fantasy toolkit and its expanded skill list](installed-pack.png)
 

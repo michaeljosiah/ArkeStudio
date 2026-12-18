@@ -86,6 +86,10 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
         <p>{pack.id} · v{pack.version} · {pack.enabled ? "Enabled" : "Disabled"}</p>
         <details>
           <summary>{[pack.hasStarter && "World starter",
+            pack.sheets && "Custom sheets",
+            pack.workflows && "Chapter workflows",
+            pack.writing && "Writing runtime",
+            pack.services && "Image services",
             pack.panels && "Chapter inspectors",
             pack.tools && "Continuity checks",
             pack.formats && "File formats",
@@ -94,6 +98,9 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
             pack.models && (pack.models.length === 1 ? "1 model" : pack.models.length + " models"),
             pack.effects && (pack.effects.length === 1 ? "1 effect" : pack.effects.length + " effects")].filter(Boolean).join(" · ")}</summary>
           <ul>{pack.skills.map(skill => <li key={skill.id}>{skill.title}</li>)}
+            {pack.sheets?.map(sheet => <li key={sheet.id}>{sheet.label} · Characters → Custom sheets</li>)}
+            {pack.workflows?.map(flow => <li key={flow.id}>{flow.label} · Chapter → Audiobook</li>)}
+            {pack.writing && <li>{pack.writing.label} · Pair before reviewing a saved chapter</li>}
             {pack.panels?.map(panel => <li key={panel.id}>{panel.title} · Chapter inspector</li>)}
             {pack.tools?.map(item => <li key={item.id}>{item.id} · Read-only check · Allow each assistant separately</li>)}
             {pack.formats?.map(item => <li key={item.id}>{item.title} · Chapters → File formats</li>)}
