@@ -17,7 +17,7 @@
 .your-agents__intro { max-width: 700px; margin: 2px 0 14px; }
 .your-agents__lead { margin: 0 0 12px; font: var(--type-body); color: var(--foreground); }
 .your-agents__points { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-.your-agents__point { display: grid; gap: 2px; font: var(--type-body); font-size: var(--text-sm); color: var(--muted-foreground); }
+.your-agents__point { display: grid; align-content: start; gap: 2px; font: var(--type-body); font-size: var(--text-sm); color: var(--muted-foreground); }
 .your-agents__point strong { font: var(--type-ui); color: var(--foreground); }
 @media (max-width: 640px) { .your-agents__points { grid-template-columns: 1fr; } }
 /* A connect line: the command and Copy, together the 300px control. The providers' key field at
