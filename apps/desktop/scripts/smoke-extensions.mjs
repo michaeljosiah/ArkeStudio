@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createStudioHost, FsWorldProvider } from "@arke-studio/coordinator";
+import { stereoWavHeader } from "../../../packages/coordinator/src/audio/stereo-wav.ts";
 import { writeZip } from "../../../packages/coordinator/src/productions/zip.ts";
 import { SelectionReports } from "../src/selection-reports.ts";
 import { runReport } from "../src/report-runner.ts";
@@ -61,8 +62,13 @@ try {
   const starter = process.argv.includes("--starter");
   const afterSave = process.argv.includes("--report-save");
   const report = afterSave || process.argv.includes("--report");
+  const formats = process.argv.includes("--formats");
   let chapterRoute;
-  if (report) {
+  if (formats) {
+    await writeFile(join(dir, "sample.json"), JSON.stringify({ chapters: [{ title: "海", body: "Café <img>" }] }));
+    await writeFile(join(dir, "sample.wav"), Buffer.concat([Buffer.from(stereoWavHeader(48000)), Buffer.alloc(192000)]));
+  }
+  if (report || formats) {
     const { worldId, slug } = await provider.createWorld({ name: "Selection reports" });
     const store = await WorldStore.open(join(dir, "worlds", slug));
     try {
@@ -72,7 +78,7 @@ try {
     } finally { await store.close(); }
     await coordinator.openWorld(worldId);
     chapterRoute = "/w/" + worldId + "/p/story/story/chapters/river?view=manuscript";
-    const data = await readFile(join(root, "docs/extensions/repetition/extension.json"));
+    const data = await readFile(join(root, formats ? "docs/extensions/formats/extension.json" : "docs/extensions/repetition/extension.json"));
     await writeFile(source, await writeZip([{ name: "extension.json", data }]));
     selections.unshift(source);
   }
@@ -117,20 +123,23 @@ try {
     return runReport(worker, program, text, signal,
       resources ? join(resources, "../Arke Studio.exe") : createRequire(import.meta.url)("electron"));
   });
-  child.on("message", async command => {
+  child.on("message", async ({ sequence, command }) => {
     actions.push(command.kind);
     const reply = await manageExtensions(coordinator.extensions, command, {
       ready: () => true, pick: async () => selections.shift(), confirm: async () => true,
       readToken: () => service?.token,
+      format: input => coordinator.format(input, {
+        ready: () => true, pick: async ext => join(dir, "sample." + ext), confirm: async () => true,
+      }),
       report: input => reports.handle(input, coordinator.extensions, {
         ready: () => true, confirm: async () => true, capture: c => coordinator.captureReport(c),
       }),
       starter: input => coordinator.starter(input),
     });
-    if (child.connected) child.send(reply);
+    if (child.connected) child.send({ sequence, reply });
   });
   const resources = process.argv.includes("--packaged") ? join(root, "apps/desktop/release/win-unpacked/resources") : undefined;
-  child.send({ root, dir, resources, starter, model, live, chapterRoute, afterSave, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
+  child.send({ root, dir, resources, starter, model, live, chapterRoute, formats, afterSave, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
   const [code] = await once(child, "exit");
   assert.equal(code, 0);
   if (live) {
@@ -163,6 +172,10 @@ try {
     assert.deepEqual(actions, ["install"]);
     assert.equal(coordinator.getState().app.manifest.models[0].providerModelId, "example/ink-v1");
     console.log("The synthetic fal model appears in Settings without credentials or a live call.");
+  } else if (formats) {
+    assert.deepEqual(actions.filter(k => k !== "format-progress"), ["install", "preview-format", "accept-format",
+      "preview-format", "accept-format", "preview-format", "accept-format"]);
+    console.log("Imported a draft, exported saved text and previewed a quieter WAV before saving.");
   } else if (afterSave) {
     assert.deepEqual(actions, ["install", "run-report", "run-report"]);
     assert.deepEqual(inputs, ["Beyond the river Río Azul Río Azul appears twice.", "Quiet Quiet water"]);
@@ -203,11 +216,16 @@ async function electronMain() {
   ipcMain.on("arke:get-theme", event => { event.returnValue = { preference: "system", resolved: "light" }; });
   ipcMain.on("arke:startup-state-ready", event => event.sender.send("arke:startup-state",
     { status: "ready", port: config.port, token: config.token }));
-  ipcMain.handle("arke:extensions", async (_event, command) => {
-    const reply = once(process, "message");
-    process.send(command);
-    return (await reply)[0];
+  let sequence = 0;
+  const replies = new Map();
+  process.on("message", message => {
+    replies.get(message.sequence)?.(message.reply);
+    replies.delete(message.sequence);
   });
+  ipcMain.handle("arke:extensions", (_event, command) => new Promise(resolve => {
+    replies.set(++sequence, resolve);
+    process.send({ sequence, command });
+  }));
   const window = new BrowserWindow({ show: false, width: 1024, height: 768,
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
       preload: config.resources ? join(config.resources, "app.asar/dist/preload.cjs") : join(config.root, "apps/desktop/dist/preload.cjs") } });
@@ -243,6 +261,35 @@ async function electronMain() {
       await js(button + ".click()");
     }
     await click(install);
+    if (config.formats) {
+      await wait(pane + "?.innerText.includes('Reading room')");
+      await js("location.hash = " + JSON.stringify(config.chapterRoute.split("/river?")[0]));
+      await click("File formats");
+      async function selectFormat(id) {
+        const field = "document.querySelector('option[value=\"writer.files/" + id + "\"]')?.parentElement";
+        await wait("Boolean(" + field + ")");
+        await js("(() => {const field=" + field + ";field.value='writer.files/" + id +
+          "';field.dispatchEvent(new Event('change',{bubbles:true}))})()");
+      }
+      await selectFormat("outline");
+      await click("Preview");
+      await wait("document.body.innerText.includes('海')");
+      await click("Add drafts");
+      await wait("document.body.innerText.includes('Added 1')");
+      await selectFormat("reading-copy");
+      await wait("document.querySelectorAll('fieldset input[type=checkbox]').length >= 2");
+      await js("document.querySelector('fieldset input[type=checkbox]').click()");
+      await click("Preview");
+      await click("Save copy");
+      await wait("document.body.innerText.includes('.html')");
+      await selectFormat("quiet");
+      await click("Preview");
+      await click("Play up to 2 seconds");
+      await click("Save copy");
+      await wait("document.body.innerText.includes('Saved exports/') && document.body.innerText.includes('.wav')");
+      app.exit(0);
+      return;
+    }
     if (config.chapterRoute) {
       await wait(pane + "?.innerText.includes('Repeated phrases')");
       if (config.afterSave) {

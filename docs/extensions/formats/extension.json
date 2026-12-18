@@ -1,0 +1,14 @@
+{
+  "id": "writer.files",
+  "name": "Reading room",
+  "apiVersion": 1,
+  "version": "1.0.0",
+  "permissions": [],
+  "contributes": {
+    "formats": [
+      { "id": "reading-copy", "title": "Save an HTML reading copy", "target": "html-reading-v1" },
+      { "id": "outline", "title": "Import a JSON outline", "target": "outline-json-v1" },
+      { "id": "quiet", "title": "Make a quieter WAV", "target": "pcm16-gain-v1", "gain": 0.5 }
+    ]
+  }
+}

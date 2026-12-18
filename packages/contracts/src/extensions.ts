@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ExtensionEffectSchema, ExtensionIdSchema, type ExtensionStarter } from "./extension-manifest.js";
+import { ExtensionFormatSchema, ExtensionEffectSchema, ExtensionIdSchema, type ExtensionStarter } from "./extension-manifest.js";
 import { SlugSchema, UlidSchema } from "./ids.js";
 
 // Only presentation data crosses the authenticated wire. A revision identifies a
@@ -15,6 +15,7 @@ export const ExtensionCatalogueSchema = z.object({
       version: z.string().max(80),
       previousVersion: z.string().max(80).optional(),
       enabled: z.boolean(),
+      formats: z.array(ExtensionFormatSchema).max(8).optional(),
       reports: z.array(z.object({ id: z.string().max(64), title: z.string().max(80),
         chapter: z.enum(["manual", "ask-after-save"]).optional() }).strict()).max(4).optional(),
       hasStarter: z.literal(true).optional(),
@@ -40,6 +41,13 @@ export type ReviewedSkill = z.infer<typeof ReviewedSkillSchema>;
 function desktopCommands() {
   const starter = z.object({ id: ExtensionIdSchema, worldId: UlidSchema, revision: z.string().uuid() });
   return z.union([
+    starter.extend({ kind: z.literal("preview-format"), request: z.string().uuid(),
+      format: SlugSchema, productionId: SlugSchema,
+      chapters: z.array(z.object({ id: SlugSchema, hash: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict()).max(32),
+    }).strict(),
+    z.object({ kind: z.literal("accept-format"), request: z.string().uuid() }).strict(),
+    z.object({ kind: z.literal("cancel-format"), request: z.string().uuid() }).strict(),
+    z.object({ kind: z.literal("format-progress"), request: z.string().uuid() }).strict(),
     starter.extend({ kind: z.literal("run-report"), request: z.string().uuid(),
       slot: z.enum(["chapter.selection", "production"]).optional(),
       report: SlugSchema, productionId: SlugSchema, chapterId: SlugSchema, hash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
@@ -63,6 +71,14 @@ function desktopCommands() {
 }
 export const ExtensionCommandSchema = /* @__PURE__ */ desktopCommands();
 export type ExtensionCommand = z.infer<typeof ExtensionCommandSchema>;
+export type FormatCommand = Extract<ExtensionCommand, { kind: "preview-format" | "accept-format" | "cancel-format" | "format-progress" }>;
+export interface FormatPreview {
+  status: "format-preview";
+  summary: string;
+  action: string;
+  drafts?: { title: string; body: string; words: number }[];
+  audio?: string;
+}
 export type ReportCommand = Extract<ExtensionCommand, { kind: "run-report" }>;
 export type StarterCommand = Extract<ExtensionCommand, { kind: "stage-starter" | "preview-starter" }>;
 export interface StarterPreview {
@@ -81,6 +97,8 @@ export interface WorldDependency {
   status: "available" | "missing" | "disabled" | "mismatched" | "unsupported";
 }
 export type ExtensionReply = { status: "changed" | "cancelled" } | { status: "failed"; reason: string }
+  | FormatPreview | { status: "format-progress"; bytes: number }
+  | { status: "format-done"; message: string }
   | { status: "report"; text: string }
   | StarterPreview | { status: "staged"; proposalId: string }
   | { status: "dependencies"; records: WorldDependency[] }

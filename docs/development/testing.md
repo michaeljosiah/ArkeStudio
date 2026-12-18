@@ -56,7 +56,10 @@ node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --model
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --service
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --report
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --report-save
+node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --formats
 ```
+
+The formats check installs the sample, previews and appends drafts, then saves HTML and WAV copies. File picks and native approvals are simulated.
 
 The report check uses the packaged executable and worker. It installs a local
 report, selects a passage in the real manuscript, opens the menu by shortcut
