@@ -3,11 +3,6 @@ import { Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearch
 import { Suspense, useEffect, useRef } from "react";
 import { isSettingsPath, rememberSettingsReturn, settingsReturnPath } from "./lib/settings-return.js";
 import { SessionRefusal, ShellChrome, WorldPickerScreen } from "./screens/shell.js";
-import {
-  SettingsAboutScreen, SettingsAppearanceScreen, SettingsLayout, SettingsIndex,
-  SettingsHarnessScreen, SettingsNotificationsScreen, SettingsSampleWorldScreen,
-  SettingsSignInScreen, SettingsGeneralScreen,
-} from "./screens/settings.js";
 import { StartupScreen } from "./screens/launch.js";
 
 import { QueueToaster } from "./components/queue-toaster.js";
@@ -32,6 +27,16 @@ const ProductionSetupScreen = preloadable(() => import("./screens/production-set
 const PublicationsScreen = preloadable(() => import("./screens/publications.js").then((m) => m.PublicationsScreen));
 const ProductionNarrativeScreen = preloadable(() => import("./screens/production-narrative.js").then((m) => m.ProductionNarrativeScreen));
 const ProductionArtifactsScreen = preloadable(() => import("./screens/production-artifacts.js").then((m) => m.ProductionArtifactsScreen));
+const loadSettings = () => import("./screens/settings.js");
+const SettingsLayout = preloadable(() => loadSettings().then((m) => m.SettingsLayout));
+const SettingsIndex = preloadable(() => loadSettings().then((m) => m.SettingsIndex));
+const SettingsAboutScreen = preloadable(() => loadSettings().then((m) => m.SettingsAboutScreen));
+const SettingsAppearanceScreen = preloadable(() => loadSettings().then((m) => m.SettingsAppearanceScreen));
+const SettingsHarnessScreen = preloadable(() => loadSettings().then((m) => m.SettingsHarnessScreen));
+const SettingsNotificationsScreen = preloadable(() => loadSettings().then((m) => m.SettingsNotificationsScreen));
+const SettingsSampleWorldScreen = preloadable(() => loadSettings().then((m) => m.SettingsSampleWorldScreen));
+const SettingsSignInScreen = preloadable(() => loadSettings().then((m) => m.SettingsSignInScreen));
+const SettingsGeneralScreen = preloadable(() => loadSettings().then((m) => m.SettingsGeneralScreen));
 const SettingsDownloadsScreen = preloadable(() => import("./screens/settings-downloads.js").then((m) => m.SettingsDownloadsScreen));
 const SettingsRemoteAccessScreen = preloadable(() => import("./screens/settings-remote-access.js").then((m) => m.SettingsRemoteAccessScreen));
 const SettingsYourAgentsScreen = preloadable(() => import("./screens/settings-your-agents.js").then((m) => m.SettingsYourAgentsScreen));
