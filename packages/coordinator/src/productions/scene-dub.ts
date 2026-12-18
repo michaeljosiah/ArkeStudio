@@ -84,7 +84,6 @@ export async function dubVoices(store: WorldStore, sheetIds: readonly string[], 
     }
     voices.push(voice);
   }
-  if (voices.reduce((sum, voice) => sum + voice.durationSec, 0) > DUB_SAMPLE_SEC.total) problems.push(`The voice clips run past the ${DUB_SAMPLE_SEC.total} s a dub takes in all.`);
   return { voices, problems };
 }
 
@@ -103,6 +102,12 @@ export async function renderDubPicture(store: WorldStore, production: Production
     timeline: { status: "ready", timeline: picture }, scope: { kind: "range", ...range }, preset: "review-cut" });
   if (!planned.ok) throw new Error(planned.reason);
   const plan = planned.plan;
+  // A clip whose sound was never measured is left out of a render, and the dub would be timed to silence
+  // there (codex on PR 3731): refused in words, until the Studio measures it when the world next opens.
+  if ((plan.unmeasuredAudio ?? []).length > 0) {
+    const named = plan.unmeasuredAudio!.map(item => item.label).slice(0, 3).join(", ");
+    throw new Error(`The sound of ${named} is not measured yet, so the dub would be timed to silence there. Reopen the world so the Studio measures it, then ask for the dub again.`);
+  }
   if (plan.effectRender) throw new Error("A clip in this stretch plays at another speed or backwards, which the dub's picture cannot draw yet.");
   // Each card keeps its own copy (codex on PR 3731): a card's filed dub takes its picture away, and
   // another card for the same stretch may still be waiting to send it.
@@ -158,13 +163,21 @@ export async function sceneDubQuote(store: WorldStore, input: {
   const plan = scoreDubPlan({ board, speakers: [...voices, ...speakerIds.filter(id => !voices.some(voice => voice.sheetId === id)).map(id => ({ sheetId: id, name: names.get(id) ?? id }))],
     acting: blockId => playing.get(blockId) });
   const refusals = [...problems, ...plan.refusals];
-  for (const [index, part] of plan.parts.entries()) if (part.speakers.length > DUB_VOICES_MAX) refusals.push(`${part.speakers.length} people speak in part ${index + 1}; a dub carries at most ${DUB_VOICES_MAX} voices.`);
+  // Each part is its own job, sent only its own speakers' voices: the limits are each part's (codex on PR 3731).
+  for (const [index, part] of plan.parts.entries()) {
+    const name = plan.parts.length === 1 ? "the dub" : `part ${index + 1}`;
+    if (part.speakers.length > DUB_VOICES_MAX) refusals.push(`${part.speakers.length} people speak in ${name}; a dub carries at most ${DUB_VOICES_MAX} voices.`);
+    const seconds = part.speakers.reduce((sum, speaker) => sum + (voices.find(voice => voice.sheetId === speaker.sheetId)?.durationSec ?? 0), 0);
+    if (seconds > DUB_SAMPLE_SEC.total) refusals.push(`The voice clips for ${name} run ${Math.round(seconds)} s; a dub takes ${DUB_SAMPLE_SEC.total} s in all.`);
+  }
   if (refusals.length > 0) return { refusals: [...new Set(refusals)] };
   const at = (sec: number) => board.startFrame + Math.round(sec * board.frameRate);
   const parts: SceneDubQuote["parts"] = [];
   for (const part of plan.parts) {
     const range = { startFrame: at(part.fromSec), endFrame: Math.min(board.endFrame, at(part.toSec)) };
-    parts.push({ ...part, ...range, picture: await renderDubPicture(store, production, timeline, range, input.runner, input.probe, input.signal, `${input.landingStem}-${parts.length}`) });
+    // What the picture cannot be drawn from is said on the card, as every other refusal here is.
+    try { parts.push({ ...part, ...range, picture: await renderDubPicture(store, production, timeline, range, input.runner, input.probe, input.signal, `${input.landingStem}-${parts.length}`) }); }
+    catch (error) { return { refusals: [error instanceof Error ? error.message : String(error)] }; }
   }
   const inputs: EnqueueInput[] = parts.map((part, index) => {
     const sent = part.speakers.map(speaker => voices.find(voice => voice.sheetId === speaker.sheetId)!);

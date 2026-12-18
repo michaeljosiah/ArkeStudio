@@ -39,7 +39,7 @@ async function opened(): Promise<WorldStore> {
 }
 
 /** The fixture's harbour scene on its story's cut, a cue on its first take, and a designed voice for each of its speakers. */
-async function scened(store: WorldStore, voices: Record<string, number> = { "maren-kest": 0, "bray-half-hitch": 1 }): Promise<WorldStore> {
+async function scened(store: WorldStore, voices: Record<string, number> = { "maren-kest": 0, "bray-half-hitch": 1 }, measured = true): Promise<WorldStore> {
   const bundle = store.getBundle();
   await mkdir(join(store.dir, "voices"), { recursive: true });
   for (const n of Object.values(voices)) await writeFile(join(store.dir, "voices", `${VOICE(n)}.wav`), Buffer.from(`RIFF voice ${n}`));
@@ -53,6 +53,9 @@ async function scened(store: WorldStore, voices: Record<string, number> = { "mar
     productions: bundle.productions.map(production => production.meta.id !== "saltlight" ? production : {
       ...production,
       timeline: { status: "ready", timeline: seedStoryPictureTimeline(production) },
+      // The first shot's take, measured as the Studio measures a take when it lands.
+      takeMediaInfo: measured ? { ...production.takeMediaInfo, tk_01J8F0000000000000000000B2: { sourceHash: `sha256:${"b".repeat(64)}`, probedAt: "2026-12-18T12:00:00.000Z",
+        mediaInfo: { durationSec: 4, hasAudio: true, hasVideo: true, width: 1280, height: 720 } } } : production.takeMediaInfo,
       scenes: production.scenes.map(scene => scene.id !== "sc_04" ? scene : { ...scene, score: { ...scene.score,
         spots: [{ id: "sp_bell", lane: "effect", takeId: "tk_01J8F0000000000000000000B2", atSec: 2.5, what: "A bronze bell under the water", loud: "soft", by: "arke" }] } }),
     }),
@@ -95,6 +98,19 @@ describe("a scene's dub, priced", () => {
     const files = [quoted, other].map(q => ((q as { inputs: typeof quoted.inputs }).inputs[0]!.params.videoReferences as string[])[0]);
     assert.notEqual(files[0], files[1]);
     assert.equal(runner.runs, 2);
+  });
+
+  it("refuses a picture that would be silent where a take's sound was never measured, and a voice clip longer than a dub takes (codex on PR 3731)", async () => {
+    const { runner, probe } = tools();
+    const unmeasured = await sceneDubQuote(await scened(await opened(), undefined, false), { productionId: "saltlight", sceneId: "sc_04", model: MODEL, landingStem: "u", runner, probe, signal: new AbortController().signal });
+    assert.ok("refusals" in unmeasured);
+    assert.match(unmeasured.refusals.join(" "), /is not measured yet, so the dub would be timed to silence there/);
+    // A designed voice's audition of 100 s is past the 30 s a dub takes of one clip.
+    const long = { async info(path: string) { return path.endsWith(".mp4") ? { durationSec: 19.5, hasVideo: true, hasAudio: true } : { durationSec: 100, hasAudio: true }; } } as unknown as MediaProbe;
+    const store = await scened(await opened());
+    const quoted = await sceneDubQuote(store, { productionId: "saltlight", sceneId: "sc_04", model: MODEL, landingStem: "v", runner, probe: long, signal: new AbortController().signal });
+    assert.ok("refusals" in quoted);
+    assert.match(quoted.refusals.join(" "), /voice clip is 100\.0 s; a dub takes clips of 2 to 30 s/);
   });
 
   it("says what stands in the way: a speaker with no voice to dub with", async () => {

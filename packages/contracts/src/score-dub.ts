@@ -70,15 +70,19 @@ function partPlan(board: SoundBoard, part: DubPart, speakers: ReadonlyMap<string
   // An effect that began in the part before and still sounds is said again from this part's start (codex on PR 3731).
   const effects = board.cues.filter(cue => cue.spot.lane === "effect" && !cue.outside && cue.atSec !== undefined &&
     (inside(cue.atSec) || (cue.endSec !== undefined && cue.atSec < part.fromSec && cue.endSec > part.fromSec + 1e-6)));
-  const bed = board.cues.find(cue => cue.spot.lane === "room" && cue.spot.dip !== true && !cue.outside);
+  // A bed placed with no end is the scene's; one with an end is said only where it sounds (codex on PR 3731).
+  const beds = board.cues.filter(cue => cue.spot.lane === "room" && cue.spot.dip !== true && !cue.outside && cue.spot.what !== undefined &&
+    cue.atSec !== undefined && cue.atSec < part.toSec - 1e-6 && (cue.endSec ?? board.sec) > part.fromSec + 1e-6);
   const dips = board.cues.filter(cue => cue.spot.lane === "room" && cue.spot.dip === true && !cue.outside && cue.atSec !== undefined && cue.atSec < part.toSec && (cue.endSec ?? board.sec) > part.fromSec);
 
   const head = ["Re-perform the lines in time with the picture, in the same places as the voices in this video, and play each sound at its time, in seconds from the start of the video. No music."];
   named.forEach((speaker, index) => head.push(`${speaker.name} (reference ${index + 1})${speaker.note === undefined || speaker.note.trim() === "" ? "." : `: ${sentence(speaker.note)}`}`));
-  if (bed?.spot.what !== undefined) {
-    const falls = dips.map(dip => `It falls away from ${at(Math.max(part.fromSec, dip.atSec!))} to ${at(Math.min(part.toSec, dip.endSec ?? board.sec))}.`);
-    head.push([`Room, the whole ${tenth(part.toSec - part.fromSec)} s: ${sentence(bed.spot.what)}`, ...falls].join(" "));
-  }
+  const falls = dips.map(dip => `It falls away from ${at(Math.max(part.fromSec, dip.atSec!))} to ${at(Math.min(part.toSec, dip.endSec ?? board.sec))}.`);
+  beds.forEach((bed, index) => {
+    const whole = bed.spot.endSec === undefined || (bed.atSec! <= part.fromSec + 1e-6 && (bed.endSec ?? board.sec) >= part.toSec - 1e-6);
+    const where = whole ? `the whole ${tenth(part.toSec - part.fromSec)} s` : `from ${at(Math.max(part.fromSec, bed.atSec!))} to ${at(Math.min(part.toSec, bed.endSec ?? board.sec))}`;
+    head.push([`Room, ${where}: ${sentence(bed.spot.what!)}`, ...(index === 0 ? falls : [])].join(" "));
+  });
   const timed = [
     ...lines.map(line => {
       const who = speakers.get(line.speaker)?.name ?? line.speaker;
@@ -93,7 +97,7 @@ function partPlan(board: SoundBoard, part: DubPart, speakers: ReadonlyMap<string
     }),
   ].sort((a, b) => a.sec - b.sec).map(entry => entry.text);
   const prompt = [...head, ...timed, "Nothing else: no music."].join("\n");
-  return { ...part, speakers: named, lines: lines.length, untimed: lines.filter(line => !line.timed).length, effects: effects.length, room: bed !== undefined, prompt };
+  return { ...part, speakers: named, lines: lines.length, untimed: lines.filter(line => !line.timed).length, effects: effects.length, room: beds.length > 0, prompt };
 }
 
 /**

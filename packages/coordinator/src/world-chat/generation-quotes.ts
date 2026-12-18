@@ -264,10 +264,13 @@ export class GenerationQuotes {
     // A film's sound that has landed and is not filed yet is still being filed, never lost: its
     // source files it at the next check. Read moments after the source's own read, a loop that had
     // just ended was reported failed here, and the card that ended never filed it (issue 3425).
+    // A scene's dub part is the same (codex on PR 3731): one that lands while another is being filed is filed next.
     for (const job of jobs) {
-      if (job?.status !== "succeeded" || job.target.kind !== "production-sound" || job.landedFiles?.[0] === undefined || filedSound(this.store.getBundle(), job.id)) continue;
+      const dub = job?.target.kind === SCENE_DUB_TARGET;
+      if (job?.status !== "succeeded" || (job.target.kind !== "production-sound" && !dub) || job.landedFiles?.[0] === undefined
+        || (dub ? filedDub(this.store.getBundle(), job.id) : filedSound(this.store.getBundle(), job.id))) continue;
       const landed = toExtendedLength(join(this.store.dir, fromPortable(job.landedFiles[0])));
-      if (await access(landed).then(() => true, () => false)) return { status: "running", detail: "A made sound is being filed." };
+      if (await access(landed).then(() => true, () => false)) return { status: "running", detail: dub ? "A dub is being filed." : "A made sound is being filed." };
     }
     if (jobs.some(job => job?.status === "succeeded" && job.finalization?.status === "failed" && isReplayableFinalization(job))) {
       // The provider result is already paid for. Activity can repair its local filing; a

@@ -85,6 +85,21 @@ describe("the dub's prompt", () => {
     assert.match(plan.parts[2]!.prompt, /\n0\.0 to 1\.0 A car passes\.\n/);
   });
 
+  it("says a room placed with an end only where it sounds, and the scene's own bed under the whole part (codex on PR 3731)", () => {
+    const board = creek([
+      spot("sp_rain", "room", T2, 1, { what: "Rain on the roof", endSec: 3 }),
+      spot("sp_wait", "line", T1, 1, { blockId: "blk_wait" }),
+    ], [line("blk_wait", "ife", "Wait.", "sh_1")]);
+    const plan = scoreDubPlan({ board, speakers, maxSec: 8 });
+    // The rain is 5 to 7 s in the scene: in the second part only, from 1 to 3 of it.
+    assert.doesNotMatch(plan.parts[0]!.prompt, /Rain on the roof/);
+    assert.match(plan.parts[1]!.prompt, /\nRoom, from 1\.0 to 3\.0: Rain on the roof\.\n/);
+    assert.doesNotMatch(plan.parts[2]!.prompt, /Rain on the roof/);
+    const whole = scoreDubPlan({ board: creek([spot("sp_bed", "room", T1, 0, { what: "Creek at night" }), spot("sp_wait", "line", T1, 1, { blockId: "blk_wait" })],
+      [line("blk_wait", "ife", "Wait.", "sh_1")]), speakers, maxSec: 8 });
+    assert.ok(whole.parts.every(part => /\nRoom, the whole [0-9.]+ s: Creek at night\./.test(part.prompt)), "a bed with no end is the scene's, in every part");
+  });
+
   it("ends a part where its prompt would run past what the model reads", () => {
     const words = (n: number) => Array.from({ length: n }, (_, i) => `word${i}`).join(" ");
     const board = creek([], [line("blk_a", "ade", words(30), "sh_1"), line("blk_b", "ife", words(30), "sh_2"), line("blk_c", "ade", words(30), "sh_3")]);
