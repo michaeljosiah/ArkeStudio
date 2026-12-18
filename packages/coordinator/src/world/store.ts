@@ -1,4 +1,5 @@
 import { recoverPerformanceStorage } from "../audio/performance-purge.js";
+import { recoverTransfers } from "../extensions/transfer.js";
 import { discoverConversations, type DiscoveredConversations } from "../world-chat/discover.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFile, readdir, rm } from "node:fs/promises";
@@ -169,7 +170,13 @@ export class WorldStore {
       // Recheck before recovery, which can rename live files and remove pending journals.
       if (lock) await readWorldMeta(dir);
       if (opts.readOnly) pending = await committer.pendingRecovery();
-      else { await committer.recover(); await lock!.assertOwned(); recoveredPerformances = await recoverPerformanceStorage(dir); }
+      else {
+        await committer.recover();
+        await lock!.assertOwned();
+        recoveredPerformances = await recoverPerformanceStorage(dir);
+        await lock!.assertOwned();
+        await recoverTransfers(dir);
+      }
       // Read before the scan rather than after it, which changes nothing — recovery has already
       // run and the scan writes nothing — and gives the open's progress a total to read against:
       // how many files the world held when it was last opened.
