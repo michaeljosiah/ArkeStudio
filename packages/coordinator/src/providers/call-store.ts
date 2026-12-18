@@ -8,7 +8,8 @@ import {
   ProviderCallRecordSchema,
   newId,
   type ProviderCallRecord,
-  type ProviderId,
+  type ImageProviderId, type ProviderId,
+  isImageProviderId,
   type ProviderTransportDiagnostic,
   type ProviderTransportFailureRecord,
 } from "@arke-studio/contracts";
@@ -197,7 +198,7 @@ export class ProviderCallStore {
   }
 
   async start(input: {
-    provider: ProviderId;
+    provider: ProviderId | ImageProviderId;
     operation: string;
     context?: { jobId?: string; attempt?: number; model?: string };
     method: string;
@@ -291,7 +292,7 @@ export class ProviderCallStore {
         status: "transport-failed",
         error: safeError(error, this.secrets, diagnostic),
       });
-      if (diagnostic && this.transportFailureSink) {
+      if (diagnostic && this.transportFailureSink && !isImageProviderId(record.provider)) {
         try {
           this.transportFailureSink({
             kind: "provider.transport-failed",

@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 import { createStudioHost, FsWorldProvider } from "@arke-studio/coordinator";
 import { writeZip } from "../../../packages/coordinator/src/productions/zip.ts";
 import { manageExtensions } from "../src/extensions.ts";
+import { devCipher } from "../../../packages/coordinator/src/credentials/dev-cipher.ts";
+import { mockImageService } from "../../../docs/extensions/mock-image-service.mjs";
 
 // Real built Settings, preload and authenticated host. Substitute only file selection
 // and the user's dialog answers. Everything is confined to a disposable profile.
@@ -17,8 +19,10 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 const dir = await mkdtemp(join(tmpdir(), "arke-extension-smoke-"));
 const provider = new FsWorldProvider(dir);
 const model = process.argv.includes("--model");
+const service = process.argv.includes("--service") ? mockImageService() : null;
 const { server, coordinator } = createStudioHost({ provider, adapter: null, appRoot: dir, appVersion: "smoke",
-  ...(model ? { manifest: { manifestVersion: 1, generated: "2026-12-01", models: [] } } : {}),
+  ...(model || service ? { manifest: { manifestVersion: 1, generated: "2026-12-01", models: [] } } : {}),
+  ...(service ? { cipher: devCipher(), dispatchClients: {} } : {}),
   transportAuth: { token: randomBytes(32).toString("hex"), allowedOrigins: ["file://", "null"] },
   changeLogPath: join(dir, "changes.jsonl"), storageHealth: null, systemResources: null,
   recoveryControl: null, recoveryHistory: null });
@@ -37,6 +41,14 @@ try {
   const selections = [undefined, source, await update("excess", ["chapter:read"]), await update("upgrade", []), source];
   const session = await server.start();
   const starter = process.argv.includes("--starter");
+  if (service) {
+    service.server.listen(0, "127.0.0.1");
+    await once(service.server, "listening");
+    const pack = JSON.parse(await readFile(join(root, "docs/extensions/image-service/extension.json"), "utf8"));
+    pack.contributes.providers[0].origin = "http://127.0.0.1:" + service.server.address().port;
+    await writeFile(source, await writeZip([{ name: "extension.json", data: Buffer.from(JSON.stringify(pack)) }]));
+    selections.unshift(source);
+  }
   if (model) {
     const data = await readFile(join(root, "docs/extensions/ink/extension.json"));
     await writeFile(source, await writeZip([{ name: "extension.json", data }]));
@@ -59,15 +71,22 @@ try {
     actions.push(command.kind);
     const reply = await manageExtensions(coordinator.extensions, command, {
       ready: () => true, pick: async () => selections.shift(), confirm: async () => true,
+      readToken: () => service?.token,
       starter: input => coordinator.starter(input),
     });
     if (child.connected) child.send(reply);
   });
   const resources = process.argv.includes("--packaged") ? join(root, "apps/desktop/release/win-unpacked/resources") : undefined;
-  child.send({ root, dir, resources, starter, model, screenshots: process.argv.includes("--screenshots"), ...session });
+  child.send({ root, dir, resources, starter, model, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
   const [code] = await once(child, "exit");
   assert.equal(code, 0);
-  if (model) {
+  if (service) {
+    assert.deepEqual(actions, ["install", "image-service", "image-service", "image-service", "image-service"]);
+    assert(coordinator.getState().app.manifest.models[0].imageService.ready);
+    assert(!JSON.stringify(coordinator.getState()).includes(service.token));
+    assert.equal(service.count().posts, 0);
+    console.log("Connected, checked, forgot and reconnected a local mock provider without a submission.");
+  } else if (model) {
     assert.deepEqual(actions, ["install"]);
     assert.equal(coordinator.getState().app.manifest.models[0].providerModelId, "example/ink-v1");
     console.log("The synthetic fal model appears in Settings without credentials or a live call.");
@@ -82,6 +101,7 @@ try {
     console.log("Cancelled, installed, refused extra access, updated, rolled back, disabled, re-enabled, removed and reinstalled.");
   }
 } finally {
+  service?.server.close();
   await server.stop();
   await provider.close();
   await rm(dir, { recursive: true, force: true, maxRetries: 5 });
@@ -132,7 +152,7 @@ async function electronMain() {
     await require("node:fs/promises").writeFile(join(config.root, "docs/extensions/" + name + ".png"), bytes);
   }
   const install = "Install from file…";
-  if (config.starter || config.model) {
+  if (config.starter || config.model || config.service) {
     async function click(label) {
       const button = "Array.from(document.querySelectorAll('button')).find(b => b.textContent === " +
         JSON.stringify(label) + " && !b.disabled)";
@@ -140,6 +160,18 @@ async function electronMain() {
       await js(button + ".click()");
     }
     await click(install);
+    if (config.service) {
+      await click("Connect service");
+      await wait(pane + "?.innerText.includes('Connected')");
+      await click("Check access");
+      await click("Forget token");
+      await click("Connect service");
+      await wait(pane + "?.innerText.includes('Connected')");
+      await js("document.querySelector('a[href$=\"/settings/models\"]').click()");
+      await wait("document.querySelector('[data-screen=settings-models]')?.innerText.includes('Paper sunrise')");
+      app.exit(0);
+      return;
+    }
     if (config.model) {
       await wait(pane + "?.innerText.includes('Ink study demo')");
       await js("document.querySelector('a[href$=\"/settings/models\"]').click()");

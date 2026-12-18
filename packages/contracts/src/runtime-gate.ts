@@ -1,6 +1,8 @@
 import type { Capability } from "./provider.js";
 import type { ManifestModel, ModelManifest } from "./manifest.js";
 import { PROVIDERS, deriveCapabilityAvailability, type ProviderId, type ProviderStatus } from "./provider.js";
+import { isImageProviderId } from "./extension-provider.js";
+import { modelProviderInfo } from "./manifest.js";
 import type { RecipeReadiness } from "./comfyui.js";
 import { activationFor } from "./local-ai.js";
 import type { SetupComponent } from "./setup.js";
@@ -65,9 +67,9 @@ function figures(need: number, have: number): { need: string; have: string } {
 
 /** The one cloud alternative worth naming, when the same capability has a cloud model. */
 function cloudAlternative(manifest: ModelManifest, model: ManifestModel): string | undefined {
-  const cloud = manifest.models.find((m) => m.capability === model.capability && !PROVIDERS[m.provider].local);
+  const cloud = manifest.models.find((m) => m.capability === model.capability && !isImageProviderId(m.provider) && !PROVIDERS[m.provider].local);
   if (!cloud) return undefined;
-  return `Cloud ${model.capability} still works via ${PROVIDERS[cloud.provider].displayName}.`;
+  return `Cloud ${model.capability} still works via ${modelProviderInfo(cloud).displayName}.`;
 }
 
 /** The platform names a person recognises. An unlisted one prints as the host spells it. */
@@ -262,7 +264,7 @@ export function gateLocalRuntimes(
 ): LocalRuntimeStatus {
   const models: LocalRuntimeModel[] = [];
   for (const model of manifest.models) {
-    if (!PROVIDERS[model.provider].local) continue;
+    if (isImageProviderId(model.provider) || !PROVIDERS[model.provider].local) continue;
     const locality = engineLocality[model.provider] ?? "local";
     if (locality === "remote") {
       // No verdict at all, and the absence is stated as *served elsewhere* rather than as
@@ -325,13 +327,15 @@ export interface EligibilityInputs {
 }
 
 export function packModelRefusal(model: ManifestModel, inputs: EligibilityInputs): string | null {
-  if (!model.packModel || modelEligible(model, inputs)) return null;
+  if ((!model.packModel && !model.imageService) || modelEligible(model, inputs)) return null;
   if (inputs.disabled.includes(model.id)) return "Enable this model in AI models.";
+  if (model.imageService) return "Connect and check this service in Extensions.";
   return "Check your fal key, image access and balance in Providers.";
 }
 
 export function modelEligible(model: ManifestModel, inputs: EligibilityInputs): boolean {
   if (inputs.disabled.includes(model.id)) return false;
+  if (isImageProviderId(model.provider)) return model.imageService?.ready === true;
   const unlocked = new Set(
     deriveCapabilityAvailability([...inputs.providers]).find((a) => a.capability === model.capability)?.via ?? [],
   );

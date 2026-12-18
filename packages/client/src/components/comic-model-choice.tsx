@@ -1,4 +1,4 @@
-import { credentialFaulted, modelEligible, modelForCapability, PROVIDERS, type ClientState, type ModelChoices } from "@arke-studio/contracts";
+import { credentialFaulted, modelEligible, modelForCapability, modelProviderInfo, type ClientState, type ModelChoices } from "@arke-studio/contracts";
 import { eligibilityInputs } from "./dispatch-bar.js";
 import { Select } from "./ui.js";
 
@@ -23,6 +23,6 @@ export function ComicModelChoice({ state, choices, disabled, onChange, wordless 
   return <Select label="Picture model" value={own ?? ""} disabled={disabled} onChange={event => onChange(event.target.value || null)}>
     <option value="" disabled={!usableDefault}>{usableDefault ? `${defaultModel!.displayName} (default)` : wordless ? "Choose a model" : "Choose a model that letters"}</option>
     {own !== undefined && !offered.some(model => model.id === own) && <option value={own} disabled>{held?.displayName ?? own} · unavailable</option>}
-    {offered.map(model => <option key={model.id} value={model.id}>{PROVIDERS[model.provider].displayName} · {model.displayName}</option>)}
+    {offered.map(model => <option key={model.id} value={model.id}>{modelProviderInfo(model).displayName} · {model.displayName}</option>)}
   </Select>;
 }

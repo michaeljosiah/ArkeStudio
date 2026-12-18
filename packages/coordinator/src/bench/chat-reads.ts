@@ -1,7 +1,7 @@
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { BenchEventEnvelopeSchema, BenchSessionMetaSchema, SessionIdSchema, foldBenchSession,
-  PROVIDERS, TakeIdSchema, type BenchTake, type ManifestModel, type ModelManifest } from "@arke-studio/contracts";
+  modelProviderInfo, TakeIdSchema, type BenchTake, type ManifestModel, type ModelManifest } from "@arke-studio/contracts";
 import type { ProductionReadRow } from "../world-chat/production-reads.js";
 
 /** Retrieval must never repair a journal or quietly attest damaged records as empty. */
@@ -95,7 +95,7 @@ export function generationRouteReadRows(manifest: ModelManifest | null, disabled
     .filter(model => ["image", "video", "voice-tts", "music", "sound-effect"].includes(model.capability))
     .sort((a, b) => `${a.provider}:${a.id}`.localeCompare(`${b.provider}:${b.id}`))
     .map(model => ({ key: `${model.provider}:${model.id}`, value: { id: model.id, provider: model.provider,
-      name: model.displayName, capability: model.capability, locality: PROVIDERS[model.provider]?.local ? "local" : "cloud",
+      name: model.displayName, capability: model.capability, locality: modelProviderInfo(model).local ? "local" : "cloud",
       accepts: model.accepts, limits: model.limits, pricing: model.pricing, referenceRoute: model.referenceRoute,
       modes: model.modes, sampling: model.sampling, unverified: model.unverified ?? false } }));
 }

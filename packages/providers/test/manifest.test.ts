@@ -16,7 +16,7 @@ import {
   aspectOffered,
   gateLocalRuntimes,
   LOCAL_FIT_HEADROOM_RATIO,
-  PROVIDERS,
+  modelProviderInfo, PROVIDERS,
   type ManifestModel,
   type ModelManifest,
   type RuntimeProbes,
@@ -906,7 +906,7 @@ describe("the recommendation (SPEC-033 R-33..R-38)", () => {
   });
 
   it("the preference order names local models of that capability only (row 20, R-33)", () => {
-    const local = new Map(SHIPPED_MANIFEST.models.filter((m) => PROVIDERS[m.provider].local).map((m) => [m.id, m]));
+    const local = new Map(SHIPPED_MANIFEST.models.filter((m) => modelProviderInfo(m).local).map((m) => [m.id, m]));
     for (const [capability, order] of Object.entries(SHIPPED_MANIFEST.localPreference ?? {})) {
       for (const id of order ?? []) {
         const model = local.get(id);

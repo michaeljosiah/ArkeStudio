@@ -86,7 +86,7 @@ export interface AgentStudioStatus {
   };
   providers: Array<{ id: ProviderId; name: string; local: boolean; configured: boolean; validation: string; capabilities: Capability[] }>;
   routing: {
-    defaults: Array<{ capability: Capability; model: string; provider?: ProviderId; name?: string }>;
+    defaults: Array<{ capability: Capability; model: string; provider?: import("@arke-studio/contracts").ManifestModel["provider"]; name?: string }>;
     faults: Array<{ capability: Capability; model: string; reason: string }>;
   };
   signIns: { available: boolean; vendors: Array<{ id: string; name: string; connected: boolean; needsSignIn: boolean }> };

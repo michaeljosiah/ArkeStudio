@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router";
-import { OPENCODE_AVAILABILITY, PROVIDERS, type ClientState, type ManifestModel, type RecipeReadiness } from "@arke-studio/contracts";
+import { OPENCODE_AVAILABILITY, ProviderIdSchema, modelProviderInfo, type ClientState, type ManifestModel, type RecipeReadiness } from "@arke-studio/contracts";
 import { parseHTML } from "linkedom";
 import { App } from "../src/App.js";
 import { __setStateForTest } from "../src/lib/store.js";
@@ -241,7 +241,7 @@ describe("General: both halves in one list (SPEC-034 R-14, R-15, R-16a)", () => 
       ),
     );
     // The provider is the control's first word; the connection state is the cell beside it.
-    assert.match(text, new RegExp(`${PROVIDERS[CLOUD_VIDEO.provider].displayName} · ${CLOUD_VIDEO.displayName}`));
+    assert.match(text, new RegExp(`${modelProviderInfo(CLOUD_VIDEO).displayName} · ${CLOUD_VIDEO.displayName}`));
     assert.match(text, /connected/);
     // The remedy is Providers, and it is reached from the rail rather than from a button at the
     // foot: SPEC-034 R-4 removes that button because there is no longer anywhere else to route
@@ -258,7 +258,7 @@ describe("General: both halves in one list (SPEC-034 R-14, R-15, R-16a)", () => 
   it("does not mark an untested default green, and retains the warning for a refused default (#991)", () => {
     const state = stateWith({
       routing: { defaults: { video: CLOUD_VIDEO.id }, faults: [] },
-      providers: [{ id: CLOUD_VIDEO.provider, configured: true, validation: "untested", probes: [], fault: null }],
+      providers: [{ id: ProviderIdSchema.parse(CLOUD_VIDEO.provider), configured: true, validation: "untested", probes: [], fault: null }],
     });
     const untested = render("/settings/general", state);
     assert.doesNotMatch(untested, /not tested/);

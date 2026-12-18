@@ -18,6 +18,10 @@ export const ExtensionCatalogueSchema = z.object({
       hasStarter: z.literal(true).optional(),
       effects: z.array(ExtensionEffectSchema).max(8).optional(),
       models: z.array(z.string().max(130)).max(12).optional(),
+      services: z.array(z.object({
+        model: z.string().max(240), name: z.string().max(100), origin: z.string().max(255),
+        ready: z.boolean(), configured: z.boolean(),
+      }).strict()).max(4).optional(),
       skills: z.array(z.object({ id: z.string(), title: z.string() }).strict()).max(32),
     }).strict(),
     z.object({ id: ExtensionIdSchema, problem: z.literal("unreadable") }).strict(),
@@ -40,6 +44,8 @@ function desktopCommands() {
     z.object({ kind: z.literal("world-dependencies"), worldId: UlidSchema }).strict(),
     selection.extend({ kind: z.literal("preview-skill") }).strict(),
     z.object({ kind: z.literal("install") }).strict(),
+    z.object({ kind: z.literal("image-service"), action: z.enum(["connect", "check", "forget"]),
+      model: z.string().max(240), revision: z.string().uuid() }).strict(),
     z.object({
       kind: z.enum(["enable", "disable", "rollback", "remove"]),
       id: ExtensionIdSchema,

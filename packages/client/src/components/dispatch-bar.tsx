@@ -13,7 +13,7 @@ import {
   localRunEstimate,
   MAX_IMAGE_PREVIEWS,
   offeredAspects,
-  PROVIDERS,
+  modelProviderInfo,
   tiersFor,
   type CharacterImageWorkflow,
   type Capability,
@@ -261,7 +261,7 @@ export function strandReason(state: ReturnType<typeof useStore>["state"], model:
     return recipeReadinessFor(state, model.id)?.reason ?? "the local engine is not ready";
   }
   const status = (state?.app.providers ?? []).find((p) => p.id === model.provider);
-  const info = PROVIDERS[model.provider];
+  const info = modelProviderInfo(model);
   // The other local providers take no key either: Kokoro is refused when Voxa has not started,
   // and `the Kokoro key does not unlock this` sent people looking for a field that does not exist.
   if (info.local) return "the local engine is not ready";
@@ -429,7 +429,7 @@ export function DispatchBar({
             if (selected) onChoice(choiceForModel(selected, choice));
           }}>
             <option value="" disabled>Choose model</option>
-            {models.map(row => <option key={row.id} value={row.id}>{row.displayName}{row.packModel && " · unverified price"}</option>)}
+            {models.map(row => <option key={row.id} value={row.id}>{row.displayName}{(row.packModel || row.imageService) && " · unverified price"}</option>)}
           </select>}
           {/* Only where the host gave us actions to render. A controls-only surface passes none,
               and drawing a Cancel with no handler beside an unlabelled disabled button gave those
@@ -524,7 +524,7 @@ export function DispatchBar({
                 setPickerOpen(false);
               }}
             >
-              <span className="fy-dispatchbar__provider">{PROVIDERS[candidate.provider].displayName}</span>
+              <span className="fy-dispatchbar__provider">{modelProviderInfo(candidate).displayName}</span>
               <span>{candidate.displayName}</span>
               {candidate.unverified === true && <em>UNVERIFIED</em>}
               {candidate.id === remembered && <strong>{scopeBadge}</strong>}
@@ -536,7 +536,7 @@ export function DispatchBar({
               enqueue admission enforces, so this list and a refusal can never disagree. */}
           {disabledRecipes(state, capability).map(({ model: recipe, reason }) => (
             <button type="button" key={recipe.id} role="option" aria-selected={false} disabled title={reason}>
-              <span className="fy-dispatchbar__provider">{PROVIDERS[recipe.provider].displayName}</span>
+              <span className="fy-dispatchbar__provider">{modelProviderInfo(recipe).displayName}</span>
               <span>{recipe.displayName}</span>
               <em>{reason}</em>
             </button>
@@ -583,7 +583,7 @@ export function DispatchBar({
           }
           onClick={() => setPickerOpen(!pickerOpen)}
         >
-          <span className="fy-dispatchbar__provider">{PROVIDERS[model.provider].displayName}</span>
+          <span className="fy-dispatchbar__provider">{modelProviderInfo(model).displayName}</span>
           <span>{model.displayName}</span>
           {model.unverified === true && <em>UNVERIFIED</em>}
           {stranded && <em>UNAVAILABLE</em>}

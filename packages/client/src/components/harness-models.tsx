@@ -5,7 +5,7 @@ import {
   harnessModelMissingInput,
   harnessModelReference,
   modelEligible,
-  PROVIDERS,
+  modelProviderInfo, PROVIDERS,
   type ClientState,
   type ModelInfo,
 } from "@arke-studio/contracts";
@@ -36,7 +36,7 @@ export function harnessModelUnavailableReason(
   }
   const entry = harnessModelManifestEntry(model, manifest);
   // A harness's own login is independent of the provider keys used for media generation.
-  if (entry && PROVIDERS[entry.provider].local && !modelEligible(entry, eligibilityInputs(state))) {
+  if (entry && modelProviderInfo(entry).local && !modelEligible(entry, eligibilityInputs(state))) {
     return "unavailable on this machine";
   }
   const missingInput = harnessModelMissingInput(model, needsImages);

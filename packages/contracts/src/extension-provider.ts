@@ -27,6 +27,7 @@ export const FrozenImageProviderSchema = FrozenPackModelSchema.omit({ model: tru
 export type FrozenImageProvider = z.infer<typeof FrozenImageProviderSchema>;
 
 export type ImageProviderId = `image-jobs-v1:${string}`;
+export const isImageProviderId = (id: string): id is ImageProviderId => id.startsWith("image-jobs-v1:");
 const scoped = new RegExp("^image-jobs-v1:" + slug + "\\." + slug + "/" + slug + "@[a-f0-9]{64}$");
 export const ImageProviderIdSchema = z.string().max(245).refine((v): v is ImageProviderId => scoped.test(v));
 

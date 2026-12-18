@@ -5,6 +5,7 @@ import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import type { ClientState, ManifestModel, ProviderStatus } from "@arke-studio/contracts";
 import { MAX_IMAGE_PREVIEWS, packModelId, readExtensionManifest, modelPriceCopy, packModelRefusal } from "@arke-studio/contracts";
+import { imageProviderModelId, type ImageProviderId } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
 import {
   choiceForModel,
@@ -89,6 +90,26 @@ const bar = (props: Partial<Parameters<typeof DispatchBar>[0]> = {}) =>
       />
     </MemoryRouter>,
   );
+
+it("requires a connected image service and quotes its selected origin and rate", () => {
+  const pack = readExtensionManifest(readFileSync(new URL("../../../docs/extensions/image-service/extension.json", import.meta.url)));
+  const source = { packageId: pack.id, version: pack.version, digest: "1".repeat(64), provider: pack.contributes.providers![0]! };
+  const id = imageProviderModelId(source);
+  const provider: ImageProviderId = `image-jobs-v1:example.sunrise/illustrator@${"a".repeat(64)}`;
+  const model: ManifestModel = { ...FAL_IMAGE, id, provider, imageService: { ...source, ready: false },
+    unverified: true, displayName: "Paper sunrise", pricing: { kind: "perImage", microUsdPerImage: 15000 },
+    limits: { providerSelectedSize: true }, accepts: { referenceImages: 0, startFrame: false, endFrame: false } };
+  const state = stateWith({ routedImage: id });
+  state.app.manifest!.models.push(model);
+  __setStateForTest(state);
+  assert.match(bar(), /check this service in Extensions/);
+  model.imageService!.ready = true;
+  assert.equal(resolveModel(state, "image", id).model?.id, id);
+  assert.match(bar(), /Paper sunrise/);
+  assert.match(bar(), /127\.0\.0\.1:49184/);
+  assert.match(bar(), /\$0\.015/);
+  __setStateForTest(FIXTURE_STATE);
+});
 
 it("shows exact pack prices, shares readiness reasons and leaves a missing choice blocked", () => {
   const pack = readExtensionManifest(readFileSync(new URL("../../../docs/extensions/ink/extension.json", import.meta.url)));

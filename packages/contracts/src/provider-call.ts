@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { IsoDateTimeSchema, JobIdSchema, ProviderCallIdSchema } from "./ids.js";
 import { ProviderIdSchema } from "./provider.js";
+import { ImageProviderIdSchema } from "./extension-provider.js";
 
 export const ProviderCallStatusSchema = z.enum([
   "pending",
@@ -25,11 +26,11 @@ export const ProviderCallRecordSchema = z
   .object({
     schemaVersion: z.literal(1),
     id: ProviderCallIdSchema,
-    provider: ProviderIdSchema,
+    provider: z.union([ProviderIdSchema, ImageProviderIdSchema]),
     operation: z.string().min(1).max(80),
     jobId: JobIdSchema.nullable(),
     attempt: z.number().int().min(0).nullable(),
-    model: z.string().min(1).max(200).nullable(),
+    model: z.string().min(1).max(256).nullable(),
     /** An HTTP verb, or "EXEC" for a provider driven as a subprocess. */
     method: z.string().min(1).max(16),
     /** A URL, or the subcommand path a CLI was invoked with ("generate create <job_type>"). */

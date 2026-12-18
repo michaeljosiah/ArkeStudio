@@ -1,6 +1,6 @@
 import {
   ModelInfoSchema, findHarnessModel, harnessModelDisabled, harnessModelManifestEntry,
-  harnessModelMissingInput, harnessModelReference, modelEligible, ollamaLlmAvailable, PROVIDERS,
+  harnessModelMissingInput, harnessModelReference, modelEligible, ollamaLlmAvailable, modelProviderInfo,
   type ClientState, type HarnessAdapter, type HarnessModelStatus, type ModelInfo,
 } from "@arke-studio/contracts";
 
@@ -127,7 +127,7 @@ export function selectHarnessModel(
   }
   const entry = harnessModelManifestEntry(model, app.manifest?.models);
   if (harnessModelDisabled(model, app.models.disabled, app.manifest?.models) ||
-    (entry && PROVIDERS[entry.provider].local && !modelEligible(entry, {
+    (entry && modelProviderInfo(entry).local && !modelEligible(entry, {
       providers: app.providers, disabled: app.models.disabled, recipes: app.comfyui?.recipes ?? [],
       comfyUiLocality: app.comfyui?.engine.locality, gated: app.runtime?.models ?? [],
     }))) {

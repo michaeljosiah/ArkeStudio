@@ -5,12 +5,23 @@ import type { ManifestModel, ModelManifest } from "@arke-studio/contracts";
 import { extensionSkillId, type ExtensionCatalogue, type ReviewedSkill, type WorldDependency } from "@arke-studio/contracts";
 import { loadCraftSkill } from "../harness/skills.js";
 import { ExtensionStore } from "./store.js";
+import { serviceModel, type ImageServices } from "./image-services.js";
+import { imageProviderModelId, type FrozenImageProvider } from "@arke-studio/contracts";
 
 type Row = ExtensionCatalogue["packages"][number];
 
 // SPEC-068 R-6. Bundled skills keep their short names. An installed skill always
 // uses publisher.package/skill and can never satisfy a bundled receipt by name.
 export class ExtensionRegistry {
+  services?: ImageServices;
+  private installedServices = new Map<string, FrozenImageProvider>();
+
+  serviceSource(model: string, revision?: string) {
+    const source = this.installedServices.get(model);
+    if (!source || (revision && !this.catalogue.packages.some(row =>
+      row.id === source.packageId && "revision" in row && row.revision === revision))) return undefined;
+    return structuredClone(source);
+  }
   private catalogue: ExtensionCatalogue = { revision: randomUUID(), status: "unavailable", packages: [] };
   private readonly listeners = new Set<(value: ExtensionCatalogue) => void>();
   private scan = 0;
@@ -52,6 +63,7 @@ export class ExtensionRegistry {
     const packages: Row[] = [];
     const models: ManifestModel[] = [];
     const recipes = new Map<string, PackRecipeSource>();
+    const installed = new Map<string, FrozenImageProvider>();
     const digests = new Map<string, string>();
     let status: ExtensionCatalogue["status"] = this.safeMode ? "safe-mode" : "ready";
     if (!this.safeMode) {
@@ -64,6 +76,12 @@ export class ExtensionRegistry {
             const { manifest } = record.pack;
             const descriptors = manifest.contributes.models;
             const local = manifest.contributes.recipes;
+            const services = await Promise.all((manifest.contributes.providers ?? []).map(async provider => {
+              const source = { packageId: manifest.id, version: manifest.version, digest: record.pack.digest, provider };
+              const model = imageProviderModelId(source);
+              const status = await this.services?.status(source) ?? { configured: false, ready: false };
+              return { source, row: { model, origin: provider.origin, name: provider.displayName, ...status } };
+            }));
             if (record.enabled && local) {
               const sources = local.map(recipe => ({ packageId: manifest.id, recipe }));
               const compiled = sources.map(compilePackRecipe);
@@ -74,7 +92,12 @@ export class ExtensionRegistry {
               model, packageId: manifest.id, version: manifest.version, digest: record.pack.digest,
             })));
             digests.set(id, record.pack.digest);
+            if (record.enabled) for (const { source, row } of services) {
+              models.push(serviceModel(source, row.ready));
+              installed.set(row.model, source);
+            }
             packages.push({ id, revision: record.revision, name: manifest.name, version: manifest.version,
+              ...(services.length ? { services: services.map(service => service.row) } : {}),
               ...(manifest.contributes.starter ? { hasStarter: true as const } : {}),
               ...(manifest.contributes.effects ? { effects: manifest.contributes.effects } : {}),
               ...(descriptors || local ? { models: [
@@ -95,6 +118,7 @@ export class ExtensionRegistry {
     this.digests = digests;
     this.models = status === "ready" ? models : [];
     this.recipes = status === "ready" ? recipes : new Map();
+    this.installedServices = status === "ready" ? installed : new Map();
     this.catalogue = { revision: randomUUID(), status, packages };
     for (const listener of this.listeners) listener(this.snapshot());
   }

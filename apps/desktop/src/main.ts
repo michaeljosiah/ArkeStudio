@@ -439,6 +439,7 @@ function registerHostIpc(): void {
       throw new Error("Manage extensions in the Studio desktop window.");
     }
     return manageExtensions(registry, input, {
+      readToken: () => clipboard.readText(),
       dependencies: id => coordinator!.extensionDependencies(id),
       starter: command => coordinator!.starter(command),
       ready: () => !shuttingDown && window === parent && !parent.isDestroyed() && coordinator?.extensions === registry,

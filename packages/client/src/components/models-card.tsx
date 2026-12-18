@@ -3,6 +3,7 @@ import {
   ENGINE_LABEL,
   balanceFaulted,
   PROVIDERS as PROVIDER_TABLE,
+  isImageProviderId,
   engineOfProvider,
   modelEligible,
   type Capability,
@@ -43,6 +44,7 @@ export const PRODUCTION_MODEL_CAPABILITIES: readonly Capability[] = ["image", "v
  * mark (SPEC-042 R-20), and the engine's mark is the engine's.
  */
 function sourceOf(model: ManifestModel): { id: string; label: string } {
+  if (isImageProviderId(model.provider)) return { id: model.provider, label: model.imageService?.provider.origin ?? "Image service" };
   const engine = engineOfProvider(model.provider);
   return engine === undefined
     ? { id: model.provider, label: PROVIDER_TABLE[model.provider].displayName }
@@ -89,6 +91,7 @@ export function modelFacts(state: State) {
     if ((state?.app.models.disabled ?? []).includes(model.id)) return "turned off";
     const fit = (state?.app.runtime?.models ?? []).find((row) => row.modelId === model.id)?.fit;
     if (fit === "insufficient" || fit === "unsupported") return "cannot run here";
+    if (isImageProviderId(model.provider)) return "check Extensions";
     if (PROVIDER_TABLE[model.provider].local) return "not ready";
     const status = statuses.find((p) => p.id === model.provider);
     if (balanceFaulted(status)) return "out of credit";
@@ -102,6 +105,7 @@ export function modelFacts(state: State) {
    * would tell someone their video drafts here while it renders on a box down the hall.
    */
   const runsOn = (model: ManifestModel): string => {
+    if (isImageProviderId(model.provider)) return model.imageService?.ready ? "connected" : "check Extensions";
     if (!PROVIDER_TABLE[model.provider].local) return providerState(model.provider);
     const gated = (state?.app.runtime?.models ?? []).find((m) => m.modelId === model.id);
     const locality =

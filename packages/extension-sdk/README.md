@@ -31,6 +31,10 @@ Run `npx arke-extension init writer.ink --template model`. Validate and pack as 
 
 Run `npx arke-extension init writer.sketchbook --template recipe`. Adjust the negative prompt at node 7, validate and pack. Generating with **Pencil study** requires a local ComfyUI engine ready for Draft Image.
 
+## Connect a service
+
+Run `npx arke-extension init writer.sunrise --template provider`. Follow the [Image Jobs guide](https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/image-jobs.md) to run the demonstration service. Keep tokens outside your pack.
+
 ## Read a manifest from TypeScript
 
 ```ts
@@ -42,4 +46,4 @@ export function skillNames(bytes: Uint8Array) {
 }
 ```
 
-Use `@arke-studio/extension-sdk/extension.schema.json` for editor hints. The [format guide](https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/README.md) covers limits, versioning and common errors. SDK 0.1 supports extension API 1 skills, starters, effect presets, fal image descriptions and SDXL recipes.
+Use `@arke-studio/extension-sdk/extension.schema.json` for editor hints. The [format guide](https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/README.md) covers limits, versioning and common errors. SDK 0.1 supports extension API 1 skills, starters, effect presets, fal image descriptions, SDXL recipes and Image Jobs services.
