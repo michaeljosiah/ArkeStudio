@@ -48,6 +48,14 @@ A compatible reader keeps accepting earlier examples for its API major. Older re
 - **Unsupported API or unknown field** — check the field names and use a package supported by the installed reader.
 - **Repeated skill or path** — give the indicated skill its own ID and Markdown file. Array positions start at zero.
 
+## Local package storage
+
+The host previews a selected file and checks its digest again on installation. If the file or installed version changed while you were reading, review the selection again.
+
+Each installed pack has one file in the profile's `extensions` folder. It holds the current package, one rollback copy and the digests of earlier releases. Updating a disabled pack keeps it disabled. Rollback exchanges the two copies. Removal deletes the installation and its history.
+
+Back up that folder with Studio closed. After an interrupted update, the last complete record is authoritative. An unfinished temporary file is ignored. If a pack is damaged, recover it from a known good backup or reinstall the original archive.
+
 ## Maintain the contract
 
 Edit `packages/contracts/src/extension-manifest.ts`. From the repository root, regenerate the schema and run the compatibility checks.
