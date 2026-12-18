@@ -18,15 +18,14 @@ because they share it.
 
 ## Extend Studio
 
-**Build and share your own tools without changing Studio’s code.** In the
-[extensions preview](docs/extensions/preview-checks.md), you can install a pack offline
-and share it as a single file.
+**Build and share your own tools without changing Studio’s code.** Install a pack
+offline from **Settings → Extensions** and share it as a single file.
 
 If every spell costs a memory, give Arke a [writing skill](docs/extensions/skills.md) to
 check that the caster pays the price. Making a film? Add [fireflies](docs/extensions/effects.md)
 to a night scene. They stay in your cut even if you remove the pack.
 
-[Explore 13 examples](docs/extensions/README.md) · [Build your first pack](docs/extensions/workshop.md) · [Catalogue pilot](docs/extensions/publishing.md)
+[Download the 13 example packs and SDK](https://github.com/michaeljosiah/ArkeStudio/releases/download/v0.5.185/ArkeStudio-Extensions-0.5.185.zip) · [Explore the examples](docs/extensions/README.md) · [Build your first pack](docs/extensions/workshop.md) · [Catalogue pilot](docs/extensions/publishing.md)
 
 ## What's new
 
@@ -715,8 +714,8 @@ own, and a production its own again, each inheriting whatever it leaves unset.
 
 ## Get it
 
-[Download Arke Studio v0.5.174 for Windows 11 x64](https://github.com/michaeljosiah/ArkeStudio/releases/download/v0.5.174/ArkeStudio-Setup-0.5.174-x64.exe).
-The installer is free, unsigned and about 500 MiB. For newer versions, choose
+[Download Arke Studio v0.5.185 for Windows 11 x64](https://github.com/michaeljosiah/ArkeStudio/releases/download/v0.5.185/ArkeStudio-Setup-0.5.185-x64.exe).
+The installer is free and unsigned. Back up your worlds before upgrading. For newer versions, choose
 `ArkeStudio-Setup-<version>-x64.exe` under **Assets** on the
 [latest release](https://github.com/michaeljosiah/ArkeStudio/releases/latest).
 

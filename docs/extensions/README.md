@@ -2,15 +2,16 @@
 
 **Using a pack?** Start with [Install and inspect](settings.md), then choose a task below. You can [move your world](portable-worlds.md) without copying your whole profile.
 
-**Trying the walkthrough kit?** Unzip it, then follow [Copy the two sheets](starters.md#copy-the-two-sheets) with `samples/river.arke-extension`. You can do this offline.
+**Trying your first pack?** [Download the walkthrough kit](https://github.com/michaeljosiah/ArkeStudio/releases/download/v0.5.185/ArkeStudio-Extensions-0.5.185.zip) and unzip it. Follow [Copy the two sheets](starters.md#copy-the-two-sheets) with `samples/river.arke-extension`. You can do this offline.
 
 **Making a pack?** Follow the [workshop](workshop.md) from an empty project. The [field reference](reference.md) lists the limits for API 1. Maintainers can use the [release checklist](qualification.md).
 
 ## What works in this build
 
-The rows below target **Studio 0.5.184 preview, revision `1cf40df9d`**, Windows x64,
-SDK 0.1.0 and API 1. Check the [tested build and hashes](preview-checks.md) before
-trying a sample. Earlier builds with the same version can support fewer contributions.
+Use [Studio v0.5.185](https://github.com/michaeljosiah/ArkeStudio/releases/tag/v0.5.185)
+on Windows x64 with SDK 0.1.0 and API 1. The kit includes the 13 example packs,
+the SDK, a workshop and checksums. The [earlier preview checks](preview-checks.md)
+used a development build. The public v0.5.184 installer predates extension packs.
 
 | Task and example | API | Expected result | If it doesn't appear |
 | --- | --- | --- | --- |
