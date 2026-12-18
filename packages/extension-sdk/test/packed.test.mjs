@@ -86,9 +86,53 @@ it("installs outside the workspace, builds a repeatable pack and opens it in Stu
   assert.deepEqual(JSON.parse(sdk.stdout), ["EXTENSION_API_VERSION", "extensionSkillId", "readExtensionManifest"]);
 
   assert.equal((await store.get("writer.fantasy")).pack.digest, valid.sha256);
+  await copyStarterWorld(cwd, store, archives["river.arke-extension"]);
   const report = { platform: process.platform, node: process.version, sdk: packed.version, api: 1,
     tarball: createHash("sha256").update(await readFile(join(cwd, packed.filename))).digest("hex"), archives };
   t.diagnostic("Extension consumer " + JSON.stringify(report));
   if (process.env.ARKE_EXTENSION_REPORT)
     await writeFile(process.env.ARKE_EXTENSION_REPORT, JSON.stringify(report, null, 2) + "\n", { flag: "wx" });
 });
+
+async function copyStarterWorld(cwd, store, digest) {
+  const { createStudioHost, FsWorldProvider } = await import("@arke-studio/coordinator");
+  const start = async folder => {
+    const appRoot = join(cwd, folder);
+    const provider = new FsWorldProvider(appRoot);
+    const { coordinator, server } = createStudioHost({ appRoot, provider, adapter: null, appVersion: "consumer",
+      changeLogPath: join(appRoot, "changes.jsonl"), storageHealth: null, systemResources: null,
+      recoveryControl: null, recoveryHistory: null });
+    await server.start(0);
+    return { provider, coordinator, close: async () => { await server.stop(); await provider.close(); } };
+  };
+  const first = await start("profile");
+  const { worldId, slug } = await first.provider.createWorld({ name: "River" });
+  try {
+    await first.coordinator.openWorld(worldId);
+    const id = "writer.river";
+    const { revision } = await store.get(id);
+    const preview = await first.coordinator.starter({ kind: "preview-starter", id, revision, worldId });
+    assert.equal(preview.status, "starter");
+    const result = await first.coordinator.starter({ kind: "stage-starter", id, revision, worldId,
+      sheets: preview.starter.sheets.map(sheet => sheet.id), base: preview.base });
+    assert.equal(result.status, "staged");
+    assert.equal(first.provider.openStore().getBundle().sheets.length, 0);
+    assert.equal((await first.provider.gate().accept(result.proposalId)).status, "accepted");
+    await store.change(id, revision, "disable");
+    await store.change(id, (await store.get(id)).revision, "remove");
+    await first.coordinator.extensions.refresh();
+  } finally { await first.close(); }
+  await cp(join(cwd, "profile/worlds", slug), join(cwd, "second/worlds", slug), { recursive: true });
+  const second = await start("second");
+  try {
+    await second.coordinator.openWorld(worldId);
+    assert.deepEqual(second.coordinator.extensions.snapshot().packages, []);
+    const keeper = second.provider.openStore().getBundle().sheets.find(sheet => sheet.id === "river-keeper");
+    assert.deepEqual(keeper.links, ["forgotten-ford"]);
+    const registry = second.coordinator.extensions;
+    await registry.store.install(join(cwd, "river.arke-extension"), digest, null);
+    await registry.refresh();
+    assert.equal(registry.snapshot().packages[0].id, "writer.river");
+    assert.equal(second.provider.openStore().getBundle().sheets.length, 2);
+  } finally { await second.close(); }
+}
