@@ -10,9 +10,17 @@ import type { ExtensionRegistry } from "./registry.js";
 // Never silently allocate a new slug when retrying an import.
 function preview(world: WorldBundle, starter: ExtensionStarter): StarterPreview {
   const pending = new Set(world.proposals.flatMap(item => item.proposal.targets.map(target => target.path)));
+  // Review labels come from the proposed sheet frontmatter, including renames.
+  const pendingNames = new Set<string>();
+  const sheetPath = /^(?:characters|locations|factions)\/(.+)\.md$/;
+  for (const { review } of world.proposals) {
+    for (const target of review?.targets ?? []) {
+      if (sheetPath.test(target.path)) pendingNames.add(target.label.toLowerCase());
+    }
+  }
   const taken = new Set(propSlugs(world.props));
   for (const path of pending) {
-    const match = /^(?:characters|locations|factions)\/(.+)\.md$/.exec(path);
+    const match = sheetPath.exec(path);
     if (match) taken.add(match[1]!);
   }
   const conflicts = starter.sheets.flatMap(item => {
@@ -21,6 +29,7 @@ function preview(world: WorldBundle, starter: ExtensionStarter): StarterPreview 
       const current = [sheet.name, ...sheet.sections.map(section => section.heading + "\n" + section.body)].join("\n\n");
       return [{ id: item.id, current: current.slice(0, 16000) }];
     }
+    if (pendingNames.has(item.name.toLowerCase())) return [{ id: item.id, current: "A pending proposal uses this sheet name. Review it first." }];
     return taken.has(item.id) ? [{ id: item.id, current: "This ID belongs to a prop or pending proposal." }] : [];
   });
   const stories = starter.proseStyle ? world.productions.filter(p => (p.meta.medium ?? p.meta.format) === "story")
