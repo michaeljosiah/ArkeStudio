@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { adapterCompatibilityProblem, adapterLabel, adapterPairingTested, adapterPolicyProblem, adapterStartingStrength, matchingAdapterBundle, type AdapterSelection } from "@arke-studio/contracts";
+import { adapterCompatibilityProblem, adapterLabel, adapterPairingTested, adapterPolicyProblem, adapterStartingStrength, matchingAdapterBundle, type AdapterLibraryState, type AdapterSelection } from "@arke-studio/contracts";
 import { Link } from "react-router";
 import { useStore } from "../lib/store.js";
 import { cx } from "./ui.js";
@@ -18,14 +18,23 @@ import { cx } from "./ui.js";
  * 2026-12-18), and an untested pairing is choosable but says so: "Untested" is a fact about what
  * Arke has checked, which a person deciding what to spend a GPU run on should see at the choice.
  */
-export function AdapterPicker({ recipeId, selected, onChange, initialOpen = false }: {
-  recipeId: string; selected: AdapterSelection[]; onChange(rows: AdapterSelection[]): void;
+export function AdapterPicker({ recipeId, selected: saved, onChange, initialOpen = false }: {
+  /** Undefined until the draft has chosen; None is an empty list and stays None. */
+  recipeId: string; selected: AdapterSelection[] | undefined; onChange(rows: AdapterSelection[]): void;
   /** Rendered open, for a server-rendered test of the popover; the screen always starts closed. */
   initialOpen?: boolean;
 }) {
   const { state } = useStore(), library = state?.app.adapters;
+  const selected = saved ?? [];
   const [open, setOpen] = useState(initialOpen);
   const root = useRef<HTMLSpanElement>(null);
+  const starting = saved === undefined && library ? startingAdapters(library, recipeId) : null;
+  const startingKey = starting ? `${recipeId}:${starting.map(row => row.sha256).join(",")}` : null;
+  useEffect(() => {
+    if (starting) onChange(starting);
+    // The draft changes on every keystroke; only a new starting choice should write it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startingKey]);
   useEffect(() => {
     if (!open) return;
     const away = (event: MouseEvent) => {
@@ -52,10 +61,13 @@ export function AdapterPicker({ recipeId, selected, onChange, initialOpen = fals
   if (!rows.length && !selected.length) return null;
   const declared = (library.bundles ?? []).filter(bundle => bundle.recipeId === recipeId);
   const selectedBundle = matchingAdapterBundle(selected, recipeId, declared);
-  // A bundle whose frozen membership names a withdrawn release can never run again, so it is not
-  // offered; a take already saved with it still shows it, so it stays nameable and clearable.
+  // Arke offers one composite, its default (owner, 2026-12-18): people who build their own mix do
+  // it from the single adapters below. A bundle whose frozen membership names a withdrawn release
+  // can never run again, so it is not offered either. A take already saved with any bundle still
+  // shows it, so it stays nameable and clearable.
   const withdrawn = new Set(rows.filter(row => row.release.availability === "withdrawn").map(row => row.release.id));
-  const bundles = declared.filter(bundle => bundle.id === selectedBundle?.id || !bundle.selections.some(member => withdrawn.has(member.releaseId)));
+  const bundles = declared.filter(bundle => bundle.id === selectedBundle?.id ||
+    (bundle.default === true && !bundle.selections.some(member => withdrawn.has(member.releaseId))));
   const value = selected.length > 1 ? selectedBundle ? `bundle:${selectedBundle.id}` : "saved-bundle" : selected[0]?.releaseId ?? "";
   const selectedRow = rows.find(row => row.release.id === value);
   const selectedPair = selectedRow?.release.compatibility.find(pair => pair.recipeId === recipeId);
@@ -136,4 +148,23 @@ export function AdapterPicker({ recipeId, selected, onChange, initialOpen = fals
       <Link className="fy-samp__item fy-samp__item--foot" to="/settings/adapters" onClick={() => setOpen(false)}>Manage adapters</Link>
     </span>}
   </span>;
+}
+
+/**
+ * The catalogue's default bundle for this model, when every member could run now: the owner made
+ * Arke adult the start of every adult H3 video (2026-12-18, take 13 over take 12). A member
+ * that is missing, disabled or refused leaves the draft on no adapter rather than half a bundle,
+ * and the bundle row says why, as it would for a person choosing it.
+ */
+export function startingAdapters(library: AdapterLibraryState, recipeId: string): AdapterSelection[] | null {
+  if (!library.adultContent.enabled) return null;
+  const bundle = (library.bundles ?? []).find(row => row.default && row.recipeId === recipeId);
+  if (!bundle) return null;
+  const ready = bundle.selections.every(member => {
+    const row = library.entries.find(item => item.release.id === member.releaseId && item.release.source.sha256 === member.sha256);
+    return !!row && row.installed && !row.reason &&
+      !adapterPolicyProblem(row.release, library.adultContent, row.decision, row.removed) &&
+      !adapterCompatibilityProblem(row.release, recipeId, member.strength);
+  });
+  return ready ? bundle.selections.map(row => ({ ...row })) : null;
 }

@@ -126,9 +126,15 @@ export const H3_ADAPTER_BUNDLES: readonly AdapterBundle[] = [AdapterBundleSchema
 }), AdapterBundleSchema.parse({
   // The publisher's recipe for its V4 motion adapter (README @ 4ef8eece): "For fully fixed anatomy,
   // add HMPussy, HMBreasts and HMPenis underneath at 0.2 – 0.45", with V4 itself at 0.6 – 1.0.
-  // Untested in Arke; the starting values are the middle of those ranges, not measured (2026-12-18).
-  id: "minimax-h3-motion4-anatomy-v1", displayName: "Motion 4 + detail", recipeId: "comfyui-h3-video",
-  status: "experimental", description: "Detail B2, A2 and C underneath, then Motion 4 on top.",
+  // The starting values are the middle of those ranges. On 2026-12-18 the owner ran it at 480p
+  // against Motion + anatomy on the same explicit two-person take (takes 12 and 13): Motion + anatomy
+  // drew the man's anatomy wrong and softened the picture; this drew it right, sharper and with
+  // more movement, and the owner made it the default for every adult video. It is Arke's one
+  // composite adult adapter, maintained by Arke: a better mix ships as a new id under the same
+  // name and takes the default, so a saved take keeps the members it ran with. The other bundles
+  // stay declared only so takes saved with them still resolve; the picker no longer offers them.
+  id: "minimax-h3-motion4-anatomy-v1", displayName: "Arke adult", recipeId: "comfyui-h3-video", default: true,
+  status: "experimental", description: "Arke's own mix: Detail B2, A2 and C underneath, then Motion 4 on top.",
   selections: [
   { releaseId: "hearmeman-hmpussyv2-7b9559077d8ac623d52b64b438d8ad60cb85b31b6fecf011aab238b70962a2ed", sha256: "7b9559077d8ac623d52b64b438d8ad60cb85b31b6fecf011aab238b70962a2ed", strength: 0.3 },
   { releaseId: "hearmeman-hmbreastsv2-d260653bdf10775380a44c8f1486bcc4690bd57085cb034002a8fb878f1ad36f", sha256: "d260653bdf10775380a44c8f1486bcc4690bd57085cb034002a8fb878f1ad36f", strength: 0.3 },
@@ -136,8 +142,9 @@ export const H3_ADAPTER_BUNDLES: readonly AdapterBundle[] = [AdapterBundleSchema
   { releaseId: "hearmeman-hmnsfw-v4-30c1195b6a7206a62da0cdd64e3ac683f58c99b6e3cff6bec0573b01dc03d9f8", sha256: "30c1195b6a7206a62da0cdd64e3ac683f58c99b6e3cff6bec0573b01dc03d9f8", strength: 0.8 },
 ],
 }), AdapterBundleSchema.parse({
-  id: "minimax-h3-motion4-anatomy-768-v1", displayName: "Motion 4 + detail", recipeId: "comfyui-h3-video-768",
-  status: "experimental", description: "Detail B2, A2 and C underneath, then Motion 4 on top.",
+  // The default at 768p too, by the owner's word; its pairings there are still untested and say so.
+  id: "minimax-h3-motion4-anatomy-768-v1", displayName: "Arke adult", recipeId: "comfyui-h3-video-768", default: true,
+  status: "experimental", description: "Arke's own mix: Detail B2, A2 and C underneath, then Motion 4 on top.",
   selections: [
   { releaseId: "hearmeman-hmpussyv2-7b9559077d8ac623d52b64b438d8ad60cb85b31b6fecf011aab238b70962a2ed", sha256: "7b9559077d8ac623d52b64b438d8ad60cb85b31b6fecf011aab238b70962a2ed", strength: 0.3 },
   { releaseId: "hearmeman-hmbreastsv2-d260653bdf10775380a44c8f1486bcc4690bd57085cb034002a8fb878f1ad36f", sha256: "d260653bdf10775380a44c8f1486bcc4690bd57085cb034002a8fb878f1ad36f", strength: 0.3 },

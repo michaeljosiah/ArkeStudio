@@ -523,10 +523,16 @@ export const HEARMEMAN_ADAPTERS = [
     "compatibility": [
       {
         "recipeId": "comfyui-h3-video",
-        "state": "unverified",
-        "reason": "Adapter and recipe pairing has not completed Arke GPU validation.",
+        "state": "owner-approved",
+        "reason": "Owner approved for 480p in the Arke adult bundle (then Motion 4 + detail) and made that bundle the default (2026-12-18). Generation completed; output accepted by owner.",
+        "ownerApproval": {
+          "approvedAt": "2026-12-18T13:45:00.000Z",
+          "generation": "completed"
+        },
+        "evidence": "docs/development/h3-adapter-validation.md",
         "minStrength": 0.6,
-        "maxStrength": 1
+        "maxStrength": 1,
+        "recommendedStrength": 0.8
       },
       {
         "recipeId": "comfyui-h3-video-768",
@@ -617,8 +623,16 @@ export const HEARMEMAN_ADAPTERS = [
     "compatibility": [
       {
         "recipeId": "comfyui-h3-video",
-        "state": "unverified",
-        "reason": "Adapter and recipe pairing has not completed Arke GPU validation."
+        "state": "owner-approved",
+        "reason": "Owner approved for 480p in the Arke adult bundle (then Motion 4 + detail) and made that bundle the default (2026-12-18). Generation completed; output accepted by owner.",
+        "ownerApproval": {
+          "approvedAt": "2026-12-18T13:45:00.000Z",
+          "generation": "completed"
+        },
+        "evidence": "docs/development/h3-adapter-validation.md",
+        "minStrength": 0.2,
+        "maxStrength": 0.45,
+        "recommendedStrength": 0.3
       },
       {
         "recipeId": "comfyui-h3-video-768",
