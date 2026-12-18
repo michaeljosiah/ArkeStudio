@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -43,6 +44,28 @@ it("installs outside the workspace, builds a repeatable pack and opens it in Stu
   await run("pack", "writer.sunrise", "--out", "sunrise.arke-extension");
   assert.deepEqual(JSON.parse((await run("inspect", "sunrise.arke-extension")).stdout).providers,
     [{ id: "writer.sunrise/illustrator", origin: "http://127.0.0.1:49184" }]);
+  const { ExtensionStore } = await import("../../coordinator/src/extensions/store.ts");
+  const store = new ExtensionStore(join(cwd, "profile"));
+  const sums = new Map((await readFile(join(cwd, "SHA256SUMS"), "utf8")).trim().split("\n")
+    .map(line => line.split("  ").reverse()));
+  assert.equal(sums.size, 3);
+  const archives = {};
+  for (const name of ["fantasy", "river", "summer", "ink", "pencil", "sunrise"]) {
+    const archive = name + ".arke-extension";
+    const inspected = JSON.parse((await run("inspect", archive)).stdout);
+    assert.equal(inspected.id, "writer." + name);
+    assert.equal(inspected.apiVersion, 1);
+    if (sums.has(archive)) assert.equal(inspected.sha256, sums.get(archive));
+    const rebuilt = JSON.parse((await run("validate", inspected.id)).stdout);
+    assert.equal(rebuilt.sha256, inspected.sha256, "independent rebuild of " + name);
+    await store.install(join(cwd, archive), inspected.sha256, null);
+    assert.equal((await store.get(inspected.id)).pack.digest, inspected.sha256);
+    archives[archive] = inspected.sha256;
+  }
+  const manifest = join(cwd, "writer.ink/extension.json");
+  const future = JSON.parse(await readFile(manifest, "utf8"));
+  await writeFile(manifest, JSON.stringify({ ...future, apiVersion: 99 }));
+  await assert.rejects(run("validate", "writer.ink"), /apiVersion/);
   for (const archive of ["first.arke-extension", "second.arke-extension"]) {
     await run("pack", "writer.fantasy", "--out", archive);
     assert.deepEqual(JSON.parse((await run("inspect", archive)).stdout), valid);
@@ -62,16 +85,10 @@ it("installs outside the workspace, builds a repeatable pack and opens it in Stu
   const sdk = await node("--input-type=module", "-e", 'import * as sdk from "@arke-studio/extension-sdk"; console.log(JSON.stringify(Object.keys(sdk)))');
   assert.deepEqual(JSON.parse(sdk.stdout), ["EXTENSION_API_VERSION", "extensionSkillId", "readExtensionManifest"]);
 
-  const { ExtensionStore } = await import("../../coordinator/src/extensions/store.ts");
-  const store = new ExtensionStore(join(cwd, "profile"));
-  const sums = (await readFile(join(cwd, "SHA256SUMS"), "utf8")).trim().split("\n");
-  assert.equal(sums.length, 3);
-  for (const row of sums) {
-    const [digest, name] = row.split("  ");
-    const inspected = JSON.parse((await run("inspect", name)).stdout);
-    assert.equal(inspected.sha256, digest);
-    await store.install(join(cwd, name), digest, null);
-    assert.equal((await store.get(inspected.id)).pack.digest, digest);
-  }
   assert.equal((await store.get("writer.fantasy")).pack.digest, valid.sha256);
+  const report = { platform: process.platform, node: process.version, sdk: packed.version, api: 1,
+    tarball: createHash("sha256").update(await readFile(join(cwd, packed.filename))).digest("hex"), archives };
+  t.diagnostic("Extension consumer " + JSON.stringify(report));
+  if (process.env.ARKE_EXTENSION_REPORT)
+    await writeFile(process.env.ARKE_EXTENSION_REPORT, JSON.stringify(report, null, 2) + "\n", { flag: "wx" });
 });
