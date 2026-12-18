@@ -92,6 +92,8 @@ writeFileSync(join(root, "dist/bin", launcher), [
 ].join("\r\n"));
 // What puts that folder on the person's PATH (agent-path.ts), beside the launcher it is for.
 cpSync(join(root, "src/arke-cli/arke-path.ps1"), join(root, "dist/bin/arke-path.ps1"));
+// The isolated report runner also uses the Studio executable in Node mode.
+cpSync(join(root, "src/report-worker.cjs"), join(root, "dist/bin/report-worker.cjs"));
 
 // import.meta.url resolves beside main.cjs in the bundle, so session preparation reads here.
 await build({ ...shared, entryPoints: [join(root, "../../packages/coordinator/src/media/effect-raster-worker.ts")] });
