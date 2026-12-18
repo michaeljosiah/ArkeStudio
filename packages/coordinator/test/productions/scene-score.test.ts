@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SceneRecordSchema, type ProductionCardPreview } from "@arke-studio/contracts";
 import { applySceneCommand } from "../../src/productions/scene-commands.js";
-import { carriesSceneScore, previewCarriesSceneScore, SCENE_SCORE_SCHEMA_VERSION } from "../../src/productions/scene-record.js";
+import { carriesSceneScore, carriesScoreSpots, previewCarriesSceneScore, previewCarriesScoreSpots, SCENE_SCORE_SCHEMA_VERSION, SCENE_SCORE_SPOTS_SCHEMA_VERSION } from "../../src/productions/scene-record.js";
 import { SUPPORTED_SCHEMA_VERSION } from "../../src/world/scan.js";
 import { WorldStore } from "../../src/world/store.js";
 import { closeOnCleanup } from "../tmp.js";
@@ -73,5 +73,26 @@ describe("a scene's Score on disk (epic 3511)", () => {
     const preview: ProductionCardPreview = { kind: "scene", before: scene, after: { ...scene, score: { goingIn: "Quiet." } } } as ProductionCardPreview;
     assert.equal(previewCarriesSceneScore(preview), true, "a card proposing one raises the world before it is kept");
     assert.equal(previewCarriesSceneScore({ kind: "scene", before: scene, after: scene } as ProductionCardPreview), false);
+  });
+
+  it("writes a spotted sound in its take's own seconds, raising the world past builds before spots, and clears it (turn 294)", async () => {
+    const { store, dir } = await open();
+    await applySceneCommand(store, { ...base, baseVersion: (await onDisk(dir)).version, command: { kind: "set-score", score: { goingIn: "Quiet." } } });
+    assert.equal(store.getBundle().meta.schemaVersion, SCENE_SCORE_SCHEMA_VERSION, "a Score with no spots raises only as far as the Score");
+    await applySceneCommand(store, { ...base, baseVersion: (await onDisk(dir)).version, command: { kind: "set-score", score: {
+      spots: { "sp_crack": { lane: "effect", takeId: "tk_01J8E0000000000000000000T1", atSec: 4.25, what: "Plastic bottle cracks in his fist", loud: "loud" } },
+    } } });
+    assert.deepEqual((await onDisk(dir)).score?.spots, [{ id: "sp_crack", lane: "effect", takeId: "tk_01J8E0000000000000000000T1", atSec: 4.25, what: "Plastic bottle cracks in his fist", loud: "loud", by: "person" }]);
+    assert.equal(store.getBundle().meta.schemaVersion, SCENE_SCORE_SPOTS_SCHEMA_VERSION);
+    assert.ok(SCENE_SCORE_SPOTS_SCHEMA_VERSION <= SUPPORTED_SCHEMA_VERSION, "this build reads what it writes");
+    await applySceneCommand(store, { ...base, baseVersion: (await onDisk(dir)).version, command: { kind: "set-score", score: { spots: { "sp_crack": null } } } });
+    assert.equal((await onDisk(dir)).score?.spots, undefined, "the last spot taken away leaves no field behind");
+    const raw = await readFile(file(dir), "utf8");
+    assert.equal(carriesScoreSpots(raw), false);
+    const scene = JSON.parse(raw);
+    assert.equal(carriesScoreSpots(JSON.stringify({ ...scene, score: { spots: [] } })), true, "an empty list is still the key an older build refuses");
+    const spotted = { ...scene, score: { spots: [{ id: "sp_room", lane: "room", takeId: "tk_01J8E0000000000000000000T1", atSec: 0, what: "Creek at night", by: "arke" }] } };
+    assert.equal(previewCarriesScoreSpots({ kind: "scene", before: scene, after: spotted } as ProductionCardPreview), true, "Arke's spotting card raises the world before it is kept");
+    assert.equal(previewCarriesScoreSpots({ kind: "scene", before: scene, after: scene } as ProductionCardPreview), false);
   });
 });

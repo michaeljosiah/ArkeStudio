@@ -3,7 +3,7 @@ import { SceneBackRow, SceneDock, SceneRenameSheet, useSceneDock } from "./respo
 import { FOLD_QUERY, useMediaQuery, usePhone } from "../../lib/media-query.js";
 import { PageSheet } from "../../components/page-sheet.js";
 import { useGlobalChat } from "../../components/global-chat-context.js";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import {
   DEFAULT_SHOT_SEC,
@@ -70,7 +70,11 @@ import { rememberedLayout, rememberLayout, rememberedSceneView, rememberSceneVie
 import { SceneScoreRead, ScoreStart, scoreDataLine, useSceneScore, type ScoreBook } from "./score.js";
 import { pendingScoreProposal } from "../../lib/score-proposal.js";
 import { SceneScoreDirect } from "./score-direct.js";
-import { SceneScoreSound } from "./score-sound.js";
+import { preloadable } from "../../lib/preloadable.js";
+
+// The Sound view loads on demand (issue 2797): only a scene on the cut offers it, and the start-up
+// script sits at its budget. It is fetched after start-up, so it is here before it is opened.
+const SceneScoreSound = preloadable(() => import("./score-sound.js").then((m) => m.SceneScoreSound));
 
 
 /**
@@ -781,7 +785,11 @@ export function SceneWorkspace({
           )}
 
           {view === "score" && score.beats.length > 0 && scoreView === "sound" && cutTimeline !== null && sceneOnCut ? (
-            <SceneScoreSound world={world} production={production} scene={scoreScene} score={score} artifacts={artifacts} timeline={cutTimeline} />
+            <Suspense fallback={null}>
+              <SceneScoreSound world={world} production={production} scene={scoreScene} score={score} artifacts={artifacts} timeline={cutTimeline}
+                locked={scoreProposed || sceneFile === undefined || commandPending} refusalVersion={refusalVersion}
+                onScore={(patch) => write({ kind: "set-score", score: patch })} />
+            </Suspense>
           ) : view === "score" && score.beats.length > 0 && scoreView === "direct" ? (
             <SceneScoreDirect
               world={world}

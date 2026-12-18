@@ -1,4 +1,4 @@
-import { ScorePatchSchema } from "./score-record.js";
+import { ChatScorePatchSchema } from "./score-record.js";
 import { PlacePlanChangeSchema } from "./place-plan.js";
 import { TraversalEvidenceSchema, UnavailableChoiceSchema } from "./routing.js";
 import { StoryFactSchema, StoryPredicateSchema, StoryEffectSchema, StoryPresentationSchema, StoryEndingSchema } from "./story-state-schema.js";
@@ -896,7 +896,7 @@ const ProductionSceneModelActionSchema = z
           blocks: ScriptBlocksSchema,
           // The scene's Score over the new blocks (epic 3511 slice 8): an adaptation's script and
           // its direction land on one card, and are approved together.
-          score: ScorePatchSchema.optional().describe("The scene's Score as a set-score patch over these blocks: beats from a block, each line's staves by block id, set-ups, locks, sound."),
+          score: ChatScorePatchSchema.optional().describe("The scene's Score as a set-score patch over these blocks: beats from a block, each line's staves by block id, set-ups, locks, sound."),
         })
         .strict(),
     ]),
@@ -1009,13 +1009,18 @@ const insertShotCommand = SceneCommandSchema.options.find((option): option is Ex
 const editShotCommand = SceneCommandSchema.options.find((option): option is Extract<SceneCommandOption, { shape: { kind: z.ZodLiteral<"edit-shot"> } }> => option.shape.kind.value === "edit-shot")!;
 const ChatInsertShotCommandSchema = insertShotCommand.extend({ shot: insertShotCommand.shape.shot.omit({ visualFacts: true }) });
 const ChatEditShotCommandSchema = editShotCommand.extend({ change: editShotCommand.shape.change.omit({ visualFacts: true }) });
-type ChatSceneCommandOption = Exclude<SceneCommandOption, typeof insertShotCommand | typeof editShotCommand> | typeof ChatInsertShotCommandSchema | typeof ChatEditShotCommandSchema;
+// A Score's spots are placed by hand until Arke's spotting card (turn 294, step 3).
+const setScoreCommand = SceneCommandSchema.options.find((option): option is Extract<SceneCommandOption, { shape: { kind: z.ZodLiteral<"set-score"> } }> => option.shape.kind.value === "set-score")!;
+const ChatSetScoreCommandSchema = setScoreCommand.extend({ score: ChatScorePatchSchema });
+type ChatSceneCommandOption = Exclude<SceneCommandOption, typeof insertShotCommand | typeof editShotCommand | typeof setScoreCommand>
+  | typeof ChatInsertShotCommandSchema | typeof ChatEditShotCommandSchema | typeof ChatSetScoreCommandSchema;
 const ChatShotTargetSchema = z.union([ShotIdSchema, z.string().regex(/^ref:[a-z][a-z0-9-]{0,31}$/)]);
 const ChatShotAnchorSchema = z.union([z.object({ before: ChatShotTargetSchema }).strict(),
   z.object({ after: ChatShotTargetSchema }).strict(), z.object({ atStart: z.literal(true) }).strict()]);
 export const ChatSceneCommandSchema = z.discriminatedUnion("kind", SceneCommandSchema.options.map((option): ChatSceneCommandOption => {
   const authored = option.shape.kind.value === "insert-shot" ? ChatInsertShotCommandSchema :
-    option.shape.kind.value === "edit-shot" ? ChatEditShotCommandSchema : option;
+    option.shape.kind.value === "edit-shot" ? ChatEditShotCommandSchema :
+    option.shape.kind.value === "set-score" ? ChatSetScoreCommandSchema : option;
   const targets: z.ZodRawShape = {};
   for (const field of ["shotId", "fromShotId", "toShotId"]) if (field in authored.shape) targets[field] = ChatShotTargetSchema;
   for (const field of ["at", "to"]) if (field in authored.shape) targets[field] = ChatShotAnchorSchema;

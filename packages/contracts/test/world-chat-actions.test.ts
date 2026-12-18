@@ -125,6 +125,17 @@ describe("World Chat authored action contracts", () => {
     }
   });
 
+  it("keeps a Score's spots on the person's Sound view until Arke's spotting card (turn 294, step 3)", () => {
+    const spot = { lane: "effect", takeId: "tk_01J8E0000000000000000000T1", atSec: 1, what: "A knock" };
+    const command = { kind: "set-score", score: { goingIn: "Quiet.", spots: { sp_knock: spot } } };
+    assert.ok(SceneCommandSchema.safeParse(command).success, "the person places spots by hand");
+    const action = { kind: "production-scene-command", productionId: "saltlight", sceneId: "sc_04", command, checkReceiptIds: [CHECK] };
+    const checked = ModelWorldChatActionSchema.safeParse(action);
+    assert.equal(checked.success, false);
+    if (!checked.success) assert.ok(checked.error.issues.some((issue) => issue.code === "unrecognized_keys" && issue.keys.includes("spots")));
+    assert.ok(ModelWorldChatActionSchema.safeParse({ ...action, command: { kind: "set-score", score: { goingIn: "Quiet." } } }).success, "the rest of the Score is Arke's to propose");
+  });
+
   it("inherits every registered authored world field", () => {
     const changes = Object.fromEntries(
       WorldAuthoredFieldsSchema.keyof().options.map((field) => [field, `Changed ${field}`]),

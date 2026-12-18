@@ -4,7 +4,7 @@ import { preparePlacePlanAction, placePlanActionPreview, executePlacePlanAction,
 import { placePlanTargetId, placePlanFence } from "./place-plan-read.js";
 import { DEFAULT_AUDIO_DRAMA_PLAN, PLACE_PLAN_CHAT_SCHEMA_VERSION, WorldChatChapterReviewActionSchema } from "@arke-studio/contracts";
 import { productionCardPreview } from "./production-card-preview.js";
-import { previewCarriesSceneScore, previewCarriesShotPerformance, previewCarriesShotView, previewCarriesShotWhereabouts, SCENE_SCORE_SCHEMA_VERSION, SHOT_PERFORMANCE_SCHEMA_VERSION, SHOT_VIEW_SCHEMA_VERSION, SHOT_WHEREABOUTS_SCHEMA_VERSION } from "../productions/scene-record.js";
+import { previewCarriesSceneScore, previewCarriesScoreSpots, previewCarriesShotPerformance, previewCarriesShotView, previewCarriesShotWhereabouts, SCENE_SCORE_SCHEMA_VERSION, SCENE_SCORE_SPOTS_SCHEMA_VERSION, SHOT_PERFORMANCE_SCHEMA_VERSION, SHOT_VIEW_SCHEMA_VERSION, SHOT_WHEREABOUTS_SCHEMA_VERSION } from "../productions/scene-record.js";
 import { PRODUCTION_CARD_PREVIEW_SCHEMA_VERSION, PRODUCTION_TIMELINE_CARD_SCHEMA_VERSION, SHEET_CREATION_CARD_REVIEW_SCHEMA_VERSION } from "@arke-studio/contracts";
 import { CUT_RANGE_SCHEMA_VERSION, LOOK_REFERENCES_SCHEMA_VERSION, SEND_COPY_SCHEMA_VERSION, VIEW_REFERENCES_SCHEMA_VERSION, sendCopyRate } from "@arke-studio/contracts";
 import { WorldChatProductionTimelineActionSchema, WorldChatProductionTimelineTranscribeActionSchema, PRODUCTION_TIMELINE_CHAT_SCHEMA_VERSION } from "@arke-studio/contracts";
@@ -2162,6 +2162,7 @@ async function proposalProjection(
   if (previewCarriesShotPerformance(productionPreview)) await store.ensureSchemaVersion(SHOT_PERFORMANCE_SCHEMA_VERSION, "shot-performance");
   if (previewCarriesShotWhereabouts(productionPreview)) await store.ensureSchemaVersion(SHOT_WHEREABOUTS_SCHEMA_VERSION, "shot-whereabouts");
   if (previewCarriesSceneScore(productionPreview)) await store.ensureSchemaVersion(SCENE_SCORE_SCHEMA_VERSION, "scene-score");
+  if (previewCarriesScoreSpots(productionPreview)) await store.ensureSchemaVersion(SCENE_SCORE_SPOTS_SCHEMA_VERSION, "scene-score-spots");
   const fields = review.targets.flatMap((target) =>
     // A script's JSON is the review's, for the changes its lines do not show; on the card it was
     // printed whole beside the readable script and the draft in the score (issue 1888).
@@ -4717,6 +4718,8 @@ async function sharedResourceProjection(
     if (previewCarriesShotWhereabouts(productionPreview)) await store.ensureSchemaVersion(SHOT_WHEREABOUTS_SCHEMA_VERSION, "shot-whereabouts");
     // And a scene's Score, which Arke proposes on one card (epic 3511).
     if (previewCarriesSceneScore(productionPreview)) await store.ensureSchemaVersion(SCENE_SCORE_SCHEMA_VERSION, "scene-score");
+    // And the Score's spotted sounds, which Arke's spotting card proposes (turn 294).
+    if (previewCarriesScoreSpots(productionPreview)) await store.ensureSchemaVersion(SCENE_SCORE_SPOTS_SCHEMA_VERSION, "scene-score-spots");
     shown = { ...shown, productionPreview };
   }
   await writePreparation(store, "world", intent.actionId, payload);

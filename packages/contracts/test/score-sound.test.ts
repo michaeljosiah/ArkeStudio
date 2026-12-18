@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { applyTimelineCommands, sceneSoundBoard, seedStoryPictureTimeline, type ProductionBundle, type Scene, type SceneScore, type ScoreLine } from "../src/index.js";
+import { applyTimelineCommands, sceneSoundBoard, seedStoryPictureTimeline, soundBoardTakeAt, type ScoreSpot, type ProductionBundle, type Scene, type SceneScore, type ScoreLine } from "../src/index.js";
 
 /**
  * The Score's Sound view, its board (design turn 294, step 1): the scene's stretch of the cut on its
@@ -76,5 +76,53 @@ describe("the Score's sound board", () => {
     const withTake = { ...made, takes: [take] };
     const swapped = { ...timeline, tracks: timeline.tracks.map(track => ({ ...track, clips: track.clips.map(clip => clip.id === "cl_sh-c2" ? { ...clip, source: { kind: "take" as const, takeId: take.id, label: "Take 9" } } : clip) })) };
     assert.equal(sceneSoundBoard({ production: withTake, timeline: swapped, sceneId: "sc_creek", score: score([]) })!.shots.find(shot => shot.shotId === "sh_c2")?.takeId, take.id);
+  });
+
+  it("places each spot where the cut plays its take's moment, keeps one a trim took away outside the cut, and times a line by its spot (step 2)", () => {
+    const T2 = "tk_01J8E0000000000000000000T2", PASS = "tk_01J8E0000000000000000000P1", T3 = "tk_01J8E0000000000000000000T3";
+    const clipTake = (id: string, extra: object = {}) => ({ id, jobId: "jb_01J8E0000000000000000000J2", coversShots: ["sh_c2"], kind: "clip", provider: "fal", model: "m",
+      provenance: { canonRevision: 1, sheets: {} }, prompt: "p", references: [], params: {}, cost: { estimatedMicroUsd: 1, actualMicroUsd: null }, dispatchedAt: AT, media: "clip.mp4", ...extra }) as ProductionBundle["takes"][number];
+    // The second shot plays its take from a second in; the third is a set-up cut from a pass, ten seconds into it.
+    const made = { ...production(), takes: [clipTake(T2), clipTake(T3, { segment: { passTakeId: PASS, inSec: 10, outSec: 16 } })],
+      selections: { sh_c2: { acceptedTakeId: T2, trimInSec: 1 }, sh_c3: { acceptedTakeId: T3, trimInSec: 0 } } } as ProductionBundle;
+    const timeline = seedStoryPictureTimeline({ ...made, scenes: made.scenes.slice(0, 2) });
+    const spot = (id: string, lane: ScoreSpot["lane"], takeId: string, atSec: number, extra: Partial<ScoreSpot> = {}): ScoreSpot => ({ id, lane, takeId, atSec, by: "person", ...extra });
+    const spots = [
+      spot("sp_seat", "effect", T2, 2.5, { what: "Leather seat creaks" }),
+      spot("sp_early", "effect", T2, 0.5, { what: "Before the trim" }),
+      spot("sp_crack", "effect", PASS, 13, { what: "Bottle cracks" }),
+      spot("sp_room", "room", T2, 4, { what: "Creek at night" }),
+      spot("sp_wait", "line", T2, 2, { blockId: "blk_wait", endSec: 2.6 }),
+    ];
+    const lines = [{ ...line("l1", "ife", "Wait.", "sh_c2"), blockId: "blk_wait" }, line("l2", "ade", "No.", "sh_c3")];
+    const board = sceneSoundBoard({ production: made, timeline, sceneId: "sc_creek", score: score(lines), spots })!;
+    const at = (id: string) => board.cues.find(cue => cue.spot.id === id)!;
+    assert.equal(at("sp_seat").atSec, 3.5, "the take's 2.5 s plays a second and a half into the shot, which starts at 2 s");
+    assert.equal(at("sp_early").outside, true, "a moment before the selection's in-point is not in the cut, and is kept");
+    assert.equal(at("sp_crack").atSec, 9, "a set-up keeps its pass's clock: 13 s on the pass is 3 s into the set-up, which starts at 6 s");
+    assert.deepEqual([at("sp_room").atSec, at("sp_room").endSec], [0, 12], "a room's bed is the scene's");
+    const wait = board.lanes.find(lane => lane.speaker === "ife")!.lines[0]!;
+    assert.deepEqual([wait.atSec, wait.endSec, wait.timed, wait.spotId], [3, 3.6, true, "sp_wait"]);
+    assert.equal(board.lanes.find(lane => lane.speaker === "ade")!.lines[0]!.timed, false, "a line with no spot shares its shot's span, as before");
+    assert.equal(board.outside, 1);
+    assert.deepEqual(soundBoardTakeAt(board, 3.5), { takeId: T2, sec: 2.5 }, "a press on the board is kept in the take's own seconds");
+    // Trim a second off the shot's head in the cut: the seat moves with its take, not with the cut.
+    const trimmed = { ...timeline, tracks: timeline.tracks.map(track => ({ ...track, clips: track.clips.map(clip => clip.id === "cl_sh-c2" ? { ...clip, sourceInFrames: 24 } : clip) })) };
+    assert.equal(sceneSoundBoard({ production: made, timeline: trimmed, sceneId: "sc_creek", score: score(lines), spots })!.cues.find(cue => cue.spot.id === "sp_seat")!.atSec, 2.5);
+  });
+
+  it("draws a line where its spot puts it after the shot that covered it leaves the cut (codex on PR 3700)", () => {
+    const T3 = "tk_01J8E0000000000000000000T3";
+    const made = { ...production(), takes: [{ id: T3, jobId: "jb_01J8E0000000000000000000J3", coversShots: ["sh_c3"], kind: "clip", provider: "fal", model: "m",
+      provenance: { canonRevision: 1, sheets: {} }, prompt: "p", references: [], params: {}, cost: { estimatedMicroUsd: 1, actualMicroUsd: null }, dispatchedAt: AT, media: "clip.mp4" }],
+      selections: { sh_c3: { acceptedTakeId: T3, trimInSec: 0 } } } as unknown as ProductionBundle;
+    // The line is the second shot's; its spot was moved onto the third shot's take; then the second shot is cut.
+    const timeline = applyTimelineCommands(seedStoryPictureTimeline({ ...made, scenes: made.scenes.slice(0, 2) }), [{ kind: "delete", clipId: "cl_sh-c2" }]);
+    const lines = [{ ...line("l1", "ife", "Wait.", "sh_c2"), blockId: "blk_wait" }, line("l2", "ife", "Gone.", "sh_c2")];
+    const spots: ScoreSpot[] = [{ id: "sp_wait", lane: "line", takeId: T3, atSec: 1, blockId: "blk_wait", by: "person" }];
+    const board = sceneSoundBoard({ production: made, timeline, sceneId: "sc_creek", score: score(lines), spots })!;
+    const drawn = board.lanes.flatMap(lane => lane.lines);
+    assert.deepEqual(drawn.map(entry => [entry.key, entry.timed, entry.shotId, entry.atSec]), [["l1", true, "sh_c3", 7]], "a delete leaves its gap: sh_c3 still starts at 6 s, and its take's 1 s plays at 7 s");
+    assert.equal(board.unplaced, 1, "the untimed line of the cut shot is counted, not drawn");
   });
 });

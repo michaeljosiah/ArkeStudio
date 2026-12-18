@@ -598,6 +598,22 @@ export function previewCarriesSceneScore(preview: ProductionCardPreview | undefi
 }
 
 /**
+ * A Score's spotted sounds (design turn 294, step 2; SPEC-036 R-51) are a strict field of the Score,
+ * which a build before them fails to parse, dropping the scene on scan: the world is raised with the
+ * first scene written carrying one, and before a card that proposes one is kept. (195 follows 194, a
+ * sound anchored to its picture.)
+ */
+export const SCENE_SCORE_SPOTS_SCHEMA_VERSION = 195;
+export function carriesScoreSpots(raw: string): boolean {
+  try { return parseSceneRecord(raw).score?.spots !== undefined; }
+  catch { return false; }
+}
+export function previewCarriesScoreSpots(preview: ProductionCardPreview | undefined): boolean {
+  if (preview?.kind !== "scene") return false;
+  return [preview.before, preview.after].some((scene) => scene?.score?.spots !== undefined);
+}
+
+/**
  * A shot that names the place's position its camera started from (design turn 285, issue 2302)
  * carries a strict staging field a build before the Plan drops the whole scene over, so the world
  * is raised with the first scene written carrying one. The boundary is the plan file's own.

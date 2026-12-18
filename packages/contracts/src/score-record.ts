@@ -137,6 +137,41 @@ export const ScoreSoundSchema = z
   .strict();
 export type ScoreSound = z.infer<typeof ScoreSoundSchema>;
 
+/*
+ * A spotted sound (design turn 294, step 2 of its build; SPEC-036 R-51): once the takes are cut, what
+ * is heard and when, on the picture as it plays. Not the stave above, which says what is wanted before
+ * the shoot: a spot is timed, in its take's own seconds, so a trim in the Cut does not move it (turn
+ * 294 rule 6), and is drawn on the Sound view wherever the scene's cut plays that moment, or outside
+ * it where a trim took the moment away.
+ */
+export const SCORE_SPOT_LANES = ["line", "effect", "room", "music"] as const;
+export type ScoreSpotLane = (typeof SCORE_SPOT_LANES)[number];
+export const SCORE_SPOT_LOUD = ["soft", "normal", "loud"] as const;
+export const SCORE_SPOT_NEAR = ["close", "room", "far"] as const;
+export const ScoreSpotIdSchema = z.string().regex(/^sp_[a-z0-9-]+$/, "expected sp_<slug>");
+export const ScoreSpotSchema = z
+  .object({
+    id: ScoreSpotIdSchema,
+    lane: z.enum(SCORE_SPOT_LANES),
+    /** The take it is heard in, and when in that take's own seconds; `endSec` where it lasts (a line's last word, a dip, music's out). */
+    takeId: z.string().min(1),
+    atSec: z.number().min(0).max(36000),
+    endSec: z.number().positive().max(36000).optional(),
+    /** What it is, in the words Seed Audio is told. A line's words are the Score's own: its block says which. */
+    what: words.optional(),
+    blockId: z.string().min(1).optional(),
+    loud: z.enum(SCORE_SPOT_LOUD).optional(),
+    near: z.enum(SCORE_SPOT_NEAR).optional(),
+    offScreen: z.literal(true).optional(),
+    /** A room's falling away under the scene, where its bed goes quiet; music's None. */
+    dip: z.literal(true).optional(),
+    none: z.literal(true).optional(),
+    /** Who placed it: Arke's spotting, or the person by hand. */
+    by: z.enum(["arke", "person"]),
+  })
+  .strict();
+export type ScoreSpot = z.infer<typeof ScoreSpotSchema>;
+
 export const SceneScoreRecordSchema = z
   .object({
     goingIn: words.optional(),
@@ -146,6 +181,7 @@ export const SceneScoreRecordSchema = z
     setUps: z.array(ScoreSetUpSchema).optional(),
     locks: z.array(ScoreLockSchema).optional(),
     sound: ScoreSoundSchema.optional(),
+    spots: z.array(ScoreSpotSchema).optional(),
   })
   .strict();
 export type SceneScoreRecord = z.infer<typeof SceneScoreRecordSchema>;
@@ -218,6 +254,23 @@ export interface ScorePatch {
   setUps?: Record<string, ScoreSetUpPatch | null> | undefined;
   locks?: ScoreLock[] | null | undefined;
   sound?: { bed?: string | null | undefined; music?: string | null | undefined; cues?: Array<{ blockId: string; text: string }> | null | undefined } | null | undefined;
+  spots?: Record<string, ScoreSpotPatch | null> | undefined;
+}
+
+/** A spot as a patch, by its id: a new spot names its lane, take and time; null takes it away. */
+export interface ScoreSpotPatch {
+  lane?: ScoreSpotLane | undefined;
+  takeId?: string | undefined;
+  atSec?: number | undefined;
+  endSec?: number | null | undefined;
+  what?: string | null | undefined;
+  blockId?: string | null | undefined;
+  loud?: (typeof SCORE_SPOT_LOUD)[number] | null | undefined;
+  near?: (typeof SCORE_SPOT_NEAR)[number] | null | undefined;
+  offScreen?: boolean | undefined;
+  dip?: boolean | undefined;
+  none?: boolean | undefined;
+  by?: "arke" | "person" | undefined;
 }
 
 const StavesPatchSchema: z.ZodType<ScoreStavesPatch, z.ZodTypeDef, ScoreStavesPatch> = z
@@ -262,21 +315,46 @@ const SetUpPatchSchema: z.ZodType<ScoreSetUpPatch, z.ZodTypeDef, ScoreSetUpPatch
   })
   .strict();
 
-export const ScorePatchSchema: z.ZodType<ScorePatch, z.ZodTypeDef, ScorePatch> = z
+const SpotPatchSchema: z.ZodType<ScoreSpotPatch, z.ZodTypeDef, ScoreSpotPatch> = z
   .object({
-    goingIn: settable.describe("What has just happened and what each person knows, in a sentence or two."),
-    people: z.record(SlugSchema, PersonPatchSchema.nullable()).optional(),
-    beats: z.record(ScoreBeatIdSchema, BeatPatchSchema.nullable()).optional(),
-    lines: z.record(z.string().min(1), StavesPatchSchema.nullable()).optional(),
-    setUps: z.record(ScoreSetUpSchema.shape.letter, SetUpPatchSchema.nullable()).optional(),
-    locks: z.array(ScoreLockSchema.extend({ text: said })).max(24).nullable().optional(),
-    sound: z
-      .object({ bed: settable, music: settable, cues: z.array(ScoreCueSchema.extend({ text: said })).max(48).nullable().optional() })
-      .strict()
-      .nullable()
-      .optional(),
+    lane: z.enum(SCORE_SPOT_LANES).optional(),
+    takeId: z.string().min(1).optional(),
+    atSec: z.number().min(0).max(36000).optional(),
+    endSec: z.number().positive().max(36000).nullable().optional(),
+    what: settable,
+    blockId: z.string().min(1).nullable().optional(),
+    loud: z.enum(SCORE_SPOT_LOUD).nullable().optional(),
+    near: z.enum(SCORE_SPOT_NEAR).nullable().optional(),
+    offScreen: z.boolean().optional(),
+    dip: z.boolean().optional(),
+    none: z.boolean().optional(),
+    by: z.enum(["arke", "person"]).optional(),
   })
   .strict();
+
+const scorePatchFields = {
+  goingIn: settable.describe("What has just happened and what each person knows, in a sentence or two."),
+  people: z.record(SlugSchema, PersonPatchSchema.nullable()).optional(),
+  beats: z.record(ScoreBeatIdSchema, BeatPatchSchema.nullable()).optional(),
+  lines: z.record(z.string().min(1), StavesPatchSchema.nullable()).optional(),
+  setUps: z.record(ScoreSetUpSchema.shape.letter, SetUpPatchSchema.nullable()).optional(),
+  locks: z.array(ScoreLockSchema.extend({ text: said })).max(24).nullable().optional(),
+  sound: z
+    .object({ bed: settable, music: settable, cues: z.array(ScoreCueSchema.extend({ text: said })).max(48).nullable().optional() })
+    .strict()
+    .nullable()
+    .optional(),
+};
+export const ScorePatchSchema: z.ZodType<ScorePatch, z.ZodTypeDef, ScorePatch> = z
+  .object({ ...scorePatchFields, spots: z.record(ScoreSpotIdSchema, SpotPatchSchema.nullable()).optional() })
+  .strict();
+
+/**
+ * The Score patch a conversation may carry: everything but spots. A spot is placed by hand on the
+ * Sound view until Arke's spotting card (design turn 294, step 3) offers it, with its own words.
+ */
+export type ChatScorePatch = Omit<ScorePatch, "spots">;
+export const ChatScorePatchSchema: z.ZodType<ChatScorePatch, z.ZodTypeDef, ChatScorePatch> = z.object(scorePatchFields).strict();
 
 /** Why a patch cannot be applied, said the way the scene writer says a refusal. */
 export class ScorePatchRefused extends Error {
@@ -395,6 +473,28 @@ export function applyScorePatch(current: SceneScoreRecord | undefined, patch: Sc
     }
   }
 
+  if (patch.spots !== undefined) {
+    const spots = new Map((current?.spots ?? []).map((spot) => [spot.id, spot]));
+    for (const [id, change] of Object.entries(patch.spots)) {
+      if (change === null) { spots.delete(id); continue; }
+      const before = spots.get(id);
+      const base: Record<string, unknown> = { ...before };
+      delete base.id;
+      // A flag is written only where it is true, as the record keeps it.
+      const flags = Object.fromEntries((["offScreen", "dip", "none"] as const).flatMap((key) => change[key] === undefined ? [] : [[key, change[key] ? true : null]]));
+      const merged = mergeFields<Record<string, unknown>>(base, { ...change, ...flags }) ?? {};
+      const spot = ScoreSpotSchema.safeParse({ id, by: "person", ...merged });
+      if (!spot.success) { refused.push(`spot ${id} needs its lane, its take and when`); continue; }
+      if (spot.data.lane === "line" && spot.data.blockId === undefined) { refused.push(`spot ${id} is a line and names no line`); continue; }
+      if (spot.data.blockId !== undefined) block(spot.data.blockId, `spot ${id}`);
+      if (spot.data.endSec !== undefined && spot.data.endSec <= spot.data.atSec) { refused.push(`spot ${id} ends before it starts`); continue; }
+      spots.set(id, spot.data);
+    }
+    // In the order they are heard within each take, so the record reads the way the board does.
+    const list = [...spots.values()].sort((a, b) => a.takeId.localeCompare(b.takeId) || a.atSec - b.atSec || a.id.localeCompare(b.id));
+    if (list.length === 0) delete next.spots; else next.spots = list;
+  }
+
   if (refused.length > 0) throw new ScorePatchRefused(refused);
   const score = SceneScoreRecordSchema.parse(next);
   return Object.keys(score).length === 0 ? undefined : score;
@@ -429,6 +529,11 @@ export function scoreWithin(score: SceneScoreRecord | undefined, blockIds: Reado
     const { cues: _cues, ...rest } = score.sound;
     const sound = cues.length === 0 ? rest : { ...rest, cues };
     if (Object.keys(sound).length === 0) delete next.sound; else next.sound = sound;
+  }
+  if (score.spots !== undefined) {
+    // A spot of a line the script let go of goes with it; every other spot is the picture's, and stays.
+    const spots = score.spots.filter((spot) => spot.blockId === undefined || blockIds.has(spot.blockId));
+    if (spots.length === 0) delete next.spots; else next.spots = spots;
   }
   return Object.keys(next).length === 0 ? undefined : (next as SceneScoreRecord);
 }

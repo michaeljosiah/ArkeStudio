@@ -1,6 +1,8 @@
 import { basePictureTrack, framesToSeconds, sceneStretches, type ProductionTimeline, type TimelineClip } from "./timeline.js";
+import { clipSourceInSec } from "./editor-clip-speed.js";
 import type { ProductionBundle } from "./client-state.js";
 import type { SceneScore } from "./arke-score.js";
+import type { ScoreSpot } from "./score-record.js";
 
 /*
  * The Score's Sound view, its board (design turn 294, step 1 of its build): the scene as it is cut,
@@ -13,6 +15,11 @@ import type { SceneScore } from "./arke-score.js";
  * until then a shot's lines share its span in the script's order, and the view draws them as the
  * design draws what is not settled, outlined. A line whose shot is not in the cut is counted, not
  * drawn.
+ *
+ * Spots (step 2) are the Score's timed sounds, each kept in its take's own seconds (turn 294 rule 6).
+ * Each clip carries its take's clock, so a spot is drawn wherever the scene's cut plays its moment, a
+ * trim that took the moment away leaving it outside the cut, kept. A line with a spot is drawn where
+ * the spot puts it, solid.
  */
 
 export interface SoundBoardShot {
@@ -24,6 +31,8 @@ export interface SoundBoardShot {
   shotId?: string;
   /** The take a clip plays by its own choice, not the shot's accepted one: its picture is that take's (codex on PR 3699). */
   takeId?: string;
+  /** The take the clip plays, and that take's own second at the clip's first frame: how a spot finds its place. */
+  clock?: TakeClock;
   setUp?: string;
   title: string;
 }
@@ -34,15 +43,35 @@ export interface SoundBoardLine {
   text: string;
   /** An adaptation's join, not the book's words (`screen-dialogue` v1): drawn with its +. */
   added: boolean;
-  shotId: string;
-  /** Its place in its shot's span, in seconds from the scene's first frame, until a cue times it. */
+  /** The scene shot it is drawn in: the one its spot falls in, or the first covering it that the cut plays. */
+  shotId?: string;
+  /** Its place, in seconds from the scene's first frame: its spot's, or its share of its shot's span until it has one. */
   atSec: number;
   endSec: number;
+  /** Whether a spot times it. */
+  timed: boolean;
+  spotId?: string;
+}
+
+/** How long a timed line is drawn where its spot gives no end: about a short line's length. */
+const LINE_SEC = 1.5;
+
+/** A take a clip plays forwards, and the take's own second at the clip's first frame and how fast it runs. */
+export interface TakeClock { takeId: string; inSec: number; speed: number }
+
+/** A spot on the board: where the cut plays it, or outside the cut, kept, where a trim took its moment away. */
+export interface SoundBoardCue {
+  spot: ScoreSpot;
+  atSec?: number;
+  endSec?: number;
+  outside: boolean;
 }
 
 export interface SoundBoardLane { speaker: string; lines: SoundBoardLine[] }
 
 export interface SoundBoard {
+  /** The cut's frames a second: a nudge is one of them. */
+  frameRate: number;
   startFrame: number;
   endFrame: number;
   sec: number;
@@ -50,6 +79,43 @@ export interface SoundBoard {
   lanes: SoundBoardLane[];
   /** Spoken lines whose shot the cut does not play. */
   unplaced: number;
+  /** Every spot but a line's, placed or outside the cut. */
+  cues: SoundBoardCue[];
+  /** Spots the cut no longer plays: kept, counted, and sent with no dub (turn 294 rule 6). */
+  outside: number;
+}
+
+/**
+ * The take a base clip plays and the take's own second at its first frame, read as the join checks
+ * read it: a shot's clip plays its accepted take from the selection's in-point, a take's clip its
+ * take from its own offset, and a set-up cut from a longer pass is that pass, from where the set-up
+ * begins in it, so every set-up of one pass keeps one clock. A clip played backwards has none, nor
+ * one that plays no made clip: its moments are not a take's in order.
+ */
+export function clipTakeClock(clip: TimelineClip, production: Pick<ProductionBundle, "takes" | "selections">, frameRate: number): TakeClock | null {
+  const source = clip.source;
+  if (clip.reverse === true || (source.kind !== "take" && source.kind !== "shot")) return null;
+  const take = production.takes.find(row => row.id === (source.kind === "take" ? source.takeId : production.selections[source.shotId]?.acceptedTakeId));
+  if (take === undefined || take.kind !== "clip") return null;
+  const own = source.kind === "take" ? source.offsetSec ?? 0 : production.selections[source.shotId]?.trimInSec ?? 0;
+  return { takeId: take.segment?.passTakeId ?? take.id, inSec: (take.segment?.inSec ?? 0) + own + clipSourceInSec(clip, frameRate), speed: clip.speed ?? 1 };
+}
+
+/** Where the cut plays a take's second, and how fast: the first clip of the take whose window holds it. */
+export function soundBoardPlace(board: Pick<SoundBoard, "shots">, takeId: string, at: number): { sec: number; speed: number } | undefined {
+  for (const shot of board.shots) {
+    if (shot.clock?.takeId !== takeId) continue;
+    const into = (at - shot.clock.inSec) / shot.clock.speed;
+    if (into >= -1e-6 && into < shot.sec) return { sec: shot.atSec + Math.max(0, into), speed: shot.clock.speed };
+  }
+  return undefined;
+}
+
+/** The take's own second a board time plays, on the shot under it: where a spot placed there by hand is kept. */
+export function soundBoardTakeAt(board: Pick<SoundBoard, "shots">, atSec: number): { takeId: string; sec: number } | null {
+  const shot = board.shots.find(row => atSec >= row.atSec && atSec < row.atSec + row.sec);
+  if (shot?.clock === undefined) return null;
+  return { takeId: shot.clock.takeId, sec: Math.round((shot.clock.inSec + (atSec - shot.atSec) * shot.clock.speed) * 1000) / 1000 };
 }
 
 /**
@@ -65,10 +131,12 @@ function clipShots(clip: TimelineClip, takes: ReadonlyMap<string, { coversShots:
 
 /** The scene's sound board, or null where the scene has no stretch of the cut to draw it on. */
 export function sceneSoundBoard(input: {
-  production: Pick<ProductionBundle, "scenes" | "takes">;
+  production: Pick<ProductionBundle, "scenes" | "takes" | "selections">;
   timeline: Pick<ProductionTimeline, "tracks" | "frameRate">;
   sceneId: string;
   score: Pick<SceneScore, "beats" | "setUpOf">;
+  /** The Score's timed sounds, from its record. */
+  spots?: readonly ScoreSpot[];
   /**
    * The scene's shots in its order, with the script blocks each covers. The Score gives a line the
    * first shot that covers it; the cut may hold another angle of it instead (codex on PR 3699).
@@ -89,7 +157,8 @@ export function sceneSoundBoard(input: {
   for (const clip of clips) {
     const atSec = sec(clip.startFrame - stretch.startFrame), length = sec(clip.durationFrames), shown = clipShots(clip, takes);
     const first = shown[0];
-    shots.push({ clipId: clip.id, atSec, sec: length, title: clip.source.label, ...(clip.source.kind === "take" ? { takeId: clip.source.takeId } : {}),
+    const clock = clipTakeClock(clip, production, rate);
+    shots.push({ clipId: clip.id, atSec, sec: length, title: clip.source.label, ...(clip.source.kind === "take" ? { takeId: clip.source.takeId } : {}), ...(clock === null ? {} : { clock }),
       ...(first !== undefined ? { shotId: first } : {}), ...(first !== undefined && score.setUpOf.has(first) ? { setUp: score.setUpOf.get(first)! } : {}) });
     shown.forEach((shotId, index) => {
       if (!spans.has(shotId)) spans.set(shotId, { atSec: atSec + length * index / shown.length, endSec: atSec + length * (index + 1) / shown.length });
@@ -102,16 +171,46 @@ export function sceneSoundBoard(input: {
   const playedIn = (line: (typeof spoken)[number]): string | undefined =>
     (line.blockId === undefined ? [] : covering.get(line.blockId) ?? []).find(shotId => spans.has(shotId))
       ?? (line.shotId !== undefined && spans.has(line.shotId) ? line.shotId : undefined);
-  const placed = spoken.flatMap(line => { const shotId = playedIn(line); return shotId === undefined ? [] : [{ line, shotId }]; });
-  const byShot = new Map<string, typeof placed>();
-  for (const entry of placed) byShot.set(entry.shotId, [...(byShot.get(entry.shotId) ?? []), entry]);
+  const length = sec(stretch.endFrame - stretch.startFrame);
+  const placeSpot = (spot: ScoreSpot): SoundBoardCue => {
+    // A room's bed and the scene's "no music" are the scene's, start to end, wherever they were placed.
+    if (spot.endSec === undefined && ((spot.lane === "room" && spot.dip !== true) || (spot.lane === "music" && spot.none === true))) return { spot, atSec: 0, endSec: length, outside: false };
+    const at = soundBoardPlace({ shots }, spot.takeId, spot.atSec);
+    if (at === undefined) return { spot, outside: true };
+    // Its end runs on from its start at the start's speed, and stops where the scene does.
+    return { spot, atSec: at.sec, ...(spot.endSec === undefined ? {} : { endSec: Math.min(length, at.sec + (spot.endSec - spot.atSec) / at.speed) }), outside: false };
+  };
+  const lineSpots = new Map((input.spots ?? []).filter(spot => spot.lane === "line" && spot.blockId !== undefined).map(spot => [spot.blockId!, placeSpot(spot)] as const));
+  // A line its spot places is drawn there, whatever became of the shot that first covered it (codex on
+  // PR 3700); one with no spot in the cut sits in the shot that plays it, its shot's untimed lines sharing its span.
+  const shotAt = (at: number) => shots.find(row => at >= row.atSec && at < row.atSec + row.sec)?.shotId;
+  // `timed`: the cue that places it; `spot`: its spot, placed or kept outside the cut.
+  type Placed = { line: (typeof spoken)[number]; shotId: string | undefined; timed?: SoundBoardCue; spot?: ScoreSpot };
+  const placed = spoken.flatMap((line): Placed[] => {
+    const cue = line.blockId === undefined ? undefined : lineSpots.get(line.blockId);
+    if (cue !== undefined && !cue.outside) return [{ line, shotId: shotAt(cue.atSec!) ?? playedIn(line), timed: cue, spot: cue.spot }];
+    const shotId = playedIn(line);
+    return shotId === undefined ? [] : [{ line, shotId, ...(cue === undefined ? {} : { spot: cue.spot }) }];
+  });
+  const untimed = new Map<string, Placed[]>();
+  for (const entry of placed) if (entry.timed === undefined) untimed.set(entry.shotId!, [...(untimed.get(entry.shotId!) ?? []), entry]);
   const lanes: SoundBoardLane[] = [];
   for (const entry of placed) {
-    const { line, shotId } = entry, span = spans.get(shotId)!, siblings = byShot.get(shotId)!, index = siblings.indexOf(entry), share = (span.endSec - span.atSec) / siblings.length;
+    const { line, shotId, timed, spot } = entry;
     let lane = lanes.find(row => row.speaker === line.speaker);
     if (lane === undefined) lanes.push(lane = { speaker: line.speaker!, lines: [] });
-    lane.lines.push({ key: line.key, speaker: line.speaker!, text: line.text, added: line.added, shotId,
-      atSec: span.atSec + share * index, endSec: span.atSec + share * (index + 1) });
+    let at: { atSec: number; endSec: number };
+    if (timed !== undefined) at = { atSec: timed.atSec!, endSec: timed.endSec ?? Math.min(timed.atSec! + LINE_SEC, length) };
+    else {
+      const span = spans.get(shotId!)!, siblings = untimed.get(shotId!)!, index = siblings.indexOf(entry), share = (span.endSec - span.atSec) / siblings.length;
+      at = { atSec: span.atSec + share * index, endSec: span.atSec + share * (index + 1) };
+    }
+    lane.lines.push({ key: line.key, speaker: line.speaker!, text: line.text, added: line.added, ...(shotId === undefined ? {} : { shotId }), ...at,
+      timed: timed !== undefined, ...(spot !== undefined ? { spotId: spot.id } : {}) });
   }
-  return { startFrame: stretch.startFrame, endFrame: stretch.endFrame, sec: sec(stretch.endFrame - stretch.startFrame), shots, lanes, unplaced: spoken.length - placed.length };
+  const cues = (input.spots ?? []).filter(spot => spot.lane !== "line").map(placeSpot);
+  // A line's spot outside the cut counts once: as a spot where its line is drawn, as the line where it is not.
+  const drawn = new Set(placed.flatMap(entry => entry.line.blockId === undefined ? [] : [entry.line.blockId]));
+  const outside = cues.filter(cue => cue.outside).length + [...lineSpots].filter(([blockId, cue]) => cue.outside && drawn.has(blockId)).length;
+  return { startFrame: stretch.startFrame, endFrame: stretch.endFrame, frameRate: rate, sec: length, shots, lanes, unplaced: spoken.length - placed.length, cues, outside };
 }

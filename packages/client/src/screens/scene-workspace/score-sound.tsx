@@ -1,16 +1,40 @@
-import { useMemo, type CSSProperties } from "react";
-import { characterLabels, orderedShots, sceneSoundBoard, type ArtifactSidecar, type ProductionBundle, type ProductionTimeline, type SceneRecord, type SceneScore, type WorldBundle } from "@arke-studio/contracts";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import {
+  characterLabels,
+  orderedShots,
+  sceneSoundBoard,
+  soundBoardPlace,
+  soundBoardTakeAt,
+  type ArtifactSidecar,
+  type ProductionBundle,
+  type ProductionTimeline,
+  type SceneRecord,
+  type SceneScore,
+  type ScorePatch,
+  type ScoreSpot,
+  type ScoreSpotPatch,
+  type SoundBoard,
+  type WorldBundle,
+} from "@arke-studio/contracts";
 import { mediaUrl } from "../../lib/media.js";
 import { characterPortraitPath, Portrait } from "../../components/portrait.js";
+import { ChevronLeft, ChevronRight, Trash } from "../../components/icons.js";
 import { shotPicturePath, takePicturePath } from "./boards.js";
 import { sceneHeading, scoreColours } from "./score.js";
 
 /*
- * The Score's Sound view (design turn 294a, step 1 of its build): the scene as it is cut, on its own
- * clock, a lane for each person who speaks with the Score's lines on it, then Effects, Room and Music.
- * It reads the scene's stretch of the cut and the Score and writes nothing. Until cues come (the next
- * step), a line sits in the shot that plays it, drawn outlined as the design draws what is not yet
- * settled; Effects, Room and Music wait for theirs.
+ * The Score's Sound view (design turn 294): the scene as it is cut, on its own clock, a lane for each
+ * person who speaks with the Score's lines on it, then Effects, Room and Music.
+ *
+ * Step 2 of its build adds cues, placed by hand (294b). A press on the Effects, Room or Music lane
+ * opens an empty cue there; a press on a mark opens it. An open cue shows the frame it sits on, runs a
+ * line down the board through that moment, and is moved a frame either way (Shift: a second), made
+ * loud or soft, near or far, seen or not, and deleted. A line is timed the same way: opened, then
+ * nudged, or moved by a press on its speaker's lane. Each cue is kept in its take's own seconds, so a
+ * trim in the Cut never moves it; one whose moment the cut no longer plays is kept, and counted.
+ *
+ * The scene allows one write in flight, and a nudge is a press, so the open cue is edited here and
+ * written a moment after the last change: a run of nudges is one version of the scene, not twenty.
  */
 
 /** A ruler that reads: a step of whole seconds that puts five or six marks across the scene. */
@@ -19,20 +43,90 @@ function rulerStep(sec: number): number {
   return 600;
 }
 const clock = (sec: number) => sec < 60 ? `${Math.round(sec * 10) / 10} s` : `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
+/** To the frame: a nudge has to show. */
+const fine = (sec: number) => `${sec.toFixed(2)} s`;
+const WRITE_AFTER_MS = 350;
+type Lane = ScoreSpot["lane"];
 
-export function SceneScoreSound({ world, production, scene, score, artifacts, timeline }: {
+/** A spot's fields as the patch sets them: every field named, so a write leaves nothing behind. */
+function spotPatch(spot: ScoreSpot): ScoreSpotPatch {
+  const what = spot.what?.trim();
+  return {
+    lane: spot.lane, takeId: spot.takeId, atSec: spot.atSec, endSec: spot.endSec ?? null, what: what || null, blockId: spot.blockId ?? null,
+    loud: spot.loud ?? null, near: spot.near ?? null, offScreen: spot.offScreen === true, dip: spot.dip === true, none: spot.none === true, by: spot.by,
+  };
+}
+const sameSpot = (a: ScoreSpot, b: ScoreSpot) => JSON.stringify(spotPatch(a)) === JSON.stringify(spotPatch(b));
+/** What a cue needs before it is worth keeping: an effect, a bed or music says what it is. */
+const complete = (spot: ScoreSpot) => spot.lane === "line" || spot.dip === true || spot.none === true || (spot.what?.trim() ?? "") !== "";
+const newSpotId = () => `sp_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`;
+/** A bed under the whole scene, and the scene's no music: they are the scene's, and have no moment of their own. */
+const sceneWide = (spot: ScoreSpot) => spot.endSec === undefined && ((spot.lane === "room" && spot.dip !== true) || (spot.lane === "music" && spot.none === true));
+
+export function SceneScoreSound({ world, production, scene, score, artifacts, timeline, locked, refusalVersion, onScore }: {
   world: WorldBundle;
   production: ProductionBundle;
   scene: SceneRecord;
   score: SceneScore;
   artifacts: readonly ArtifactSidecar[];
   timeline: ProductionTimeline;
+  locked: boolean;
+  refusalVersion: number;
+  onScore: (patch: ScorePatch) => boolean;
 }) {
   // The scene's shots in its order, each with the blocks it covers: a scene whose flow will not order has none to offer.
   const shots = useMemo(() => { try { return orderedShots(scene); } catch { return []; } }, [scene]);
-  const board = useMemo(() => sceneSoundBoard({ production, timeline, sceneId: scene.id, score, shots }), [production, timeline, scene.id, shots, score]);
+  const saved = useMemo(() => scene.score?.spots ?? [], [scene.score?.spots]);
+  // The open cue as it is being edited, and whether the person has changed it since it opened.
+  const [draft, setDraft] = useState<ScoreSpot | null>(null);
+  const [touched, setTouched] = useState(false);
+  const spots = useMemo(() => draft === null || !touched ? saved : [...saved.filter(spot => spot.id !== draft.id), draft], [saved, draft, touched]);
+  const board = useMemo(() => sceneSoundBoard({ production, timeline, sceneId: scene.id, score, shots, spots }), [production, timeline, scene.id, shots, score, spots]);
   const colours = useMemo(() => scoreColours(scene, world.sheets), [scene, world.sheets]);
   const labels = useMemo(() => characterLabels(world.sheets), [world.sheets]);
+
+  // Written a moment after the last change, once nothing else is in flight; a refusal puts back what is kept.
+  const write = useRef(onScore);
+  write.current = onScore;
+  useEffect(() => {
+    if (draft === null || !touched || locked || !complete(draft)) return;
+    const kept = saved.find(spot => spot.id === draft.id);
+    if (kept !== undefined && sameSpot(kept, draft)) return;
+    const timer = setTimeout(() => write.current({ spots: { [draft.id]: spotPatch(draft) } }), WRITE_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [draft, touched, locked, saved]);
+  // A cue left before its write was due is written as it is left: switching cues, closing one, or leaving the view.
+  const pending = useRef<() => void>(() => {});
+  pending.current = () => {
+    if (draft === null || !touched || locked || !complete(draft)) return;
+    const kept = saved.find(spot => spot.id === draft.id);
+    if (kept === undefined || !sameSpot(kept, draft)) write.current({ spots: { [draft.id]: spotPatch(draft) } });
+  };
+  const flush = () => pending.current();
+  useEffect(() => () => pending.current(), []);
+  // The record answers the open cue (codex on PR 3700). Once a write lands, the draft is clean again; a
+  // clean draft follows what others write to its cue (another window, Arke), and closes if they delete
+  // it. Only an edit the record has not yet taken is written, so nothing is ever written back over it.
+  const seen = useRef<string | null>(null);
+  useEffect(() => {
+    if (draft === null) return;
+    const kept = saved.find(spot => spot.id === draft.id);
+    if (kept !== undefined) seen.current = draft.id;
+    if (touched) {
+      if (kept !== undefined && sameSpot(kept, draft)) setTouched(false);
+      return;
+    }
+    if (kept !== undefined && !sameSpot(kept, draft)) setDraft(kept);
+    else if (kept === undefined && seen.current === draft.id) setDraft(null);
+  }, [saved, draft, touched]);
+  const refusals = useRef(refusalVersion);
+  useEffect(() => {
+    if (refusals.current === refusalVersion) return;
+    refusals.current = refusalVersion;
+    setTouched(false);
+    setDraft(current => current === null ? null : saved.find(spot => spot.id === current.id) ?? null);
+  }, [refusalVersion, saved]);
+
   if (board === null) return null;
   const heading = sceneHeading(world, scene);
   const slug = world.meta.slug;
@@ -45,14 +139,124 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
     return path === null || slug === undefined ? null : mediaUrl(slug, path);
   };
   const nameOf = (sheetId: string) => labels.get(sheetId)?.label ?? world.sheets.find(sheet => sheet.id === sheetId)?.name ?? sheetId;
-  const empty = (lane: string) => <div className="fy-sound__row" data-lane={lane} key={lane}><span className="fy-sound__label">{lane}</span><div className="fy-sound__track" /></div>;
+
+  const open = (spot: ScoreSpot) => { flush(); setDraft(spot); setTouched(false); };
+  const close = () => { flush(); setDraft(null); setTouched(false); };
+  const change = (next: ScoreSpot) => { setDraft(next); setTouched(true); };
+  const isOpen = (id: string) => draft?.id === id;
+  // Where a board time falls, as a cue's moment in its take: null on a clip that plays no take (a title, a still).
+  const pressedAt = (event: MouseEvent<HTMLElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const atSec = Math.min(board.sec, Math.max(0, (event.clientX - rect.left) / rect.width * board.sec));
+    const shot = board.shots.find(row => atSec >= row.atSec && atSec < row.atSec + row.sec);
+    const take = soundBoardTakeAt(board, atSec);
+    return take === null || shot?.clock === undefined ? null : { ...take, endSec: Math.round((shot.clock.inSec + shot.sec * shot.clock.speed) * 1000) / 1000 };
+  };
+  // A press on an empty stretch of a lane: a new cue there, or, on a person's lane, the open line moved there.
+  const pressLane = (lane: Lane, speaker?: string) => (event: MouseEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget || locked) return;
+    const at = pressedAt(event);
+    if (at === null) return;
+    if (lane === "line") {
+      if (draft?.lane === "line" && board.lanes.find(row => row.speaker === speaker)?.lines.some(line => line.key === openLineKey)) {
+        change({ ...draft, takeId: at.takeId, atSec: at.sec, ...(draft.endSec === undefined ? {} : { endSec: Math.round((at.sec + draft.endSec - draft.atSec) * 1000) / 1000 }) });
+      }
+      return;
+    }
+    flush();
+    const bed = saved.find(spot => spot.lane === "room" && spot.dip !== true);
+    // The room's first cue is its bed, under the whole scene; once it has one, a press is where it falls away, to the end of that shot.
+    const spot: ScoreSpot = lane === "room" && bed !== undefined ? { id: newSpotId(), lane, takeId: at.takeId, atSec: at.sec, endSec: at.endSec, dip: true, by: "person" }
+      : lane === "music" ? { id: newSpotId(), lane, takeId: at.takeId, atSec: at.sec, endSec: at.endSec, by: "person" }
+      : { id: newSpotId(), lane, takeId: at.takeId, atSec: at.sec, by: "person" };
+    setDraft(spot);
+    // A fall-away says what it is by being one; it is kept the moment it is placed.
+    setTouched(spot.dip === true);
+  };
+
+  // A line opened: its spot, or a new one where the line is drawn now, kept only once it is changed.
+  const lineSpot = (blockId: string, atSec: number): ScoreSpot | null => {
+    const kept = saved.find(spot => spot.lane === "line" && spot.blockId === blockId);
+    if (kept !== undefined) return kept;
+    const take = soundBoardTakeAt(board, atSec);
+    return take === null ? null : { id: newSpotId(), lane: "line", takeId: take.takeId, atSec: take.sec, blockId, by: "person" };
+  };
+  const linesByKey = new Map(board.lanes.flatMap(lane => lane.lines.map(line => [line.key, line] as const)));
+  const blockOfKey = new Map(score.beats.flatMap(beat => beat.lines).flatMap(line => line.blockId === undefined ? [] : [[line.key, line.blockId] as const]));
+  const openLineKey = draft?.lane === "line" ? [...linesByKey.values()].find(line => blockOfKey.get(line.key) === draft.blockId)?.key : undefined;
+
+  // The open cue's moment on the board, the shot under it, and a frame of it in its take.
+  const placed = draft === null ? undefined : sceneWide(draft) ? undefined : soundBoardPlace(board, draft.takeId, draft.atSec);
+  const under = placed === undefined ? undefined : board.shots.findIndex(row => placed.sec >= row.atSec && placed.sec < row.atSec + row.sec);
+  // A nudge lands on a frame of the cut, whichever take plays there: counted from frames, a run of them never drifts.
+  const nudge = (frames: number) => {
+    if (draft === null || placed === undefined || locked) return;
+    const frame = Math.min(Math.round(board.sec * board.frameRate) - 1, Math.max(0, Math.round(placed.sec * board.frameRate) + frames));
+    const take = soundBoardTakeAt(board, frame / board.frameRate);
+    if (take === null) return;
+    change({ ...draft, takeId: take.takeId, atSec: take.sec, ...(draft.endSec === undefined ? {} : { endSec: Math.round((take.sec + draft.endSec - draft.atSec) * 1000) / 1000 }) });
+  };
+  // Deleting is never a write of the cue first: an unkept cue is let go of, a kept one taken away (codex on PR 3700).
+  const remove = () => {
+    if (draft === null) return;
+    if (saved.some(spot => spot.id === draft.id) && !write.current({ spots: { [draft.id]: null } })) return;
+    setDraft(null);
+    setTouched(false);
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (draft === null) return;
+    const typing = ["INPUT", "TEXTAREA"].includes((event.target as HTMLElement).tagName);
+    if (event.key === "Escape") { close(); event.stopPropagation(); return; }
+    if (typing) return;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      nudge((event.key === "ArrowLeft" ? -1 : 1) * (event.shiftKey ? board.frameRate : 1));
+      event.preventDefault();
+      event.stopPropagation();
+    } else if ((event.key === "Delete" || event.key === "Backspace") && !locked) {
+      remove();
+      event.preventDefault();
+    }
+  };
+
+  const toggle = (id: string, spot: () => ScoreSpot | null) => () => {
+    if (isOpen(id)) { close(); return; }
+    const next = spot();
+    if (next !== null) open(next);
+  };
+  const cueMark = (cue: SoundBoard["cues"][number]): ReactNode => {
+    const { spot } = cue;
+    if (cue.outside || cue.atSec === undefined) return null;
+    const pressed = isOpen(spot.id);
+    const common = { key: spot.id, type: "button" as const, "aria-pressed": pressed, onClick: toggle(spot.id, () => spot), title: spot.what };
+    if (spot.lane === "effect") {
+      const next = board.cues.filter(other => other.spot.lane === "effect" && !other.outside && (other.atSec ?? 0) > cue.atSec!).map(other => other.atSec!).sort((a, b) => a - b)[0] ?? board.sec;
+      return <button {...common} className="fy-sound__fx" style={{ left: pct(cue.atSec), maxWidth: `calc(${pct(next - cue.atSec)} - 4px)` }}><span>{spot.what}</span></button>;
+    }
+    if (spot.lane === "room") {
+      if (spot.dip === true) return <button {...common} className="fy-sound__dip" style={{ left: pct(cue.atSec), width: pct((cue.endSec ?? board.sec) - cue.atSec) }}>Falls away</button>;
+      return <button {...common} className="fy-sound__room" style={{ left: pct(cue.atSec), width: pct((cue.endSec ?? board.sec) - cue.atSec) }}><span>{spot.what}</span></button>;
+    }
+    if (spot.none === true) return <button {...common} className="fy-sound__none" style={{ left: pct(cue.atSec), width: pct((cue.endSec ?? board.sec) - cue.atSec) }}>None</button>;
+    return <button {...common} className="fy-sound__music" style={{ left: pct(cue.atSec), width: pct((cue.endSec ?? Math.min(board.sec, cue.atSec + 2)) - cue.atSec) }}><span>{spot.what}</span></button>;
+  };
+  const lane = (kind: Exclude<Lane, "line">, label: string) => (
+    <div className="fy-sound__row" data-lane={kind} key={kind}>
+      <span className="fy-sound__label">{label}</span>
+      <div className="fy-sound__track" data-pressable={locked ? undefined : "true"} onClick={pressLane(kind)}>
+        {board.cues.filter(cue => cue.spot.lane === kind).map(cueMark)}
+      </div>
+    </div>
+  );
+
+  const cues = board.lanes.reduce((count, row) => count + row.lines.filter(line => line.timed).length, 0) + board.cues.filter(cue => !cue.outside).length;
+  const away = board.unplaced + board.outside;
   return (
-    <section className="fy-score fy-sound" aria-label="Score" data-testid="scene-score" data-view="sound">
+    <section className="fy-score fy-sound" aria-label="Score" data-testid="scene-score" data-view="sound" onKeyDown={onKeyDown}>
       {heading === null ? null : <p className="fy-score__slug">{heading}</p>}
       <div className="fy-sound__head">
-        <span className="fy-sound__sum fy-mono">{clock(board.sec)} · {board.shots.length} {board.shots.length === 1 ? "shot" : "shots"}{board.unplaced > 0 ? ` · ${board.unplaced} not in the cut` : ""}</span>
+        <span className="fy-sound__sum fy-mono">{clock(board.sec)} · {board.shots.length} {board.shots.length === 1 ? "shot" : "shots"}{cues > 0 ? ` · ${cues} ${cues === 1 ? "cue" : "cues"}` : ""}{away > 0 ? ` · ${away} not in the cut` : ""}</span>
       </div>
-      <div className="fy-sound__board" data-timed="false">
+      <div className="fy-sound__board">
         <div className="fy-sound__row fy-sound__row--ruler"><span className="fy-sound__label" /><div className="fy-sound__track">
           {ticks.map(sec => <span key={sec} className="fy-sound__tick fy-mono" style={{ left: pct(sec) }}>{sec === 0 ? "0" : clock(sec)}</span>)}
         </div></div>
@@ -65,26 +269,129 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
             </span>;
           })}
         </div></div>
-        {board.lanes.map(lane => {
-          const colour = colours.get(lane.speaker) ?? "var(--foreground)";
-          return <div key={lane.speaker} className="fy-sound__row" data-lane={lane.speaker} style={{ "--who": colour } as CSSProperties}>
+        {board.lanes.map(row => {
+          const colour = colours.get(row.speaker) ?? "var(--foreground)";
+          return <div key={row.speaker} className="fy-sound__row" data-lane={row.speaker} style={{ "--who": colour } as CSSProperties}>
             <span className="fy-sound__label">
-              {slug === undefined ? null : <span className="fy-sound__face"><Portrait worldSlug={slug} path={characterPortraitPath(world, lane.speaker)} label="" radius={999} /></span>}
-              {nameOf(lane.speaker)}
+              {slug === undefined ? null : <span className="fy-sound__face"><Portrait worldSlug={slug} path={characterPortraitPath(world, row.speaker)} label="" radius={999} /></span>}
+              {nameOf(row.speaker)}
             </span>
-            <div className="fy-sound__track">
-              {lane.lines.map(line => (
-                <span key={line.key} className="fy-sound__line" title={line.text} style={{ left: pct(line.atSec), width: pct(line.endSec - line.atSec) }}>
+            <div className="fy-sound__track" onClick={pressLane("line", row.speaker)}>
+              {row.lines.map((line, index) => {
+                const blockId = blockOfKey.get(line.key);
+                // At least as long as it is heard, and as long as its words need up to the speaker's next line, as the design draws it.
+                const room = Math.max(line.endSec, row.lines.slice(index + 1).map(next => next.atSec).find(at => at > line.atSec) ?? board.sec) - line.atSec;
+                const id = line.spotId ?? `line:${line.key}`;
+                const pressed = openLineKey === line.key;
+                return <button key={line.key} type="button" className="fy-sound__line" data-timed={line.timed ? "true" : "false"} aria-pressed={pressed} title={line.text}
+                  style={{ left: pct(line.atSec), minWidth: pct(line.endSec - line.atSec), maxWidth: `calc(${pct(room)} - 4px)` }}
+                  onClick={blockId === undefined ? undefined : () => { if (pressed) close(); else { const spot = lineSpot(blockId, line.atSec); if (spot !== null) open(spot); } }}
+                  data-cue={id}>
                   <span>{line.text}</span>{line.added ? <i className="fy-score__added" title="Added to the book's words">+</i> : null}
-                </span>
-              ))}
+                </button>;
+              })}
             </div>
           </div>;
         })}
-        {empty("Effects")}
-        {empty("Room")}
-        {empty("Music")}
+        {lane("effect", "Effects")}
+        {lane("room", "Room")}
+        {lane("music", "Music")}
+        {placed === undefined ? null : <span className="fy-sound__play" style={{ "--at": placed.sec / board.sec } as CSSProperties} />}
       </div>
+      {draft === null ? null : (
+        <CuePanel
+          spot={draft}
+          board={board}
+          placed={placed}
+          shotNumber={under === undefined || under < 0 ? undefined : under + 1}
+          kept={saved.some(spot => spot.id === draft.id)}
+          locked={locked}
+          words={draft.lane === "line" ? linesByKey.get(openLineKey ?? "")?.text : undefined}
+          frame={frameOf(production, slug, draft, board, under, picture)}
+          onChange={change}
+          onNudge={nudge}
+          onDelete={remove}
+        />
+      )}
     </section>
+  );
+}
+
+/** The frame a cue sits on: its take at its moment, or the picture of the shot it falls in. */
+function frameOf(production: ProductionBundle, slug: string | undefined, spot: ScoreSpot, board: SoundBoard, under: number | undefined,
+  picture: (shotId: string | undefined, takeId: string | undefined) => string | null): { video?: string; sec: number; still: string | null } {
+  const take = production.takes.find(candidate => candidate.id === spot.takeId);
+  const shot = under === undefined || under < 0 ? undefined : board.shots[under];
+  const still = shot === undefined ? null : picture(shot.shotId, shot.takeId);
+  const video = typeof take?.media === "string" && slug !== undefined ? mediaUrl(slug, `productions/${production.meta.id}/takes/${take.id}/${take.media}`) : undefined;
+  return { ...(video === undefined ? {} : { video }), sec: spot.atSec, still };
+}
+
+const LOUD = [["Soft", "soft"], ["Normal", "normal"], ["Loud", "loud"]] as const;
+const NEAR = [["Close", "close"], ["Room", "room"], ["Far", "far"]] as const;
+
+function CuePanel({ spot, board, placed, shotNumber, kept, locked, words, frame, onChange, onNudge, onDelete }: {
+  spot: ScoreSpot;
+  board: SoundBoard;
+  placed: { sec: number } | undefined;
+  shotNumber: number | undefined;
+  kept: boolean;
+  locked: boolean;
+  words: string | undefined;
+  frame: { video?: string; sec: number; still: string | null };
+  onChange: (spot: ScoreSpot) => void;
+  onNudge: (frames: number) => void;
+  onDelete: () => void;
+}) {
+  const video = useRef<HTMLVideoElement>(null);
+  // The Score scrolls inside the page: a cue opened under the fold is brought just into view.
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => { panel.current?.scrollIntoView?.({ block: "nearest" }); }, [spot.id]);
+  // The frame follows the cue as it is nudged: the take seeks rather than reloads.
+  useEffect(() => { if (video.current !== null && Number.isFinite(frame.sec)) video.current.currentTime = frame.sec; }, [frame.sec, frame.video]);
+  const set = (fields: Partial<ScoreSpot>) => {
+    const next = { ...spot, ...fields } as Record<string, unknown>;
+    for (const [key, value] of Object.entries(fields)) if (value === undefined) delete next[key];
+    onChange(next as ScoreSpot);
+  };
+  const seg = (label: string, options: readonly (readonly [string, string])[], on: string | undefined, pick: (value: string) => void) => (
+    <div className="fy-sound__cuerow"><span>{label}</span>
+      <div className="fy-sw__layouts fy-sound__seg" role="group" aria-label={label}>
+        {options.map(([text, value]) => <button key={value} type="button" aria-pressed={on === value} disabled={locked} onClick={() => pick(value)}>{text}</button>)}
+      </div>
+    </div>
+  );
+  const wide = sceneWide(spot);
+  const titled = spot.lane === "line" ? <h3>{words}</h3>
+    : spot.dip === true ? <h3>Falls away</h3>
+    : spot.none === true ? <h3>None</h3>
+    : <input className="fy-sound__what" value={spot.what ?? ""} placeholder="What is heard" aria-label="What is heard" disabled={locked} autoFocus={!kept}
+        onChange={event => set({ what: event.target.value })} />;
+  return (
+    <div className="fy-sound__cue" data-testid="sound-cue" ref={panel}>
+      {frame.video !== undefined
+        ? <video ref={video} className="fy-sound__frame" src={frame.video} poster={frame.still ?? undefined} preload="auto" muted playsInline aria-hidden="true" onLoadedMetadata={event => { event.currentTarget.currentTime = frame.sec; }} />
+        : frame.still === null ? <span className="fy-sound__frame" /> : <img className="fy-sound__frame" src={frame.still} alt="" draggable={false} />}
+      <div className="fy-sound__cuebody">
+        <div className="fy-sound__cuetop">
+          {titled}
+          {kept ? <span className="fy-sound__from">{spot.by === "arke" ? "Arke" : "You"}</span> : null}
+          <span className="fy-sound__push" />
+          {spot.lane === "music" ? <button type="button" className="ui-btn ui-btn--outline ui-btn--sm" aria-pressed={spot.none === true} disabled={locked}
+            onClick={() => spot.none === true ? set({ none: undefined }) : set({ none: true, what: undefined, endSec: undefined })}>None</button> : null}
+          {kept ? <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" aria-label="Delete" title="Delete" disabled={locked} onClick={onDelete}><Trash size={14} /></button> : null}
+        </div>
+        {wide ? null : (
+          <div className="fy-sound__cuerow"><span>At</span>
+            <b className="fy-mono">{placed === undefined ? "Not in the cut" : `${fine(placed.sec)}${shotNumber === undefined ? "" : ` · shot ${shotNumber}`}`}</b>
+            <button type="button" className="ui-btn ui-btn--outline ui-btn--sm fy-sound__nudge" aria-label="A frame earlier" title="A frame earlier (Shift: a second)" disabled={locked || placed === undefined} onClick={event => onNudge(event.shiftKey ? -board.frameRate : -1)}><ChevronLeft size={14} /></button>
+            <button type="button" className="ui-btn ui-btn--outline ui-btn--sm fy-sound__nudge" aria-label="A frame later" title="A frame later (Shift: a second)" disabled={locked || placed === undefined} onClick={event => onNudge(event.shiftKey ? board.frameRate : 1)}><ChevronRight size={14} /></button>
+          </div>
+        )}
+        {spot.lane === "line" || spot.lane === "effect" || (spot.lane === "room" && spot.dip !== true) ? seg("Loud", LOUD, spot.loud ?? "normal", value => set({ loud: value === "normal" ? undefined : value as ScoreSpot["loud"] })) : null}
+        {spot.lane === "line" || spot.lane === "effect" || (spot.lane === "room" && spot.dip !== true) ? seg("Near", NEAR, spot.near, value => set({ near: value as ScoreSpot["near"] })) : null}
+        {spot.lane === "line" || spot.lane === "effect" ? seg("Seen", [["On screen", "on"], ["Off", "off"]], spot.offScreen === true ? "off" : "on", value => set({ offScreen: value === "off" ? true : undefined })) : null}
+      </div>
+    </div>
   );
 }
