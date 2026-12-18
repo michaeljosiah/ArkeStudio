@@ -1,0 +1,33 @@
+{
+  "id": "example.river",
+  "name": "The Forgotten Ford",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "permissions": [],
+  "contributes": {
+    "starter": {
+      "sheets": [
+        {
+          "id": "river-keeper",
+          "kind": "character",
+          "name": "River Keeper",
+          "sections": [
+            { "heading": "Essence", "body": "Oath — No traveller crosses the ford without leaving a memory. Which promise would make the keeper break this rule?" },
+            { "heading": "Appearance", "body": "A grey coat with an empty pocket for every promise kept." }
+          ],
+          "links": ["forgotten-ford"]
+        },
+        {
+          "id": "forgotten-ford",
+          "kind": "location",
+          "name": "Forgotten Ford",
+          "sections": [
+            { "heading": "Look", "body": "The paving stones vanish beneath the current one by one." },
+            { "heading": "Customs", "body": "Each traveller whispers the name they are willing to forget." }
+          ]
+        }
+      ],
+      "proseStyle": { "pov": "close third", "tense": "past", "voice": "Describe magic through small changes in familiar objects." }
+    }
+  }
+}

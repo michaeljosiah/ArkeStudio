@@ -1,0 +1,19 @@
+{
+  "id": "example.sunrise",
+  "name": "Sunrise image service",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "permissions": [],
+  "contributes": {
+    "providers": [{
+      "id": "illustrator",
+      "displayName": "Paper sunrise",
+      "protocol": "image-jobs-v1",
+      "authentication": "bearer",
+      "origin": "http://127.0.0.1:49184",
+      "capability": "image",
+      "limits": { "maxPromptChars": 800, "referenceImages": 0 },
+      "pricing": { "kind": "perImage", "microUsdPerImage": 15000, "source": "Local demonstration rate", "asOf": "2026-12-18" }
+    }]
+  }
+}

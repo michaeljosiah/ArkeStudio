@@ -107,6 +107,7 @@ export interface AgentCardWaiting {
 }
 
 export interface AgentThreadReadsDeps {
+  toolGrants?: import("../extensions/tools.js").ToolGrants;
   /** The world open now, or null. A session binds to it at its first read and to nothing after. */
   activeStore(): WorldStore | null;
   /** A world's read set, apart from every runner's (`conversationReads`). */
@@ -137,6 +138,7 @@ interface Bound {
 }
 
 interface Session {
+  checks?: import("../extensions/tools.js").ToolLease;
   id: string;
   client: Pick<AgentClientInfo, "id" | "name" | "kind" | "expiresAt">;
   lastUsedAt: number;
@@ -194,13 +196,15 @@ export class AgentThreadReads {
     if (rpc.method.startsWith("notifications/") || rpc.method === "initialized") return { status: 202 };
     switch (rpc.method) {
       case "ping": return { status: 200, body: rpcResult(rpc, {}) };
-      case "tools/list": return { status: 200, body: rpcResult(rpc, { tools: this.deps.cards ? [...AGENT_READ_TOOLS, ...AGENT_CARD_TOOLS] : AGENT_READ_TOOLS }) };
+      case "tools/list": return { status: 200, body: rpcResult(rpc, {
+        tools: [...AGENT_READ_TOOLS, ...(this.deps.cards ? AGENT_CARD_TOOLS : []), ...(session.checks?.list() ?? [])],
+      }) };
       case "tools/call": {
         const name = typeof rpc.params?.["name"] === "string" ? rpc.params["name"] : "";
         const raw = rpc.params?.["arguments"];
         const args = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
         if (this.deps.cards && AGENT_CARD_TOOL_NAMES.has(name)) return { status: 200, body: rpcResult(rpc, await this.cardCall(session, name, args)) };
-        if (!AGENT_READ_TOOL_NAMES.has(name)) return { status: 200, body: rpcError(rpc, -32602, `Unknown tool: ${name}`) };
+        if (!AGENT_READ_TOOL_NAMES.has(name) && !session.checks?.list().some(tool => tool.name === name)) return { status: 200, body: rpcError(rpc, -32602, `Unknown tool: ${name}`) };
         return { status: 200, body: rpcResult(rpc, await this.call(session, name, args)) };
       }
       default:
@@ -218,6 +222,7 @@ export class AgentThreadReads {
 
   /** A revoked client's sessions end now, not at their next request (R-6). */
   releaseClient(clientId: string): void {
+    this.deps.toolGrants?.release(clientId);
     for (const session of this.sessions.values()) if (session.client.id === clientId) this.end(session);
     // Its waiting cards stay on their thread for the owner; the approval window stops showing a revoked client's.
     for (const [cardId, entry] of this.inStudio) if (entry.client.id === clientId) this.inStudio.delete(cardId);
@@ -411,6 +416,10 @@ export class AgentThreadReads {
     for (const stale of own.slice(0, Math.max(0, own.length - AGENT_SESSIONS_PER_CLIENT + 1))) this.end(stale);
     const session: Session = { id: randomBytes(16).toString("hex"), lastUsedAt: this.now(), controller: new AbortController(),
       client: { id: client.id, name: client.name, kind: client.kind, expiresAt: client.expiresAt } };
+    const store = this.deps.activeStore();
+    if (store && this.deps.toolGrants) session.checks = this.deps.toolGrants.lease(store, `agent:${client.id}`,
+      () => this.sessions.get(session.id) === session && this.deps.activeStore() === store &&
+        (session.client.expiresAt === null || session.client.expiresAt > this.now()));
     this.sessions.set(session.id, session);
     if (!this.sweeper) {
       this.sweeper = setInterval(() => this.sweep(), 60_000);
@@ -503,7 +512,7 @@ export class AgentThreadReads {
     const runId = newId("run") as RunId;
     this.liveRuns.add(runId);
     // The session's, for as long as the session lasts (see the note at the top): never a run's thirty minutes.
-    const lease = reads.leases.mint({ worldId: store.worldId, conversationId, runId, allowedAttachmentIds: [], ttlMs: Number.POSITIVE_INFINITY });
+    const lease = reads.leases.mint({ worldId: store.worldId, conversationId, runId, extensionTools: session.checks, allowedAttachmentIds: [], ttlMs: Number.POSITIVE_INFINITY });
     reads.media.start(runId, session.controller.signal);
     session.bound = { store, reads, conversationId, runId, token: lease.token };
     return session.bound;

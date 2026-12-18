@@ -1,12 +1,40 @@
-# Extension manifests
+# Extend Arke Studio
+
+**Using a pack?** Start with [Install and inspect](settings.md), then choose a task below. You can [move your world](portable-worlds.md) without copying your whole profile.
+
+**Making a pack?** Follow the [workshop](workshop.md) from an empty project. The [field reference](reference.md) lists the limits for API 1. Maintainers can use the [release checklist](qualification.md).
+
+## What works in this build
+
+The [0.5.184 compatibility report](qualification-0.5.184.md) records the tested
+API 1 examples, build revisions, platform coverage and remaining manual checks.
+
+| Task and example | API | Expected result | If it doesn't appear |
+| --- | --- | --- | --- |
+| [Review a spell](skills.md) · [source](example/) | 1 | Magic consistency appears under Review with skill | Open an idle World Chat on the desktop and type a message |
+| [Create linked sheets](starters.md) · [source](starter/) | 1 | A proposal links River Keeper to Forgotten Ford | Open a world and check pending proposals for duplicate names |
+| [Add fireflies](effects.md) · [source](fireflies/) | 1 | An editable lights clip appears on the timeline | Check the pack is enabled and open a production timeline |
+| [Describe an image model](models.md) · [source](ink/) | 1 | Ink study appears under AI models with an unverified price | Enable the pack and check the provider status. The example is synthetic |
+| [Make a local recipe](recipes.md) · [source](sketchbook/) | 1 | Pencil study appears in the image picker | Check Draft Image and the local engine in Settings |
+| [Connect an image service](image-jobs.md) · [source](image-service/) | 1 | Paper sunrise draws a 256 × 256 image | Start the mock and check access in Extensions |
+| [Add a continuity check](../agents/README.md#add-a-continuity-check) · [source](continuity/) | 1 | Manage access appears in an open world | Allow each assistant and start a new session |
+| [Import outlines, export HTML and adjust WAV gain](transfers.md) · [source](formats/) | 1 | File formats appears in Chapters | Enable the pack and open a writable story on desktop |
+| [Report repeated phrases](report-runtime.md) · [source](repetition/) | 1 | Reports appears on saved text in Windows x64 | Select an unambiguous range or use Markdown source |
+
+For a Windows desktop with selection reports, try [Check repeated phrases](report-runtime.md)
+using the [example](repetition/). The 0.5.184 report above predates this addition.
+Panels and a marketplace are planned. Use the guide for your build.
+Earlier readers can reject an unfamiliar contribution even within API 1.
 
 An extension pack describes what it adds to Studio. Start with the [Fantasy toolkit](example/extension.json) and its [skill](example/skills/magic.md). Together they describe a way to check the cost of magic in a story.
 
-API 1 supports local Markdown skill packs. [Try a skill in World Chat](skills.md) or follow [the extension roadmap](https://github.com/michaeljosiah/ArkeStudio/issues/3702).
+Follow [the extension roadmap](https://github.com/michaeljosiah/ArkeStudio/issues/3702) for upcoming additions.
 
 ## Install a pack
 
-On your PC, open **Settings → Extensions → Install from file**. Select a `.arke-extension` file. Check the name, publisher ID, version and skills, then choose **Install**. A local package's publisher name is self-declared. These packs carry text and request no additional permissions.
+The [illustrated Settings guide](settings.md) covers installation, access, rollback and safe startup. Developers can follow [registration and host support](../development/extensions.md).
+
+On your PC, open **Settings → Extensions → Install from file**. Select a `.arke-extension` file. Check the name, publisher ID, version and contents, then choose **Install**. A local package's publisher name is self-declared. Installation grants no access. A [selection report](report-runtime.md) contains WebAssembly code and requires your approval each time.
 
 To update, select the new file the same way. **Disable** keeps the pack installed. **Roll back** exchanges the installed version with the previous one. **Remove** deletes both copies. Connected browsers can see the list. Manage the files on the desktop.
 
@@ -25,7 +53,7 @@ The package format is a ZIP with the suffix `.arke-extension`. Put `extension.js
 
 ## Fields
 
-All fields are required. A slug starts with a lowercase English letter. It can contain lowercase letters, digits and single hyphens between words.
+All top-level fields are required. Choose one or more entries under `contributes`. A slug starts with a lowercase English letter. It can contain lowercase letters, digits and single hyphens between words.
 
 | Field | Value |
 | --- | --- |
@@ -34,7 +62,15 @@ All fields are required. A slug starts with a lowercase English letter. It can c
 | `version` | Package version in SemVer, up to 80 characters, for example `1.0.0`. |
 | `apiVersion` | The format major. Use the number `1`. |
 | `permissions` | Use `[]`. A skill supplies guidance and grants no access. |
-| `contributes.skills` | An array of 1 to 32 skills. |
+| `contributes.skills` | Up to 32 skills. Include at least one contribution in the pack. |
+| `contributes.effects` | Optional array of one to eight [native effect presets](effects.md). |
+| `contributes.models` | Optional array of one to eight [fal image descriptions](models.md). |
+| `contributes.recipes` | Optional array of one to four [SDXL variations](recipes.md). |
+| `contributes.providers` | Optional array of one to four [image services](image-jobs.md). Each connection needs desktop approval. |
+| `contributes.tools` | One to four [continuity checks](../agents/README.md#add-a-continuity-check), off until granted. |
+| `contributes.formats` | One to eight [file formats](transfers.md) when supplied. Preview before saving. |
+| `contributes.reports` | One to four [local reports](report-runtime.md) when supplied. Approve one saved passage per run. |
+| `contributes.starter` | Optional [set of native sheets and prose guidance](starters.md). |
 
 Each skill has five fields. Keep labels on one line and trim surrounding whitespace.
 
@@ -80,7 +116,9 @@ Edit `packages/contracts/src/extension-manifest.ts`. From the repository root, r
 
 ```sh
 node --import tsx packages/contracts/scripts/extension-schema.ts
+node packages/extension-sdk/scripts/reference.mjs --write
 node --import tsx --test packages/contracts/test/extension-manifest.test.ts
+npm test --workspace @arke-studio/extension-sdk
 ```
 
 Keep previous valid fixtures and add a migration note for changes to published behavior.

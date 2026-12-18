@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { defaultEffectClip } from "../../../packages/contracts/src/editor-effects.ts";
+import { readExtensionManifest } from "../../../packages/contracts/src/extension-manifest.ts";
 import { compositeRgba, renderEffectLayersRgba } from "../../../packages/contracts/src/editor-effect-raster.ts";
 import { EffectFeatureManifestSchema, effectAudioSourceFingerprintMaterial, effectManifestFingerprintMaterial } from "../../../packages/contracts/src/editor-effect-analysis.ts";
 import { prepareEffectReactions } from "../../../packages/contracts/src/editor-effect-reaction.ts";
@@ -24,9 +25,12 @@ const workers = (await readdir(join(dist, "assets"))).filter(name => /^editor-ef
 assert.equal(workers.length, 1, "build the client so exactly one effects worker is available");
 const workerName = workers[0];
 const workerSource = await readFile(join(dist, "assets", workerName));
-const cases = ["dust", "embers", "snow", "lights", "rain", "smoke", "air-particles"].map((preset, index) => {
-  const effect = defaultEffectClip({ id: "cl_fx", lineageId: "ef_fx", seed: 42, startFrame: 0, durationFrames: 240, preset });
-  effect.appearance = { amount: 1, size: 1, opacity: 1, colour: "#ff0000" };
+const [fireflies] = readExtensionManifest(await readFile(new URL("../../../docs/extensions/fireflies/extension.json", import.meta.url))).contributes.effects;
+const cases = ["dust", "embers", "snow", "lights", "rain", "smoke", "air-particles", fireflies.id].map((preset, index) => {
+  const fromPack = preset === fireflies.id;
+  const effect = defaultEffectClip({ id: "cl_fx", lineageId: "ef_fx", seed: 42, startFrame: 0, durationFrames: 240,
+    preset: fromPack ? fireflies.base.id : preset }, fromPack ? fireflies.controls : undefined);
+  if (!fromPack) effect.appearance = { amount: 1, size: 1, opacity: 1, colour: "#ff0000" };
   const pixels = new Uint8ClampedArray(320 * 180 * 4);
   for (let offset = 3; offset < pixels.length; offset += 4) pixels[offset] = 255;
   compositeRgba(pixels, renderEffectLayersRgba([effect], 120, 24, 320, 180));

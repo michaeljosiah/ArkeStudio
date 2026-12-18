@@ -8,6 +8,25 @@ public TypeScript declaration, compares two builds and installs the result in a 
 Studio profile. The temporary install needs access to npm for the declared dependencies.
 The CLI itself works offline.
 
+For each candidate, run the [extension checks](testing.md) on Windows and Linux.
+Compare the archive digests from the outside project against the previous report.
+For a deliberate template change, inspect the generated manifest, rerun the consumer
+on both platforms and retain the new hashes alongside the release revision.
+For unexplained differences, compare the archive entries, line endings, Node and
+compression versions. Rebuild twice from clean inputs before replacing any baseline.
+Record the SDK tarball digest separately from archive hashes. Include the
+[qualification checklist](../extensions/qualification.md) with the candidate.
+
+Use the [Windows smoke steps](testing.md#packaged-extension-checks) and the
+[candidate report](../extensions/qualification-0.5.184.md) as a template.
+For each row record the date, OS, build commit, SDK and API, input hashes, command,
+expected and observed outcome, skipped checks and a link to the run or issue.
+For a failure, include the smallest synthetic fixture, reproduction steps and
+the last good build. Rebuild the samples from the matching SDK test before
+updating the [support table](../extensions/README.md#what-works-in-this-build).
+Keep previous reports intact. Add separate rows for each new execution target,
+UI surface and distribution channel as they ship.
+
 Run `npm pack -w @arke-studio/extension-sdk` to produce the distributable tarball.
 Prepack builds the two entry points and copies the editor schema and Fantasy toolkit
 from `docs/extensions`. Check the archive inventory and publish its SHA-256 alongside

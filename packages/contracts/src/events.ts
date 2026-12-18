@@ -2701,7 +2701,7 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("ace-music.status"), aceMusic: AceMusicRuntimeStatusSchema }).strict(),
   z.object({ ...base, type: z.literal("storage.health"), health: StorageHealthSnapshotSchema }).strict(),
   z.object({ ...base, type: z.literal("system.resources"), resources: SystemResourcesSchema }).strict(),
-  z.object({ ...base, type: z.literal("extensions.changed"), catalogue: ExtensionCatalogueSchema }).strict(),
+  z.object({ ...base, type: z.literal("extensions.changed"), catalogue: ExtensionCatalogueSchema, manifest: ModelManifestSchema.optional() }).strict(),
   z.object({ ...base, type: z.literal("recovery.history"), history: RecoveryHistorySnapshotSchema }).strict(),
   z.object({ ...base, type: z.literal("recovery.notice"), notice: RecoveryNoticeSchema }).strict(),
   z.object({ ...base, type: z.literal("recovery.policy"), policy: RecoveryPolicySnapshotSchema }).strict(),

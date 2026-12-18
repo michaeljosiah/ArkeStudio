@@ -1,22 +1,48 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { setTimeout as sleep } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createStudioHost, FsWorldProvider } from "@arke-studio/coordinator";
+import { stereoWavHeader } from "../../../packages/coordinator/src/audio/stereo-wav.ts";
 import { writeZip } from "../../../packages/coordinator/src/productions/zip.ts";
+import { checkToolClients } from "./smoke-tool-clients.mjs";
+import { SelectionReports } from "../src/selection-reports.ts";
+import { runReport } from "../src/report-runner.ts";
+import { createChapter, createProduction, saveChapter } from "../../../packages/coordinator/src/productions/ops.ts";
+import { WorldStore } from "../../../packages/coordinator/src/world/store.ts";
 import { manageExtensions } from "../src/extensions.ts";
+import { devCipher } from "../../../packages/coordinator/src/credentials/dev-cipher.ts";
+import { mockImageService } from "../../../docs/extensions/mock-image-service.mjs";
+import { createNodeComfyUiEngine } from "../../../packages/coordinator/src/comfyui/node-engine.ts";
+import { JobJournal } from "../../../packages/coordinator/src/queue/journal.ts";
+import { ComfyUiClient } from "@arke-studio/providers";
+import { estimateMicroUsd, isPackRecipe } from "@arke-studio/contracts";
 
-// Real built Settings, preload and authenticated host. Substitute only file selection
-// and the user's dialog answers. Everything is confined to a disposable profile.
+// Built Settings, preload and authenticated host with a disposable profile. Supply
+// file choices, dialog answers and the mock token. Only --recipe uses a live engine.
 const root = fileURLToPath(new URL("../../../", import.meta.url));
+const live = process.argv.includes("--recipe");
+if (live) {
+  assert.equal(process.env.ARKE_RECIPE_SMOKE, "1", "Explicitly enable the local SDXL test.");
+  assert.match(process.env.ARKE_RECIPE_URL ?? "", /^http:\/\/127\.0\.0\.1:\d+$/);
+  assert(process.env.ARKE_RECIPE_MODELS);
+}
 const dir = await mkdtemp(join(tmpdir(), "arke-extension-smoke-"));
 const provider = new FsWorldProvider(dir);
+const model = process.argv.includes("--model");
+const service = process.argv.includes("--service") ? mockImageService() : null;
+const engine = live ? createNodeComfyUiEngine(dir) : null;
+const local = engine && new ComfyUiClient(engine.client.fetch, engine.client.baseUrl, engine.client.preflight);
 const { server, coordinator } = createStudioHost({ provider, adapter: null, appRoot: dir, appVersion: "smoke",
+  ...(model || service || live ? { manifest: { manifestVersion: 1, generated: "2026-12-01", models: [] } } : {}),
+  ...(local ? { comfyui: { service: engine.service }, dispatchClients: { comfyui: local } } : {}),
+  ...(service ? { cipher: devCipher(), dispatchClients: {} } : {}),
   transportAuth: { token: randomBytes(32).toString("hex"), allowedOrigins: ["file://", "null"] },
   changeLogPath: join(dir, "changes.jsonl"), storageHealth: null, systemResources: null,
   recoveryControl: null, recoveryHistory: null });
@@ -25,28 +51,160 @@ try {
   const entries = await Promise.all(["extension.json", "skills/magic.md"].map(async name =>
     ({ name, data: await readFile(join(root, "docs/extensions/example", name)) })));
   await writeFile(source, await writeZip(entries));
+  const manifest = JSON.parse(entries[0].data.toString());
+  async function update(name, permissions) {
+    const path = join(dir, name + ".arke-extension");
+    const data = Buffer.from(JSON.stringify({ ...manifest, version: "2.0.0", permissions }));
+    await writeFile(path, await writeZip([{ name: "extension.json", data }, entries[1]]));
+    return path;
+  }
+  const selections = [undefined, source, await update("excess", ["chapter:read"]), await update("upgrade", []), source];
   const session = await server.start();
+  const starter = process.argv.includes("--starter");
+  const afterSave = process.argv.includes("--report-save");
+  const report = afterSave || process.argv.includes("--report");
+  const tools = process.argv.includes("--tools");
+  const formats = process.argv.includes("--formats");
+  let chapterRoute;
+  if (formats) {
+    await writeFile(join(dir, "sample.json"), JSON.stringify({ chapters: [{ title: "海", body: "Café <img>" }] }));
+    await writeFile(join(dir, "sample.wav"), Buffer.concat([Buffer.from(stereoWavHeader(48000)), Buffer.alloc(192000)]));
+  }
+  if (report || formats || tools) {
+    const { worldId, slug } = await provider.createWorld({ name: "Selection reports" });
+    const store = await WorldStore.open(join(dir, "worlds", slug));
+    try {
+      await createProduction(store, { title: "Story", format: "story" });
+      const file = await createChapter(store, "story", { title: "River", order: 1 });
+      await saveChapter(store, "story", file, "Beyond the river Río Azul Río Azul appears twice.");
+    } finally { await store.close(); }
+    await coordinator.openWorld(worldId);
+    chapterRoute = "/w/" + worldId + "/p/story/story/chapters/river?view=manuscript";
+    const data = await readFile(join(root, tools ? "docs/extensions/continuity/extension.json" : formats ? "docs/extensions/formats/extension.json" : "docs/extensions/repetition/extension.json"));
+    await writeFile(source, await writeZip([{ name: "extension.json", data }]));
+    selections.unshift(source);
+  }
+  if (live) {
+    await engine.service.applySettings({ enginePath: null, engineUrl: process.env.ARKE_RECIPE_URL, modelsDir: process.env.ARKE_RECIPE_MODELS });
+    const { worldId } = await provider.createWorld({ name: "Local recipe verification" });
+    await coordinator.openWorld(worldId);
+    const data = await readFile(join(root, "docs/extensions/sketchbook/extension.json"));
+    await writeFile(source, await writeZip([{ name: "extension.json", data }]));
+    selections.unshift(source);
+  }
+  if (service) {
+    service.server.listen(0, "127.0.0.1");
+    await once(service.server, "listening");
+    const pack = JSON.parse(await readFile(join(root, "docs/extensions/image-service/extension.json"), "utf8"));
+    pack.contributes.providers[0].origin = "http://127.0.0.1:" + service.server.address().port;
+    await writeFile(source, await writeZip([{ name: "extension.json", data: Buffer.from(JSON.stringify(pack)) }]));
+    selections.unshift(source);
+  }
+  if (model) {
+    const data = await readFile(join(root, "docs/extensions/ink/extension.json"));
+    await writeFile(source, await writeZip([{ name: "extension.json", data }]));
+    selections.unshift(source);
+  }
+  if (starter) {
+    const { worldId } = await provider.createWorld({ name: "Tales of the River" });
+    await coordinator.openWorld(worldId);
+    const data = await readFile(join(root, "docs/extensions/starter/extension.json"));
+    await writeFile(source, await writeZip([{ name: "extension.json", data }]));
+    selections.unshift(source);
+  }
   const main = join(dir, "main.cjs");
   await writeFile(main, "(" + electronMain.toString() + ")().catch(e => { console.error(e); require('electron').app.exit(1); });");
   const child = spawn(createRequire(import.meta.url)("electron"), [main], {
     stdio: ["ignore", "inherit", "inherit", "ipc"], windowsHide: true,
   });
   const actions = [];
-  child.on("message", async command => {
+  const inputs = [];
+  const reports = new SelectionReports((program, text, signal) => {
+    inputs.push(text.trim());
+    const worker = join(resources ?? join(root, "apps/desktop/dist"), "bin/report-worker.cjs");
+    return runReport(worker, program, text, signal,
+      resources ? join(resources, "../Arke Studio.exe") : createRequire(import.meta.url)("electron"));
+  });
+  child.on("message", async ({ sequence, command }) => {
     actions.push(command.kind);
     const reply = await manageExtensions(coordinator.extensions, command, {
-      ready: () => true, pick: async () => source, confirm: async () => true,
+      ready: () => true, pick: async () => selections.shift(), confirm: async () => true,
+      readToken: () => service?.token,
+      toolAccess: input => coordinator.toolAccess(input, { ready: () => true, confirm: async () => true, clients: () => [] }),
+      format: input => coordinator.format(input, {
+        ready: () => true, pick: async ext => join(dir, "sample." + ext), confirm: async () => true,
+      }),
+      report: input => reports.handle(input, coordinator.extensions, {
+        ready: () => true, confirm: async () => true, capture: c => coordinator.captureReport(c),
+      }),
+      starter: input => coordinator.starter(input),
     });
-    if (child.connected) child.send(reply);
+    if (child.connected) child.send({ sequence, reply });
   });
-  child.send({ root, dir, ...session });
+  const resources = process.argv.includes("--packaged") ? join(root, "apps/desktop/release/win-unpacked/resources") : undefined;
+  child.send({ root, dir, resources, starter, model, live, chapterRoute, formats, tools, afterSave, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
   const [code] = await once(child, "exit");
   assert.equal(code, 0);
-  assert.deepEqual(actions, ["install", "disable", "enable", "remove"]);
-  assert.deepEqual(coordinator.extensions.snapshot().packages, []);
-  console.log("Skill pack installed, disabled, enabled and removed in sandboxed Settings.");
+  if (live) {
+    assert.deepEqual(actions, ["install"]);
+    const selected = coordinator.getState().app.manifest.models.find(m => isPackRecipe(m.id));
+    assert(selected);
+    const world = provider.openStore();
+    const job = await coordinator.enqueueJob({ worldId: world.worldId, provider: selected.provider, model: selected.id,
+      target: { kind: "local-smoke" }, capability: "image", estimatedMicroUsd: estimateMicroUsd(selected, { images: 1 }),
+      params: { prompt: "Pencil sketch of a lighthouse with waves and rocks", output: { aspect: "1:1" } },
+      landing: { dir: "media/recipe" } });
+    const deadline = Date.now() + 480000;
+    const status = () => coordinator.getState().app.jobs.find(row => row.id === job.id)?.status;
+    while (Date.now() < deadline && ["queued", "submitting", "running"].includes(status())) await sleep(200);
+    assert.equal(status(), "succeeded");
+    const [result] = await new JobJournal(join(dir, "queue/jobs.jsonl")).readFolded();
+    assert.equal(result.landedFiles.length, 1);
+    const bytes = await readFile(join(world.dir, result.landedFiles[0]));
+    assert.equal(bytes.readUInt32BE(16), 1024);
+    assert.equal(bytes.readUInt32BE(20), 1024);
+    console.log(JSON.stringify({ engine: job.recipe.engineVersion, seed: result.params.seed,
+      template: job.recipe.templateDigest, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }));
+  } else if (service) {
+    assert.deepEqual(actions, ["install", "image-service", "image-service", "image-service", "image-service"]);
+    assert(coordinator.getState().app.manifest.models[0].imageService.ready);
+    assert(!JSON.stringify(coordinator.getState()).includes(service.token));
+    assert.equal(service.count().posts, 0);
+    console.log("Connected, checked, forgot and reconnected a local mock provider without a submission.");
+  } else if (model) {
+    assert.deepEqual(actions, ["install"]);
+    assert.equal(coordinator.getState().app.manifest.models[0].providerModelId, "example/ink-v1");
+    console.log("The synthetic fal model appears in Settings without credentials or a live call.");
+  } else if (tools) {
+    assert.deepEqual(actions, ["install", "tool-access", "tool-access", "tool-access"]);
+    await checkToolClients(dir, coordinator);
+  } else if (formats) {
+    assert.deepEqual(actions.filter(k => k !== "format-progress"), ["install", "preview-format", "accept-format",
+      "preview-format", "accept-format", "preview-format", "accept-format"]);
+    console.log("Imported a draft, exported saved text and previewed a quieter WAV before saving.");
+  } else if (afterSave) {
+    assert.deepEqual(actions, ["install", "run-report", "run-report"]);
+    assert.deepEqual(inputs, ["Beyond the river Río Azul Río Azul appears twice.", "Quiet Quiet water"]);
+    console.log("Ran on a chapter, approved a new revision after saving and refreshed once.");
+  } else if (report) {
+    assert.deepEqual(inputs, ["Río Azul Río Azul"]);
+    assert.deepEqual(actions, ["install", "run-report"]);
+    console.log("Ran the selection report with a keyboard shortcut and read its result.");
+  } else if (starter) {
+    assert.deepEqual(actions, ["install", "preview-starter", "stage-starter"]);
+    assert.equal(provider.openStore().getBundle().sheets.length, 0);
+    assert.equal((await provider.gate().listOpen()).length, 1);
+    console.log("The starter created one proposal and no live sheets before approval.");
+  } else {
+    assert.deepEqual(actions, ["install", "install", "install", "install", "rollback", "disable", "enable", "remove", "install", "remove"]);
+    assert.deepEqual(coordinator.extensions.snapshot().packages, []);
+    console.log("Cancelled, installed, refused extra access, updated, rolled back, disabled, re-enabled, removed and reinstalled.");
+  }
 } finally {
+  service?.server.close();
   await server.stop();
+  await engine?.service.dispose();
+  local?.dispose();
   await provider.close();
   await rm(dir, { recursive: true, force: true, maxRetries: 5 });
 }
@@ -57,22 +215,28 @@ async function electronMain() {
   const { once } = require("node:events");
   const [config] = await once(process, "message");
   app.setPath("userData", join(config.dir, "profile"));
-  app.disableHardwareAcceleration();
+  if (!config.screenshots) app.disableHardwareAcceleration();
   setTimeout(() => app.exit(1), 60000);
   await app.whenReady();
   ipcMain.handle("arke:remote-access", () => ({ status: { enabled: false, devices: [] } }));
   ipcMain.on("arke:get-theme", event => { event.returnValue = { preference: "system", resolved: "light" }; });
   ipcMain.on("arke:startup-state-ready", event => event.sender.send("arke:startup-state",
     { status: "ready", port: config.port, token: config.token }));
-  ipcMain.handle("arke:extensions", async (_event, command) => {
-    const reply = once(process, "message");
-    process.send(command);
-    return (await reply)[0];
+  let sequence = 0;
+  const replies = new Map();
+  process.on("message", message => {
+    replies.get(message.sequence)?.(message.reply);
+    replies.delete(message.sequence);
   });
+  ipcMain.handle("arke:extensions", (_event, command) => new Promise(resolve => {
+    replies.set(++sequence, resolve);
+    process.send({ sequence, command });
+  }));
   const window = new BrowserWindow({ show: false, width: 1024, height: 768,
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
-      preload: join(config.root, "apps/desktop/dist/preload.cjs") } });
-  await window.loadFile(join(config.root, "packages/client/dist/index.html"), { hash: "/settings/extensions" });
+      preload: config.resources ? join(config.resources, "app.asar/dist/preload.cjs") : join(config.root, "apps/desktop/dist/preload.cjs") } });
+  const client = config.resources ? join(config.resources, "client") : join(config.root, "packages/client/dist");
+  await window.loadFile(join(client, "index.html"), { hash: "/settings/extensions" });
   const js = code => window.webContents.executeJavaScript(code);
   const pane = "document.querySelector('[data-screen=settings-extensions]')";
   async function wait(test) {
@@ -82,17 +246,175 @@ async function electronMain() {
     }
     throw new Error("Timed out waiting for " + test + " " + await js("document.body.innerText.slice(0, 1000)"));
   }
-  for (const label of ["Install from file…", "Disable", "Enable", "Remove"]) {
-    if (label === "Enable") window.setContentSize(390, 760);
+  async function capture(name) {
+    if (!config.screenshots) return;
+    await js("document.fonts.ready.then(() => true)");
+    await new Promise(resolve => setTimeout(resolve, 350));
+    const debuggerSession = window.webContents.debugger;
+    debuggerSession.attach();
+    const screenshot = await debuggerSession.sendCommand("Page.captureScreenshot", { format: "png" });
+    debuggerSession.detach();
+    const bytes = Buffer.from(screenshot.data, "base64");
+    if (!bytes.length) throw new Error("Empty capture for " + name);
+    await require("node:fs/promises").writeFile(join(config.root, "docs/extensions/" + name + ".png"), bytes);
+  }
+  const install = "Install from file…";
+  if (config.starter || config.model || config.service || config.live || config.chapterRoute) {
+    async function click(label) {
+      const button = "Array.from(document.querySelectorAll('button')).find(b => b.textContent === " +
+        JSON.stringify(label) + " && !b.disabled)";
+      await wait("Boolean(" + button + ")");
+      await js(button + ".click()");
+    }
+    await click(install);
+    if (config.tools) {
+      await click("Manage access · cost");
+      await wait("document.body.innerText.includes('ext_writer_rules_cost')");
+      await click("Allow");
+      await wait("document.body.innerText.includes('Allowed for new sessions')");
+      await click("Revoke");
+      await wait("document.body.innerText.includes('Access removed')");
+      app.exit(0);
+      return;
+    }
+    if (config.formats) {
+      await wait(pane + "?.innerText.includes('Reading room')");
+      await js("location.hash = " + JSON.stringify(config.chapterRoute.split("/river?")[0]));
+      await click("File formats");
+      async function selectFormat(id) {
+        const field = "document.querySelector('option[value=\"writer.files/" + id + "\"]')?.parentElement";
+        await wait("Boolean(" + field + ")");
+        await js("(() => {const field=" + field + ";field.value='writer.files/" + id +
+          "';field.dispatchEvent(new Event('change',{bubbles:true}))})()");
+      }
+      await selectFormat("outline");
+      await click("Preview");
+      await wait("document.body.innerText.includes('海')");
+      await click("Add drafts");
+      await wait("document.body.innerText.includes('Added 1')");
+      await selectFormat("reading-copy");
+      await wait("document.querySelectorAll('fieldset input[type=checkbox]').length >= 2");
+      await js("document.querySelector('fieldset input[type=checkbox]').click()");
+      await click("Preview");
+      await click("Save copy");
+      await wait("document.body.innerText.includes('.html')");
+      await selectFormat("quiet");
+      await click("Preview");
+      await click("Play up to 2 seconds");
+      await click("Save copy");
+      await wait("document.body.innerText.includes('Saved exports/') && document.body.innerText.includes('.wav')");
+      app.exit(0);
+      return;
+    }
+    if (config.chapterRoute) {
+      await wait(pane + "?.innerText.includes('Repeated phrases')");
+      if (config.afterSave) {
+        await js("location.hash = " + JSON.stringify(config.chapterRoute.split("/story/chapters/")[0]));
+        const more = "document.querySelector('.fy-story-more__btn')";
+        await wait("Boolean(" + more + ")");
+        await js(more + ".click()");
+        const select = "document.querySelector('.fy-story-more select')";
+        await wait("Boolean(" + select + ")");
+        await js("const chooser=" + select + "; chooser.value='river'; chooser.dispatchEvent(new Event('change',{bubbles:true}))");
+        await click("Chapter reports");
+        const report = "Array.from(document.querySelectorAll('[role=menuitem]')).find(b => b.textContent.includes('Check repeated phrases'))";
+        await wait("Boolean(" + report + ")");
+        await js(report + ".click()");
+        await click("Ask again after next save");
+        await js(`(() => {
+          const editor = document.querySelector('.ProseMirror');
+          editor.focus();
+          getSelection().selectAllChildren(editor);
+          document.execCommand('insertText', false, 'Quiet Quiet water');
+        })()`);
+        await wait("document.querySelector('[data-testid=selection-report-result]')?.innerText.includes('Repeated phrase: Quiet')");
+        app.exit(0);
+        return;
+      }
+      await js("location.hash = " + JSON.stringify(config.chapterRoute));
+      await wait("document.querySelector('.ProseMirror')?.innerText.includes('Río Azul')");
+      await js(`(() => {
+        const editor = document.querySelector('.ProseMirror');
+        editor.focus();
+        const text = editor.querySelector('p').firstChild;
+        const start = text.data.indexOf('Río Azul');
+        getSelection().setBaseAndExtent(text, start, text, start + 'Río Azul Río Azul'.length);
+        document.dispatchEvent(new Event('selectionchange'));
+      })()`);
+      await wait("Boolean(document.querySelector('[data-testid=selection-reports]'))");
+      await js("document.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyR',altKey:true,shiftKey:true,bubbles:true}))");
+      const item = "Array.from(document.querySelectorAll('[role=menuitem]')).find(b => b.textContent.includes('Check repeated phrases'))";
+      await wait("Boolean(" + item + ")");
+      await js(item + ".click()");
+      await wait("document.querySelector('[data-testid=selection-report-result]')?.innerText.includes('Repeated phrase: Río Azul')");
+      app.exit(0);
+      return;
+    }
+    if (config.live) {
+      await wait(pane + "?.innerText.includes('Sketchbook')");
+      await js("document.querySelector('a[href$=\"/settings/models\"]').click()");
+      await wait("document.querySelector('[data-screen=settings-models]')?.innerText.includes('Pencil study')");
+      app.exit(0);
+      return;
+    }
+    if (config.service) {
+      await click("Connect service");
+      await wait(pane + "?.innerText.includes('Connected')");
+      await click("Check access");
+      await click("Forget token");
+      await click("Connect service");
+      await wait(pane + "?.innerText.includes('Connected')");
+      await js("document.querySelector('a[href$=\"/settings/models\"]').click()");
+      await wait("document.querySelector('[data-screen=settings-models]')?.innerText.includes('Paper sunrise')");
+      app.exit(0);
+      return;
+    }
+    if (config.model) {
+      await wait(pane + "?.innerText.includes('Ink study demo')");
+      await js("document.querySelector('a[href$=\"/settings/models\"]').click()");
+      await wait("document.querySelector('[data-screen=settings-models]')?.innerText.includes('Ink study')");
+      await capture("ink-model");
+      app.exit(0);
+      return;
+    }
+    await click("Preview starter…");
+    const checks = "Array.from(document.querySelectorAll('[role=dialog] input[type=checkbox]'))";
+    await wait(checks + ".length === 2");
+    await js(checks + ".forEach(input => input.click())");
+    await capture("preview-starter");
+    await click("Create proposal");
+    await wait(pane + "?.innerText.includes('Review proposals')");
+    await js(pane + ".querySelector('a[href*=proposals]').click()");
+    await wait("document.body.innerText.includes('Starter from example.river')");
+    app.exit(0);
+    return;
+  }
+  for (const [step, label] of [install, install, install, install, "Roll back to 1.0.0", "Disable", "Enable", "Remove", install, "Remove"].entries()) {
+    console.log("Settings", step + 1, label);
+    if (step === 7) window.setContentSize(390, 760);
     const button = "Array.from(" + pane + "?.querySelectorAll('button') ?? []).find(b => b.textContent === " +
       JSON.stringify(label) + " && !b.disabled)";
     await wait("Boolean(" + button + ")");
-    if (label === "Enable") await wait("innerWidth <= 400");
+    if (step === 7) await wait("innerWidth <= 400");
     await wait(pane + ".scrollWidth <= " + pane + ".clientWidth + 1");
+    if (step === 2) {
+      await wait("Boolean(" + pane + ".querySelector('details'))");
+      await js(pane + ".querySelector('details').open = true");
+      await capture("installed-pack");
+    }
+    if (step === 3) {
+      await wait(pane + ".innerText.includes('must request no permissions')");
+      await wait(pane + ".innerText.includes('1.0.0')");
+      await capture("permission-refused");
+    }
+    if (step === 5) await wait(pane + ".innerText.includes('1.0.0') && !" + pane + ".innerText.includes('Roll back to 1.0.0')");
+    if (step === 6) await capture("disabled-pack");
+    if (step === 8) await wait(pane + ".innerText.includes('No packs installed.')");
     await js(button + ".focus()");
     await wait("document.activeElement === " + button);
     await js("document.activeElement.click()");
+    if (step === 0) await wait("document.activeElement === " + button);
   }
-  await wait(pane + "?.innerText.includes('No skill packs installed.')");
+  await wait(pane + "?.innerText.includes('No packs installed.')");
   app.exit(0);
 }

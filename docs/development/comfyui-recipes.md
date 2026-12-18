@@ -1,5 +1,41 @@
 # Adding or changing a ComfyUI recipe
 
+## Installable recipes
+
+For a variation of Draft Image follow [Make a local pencil sketch recipe](../extensions/recipes.md).
+The SDK and Studio share the strict graph reader. Only the host resolves the full graph by
+content ID. A pack cannot select a server, upload references or change the output path.
+
+Run `node --import tsx --test test/extensions/recipes.test.ts` from `packages/coordinator`.
+By default this uses a simulated engine with a decoy output. For a live check use a dedicated,
+idle loopback engine with the pinned SDXL checkpoint, custom nodes disabled and a separate
+database and output directory. Set an explicit `--database-url` for the disposable database.
+Some versions migrate an existing database when only the base directory changes.
+
+```powershell
+$env:ARKE_RECIPE_URL = 'http://127.0.0.1:8188'
+$env:ARKE_RECIPE_MODELS = 'D:/test/ComfyUI/models'
+$env:ARKE_RECIPE_SMOKE = '1'
+try { node --import tsx --test test/extensions/recipes.test.ts }
+finally { Remove-Item Env:ARKE_RECIPE_SMOKE }
+```
+
+On 2026-12-18 the Windows check used ComfyUI 0.38.0, PyTorch 2.14.0+cu130 and an
+RTX 3080 with 10 GB VRAM. The coordinator submitted Sketchbook 1.0.0 once with seed 42,
+then removed the pack during polling. The single 1024 × 1024 PNG (1,882,167 bytes)
+matched node 9 byte for byte after Studio removed metadata. This checks the queue and
+landing path in a disposable world. The picker has separate render tests.
+
+| Recorded value | SHA-256 |
+| --- | --- |
+| Fixture archive | `e5437e85fe182a29b63244466c5716ba85e28fa3b32ceca5f6cdbe7406263c8b` |
+| Template | `f9deb36ab89eb2648bac49e3478a20e8a9c0c00ba7f3f50a589986dc599b8958` |
+| Candidate | `79573994e92a44435d465ac901d2bdeb85c671ecebf7b791c58e2ad781f76f79` |
+
+Compare the landed bytes with the output from the same run. Hardware and engine changes can affect the image.
+
+## Shipped recipes
+
 Follow this order for a shipped recipe. The [code map](code-map.md) locates the owners;
 SPEC-021 §2.3 defines the recipe contract. Existing
 examples are [Krea 2](krea2.md) and [H3 reference video](h3-reference-video.md). A graph that

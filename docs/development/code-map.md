@@ -10,8 +10,39 @@ Use this map to locate a change, then follow imports and exact message/event nam
 ## Repository layout
 
 Extension API 1 (SPEC-068) starts in contracts `src/extension-manifest.ts`. Its
-[format guide](../extensions/README.md) includes the generated schema and skill fixture.
+[format guide](../extensions/README.md) includes the generated schema and fixtures.
+Desktop `src/report-runner.ts` supervises the [report worker](../extensions/report-runtime.md)
+in `src/report-worker.cjs`. The desktop build copies the trusted entry to `dist/bin`.
+Desktop `src/selection-reports.ts` owns one-run confirmation and cancellation.
+Coordinator `src/extensions/report.ts` resolves saved text from the captured store.
+Client `src/screens/selection-reports.tsx` owns the chapter report menu and
+clears the result on a change of selection. `src/lib/report-shortcut.ts`
+keeps just the device shortcut preference.
+For a whole-chapter run, `src/screens/production-dashboard.tsx` opens
+`src/screens/chapter-reports.tsx`. The optional one-shot callback lives in
+`src/lib/chapter-saved.ts` and accepts only the matching editor acknowledgement.
+Coordinator `src/extensions/transfer.ts` stages streamed output and removes
+interrupted partials on writable open. `src/extensions/pcm.ts` reads and
+transforms bounded WAV blocks. `format-documents.ts` prepares draft imports and HTML reading copies. `file-formats.tsx` sends desktop requests to `extensions/formats.ts` via the trusted picker and approval dialog. See [file transfers](../extensions/transfers.md).
+
+`contracts/src/extension-tools.ts` defines the read-only continuity check.
+`coordinator/src/extensions/tools.ts` holds grants for each open world. The desktop Settings control in `screens/tool-access.tsx` uses `extensions/tool-access.ts` to confirm each assistant. World Chat
+and paired sessions capture them when a lease starts. `world-chat/retrieval.ts`
+checks access again before returning advice. See [tool leases](extensions.md#tool-leases).
+Client `src/screens/editor-effect-library.tsx` resolves [pack presets](../extensions/effects.md)
+through the same contracts `defaultEffectClip` factory as built-in effects.
 Contracts `test/extension-manifest.test.ts` checks the published sample and schema against the reader.
+For [pack models](../extensions/models.md), providers `src/pack-models.ts` projects the
+descriptor. Coordinator `src/extensions/registry.ts` supplies installed rows to the served
+manifest. Queue `src/queue/dispatcher.ts` freezes the model before journal append.
+Providers `src/clients/fal.ts` sends the fixed profile payload.
+For [local recipe packs](../extensions/recipes.md), contracts `src/extension-recipe.ts`
+defines the supported graph. Providers `src/comfyui/recipes.ts` compiles it and coordinator
+`src/extensions/recipe-admission.ts` checks the frozen selection before submission.
+The [Image Jobs protocol](../extensions/image-jobs.md) uses contracts `src/extension-provider.ts`
+and the fixed host client in providers `src/clients/image-jobs.ts`. Coordinator
+`src/extensions/image-services.ts` owns scoped access and job recovery. Desktop
+`src/extensions.ts` confirms the destination before reading a token.
 Coordinator `src/extensions/archive.ts` verifies a bounded ZIP and reads the skill bodies.
 `src/extensions/store.ts` owns local preview, install, rollback and removal (SPEC-068 R-5).
 See `test/extensions/store.test.ts` for interrupted writes and conflicting updates.
@@ -32,6 +63,10 @@ Coordinator `world/extension-data.ts` owns the optional portable file and fallba
 projection. The registry matches exact releases. `world/commit.ts` applies the
 reader boundary in the same commit. See [portable worlds](../extensions/portable-worlds.md)
 and `test/world/extension-data.test.ts`.
+For [world starters](../extensions/starters.md), desktop Settings calls
+`extensions/starter.ts` in the coordinator. It uses native sheet serialization
+and the proposal manager. See `test/extensions/starter.test.ts` and run the
+desktop extension smoke check with `--starter`.
 The [extension SDK](../../packages/extension-sdk/README.md) bundles the same
 manifest reader and archive verifier. Its `src/index.ts` defines the public API,
 `src/cli.ts` owns the commands and `test/packed.test.mjs` exercises the installed

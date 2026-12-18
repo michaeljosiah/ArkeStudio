@@ -3,11 +3,92 @@
 Run `npm test -w @arke-studio/extension-sdk` for the external TypeScript consumer,
 offline authoring commands and repeatable package check. See [SDK releases](maintenance.md#extension-sdk).
 
+For changes to the [extension guides](../extensions/README.md), run `npm test -w @arke-studio/extension-sdk`.
+This checks the field reference, local links and the external workshop. Keep the
+[release checklist](../extensions/qualification.md) with the matching samples.
+The SDK test also rebuilds all seven templates, installs them into a clean profile,
+refuses a future API and copies an accepted starter world to a second profile.
+It prints an `Extension consumer` JSON record with platform, runtime and hashes.
+To keep it, set `ARKE_EXTENSION_REPORT` to a new absolute JSON filename before testing.
+The test will not replace an existing report.
+
+Run `node --import tsx scripts/measure-extensions.mjs` for a local timing comparison.
+The script creates disposable profiles with no registry, an empty registry and 100
+packs. It measures host construction through server readiness and a separate refresh.
+It discards the first run and reports the median of seven. This excludes Electron,
+renderer startup and archive installation. Record the machine and workload when
+comparing results. Never use a live profile for these checks.
+
+For service packs, follow [Image Jobs conformance](../extensions/image-jobs.md#run-conformance-checks).
+Use the loopback demo, test-only token and a disposable provider ledger. Ordinary tests
+use simulated engines. The [live SDXL check](comfyui-recipes.md#installable-recipes)
+requires explicit opt-in and local weights.
+For model packs, run `node --import tsx --test packages/coordinator/test/extensions/models.test.ts`.
+After a build, `node --import tsx apps/desktop/scripts/smoke-extensions.mjs --model`
+checks discovery in Settings with a synthetic model and no provider key.
+
 For Extensions, run `npm run build` then `node --import tsx apps/desktop/scripts/smoke-extensions.mjs`
 from the repository root. This opens the built Settings page in a hidden sandboxed
 Electron window with the built preload and an authenticated coordinator. It supplies
-the file choice and dialog answers for the sample skill, checks installation, disable,
-enable and removal, and disposes of the temporary profile.
+the file choice and dialog answers for the sample skill. It checks cancellation,
+installation, a refused permission increase, update, rollback, disable, re-enable,
+removal and reinstall in a temporary profile. Add `--screenshots` to regenerate
+the Settings illustrations from this fixture.
+
+After `npm run package --workspace @arke-studio/desktop` on Windows, run the same
+check with `--packaged` to load the unpacked delivery's client and ASAR preload.
+This tests those packaged assets against the smoke host. Separately exercise the
+installed app's real picker, confirmation and restart in release qualification.
+
+### Packaged extension checks
+
+For extension file transfers, follow [the stream tests](../extensions/transfers.md#test-recovery).
+
+
+Run each command from the repository root against the same Windows package.
+Each run creates a fresh profile. The starter must stop at review, the model must
+appear without a key, and the mock service must reconnect with zero submissions.
+
+```powershell
+node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged
+node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --starter
+node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --model
+node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --service
+node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --report
+node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --report-save
+node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --formats
+node --import tsx apps/desktop/scripts/smoke-extensions.mjs --tools
+```
+
+The tools check exercises desktop access controls and pairs two temporary clients.
+It runs CLI and MCP reads over loopback, checks denial of a metadata card and revokes access.
+
+The formats check installs the sample, previews and appends drafts, then saves HTML and WAV copies. File picks and native approvals are simulated.
+
+The report check uses the packaged executable and worker. It installs a local
+report, selects a passage in the real manuscript, opens the menu by shortcut
+and verifies the report contains the repeated phrase. For worker and access
+tests, follow [the runtime guide](../extensions/report-runtime.md).
+The second check starts from a story's production menu and verifies a new
+confirmation after a successful edit. Use the matching Studio build for each check.
+
+For one real local generation, prepare the [isolated SDXL engine](comfyui-recipes.md#installable-recipes)
+and set `ARKE_RECIPE_MODELS` and `ARKE_RECIPE_URL` as described there. Use a
+dedicated models folder with just the pinned checkpoint. Keep this step out of CI.
+
+```powershell
+$env:ARKE_RECIPE_SMOKE = '1'
+try { node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --recipe }
+finally { Remove-Item Env:ARKE_RECIPE_SMOKE }
+```
+
+Expect Pencil study in the built Settings page, then one local 1024 × 1024 image
+through the same coordinator. Save the printed seed, template and image digest.
+Stop the disposable engine. Check its queue and history before retrying a timeout.
+For a failed install, save the pack hash and compare the unpacked manifest with
+`arke-extension inspect`. If only the packaged page fails, check that the preload
+and client came from the same build. Reproduce with a fresh profile before
+changing any settings. Keep logs free of paths, tokens, prompts and world content.
 
 This guide is the reading to do before a first change: the commands that make up the gate, how to
 choose the focused checks for a change, what CI runs, where Windows and Linux differ, how to bound

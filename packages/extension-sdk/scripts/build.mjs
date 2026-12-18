@@ -12,3 +12,11 @@ const [types] = generateDtsBundle([{ filePath: "src/index.ts", output: { noBanne
 await writeFile("dist/index.d.ts", types);
 await copyFile("../../docs/extensions/extension.schema.json", "dist/extension.schema.json");
 await cp("../../docs/extensions/example", "dist/example", { recursive: true });
+await cp("../../docs/extensions/starter", "dist/starter", { recursive: true });
+await cp("../../docs/extensions/fireflies", "dist/fireflies", { recursive: true });
+await cp("../../docs/extensions/ink", "dist/ink", { recursive: true });
+await cp("../../docs/extensions/sketchbook", "dist/sketchbook", { recursive: true });
+await cp("../../docs/extensions/image-service", "dist/image-service", { recursive: true });
+await cp("../../docs/extensions/continuity", "dist/continuity", { recursive: true });
+await cp("../../docs/extensions/formats", "dist/formats", { recursive: true });
+await cp("../../docs/extensions/repetition", "dist/repetition", { recursive: true });

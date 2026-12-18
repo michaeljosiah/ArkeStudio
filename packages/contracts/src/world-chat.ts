@@ -416,6 +416,8 @@ export const CheckToolSchema = z.enum([
    * its summary names the skill and version, so a judgement can be traced to the guidance behind it.
    */
   "read-skill",
+  /** Advisory checks carry no action evidence or target fields. */
+  "extension-check",
 ]);
 
 /** One coordinator-owned observation. The model never writes these; it only cites them. */

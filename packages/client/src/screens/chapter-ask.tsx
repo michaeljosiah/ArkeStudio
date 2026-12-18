@@ -30,7 +30,8 @@ export function passageRefusal(text: string): string | null {
   return null;
 }
 
-export function SelectionBar({ at, format, words, held, refused, actions, onAsk, onOpenInArke }: {
+export function SelectionBar({ at, format, words, held, refused, actions, onAsk, onOpenInArke, reports }: {
+  reports?: React.ReactNode;
   at: BarAt;
   /** The editor's marks for the selection, or null in the Markdown source, where there are none. */
   format: null | { bold: boolean; italic: boolean; quote: boolean; onBold: () => void; onItalic: () => void; onQuote: () => void };
@@ -89,6 +90,7 @@ export function SelectionBar({ at, format, words, held, refused, actions, onAsk,
           <Sparkle size={13} />
           {held !== undefined ? `Ask Arke · ${held}` : refused !== null ? "Ask Arke" : `Ask Arke · ${words.toLocaleString()} words`}
         </button>
+        {reports}
       </div>
       {open && (
         <AskArkeMenu

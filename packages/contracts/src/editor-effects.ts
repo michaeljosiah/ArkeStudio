@@ -117,11 +117,13 @@ export function effectVisibilityAt(effect: EffectClip, productionFrame: number):
   return effect.appearance.opacity * effectCurveAt(effect.intensityCurve, productionFrame - effect.simulationOriginFrame) * fadeIn * fadeOut;
 }
 
-export function defaultEffectClip(input: { id: string; lineageId: string; startFrame: number; durationFrames: number; seed: number; preset?: EffectClip["preset"]["id"]; target?: EffectTarget; order?: number }): EffectClip {
+export function defaultEffectClip(input: { id: string; lineageId: string; startFrame: number; durationFrames: number; seed: number; preset?: EffectClip["preset"]["id"]; target?: EffectTarget; order?: number },
+  controls?: Partial<Pick<EffectClip["appearance"], "amount" | "size" | "opacity" | "colour">>): EffectClip {
+  const defaults = input.preset === "air-particles" ? { amount: .65, size: .55, opacity: .7, colour: "#ffffff", texture: .75, softness: .55, depth: .6, blendMode: "screen" }
+    : { amount: 0.3, size: 0.3, opacity: 0.5, colour: "#ffffff" };
   return EffectClipSchema.parse({ ...input, kind: "procedural", order: input.order ?? 0,
     preset: { id: input.preset ?? "dust", version: 1 }, target: input.target ?? { kind: "composition" }, simulationOriginFrame: input.startFrame,
-    appearance: input.preset === "air-particles" ? { amount: .65, size: .55, opacity: .7, colour: "#ffffff", texture: .75, softness: .55, depth: .6, blendMode: "screen" }
-      : { amount: 0.3, size: 0.3, opacity: 0.5, colour: "#ffffff" },
+    appearance: { ...defaults, ...controls },
     motion: { direction: 0, speed: input.preset === "air-particles" ? .35 : .2, area: { x: 0, y: 0, width: 1, height: 1 },
       ...(input.preset === "air-particles" ? { airflow: .5, particleDeflections: true, boundary: "soft-bounce" } : {}) },
     fades: { startFrame: input.startFrame, endFrame: input.startFrame + input.durationFrames, inFrames: 0, outFrames: 0 },

@@ -88,6 +88,8 @@ import { TELL_KINDS, tellPassageRanges, type TellKind } from "@arke-studio/contr
 import { manuscriptPassageViews, manuscriptTellStrip } from "../lib/chapter-passage-checks.js";
 import { placeReviewNotes, quoteText, type PlacedNote, type ReviewFinding } from "../lib/review-notes.js";
 import { acceptChapterReviewUpdate } from "../lib/chapter-review.js";
+import { PassageReports } from "./selection-reports.js";
+import { ChapterReports, type ChapterWatch } from "./chapter-reports.js";
 import { ArkePrompt, passageRefusal, SelectionBar, type BarAt } from "./chapter-ask.js";
 import type { SlashCommand } from "../components/editor/slash-commands.js";
 import type { Editor } from "@tiptap/core";
@@ -659,6 +661,7 @@ export function ChapterWorkspace({
    * competing prose keeps the draft for an explicit choice. Our saves return their own hash.
    */
   const [record, setRecord] = useState<OpenedRecord | null>(null);
+  const reportWatch: ChapterWatch = useRef(null);
   const [review, setReview] = useState<ChapterReview | null>(null);
   const [rewriteSubmission, setRewriteSubmission] = useState<{ id: string; requestId: string } | null>(null);
   const rewriteRequest = useRef<{ id: string; requestId: string } | null>(null);
@@ -864,6 +867,7 @@ export function ChapterWorkspace({
   useEffect(() => {
     return subscribeChapterSaveResults((result: ChapterSaveResult) => {
       if (result.requestId !== pendingSave.current) return;
+      reportWatch.current?.accept(result, pendingSave.current);
       pendingSave.current = null;
       if (result.disposition === "saved" && result.version !== undefined && result.hash !== undefined) {
         const savedBody = savedText.current;
@@ -1738,7 +1742,7 @@ export function ChapterWorkspace({
   const [selection, setSelection] = useState<{ text: string; paragraph: number | null; top: number; left: number; end: boolean } | null>(null);
   // Any selection, passage or not (R-22): the bar formats whatever is selected, and Ask Arke says
   // in its tooltip why a selection that is not a passage cannot be asked about.
-  const [marked, setMarked] = useState<{ text: string; refused: string | null; at: BarAt } | null>(null);
+  const [marked, setMarked] = useState<{ text: string; offset?: number; refused: string | null; at: BarAt } | null>(null);
   const editorRef = useRef<Editor | null>(null);
   // Whether the page holds the caret: the phone's format bar stands only while it does (R-46).
   const [writing, setWriting] = useState(false);
@@ -1766,7 +1770,7 @@ export function ChapterWorkspace({
     const inAsk = document.activeElement?.closest(half ? ".fy-passage-ask, .fy-season-arke-sheet" : ".fy-passage-ask");
     if (subject !== null || !coarse || !inAsk) setSelection(subject === null ? null : { text: subject, paragraph, ...at });
     const words = text?.trim() ?? "";
-    setMarked(words === "" ? null : { text: words, refused: subject === null ? (passageRefusal(words) ?? "Select a passage") : null, at: source === undefined ? barAt(manuscriptRef.current, at) : barFromAnchor(at) });
+    setMarked(words === "" ? null : { text: words, offset: source && text ? source.selectionStart + text.length - text.trimStart().length : undefined, refused: subject === null ? (passageRefusal(words) ?? "Select a passage") : null, at: source === undefined ? barAt(manuscriptRef.current, at) : barFromAnchor(at) });
     // A subject flushes the pending autosave, as Read the chapter does (codex on turn 128): the
     // words the thread hears must be the words the coordinator will find, and an ask sent inside
     // the autosave window would otherwise quote prose the file does not hold yet.
@@ -3937,6 +3941,10 @@ export function ChapterWorkspace({
                 )}
               </DocHead>
             )}
+            {room && !locked && !stagedDraft && !draftConflict && !saveRefusal && record && searchParams.has("reports") &&
+              <ChapterReports worldId={worldId} productionId={prodId} chapterId={chapter.id} file={chapter.file}
+                hash={record.hash} body={live} watch={reportWatch}
+                ready={connection === "open" && draft === null && !saving} />}
             {povReview}
             {earlierDraft && candidateDraft !== undefined && <div className="fy-ch__band" data-testid="earlier-draft">
               <span>Earlier draft · based on v{draftBaseVersion}; accepted manuscript is v{record?.version}.</span>
@@ -4201,6 +4209,9 @@ export function ChapterWorkspace({
                 })() : null}
                 words={countWords(marked.text)}
                 refused={marked.refused}
+                reports={record && stagedDraft === undefined && draft === null && !saving && !draftConflict &&
+                  !saveRefusal && connection === "open" && <PassageReports worldId={worldId} productionId={prodId}
+                    chapterId={chapter.id} body={live} hash={record.hash} selected={marked.text} offset={marked.offset} />}
                 actions={passageActions(style !== null)}
                 onAsk={askPassage}
                 // The passage becomes Chat's subject with the caret in its composer (R-28): the same

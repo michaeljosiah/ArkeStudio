@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { ExtensionIdSchema, isPackRecipe, PackRecipeSchema, type PackRecipeSource } from "@arke-studio/contracts";
 import type { ManifestModel, ModelSampling, RecipeIdentity, AdapterSelection } from "@arke-studio/contracts";
 import { KREA2_IMAGE, KREA2_BUCKETS } from "./krea2-recipe.js";
 import { QWEN21_IMAGE, QWEN21_BUCKETS_2K, QWEN21_TIER_BUCKETS } from "./qwen21-recipe.js";
@@ -777,6 +778,10 @@ function sha256Hex(text: string): string {
 }
 
 export function recipeTemplateDigest(recipe: ComfyUiRecipe): string {
+  if (isPackRecipe(recipe.id)) return sha256Hex(canonicalJson({
+    graph: recipe.graph, params: recipe.params, engine: recipe.engine, version: recipe.recipeVersion, output: recipe.outputNode,
+    dependencies: recipeDependencyDigest(recipe),
+  }));
   if (recipe.referenceVideos || recipe.referenceAudio) {
     return sha256Hex(canonicalJson({ graph: recipe.graph, referenceImages: recipe.referenceImages ?? [],
       referenceVideos: recipe.referenceVideos ?? [], referenceAudio: recipe.referenceAudio ?? [] }));
@@ -810,6 +815,27 @@ export function comfyUiRecipeIdentity(recipe: ComfyUiRecipe): RecipeIdentity {
     ...(recipe.adapters?.length ? { adapters: recipe.adapters } : {}),
     ...(recipe.route !== undefined ? { route: recipe.route } : {}),
   };
+}
+
+// SPEC-068 R-17. Pins, hardware, derived dimensions and internal seed handling
+// come from the shipped SDXL profile. An author cannot add a download or node.
+export function compilePackRecipe(source: PackRecipeSource): ComfyUiRecipe {
+  const entry = PackRecipeSchema.parse(source.recipe);
+  const checkpoint = DRAFT_IMAGE.requires.checkpoints[0]!;
+  if (checkpoint.file !== "checkpoints/" + entry.checkpoint.file || checkpoint.sha256 !== entry.checkpoint.sha256)
+    throw new Error("The installed SDXL profile uses a different checkpoint.");
+  const owner = ExtensionIdSchema.parse(source.packageId);
+  return {
+    ...DRAFT_IMAGE, id: entry.profile + ":" + owner + "/" + entry.id + "@" + sha256Hex(canonicalJson(entry)),
+    displayName: entry.displayName + " · " + owner, recipeVersion: entry.revision, graph: entry.graph,
+    engine: entry.engine, params: { ...DRAFT_IMAGE.params, prompt: entry.params.prompt }, outputNode: entry.outputNode,
+  };
+}
+
+export function packRecipeModel(recipe: ComfyUiRecipe): ManifestModel {
+  const base = COMFYUI_MANIFEST_MODELS.find(row => row.id === DRAFT_IMAGE.id)!;
+  return { ...base, id: recipe.id, displayName: recipe.displayName,
+    limits: { ...base.limits, maxPromptChars: recipe.params.prompt!.maxChars } };
 }
 
 /** Every class_type a recipe's graph uses — what the `/object_info` compatibility probe asks for (D14). */

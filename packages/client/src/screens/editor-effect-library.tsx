@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { applyTimelineCommands, defaultEffectClip, EFFECT_PRESET_CATALOGUE, formatFrames, renderEffectLayersRgba, ulid,
   type EffectClip, type EffectTarget, type FrameRate, type ProductionTimeline, type TimelineCommand, type TimelineClipCommand } from "@arke-studio/contracts";
 import { timecodeFrames } from "../lib/picture-edit.js";
+import { useStoreSelector } from "../lib/store.js";
+import type { ExtensionEffect } from "@arke-studio/contracts";
 import { CutDialog } from "./editor-responsive.js";
 import { EffectTargetSelect } from "./editor-effect-target.js";
 
@@ -23,40 +25,63 @@ const descriptions: Record<EffectClip["preset"]["id"], string> = {
   lights: "Slow, softly glowing lights", rain: "Fine streaks falling across the picture", smoke: "Soft clouds moving through the scene",
 };
 
-function PresetThumbnail({ preset }: { preset: EffectClip["preset"]["id"] }) {
+interface Choice {
+  key: string;
+  preset: EffectClip["preset"]["id"];
+  label: string;
+  description: string;
+  controls?: ExtensionEffect["controls"];
+}
+
+const builtins: Choice[] = EFFECT_PRESET_CATALOGUE.map(({ id, label }) =>
+  ({ key: id, preset: id, label, description: descriptions[id] }));
+
+function PresetThumbnail({ choice }: { choice: Choice }) {
+  const { preset, controls } = choice;
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const context = canvas.current?.getContext?.("2d");
     if (!context) return;
-    const effect = defaultEffectClip({ id: "cl_thumbnail", lineageId: "ef_thumbnail", startFrame: 0, durationFrames: 240, seed: 42, preset });
-    effect.appearance = { ...effect.appearance, amount: .7, size: .7, opacity: .9 };
+    const effect = defaultEffectClip({ id: "cl_thumbnail", lineageId: "ef_thumbnail", startFrame: 0, durationFrames: 240, seed: 42, preset },
+      controls ?? { amount: .7, size: .7, opacity: .9 });
     const image = context.createImageData(144, 80);
     image.data.set(renderEffectLayersRgba([effect], 96, 24, 144, 80)); context.putImageData(image, 0, 0);
-  }, [preset]);
+  }, [preset, controls]);
   return <canvas ref={canvas} width={144} height={80} aria-hidden="true" className="fy-effect-library__thumbnail" />;
 }
 
 export function EffectLibrary(props: EffectLibraryProps) {
-  const [preset, setPreset] = useState<EffectClip["preset"]["id"]>("dust"), [adding, setAdding] = useState(false);
-  const definition = EFFECT_PRESET_CATALOGUE.find(value => value.id === preset)!;
+  const [selected, setSelected] = useState("dust"), [adding, setAdding] = useState(false);
+  const catalogue = useStoreSelector(store => store.state?.app.extensions);
+  const choices = [...builtins];
+  if (catalogue?.status === "ready") for (const pack of catalogue.packages) {
+    if ("problem" in pack || !pack.enabled) continue;
+    for (const effect of pack.effects ?? []) choices.push({
+      key: pack.id + "/" + effect.id + "@" + pack.revision, label: effect.label, preset: effect.base.id,
+      controls: effect.controls, description: pack.id + " · " + pack.version,
+    });
+  }
+  const definition = choices.find(value => value.key === selected);
   return <section className="fy-effect-library" aria-label="Effects library">
     <p>Atmosphere over any picture. Audio reaction is optional.</p>
     {props.onSuggest && <button type="button" disabled={props.disabled} onClick={props.onSuggest}>Suggest arrangement</button>}
     <div className="fy-effect-library__presets" role="group" aria-label="Effect presets">
-      {EFFECT_PRESET_CATALOGUE.map(choice => <button type="button" key={choice.id} aria-pressed={preset === choice.id}
-        aria-label={choice.label} onClick={() => setPreset(choice.id)}>
-        <PresetThumbnail preset={choice.id} /><strong>{choice.label}</strong><span>{descriptions[choice.id]}</span>
+      {choices.map(choice => <button type="button" key={choice.key} aria-pressed={selected === choice.key}
+        aria-label={choice.controls ? choice.label + " · " + choice.description : choice.label} onClick={() => { setSelected(choice.key); setAdding(false); }}>
+        <PresetThumbnail choice={choice} /><strong>{choice.label}</strong><span>{choice.description}</span>
       </button>)}
     </div>
-    <button type="button" className="fy-effect-library__add" disabled={props.disabled || !props.timeline} onClick={() => setAdding(true)}>Add effect</button>
+    {!definition && <p role="status">The pack changed. Choose a preset again.</p>}
+    <button type="button" className="fy-effect-library__add" disabled={props.disabled || !props.timeline || !definition} onClick={() => setAdding(true)}>Add effect</button>
     {!props.timeline && <p role="status">Open the timeline to add an effect.</p>}
-    {adding && props.timeline && <AddEffectDialog {...props} timeline={props.timeline} preset={preset} label={definition.label} onClose={() => setAdding(false)} />}
+    {adding && props.timeline && definition && <AddEffectDialog {...props} timeline={props.timeline} choice={definition} onClose={() => setAdding(false)} />}
   </section>;
 }
 
-function AddEffectDialog({ timeline, frameRate, pictureDurationFrames, selectedPictureId, playheadFrame, disabled, onCommands, onCreated, preset, label, onClose }: EffectLibraryProps & {
-  timeline: ProductionTimeline; preset: EffectClip["preset"]["id"]; label: string; onClose: () => void;
+function AddEffectDialog({ timeline, frameRate, pictureDurationFrames, selectedPictureId, playheadFrame, disabled, onCommands, onCreated, choice, onClose }: EffectLibraryProps & {
+  timeline: ProductionTimeline; choice: Choice; onClose: () => void;
 }) {
+  const { preset, label, controls } = choice;
   const picture = timeline.tracks.filter(track => track.kind === "picture").flatMap(track => track.clips).find(clip => clip.id === selectedPictureId);
   const [target, setTarget] = useState<EffectTarget>({ kind: "composition" });
   const [start, setStart] = useState(() => formatFrames(Math.max(0, playheadFrame), frameRate));
@@ -74,7 +99,7 @@ function AddEffectDialog({ timeline, frameRate, pictureDurationFrames, selectedP
     if (trackId !== "new" && !existing) { setError("The effects track changed. Choose a track again."); return; }
     const destination = existing?.id ?? `tr_${ulid()}`;
     const effect = defaultEffectClip({ id, lineageId, seed, preset, target, startFrame, durationFrames: endFrame - startFrame,
-      order: existing ? Math.max(-1, ...(existing.effects ?? []).map(value => value.order)) + 1 : 0 });
+      order: existing ? Math.max(-1, ...(existing.effects ?? []).map(value => value.order)) + 1 : 0 }, controls);
     const commands: TimelineClipCommand[] = [
       ...(existing ? [] : [{ kind: "add-track" as const, trackId: destination, trackKind: "effect" as const, name: "Effects", order: Math.max(-1, ...timeline.tracks.map(track => track.order)) + 1 }]),
       { kind: "effect-create", trackId: destination, effect },

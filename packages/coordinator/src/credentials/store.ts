@@ -51,7 +51,7 @@ export async function lockDownAcl(path: string): Promise<void> {
   }
 }
 
-export class CredentialStore {
+export class CredentialStore<Id extends string = ProviderId> {
   constructor(
     private readonly path: string,
     private readonly cipher: Cipher,
@@ -110,7 +110,7 @@ export class CredentialStore {
   }
 
   /** Store a credential: registered for redaction, encrypted, written, ACL reset (R-5, R-7). */
-  async set(provider: ProviderId, plaintext: string): Promise<void> {
+  async set(provider: Id, plaintext: string): Promise<void> {
     if (!this.cipher.isAvailable()) throw new Error("credential encryption is unavailable on this machine");
     this.registry.register(plaintext);
     const encrypted = this.cipher.encryptString(plaintext).toString("base64");
@@ -120,7 +120,7 @@ export class CredentialStore {
     });
   }
 
-  async clear(provider: ProviderId): Promise<void> {
+  async clear(provider: Id): Promise<void> {
     await serializeFileMutation(this.path, async () => {
       const shape = await this.load();
       if (!(provider in shape.entries)) return;
@@ -134,7 +134,7 @@ export class CredentialStore {
    * Decrypt for a request's lifetime (R-8). The plaintext is registered with the redaction
    * boundary on every read — a restart re-arms the scrubber the first time a key is used.
    */
-  async get(provider: ProviderId): Promise<string | null> {
+  async get(provider: Id): Promise<string | null> {
     const shape = await this.load();
     const b64 = shape.entries[provider];
     if (b64 === undefined) return null;
@@ -144,19 +144,19 @@ export class CredentialStore {
     return plain;
   }
 
-  async has(provider: ProviderId): Promise<boolean> {
+  async has(provider: Id): Promise<boolean> {
     const shape = await this.load();
     return provider in shape.entries;
   }
 
   /** Identifies the stored record without decrypting it or exposing any characters of the key. */
-  async fingerprint(provider: ProviderId): Promise<string | undefined> {
+  async fingerprint(provider: Id): Promise<string | undefined> {
     const encrypted = (await this.load()).entries[provider];
     return encrypted === undefined ? undefined : createHash("sha256").update(encrypted).digest("hex").slice(0, 8).toUpperCase();
   }
 
-  async configuredProviders(): Promise<ProviderId[]> {
+  async configuredProviders(): Promise<Id[]> {
     const shape = await this.load();
-    return Object.keys(shape.entries) as ProviderId[];
+    return Object.keys(shape.entries) as Id[];
   }
 }

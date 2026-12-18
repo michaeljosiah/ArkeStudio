@@ -1,4 +1,5 @@
 import { randomInt } from "node:crypto";
+import { isPackRecipe } from "@arke-studio/contracts";
 import { comfyUiRecipeById } from "@arke-studio/providers";
 import type { EnqueueInput } from "./dispatcher.js";
 
@@ -14,6 +15,7 @@ export function randomLocalSeed(): number {
 }
 
 export function withLocalSeed(input: EnqueueInput, pick: () => number = randomLocalSeed): EnqueueInput {
-  if (input.provider !== "comfyui" || input.params.seed !== undefined || !comfyUiRecipeById(input.model)?.params.seed) return input;
+  if (input.provider !== "comfyui" || input.params.seed !== undefined) return input;
+  if (!isPackRecipe(input.model) && !comfyUiRecipeById(input.model)?.params.seed) return input;
   return { ...input, params: { ...input.params, seed: pick() } };
 }

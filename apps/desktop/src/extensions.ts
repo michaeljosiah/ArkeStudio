@@ -1,7 +1,12 @@
-import { ExtensionCommandSchema, type ExtensionReply } from "@arke-studio/contracts";
+import { ExtensionCommandSchema, InvalidExtensionEffect, UnsupportedExtensionAccess, type ExtensionReply } from "@arke-studio/contracts";
 import type { ExtensionRegistry } from "@arke-studio/coordinator";
 
 interface ExtensionDialogs {
+  toolAccess?(command: import("@arke-studio/contracts").ToolAccessCommand): Promise<ExtensionReply>;
+  format?(command: import("@arke-studio/contracts").FormatCommand): Promise<ExtensionReply>;
+  report?(command: Extract<import("@arke-studio/contracts").ExtensionCommand, { kind: "run-report" | "cancel-report" }>): Promise<ExtensionReply>;
+  readToken?(): string;
+  starter?(command: import("@arke-studio/contracts").StarterCommand): Promise<ExtensionReply>;
   dependencies?(worldId: string): Promise<import("@arke-studio/contracts").WorldDependency[]>;
   pick(): Promise<string | undefined>;
   confirm(action: string, message: string, detail: string): Promise<boolean>;
@@ -16,6 +21,17 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
     return { status: "failed", reason: "Open Extensions in a ready Studio desktop session." };
   }
   const command = parsed.data;
+  if (command.kind === "tool-access") {
+    const failure = { status: "failed", reason: "Check the open world and pairing, then reopen access." } as const;
+    return await dialogs.toolAccess?.(command).catch(() => failure) ?? failure;
+  }
+  if (command.kind === "preview-format" || command.kind === "accept-format" ||
+      command.kind === "cancel-format" || command.kind === "format-progress") {
+    return await dialogs.format?.(command) ?? { status: "failed", reason: "Open a writable world in Studio." };
+  }
+  if (command.kind === "run-report" || command.kind === "cancel-report") {
+    return await dialogs.report?.(command) ?? { status: "failed", reason: "Selection reports need the Windows desktop app." };
+  }
   if (command.kind === "world-dependencies") {
     const records = await dialogs.dependencies?.(command.worldId).catch(() => undefined);
     return records && dialogs.ready() ? { status: "dependencies", records }
@@ -24,6 +40,27 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
   const cancelled = { status: "cancelled" } as const;
   let selecting = false;
   try {
+    if (command.kind === "image-service") {
+      const { model, revision, action } = command;
+      const source = registry.serviceSource(model, revision);
+      if (!source || !registry.services) return { status: "failed", reason: "Enable the pack and reopen Extensions on your PC." };
+      const connecting = action === "connect";
+      const detail = source.packageId + "/" + source.provider.id + "\n\n" + (connecting
+        ? "Send the bearer token currently on your clipboard to this address to check access? Only use a token issued for this service. After verification Studio will save it encrypted on this PC."
+        : action === "check" ? "Send the saved token to this address to check image access. This generates no images."
+        : "Delete this service’s saved token? Pending jobs may need it to retrieve results.");
+      const label = connecting ? "Connect" : action === "check" ? "Check access" : "Forget token";
+      if (!await dialogs.confirm(label, label + " · " + source.provider.origin, detail)) return cancelled;
+      if (!dialogs.ready() || !registry.serviceSource(model, revision)) return cancelled;
+      try {
+        await registry.services.configure(source, action, connecting ? dialogs.readToken?.().trim() : undefined);
+      } finally { await registry.refresh(); }
+      return { status: "changed" };
+    }
+    if (command.kind === "preview-starter" || command.kind === "stage-starter") {
+      return await dialogs.starter?.(command).catch(() => undefined)
+        ?? { status: "failed", reason: "Reopen the world and preview the starter again." };
+    }
     if (command.kind === "preview-skill") {
       const { id, revision } = command;
       const read = await registry.readSkill(id, revision);
@@ -43,8 +80,19 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
       const detail = [
         manifest.id + " · Unverified publisher",
         plan.currentVersion ? "Version " + plan.currentVersion + " → " + manifest.version : "Version " + manifest.version,
-        "Markdown guidance only. No additional permissions.",
-        "Review the guidance before sharing it with a model.",
+        "No additional permissions on install.",
+        ...(manifest.contributes.tools ?? []).map(item => "Read-only continuity check · " + item.id + " · off until granted"),
+        ...(manifest.contributes.formats ?? []).map(item => "File format · " + item.title + " · " + item.target),
+        ...(manifest.contributes.reports ?? []).map(item => "WebAssembly report · " + item.title + " · requires approval for each selection."),
+        ...(manifest.contributes.providers ?? []).map(p => "Image service · " + p.origin +
+          " · Unverified $" + p.pricing.microUsdPerImage / 1e6 + " per image. Connect separately in Extensions."),
+        ...("starter" in manifest.contributes ? ["Starter sheets are copied only after you approve a proposal."] : []),
+        ...(manifest.contributes.skills.length ? ["Review the guidance before sharing it with a model."] : []),
+        ...(manifest.contributes.effects ?? []).map(effect => "Effect · " + effect.label + " (" + effect.base.id + ")"),
+        ...(manifest.contributes.recipes ?? []).map(recipe => "Local SDXL recipe · " + recipe.displayName + " · requires existing weights"),
+        ...(manifest.contributes.models ?? []).map(model => "Unverified fal model · " + model.vendorModel +
+          " · $" + model.pricing.microUsdPerImage / 1e6 + " per image according to " + model.pricing.source +
+          " (" + model.pricing.asOf + "). Check the provider's price before use. Paid requests use your existing fal key."),
         "",
         ...manifest.contributes.skills.map(skill => "• " + skill.title),
       ].join("\n");
@@ -67,7 +115,12 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
     await registry.refresh();
     return { status: "changed" };
   } catch (error) {
+    if (command.kind === "image-service") return { status: "failed", reason: "Could not update the connection. Check the service, token and secure storage, then try again." };
     if ((error as NodeJS.ErrnoException).code === "ENOSPC") return { status: "failed", reason: "Free some disk space and try again." };
+    if (error instanceof UnsupportedExtensionAccess) return {
+      status: "failed", reason: "Studio refused this file. Skill packs must request no permissions. Your installed packs are unchanged.",
+    };
+    if (error instanceof InvalidExtensionEffect) return { status: "failed", reason: error.message.slice(0, 300) };
     if (selecting) return { status: "failed", reason: "Check the pack's extension.json and Markdown files. Choose a valid .arke-extension up to 3 MiB." };
     return { status: "failed", reason: "The pack could not be changed. Check the file and review the latest version." };
   }

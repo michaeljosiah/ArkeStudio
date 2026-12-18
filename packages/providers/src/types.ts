@@ -18,6 +18,8 @@ import type {
  */
 
 export interface SubmitRequest {
+  packModel?: import("@arke-studio/contracts").FrozenPackModel;
+  packRecipe?: import("@arke-studio/contracts").PackRecipeSource;
   voiceDesign?: true;
   /** Host-resolved stable world target, never supplied directly by the renderer. */
   designedVoice?: { target: string; remoteId: string };
@@ -359,11 +361,11 @@ export interface ProviderTransport {
   run<T>(scope: ProviderTransportScope, operation: (fetch: FetchLike) => Promise<T>): Promise<T>;
 }
 
-export interface ProviderCallCapture {
+export interface ProviderCallCapture<Id extends string = ProviderId> {
   /** Keep detached response-body capture alive through the host's final drain. */
   track(task: Promise<void>): void;
   start(input: {
-    provider: ProviderId;
+    provider: Id;
     operation: string;
     context?: ProviderCallContext;
     /** An HTTP verb, or "EXEC" for a provider driven as a subprocess. */

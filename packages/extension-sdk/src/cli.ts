@@ -4,42 +4,45 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { ExtensionIdSchema, EXTENSION_MANIFEST_BYTES, extensionSkillId, readExtensionManifest } from "../../contracts/src/extension-manifest.js";
+import { wireToolName } from "../../contracts/src/extension-tools.js";
 import { inspectExtension, readPackFile } from "../../coordinator/src/extensions/archive.js";
 import { writeZip } from "../../coordinator/src/productions/zip.js";
 
 const usage = [
-  "arke-extension init publisher.package [--template skill]",
+  "arke-extension init publisher.package [--template skill|starter|effect|model|recipe|provider|report|formats|tool]",
   "arke-extension validate <folder>",
   "arke-extension pack <folder> --out <file.arke-extension>",
   "arke-extension inspect <file.arke-extension>",
 ].join("\n");
 
-async function init(id: string) {
+async function init(id: string, template = "skill") {
   if (!ExtensionIdSchema.safeParse(id).success) throw new Error("Use a lowercase publisher.package ID.");
-  const sample = fileURLToPath(new URL("./example/", import.meta.url));
+  const samples: Record<string, string> = { skill: "example", starter: "starter", effect: "fireflies", model: "ink",
+    recipe: "sketchbook", provider: "image-service", report: "repetition", formats: "formats", tool: "continuity" };
+  const sample = fileURLToPath(new URL("./" + samples[template] + "/", import.meta.url));
   const manifest = readExtensionManifest(await readFile(join(sample, "extension.json")));
   manifest.id = id;
   await mkdir(id);
-  await mkdir(join(id, "skills"));
+  if (manifest.contributes.skills.length) await mkdir(join(id, "skills"));
   for (const skill of manifest.contributes.skills) {
     await writeFile(join(id, skill.bodyPath), await readFile(join(sample, skill.bodyPath)), { flag: "wx" });
   }
   await writeFile(join(id, "extension.json"), JSON.stringify(manifest, null, 2) + "\n", { flag: "wx" });
-  console.log("Created " + id + ". Edit extension.json and skills/magic.md.");
+  console.log("Created " + id + ". Edit extension.json" + (manifest.contributes.skills.length ? " and skills/magic.md." : "."));
 }
 
 // Only visit the two defined levels. Never walk an arbitrary directory or
 // follow a skill folder symlink into a different project.
 async function pack(folder: string) {
   const entries = await readdir(folder, { withFileTypes: true });
-  if (entries.length !== 2 || !entries.some(file => file.name === "skills" && file.isDirectory()) ||
-      !entries.some(file => file.name === "extension.json" && file.isFile())) {
+  const hasSkills = entries.some(file => file.name === "skills" && file.isDirectory());
+  if (entries.length !== (hasSkills ? 2 : 1) || !entries.some(file => file.name === "extension.json" && file.isFile())) {
     throw new Error("The pack folder should contain only extension.json and the skills directory.");
   }
   const data = await readPackFile(join(folder, "extension.json"), EXTENSION_MANIFEST_BYTES);
   const manifest = readExtensionManifest(data);
   const files = [{ name: "extension.json", data }];
-  const names = new Set(await readdir(join(folder, "skills")));
+  const names = new Set(hasSkills ? await readdir(join(folder, "skills")) : []);
   for (const skill of manifest.contributes.skills) {
     if (!names.delete(skill.bodyPath.slice("skills/".length))) throw new Error("Missing " + skill.bodyPath);
     files.push({ name: skill.bodyPath, data: await readPackFile(join(folder, skill.bodyPath), EXTENSION_MANIFEST_BYTES) });
@@ -55,8 +58,8 @@ async function main() {
   if (values.help) return console.log(usage);
   const [command, source] = positionals;
   if (positionals.length !== 2 || !source || (command !== "pack" && values.out !== undefined)) throw new Error(usage);
-  if (values.template !== undefined && (command !== "init" || values.template !== "skill")) throw new Error(usage);
-  if (command === "init") return init(source);
+  if (values.template !== undefined && (command !== "init" || !["skill", "starter", "effect", "model", "recipe", "provider", "report", "formats", "tool"].includes(values.template))) throw new Error(usage);
+  if (command === "init") return init(source, values.template);
   if (command !== "validate" && command !== "inspect" && command !== "pack") throw new Error(usage);
   const bytes = command === "inspect" ? await readPackFile(source) : await pack(source);
   const { manifest, digest } = await inspectExtension(bytes);
@@ -65,7 +68,22 @@ async function main() {
     await writeFile(values.out, bytes, { flag: "wx" });
   }
   console.log(JSON.stringify({ id: manifest.id, version: manifest.version, apiVersion: manifest.apiVersion,
-    skills: manifest.contributes.skills.map(skill => extensionSkillId(manifest, skill)), sha256: digest }, null, 2));
+    skills: manifest.contributes.skills.map(skill => extensionSkillId(manifest, skill)),
+    ...(manifest.contributes.tools ? { tools: manifest.contributes.tools.map(tool => ({
+      id: manifest.id + "/" + tool.id, name: wireToolName(manifest.id, tool.id), access: tool.access,
+    })) } : {}),
+    ...(manifest.contributes.formats ? { formats: manifest.contributes.formats.map(format => ({
+      id: manifest.id + "/" + format.id, target: format.target,
+    })) } : {}),
+    ...(manifest.contributes.reports ? { reports: manifest.contributes.reports.map(report => ({
+      id: manifest.id + "/" + report.id, target: report.target,
+    })) } : {}),
+    ...(manifest.contributes.starter ? { sheets: manifest.contributes.starter.sheets.map(sheet => sheet.id) } : {}),
+    ...(manifest.contributes.effects ? { effects: manifest.contributes.effects.map(effect => manifest.id + "/" + effect.id) } : {}),
+    ...(manifest.contributes.models ? { models: manifest.contributes.models.map(model => manifest.id + "/" + model.id) } : {}),
+    ...(manifest.contributes.recipes ? { recipes: manifest.contributes.recipes.map(recipe => manifest.id + "/" + recipe.id) } : {}),
+    ...(manifest.contributes.providers ? { providers: manifest.contributes.providers.map(p => ({ id: manifest.id + "/" + p.id, origin: p.origin })) } : {}),
+    sha256: digest }, null, 2));
 }
 
 main().catch(error => {

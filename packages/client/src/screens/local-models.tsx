@@ -11,7 +11,7 @@ import {
   residencyNote,
   setupClosure,
   transferProgress,
-  PROVIDERS as PROVIDER_TABLE,
+  modelProviderInfo,
   type Locality,
   type LocalModelRowState,
   type ManifestModel,
@@ -121,7 +121,7 @@ export function localEntries(
     const gated = gatedById.get(model.id);
     const locality =
       gated?.locality ?? (model.provider === "comfyui" ? (comfyui?.engine.locality ?? "local") : "local");
-    const activation = activationFor(model.provider, model.id, {
+    const activation = activationFor(provider, model.id, {
       components,
       ...(comfyui?.engine.state !== undefined ? { comfyUiEngineState: comfyui.engine.state } : {}),
     });
@@ -438,7 +438,7 @@ export function LocalModelRow({
               stated: no manifest row carries a quantisation, and an absolute install path is
               host-owned and belongs to Engines, where SPEC-028 R-4's constraint already puts it. */}
           <span>
-            {PROVIDER_TABLE[model.provider].displayName} · {model.id}
+            {modelProviderInfo(model).displayName} · {model.id}
             {model.limits.maxContextTokens ? ` · ${Math.round(model.limits.maxContextTokens / 1000)}K context` : ""}
             {model.family ? ` · ${model.family}` : ""}
             {/* By name, never by id: `ollama-gemma4-12b` carrying its runtime in its own id is

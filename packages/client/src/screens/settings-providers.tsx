@@ -637,7 +637,7 @@ function EnginePane({ engine, supporting }: { engine: EngineId; supporting: read
   const navigate = useNavigate();
   const comfyui = state?.app.comfyui ?? null;
   const remote = engine === "comfyui" && comfyui?.engine.locality === "remote";
-  const models = (state?.app.manifest?.models ?? []).filter((m) => ENGINE_PROVIDERS[engine].includes(m.provider));
+  const models = (state?.app.manifest?.models ?? []).filter((m) => ENGINE_PROVIDERS[engine].some(id => id === m.provider));
   const ready =
     engine === "comfyui"
       ? (comfyui?.recipes ?? []).filter((r) => r.state === "ready").length
@@ -778,8 +778,8 @@ export function SettingsProvidersScreen() {
 
   const column = (rowsOf: Row[]) =>
     rowsOf.map((r) => compact ? (() => {
-      const models = (state?.app.manifest?.models ?? []).filter(m => r.kind === "engine" ? ENGINE_PROVIDERS[r.id as EngineId].includes(m.provider) : m.provider === r.id);
-      const unlocked = models.filter(model => deriveCapabilityAvailability(providerStatus).some(a => a.capability === model.capability && a.via.includes(model.provider)));
+      const models = (state?.app.manifest?.models ?? []).filter(m => r.kind === "engine" ? ENGINE_PROVIDERS[r.id as EngineId].some(id => id === m.provider) : m.provider === r.id);
+      const unlocked = models.filter(model => deriveCapabilityAvailability(providerStatus).some(a => a.capability === model.capability && a.via.some(id => id === model.provider)));
       const usable = unlocked.length > 0;
       const on = unlocked.some(m => !(state?.app.models.disabled ?? []).includes(m.id));
       return <div className={cx("fy-provider-row", r.id === current && "is-current")} key={r.id}>

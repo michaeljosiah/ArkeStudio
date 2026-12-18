@@ -1,14 +1,17 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ExtensionCatalogue, ExtensionCommand, WorldDependency } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { openDataFolder, useStoreSelector } from "../lib/store.js";
 import { isRemoteSession } from "../lib/remote-session.js";
+import { ReportShortcut, reportItems } from "./selection-reports.js";
+import { ToolAccessControl } from "./tool-access.js";
+import { ExtensionStarter } from "./extension-starter.js";
 
 export function SettingsExtensionsScreen() {
   const catalogue = useStoreSelector(store => store.state?.app.extensions);
   const world = useStoreSelector(store => store.state?.world?.meta);
   const manage = typeof window !== "undefined" && !isRemoteSession() ? window.arke?.extensions : undefined;
-  return <ExtensionLibrary key={world?.worldId + "/" + catalogue?.revision}
+  return <ExtensionLibrary key={world?.worldId}
     catalogue={catalogue} manage={manage} world={world} />;
 }
 
@@ -19,16 +22,27 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [report, setReport] = useState<WorldDependency[]>();
+  const [report, setReport] = useState<{ records: WorldDependency[]; revision?: string }>();
+  const opener = useRef<HTMLElement | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (busy || !opener.current) return;
+    const target = opener.current;
+    opener.current = null;
+    if (document.activeElement === document.body) {
+      (target.isConnected ? target : panel.current?.querySelector("button"))?.focus();
+    }
+  }, [busy]);
   async function run(command: ExtensionCommand) {
     if (!manage || busy) return;
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setError("");
     setBusy(true);
     setReport(undefined);
     try {
       const result = await manage(command);
       if (result.status === "failed") setError(result.reason);
-      if (result.status === "dependencies") setReport(result.records);
+      if (result.status === "dependencies") setReport({ records: result.records, revision: catalogue?.revision });
     } catch {
       setError("Studio is unavailable. Reopen Extensions and try again.");
     } finally {
@@ -38,11 +52,14 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
 
   const ready = catalogue?.status === "ready";
   const recovery = catalogue?.status === "safe-mode" || catalogue?.packages.some(pack => "problem" in pack);
-  return <div data-screen="settings-extensions" className="fy-set fy-set--general remote-access" style={{ overflowWrap: "anywhere" }}>
+  return <div ref={panel} data-screen="settings-extensions" className="fy-set fy-set--general remote-access" style={{ overflowWrap: "anywhere" }}>
     <h1 className="fy-pane__name">Extensions</h1>
+    <a className="fy-fact__link" href="https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/README.md"
+      target="_blank" rel="noreferrer">Extension guide ↗</a>
     {catalogue?.status === "safe-mode" && <p>Safe mode skipped installed packs. Move the affected pack out of the extensions folder, then restart Studio normally.</p>}
     {(!catalogue || catalogue.status === "unavailable") && <p>The extension library is unavailable.</p>}
-    {!manage && <p>Install and manage skill packs in Studio on your PC.</p>}
+    {manage && catalogue && reportItems(catalogue).length > 0 && <ReportShortcut />}
+    {!manage && <p>Install and manage packs in Studio on your PC.</p>}
     {manage && ready && <Button disabled={busy} onClick={() => void run({ kind: "install" })}>Install from file…</Button>}
     {manage && recovery && <Button variant="secondary" onClick={() => openDataFolder()}>Open data folder</Button>}
     {busy && <p role="status">Waiting for Studio…</p>}
@@ -50,9 +67,9 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
     {manage && world && <section>
       <h2>{world.name}</h2>
       <Button variant="secondary" disabled={busy} onClick={() => void run({ kind: "world-dependencies", worldId: world.worldId })}>Check world dependencies</Button>
-      {report && <DependencyReport records={report} />}
+      {report && report.revision === catalogue?.revision && <DependencyReport records={report.records} />}
     </section>}
-    {ready && !catalogue.packages.length && <p>No skill packs installed.</p>}
+    {ready && !catalogue.packages.length && <p>No packs installed.</p>}
     {catalogue?.packages.map(pack => {
       if ("problem" in pack) return <section key={pack.id}>
         <h2>{pack.id}</h2>
@@ -64,10 +81,50 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
         <h2>{pack.name}</h2>
         <p>{pack.id} · v{pack.version} · {pack.enabled ? "Enabled" : "Disabled"}</p>
         <details>
-          <summary>{pack.skills.length === 1 ? "1 skill" : pack.skills.length + " skills"}</summary>
-          <ul>{pack.skills.map(skill => <li key={skill.id}>{skill.title}</li>)}</ul>
+          <summary>{[pack.hasStarter && "World starter",
+            pack.tools && "Continuity checks",
+            pack.formats && "File formats",
+            pack.reports && "Selection reports",
+            pack.skills.length > 0 && (pack.skills.length === 1 ? "1 skill" : pack.skills.length + " skills"),
+            pack.models && (pack.models.length === 1 ? "1 model" : pack.models.length + " models"),
+            pack.effects && (pack.effects.length === 1 ? "1 effect" : pack.effects.length + " effects")].filter(Boolean).join(" · ")}</summary>
+          <ul>{pack.skills.map(skill => <li key={skill.id}>{skill.title}</li>)}
+            {pack.tools?.map(item => <li key={item.id}>{item.id} · Read-only check · Allow each assistant separately</li>)}
+            {pack.formats?.map(item => <li key={item.id}>{item.title} · Chapters → File formats</li>)}
+            {pack.reports?.map(item => <li key={item.id}>{item.title} · Local WebAssembly · Approve each selection</li>)}
+            {pack.models?.map((name, index) => <li key={index}>{name} · {pack.enabled ? "AI models" : "Enable this pack to use its models."}</li>)}
+            {pack.effects?.map(effect => <li key={effect.id}>{effect.label} · Effects library</li>)}</ul>
           <p>Unverified publisher · No additional permissions</p>
         </details>
+        {manage && world && pack.enabled && pack.tools?.map(tool => <ToolAccessControl
+          key={catalogue?.revision + "/" + tool.id} manage={manage}
+          command={{ kind: "tool-access", id: pack.id, revision: pack.revision, worldId: world.worldId, tool: tool.id }} />)}
+        {manage && !world && pack.tools && <p>Open a world to manage tool access.</p>}
+        {pack.services?.map(service => {
+          const act = (action: "connect" | "check" | "forget") =>
+            run({ kind: "image-service", action, model: service.model, revision: pack.revision });
+          return <div key={service.model}>
+            <strong>{service.name}</strong> · {service.origin}
+            <p>{!pack.enabled ? "Enable the pack to manage this service." : service.ready
+              ? "Connected · Review the unverified price in AI models."
+              : service.configured ? "Check access to use this service." : "Not connected"}</p>
+            {manage && pack.enabled && <>
+              <p>To connect, copy a token issued for this address. Studio will ask before reading your clipboard.</p>
+              <div className="remote-access__row">
+                <Button size="sm" variant="secondary" disabled={busy} onClick={() => act("connect")}>
+                  {service.configured ? "Replace token" : "Connect service"}
+                </Button>
+                {service.configured && <>
+                  <Button size="sm" variant="secondary" disabled={busy} onClick={() => act("check")}>Check access</Button>
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => act("forget")}>Forget token</Button>
+                </>}
+              </div>
+            </>}
+          </div>;
+        })}
+        {manage && pack.enabled && pack.hasStarter && (world
+          ? <ExtensionStarter key={pack.revision} id={pack.id} revision={pack.revision} world={world} manage={manage} />
+          : <p>Open a world to preview the starter.</p>)}
         {manage && <div className="remote-access__row">
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => change(pack.enabled ? "disable" : "enable")}>{pack.enabled ? "Disable" : "Enable"}</Button>
           {pack.previousVersion && <Button size="sm" variant="secondary" disabled={busy} onClick={() => change("rollback")}>Roll back to {pack.previousVersion}</Button>}

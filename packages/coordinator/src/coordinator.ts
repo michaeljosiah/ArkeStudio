@@ -181,6 +181,10 @@ import {
   designatedCompilation,
   comfyUiRecoveryDecision,
   modelEligible,
+  packModelRefusal,
+  isPackModelId,
+  isPackRecipe,
+  isImageProviderId,
   modelForCapability,
   productionVideoModel,
   harnessModelReference,
@@ -319,6 +323,12 @@ import { DiagnosticsSnapshotHolder } from "./diagnostics-snapshot.js";
 import type { SystemResourceService } from "./system-resources.js";
 import type { ExtensionRegistry } from "./extensions/registry.js";
 import { worldDependencies } from "./world/extension-data.js";
+import { starterProposal } from "./extensions/starter.js";
+import { toolAccess, type ToolDialogs } from "./extensions/tool-access.js";
+import { FormatTransfers, type FormatDialogs } from "./extensions/formats.js";
+import { capturePassage } from "./extensions/report.js";
+import { recipeRefusal } from "./extensions/recipe-admission.js";
+import { ImageServices } from "./extensions/image-services.js";
 import type { AppStorageService } from "./storage/service.js";
 import { SetupFileStorage } from "./storage/setup-files.js";
 import { SetupArchiveStorage } from "./storage/setup-archive.js";
@@ -1311,6 +1321,47 @@ const restoredExport = (id: string) => id.startsWith("ms_") || id.startsWith("vb
 
 export class Coordinator {
   get extensions(): ExtensionRegistry | null { return this.opts.extensions ?? null; }
+
+  async toolAccess(command: import("@arke-studio/contracts").ToolAccessCommand, dialogs: ToolDialogs) {
+    const store = this.opts.provider.openStore?.();
+    if (!store || !this.extensions) return { status: "failed" as const, reason: "Open a world first." };
+    return toolAccess(store, this.extensions, command, {
+      ...dialogs, ready: () => dialogs.ready() && this.stillOpen(store),
+    });
+  }
+
+  private readonly formatTransfers = new FormatTransfers();
+  async format(command: import("@arke-studio/contracts").FormatCommand, dialogs: FormatDialogs) {
+    const store = this.opts.provider.openStore?.();
+    const registry = this.extensions;
+    if (!store || !registry) return { status: "failed" as const, reason: "Open a writable world." };
+    return this.formatTransfers.handle(command, {
+      ...dialogs, store, registry, space: this.exportFileSpace,
+      ready: () => dialogs.ready() && this.stillOpen(store),
+      saved: async () => { await Promise.all(this.chapterSaves); },
+      append: async commit => {
+        const run = this.importLane.then(commit);
+        this.importLane = run.catch(() => {});
+        const result = await run;
+        if (this.stillOpen(store)) await this.refreshWorldSnapshot(store.worldId);
+        return result.created.length;
+      },
+    });
+  }
+
+  captureReport(command: import("@arke-studio/contracts").ReportCommand) {
+    const store = this.opts.provider.openStore?.();
+    if (!store || store.worldId !== command.worldId) return null;
+    return capturePassage(store, command, () => this.stillOpen(store));
+  }
+
+  async starter(command: import("@arke-studio/contracts").StarterCommand) {
+    const store = this.opts.provider.openStore?.(), gate = this.opts.provider.gate?.();
+    if (!store || !gate || !this.extensions) throw new Error("Open a world first.");
+    const result = await starterProposal(store, gate, this.extensions, command, () => this.stillOpen(store));
+    if (result.status === "staged") await this.refreshWorldSnapshot(store.worldId);
+    return result;
+  }
 
   async extensionDependencies(worldId: string) {
     const store = this.opts.provider.openStore?.();
@@ -4319,6 +4370,10 @@ export class Coordinator {
       void this.appLog?.append({ kind: "world.lock-heartbeat-failed", worldId, message, consecutive });
     });
     this.credentials = storage.credentials;
+    if (this.extensions && storage.imageCredentials) {
+      this.extensions.services = new ImageServices(storage.imageCredentials, storage.secrets, opts.providerCalls,
+        id => this.jobQueue?.resume(id));
+    }
     this.providerService = new ProviderService(this.credentials, opts.validators ?? {}, this.appLog);
     for (const [id, probe] of Object.entries(opts.toolProbes ?? {})) {
       if (!probe) continue;
@@ -4362,11 +4417,28 @@ export class Coordinator {
             journalPath: join(opts.appRoot, "queue", "jobs.jsonl"),
             clients: opts.dispatchClients,
             speechModel: (provider, id) => this.opts.manifest?.models.find(model => model.provider === provider && model.id === id),
+            packRecipe: id => this.extensions?.recipeSource(id),
+            imageClient: job => this.extensions?.services?.clientFor(job),
+            imageService: (id, provider) => {
+              const model = this.opts.manifest?.models.find(row => row.id === id && row.provider === provider);
+              if (!model?.imageService?.ready || this.readModel.getState().app.models.disabled.includes(id))
+                throw new Error("Enable this model and check its connection in Extensions.");
+              return this.extensions?.serviceSource(id);
+            },
+            packModel: id => {
+              const row = this.opts.manifest?.models.find(model => model.id === id);
+              if (!row?.packModel) return undefined;
+              const app = this.readModel.getState().app;
+              const reason = packModelRefusal(row, { providers: app.providers, disabled: app.models.disabled, recipes: [], comfyUiLocality: undefined });
+              if (reason) throw new Error(reason);
+              return row.packModel;
+            },
             onFreePlanBilled: job => { void this.markFreePlanBilled(job.provider).catch(() => {}); },
             // The numbers only: Google's message is never copied, and no key is in it to copy.
             onFreeLimit: limit => { void this.appLog?.append({ kind: "provider.free-limit", ...limit }); },
-            getKey: async (provider) =>
-              this.credentials ? this.credentials.get(provider as ProviderId) : null,
+            getKey: async (provider, job) => isImageProviderId(provider)
+              ? this.extensions?.services?.keyFor(job) ?? null
+              : this.credentials ? this.credentials.get(provider as ProviderId) : null,
             emit: (event) => {
               // A screen that asked for a picture shows it there. Told apart here because a job's
               // params reach the provider, and each of a chapter's panels stacked a lasting notice.
@@ -4546,7 +4618,11 @@ export class Coordinator {
               if (!store || store.worldId !== job.worldId) throw new Error("the owning world is unavailable");
               return prepare(store);
             },
-            onProviderFault: (provider, message) => this.reportProviderFault(provider as ProviderId, message),
+            onProviderFault: (provider, message) => {
+              if (!isImageProviderId(provider)) return this.reportProviderFault(provider as ProviderId, message);
+              this.extensions?.services?.markFault(provider);
+              void this.extensions?.refresh();
+            },
             onTerminal: (job) => this.onJobTerminal(job),
             onFinalizationFailure: (job, cause) => {
               void this.appLog?.append({
@@ -4562,6 +4638,8 @@ export class Coordinator {
             // refused with the readiness reason before anything is journalled. `unknown`
             // dispatches (D15) — the floor could not be checked, which is not a refusal.
             admit: async (input) => {
+              if (isPackRecipe(input.model) && input.provider !== "comfyui")
+                return { ok: false, reason: "Select the local ComfyUI recipe again." };
               try { await this.requireSpeechInputsAvailable([input], this.speechAdmissionChecks.get(input)); }
               catch (error) { return { ok: false, reason: describeCoordinatorError(error) }; }
               if (input.params.adapters !== undefined) {
@@ -4613,6 +4691,11 @@ export class Coordinator {
               if (!service) return { ok: false, reason: "local recipes are not configured in this build" };
               const status = await service.status(this.readModel.getState().app.runtime?.probes ?? null);
               const recipe = status.recipes.find((r) => r.recipeId === input.model);
+              if (isPackRecipe(input.model)) {
+                const reason = recipeRefusal(input, this.extensions?.recipeSource(input.model), service.identityFor(input.model),
+                  this.readModel.getState().app.models.disabled.includes(input.model));
+                if (reason) return { ok: false, reason };
+              }
               if (!recipe) return { ok: false, reason: `"${input.model}" is not a shipped recipe` };
               if (recipe.state === "disabled") {
                 return { ok: false, reason: recipe.reason ?? "the recipe is not ready on this machine" };
@@ -4633,6 +4716,11 @@ export class Coordinator {
             // Per-source recovery for local-engine jobs (SPEC-021 §2.11): the pure decision
             // table over the identity frozen at enqueue, against the engine resolved now.
             beforeSubmit: async (job) => {
+              if (isPackRecipe(job.model)) {
+                const reason = recipeRefusal(job, this.extensions?.recipeSource(job.model),
+                  this.opts.comfyui?.service.identityFor(job.model) ?? null, this.readModel.getState().app.models.disabled.includes(job.model));
+                if (reason) throw new Error(reason);
+              }
               await this.guardAdapters(job.model, job.params.adapters);
               if (job.capability === "voice-tts" && this.readModel.getState().app.models.disabled.includes(job.model)) throw new Error("That voice model is turned off in AI models.");
             },
@@ -5879,7 +5967,13 @@ export class Coordinator {
     await this.seed();
     if (this.extensions) {
       this.lifecycleDisposers.add(this.extensions.subscribe(catalogue => {
-        if (!this.stopping) this.emit({ type: "extensions.changed", at: this.nowIso(), catalogue });
+        if (this.stopping) return;
+        const previous = this.plannedManifest?.manifest;
+        this.opts.comfyui?.service.setPackRecipes?.(this.extensions?.recipeFacts() ?? []);
+        this.plannedManifest = null;
+        const manifest = this.opts.manifest;
+        this.emit({ type: "extensions.changed", at: this.nowIso(), catalogue,
+          ...(previous?.models.some(row => isPackModelId(row.id)) || manifest?.models.some(row => isPackModelId(row.id)) ? { manifest } : {}) });
       }));
       await this.extensions.refresh();
     }
@@ -6983,7 +7077,7 @@ export class Coordinator {
     if (base === undefined) return undefined;
     const cached = this.plannedManifest;
     if (cached !== null && cached.base === base && cached.plans === this.providerPlans) return cached.manifest;
-    const manifest = applyProviderPlans(base, this.providerPlans);
+    const manifest = applyProviderPlans(this.extensions?.withModels(base) ?? base, this.providerPlans);
     this.plannedManifest = { base, plans: this.providerPlans, manifest };
     return manifest;
   }
@@ -21283,6 +21377,7 @@ export class Coordinator {
   /** A paired agent's reads, through the same retrieval a runner has (SPEC-067); made once. */
   agentReads(): AgentThreadReads {
     return this.agentThreadReads ??= new AgentThreadReads({
+      toolGrants: this.extensions?.toolGrants,
       activeStore: () => this.opts.provider.openStore?.() ?? null,
       reads: (store, isRunActive) => conversationReads(store, this.conversationRunDeps(store), { isRunActive }),
       worlds: () => this.getState().worlds,

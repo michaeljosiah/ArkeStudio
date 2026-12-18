@@ -9,6 +9,7 @@ import { EffectLibrary, type EffectLibraryProps } from "../src/screens/editor-ef
 import { EffectTrackRows, effectGestureCommand, type EffectTrackRowsProps } from "../src/screens/editor-effect-tracks.js";
 import { EffectTargetSelect } from "../src/screens/editor-effect-target.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
+import { __setStateForTest } from "../src/lib/store.js";
 
 const dom = parseHTML("<!doctype html><html><body></body></html>");
 let touch = false;
@@ -68,6 +69,32 @@ const clip = (id = "cl_dust") => document.querySelector<HTMLButtonElement>(`[dat
 const compile = (timeline: ProductionTimeline, commands: TimelineCommand[]) => applyTimelineCommands(timeline, commands as TimelineClipCommand[], { effectAuthority: "human" });
 
 describe("Effects library and independent Add", () => {
+  it("copies a pack look into editable native fields and drops a stale selection", async () => {
+    const props = libraryProps();
+    const effect = { id: "fireflies", label: "Summer fireflies", base: { id: "lights", version: 1 }, controls: { size: .42, opacity: .65 } } as const;
+    const pack = { id: "example.summer", name: "Summer nights", version: "1.0.0", revision: crypto.randomUUID(), enabled: true, skills: [], effects: [effect] };
+    const setPack = (revision: string) => __setStateForTest({ ...FIXTURE_STATE, app: { ...FIXTURE_STATE.app,
+      extensions: { status: "ready", revision: crypto.randomUUID(), packages: [{ ...pack, revision }] } } });
+    const choose = () => click(document.querySelector<HTMLButtonElement>('[aria-label="Summer fireflies · example.summer · 1.0.0"]')!);
+    setPack(pack.revision);
+    try {
+      await mount(<EffectLibrary {...props} />);
+      await choose(); await click(button("Add effect"));
+      await act(async () => setPack(crypto.randomUUID()));
+      assert.equal(document.querySelector(".fy-effect-add"), null);
+      assert.ok(button("Add effect").disabled);
+      await choose(); await click(button("Add effect")); await submit(".fy-effect-add");
+      const command = props.sent[0]!.at(-1)!;
+      assert(command.kind === "effect-create");
+      assert.deepEqual(command.effect.preset, effect.base);
+      assert.equal(command.effect.appearance.size, .42);
+      assert.equal(command.effect.reaction.enabled, false);
+      const created = compile(props.timeline!, props.sent[0]!);
+      const edited = applyTimelineCommands(created, [{ kind: "effect-patch", clipId: command.effect.id, patch: { appearance: { opacity: .8 } } }], { effectAuthority: "human" });
+      assert.equal(edited.tracks.find(track => track.kind === "effect")!.effects![0]!.appearance.opacity, .8);
+      assert.ok(!JSON.stringify(edited).includes(pack.id));
+    } finally { await act(async () => __setStateForTest(FIXTURE_STATE)); }
+  });
   it("offers all seven presets and Cancel authors nothing", async () => {
     const props = libraryProps(); await mount(<EffectLibrary {...props} />);
     assert.deepEqual(buttons(document.querySelector('[aria-label="Effect presets"]')!).map(value => value.getAttribute("aria-label")), ["Floating dust", "Embers", "Snow", "Floating lights", "Rain", "Smoke", "Air Particles"]);

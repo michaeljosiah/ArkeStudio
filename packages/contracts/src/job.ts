@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { SpeechAttemptSchema, SpeechQuoteSchema, SpeechUsageSchema } from "./speech-pricing.js";
 import { JobEngineIdentitySchema, RecipeIdentitySchema } from "./comfyui.js";
+import { FrozenPackModelSchema } from "./extension-model.js";
+import { FrozenImageProviderSchema } from "./extension-provider.js";
 import { GenesisIdSchema, IsoDateTimeSchema, JobIdSchema, ShotIdSchema, SlugSchema, UlidSchema } from "./ids.js";
 import { CapabilitySchema, PROVIDERS, type ProviderInfo } from "./provider.js";
 import { ActualCostSourceSchema } from "./take.js";
@@ -135,6 +137,8 @@ export const JobSchema = z
      * was dispatched as, never as whatever the catalogue holds by the time it lands.
      */
     recipe: RecipeIdentitySchema.optional(),
+    packModel: FrozenPackModelSchema.optional(),
+    imageService: FrozenImageProviderSchema.optional(),
     /**
      * Which engine it was dispatched against, as source kind, opaque instance digest and (for
      * spawned engines) process epoch — job rows reach the renderer, so never a path

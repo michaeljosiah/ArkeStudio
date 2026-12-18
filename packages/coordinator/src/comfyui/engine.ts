@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isPackRecipe } from "@arke-studio/contracts";
 import { join } from "node:path";
 import type {
   ComfyUiDetectedInstall,
@@ -251,6 +252,26 @@ export function comfyUiChildEnvironment(host: NodeJS.ProcessEnv = process.env): 
 }
 
 export class ComfyUiEngineService {
+  private installed: ComfyUiRecipeFacts[] = [];
+
+  /** Installed SDXL variants reuse every dependency and hardware check of Draft Image. */
+  setPackRecipes(entries: Pick<ComfyUiRecipeFacts, "id" | "displayName" | "version" | "identity" |
+    "minEngineVersion" | "exercisedThroughVersion">[]): void {
+    const base = this.deps.recipes.find(recipe => recipe.id === "comfyui-draft-image");
+    if (!base || (entries.length === this.installed.length && entries.every((row, i) => row.id === this.installed[i]?.id))) return;
+    for (const previous of this.installed) {
+      this.verification.delete(previous.id);
+      this.pendingVerification.delete(previous.id);
+    }
+    this.installed = entries.map(entry => ({ ...base, ...entry }));
+    this.invalidateVerification(entries.map(row => row.id));
+    void this.publish();
+  }
+
+  private get recipes(): readonly ComfyUiRecipeFacts[] {
+    return this.installed.length ? [...this.deps.recipes, ...this.installed] : this.deps.recipes;
+  }
+
   private settings: ComfyUiSettings = { enginePath: null, engineUrl: null, modelsDir: null };
   private resolved: ResolvedEngine = { source: "absent", root: null, url: null, problem: null };
   private supervisor: ChildSupervisor | null = null;
@@ -339,7 +360,7 @@ export class ComfyUiEngineService {
   }
 
   private invalidateVerification(
-    recipeIds: readonly string[] = this.deps.recipes.map((recipe) => recipe.id),
+    recipeIds: readonly string[] = this.recipes.map((recipe) => recipe.id),
   ): void {
     this.verificationGeneration += 1;
     for (const recipeId of recipeIds) {
@@ -1002,7 +1023,7 @@ export class ComfyUiEngineService {
     recipeId: string,
     forceHash = false,
   ): Promise<{ ok: true } | { ok: false; reason: string; reasonKind?: RecipeReasonKind }> {
-    const recipe = this.deps.recipes.find((r) => r.id === recipeId);
+    const recipe = this.recipes.find((r) => r.id === recipeId);
     if (!recipe) return { ok: false, reason: `"${recipeId}" is not a shipped recipe`, reasonKind: "catalogue" };
     type Verdict = { ok: true } | { ok: false; reason: string; reasonKind?: RecipeReasonKind };
     const generation = this.verificationGeneration;
@@ -1022,6 +1043,9 @@ export class ComfyUiEngineService {
     if (recipe.unavailableReason !== undefined) {
       const verdict = { ok: false as const, reason: recipe.unavailableReason, reasonKind: "catalogue" as const };
       return record(verdict);
+    }
+    if (isPackRecipe(recipeId) && (this.engineLocality() !== "local" || !this.probed.version)) {
+      return record({ ok: false, reason: "Choose a local ComfyUI engine with a reported version.", reasonKind: "engine" });
     }
     if (recipe.localOnly && this.engineLocality() === "remote") {
       return record({ ok: false, reason: "The avatar recording requires a local ComfyUI engine.", reasonKind: "engine" });
@@ -1253,7 +1277,7 @@ export class ComfyUiEngineService {
         if (nodeClasses !== null) engine = this.engineStatus();
       }
       const recipes: RecipeReadiness[] = [];
-      for (const recipe of this.deps.recipes) {
+      for (const recipe of this.recipes) {
         recipes.push(await this.recipeReadiness(recipe, engine, probes));
       }
       if (!settled && generation !== this.verificationGeneration) continue;
@@ -1457,7 +1481,7 @@ export class ComfyUiEngineService {
 
   /** The identity a job freezes at enqueue (R-15), or null when the model is not a recipe. */
   identityFor(modelId: string): { recipe: RecipeIdentity; engine: JobEngineIdentity | null } | null {
-    const recipe = this.deps.recipes.find((r) => r.id === modelId);
+    const recipe = this.recipes.find((r) => r.id === modelId);
     if (!recipe) return null;
     // The engine's reported version rides in the frozen identity (R-19): a job either ran on the
     // version recorded against it or never reached /prompt, which the client enforces.

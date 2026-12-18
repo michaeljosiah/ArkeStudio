@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import type { ClientState, ManifestModel, ProviderStatus } from "@arke-studio/contracts";
-import { MAX_IMAGE_PREVIEWS } from "@arke-studio/contracts";
+import { MAX_IMAGE_PREVIEWS, packModelId, readExtensionManifest, modelPriceCopy, packModelRefusal } from "@arke-studio/contracts";
+import { imageProviderModelId, type ImageProviderId } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
 import {
   choiceForModel,
@@ -89,6 +91,48 @@ const bar = (props: Partial<Parameters<typeof DispatchBar>[0]> = {}) =>
     </MemoryRouter>,
   );
 
+it("requires a connected image service and quotes its selected origin and rate", () => {
+  const pack = readExtensionManifest(readFileSync(new URL("../../../docs/extensions/image-service/extension.json", import.meta.url)));
+  const source = { packageId: pack.id, version: pack.version, digest: "1".repeat(64), provider: pack.contributes.providers![0]! };
+  const id = imageProviderModelId(source);
+  const provider: ImageProviderId = `image-jobs-v1:example.sunrise/illustrator@${"a".repeat(64)}`;
+  const model: ManifestModel = { ...FAL_IMAGE, id, provider, imageService: { ...source, ready: false },
+    unverified: true, displayName: "Paper sunrise", pricing: { kind: "perImage", microUsdPerImage: 15000 },
+    limits: { providerSelectedSize: true }, accepts: { referenceImages: 0, startFrame: false, endFrame: false } };
+  const state = stateWith({ routedImage: id });
+  state.app.manifest!.models.push(model);
+  __setStateForTest(state);
+  assert.match(bar(), /check this service in Extensions/);
+  model.imageService!.ready = true;
+  assert.equal(resolveModel(state, "image", id).model?.id, id);
+  assert.match(bar(), /Paper sunrise/);
+  assert.match(bar(), /127\.0\.0\.1:49184/);
+  assert.match(bar(), /\$0\.015/);
+  __setStateForTest(FIXTURE_STATE);
+});
+
+it("shows exact pack prices, shares readiness reasons and leaves a missing choice blocked", () => {
+  const pack = readExtensionManifest(readFileSync(new URL("../../../docs/extensions/ink/extension.json", import.meta.url)));
+  const source = { packageId: pack.id, version: pack.version, digest: "a".repeat(64), model: pack.contributes.models![0]! };
+  const id = packModelId(source);
+  const model: ManifestModel = { ...FAL_IMAGE, id, packModel: source, unverified: true, displayName: "Ink study · " + pack.id,
+    pricing: { kind: "perImage", microUsdPerImage: 25000 }, limits: { providerSelectedSize: true } };
+  assert.equal(modelPriceCopy(model), "$0.025 / image");
+  const state = stateWith({ routedImage: id });
+  __setStateForTest(state);
+  assert.match(bar(), /reinstall the original pack in Extensions/);
+  assert.match(bar(), /Choose another model/);
+  state.app.manifest!.models.push(model);
+  __setStateForTest(state);
+  assert.match(bar(), /\$0\.025/);
+  const disabled = [id];
+  const reason = packModelRefusal(model, { providers: state.app.providers, disabled, recipes: [], comfyUiLocality: undefined });
+  assert.ok(reason);
+  __setStateForTest({ ...state, app: { ...state.app, models: { disabled } } });
+  assert.ok(bar().includes(reason));
+  __setStateForTest(FIXTURE_STATE);
+});
+
 describe("a local row's time beside its price (issue 2401)", () => {
   const LOCAL: ManifestModel = {
     ...FAL_IMAGE,
@@ -113,6 +157,15 @@ describe("a local row's time beside its price (issue 2401)", () => {
     return /fy-dispatchbar__estimate">([^<]*)</.exec(bar(props))?.[1];
   };
   const at = "2026-11-03T12:00:00.000Z";
+
+  it("quotes a selected local pack and blocks its missing revision", () => {
+    const id = "sdxl-core-v1:example.sketchbook/pencil-study@" + "b".repeat(64);
+    assert.equal(figure({ ...LOCAL, id, displayName: "Pencil study" }, undefined), "~$0.00");
+    assert.match(bar(), /Pencil study/);
+    __setStateForTest(stateWith({ routedImage: id }));
+    assert.match(bar(), /reinstall the original pack in Extensions/);
+    __setStateForTest(FIXTURE_STATE);
+  });
 
   it("is the price alone until there is a figure, then says whose it is", () => {
     assert.equal(figure(LOCAL, undefined), "~$0.00");

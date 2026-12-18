@@ -369,9 +369,12 @@ async function call(deps: CliDeps, tool: string, json: string | undefined, clien
      * `arke call get_world_metadata` then `arke call prepare_action` could never work. The session
      * is left open and named for the next call; the Studio ends it after ten idle minutes.
      */
-    const session = new StudioSession(studio, proof, deps.version, await deps.keptSession?.read(kind, studio.at).catch(() => null) ?? undefined);
+    // Advisory checks earn no action evidence. Use a fresh session to see new
+    // grants without replacing the session that owns native action receipts.
+    const kept = tool.startsWith("ext_") ? undefined : deps.keptSession;
+    const session = new StudioSession(studio, proof, deps.version, await kept?.read(kind, studio.at).catch(() => null) ?? undefined);
     const answer = await session.rpc("tools/call", { name: tool, arguments: args as Record<string, unknown> });
-    if (deps.keptSession) await deps.keptSession.write(kind, studio.at, await session.id()).catch(() => {});
+    if (kept) await kept.write(kind, studio.at, await session.id()).catch(() => {});
     else await session.end();
     if (!answer.body) { deps.err(studioRefusal(answer.status, deps.command, kind)); return 1; }
     if (answer.body.error) { deps.err(String(answer.body.error.message)); return 1; }
