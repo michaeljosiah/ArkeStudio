@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   applyScorePatch,
+  arkeSpotted,
+  ChatSetScorePatchSchema,
+  onlySpots,
+  spottingLines,
   editScore,
   personIn,
   goingInFor,
@@ -194,5 +198,37 @@ describe("a Score's spotted sounds (turn 294, step 2)", () => {
       { id: "sp_seat", lane: "effect" as const, takeId: take, atSec: 6.4, what: "Leather seat creaks", by: "arke" as const },
     ] };
     assert.deepEqual(scoreWithin(score, new Set(["blk_reach"]))?.spots?.map((spot) => spot.id), ["sp_seat"]);
+  });
+});
+
+describe("Arke's spotting (turn 294, step 3)", () => {
+  const take = "tk_01J8E0000000000000000000T1";
+  it("stamps every spot a conversation places as Arke's, and takes no word from it about who placed one", () => {
+    const patch = ChatSetScorePatchSchema.parse({ spots: { sp_crack: { lane: "effect", takeId: take, atSec: 19.6, what: "Plastic bottle cracks" }, sp_gone: null } });
+    assert.deepEqual(arkeSpotted(patch).spots, { sp_crack: { lane: "effect", takeId: take, atSec: 19.6, what: "Plastic bottle cracks", by: "arke" }, sp_gone: null });
+    assert.equal(ChatSetScorePatchSchema.safeParse({ spots: { sp_crack: { atSec: 1, by: "person" } } }).success, false);
+    const plain = { goingIn: "Quiet." };
+    assert.equal(arkeSpotted(plain), plain, "a patch with no spots is left as it is");
+    const placed = applyScorePatch(undefined, arkeSpotted(patch), blocks)!;
+    assert.equal(placed.spots?.[0]?.by, "arke");
+  });
+
+  it("is a spotting card only when spots are all the patch touches", () => {
+    assert.equal(onlySpots({ spots: { sp_a: null } }), true);
+    assert.equal(onlySpots({ spots: {}, goingIn: undefined }), true, "a field left absent is not touched");
+    assert.equal(onlySpots({ spots: { sp_a: null }, goingIn: "Quiet." }), false);
+    assert.equal(onlySpots({ goingIn: "Quiet." }), false);
+  });
+
+  it("counts each lane as the card leaves it: lines, effects, the room's bed and dips, music or none", () => {
+    const spot = (id: string, lane: "line" | "effect" | "room" | "music", extra: object = {}) => ({ id, lane, takeId: take, atSec: 1, by: "arke" as const, ...extra });
+    assert.deepEqual(spottingLines([
+      spot("sp_l1", "line", { blockId: "blk_wait" }), spot("sp_l2", "line", { blockId: "blk_reach" }),
+      spot("sp_fx", "effect", { what: "A knock" }), spot("sp_bed", "room", { what: "Creek at night" }), spot("sp_dip", "room", { endSec: 3, dip: true }),
+      spot("sp_music", "music", { none: true }),
+    ]), [{ label: "Lines", detail: "2" }, { label: "Effects", detail: "1" }, { label: "Room", detail: "1 · 1 dip" }, { label: "Music", detail: "None" }]);
+    assert.deepEqual(spottingLines([spot("sp_dip", "room", { endSec: 3, dip: true }), spot("sp_dip2", "room", { endSec: 5, dip: true })], 2),
+      [{ label: "Room", detail: "2 dips" }, { label: "Removed", detail: "2" }]);
+    assert.deepEqual(spottingLines([spot("sp_m", "music", { endSec: 9, what: "Low strings" })]), [{ label: "Music", detail: "1" }]);
   });
 });

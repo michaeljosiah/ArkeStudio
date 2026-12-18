@@ -1,4 +1,4 @@
-import { ChatScorePatchSchema } from "./score-record.js";
+import { ChatScorePatchSchema, ChatSetScorePatchSchema } from "./score-record.js";
 import { PlacePlanChangeSchema } from "./place-plan.js";
 import { TraversalEvidenceSchema, UnavailableChoiceSchema } from "./routing.js";
 import { StoryFactSchema, StoryPredicateSchema, StoryEffectSchema, StoryPresentationSchema, StoryEndingSchema } from "./story-state-schema.js";
@@ -1009,9 +1009,10 @@ const insertShotCommand = SceneCommandSchema.options.find((option): option is Ex
 const editShotCommand = SceneCommandSchema.options.find((option): option is Extract<SceneCommandOption, { shape: { kind: z.ZodLiteral<"edit-shot"> } }> => option.shape.kind.value === "edit-shot")!;
 const ChatInsertShotCommandSchema = insertShotCommand.extend({ shot: insertShotCommand.shape.shot.omit({ visualFacts: true }) });
 const ChatEditShotCommandSchema = editShotCommand.extend({ change: editShotCommand.shape.change.omit({ visualFacts: true }) });
-// A Score's spots are placed by hand until Arke's spotting card (turn 294, step 3).
+// A Score's spots, as Arke's spotting card offers them (turn 294, step 3): never who placed them,
+// since a conversation's spots are Arke's (`arkeSpotted`).
 const setScoreCommand = SceneCommandSchema.options.find((option): option is Extract<SceneCommandOption, { shape: { kind: z.ZodLiteral<"set-score"> } }> => option.shape.kind.value === "set-score")!;
-const ChatSetScoreCommandSchema = setScoreCommand.extend({ score: ChatScorePatchSchema });
+const ChatSetScoreCommandSchema = setScoreCommand.extend({ score: ChatSetScorePatchSchema });
 type ChatSceneCommandOption = Exclude<SceneCommandOption, typeof insertShotCommand | typeof editShotCommand | typeof setScoreCommand>
   | typeof ChatInsertShotCommandSchema | typeof ChatEditShotCommandSchema | typeof ChatSetScoreCommandSchema;
 const ChatShotTargetSchema = z.union([ShotIdSchema, z.string().regex(/^ref:[a-z][a-z0-9-]{0,31}$/)]);

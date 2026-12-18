@@ -73,6 +73,7 @@ import { scriptAgainstChapter, type BookLine, type ScriptAgainstChapter } from "
 import { audioCutReadRows, editorRequestReadRows, performanceReadRows, voiceSampleReadRows, productionReadFence, type ProductionReadRow } from "./production-reads.js";
 import { effectReadRows } from "./effect-proposal-reads.js";
 import { placePlanReadRows, placePlanTargetId } from "./place-plan-read.js";
+import { sceneSoundRows, sceneSoundTargetId } from "./scene-sound-read.js";
 export { placePlanTargetId, placePlanFence } from "./place-plan-read.js";
 import { sha256 } from "../world/text-files.js";
 import { productionTakeImageSources } from "./production-take-images.js";
@@ -1664,6 +1665,15 @@ export class WorldChatTargetReads {
             ]
           : [];
         revisionOrDigest = sceneFence(productionOf(bundle, productionId), sceneId);
+        break;
+      }
+      case "get_scene_sound": {
+        assertArgs(args, ["productionId", "sceneId"]);
+        const productionId = requireString(args, "productionId");
+        const sceneId = requireString(args, "sceneId");
+        readTarget = target("scenes", sceneSoundTargetId(productionId, sceneId));
+        rows = sceneSoundRows(bundle, productionId, sceneId);
+        revisionOrDigest = productionReadFence(rows);
         break;
       }
       case "get_scene_script": {

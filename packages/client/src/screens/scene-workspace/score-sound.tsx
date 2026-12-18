@@ -63,7 +63,7 @@ const newSpotId = () => `sp_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)
 /** A bed under the whole scene, and the scene's no music: they are the scene's, and have no moment of their own. */
 const sceneWide = (spot: ScoreSpot) => spot.endSec === undefined && ((spot.lane === "room" && spot.dip !== true) || (spot.lane === "music" && spot.none === true));
 
-export function SceneScoreSound({ world, production, scene, score, artifacts, timeline, locked, refusalVersion, onScore }: {
+export function SceneScoreSound({ world, production, scene, score, artifacts, timeline, locked, proposed, refusalVersion, onScore }: {
   world: WorldBundle;
   production: ProductionBundle;
   scene: SceneRecord;
@@ -71,6 +71,11 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
   artifacts: readonly ArtifactSidecar[];
   timeline: ProductionTimeline;
   locked: boolean;
+  /**
+   * The cues a card waiting in the dock would leave changed (Arke's Spot scene, design turn 294a): the
+   * scene drawn is the scene as the card would leave it, and these are drawn outlined until it is decided.
+   */
+  proposed?: ReadonlySet<string>;
   refusalVersion: number;
   onScore: (patch: ScorePatch) => boolean;
 }) {
@@ -227,7 +232,8 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
     const { spot } = cue;
     if (cue.outside || cue.atSec === undefined) return null;
     const pressed = isOpen(spot.id);
-    const common = { key: spot.id, type: "button" as const, "aria-pressed": pressed, onClick: toggle(spot.id, () => spot), title: spot.what };
+    const common = { key: spot.id, type: "button" as const, "aria-pressed": pressed, onClick: toggle(spot.id, () => spot), title: spot.what,
+      "data-proposed": proposed?.has(spot.id) ? "true" : undefined };
     if (spot.lane === "effect") {
       const next = board.cues.filter(other => other.spot.lane === "effect" && !other.outside && (other.atSec ?? 0) > cue.atSec!).map(other => other.atSec!).sort((a, b) => a - b)[0] ?? board.sec;
       return <button {...common} className="fy-sound__fx" style={{ left: pct(cue.atSec), maxWidth: `calc(${pct(next - cue.atSec)} - 4px)` }}><span>{spot.what}</span></button>;
@@ -284,6 +290,7 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
                 const id = line.spotId ?? `line:${line.key}`;
                 const pressed = openLineKey === line.key;
                 return <button key={line.key} type="button" className="fy-sound__line" data-timed={line.timed ? "true" : "false"} aria-pressed={pressed} title={line.text}
+                  data-proposed={line.spotId !== undefined && proposed?.has(line.spotId) ? "true" : undefined}
                   style={{ left: pct(line.atSec), minWidth: pct(line.endSec - line.atSec), maxWidth: `calc(${pct(room)} - 4px)` }}
                   onClick={blockId === undefined ? undefined : () => { if (pressed) close(); else { const spot = lineSpot(blockId, line.atSec); if (spot !== null) open(spot); } }}
                   data-cue={id}>

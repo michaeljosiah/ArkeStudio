@@ -1,7 +1,6 @@
 import { DEFAULT_AUDIO_DRAMA_PLAN, buildRenderPlan, PRESETS, productionShape, productionFrameRate, sceneCommandBatchCandidate, sendCopyFrame,
   type Production, type ProductionCardPreview, type WorldBundle, type WorldChatPreparedAction } from "@arke-studio/contracts";
-import { sceneActionCommands } from "./action-sequencing.js";
-import { sceneCommandFrom } from "../productions/scene-commands.js";
+import { arkeSceneCommand, sceneActionCommands } from "./action-sequencing.js";
 
 /** Renderable records come from the same frozen candidate the authority will execute. */
 export function productionCardPreview(world: WorldBundle, payload: WorldChatPreparedAction): ProductionCardPreview | undefined {
@@ -27,7 +26,7 @@ export function productionCardPreview(world: WorldBundle, payload: WorldChatPrep
     const before = payload.scenePlan?.before ?? world.productions.find(p => p.meta.id === payload.action.productionId)?.scenes.find(s => s.id === payload.action.sceneId);
     if (!before) throw new Error("The scene preview is unavailable.");
     const after = payload.scenePlan?.after ?? sceneCommandBatchCandidate(world, payload.action.productionId, before,
-      sceneActionCommands(payload.action).map(sceneCommandFrom));
+      sceneActionCommands(payload.action).map(arkeSceneCommand));
     return { kind: "scene", before, after };
   }
   if (payload.kind === "world-chat-production-board-compile" || payload.kind === "world-chat-production-board-export" ||

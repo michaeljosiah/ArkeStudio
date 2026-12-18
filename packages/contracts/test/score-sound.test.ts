@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { applyTimelineCommands, sceneSoundBoard, seedStoryPictureTimeline, soundBoardTakeAt, type ScoreSpot, type ProductionBundle, type Scene, type SceneScore, type ScoreLine } from "../src/index.js";
+import { applyTimelineCommands, sceneSoundBoard, seedStoryPictureTimeline, soundBoardRead, soundBoardTakeAt, type ScoreSpot, type ProductionBundle, type Scene, type SceneScore, type ScoreLine } from "../src/index.js";
 
 /**
  * The Score's Sound view, its board (design turn 294, step 1): the scene's stretch of the cut on its
@@ -124,5 +124,32 @@ describe("the Score's sound board", () => {
     const drawn = board.lanes.flatMap(lane => lane.lines);
     assert.deepEqual(drawn.map(entry => [entry.key, entry.timed, entry.shotId, entry.atSec]), [["l1", true, "sh_c3", 7]], "a delete leaves its gap: sh_c3 still starts at 6 s, and its take's 1 s plays at 7 s");
     assert.equal(board.unplaced, 1, "the untimed line of the cut shot is counted, not drawn");
+  });
+
+  it("reads to Arke with each shot's stretch of its take's own clock, so a cue is placed on the clock it is kept on (step 3)", () => {
+    const T2 = "tk_01J8E0000000000000000000T2", PASS = "tk_01J8E0000000000000000000P1", T3 = "tk_01J8E0000000000000000000T3";
+    const clipTake = (id: string, extra: object = {}) => ({ id, jobId: "jb_01J8E0000000000000000000J2", coversShots: ["sh_c2"], kind: "clip", provider: "fal", model: "m",
+      provenance: { canonRevision: 1, sheets: {} }, prompt: "p", references: [], params: {}, cost: { estimatedMicroUsd: 1, actualMicroUsd: null }, dispatchedAt: AT, media: "clip.mp4", ...extra }) as ProductionBundle["takes"][number];
+    const made = { ...production(), takes: [clipTake(T2), clipTake(T3, { segment: { passTakeId: PASS, inSec: 10, outSec: 16 } })],
+      selections: { sh_c2: { acceptedTakeId: T2, trimInSec: 1 }, sh_c3: { acceptedTakeId: T3, trimInSec: 0 } } } as ProductionBundle;
+    const timeline = seedStoryPictureTimeline({ ...made, scenes: made.scenes.slice(0, 2) });
+    const spots: ScoreSpot[] = [
+      { id: "sp_crack", lane: "effect", takeId: PASS, atSec: 13, what: "Bottle cracks", by: "arke" },
+      { id: "sp_early", lane: "effect", takeId: T2, atSec: 0.5, what: "Before the trim", by: "arke" },
+      { id: "sp_wait", lane: "line", takeId: T2, atSec: 2, endSec: 2.6, blockId: "blk_wait", by: "arke" },
+    ];
+    const lines = [{ ...line("l1", "ife", "Wait.", "sh_c2"), blockId: "blk_wait" }, { ...line("l2", "ade", "No.", "sh_c3", true), blockId: "blk_no" }];
+    const read = soundBoardRead(sceneSoundBoard({ production: made, timeline, sceneId: "sc_creek", score: score(lines), spots })!, spots);
+    assert.deepEqual(read.shots.map(shot => [shot.n, shot.shotId, shot.atSec, shot.endSec, shot.take]), [
+      [1, "sh_c1", 0, 2, null],
+      [2, "sh_c2", 2, 6, { takeId: T2, fromSec: 1, toSec: 5 }],
+      [3, "sh_c3", 6, 12, { takeId: PASS, fromSec: 10, toSec: 16 }],
+    ], "a set-up cut from a pass reads on the pass's clock, which is the take a spot names");
+    assert.deepEqual(read.lines, [
+      { blockId: "blk_wait", speaker: "ife", text: "Wait.", atSec: 3, endSec: 3.6, timed: true, spot: { id: "sp_wait", takeId: T2, atSec: 2, endSec: 2.6, by: "arke" } },
+      { blockId: "blk_no", speaker: "ade", text: "No.", added: true, atSec: 6, endSec: 12, timed: false },
+    ]);
+    assert.deepEqual(read.cues.map(cue => [cue.id, cue.sceneAtSec, cue.outside]), [["sp_crack", 9, undefined], ["sp_early", undefined, true]]);
+    assert.deepEqual([read.sec, read.frameRate, read.unplaced, read.outside], [12, 24, 0, 1]);
   });
 });

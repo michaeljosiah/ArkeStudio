@@ -271,6 +271,12 @@ export function SceneWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [workingScene, scoreProposal === null, JSON.stringify(scoreProposal?.score)]);
   const scoreProposed = scoreProposal !== null || staged !== undefined;
+  // The cues Arke's card would place or change, drawn outlined on the Sound view until it is decided (turn 294a).
+  const proposedSpots = useMemo(() => {
+    if (scoreProposal === null) return undefined;
+    const kept = new Map((workingScene.score?.spots ?? []).map((spot) => [spot.id, JSON.stringify(spot)]));
+    return new Set((scoreProposal.score?.spots ?? []).filter((spot) => kept.get(spot.id) !== JSON.stringify(spot)).map((spot) => spot.id));
+  }, [scoreProposal, workingScene.score?.spots]);
   const score = useSceneScore({ scene: scoreScene, production, sheets: world.sheets, boardPack });
   // The film's cut, and whether this scene has a stretch of it: the Score's Sound view is drawn on that stretch (design turn 294).
   const cutTimeline = production.timeline?.status === "ready" ? production.timeline.timeline : null;
@@ -787,7 +793,7 @@ export function SceneWorkspace({
           {view === "score" && score.beats.length > 0 && scoreView === "sound" && cutTimeline !== null && sceneOnCut ? (
             <Suspense fallback={null}>
               <SceneScoreSound world={world} production={production} scene={scoreScene} score={score} artifacts={artifacts} timeline={cutTimeline}
-                locked={scoreProposed || sceneFile === undefined || commandPending} refusalVersion={refusalVersion}
+                locked={scoreProposed || sceneFile === undefined || commandPending} proposed={proposedSpots} refusalVersion={refusalVersion}
                 onScore={(patch) => write({ kind: "set-score", score: patch })} />
             </Suspense>
           ) : view === "score" && score.beats.length > 0 && scoreView === "direct" ? (

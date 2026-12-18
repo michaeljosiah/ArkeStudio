@@ -246,6 +246,15 @@ export const CRAFT_SKILLS: readonly CraftSkill[] = [
     when: "before you write or revise a scene's script from a book or chapter, when asked to re-adapt a scene from its chapter (\"re-adapt this scene from <chapter>\"), and before you add or cut a line of dialogue",
     bodyPath: "screen-dialogue.md",
   },
+  {
+    // Design turn 294, step 3 (SPEC-036 R-52): Arke spots a scene once its takes are cut, on each take's own
+    // clock, as the Sound view's cues, and offers them as one Spot scene card. A dub is made from the cues.
+    id: "sound-spotting",
+    version: 1,
+    title: "Spotting a filmed scene's sound",
+    when: "before you spot a filmed scene's sound on its cut (its Sound view's cues)",
+    bodyPath: "sound-spotting.md",
+  },
 ];
 
 export function craftSkill(id: string): CraftSkill | null {

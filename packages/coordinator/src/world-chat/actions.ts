@@ -259,8 +259,9 @@ import {
 } from "../productions/ops.js";
 import { AudioSpineCommandRefused, applyProductionSpineCommand, applySpineCommand, previewAudioSpineCommand, type AudioSpineCommandPreview } from "../productions/spine.js";
 import type { WorldBundle } from "@arke-studio/contracts";
-import { SceneCommandRefused, applySceneCommand, applySceneCommands, plannedShotIds, sceneCommandFrom } from "../productions/scene-commands.js";
-import { afterTakeCard, sceneActionCommands, sequenceTurnActions, dependencyPreviewWorld, shotDeletionBlockers, TAKE_CARDS, type TurnActionGroup } from "./action-sequencing.js";
+import { SceneCommandRefused, applySceneCommand, applySceneCommands, plannedShotIds } from "../productions/scene-commands.js";
+import { afterTakeCard, arkeSceneCommand, sceneActionCommands, sequenceTurnActions, spottingCard, dependencyPreviewWorld, shotDeletionBlockers, TAKE_CARDS, type TurnActionGroup } from "./action-sequencing.js";
+import { SCENE_SOUND_SUFFIX, sceneSoundFence } from "./scene-sound-read.js";
 import { modelActionInputRefusal } from "./model-action-input.js";
 import { filePlayblast, conversationStagePlayblastArtifact } from "../productions/stage-playblast.js";
 import {
@@ -867,6 +868,8 @@ export function currentWorldObservation(
         return { target: targetId, fence: scriptAgainstChapterFence(bundle, productionId, sceneId, chapter[0]!, chapter[1]!) };
       }
       if (sceneId && suffix === "script") return { target: targetId, fence: sceneScriptFence(production, sceneId) };
+      // The scene's Sound board (get_scene_sound), on what it read of the scene and the cut both.
+      if (productionId && sceneId && suffix === SCENE_SOUND_SUFFIX && chapter.length === 0) return { target: targetId, fence: sceneSoundFence(bundle, productionId, sceneId) };
       if (sceneId && suffix === undefined) return { target: targetId, fence: sceneFence(production, sceneId) };
       // A one-scene card's scene-order fence (issue 3149); never a read's target.
       if (targetId === `${productionId}${SCENE_ORDER_TARGET_SUFFIX}`) return { target: targetId, fence: sceneOrderFence(production) };
@@ -3958,8 +3961,9 @@ async function sharedResourceProjection(
       const commands = sceneActionCommands(payload.action);
       if (payload.scenePlan) {
         const result = payload.scenePlan.after;
-        const rows = commands.map(command => ({ label: command.kind.replaceAll("-", " ") }));
-        shown = { title: `Edit ${result.title}`, consequence: `Applies ${commands.length} scene command${commands.length === 1 ? "" : "s"} atomically at one version boundary.`,
+        const spotting = spottingCard(commands, payload.scenePlan.before, result);
+        const rows = spotting?.lines ?? commands.map(command => ({ label: command.kind.replaceAll("-", " ") }));
+        shown = { title: spotting?.title ?? `Edit ${result.title}`, consequence: `Applies ${commands.length} scene command${commands.length === 1 ? "" : "s"} atomically at one version boundary.`,
           affectedTargets: [...intent.targets], ripples: commands.some(command => command.kind === "delete-shot")
             ? ["The authority rechecks takes, selections and active plans before deleting any shot."] : [],
           permissionReason: "authored-change", body: { family: "command",
@@ -3975,8 +3979,10 @@ async function sharedResourceProjection(
       if (namedShot !== undefined && !orderedShots(scene).some((shot) => shot.id === namedShot)) {
         throw new Error(`Shot ${namedShot} is no longer in this scene.`);
       }
+      const spotting = command.kind === "set-score"
+        ? spottingCard([command], scene, sceneCommandBatchCandidate(bundle, payload.action.productionId, scene, [arkeSceneCommand(command)])) : null;
       shown = {
-        title: `${command.kind.replaceAll("-", " ")} in ${scene.title}`,
+        title: spotting?.title ?? `${command.kind.replaceAll("-", " ")} in ${scene.title}`,
         consequence: "Applies this one semantic command and versions the complete validated scene.",
         affectedTargets: [...intent.targets],
         ripples: command.kind === "delete-shot"
@@ -3985,7 +3991,7 @@ async function sharedResourceProjection(
         permissionReason: "authored-change",
         body: {
           family: "command",
-          commands: [{ label: command.kind.replaceAll("-", " "), detail: "Review the resulting scene below." }],
+          commands: spotting?.lines ?? [{ label: command.kind.replaceAll("-", " "), detail: "Review the resulting scene below." }],
           expectedResult: `Scene ${scene.id} advances from v${scene.version} only if the semantic operation remains valid.`,
           undoAvailable: true,
         },
@@ -5332,14 +5338,14 @@ async function executeSharedResource(
       if (!scene || !sceneFile) throw new Error("That scene is no longer in this production.");
       if (payload.scenePlan) {
         await applySceneCommands(store, { productionId: payload.action.productionId, sceneFile, sceneId: scene.id,
-          baseVersion: payload.scenePlan.before.version, commands: sceneActionCommands(payload.action).map(sceneCommandFrom),
+          baseVersion: payload.scenePlan.before.version, commands: sceneActionCommands(payload.action).map(arkeSceneCommand),
           expectedBefore: payload.scenePlan.before, expectedAfter: payload.scenePlan.after, requestId: action.actionId,
           precondition,
         }, deps.activePlans ? { activePlans: deps.activePlans } : {});
         return { status: "completed", receipt: { kind: "scene-version", id: `${scene.id}-v${payload.scenePlan.after.version}`,
           summary: "The approved scene-command batch was applied atomically." } };
       }
-      const command = sceneCommandFrom(sceneActionCommands(payload.action)[0]!);
+      const command = arkeSceneCommand(sceneActionCommands(payload.action)[0]!);
       await applySceneCommand(store, {
         productionId: payload.action.productionId,
         sceneFile,
@@ -6191,7 +6197,7 @@ export function worldChatActionAdapters(
           if (input.kind === "world-chat-production-scene-command" && input.scenePlan) {
             const scene = store.getBundle().productions.find(p => p.meta.id === input.action.productionId)?.scenes.find(s => s.id === input.action.sceneId);
             if (!scene || !isDeepStrictEqual(scene, input.scenePlan.before) || !isDeepStrictEqual(
-              sceneCommandBatchCandidate(store.getBundle(), input.action.productionId, scene, sceneActionCommands(input.action).map(sceneCommandFrom),
+              sceneCommandBatchCandidate(store.getBundle(), input.action.productionId, scene, sceneActionCommands(input.action).map(arkeSceneCommand),
                 plannedShotIds(input.scenePlan.before, input.scenePlan.after)), input.scenePlan.after)) {
               throw new Error("The dependency result or fixed shot identities differ from this preview.");
             }
