@@ -3,7 +3,13 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { seedStoryPictureTimeline, type Job, type ManifestModel, type WorldBundle } from "@arke-studio/contracts";
-import { fileLandedDubs, filedDub, sceneDubQuote, SCENE_DUB_TARGET } from "../../src/productions/scene-dub.js";
+import { newId, ulid } from "@arke-studio/contracts";
+import { clearDubVoice, dubVoices, fileLandedDubs, filedDub, sceneDubQuote, SCENE_DUB_TARGET } from "../../src/productions/scene-dub.js";
+import { acceptCharacterSample, prepareCharacterSample, withdrawCharacterSample } from "../../src/audio/character-sample.js";
+import { createAudioMediaTools } from "../../src/audio/media-tools.js";
+import { audioHash } from "../../src/audio/qc.js";
+import { readKit } from "../../src/references/kit.js";
+import { wav } from "../audio/helpers.js";
 import { SCENE_DUB_SCHEMA_VERSION } from "../../src/world/commit.js";
 import type { MediaProbe } from "../../src/media/probe.js";
 import type { FfmpegRunner } from "../../src/takes/export.js";
@@ -82,6 +88,13 @@ describe("a scene's dub, priced", () => {
     assert.ok(!("refusals" in again));
     assert.equal(runner.runs, 1);
     assert.deepEqual((again as { inputs: typeof quoted.inputs }).inputs, quoted.inputs);
+    // Another card for the same stretch keeps a picture of its own (codex on PR 3731): filing one card's
+    // dub takes its picture away, and the other may still be waiting to send.
+    const other = await quote("01J8F0000000000000000000A2");
+    assert.ok(!("refusals" in other));
+    const files = [quoted, other].map(q => ((q as { inputs: typeof quoted.inputs }).inputs[0]!.params.videoReferences as string[])[0]);
+    assert.notEqual(files[0], files[1]);
+    assert.equal(runner.runs, 2);
   });
 
   it("says what stands in the way: a speaker with no voice to dub with", async () => {
@@ -91,6 +104,43 @@ describe("a scene's dub, priced", () => {
     assert.ok("refusals" in quoted);
     assert.match(quoted.refusals.join(" "), /has no voice sample or designed voice to dub with/);
     assert.equal(runner.runs, 0, "nothing is drawn for a dub that cannot be sent");
+  });
+});
+
+describe("a dub's voice rights (codex on PR 3731)", () => {
+  it("sends a person's recording only while its right stands, asked again with the bytes that go", async () => {
+    const dir = await makeTempWorld(), artifactId = newId("ar");
+    const bytes = wav(Array.from({ length: 48000 * 3 }, (_, i) => Math.round(Math.sin(i / 10) * 3000)));
+    await mkdir(join(dir, "artifacts"), { recursive: true });
+    await writeFile(join(dir, "artifacts/sample.wav"), bytes);
+    await writeFile(join(dir, "artifacts/sample.wav.json"), JSON.stringify({ id: artifactId, kind: "audio", file: "sample.wav",
+      hash: audioHash(bytes), origin: { by: "user" }, links: [], created: "2026-12-18T12:00:00Z" }));
+    const store = await WorldStore.open(dir);
+    closeOnCleanup(() => store.close());
+    const media = createAudioMediaTools({ async run(tool, args) {
+      let stdout = "";
+      if (tool === "ffprobe") stdout = JSON.stringify({ format: { duration: "3", format_name: "wav" }, streams: [{
+        codec_type: "audio", codec_name: "pcm_s16le", sample_fmt: "s16", sample_rate: "48000", channels: 1, bits_per_sample: 16 }] });
+      else if (args[0] === "-version") stdout = "ffmpeg version test\n";
+      else await writeFile(args.at(-1)!, bytes);
+      return { code: 0, stdout: Buffer.from(stdout), stderr: "", timedOut: false, cancelled: false, outputLimitExceeded: false };
+    } });
+    const review = await prepareCharacterSample(store, media, { kind: "prepare-character-voice-sample", worldId: store.worldId,
+      sheetId: "maren-kest", requestId: ulid(), source: { kind: "artifact", artifactId } });
+    const warnings = Object.values(review.provenance.qualityReport.checks).filter(c => c.outcome === "warning").map(c => c.code);
+    await acceptCharacterSample(store, { kind: "accept-character-voice-sample", worldId: store.worldId, sheetId: "maren-kest", requestId: ulid(),
+      operationId: review.operationId, warningCodes: warnings, singleSpeaker: true, noMusic: true, rightsBasis: "self" });
+    const sample = (await readKit(store, "maren-kest"))!.kit.designatedVoiceSample!;
+    assert.ok("schemaVersion" in sample);
+    const file = `references/maren-kest/${sample.file}`;
+    await clearDubVoice(store, file);
+    assert.deepEqual((await dubVoices(store, ["maren-kest"], null)).problems, []);
+    // Withdrawn, the acknowledgement stays on the sample, and the right is gone all the same.
+    await withdrawCharacterSample(store, "maren-kest", sample.provenance.outputHash);
+    await assert.rejects(clearDubVoice(store, file, bytes), /audio-rights-required/, "refused at sending, with the bytes that would go");
+    assert.match((await dubVoices(store, ["maren-kest"], null)).problems.join(" "), /no right to be sent to a provider/, "and refused when priced");
+    await assert.rejects(clearDubVoice(store, "references/maren-kest/voice/sha256-0000.wav"), /changed since this dub was priced/);
+    await clearDubVoice(store, "voices/dv_01J8F000000000000000000VC0.wav");
   });
 });
 
@@ -112,5 +162,21 @@ describe("a scene's dub, filed", () => {
     assert.ok(store.getBundle().meta.schemaVersion >= SCENE_DUB_SCHEMA_VERSION);
     await fileLandedDubs(store, "saltlight", "Harbour bells", [input], [job], null);
     assert.equal(store.getBundle().artifacts.filter(artifact => artifact.generation?.source === "dub").length, 1, "filed once");
+  });
+
+  it("holds a long scene's name to what its record keeps, so a paid dub is never lost from the shelf (codex on PR 3731)", async () => {
+    const store = await opened();
+    await mkdir(join(store.dir, ".staging", "scene-dub", "saltlight"), { recursive: true });
+    await writeFile(join(store.dir, ".staging", "scene-dub", "saltlight", "b-0.wav"), Buffer.from("RIFF dub"));
+    const input = { worldId: store.worldId, productionId: "saltlight", target: { kind: SCENE_DUB_TARGET, id: "sc_04" }, capability: "scene-dub" as const,
+      provider: "fal", model: MODEL.id, estimatedMicroUsd: 200_000, idempotencyKey: "01J8F0000000000000000000K2",
+      params: { prompt: "Re-perform the lines.", sceneId: "sc_04", part: 2, parts: 3, fromSec: 180, toSec: 300, startFrame: 4320, endFrame: 7200, voices: [] } };
+    const job = { ...input, id: "jb_01J8F0000000000000000000J2", status: "succeeded", landedFiles: [".staging/scene-dub/saltlight/b-0.wav"] } as unknown as Job;
+    await fileLandedDubs(store, "saltlight", "The long night ".repeat(14), [input], [job], null);
+    const dub = filedDub(store.getBundle(), job.id);
+    assert.ok(dub?.generation?.source === "dub");
+    if (dub?.generation?.source !== "dub") return;
+    assert.ok(dub.generation.name.length <= 120);
+    assert.match(dub.generation.name, /^Dub · The long night .*… · part 2 of 3$/);
   });
 });

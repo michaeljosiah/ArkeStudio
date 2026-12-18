@@ -67,7 +67,9 @@ function partPlan(board: SoundBoard, part: DubPart, speakers: ReadonlyMap<string
   const order: string[] = [];
   for (const line of lines) if (!order.includes(line.speaker)) order.push(line.speaker);
   const named = order.map(id => speakers.get(id) ?? { sheetId: id, name: id });
-  const effects = board.cues.filter(cue => cue.spot.lane === "effect" && !cue.outside && cue.atSec !== undefined && inside(cue.atSec));
+  // An effect that began in the part before and still sounds is said again from this part's start (codex on PR 3731).
+  const effects = board.cues.filter(cue => cue.spot.lane === "effect" && !cue.outside && cue.atSec !== undefined &&
+    (inside(cue.atSec) || (cue.endSec !== undefined && cue.atSec < part.fromSec && cue.endSec > part.fromSec + 1e-6)));
   const bed = board.cues.find(cue => cue.spot.lane === "room" && cue.spot.dip !== true && !cue.outside);
   const dips = board.cues.filter(cue => cue.spot.lane === "room" && cue.spot.dip === true && !cue.outside && cue.atSec !== undefined && cue.atSec < part.toSec && (cue.endSec ?? board.sec) > part.fromSec);
 
@@ -85,8 +87,9 @@ function partPlan(board: SoundBoard, part: DubPart, speakers: ReadonlyMap<string
     }),
     ...effects.map(cue => {
       const how = [LOUD[cue.spot.loud ?? ""], NEAR[cue.spot.near ?? ""], cue.spot.offScreen === true ? "off screen" : undefined].filter((word): word is string => word !== undefined);
-      const when = cue.endSec === undefined ? at(cue.atSec!) : `${at(cue.atSec!)} to ${at(Math.min(part.toSec, cue.endSec))}`;
-      return { sec: cue.atSec!, text: `${when} ${capital((cue.spot.what ?? "").trim().replace(/[.]$/, ""))}${how.length === 0 ? "" : `, ${how.join(", ")}`}.` };
+      const from = Math.max(part.fromSec, cue.atSec!);
+      const when = cue.endSec === undefined ? at(from) : `${at(from)} to ${at(Math.min(part.toSec, cue.endSec))}`;
+      return { sec: from, text: `${when} ${capital((cue.spot.what ?? "").trim().replace(/[.]$/, ""))}${how.length === 0 ? "" : `, ${how.join(", ")}`}.` };
     }),
   ].sort((a, b) => a.sec - b.sec).map(entry => entry.text);
   const prompt = [...head, ...timed, "Nothing else: no music."].join("\n");
@@ -148,19 +151,23 @@ export function scoreDubPlan(input: {
 /**
  * The cut a dub's picture is drawn from: the scene's shots as their takes play them, each with its
  * own sound, which is what the model times the new voices to, and nothing laid over them. No other
- * track, no effects, grade or bars, so neither a song under the scene nor a title is sent; each clip
- * keeps its framing, speed and the crossfades between them. Null where the cut has no picture track.
+ * track, effect, grade or bars, so neither a song under the scene nor a title is sent. What only
+ * changes how a shot looks (its framing, a fade, a crossfade into the next) is left out too: the
+ * model needs mouths and moments, and the compositor those need would refuse a scene for an edit
+ * anywhere in the film (codex on PR 3731). A clip's speed stays, since it is its timing. Given a
+ * range, only the clips that play in it are kept. Null where the cut has no picture track.
  */
-export function dubPictureTimeline(timeline: ProductionTimeline): ProductionTimeline | null {
+export function dubPictureTimeline(timeline: ProductionTimeline, range?: { startFrame: number; endFrame: number }): ProductionTimeline | null {
   const base = basePictureTrack(timeline);
   if (base === null) return null;
   const { effects: _effects, ...track } = base;
-  const ids = new Set<string>(base.clips.map(clip => clip.id));
-  const { pictureLook: _look, letterbox: _bars, effectProtection: _protection, transitions, ...rest } = timeline;
-  const kept = (transitions ?? []).filter(fade => fade.trackId === base.id && ids.has(fade.leftClipId) && ids.has(fade.rightClipId));
+  const { pictureLook: _look, letterbox: _bars, effectProtection: _protection, transitions: _fades, ...rest } = timeline;
+  const plays = (clip: (typeof base.clips)[number]) => range === undefined || (clip.startFrame < range.endFrame && clip.startFrame + clip.durationFrames > range.startFrame);
   return {
     ...rest,
-    tracks: [{ ...track, muted: false, clips: base.clips.map(clip => { const { audio: _audio, gainDb: _gain, ...own } = clip; return own; }) }],
-    ...(kept.length > 0 ? { transitions: kept } : {}),
+    tracks: [{ ...track, muted: false, clips: base.clips.filter(plays).map(clip => {
+      const { audio: _audio, gainDb: _gain, visual: _visual, visualOriginId: _origin, motion: _motion, fade: _fade, reframe: _reframe, mirror: _mirror, ...own } = clip;
+      return own;
+    }) }],
   };
 }

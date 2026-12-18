@@ -1,6 +1,7 @@
 import { ReferenceMediaBindingsSchema } from "@arke-studio/contracts";
 import type { Job, ManifestModel } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
+import { clearDubVoice } from "../productions/scene-dub.js";
 import { readContainedAudioReferences, readContainedVideoReferences } from "../world/reference-files.js";
 import type { DispatchVideoSource, DispatchVoiceReference } from "../queue/dispatcher.js";
 import type { FfmpegRunner } from "../takes/export.js";
@@ -49,6 +50,8 @@ export async function prepareReferences(store: WorldStore, job: Pick<Job, "param
     for (const [index, clip] of clips.entries()) {
       const binding = audioBindings[index]!;
       if (!referenceHash(clip.data).replace(/^sha256:/, "").startsWith(binding.hash.replace(/^sha256:/, ""))) throw new Error("Reference media changed since review.");
+      // A dub's voices are cleared again with the bytes that go, just before they are sent (codex on PR 3731).
+      if (model.capability === "scene-dub") await clearDubVoice(store, binding.file, clip.data);
       const durationSec = await measureReferenceAudio(clip, tools.probe, signal, { min: model.limits.minReferenceAudioFileSec ?? 0,
         max: model.limits.maxReferenceAudioFileSec ?? model.limits.maxReferenceAudioSec ?? 0 });
       if (Math.abs(durationSec - binding.durationSec) > 0.15) throw new Error("Audio duration changed since review.");

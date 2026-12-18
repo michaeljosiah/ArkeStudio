@@ -75,6 +75,16 @@ describe("the dub's prompt", () => {
     assert.deepEqual(plan.parts[1]!.speakers, [], "nobody speaks in it, so it is sent no voices");
   });
 
+  it("says an effect that runs on past a part's start again from the next part's first second (codex on PR 3731)", () => {
+    const board = creek([spot("sp_car", "effect", T2, 4, { what: "A car passes", endSec: 7 }), spot("sp_wait", "line", T1, 1, { blockId: "blk_wait" })],
+      [line("blk_wait", "ife", "Wait.", "sh_1")]);
+    const plan = scoreDubPlan({ board, speakers, maxSec: 8 });
+    assert.deepEqual(plan.parts.map(part => [part.fromSec, part.toSec]), [[0, 4], [4, 10], [10, 14]]);
+    // The car is at 8 to 11 s in the scene: 4 to 6 into the second part, and its last second in the third.
+    assert.match(plan.parts[1]!.prompt, /\n4\.0 to 6\.0 A car passes\.\n/);
+    assert.match(plan.parts[2]!.prompt, /\n0\.0 to 1\.0 A car passes\.\n/);
+  });
+
   it("ends a part where its prompt would run past what the model reads", () => {
     const words = (n: number) => Array.from({ length: n }, (_, i) => `word${i}`).join(" ");
     const board = creek([], [line("blk_a", "ade", words(30), "sh_1"), line("blk_b", "ife", words(30), "sh_2"), line("blk_c", "ade", words(30), "sh_3")]);
@@ -105,6 +115,14 @@ describe("the dub's picture and its card", () => {
     assert.equal(dub.tracks[0]!.clips.every(clip => clip.audio === undefined), true, "each shot's own sound is heard");
     assert.equal("pictureLook" in dub, false, "nor a grade");
     assert.equal(DUB_PART_SEC, 180);
+    // Given a stretch, only its clips, with nothing that only changes how they look (codex on PR 3731):
+    // a crossfade or a reframe elsewhere in the film must not stop this scene's dub.
+    const framed = { ...seeded, transitions: [{ trackId: seeded.tracks[0]!.id, leftClipId: "cl_sh-1", rightClipId: "cl_sh-2", type: "crossfade", durationFrames: 12, protectJoin: false, protectDuration: false }],
+      tracks: seeded.tracks.map(track => ({ ...track, clips: track.clips.map(clip => ({ ...clip, reframe: { zoom: 1.2, x: 0.5, y: 0.5 }, fade: { inFrames: 6 } })) })) } as unknown as typeof seeded;
+    const stretch = dubPictureTimeline(framed, { startFrame: 96, endFrame: 240 })!;
+    assert.deepEqual(stretch.tracks[0]!.clips.map(clip => clip.id), ["cl_sh-2"]);
+    assert.equal(stretch.transitions, undefined);
+    assert.equal(stretch.tracks[0]!.clips.some(clip => clip.reframe !== undefined || clip.fade !== undefined), false);
   });
 
   it("is Arke's to ask for by the scene alone: the parts, voices, prompt and price are the card's", () => {
