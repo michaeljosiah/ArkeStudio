@@ -44,13 +44,16 @@ export function packImagePayload(source: FrozenPackModel, request: {
   model: string; capability: string; params: Record<string, unknown>;
 }) {
   if (request.model !== packModelId(source) || request.capability !== source.model.capability) throw new Error(missingPackModel);
-  const { prompt, route, taskMode } = request.params;
+  return { prompt: textImagePrompt(request.params, source.model.limits.maxPromptChars), num_images: 1 };
+}
+
+export function textImagePrompt(params: Record<string, unknown>, max: number): string {
+  const { prompt, route, taskMode } = params;
   if (route !== undefined || (taskMode !== undefined && taskMode !== "generate")) throw new Error("This pack has one text-to-image route.");
   for (const field of ["references", "referenceMedia", "videoReferences", "audioReferences", "adapters", "startFrame", "continuedFrom"]) {
-    const value = request.params[field];
+    const value = params[field];
     if (value !== undefined && !(Array.isArray(value) && !value.length)) throw new Error("This model takes only a text prompt.");
   }
-  const max = source.model.limits.maxPromptChars;
   if (typeof prompt !== "string" || !prompt.trim() || prompt.length > max) throw new Error("Enter a prompt up to " + max + " characters.");
-  return { prompt, num_images: 1 };
+  return prompt;
 }
