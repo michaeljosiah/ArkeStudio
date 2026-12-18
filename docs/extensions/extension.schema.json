@@ -997,6 +997,13 @@
                 "type": "string",
                 "const": "selection-wasm-v1"
               },
+              "chapter": {
+                "type": "string",
+                "enum": [
+                  "manual",
+                  "ask-after-save"
+                ]
+              },
               "program": {
                 "type": "string",
                 "minLength": 12,

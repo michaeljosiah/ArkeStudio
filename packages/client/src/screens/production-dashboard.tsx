@@ -1,4 +1,7 @@
 import { ProductionSpend } from "../components/production-spend.js";
+import { isRemoteSession } from "../lib/remote-session.js";
+import { useStoreSelector } from "../lib/store.js";
+import { reportItems } from "./selection-reports.js";
 import {
   beatPictureShotId,
   orderedShots,
@@ -78,7 +81,14 @@ export function ProductionHomeScreen() {
  * audio drama: the one adaptation made from step two. A film or a micro drama adapts the book from
  * its own setup, which offers the same story under Adapt from.
  */
-function StoryMore({ onAdapt }: { onAdapt: () => void }) {
+function StoryMore({ onAdapt, chapters, onReport }: {
+  onAdapt: () => void;
+  chapters: { id: string; title: string }[];
+  onReport: (id: string) => void;
+}) {
+  const catalogue = useStoreSelector(state => state.state?.app.extensions);
+  const reports = typeof window !== "undefined" && window.arke?.extensions && !isRemoteSession() &&
+    reportItems(catalogue, "production").length > 0;
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -97,6 +107,15 @@ function StoryMore({ onAdapt }: { onAdapt: () => void }) {
       {open && (
         <div className="fy-story-more__menu" role="menu" aria-label="More">
           <button type="button" role="menuitem" onClick={() => { setOpen(false); onAdapt(); }}>Adapt…</button>
+          {reports && chapters.length > 0 && <label>Chapter reports
+            <select aria-label="Choose chapter for reports" defaultValue="" onChange={event => {
+              setOpen(false);
+              onReport(event.currentTarget.value);
+            }}>
+              <option disabled value="">Choose chapter…</option>
+              {chapters.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
+            </select>
+          </label>}
         </div>
       )}
     </span>
@@ -158,7 +177,9 @@ export function ProductionDashboardScreen() {
           </span>
           {/* Adapt… (SPEC-057 R-4): a book with chapters is something to make a drama from. */}
           {chapters.length > 0 && (
-            <StoryMore onAdapt={() => navigate(`/w/${worldId}/productions/new`, { state: { adapt: { productionId: production.meta.id } } })} />
+            <StoryMore chapters={drafted}
+              onReport={id => navigate(`/w/${worldId}/p/${prodId}/story/chapters/${encodeURIComponent(id)}?view=manuscript&reports`)}
+              onAdapt={() => navigate(`/w/${worldId}/productions/new`, { state: { adapt: { productionId: production.meta.id } } })} />
           )}
         </div>
         {totalWords > 0 && <div className="fy-h1row__meta">

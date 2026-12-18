@@ -17,6 +17,7 @@ API 1 examples, build revisions, platform coverage and remaining manual checks.
 | [Describe an image model](models.md) · [source](ink/) | 1 | Ink study appears under AI models with an unverified price | Enable the pack and check the provider status. The example is synthetic |
 | [Make a local recipe](recipes.md) · [source](sketchbook/) | 1 | Pencil study appears in the image picker | Check Draft Image and the local engine in Settings |
 | [Connect an image service](image-jobs.md) · [source](image-service/) | 1 | Paper sunrise draws a 256 × 256 image | Start the mock and check access in Extensions |
+| [Report repeated phrases](report-runtime.md) · [source](repetition/) | 1 | Reports appears on saved text in Windows x64 | Select an unambiguous range or use Markdown source |
 
 For a Windows desktop with selection reports, try [Check repeated phrases](report-runtime.md)
 using the [example](repetition/). The 0.5.184 report above predates this addition.

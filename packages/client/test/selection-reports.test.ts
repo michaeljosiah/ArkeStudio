@@ -18,6 +18,7 @@ it("retains qualified identities on title collisions and hides disabled or unava
   const catalogue = { status: "ready" as const, revision: "1",
     packages: [pack, { ...pack, id: "example.two" }, { ...pack, enabled: false, id: "example.three" }] };
   assert.deepEqual(reportItems(catalogue).map(item => item.key), ["example.one/test", "example.two/test"]);
+  assert.deepEqual(reportItems(catalogue, "production"), []);
   assert.deepEqual(reportItems({ ...catalogue, status: "safe-mode" }), []);
   assert.deepEqual(reportItems(), []);
 });

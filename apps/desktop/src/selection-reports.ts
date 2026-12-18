@@ -37,6 +37,7 @@ export class SelectionReports {
       const read = host.capture(command);
       const source = await registry.readReport(id, revision, report);
       if (!source || !read || !valid()) return stale;
+      if (command.slot === "production" && !source.chapter) return stale;
       const key = id + "/" + report + "@" + source.digest;
       if ((this.failures.get(key) ?? 0) >= 3)
         return { status: "failed", reason: "Repeated failures. This report is paused until Studio restarts or the pack changes." };
@@ -44,7 +45,8 @@ export class SelectionReports {
       if (!text || !valid()) return stale;
       const detail = [
         id + "/" + report + " · " + source.version + " · " + source.digest.slice(0, 12),
-        "Allow this local WebAssembly report to read the selected text once?",
+        command.slot === "production" ? "Allow this local WebAssembly report to read the entire saved chapter once?"
+          : "Allow this local WebAssembly report to read the selected text once?",
         command.productionId + " / " + command.chapterId + " · " + Buffer.byteLength(text) + " bytes",
         "It can repeat the selection in its reply. It cannot change your work or use the network.",
         text.slice(0, 240) + (text.length > 240 ? "…" : ""),

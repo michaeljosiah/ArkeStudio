@@ -85,6 +85,7 @@ function manifestSchema() {
       providers: z.array(ImageProviderSchema).min(1).max(4).optional(),
       reports: z.array(z.object({
         id: contributionId, title: label(80).regex(/^[^\p{Cc}\p{Cf}]+$/u), target: z.literal("selection-wasm-v1"),
+        chapter: z.enum(["manual", "ask-after-save"]).optional(),
         // WebAssembly magic and version, then the 16 KiB ceiling including base64 padding.
         program: z.string().min(12).max(21848).base64().refine(code =>
           /^AGFzbQEAAA[A-D]/.test(code) && (code.length < 21848 || code.endsWith("==")),

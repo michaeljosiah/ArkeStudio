@@ -11,6 +11,7 @@ export function capturePassage(store: Parameters<typeof openChapter>[0], command
     if (!chapter || !current() || chapter.hash !== hash) return null;
     // Browser textareas expose LF and UTF-16 offsets on every platform.
     const body = chapter.body.replace(/\r\n?/g, "\n");
+    if (command.slot === "production" && (start !== 0 || end !== body.length)) return null;
     const text = body.slice(start, end);
     if (end > body.length || !text.trim() || Buffer.byteLength(text) > 32768 || Buffer.from(text).toString() !== text) return null;
     return text;

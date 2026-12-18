@@ -138,4 +138,5 @@ Include at least one contribution and one control per effect. The [format guide]
 | `contributes.reports[].id` | Yes | Up to 64 characters |
 | `contributes.reports[].title` | Yes | Up to 80 characters |
 | `contributes.reports[].target` | Yes | selection-wasm-v1 |
+| `contributes.reports[].chapter` | No | manual, ask-after-save |
 | `contributes.reports[].program` | Yes | Up to 21848 characters |

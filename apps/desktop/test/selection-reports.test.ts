@@ -73,7 +73,7 @@ it("runs just the approved selection and drops results after revocation or chang
   approve = false;
   assert.equal((await invoke(command)).status, "cancelled");
   approve = true;
-  for (const fields of [{ start: command.end }, { end: 99999 }, { program: "forged" }, { hash: "sha256:" + "a".repeat(64) },
+  for (const fields of [{ start: command.end }, { end: 99999 }, { slot: "production" }, { program: "forged" }, { hash: "sha256:" + "a".repeat(64) },
     { worldId: second.worldId }, { revision: randomUUID() }]) {
     assert.equal((await invoke({ ...command, ...fields })).status, "failed");
   }

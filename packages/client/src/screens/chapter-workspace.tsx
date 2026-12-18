@@ -89,6 +89,7 @@ import { manuscriptPassageViews, manuscriptTellStrip } from "../lib/chapter-pass
 import { placeReviewNotes, quoteText, type PlacedNote, type ReviewFinding } from "../lib/review-notes.js";
 import { acceptChapterReviewUpdate } from "../lib/chapter-review.js";
 import { PassageReports } from "./selection-reports.js";
+import { ChapterReports, type ChapterWatch } from "./chapter-reports.js";
 import { ArkePrompt, passageRefusal, SelectionBar, type BarAt } from "./chapter-ask.js";
 import type { SlashCommand } from "../components/editor/slash-commands.js";
 import type { Editor } from "@tiptap/core";
@@ -660,6 +661,7 @@ export function ChapterWorkspace({
    * competing prose keeps the draft for an explicit choice. Our saves return their own hash.
    */
   const [record, setRecord] = useState<OpenedRecord | null>(null);
+  const reportWatch: ChapterWatch = useRef(null);
   const [review, setReview] = useState<ChapterReview | null>(null);
   const [rewriteSubmission, setRewriteSubmission] = useState<{ id: string; requestId: string } | null>(null);
   const rewriteRequest = useRef<{ id: string; requestId: string } | null>(null);
@@ -865,6 +867,7 @@ export function ChapterWorkspace({
   useEffect(() => {
     return subscribeChapterSaveResults((result: ChapterSaveResult) => {
       if (result.requestId !== pendingSave.current) return;
+      reportWatch.current?.accept(result, pendingSave.current);
       pendingSave.current = null;
       if (result.disposition === "saved" && result.version !== undefined && result.hash !== undefined) {
         const savedBody = savedText.current;
@@ -3938,6 +3941,10 @@ export function ChapterWorkspace({
                 )}
               </DocHead>
             )}
+            {room && !locked && !stagedDraft && !draftConflict && !saveRefusal && record && searchParams.has("reports") &&
+              <ChapterReports worldId={worldId} productionId={prodId} chapterId={chapter.id} file={chapter.file}
+                hash={record.hash} body={live} watch={reportWatch}
+                ready={connection === "open" && draft === null && !saving} />}
             {povReview}
             {earlierDraft && candidateDraft !== undefined && <div className="fy-ch__band" data-testid="earlier-draft">
               <span>Earlier draft · based on v{draftBaseVersion}; accepted manuscript is v{record?.version}.</span>
