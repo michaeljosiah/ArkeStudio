@@ -11,6 +11,7 @@ import {
   soundBoardPlace,
   soundBoardTakeAt,
   type ArtifactSidecar,
+  type DubCheckEffect,
   type ManifestModel,
   type ProductionBundle,
   type ProductionTimeline,
@@ -23,7 +24,7 @@ import {
   type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../../lib/media.js";
-import { useStoreSelector } from "../../lib/store.js";
+import { moveDubEffect, subscribeDubMoved, useStoreSelector } from "../../lib/store.js";
 import { characterPortraitPath, Portrait } from "../../components/portrait.js";
 import { Check, ChevronLeft, ChevronRight, Trash } from "../../components/icons.js";
 import { shotPicturePath, takePicturePath } from "./boards.js";
@@ -158,7 +159,7 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
   }, [refusalVersion, saved]);
 
   // The checks after a dub (rule 9), once it is split: asked again a moment after a cue or a lane changes.
-  const checkOf = useMemo(() => board === null || dubState === null || dubState.stems.length === 0 ? null : JSON.stringify([dubState.stems,
+  const checkOf = useMemo(() => board === null || dubState === null || dubState.stems.length === 0 ? null : JSON.stringify([dubState.stems, dubState.placed,
     // The speaker too: a line given to another is held to another voice (codex on PR 3775).
     board.lanes.flatMap(row => row.lines.map(line => [line.key, line.speaker, line.atSec, line.endSec, line.text])),
     board.cues.map(cue => [cue.spot.id, cue.spot.lane, cue.atSec ?? null, cue.endSec ?? null, cue.outside])]), [board, dubState]);
@@ -170,6 +171,20 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
     count: dubCheckCount(check),
     unasked: check.unasked.length,
   }, [check]);
+  // Moving an effect's sound onto its cue on the Cut, or back (rule 9): one press, answered as `dub.moved`.
+  const [moving, setMoving] = useState<{ requestId: string; spotId: string } | null>(null);
+  const [moveNote, setMoveNote] = useState<{ spotId: string; text: string } | null>(null);
+  useEffect(() => subscribeDubMoved((event) => {
+    if (moving === null || event.requestId !== moving.requestId) return;
+    setMoving(null);
+    setMoveNote(event.reason === undefined ? null : { spotId: event.spotId, text: event.reason });
+  }), [moving]);
+  const move = (spotId: string, back: boolean) => {
+    if (moving !== null) return;
+    const requestId = moveDubEffect(world.meta.worldId, production.meta.id, scene.id, spotId, back);
+    if (requestId === null) setMoveNote({ spotId, text: "The studio is disconnected" });
+    else { setMoveNote(null); setMoving({ requestId, spotId }); }
+  };
   if (board === null) return null;
   const heardMark = <i className="fy-sound__ok" aria-label="Heard"><Check size={9} /></i>;
   const heading = sceneHeading(world, scene);
@@ -279,9 +294,12 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
       const judged = checked?.effects.get(spot.id);
       const on = judged?.heard === true && judged.offsetFrames !== null && Math.abs(judged.offsetFrames) <= DUB_CHECK_FRAMES;
       const off = judged?.heard === true && !on && judged.offsetFrames !== null ? judged.offsetFrames : null;
+      // Moved onto its cue (294d): the frames it was off, as the board said them before the move.
+      const moved = on && judged?.movedFrames !== undefined ? -judged.movedFrames : null;
       return <button {...common} className="fy-sound__fx" style={{ left: pct(cue.atSec), maxWidth: `calc(${pct(next - cue.atSec)} - 4px)` }}
-        data-heard={judged === undefined ? undefined : on ? "yes" : off !== null ? "off" : "no"} title={judged !== undefined && !judged.heard ? `${spot.what} · Not heard` : spot.what}>
-        {on ? heardMark : off !== null ? <i className="fy-sound__off fy-mono">{off > 0 ? "+" : "−"}{Math.abs(off)} fr</i> : null}<span>{spot.what}</span></button>;
+        data-heard={judged === undefined ? undefined : on ? "yes" : off !== null ? "off" : "no"} data-moved={moved === null ? undefined : "true"}
+        title={judged !== undefined && !judged.heard ? `${spot.what} · Not heard` : moved !== null ? `${spot.what} · Moved onto its cue` : spot.what}>
+        {moved !== null ? <i className="fy-sound__moved fy-mono">{frames(moved)}</i> : on ? heardMark : off !== null ? <i className="fy-sound__off fy-mono">{frames(off)}</i> : null}<span>{spot.what}</span></button>;
     }
     if (spot.lane === "room") {
       if (spot.dip === true) return <button {...common} className="fy-sound__dip" style={{ left: pct(cue.atSec), width: pct((cue.endSec ?? board.sec) - cue.atSec) }}>Falls away</button>;
@@ -382,6 +400,8 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
           onChange={change}
           onNudge={nudge}
           onDelete={remove}
+          heard={draft.lane !== "effect" ? undefined : heardOf(checked?.effects.get(draft.id), moving?.spotId === draft.id,
+            moveNote?.spotId === draft.id ? moveNote.text : null, back => move(draft.id, back))}
         />
       )}
     </section>
@@ -401,7 +421,21 @@ function frameOf(production: ProductionBundle, slug: string | undefined, spot: S
 const LOUD = [["Soft", "soft"], ["Normal", "normal"], ["Loud", "loud"]] as const;
 const NEAR = [["Close", "close"], ["Room", "room"], ["Far", "far"]] as const;
 
-function CuePanel({ spot, board, placed, shotNumber, kept, locked, words, frame, onChange, onNudge, onDelete }: {
+/** A signed frame count as the board says it: "+12 fr", "−3 fr". */
+const frames = (count: number) => `${count > 0 ? "+" : count < 0 ? "−" : ""}${Math.abs(count)} fr`;
+
+/** The cue panel's Heard row for a checked effect: where its sound was heard, and Move or Undo. */
+function heardOf(judged: DubCheckEffect | undefined, busy: boolean, note: string | null, onMove: (back: boolean) => void):
+  { text: string; action?: { label: "Move" | "Undo"; run: () => void }; busy: boolean; note: string | null } | undefined {
+  if (judged === undefined) return undefined;
+  if (!judged.heard || judged.offsetFrames === null) return { text: "Not heard", busy, note };
+  const on = Math.abs(judged.offsetFrames) <= DUB_CHECK_FRAMES;
+  if (on && judged.movedFrames !== undefined) return { text: frames(-judged.movedFrames), action: { label: "Undo", run: () => onMove(true) }, busy, note };
+  if (on) return { text: frames(judged.offsetFrames), busy, note };
+  return { text: frames(judged.offsetFrames), action: { label: "Move", run: () => onMove(false) }, busy, note };
+}
+
+function CuePanel({ spot, board, placed, shotNumber, kept, locked, words, frame, onChange, onNudge, onDelete, heard }: {
   spot: ScoreSpot;
   board: SoundBoard;
   placed: { sec: number } | undefined;
@@ -413,6 +447,7 @@ function CuePanel({ spot, board, placed, shotNumber, kept, locked, words, frame,
   onChange: (spot: ScoreSpot) => void;
   onNudge: (frames: number) => void;
   onDelete: () => void;
+  heard?: ReturnType<typeof heardOf>;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   // The Score scrolls inside the page: a cue opened under the fold is brought just into view.
@@ -457,6 +492,14 @@ function CuePanel({ spot, board, placed, shotNumber, kept, locked, words, frame,
             <b className="fy-mono">{placed === undefined ? "Not in the cut" : `${fine(placed.sec)}${shotNumber === undefined ? "" : ` · shot ${shotNumber}`}`}</b>
             <button type="button" className="ui-btn ui-btn--outline ui-btn--sm fy-sound__nudge" aria-label="A frame earlier" title="A frame earlier (Shift: a second)" disabled={locked || placed === undefined} onClick={event => onNudge(event.shiftKey ? -board.frameRate : -1)}><ChevronLeft size={14} /></button>
             <button type="button" className="ui-btn ui-btn--outline ui-btn--sm fy-sound__nudge" aria-label="A frame later" title="A frame later (Shift: a second)" disabled={locked || placed === undefined} onClick={event => onNudge(event.shiftKey ? board.frameRate : 1)}><ChevronRight size={14} /></button>
+          </div>
+        )}
+        {heard === undefined ? null : (
+          <div className="fy-sound__cuerow" data-row="heard"><span>Heard</span>
+            <b className="fy-mono">{heard.text}</b>
+            {heard.action === undefined ? null : <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" disabled={locked || heard.busy} aria-busy={heard.busy || undefined}
+              onClick={heard.action.run}>{heard.action.label}</button>}
+            {heard.note === null ? null : <span className="fy-sound__note" role="status">{heard.note}</span>}
           </div>
         )}
         {spot.lane === "line" || spot.lane === "effect" || (spot.lane === "room" && spot.dip !== true) ? seg("Loud", LOUD, spot.loud ?? "normal", value => set({ loud: value === "normal" ? undefined : value as ScoreSpot["loud"] })) : null}

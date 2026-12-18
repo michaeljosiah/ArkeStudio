@@ -509,6 +509,7 @@ const CLIENT_COMMAND_METADATA = {
   "decide-drama-note": humanOnly(HUMAN_DECISION),
   "generate-drama-sound": humanOnly("Making a sound spends at the author's press, against the quote they saw."),
   "remove-clip-music": humanOnly("Removing a clip's music spends at the author's press, against the quote they saw."),
+  "move-dub-effect": humanOnly("Moving a dub's sound onto its cue is an edit of the Cut at the author's press."),
   "check-dub": humanOnly("A screen's own measurement of its scene's dub against its cues."),
   "lay-dub-on-cut": humanOnly("Splitting a dub and laying it on the Cut spends at the author's press, against the quote they saw."),
   "save-episode-script": humanOnly("A direct episode script save is the author's editor; Arke's script changes are reviewed proposals."),

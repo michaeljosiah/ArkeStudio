@@ -2,7 +2,7 @@ import type { ClientState, DomainEvent, DubCheck, Job, ModelManifest } from "@ar
 import { describeCoordinatorError } from "../errors/user-message.js";
 import type { AgentMediaTools } from "../media/agent-media-tools.js";
 import type { MediaProbe } from "../media/probe.js";
-import { checkSceneDub, dubCheckKey } from "../productions/dub-check.js";
+import { checkSceneDub, dubCheckKey, moveDubEffect } from "../productions/dub-check.js";
 import { layDubOnCut, type LayDubResult } from "../productions/lay-dub.js";
 import type { EnqueueInput } from "../queue/dispatcher.js";
 import type { FfmpegRunner } from "../takes/export.js";
@@ -12,6 +12,7 @@ import type { CommandModule } from "./router.js";
 
 type DubLaid = Extract<DomainEvent, { type: "dub.laid" }>;
 type DubChecked = Extract<DomainEvent, { type: "dub.checked" }>;
+type DubMoved = Extract<DomainEvent, { type: "dub.moved" }>;
 /** The checks kept, by what they are of, so reopening the Sound view measures nothing again. */
 const CHECKS_KEPT = 24;
 
@@ -80,6 +81,25 @@ export function layDubCommands(ctx: Pick<CommandContext, "openStore" | "emit" | 
         } catch (error) {
           say({ disposition: "refused", reason: describeCoordinatorError(error) });
           if (deps.stillOpen(store)) await ctx.refreshWorldSnapshot(msg.worldId);
+        }
+      },
+    },
+    "move-dub-effect": {
+      scope: "any-world",
+      async handle(msg) {
+        const ids = { worldId: msg.worldId, productionId: msg.productionId, sceneId: msg.sceneId, spotId: msg.spotId, requestId: msg.requestId };
+        const say = (result: Omit<DubMoved, "at" | "type" | keyof typeof ids>) => ctx.emit({ at: ctx.nowIso(), type: "dub.moved", ...ids, ...result });
+        const store = ctx.openStore();
+        if (!store || store.worldId !== msg.worldId) return say({ reason: "That world is not open" });
+        const tools = deps.agentMediaTools;
+        if (!tools) return say({ reason: "Moving a sound needs the Studio's media tools" });
+        try {
+          const moved = await moveDubEffect(store, msg.productionId, msg.sceneId, msg.spotId, msg.back === true,
+            { tools, signal: AbortSignal.any([store.closingSignal, deps.stopping]) });
+          if (deps.stillOpen(store)) await ctx.refreshWorldSnapshot(msg.worldId);
+          say(moved);
+        } catch (error) {
+          say({ reason: describeCoordinatorError(error) });
         }
       },
     },

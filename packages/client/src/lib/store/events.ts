@@ -396,6 +396,10 @@ export function subscribeDubLaid(listener: (result: DubLaid) => void): () => voi
 export type DubChecked = Extract<DomainEvent, { type: "dub.checked" }>;
 export function subscribeDubChecked(listener: (result: DubChecked) => void): () => void { return onEvent("dub.checked", listener); }
 
+/** An effect of a scene's dub moved onto its cue, or back (SPEC-036 R-56). */
+export type DubMoved = Extract<DomainEvent, { type: "dub.moved" }>;
+export function subscribeDubMoved(listener: (result: DubMoved) => void): () => void { return onEvent("dub.moved", listener); }
+
 /** What became of one comic script save (SPEC-064 R-10): the new base, or a refusal by name. */
 export type ComicScriptSaveResult = Extract<DomainEvent, { type: "comic-script.save-result" }>;
 export function subscribeComicScriptSaveResults(listener: (result: ComicScriptSaveResult) => void): () => void { return onEvent("comic-script.save-result", listener); }
