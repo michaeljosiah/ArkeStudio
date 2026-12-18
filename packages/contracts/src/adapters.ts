@@ -20,6 +20,8 @@ export type AdapterSelection = z.infer<typeof AdapterSelectionSchema>;
 export const AdapterBundleSchema = z.object({
   id: Id, displayName: z.string().min(1), recipeId: Id, status: z.literal("experimental"),
   description: z.string().min(1), selections: AdapterSelectionsSchema.refine(rows => rows.length > 1),
+  /** Starts selected on a video draft that has not chosen yet, with adult content on (one per recipe). */
+  default: z.literal(true).optional(),
 }).strict();
 export type AdapterBundle = z.infer<typeof AdapterBundleSchema>;
 

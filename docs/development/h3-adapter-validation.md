@@ -33,6 +33,13 @@ This record does not establish cancellation coverage, a usable strength range, h
 performance, reference-video compatibility or superiority over base H3. Owner acceptance waives
 further testing for the stated catalogue scope; it does not fabricate those measurements.
 
+On 2026-12-18 the owner also accepted the two second-intake members of the Motion 4 + detail
+bundle, HMNSFW_V4 (0.6–1, 0.8 recommended) and HMPussyV2 (0.2–0.45, 0.3 recommended), for
+`comfyui-h3-video`. The evidence is one 10-second 864×480 take of the whole bundle at
+0.3 / 0.3 / 0.3 / 0.8 with three reference pictures, generated on the same RTX 3080 and judged by
+the owner against Motion + anatomy on the same prompt. It is the bundle that was accepted, not each
+file alone, and 768p was not run.
+
 Owner-approved pairings retain the base recipe's hardware and engine guards. Adult-mode
 acknowledgement, exact-byte checks, installation state, the user's Disable and Remove, and
 revocation remain independent. The compliance assessment that once also gated them was removed

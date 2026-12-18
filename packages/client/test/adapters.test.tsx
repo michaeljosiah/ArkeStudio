@@ -4,7 +4,7 @@ import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { AdapterReleaseSchema, type AdapterBundle, type AdapterLibraryState } from "@arke-studio/contracts";
 import { SettingsAdaptersScreen } from "../src/screens/settings-adapters.js";
-import { AdapterPicker } from "../src/components/adapter-picker.js";
+import { AdapterPicker, startingAdapters } from "../src/components/adapter-picker.js";
 import { __setStateForTest } from "../src/lib/store.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
 import { adapterPreviewHidden, mediaUrl } from "../src/lib/media.js";
@@ -161,4 +161,26 @@ test("an approved adapter is listed by name alone, with its strength, and a user
   // Not chosen, the same row cannot be picked.
   const fresh = renderToString(<MemoryRouter><AdapterPicker recipeId="test-recipe" selected={[]} onChange={() => {}} initialOpen /></MemoryRouter>);
   assert.match(fresh, /disabled=""[^>]*data-value="test-release"/);
+});
+
+test("a draft that has not chosen starts on the recipe's default bundle; None and a blocked member do not", () => {
+  const members = [0, 1].map(i => ({ release: AdapterReleaseSchema.parse({ ...release, id: `default-${i}`,
+    source: { ...release.source, sha256: String(i + 5).repeat(64) }, compatibility: [{ recipeId: "test-recipe", state: "owner-approved",
+      reason: "Owner accepted", evidence: "Fixture", minStrength: 0.2, maxStrength: 1,
+      ownerApproval: { approvedAt: "2026-12-18T00:00:00.000Z", generation: "completed" } }] }),
+    installed: true, owned: false, removed: false, reason: null as string | null, decision: null }));
+  const selections = members.map(({ release: member }) => ({ releaseId: member.id, sha256: member.source.sha256, strength: 0.5 }));
+  const bundle: AdapterBundle = { id: "default-bundle", displayName: "Arke adult", recipeId: "test-recipe", status: "experimental",
+    description: "Fixture", selections, default: true };
+  const ready: AdapterLibraryState = { ...library, entries: members, bundles: [bundle] };
+  assert.deepEqual(startingAdapters(ready, "test-recipe"), selections);
+  assert.equal(startingAdapters(ready, "another-model"), null);
+  assert.equal(startingAdapters({ ...ready, bundles: [{ ...bundle, default: undefined }] }, "test-recipe"), null);
+  assert.equal(startingAdapters({ ...ready, adultContent: { ...ready.adultContent, enabled: false } }, "test-recipe"), null);
+  assert.equal(startingAdapters({ ...ready, entries: [members[0]!, { ...members[1]!, installed: false }] }, "test-recipe"), null);
+  assert.equal(startingAdapters({ ...ready, entries: [members[0]!, { ...members[1]!, reason: "Disabled by the user." }] }, "test-recipe"), null);
+  // The picker reads an unchosen draft as no adapter until the default lands; None stays None.
+  set(ready);
+  assert.match(renderToString(<MemoryRouter><AdapterPicker recipeId="test-recipe" selected={undefined} onChange={() => {}} /></MemoryRouter>), /No adapter/);
+  assert.match(renderToString(<MemoryRouter><AdapterPicker recipeId="test-recipe" selected={[]} onChange={() => {}} initialOpen /></MemoryRouter>), /aria-pressed="true"[^>]*><span>None/);
 });

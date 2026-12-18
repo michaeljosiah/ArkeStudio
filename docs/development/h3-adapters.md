@@ -152,15 +152,24 @@ and strengths** to see and tune the members; choose **None** to clear the whole 
   and one HMPussy stills file", anatomy (stills-trained) underneath and the video-trained action
   adapter on top. At 0.7 each the anatomy adapters distorted bodies; the owner locked in
   0.5 / 0.4 / 0.8 after a 480p take at those values (2026-09-30). Declared for 480p and, for
-  testing, 768p. Use this one.
+  testing, 768p.
 - **All MiniMax adult adapters** — the fourteen first-intake files, starting at 1 each. Its frozen
   membership includes HMMisDogV2, now withdrawn, so the picker no longer offers it; a take saved
   with it still names it and can clear it. At nineteen releases, an all-current bundle would exceed
   the fourteen-adapter limit, so none replaces it.
-- **Motion 4 + detail** — HMPussyV2, HMBreastsV2 and HMPenis underneath at 0.3 each, HMNSFW V4 on
+- **Arke adult** (was Motion 4 + detail) — HMPussyV2, HMBreastsV2 and HMPenis underneath at 0.3 each, HMNSFW V4 on
   top at 0.8: the publisher's V4 recipe (README @ 4ef8eece), anatomy at 0.2–0.45 under V4 at
-  0.6–1.0. The starting values are the middle of those ranges; it is untested in Arke and labelled
-  so. Declared for 480p and 768p. At 1 each it washed H3 out
+  0.6–1.0. The starting values are the middle of those ranges. **The default:** a video draft on
+  H3 that has not chosen an adapter starts on it whenever adult content is on and every member is
+  installed; None stays None. On 18 December 2026 the owner ran it against Motion + anatomy on the
+  same explicit two-person take: Motion + anatomy drew the man's anatomy wrong and softened the
+  picture, and this drew it right, sharper and with more movement. The owner accepted its members
+  at 480p and made it the default. Declared for 480p and 768p; at 768p its V4 and HMPussyV2
+  pairings are still untested and say so. It is Arke's one composite adult adapter, maintained by
+  Arke: a better mix ships as a new bundle id under the same name and takes over the default, and
+  the picker offers no other bundle. Motion + anatomy and All MiniMax adult adapters stay declared
+  only so takes saved with them still resolve. Anyone building their own mix does it from the
+  single adapters, which stay listed. At 1 each it washed H3 out
   to a flat grey-purple field on 30 September 2026 (frame colour spread ~3 on a 0–255 scale by
   mid-clip, against ~40–60 for real footage). It stays for experiments at lower strengths.
 

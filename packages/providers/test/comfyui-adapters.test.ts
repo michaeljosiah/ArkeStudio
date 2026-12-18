@@ -26,8 +26,11 @@ test("pinned inventory accounts for all 19 artifacts without claiming GPU verifi
     for (const id of row.supersedes) assert.ok(HEARMEMAN_ADAPTERS.some(prior => prior.id === id && prior.adapterId === row.adapterId));
   }
   assert.equal(new Set(HEARMEMAN_ADAPTERS.map(row => row.label)).size, 19);
+  // The second intake arrived untested; the owner has since accepted only the Motion 4 + detail
+  // members at 480p (2026-12-18).
   for (const row of HEARMEMAN_ADAPTERS.filter(row => row.source.revision.startsWith("4ef8eece"))) {
-    assert.ok(row.compatibility.every(pair => pair.state !== "owner-approved"), `${row.displayName} arrives untested`);
+    const approved = row.compatibility.filter(pair => pair.state === "owner-approved").map(pair => pair.recipeId);
+    assert.deepEqual(approved, ["HMNSFW_V4", "HMPussyV2"].includes(row.displayName) ? ["comfyui-h3-video"] : [], `${row.displayName} approvals`);
   }
 });
 
@@ -210,7 +213,7 @@ test("adapter transport follows the engine's filename spelling and rejects missi
   }
 });
 
-test("the Motion 4 bundle follows the publisher's V4 recipe, detail underneath, untested, on 480p and 768p", () => {
+test("the Motion 4 bundle follows the publisher's V4 recipe, detail underneath, and is the default on 480p and 768p", () => {
   for (const [id, recipeId] of [["minimax-h3-motion4-anatomy-v1", "comfyui-h3-video"], ["minimax-h3-motion4-anatomy-768-v1", "comfyui-h3-video-768"]] as const) {
     const base = comfyUiRecipeById(recipeId)!, bundle = H3_ADAPTER_BUNDLES.find(row => row.id === id)!;
     const members = bundle.selections.map(row => HEARMEMAN_ADAPTERS.find(release => release.id === row.releaseId && release.source.sha256 === row.sha256)!);
@@ -220,5 +223,12 @@ test("the Motion 4 bundle follows the publisher's V4 recipe, detail underneath, 
     const composed = recipeWithAdapters(base, bundle.selections);
     assert.deepEqual(composed.graph[base.adapterSlot![0]]!.inputs.model, ["arke_adapter_3", 0]);
     assert.deepEqual(composed.hardware, base.hardware);
+    // The owner made it the default after take 13 (2026-12-18), one default per recipe, and
+    // accepted all four members at 480p; at 768p they are still untested.
+    assert.equal(bundle.default, true);
+    assert.equal(H3_ADAPTER_BUNDLES.filter(row => row.recipeId === recipeId && row.default).length, 1);
+    const states = members.map(release => release.compatibility.find(pair => pair.recipeId === recipeId)!.state);
+    if (recipeId === "comfyui-h3-video") assert.ok(states.every(state => state === "owner-approved"));
+    else assert.ok(states.includes("unverified"));
   }
 });
