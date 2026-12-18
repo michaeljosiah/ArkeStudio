@@ -52,9 +52,11 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
   const recovery = catalogue?.status === "safe-mode" || catalogue?.packages.some(pack => "problem" in pack);
   return <div ref={panel} data-screen="settings-extensions" className="fy-set fy-set--general remote-access" style={{ overflowWrap: "anywhere" }}>
     <h1 className="fy-pane__name">Extensions</h1>
+    <a className="fy-fact__link" href="https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/README.md"
+      target="_blank" rel="noreferrer">Extension guide ↗</a>
     {catalogue?.status === "safe-mode" && <p>Safe mode skipped installed packs. Move the affected pack out of the extensions folder, then restart Studio normally.</p>}
     {(!catalogue || catalogue.status === "unavailable") && <p>The extension library is unavailable.</p>}
-    {!manage && <p>Install and manage skill packs in Studio on your PC.</p>}
+    {!manage && <p>Install and manage packs in Studio on your PC.</p>}
     {manage && ready && <Button disabled={busy} onClick={() => void run({ kind: "install" })}>Install from file…</Button>}
     {manage && recovery && <Button variant="secondary" onClick={() => openDataFolder()}>Open data folder</Button>}
     {busy && <p role="status">Waiting for Studio…</p>}

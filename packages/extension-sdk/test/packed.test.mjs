@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { it } from "node:test";
@@ -17,20 +17,20 @@ it("installs outside the workspace, builds a repeatable pack and opens it in Stu
   const result = await exec(process.execPath, [npm, "pack", "--json", "--pack-destination", cwd]);
   const [packed] = JSON.parse(result.stdout);
   assert.ok(packed.files.every(file => /^(dist\/|README.md$|package.json$|LICENSE)/.test(file.path)));
-  await writeFile(join(cwd, "package.json"), JSON.stringify({ type: "module", private: true }));
+  await cp("../../docs/extensions/workshop", cwd, { recursive: true });
   await node(npm, "install", "--no-audit", "--no-fund", "--ignore-scripts", "./" + packed.filename);
+  await node(npm, "ci", "--offline", "--ignore-scripts");
+  await node(npm, "run", "examples");
+  await node(npm, "run", "validate");
+  await node(npm, "test");
+  await node(npm, "run", "pack");
   const bin = join(cwd, "node_modules/@arke-studio/extension-sdk/dist/cli.js");
   const run = (...args) => node(bin, ...args);
-  await run("init", "writer.fantasy");
   await assert.rejects(run("init", "writer.fantasy"), /EEXIST/);
   const valid = JSON.parse((await run("validate", "writer.fantasy")).stdout);
   assert.deepEqual(valid.skills, ["writer.fantasy/magic"]);
-  await run("init", "writer.river", "--template", "starter");
-  await run("pack", "writer.river", "--out", "river.arke-extension");
   const starter = JSON.parse((await run("inspect", "river.arke-extension")).stdout);
   assert.deepEqual(starter.sheets, ["river-keeper", "forgotten-ford"]);
-  await run("init", "writer.summer", "--template", "effect");
-  await run("pack", "writer.summer", "--out", "summer.arke-extension");
   const summer = JSON.parse((await run("inspect", "summer.arke-extension")).stdout);
   assert.deepEqual(summer.effects, ["writer.summer/fireflies"]);
   for (const archive of ["first.arke-extension", "second.arke-extension"]) {
@@ -45,10 +45,8 @@ it("installs outside the workspace, builds a repeatable pack and opens it in Stu
   await rm(join(cwd, "writer.fantasy/skills/magic.md"));
   await assert.rejects(run("validate", "writer.fantasy"), /Missing skills/);
 
-  const consumer = 'import { readExtensionManifest, extensionSkillId, type ExtensionManifest } from "@arke-studio/extension-sdk";\n' +
-    'export function name(bytes: Uint8Array) {\n' +
-    '  const pack: ExtensionManifest = readExtensionManifest(bytes);\n' +
-    '  return extensionSkillId(pack, pack.contributes.skills[0]);\n}';
+  const [consumer] = [...(await readFile("README.md", "utf8")).matchAll(/```ts\r?\n([\s\S]+?)```/g)].map(match => match[1]);
+  assert.ok(consumer, "SDK TypeScript example");
   await writeFile(join(cwd, "consumer.ts"), consumer);
   await node(resolve("../../node_modules/typescript/bin/tsc"), "--noEmit", "--strict", "--module", "NodeNext", "--target", "ES2022", "consumer.ts");
   const sdk = await node("--input-type=module", "-e", 'import * as sdk from "@arke-studio/extension-sdk"; console.log(JSON.stringify(Object.keys(sdk)))');
@@ -56,6 +54,14 @@ it("installs outside the workspace, builds a repeatable pack and opens it in Stu
 
   const { ExtensionStore } = await import("../../coordinator/src/extensions/store.ts");
   const store = new ExtensionStore(join(cwd, "profile"));
-  await store.install(first, valid.sha256, null);
+  const sums = (await readFile(join(cwd, "SHA256SUMS"), "utf8")).trim().split("\n");
+  assert.equal(sums.length, 3);
+  for (const row of sums) {
+    const [digest, name] = row.split("  ");
+    const inspected = JSON.parse((await run("inspect", name)).stdout);
+    assert.equal(inspected.sha256, digest);
+    await store.install(join(cwd, name), digest, null);
+    assert.equal((await store.get(inspected.id)).pack.digest, digest);
+  }
   assert.equal((await store.get("writer.fantasy")).pack.digest, valid.sha256);
 });

@@ -1,0 +1,12 @@
+{
+  "name": "studio-pack-workshop",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "examples": "arke-extension init writer.fantasy && arke-extension init writer.river --template starter && arke-extension init writer.summer --template effect",
+    "validate": "arke-extension validate writer.fantasy && arke-extension validate writer.river && arke-extension validate writer.summer",
+    "test": "node --test examples.test.mjs",
+    "pack": "arke-extension pack writer.fantasy --out fantasy.arke-extension && arke-extension pack writer.river --out river.arke-extension && arke-extension pack writer.summer --out summer.arke-extension && node checksums.mjs"
+  }
+}

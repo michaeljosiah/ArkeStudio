@@ -1,4 +1,18 @@
-# Extension manifests
+# Extend Arke Studio
+
+**Using a pack?** Start with [Install and inspect](settings.md), then choose a task below. You can [move your world](portable-worlds.md) without copying your whole profile.
+
+**Making a pack?** Follow the [workshop](workshop.md) from an empty project. The [field reference](reference.md) lists the limits for API 1. Maintainers can use the [release checklist](qualification.md).
+
+## What works in this build
+
+| Task and example | API | Expected result | If it doesn't appear |
+| --- | --- | --- | --- |
+| [Review a spell](skills.md) · [source](example/) | 1 | Magic consistency appears under Review with skill | Open an idle World Chat on the desktop and type a message |
+| [Create linked sheets](starters.md) · [source](starter/) | 1 | A proposal links River Keeper to Forgotten Ford | Open a world and check pending proposals for duplicate names |
+| [Add fireflies](effects.md) · [source](fireflies/) | 1 | An editable lights clip appears on the timeline | Check the pack is enabled and open a production timeline |
+
+Model catalogues, recipes, providers, commands, panels, exporters and a marketplace are planned. Use the guide for your build. Earlier readers can reject an unfamiliar contribution even within API 1.
 
 An extension pack describes what it adds to Studio. Start with the [Fantasy toolkit](example/extension.json) and its [skill](example/skills/magic.md). Together they describe a way to check the cost of magic in a story.
 
@@ -27,7 +41,7 @@ The package format is a ZIP with the suffix `.arke-extension`. Put `extension.js
 
 ## Fields
 
-All fields are required. A slug starts with a lowercase English letter. It can contain lowercase letters, digits and single hyphens between words.
+All top-level fields are required. Choose one or more entries under `contributes`. A slug starts with a lowercase English letter. It can contain lowercase letters, digits and single hyphens between words.
 
 | Field | Value |
 | --- | --- |
@@ -84,7 +98,9 @@ Edit `packages/contracts/src/extension-manifest.ts`. From the repository root, r
 
 ```sh
 node --import tsx packages/contracts/scripts/extension-schema.ts
+node packages/extension-sdk/scripts/reference.mjs --write
 node --import tsx --test packages/contracts/test/extension-manifest.test.ts
+npm test --workspace @arke-studio/extension-sdk
 ```
 
 Keep previous valid fixtures and add a migration note for changes to published behavior.

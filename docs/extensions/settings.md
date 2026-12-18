@@ -4,7 +4,9 @@ Open **Settings → Extensions** on the PC running Studio. A connected browser c
 
 ## Install and inspect
 
-Choose **Install from file…** and pick a `.arke-extension` file. Review its name, publisher ID, version and list of skills. Anyone can put a publisher name in a file, so use a source you trust. Cancel if anything looks unfamiliar.
+Choose **Install from file…** and pick a `.arke-extension` file. Review its name, publisher ID, version and contents. Anyone can put a publisher name in a file, so use a source you trust. Cancel if anything looks unfamiliar.
+
+Installation works offline. If the publisher supplies a checksum separately, compare it with the file before installing. In PowerShell run `Get-FileHash .\fantasy.arke-extension -Algorithm SHA256`. A match confirms the bytes. It cannot verify the publisher.
 
 Choose **Install**, then expand the skill list. The [Fantasy toolkit example](example/) should show **Magic consistency**. Follow [Review a spell](skills.md) to try it.
 
@@ -13,6 +15,8 @@ Choose **Install**, then expand the skill list. The [Fantasy toolkit example](ex
 ### What “no additional permissions” means
 
 A skill pack supplies text. It cannot run a program or obtain a password. You can inspect the full text before sharing it with a model. The model may run outside your PC. Read the instructions carefully and avoid sharing secrets.
+
+For an offline first try, [preview a starter](starters.md) and review the proposed sheets, or [add fireflies](effects.md) and play the cut. Neither action calls a model. If you move the world, [check its dependencies](portable-worlds.md) before installing anything else.
 
 ## Update an existing pack
 
