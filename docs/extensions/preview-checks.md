@@ -38,8 +38,29 @@ The workshop uses the `writer` namespace. The example sources in the guides can 
 
 Use the [packaged checks](../development/testing.md#packaged-extension-checks). The smoke host loads the shipped client and ASAR preload on a sandboxed file page with an authenticated coordinator. It supplies picker choices, confirmation answers and synthetic clipboard contents. Each run has a fresh temporary profile.
 
+All 13 modes passed against this unpacked Windows delivery.
+
+| Mode | Observed result |
+| --- | --- |
+| Default | Cancelled, installed, refused extra access, updated, rolled back, toggled, removed and reinstalled a pack. |
+| `--starter` | Staged one proposal with zero live sheets before acceptance. |
+| `--model`, `--service` | Discovered a synthetic model, connected and reconnected a loopback mock with zero submissions. |
+| `--report`, `--report-save` | Ran the isolated selection check by keyboard and approved a single refresh after saving a chapter. |
+| `--formats` | Imported a draft, exported saved text and previewed a quieter WAV before saving. |
+| `--tools` | Paired two clients, checked discovery, refusal, approval, a scoped MCP call and revocation. |
+| `--panel`, `--sheets` | Checked pinning, theme, narrow layout and focus return. A custom sheet reached review. |
+| `--workflow`, `--writer` | Cancelled before requesting narration and received two streamed fragments from the paired mock reviewer. |
+| `--catalogue` | Verified a signed staging list, filtered two listings to skills and installed the reviewed archive. |
+
+The local installer was built from that unpacked application with publication off. The bundled component licence check passed. The installer SHA-512 matched the local update metadata. Windows reported the file as unsigned.
+
+| File | SHA-256 |
+| --- | --- |
+| ArkeStudio-Setup-0.5.184-x64.exe | `57696161813d38201713b45fc240ede444b831abe912348afa12798443f13c36` |
+| app.asar | `09e2b39ec2fa8710a8800cafa6101a98075a95f5279c0e13aa9f42cf82411018` |
+
 ## Boundaries of this preview
 
-- The Windows installer has not been run over an existing installation. Real picker and confirmation interaction still need [independent walkthroughs](qualification.md#two-independent-walkthroughs).
+- The Windows installer was built but was not run. Real picker and confirmation interaction still need [independent walkthroughs](qualification.md#two-independent-walkthroughs).
 - The [earlier dedicated SDXL run](qualification-0.5.184.md) is the live local image evidence. No paid generation, real provider credentials, public SDK upload or Linux desktop build was part of this check.
 - The [catalogue](catalogue.md) uses example releases, simulated GitHub responses and temporary keys. The [support exercise](publishing.md#launch-checks) uses staging identities. A real contributor submission and production trust configuration are outstanding.
