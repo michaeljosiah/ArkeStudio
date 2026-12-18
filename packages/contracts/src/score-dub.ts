@@ -119,8 +119,12 @@ export function scoreDubPlan(input: {
   const refusals: string[] = [];
   if (board.sec < DUB_PICTURE_SEC.min) return { parts: [], refusals: [`The scene is ${tenth(board.sec)} s on the cut; a dub needs at least ${DUB_PICTURE_SEC.min} s of picture.`] };
   // Each part takes whole shots while its picture and its prompt fit; a shot that alone is longer than
-  // the model takes is cut where the model stops.
-  const ends = board.shots.map(shot => shot.atSec + shot.sec);
+  // the model takes is cut where the model stops. No part ends inside a timed line: the line would be
+  // asked for whole in one request and be missing, with its voice, from the next, and the model cannot
+  // carry one delivery across two (codex on PR 3731). A line no cue times is only drawn, so it moves no cut.
+  const timedLines = board.lanes.flatMap(lane => lane.lines).filter(line => line.timed);
+  const across = (sec: number) => timedLines.find(line => line.atSec < sec - 1e-6 && line.endSec > sec + 1e-6);
+  const ends = board.shots.map(shot => shot.atSec + shot.sec).filter(sec => sec >= board.sec - 1e-6 || across(sec) === undefined);
   const parts: DubPartPlan[] = [];
   let from = 0;
   while (from < board.sec - 1e-6) {
@@ -132,7 +136,12 @@ export function scoreDubPlan(input: {
       best = plan;
       if (plan.prompt.length > maxChars) break;
     }
-    if (best === null) best = partPlan(board, { fromSec: from, toSec: Math.min(board.sec, from + maxSec) }, speakers, acting);
+    if (best === null) {
+      // No shot end fits: the cut goes where the model stops, or back to the start of a line running across it.
+      let cut = Math.min(board.sec, from + maxSec);
+      for (let line = across(cut); line !== undefined && line.atSec > from + 1e-6; line = across(cut)) cut = line.atSec;
+      best = partPlan(board, { fromSec: from, toSec: cut }, speakers, acting);
+    }
     parts.push(best);
     from = best.toSec;
   }
@@ -147,6 +156,8 @@ export function scoreDubPlan(input: {
     if (part.toSec - part.fromSec < DUB_PICTURE_SEC.min) refusals.push(`${name} is ${tenth(part.toSec - part.fromSec)} s; a dub needs at least ${DUB_PICTURE_SEC.min} s of picture.`);
     if (part.speakers.length > DUB_VOICES_MAX) refusals.push(`${part.speakers.length} people speak in ${name.toLowerCase()}; a dub takes at most ${DUB_VOICES_MAX} voices.`);
     if (part.prompt.length > maxChars) refusals.push(`${name}'s prompt is ${part.prompt.length} characters; the model reads ${maxChars}.`);
+    const split = index === 0 ? undefined : across(part.fromSec);
+    if (split !== undefined) refusals.push(`The line at ${tenth(split.atSec)} s runs across the end of part ${index}; a part can't end inside a line.`);
   });
   if (parts.every(part => part.lines === 0 && part.effects === 0)) refusals.push("Nothing in the scene is spotted to be heard.");
   return { parts, refusals };

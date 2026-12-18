@@ -297,7 +297,7 @@ import type { MediaProbe } from "../media/probe.js";
 import { atomicWriteFile } from "../world/atomic.js";
 import { readBible, applyTurnBibleEdits } from "../world/bible.js";
 import { readChanges } from "../world/change-writer.js";
-import { CommitStaleError, GUIDE_THEMES_SCHEMA_VERSION, MUSIC_COMPOSER_SCHEMA_VERSION, type CommitResult } from "../world/commit.js";
+import { CommitStaleError, GUIDE_THEMES_SCHEMA_VERSION, MUSIC_COMPOSER_SCHEMA_VERSION, SCENE_DUB_SCHEMA_VERSION, type CommitResult } from "../world/commit.js";
 import {
   WorldStateStaleError,
   type WorldStatePrecondition,
@@ -2220,6 +2220,9 @@ async function writePreparation(store: WorldStore, authority: "bible" | "scene" 
   if (payload.kind === "world-chat-production-place-plan" || payload.kind === "world-chat-production-place-plan-remove") await store.ensureSchemaVersion(PLACE_PLAN_CHAT_SCHEMA_VERSION, "production-chat-place-plan");
   if (payload.kind === "world-chat-production-timeline-operation" || payload.kind === "world-chat-production-timeline-transcribe") await store.ensureSchemaVersion(PRODUCTION_TIMELINE_CHAT_SCHEMA_VERSION, "production-chat-timeline");
   if (["world-chat-production-audio-generation", "world-chat-production-performance-command", "world-chat-production-audio-cue"].includes(payload.kind)) await store.ensureSchemaVersion(PRODUCTION_AUDIO_CHAT_SCHEMA_VERSION, "production-chat-audio");
+  // A dub's card, before its first result: a build before the dub cannot read its operation, and would
+  // open the world and lose the pending card (codex on PR 3731).
+  if (payload.kind === "world-chat-production-audio-generation" && payload.action.request.operation === "dub") await store.ensureSchemaVersion(SCENE_DUB_SCHEMA_VERSION, "production-chat-dub");
   // A music creation plan or an album card (SPEC-060 R-19): a build before them opens the world
   // and cannot read the preparation, so the pending card would be lost (codex on PR 2190).
   if (payload.kind === "world-chat-production-music" || (payload.kind === "world-chat-production-create" && payload.plan.music !== undefined)) await store.ensureSchemaVersion(GUIDE_THEMES_SCHEMA_VERSION, "world-chat-music");

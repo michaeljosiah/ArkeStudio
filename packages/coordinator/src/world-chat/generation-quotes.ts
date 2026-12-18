@@ -19,6 +19,7 @@ import { fromPortable, toExtendedLength } from "../world/paths.js";
 import { readContainedImageReferences, readContainedVideoReferences } from "../world/reference-files.js";
 import { generationCardResults } from "./generation-card-results.js";
 import { filedDub, SCENE_DUB_TARGET } from "../productions/scene-dub.js";
+import { SCENE_DUB_SCHEMA_VERSION } from "../world/commit.js";
 
 export interface GenerationQuoteScope { readonly conversationId: string; readonly sceneDependencies?: readonly { productionId: string; sceneId: string }[] }
 export interface GenerationQuoteSource {
@@ -188,6 +189,8 @@ export class GenerationQuotes {
   }
   async prepare(action: ModelWorldChatAction, id: string, at: string, scope?: GenerationQuoteScope, prospectiveWorld?: WorldBundle): Promise<ArkeGenerationBody> {
     if (scope?.sceneDependencies?.length) await this.store.ensureSchemaVersion(CHAT_SEQUENCING_SCHEMA_VERSION, "world-chat-sequencing");
+    // A build before the dub reads the quote's action with a schema that has no dub (codex on PR 3731).
+    if (action.kind === "production-audio-generation" && action.request.operation === "dub") await this.store.ensureSchemaVersion(SCENE_DUB_SCHEMA_VERSION, "production-chat-dub");
     const compiled = await this.compile(action, id, at, scope, prospectiveWorld);
     // The quote and the card both keep the rows, and an older build reads neither with them.
     if (compiled.body.storyboard) await this.store.ensureSchemaVersion(CLIP_STORYBOARD_SCHEMA_VERSION, "clip-storyboard");

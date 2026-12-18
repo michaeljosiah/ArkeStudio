@@ -100,6 +100,22 @@ describe("the dub's prompt", () => {
     assert.ok(whole.parts.every(part => /\nRoom, the whole [0-9.]+ s: Creek at night\./.test(part.prompt)), "a bed with no end is the scene's, in every part");
   });
 
+  it("never ends a part inside a timed line, at a shot or where the model stops (codex on PR 3731)", () => {
+    // Ife's line is timed at 9 to 10.5 s in the scene, across the cut from the second shot to the third.
+    const lines = [line("blk_wait", "ife", "Wait, I said.", "sh_2")];
+    const across = creek([spot("sp_wait", "line", T2, 5, { blockId: "blk_wait", endSec: 6.5 })], lines);
+    const atShot = scoreDubPlan({ board: across, speakers, maxSec: 10 });
+    assert.deepEqual(atShot.parts.map(part => [part.fromSec, part.toSec]), [[0, 4], [4, 14]], "the cut at 10 s would split the line, so the part ends at 4 s");
+    assert.match(atShot.parts[1]!.prompt, /\n5\.0 Ife: "Wait, I said\."\n/);
+    assert.deepEqual(atShot.parts[1]!.speakers.map(speaker => speaker.name), ["Ife"]);
+    assert.deepEqual(atShot.refusals, []);
+    // A shot longer than a part is cut where the model stops, 9 s here, or back where a line running across it starts.
+    const inShot = creek([spot("sp_wait", "line", T2, 4.5, { blockId: "blk_wait", endSec: 5.5 })], lines);
+    const parts = scoreDubPlan({ board: inShot, speakers, maxSec: 5 }).parts;
+    assert.deepEqual(parts.slice(0, 2).map(part => [part.fromSec, part.toSec]), [[0, 4], [4, 8.5]]);
+    assert.match(parts[2]!.prompt, /\n0\.0 Ife: "Wait, I said\."\n/);
+  });
+
   it("ends a part where its prompt would run past what the model reads", () => {
     const words = (n: number) => Array.from({ length: n }, (_, i) => `word${i}`).join(" ");
     const board = creek([], [line("blk_a", "ade", words(30), "sh_1"), line("blk_b", "ife", words(30), "sh_2"), line("blk_c", "ade", words(30), "sh_3")]);

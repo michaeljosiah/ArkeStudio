@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { seedStoryPictureTimeline, type Job, type ManifestModel, type WorldBundle } from "@arke-studio/contracts";
+import { ModelWorldChatActionSchema, seedStoryPictureTimeline, type Job, type ManifestModel, type WorldBundle } from "@arke-studio/contracts";
 import { newId, ulid } from "@arke-studio/contracts";
 import { clearDubVoice, dubVoices, fileLandedDubs, filedDub, sceneDubQuote, SCENE_DUB_TARGET } from "../../src/productions/scene-dub.js";
 import { acceptCharacterSample, prepareCharacterSample, withdrawCharacterSample } from "../../src/audio/character-sample.js";
@@ -11,6 +11,7 @@ import { audioHash } from "../../src/audio/qc.js";
 import { readKit } from "../../src/references/kit.js";
 import { wav } from "../audio/helpers.js";
 import { SCENE_DUB_SCHEMA_VERSION } from "../../src/world/commit.js";
+import { GenerationQuotes } from "../../src/world-chat/generation-quotes.js";
 import type { MediaProbe } from "../../src/media/probe.js";
 import type { FfmpegRunner } from "../../src/takes/export.js";
 import { WorldStore } from "../../src/world/store.js";
@@ -178,6 +179,19 @@ describe("a scene's dub, filed", () => {
     assert.ok(store.getBundle().meta.schemaVersion >= SCENE_DUB_SCHEMA_VERSION);
     await fileLandedDubs(store, "saltlight", "Harbour bells", [input], [job], null);
     assert.equal(store.getBundle().artifacts.filter(artifact => artifact.generation?.source === "dub").length, 1, "filed once");
+  });
+
+  it("raises the world past builds before dubs when its card is priced, before anything lands (codex on PR 3731)", async () => {
+    const store = await opened();
+    const before = store.getBundle().meta.schemaVersion;
+    assert.ok(before < SCENE_DUB_SCHEMA_VERSION, "the fixture opens below the dub's version");
+    const action = ModelWorldChatActionSchema.parse({ kind: "production-audio-generation", productionId: "saltlight", request: { operation: "dub", sceneId: "sc_04" },
+      checkReceiptIds: [newId("check")] });
+    const quotes = new GenerationQuotes(store, { compile: async () => ({ inputs: [],
+      body: { family: "generation", medium: "audio", purpose: "Dub scene 4", prompt: "Re-perform the lines.", references: [], provider: "fal", model: MODEL.id,
+        quantity: 1, output: "The scene's sound", cost: "Pending quote" } }) }, { enqueue: async () => undefined, jobs: () => [] });
+    await quotes.prepare(action, newId("act"), "2026-12-18T12:00:00.000Z");
+    assert.ok(store.getBundle().meta.schemaVersion >= SCENE_DUB_SCHEMA_VERSION, "an older build no longer opens a world holding a dub card it cannot read");
   });
 
   it("holds a long scene's name to what its record keeps, so a paid dub is never lost from the shelf (codex on PR 3731)", async () => {
