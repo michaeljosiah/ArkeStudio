@@ -134,6 +134,13 @@ Include at least one contribution and one control per effect. The [format guide]
 | `contributes.providers[].protocol` | Yes | image-jobs-v1 |
 | `contributes.providers[].authentication` | Yes | bearer |
 | `contributes.providers[].origin` | Yes | Up to 255 characters |
+| `contributes.sheets` | No | 1 to 4 items |
+| `contributes.sheets[].id` | Yes | Up to 64 characters |
+| `contributes.sheets[].label` | Yes | Up to 64 characters |
+| `contributes.sheets[].dataVersion` | Yes | 1 |
+| `contributes.sheets[].sections` | Yes | 1 to 4 items |
+| `contributes.sheets[].sections[].label` | Yes | Up to 64 characters |
+| `contributes.sheets[].sections[].fields` | Yes | 1 to 6 items |
 | `contributes.panels` | No | 1 to 4 items |
 | `contributes.panels[].id` | Yes | Up to 64 characters |
 | `contributes.panels[].version` | Yes | 1 |

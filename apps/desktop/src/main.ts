@@ -466,6 +466,7 @@ function registerHostIpc(): void {
       report: command => reports.handle(command, registry, { ready, confirm, capture: input => coordinator!.captureReport(input) }),
       readToken: () => clipboard.readText(),
       dependencies: id => coordinator!.extensionDependencies(id),
+      sheets: command => coordinator!.customSheets(command),
       starter: command => coordinator!.starter(command),
       ready,
       pick: async () => {

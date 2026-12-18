@@ -59,7 +59,12 @@ node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --report-
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --formats
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --tools
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --panel
+node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --sheets
 ```
+
+The sheet check installs Mythology and opens a deity proposal. In `packages/coordinator`, run
+`node --import tsx --test test/extensions/sheets.test.ts test/world-chat/actions.test.ts test/world-chat/retrieval.test.ts test/sheets/*.test.ts`
+for approval, stale edits, fallback and native regressions.
 
 The panel check installs an inspector, pins it, runs a local check and tests keyboard focus after a resize. Repeat the [accessibility checklist](../extensions/panels.md#accessibility-checklist) in a paired browser. In `packages/client`, run `node --import tsx --test test/inspector.test.ts` for migration and validation.
 

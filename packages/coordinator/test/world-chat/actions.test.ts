@@ -62,6 +62,8 @@ import {
 } from "@arke-studio/contracts";
 import { ConversationActionLifecycle, conversationActionDigest } from "../../src/arke-actions/lifecycle.js";
 import { ARKE_CLIENT_COMMAND_REGISTRY, worldChatActionDescriptor } from "../../src/arke-actions/registry.js";
+import { deity, mythology, river } from "../extensions/mythology.js";
+import { sheetLibrary } from "../../src/extensions/sheets.js";
 import { acceptDecided, ProposalManager } from "../../src/gate/proposals.js";
 import { readEditorRequest } from "../../src/productions/editor-requests.js";
 import { createChapter, createEpisode, createProduction, openChapter, reorderScenes, setProductionStyle, updateProductionMetadata } from "../../src/productions/ops.js";
@@ -1119,12 +1121,13 @@ async function setup(
   beforeOpen?: (dir: string) => Promise<void>,
   /** The store's, the adapters' and the lifecycle's clock, for a test that lets time pass. */
   clock: () => string = NOW,
+  extensions?: import("../../src/extensions/registry.js").ExtensionRegistry,
 ) {
   const dir = await makeTempWorld();
   await beforeOpen?.(dir);
   const store = await WorldStore.open(dir, { clock });
   closeOnCleanup(() => store.close());
-  const gate = new ProposalManager(store);
+  const gate = new ProposalManager(store, extensions);
   const conversationId = newId("cv") as ConversationId;
   const log = new WorldChatStore(conversationDir(dir, conversationId));
   await log.create(conversationId, AT);
@@ -4976,6 +4979,24 @@ describe("saved sibling proposal review (#1740)", () => {
     assert.notEqual((await decide(w.lifecycle, w.log, card)).status, "completed");
     assert.equal(w.store.getBundle().productions.find(p => p.meta.id === w.productionId)!.chapters.length, 0);
   });
+});
+
+it("reviews a custom sheet through a World Chat decision before changing the library", async () => {
+  const { registry } = await mythology();
+  const w = await setup({ kind: "world" }, {}, undefined, NOW, registry);
+  const receipts = [currentReceipt(w.store, "sheets"), currentReceipt(w.store, "canon")];
+  const one = turn(w.conversationId, w.entryContext, { receipts, actions: [
+    ModelWorldChatActionSchema.parse({ kind: "sheet", checkReceiptIds: receipts.map(row => row.id),
+      change: { operation: "create-extension", type: deity, title: river.title, values: river.values } }),
+  ] });
+  const prepared = prepareWorldChatActions(w.store, w.lifecycle, one);
+  await appendTurn(w.log, one, prepared);
+  await bindAll(w.lifecycle, prepared);
+  const card = (await loaded(w.log)).actions[0]!;
+  assert.equal(card.status, "pending", JSON.stringify(card));
+  assert.equal((await sheetLibrary(w.store.dir, registry)).records.length, 0);
+  assert.equal((await decide(w.lifecycle, w.log, card)).status, "completed");
+  assert.deepEqual((await sheetLibrary(w.store.dir, registry)).records[0]?.entry, river);
 });
 
 describe("sibling sheet cards (issue 3213)", () => {

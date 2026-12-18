@@ -64,6 +64,7 @@ try {
   const afterSave = process.argv.includes("--report-save");
   const report = afterSave || process.argv.includes("--report");
   const panel = process.argv.includes("--panel");
+  const sheets = process.argv.includes("--sheets");
   const tools = process.argv.includes("--tools");
   const formats = process.argv.includes("--formats");
   let chapterRoute;
@@ -106,13 +107,14 @@ try {
     await writeFile(source, await writeZip([{ name: "extension.json", data }]));
     selections.unshift(source);
   }
-  if (starter) {
+  if (starter || sheets) {
     const { worldId } = await provider.createWorld({ name: "Tales of the River" });
     await coordinator.openWorld(worldId);
-    const data = await readFile(join(root, "docs/extensions/starter/extension.json"));
+    const data = await readFile(join(root, sheets ? "docs/extensions/mythology/extension.json" : "docs/extensions/starter/extension.json"));
     await writeFile(source, await writeZip([{ name: "extension.json", data }]));
     selections.unshift(source);
   }
+  if (sheets) chapterRoute = "/w/" + provider.openStore().worldId + "/cast";
   const main = join(dir, "main.cjs");
   await writeFile(main, "(" + electronMain.toString() + ")().catch(e => { console.error(e); require('electron').app.exit(1); });");
   const child = spawn(createRequire(import.meta.url)("electron"), [main], {
@@ -138,12 +140,13 @@ try {
       report: input => reports.handle(input, coordinator.extensions, {
         ready: () => true, confirm: async () => true, capture: c => coordinator.captureReport(c),
       }),
+      sheets: input => coordinator.customSheets(input),
       starter: input => coordinator.starter(input),
     });
     if (child.connected) child.send({ sequence, reply });
   });
   const resources = process.argv.includes("--packaged") ? join(root, "apps/desktop/release/win-unpacked/resources") : undefined;
-  child.send({ root, dir, resources, starter, model, live, chapterRoute, formats, tools, panel, afterSave, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
+  child.send({ root, dir, resources, starter, model, live, chapterRoute, formats, tools, panel, sheets, afterSave, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
   const [code] = await once(child, "exit");
   assert.equal(code, 0);
   if (live) {
@@ -176,6 +179,10 @@ try {
     assert.deepEqual(actions, ["install"]);
     assert.equal(coordinator.getState().app.manifest.models[0].providerModelId, "example/ink-v1");
     console.log("The synthetic fal model appears in Settings without credentials or a live call.");
+  } else if (sheets) {
+    assert.deepEqual(actions, ["install", "sheet-library", "stage-sheet"]);
+    assert.equal((await provider.gate().listOpen()).length, 1);
+    console.log("Custom sheet reached review through the native form.");
   } else if (panel) {
     assert.deepEqual(actions, ["install"]);
     console.log("Verified inspector pinning, theme changes, a narrow sheet and focus return.");
@@ -271,6 +278,26 @@ async function electronMain() {
       await js(button + ".click()");
     }
     await click(install);
+    if (config.sheets) {
+      await wait(pane + "?.innerText.includes('Mythology')");
+      await js("location.hash=" + JSON.stringify(config.chapterRoute));
+      await click("Custom sheets");
+      await click("New Deity · example.mythology/deity");
+      await js(`(() => {
+        const set = (element, value) => {
+          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value").set.call(element, value);
+          element.dispatchEvent(new Event("input", { bubbles: true }));
+        };
+        set(document.querySelector('[role=dialog] input[required]'), "Luna");
+        set(document.querySelector('[role=dialog] textarea'), "Tides");
+      })()`);
+      await click("Create proposal");
+      await wait("document.body.innerText.includes('Review proposals')");
+      await js("document.querySelector('[role=dialog] a[href*=proposals]').click()");
+      await wait("document.body.innerText.includes('Luna')");
+      app.exit(0);
+      return;
+    }
     if (config.panel) {
       console.log("Checking inspector preferences");
       await wait(pane + "?.innerText.includes('Reset inspector')");

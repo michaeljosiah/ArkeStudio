@@ -6,6 +6,7 @@ interface ExtensionDialogs {
   format?(command: import("@arke-studio/contracts").FormatCommand): Promise<ExtensionReply>;
   report?(command: Extract<import("@arke-studio/contracts").ExtensionCommand, { kind: "run-report" | "cancel-report" }>): Promise<ExtensionReply>;
   readToken?(): string;
+  sheets?(command: import("@arke-studio/contracts").ExtensionSheetCommand): Promise<ExtensionReply>;
   starter?(command: import("@arke-studio/contracts").StarterCommand): Promise<ExtensionReply>;
   dependencies?(worldId: string): Promise<import("@arke-studio/contracts").WorldDependency[]>;
   pick(): Promise<string | undefined>;
@@ -57,6 +58,10 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
       } finally { await registry.refresh(); }
       return { status: "changed" };
     }
+    if (command.kind === "sheet-library" || command.kind === "stage-sheet") {
+      return await dialogs.sheets?.(command).catch(() => undefined)
+        ?? { status: "failed", reason: "Check the title, fields and links. Refresh if the pack or world changed." };
+    }
     if (command.kind === "preview-starter" || command.kind === "stage-starter") {
       return await dialogs.starter?.(command).catch(() => undefined)
         ?? { status: "failed", reason: "Reopen the world and preview the starter again." };
@@ -81,6 +86,7 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
         manifest.id + " · Unverified publisher",
         plan.currentVersion ? "Version " + plan.currentVersion + " → " + manifest.version : "Version " + manifest.version,
         "No additional permissions on install.",
+        ...(manifest.contributes.sheets ?? []).map(item => "Custom sheet · " + item.label),
         ...(manifest.contributes.panels ?? []).map(item => "Chapter inspector · " + item.title + " · local display only"),
         ...(manifest.contributes.tools ?? []).map(item => "Read-only continuity check · " + item.id + " · off until granted"),
         ...(manifest.contributes.formats ?? []).map(item => "File format · " + item.title + " · " + item.target),

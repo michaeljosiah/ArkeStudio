@@ -70,6 +70,8 @@ import {
 } from "./draft-journal.js";
 import { applyFieldEdit, safeFieldEditMessage } from "./field-edit.js";
 import { applyJsonResolution, applyResolution, mergeJson, mergeMarkdown } from "./merge.js";
+import { sheetPlan } from "../extensions/sheets.js";
+import { EXTENSION_DATA_FILE } from "../world/extension-data.js";
 import { projectReview, type ReviewProjection } from "./review.js";
 import { undraftedSheetProblem } from "./sheet-seed.js";
 import { describeCoordinatorError } from "../errors/user-message.js";
@@ -434,7 +436,7 @@ export function rippleSignature(items: RippleItem[]): string {
 }
 
 export class ProposalManager {
-  constructor(private readonly store: WorldStore) {}
+  constructor(private readonly store: WorldStore, readonly extensions: import("../extensions/registry.js").ExtensionRegistry | null = null) {}
 
   private abs(...rel: string[]): string {
     return join(this.store.dir, ...rel.map(fromPortable));
@@ -1201,6 +1203,18 @@ export class ProposalManager {
         if (proposed === null) throw new Error(`${target.path} missing from proposal ${proposalId}`);
         const live = await this.readLive(target.path);
         liveByPath.set(target.path, live);
+        if (target.path === EXTENSION_DATA_FILE) {
+          try {
+            if (proposal.targets.length !== 1) throw new Error("Review one custom sheet at a time.");
+            const file = await sheetPlan(this.store, this.extensions, proposed);
+            if (file.baseHash !== target.baseHash) throw new Error("Sheet base changed.");
+            files.push(file);
+          } catch {
+            return { status: "invalid", problems: [{ path: target.path,
+              message: "Check the custom sheet, links and enabled pack. Discard and propose again." }] };
+          }
+          continue;
+        }
         if (live !== null && !changesAnything(target.path, live, proposed)) continue; // unchanged target
         files.push({
           path: target.path,
@@ -1561,6 +1575,9 @@ export class ProposalManager {
       if (recovery.status === "blocked") throw new DraftUnresolvedError(proposalId, recovery.unreadable);
 
       const proposal = await this.readManifest(proposalId);
+      if (proposal.targets.some(target => target.path === EXTENSION_DATA_FILE)) {
+        throw new Error("Discard this custom sheet draft and propose against the current library.");
+      }
       const conflicts: ProposalConflict[] = [];
       const targets: Proposal["targets"] = [];
 

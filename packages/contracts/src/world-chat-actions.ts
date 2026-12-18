@@ -2,6 +2,7 @@ import { ChatScorePatchSchema, ChatSetScorePatchSchema } from "./score-record.js
 import { PlacePlanChangeSchema } from "./place-plan.js";
 import { TraversalEvidenceSchema, UnavailableChoiceSchema } from "./routing.js";
 import { StoryFactSchema, StoryPredicateSchema, StoryEffectSchema, StoryPresentationSchema, StoryEndingSchema } from "./story-state-schema.js";
+import { SheetTypeIdSchema, SheetEntrySchema, SheetValuesSchema } from "./extension-sheets.js";
 import { z } from "zod";
 import { AudioStudioProposalInputSchema } from "./audio-arrangement-schema.js";
 import { DraftScriptBlockSchema } from "./audio-drama.js";
@@ -170,6 +171,8 @@ const SheetAuthoredChangesSchema = z
   .refine((changes) => Object.keys(changes).length > 0, "a sheet edit must change at least one field");
 
 const SheetChangeSchema = z.discriminatedUnion("operation", [
+  z.object({ operation: z.literal("create-extension"), type: SheetTypeIdSchema, title: SheetEntrySchema.shape.title,
+    values: SheetValuesSchema }).strict(),
   z
     .object({
       operation: z.literal("create"),

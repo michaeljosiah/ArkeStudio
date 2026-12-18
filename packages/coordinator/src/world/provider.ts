@@ -65,6 +65,11 @@ export interface FsWorldProviderOptions {
 
 export class FsWorldProvider implements WorldProvider {
   private store: WorldStore | null = null;
+  private extensions: import("../extensions/registry.js").ExtensionRegistry | null = null;
+
+  setExtensionRegistry(registry: import("../extensions/registry.js").ExtensionRegistry | null) {
+    this.extensions = registry;
+  }
   private readonly archivingWorlds = new Set<string>();
   private readonly backgroundStores = new Map<string, { store: WorldStore; users: number }>();
   private closing = false;
@@ -161,7 +166,7 @@ export class FsWorldProvider implements WorldProvider {
 
   /** The accept gate over the open world (SPEC-004). */
   gate(): ProposalManager | null {
-    return this.store ? new ProposalManager(this.store) : null;
+    return this.store ? new ProposalManager(this.store, this.extensions) : null;
   }
 
   /** The open world quietly refreshed itself — no accusation, just newer Bible bytes (R-BIBLE-6). */

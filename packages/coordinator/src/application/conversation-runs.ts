@@ -1,3 +1,4 @@
+import { searchCustomSheets } from "../extensions/sheets.js";
 import { productionSetupBrief } from "../productions/setup-brief.js";
 import { designDramaDraft } from "../productions/drama-sound-design.js";
 import type { ImageJsonRunner } from "../harness/review-task.js";
@@ -128,6 +129,7 @@ export function conversationReads(store: WorldStore, deps: ConversationRunDepend
     publish: id => deps.publishImageDisclosure?.(id) ?? Promise.resolve(), });
   const retrieval = new WorldChatRetrieval({
     extensions: deps.extensions,
+    searchCustomSheets: query => deps.extensions ? searchCustomSheets(store.dir, deps.extensions, query) : Promise.resolve(undefined),
     readMedia: (lease, name, args) => media.read(lease, name, args),
     getCutRepeatRows: (lease, productionId, revision, block, fingerprint) => media.cutRepeats(lease, productionId, revision, block, fingerprint),
     readImage: (lease, args) => images.read(lease, args),

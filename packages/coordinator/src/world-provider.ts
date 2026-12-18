@@ -9,6 +9,7 @@ import type { WorldStore, WorldStoreOpenProgress } from "./world/store.js";
  * or reconcile, and the coordinator degrades accordingly.
  */
 export interface WorldProvider {
+  setExtensionRegistry?(registry: import("./extensions/registry.js").ExtensionRegistry | null): void;
   /** Reject harness scratch paths inside any managed or archived world, including directory aliases. */
   assertWritingScratch?(path: string): Promise<void>;
   listWorlds(): Promise<WorldSummary[]>;

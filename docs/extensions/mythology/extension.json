@@ -1,0 +1,40 @@
+{
+  "id": "example.mythology",
+  "name": "Mythology",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "permissions": [],
+  "contributes": {
+    "sheets": [
+      {
+        "id": "deity",
+        "label": "Deity",
+        "dataVersion": 1,
+        "sections": [
+          {
+            "label": "Worship",
+            "fields": [
+              { "id": "domain", "label": "Domain", "kind": "text", "required": true },
+              { "id": "shrine", "label": "Shrine", "kind": "reference", "target": "location" },
+              { "id": "priest", "label": "High priest", "kind": "reference", "target": "character" }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "magic-system",
+        "label": "Magic System",
+        "dataVersion": 1,
+        "sections": [
+          { "label": "Rules", "fields": [
+            { "id": "source", "label": "Source", "kind": "text", "required": true },
+            { "id": "cost", "label": "Cost per use", "kind": "number" }
+          ] },
+          { "label": "Practice", "fields": [
+            { "id": "teacher", "label": "Teacher", "kind": "reference", "target": "character" }
+          ] }
+        ]
+      }
+    ]
+  }
+}

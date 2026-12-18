@@ -99,6 +99,7 @@ export class ExtensionRegistry {
               installed.set(row.model, source);
             }
             packages.push({ id, revision: record.revision, name: manifest.name, version: manifest.version,
+              ...(manifest.contributes.sheets ? { sheets: manifest.contributes.sheets } : {}),
               ...(manifest.contributes.panels ? { panels: manifest.contributes.panels } : {}),
               ...(manifest.contributes.tools ? { tools: manifest.contributes.tools.map(({ id }) => ({ id })) } : {}),
               ...(manifest.contributes.formats ? { formats: manifest.contributes.formats } : {}),
@@ -139,6 +140,7 @@ export class ExtensionRegistry {
     if (!row || "problem" in row) return "missing";
     if (!row.enabled) return "disabled";
     if (row.version !== record.packageVersion || this.digests.get(row.id) !== record.digest) return "mismatched";
+    if (row.sheets?.some(sheet => row.id + "/" + sheet.id === record.contribution)) return "available";
     return row.skills.some(skill => skill.id === record.contribution) ? "available" : "unsupported";
   }
 
