@@ -334,12 +334,19 @@ describe("a dub's sound moved onto its cue on the Cut (design turn 294, rule 9)"
     } as unknown as AgentMediaTools;
     const signal = new AbortController().signal;
     const effect = async () => (await checkSceneDub(store, PRODUCTION, SCENE, { tools, mediaProbe: null, signal }))!.effects.find(candidate => candidate.spotId === "sp_crack")!;
+    // Where the board draws the crack's sound: the loudest tenth of the effects lane (codex on PR 3780).
+    const drawnAt = async () => {
+      const levels = (await checkSceneDub(store, PRODUCTION, SCENE, { tools, mediaProbe: null, signal }))!.levels!.effects!;
+      return levels.indexOf(Math.max(...levels)) / 10;
+    };
 
     assert.deepEqual(await effect(), { spotId: "sp_crack", heard: true, offsetFrames: 12 }, "half a second late, where the dub put it");
+    assert.ok(Math.abs(await drawnAt() - (crack + 0.5)) < 0.15, "drawn half a second after its cue");
     const revision = timelineOf(store).revision;
     assert.deepEqual(await moveDubEffect(store, PRODUCTION, SCENE, "sp_crack", false, { tools, signal }), { frames: -12 });
     assert.equal(timelineOf(store).revision, revision + 1, "one edit");
     assert.deepEqual(await effect(), { spotId: "sp_crack", heard: true, offsetFrames: 0, movedFrames: -12 }, "on its frame now, and said to be moved");
+    assert.ok(Math.abs(await drawnAt() - crack) < 0.15, "and drawn on it, where the Cut now plays it");
     await assert.rejects(moveDubEffect(store, PRODUCTION, SCENE, "sp_crack", false, { tools, signal }), /It is on its frame/);
 
     assert.deepEqual(await moveDubEffect(store, PRODUCTION, SCENE, "sp_crack", true, { tools, signal }), { frames: 12 });

@@ -202,10 +202,20 @@ export async function checkSceneDub(store: WorldStore, productionId: string, sce
   // Each lane's sound on the scene's clock, as the board draws it under its cues (294d), part by part.
   const steps = Math.ceil(board.sec / DUB_LEVEL_STEP_SEC - 1e-9);
   const levels: Partial<Record<DubLane, number[]>> = {};
-  const drawn = (lane: DubLane, pcm: Float32Array, rate: number, fromSec: number) => {
+  // Drawn where the Cut plays it (codex on PR 3780): each of the lane's clips draws the stretch of the
+  // file it plays, at its place, so a sound moved onto its cue is drawn there; a lane not on the Cut
+  // is drawn where the dub put it.
+  const drawn = (lane: DubLane, pcm: Float32Array, rate: number, part: { fromSec: number; startFrame: number }, stemId: string) => {
     const row = levels[lane] ??= Array.from({ length: steps }, () => 0);
-    const at = Math.round(fromSec / DUB_LEVEL_STEP_SEC);
-    stepLevels(pcm, rate, DUB_LEVEL_STEP_SEC).forEach((dbfs, index) => { if (at + index < steps) row[at + index] = dubLevel(dbfs); });
+    const fps = board.frameRate;
+    const pieces = lanePieces(timeline, stemId, baseOf(part)) ?? [{ sourceInFrames: 0, durationFrames: Math.round(pcm.length / rate * fps), shiftFrames: 0 }];
+    for (const piece of pieces) {
+      const fromT = piece.sourceInFrames / fps, toT = (piece.sourceInFrames + piece.durationFrames) / fps;
+      const at = Math.round((part.fromSec + fromT + piece.shiftFrames / fps) / DUB_LEVEL_STEP_SEC);
+      stepLevels(slice(pcm, rate, fromT, toT), rate, DUB_LEVEL_STEP_SEC).forEach((dbfs, index) => {
+        if (at + index >= 0 && at + index < steps) row[at + index] = Math.max(row[at + index]!, dubLevel(dbfs));
+      });
+    }
   };
   const inPart = (sec: number, part: { fromSec: number; toSec: number }, last: boolean) => sec >= part.fromSec - 1e-6 && (sec < part.toSec - 1e-6 || (last && sec <= part.toSec + 1e-6));
   for (const [index, { part, lanes }] of parts.entries()) {
@@ -220,7 +230,7 @@ export async function checkSceneDub(store: WorldStore, productionId: string, sce
       const file = await opened(store, deps.tools, lanes.voices, signal);
       const rate = SONG_MAP_PROFILE.rate;
       const pcm = await decodeLane(deps.tools, file, rate, signal), low = await decodeLane(deps.tools, file, VOICE_PITCH_RATE, signal);
-      drawn("voices", pcm, rate, part.fromSec);
+      drawn("voices", pcm, rate, part, lanes.voices.id);
       const runs = voiceRuns(pcm, rate, voicedStretches(pcm, rate).thresholdDbfs);
       // Each line's window reaches a little either side of it, but never into the lines beside it:
       // where lines abut, a missing one would otherwise be heard in its neighbours' voices.
@@ -271,7 +281,7 @@ export async function checkSceneDub(store: WorldStore, productionId: string, sce
       const lead = SONG_MAP_PROFILE.fftSize / 2 / rate;
       // Each sound where the Cut now plays it: a piece moved onto its cue is judged there, and says by how much it was moved.
       const pcm = await decodeLane(deps.tools, file, rate, signal);
-      drawn("effects", pcm, rate, part.fromSec);
+      drawn("effects", pcm, rate, part, lanes.effects.id);
       const onsets = placedOnsets(onsetsOf(await onsetCurve(pcm, signal), SONG_MAP_PROFILE.hop / rate)
         .map(onset => ({ ...onset, sec: onset.sec + lead })), lanePieces(timeline, lanes.effects.id, baseOf(part)), board.frameRate);
       const matched: number[] = [];
@@ -297,7 +307,7 @@ export async function checkSceneDub(store: WorldStore, productionId: string, sce
     if (lanes.room !== undefined) {
       const file = await opened(store, deps.tools, lanes.room, signal);
       const pcm = await decodeLane(deps.tools, file, SONG_MAP_PROFILE.rate, signal);
-      drawn("room", pcm, SONG_MAP_PROFILE.rate, part.fromSec);
+      drawn("room", pcm, SONG_MAP_PROFILE.rate, part, lanes.room.id);
       for (const bed of beds) {
         const from = Math.max(0, bed.atSec! - part.fromSec), to = Math.min(part.toSec, bed.endSec ?? board.sec) - part.fromSec;
         const heard = levelDbfs(slice(pcm, SONG_MAP_PROFILE.rate, from, to)) > ROOM_FLOOR_DBFS;
