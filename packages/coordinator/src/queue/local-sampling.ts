@@ -1,5 +1,6 @@
 import {
   JobSamplingSchema,
+  isPackRecipe,
   effectiveSampling,
   type JobSampling,
   type JobSummary,
@@ -38,6 +39,7 @@ export function localTakeFreeze(
   settingFor: (recipeId: string) => SamplingSetting | undefined,
   seed: () => number,
 ): { seed?: number; sampling?: JobSampling } {
+  if (isPackRecipe(modelId)) return { seed: seed() };
   const recipe = comfyUiRecipeById(modelId);
   if (recipe === null) return {};
   const catalogue = recipe.sampling;

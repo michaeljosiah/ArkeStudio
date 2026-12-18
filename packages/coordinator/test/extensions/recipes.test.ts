@@ -13,6 +13,8 @@ import { sanitizeComfyUiMedia } from "../../src/comfyui/sanitize.js";
 import { recipeRefusal } from "../../src/extensions/recipe-admission.js";
 import { writeZip } from "../../src/productions/zip.js";
 import { JobJournal } from "../../src/queue/journal.js";
+import { localTakeFreeze } from "../../src/queue/local-sampling.js";
+import { withLocalSeed } from "../../src/queue/local-seed.js";
 import { encodePng, solidImage } from "../../src/references/png.js";
 import { FsWorldProvider } from "../../src/world/provider.js";
 import { tempDir } from "../tmp.js";
@@ -40,6 +42,16 @@ it("matches Draft Image at its original settings and binds identity to all autho
     assert.notEqual(updated.id, installed.id);
     assert.notEqual(comfyUiRecipeIdentity(updated).templateDigest, identity.templateDigest);
   }
+});
+
+it("draws a fresh seed per take and preserves the chosen value for a retry", () => {
+  const first = localTakeFreeze(installed.id, undefined, () => undefined, () => 12);
+  assert.deepEqual(first, { seed: 12 });
+  const rerun = localTakeFreeze(installed.id, {}, () => undefined, () => 98);
+  assert.deepEqual(rerun, { seed: 98 });
+  const job = { worldId: "w", model: installed.id, provider: "comfyui", capability: "image" as const,
+    params: { prompt, ...rerun }, target: { kind: "bench-take" }, estimatedMicroUsd: 0 };
+  assert.equal(withLocalSeed(job, () => assert.fail("retry must preserve the seed")), job);
 });
 
 it("refuses a changed checkpoint, binding, link, output, path, class, network input or work budget", () => {
@@ -99,6 +111,7 @@ it(live ? "lands one SDXL image on the selected loopback engine" : "lands only n
   const models = live ? process.env.ARKE_RECIPE_MODELS! : join(root, "models");
   assert.ok(models);
   let mode = "valid", posts = 0;
+  let sentSeed: number | undefined;
   let removeOnPoll: (() => Promise<void>) | undefined;
   let expected: Uint8Array | undefined;
   const fake = encodePng(solidImage(64, 64, [20, 30, 40, 255]));
@@ -114,7 +127,7 @@ it(live ? "lands one SDXL image on the selected loopback engine" : "lands only n
       assert.equal(graph["6"].inputs.text, prompt);
       assert.equal(JSON.stringify(graph).split(prompt).length, 2);
       assert.equal(graph["3"].inputs.steps, 18);
-      assert.equal(graph["3"].inputs.seed, 42);
+      sentSeed = graph["3"].inputs.seed;
     }
     if (live) {
       const response = await fetch(path, init);
@@ -191,7 +204,7 @@ it(live ? "lands one SDXL image on the selected loopback engine" : "lands only n
       await registry.refresh();
     };
     const job = await coordinator.enqueueJob({ worldId, model: model.id, provider: model.provider, capability: "image",
-      target: { kind: "recipe-test" }, params: { prompt, seed: 42, output: { aspect: "1:1" } },
+      target: { kind: "recipe-test" }, params: { prompt, ...(live ? { seed: 42 } : {}), output: { aspect: "1:1" } },
       estimatedMicroUsd: estimateMicroUsd(model, { images: 1 }), landing: { dir: "media/recipe" } });
     const journal = new JobJournal(join(root, "queue/jobs.jsonl"));
     let status = job.status;
@@ -204,6 +217,9 @@ it(live ? "lands one SDXL image on the selected loopback engine" : "lands only n
     const latest = (await journal.readFolded()).find(item => item.id === job.id)!;
     assert.equal(latest.status, "succeeded", latest.error ?? latest.status);
     assert.equal(posts, 1);
+    assert(Number.isInteger(sentSeed));
+    assert.equal(latest.params.seed, sentSeed);
+    if (live) assert.equal(sentSeed, 42);
     assert.equal(removeOnPoll, undefined);
     assert.equal(latest.landedFiles?.length, 1);
     const landed = await readFile(join(provider.openStore()!.dir, latest.landedFiles![0]!));
