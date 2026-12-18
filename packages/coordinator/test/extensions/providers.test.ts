@@ -22,11 +22,12 @@ const docs = new URL("../../../../docs/extensions/", import.meta.url);
 const { mockImageService } = await import(new URL("mock-image-service.mjs", docs).href);
 const sample = JSON.parse(await readFile(new URL("image-service/extension.json", docs), "utf8"));
 
-for (const lost of [true, false]) it(lost ? "holds an inconclusive reply for the user" : "cancels and settles once", async () => {
+for (const lost of [true, false]) it(lost ? "holds an inconclusive reply for the user" : "recovers polling after token replacement and cancels once", async () => {
   const root = await tempDir("arke-image-cancel-");
   const source = FrozenImageProviderSchema.parse({ packageId: sample.id, version: sample.version,
     digest: "2".repeat(64), provider: sample.contributes.providers[0] });
   let posts = 0, deletes = 0;
+  let key = "original-token", resumed = false;
   const ledger: LedgerEntry[] = [];
   const client = new ImageJobsClient(source, {
     normalizePng: () => assert.fail("no result"),
@@ -37,12 +38,15 @@ for (const lost of [true, false]) it(lost ? "holds an inconclusive reply for the
         return Response.json({ id: "c".repeat(32) });
       }
       if (lost) return Response.json({}, { status: 404 });
+      if (new Headers(init?.headers).get("Authorization") !== "Bearer replacement-token")
+        return Response.json({ error: "original-token" }, { status: 401 });
       if (init?.method === "DELETE") { deletes++; return Response.json({ state: "cancelled" }); }
+      resumed = true;
       return Response.json({ state: "running" });
     },
   });
   const queue = new JobQueue({ journalPath: join(root, "jobs.jsonl"), clients: {}, imageClient: () => client,
-    imageService: () => source, getKey: async () => "mock-token", emit() {}, pollIntervalMs: 10, baseIntervalMs: 1,
+    imageService: () => source, getKey: async () => key, emit() {}, pollIntervalMs: 10, baseIntervalMs: 1,
     ledger: { readJobIds: async () => new Set(), has: async id => ledger.some(e => e.jobId === id),
       append: async entry => { ledger.push(entry); } }, landInWorld: async () => assert.fail("no image") });
   try {
@@ -53,6 +57,11 @@ for (const lost of [true, false]) it(lost ? "holds an inconclusive reply for the
     if (lost) {
       assert.equal(ledger.length, 0);
     } else {
+      await until(() => queue.queueStatus(client.id).paused, "expired token pauses polling");
+      assert(!JSON.stringify(queue.listJobs()).includes(key));
+      key = "replacement-token";
+      queue.resume(client.id);
+      await until(() => resumed, "polling resumed with the new token");
       await queue.cancel(job.id);
       assert.equal(queue.listJobs()[0]?.status, "cancelled");
       assert.equal(deletes, 1);

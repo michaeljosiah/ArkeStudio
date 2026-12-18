@@ -48,6 +48,7 @@ export class ImageJobsClient {
     const capture = this.host.capture;
     const call = await capture?.start({ provider: this.id, operation, context, method, endpoint, headers: {}, body: null });
     let recorded = false;
+    let credentialFault: number | undefined;
     const timeout = AbortSignal.timeout(operation === "fetch-artifacts" ? 60_000 : 15_000);
     const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
     try {
@@ -60,6 +61,7 @@ export class ImageJobsClient {
         },
       });
       const status = response.status;
+      if (status === 401 || status === 403) credentialFault = status;
       if (call) await capture!.respond(call, { status, headers: {} });
       if (!response.ok || response.redirected || (response.url && response.url !== endpoint)) {
         await response.body?.cancel().catch(() => {});
@@ -72,6 +74,7 @@ export class ImageJobsClient {
       return value;
     } catch (error) {
       if (call && !recorded) await capture!.fail(call, new Error(invalid)).catch(() => {});
+      if (credentialFault) throw new Error("HTTP " + credentialFault + " · Check this service's token in Extensions.");
       if (error instanceof ProviderArtifactLimitError && operation === "fetch-artifacts") throw error;
       throw new Error(invalid);
     }
