@@ -65,6 +65,9 @@ Coordinator `world/extension-data.ts` owns the optional portable file and fallba
 projection. The registry matches exact releases. `world/commit.ts` applies the
 reader boundary in the same commit. See [portable worlds](../extensions/portable-worlds.md)
 and `test/world/extension-data.test.ts`.
+[Listening workflows](../extensions/workflows.md) use `contracts/src/extension-workflows.ts`,
+`coordinator/src/extensions/listening.ts` and `client/src/screens/listening-workflow.tsx`.
+Checkpoints live in the app profile. Narration and export reuse the existing chapter commands.
 [Custom sheets](../extensions/sheets.md) use `contracts/src/extension-sheets.ts` and
 `coordinator/src/extensions/sheets.ts`. The proposal manager turns one typed draft into an owned write on approval.
 The desktop form lives in `client/src/screens/custom-sheets.tsx`. World Chat uses the same proposal path.

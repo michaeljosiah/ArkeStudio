@@ -64,6 +64,7 @@ try {
   const afterSave = process.argv.includes("--report-save");
   const report = afterSave || process.argv.includes("--report");
   const panel = process.argv.includes("--panel");
+  const workflow = process.argv.includes("--workflow");
   const sheets = process.argv.includes("--sheets");
   const tools = process.argv.includes("--tools");
   const formats = process.argv.includes("--formats");
@@ -72,7 +73,7 @@ try {
     await writeFile(join(dir, "sample.json"), JSON.stringify({ chapters: [{ title: "海", body: "Café <img>" }] }));
     await writeFile(join(dir, "sample.wav"), Buffer.concat([Buffer.from(stereoWavHeader(48000)), Buffer.alloc(192000)]));
   }
-  if (report || formats || tools || panel) {
+  if (report || formats || tools || panel || workflow) {
     const { worldId, slug } = await provider.createWorld({ name: "Selection reports" });
     const store = await WorldStore.open(join(dir, "worlds", slug));
     try {
@@ -82,7 +83,7 @@ try {
     } finally { await store.close(); }
     await coordinator.openWorld(worldId);
     chapterRoute = "/w/" + worldId + "/p/story/story/chapters/river?view=manuscript";
-    const data = await readFile(join(root, panel ? "docs/extensions/inspector/extension.json" : tools ? "docs/extensions/continuity/extension.json" : formats ? "docs/extensions/formats/extension.json" : "docs/extensions/repetition/extension.json"));
+    const data = await readFile(join(root, workflow ? "docs/extensions/listening/extension.json" : panel ? "docs/extensions/inspector/extension.json" : tools ? "docs/extensions/continuity/extension.json" : formats ? "docs/extensions/formats/extension.json" : "docs/extensions/repetition/extension.json"));
     await writeFile(source, await writeZip([{ name: "extension.json", data }]));
     selections.unshift(source);
   }
@@ -140,13 +141,14 @@ try {
       report: input => reports.handle(input, coordinator.extensions, {
         ready: () => true, confirm: async () => true, capture: c => coordinator.captureReport(c),
       }),
+      listening: input => coordinator.listeningWorkflow(input),
       sheets: input => coordinator.customSheets(input),
       starter: input => coordinator.starter(input),
     });
     if (child.connected) child.send({ sequence, reply });
   });
   const resources = process.argv.includes("--packaged") ? join(root, "apps/desktop/release/win-unpacked/resources") : undefined;
-  child.send({ root, dir, resources, starter, model, live, chapterRoute, formats, tools, panel, sheets, afterSave, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
+  child.send({ root, dir, resources, starter, model, live, chapterRoute, formats, tools, panel, sheets, workflow, afterSave, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
   const [code] = await once(child, "exit");
   assert.equal(code, 0);
   if (live) {
@@ -179,6 +181,9 @@ try {
     assert.deepEqual(actions, ["install"]);
     assert.equal(coordinator.getState().app.manifest.models[0].providerModelId, "example/ink-v1");
     console.log("The synthetic fal model appears in Settings without credentials or a live call.");
+  } else if (workflow) {
+    assert.deepEqual(actions, ["install", "listening-copy", "listening-copy", "listening-copy"]);
+    console.log("Reviewed the saved chapter and cancelled before requesting audio.");
   } else if (sheets) {
     assert.deepEqual(actions, ["install", "sheet-library", "stage-sheet"]);
     assert.equal((await provider.gate().listOpen()).length, 1);
@@ -278,6 +283,19 @@ async function electronMain() {
       await js(button + ".click()");
     }
     await click(install);
+    if (config.workflow) {
+      await wait(pane + "?.innerText.includes('Listening copy')");
+      await js("location.hash=" + JSON.stringify(config.chapterRoute));
+      const summary = "Array.from(document.querySelectorAll('summary')).find(s => s.textContent.includes('Make a listening copy'))";
+      await wait("Boolean(" + summary + ")");
+      await js(summary + ".click()");
+      await click("Check saved chapter");
+      await click("Approve chapter for review");
+      await click("Cancel workflow");
+      await wait("document.body.innerText.includes('Stopped this workflow')");
+      app.exit(0);
+      return;
+    }
     if (config.sheets) {
       await wait(pane + "?.innerText.includes('Mythology')");
       await js("location.hash=" + JSON.stringify(config.chapterRoute));

@@ -12,6 +12,9 @@ import {
   type ManifestModel,
   type AudiobookScope,
 } from "@arke-studio/contracts";
+import { listeningFixture } from "../extensions/listening.js";
+import { listeningCopy, type ListeningHost } from "../../src/extensions/listening.js";
+import { ExtensionWorkflowSchema, ListeningCommandSchema, type Job } from "@arke-studio/contracts";
 import { Coordinator } from "../../src/coordinator.js";
 import { devCipher } from "../../src/credentials/dev-cipher.js";
 import { FsWorldProvider } from "../../src/world/provider.js";
@@ -472,6 +475,58 @@ describe("retail chapter files (SPEC-047 R-22/R-23)", () => {
   }
   const exportChapters = (send: (message: ClientMessage) => Promise<void>, scope?: AudiobookScope) => send({ kind: "export-audiobook-chapters", worldId: WORLD_ID, productionId: LEDGER, requestId: REQUEST, exportId: "ab_01J8G0000000000000000000X1", ...(scope ? { scope } : {}) });
   const result = (events: DomainEvent[]) => events.filter((event): event is Extract<DomainEvent, { type: "audiobook.exported" }> => event.type === "audiobook.exported").at(-1)!.result;
+
+  it("resumes a listening workflow against the same jobs and delivers one approved chapter once", () =>
+    withHarness(async ({ root, store, send, events, worldDir }) => {
+      const { registry, command, manifest } = await listeningFixture(root, store(), LEDGER);
+      const workflow = manifest.contributes.workflows[0];
+      assert.equal(ExtensionWorkflowSchema.safeParse(workflow).success, true);
+      const cycle = structuredClone(workflow);
+      cycle.steps[1].after = ["export"];
+      assert.equal(ExtensionWorkflowSchema.safeParse(cycle).success, false);
+      cycle.steps[1].after = ["review"];
+      cycle.steps[1].action = "run.program";
+      assert.equal(ExtensionWorkflowSchema.safeParse(cycle).success, false);
+      assert.equal(ListeningCommandSchema.safeParse({ ...command, destination: "elsewhere" }).success, false);
+      let reads = 0, exports = 0;
+      let operation: Promise<void> = Promise.resolve();
+      const jobs: Pick<Job, "worldId" | "status" | "params">[] = [];
+      const host: ListeningHost = { root, registry, current: () => true, jobs: () => jobs,
+        recording: () => false, exporting: () => false, cancelExport: () => {},
+        narrate: () => { reads++; return operation = read(send, "01-neap"); },
+        deliver: exportId => { exports++; return operation = send({ kind: "export-audiobook-chapters", worldId: WORLD_ID,
+          productionId: LEDGER, requestId: REQUEST, exportId, scope: { kind: "chapter", chapterId: "neap" } }); },
+      };
+      const step = (action: typeof command.action) => listeningCopy(store(), { ...command, action }, { ...host });
+      assert.equal((await step("inspect")).phase, "ready");
+      command.run = (await step("review")).run;
+      assert.ok(command.run);
+      await assert.rejects(listeningCopy(store(), { ...command, worldId: REQUEST }, host), /original world/);
+      await assert.rejects(listeningCopy(store(), { ...command, hash: "sha256:abcdabcd" }, host), /Save/);
+      assert.equal((await step("cancel")).phase, "cancelled");
+      assert.equal(reads, 0);
+      command.run = (await step("review")).run;
+      assert.equal((await step("narrate")).phase, "waiting");
+      jobs.push({ worldId: WORLD_ID, status: "running", params: { productionId: LEDGER, chapterId: "neap", purpose: "audiobook" } });
+      // Each call opens the checkpoint again, just as a fresh process would.
+      assert.equal((await step("narrate")).phase, "working");
+      jobs[0]!.status = "needs-reconciliation";
+      assert.equal((await step("narrate")).phase, "uncertain");
+      await operation;
+      jobs[0]!.status = "succeeded";
+      assert.equal((await step("inspect")).phase, "listenable");
+      assert.equal(reads, 1);
+      assert.equal((await step("export")).phase, "exporting");
+      await operation;
+      assert.ok(result(events).ok);
+      const again = await step("export");
+      assert.equal(again.phase, "completed");
+      assert.equal(exports, 1);
+      assert.ok(existsSync(join(worldDir, again.output!, "01-Chapter1.mp3")));
+      await registry.store.change(command.id, command.revision, "disable");
+      await registry.refresh();
+      await assert.rejects(step("inspect"), /Enable/);
+    }, { ffmpeg, retail: retail() }));
 
   it("exports a selected complete chapter with a validation manifest, lists it, and leaves no scratch files", () => withHarness(async ({ worldDir, events, send }) => {
     await read(send, "01-neap");

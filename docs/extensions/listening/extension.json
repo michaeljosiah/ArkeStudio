@@ -1,0 +1,21 @@
+{
+  "id": "example.audio",
+  "name": "Listening copy",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "permissions": [],
+  "contributes": {
+    "workflows": [
+      {
+        "id": "listening-copy",
+        "label": "Make a listening copy",
+        "input": "saved-chapter",
+        "steps": [
+          { "id": "review", "action": "chapter.review", "output": "reviewed-revision" },
+          { "id": "voice", "action": "chapter.narrate", "after": ["review"], "output": "chapter-audio" },
+          { "id": "export", "action": "audio.export", "after": ["voice"], "output": "chapter-files" }
+        ]
+      }
+    ]
+  }
+}

@@ -90,6 +90,7 @@ import { placeReviewNotes, quoteText, type PlacedNote, type ReviewFinding } from
 import { acceptChapterReviewUpdate } from "../lib/chapter-review.js";
 import { PassageReports } from "./selection-reports.js";
 import { ChapterInspectors } from "./chapter-inspectors.js";
+import { ChapterWorkflows } from "./listening-workflow.js";
 import { ChapterReports, type ChapterWatch } from "./chapter-reports.js";
 import { ArkePrompt, passageRefusal, SelectionBar, type BarAt } from "./chapter-ask.js";
 import type { SlashCommand } from "../components/editor/slash-commands.js";
@@ -3942,6 +3943,9 @@ export function ChapterWorkspace({
                 )}
               </DocHead>
             )}
+            {room && !locked && !stagedDraft && !draftConflict && !saveRefusal && record &&
+              <ChapterWorkflows source={{ worldId, productionId: prodId, chapterId: chapter.id, hash: record.hash }}
+                ready={connection === "open" && draft === null && !saving} />}
             {room && !locked && !stagedDraft && !draftConflict && !saveRefusal && record && searchParams.has("reports") &&
               <ChapterReports worldId={worldId} productionId={prodId} chapterId={chapter.id} file={chapter.file}
                 hash={record.hash} body={live} watch={reportWatch}

@@ -323,6 +323,7 @@ import { DiagnosticsSnapshotHolder } from "./diagnostics-snapshot.js";
 import type { SystemResourceService } from "./system-resources.js";
 import type { ExtensionRegistry } from "./extensions/registry.js";
 import { worldDependencies } from "./world/extension-data.js";
+import { listeningCopy } from "./extensions/listening.js";
 import { sheetLibrary, stageSheet } from "./extensions/sheets.js";
 import { starterProposal } from "./extensions/starter.js";
 import { toolAccess, type ToolDialogs } from "./extensions/tool-access.js";
@@ -1354,6 +1355,24 @@ export class Coordinator {
     const store = this.opts.provider.openStore?.();
     if (!store || store.worldId !== command.worldId) return null;
     return capturePassage(store, command, () => this.stillOpen(store));
+  }
+
+  async listeningWorkflow(command: import("@arke-studio/contracts").ListeningCommand) {
+    const store = this.opts.provider.openStore?.();
+    if (!store || !this.extensions || !this.opts.appRoot) throw new Error("Open the chapter on desktop.");
+    const { worldId, productionId, chapterId } = command;
+    return listeningCopy(store, command, {
+      root: this.opts.appRoot, registry: this.extensions,
+      current: () => !this.stopping && this.stillOpen(store),
+      jobs: () => this.jobQueue?.listJobs() ?? [],
+      recording: () => this.audiobookBusy(worldId, productionId),
+      exporting: id => this.exports.has(id),
+      cancelExport: id => this.exports.get(id)?.cancel(),
+      narrate: () => this.handleClientMessage({ kind: "read-audiobook-chapter",
+        worldId, productionId, chapterFile: chapterId }),
+      deliver: exportId => this.handleClientMessage({ kind: "export-audiobook-chapters",
+        worldId, productionId, exportId, requestId: ulid(), scope: { kind: "chapter", chapterId } }),
+    });
   }
 
   async customSheets(command: import("@arke-studio/contracts").ExtensionSheetCommand): Promise<import("@arke-studio/contracts").ExtensionReply> {

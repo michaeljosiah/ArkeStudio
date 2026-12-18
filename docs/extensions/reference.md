@@ -134,6 +134,11 @@ Include at least one contribution and one control per effect. The [format guide]
 | `contributes.providers[].protocol` | Yes | image-jobs-v1 |
 | `contributes.providers[].authentication` | Yes | bearer |
 | `contributes.providers[].origin` | Yes | Up to 255 characters |
+| `contributes.workflows` | No | 1 to 1 items |
+| `contributes.workflows[].id` | Yes | Up to 64 characters |
+| `contributes.workflows[].label` | Yes | Up to 60 characters |
+| `contributes.workflows[].input` | Yes | saved-chapter |
+| `contributes.workflows[].steps` | Yes | 3 to 3 items |
 | `contributes.sheets` | No | 1 to 4 items |
 | `contributes.sheets[].id` | Yes | Up to 64 characters |
 | `contributes.sheets[].label` | Yes | Up to 64 characters |

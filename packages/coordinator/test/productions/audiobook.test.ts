@@ -32,6 +32,8 @@ import { assignReaders, audiobookBookPath, audiobookPath, legacyAudiobookPath, e
 import { checkDirection, directionPlan, renderParts } from "../../src/voice/direction.js";
 import { verifyDirections, type DirectionDeriver, type DirectableBlock } from "../../src/productions/audiobook-direction.js";
 import { bookPriceLines } from "../../src/productions/audiobook-book.js";
+import { listeningFixture } from "../extensions/listening.js";
+import { listeningCopy, type ListeningHost } from "../../src/extensions/listening.js";
 import { chapterPriceToken, chapterRoom, prepareChapter, priorPartJob, type PartIdentity } from "../../src/productions/audiobook-run.js";
 import { anyNarrator } from "../../src/productions/audiobook-listening.js";
 import { hearAudiobookLine } from "../../src/productions/audiobook-hear.js";
@@ -566,6 +568,24 @@ describe("the audiobook run (turn 146)", () => {
       void worldDir;
       await send({ kind: "set-audiobook-recorded", worldId: WORLD_ID, productionId: LEDGER, speaker: "narrator", recorded: false });
       assert.equal(bundle().productions.find((p) => p.meta.id === LEDGER)?.audiobook?.recorded, undefined, "given back to the voice, the list is gone");
+    }));
+
+  it("a listening workflow never spends when the chapter price is declined", () =>
+    withHarness({ cloud: [LOW_TIDE] }, async ({ root, store, events, spoken, send }) => {
+      await send({ kind: "set-credential", provider: "elevenlabs", key: "k-test" });
+      await send({ kind: "set-audiobook-reading", worldId: WORLD_ID, productionId: LEDGER, reading: "cast" });
+      const { registry, command } = await listeningFixture(root, store, LEDGER);
+      let request: Promise<void> = Promise.resolve();
+      const host: ListeningHost = { root, registry, current: () => true, jobs: () => [],
+        recording: () => false, exporting: () => false, cancelExport: () => {},
+        narrate: () => request = read(send), deliver: async () => assert.fail("Unapproved export") };
+      command.run = (await listeningCopy(store, { ...command, action: "review" }, host)).run;
+      await listeningCopy(store, { ...command, action: "narrate" }, host);
+      await request;
+      assert.equal(events.filter(event => event.type === "audiobook.priced").length, 1);
+      assert.equal((await listeningCopy(store, { ...command, action: "cancel" }, host)).phase, "cancelled");
+      assert.equal(spoken.length, 0);
+      assert.equal(events.some(event => event.type === "job.updated" || event.type === "job.ready" || event.type === "ledger.appended" || event.type === "audiobook.request"), false);
     }));
 
   it("under cast, a cloud voice is priced once and named before anything leaves; confirmed, the narration is still made locally (R-17)", () =>

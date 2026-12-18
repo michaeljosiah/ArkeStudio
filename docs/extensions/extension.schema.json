@@ -971,6 +971,142 @@
           "minItems": 1,
           "maxItems": 4
         },
+        "workflows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 60,
+                "pattern": "^\\S(?:[^\\r\\n]*\\S)?$"
+              },
+              "input": {
+                "type": "string",
+                "const": "saved-chapter"
+              },
+              "steps": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+                      },
+                      "action": {
+                        "type": "string",
+                        "const": "chapter.review"
+                      },
+                      "output": {
+                        "type": "string",
+                        "const": "reviewed-revision"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "action",
+                      "output"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+                      },
+                      "after": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 1,
+                        "items": [
+                          {
+                            "type": "string",
+                            "maxLength": 64,
+                            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+                          }
+                        ]
+                      },
+                      "action": {
+                        "type": "string",
+                        "const": "chapter.narrate"
+                      },
+                      "output": {
+                        "type": "string",
+                        "const": "chapter-audio"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "after",
+                      "action",
+                      "output"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+                      },
+                      "after": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 1,
+                        "items": [
+                          {
+                            "type": "string",
+                            "maxLength": 64,
+                            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+                          }
+                        ]
+                      },
+                      "action": {
+                        "type": "string",
+                        "const": "audio.export"
+                      },
+                      "output": {
+                        "type": "string",
+                        "const": "chapter-files"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "after",
+                      "action",
+                      "output"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "input",
+              "steps"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 1
+        },
         "sheets": {
           "type": "array",
           "items": {
@@ -1574,6 +1710,11 @@
         {
           "required": [
             "providers"
+          ]
+        },
+        {
+          "required": [
+            "workflows"
           ]
         },
         {
