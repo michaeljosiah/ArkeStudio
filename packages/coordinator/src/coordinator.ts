@@ -78,7 +78,7 @@ import { createEngine } from "./application/engine.js";
 import { createLocalWorldRepository } from "./application/local-worlds.js";
 import { createLocalEnginePolicy, LOCAL_ENGINE_CONTEXT } from "./application/local-policy.js";
 import { createStudioStorage, type StudioStorage } from "./application/studio-composition.js";
-import { referenceInputProblem, ollamaLlmAvailable, ReferenceMediaBindingsSchema } from "@arke-studio/contracts";
+import { referenceInputProblem, dubInputProblem, ollamaLlmAvailable, ReferenceMediaBindingsSchema } from "@arke-studio/contracts";
 import { LocalGpu } from "./local-ai/gpu.js";
 import type { MingBatchCommand } from "./local-ai/ming.js";
 import { MingSpeechService } from "./local-ai/ming-speech.js";
@@ -4593,7 +4593,7 @@ export class Coordinator {
                   if (input.estimatedMicroUsd < least)
                     return { ok: false, reason: `Approve up to ${formatMicroUsd(least)} to separate this recording.` };
                 }
-                const problem = referenceInputProblem(referenceModel, input.params);
+                const problem = referenceModel.capability === "scene-dub" ? dubInputProblem(referenceModel, input.params) : referenceInputProblem(referenceModel, input.params);
                 if (problem) return { ok: false, reason: problem };
                 if ((Array.isArray(input.params.videoReferences) && input.params.videoReferences.length > 0) ||
                     (Array.isArray(input.params.referenceMedia) && input.params.referenceMedia.length > 0) || input.params.continuedFrom !== undefined) {

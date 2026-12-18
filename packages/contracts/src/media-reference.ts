@@ -45,9 +45,11 @@ function separationProblem(model: ManifestModel, params: Record<string, unknown>
 /**
  * A scene's dub (design turn 294, step 4): one video, the scene's cut picture rendered when the card
  * is approved, its people's voice clips and the prompt made from its cues. Seed Audio's video dubbing
- * takes a picture of 4 to 360 s and voice clips of 2 to 30 s, 180 s in all (fal's schema).
+ * takes a picture of 4 to 360 s and voice clips of 2 to 30 s, 180 s in all (fal's schema). Kept out of
+ * `referenceInputProblem`, which the client's start-up script carries, since only the coordinator and
+ * the FAL adapter ever hold a dub's job: each asks this directly.
  */
-function dubProblem(model: ManifestModel, params: Record<string, unknown>): string | null {
+export function dubInputProblem(model: ManifestModel, params: Record<string, unknown>): string | null {
   const prompt = params.prompt;
   if (typeof prompt !== "string" || !prompt.trim() || Array.from(prompt).length > (model.limits.maxPromptChars ?? Infinity))
     return `A dub needs a prompt of 1 to ${model.limits.maxPromptChars} characters.`;
@@ -72,7 +74,6 @@ function dubProblem(model: ManifestModel, params: Record<string, unknown>): stri
 /** Bench review and queue admission budget all audio together before a job becomes durable. */
 export function referenceInputProblem(model: ManifestModel, params: Record<string, unknown>): string | null {
   if (model.capability === "sound-separation") return separationProblem(model, params);
-  if (model.capability === "scene-dub") return dubProblem(model, params);
   const sceneAudio = model.capability === "scene-audio";
   if (!sceneAudio && !model.limits.durationFromAudio && model.limits.referenceSyntax !== "minimax-h3" && model.limits.referenceSyntax !== "seedance" && model.limits.referenceSyntax !== "wan3") return null;
   const media = ReferenceMediaBindingsSchema.safeParse(params.referenceMedia ?? []);

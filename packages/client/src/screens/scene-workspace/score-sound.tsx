@@ -21,6 +21,7 @@ import {
   type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../../lib/media.js";
+import { useStore } from "../../lib/store.js";
 import { characterPortraitPath, Portrait } from "../../components/portrait.js";
 import { ChevronLeft, ChevronRight, Trash } from "../../components/icons.js";
 import { shotPicturePath, takePicturePath } from "./boards.js";
@@ -67,7 +68,7 @@ const newSpotId = () => `sp_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)
 /** A bed under the whole scene, and the scene's no music: they are the scene's, and have no moment of their own. */
 const sceneWide = (spot: ScoreSpot) => spot.endSec === undefined && ((spot.lane === "room" && spot.dip !== true) || (spot.lane === "music" && spot.none === true));
 
-export function SceneScoreSound({ world, production, scene, score, artifacts, timeline, locked, proposed, refusalVersion, onScore, dubModel, onDub }: {
+export function SceneScoreSound({ world, production, scene, score, artifacts, timeline, locked, proposed, refusalVersion, onScore, dubModel: givenDubModel, onAskArke }: {
   world: WorldBundle;
   production: ProductionBundle;
   scene: SceneRecord;
@@ -82,10 +83,18 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
   proposed?: ReadonlySet<string>;
   refusalVersion: number;
   onScore: (patch: ScorePatch) => boolean;
-  /** The dubbing route, when one is on, and the press that asks Arke for the scene's Dub card (design turn 294b, 294c). */
+  /**
+   * Asks Arke for the scene's Dub card from the head's press (design turn 294b, 294c), priced by the
+   * dubbing route the Studio has on; the route is read here, in this view's own chunk, so the scene
+   * page's start-up script does not carry the dub. A route given is used as it is (the tests).
+   */
+  onAskArke?: (text: string) => void;
   dubModel?: ManifestModel;
-  onDub?: () => void;
 }) {
+  const { state } = useStore();
+  const dubModel = givenDubModel ?? state?.app.manifest?.models.find(model => model.capability === "scene-dub" && !state.app.models.disabled.includes(model.id));
+  const onDub = onAskArke === undefined ? undefined
+    : () => onAskArke(`Dub scene ${scene.number}, "${scene.title}": read get_scene_sound and propose one production-audio-generation card, operation dub, for this scene. Don't make anything else.`);
   // The scene's shots in its order, each with the blocks it covers: a scene whose flow will not order has none to offer.
   const shots = useMemo(() => { try { return orderedShots(scene); } catch { return []; } }, [scene]);
   const saved = useMemo(() => scene.score?.spots ?? [], [scene.score?.spots]);

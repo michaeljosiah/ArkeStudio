@@ -199,17 +199,18 @@ describe("the Score's Sound view", () => {
     it("asks Arke for the dub from its head, priced as the card will quote it, once there is something to hear (294b)", async () => {
       const dubModel = { id: "seed-audio-1.5-dub", provider: "fal", capability: "scene-dub", displayName: "Seed Audio 1.5 dubbing",
         accepts: { referenceImages: 0, startFrame: false, endFrame: false }, limits: {}, pricing: { kind: "perSecond", microUsdPerSecond: 10000 } } as never;
-      let asked = 0;
-      const page = await render(view0({ production: shot, scene: spotted(all), dubModel, onDub: () => { asked++; } }));
+      const asked: string[] = [];
+      const page = await render(view0({ production: shot, scene: spotted(all), dubModel, onAskArke: (text) => { asked.push(text); } }));
       const press = page.querySelector(".fy-sound__dub") as HTMLButtonElement;
       assert.equal(press.textContent, "Dub scene · $0.06", "6 s at $0.60 a minute");
       await fire(press, "onClick");
-      assert.equal(asked, 1);
-      const waiting = await render(view0({ production: shot, scene: spotted(all), dubModel, onDub: () => {}, locked: true }));
+      assert.equal(asked.length, 1);
+      assert.match(asked[0]!, /^Dub scene 1, "The creek": read get_scene_sound and propose one production-audio-generation card, operation dub/);
+      const waiting = await render(view0({ production: shot, scene: spotted(all), dubModel, onAskArke: () => {}, locked: true }));
       assert.equal((waiting.querySelector(".fy-sound__dub") as HTMLButtonElement).disabled, true, "not while a card waits");
-      const silent = await render(view0({ production: shot, scene: spotted([]), dubModel, onDub: () => {} }));
+      const silent = await render(view0({ production: shot, scene: spotted([]), dubModel, onAskArke: () => {} }));
       assert.equal((silent.querySelector(".fy-sound__dub") as HTMLButtonElement).disabled, true, "nothing spotted, nothing to dub");
-      const off = await render(view0({ production: shot, scene: spotted(all) }));
+      const off = await render(view0({ production: shot, scene: spotted(all), onAskArke: () => {} }));
       assert.equal(off.querySelector(".fy-sound__dub"), null, "no route, no press");
     });
   });

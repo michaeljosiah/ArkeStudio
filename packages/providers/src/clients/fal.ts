@@ -3,6 +3,7 @@ import { ARTIFACT_RESULT_LIMITS, artifactResultReadLimit, artifactTransferLimits
 import {
   PROVIDERS,
   durationLimitsFor,
+  dubInputProblem,
   referenceInputProblem,
   type CapabilityProbe,
   type ClientDeclarations,
@@ -448,7 +449,7 @@ export class FalClient implements ProviderClient {
   private async submitDub(key: string, request: SubmitRequest): Promise<SubmitResult> {
     const row = MODELS.get(request.model);
     if (row?.capability !== "scene-dub" || request.capability !== "scene-dub") throw new Error("fal: incompatible dubbing model");
-    const problem = referenceInputProblem(row, request.params);
+    const problem = dubInputProblem(row, request.params);
     if (problem) throw new Error(`fal: ${problem}`);
     if (request.videoSource || request.audioReferences?.length || request.voiceReference || request.audioSource || request.audioInputs?.length)
       throw new Error("fal: a dub takes the scene's picture and its people's voice clips only");

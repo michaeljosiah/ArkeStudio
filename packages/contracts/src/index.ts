@@ -3,7 +3,7 @@ export * from "./extension-manifest.js";
 export * from "./extensions.js";
 export * from "./remote-access.js";
 export * from "./agent-access.js";
-export { ReferenceMediaBindingsSchema, referenceInputProblem, separationPricedSeconds, type ReferenceMediaBindings } from "./media-reference.js";
+export { ReferenceMediaBindingsSchema, dubInputProblem, referenceInputProblem, separationPricedSeconds, type ReferenceMediaBindings } from "./media-reference.js";
 export * from "./clip-music.js";
 export * from "./world.js";
 export * from "./production-shape.js";
