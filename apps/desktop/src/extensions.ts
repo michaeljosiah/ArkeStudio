@@ -1,0 +1,59 @@
+import { ExtensionCommandSchema, type ExtensionReply } from "@arke-studio/contracts";
+import type { ExtensionRegistry } from "@arke-studio/coordinator";
+
+interface ExtensionDialogs {
+  pick(): Promise<string | undefined>;
+  confirm(action: string, message: string, detail: string): Promise<boolean>;
+  ready(): boolean;
+}
+
+// SPEC-068 R-7. Only the trusted file picker supplies paths. Neither the source
+// nor an approval token is sent to the renderer or the remote command channel.
+export async function manageExtensions(registry: ExtensionRegistry, input: unknown, dialogs: ExtensionDialogs): Promise<ExtensionReply> {
+  const parsed = ExtensionCommandSchema.safeParse(input);
+  if (!parsed.success || !dialogs.ready() || registry.snapshot().status !== "ready") {
+    return { status: "failed", reason: "Open Extensions in a ready Studio desktop session." };
+  }
+  const command = parsed.data;
+  const cancelled = { status: "cancelled" } as const;
+  let selecting = false;
+  try {
+    if (command.kind === "install") {
+      const source = await dialogs.pick();
+      if (!source || !dialogs.ready()) return cancelled;
+      selecting = true;
+      const plan = await registry.store.preview(source);
+      const { manifest, digest } = plan.pack;
+      const action = plan.currentVersion ? "Update" : "Install";
+      const detail = [
+        manifest.id + " · Unverified publisher",
+        plan.currentVersion ? "Version " + plan.currentVersion + " → " + manifest.version : "Version " + manifest.version,
+        "Markdown guidance only. No additional permissions.",
+        "Review the guidance before sharing it with a model.",
+        "",
+        ...manifest.contributes.skills.map(skill => "• " + skill.title),
+      ].join("\n");
+      if (!dialogs.ready() || !await dialogs.confirm(action, action + " " + manifest.name + "?", detail)) return cancelled;
+      if (!dialogs.ready()) return cancelled;
+      selecting = false;
+      await registry.store.install(source, digest, plan.revision);
+    } else {
+      const row = registry.snapshot().packages.find(pack => pack.id === command.id);
+      if (!row || "problem" in row || row.revision !== command.revision) {
+        return { status: "failed", reason: "The pack changed. Review the latest version." };
+      }
+      if (command.kind === "remove" && !await dialogs.confirm("Remove", "Remove " + row.name + "?",
+        "This deletes the installed pack and its rollback copy. Your writing stays in your worlds.")) return cancelled;
+      if (command.kind === "rollback" && (!row.previousVersion || !await dialogs.confirm("Roll back",
+        "Roll back " + row.name + "?", "Version " + row.version + " → " + row.previousVersion))) return cancelled;
+      if (!dialogs.ready()) return cancelled;
+      await registry.store.change(command.id, command.revision, command.kind);
+    }
+    await registry.refresh();
+    return { status: "changed" };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOSPC") return { status: "failed", reason: "Free some disk space and try again." };
+    if (selecting) return { status: "failed", reason: "Check the pack's extension.json and Markdown files. Choose a valid .arke-extension up to 3 MiB." };
+    return { status: "failed", reason: "The pack could not be changed. Check the file and review the latest version." };
+  }
+}

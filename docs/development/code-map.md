@@ -20,6 +20,10 @@ desktop, development and standalone servers. `extensions.changed` folds into
 `app.extensions` in contracts `client-state-events.ts` for both live clients and
 reconnects. Coordinator `test/extensions/registry.test.ts` exercises this over an
 authenticated socket (SPEC-068 R-6).
+Client `screens/settings-extensions.tsx` shows this projection. Only the desktop
+preload exposes the management command. Desktop `src/extensions.ts` handles
+selection and confirmation through the main process (SPEC-068 R-7). See desktop
+`test/extensions.test.ts` and `scripts/smoke-extensions.mjs`.
 
 The repository is an npm workspaces monorepo, `packages/*` and `apps/*`, shipped as an Electron
 desktop app. Worlds are portable folders; the app presents and operates on them. Where new code

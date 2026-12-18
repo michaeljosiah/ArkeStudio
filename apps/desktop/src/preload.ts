@@ -179,6 +179,9 @@ const bridge = {
   quit(): void {
     ipcRenderer.send("arke:quit");
   },
+  extensions(input: import("@arke-studio/contracts").ExtensionCommand): Promise<import("@arke-studio/contracts").ExtensionReply> {
+    return ipcRenderer.invoke("arke:extensions", input);
+  },
   remoteAccess(input: import("@arke-studio/contracts").RemoteAccessCommand): Promise<import("@arke-studio/contracts").RemoteAccessReply> {
     return ipcRenderer.invoke("arke:remote-access", input);
   },
