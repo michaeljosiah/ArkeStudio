@@ -8,7 +8,7 @@ import type { FileHandle } from "node:fs/promises";
 import type { Stats } from "node:fs";
 
 /** A growing file cannot turn a bounded image/video read into an unbounded allocation. */
-async function readStableBytes(handle: FileHandle, before: Stats, signal?: AbortSignal): Promise<Uint8Array> {
+export async function readStableBytes(handle: FileHandle, before: Stats, signal?: AbortSignal): Promise<Uint8Array> {
   signal?.throwIfAborted();
   const bytes = new Uint8Array(before.size);
   let offset = 0;

@@ -23,7 +23,7 @@ For a whole-chapter run, `src/screens/production-dashboard.tsx` opens
 `src/lib/chapter-saved.ts` and accepts only the matching editor acknowledgement.
 Coordinator `src/extensions/transfer.ts` stages streamed output and removes
 interrupted partials on writable open. `src/extensions/pcm.ts` reads and
-transforms bounded WAV blocks. See [file transfers](../extensions/transfers.md).
+transforms bounded WAV blocks. `format-documents.ts` prepares draft imports and HTML reading copies. See [file transfers](../extensions/transfers.md).
 Client `src/screens/editor-effect-library.tsx` resolves [pack presets](../extensions/effects.md)
 through the same contracts `defaultEffectClip` factory as built-in effects.
 Contracts `test/extension-manifest.test.ts` checks the published sample and schema against the reader.
