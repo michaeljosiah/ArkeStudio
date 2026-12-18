@@ -28,7 +28,7 @@ Follow [the extension roadmap](https://github.com/michaeljosiah/ArkeStudio/issue
 
 The [illustrated Settings guide](settings.md) covers installation, access, rollback and safe startup. Developers can follow [registration and host support](../development/extensions.md).
 
-On your PC, open **Settings → Extensions → Install from file**. Select a `.arke-extension` file. Check the name, publisher ID, version and contents, then choose **Install**. A local package's publisher name is self-declared. These packs carry data and request no additional permissions.
+On your PC, open **Settings → Extensions → Install from file**. Select a `.arke-extension` file. Check the name, publisher ID, version and contents, then choose **Install**. A local package's publisher name is self-declared. Installation grants no access. A [selection report](report-runtime.md) contains WebAssembly code and requires your approval each time.
 
 To update, select the new file the same way. **Disable** keeps the pack installed. **Roll back** exchanges the installed version with the previous one. **Remove** deletes both copies. Connected browsers can see the list. Manage the files on the desktop.
 
@@ -61,6 +61,7 @@ All top-level fields are required. Choose one or more entries under `contributes
 | `contributes.models` | Optional array of one to eight [fal image descriptions](models.md). |
 | `contributes.recipes` | Optional array of one to four [SDXL variations](recipes.md). |
 | `contributes.providers` | Optional array of one to four [image services](image-jobs.md). Each connection needs desktop approval. |
+| `contributes.reports` | One to four [local reports](report-runtime.md) when supplied. Approve one saved passage per run. |
 | `contributes.starter` | Optional [set of native sheets and prose guidance](starters.md). |
 
 Each skill has five fields. Keep labels on one line and trim surrounding whitespace.

@@ -6,7 +6,7 @@ offline authoring commands and repeatable package check. See [SDK releases](main
 For changes to the [extension guides](../extensions/README.md), run `npm test -w @arke-studio/extension-sdk`.
 This checks the field reference, local links and the external workshop. Keep the
 [release checklist](../extensions/qualification.md) with the matching samples.
-The SDK test also rebuilds all six templates, installs them into a clean profile,
+The SDK test also rebuilds all seven templates, installs them into a clean profile,
 refuses a future API and copies an accepted starter world to a second profile.
 It prints an `Extension consumer` JSON record with platform, runtime and hashes.
 To keep it, set `ARKE_EXTENSION_REPORT` to a new absolute JSON filename before testing.

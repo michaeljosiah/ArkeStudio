@@ -9,7 +9,7 @@ Studio profile. The temporary install needs access to npm for the declared depen
 The CLI itself works offline.
 
 For each candidate, run the [extension checks](testing.md) on Windows and Linux.
-Compare the six archive digests from the outside project against the previous report.
+Compare the archive digests from the outside project against the previous report.
 For a deliberate template change, inspect the generated manifest, rerun the consumer
 on both platforms and retain the new hashes alongside the release revision.
 For unexplained differences, compare the archive entries, line endings, Node and
@@ -22,7 +22,7 @@ Use the [Windows smoke steps](testing.md#packaged-extension-checks) and the
 For each row record the date, OS, build commit, SDK and API, input hashes, command,
 expected and observed outcome, skipped checks and a link to the run or issue.
 For a failure, include the smallest synthetic fixture, reproduction steps and
-the last good build. Rebuild the six samples from the matching SDK test before
+the last good build. Rebuild the samples from the matching SDK test before
 updating the [support table](../extensions/README.md#what-works-in-this-build).
 Keep previous reports intact. Add separate rows for each new execution target,
 UI surface and distribution channel as they ship.

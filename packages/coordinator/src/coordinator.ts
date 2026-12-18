@@ -324,6 +324,7 @@ import type { SystemResourceService } from "./system-resources.js";
 import type { ExtensionRegistry } from "./extensions/registry.js";
 import { worldDependencies } from "./world/extension-data.js";
 import { starterProposal } from "./extensions/starter.js";
+import { capturePassage } from "./extensions/report.js";
 import { recipeRefusal } from "./extensions/recipe-admission.js";
 import { ImageServices } from "./extensions/image-services.js";
 import type { AppStorageService } from "./storage/service.js";
@@ -1318,6 +1319,12 @@ const restoredExport = (id: string) => id.startsWith("ms_") || id.startsWith("vb
 
 export class Coordinator {
   get extensions(): ExtensionRegistry | null { return this.opts.extensions ?? null; }
+
+  captureReport(command: import("@arke-studio/contracts").ReportCommand) {
+    const store = this.opts.provider.openStore?.();
+    if (!store || store.worldId !== command.worldId) return null;
+    return capturePassage(store, command, () => this.stillOpen(store));
+  }
 
   async starter(command: import("@arke-studio/contracts").StarterCommand) {
     const store = this.opts.provider.openStore?.(), gate = this.opts.provider.gate?.();

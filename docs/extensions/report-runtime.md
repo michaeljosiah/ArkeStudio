@@ -1,8 +1,36 @@
 # The selection report runtime
 
 A report is a small WebAssembly function. It reads a copy of a selected passage
-and returns plain text. This page describes the execution target for developers.
-Shipping the worker alone does not let a pack run.
+and returns plain text. Windows x64 desktop requires your approval for each run.
+Installation, opening the world and changing the selection grant no access.
+
+## Make a report
+
+In a [project with the SDK](../../packages/extension-sdk/README.md), run these commands.
+
+```sh
+npx arke-extension init writer.repeat --template report
+npx arke-extension validate writer.repeat
+npx arke-extension pack writer.repeat --out repeat.arke-extension
+npx arke-extension inspect repeat.arke-extension
+```
+
+The [example](repetition/extension.json) includes a compiled copy of
+[check.wat](repetition/check.wat). It finds the first immediate repetition of
+up to 64 bytes, including phrases like “red cat red cat”. It is case-sensitive
+and expects a space between copies. Try “Río Azul Río Azul” and “Río Azul”.
+
+To change the example, save `check.wat` outside the pack folder. Compile with
+WABT 1.0.39 and replace the program in your own manifest. Rebuild the archive
+under a new filename. Increase the pack version before installing an update.
+
+```sh
+npx --yes --package=wabt@1.0.39 wat2wasm check.wat -o check.wasm
+node --input-type=module -e "import fs from 'node:fs'; const file = 'writer.repeat/extension.json'; const pack = JSON.parse(fs.readFileSync(file)); pack.contributes.reports[0].program = fs.readFileSync('check.wasm').toString('base64'); fs.writeFileSync(file, JSON.stringify(pack, null, 2))"
+```
+
+Keep source files outside the archive. Studio checks the declared target and
+size when installing. Only the isolated worker validates and runs the bytecode.
 
 ## Interface 1
 
@@ -47,6 +75,13 @@ There is no [Node WASI](https://nodejs.org/api/wasi.html) binding.
 A guest can lie, hang or repeat sensitive text. Do not automatically act on a
 report or forward it to a provider.
 
+The coordinator opens the exact chapter revision and resolves the selected
+offsets against the saved text. The desktop confirms the pack ID, version,
+digest prefix, chapter and a passage preview. A changed world, chapter, pack
+or cancelled grant invalidates the result. After three consecutive execution
+failures Studio pauses that report for the current session. Check its version
+and the limits below before restarting or installing a corrected release.
+
 The desktop host supplies the executable and trusted worker path. A single
 version 1 request contains a random session ID, program and text. The child echoes
 that session ID with its report. Only the text enters guest memory. A reply from
@@ -78,7 +113,7 @@ renderer, main process or coordinator.
 Run the following from the repository root.
 
 ```sh
-node --import tsx --test apps/desktop/test/report-runner.test.ts apps/desktop/test/packaged-runtimes.test.mjs
+node --import tsx --test apps/desktop/test/report-runner.test.ts apps/desktop/test/selection-reports.test.ts apps/desktop/test/packaged-runtimes.test.mjs
 ```
 
 1. Check a UTF-8 report, denied imports, memory and output bounds, malformed and

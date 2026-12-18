@@ -1,0 +1,17 @@
+{
+  "id": "example.repetition",
+  "name": "Repeated phrases",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "permissions": [],
+  "contributes": {
+    "reports": [
+      {
+        "id": "repeat",
+        "title": "Check repeated phrases",
+        "target": "selection-wasm-v1",
+        "program": "AGFzbQEAAAABBgFgAX8BfwMCAQAFBAEBAQEHEAIGbWVtb3J5AgADcnVuAAAK2AEB1QEBBH8DQCABIABPBEBBgIACQeiBAkEZ/AoAAEEZDwtBASECAkAgAS0AAEEgTQ0AIAEEQCABQQFrLQAAQSBLDQELA0AgASACakEBaiEDIAMgAmogAEsNAQJAIANBAWstAABBIEcNAEEAIQQDQCABIARqLQAAIAMgBGotAABHDQEgBEEBaiEEIAQgAkkNAAsgAyACaiAASQRAIAMgAmotAABBIEsNAQtBkYACIAEgAvwKAABBESACag8LIAJBAWohAiACQcAATQ0ACwsgAUEBaiEBDAALAAsLOQIAQYCAAgsRUmVwZWF0ZWQgcGhyYXNlOiAAQeiBAgsZTm8gYWRqYWNlbnQgcmVwZWF0IGZvdW5kLg=="
+      }
+    ]
+  }
+}

@@ -83,10 +83,17 @@ function manifestSchema() {
       models: z.array(PackModelSchema).min(1).max(8).optional(),
       recipes: z.array(PackRecipeSchema).min(1).max(4).optional(),
       providers: z.array(ImageProviderSchema).min(1).max(4).optional(),
-    }).strict().refine(c => c.starter || c.skills.length || c.effects || c.models || c.recipes || c.providers, "Include at least one contribution."),
+      reports: z.array(z.object({
+        id: contributionId, title: label(80).regex(/^[^\p{Cc}\p{Cf}]+$/u), target: z.literal("selection-wasm-v1"),
+        // WebAssembly magic and version, then the 16 KiB ceiling including base64 padding.
+        program: z.string().min(12).max(21848).base64().refine(code =>
+          /^AGFzbQEAAA[A-D]/.test(code) && (code.length < 21848 || code.endsWith("==")),
+        "Expected a base64 WebAssembly 1 module."),
+      }).strict()).min(1).max(4).optional(),
+    }).strict().refine(c => c.starter || c.skills.length || c.effects || c.models || c.recipes || c.providers || c.reports, "Include at least one contribution."),
   }).strict().superRefine(({ contributes }, ctx) => {
     const ids = new Set(contributes.skills.map(skill => skill.id));
-    for (const kind of ["effects", "models", "recipes", "providers"] as const) {
+    for (const kind of ["effects", "models", "recipes", "providers", "reports"] as const) {
       contributes[kind]?.forEach(({ id }, index) => {
         if (ids.has(id)) ctx.addIssue({ code: "custom", path: ["contributes", kind, index, "id"],
           message: "Choose a unique contribution ID." });
