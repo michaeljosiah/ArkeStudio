@@ -1,0 +1,69 @@
+/* Turn 297 · Fix a spot. What the turn adds to a screen that is otherwise the app's own, which
+   fix-spot-297.app.css styles (the client's rules, scoped to .app297): Fix a spot among the take tools,
+   a spot marked on the picture, the bar that fixes it, a take's spot followed through its frames, and
+   the before and after in Arke's card. The segmented controls are the Bench's own (.fy-bench__mode), the
+   presses the client's buttons, the card ConversationActionBody's. Type through the tokens only
+   (check-master's rule from turn 139). Marks on a picture are white with a dark edge, as the Bench's
+   overlay chips are, so they read on any picture; followed is --success and to check is --warning. */
+
+/* ---------- Fix a spot among the take tools, pressed while it is on ---------- */
+.app297 .fs297-tool[aria-pressed="true"]{background:var(--foreground);color:var(--background)}
+
+/* ---------- The picture in a box its own shape, so a mark sits on the spot ---------- */
+.app297 .fs297-pic{position:relative;width:100%;max-height:100%;aspect-ratio:16/9}
+.app297 .fs297-pic>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+/* The spot as Arke outlined it from the press: a tint over it, its edge dashed. */
+.app297 .fs297-mask{position:absolute;width:20px;height:16px;transform:translate(-50%,-50%);border-radius:50%;
+  background:rgba(255,255,255,.28);box-shadow:0 0 0 1.5px rgba(255,255,255,.95),0 0 0 3px rgba(0,0,0,.45);outline:1.5px dashed rgba(0,0,0,.55);outline-offset:-1.5px}
+/* The brush, where the pointer is: a ring the size it paints. */
+.app297 .fs297-brush{position:absolute;width:26px;height:26px;transform:translate(-50%,-50%);border-radius:50%;
+  box-shadow:0 0 0 1.5px rgba(255,255,255,.95),0 0 0 3px rgba(0,0,0,.4)}
+/* The press on a take's frame: a pin on the spot. */
+.app297 .fs297-pin{position:absolute;width:34px;height:34px;transform:translate(-50%,-50%);border-radius:50%;
+  box-shadow:0 0 0 1.5px rgba(255,255,255,.95),0 0 0 3px rgba(0,0,0,.4)}
+.app297 .fs297-pin::before,.app297 .fs297-pin::after{content:"";position:absolute;background:rgba(255,255,255,.95);box-shadow:0 0 0 1px rgba(0,0,0,.35)}
+.app297 .fs297-pin::before{left:50%;top:-9px;width:1.5px;height:8px;transform:translateX(-50%)}
+.app297 .fs297-pin::after{top:50%;left:-9px;width:8px;height:1.5px;transform:translateY(-50%)}
+/* Where a fixed spot was, on the fix: a faint dashed ring, no fill. */
+.app297 .fs297-was{position:absolute;width:28px;height:28px;transform:translate(-50%,-50%);border-radius:50%;border:1.5px dashed rgba(255,255,255,.8)}
+/* Before and After, over the fix's picture at the top right. */
+.app297 .fs297-ab{position:absolute;right:12px;top:12px}
+.app297 .fs297-ab .fy-bench__mode{background:rgba(0,0,0,.55);backdrop-filter:blur(6px)}
+.app297 .fs297-ab .fy-bench__mode button{color:rgba(255,255,255,.75)}
+.app297 .fs297-ab .fy-bench__mode button[aria-pressed=true]{color:var(--foreground)}
+
+/* ---------- The bar that fixes it, in the wall's actions row ---------- */
+.app297 .fs297-bar{gap:10px}
+.app297 .fs297-push{flex:1}
+.app297 .fs297-seg button{padding:4px 12px}
+.app297 .fs297-sizes button{padding:4px 7px;color:var(--muted-foreground)}
+.app297 .fs297-sizes button svg{display:block}
+
+/* ---------- A take's spot, followed: how many frames, where in the take, twelve frames up close ---------- */
+.app297 .fs297-follow{flex:none;margin:10px 14px 0;display:grid;gap:7px}
+.app297 .fs297-follow__head{display:flex;align-items:center;gap:10px}
+.app297 .fs297-follow__head .fy-mono{font:var(--type-meta);font-family:var(--font-mono);color:var(--muted-foreground)}
+.app297 .fs297-tocheck.fy-mono{color:var(--warning)}
+.app297 .fs297-cover{position:relative;height:6px;border-radius:999px;background:var(--border);overflow:hidden}
+.app297 .fs297-cover>span{position:absolute;top:0;bottom:0}
+.app297 .fs297-cover__on{background:var(--success)}
+.app297 .fs297-cover__off{background:repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,var(--foreground) 18%,transparent) 3px 5px)}
+.app297 .fs297-cover__check{background:var(--warning);min-width:3px}
+.app297 .fs297-cover__head{width:2px;margin-left:-1px;background:var(--foreground)}
+.app297 .fs297-crops{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}
+.app297 .fs297-crop{position:relative;aspect-ratio:4/3;border-radius:5px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--border)}
+.app297 .fs297-crop img{width:100%;height:100%;object-fit:cover;display:block}
+.app297 .fs297-crop i{position:absolute;right:3px;bottom:3px;width:15px;height:15px;border-radius:999px;display:flex;align-items:center;justify-content:center;
+  background:var(--success);color:#fff;font:var(--type-label);font-style:normal}
+.app297 .fs297-crop--check{box-shadow:0 0 0 2px var(--warning)}
+.app297 .fs297-crop--check i{background:var(--warning)}
+
+/* ---------- The fix on the strip: take 2 carries the brush ---------- */
+.app297 .fs297-takefix{position:absolute;right:2px;top:2px;z-index:1;width:14px;height:14px;border-radius:999px;display:flex;align-items:center;justify-content:center;
+  background:var(--foreground);color:var(--background)}
+
+/* ---------- Arke's card: the spot up close, before and after ---------- */
+.app297 .fs297-pair{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0 0 8px}
+.app297 .fs297-pair span{position:relative;aspect-ratio:4/3;border-radius:6px;overflow:hidden}
+.app297 .fs297-pair img{width:100%;height:100%;object-fit:cover;display:block}
+.app297 .fs297-pair b{position:absolute;left:6px;top:5px;font:var(--type-label);color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.8)}
