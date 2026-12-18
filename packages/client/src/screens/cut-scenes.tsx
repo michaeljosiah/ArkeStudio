@@ -69,16 +69,19 @@ export function cutScenes(production: ProductionBundle, timeline: ProductionTime
    * placing it in one places nothing of the other (codex on PR 3533).
    */
   const ofScene = timeline === null ? new Map<string, string>() : clipSceneIds(production, timeline);
+  // The derived cut names each story shot's accepted take, so a scene not laid out still has its pictures.
+  const stills = new Map(deriveCut(production).entries.flatMap((entry) => (entry.media ? [[entry.shot.id, posterize(entry.media.path)] as const] : [])));
   const base = timeline === null ? null : basePictureTrack(timeline);
   const onTimeline = new Set((base?.clips ?? []).flatMap((clip) => {
     const sceneId = ofScene.get(clip.id), source = clip.source;
     if (sceneId === undefined) return [];
-    const shots = source.kind === "shot" || source.kind === "performance" ? [source.shotId]
+    // A shot clip with no accepted take is a gap the Cut draws dashed, not a placed shot: the
+    // whole film's count already says so, and a scene reading "6 of 6" over five gaps did not.
+    const shots = source.kind === "shot" ? (stills.has(source.shotId) ? [source.shotId] : [])
+      : source.kind === "performance" ? [source.shotId]
       : source.kind === "take" ? (takes.get(source.takeId)?.coversShots ?? []) : [];
     return shots.map((shotId) => `${sceneId}:${shotId}`);
   }));
-  // The derived cut names each story shot's accepted take, so a scene not laid out still has its pictures.
-  const stills = new Map(deriveCut(production).entries.flatMap((entry) => (entry.media ? [[entry.shot.id, posterize(entry.media.path)] as const] : [])));
   const stillOf = (shotId: string): string | null => stills.get(shotId) ?? null;
   return sortScenes(production.scenes).map((scene) => {
     let shots: Shot[] = [];
@@ -159,6 +162,9 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 export const clock = (seconds: number) => playerClock(Math.round(seconds));
 
 /** A scene's name as the Cut writes it: its number, then its title. */
+/** A new episode is titled "Episode 01" (productions `ops.ts`); under "Episode 1" that only says it twice. */
+export const episodeTitle = (episode: Pick<CutEpisode, "order" | "title">): string | null =>
+  new RegExp(`^episode\\s*0*${episode.order}$`, "i").test(episode.title.trim()) ? null : episode.title;
 export const sceneName = (scene: Pick<CutScene, "number" | "title">) => `${scene.number} · ${scene.title}`;
 
 /**
@@ -245,8 +251,8 @@ export function CutTitle({ compact, scenes, episodes = [], open, openEpisode = n
               : ` · ${clock(sec(open.frames))} · ${count(open.shots, "shot")} · from ${clock(sec(open.stretch.startFrame))}`
             // An episode's title goes under its number: "Episode 2 · The creek" did not fit the head beside its presses.
             : openEpisode!.stretch === null
-              ? ` · ${openEpisode!.title} · ${clock(sec(openEpisode!.frames))} planned · not laid out`
-              : ` · ${openEpisode!.title} · ${clock(sec(openEpisode!.frames))} · ${count(openEpisode!.scenes.length, "scene")} · from ${clock(sec(openEpisode!.stretch.startFrame))}`}
+              ? `${episodeTitle(openEpisode!) === null ? "" : ` · ${openEpisode!.title}`} · ${clock(sec(openEpisode!.frames))} planned · not laid out`
+              : `${episodeTitle(openEpisode!) === null ? "" : ` · ${openEpisode!.title}`} · ${clock(sec(openEpisode!.frames))} · ${count(openEpisode!.scenes.length, "scene")} · from ${clock(sec(openEpisode!.stretch.startFrame))}`}
         </>}
       </span>
       {menu && (
@@ -267,7 +273,7 @@ export function CutTitle({ compact, scenes, episodes = [], open, openEpisode = n
                 <button type="button" role="menuitem" key={episode.episodeId} ref={ref} onClick={() => choose(row)}
                   className={cx("fy-cutpick__row fy-cutpick__row--episode", isOpen(row) && "fy-cutpick__row--on")}>
                   {episode.picture !== null && slug ? <img alt="" src={mediaUrl(slug, episode.picture)} /> : <span className="fy-cutpick__blank" />}
-                  <span className="fy-cutpick__name"><b>Episode {episode.order}</b>{episode.title}</span>
+                  <span className="fy-cutpick__name"><b>Episode {episode.order}</b>{episodeTitle(episode)}</span>
                   <span className="fy-cutpick__meta fy-mono">{episode.refusal !== null && <span className="fy-dot fy-dot--warn" title={episode.refusal} />}{clock(sec(episode.frames))} · {count(episode.scenes.length, "scene")}</span>
                 </button>
               );
@@ -611,7 +617,7 @@ export function EpisodePanel({ episode, frameRate, onExport }: {
   return (
     <div className="fy-scenepanel" data-testid="episode-panel">
       <div className="fy-cutinspect__eyebrow">EPISODE {episode.order}</div>
-      <h2>{episode.title}</h2>
+      {episodeTitle(episode) !== null && <h2>{episode.title}</h2>}
       <div className="fy-cutinspect__rows fy-scenepanel__rows">
         {row("Length", episode.stretch === null ? `${clock(episode.frames / frameRate)} planned` : `${clock(episode.frames / frameRate)} · from ${clock(episode.stretch.startFrame / frameRate)}`)}
         {row("Scenes", `${laid} of ${episode.scenes.length} laid out`, episode.scenes.length > 0 && laid === episode.scenes.length)}

@@ -78,7 +78,7 @@ it("tells Arke a film's sounds are production-audio-generation operation sound, 
   // Its operations share no read, so the kind names none and says each operation's.
   const entry = describeAction("production-audio-generation")!;
   assert.deepEqual(entry.reads, []);
-  assert.equal(entry.readInstructions, "By operation: sound reads only list_generation_routes; the others read list_scenes, list_sheets and list_voices.");
+  assert.equal(entry.readInstructions, "By operation: sound reads only list_generation_routes; dub reads get_scene_sound; the others read list_scenes, list_sheets and list_voices.");
   assert.match(renderActionGuide(["world", "production"], HUGE).text, /- production-audio-generation · generation · by operation, below\n/);
   assert.ok("fields" in entry && entry.fields!.some(field => /sound \{operation: "sound", cue: "sound" \| "ambience"/.test(field)));
   assert.match(describeAction("bench-generation")!.description, /a film's sound is production-audio-generation operation sound/);

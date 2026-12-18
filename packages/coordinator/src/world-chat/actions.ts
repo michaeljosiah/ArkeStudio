@@ -261,7 +261,7 @@ import { AudioSpineCommandRefused, applyProductionSpineCommand, applySpineComman
 import type { WorldBundle } from "@arke-studio/contracts";
 import { SceneCommandRefused, applySceneCommand, applySceneCommands, plannedShotIds } from "../productions/scene-commands.js";
 import { afterTakeCard, arkeSceneCommand, sceneActionCommands, sequenceTurnActions, spottingCard, dependencyPreviewWorld, shotDeletionBlockers, TAKE_CARDS, type TurnActionGroup } from "./action-sequencing.js";
-import { SCENE_SOUND_SUFFIX, sceneSoundFence } from "./scene-sound-read.js";
+import { SCENE_SOUND_SUFFIX, sceneSoundFence, sceneSoundTargetId } from "./scene-sound-read.js";
 import { modelActionInputRefusal } from "./model-action-input.js";
 import { filePlayblast, conversationStagePlayblastArtifact } from "../productions/stage-playblast.js";
 import {
@@ -297,7 +297,7 @@ import type { MediaProbe } from "../media/probe.js";
 import { atomicWriteFile } from "../world/atomic.js";
 import { readBible, applyTurnBibleEdits } from "../world/bible.js";
 import { readChanges } from "../world/change-writer.js";
-import { CommitStaleError, GUIDE_THEMES_SCHEMA_VERSION, MUSIC_COMPOSER_SCHEMA_VERSION, type CommitResult } from "../world/commit.js";
+import { CommitStaleError, GUIDE_THEMES_SCHEMA_VERSION, MUSIC_COMPOSER_SCHEMA_VERSION, SCENE_DUB_SCHEMA_VERSION, type CommitResult } from "../world/commit.js";
 import {
   WorldStateStaleError,
   type WorldStatePrecondition,
@@ -680,6 +680,8 @@ function actionRequirements(action: ModelWorldChatAction): readonly ArkeReadRequ
   // A film's sound is made from its words alone, by the route that prices it (issue 3409): it reads
   // that route, and none of the scenes, sheets and voices a line is spoken from.
   if (action.kind === "production-audio-generation" && action.request.operation === "sound") return ["generation-routes"];
+  // A scene's dub is made from its Sound board (design turn 294, step 4): it reads that, and nothing else.
+  if (action.kind === "production-audio-generation" && action.request.operation === "dub") return ["scenes"];
   return WORLD_ACTION_REQUIREMENTS[action.kind];
 }
 
@@ -1087,7 +1089,8 @@ function productionActionTargets(
       ...(action.command.kind === "add-track" || (action.command.kind === "set-cover" && action.command.artifactId !== null) ? [{ requirement: "artifacts" as const, target: worldId }] : [])];
     case "production-performance-command": return [{ requirement: "performances", target: action.productionId },
       { requirement: "scenes", target: action.productionId }, ...(action.command.operation === "place-selected" ? [{ requirement: "timeline" as const, target: action.productionId }] : [])];
-    case "production-audio-generation": return action.request.operation === "sound" ? [{ requirement: "generation-routes", target: worldId }] : [{ requirement: "scenes", target: action.productionId },
+    case "production-audio-generation": return action.request.operation === "sound" ? [{ requirement: "generation-routes", target: worldId }]
+      : action.request.operation === "dub" ? [{ requirement: "scenes", target: sceneSoundTargetId(action.productionId, action.request.sceneId) }] : [{ requirement: "scenes", target: action.productionId },
       { requirement: "sheets", target: worldId }, { requirement: "voices", target: worldId },
       ...(action.request.operation === "prepare-voice-sample" ? [{ requirement: "voice-samples" as const, target: worldId }] : []),
       ...(action.request.operation === "table-read" ? [{ requirement: "performances" as const, target: action.productionId }] : [])];
@@ -2219,6 +2222,9 @@ async function writePreparation(store: WorldStore, authority: "bible" | "scene" 
   if (payload.kind === "world-chat-production-place-plan" || payload.kind === "world-chat-production-place-plan-remove") await store.ensureSchemaVersion(PLACE_PLAN_CHAT_SCHEMA_VERSION, "production-chat-place-plan");
   if (payload.kind === "world-chat-production-timeline-operation" || payload.kind === "world-chat-production-timeline-transcribe") await store.ensureSchemaVersion(PRODUCTION_TIMELINE_CHAT_SCHEMA_VERSION, "production-chat-timeline");
   if (["world-chat-production-audio-generation", "world-chat-production-performance-command", "world-chat-production-audio-cue"].includes(payload.kind)) await store.ensureSchemaVersion(PRODUCTION_AUDIO_CHAT_SCHEMA_VERSION, "production-chat-audio");
+  // A dub's card, before its first result: a build before the dub cannot read its operation, and would
+  // open the world and lose the pending card (codex on PR 3731).
+  if (payload.kind === "world-chat-production-audio-generation" && payload.action.request.operation === "dub") await store.ensureSchemaVersion(SCENE_DUB_SCHEMA_VERSION, "production-chat-dub");
   // A music creation plan or an album card (SPEC-060 R-19): a build before them opens the world
   // and cannot read the preparation, so the pending card would be lost (codex on PR 2190).
   if (payload.kind === "world-chat-production-music" || (payload.kind === "world-chat-production-create" && payload.plan.music !== undefined)) await store.ensureSchemaVersion(GUIDE_THEMES_SCHEMA_VERSION, "world-chat-music");

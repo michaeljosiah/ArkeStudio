@@ -7,6 +7,7 @@ import {
   missingPackModel,
   packImagePayload,
   durationLimitsFor,
+  dubInputProblem,
   referenceInputProblem,
   type CapabilityProbe,
   type ClientDeclarations,
@@ -212,6 +213,7 @@ export class FalClient implements ProviderClient {
       return this.enqueue(key, source.model.vendorModel, packImagePayload(source, request));
     }
     const row = MODELS.get(request.model);
+    if (row?.capability === "scene-dub" || request.capability === "scene-dub") return this.submitDub(key, request);
     const sceneAudio = row?.capability === "scene-audio";
     if (sceneAudio || request.capability === "scene-audio") {
       if (!sceneAudio || request.capability !== row.capability) throw new Error("fal: incompatible scene audio model");
@@ -451,6 +453,56 @@ export class FalClient implements ProviderClient {
     if (status >= 400) throw new ProviderRequestRejectedError(`fal: submit failed (HTTP ${status})`);
     if (!requestId) throw new Error(`fal: submit response carried no request id (HTTP ${status})`);
     // The remote id carries its endpoint — polling is endpoint-scoped on FAL.
+    return { remoteId: `${endpoint}::${requestId}`, acceptedAt: new Date().toISOString() };
+  }
+
+  /**
+   * A scene's dub (design turn 294, step 4): Seed Audio 1.5's video dubbing takes the scene's cut
+   * picture, its people's voice clips and the prompt the Studio made from the Score's cues, and
+   * answers with audio alone. Every file goes inline and is held to the binding the card approved,
+   * as a scene's voice clips are, and nothing else rides with them.
+   */
+  private async submitDub(key: string, request: SubmitRequest): Promise<SubmitResult> {
+    const row = MODELS.get(request.model);
+    if (row?.capability !== "scene-dub" || request.capability !== "scene-dub") throw new Error("fal: incompatible dubbing model");
+    const problem = dubInputProblem(row, request.params);
+    if (problem) throw new Error(`fal: ${problem}`);
+    if (request.videoSource || request.audioReferences?.length || request.voiceReference || request.audioSource || request.audioInputs?.length)
+      throw new Error("fal: a dub takes the scene's picture and its people's voice clips only");
+    const bindings = ReferenceMediaBindingsSchema.parse(request.params.referenceMedia ?? []);
+    const [picture] = request.videoReferences ?? [];
+    const pictureBinding = bindings.find(ref => ref.kind === "video")!;
+    if (picture === undefined || (request.videoReferences?.length ?? 0) !== 1 || !["video/mp4", "video/quicktime"].includes(picture.contentType) ||
+        picture.data.byteLength > MAX_INLINE_VIDEO_BYTES ||
+        !createHash("sha256").update(picture.data).digest("hex").startsWith(pictureBinding.hash.replace(/^sha256:/, "")))
+      throw new Error("fal: the dub's picture does not match the reviewed binding");
+    const audioBindings = bindings.filter(ref => ref.kind === "audio");
+    const voices = request.mediaAudioReferences ?? [];
+    if (voices.length !== audioBindings.length) throw new Error("fal: incomplete voice clips");
+    const audioUrls = voices.map((clip, index) => {
+      const binding = audioBindings[index]!;
+      if (!["audio/mpeg", "audio/wav", "audio/x-wav"].includes(clip.contentType) || clip.data.byteLength > 15_000_000 ||
+          !createHash("sha256").update(clip.data).digest("hex").startsWith(binding.hash.replace(/^sha256:/, "")) ||
+          !Number.isFinite(clip.durationSec) || Math.abs(clip.durationSec - binding.durationSec) > 0.15)
+        throw new Error("fal: a voice clip does not match the reviewed binding");
+      return `data:${clip.contentType};base64,${Buffer.from(clip.data).toString("base64")}`;
+    });
+    const endpoint = this.endpointFor(request.model, false);
+    const { status, body } = await jsonRequest(this.fetchImpl, this.id, `${this.baseUrl}/${endpoint}`, {
+      method: "POST",
+      headers: this.headers(key),
+      body: JSON.stringify({
+        video_url: `data:${picture.contentType};base64,${Buffer.from(picture.data).toString("base64")}`,
+        prompt: request.params.prompt,
+        output_format: row.limits.audioFormat,
+        ...(audioUrls.length ? { audio_urls: audioUrls } : {}),
+      }),
+      // Not abortable, as every enqueue here: the request id is the only handle for calling it off.
+    });
+    const requestId = (body as { request_id?: string } | null)?.request_id;
+    if (status >= 500) throw new Error(`fal: submit failed (HTTP ${status})`);
+    if (status >= 400) throw new ProviderRequestRejectedError(`fal: submit failed (HTTP ${status})`);
+    if (!requestId) throw new Error(`fal: submit response carried no request id (HTTP ${status})`);
     return { remoteId: `${endpoint}::${requestId}`, acceptedAt: new Date().toISOString() };
   }
 

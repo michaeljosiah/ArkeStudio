@@ -20,6 +20,8 @@ import type { AudioMediaTools } from "../audio/media-tools.js";
 import { inspectBenchVoiceInputs } from "../bench/chat-voice.js";
 import type { MediaProbe } from "../media/probe.js";
 import { fileSound, filedSound, planSound, soundJob, soundName, AMBIENCE_LOOPS } from "../productions/audio-drama-sound.js";
+import { fileLandedDubs, sceneDubQuote } from "../productions/scene-dub.js";
+import type { FfmpegRunner } from "../takes/export.js";
 import type { EnqueueInput } from "../queue/dispatcher.js";
 import { voiceLineRequest } from "../voice/service.js";
 import { atomicWriteFile } from "../world/atomic.js";
@@ -82,6 +84,8 @@ export function productionAudioGenerationSource(store: WorldStore, ports: {
   confirmUploads(inputs: readonly EnqueueInput[], actionId: string): Promise<void>;
   /** Measures a filed sound, so a cue can place it by its length at once. */
   mediaProbe?: MediaProbe | null;
+  /** Draws a scene's picture for its dub (design turn 294, step 4). */
+  ffmpeg?: FfmpegRunner | null;
 }): GenerationQuoteSource {
   const deliveryPath = (id: string) => join(store.dir, ".history", "world", "prepared", `${id}.audio-delivery.json`);
   const readDelivery = async (id: string) => {
@@ -221,6 +225,41 @@ export function productionAudioGenerationSource(store: WorldStore, ports: {
           value: [`${made.durationSec} s${request.cue === "sound" && request.durationSec == null ? " (automatic)" : ""}`,
             ...(request.cue === "sound" && made.loop ? ["seamless loop"] : []), formatMicroUsd(made.estimatedMicroUsd)].join(" · "),
         }))];
+      } else if (request.operation === "dub") {
+        // A scene's dub (design turn 294, step 4; SPEC-036 R-53): its cut's picture, its people's voices and
+        // a prompt made from its cues, all settled here, so the card says exactly what goes and what it costs.
+        const model = ports.manifest?.models.find(m => m.capability === "scene-dub" && !settings?.models.disabled.includes(m.id));
+        if (!model) throw new ConversationActionPreparationError("Seed Audio 1.5 dubbing is turned off in Settings or missing from this build.");
+        const runtime = ports.providers().find(provider => provider.id === model.provider);
+        if (!runtime?.configured || runtime.fault !== null || runtime.validation !== "valid" || !runtime.probes.some(probe => probe.capability === "scene-dub" && probe.available))
+          throw new ConversationActionPreparationError("Validate FAL in Settings before dubbing a scene.");
+        if (!ports.ffmpeg || !ports.mediaProbe) throw new ConversationActionPreparationError("The local media tools are unavailable, so the scene's picture cannot be drawn.");
+        const scene = production.scenes.find(s => s.id === request.sceneId);
+        if (!scene) throw new ConversationActionPreparationError("That scene is no longer in this production.");
+        const quoted = await sceneDubQuote(store, { productionId: action.productionId, sceneId: scene.id, model, landingStem: actionId.slice(4),
+          runner: ports.ffmpeg, probe: ports.mediaProbe, signal: store.closingSignal });
+        if ("refusals" in quoted) throw new ConversationActionPreparationError(quoted.refusals.join(" "));
+        inputs = quoted.inputs;
+        const seconds = quoted.parts.reduce((sum, part) => sum + part.picture.durationSec, 0);
+        const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+        const lines = quoted.parts.reduce((sum, part) => sum + part.lines, 0), untimed = quoted.parts.reduce((sum, part) => sum + part.untimed, 0);
+        const effects = quoted.parts.reduce((sum, part) => sum + part.effects, 0);
+        authority = { model, scene: { id: scene.id, version: scene.version }, pictures: quoted.parts.map(part => part.picture.hash) };
+        quoted.voices.forEach(voice => references.push({ id: voice.sheetId, role: `Voice: ${voice.name}` }));
+        purpose = `Dub scene ${scene.number}`;
+        output = "The scene's sound, filed on the production's shelf; it is laid on the Cut as a later step";
+        prompt = quoted.parts.length === 1 ? quoted.parts[0]!.prompt
+          : quoted.parts.map((part, index) => `Part ${index + 1}, ${part.fromSec.toFixed(1)} to ${part.toSec.toFixed(1)} s\n${part.prompt}`).join("\n\n");
+        durationSec = Math.round(seconds * 10) / 10;
+        options = [
+          { label: "Picture", value: `The cut · ${seconds.toFixed(1)} s${quoted.parts.length > 1 ? ` · ${quoted.parts.length} parts` : ""}` },
+          { label: "Voices", value: quoted.voices.map(voice => voice.name).join(" · ") || "None" },
+          { label: "Cues", value: [count(lines, "line"), count(effects, "effect"), ...(quoted.parts.some(part => part.room) ? ["room"] : [])].join(" · ") },
+          { label: "Music", value: "None" },
+          ...(untimed > 0 ? [{ label: "Untimed", value: `${count(untimed, "line")}, sent where the board draws them` }] : []),
+          ...(quoted.parts.length > 1 ? quoted.parts.map((part, index) => ({ label: `Part ${index + 1}`,
+            value: `${part.fromSec.toFixed(1)} to ${part.toSec.toFixed(1)} s · ${formatMicroUsd(inputs[index]!.estimatedMicroUsd)}` })) : []),
+        ];
       } else {
         if (!ports.tools) throw new ConversationActionPreparationError("Local audio preparation is unavailable.");
         const resolved = await resolveAudioSource(store, request.source);
@@ -262,6 +301,14 @@ export function productionAudioGenerationSource(store: WorldStore, ports: {
     },
     reconcile: async (card, action, inputs) => {
       if (action.kind !== "production-audio-generation") return undefined;
+      if (action.request.operation === "dub") {
+        // Each part is filed as its job lands, as a film's sound is; the shared fold then reports it.
+        const sceneId = action.request.sceneId;
+        const title = store.getBundle().productions.find(p => p.meta.id === action.productionId)?.scenes.find(s => s.id === sceneId)?.title ?? sceneId;
+        try { await fileLandedDubs(store, action.productionId, title, inputs, ports.jobs(), ports.mediaProbe ?? null); }
+        catch { return { status: "running", detail: "A dub that came back is not filed yet. It is filed when the world next opens." }; }
+        return undefined;
+      }
       if (action.request.operation === "sound") {
         // Nothing in the queue files a film's sound, so it is filed here as each job lands; the shared
         // fold then reports the card, each sound's result its artifact id, which a cue or a room places.

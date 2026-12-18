@@ -2,6 +2,7 @@ import { ArkeGenerationResultSchema, SessionIdSchema, TakeIdSchema, type Job, ty
 import { sessionMediaDir } from "../bench/store.js";
 import { readBenchSession } from "../bench/chat-reads.js";
 import { filedSound } from "../productions/audio-drama-sound.js";
+import { filedDub, SCENE_DUB_TARGET } from "../productions/scene-dub.js";
 import type { WorldStore } from "../world/store.js";
 
 /** Only the sealed purchase's finalized jobs may expose their owning domain's immutable output. */
@@ -33,6 +34,11 @@ export function generationCardResults(store: Pick<WorldStore, "dir" | "getBundle
       const sound = filedSound(world, job.id);
       if (sound?.generation?.source !== "sound") return [];
       result = { id: sound.id, medium: "audio", status: "completed", description: sound.generation.name, mediaPath: `artifacts/${sound.file}` };
+    } else if (job.target.kind === SCENE_DUB_TARGET) {
+      // A scene's dub once it is on the production's shelf (design turn 294, step 4): each part plays here as it is filed.
+      const dub = filedDub(world, job.id);
+      if (dub?.generation?.source !== "dub") return [];
+      result = { id: dub.id, medium: "audio", status: "completed", description: dub.generation.name, mediaPath: `artifacts/${dub.file}` };
     } else return [];
     const parsed = ArkeGenerationResultSchema.safeParse(result);
     return parsed.success ? [parsed.data] : [];

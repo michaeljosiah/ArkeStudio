@@ -71,6 +71,8 @@ export const CAPABILITY_LABEL: Record<Capability, string> = Object.fromEntries([
   ["voice-conversion", "Voice conversion"],
   // Higgsfield's; the Cut's Remove music is the one thing that asks for it (issue 3564).
   ["sound-separation", "Sound separation"],
+  // FAL's; a scene's Dub card on the Score's Sound view is the one thing that asks for it (design turn 294).
+  ["scene-dub", "Scene dubbing"],
 ]) as Record<Capability, string>;
 
 /**

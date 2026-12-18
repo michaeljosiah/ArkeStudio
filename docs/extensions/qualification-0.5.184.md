@@ -11,7 +11,8 @@ ran at `c6737074f`. The additional recipe check is in this report's revision.
 | Check | Result | Observed |
 | --- | --- | --- |
 | External consumer, Windows x64, Node 24.11.1 | Pass twice | The SDK installed outside Studio. Both runs gave identical SDK and archive hashes below. |
-| [Windows and Linux consumer](https://github.com/michaeljosiah/ArkeStudio/actions/runs/50233103993) | Pass | Both Node 22.24.0 jobs produced the same six archive digests. The SDK tarball hash below is for Windows. |
+| [Windows CI](https://github.com/michaeljosiah/ArkeStudio/actions/runs/50233103993/job/154927592788), Node v22.24.0 | Pass | The SDK tarball and all six archives matched Windows Node 24. |
+| [Ubuntu CI](https://github.com/michaeljosiah/ArkeStudio/actions/runs/50233103993/job/154927592622), Node v22.24.0 | Pass | All six archives matched Windows. The SDK tarball had a distinct digest. |
 | Windows x64, Electron 43.2.0, packaged file page | Pass | Cancel, install Fantasy 1.0.0, refuse added access, update to 2.0.0, roll back, disable, enable, remove and reinstall. |
 | Starter and portability | Pass | Packaged Settings staged one proposal with no live sheets. The consumer accepted both sheets and opened the copy with their link intact in a second profile before reinstall. API 99 was refused. |
 | Effects | Pass in host tests | Edited firefly frames survived removal. Timeline playback in the packaged app was skipped. |
@@ -50,14 +51,20 @@ a fresh seed. Check dimensions and job count rather than expecting identical pix
 
 ## SHA-256 inventory
 
-| Windows artifact | SHA-256 |
+The consumer produced identical extension archives on both platforms. The SDK
+is built separately with npm and includes the generated types, CLI and fixtures.
+The cause of the tarball difference has not been isolated. Compare the exact
+artifact to its own digest before distribution. These are local and CI builds.
+
+| Artifact | SHA-256 |
 | --- | --- |
 | Local installer | `eb30cb3401ebff18d6d0c3746af215d76195561688378cb560a0e5a8c63c8802` |
 | app.asar | `b07ec249fedc732a993b6a255fe29454d267b2bcd2b135cabd654cbd37d6516d` |
 | SDXL checkpoint | `31e35c80fc4829d14f90153f4c74cd59c90b779f6afe05a74cd6120b893f7e5b` |
 | Recipe template | `f9deb36ab89eb2648bac49e3478a20e8a9c0c00ba7f3f50a589986dc599b8958` |
 | Landed image | `e9cadcb2a2c5a72c2b4e0d2dbbdf19b50c97467c96f5c4267b2830b8e758bdac` |
-| SDK tarball | `21f168da40b875a9de8ed450db3406cf97f826f33e1a226ee3dceb9e55dab23c` |
+| SDK tarball, Ubuntu | `01b3ed9123a28bdd1693e1d7537fd30939b81d57b8e80c9b6e4698885dcd44ff` |
+| SDK tarball, Windows | `21f168da40b875a9de8ed450db3406cf97f826f33e1a226ee3dceb9e55dab23c` |
 | fantasy.arke-extension | `1fced4d590ecd038211b228a8b1984efc7dd99b92d3417c74876661f1e76f437` |
 | river.arke-extension | `75d4d55804f8b6bd0017104b1aa59dda50abe902ba6f5e4976fa5219d69d622d` |
 | summer.arke-extension | `e48b0625c826219c0ee6c6903c83c873d7507240b4d4d05faa7cfaccfe013290` |
