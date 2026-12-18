@@ -651,6 +651,15 @@ function GenerationBody({ action, body, terminal }: { action: ConversationAction
     {body.enforceableCapMicroUsd !== undefined && <p>Limit · {formatMicroUsd(body.enforceableCapMicroUsd)}</p>}
     {body.quoteDigest && <><p>Digest · {body.quoteDigest}</p><p>Expires · {body.quoteExpiresAt ? new Date(body.quoteExpiresAt).toLocaleString() : ""}</p></>}
   </>;
+  // A scene's dub (design turn 294c): what goes, line by line, and what it costs, with the prompt one press away.
+  if (/^Dub scene \d+$/.test(body.purpose) && (body.options ?? []).some((option) => option.label === "Picture")) {
+    return <div className="fy-actioncard__body">
+      {(body.options ?? []).filter((option) => option.label !== "Production").map((option) => <div key={option.label} className="fy-actioncard__line"><strong>{option.label}</strong><span>{option.value}</span></div>)}
+      <div className="fy-actioncard__line"><strong>Cost</strong><span>{body.estimatedMicroUsd !== undefined ? `${formatMicroUsd(body.estimatedMicroUsd)}${credits ? ` · ${credits}` : ""}` : body.cost}</span></div>
+      <details className="fy-actioncard__details"><summary>Prompt</summary><p className="fy-generation-card__prompt">{body.prompt}</p></details>
+      {terminal ? details : <details className="fy-actioncard__details"><summary>Details</summary>{details}</details>}
+    </div>;
+  }
   return <div className="fy-actioncard__body">
     {/* A clip's shots first: the pictures and the lines are read before the words that ask for them. */}
     <GenerationStoryboard action={action} />

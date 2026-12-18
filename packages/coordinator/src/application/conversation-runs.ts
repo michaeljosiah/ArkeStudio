@@ -28,6 +28,7 @@ import { applySceneEdits, sceneVersionFor } from "../productions/scene-edits.js"
 import { BibleStaleError, readBible } from "../world/bible.js";
 import { MarkdownFile } from "../world/text-files.js";
 import { toExtendedLength } from "../world/paths.js";
+import { SCENE_DUB_SCHEMA_VERSION } from "../world/commit.js";
 import { chapterDraftingBrief } from "../world-chat/chapter-brief.js";
 import { WorldChatService } from "../world-chat/service.js";
 import { describeEntryContext } from "../world-chat/entry-context.js";
@@ -228,6 +229,8 @@ export async function prepareTurnActions(
   }
   if (turn.actions.some(action => action.kind === "production-timeline-operation") || prepared.some(item => item.payload.kind === "world-chat-editor-request")) await store.ensureSchemaVersion(PRODUCTION_TIMELINE_CHAT_SCHEMA_VERSION, "production-chat-timeline");
   if (turn.actions.some(action => action.kind.startsWith("production-audio-") || action.kind === "production-performance-command") || prepared.some(item => item.payload.kind === "world-chat-bench-generation" && item.payload.action.productionId)) await store.ensureSchemaVersion(PRODUCTION_AUDIO_CHAT_SCHEMA_VERSION, "world-chat");
+  // A turn that asks for a dub keeps an operation a build before the dub cannot read (codex on PR 3731).
+  if (turn.actions.some(action => action.kind === "production-audio-generation" && action.request.operation === "dub")) await store.ensureSchemaVersion(SCENE_DUB_SCHEMA_VERSION, "production-chat-dub");
   if (prepared.some(item => item.intent.dependencies.length > 0 || (item.payload.kind === "world-chat-production-scene-command" && item.payload.scenePlan))) {
     await store.ensureSchemaVersion(CHAT_SEQUENCING_SCHEMA_VERSION, "world-chat");
   }

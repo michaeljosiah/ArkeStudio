@@ -18,6 +18,8 @@ import { atomicWriteFile } from "../world/atomic.js";
 import { fromPortable, toExtendedLength } from "../world/paths.js";
 import { readContainedImageReferences, readContainedVideoReferences } from "../world/reference-files.js";
 import { generationCardResults } from "./generation-card-results.js";
+import { filedDub, SCENE_DUB_TARGET } from "../productions/scene-dub.js";
+import { SCENE_DUB_SCHEMA_VERSION } from "../world/commit.js";
 
 export interface GenerationQuoteScope { readonly conversationId: string; readonly sceneDependencies?: readonly { productionId: string; sceneId: string }[] }
 export interface GenerationQuoteSource {
@@ -187,6 +189,8 @@ export class GenerationQuotes {
   }
   async prepare(action: ModelWorldChatAction, id: string, at: string, scope?: GenerationQuoteScope, prospectiveWorld?: WorldBundle): Promise<ArkeGenerationBody> {
     if (scope?.sceneDependencies?.length) await this.store.ensureSchemaVersion(CHAT_SEQUENCING_SCHEMA_VERSION, "world-chat-sequencing");
+    // A build before the dub reads the quote's action with a schema that has no dub (codex on PR 3731).
+    if (action.kind === "production-audio-generation" && action.request.operation === "dub") await this.store.ensureSchemaVersion(SCENE_DUB_SCHEMA_VERSION, "production-chat-dub");
     const compiled = await this.compile(action, id, at, scope, prospectiveWorld);
     // The quote and the card both keep the rows, and an older build reads neither with them.
     if (compiled.body.storyboard) await this.store.ensureSchemaVersion(CLIP_STORYBOARD_SCHEMA_VERSION, "clip-storyboard");
@@ -263,10 +267,13 @@ export class GenerationQuotes {
     // A film's sound that has landed and is not filed yet is still being filed, never lost: its
     // source files it at the next check. Read moments after the source's own read, a loop that had
     // just ended was reported failed here, and the card that ended never filed it (issue 3425).
+    // A scene's dub part is the same (codex on PR 3731): one that lands while another is being filed is filed next.
     for (const job of jobs) {
-      if (job?.status !== "succeeded" || job.target.kind !== "production-sound" || job.landedFiles?.[0] === undefined || filedSound(this.store.getBundle(), job.id)) continue;
+      const dub = job?.target.kind === SCENE_DUB_TARGET;
+      if (job?.status !== "succeeded" || (job.target.kind !== "production-sound" && !dub) || job.landedFiles?.[0] === undefined
+        || (dub ? filedDub(this.store.getBundle(), job.id) : filedSound(this.store.getBundle(), job.id))) continue;
       const landed = toExtendedLength(join(this.store.dir, fromPortable(job.landedFiles[0])));
-      if (await access(landed).then(() => true, () => false)) return { status: "running", detail: "A made sound is being filed." };
+      if (await access(landed).then(() => true, () => false)) return { status: "running", detail: dub ? "A dub is being filed." : "A made sound is being filed." };
     }
     if (jobs.some(job => job?.status === "succeeded" && job.finalization?.status === "failed" && isReplayableFinalization(job))) {
       // The provider result is already paid for. Activity can repair its local filing; a
@@ -282,8 +289,9 @@ export class GenerationQuotes {
       const performance = job.target.kind === "performance-generation" ? production?.performances.find(value => value.id === job.target.id) : undefined;
       // A film's sound is filed on its production's shelf, not as a take (issue 3409): its result is
       // that artifact, whose id a cue or a room places. Its landed file is gone once it is filed.
-      const madeSound = job.target.kind === "production-sound";
-      const sound = madeSound ? filedSound(this.store.getBundle(), job.id) : undefined;
+      // A scene's dub is filed the same way (design turn 294, step 4), each part an artifact of its own.
+      const madeSound = job.target.kind === "production-sound" || job.target.kind === SCENE_DUB_TARGET;
+      const sound = job.target.kind === SCENE_DUB_TARGET ? filedDub(this.store.getBundle(), job.id) : madeSound ? filedSound(this.store.getBundle(), job.id) : undefined;
       const owner = take?.reference?.sheetId ?? take?.prop?.propId;
       const mediaPath = madeSound ? sound && `artifacts/${sound.file}`
         : performance ? `productions/${job.productionId}/performances/${performance.id}/${performance.file}`
@@ -291,11 +299,11 @@ export class GenerationQuotes {
         : productionOwned ? productionTake?.media ? `productions/${job.productionId}/takes/${productionTake.id}/${productionTake.media}` : undefined
         : take?.media && owner ? `references/${owner}/takes/${take.id}/${take.media}` : job.landedFiles?.[0];
       return [{ id: sound?.id ?? performance?.id ?? productionTake?.id ?? take?.id ?? job.id,
-      medium: job.capability === "video" ? "video" as const : job.capability === "voice-tts" || job.capability === "music" || job.capability === "sound-effect" ? "audio" as const : "image" as const,
+      medium: job.capability === "video" ? "video" as const : job.capability === "voice-tts" || job.capability === "music" || job.capability === "sound-effect" || job.capability === "scene-dub" ? "audio" as const : "image" as const,
       status: job.status === "succeeded" && job.finalization?.status !== "failed" && mediaPath ? "completed" as const : job.status === "cancelled" ? "cancelled" as const : "failed" as const,
       description: job.error ?? (job.finalization?.status === "failed" ? "Result filing needs retry in Activity."
         : job.status === "succeeded" && !mediaPath ? madeSound ? "The sound landed and was not filed." : "The provider returned no landed media."
-        : sound?.generation?.source === "sound" ? sound.generation.name
+        : sound?.generation?.source === "sound" || sound?.generation?.source === "dub" ? sound.generation.name
         : job.capability === "video" ? "New clip" : job.capability === "image" ? "New picture" : "New result"),
       ...(mediaPath ? { mediaPath } : {}),
     }]; });

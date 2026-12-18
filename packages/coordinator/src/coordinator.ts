@@ -78,7 +78,7 @@ import { createEngine } from "./application/engine.js";
 import { createLocalWorldRepository } from "./application/local-worlds.js";
 import { createLocalEnginePolicy, LOCAL_ENGINE_CONTEXT } from "./application/local-policy.js";
 import { createStudioStorage, type StudioStorage } from "./application/studio-composition.js";
-import { referenceInputProblem, ollamaLlmAvailable, ReferenceMediaBindingsSchema } from "@arke-studio/contracts";
+import { referenceInputProblem, dubInputProblem, ollamaLlmAvailable, ReferenceMediaBindingsSchema } from "@arke-studio/contracts";
 import { LocalGpu } from "./local-ai/gpu.js";
 import type { MingBatchCommand } from "./local-ai/ming.js";
 import { MingSpeechService } from "./local-ai/ming-speech.js";
@@ -4699,7 +4699,14 @@ export class Coordinator {
               }
               const referenceModel = this.opts.manifest?.models.find(row => row.id === input.model && row.provider === input.provider);
               if (referenceModel?.limits.referenceSyntax === "seedance" || referenceModel?.limits.durationFromAudio || referenceModel?.capability === "scene-audio" ||
-                  referenceModel?.capability === "sound-separation") {
+                  referenceModel?.capability === "sound-separation" || referenceModel?.capability === "scene-dub") {
+                // A dub is billed on its picture's whole seconds at least (design turn 294): one approved below that is refused.
+                if (referenceModel.capability === "scene-dub") {
+                  const media = ReferenceMediaBindingsSchema.safeParse(input.params.referenceMedia ?? []);
+                  const picture = media.success ? media.data.find(ref => ref.kind === "video") : undefined;
+                  const least = picture ? estimateMicroUsd(referenceModel, { durationSec: Math.ceil(picture.durationSec) }) : 0;
+                  if (input.estimatedMicroUsd < least) return { ok: false, reason: `Approve up to ${formatMicroUsd(least)} to dub this scene.` };
+                }
                 if (referenceModel.capability === "scene-audio") {
                   const maximum = estimateMicroUsd(referenceModel, {});
                   if (input.estimatedMicroUsd < maximum)
@@ -4714,7 +4721,7 @@ export class Coordinator {
                   if (input.estimatedMicroUsd < least)
                     return { ok: false, reason: `Approve up to ${formatMicroUsd(least)} to separate this recording.` };
                 }
-                const problem = referenceInputProblem(referenceModel, input.params);
+                const problem = referenceModel.capability === "scene-dub" ? dubInputProblem(referenceModel, input.params) : referenceInputProblem(referenceModel, input.params);
                 if (problem) return { ok: false, reason: problem };
                 if ((Array.isArray(input.params.videoReferences) && input.params.videoReferences.length > 0) ||
                     (Array.isArray(input.params.referenceMedia) && input.params.referenceMedia.length > 0) || input.params.continuedFrom !== undefined) {
@@ -21032,7 +21039,7 @@ export class Coordinator {
           await this.requireEnabledSpeechReader(model, voiceId);
         }, narrator: productionId => this.tableReadNarrator(store, productionId),
         freeze: input => this.freezeLocalIdentity(input), tools: this.opts.audioMediaTools ?? null,
-        mediaProbe: this.opts.mediaProbe ?? null,
+        mediaProbe: this.opts.mediaProbe ?? null, ffmpeg: this.opts.ffmpeg ?? null,
         confirmUploads: async (inputs, actionId) => {
           const voices = await inspectBenchVoiceInputs(store, inputs);
           for (const consent of voices.consents) {
