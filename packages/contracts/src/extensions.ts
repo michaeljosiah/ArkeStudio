@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { WritingRuntimeSchema, WritingCommandSchema, type WritingProgress } from "./extension-writing.js";
 import { ExtensionWorkflowSchema, ListeningCommandSchema, type ListeningProgress } from "./extension-workflows.js";
 import { ExtensionSheetSchema, SheetEditSchema, type SheetLibrary } from "./extension-sheets.js";
 import { ExtensionPanelSchema } from "./extension-panels.js";
@@ -18,6 +19,7 @@ export const ExtensionCatalogueSchema = z.object({
       version: z.string().max(80),
       previousVersion: z.string().max(80).optional(),
       enabled: z.boolean(),
+      writing: WritingRuntimeSchema.optional(),
       workflows: z.array(ExtensionWorkflowSchema).max(1).optional(),
       sheets: z.array(ExtensionSheetSchema).max(4).optional(),
       panels: z.array(ExtensionPanelSchema).max(4).optional(),
@@ -48,6 +50,7 @@ export type ReviewedSkill = z.infer<typeof ReviewedSkillSchema>;
 function desktopCommands() {
   const starter = z.object({ id: ExtensionIdSchema, worldId: UlidSchema, revision: z.string().uuid() });
   return z.union([
+    WritingCommandSchema,
     ListeningCommandSchema,
     z.object({ kind: z.literal("sheet-library"), worldId: UlidSchema }).strict(),
     z.object({ kind: z.literal("stage-sheet"), worldId: UlidSchema, edit: SheetEditSchema }).strict(),
@@ -121,6 +124,6 @@ export type ExtensionReply = { status: "changed" | "cancelled" } | { status: "fa
   | ToolAccess | FormatPreview | { status: "format-progress"; bytes: number }
   | { status: "format-done"; message: string }
   | { status: "report"; text: string }
-  | ListeningProgress | SheetLibrary | StarterPreview | { status: "staged"; proposalId: string }
+  | WritingProgress | ListeningProgress | SheetLibrary | StarterPreview | { status: "staged"; proposalId: string }
   | { status: "dependencies"; records: WorldDependency[] }
   | { status: "preview"; selection: ReviewedSkill; when: string; version: number; body: string };

@@ -18,6 +18,7 @@ import { createChapter, createProduction, saveChapter } from "../../../packages/
 import { WorldStore } from "../../../packages/coordinator/src/world/store.ts";
 import { manageExtensions } from "../src/extensions.ts";
 import { devCipher } from "../../../packages/coordinator/src/credentials/dev-cipher.ts";
+import { mockWriter } from "../../../docs/extensions/mock-writer.mjs";
 import { mockImageService } from "../../../docs/extensions/mock-image-service.mjs";
 import { createNodeComfyUiEngine } from "../../../packages/coordinator/src/comfyui/node-engine.ts";
 import { JobJournal } from "../../../packages/coordinator/src/queue/journal.ts";
@@ -36,6 +37,7 @@ if (live) {
 const dir = await mkdtemp(join(tmpdir(), "arke-extension-smoke-"));
 const provider = new FsWorldProvider(dir);
 const model = process.argv.includes("--model");
+const writer = process.argv.includes("--writer") ? await mockWriter() : null;
 const service = process.argv.includes("--service") ? mockImageService() : null;
 const engine = live ? createNodeComfyUiEngine(dir) : null;
 const local = engine && new ComfyUiClient(engine.client.fetch, engine.client.baseUrl, engine.client.preflight);
@@ -73,7 +75,7 @@ try {
     await writeFile(join(dir, "sample.json"), JSON.stringify({ chapters: [{ title: "海", body: "Café <img>" }] }));
     await writeFile(join(dir, "sample.wav"), Buffer.concat([Buffer.from(stereoWavHeader(48000)), Buffer.alloc(192000)]));
   }
-  if (report || formats || tools || panel || workflow) {
+  if (report || formats || tools || panel || workflow || writer) {
     const { worldId, slug } = await provider.createWorld({ name: "Selection reports" });
     const store = await WorldStore.open(join(dir, "worlds", slug));
     try {
@@ -83,7 +85,7 @@ try {
     } finally { await store.close(); }
     await coordinator.openWorld(worldId);
     chapterRoute = "/w/" + worldId + "/p/story/story/chapters/river?view=manuscript";
-    const data = await readFile(join(root, workflow ? "docs/extensions/listening/extension.json" : panel ? "docs/extensions/inspector/extension.json" : tools ? "docs/extensions/continuity/extension.json" : formats ? "docs/extensions/formats/extension.json" : "docs/extensions/repetition/extension.json"));
+    const data = await readFile(join(root, writer ? "docs/extensions/writing/extension.json" : workflow ? "docs/extensions/listening/extension.json" : panel ? "docs/extensions/inspector/extension.json" : tools ? "docs/extensions/continuity/extension.json" : formats ? "docs/extensions/formats/extension.json" : "docs/extensions/repetition/extension.json"));
     await writeFile(source, await writeZip([{ name: "extension.json", data }]));
     selections.unshift(source);
   }
@@ -141,6 +143,9 @@ try {
       report: input => reports.handle(input, coordinator.extensions, {
         ready: () => true, confirm: async () => true, capture: c => coordinator.captureReport(c),
       }),
+      writing: input => coordinator.writingRuntime(input, {
+        ready: () => true, confirm: async () => true, readToken: () => writer.code,
+      }),
       listening: input => coordinator.listeningWorkflow(input),
       sheets: input => coordinator.customSheets(input),
       starter: input => coordinator.starter(input),
@@ -148,7 +153,7 @@ try {
     if (child.connected) child.send({ sequence, reply });
   });
   const resources = process.argv.includes("--packaged") ? join(root, "apps/desktop/release/win-unpacked/resources") : undefined;
-  child.send({ root, dir, resources, starter, model, live, chapterRoute, formats, tools, panel, sheets, workflow, afterSave, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
+  child.send({ root, dir, resources, starter, model, live, chapterRoute, formats, tools, panel, sheets, workflow, writer: !!writer, afterSave, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
   const [code] = await once(child, "exit");
   assert.equal(code, 0);
   if (live) {
@@ -181,6 +186,10 @@ try {
     assert.deepEqual(actions, ["install"]);
     assert.equal(coordinator.getState().app.manifest.models[0].providerModelId, "example/ink-v1");
     console.log("The synthetic fal model appears in Settings without credentials or a live call.");
+  } else if (writer) {
+    assert.equal(actions[0], "install");
+    assert.ok(actions.filter(kind => kind === "writing-bridge").length >= 4);
+    console.log("Paired the local runtime and verified two review fragments and completion.");
   } else if (workflow) {
     assert.deepEqual(actions, ["install", "listening-copy", "listening-copy", "listening-copy"]);
     console.log("Reviewed the saved chapter and cancelled before requesting audio.");
@@ -217,6 +226,7 @@ try {
     console.log("Cancelled, installed, refused extra access, updated, rolled back, disabled, re-enabled, removed and reinstalled.");
   }
 } finally {
+  writer?.close();
   service?.server.close();
   await server.stop();
   await engine?.service.dispose();
@@ -283,6 +293,17 @@ async function electronMain() {
       await js(button + ".click()");
     }
     await click(install);
+    if (config.writer) {
+      await click("Pair from clipboard");
+      await wait(pane + "?.innerText.includes('Paired for one review')");
+      await js("location.hash=" + JSON.stringify(config.chapterRoute));
+      await click("Review with Local proofreader");
+      await wait("document.body.innerText.includes('Paragraphs reviewed')");
+      await wait("document.body.innerText.includes('Over 120 words')");
+      await wait("document.body.innerText.includes('Review complete')");
+      app.exit(0);
+      return;
+    }
     if (config.workflow) {
       await wait(pane + "?.innerText.includes('Listening copy')");
       config.chapterRoute = config.chapterRoute.replace("view=manuscript", "view=audiobook");

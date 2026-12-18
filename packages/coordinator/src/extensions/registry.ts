@@ -99,6 +99,7 @@ export class ExtensionRegistry {
               installed.set(row.model, source);
             }
             packages.push({ id, revision: record.revision, name: manifest.name, version: manifest.version,
+              ...(manifest.contributes.writing ? { writing: manifest.contributes.writing } : {}),
               ...(manifest.contributes.workflows ? { workflows: manifest.contributes.workflows } : {}),
               ...(manifest.contributes.sheets ? { sheets: manifest.contributes.sheets } : {}),
               ...(manifest.contributes.panels ? { panels: manifest.contributes.panels } : {}),

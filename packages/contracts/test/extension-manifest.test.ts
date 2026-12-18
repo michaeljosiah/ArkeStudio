@@ -57,7 +57,7 @@ it("keeps the editor schema current and checks the same structural fixtures in S
     assert.equal(ExtensionManifestSchema.safeParse(input).success, expected, JSON.stringify(change));
   }
   check({}, true);
-  for (const sample of ["ink", "inspector", "continuity", "formats", "mythology", "listening"]) {
+  for (const sample of ["ink", "inspector", "continuity", "formats", "mythology", "listening", "writing"]) {
     check(JSON.parse(readFileSync(new URL(sample + "/extension.json", docs), "utf8")), true);
   }
   check({ version: "1.2.3-beta.2+build.01" }, true);

@@ -6,6 +6,7 @@ interface ExtensionDialogs {
   format?(command: import("@arke-studio/contracts").FormatCommand): Promise<ExtensionReply>;
   report?(command: Extract<import("@arke-studio/contracts").ExtensionCommand, { kind: "run-report" | "cancel-report" }>): Promise<ExtensionReply>;
   readToken?(): string;
+  writing?(command: import("@arke-studio/contracts").WritingCommand): Promise<ExtensionReply>;
   listening?(command: import("@arke-studio/contracts").ListeningCommand): Promise<ExtensionReply>;
   sheets?(command: import("@arke-studio/contracts").ExtensionSheetCommand): Promise<ExtensionReply>;
   starter?(command: import("@arke-studio/contracts").StarterCommand): Promise<ExtensionReply>;
@@ -23,6 +24,10 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
     return { status: "failed", reason: "Open Extensions in a ready Studio desktop session." };
   }
   const command = parsed.data;
+  if (command.kind === "writing-bridge") {
+    return await dialogs.writing?.(command).catch(() => undefined)
+      ?? { status: "failed", reason: "Check the local writing runtime and pair again." };
+  }
   if (command.kind === "tool-access") {
     const failure = { status: "failed", reason: "Check the open world and pairing, then reopen access." } as const;
     return await dialogs.toolAccess?.(command).catch(() => failure) ?? failure;
@@ -91,6 +96,7 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
         manifest.id + " · Unverified publisher",
         plan.currentVersion ? "Version " + plan.currentVersion + " → " + manifest.version : "Version " + manifest.version,
         "No additional permissions on install.",
+        ...(manifest.contributes.writing ? ["Writing runtime · chapter review · separate pairing and approval"] : []),
         ...(manifest.contributes.workflows ?? []).map(item => "Chapter workflow · " + item.label + " · narration may cost money"),
         ...(manifest.contributes.sheets ?? []).map(item => "Custom sheet · " + item.label),
         ...(manifest.contributes.panels ?? []).map(item => "Chapter inspector · " + item.title + " · local display only"),

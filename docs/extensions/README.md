@@ -17,6 +17,7 @@ API 1 examples, build revisions, platform coverage and remaining manual checks.
 | [Describe an image model](models.md) · [source](ink/) | 1 | Ink study appears under AI models with an unverified price | Enable the pack and check the provider status. The example is synthetic |
 | [Make a local recipe](recipes.md) · [source](sketchbook/) | 1 | Pencil study appears in the image picker | Check Draft Image and the local engine in Settings |
 | [Connect an image service](image-jobs.md) · [source](image-service/) | 1 | Paper sunrise draws a 256 × 256 image | Start the mock and check access in Extensions |
+| [Connect a chapter reviewer](writing.md) · [source](writing/) | 1 | Local proofreader | Pair and approve one chapter |
 | [Make a listening copy](workflows.md) · [source](listening/) | 1 | Guided narration and MP3 export | Review a saved chapter |
 | [Create custom sheets](sheets.md) · [source](mythology/) | 1 | Deity and Magic System | Review a linked world sheet |
 | [Pin a chapter inspector](panels.md) · [source](inspector/) | 1 | Local report beside a manuscript or in a sheet | Choose placement and sensitivity in Settings |
@@ -70,6 +71,7 @@ All top-level fields are required. Choose one or more entries under `contributes
 | `contributes.models` | Optional array of one to eight [fal image descriptions](models.md). |
 | `contributes.recipes` | Optional array of one to four [SDXL variations](recipes.md). |
 | `contributes.providers` | Optional array of one to four [image services](image-jobs.md). Each connection needs desktop approval. |
+| `contributes.writing` | One [local writing runtime](writing.md) for chapter review. |
 | `contributes.workflows` | One [guided listening workflow](workflows.md). |
 | `contributes.sheets` | Up to four [custom sheet types](sheets.md). |
 | `contributes.panels` | Up to four [inspectors](panels.md) with host controls. |

@@ -1,0 +1,17 @@
+{
+  "id": "example.proof",
+  "name": "Proofreader",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "permissions": [],
+  "contributes": {
+    "writing": {
+      "id": "reader",
+      "label": "Local proofreader",
+      "protocol": "arke-writing",
+      "version": 1,
+      "role": "chapter-review",
+      "model": "rule-based"
+    }
+  }
+}

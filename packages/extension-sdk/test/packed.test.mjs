@@ -1,3 +1,4 @@
+import { mockWriter } from "../../../docs/extensions/mock-writer.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -56,6 +57,16 @@ it("installs outside the workspace, builds a repeatable pack and opens it in Stu
   await run("pack", "writer.rules", "--out", "rules.arke-extension");
   assert.deepEqual(JSON.parse((await run("inspect", "rules.arke-extension")).stdout).tools,
     [{ id: "writer.rules/cost", name: "ext_writer_rules_cost", access: "read" }]);
+  await run("init", "writer.proof", "--template", "writing");
+  const peer = await mockWriter();
+  t.after(() => peer.close());
+  await new Promise((resolve, reject) => {
+    const child = execFile(process.execPath, [bin, "check-writer", "writer.proof"], { cwd, timeout: 20000 },
+      (error, stdout) => error ? reject(error) : stdout.includes("Passed handshake") ? resolve() : reject(new Error("Missing completion")));
+    child.stdin.end(peer.code + "\n");
+  });
+  await run("pack", "writer.proof", "--out", "proof.arke-extension");
+  assert.equal(JSON.parse((await run("inspect", "proof.arke-extension")).stdout).writing, "writer.proof/reader");
   await run("init", "writer.audio", "--template", "workflow");
   await run("pack", "writer.audio", "--out", "audio.arke-extension");
   assert.deepEqual(JSON.parse((await run("inspect", "audio.arke-extension")).stdout).workflows,
@@ -74,7 +85,7 @@ it("installs outside the workspace, builds a repeatable pack and opens it in Stu
     .map(line => line.split("  ").reverse()));
   assert.equal(sums.size, 3);
   const archives = {};
-  for (const name of ["fantasy", "river", "summer", "ink", "pencil", "sunrise", "repeat", "files", "rules", "inspector", "myths", "audio"]) {
+  for (const name of ["fantasy", "river", "summer", "ink", "pencil", "sunrise", "repeat", "files", "rules", "inspector", "myths", "audio", "proof"]) {
     const archive = name + ".arke-extension";
     const inspected = JSON.parse((await run("inspect", archive)).stdout);
     assert.equal(inspected.id, "writer." + name);

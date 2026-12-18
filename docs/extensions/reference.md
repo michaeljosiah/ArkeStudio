@@ -134,6 +134,13 @@ Include at least one contribution and one control per effect. The [format guide]
 | `contributes.providers[].protocol` | Yes | image-jobs-v1 |
 | `contributes.providers[].authentication` | Yes | bearer |
 | `contributes.providers[].origin` | Yes | Up to 255 characters |
+| `contributes.writing` | No | object |
+| `contributes.writing.id` | Yes | Up to 64 characters |
+| `contributes.writing.label` | Yes | Up to 60 characters |
+| `contributes.writing.protocol` | Yes | arke-writing |
+| `contributes.writing.version` | Yes | 1 |
+| `contributes.writing.role` | Yes | chapter-review |
+| `contributes.writing.model` | Yes | Up to 64 characters |
 | `contributes.workflows` | No | 1 to 1 items |
 | `contributes.workflows[].id` | Yes | Up to 64 characters |
 | `contributes.workflows[].label` | Yes | Up to 60 characters |

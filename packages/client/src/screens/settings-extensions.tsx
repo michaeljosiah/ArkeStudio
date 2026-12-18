@@ -5,6 +5,7 @@ import { openDataFolder, useStoreSelector } from "../lib/store.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { ReportShortcut, reportItems } from "./selection-reports.js";
 import { InspectorSettings } from "./chapter-inspectors.js";
+import { WritingSettings } from "./writing-bridge.js";
 import { ToolAccessControl } from "./tool-access.js";
 import { ExtensionStarter } from "./extension-starter.js";
 
@@ -101,6 +102,8 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
         </details>
         {ready && pack.enabled && pack.panels?.map(panel => <InspectorSettings key={pack.revision + "/" + panel.id}
           id={pack.id + "/" + panel.id} title={panel.title} world={world?.worldId} />)}
+        {manage && pack.enabled && pack.writing && <WritingSettings key={pack.revision}
+          manage={manage} id={pack.id} revision={pack.revision} item={pack.writing} />}
         {manage && world && pack.enabled && pack.tools?.map(tool => <ToolAccessControl
           key={catalogue?.revision + "/" + tool.id} manage={manage}
           command={{ kind: "tool-access", id: pack.id, revision: pack.revision, worldId: world.worldId, tool: tool.id }} />)}

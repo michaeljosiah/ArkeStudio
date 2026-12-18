@@ -971,6 +971,54 @@
           "minItems": 1,
           "maxItems": 4
         },
+        "writing": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+            },
+            "label": {
+              "type": "string",
+              "maxLength": 60,
+              "allOf": [
+                {
+                  "pattern": "^\\S(?:[^\\r\\n]*\\S)?$"
+                },
+                {
+                  "pattern": "^[^<>\\p{Cc}\\p{Cf}]+$"
+                }
+              ]
+            },
+            "protocol": {
+              "type": "string",
+              "const": "arke-writing"
+            },
+            "version": {
+              "type": "number",
+              "const": 1
+            },
+            "role": {
+              "type": "string",
+              "const": "chapter-review"
+            },
+            "model": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+            }
+          },
+          "required": [
+            "id",
+            "label",
+            "protocol",
+            "version",
+            "role",
+            "model"
+          ],
+          "additionalProperties": false
+        },
         "workflows": {
           "type": "array",
           "items": {
@@ -1710,6 +1758,11 @@
         {
           "required": [
             "providers"
+          ]
+        },
+        {
+          "required": [
+            "writing"
           ]
         },
         {
