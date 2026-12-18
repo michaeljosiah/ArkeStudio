@@ -16,7 +16,7 @@ import { decodeXmlEntities, extractionRefusal, zipEntry } from "../world-chat/do
 import { CHAPTER_SOURCE_SCHEMA_VERSION } from "../world/commit.js";
 import { toExtendedLength } from "../world/paths.js";
 import { slugify, uniqueSlug } from "../world/slug.js";
-import type { WorldStore } from "../world/store.js";
+import type { WorldStatePrecondition, WorldStore } from "../world/store.js";
 import type { ImportFileSpace, ImportFileLease } from "../storage/import-files.js";
 import { MarkdownFile } from "../world/text-files.js";
 import { highestChapterRank, openChapter } from "./ops.js";
@@ -577,6 +577,7 @@ export async function importManuscript(
   productionId: string,
   read: Extract<ManuscriptRead, { ok: true }>,
   now: () => string,
+  precondition?: WorldStatePrecondition,
 ): Promise<{ created: string[]; after: number }> {
   const bundle = store.getBundle();
   const production = bundle.productions.find((entry) => entry.meta.id === productionId);
@@ -608,6 +609,6 @@ export async function importManuscript(
     );
     return { path: `productions/${productionId}/chapters/${slug}.md`, action: "create" as const, content: doc.serialize(), baseHash: null };
   });
-  await store.commit({ kind: "chapter-import", raiseSchemaVersion: CHAPTER_SOURCE_SCHEMA_VERSION, source: "import", files });
+  await store.commit({ kind: "chapter-import", raiseSchemaVersion: CHAPTER_SOURCE_SCHEMA_VERSION, source: "import", files }, undefined, precondition);
   return { created, after };
 }
