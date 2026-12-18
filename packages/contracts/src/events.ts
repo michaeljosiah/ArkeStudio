@@ -564,6 +564,9 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
       reason: z.string().min(1).optional(),
     })
     .strict(),
+  /** `move-dub-effect` answered (SPEC-036 R-56): the frames the sound was moved by, or why it was not. */
+  z.object({ ...base, type: z.literal("dub.moved"), requestId: UlidSchema, worldId: UlidSchema, productionId: SlugSchema, sceneId: SceneIdSchema,
+    spotId: z.string().min(1).max(80), frames: z.number().int().min(-1_000_000).max(1_000_000).optional(), reason: z.string().min(1).optional() }).strict(),
   /** An edition published or refused, by name (SPEC-057 R-72). */
   z.object({ ...base, type: z.literal("drama.edition"), requestId: UlidSchema, edition: DramaEditionSchema.optional(), refused: z.string().min(1).optional() }).strict(),
   /**

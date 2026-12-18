@@ -174,3 +174,65 @@ export function layDubCommands(timeline: ProductionTimeline, stretch: { startFra
   }
   return commands;
 }
+
+/**
+ * One sound of a dub lane moved onto its cue on the Cut (rule 9: "a sound off its cue is moved onto it
+ * by moving its piece of the stem"), as ordinary edits, so one Undo takes it back. The lane's clip is
+ * split round the sound, the piece moved by `deltaFrames`, and the clip beside it trimmed to make room.
+ * Moved back later, the clip before it is lengthened again into its own sound, so a move and its
+ * reverse leave the lane as it was. Null where the piece cannot move that far: it would cover a whole
+ * clip beside it.
+ */
+export function moveDubPieceCommands(timeline: ProductionTimeline, clipId: TimelineClipId, piece: { fromFrame: number; toFrame: number },
+  deltaFrames: number, newClipId: () => TimelineClipId): TimelineClipCommand[] | null {
+  const track = timeline.tracks.find(candidate => candidate.clips.some(clip => clip.id === clipId));
+  const clip = track?.clips.find(candidate => candidate.id === clipId);
+  if (track === undefined || clip === undefined || deltaFrames === 0) return null;
+  const end = clip.startFrame + clip.durationFrames;
+  const from = Math.max(clip.startFrame, Math.round(piece.fromFrame)), to = Math.min(end, Math.round(piece.toFrame));
+  if (to <= from) return null;
+  const commands: TimelineClipCommand[] = [];
+  // The lane on this track as it will be once split: each clip's span on the Cut and in its file.
+  type Span = { id: TimelineClipId; start: number; end: number; sourceIn: number; source: string };
+  const sourceOf = (candidate: typeof clip) => candidate.source.kind === "artifact" ? candidate.source.artifactId : candidate.id;
+  const spans: Span[] = track.clips.filter(other => other.id !== clip.id)
+    .map(other => ({ id: other.id, start: other.startFrame, end: other.startFrame + other.durationFrames, sourceIn: other.sourceInFrames, source: sourceOf(other) }));
+  let pieceId = clip.id;
+  if (from > clip.startFrame) {
+    const id = newClipId();
+    commands.push({ kind: "split", clipId: clip.id, atFrame: from, newClipId: id });
+    spans.push({ id: clip.id, start: clip.startFrame, end: from, sourceIn: clip.sourceInFrames, source: sourceOf(clip) });
+    pieceId = id;
+  }
+  if (to < end) {
+    const id = newClipId();
+    commands.push({ kind: "split", clipId: pieceId, atFrame: to, newClipId: id });
+    spans.push({ id, start: to, end, sourceIn: clip.sourceInFrames + (to - clip.startFrame), source: sourceOf(clip) });
+  }
+  const pieceSourceIn = clip.sourceInFrames + (from - clip.startFrame);
+  const before = spans.filter(span => span.end <= from).sort((a, b) => b.end - a.end)[0];
+  const after = spans.filter(span => span.start >= to).sort((a, b) => a.start - b.start)[0];
+  const newStart = from + deltaFrames, newEnd = to + deltaFrames;
+  if (newStart < 0) return null;
+  if (deltaFrames < 0 && before !== undefined && before.end > newStart) {
+    if (before.start >= newStart) return null;
+    commands.push({ kind: "trim", clipId: before.id, edge: "end", deltaFrames: newStart - before.end });
+  }
+  if (deltaFrames > 0 && after !== undefined && after.start < newEnd) {
+    if (after.end <= newEnd) return null;
+    commands.push({ kind: "trim", clipId: after.id, edge: "start", deltaFrames: newEnd - after.start });
+  }
+  commands.push({ kind: "move-to-frame", clipId: pieceId, startFrame: newStart });
+  // Moved later, the clip before lengthens back into its own sound, never into the piece's; moved
+  // earlier, the clip after does the same at its head. A move and its reverse so leave the lane as it
+  // was, whichever way the first one went (codex on PR 3779).
+  if (deltaFrames > 0 && before !== undefined && before.source === sourceOf(clip) && before.end < newStart) {
+    const room = Math.min(newStart - before.end, pieceSourceIn - (before.sourceIn + (before.end - before.start)));
+    if (room > 0) commands.push({ kind: "trim", clipId: before.id, edge: "end", deltaFrames: room });
+  }
+  if (deltaFrames < 0 && after !== undefined && after.source === sourceOf(clip) && after.start > newEnd) {
+    const room = Math.min(after.start - newEnd, after.sourceIn - (pieceSourceIn + (to - from)));
+    if (room > 0) commands.push({ kind: "trim", clipId: after.id, edge: "start", deltaFrames: -room });
+  }
+  return commands;
+}

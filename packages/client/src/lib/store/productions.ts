@@ -364,6 +364,12 @@ export function layDubOnCut(
   return send({ kind: "lay-dub-on-cut", requestId, worldId, productionId, sceneId, ...options }) ? requestId : null;
 }
 
+/** Move an effect of a scene's dub onto its cue on the Cut, or back (SPEC-036 R-56); answered as `dub.moved`. */
+export function moveDubEffect(worldId: string, productionId: string, sceneId: string, spotId: string, back = false): string | null {
+  const requestId = ulid();
+  return send({ kind: "move-dub-effect", requestId, worldId, productionId, sceneId, spotId, ...(back ? { back: true } : {}) }) ? requestId : null;
+}
+
 /** Check a scene's dub against its cues (design turn 294, rule 9); answered as `dub.checked`. */
 export function checkDub(worldId: string, productionId: string, sceneId: string): string | null {
   const requestId = ulid();

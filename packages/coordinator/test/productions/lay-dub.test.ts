@@ -6,7 +6,8 @@ import { basePictureTrack, estimateMicroUsd, newId, seedStoryPictureTimeline, st
 import { SHIPPED_MANIFEST } from "@arke-studio/providers";
 import type { MediaProbe } from "../../src/media/probe.js";
 import { LAY_DUB_TARGET, layDubOnCut, type LayDubDeps } from "../../src/productions/lay-dub.js";
-import { checkSceneDub, decodeLane } from "../../src/productions/dub-check.js";
+import { checkSceneDub, decodeLane, moveDubEffect, placedOnsets } from "../../src/productions/dub-check.js";
+import { applySceneCommand } from "../../src/productions/scene-commands.js";
 import type { AgentMediaTools } from "../../src/media/agent-media-tools.js";
 import type { WorldBundle } from "@arke-studio/contracts";
 import { fileLandedDubs, SCENE_DUB_TARGET, sceneBoardFor } from "../../src/productions/scene-dub.js";
@@ -292,6 +293,60 @@ describe("a dub lane decoded for the checks", () => {
     assert.deepEqual(asked, [[0, 60], [60, 120], [120, 150]]);
     assert.equal(pcm.length, 15_000);
     for (const sec of [0, 59.99, 60, 119.5, 149.99]) assert.ok(Math.abs(pcm[Math.round(sec * rate)]! - sec) < 1e-3, `the sample at ${sec} s is the lane's own`);
+  });
+});
+
+describe("a dub's sound moved onto its cue on the Cut (design turn 294, rule 9)", () => {
+  it("moves a crack half a second late onto its frame, is judged there and says it was moved, and moves it back", async () => {
+    const { store, deps } = await dubbed(NIGHT);
+    const quoted = await layDubOnCut(store, PRODUCTION, { sceneId: SCENE, quoteOnly: true }, deps);
+    assert.ok(quoted.disposition === "quoted");
+    await layDubOnCut(store, PRODUCTION, { sceneId: SCENE, quoteToken: quoted.quote.token }, deps);
+    // The crack cued a second into the scene's first take, written to the scene as the Sound view writes it.
+    const read = sceneBoardFor(store, PRODUCTION, SCENE) as unknown as { board: { sec: number; startFrame: number; shots: Array<{ clock?: { takeId: string; inSec: number; speed: number } }> } };
+    const clock = read.board.shots[0]!.clock!;
+    const scene = productionOf(store).scenes.find(candidate => candidate.id === SCENE)!;
+    await applySceneCommand(store, { productionId: PRODUCTION, sceneFile: productionOf(store).sceneFiles[SCENE]!, sceneId: SCENE, baseVersion: scene.version,
+      command: { kind: "set-score", score: { spots: { sp_crack: { lane: "effect", takeId: clock.takeId, atSec: clock.inSec + 1 * clock.speed, what: "A bottle cracks" } } } } });
+    const { board } = sceneBoardFor(store, PRODUCTION, SCENE) as unknown as { board: { sec: number; startFrame: number; cues: Array<{ spot: { id: string }; atSec?: number }> } };
+    const crack = board.cues.find(cue => cue.spot.id === "sp_crack")!.atSec!;
+    // The dub's effects lane: the crack half a second (12 frames) after its cue, and silence round it.
+    let seed = 3; const noise = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 * 2 - 1; };
+    const lane = (rate: number) => {
+      const pcm = new Float32Array(Math.ceil(board.sec * rate));
+      for (let i = Math.floor((crack + 0.5) * rate); i < Math.floor((crack + 0.52) * rate); i++) pcm[i] = 0.5 * noise();
+      return pcm;
+    };
+    const tools = {
+      probe: async () => ({ durationSec: board.sec, streams: [{ index: 0, kind: "audio", codec: "pcm_s16le", durationSec: board.sec, startTimeSec: 0 }] }),
+      monoAudio: async (path: string, _stream: unknown, from: number, to: number, rate: number) =>
+        (path.includes("dub-effects") ? lane(rate) : new Float32Array(Math.ceil(board.sec * rate))).slice(Math.round(from * rate), Math.round(to * rate)),
+    } as unknown as AgentMediaTools;
+    const signal = new AbortController().signal;
+    const effect = async () => (await checkSceneDub(store, PRODUCTION, SCENE, { tools, mediaProbe: null, signal }))!.effects.find(candidate => candidate.spotId === "sp_crack")!;
+
+    assert.deepEqual(await effect(), { spotId: "sp_crack", heard: true, offsetFrames: 12 }, "half a second late, where the dub put it");
+    const revision = timelineOf(store).revision;
+    assert.deepEqual(await moveDubEffect(store, PRODUCTION, SCENE, "sp_crack", false, { tools, signal }), { frames: -12 });
+    assert.equal(timelineOf(store).revision, revision + 1, "one edit");
+    assert.deepEqual(await effect(), { spotId: "sp_crack", heard: true, offsetFrames: 0, movedFrames: -12 }, "on its frame now, and said to be moved");
+    await assert.rejects(moveDubEffect(store, PRODUCTION, SCENE, "sp_crack", false, { tools, signal }), /It is on its frame/);
+
+    assert.deepEqual(await moveDubEffect(store, PRODUCTION, SCENE, "sp_crack", true, { tools, signal }), { frames: 12 });
+    assert.deepEqual(await effect(), { spotId: "sp_crack", heard: true, offsetFrames: 12 }, "back where the dub put it");
+    await assert.rejects(moveDubEffect(store, PRODUCTION, SCENE, "sp_crack", true, { tools, signal }), /plays where the dub put it/);
+  });
+});
+
+describe("a lane's sounds where the Cut plays them", () => {
+  it("places a sound in every clip that plays it, moved by each clip's shift, and drops one no clip plays (codex on PR 3779)", () => {
+    const piece = (clipId: string, startFrame: number, durationFrames: number, sourceInFrames: number) =>
+      ({ clipId: clipId as `cl_${string}`, startFrame, durationFrames, sourceInFrames, shiftFrames: startFrame - sourceInFrames });
+    // The lane laid at frame 0, then its first second duplicated to frame 240.
+    const pieces = [piece("cl_a", 0, 120, 0), piece("cl_b", 240, 24, 0)];
+    const placed = placedOnsets([{ sec: 0.5, strength: 3 }, { sec: 6, strength: 2 }], pieces, 24);
+    assert.deepEqual(placed.map(onset => [onset.sec, onset.piece?.clipId]), [[0.5, "cl_a"], [10.5, "cl_b"]], "the sound at 0.5 s plays twice; the one at 6 s in no clip");
+    assert.deepEqual(placedOnsets([{ sec: 6, strength: 2 }], null, 24).map(onset => onset.sec), [6], "a lane not on the Cut is judged where the dub put it");
   });
 });
 

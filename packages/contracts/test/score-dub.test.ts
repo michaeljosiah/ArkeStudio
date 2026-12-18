@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { DUB_PICTURE_SEC, DUB_PART_SEC, dubPictureTimeline, ModelWorldChatActionSchema, scoreDubPlan, sceneSoundBoard, seedStoryPictureTimeline, applyTimelineCommands, basePictureTrack, dubSplitPrompt, dubStemLane, layDubCommands, parseStemFileName, sceneDubSet, stemFileName, type ArtifactSidecar, type ProductionBundle, type Scene, type SceneScore, type ScoreLine, type ScoreSpot } from "../src/index.js";
+import { DUB_PICTURE_SEC, DUB_PART_SEC, dubPictureTimeline, ModelWorldChatActionSchema, scoreDubPlan, sceneSoundBoard, seedStoryPictureTimeline, applyTimelineCommands, basePictureTrack, dubSplitPrompt, dubStemLane, layDubCommands, moveDubPieceCommands, parseStemFileName, sceneDubSet, stemFileName, type ArtifactSidecar, type ProductionBundle, type Scene, type SceneScore, type ScoreLine, type ScoreSpot } from "../src/index.js";
 
 /**
  * The dub's prompt, made from the Score's cues by code (design turn 294, step 4): each line and each
@@ -238,3 +238,43 @@ describe("Lay on Cut (design turn 294, step 5)", () => {
     assert.equal(again.filter(command => command.kind === "set-clip-audio").length, 0, "takes already muted are left as they are");
   });
 });
+
+describe("a dub's sound moved onto its cue (design turn 294, rule 9)", () => {
+  const LANE = "ar_01J8E00000000000000000E001";
+  const laneOf = (timeline: ReturnType<typeof seedStoryPictureTimeline>) => laneTrack(timeline).clips
+    .map(clip => [clip.startFrame, clip.durationFrames, clip.sourceInFrames]);
+  const laneTrack = (timeline: ReturnType<typeof seedStoryPictureTimeline>) => timeline.tracks.find(track => track.name === "Effects 1")!;
+  function laid() {
+    const made = production([{ id: "sh_1", durationSec: 4 }, { id: "sh_2", durationSec: 6 }], [[T1, "sh_1"], [T2, "sh_2"]]);
+    const timeline = seedStoryPictureTimeline(made);
+    return applyTimelineCommands(timeline, layDubCommands(timeline, { startFrame: 0, endFrame: 240 },
+      [{ startFrame: 0, endFrame: 240, lanes: { effects: { artifactId: LANE, label: "effects" } } }], () => "cl_lane"));
+  }
+
+  it("moves a late sound's piece earlier onto its cue, trims the clip before it, and moves it back to leave the lane as it was", () => {
+    const timeline = laid();
+    let n = 0;
+    const ids = () => `cl_piece-${++n}` as const;
+    // The crack is 12 frames late: its piece, frames 100 to 130, goes to 88.
+    const early = moveDubPieceCommands(timeline, "cl_lane", { fromFrame: 100, toFrame: 130 }, -12, ids)!;
+    const moved = applyTimelineCommands(timeline, early);
+    assert.deepEqual(laneOf(moved), [[0, 88, 0], [88, 30, 100], [130, 110, 130]], "the clip before ends where the piece now starts; a gap of silence after it");
+    // Back: the piece returns to frame 100, and the clip before lengthens into its own sound again.
+    const back = moveDubPieceCommands(moved, laneTrack(moved).clips[1]!.id, { fromFrame: 88, toFrame: 118 }, 12, ids)!;
+    assert.deepEqual(laneOf(applyTimelineCommands(moved, back)), [[0, 100, 0], [100, 30, 100], [130, 110, 130]], "every frame of the file where it was");
+  });
+
+  it("moves an early sound later, trimming the clip after it, and refuses a move that would swallow a whole clip", () => {
+    const timeline = laid();
+    let n = 0;
+    const ids = () => `cl_piece-${++n}` as const;
+    const later = applyTimelineCommands(timeline, moveDubPieceCommands(timeline, "cl_lane", { fromFrame: 100, toFrame: 130 }, 6, ids)!);
+    assert.deepEqual(laneOf(later), [[0, 100, 0], [106, 30, 100], [136, 104, 136]]);
+    // Back, the clip after lengthens at its head into its own sound again (codex on PR 3779).
+    const back = moveDubPieceCommands(later, laneTrack(later).clips[1]!.id, { fromFrame: 106, toFrame: 136 }, -6, ids)!;
+    assert.deepEqual(laneOf(applyTimelineCommands(later, back)), [[0, 100, 0], [100, 30, 100], [130, 110, 130]], "every frame of the file where it was");
+    assert.equal(moveDubPieceCommands(timeline, "cl_lane", { fromFrame: 10, toFrame: 40 }, -12, ids), null, "no room before the lane's first frames");
+    assert.equal(moveDubPieceCommands(timeline, "cl_lane", { fromFrame: 100, toFrame: 130 }, 0, ids), null);
+  });
+});
+

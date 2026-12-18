@@ -294,6 +294,24 @@ describe("the Score's Sound view", () => {
         await act(async () => root!.render(view0({ production: shot, scene: spotted(all), score: regiven, artifacts: [dub, voices, effects], timeline: cut, dubModel, splitModel, onAskArke: () => {} })));
         await act(async () => { await new Promise(resolve => setTimeout(resolve, 700)); });
         assert.equal(sent.filter(message => message.kind === "check-dub").length, 3, "asked again for the line's new speaker");
+
+        // An effect off its frame is moved onto it from its cue's Heard row (rule 9), and the board says it was moved.
+        const third = sent.filter((message): message is Extract<ClientMessage, { kind: "check-dub" }> => message.kind === "check-dub")[2]!;
+        const checked = (check: Record<string, unknown>) => act(async () => __applyEventForTest({ type: "dub.checked", at: AT, requestId: third.requestId,
+          worldId: world.meta.worldId, productionId: production.meta.id, sceneId: "sc_creek", check: { lines: [], room: [], unasked: [], wordsChecked: false, ...check } } as never));
+        await checked({ effects: [{ spotId: "sp_crack", heard: true, offsetFrames: 12 }] });
+        await fire(laid.querySelector('.fy-sound__fx[data-heard="off"]')!, "onClick");
+        const row = () => laid.querySelector('[data-testid="sound-cue"] [data-row="heard"]');
+        assert.equal(row()?.querySelector("b")?.textContent, "+12 fr");
+        await fire([...row()!.querySelectorAll("button")].find(button => button.textContent === "Move")!, "onClick");
+        const moves = sent.filter((message): message is Extract<ClientMessage, { kind: "move-dub-effect" }> => message.kind === "move-dub-effect");
+        assert.deepEqual(moves.map(message => [message.sceneId, message.spotId, message.back]), [["sc_creek", "sp_crack", undefined]]);
+        await act(async () => __applyEventForTest({ type: "dub.moved", at: AT, requestId: moves[0]!.requestId, worldId: world.meta.worldId,
+          productionId: production.meta.id, sceneId: "sc_creek", spotId: "sp_crack", reason: "There is no room on the Cut to move it that far." } as never));
+        assert.equal(row()?.querySelector(".fy-sound__note")?.textContent, "There is no room on the Cut to move it that far.");
+        await checked({ effects: [{ spotId: "sp_crack", heard: true, offsetFrames: 0, movedFrames: -12 }] });
+        assert.equal(laid.querySelector('.fy-sound__fx[data-moved="true"] .fy-sound__moved')?.textContent, "+12 fr", "moved onto its cue: the frames it was off");
+        assert.deepEqual([...row()!.querySelectorAll("button")].map(button => button.textContent), ["Undo"]);
       } finally {
         __setBridgeForTest(null);
       }

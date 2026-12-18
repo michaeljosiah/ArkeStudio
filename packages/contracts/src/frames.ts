@@ -2594,6 +2594,12 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
    */
   z.object({ kind: z.literal("check-dub"), requestId: UlidSchema, worldId: UlidSchema, productionId: SlugSchema, sceneId: SceneIdSchema }).strict(),
   /**
+   * Move an effect's sound onto its cue on the Cut (design turn 294, rule 9; SPEC-036 R-56), or with
+   * `back` move it back where the dub put it, as one timeline revision. Answered as `dub.moved`.
+   */
+  z.object({ kind: z.literal("move-dub-effect"), requestId: UlidSchema, worldId: UlidSchema, productionId: SlugSchema, sceneId: SceneIdSchema,
+    spotId: z.string().min(1).max(80), back: z.boolean().optional() }).strict(),
+  /**
    * Lay a scene's dub on the Cut (design turn 294, step 5; SPEC-036 R-54): its split priced first
    * (`quoteOnly`), then run against the token quoted. Each part's voices, effects and room are filed
    * as the production's artifacts and laid on tracks of their own, the takes' sound muted, as one

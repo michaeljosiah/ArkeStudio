@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import {
-  AGENT_MEDIA_LIMITS, DUB_LANES, judgeEffect, onsetsOf, sceneDubSet, voiceMatches, wordsMatch,
-  type AgentMediaInventory, type ArtifactSidecar, type DubCheck, type DubLane, type SoundBoard,
+  AGENT_MEDIA_LIMITS, DUB_CHECK_FRAMES, DUB_LANES, judgeEffect, migrateLegacyCut, moveDubPieceCommands, onsetsOf, sceneDubSet, storyTimelineFingerprint, ulid,
+  voiceMatches, wordsMatch,
+  type AgentMediaInventory, type ArtifactSidecar, type DubCheck, type DubLane, type ProductionTimeline, type TimelineClipId,
 } from "@arke-studio/contracts";
 import type { AgentMediaTools } from "../media/agent-media-tools.js";
 import type { MediaProbe } from "../media/probe.js";
@@ -11,6 +12,7 @@ import { measureVoicePitch, VOICE_PITCH_RATE } from "../media/voice-pitch.js";
 import { toExtendedLength } from "../world/paths.js";
 import type { WorldStore } from "../world/store.js";
 import { dubVoices, sceneBoardFor } from "./scene-dub.js";
+import { applyHumanTimelineCommand } from "./timeline.js";
 
 /*
  * The checks after a dub (design turn 294, rule 9; SPEC-036 R-55), measured on this machine from the
@@ -58,7 +60,12 @@ export function dubCheckKey(store: WorldStore, productionId: string, sceneId: st
   const stems = set.parts.map(part => Object.values(dubLanesOf(artifacts, part.artifactId)).map(stem => `${stem.id}:${stem.hash}`).sort());
   if (stems.every(lanes => lanes.length === 0)) return null;
   const { board } = read;
-  return JSON.stringify([productionId, sceneId, stems, wordsChecked, board.frameRate, board.endFrame - board.startFrame,
+  // Where the lanes play on the Cut too: a sound moved onto its cue is judged where it now plays.
+  const ids = new Set(set.parts.flatMap(part => Object.values(dubLanesOf(artifacts, part.artifactId)).map(stem => stem.id)));
+  const placed = read.timeline.tracks.flatMap(track => track.clips.flatMap(clip => clip.source.kind === "artifact" && ids.has(clip.source.artifactId)
+    ? [[clip.source.artifactId, clip.startFrame, clip.durationFrames, clip.sourceInFrames]] : [])).sort((a, b) => String(a).localeCompare(String(b)));
+  // The scene's own place on the Cut as well: moved along it while its lanes stay put, every sound is judged anew (codex on PR 3779).
+  return JSON.stringify([productionId, sceneId, stems, placed, wordsChecked, board.frameRate, board.startFrame, board.endFrame,
     board.lanes.flatMap(lane => lane.lines.map(line => [line.key, line.speaker, line.text, line.atSec, line.endSec])),
     board.cues.map(cue => [cue.spot.id, cue.spot.lane, cue.spot.dip === true, cue.outside, cue.atSec ?? null, cue.endSec ?? null])]);
 }
@@ -89,6 +96,32 @@ export async function decodeLane(tools: AgentMediaTools, file: Decoded, rate: nu
     out.set(piece.subarray(0, Math.max(0, Math.min(piece.length, total - at))), at);
   }
   return out;
+}
+
+/** A lane's clip on the Cut: where it plays, what of its file, and how far it sits from where Lay on Cut laid it. */
+export interface LanePiece { clipId: TimelineClipId; startFrame: number; durationFrames: number; sourceInFrames: number; shiftFrames: number }
+
+/**
+ * Where a lane's file plays on the Cut, each clip of it with its shift from the part's own first frame
+ * (`baseFrame`); null where the lane is not on the Cut, and is judged where the dub put it.
+ */
+export function lanePieces(timeline: ProductionTimeline, stemId: string, baseFrame: number): LanePiece[] | null {
+  const pieces = timeline.tracks.flatMap(track => track.clips.flatMap(clip => clip.source.kind === "artifact" && clip.source.artifactId === stemId && clip.reverse !== true
+    ? [{ clipId: clip.id, startFrame: clip.startFrame, durationFrames: clip.durationFrames, sourceInFrames: clip.sourceInFrames,
+      shiftFrames: clip.startFrame - clip.sourceInFrames - baseFrame }] : []));
+  return pieces.length === 0 ? null : pieces.sort((a, b) => a.startFrame - b.startFrame);
+}
+
+/** A lane's onsets placed where the Cut plays them, in seconds from the part's first frame, each with the clip that carries it; a sound the Cut no longer plays is dropped. */
+export function placedOnsets(onsets: ReadonlyArray<{ sec: number; strength: number }>, pieces: readonly LanePiece[] | null, frameRate: number):
+  Array<{ sec: number; strength: number; piece: LanePiece | null }> {
+  if (pieces === null) return onsets.map(onset => ({ ...onset, piece: null }));
+  // Every clip that plays it: a lane's clip duplicated on the Cut plays its sounds twice (codex on PR 3779).
+  return onsets.flatMap(onset => {
+    const frame = onset.sec * frameRate;
+    return pieces.filter(candidate => frame >= candidate.sourceInFrames - 1e-6 && frame < candidate.sourceInFrames + candidate.durationFrames)
+      .map(piece => ({ sec: onset.sec + piece.shiftFrames / frameRate, strength: onset.strength, piece }));
+  });
 }
 
 /**
@@ -143,6 +176,9 @@ export async function checkSceneDub(store: WorldStore, productionId: string, sce
   }
   const parts = set.parts.map(part => ({ part, lanes: dubLanesOf(artifacts, part.artifactId) }));
   if (parts.every(({ lanes }) => Object.keys(lanes).length === 0)) return null;
+  const timeline = migrateLegacyCut(read.timeline, read.production, artifacts).timeline;
+  // Where each part was laid: the scene's first frame on the Cut now, and the part's place in the scene.
+  const baseOf = (part: { startFrame: number }) => board.startFrame + (part.startFrame - set.parts[0]!.startFrame);
   const { signal } = deps;
 
   // Each speaker's register, from the voice the dub was given for them.
@@ -224,13 +260,15 @@ export async function checkSceneDub(store: WorldStore, productionId: string, sce
       // The curve rises as a sound enters its window, half a window before the sound itself: measured
       // on a click, every onset came a frame early without this.
       const lead = SONG_MAP_PROFILE.fftSize / 2 / rate;
-      const onsets = onsetsOf(await onsetCurve(await decodeLane(deps.tools, file, rate, signal), signal), SONG_MAP_PROFILE.hop / rate)
-        .map(onset => ({ ...onset, sec: onset.sec + lead }));
+      // Each sound where the Cut now plays it: a piece moved onto its cue is judged there, and says by how much it was moved.
+      const onsets = placedOnsets(onsetsOf(await onsetCurve(await decodeLane(deps.tools, file, rate, signal), signal), SONG_MAP_PROFILE.hop / rate)
+        .map(onset => ({ ...onset, sec: onset.sec + lead })), lanePieces(timeline, lanes.effects.id, baseOf(part)), board.frameRate);
       const matched: number[] = [];
       for (const cue of effects) {
         const at = cue.atSec! - part.fromSec;
         const judged = judgeEffect(at, onsets, board.frameRate);
-        check.effects.push({ spotId: cue.spot.id, heard: judged.heard, offsetFrames: judged.offsetFrames });
+        const moved = onsets.find(onset => onset === judged.sound)?.piece?.shiftFrames ?? 0;
+        check.effects.push({ spotId: cue.spot.id, heard: judged.heard, offsetFrames: judged.offsetFrames, ...(moved !== 0 ? { movedFrames: moved } : {}) });
         if (judged.sound !== null) matched.push(judged.sound.strength);
       }
       if (matched.length > 0) {
@@ -265,4 +303,56 @@ export async function checkSceneDub(store: WorldStore, productionId: string, sce
   return check;
 }
 
-export type { SoundBoard };
+
+/**
+ * One effect's sound moved onto its cue on the Cut (rule 9), or, with `back`, its piece moved back to
+ * where the dub put it. The lane is measured afresh, so the sound moved is the one the check judged,
+ * and the piece runs from just before it to the next sound or a second and a half, whichever comes first.
+ */
+export async function moveDubEffect(store: WorldStore, productionId: string, sceneId: string, spotId: string, back: boolean,
+  deps: Pick<DubCheckDeps, "tools" | "signal">): Promise<{ frames: number }> {
+  const read = sceneBoardFor(store, productionId, sceneId);
+  if (!read.ok) throw new Error(read.refusal);
+  const { board, production } = read;
+  const artifacts = store.getBundle().artifacts;
+  const set = sceneDubSet(artifacts, productionId, sceneId);
+  if (set === null) throw new Error(`Scene ${read.scene.number} has no dub.`);
+  if ("refusal" in set) throw new Error(set.refusal);
+  if (set.parts.at(-1)!.endFrame - set.parts[0]!.startFrame !== board.endFrame - board.startFrame) throw new Error(`Scene ${read.scene.number} was recut since its dub. Dub it again.`);
+  const cue = board.cues.find(candidate => candidate.spot.id === spotId && candidate.spot.lane === "effect" && !candidate.outside && candidate.atSec !== undefined);
+  if (cue === undefined) throw new Error("That effect is no longer on the scene's board.");
+  const part = set.parts.find((candidate, index) => cue.atSec! >= candidate.fromSec - 1e-6 && (cue.atSec! < candidate.toSec - 1e-6 || index === set.parts.length - 1))!;
+  const stem = dubLanesOf(artifacts, part.artifactId).effects;
+  if (stem === undefined) throw new Error("The dub's effects are not split yet. Lay it on the Cut first.");
+  const fps = board.frameRate, base = board.startFrame + (part.startFrame - set.parts[0]!.startFrame);
+  const timeline = migrateLegacyCut(read.timeline, production, artifacts).timeline;
+  const pieces = lanePieces(timeline, stem.id, base);
+  if (pieces === null) throw new Error("The dub's effects are not on the Cut. Lay it on the Cut first.");
+  const file = await opened(store, deps.tools, stem, deps.signal);
+  const rate = SONG_MAP_PROFILE.rate, lead = SONG_MAP_PROFILE.fftSize / 2 / rate;
+  const onsets = placedOnsets(onsetsOf(await onsetCurve(await decodeLane(deps.tools, file, rate, deps.signal), deps.signal), SONG_MAP_PROFILE.hop / rate)
+    .map(onset => ({ ...onset, sec: onset.sec + lead })), pieces, fps);
+  const at = cue.atSec! - part.fromSec;
+  const judged = judgeEffect(at, onsets, fps);
+  const sound = onsets.find(onset => onset === judged.sound);
+  let pieceClip: LanePiece, from: number, to: number, delta: number;
+  if (back) {
+    if (sound?.piece == null || sound.piece.shiftFrames === 0) throw new Error("This sound plays where the dub put it.");
+    pieceClip = sound.piece; from = pieceClip.startFrame; to = pieceClip.startFrame + pieceClip.durationFrames; delta = -pieceClip.shiftFrames;
+  } else {
+    if (sound?.piece == null || judged.offsetFrames === null) throw new Error("Nothing was heard near this cue to move.");
+    if (Math.abs(judged.offsetFrames) <= DUB_CHECK_FRAMES) throw new Error("It is on its frame.");
+    pieceClip = sound.piece;
+    const at = base + Math.round(sound.sec * fps);
+    const next = onsets.filter(onset => onset.sec > sound.sec + 0.05).sort((a, b) => a.sec - b.sec)[0];
+    from = Math.max(pieceClip.startFrame, at - 2);
+    to = Math.min(pieceClip.startFrame + pieceClip.durationFrames, at + Math.round(1.5 * fps), next === undefined ? Infinity : base + Math.round(next.sec * fps) - 2);
+    delta = -judged.offsetFrames;
+  }
+  const commands = moveDubPieceCommands(timeline, pieceClip.clipId, { fromFrame: from, toFrame: to }, delta, () => `cl_${ulid()}`);
+  if (commands === null) throw new Error("There is no room on the Cut to move it that far.");
+  await applyHumanTimelineCommand(store, productionId, {
+    kind: "commands", commands, baseRevision: timeline.revision, sourceFingerprint: storyTimelineFingerprint(production), label: back ? "Move back" : "Move onto cue",
+  });
+  return { frames: delta };
+}
