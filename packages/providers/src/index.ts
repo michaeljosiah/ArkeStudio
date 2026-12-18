@@ -5,6 +5,7 @@
  */
 export { AnthropicClient } from "./clients/anthropic.js";
 export { falImageModel } from "./pack-models.js";
+export { ImageJobsClient, imageProviderId, type ImageJobsHost } from "./clients/image-jobs.js";
 export { GoogleClient, GEMINI_TTS_MODELS, GEMINI_PRESETS } from "./clients/google.js";
 export { GEMINI_VOICE_DESIGN_AVAILABILITY } from "./clients/google-voices.js";
 export { geminiSpeechModel } from "./gemini-tts-models.js";
