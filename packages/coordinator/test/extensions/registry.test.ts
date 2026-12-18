@@ -4,7 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "node:test";
 import WebSocket from "ws";
-import { FrameSchema, type Frame } from "@arke-studio/contracts";
+import { defaultEffectClip, EffectClipSchema, FrameSchema, renderEffectLayersRgba, type Frame } from "@arke-studio/contracts";
 import { createStudioHost } from "../../src/application/studio-host.js";
 import { ExtensionRegistry } from "../../src/extensions/registry.js";
 import { ExtensionStore } from "../../src/extensions/store.js";
@@ -14,6 +14,35 @@ import { tempDir } from "../tmp.js";
 import { until } from "../wait.js";
 
 const skillId = "example.fantasy/magic";
+
+it("keeps edited firefly frames when the installed source goes away", async () => {
+  const root = await tempDir("arke-fireflies-");
+  const source = join(root, "summer.arke-extension");
+  const data = await readFile(new URL("../../../../docs/extensions/fireflies/extension.json", import.meta.url));
+  await writeFile(source, await writeZip([{ name: "extension.json", data }]));
+  const store = new ExtensionStore(root);
+  const plan = await store.preview(source);
+  await store.install(source, plan.pack.digest, null);
+  const registry = new ExtensionRegistry(store);
+  await registry.refresh();
+  const row = registry.snapshot().packages[0]!;
+  assert("revision" in row && row.enabled);
+  const preset = row.effects![0]!;
+  const clip = defaultEffectClip({ id: "cl_summer", lineageId: "ef_summer", seed: 42, preset: preset.base.id,
+    startFrame: 0, durationFrames: 240 }, preset.controls);
+  clip.appearance.opacity = .81;
+  const file = join(root, "clip.json");
+  await writeFile(file, JSON.stringify(clip));
+  const frames = (item: typeof clip) => [48, 96, 192].map(frame => renderEffectLayersRgba([item], frame, 24, 144, 80));
+  const before = frames(clip);
+  assert.notDeepEqual(before[0], before[1]);
+  await store.change(row.id, row.revision, "remove");
+  await registry.refresh();
+  assert.equal(registry.snapshot().packages.length, 0);
+  const saved = EffectClipSchema.parse(JSON.parse(await readFile(file, "utf8")));
+  assert.deepEqual(saved, clip);
+  assert.deepEqual(frames(saved), before);
+});
 
 async function installExample(root: string) {
   const sample = new URL("../../../../docs/extensions/example/", import.meta.url);

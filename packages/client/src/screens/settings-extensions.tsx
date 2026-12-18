@@ -76,9 +76,11 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
         <h2>{pack.name}</h2>
         <p>{pack.id} · v{pack.version} · {pack.enabled ? "Enabled" : "Disabled"}</p>
         <details>
-          <summary>{pack.hasStarter ? "World starter" + (pack.skills.length ? " · " : "") : ""}
-            {pack.skills.length === 1 ? "1 skill" : pack.skills.length ? pack.skills.length + " skills" : ""}</summary>
-          <ul>{pack.skills.map(skill => <li key={skill.id}>{skill.title}</li>)}</ul>
+          <summary>{[pack.hasStarter && "World starter",
+            pack.skills.length > 0 && (pack.skills.length === 1 ? "1 skill" : pack.skills.length + " skills"),
+            pack.effects && (pack.effects.length === 1 ? "1 effect" : pack.effects.length + " effects")].filter(Boolean).join(" · ")}</summary>
+          <ul>{pack.skills.map(skill => <li key={skill.id}>{skill.title}</li>)}
+            {pack.effects?.map(effect => <li key={effect.id}>{effect.label} · Effects library</li>)}</ul>
           <p>Unverified publisher · No additional permissions</p>
         </details>
         {manage && pack.enabled && pack.hasStarter && (world

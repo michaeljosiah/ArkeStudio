@@ -1,7 +1,7 @@
 {
   "name": "@arke-studio/extension-sdk",
   "version": "0.1.0",
-  "description": "Create, validate and inspect skill packs and world starters for Arke Studio.",
+  "description": "Create, validate and inspect local extension packs for Arke Studio.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "engines": { "node": ">=22.12.0" },

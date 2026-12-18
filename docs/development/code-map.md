@@ -10,7 +10,9 @@ Use this map to locate a change, then follow imports and exact message/event nam
 ## Repository layout
 
 Extension API 1 (SPEC-068) starts in contracts `src/extension-manifest.ts`. Its
-[format guide](../extensions/README.md) includes the generated schema and skill fixture.
+[format guide](../extensions/README.md) includes the generated schema and fixtures.
+Client `src/screens/editor-effect-library.tsx` resolves [pack presets](../extensions/effects.md)
+through the same contracts `defaultEffectClip` factory as built-in effects.
 Contracts `test/extension-manifest.test.ts` checks the published sample and schema against the reader.
 Coordinator `src/extensions/archive.ts` verifies a bounded ZIP and reads the skill bodies.
 `src/extensions/store.ts` owns local preview, install, rollback and removal (SPEC-068 R-5).

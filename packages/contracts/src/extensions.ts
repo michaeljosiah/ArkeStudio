@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ExtensionIdSchema, type ExtensionStarter } from "./extension-manifest.js";
+import { ExtensionEffectSchema, ExtensionIdSchema, type ExtensionStarter } from "./extension-manifest.js";
 import { SlugSchema, UlidSchema } from "./ids.js";
 
 // Only presentation data crosses the authenticated wire. A revision identifies a
@@ -16,6 +16,7 @@ export const ExtensionCatalogueSchema = z.object({
       previousVersion: z.string().max(80).optional(),
       enabled: z.boolean(),
       hasStarter: z.literal(true).optional(),
+      effects: z.array(ExtensionEffectSchema).max(8).optional(),
       skills: z.array(z.object({ id: z.string(), title: z.string() }).strict()).max(32),
     }).strict(),
     z.object({ id: ExtensionIdSchema, problem: z.literal("unreadable") }).strict(),

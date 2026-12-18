@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readExtensionManifest } from "../packages/contracts/src/extension-manifest.js";
 import { cpus, totalmem } from "node:os";
 import { dirname, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -43,8 +44,13 @@ function fixture(preset: EffectClip["preset"]["id"], fps: number, index = 0): Ef
 
 const samples: Array<{ id: string; frame: number; particles: number; sha256: string }> = [];
 const cases: Array<Record<string, unknown>> = [];
-for (const preset of EFFECT_PRESET_CATALOGUE) for (const fps of [24, 25, 30]) for (const [width, height] of [[1280, 720], [1080, 1920]] as const) {
-  const effect = fixture(preset.id, fps);
+// Keep the existing CI pixel baseline independently reproducible.
+const presets = process.argv.includes("--fireflies")
+  ? readExtensionManifest(readFileSync(new URL("../docs/extensions/fireflies/extension.json", import.meta.url))).contributes.effects!
+  : EFFECT_PRESET_CATALOGUE;
+for (const preset of presets) for (const fps of [24, 25, 30]) for (const [width, height] of [[1280, 720], [1080, 1920]] as const) {
+  const effect = "base" in preset ? defaultEffectClip({ id: "cl_benchmark0", lineageId: "ef_benchmark0", seed: 3735928559,
+    startFrame: 0, durationFrames: EFFECT_RENDER_PROFILE.maxDurationSeconds * fps, preset: preset.base.id }, preset.controls) : fixture(preset.id, fps);
   const last = effect.durationFrames - 1;
   // Intentionally unordered seeks include opening, distant middle and the 30-minute boundary.
   const frames = [0, last, fps + 7, fps * 1200 + 13, 1, last - fps, fps * 60 + 5, fps - 1, last - 2, fps * 900 + 11, 2, last - 7];

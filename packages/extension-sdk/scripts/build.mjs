@@ -13,3 +13,4 @@ await writeFile("dist/index.d.ts", types);
 await copyFile("../../docs/extensions/extension.schema.json", "dist/extension.schema.json");
 await cp("../../docs/extensions/example", "dist/example", { recursive: true });
 await cp("../../docs/extensions/starter", "dist/starter", { recursive: true });
+await cp("../../docs/extensions/fireflies", "dist/fireflies", { recursive: true });
