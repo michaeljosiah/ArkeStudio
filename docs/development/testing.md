@@ -61,7 +61,12 @@ node --import tsx apps/desktop/scripts/smoke-extensions.mjs --tools
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --panel
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --sheets
 node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --workflow
+node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --writer
 ```
+
+The writer check uses the [mock reviewer](../extensions/mock-writer.mjs) with simulated pairing and approval.
+In `packages/coordinator`, run `node --import tsx --test test/extensions/writing.test.ts test/v2-launch.test.ts`
+for cancellation, malformed messages, world switches, grants and the existing launch protocol.
 
 The workflow check reviews the saved chapter and cancels before generation. In `packages/coordinator`, run
 `node --import tsx --test --test-name-pattern="listening workflow" test/extensions/listening-restart.test.ts test/productions/audiobook-listening.test.ts test/productions/audiobook.test.ts`.

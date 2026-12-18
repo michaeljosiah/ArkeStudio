@@ -65,6 +65,9 @@ Coordinator `world/extension-data.ts` owns the optional portable file and fallba
 projection. The registry matches exact releases. `world/commit.ts` applies the
 reader boundary in the same commit. See [portable worlds](../extensions/portable-worlds.md)
 and `test/world/extension-data.test.ts`.
+[Local chapter review](../extensions/writing.md) pairs through `coordinator/src/harness/v2-launch.ts`.
+`harness/writing-wire.ts` owns framing, `extensions/writing.ts` owns the single-use grant and
+`client/src/screens/writing-bridge.tsx` presents pairing and ephemeral feedback.
 [Listening workflows](../extensions/workflows.md) use `contracts/src/extension-workflows.ts`,
 `coordinator/src/extensions/listening.ts` and `client/src/screens/listening-workflow.tsx`.
 Checkpoints live in the app profile. Narration and export reuse the existing chapter commands.

@@ -15,6 +15,10 @@ Edit `writer.fantasy/skills/magic.md` and `writer.fantasy/extension.json` before
 
 The last three commands print the same SHA-256 for identical inputs. Once installed, the tool runs offline. In Studio, open Settings → Extensions → Install from file and choose your archive.
 
+## Test a writing runtime
+
+Run `npx arke-extension init writer.proof --template writing`, then `npx arke-extension check-writer writer.proof`. See the [protocol and mock runtime](https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/writing.md).
+
 ## Guide a chapter workflow
 
 Run `npx arke-extension init writer.audio --template workflow` and follow [Make a listening copy](https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/workflows.md).

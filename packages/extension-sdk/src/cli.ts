@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+import { randomUUID } from "node:crypto";
+import { createInterface } from "node:readline";
+import { pairWriter, pairingCode } from "../../coordinator/src/harness/writing-wire.js";
+import type { WritingProgress, WritingRuntime } from "../../contracts/src/extension-writing.js";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +14,7 @@ import { writeZip } from "../../coordinator/src/productions/zip.js";
 
 const usage = [
   "arke-extension init publisher.package [--template skill|starter|effect|model|recipe|provider|report|formats|tool|panel|sheets|workflow|writing]",
+  "arke-extension check-writer <folder>",
   "arke-extension validate <folder>",
   "arke-extension pack <folder> --out <file.arke-extension>",
   "arke-extension inspect <file.arke-extension>",
@@ -51,6 +56,24 @@ async function pack(folder: string) {
   return writeZip(files);
 }
 
+async function checkWriter(runtime?: WritingRuntime) {
+  if (!runtime) throw new Error("Choose a writing runtime pack.");
+  const lines = createInterface({ input: process.stdin });
+  console.error("Paste the one-use local pairing code, then press Enter.");
+  const code = pairingCode((await lines[Symbol.asyncIterator]().next()).value ?? "");
+  lines.close();
+  if (!code) throw new Error("Invalid pairing code.");
+  const wire = await pairWriter(runtime, code);
+  const request = randomUUID();
+  const timer = setTimeout(() => wire.close(request), 10_000);
+  const progress: WritingProgress = { status: "writing-bridge", phase: "reviewing" };
+  try {
+    await wire.review(request, async () => "The river was still.\n\nThen a bell rang.", () => true, progress);
+    console.log("Passed handshake, chapter read, review text and usage.");
+  } catch { throw new Error("Check frame order, size and completion within ten seconds."); }
+  finally { clearTimeout(timer); wire.close(); }
+}
+
 async function main() {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
     out: { type: "string" }, template: { type: "string" }, help: { type: "boolean", short: "h" },
@@ -60,6 +83,7 @@ async function main() {
   if (positionals.length !== 2 || !source || (command !== "pack" && values.out !== undefined)) throw new Error(usage);
   if (values.template !== undefined && (command !== "init" || !["skill", "starter", "effect", "model", "recipe", "provider", "report", "formats", "tool", "panel", "sheets", "workflow", "writing"].includes(values.template))) throw new Error(usage);
   if (command === "init") return init(source, values.template);
+  if (command === "check-writer") return checkWriter((await inspectExtension(await pack(source))).manifest.contributes.writing);
   if (command !== "validate" && command !== "inspect" && command !== "pack") throw new Error(usage);
   const bytes = command === "inspect" ? await readPackFile(source) : await pack(source);
   const { manifest, digest } = await inspectExtension(bytes);
