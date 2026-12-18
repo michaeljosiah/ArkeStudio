@@ -2,6 +2,7 @@ import { ExtensionCommandSchema, UnsupportedExtensionAccess, type ExtensionReply
 import type { ExtensionRegistry } from "@arke-studio/coordinator";
 
 interface ExtensionDialogs {
+  starter?(command: import("@arke-studio/contracts").StarterCommand): Promise<ExtensionReply>;
   dependencies?(worldId: string): Promise<import("@arke-studio/contracts").WorldDependency[]>;
   pick(): Promise<string | undefined>;
   confirm(action: string, message: string, detail: string): Promise<boolean>;
@@ -24,6 +25,10 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
   const cancelled = { status: "cancelled" } as const;
   let selecting = false;
   try {
+    if (command.kind === "preview-starter" || command.kind === "stage-starter") {
+      return await dialogs.starter?.(command).catch(() => undefined)
+        ?? { status: "failed", reason: "Reopen the world and preview the starter again." };
+    }
     if (command.kind === "preview-skill") {
       const { id, revision } = command;
       const read = await registry.readSkill(id, revision);
@@ -43,7 +48,8 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
       const detail = [
         manifest.id + " · Unverified publisher",
         plan.currentVersion ? "Version " + plan.currentVersion + " → " + manifest.version : "Version " + manifest.version,
-        "Markdown guidance only. No additional permissions.",
+        "No additional permissions.",
+        ...("starter" in manifest.contributes ? ["Starter sheets are copied only after you approve a proposal."] : []),
         "Review the guidance before sharing it with a model.",
         "",
         ...manifest.contributes.skills.map(skill => "• " + skill.title),

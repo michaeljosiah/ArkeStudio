@@ -440,6 +440,7 @@ function registerHostIpc(): void {
     }
     return manageExtensions(registry, input, {
       dependencies: id => coordinator!.extensionDependencies(id),
+      starter: command => coordinator!.starter(command),
       ready: () => !shuttingDown && window === parent && !parent.isDestroyed() && coordinator?.extensions === registry,
       pick: async () => {
         const result = await dialog.showOpenDialog(parent, { title: "Install extension", properties: ["openFile"],

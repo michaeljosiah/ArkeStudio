@@ -25,6 +25,10 @@ it("installs outside the workspace, builds a repeatable pack and opens it in Stu
   await assert.rejects(run("init", "writer.fantasy"), /EEXIST/);
   const valid = JSON.parse((await run("validate", "writer.fantasy")).stdout);
   assert.deepEqual(valid.skills, ["writer.fantasy/magic"]);
+  await run("init", "writer.river", "--template", "starter");
+  await run("pack", "writer.river", "--out", "river.arke-extension");
+  const starter = JSON.parse((await run("inspect", "river.arke-extension")).stdout);
+  assert.deepEqual(starter.sheets, ["river-keeper", "forgotten-ford"]);
   for (const archive of ["first.arke-extension", "second.arke-extension"]) {
     await run("pack", "writer.fantasy", "--out", archive);
     assert.deepEqual(JSON.parse((await run("inspect", archive)).stdout), valid);

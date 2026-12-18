@@ -2,7 +2,7 @@
 
 An extension pack describes what it adds to Studio. Start with the [Fantasy toolkit](example/extension.json) and its [skill](example/skills/magic.md). Together they describe a way to check the cost of magic in a story.
 
-API 1 supports local Markdown skill packs. [Try a skill in World Chat](skills.md) or follow [the extension roadmap](https://github.com/michaeljosiah/ArkeStudio/issues/3702).
+API 1 supports local Markdown skills and native world starters. [Try a skill in World Chat](skills.md), [create linked sheets](starters.md) or follow [the extension roadmap](https://github.com/michaeljosiah/ArkeStudio/issues/3702).
 
 ## Install a pack
 
@@ -36,7 +36,8 @@ All fields are required. A slug starts with a lowercase English letter. It can c
 | `version` | Package version in SemVer, up to 80 characters, for example `1.0.0`. |
 | `apiVersion` | The format major. Use the number `1`. |
 | `permissions` | Use `[]`. A skill supplies guidance and grants no access. |
-| `contributes.skills` | An array of 1 to 32 skills. |
+| `contributes.skills` | One to 32 skills. Optional when a starter is present. |
+| `contributes.starter` | Optional [set of native sheets and prose guidance](starters.md). |
 
 Each skill has five fields. Keep labels on one line and trim surrounding whitespace.
 

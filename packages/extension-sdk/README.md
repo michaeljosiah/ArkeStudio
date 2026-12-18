@@ -1,6 +1,6 @@
 # Arke Studio extension SDK
 
-Create and check Markdown skill packs with Node.js 22.12 or newer. Install the SDK tarball in an empty project. Replace the path with the file you downloaded.
+Create and check skill packs and world starters with Node.js 22.12 or newer. Install the SDK tarball in an empty project. Replace the path with the file you downloaded.
 
 ```sh
 npm init -y
@@ -15,6 +15,10 @@ Edit `writer.fantasy/skills/magic.md` and `writer.fantasy/extension.json` before
 
 The last three commands print the same SHA-256 for identical inputs. Once installed, the tool runs offline. In Studio, open Settings → Extensions → Install from file and choose your archive.
 
+## Create a world starter
+
+To scaffold a world starter, use `npx arke-extension init writer.river --template starter`. Validate and pack that folder in the same way. It needs only `extension.json`.
+
 ## Read a manifest from TypeScript
 
 ```ts
@@ -26,4 +30,4 @@ export function skillNames(bytes: Uint8Array) {
 }
 ```
 
-Use `@arke-studio/extension-sdk/extension.schema.json` for editor hints. The [format guide](https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/README.md) covers limits, versioning and common errors. SDK 0.1 supports extension API 1 Markdown packs.
+Use `@arke-studio/extension-sdk/extension.schema.json` for editor hints. The [format guide](https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/README.md) covers limits, versioning and common errors. SDK 0.1 supports extension API 1 skills and starters.

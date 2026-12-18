@@ -32,6 +32,10 @@ Coordinator `world/extension-data.ts` owns the optional portable file and fallba
 projection. The registry matches exact releases. `world/commit.ts` applies the
 reader boundary in the same commit. See [portable worlds](../extensions/portable-worlds.md)
 and `test/world/extension-data.test.ts`.
+For [world starters](../extensions/starters.md), desktop Settings calls
+`extensions/starter.ts` in the coordinator. It uses native sheet serialization
+and the proposal manager. See `test/extensions/starter.test.ts` and run the
+desktop extension smoke check with `--starter`.
 The [extension SDK](../../packages/extension-sdk/README.md) bundles the same
 manifest reader and archive verifier. Its `src/index.ts` defines the public API,
 `src/cli.ts` owns the commands and `test/packed.test.mjs` exercises the installed
