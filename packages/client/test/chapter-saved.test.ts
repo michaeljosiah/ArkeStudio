@@ -24,6 +24,20 @@ it("ignores refused, unchanged, incomplete, unrelated and cancelled acknowledgem
   assert.deepEqual(events, []);
 });
 
+it("keeps the watch armed across a newer edit and waits for its saved revision", async () => {
+  const events: ChapterSaved[] = [];
+  const watch = nextChapterSave(subject, event => events.push(event), 2);
+  watch.accept(saved("first"), "first");
+  watch.ready(null);
+  await wait(20);
+  watch.accept(saved("next"), "next");
+  watch.ready("revision-first");
+  await wait(20);
+  assert.deepEqual(events, []);
+  watch.ready("revision-next");
+  assert.deepEqual(events.map(event => event.eventId), ["next"]);
+});
+
 it("coalesces saves to one event, ignores duplicates and closes before the callback can recurse", async () => {
   const events: ChapterSaved[] = [];
   const watch = nextChapterSave(subject, event => {
@@ -31,6 +45,7 @@ it("coalesces saves to one event, ignores duplicates and closes before the callb
     watch.accept(saved("recursive"), "recursive");
   }, 5);
   for (const id of ["1", "2", "2", "3", "1"]) watch.accept(saved(id), id);
+  watch.ready("revision-3");
   await wait(30);
   assert.deepEqual(events, [{ type: "chapter.saved", eventId: "3", origin: "editor",
     chapterId: "river", revision: "revision-3" }]);

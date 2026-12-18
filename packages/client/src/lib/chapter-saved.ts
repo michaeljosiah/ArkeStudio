@@ -15,6 +15,16 @@ export function nextChapterSave(subject: { worldId: string; productionId: string
   let closed = false;
   let latest: ChapterSaved | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let readyHash: string | null = subject.hash;
+  function flush() {
+    if (closed || timer || !latest || latest.revision !== readyHash) return;
+    cancel();
+    deliver(latest);
+  }
+  function ready(hash: string | null) {
+    readyHash = hash;
+    flush();
+  }
   const seen = new Set<string>();
   function cancel() {
     closed = true;
@@ -28,14 +38,14 @@ export function nextChapterSave(subject: { worldId: string; productionId: string
     if (seen.size === 32) seen.delete(seen.values().next().value!);
     seen.add(result.requestId);
     clearTimeout(timer);
+    latest = undefined;
     if (result.hash === subject.hash) return;
     latest = { type: "chapter.saved", origin: "editor", eventId: result.requestId,
       chapterId: subject.chapterId, revision: result.hash };
     timer = setTimeout(() => {
-      if (closed || !latest) return;
-      cancel();
-      deliver(latest);
+      timer = undefined;
+      flush();
     }, delay);
   }
-  return { accept, cancel };
+  return { accept, ready, cancel };
 }

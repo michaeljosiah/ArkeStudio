@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
+import { useLayoutEffect, useState, type MutableRefObject } from "react";
 import { nextChapterSave, type ChapterSaved } from "../lib/chapter-saved.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { useStoreSelector } from "../lib/store.js";
@@ -21,11 +21,10 @@ function ChapterActions({ worldId, productionId, chapterId, file, hash, body, re
   Subject & { manage: NonNullable<NonNullable<Window["arke"]>["extensions"]>; items: ReturnType<typeof reportItems> }) {
   const [armed, setArmed] = useState(false);
   const [trigger, setTrigger] = useState<{ key: string; event: ChapterSaved } | null>(null);
-  const current = useRef({ ready, hash });
   useLayoutEffect(() => {
-    current.current = { ready, hash };
+    watch.current?.ready(ready ? hash : null);
     if (!ready || trigger && trigger.event.revision !== hash) setTrigger(null);
-  }, [hash, ready, trigger]);
+  }, [hash, ready, trigger, watch]);
   useLayoutEffect(() => () => {
     watch.current?.cancel();
     watch.current = null;
@@ -38,7 +37,7 @@ function ChapterActions({ worldId, productionId, chapterId, file, hash, body, re
     watch.current = nextChapterSave({ worldId, productionId, file, chapterId, hash }, event => {
       setArmed(false);
       watch.current = null;
-      if (current.current.ready && current.current.hash === event.revision) setTrigger({ key, event });
+      setTrigger({ key, event });
     });
   };
   const selected = body.replace(/\r\n?/g, "\n");
