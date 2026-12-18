@@ -4,6 +4,9 @@
     "paths": {
       "@arke-studio/contracts": [
         "../contracts/src/index.ts"
+      ],
+      "@arke-studio/providers": [
+        "../providers/src/index.ts"
       ]
     },
     "types": [
