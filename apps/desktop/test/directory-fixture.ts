@@ -27,6 +27,7 @@ export async function sampleRelease(folder: string, version = "1.0.0") {
     asset: "https://github.com/pilot/examples/releases/download/v" + version + "/" + id + ".arke-extension",
     bytes: bytes.length, sha256: pack.digest, review: "approved", permissions: [],
     categories: contributionKinds(pack.manifest) as DirectoryRelease["categories"],
+    sourceCommit: "a".repeat(40), testedStudio: "0.5.184", access: "No extra access on install.",
     license: "AGPL-3.0-only", changes: "Staging example " + version,
   };
   return { item, bytes };
