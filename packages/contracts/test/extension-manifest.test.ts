@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { it } from "node:test";
+import { Ajv } from "ajv";
+import { zodToJsonSchema } from "zod-to-json-schema";
+import { ExtensionManifestSchema, extensionSkillId, readExtensionManifest } from "../src/extension-manifest.js";
+
+const docs = new URL("../../../docs/extensions/", import.meta.url);
+const example = readFileSync(new URL("example/extension.json", docs));
+const manifest = readExtensionManifest(example);
+const skill = manifest.contributes.skills[0]!;
+
+it("keeps the published API 1 example readable and its identity independent of version", () => {
+  assert.equal(extensionSkillId(manifest, skill), "example.fantasy/magic");
+  assert.equal(extensionSkillId({ ...manifest, version: "2.0.0" }, skill), "example.fantasy/magic");
+  assert.ok(readFileSync(new URL("example/" + skill.bodyPath, docs), "utf8").trim());
+});
+
+it("keeps the editor schema current and checks the same structural fixtures in Studio", () => {
+  const schema = JSON.parse(readFileSync(new URL("extension.schema.json", docs), "utf8"));
+  assert.deepEqual(schema, zodToJsonSchema(ExtensionManifestSchema, { $refStrategy: "none" }));
+  const validate = new Ajv().compile(schema);
+  function check(change: object, expected: boolean) {
+    const input = { ...manifest, ...change };
+    assert.equal(validate(input), expected, JSON.stringify(change));
+    assert.equal(ExtensionManifestSchema.safeParse(input).success, expected, JSON.stringify(change));
+  }
+  check({}, true);
+  check({ version: "1.2.3-beta.2+build.01" }, true);
+  for (const version of ["01.2.3", "1.2", "v1.2.3", "1.2.3-01"]) check({ version }, false);
+  for (const id of ["core.pack", "arke.pack", "arke-studio.pack", "Example.pack", "a..b"]) check({ id }, false);
+  check({ apiVersion: 99 }, false);
+  check({ permissions: ["world:write"] }, false);
+  check({ contributes: { plugins: [] } }, false);
+  check({ contributes: { skills: [] } }, false);
+  check({ entrypoint: "run.js" }, false);
+  for (const bodyPath of ["../escape.md", "skills/../x.md", "skills\\x.md", "skills/aux.md", "skills/X.md"]) {
+    check({ contributes: { skills: [{ ...skill, bodyPath }] } }, false);
+  }
+});
+
+it("rejects ambiguous inventory and names the conflicting field", () => {
+  for (const second of [{ ...skill, id: "other" }, { ...skill, bodyPath: "skills/other.md" }]) {
+    const bytes = Buffer.from(JSON.stringify({ ...manifest, contributes: { skills: [skill, second] } }));
+    assert.throws(() => readExtensionManifest(bytes), /skills\.1\.(bodyPath|id): Choose a unique/);
+  }
+});
+
+it("refuses duplicate keys before their earlier values can be hidden", () => {
+  const text = example.toString();
+  const duplicate = text.replace('"title"', '"ti\\u0074le":"hidden", "title"');
+  assert.throws(() => readExtensionManifest(Buffer.from(duplicate)), /duplicate key/);
+  const escaped = { ...manifest, name: 'An example with { "id": and }' };
+  assert.deepEqual(readExtensionManifest(Buffer.from(JSON.stringify(escaped))), escaped);
+  assert.throws(() => readExtensionManifest(Buffer.from([0xff])), /UTF-8/);
+  assert.throws(() => readExtensionManifest(Buffer.alloc(65537)), /64 KiB/);
+  assert.throws(() => readExtensionManifest(Buffer.from(text.replace('"apiVersion": 1', '"apiVersion": 99'))), /apiVersion/);
+});

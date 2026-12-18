@@ -1,0 +1,18 @@
+{
+  "id": "example.fantasy",
+  "name": "Fantasy toolkit",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "permissions": [],
+  "contributes": {
+    "skills": [
+      {
+        "id": "magic",
+        "title": "Magic consistency",
+        "when": "checking a chapter against the cost of magic",
+        "version": 1,
+        "bodyPath": "skills/magic.md"
+      }
+    ]
+  }
+}

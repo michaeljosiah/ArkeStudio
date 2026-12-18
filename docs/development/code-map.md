@@ -9,6 +9,10 @@ Use this map to locate a change, then follow imports and exact message/event nam
 
 ## Repository layout
 
+Extension API 1 (SPEC-068) starts in contracts `src/extension-manifest.ts`. Its
+[format guide](../extensions/README.md) includes the generated schema and skill fixture.
+Contracts `test/extension-manifest.test.ts` checks the published sample and schema against the reader.
+
 The repository is an npm workspaces monorepo, `packages/*` and `apps/*`, shipped as an Electron
 desktop app. Worlds are portable folders; the app presents and operates on them. Where new code
 belongs, and which logic stays out of `coordinator.ts` and the client store, is set out in
