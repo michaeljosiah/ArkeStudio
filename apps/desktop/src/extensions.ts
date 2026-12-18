@@ -2,6 +2,7 @@ import { ExtensionCommandSchema, InvalidExtensionEffect, UnsupportedExtensionAcc
 import type { ExtensionRegistry } from "@arke-studio/coordinator";
 
 interface ExtensionDialogs {
+  report?(command: Extract<import("@arke-studio/contracts").ExtensionCommand, { kind: "run-report" | "cancel-report" }>): Promise<ExtensionReply>;
   readToken?(): string;
   starter?(command: import("@arke-studio/contracts").StarterCommand): Promise<ExtensionReply>;
   dependencies?(worldId: string): Promise<import("@arke-studio/contracts").WorldDependency[]>;
@@ -18,6 +19,9 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
     return { status: "failed", reason: "Open Extensions in a ready Studio desktop session." };
   }
   const command = parsed.data;
+  if (command.kind === "run-report" || command.kind === "cancel-report") {
+    return await dialogs.report?.(command) ?? { status: "failed", reason: "Selection reports need the Windows desktop app." };
+  }
   if (command.kind === "world-dependencies") {
     const records = await dialogs.dependencies?.(command.worldId).catch(() => undefined);
     return records && dialogs.ready() ? { status: "dependencies", records }
@@ -67,6 +71,7 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
         manifest.id + " · Unverified publisher",
         plan.currentVersion ? "Version " + plan.currentVersion + " → " + manifest.version : "Version " + manifest.version,
         "No additional permissions on install.",
+        ...(manifest.contributes.reports ?? []).map(item => "WebAssembly report · " + item.title + " · requires approval for each selection."),
         ...(manifest.contributes.providers ?? []).map(p => "Image service · " + p.origin +
           " · Unverified $" + p.pricing.microUsdPerImage / 1e6 + " per image. Connect separately in Extensions."),
         ...("starter" in manifest.contributes ? ["Starter sheets are copied only after you approve a proposal."] : []),

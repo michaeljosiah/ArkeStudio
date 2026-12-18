@@ -970,6 +970,50 @@
           },
           "minItems": 1,
           "maxItems": 4
+        },
+        "reports": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 80,
+                "allOf": [
+                  {
+                    "pattern": "^\\S(?:[^\\r\\n]*\\S)?$"
+                  },
+                  {
+                    "pattern": "^[^\\p{Cc}\\p{Cf}]+$"
+                  }
+                ]
+              },
+              "target": {
+                "type": "string",
+                "const": "selection-wasm-v1"
+              },
+              "program": {
+                "type": "string",
+                "minLength": 12,
+                "maxLength": 21848,
+                "contentEncoding": "base64"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "target",
+              "program"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 4
         }
       },
       "additionalProperties": false,
@@ -997,6 +1041,11 @@
         {
           "required": [
             "providers"
+          ]
+        },
+        {
+          "required": [
+            "reports"
           ]
         },
         {

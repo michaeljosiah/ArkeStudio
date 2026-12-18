@@ -18,7 +18,7 @@ node --import tsx scripts/measure-extensions.mjs
 
 On Linux run the same npm and Node commands. The test prints the report in the log.
 The three workshop packs cover skills, starters and effects. The consumer also builds
-the model, recipe and provider templates, checks their installed digests, tests refusal
+the model, recipe, provider and report templates, checks their installed digests, tests refusal
 of API 99 and opens a copied world in a fresh profile.
 
 - [ ] Follow [Maintain the contract](README.md#maintain-the-contract). Review schema and reference changes. The SDK suite checks guide links, typechecks the published TypeScript snippet and runs the [workshop](workshop.md) in a temporary project outside Studio. It inspects each archive and installs it through the profile store.

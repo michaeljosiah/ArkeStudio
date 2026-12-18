@@ -11,6 +11,8 @@ import { storyPublicationFileFilter } from "./story-publication-file.js";
 import { DesktopRemoteAccess, remoteGatewayPort } from "./remote-access.js";
 import { DesktopAgentAccess } from "./agent-access.js";
 import { manageExtensions } from "./extensions.js";
+import { SelectionReports } from "./selection-reports.js";
+import { runReport } from "./report-runner.js";
 import { AgentAttention } from "./agent-attention.js";
 import { AgentApproval } from "./agent-approval.js";
 import { openApprovalWindow } from "./agent-approval-window.js";
@@ -432,27 +434,33 @@ function publishStartup(state: StartupState): void {
 }
 
 function registerHostIpc(): void {
+  const worker = join(app.isPackaged ? process.resourcesPath : __dirname, "bin", "report-worker.cjs");
+  const reports = new SelectionReports(process.platform === "win32" && process.arch === "x64"
+    ? (program, text, signal) => runReport(worker, program, text, signal) : null);
   ipcMain.handle("arke:extensions", async (event, input: unknown) => {
     const parent = window;
     const registry = coordinator?.extensions;
     if (!parent || !registry || event.sender !== parent.webContents || event.senderFrame !== parent.webContents.mainFrame) {
       throw new Error("Manage extensions in the Studio desktop window.");
     }
+    const ready = () => !shuttingDown && window === parent && !parent.isDestroyed() && coordinator?.extensions === registry;
+    const confirm = async (action: string, message: string, detail: string) => {
+      const result = await dialog.showMessageBox(parent, { type: "question", message, detail,
+        buttons: ["Cancel", action], cancelId: 0, defaultId: 0 });
+      return result.response === 1;
+    };
     return manageExtensions(registry, input, {
+      report: command => reports.handle(command, registry, { ready, confirm, capture: input => coordinator!.captureReport(input) }),
       readToken: () => clipboard.readText(),
       dependencies: id => coordinator!.extensionDependencies(id),
       starter: command => coordinator!.starter(command),
-      ready: () => !shuttingDown && window === parent && !parent.isDestroyed() && coordinator?.extensions === registry,
+      ready,
       pick: async () => {
         const result = await dialog.showOpenDialog(parent, { title: "Install extension", properties: ["openFile"],
           filters: [{ name: "Arke extension", extensions: ["arke-extension"] }] });
         return result.canceled ? undefined : result.filePaths[0];
       },
-      confirm: async (action, message, detail) => {
-        const result = await dialog.showMessageBox(parent, { type: "question", message, detail,
-          buttons: ["Cancel", action], cancelId: 0, defaultId: 0 });
-        return result.response === 1;
-      },
+      confirm,
     });
   });
   ipcMain.handle("arke:remote-access", async (event, input: unknown) => {

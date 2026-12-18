@@ -97,6 +97,7 @@ export class ExtensionRegistry {
               installed.set(row.model, source);
             }
             packages.push({ id, revision: record.revision, name: manifest.name, version: manifest.version,
+              ...(manifest.contributes.reports ? { reports: manifest.contributes.reports.map(({ id, title }) => ({ id, title })) } : {}),
               ...(services.length ? { services: services.map(service => service.row) } : {}),
               ...(manifest.contributes.starter ? { hasStarter: true as const } : {}),
               ...(manifest.contributes.effects ? { effects: manifest.contributes.effects } : {}),
@@ -132,6 +133,17 @@ export class ExtensionRegistry {
     if (!row.enabled) return "disabled";
     if (row.version !== record.packageVersion || this.digests.get(row.id) !== record.digest) return "mismatched";
     return row.skills.some(skill => skill.id === record.contribution) ? "available" : "unsupported";
+  }
+
+  async readReport(id: string, revision: string, report: string) {
+    const row = this.catalogue.packages.find(entry => entry.id === id);
+    if (this.catalogue.status !== "ready" || !row || "problem" in row || !row.enabled ||
+        row.revision !== revision || !row.reports?.some(item => item.id === report)) return null;
+    const record = await this.store.get(id);
+    if (!record?.enabled || record.revision !== revision || !this.catalogue.packages.includes(row) ||
+        record.pack.digest !== this.digests.get(id)) return null;
+    const item = record.pack.manifest.contributes.reports?.find(item => item.id === report);
+    return item ? { ...item, digest: record.pack.digest, version: row.version } : null;
   }
 
   async readStarter(id: string, revision: string) {

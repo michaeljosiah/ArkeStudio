@@ -35,6 +35,10 @@ Run `npx arke-extension init writer.sketchbook --template recipe`. Adjust the ne
 
 Run `npx arke-extension init writer.sunrise --template provider`. Follow the [Image Jobs guide](https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/image-jobs.md) to run the demonstration service. Keep tokens outside your pack.
 
+## Selection report
+
+Run `npx arke-extension init writer.repeat --template report`. The [runtime guide](https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/report-runtime.md) shows how to compile the example, test a saved passage and handle limits. The report only sees the text approved for this run.
+
 ## Read a manifest from TypeScript
 
 ```ts

@@ -14,6 +14,10 @@ Choose **Install**, then expand the skill list. The [Fantasy toolkit example](ex
 
 ### What “no additional permissions” means
 
+Installation alone cannot run a report. A [selection report](report-runtime.md) contains
+WebAssembly code. Check the publisher, chapter and passage before choosing **Run once**.
+Declining leaves your work untouched. The result is text you can read or dismiss.
+
 A skill pack supplies text. It cannot run a program or obtain a password. You can inspect the full text before sharing it with a model. The model may run outside your PC. Read the instructions carefully and avoid sharing secrets.
 
 For an offline first try, [preview a starter](starters.md) and review the proposed sheets, or [add fireflies](effects.md) and play the cut. Neither action calls a model. If you move the world, [check its dependencies](portable-worlds.md) before installing anything else.

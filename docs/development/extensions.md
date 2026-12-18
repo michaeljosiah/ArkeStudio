@@ -5,7 +5,7 @@
 ## Trace the example
 
 1. The author declares `magic` in [extension.json](../extensions/example/extension.json). The manifest reader checks the local name. The archive reader verifies the declared Markdown file.
-2. After local confirmation, the profile store records the exact bytes and revision. No code runs from the archive.
+2. After local confirmation, the profile store records the exact bytes and revision. No code runs on installation.
 3. `createStudioHost` gives the coordinator one registry. A refresh reads installed IDs in sorted order, reports unreadable packages individually and publishes a new catalogue. Reconnecting clients receive the current catalogue.
 4. The writer selects `example.fantasy/magic`. The registry checks the current revision, enabled state and on-disk record before returning the body to the desktop preview.
 5. An explicit send gives the selected skill to one reply-only run. Its leased `read_skill` verifies the digest. Selecting a skill never changes the model, available actions or spending approval.

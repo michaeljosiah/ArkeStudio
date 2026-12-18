@@ -13,6 +13,8 @@ Extension API 1 (SPEC-068) starts in contracts `src/extension-manifest.ts`. Its
 [format guide](../extensions/README.md) includes the generated schema and fixtures.
 Desktop `src/report-runner.ts` supervises the [report worker](../extensions/report-runtime.md)
 in `src/report-worker.cjs`. The desktop build copies the trusted entry to `dist/bin`.
+Desktop `src/selection-reports.ts` owns one-run confirmation and cancellation.
+Coordinator `src/extensions/report.ts` resolves saved text from the captured store.
 Client `src/screens/editor-effect-library.tsx` resolves [pack presets](../extensions/effects.md)
 through the same contracts `defaultEffectClip` factory as built-in effects.
 Contracts `test/extension-manifest.test.ts` checks the published sample and schema against the reader.

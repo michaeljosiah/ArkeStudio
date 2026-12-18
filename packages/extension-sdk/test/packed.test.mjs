@@ -44,13 +44,17 @@ it("installs outside the workspace, builds a repeatable pack and opens it in Stu
   await run("pack", "writer.sunrise", "--out", "sunrise.arke-extension");
   assert.deepEqual(JSON.parse((await run("inspect", "sunrise.arke-extension")).stdout).providers,
     [{ id: "writer.sunrise/illustrator", origin: "http://127.0.0.1:49184" }]);
+  await run("init", "writer.repeat", "--template", "report");
+  await run("pack", "writer.repeat", "--out", "repeat.arke-extension");
+  assert.deepEqual(JSON.parse((await run("inspect", "repeat.arke-extension")).stdout).reports,
+    [{ id: "writer.repeat/repeat", target: "selection-wasm-v1" }]);
   const { ExtensionStore } = await import("../../coordinator/src/extensions/store.ts");
   const store = new ExtensionStore(join(cwd, "profile"));
   const sums = new Map((await readFile(join(cwd, "SHA256SUMS"), "utf8")).trim().split("\n")
     .map(line => line.split("  ").reverse()));
   assert.equal(sums.size, 3);
   const archives = {};
-  for (const name of ["fantasy", "river", "summer", "ink", "pencil", "sunrise"]) {
+  for (const name of ["fantasy", "river", "summer", "ink", "pencil", "sunrise", "repeat"]) {
     const archive = name + ".arke-extension";
     const inspected = JSON.parse((await run("inspect", archive)).stdout);
     assert.equal(inspected.id, "writer." + name);
