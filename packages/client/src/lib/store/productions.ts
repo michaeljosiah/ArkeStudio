@@ -364,6 +364,12 @@ export function layDubOnCut(
   return send({ kind: "lay-dub-on-cut", requestId, worldId, productionId, sceneId, ...options }) ? requestId : null;
 }
 
+/** Draw a scene's stretch of the Cut to watch, with its dub or its takes' own sound (SPEC-036 R-57); answered as `scene.watch`. */
+export function watchSceneSound(worldId: string, productionId: string, sceneId: string, mode: "dub" | "original"): string | null {
+  const requestId = ulid();
+  return send({ kind: "watch-scene-sound", requestId, worldId, productionId, sceneId, mode }) ? requestId : null;
+}
+
 /** Move an effect of a scene's dub onto its cue on the Cut, or back (SPEC-036 R-56); answered as `dub.moved`. */
 export function moveDubEffect(worldId: string, productionId: string, sceneId: string, spotId: string, back = false): string | null {
   const requestId = ulid();

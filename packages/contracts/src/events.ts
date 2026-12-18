@@ -564,6 +564,9 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
       reason: z.string().min(1).optional(),
     })
     .strict(),
+  /** `watch-scene-sound` answered (SPEC-036 R-57): the world file of the scene drawn as asked, or why it was not. */
+  z.object({ ...base, type: z.literal("scene.watch"), requestId: UlidSchema, worldId: UlidSchema, productionId: SlugSchema, sceneId: SceneIdSchema,
+    mode: z.enum(["dub", "original"]), file: z.string().min(1).max(400).optional(), reason: z.string().min(1).optional() }).strict(),
   /** `move-dub-effect` answered (SPEC-036 R-56): the frames the sound was moved by, or why it was not. */
   z.object({ ...base, type: z.literal("dub.moved"), requestId: UlidSchema, worldId: UlidSchema, productionId: SlugSchema, sceneId: SceneIdSchema,
     spotId: z.string().min(1).max(80), frames: z.number().int().min(-1_000_000).max(1_000_000).optional(), reason: z.string().min(1).optional() }).strict(),

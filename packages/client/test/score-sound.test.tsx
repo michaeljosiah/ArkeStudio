@@ -302,7 +302,7 @@ describe("the Score's Sound view", () => {
         await checked({ effects: [{ spotId: "sp_crack", heard: true, offsetFrames: 12 }] });
         await fire(laid.querySelector('.fy-sound__fx[data-heard="off"]')!, "onClick");
         const row = () => laid.querySelector('[data-testid="sound-cue"] [data-row="heard"]');
-        assert.equal(row()?.querySelector("b")?.textContent, "+12 fr");
+        assert.equal(row()?.querySelector("b")?.textContent, "12 frames late");
         await fire([...row()!.querySelectorAll("button")].find(button => button.textContent === "Move")!, "onClick");
         const moves = sent.filter((message): message is Extract<ClientMessage, { kind: "move-dub-effect" }> => message.kind === "move-dub-effect");
         assert.deepEqual(moves.map(message => [message.sceneId, message.spotId, message.back]), [["sc_creek", "sp_crack", undefined]]);
@@ -312,6 +312,30 @@ describe("the Score's Sound view", () => {
         await checked({ effects: [{ spotId: "sp_crack", heard: true, offsetFrames: 0, movedFrames: -12 }] });
         assert.equal(laid.querySelector('.fy-sound__fx[data-moved="true"] .fy-sound__moved')?.textContent, "+12 fr", "moved onto its cue: the frames it was off");
         assert.deepEqual([...row()!.querySelectorAll("button")].map(button => button.textContent), ["Undo"]);
+        assert.match(row()!.querySelector("b")!.textContent!, /^12 frames late · moved to \d+\.\d s$/, "in 294d's words");
+
+        // Listening (294d): each lane's sound under its cues, and the scene watched with its dub or its takes' own sound.
+        await checked({ effects: [{ spotId: "sp_crack", heard: true, offsetFrames: 0 }],
+          levels: { stepSec: 0.1, voices: Array.from({ length: 60 }, (_, i) => i < 30 ? 0.8 : 0), effects: Array.from({ length: 60 }, (_, i) => i === 52 ? 0.9 : 0) } });
+        assert.ok(laid.querySelector('[data-lane="effect"] .fy-sound__wave path'), "the effects lane's sound under its cues");
+        assert.ok(laid.querySelectorAll(".fy-sound__wave").length >= 2, "and the voices under the speaker's lines");
+        const listen = [...laid.querySelectorAll('[aria-label="Listen to"] button')];
+        assert.deepEqual(listen.map(button => [button.textContent, button.getAttribute("aria-pressed")]), [["Dub", "true"], ["Original", "false"]]);
+        await fire(laid.querySelector(".fy-sound__watchpress")!, "onClick");
+        const watches = () => sent.filter((message): message is Extract<ClientMessage, { kind: "watch-scene-sound" }> => message.kind === "watch-scene-sound");
+        assert.deepEqual(watches().map(message => [message.sceneId, message.mode]), [["sc_creek", "dub"]]);
+        await act(async () => __applyEventForTest({ type: "scene.watch", at: AT, requestId: watches()[0]!.requestId, worldId: world.meta.worldId,
+          productionId: production.meta.id, sceneId: "sc_creek", mode: "dub", file: ".staging/scene-watch/film/sc_creek-dub-0123456789abcdef.mp4" } as never));
+        const player = laid.querySelector("video.fy-sound__watch") as HTMLVideoElement;
+        assert.match(player.getAttribute("src")!, /\/media\/[^/]+\/\.staging\/scene-watch\/film\/sc_creek-dub-0123456789abcdef\.mp4/);
+        await fire(listen[1]!, "onClick");
+        assert.deepEqual(watches().map(message => message.mode), ["dub", "original"], "Original asked for while watching");
+        await act(async () => __applyEventForTest({ type: "scene.watch", at: AT, requestId: watches()[1]!.requestId, worldId: world.meta.worldId,
+          productionId: production.meta.id, sceneId: "sc_creek", mode: "original", reason: "The sound of Shot 1 is not measured yet, so it would play silent." } as never));
+        assert.equal(laid.querySelector("video.fy-sound__watch"), null);
+        assert.match(laid.querySelector("p.fy-sound__note")!.textContent!, /not measured yet/);
+        await fire(laid.querySelector(".fy-sound__watchpress")!, "onClick");
+        assert.equal(laid.querySelector("p.fy-sound__note"), null, "Watch pressed again closes it");
       } finally {
         __setBridgeForTest(null);
       }

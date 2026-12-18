@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { DUB_PICTURE_SEC, DUB_PART_SEC, dubPictureTimeline, ModelWorldChatActionSchema, scoreDubPlan, sceneSoundBoard, seedStoryPictureTimeline, applyTimelineCommands, basePictureTrack, dubSplitPrompt, dubStemLane, layDubCommands, moveDubPieceCommands, parseStemFileName, sceneDubSet, stemFileName, type ArtifactSidecar, type ProductionBundle, type Scene, type SceneScore, type ScoreLine, type ScoreSpot } from "../src/index.js";
+import { DUB_PICTURE_SEC, DUB_PART_SEC, dubPictureTimeline, ModelWorldChatActionSchema, scoreDubPlan, sceneSoundBoard, seedStoryPictureTimeline, applyTimelineCommands, basePictureTrack, dubSplitPrompt, dubStemLane, layDubCommands, moveDubPieceCommands, originalSoundTimeline, dubLevel, parseStemFileName, sceneDubSet, stemFileName, type ArtifactSidecar, type ProductionBundle, type Scene, type SceneScore, type ScoreLine, type ScoreSpot } from "../src/index.js";
 
 /**
  * The dub's prompt, made from the Score's cues by code (design turn 294, step 4): each line and each
@@ -275,6 +275,31 @@ describe("a dub's sound moved onto its cue (design turn 294, rule 9)", () => {
     assert.deepEqual(laneOf(applyTimelineCommands(later, back)), [[0, 100, 0], [100, 30, 100], [130, 110, 130]], "every frame of the file where it was");
     assert.equal(moveDubPieceCommands(timeline, "cl_lane", { fromFrame: 10, toFrame: 40 }, -12, ids), null, "no room before the lane's first frames");
     assert.equal(moveDubPieceCommands(timeline, "cl_lane", { fromFrame: 100, toFrame: 130 }, 0, ids), null);
+  });
+});
+
+describe("listening to a dub (design turn 294d)", () => {
+  it("plays the scene as it sounded before its dub: the dub's lanes off, its takes unmuted, every other track as it is", () => {
+    const made = production([{ id: "sh_1", durationSec: 4 }, { id: "sh_2", durationSec: 6 }, { id: "sh_3", durationSec: 4 }], [[T1, "sh_1"], [T2, "sh_2"], [T3, "sh_3"]]);
+    const seeded = seedStoryPictureTimeline(made);
+    const VOICES = "ar_01J8E00000000000000000V001", SONG = "ar_01J8E00000000000000000M001";
+    const laid = applyTimelineCommands(seeded, [
+      ...layDubCommands(seeded, { startFrame: 0, endFrame: 240 }, [{ startFrame: 0, endFrame: 240, lanes: { voices: { artifactId: VOICES, label: "voices" } } }], () => "cl_voices"),
+      { kind: "add-track", trackId: "tr_song", trackKind: "music", name: "Song" },
+      { kind: "place", trackId: "tr_song", clip: { id: "cl_song", startFrame: 0, durationFrames: 336, sourceInFrames: 0, source: { kind: "artifact", artifactId: SONG, label: "Song" } } },
+      // The next scene's shot muted by its own editor: not this scene's to unmute.
+      { kind: "set-clip-audio", clipId: basePictureTrack(seeded)!.clips[2]!.id, audio: "mute" },
+    ]);
+    const original = originalSoundTimeline(laid, { startFrame: 0, endFrame: 240 }, new Set([VOICES]));
+    const all = (timeline: typeof laid) => timeline.tracks.flatMap(track => track.clips);
+    assert.equal(all(original).some(clip => clip.id === "cl_voices"), false, "the dub's voices are taken off");
+    assert.equal(all(original).some(clip => clip.id === "cl_song"), true, "the song stays");
+    assert.deepEqual(basePictureTrack(original)!.clips.map(clip => clip.audio ?? "keep"), ["keep", "keep", "mute"], "the scene's takes play their own sound; the shot after it stays as the Cut has it");
+    assert.equal(basePictureTrack(laid)!.clips[0]!.audio, "mute", "the Cut itself is never changed");
+  });
+
+  it("draws a lane's level from silence at −60 dBFS to full scale at 0", () => {
+    assert.deepEqual([dubLevel(-120), dubLevel(-60), dubLevel(-30), dubLevel(0), dubLevel(3)], [0, 0, 0.5, 1, 1]);
   });
 });
 

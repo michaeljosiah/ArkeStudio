@@ -2597,6 +2597,13 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
    * Move an effect's sound onto its cue on the Cut (design turn 294, rule 9; SPEC-036 R-56), or with
    * `back` move it back where the dub put it, as one timeline revision. Answered as `dub.moved`.
    */
+  /**
+   * Watch a scene's stretch of the Cut (design turn 294d, SPEC-036 R-57): as the Cut plays it with its
+   * dub laid (`dub`), or with the takes' own sound in its place (`original`), drawn on this machine.
+   * Answered as `scene.watch` with the file to play.
+   */
+  z.object({ kind: z.literal("watch-scene-sound"), requestId: UlidSchema, worldId: UlidSchema, productionId: SlugSchema, sceneId: SceneIdSchema,
+    mode: z.enum(["dub", "original"]) }).strict(),
   z.object({ kind: z.literal("move-dub-effect"), requestId: UlidSchema, worldId: UlidSchema, productionId: SlugSchema, sceneId: SceneIdSchema,
     spotId: z.string().min(1).max(80), back: z.boolean().optional() }).strict(),
   /**

@@ -135,6 +135,8 @@ export const REMOTE_COMMAND_ACCESS = {
   "check-dub": "studio",
   // An effect of a scene's dub moved onto its cue on the Cut: an edit at the author's press.
   "move-dub-effect": "studio",
+  // A scene's stretch of the Cut drawn to watch, with its dub or its takes' own sound.
+  "watch-scene-sound": "studio",
   "create-chapter": "studio", "open-chapter": "studio", "read-chapter-version": "studio", "save-chapter": "studio", "set-comic-lettering": "studio", "place-comic-lettering": "studio", "finish-comic-page": "studio", "save-episode-script": "studio", "save-comic-script": "studio", "quote-comic-page": "studio", "make-comic-page": "studio", "check-comic-take": "studio", "accept-comic-take": "studio", "see-comic-warning": "studio", "export-comic": "studio", "set-comic-settings": "studio", "hear-drama-lines": "studio", "generate-drama-sound": "studio", "decide-drama-take": "studio", "set-drama-role": "studio", "set-drama-verdict": "studio", "read-drama-source": "studio", "publish-drama-edition": "studio", "list-drama-editions": "studio", "decide-drama-note": "studio",
   "retire-chapter": "studio", "restore-chapter-retired": "studio", "edit-chapter-plan": "studio",
   "restore-chapter": "studio", "save-bible": "studio", "restore-bible": "studio",

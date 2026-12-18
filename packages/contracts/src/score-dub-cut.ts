@@ -236,3 +236,28 @@ export function moveDubPieceCommands(timeline: ProductionTimeline, clipId: Timel
   }
   return commands;
 }
+
+/**
+ * The Cut as the scene sounded before its dub (294d's Original): the dub's lanes taken off and the
+ * scene's takes playing their own sound again, every other track as it is. Only for watching: it is
+ * never written.
+ */
+export function originalSoundTimeline(timeline: ProductionTimeline, stretch: { startFrame: number; endFrame: number },
+  laneIds: ReadonlySet<string>): ProductionTimeline {
+  const plays = (clip: { startFrame: number; durationFrames: number }) => clip.startFrame < stretch.endFrame && clip.startFrame + clip.durationFrames > stretch.startFrame;
+  const base = basePictureTrack(timeline);
+  return {
+    ...timeline,
+    tracks: timeline.tracks.map(track => ({
+      ...track,
+      clips: track.clips
+        .filter(clip => !(clip.source.kind === "artifact" && laneIds.has(clip.source.artifactId)))
+        .map(clip => {
+          if (track !== base || !plays(clip) || clip.audio !== "mute") return clip;
+          const { audio: _muted, ...own } = clip;
+          return own;
+        }),
+    })),
+  };
+}
+

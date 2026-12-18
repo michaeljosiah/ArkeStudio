@@ -8,6 +8,8 @@ import type { MediaProbe } from "../../src/media/probe.js";
 import { LAY_DUB_TARGET, layDubOnCut, type LayDubDeps } from "../../src/productions/lay-dub.js";
 import { checkSceneDub, decodeLane, moveDubEffect, placedOnsets } from "../../src/productions/dub-check.js";
 import { applySceneCommand } from "../../src/productions/scene-commands.js";
+import { renderSceneWatch } from "../../src/productions/scene-watch.js";
+import type { FfmpegRunner } from "../../src/takes/export.js";
 import type { AgentMediaTools } from "../../src/media/agent-media-tools.js";
 import type { WorldBundle } from "@arke-studio/contracts";
 import { fileLandedDubs, SCENE_DUB_TARGET, sceneBoardFor } from "../../src/productions/scene-dub.js";
@@ -240,6 +242,14 @@ describe("the checks after a dub (design turn 294, rule 9)", () => {
     assert.deepEqual([crack.heard, crack.offsetFrames], [true, 1], "the crack a frame late: on its cue, within three");
     assert.deepEqual([slam.heard, slam.offsetFrames], [true, 12], "the slam half a second late");
     assert.deepEqual(check.room, [{ spotId: "sp_room", heard: true }]);
+    // Each lane's sound on the scene's clock, as the board draws it under its cues (294d).
+    const levels = check.levels!, step = (sec: number) => Math.floor(sec / levels.stepSec + 1e-9);
+    assert.equal(levels.stepSec, 0.1);
+    assert.equal(levels.voices!.length, Math.ceil(board.sec / 0.1 - 1e-9));
+    assert.ok(levels.voices![step(lines[0]!.atSec + 0.05)]! > 0.7, "the voice under its line, a tone at −13.5 dBFS");
+    assert.equal(levels.voices![step(silent.atSec + 0.05)], 0, "the silent line draws nothing");
+    assert.ok(levels.effects![step(cueAt("sp_slam") + 0.5)]! > levels.effects![step(cueAt("sp_slam") + 2)]!, "the slam where it sounds");
+    assert.ok(levels.room!.every(level => level > 0 && level < 0.5), "the room low throughout");
     assert.ok(check.unasked.some(sound => sound.lane === "effects" && Math.abs(sound.atSec - knock) < 0.1), "the knock no cue asked for");
     // No dub split, nothing to check.
     assert.equal(await checkSceneDub(store, PRODUCTION, productionOf(store).scenes.find(scene => scene.id !== SCENE)!.id, { tools, mediaProbe: null, signal: new AbortController().signal }).catch(() => null), null);
@@ -347,6 +357,37 @@ describe("a lane's sounds where the Cut plays them", () => {
     const placed = placedOnsets([{ sec: 0.5, strength: 3 }, { sec: 6, strength: 2 }], pieces, 24);
     assert.deepEqual(placed.map(onset => [onset.sec, onset.piece?.clipId]), [[0.5, "cl_a"], [10.5, "cl_b"]], "the sound at 0.5 s plays twice; the one at 6 s in no clip");
     assert.deepEqual(placedOnsets([{ sec: 6, strength: 2 }], null, 24).map(onset => onset.sec), [6], "a lane not on the Cut is judged where the dub put it");
+  });
+});
+
+describe("watching a scene with its dub, and with its takes' own sound (design turn 294d)", () => {
+  it("draws the scene as the Cut plays it, kept until the Cut changes, and refuses Original while the takes' sound is unmeasured", async () => {
+    const { store, deps } = await dubbed(NIGHT);
+    const quoted = await layDubOnCut(store, PRODUCTION, { sceneId: SCENE, quoteOnly: true }, deps);
+    assert.ok(quoted.disposition === "quoted");
+    await layDubOnCut(store, PRODUCTION, { sceneId: SCENE, quoteToken: quoted.quote.token }, deps);
+    const runs: string[][] = [];
+    const runner = { slateFont: "", async run(args: string[]) { runs.push(args); await writeFile(args.at(-1)!, "a drawing of the scene"); } } as unknown as FfmpegRunner;
+    const signal = new AbortController().signal;
+    const voices = store.getBundle().artifacts.find(artifact => artifact.generation?.source === "stem" && artifact.generation.kept === "dialogue")!;
+
+    const dub = await renderSceneWatch(store, PRODUCTION, SCENE, "dub", runner, signal);
+    assert.match(dub.file, /^\.staging\/scene-watch\/saltlight\/sc_04-dub-[0-9a-f]{16}\.mp4$/);
+    await access(join(store.dir, dub.file));
+    assert.ok(runs[0]!.some(arg => arg.includes(voices.file)), "the dub's voices play in it, as the Cut plays them");
+    assert.deepEqual(await renderSceneWatch(store, PRODUCTION, SCENE, "dub", runner, signal), dub, "the same Cut is the same drawing");
+    assert.equal(runs.length, 1, "drawn once");
+
+    // Original takes the dub off and lets the takes play their own sound, which this fixture never measured.
+    await assert.rejects(renderSceneWatch(store, PRODUCTION, SCENE, "original", runner, signal), /is not measured yet, so it would play silent/);
+    assert.ok(timelineOf(store).tracks.some(track => track.clips.some(clip => clip.source.kind === "artifact" && clip.source.artifactId === voices.id)), "the Cut itself keeps its dub");
+
+    // A Cut changed is drawn again, and the older drawing of the same stretch let go.
+    await applyTimelineCommand(store, PRODUCTION, { kind: "commands", baseRevision: timelineOf(store).revision, sourceFingerprint: storyTimelineFingerprint(productionOf(store)),
+      commands: [{ kind: "set-clip-gain", clipId: timelineOf(store).tracks.find(track => track.kind === "dialogue")!.clips[0]!.id, gainDb: -3 }] });
+    const louder = await renderSceneWatch(store, PRODUCTION, SCENE, "dub", runner, signal);
+    assert.notEqual(louder.file, dub.file);
+    await assert.rejects(access(join(store.dir, dub.file)), "the older drawing is gone");
   });
 });
 

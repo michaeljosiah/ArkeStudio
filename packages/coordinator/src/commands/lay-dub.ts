@@ -3,6 +3,7 @@ import { describeCoordinatorError } from "../errors/user-message.js";
 import type { AgentMediaTools } from "../media/agent-media-tools.js";
 import type { MediaProbe } from "../media/probe.js";
 import { checkSceneDub, dubCheckKey, moveDubEffect } from "../productions/dub-check.js";
+import { renderSceneWatch } from "../productions/scene-watch.js";
 import { layDubOnCut, type LayDubResult } from "../productions/lay-dub.js";
 import type { EnqueueInput } from "../queue/dispatcher.js";
 import type { FfmpegRunner } from "../takes/export.js";
@@ -13,6 +14,7 @@ import type { CommandModule } from "./router.js";
 type DubLaid = Extract<DomainEvent, { type: "dub.laid" }>;
 type DubChecked = Extract<DomainEvent, { type: "dub.checked" }>;
 type DubMoved = Extract<DomainEvent, { type: "dub.moved" }>;
+type SceneWatch = Extract<DomainEvent, { type: "scene.watch" }>;
 /** The checks kept, by what they are of, so reopening the Sound view measures nothing again. */
 const CHECKS_KEPT = 24;
 
@@ -39,6 +41,8 @@ export function layDubCommands(ctx: Pick<CommandContext, "openStore" | "emit" | 
   transcriber?: () => ((wav: Uint8Array, signal: AbortSignal) => Promise<string>) | undefined;
 }) {
   const checks = new Map<string, Promise<DubCheck | null>>();
+  // A Watch drawing under way, by world, production, scene and mode: a second press joins it.
+  const watching = new Map<string, Promise<{ file: string }>>();
   // The presses under way, so a second press on the same dub joins the first.
   const running = new Map<string, Promise<LayDubResult>>();
   return {
@@ -81,6 +85,28 @@ export function layDubCommands(ctx: Pick<CommandContext, "openStore" | "emit" | 
         } catch (error) {
           say({ disposition: "refused", reason: describeCoordinatorError(error) });
           if (deps.stillOpen(store)) await ctx.refreshWorldSnapshot(msg.worldId);
+        }
+      },
+    },
+    "watch-scene-sound": {
+      scope: "any-world",
+      async handle(msg) {
+        const ids = { worldId: msg.worldId, productionId: msg.productionId, sceneId: msg.sceneId, mode: msg.mode, requestId: msg.requestId };
+        const say = (result: Omit<SceneWatch, "at" | "type" | keyof typeof ids>) => ctx.emit({ at: ctx.nowIso(), type: "scene.watch", ...ids, ...result });
+        const store = ctx.openStore();
+        if (!store || store.worldId !== msg.worldId) return say({ reason: "That world is not open" });
+        if (!deps.ffmpeg) return say({ reason: "Watch needs the Studio's media tools" });
+        const key = JSON.stringify([msg.worldId, msg.productionId, msg.sceneId, msg.mode]);
+        try {
+          let run = watching.get(key);
+          if (run === undefined) {
+            run = renderSceneWatch(store, msg.productionId, msg.sceneId, msg.mode, deps.ffmpeg, AbortSignal.any([store.closingSignal, deps.stopping]));
+            watching.set(key, run);
+            void run.finally(() => { if (watching.get(key) === run) watching.delete(key); }).catch(() => {});
+          }
+          say(await run);
+        } catch (error) {
+          say({ reason: describeCoordinatorError(error) });
         }
       },
     },
