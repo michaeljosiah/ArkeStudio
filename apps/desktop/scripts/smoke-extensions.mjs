@@ -59,7 +59,8 @@ try {
   const selections = [undefined, source, await update("excess", ["chapter:read"]), await update("upgrade", []), source];
   const session = await server.start();
   const starter = process.argv.includes("--starter");
-  const report = process.argv.includes("--report");
+  const afterSave = process.argv.includes("--report-save");
+  const report = afterSave || process.argv.includes("--report");
   let chapterRoute;
   if (report) {
     const { worldId, slug } = await provider.createWorld({ name: "Selection reports" });
@@ -109,8 +110,9 @@ try {
     stdio: ["ignore", "inherit", "inherit", "ipc"], windowsHide: true,
   });
   const actions = [];
+  const inputs = [];
   const reports = new SelectionReports((program, text, signal) => {
-    assert.equal(text, "Río Azul Río Azul");
+    inputs.push(text.trim());
     const worker = join(resources ?? join(root, "apps/desktop/dist"), "bin/report-worker.cjs");
     return runReport(worker, program, text, signal,
       resources ? join(resources, "../Arke Studio.exe") : createRequire(import.meta.url)("electron"));
@@ -128,7 +130,7 @@ try {
     if (child.connected) child.send(reply);
   });
   const resources = process.argv.includes("--packaged") ? join(root, "apps/desktop/release/win-unpacked/resources") : undefined;
-  child.send({ root, dir, resources, starter, model, live, chapterRoute, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
+  child.send({ root, dir, resources, starter, model, live, chapterRoute, afterSave, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
   const [code] = await once(child, "exit");
   assert.equal(code, 0);
   if (live) {
@@ -161,7 +163,12 @@ try {
     assert.deepEqual(actions, ["install"]);
     assert.equal(coordinator.getState().app.manifest.models[0].providerModelId, "example/ink-v1");
     console.log("The synthetic fal model appears in Settings without credentials or a live call.");
+  } else if (afterSave) {
+    assert.deepEqual(actions, ["install", "run-report", "run-report"]);
+    assert.deepEqual(inputs, ["Beyond the river Río Azul Río Azul appears twice.", "Quiet Quiet water"]);
+    console.log("Ran on a chapter, approved a new revision after saving and refreshed once.");
   } else if (report) {
+    assert.deepEqual(inputs, ["Río Azul Río Azul"]);
     assert.deepEqual(actions, ["install", "run-report"]);
     console.log("Ran the selection report with a keyboard shortcut and read its result.");
   } else if (starter) {
@@ -238,6 +245,29 @@ async function electronMain() {
     await click(install);
     if (config.chapterRoute) {
       await wait(pane + "?.innerText.includes('Repeated phrases')");
+      if (config.afterSave) {
+        await js("location.hash = " + JSON.stringify(config.chapterRoute.split("/story/chapters/")[0]));
+        const more = "document.querySelector('.fy-story-more__btn')";
+        await wait("Boolean(" + more + ")");
+        await js(more + ".click()");
+        const select = "document.querySelector('.fy-story-more select')";
+        await wait("Boolean(" + select + ")");
+        await js("const chooser=" + select + "; chooser.value='river'; chooser.dispatchEvent(new Event('change',{bubbles:true}))");
+        await click("Chapter reports");
+        const report = "Array.from(document.querySelectorAll('[role=menuitem]')).find(b => b.textContent.includes('Check repeated phrases'))";
+        await wait("Boolean(" + report + ")");
+        await js(report + ".click()");
+        await click("Ask again after next save");
+        await js(`(() => {
+          const editor = document.querySelector('.ProseMirror');
+          editor.focus();
+          getSelection().selectAllChildren(editor);
+          document.execCommand('insertText', false, 'Quiet Quiet water');
+        })()`);
+        await wait("document.querySelector('[data-testid=selection-report-result]')?.innerText.includes('Repeated phrase: Quiet')");
+        app.exit(0);
+        return;
+      }
       await js("location.hash = " + JSON.stringify(config.chapterRoute));
       await wait("document.querySelector('.ProseMirror')?.innerText.includes('Río Azul')");
       await js(`(() => {

@@ -49,6 +49,51 @@ node --input-type=module -e "import fs from 'node:fs'; const file = 'writer.repe
 Keep source files outside the archive. Studio checks the declared target and
 size when installing. Only the isolated worker validates and runs the bytecode.
 
+## Check a saved chapter
+
+A report can opt into a second placement. Set `chapter` on the report next
+to `target`. The default leaves the command in the selection bar.
+
+| Value | Where it appears |
+| --- | --- |
+| Omitted | Selection only |
+| `manual` | Selection and production menus |
+| `ask-after-save` | Both menus, plus one optional refresh |
+
+From a story dashboard choose **More → Chapter reports**, select a drafted
+chapter, then choose **Chapter reports → Check repeated phrases**. Review the
+whole-chapter confirmation. For a longer chapter, select a shorter passage
+in the manuscript. The same 32 KiB input limit applies in both places.
+
+After a successful run choose **Ask again after next save**. Write a change and
+wait for it to save. Studio asks you to approve the new text once. Choose
+**Cancel refresh** to stop waiting. A failed save, leaving the room or a change
+to installed packs cancels the request. Neither a URL nor a save grants access.
+
+### How save notifications work
+
+The host handles the notification for the report. The guest only receives the
+newly approved text. The writing window accepts the acknowledgement for its
+own pending save. It skips refused and unchanged revisions. The event contains
+only these fields.
+
+```json
+{
+  "type": "chapter.saved",
+  "eventId": "01J8F3K2QW9VZX4N7M0RTYB6HC",
+  "origin": "editor",
+  "chapterId": "river",
+  "revision": "sha256:…"
+}
+```
+
+The event ID is the save request ID. A single pending notification keeps the
+last changed revision after 400 ms of quiet. Duplicate IDs are ignored. Studio
+disarms before requesting another run, so a second callback cannot recursively
+refresh the report. There is no replay on restart. A report should compute
+the same answer for the same passage and avoid relying on earlier invocations.
+There is no edit or payment instruction in the response format.
+
 ## Interface 1
 
 Compile a core WebAssembly module with one function type, `(i32) -> i32`.

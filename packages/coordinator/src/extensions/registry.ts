@@ -97,7 +97,8 @@ export class ExtensionRegistry {
               installed.set(row.model, source);
             }
             packages.push({ id, revision: record.revision, name: manifest.name, version: manifest.version,
-              ...(manifest.contributes.reports ? { reports: manifest.contributes.reports.map(({ id, title }) => ({ id, title })) } : {}),
+              ...(manifest.contributes.reports ? { reports: manifest.contributes.reports.map(({ id, title, chapter }) =>
+                ({ id, title, ...(chapter ? { chapter } : {}) })) } : {}),
               ...(services.length ? { services: services.map(service => service.row) } : {}),
               ...(manifest.contributes.starter ? { hasStarter: true as const } : {}),
               ...(manifest.contributes.effects ? { effects: manifest.contributes.effects } : {}),

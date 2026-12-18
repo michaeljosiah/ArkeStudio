@@ -15,7 +15,8 @@ export const ExtensionCatalogueSchema = z.object({
       version: z.string().max(80),
       previousVersion: z.string().max(80).optional(),
       enabled: z.boolean(),
-      reports: z.array(z.object({ id: z.string().max(64), title: z.string().max(80) }).strict()).max(4).optional(),
+      reports: z.array(z.object({ id: z.string().max(64), title: z.string().max(80),
+        chapter: z.enum(["manual", "ask-after-save"]).optional() }).strict()).max(4).optional(),
       hasStarter: z.literal(true).optional(),
       effects: z.array(ExtensionEffectSchema).max(8).optional(),
       models: z.array(z.string().max(130)).max(12).optional(),
@@ -40,6 +41,7 @@ function desktopCommands() {
   const starter = z.object({ id: ExtensionIdSchema, worldId: UlidSchema, revision: z.string().uuid() });
   return z.union([
     starter.extend({ kind: z.literal("run-report"), request: z.string().uuid(),
+      slot: z.enum(["chapter.selection", "production"]).optional(),
       report: SlugSchema, productionId: SlugSchema, chapterId: SlugSchema, hash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
       start: z.number().int().nonnegative().safe(), end: z.number().int().positive().safe(),
     }).strict(),

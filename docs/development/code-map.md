@@ -18,6 +18,9 @@ Coordinator `src/extensions/report.ts` resolves saved text from the captured sto
 Client `src/screens/selection-reports.tsx` owns the chapter report menu and
 clears the result on a change of selection. `src/lib/report-shortcut.ts`
 keeps just the device shortcut preference.
+For a whole-chapter run, `src/screens/production-dashboard.tsx` opens
+`src/screens/chapter-reports.tsx`. The optional one-shot callback lives in
+`src/lib/chapter-saved.ts` and accepts only the matching editor acknowledgement.
 Client `src/screens/editor-effect-library.tsx` resolves [pack presets](../extensions/effects.md)
 through the same contracts `defaultEffectClip` factory as built-in effects.
 Contracts `test/extension-manifest.test.ts` checks the published sample and schema against the reader.

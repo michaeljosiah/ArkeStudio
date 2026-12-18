@@ -343,6 +343,8 @@
 .fy-story-more__btn { width: 32px; height: 32px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 8px; background: none; color: var(--muted-foreground); cursor: pointer; }
 .fy-story-more__btn:hover, .fy-story-more__btn[aria-expanded="true"] { color: var(--foreground); background: var(--secondary); }
 .fy-story-more__menu { position: absolute; z-index: 6; right: 0; top: calc(100% + 6px); min-width: 180px; border: 1px solid var(--border); border-radius: 12px; background: var(--popover); color: var(--foreground); box-shadow: var(--shadow-lg); padding: 6px; font-size: var(--text-sm); }
+.fy-story-more__menu label { display: grid; gap: 6px; width: min(240px, 72vw); padding: 8px 10px; }
+.fy-story-more__menu select { min-width: 0; width: 100%; padding: 6px; color: inherit; background: var(--popover); border: 1px solid var(--border); border-radius: 6px; font: inherit; }
 .fy-story-more__menu button { width: 100%; height: 38px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-weight: 500; text-align: left; cursor: pointer; }
 .fy-story-more__menu button:hover, .fy-story-more__menu button:focus-visible { background: var(--secondary); outline: none; }
 @media (max-width: 599px) { .fy-story-more__btn { width: 44px; height: 44px; } }
