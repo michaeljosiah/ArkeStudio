@@ -47,6 +47,7 @@ import { OllamaRuntimeStatusSchema } from "./ollama.js";
 import { AceMusicRuntimeStatusSchema } from "./cut-music.js";
 import { StorageHealthSnapshotSchema } from "./storage-health.js";
 import { SystemResourcesSchema } from "./system-resources.js";
+import { ExtensionCatalogueSchema } from "./extensions.js";
 import { RecoveryHistorySnapshotSchema } from "./recovery-incidents.js";
 import { RecoveryPolicySnapshotSchema } from "./recovery-settings.js";
 import { LocalSamplingSettingsSchema } from "./local-sampling.js";
@@ -613,6 +614,7 @@ export const ClientStateSchema = valueSchema(z
         aceMusic: AceMusicRuntimeStatusSchema.optional(),
         storageHealth: StorageHealthSnapshotSchema.nullable().optional(),
         systemResources: SystemResourcesSchema.nullable().optional(),
+        extensions: ExtensionCatalogueSchema.optional(),
         recoveryHistory: RecoveryHistorySnapshotSchema.nullable().optional(),
         recoveryPolicy: RecoveryPolicySnapshotSchema.nullable().optional(),
         /** Sampling per local recipe and its measured times (design turn 177); absent before the host seeds it. */
