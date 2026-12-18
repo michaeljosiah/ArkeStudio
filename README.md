@@ -701,6 +701,12 @@ own, and a production its own again, each inheriting whatever it leaves unset.
   from a character's sheet. A read longer than a reader's limit is split at sentence ends and
   plays as the pieces arrive. Sound effects and music for a cue come from ElevenLabs.
 
+## Extend Studio
+
+Share a writing skill, start a world with linked sheets or add an editable effect to a film.
+The [extension guide](docs/extensions/README.md) walks through installing a pack on your PC,
+checking what it adds and creating your own with the public SDK.
+
 ## Get it
 
 [Download Arke Studio v0.5.174 for Windows 11 x64](https://github.com/michaeljosiah/ArkeStudio/releases/download/v0.5.174/ArkeStudio-Setup-0.5.174-x64.exe).

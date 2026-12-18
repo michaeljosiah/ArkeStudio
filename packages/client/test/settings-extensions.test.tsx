@@ -60,6 +60,7 @@ it("blocks duplicate requests while waiting and keeps IPC failures private", asy
 it("shows the same catalogue on a paired browser without desktop management", () => {
   const remote = renderToStaticMarkup(<ExtensionLibrary catalogue={catalogue} />);
   assert.match(remote, /Fantasy toolkit/);
+  assert.match(remote, /docs\/extensions\/README.md/);
   assert.match(remote, /Magic &lt;rules&gt;/);
   assert.match(remote, /Disabled/);
   assert.match(remote, /Unreadable pack/);

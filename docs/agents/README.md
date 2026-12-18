@@ -4,6 +4,9 @@ This guide is for an AI agent (Claude Code, Claude Desktop, Codex, OpenCode) tha
 connected to their Arke Studio, and for the person connecting it. It says what Arke is, how to
 connect, what an agent can do, and the rules it works under.
 
+To share reusable instructions with writers, see the [extension workshop](../extensions/workshop.md).
+An installed pack does not pair an agent.
+
 ## What Arke Studio is
 
 Arke Studio is a desktop app for building story worlds and making things from them: novels,
