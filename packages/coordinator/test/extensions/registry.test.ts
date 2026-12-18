@@ -27,6 +27,30 @@ async function installExample(root: string) {
   return store;
 }
 
+it("orders discovery by qualified name regardless of installation order", async () => {
+  for (const order of [["zen", "amber"], ["amber", "zen"]]) {
+    const root = await tempDir("arke-ordered-");
+    const store = await installExample(root);
+    const pack = (await store.get("example.fantasy"))!.pack;
+    for (const publisher of order) {
+      const id = publisher + ".fantasy";
+      const path = join(root, id + ".arke-extension");
+      await writeFile(path, await writeZip([
+        { name: "extension.json", data: Buffer.from(JSON.stringify({ ...pack.manifest, id })) },
+        { name: "skills/magic.md", data: Buffer.from("From " + publisher) },
+      ]));
+      const plan = await store.preview(path);
+      await store.install(path, plan.pack.digest, null);
+    }
+    const registry = new ExtensionRegistry(store);
+    await registry.refresh();
+    const snapshot = registry.snapshot();
+    assert.deepEqual(snapshot.packages.map(row => row.id), ["amber.fantasy", "example.fantasy", "zen.fantasy"]);
+    assert.equal((await registry.readSkill("zen.fantasy/magic", snapshot.revision))?.body, "From zen");
+    assert.equal(await registry.readSkill("magic", snapshot.revision), null);
+  }
+});
+
 it("isolates corrupt packages and refuses stale or disabled reads", async () => {
   const root = await tempDir("arke-catalogue-");
   const store = await installExample(root);

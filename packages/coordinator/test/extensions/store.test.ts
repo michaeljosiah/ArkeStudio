@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "node:test";
@@ -84,6 +86,25 @@ it("keeps a complete previous installation on disk failure and ignores interrupt
   await writeFile(join(root, "extensions", ".tmp-interrupted"), "{");
   assert.deepEqual(await store.ids(), [id]);
   assert.deepEqual(await store.get(id), before);
+});
+
+it("sees a complete version on either side of process exit at publication", { timeout: 60000 }, async () => {
+  const { root, source, store, install } = await fixture();
+  await install("1.0.0");
+  const first = (await store.get(id))!.pack.digest;
+  await writeFile(source, await writeZip(await entries("2.0.0")));
+  const second = (await store.preview(source)).pack.digest;
+  const script = fileURLToPath(new URL("./interrupt-install.ts", import.meta.url));
+  for (const phase of ["before", "after"]) {
+    const child = spawnSync(process.execPath, ["--import", "tsx", script, root, source, phase],
+      { encoding: "utf8", timeout: 25000, windowsHide: true });
+    assert.equal(child.status, 73, child.error?.message ?? child.stderr);
+    const reopened = new ExtensionStore(root);
+    assert.deepEqual(await reopened.ids(), [id]);
+    const current = (await reopened.get(id))!;
+    assert.equal(current.pack.digest, phase === "before" ? first : second);
+    assert.equal(current.previousVersion, phase === "before" ? undefined : "1.0.0");
+  }
 });
 
 it("checks the exact inventory, UTF-8 and expansion limits before any install", async () => {

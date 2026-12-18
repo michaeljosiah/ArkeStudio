@@ -1,4 +1,4 @@
-import { ExtensionCommandSchema, type ExtensionReply } from "@arke-studio/contracts";
+import { ExtensionCommandSchema, UnsupportedExtensionAccess, type ExtensionReply } from "@arke-studio/contracts";
 import type { ExtensionRegistry } from "@arke-studio/coordinator";
 
 interface ExtensionDialogs {
@@ -68,6 +68,9 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
     return { status: "changed" };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOSPC") return { status: "failed", reason: "Free some disk space and try again." };
+    if (error instanceof UnsupportedExtensionAccess) return {
+      status: "failed", reason: "Studio refused this file. Skill packs must request no permissions. Your installed packs are unchanged.",
+    };
     if (selecting) return { status: "failed", reason: "Check the pack's extension.json and Markdown files. Choose a valid .arke-extension up to 3 MiB." };
     return { status: "failed", reason: "The pack could not be changed. Check the file and review the latest version." };
   }

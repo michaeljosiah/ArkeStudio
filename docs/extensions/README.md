@@ -6,6 +6,8 @@ API 1 supports local Markdown skill packs. [Try a skill in World Chat](skills.md
 
 ## Install a pack
 
+The [illustrated Settings guide](settings.md) covers installation, access, rollback and safe startup. Developers can follow [registration and host support](../development/extensions.md).
+
 On your PC, open **Settings → Extensions → Install from file**. Select a `.arke-extension` file. Check the name, publisher ID, version and skills, then choose **Install**. A local package's publisher name is self-declared. These packs carry text and request no additional permissions.
 
 To update, select the new file the same way. **Disable** keeps the pack installed. **Roll back** exchanges the installed version with the previous one. **Remove** deletes both copies. Connected browsers can see the list. Manage the files on the desktop.

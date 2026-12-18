@@ -76,6 +76,8 @@ function checkDuplicateKeys(text: string): void {
   }
 }
 
+export class UnsupportedExtensionAccess extends Error {}
+
 export function readExtensionManifest(bytes: Uint8Array): ExtensionManifest {
   if (bytes.length > EXTENSION_MANIFEST_BYTES) throw new Error("Keep extension.json within 64 KiB.");
   let text: string;
@@ -91,8 +93,8 @@ export function readExtensionManifest(bytes: Uint8Array): ExtensionManifest {
   if (!parsed.success) {
     const issue = parsed.error.issues[0]!;
     const path = ["extension.json", ...issue.path].join(".");
-    const message = issue.path[0] === "permissions" ? "Skill packs require an empty permissions array." : issue.message;
-    throw new Error(path + ": " + message);
+    if (issue.path[0] === "permissions") throw new UnsupportedExtensionAccess(path + ": Skill packs require an empty permissions array.");
+    throw new Error(path + ": " + issue.message);
   }
   return parsed.data;
 }

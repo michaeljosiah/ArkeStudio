@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ExtensionCatalogue, ExtensionCommand, WorldDependency } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { openDataFolder, useStoreSelector } from "../lib/store.js";
@@ -8,7 +8,7 @@ export function SettingsExtensionsScreen() {
   const catalogue = useStoreSelector(store => store.state?.app.extensions);
   const world = useStoreSelector(store => store.state?.world?.meta);
   const manage = typeof window !== "undefined" && !isRemoteSession() ? window.arke?.extensions : undefined;
-  return <ExtensionLibrary key={world?.worldId + "/" + catalogue?.revision}
+  return <ExtensionLibrary key={world?.worldId}
     catalogue={catalogue} manage={manage} world={world} />;
 }
 
@@ -19,16 +19,27 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [report, setReport] = useState<WorldDependency[]>();
+  const [report, setReport] = useState<{ records: WorldDependency[]; revision?: string }>();
+  const opener = useRef<HTMLElement | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (busy || !opener.current) return;
+    const target = opener.current;
+    opener.current = null;
+    if (document.activeElement === document.body) {
+      (target.isConnected ? target : panel.current?.querySelector("button"))?.focus();
+    }
+  }, [busy]);
   async function run(command: ExtensionCommand) {
     if (!manage || busy) return;
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setError("");
     setBusy(true);
     setReport(undefined);
     try {
       const result = await manage(command);
       if (result.status === "failed") setError(result.reason);
-      if (result.status === "dependencies") setReport(result.records);
+      if (result.status === "dependencies") setReport({ records: result.records, revision: catalogue?.revision });
     } catch {
       setError("Studio is unavailable. Reopen Extensions and try again.");
     } finally {
@@ -38,7 +49,7 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
 
   const ready = catalogue?.status === "ready";
   const recovery = catalogue?.status === "safe-mode" || catalogue?.packages.some(pack => "problem" in pack);
-  return <div data-screen="settings-extensions" className="fy-set fy-set--general remote-access" style={{ overflowWrap: "anywhere" }}>
+  return <div ref={panel} data-screen="settings-extensions" className="fy-set fy-set--general remote-access" style={{ overflowWrap: "anywhere" }}>
     <h1 className="fy-pane__name">Extensions</h1>
     {catalogue?.status === "safe-mode" && <p>Safe mode skipped installed packs. Move the affected pack out of the extensions folder, then restart Studio normally.</p>}
     {(!catalogue || catalogue.status === "unavailable") && <p>The extension library is unavailable.</p>}
@@ -50,7 +61,7 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
     {manage && world && <section>
       <h2>{world.name}</h2>
       <Button variant="secondary" disabled={busy} onClick={() => void run({ kind: "world-dependencies", worldId: world.worldId })}>Check world dependencies</Button>
-      {report && <DependencyReport records={report} />}
+      {report && report.revision === catalogue?.revision && <DependencyReport records={report.records} />}
     </section>}
     {ready && !catalogue.packages.length && <p>No skill packs installed.</p>}
     {catalogue?.packages.map(pack => {

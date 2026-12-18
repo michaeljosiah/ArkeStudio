@@ -6,8 +6,15 @@ offline authoring commands and repeatable package check. See [SDK releases](main
 For Extensions, run `npm run build` then `node --import tsx apps/desktop/scripts/smoke-extensions.mjs`
 from the repository root. This opens the built Settings page in a hidden sandboxed
 Electron window with the built preload and an authenticated coordinator. It supplies
-the file choice and dialog answers for the sample skill, checks installation, disable,
-enable and removal, and disposes of the temporary profile.
+the file choice and dialog answers for the sample skill. It checks cancellation,
+installation, a refused permission increase, update, rollback, disable, re-enable,
+removal and reinstall in a temporary profile. Add `--screenshots` to regenerate
+the Settings illustrations from this fixture.
+
+After `npm run package --workspace @arke-studio/desktop` on Windows, run the same
+check with `--packaged` to load the unpacked delivery's client and ASAR preload.
+This tests those packaged assets against the smoke host. Separately exercise the
+installed app's real picker, confirmation and restart in release qualification.
 
 This guide is the reading to do before a first change: the commands that make up the gate, how to
 choose the focused checks for a change, what CI runs, where Windows and Linux differ, how to bound
