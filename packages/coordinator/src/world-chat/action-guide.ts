@@ -239,14 +239,15 @@ const SHOT_SCENE_TAKES_READS: Partial<Record<ModelActionKind, string>> = {
  * prices it and not the scenes, sheets and voices the kind's other operations speak a line from.
  * The kind has no reads of its own to print, so these are its reads, by operation.
  */
-const AUDIO_GENERATION_READS = "By operation: sound reads only list_generation_routes; the others read list_scenes, list_sheets and list_voices.";
+const AUDIO_GENERATION_READS = "By operation: sound reads only list_generation_routes; dub reads get_scene_sound; the others read list_scenes, list_sheets and list_voices.";
 
 function readInstructions(kind: ModelActionKind): string | undefined {
   if (kind === "production-place-plan") return "Read get_place_plan to its last page with the same productionId, sheetId and optional sceneId. A first position needs a scene's set. Edit or remove by the position's number. Camera p and look-at point l are in world metres, +Y up; focalMm is millimetres.";
   if (kind === "prop-reference") return PROP_REFERENCE_READS;
   if (kind === "production-audio-generation") return AUDIO_GENERATION_READS;
   if (SCENE_TAKES_KINDS.has(kind)) {
-    return `Read list_takes with this action's sceneId and follow every page: its final complete receipt stands for the takes read of that scene alone, so the production's whole take list is not needed.${
+    // Said in fewer words than it was, six times over, so a scene's dub (design turn 294) fits under the guide's budget.
+    return `Read list_takes with this action's sceneId to its last page: that receipt is the scene's takes read, so the production's whole take list is not needed.${
       !SHOT_TAKES_KINDS.has(kind) ? "" : kind === "production-take-generation" ? " A shot target may read list_takes with that shotId instead; a board needs its scene's." : " So does list_takes with this action's shotId."}`;
   }
   const shotScene = SHOT_SCENE_TAKES_READS[kind];

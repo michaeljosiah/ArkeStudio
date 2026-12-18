@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import {
   characterLabels,
+  estimateMicroUsd,
+  formatMicroUsd,
   orderedShots,
   sceneSoundBoard,
+  scoreDubPlan,
   soundBoardPlace,
   soundBoardTakeAt,
   type ArtifactSidecar,
+  type ManifestModel,
   type ProductionBundle,
   type ProductionTimeline,
   type SceneRecord,
@@ -63,7 +67,7 @@ const newSpotId = () => `sp_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)
 /** A bed under the whole scene, and the scene's no music: they are the scene's, and have no moment of their own. */
 const sceneWide = (spot: ScoreSpot) => spot.endSec === undefined && ((spot.lane === "room" && spot.dip !== true) || (spot.lane === "music" && spot.none === true));
 
-export function SceneScoreSound({ world, production, scene, score, artifacts, timeline, locked, proposed, refusalVersion, onScore }: {
+export function SceneScoreSound({ world, production, scene, score, artifacts, timeline, locked, proposed, refusalVersion, onScore, dubModel, onDub }: {
   world: WorldBundle;
   production: ProductionBundle;
   scene: SceneRecord;
@@ -78,6 +82,9 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
   proposed?: ReadonlySet<string>;
   refusalVersion: number;
   onScore: (patch: ScorePatch) => boolean;
+  /** The dubbing route, when one is on, and the press that asks Arke for the scene's Dub card (design turn 294b, 294c). */
+  dubModel?: ManifestModel;
+  onDub?: () => void;
 }) {
   // The scene's shots in its order, each with the blocks it covers: a scene whose flow will not order has none to offer.
   const shots = useMemo(() => { try { return orderedShots(scene); } catch { return []; } }, [scene]);
@@ -256,11 +263,19 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
 
   const cues = board.lanes.reduce((count, row) => count + row.lines.filter(line => line.timed).length, 0) + board.cues.filter(cue => !cue.outside).length;
   const away = board.unplaced + board.outside;
+  // The dub's price as its card will quote it: each part's whole seconds at the route's rate.
+  const dubPrice = dubModel === undefined ? undefined : scoreDubPlan({ board, speakers: [] }).parts
+    .reduce((sum, part) => sum + estimateMicroUsd(dubModel, { durationSec: Math.ceil(part.toSec - part.fromSec) }), 0);
   return (
     <section className="fy-score fy-sound" aria-label="Score" data-testid="scene-score" data-view="sound" onKeyDown={onKeyDown}>
       {heading === null ? null : <p className="fy-score__slug">{heading}</p>}
       <div className="fy-sound__head">
         <span className="fy-sound__sum fy-mono">{clock(board.sec)} · {board.shots.length} {board.shots.length === 1 ? "shot" : "shots"}{cues > 0 ? ` · ${cues} ${cues === 1 ? "cue" : "cues"}` : ""}{away > 0 ? ` · ${away} not in the cut` : ""}</span>
+        {onDub === undefined || dubModel === undefined ? null : (
+          <button type="button" className="ui-btn ui-btn--primary ui-btn--sm fy-sound__dub" disabled={locked || cues === 0} onClick={onDub}>
+            Dub scene{dubPrice === undefined || cues === 0 ? "" : ` · ${formatMicroUsd(dubPrice)}`}
+          </button>
+        )}
       </div>
       <div className="fy-sound__board">
         <div className="fy-sound__row fy-sound__row--ruler"><span className="fy-sound__label" /><div className="fy-sound__track">

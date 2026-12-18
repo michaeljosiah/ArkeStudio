@@ -1250,6 +1250,12 @@ export const ProductionAudioGenerationRequestSchema = z.discriminatedUnion("oper
   z.object({ operation: z.literal("sound"), cue: z.enum(["sound", "ambience"]), name: z.string().trim().min(1).max(100),
     heard: z.string().trim().min(1).max(600), prompt: z.string().trim().min(1).max(2_000),
     durationSec: z.number().min(0.5).max(30).nullable().optional(), loop: z.boolean().optional() }).strict(),
+  /**
+   * A scene's dub (design turn 294, step 4): its stretch of the cut re-performed by Seed Audio from
+   * its people's voices and a prompt the Studio makes from the Score's cues. Arke names the scene
+   * only; the parts, voices, prompt and price are the card's.
+   */
+  z.object({ operation: z.literal("dub"), sceneId: SceneIdSchema }).strict(),
 ]);
 export const ProductionAudioGenerationModelActionSchema = z.object({ kind: z.literal("production-audio-generation"),
   productionId: SlugSchema, request: ProductionAudioGenerationRequestSchema, checkReceiptIds: CompleteReadIdsSchema }).strict();

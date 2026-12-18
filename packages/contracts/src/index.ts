@@ -268,6 +268,7 @@ export * from "./editor-clip-speed.js";
 export * from "./editor-clip-loop.js";
 export * from "./editor-sound-anchor.js";
 export * from "./score-sound.js";
+export * from "./score-dub.js";
 export * from "./editor-picture-look.js";
 export * from "./editor-picture-reframe.js";
 export * from "./editor-letterbox.js";

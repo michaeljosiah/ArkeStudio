@@ -9,6 +9,7 @@ import {
   ArtifactIdSchema,
   IsoDateTimeSchema,
   JobIdSchema,
+  SceneIdSchema,
   SessionIdSchema,
   Sha256Schema,
   SlugSchema,
@@ -293,6 +294,36 @@ export const ArtifactStemGenerationSchema = z
   .strict();
 export type ArtifactStemGeneration = z.infer<typeof ArtifactStemGenerationSchema>;
 
+/**
+ * A scene's dub (design turn 294, step 4; SPEC-036 R-53): Seed Audio's re-performance of one part
+ * of a scene's cut, its lines and sounds at the seconds its cues give. It keeps which part of the
+ * scene it is and the cut's frames it was made against, so the split and the checks that follow
+ * know where it plays, and who it was given the voices of.
+ */
+export const ArtifactDubGenerationSchema = z
+  .object({
+    source: z.literal("dub"),
+    jobId: JobIdSchema.optional(),
+    productionId: SlugSchema,
+    sceneId: SceneIdSchema,
+    name: z.string().trim().min(1).max(120),
+    part: z.number().int().min(1),
+    parts: z.number().int().min(1),
+    /** The part's stretch, in seconds from the scene's first frame on the cut, and the cut's own frames for it when it was sent. */
+    fromSec: z.number().min(0),
+    toSec: z.number().positive(),
+    startFrame: z.number().int().min(0),
+    endFrame: z.number().int().positive(),
+    voices: z.array(SlugSchema).max(6),
+    prompt: z.string().min(1).max(10_000),
+    provider: z.string().min(1),
+    model: z.string().min(1),
+    estimatedMicroUsd: z.number().int().min(0),
+    costMicroUsd: z.number().int().min(0).nullable(),
+  })
+  .strict();
+export type ArtifactDubGeneration = z.infer<typeof ArtifactDubGenerationSchema>;
+
 export const ArtifactFoundingGenerationSchema = z.object({
   recipe: RecipeIdentitySchema.optional(),
   source: z.literal("founding"), jobId: JobIdSchema, genesisId: z.string(), target: z.string(),
@@ -308,6 +339,7 @@ export const ArtifactGenerationSchema = z.union([
   ArtifactAudiobookGenerationSchema,
   ArtifactSoundGenerationSchema,
   ArtifactStemGenerationSchema,
+  ArtifactDubGenerationSchema,
 ]);
 export type ArtifactGeneration = z.infer<typeof ArtifactGenerationSchema>;
 

@@ -769,6 +769,47 @@ export const FAL_MODELS: readonly ManifestModel[] = [
     }
   },
   {
+    "id": "seed-audio-1.5-dub",
+    "provider": "fal",
+    "capability": "scene-dub",
+    "displayName": "Seed Audio 1.5 dubbing",
+    "accepts": {
+      "referenceImages": 0,
+      "referenceAudio": 5,
+      "referenceVideos": 1,
+      "startFrame": false,
+      "endFrame": false
+    },
+    "limits": {
+      "maxPromptChars": 10000,
+      "audioFormat": "wav",
+      "referenceAudioField": "audio_urls",
+      "referenceVideoField": "video_url",
+      "minReferenceAudioFileSec": 2,
+      "maxReferenceAudioFileSec": 30,
+      "maxReferenceAudioSec": 180,
+      "minReferenceVideoSec": 4,
+      "maxReferenceVideoSec": 360,
+      "maxReferenceVideoBytes": 50331648,
+      "referenceVideoFps": {
+        "min": 12,
+        "max": 60
+      },
+      "referenceVideoPixels": {
+        "min": 172800,
+        "max": 2086876
+      },
+      "referenceVideoAspect": {
+        "min": 0.4,
+        "max": 2.5
+      }
+    },
+    "pricing": {
+      "kind": "perSecond",
+      "microUsdPerSecond": 10000
+    }
+  },
+  {
     "id": "minimax-music-3",
     "provider": "fal",
     "capability": "music",
@@ -815,6 +856,7 @@ export const FAL_ENDPOINTS: Record<string, string> = {
   "kling-3-pro": "fal-ai/kling-video/v3/pro/text-to-video",
   "kling-3-standard": "fal-ai/kling-video/v3/standard/text-to-video",
   "seed-audio-1.5": "bytedance/seed-audio-1.5/text-to-audio",
+  "seed-audio-1.5-dub": "bytedance/seed-audio-1.5/video-dubbing",
   "minimax-music-3": "minimax/music-3"
 };
 

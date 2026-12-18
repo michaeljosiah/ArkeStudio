@@ -459,6 +459,22 @@ const CURATED = {
       minReferenceAudioFileSec: 2, maxReferenceAudioFileSec: 30, maxReferenceAudioSec: 180,
     },
   },
+  // Its video dubbing (design turn 294, step 4): a scene's cut picture (mp4, 4–360 s), up to six voice
+  // clips (2–30 s, 180 s in all) and the complete text with where each line falls; audio alone comes back.
+  // A dub carries five voices, since a job's reviewed media are six files and the picture is one. $0.60 a
+  // minute, billed on the longer of the video and the audio (fal's page, read 18 December 2026).
+  "bytedance/seed-audio-1.5/video-dubbing": {
+    id: "seed-audio-1.5-dub",
+    displayName: "Seed Audio 1.5 dubbing",
+    capability: "scene-dub",
+    accepts: { referenceImages: 0, referenceAudio: 5, referenceVideos: 1, startFrame: false, endFrame: false },
+    limits: {
+      maxPromptChars: 10000, audioFormat: "wav", referenceAudioField: "audio_urls", referenceVideoField: "video_url",
+      minReferenceAudioFileSec: 2, maxReferenceAudioFileSec: 30, maxReferenceAudioSec: 180,
+      minReferenceVideoSec: 4, maxReferenceVideoSec: 360, maxReferenceVideoBytes: 48 * 1024 * 1024,
+      referenceVideoFps: { min: 12, max: 60 }, referenceVideoPixels: { min: 172800, max: 2086876 }, referenceVideoAspect: { min: 0.4, max: 2.5 },
+    },
+  },
   // ---- music ------------------------------------------------------------
   // The route id carries no `fal-ai/` prefix — it is `minimax/music-3`, the same shape as the H3
   // rows above. Worth stating because most families here do carry the prefix, and a wrong guess

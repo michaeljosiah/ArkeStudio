@@ -271,6 +271,8 @@ export function SceneWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [workingScene, scoreProposal === null, JSON.stringify(scoreProposal?.score)]);
   const scoreProposed = scoreProposal !== null || staged !== undefined;
+  // The dubbing route, when the Studio has one that is not turned off (design turn 294, step 4).
+  const dubModel = state?.app.manifest?.models.find((model) => model.capability === "scene-dub" && !state.app.models.disabled.includes(model.id));
   // The cues Arke's card would place or change, drawn outlined on the Sound view until it is decided (turn 294a).
   const proposedSpots = useMemo(() => {
     if (scoreProposal === null) return undefined;
@@ -794,7 +796,9 @@ export function SceneWorkspace({
             <Suspense fallback={null}>
               <SceneScoreSound world={world} production={production} scene={scoreScene} score={score} artifacts={artifacts} timeline={cutTimeline}
                 locked={scoreProposed || sceneFile === undefined || commandPending} proposed={proposedSpots} refusalVersion={refusalVersion}
-                onScore={(patch) => write({ kind: "set-score", score: patch })} />
+                onScore={(patch) => write({ kind: "set-score", score: patch })}
+                {...(dubModel === undefined ? {} : { dubModel })}
+                onDub={() => askArke(`Dub scene ${scene.number}, "${scene.title}": read get_scene_sound and propose one production-audio-generation card, operation dub, for this scene. Don't make anything else.`)} />
             </Suspense>
           ) : view === "score" && score.beats.length > 0 && scoreView === "direct" ? (
             <SceneScoreDirect

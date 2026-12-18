@@ -195,5 +195,22 @@ describe("the Score's Sound view", () => {
       const quiet = await render(view0({ production: shot, scene: spotted(all) }));
       assert.equal(quiet.querySelectorAll("[data-proposed]").length, 0, "with no card waiting, nothing is outlined");
     });
+
+    it("asks Arke for the dub from its head, priced as the card will quote it, once there is something to hear (294b)", async () => {
+      const dubModel = { id: "seed-audio-1.5-dub", provider: "fal", capability: "scene-dub", displayName: "Seed Audio 1.5 dubbing",
+        accepts: { referenceImages: 0, startFrame: false, endFrame: false }, limits: {}, pricing: { kind: "perSecond", microUsdPerSecond: 10000 } } as never;
+      let asked = 0;
+      const page = await render(view0({ production: shot, scene: spotted(all), dubModel, onDub: () => { asked++; } }));
+      const press = page.querySelector(".fy-sound__dub") as HTMLButtonElement;
+      assert.equal(press.textContent, "Dub scene · $0.06", "6 s at $0.60 a minute");
+      await fire(press, "onClick");
+      assert.equal(asked, 1);
+      const waiting = await render(view0({ production: shot, scene: spotted(all), dubModel, onDub: () => {}, locked: true }));
+      assert.equal((waiting.querySelector(".fy-sound__dub") as HTMLButtonElement).disabled, true, "not while a card waits");
+      const silent = await render(view0({ production: shot, scene: spotted([]), dubModel, onDub: () => {} }));
+      assert.equal((silent.querySelector(".fy-sound__dub") as HTMLButtonElement).disabled, true, "nothing spotted, nothing to dub");
+      const off = await render(view0({ production: shot, scene: spotted(all) }));
+      assert.equal(off.querySelector(".fy-sound__dub"), null, "no route, no press");
+    });
   });
 });

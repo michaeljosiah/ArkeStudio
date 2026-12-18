@@ -42,9 +42,37 @@ function separationProblem(model: ManifestModel, params: Record<string, unknown>
   return null;
 }
 
+/**
+ * A scene's dub (design turn 294, step 4): one video, the scene's cut picture rendered when the card
+ * is approved, its people's voice clips and the prompt made from its cues. Seed Audio's video dubbing
+ * takes a picture of 4 to 360 s and voice clips of 2 to 30 s, 180 s in all (fal's schema).
+ */
+function dubProblem(model: ManifestModel, params: Record<string, unknown>): string | null {
+  const prompt = params.prompt;
+  if (typeof prompt !== "string" || !prompt.trim() || Array.from(prompt).length > (model.limits.maxPromptChars ?? Infinity))
+    return `A dub needs a prompt of 1 to ${model.limits.maxPromptChars} characters.`;
+  const media = ReferenceMediaBindingsSchema.safeParse(params.referenceMedia ?? []);
+  if (!media.success) return "Invalid reviewed media references.";
+  if (params.audioReferences !== undefined || params.references !== undefined || params.continuedFrom !== undefined)
+    return "A dub takes the scene's picture and its people's voice clips, nothing else.";
+  const [video, ...others] = media.data.filter(ref => ref.kind === "video");
+  const paths = Array.isArray(params.videoReferences) ? params.videoReferences : [];
+  if (video === undefined || others.length > 0 || paths.length !== 1 || paths[0] !== video.file) return "A dub takes the scene's picture as one video.";
+  if (video.durationSec < (model.limits.minReferenceVideoSec ?? 0) || video.durationSec > (model.limits.maxReferenceVideoSec ?? Infinity))
+    return `A dub's picture runs ${model.limits.minReferenceVideoSec} to ${model.limits.maxReferenceVideoSec} seconds.`;
+  const audio = media.data.filter(ref => ref.kind === "audio").map(ref => ref.durationSec);
+  if (audio.length > (model.accepts.referenceAudio ?? 0)) return `A dub takes at most ${model.accepts.referenceAudio} voice clips.`;
+  if (audio.some(seconds => seconds < (model.limits.minReferenceAudioFileSec ?? 0) || seconds > (model.limits.maxReferenceAudioFileSec ?? Infinity)))
+    return `A dub's voice clips each run ${model.limits.minReferenceAudioFileSec} to ${model.limits.maxReferenceAudioFileSec} seconds.`;
+  if (audio.reduce((sum, seconds) => sum + seconds, 0) > (model.limits.maxReferenceAudioSec ?? Infinity))
+    return `A dub's voice clips run ${model.limits.maxReferenceAudioSec} seconds in all.`;
+  return null;
+}
+
 /** Bench review and queue admission budget all audio together before a job becomes durable. */
 export function referenceInputProblem(model: ManifestModel, params: Record<string, unknown>): string | null {
   if (model.capability === "sound-separation") return separationProblem(model, params);
+  if (model.capability === "scene-dub") return dubProblem(model, params);
   const sceneAudio = model.capability === "scene-audio";
   if (!sceneAudio && !model.limits.durationFromAudio && model.limits.referenceSyntax !== "minimax-h3" && model.limits.referenceSyntax !== "seedance" && model.limits.referenceSyntax !== "wan3") return null;
   const media = ReferenceMediaBindingsSchema.safeParse(params.referenceMedia ?? []);

@@ -4559,7 +4559,14 @@ export class Coordinator {
               }
               const referenceModel = this.opts.manifest?.models.find(row => row.id === input.model && row.provider === input.provider);
               if (referenceModel?.limits.referenceSyntax === "seedance" || referenceModel?.limits.durationFromAudio || referenceModel?.capability === "scene-audio" ||
-                  referenceModel?.capability === "sound-separation") {
+                  referenceModel?.capability === "sound-separation" || referenceModel?.capability === "scene-dub") {
+                // A dub is billed on its picture's whole seconds at least (design turn 294): one approved below that is refused.
+                if (referenceModel.capability === "scene-dub") {
+                  const media = ReferenceMediaBindingsSchema.safeParse(input.params.referenceMedia ?? []);
+                  const picture = media.success ? media.data.find(ref => ref.kind === "video") : undefined;
+                  const least = picture ? estimateMicroUsd(referenceModel, { durationSec: Math.ceil(picture.durationSec) }) : 0;
+                  if (input.estimatedMicroUsd < least) return { ok: false, reason: `Approve up to ${formatMicroUsd(least)} to dub this scene.` };
+                }
                 if (referenceModel.capability === "scene-audio") {
                   const maximum = estimateMicroUsd(referenceModel, {});
                   if (input.estimatedMicroUsd < maximum)
@@ -20869,7 +20876,7 @@ export class Coordinator {
           await this.requireEnabledSpeechReader(model, voiceId);
         }, narrator: productionId => this.tableReadNarrator(store, productionId),
         freeze: input => this.freezeLocalIdentity(input), tools: this.opts.audioMediaTools ?? null,
-        mediaProbe: this.opts.mediaProbe ?? null,
+        mediaProbe: this.opts.mediaProbe ?? null, ffmpeg: this.opts.ffmpeg ?? null,
         confirmUploads: async (inputs, actionId) => {
           const voices = await inspectBenchVoiceInputs(store, inputs);
           for (const consent of voices.consents) {

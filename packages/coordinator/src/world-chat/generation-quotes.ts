@@ -18,6 +18,7 @@ import { atomicWriteFile } from "../world/atomic.js";
 import { fromPortable, toExtendedLength } from "../world/paths.js";
 import { readContainedImageReferences, readContainedVideoReferences } from "../world/reference-files.js";
 import { generationCardResults } from "./generation-card-results.js";
+import { filedDub, SCENE_DUB_TARGET } from "../productions/scene-dub.js";
 
 export interface GenerationQuoteScope { readonly conversationId: string; readonly sceneDependencies?: readonly { productionId: string; sceneId: string }[] }
 export interface GenerationQuoteSource {
@@ -282,8 +283,9 @@ export class GenerationQuotes {
       const performance = job.target.kind === "performance-generation" ? production?.performances.find(value => value.id === job.target.id) : undefined;
       // A film's sound is filed on its production's shelf, not as a take (issue 3409): its result is
       // that artifact, whose id a cue or a room places. Its landed file is gone once it is filed.
-      const madeSound = job.target.kind === "production-sound";
-      const sound = madeSound ? filedSound(this.store.getBundle(), job.id) : undefined;
+      // A scene's dub is filed the same way (design turn 294, step 4), each part an artifact of its own.
+      const madeSound = job.target.kind === "production-sound" || job.target.kind === SCENE_DUB_TARGET;
+      const sound = job.target.kind === SCENE_DUB_TARGET ? filedDub(this.store.getBundle(), job.id) : madeSound ? filedSound(this.store.getBundle(), job.id) : undefined;
       const owner = take?.reference?.sheetId ?? take?.prop?.propId;
       const mediaPath = madeSound ? sound && `artifacts/${sound.file}`
         : performance ? `productions/${job.productionId}/performances/${performance.id}/${performance.file}`
@@ -291,11 +293,11 @@ export class GenerationQuotes {
         : productionOwned ? productionTake?.media ? `productions/${job.productionId}/takes/${productionTake.id}/${productionTake.media}` : undefined
         : take?.media && owner ? `references/${owner}/takes/${take.id}/${take.media}` : job.landedFiles?.[0];
       return [{ id: sound?.id ?? performance?.id ?? productionTake?.id ?? take?.id ?? job.id,
-      medium: job.capability === "video" ? "video" as const : job.capability === "voice-tts" || job.capability === "music" || job.capability === "sound-effect" ? "audio" as const : "image" as const,
+      medium: job.capability === "video" ? "video" as const : job.capability === "voice-tts" || job.capability === "music" || job.capability === "sound-effect" || job.capability === "scene-dub" ? "audio" as const : "image" as const,
       status: job.status === "succeeded" && job.finalization?.status !== "failed" && mediaPath ? "completed" as const : job.status === "cancelled" ? "cancelled" as const : "failed" as const,
       description: job.error ?? (job.finalization?.status === "failed" ? "Result filing needs retry in Activity."
         : job.status === "succeeded" && !mediaPath ? madeSound ? "The sound landed and was not filed." : "The provider returned no landed media."
-        : sound?.generation?.source === "sound" ? sound.generation.name
+        : sound?.generation?.source === "sound" || sound?.generation?.source === "dub" ? sound.generation.name
         : job.capability === "video" ? "New clip" : job.capability === "image" ? "New picture" : "New result"),
       ...(mediaPath ? { mediaPath } : {}),
     }]; });

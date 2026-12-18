@@ -1,0 +1,192 @@
+import { createHash } from "node:crypto";
+import { access, mkdir, readFile, rename, rm } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  buildFfmpegArgs, buildRenderPlan, dubPictureTimeline, estimateMicroUsd, orderedShots, resolveDesignedVoice, sceneScore, sceneSoundBoard,
+  sceneUnderLook, scoreDubPlan, ulid, DUB_SAMPLE_SEC, DUB_VOICES_MAX,
+  type ArtifactSidecar, type DubPartPlan, type DubSpeaker, type Job, type ManifestModel, type ProductionBundle, type ProductionTimeline,
+} from "@arke-studio/contracts";
+import { fileGeneratedArtifact } from "../artifacts/filing.js";
+import type { MediaProbe } from "../media/probe.js";
+import type { EnqueueInput } from "../queue/dispatcher.js";
+import { graphInFile, type FfmpegRunner } from "../takes/export.js";
+import { fromPortable, toExtendedLength } from "../world/paths.js";
+import { hashContainedProductionMedia } from "../world/reference-files.js";
+import type { WorldStore } from "../world/store.js";
+
+/*
+ * A scene's dub (design turn 294, step 4; SPEC-036 R-53). Seed Audio 1.5's video dubbing is sent the
+ * scene's stretch of the cut, its people's voice clips and a prompt the Studio makes from the Score's
+ * cues, and answers with the scene's sound. Everything it is sent is settled when the card is priced:
+ * the picture is drawn then, from the cut as it stands, and its bytes are what the card approves, so
+ * Approve sends that file and nothing drawn later. A cut changed since makes the card stale.
+ */
+
+export const SCENE_DUB_TARGET = "scene-dub";
+
+/** A speaker's voice clip for the dub: their designated sample, else the voice designed for them. */
+export interface DubVoice extends DubSpeaker { file: string; hash: string; durationSec: number }
+
+/** The first sentence of a designed voice's description: how the prompt names their voice. */
+function voiceNote(description: string): string {
+  const first = description.trim().split(/(?<=[.!?])\s+/)[0] ?? "";
+  return first.length <= 200 ? first.replace(/[.!?]$/, "") : `${first.slice(0, 197).trimEnd()}…`;
+}
+
+export async function dubVoices(store: WorldStore, sheetIds: readonly string[], probe: MediaProbe | null): Promise<{ voices: DubVoice[]; problems: string[] }> {
+  const bundle = store.getBundle();
+  const voices: DubVoice[] = [];
+  const problems: string[] = [];
+  for (const sheetId of sheetIds) {
+    const sheet = bundle.sheets.find(candidate => candidate.id === sheetId);
+    const name = sheet?.name ?? sheetId;
+    const sample = bundle.referenceKits.find(kit => kit.sheetId === sheetId)?.designatedVoiceSample;
+    const designed = sheet?.voice?.voiceId === undefined ? undefined : resolveDesignedVoice(bundle.designedVoices ?? [], sheet.voice.voiceId);
+    let voice: DubVoice | null = null;
+    if (sample !== undefined && "schemaVersion" in sample) {
+      // A person's recording goes to a provider only with the right to send it, as a take's voice does.
+      if (sample.acknowledgementId === undefined) { problems.push(`${name}'s voice sample has no right to be sent to a provider yet.`); continue; }
+      voice = { sheetId, name, file: `references/${sheetId}/${sample.file}`, hash: sample.provenance.outputHash,
+        durationSec: sample.provenance.outputTechnical.durationSec ?? 0 };
+    } else if (designed !== undefined) {
+      // A designed voice's record holds no hash or length: its audition's own bytes are read for both.
+      const { sourceHash } = await hashContainedProductionMedia(store.dir, designed.sample, "sha256:", store.closingSignal);
+      const info = await probe?.info?.(join(store.dir, fromPortable(designed.sample))).catch(() => null);
+      voice = { sheetId, name, note: voiceNote(designed.description), file: designed.sample, hash: sourceHash, durationSec: info?.durationSec ?? 0 };
+    }
+    if (voice === null) { problems.push(`${name} has no voice sample or designed voice to dub with.`); continue; }
+    if (voice.durationSec < DUB_SAMPLE_SEC.min || voice.durationSec > DUB_SAMPLE_SEC.max) {
+      problems.push(`${name}'s voice clip is ${voice.durationSec.toFixed(1)} s; a dub takes clips of ${DUB_SAMPLE_SEC.min} to ${DUB_SAMPLE_SEC.max} s.`);
+      continue;
+    }
+    voices.push(voice);
+  }
+  if (voices.reduce((sum, voice) => sum + voice.durationSec, 0) > DUB_SAMPLE_SEC.total) problems.push(`The voice clips run past the ${DUB_SAMPLE_SEC.total} s a dub takes in all.`);
+  return { voices, problems };
+}
+
+export interface DubPicture { file: string; hash: string; durationSec: number; bytes: number }
+
+/**
+ * A part's picture, drawn from the dub's cut (`dubPictureTimeline`) at the review size, and kept by
+ * what it shows: the same stretch of the same cut is the same file, so checking the card again at
+ * Approve finds it rather than drawing it twice.
+ */
+export async function renderDubPicture(store: WorldStore, production: ProductionBundle, timeline: ProductionTimeline,
+  range: { startFrame: number; endFrame: number }, runner: FfmpegRunner, probe: MediaProbe, signal: AbortSignal): Promise<DubPicture> {
+  const picture = dubPictureTimeline(timeline);
+  if (picture === null) throw new Error("The cut has no picture to dub.");
+  const planned = buildRenderPlan({ production: { ...production, cut: { audio: [], overlays: [] } }, artifacts: store.getBundle().artifacts,
+    timeline: { status: "ready", timeline: picture }, scope: { kind: "range", ...range }, preset: "review-cut" });
+  if (!planned.ok) throw new Error(planned.reason);
+  const plan = planned.plan;
+  if (plan.effectRender) throw new Error("The scene's picture holds an effect the dub's picture cannot draw.");
+  const key = createHash("sha256").update(JSON.stringify(plan)).digest("hex").slice(0, 32);
+  const file = `.staging/scene-dub/${production.meta.id}/${key}.mp4`;
+  const path = join(store.dir, fromPortable(file));
+  if (!await access(toExtendedLength(path)).then(() => true, () => false)) {
+    await mkdir(toExtendedLength(join(store.dir, fromPortable(`.staging/scene-dub/${production.meta.id}`))), { recursive: true });
+    const drawing = `${path}.${ulid()}.mp4`, graph = `${drawing}.ffgraph`;
+    try {
+      const args = buildFfmpegArgs(plan, store.dir, drawing, runner.slateFont);
+      await runner.run(await graphInFile(args, runner, graph, signal), () => {}, signal);
+      await rename(toExtendedLength(drawing), toExtendedLength(path));
+    } finally {
+      await rm(toExtendedLength(drawing), { force: true }).catch(() => {});
+      await rm(toExtendedLength(graph), { force: true }).catch(() => {});
+    }
+  }
+  const bytes = await readFile(toExtendedLength(path));
+  const info = await probe.info?.(path, { signal });
+  if (!info || info.hasVideo !== true || !Number.isFinite(info.durationSec)) throw new Error("The dub's picture could not be read back.");
+  return { file, hash: `sha256:${createHash("sha256").update(bytes).digest("hex")}`, durationSec: info.durationSec, bytes: bytes.byteLength };
+}
+
+export interface SceneDubQuote {
+  parts: Array<DubPartPlan & { startFrame: number; endFrame: number; picture: DubPicture }>;
+  voices: DubVoice[];
+  inputs: EnqueueInput[];
+  estimatedMicroUsd: number;
+}
+
+/**
+ * The dub of a scene as a card prices it: the parts its cut is sent in, each drawn and timed, the
+ * voices, the prompts and the jobs, or what stands in the way, in the words the card shows.
+ */
+export async function sceneDubQuote(store: WorldStore, input: {
+  productionId: string; sceneId: string; model: ManifestModel; landingStem: string;
+  runner: FfmpegRunner; probe: MediaProbe; signal: AbortSignal;
+}): Promise<SceneDubQuote | { refusals: string[] }> {
+  const bundle = store.getBundle();
+  const production = bundle.productions.find(candidate => candidate.meta.id === input.productionId);
+  const scene = production?.scenes.find(candidate => candidate.id === input.sceneId);
+  if (!production || !scene) return { refusals: ["That scene is no longer in this production."] };
+  const timeline = production.timeline?.status === "ready" ? production.timeline.timeline : null;
+  if (timeline === null) return { refusals: ["The production has no cut to dub from."] };
+  const names = new Map(bundle.sheets.map(sheet => [sheet.id, sheet.name]));
+  const score = sceneScore({ scene, beats: [], defaults: sceneUnderLook(scene, production.meta.look).defaults, nameOf: id => names.get(id) });
+  const board = sceneSoundBoard({ production, timeline, sceneId: scene.id, score, spots: scene.score?.spots ?? [], shots: orderedShots(scene) });
+  if (board === null) return { refusals: [`Scene ${scene.number} has no stretch of the cut to dub.`] };
+  const playing = new Map(score.beats.flatMap(beat => beat.lines).flatMap(line => line.blockId !== undefined && line.staves?.playing ? [[line.blockId, line.staves.playing] as const] : []));
+  const speakerIds = [...new Set(board.lanes.map(lane => lane.speaker))];
+  const { voices, problems } = await dubVoices(store, speakerIds, input.probe);
+  const plan = scoreDubPlan({ board, speakers: [...voices, ...speakerIds.filter(id => !voices.some(voice => voice.sheetId === id)).map(id => ({ sheetId: id, name: names.get(id) ?? id }))],
+    acting: blockId => playing.get(blockId) });
+  const refusals = [...problems, ...plan.refusals];
+  for (const [index, part] of plan.parts.entries()) if (part.speakers.length > DUB_VOICES_MAX) refusals.push(`${part.speakers.length} people speak in part ${index + 1}; a dub carries at most ${DUB_VOICES_MAX} voices.`);
+  if (refusals.length > 0) return { refusals: [...new Set(refusals)] };
+  const at = (sec: number) => board.startFrame + Math.round(sec * board.frameRate);
+  const parts: SceneDubQuote["parts"] = [];
+  for (const part of plan.parts) {
+    const range = { startFrame: at(part.fromSec), endFrame: Math.min(board.endFrame, at(part.toSec)) };
+    parts.push({ ...part, ...range, picture: await renderDubPicture(store, production, timeline, range, input.runner, input.probe, input.signal) });
+  }
+  const inputs: EnqueueInput[] = parts.map((part, index) => {
+    const sent = part.speakers.map(speaker => voices.find(voice => voice.sheetId === speaker.sheetId)!);
+    return {
+      worldId: store.worldId, productionId: production.meta.id, target: { kind: SCENE_DUB_TARGET, id: scene.id },
+      capability: "scene-dub", provider: input.model.provider, model: input.model.id,
+      params: {
+        prompt: part.prompt, videoReferences: [part.picture.file],
+        referenceMedia: [{ kind: "video", file: part.picture.file, hash: part.picture.hash, durationSec: part.picture.durationSec },
+          ...sent.map(voice => ({ kind: "audio" as const, file: voice.file, hash: voice.hash, durationSec: voice.durationSec }))],
+        sceneId: scene.id, part: index + 1, parts: parts.length, fromSec: part.fromSec, toSec: part.toSec,
+        startFrame: part.startFrame, endFrame: part.endFrame, voices: sent.map(voice => voice.sheetId),
+      },
+      // Billed on the longer of the picture and the sound it returns, which at normal speed is the picture.
+      estimatedMicroUsd: estimateMicroUsd(input.model, { durationSec: Math.ceil(part.picture.durationSec) }),
+      landing: { dir: `.staging/scene-dub/${production.meta.id}`, name: `${input.landingStem}-${index}.wav` },
+    };
+  });
+  return { parts, voices, inputs, estimatedMicroUsd: inputs.reduce((sum, job) => sum + job.estimatedMicroUsd, 0) };
+}
+
+/** The dub artifact a job filed, found by its job. */
+export function filedDub(bundle: { artifacts: readonly ArtifactSidecar[] }, jobId: string): ArtifactSidecar | undefined {
+  return bundle.artifacts.find(artifact => artifact.generation?.source === "dub" && artifact.generation.jobId === jobId);
+}
+
+/**
+ * Each part's dub filed as its job lands, once: on the production's shelf, named for its scene and
+ * part, with what it was made from. Its picture goes once it is filed; the landed file goes with it.
+ */
+export async function fileLandedDubs(store: WorldStore, productionId: string, sceneTitle: string, inputs: readonly EnqueueInput[],
+  jobs: readonly Job[], probe: MediaProbe | null): Promise<void> {
+  for (const input of inputs) {
+    const job = jobs.find(candidate => candidate.worldId === store.worldId && candidate.idempotencyKey === (input as { idempotencyKey?: string }).idempotencyKey);
+    if (job?.status !== "succeeded" || job.landedFiles?.[0] === undefined || filedDub(store.getBundle(), job.id)) continue;
+    const landed = join(store.dir, fromPortable(job.landedFiles[0]));
+    if (!await access(toExtendedLength(landed)).then(() => true, () => false)) continue;
+    const params = input.params as { sceneId: string; part: number; parts: number; fromSec: number; toSec: number; startFrame: number; endFrame: number; voices: string[]; prompt: string };
+    await fileGeneratedArtifact(store, { sourcePath: landed, production: productionId, mediaProbe: probe, generation: {
+      source: "dub", jobId: job.id, productionId, sceneId: params.sceneId,
+      name: params.parts === 1 ? `Dub · ${sceneTitle}` : `Dub · ${sceneTitle} · part ${params.part} of ${params.parts}`,
+      part: params.part, parts: params.parts, fromSec: params.fromSec, toSec: params.toSec, startFrame: params.startFrame, endFrame: params.endFrame,
+      voices: params.voices, prompt: params.prompt, provider: job.provider, model: job.model,
+      estimatedMicroUsd: job.estimatedMicroUsd, costMicroUsd: job.providerCostMicroUsd ?? null,
+    } });
+    await rm(toExtendedLength(landed), { force: true }).catch(() => {});
+    const picture = Array.isArray(input.params.videoReferences) ? input.params.videoReferences[0] : undefined;
+    if (typeof picture === "string") await rm(toExtendedLength(join(store.dir, fromPortable(picture))), { force: true }).catch(() => {});
+  }
+}

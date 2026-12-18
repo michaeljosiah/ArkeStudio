@@ -28,7 +28,8 @@ export async function prepareReferences(store: WorldStore, job: Pick<Job, "param
   videos: DispatchVideoSource[], tools: { ffmpeg?: FfmpegRunner; probe?: MediaProbe }, signal: AbortSignal) {
   const audio: Array<DispatchVoiceReference & { durationSec: number }> = [];
   // A separation's one recording (issue 3564) is read and checked as a scene's voice clips are.
-  if (model && (model.limits.referenceSyntax === "seedance" || model.capability === "scene-audio" || model.capability === "sound-separation")) {
+  // A dub's picture and voices (design turn 294) are read and checked the same way.
+  if (model && (model.limits.referenceSyntax === "seedance" || model.capability === "scene-audio" || model.capability === "sound-separation" || model.capability === "scene-dub")) {
     const bindings = ReferenceMediaBindingsSchema.parse(job.params.referenceMedia ?? []);
     const videoBindings = bindings.filter(ref => ref.kind === "video");
     const paths = Array.isArray(job.params.videoReferences) ? job.params.videoReferences : [];

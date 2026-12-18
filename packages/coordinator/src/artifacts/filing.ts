@@ -605,6 +605,17 @@ function generatedIdentity(
       links: [],
     };
   }
+  if (generation.source === "dub") {
+    // A scene's dub (design turn 294, step 4): one job made one part once, so a replayed filing
+    // finds it; the scene's name and the part, then the job's tail, so two dubs of one part are two.
+    return {
+      producedBy: "dub",
+      isSame: (artifact) => artifact.generation?.source === "dub" && artifact.generation.productionId === generation.productionId &&
+        artifact.generation.jobId === generation.jobId,
+      stem: `${slugify(generation.name).slice(0, 60) || "dub"}-${(generation.jobId ?? originalStem).slice(-6).toLowerCase()}`,
+      links: [],
+    };
+  }
   if (generation.source === "sound") {
     // A sound made for an audio drama's cue (SPEC-057 R-41): one job made it once, so a replayed
     // filing finds it; the name it was saved as, then the job's tail, so two of one name are two.

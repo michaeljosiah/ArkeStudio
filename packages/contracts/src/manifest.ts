@@ -1164,6 +1164,10 @@ export function characterImageEstimateIsUsable(model: ManifestModel, estimate: n
 
 /** The one-line capability copy the picker shows, truthfully, from the manifest (R-10). */
 export function modelCapabilityCopy(model: ManifestModel): string {
+  if (model.capability === "scene-dub") {
+    return ["a scene's cut picture", model.accepts.referenceAudio && `up to ${model.accepts.referenceAudio} voice clips`,
+      model.limits.maxReferenceVideoSec && `up to ${model.limits.maxReferenceVideoSec}s`].filter(Boolean).join(" · ");
+  }
   if (model.capability === "scene-audio") {
     const { referenceImages, referenceAudio } = model.accepts;
     const refs = [referenceImages && `${referenceImages} image`, referenceAudio && `up to ${referenceAudio} audio refs`].filter(Boolean).join(" or ");
@@ -1296,7 +1300,7 @@ export function modelPriceCopy(model: ManifestModel): string {
       // Locality belongs to the selected runtime. A ComfyUI URL may be another machine.
       return "unmetered";
     case "perSecond":
-      if (model.capability === "scene-audio") return `${formatMicroUsd(pricing.microUsdPerSecond * 60)} / minute`;
+      if (model.capability === "scene-audio" || model.capability === "scene-dub") return `${formatMicroUsd(pricing.microUsdPerSecond * 60)} / minute`;
       return `${formatMicroUsd(pricing.microUsdPerSecond)} / second`;
     case "perImage":
       return formatMicroUsd(pricing.microUsdPerImage);

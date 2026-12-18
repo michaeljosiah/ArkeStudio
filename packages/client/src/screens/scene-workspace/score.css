@@ -287,6 +287,7 @@ button.fy-score__still[data-empty] { cursor: pointer; }
 
 /* ---------- Sound (design turn 294a): the scene as cut on its clock, a lane for each kind of sound ---------- */
 .fy-sound__head { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
+.fy-sound__dub { margin-left: auto; }
 .fy-sound__sum { color: var(--muted-foreground); white-space: nowrap; }
 .fy-sound__board { position: relative; --lab: 76px; display: grid; gap: 5px; }
 .fy-sound__row { display: grid; grid-template-columns: var(--lab) 1fr; align-items: center; }
