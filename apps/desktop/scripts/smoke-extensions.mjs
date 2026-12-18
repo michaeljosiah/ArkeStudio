@@ -16,6 +16,7 @@ import { SelectionReports } from "../src/selection-reports.ts";
 import { runReport } from "../src/report-runner.ts";
 import { createChapter, createProduction, saveChapter } from "../../../packages/coordinator/src/productions/ops.ts";
 import { WorldStore } from "../../../packages/coordinator/src/world/store.ts";
+import { directoryFixture } from "../test/directory-fixture.ts";
 import { manageExtensions } from "../src/extensions.ts";
 import { devCipher } from "../../../packages/coordinator/src/credentials/dev-cipher.ts";
 import { mockWriter } from "../../../docs/extensions/mock-writer.mjs";
@@ -60,6 +61,7 @@ try {
     await writeFile(path, await writeZip([{ name: "extension.json", data }, entries[1]]));
     return path;
   }
+  const pilot = process.argv.includes("--catalogue") ? await directoryFixture(dir) : null;
   const selections = [undefined, source, await update("excess", ["chapter:read"]), await update("upgrade", []), source];
   const session = await server.start();
   const starter = process.argv.includes("--starter");
@@ -134,6 +136,7 @@ try {
   child.on("message", async ({ sequence, command }) => {
     actions.push(command.kind);
     const reply = await manageExtensions(coordinator.extensions, command, {
+      directory: pilot?.directory,
       ready: () => true, pick: async () => selections.shift(), confirm: async () => true,
       readToken: () => service?.token,
       toolAccess: input => coordinator.toolAccess(input, { ready: () => true, confirm: async () => true, clients: () => [] }),
@@ -153,7 +156,7 @@ try {
     if (child.connected) child.send({ sequence, reply });
   });
   const resources = process.argv.includes("--packaged") ? join(root, "apps/desktop/release/win-unpacked/resources") : undefined;
-  child.send({ root, dir, resources, starter, model, live, chapterRoute, formats, tools, panel, sheets, workflow, writer: !!writer, afterSave, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
+  child.send({ root, dir, resources, pilot: !!pilot, starter, model, live, chapterRoute, formats, tools, panel, sheets, workflow, writer: !!writer, afterSave, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
   const [code] = await once(child, "exit");
   assert.equal(code, 0);
   if (live) {
@@ -176,6 +179,11 @@ try {
     assert.equal(bytes.readUInt32BE(20), 1024);
     console.log(JSON.stringify({ engine: job.recipe.engineVersion, seed: result.params.seed,
       template: job.recipe.templateDigest, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }));
+  } else if (pilot) {
+    assert.deepEqual(actions, ["directory", "directory", "download-extension"]);
+    assert.equal(pilot.requests.length, 2);
+    assert.equal((await coordinator.extensions.store.get("example.fantasy")).pack.digest, pilot.skill.item.sha256);
+    console.log("Verified the signed staging catalogue, opened two listings and installed a reviewed skill.");
   } else if (service) {
     assert.deepEqual(actions, ["install", "image-service", "image-service", "image-service", "image-service"]);
     assert(coordinator.getState().app.manifest.models[0].imageService.ready);
@@ -285,12 +293,21 @@ async function electronMain() {
     await require("node:fs/promises").writeFile(join(config.root, "docs/extensions/" + name + ".png"), bytes);
   }
   const install = "Install from file…";
-  if (config.starter || config.model || config.service || config.live || config.chapterRoute) {
+  if (config.pilot || config.starter || config.model || config.service || config.live || config.chapterRoute) {
     async function click(label) {
       const button = "Array.from(document.querySelectorAll('button')).find(b => b.textContent === " +
         JSON.stringify(label) + " && !b.disabled)";
       await wait("Boolean(" + button + ")");
       await js(button + ".click()");
+    }
+    if (config.pilot) {
+      await click("Browse cached catalogue");
+      await click("Refresh catalogue");
+      await wait(pane + "?.innerText.includes('Continuity inspector')");
+      await click("Download and review Fantasy toolkit");
+      await wait(pane + "?.innerText.includes('Installed version 1.0.0')");
+      app.exit(0);
+      return;
     }
     await click(install);
     if (config.writer) {

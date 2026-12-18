@@ -1,4 +1,5 @@
 export { AppLog } from "./app-log.js";
+export { ExtensionDirectory, matchesRelease, type DirectoryKey } from "./extensions/directory.js";
 export { ExtensionStore, type ExtensionPreview, type InstalledExtension } from "./extensions/store.js";
 export { ExtensionRegistry } from "./extensions/registry.js";
 export { SystemResourceService, createNodeSystemResourceProbe } from "./system-resources.js";

@@ -85,16 +85,16 @@ export class ExtensionStore {
       pack: await verifySlot(id, record.active) };
   }
 
-  async preview(source: string): Promise<ExtensionPreview> {
-    const pack = await inspectExtension(await readPackFile(source));
+  async preview(source: string | Buffer): Promise<ExtensionPreview> {
+    const pack = await inspectExtension(typeof source === "string" ? await readPackFile(source) : source);
     const current = await loadRecord(this.path(pack.manifest.id));
     return { pack, currentVersion: current?.active.version, revision: current?.revision ?? null };
   }
 
   // The trusted host retains the original selection, reviewed digest and revision.
   // Only the confirmation crosses the UI boundary. Reopen and verify before writing.
-  async install(source: string, approvedDigest: string, revision: string | null): Promise<void> {
-    const bytes = await readPackFile(source);
+  async install(source: string | Buffer, approvedDigest: string, revision: string | null): Promise<void> {
+    const bytes = typeof source === "string" ? await readPackFile(source) : Buffer.from(source);
     const pack = await inspectExtension(bytes);
     if (pack.digest !== approvedDigest) throw new Error("The archive changed. Review the new file first.");
     const path = this.path(pack.manifest.id);

@@ -2,6 +2,8 @@
 
 Open **Settings → Extensions** on the PC running Studio. A connected browser can display the list. Installations, updates and removal happen on the desktop.
 
+For signed releases on participating builds, see [Discover and review a pack](catalogue.md).
+
 ## Install and inspect
 
 Choose **Install from file…** and pick a `.arke-extension` file. Review its name, publisher ID, version and contents. Anyone can put a publisher name in a file, so use a source you trust. Cancel if anything looks unfamiliar.

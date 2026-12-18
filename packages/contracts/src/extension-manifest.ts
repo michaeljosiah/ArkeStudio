@@ -26,6 +26,8 @@ const semver = new RegExp(
   "(?:-" + pre + "(?:\\." + pre + ")*)?(?:\\+[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*)?$",
 );
 
+export const ExtensionVersionSchema = z.string().max(80).regex(semver, "Use a semantic version such as 1.0.0.");
+
 const format = { id: contributionId, title: label(80).regex(/^[^\p{Cc}\p{Cf}]+$/u) };
 export const ExtensionFormatSchema = z.discriminatedUnion("target", [
   z.object({ ...format, target: z.literal("html-reading-v1") }).strict(),
@@ -86,7 +88,7 @@ function manifestSchema() {
   return z.object({
     id: ExtensionIdSchema,
     name: label(100),
-    version: z.string().max(80).regex(semver, "Use a semantic version such as 1.0.0."),
+    version: ExtensionVersionSchema,
     apiVersion: z.literal(EXTENSION_API_VERSION),
     permissions: z.array(z.string()).max(0),
     contributes: z.object({

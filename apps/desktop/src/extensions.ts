@@ -1,7 +1,8 @@
 import { ExtensionCommandSchema, InvalidExtensionEffect, UnsupportedExtensionAccess, type ExtensionReply } from "@arke-studio/contracts";
-import type { ExtensionRegistry } from "@arke-studio/coordinator";
+import { matchesRelease, type ExtensionDirectory, type ExtensionRegistry } from "@arke-studio/coordinator";
 
 interface ExtensionDialogs {
+  directory?: ExtensionDirectory;
   toolAccess?(command: import("@arke-studio/contracts").ToolAccessCommand): Promise<ExtensionReply>;
   format?(command: import("@arke-studio/contracts").FormatCommand): Promise<ExtensionReply>;
   report?(command: Extract<import("@arke-studio/contracts").ExtensionCommand, { kind: "run-report" | "cancel-report" }>): Promise<ExtensionReply>;
@@ -16,7 +17,7 @@ interface ExtensionDialogs {
   ready(): boolean;
 }
 
-// SPEC-068 R-7. Only the trusted file picker supplies paths. Neither the source
+// SPEC-068 R-7. Only the trusted file picker supplies paths. Downloads stay in memory. Neither the source
 // nor an approval token is sent to the renderer or the remote command channel.
 export async function manageExtensions(registry: ExtensionRegistry, input: unknown, dialogs: ExtensionDialogs): Promise<ExtensionReply> {
   const parsed = ExtensionCommandSchema.safeParse(input);
@@ -47,6 +48,9 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
   const cancelled = { status: "cancelled" } as const;
   let selecting = false;
   try {
+    if (command.kind === "directory") {
+      return await dialogs.directory?.browse(command.refresh) ?? { status: "directory", state: "unconfigured" };
+    }
     if (command.kind === "image-service") {
       const { model, revision, action } = command;
       const source = registry.serviceSource(model, revision);
@@ -85,15 +89,20 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
       return { status: "preview", selection: { id, revision, digest: read.digest },
         when: read.skill.when, version: read.skill.version, body: read.body };
     }
-    if (command.kind === "install") {
-      const source = await dialogs.pick();
+    if (command.kind === "install" || command.kind === "download-extension") {
+      const staged = command.kind === "download-extension" ? await dialogs.directory?.stage(command) : undefined;
+      const source = command.kind === "install" ? await dialogs.pick() : staged?.bytes;
       if (!source || !dialogs.ready()) return cancelled;
       selecting = true;
       const plan = await registry.store.preview(source);
       const { manifest, digest } = plan.pack;
+      if (staged && (staged.item.sha256 !== digest || !matchesRelease(staged.item, manifest))) {
+        return { status: "failed", reason: "The archive does not match the reviewed release." };
+      }
       const action = plan.currentVersion ? "Update" : "Install";
       const detail = [
-        manifest.id + " · Unverified publisher",
+        manifest.id + (staged ? " · Reviewed release from @" + staged.item.publisher : " · Unverified publisher"),
+        "Studio profile · no other packs required.",
         plan.currentVersion ? "Version " + plan.currentVersion + " → " + manifest.version : "Version " + manifest.version,
         "No additional permissions on install.",
         ...(manifest.contributes.writing ? ["Writing runtime · chapter review · separate pairing and approval"] : []),
@@ -118,7 +127,12 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
       if (!dialogs.ready() || !await dialogs.confirm(action, action + " " + manifest.name + "?", detail)) return cancelled;
       if (!dialogs.ready()) return cancelled;
       selecting = false;
-      await registry.store.install(source, digest, plan.revision);
+      const install = async () => {
+        if (!dialogs.ready()) throw new Error("Session closed.");
+        await registry.store.install(source, digest, plan.revision);
+      };
+      if (command.kind === "download-extension") await dialogs.directory!.whileCurrent(command, install);
+      else await install();
     } else {
       const row = registry.snapshot().packages.find(pack => pack.id === command.id);
       if (!row || "problem" in row || row.revision !== command.revision) {
@@ -140,6 +154,9 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
       status: "failed", reason: "Studio refused this file. Skill packs must request no permissions. Your installed packs are unchanged.",
     };
     if (error instanceof InvalidExtensionEffect) return { status: "failed", reason: error.message.slice(0, 300) };
+    if (command.kind === "directory" || command.kind === "download-extension") return {
+      status: "failed", reason: "Catalogue unavailable or changed. Check your connection and clock, then refresh. Local packs are unchanged.",
+    };
     if (selecting) return { status: "failed", reason: "Check the pack's extension.json and Markdown files. Choose a valid .arke-extension up to 3 MiB." };
     return { status: "failed", reason: "The pack could not be changed. Check the file and review the latest version." };
   }
