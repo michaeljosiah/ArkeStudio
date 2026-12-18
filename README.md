@@ -10,11 +10,23 @@ because they share it.
 [![Latest release](https://img.shields.io/github/v/release/michaeljosiah/ArkeStudio?label=release)](https://github.com/michaeljosiah/ArkeStudio/releases/latest)
 [![Licence](https://img.shields.io/badge/licence-AGPL--3.0-black)](LICENSE)
 
-**[Download](#get-it) · [Write](#write-in-a-room-that-knows-your-world) · [Talk](#one-chat-from-anywhere) · [Listen](#the-book-reads-itself-aloud) · [Mix](#audio-studio) · [Publish](#publish-a-private-edition) · [Film](#from-script-to-screen) · [Drama](#audio-drama) · [Draw](#graphic-novels) · [Music](#music) · [Player](#arke-player-and-the-worlds-guide) · [Anywhere](#on-every-screen-you-use)**
+**[Download](#get-it) · [Extend](#extend-studio) · [Write](#write-in-a-room-that-knows-your-world) · [Talk](#one-chat-from-anywhere) · [Listen](#the-book-reads-itself-aloud) · [Mix](#audio-studio) · [Publish](#publish-a-private-edition) · [Film](#from-script-to-screen) · [Drama](#audio-drama) · [Draw](#graphic-novels) · [Music](#music) · [Player](#arke-player-and-the-worlds-guide) · [Anywhere](#on-every-screen-you-use)**
 
 </div>
 
 ---
+
+## Extend Studio
+
+**Build and share your own tools without changing Studio’s code.** In the
+[extensions preview](docs/extensions/preview-checks.md), you can install a pack offline
+and share it as a single file.
+
+If every spell costs a memory, give Arke a [writing skill](docs/extensions/skills.md) to
+check that the caster pays the price. Making a film? Add [fireflies](docs/extensions/effects.md)
+to a night scene. They stay in your cut even if you remove the pack.
+
+[Explore 13 examples](docs/extensions/README.md) · [Build your first pack](docs/extensions/workshop.md) · [Catalogue pilot](docs/extensions/publishing.md)
 
 ## What's new
 
@@ -700,13 +712,6 @@ own, and a production its own again, each inheriting whatever it leaves unset.
   BreezeBlue's Breeze TTS 2 and Fish Audio's S2.1-Pro as hosted readers. A voice can be designed
   from a character's sheet. A read longer than a reader's limit is split at sentence ends and
   plays as the pieces arrive. Sound effects and music for a cue come from ElevenLabs.
-
-## Extend Studio
-
-Share a writing skill, start a world with linked sheets or add an editable effect to a film.
-The [extension guide](docs/extensions/README.md) walks through installing a pack on your PC,
-checking what it adds and creating your own with the public SDK.
-See the [catalogue pilot](docs/extensions/publishing.md) for free distribution and support.
 
 ## Get it
 
