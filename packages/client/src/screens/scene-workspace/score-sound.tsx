@@ -21,7 +21,7 @@ import {
   type WorldBundle,
 } from "@arke-studio/contracts";
 import { mediaUrl } from "../../lib/media.js";
-import { useStore } from "../../lib/store.js";
+import { useStoreSelector } from "../../lib/store.js";
 import { characterPortraitPath, Portrait } from "../../components/portrait.js";
 import { ChevronLeft, ChevronRight, Trash } from "../../components/icons.js";
 import { shotPicturePath, takePicturePath } from "./boards.js";
@@ -91,8 +91,9 @@ export function SceneScoreSound({ world, production, scene, score, artifacts, ti
   onAskArke?: (text: string) => void;
   dubModel?: ManifestModel;
 }) {
-  const { state } = useStore();
-  const dubModel = givenDubModel ?? state?.app.manifest?.models.find(model => model.capability === "scene-dub" && !state.app.models.disabled.includes(model.id));
+  const models = useStoreSelector(store => store.state?.app.manifest?.models);
+  const disabled = useStoreSelector(store => store.state?.app.models.disabled);
+  const dubModel = givenDubModel ?? models?.find(model => model.capability === "scene-dub" && !(disabled ?? []).includes(model.id));
   const onDub = onAskArke === undefined ? undefined
     : () => onAskArke(`Dub scene ${scene.number}, "${scene.title}": read get_scene_sound and propose one production-audio-generation card, operation dub, for this scene. Don't make anything else.`);
   // The scene's shots in its order, each with the blocks it covers: a scene whose flow will not order has none to offer.
