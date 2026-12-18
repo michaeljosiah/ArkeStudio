@@ -319,6 +319,7 @@ import { DiagnosticsSnapshotHolder } from "./diagnostics-snapshot.js";
 import type { SystemResourceService } from "./system-resources.js";
 import type { ExtensionRegistry } from "./extensions/registry.js";
 import { worldDependencies } from "./world/extension-data.js";
+import { starterProposal } from "./extensions/starter.js";
 import type { AppStorageService } from "./storage/service.js";
 import { SetupFileStorage } from "./storage/setup-files.js";
 import { SetupArchiveStorage } from "./storage/setup-archive.js";
@@ -1311,6 +1312,14 @@ const restoredExport = (id: string) => id.startsWith("ms_") || id.startsWith("vb
 
 export class Coordinator {
   get extensions(): ExtensionRegistry | null { return this.opts.extensions ?? null; }
+
+  async starter(command: import("@arke-studio/contracts").StarterCommand) {
+    const store = this.opts.provider.openStore?.(), gate = this.opts.provider.gate?.();
+    if (!store || !gate || !this.extensions) throw new Error("Open a world first.");
+    const result = await starterProposal(store, gate, this.extensions, command, () => this.stillOpen(store));
+    if (result.status === "staged") await this.refreshWorldSnapshot(store.worldId);
+    return result;
+  }
 
   async extensionDependencies(worldId: string) {
     const store = this.opts.provider.openStore?.();

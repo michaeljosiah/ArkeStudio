@@ -34,6 +34,14 @@ try {
   }
   const selections = [undefined, source, await update("excess", ["chapter:read"]), await update("upgrade", []), source];
   const session = await server.start();
+  const starter = process.argv.includes("--starter");
+  if (starter) {
+    const { worldId } = await provider.createWorld({ name: "Tales of the River" });
+    await coordinator.openWorld(worldId);
+    const data = await readFile(join(root, "docs/extensions/starter/extension.json"));
+    await writeFile(source, await writeZip([{ name: "extension.json", data }]));
+    selections.unshift(source);
+  }
   const main = join(dir, "main.cjs");
   await writeFile(main, "(" + electronMain.toString() + ")().catch(e => { console.error(e); require('electron').app.exit(1); });");
   const child = spawn(createRequire(import.meta.url)("electron"), [main], {
@@ -44,16 +52,24 @@ try {
     actions.push(command.kind);
     const reply = await manageExtensions(coordinator.extensions, command, {
       ready: () => true, pick: async () => selections.shift(), confirm: async () => true,
+      starter: input => coordinator.starter(input),
     });
     if (child.connected) child.send(reply);
   });
   const resources = process.argv.includes("--packaged") ? join(root, "apps/desktop/release/win-unpacked/resources") : undefined;
-  child.send({ root, dir, resources, screenshots: process.argv.includes("--screenshots"), ...session });
+  child.send({ root, dir, resources, starter, screenshots: process.argv.includes("--screenshots"), ...session });
   const [code] = await once(child, "exit");
   assert.equal(code, 0);
-  assert.deepEqual(actions, ["install", "install", "install", "install", "rollback", "disable", "enable", "remove", "install", "remove"]);
-  assert.deepEqual(coordinator.extensions.snapshot().packages, []);
-  console.log("Cancelled, installed, refused extra access, updated, rolled back, disabled, re-enabled, removed and reinstalled.");
+  if (starter) {
+    assert.deepEqual(actions, ["install", "preview-starter", "stage-starter"]);
+    assert.equal(provider.openStore().getBundle().sheets.length, 0);
+    assert.equal((await provider.gate().listOpen()).length, 1);
+    console.log("The starter created one proposal and no live sheets before approval.");
+  } else {
+    assert.deepEqual(actions, ["install", "install", "install", "install", "rollback", "disable", "enable", "remove", "install", "remove"]);
+    assert.deepEqual(coordinator.extensions.snapshot().packages, []);
+    console.log("Cancelled, installed, refused extra access, updated, rolled back, disabled, re-enabled, removed and reinstalled.");
+  }
 } finally {
   await server.stop();
   await provider.close();
@@ -105,6 +121,26 @@ async function electronMain() {
     await require("node:fs/promises").writeFile(join(config.root, "docs/extensions/" + name + ".png"), bytes);
   }
   const install = "Install from file…";
+  if (config.starter) {
+    async function click(label) {
+      const button = "Array.from(document.querySelectorAll('button')).find(b => b.textContent === " +
+        JSON.stringify(label) + " && !b.disabled)";
+      await wait("Boolean(" + button + ")");
+      await js(button + ".click()");
+    }
+    await click(install);
+    await click("Preview starter…");
+    const checks = "Array.from(document.querySelectorAll('[role=dialog] input[type=checkbox]'))";
+    await wait(checks + ".length === 2");
+    await js(checks + ".forEach(input => input.click())");
+    await capture("preview-starter");
+    await click("Create proposal");
+    await wait(pane + "?.innerText.includes('Review proposals')");
+    await js(pane + ".querySelector('a[href*=proposals]').click()");
+    await wait("document.body.innerText.includes('Starter from example.river')");
+    app.exit(0);
+    return;
+  }
   for (const [step, label] of [install, install, install, install, "Roll back to 1.0.0", "Disable", "Enable", "Remove", install, "Remove"].entries()) {
     console.log("Settings", step + 1, label);
     if (step === 7) window.setContentSize(390, 760);
@@ -125,12 +161,12 @@ async function electronMain() {
     }
     if (step === 5) await wait(pane + ".innerText.includes('1.0.0') && !" + pane + ".innerText.includes('Roll back to 1.0.0')");
     if (step === 6) await capture("disabled-pack");
-    if (step === 8) await wait(pane + ".innerText.includes('No skill packs installed.')");
+    if (step === 8) await wait(pane + ".innerText.includes('No packs installed.')");
     await js(button + ".focus()");
     await wait("document.activeElement === " + button);
     await js("document.activeElement.click()");
     if (step === 0) await wait("document.activeElement === " + button);
   }
-  await wait(pane + "?.innerText.includes('No skill packs installed.')");
+  await wait(pane + "?.innerText.includes('No packs installed.')");
   app.exit(0);
 }

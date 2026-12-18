@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SHEET_SHAPES } from "./sheet-shapes.js";
 
 // SPEC-068 R-1..R-4. API 1 starts with Markdown. Every accepted contribution must
 // have a host implementation before it can appear in an installed catalogue.
@@ -31,29 +32,64 @@ const ExtensionSkillSchema = z.object({
 
 export const ExtensionIdSchema = z.string().max(100).regex(packageId, "Use publisher.package outside the arke, arke-studio and core namespaces.");
 
-export const ExtensionManifestSchema = z.object({
-  id: ExtensionIdSchema,
-  name: label(100),
-  version: z.string().max(80).regex(semver, "Use a semantic version such as 1.0.0."),
-  apiVersion: z.literal(EXTENSION_API_VERSION),
-  permissions: z.array(z.string()).max(0),
-  contributes: z.object({
-    skills: z.array(ExtensionSkillSchema).min(1).max(32),
-  }).strict(),
-}).strict().superRefine(({ contributes }, ctx) => {
-  for (const field of ["id", "bodyPath"] as const) {
-    const seen = new Set<string>();
-    contributes.skills.forEach((skill, index) => {
-      if (seen.has(skill[field])) {
-        ctx.addIssue({ code: "custom", path: ["contributes", "skills", index, field],
-          message: "Choose a unique skill " + field + "." });
+// Only pack readers need the full validator. The client consumes the smaller catalogue.
+function manifestSchema() {
+  const id = z.string().max(48).regex(skillId).refine(value => !/^(aux|con|nul|prn|com[0-9]|lpt[0-9])$/.test(value));
+  const sheet = z.object({
+    id, kind: z.enum(["character", "location", "faction"]), name: label(100),
+    sections: z.array(z.object({
+      heading: label(80),
+      body: z.string().min(1).max(8000).refine(value => !!value.trim() && !value.includes("\0") && !/(?:^|[\r\n])##\s/.test(value)),
+    }).strict()).min(1).max(8),
+    links: z.array(id).max(16).default([]),
+  }).strict();
+  const starter = z.object({
+    sheets: z.array(sheet).min(1).max(16),
+    proseStyle: z.object({ pov: label(100), tense: label(100), voice: label(1000) }).strict().optional(),
+  }).strict().superRefine(({ sheets }, ctx) => {
+    const ids = new Set(sheets.map(item => item.id));
+    if (ids.size !== sheets.length || new Set(sheets.map(item => item.name.toLowerCase())).size !== sheets.length) {
+      ctx.addIssue({ code: "custom", message: "Choose unique sheet names and IDs." });
+    }
+    sheets.forEach((item, index) => {
+      const headings = new Set(SHEET_SHAPES[item.kind].sections.map(section => section.heading));
+      for (const section of item.sections) {
+        if (!headings.delete(section.heading)) ctx.addIssue({ code: "custom", path: ["sheets", index, "sections"],
+          message: "Use each native heading once for this sheet kind." });
       }
-      seen.add(skill[field]);
+      if (new Set(item.links).size !== item.links.length || item.links.some(link => !ids.has(link) || link === item.id)) {
+        ctx.addIssue({ code: "custom", path: ["sheets", index, "links"], message: "Link once to another sheet in this starter." });
+      }
     });
-  }
-});
+  });
+  const skills = z.array(ExtensionSkillSchema).max(32);
+  return z.object({
+    id: ExtensionIdSchema,
+    name: label(100),
+    version: z.string().max(80).regex(semver, "Use a semantic version such as 1.0.0."),
+    apiVersion: z.literal(EXTENSION_API_VERSION),
+    permissions: z.array(z.string()).max(0),
+    contributes: z.union([
+      z.object({ starter, skills: skills.default([]) }).strict(),
+      z.object({ skills: skills.min(1) }).strict(),
+    ]),
+  }).strict().superRefine(({ contributes }, ctx) => {
+    for (const field of ["id", "bodyPath"] as const) {
+      const seen = new Set<string>();
+      contributes.skills.forEach((skill, index) => {
+        if (seen.has(skill[field])) {
+          ctx.addIssue({ code: "custom", path: ["contributes", "skills", index, field],
+            message: "Choose a unique skill " + field + "." });
+        }
+        seen.add(skill[field]);
+      });
+    }
+  });
+}
 
+export const ExtensionManifestSchema = /* @__PURE__ */ manifestSchema();
 export type ExtensionManifest = z.infer<typeof ExtensionManifestSchema>;
+export type ExtensionStarter = Extract<ExtensionManifest["contributes"], { starter: unknown }>["starter"];
 
 export function extensionSkillId(pack: ExtensionManifest, skill: ExtensionManifest["contributes"]["skills"][number]): string {
   return pack.id + "/" + skill.id;

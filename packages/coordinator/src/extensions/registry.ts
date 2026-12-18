@@ -39,6 +39,7 @@ export class ExtensionRegistry {
             const { manifest } = record.pack;
             digests.set(id, record.pack.digest);
             packages.push({ id, revision: record.revision, name: manifest.name, version: manifest.version,
+              ...("starter" in manifest.contributes ? { hasStarter: true as const } : {}),
               previousVersion: record.previousVersion, enabled: record.enabled,
               skills: manifest.contributes.skills.map(skill => ({ id: extensionSkillId(manifest, skill), title: skill.title })) });
           } catch {
@@ -64,6 +65,15 @@ export class ExtensionRegistry {
     if (!row.enabled) return "disabled";
     if (row.version !== record.packageVersion || this.digests.get(row.id) !== record.digest) return "mismatched";
     return row.skills.some(skill => skill.id === record.contribution) ? "available" : "unsupported";
+  }
+
+  async readStarter(id: string, revision: string) {
+    const row = this.catalogue.packages.find(entry => entry.id === id);
+    if (!row || "problem" in row || !row.enabled || !row.hasStarter || row.revision !== revision) return null;
+    const record = await this.store.get(id);
+    if (!record?.enabled || record.revision !== revision || !this.catalogue.packages.includes(row)) return null;
+    const { contributes } = record.pack.manifest;
+    return "starter" in contributes ? contributes.starter : null;
   }
 
   async reviewedSkill({ id, revision, digest }: ReviewedSkill) {

@@ -3,6 +3,7 @@ import type { ExtensionCatalogue, ExtensionCommand, WorldDependency } from "@ark
 import { Button } from "../components/ui.js";
 import { openDataFolder, useStoreSelector } from "../lib/store.js";
 import { isRemoteSession } from "../lib/remote-session.js";
+import { ExtensionStarter } from "./extension-starter.js";
 
 export function SettingsExtensionsScreen() {
   const catalogue = useStoreSelector(store => store.state?.app.extensions);
@@ -63,7 +64,7 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
       <Button variant="secondary" disabled={busy} onClick={() => void run({ kind: "world-dependencies", worldId: world.worldId })}>Check world dependencies</Button>
       {report && report.revision === catalogue?.revision && <DependencyReport records={report.records} />}
     </section>}
-    {ready && !catalogue.packages.length && <p>No skill packs installed.</p>}
+    {ready && !catalogue.packages.length && <p>No packs installed.</p>}
     {catalogue?.packages.map(pack => {
       if ("problem" in pack) return <section key={pack.id}>
         <h2>{pack.id}</h2>
@@ -75,10 +76,14 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
         <h2>{pack.name}</h2>
         <p>{pack.id} · v{pack.version} · {pack.enabled ? "Enabled" : "Disabled"}</p>
         <details>
-          <summary>{pack.skills.length === 1 ? "1 skill" : pack.skills.length + " skills"}</summary>
+          <summary>{pack.hasStarter ? "World starter" + (pack.skills.length ? " · " : "") : ""}
+            {pack.skills.length === 1 ? "1 skill" : pack.skills.length ? pack.skills.length + " skills" : ""}</summary>
           <ul>{pack.skills.map(skill => <li key={skill.id}>{skill.title}</li>)}</ul>
           <p>Unverified publisher · No additional permissions</p>
         </details>
+        {manage && pack.enabled && pack.hasStarter && (world
+          ? <ExtensionStarter key={pack.revision} id={pack.id} revision={pack.revision} world={world} manage={manage} />
+          : <p>Open a world to preview the starter.</p>)}
         {manage && <div className="remote-access__row">
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => change(pack.enabled ? "disable" : "enable")}>{pack.enabled ? "Disable" : "Enable"}</Button>
           {pack.previousVersion && <Button size="sm" variant="secondary" disabled={busy} onClick={() => change("rollback")}>Roll back to {pack.previousVersion}</Button>}

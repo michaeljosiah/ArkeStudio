@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { ExtensionIdSchema } from "./extension-manifest.js";
+import { ExtensionIdSchema, type ExtensionStarter } from "./extension-manifest.js";
+import { SlugSchema, UlidSchema } from "./ids.js";
 
 // Only presentation data crosses the authenticated wire. A revision identifies a
 // particular install, including when the same package was removed and reinstalled.
@@ -14,6 +15,7 @@ export const ExtensionCatalogueSchema = z.object({
       version: z.string().max(80),
       previousVersion: z.string().max(80).optional(),
       enabled: z.boolean(),
+      hasStarter: z.literal(true).optional(),
       skills: z.array(z.object({ id: z.string(), title: z.string() }).strict()).max(32),
     }).strict(),
     z.object({ id: ExtensionIdSchema, problem: z.literal("unreadable") }).strict(),
@@ -27,17 +29,32 @@ export const ReviewedSkillSchema = selection.extend({ digest: z.string().regex(/
 export type ReviewedSkill = z.infer<typeof ReviewedSkillSchema>;
 
 // Desktop IPC only. File selection and the review decision stay in the host.
-export const ExtensionCommandSchema = z.union([
-  z.object({ kind: z.literal("world-dependencies"), worldId: z.string().length(26) }).strict(),
-  selection.extend({ kind: z.literal("preview-skill") }).strict(),
-  z.object({ kind: z.literal("install") }).strict(),
-  z.object({
-    kind: z.enum(["enable", "disable", "rollback", "remove"]),
-    id: ExtensionIdSchema,
-    revision: z.string().uuid(),
-  }).strict(),
-]);
+function desktopCommands() {
+  const starter = z.object({ id: ExtensionIdSchema, worldId: UlidSchema, revision: z.string().uuid() });
+  return z.union([
+    starter.extend({ kind: z.literal("preview-starter") }).strict(),
+    starter.extend({ kind: z.literal("stage-starter"), sheets: z.array(SlugSchema).max(16),
+      productionId: SlugSchema.optional(), base: z.string().max(80) }).strict(),
+    z.object({ kind: z.literal("world-dependencies"), worldId: UlidSchema }).strict(),
+    selection.extend({ kind: z.literal("preview-skill") }).strict(),
+    z.object({ kind: z.literal("install") }).strict(),
+    z.object({
+      kind: z.enum(["enable", "disable", "rollback", "remove"]),
+      id: ExtensionIdSchema,
+      revision: z.string().uuid(),
+    }).strict(),
+  ]);
+}
+export const ExtensionCommandSchema = /* @__PURE__ */ desktopCommands();
 export type ExtensionCommand = z.infer<typeof ExtensionCommandSchema>;
+export type StarterCommand = Extract<ExtensionCommand, { kind: "stage-starter" | "preview-starter" }>;
+export interface StarterPreview {
+  status: "starter";
+  starter: ExtensionStarter;
+  base: string;
+  conflicts: Array<{ id: string; current: string }>;
+  stories: Array<{ id: string; title: string; occupied: boolean }>;
+}
 export interface WorldDependency {
   id: string;
   contribution: string;
@@ -47,5 +64,6 @@ export interface WorldDependency {
   status: "available" | "missing" | "disabled" | "mismatched" | "unsupported";
 }
 export type ExtensionReply = { status: "changed" | "cancelled" } | { status: "failed"; reason: string }
+  | StarterPreview | { status: "staged"; proposalId: string }
   | { status: "dependencies"; records: WorldDependency[] }
   | { status: "preview"; selection: ReviewedSkill; when: string; version: number; body: string };
