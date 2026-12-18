@@ -1,9 +1,9 @@
 import { useEffect, useId, useState } from "react";
 import {
   estimateMicroUsd, formatMicroUsd, sceneDubSet,
-  type ArtifactSidecar, type DubSetPart, type ManifestModel, type ProductionTimeline,
+  type ArtifactSidecar, type DubCheck, type DubSetPart, type ManifestModel, type ProductionTimeline,
 } from "@arke-studio/contracts";
-import { layDubOnCut, subscribeDubLaid } from "../../lib/store.js";
+import { checkDub, layDubOnCut, subscribeDubChecked, subscribeDubLaid } from "../../lib/store.js";
 
 /*
  * Lay on Cut (design turn 294, step 5; 294d): once a scene's dub is back, the Sound view's head
@@ -18,7 +18,7 @@ export const DUB_SPLIT_MODEL = "seed-audio-1.5-separation";
 export function sceneDubState(artifacts: readonly ArtifactSidecar[], timeline: ProductionTimeline, productionId: string, sceneId: string) {
   const set = sceneDubSet(artifacts, productionId, sceneId);
   if (set === null) return null;
-  if ("refusal" in set) return { parts: [] as DubSetPart[], refusal: set.refusal, laid: false, split: new Set<string>() };
+  if ("refusal" in set) return { parts: [] as DubSetPart[], refusal: set.refusal, laid: false, split: new Set<string>(), stems: [] as string[] };
   const dubs = new Set(set.parts.map(part => part.artifactId));
   const stems = artifacts.filter(artifact => artifact.retiredAt === undefined && artifact.generation?.source === "stem" &&
     artifact.generation.from.kind === "artifact" && dubs.has(artifact.generation.from.artifactId));
@@ -26,7 +26,8 @@ export function sceneDubState(artifacts: readonly ArtifactSidecar[], timeline: P
   const laid = ids.size > 0 && timeline.tracks.some(track => track.clips.some(clip => clip.source.kind === "artifact" && ids.has(clip.source.artifactId)));
   // The parts split before: a second press lays them without splitting them again.
   const split = new Set(stems.flatMap(stem => stem.generation?.source === "stem" && stem.generation.from.kind === "artifact" ? [stem.generation.from.artifactId] : []));
-  return { parts: set.parts, refusal: null, laid, split };
+  // The lanes themselves, by what they hold: a lane taken off the shelf, or one more come back, is a dub to check again (codex on PR 3775).
+  return { parts: set.parts, refusal: null, laid, split, stems: stems.map(stem => `${stem.id}:${stem.hash}`).sort() };
 }
 
 export function LayOnCutPress({ worldId, productionId, sceneId, artifacts, parts, split, model, locked, refusal }: {
@@ -84,4 +85,25 @@ export function LayOnCutPress({ worldId, productionId, sceneId, artifacts, parts
       Lay on Cut{shown > 0 ? ` · ${formatMicroUsd(shown)}` : ""}
     </button>
   </>;
+}
+
+/**
+ * The checks after a dub (design turn 294, rule 9): asked for once the dub is split, and again a
+ * moment after its cues or its lanes change. The coordinator measures on this machine and keeps what
+ * it measured, so a second ask for the same dub and cues costs nothing. Null until it answers, and
+ * where there is nothing split to check.
+ */
+export function useDubCheck(worldId: string | undefined, productionId: string, sceneId: string, of: string | null): DubCheck | null {
+  const [check, setCheck] = useState<{ of: string; check: DubCheck } | null>(null);
+  useEffect(() => {
+    if (worldId === undefined || of === null) return;
+    let asked: string | null = null;
+    const off = subscribeDubChecked((event) => {
+      if (event.requestId !== asked) return;
+      setCheck(event.check === undefined ? null : { of, check: event.check });
+    });
+    const timer = setTimeout(() => { asked = checkDub(worldId, productionId, sceneId); }, 600);
+    return () => { clearTimeout(timer); off(); };
+  }, [worldId, productionId, sceneId, of]);
+  return check !== null && check.of === of ? check.check : null;
 }

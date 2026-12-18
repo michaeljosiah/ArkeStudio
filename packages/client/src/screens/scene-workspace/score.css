@@ -291,6 +291,9 @@ button.fy-score__still[data-empty] { cursor: pointer; }
 /* What became of Lay on Cut, beside its press: why it was not laid, or music left off. */
 .fy-sound__note { margin-left: auto; color: var(--muted-foreground); font-size: var(--text-xs); text-align: right; }
 .fy-sound__note + .fy-sound__dub { margin-left: 0; }
+/* The checks after a dub (turn 294d): a heard cue ticked, an effect off its frame said by how much. */
+.fy-sound__ok { display: inline-flex; flex: none; margin-right: 3px; color: var(--success); }
+.fy-sound__off { flex: none; margin-right: 4px; padding: 0 5px; border-radius: 999px; background: var(--warning-bg); color: var(--warning); font: var(--type-meta); }
 .fy-sound__sum { color: var(--muted-foreground); white-space: nowrap; }
 .fy-sound__board { position: relative; --lab: 76px; display: grid; gap: 5px; }
 .fy-sound__row { display: grid; grid-template-columns: var(--lab) 1fr; align-items: center; }

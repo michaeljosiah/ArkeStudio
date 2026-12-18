@@ -364,6 +364,12 @@ export function layDubOnCut(
   return send({ kind: "lay-dub-on-cut", requestId, worldId, productionId, sceneId, ...options }) ? requestId : null;
 }
 
+/** Check a scene's dub against its cues (design turn 294, rule 9); answered as `dub.checked`. */
+export function checkDub(worldId: string, productionId: string, sceneId: string): string | null {
+  const requestId = ulid();
+  return send({ kind: "check-dub", requestId, worldId, productionId, sceneId }) ? requestId : null;
+}
+
 /** Price, then run, Remove music on a Cut clip (issue 3564); answered as `clip.music`. */
 export function removeClipMusic(
   worldId: string,

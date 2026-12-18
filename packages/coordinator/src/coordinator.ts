@@ -2156,6 +2156,12 @@ export class Coordinator {
         jobs: () => this.jobQueue?.listJobs() ?? [],
         stillOpen: store => this.stillOpen(store),
         stopping: this.runtimeStop.signal,
+        agentMediaTools: this.opts.agentMediaTools ?? null,
+        // The same local runtime the take checks read words with: the dub's sound never leaves the machine.
+        transcriber: () => {
+          const voice = this.voiceService;
+          return voice?.localSpeechConfigured ? (wav, signal) => voice.transcribe(wav, "audio/wav", signal) : undefined;
+        },
       }),
       locationViewCommands(ctx),
       characterLookCommands(ctx),

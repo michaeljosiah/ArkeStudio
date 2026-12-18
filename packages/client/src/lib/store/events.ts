@@ -392,6 +392,10 @@ export function subscribeClipMusic(listener: (result: ClipMusic) => void): () =>
 export type DubLaid = Extract<DomainEvent, { type: "dub.laid" }>;
 export function subscribeDubLaid(listener: (result: DubLaid) => void): () => void { return onEvent("dub.laid", listener); }
 
+/** A scene's dub checked against its cues (design turn 294, rule 9). */
+export type DubChecked = Extract<DomainEvent, { type: "dub.checked" }>;
+export function subscribeDubChecked(listener: (result: DubChecked) => void): () => void { return onEvent("dub.checked", listener); }
+
 /** What became of one comic script save (SPEC-064 R-10): the new base, or a refusal by name. */
 export type ComicScriptSaveResult = Extract<DomainEvent, { type: "comic-script.save-result" }>;
 export function subscribeComicScriptSaveResults(listener: (result: ComicScriptSaveResult) => void): () => void { return onEvent("comic-script.save-result", listener); }

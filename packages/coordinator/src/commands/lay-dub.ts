@@ -1,6 +1,8 @@
-import type { ClientState, DomainEvent, Job, ModelManifest } from "@arke-studio/contracts";
+import type { ClientState, DomainEvent, DubCheck, Job, ModelManifest } from "@arke-studio/contracts";
 import { describeCoordinatorError } from "../errors/user-message.js";
+import type { AgentMediaTools } from "../media/agent-media-tools.js";
 import type { MediaProbe } from "../media/probe.js";
+import { checkSceneDub, dubCheckKey } from "../productions/dub-check.js";
 import { layDubOnCut, type LayDubResult } from "../productions/lay-dub.js";
 import type { EnqueueInput } from "../queue/dispatcher.js";
 import type { FfmpegRunner } from "../takes/export.js";
@@ -9,6 +11,9 @@ import type { CommandContext } from "./context.js";
 import type { CommandModule } from "./router.js";
 
 type DubLaid = Extract<DomainEvent, { type: "dub.laid" }>;
+type DubChecked = Extract<DomainEvent, { type: "dub.checked" }>;
+/** The checks kept, by what they are of, so reopening the Sound view measures nothing again. */
+const CHECKS_KEPT = 24;
 
 /**
  * Lay on Cut (design turn 294, step 5): a scene's dub split, priced first and then run against the
@@ -27,7 +32,12 @@ export function layDubCommands(ctx: Pick<CommandContext, "openStore" | "emit" | 
   stillOpen: (store: WorldStore) => boolean;
   /** Aborts as the Studio stops: a press waiting on a split lets its command end. */
   stopping: AbortSignal;
+  /** The checks after a dub measure on this machine: without the media tools there are none. */
+  agentMediaTools?: AgentMediaTools | null;
+  /** The Studio's own transcriber, when one is set up: the words are checked only then. */
+  transcriber?: () => ((wav: Uint8Array, signal: AbortSignal) => Promise<string>) | undefined;
 }) {
+  const checks = new Map<string, Promise<DubCheck | null>>();
   // The presses under way, so a second press on the same dub joins the first.
   const running = new Map<string, Promise<LayDubResult>>();
   return {
@@ -70,6 +80,35 @@ export function layDubCommands(ctx: Pick<CommandContext, "openStore" | "emit" | 
         } catch (error) {
           say({ disposition: "refused", reason: describeCoordinatorError(error) });
           if (deps.stillOpen(store)) await ctx.refreshWorldSnapshot(msg.worldId);
+        }
+      },
+    },
+    "check-dub": {
+      scope: "any-world",
+      async handle(msg) {
+        const ids = { worldId: msg.worldId, productionId: msg.productionId, sceneId: msg.sceneId, requestId: msg.requestId };
+        const say = (result: Omit<DubChecked, "at" | "type" | keyof typeof ids>) => ctx.emit({ at: ctx.nowIso(), type: "dub.checked", ...ids, ...result });
+        const store = ctx.openStore();
+        if (!store || store.worldId !== msg.worldId) return say({ reason: "That world is not open" });
+        const tools = deps.agentMediaTools;
+        if (!tools) return say({ reason: "The checks need the Studio's media tools" });
+        const transcribe = deps.transcriber?.();
+        try {
+          const key = dubCheckKey(store, msg.productionId, msg.sceneId, transcribe !== undefined);
+          if (key === null) return say({});
+          let run = checks.get(key);
+          if (run === undefined) {
+            run = checkSceneDub(store, msg.productionId, msg.sceneId, { tools, mediaProbe: deps.mediaProbe,
+              ...(transcribe ? { transcribe } : {}), signal: AbortSignal.any([store.closingSignal, deps.stopping]) });
+            checks.set(key, run);
+            // A check that failed is measured again next time; the oldest kept goes first.
+            run.catch(() => { if (checks.get(key) === run) checks.delete(key); });
+            while (checks.size > CHECKS_KEPT) checks.delete(checks.keys().next().value!);
+          }
+          const check = await run;
+          say(check === null ? {} : { check });
+        } catch (error) {
+          say({ reason: describeCoordinatorError(error) });
         }
       },
     },

@@ -2589,6 +2589,11 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
     })
     .strict(),
   /**
+   * Check a scene's dub (design turn 294, rule 9; SPEC-036 R-55): each cue judged against its lane
+   * of the split dub, measured on this machine at no cost. Answered as `dub.checked`.
+   */
+  z.object({ kind: z.literal("check-dub"), requestId: UlidSchema, worldId: UlidSchema, productionId: SlugSchema, sceneId: SceneIdSchema }).strict(),
+  /**
    * Lay a scene's dub on the Cut (design turn 294, step 5; SPEC-036 R-54): its split priced first
    * (`quoteOnly`), then run against the token quoted. Each part's voices, effects and room are filed
    * as the production's artifacts and laid on tracks of their own, the takes' sound muted, as one
