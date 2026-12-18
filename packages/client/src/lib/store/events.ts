@@ -388,6 +388,10 @@ export function subscribeDramaSound(listener: (result: DramaSound) => void): () 
 export type ClipMusic = Extract<DomainEvent, { type: "clip.music" }>;
 export function subscribeClipMusic(listener: (result: ClipMusic) => void): () => void { return onEvent("clip.music", listener); }
 
+/** Lay on Cut (design turn 294, step 5): the split's quote, the split under way, or the dub laid. */
+export type DubLaid = Extract<DomainEvent, { type: "dub.laid" }>;
+export function subscribeDubLaid(listener: (result: DubLaid) => void): () => void { return onEvent("dub.laid", listener); }
+
 /** What became of one comic script save (SPEC-064 R-10): the new base, or a refusal by name. */
 export type ComicScriptSaveResult = Extract<DomainEvent, { type: "comic-script.save-result" }>;
 export function subscribeComicScriptSaveResults(listener: (result: ComicScriptSaveResult) => void): () => void { return onEvent("comic-script.save-result", listener); }

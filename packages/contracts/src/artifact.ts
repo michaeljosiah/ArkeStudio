@@ -277,7 +277,8 @@ export const ArtifactStemGenerationSchema = z
     jobId: JobIdSchema.optional(),
     productionId: SlugSchema,
     name: z.string().trim().min(1).max(120),
-    kept: z.literal("dialogue"),
+    /** What of the recording was kept: its dialogue (Remove music), or a scene dub's voices, effects or room (Lay on Cut, SPEC-036 R-54). */
+    kept: z.enum(["dialogue", "effects", "room"]),
     from: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("take"), takeId: TakeIdSchema }).strict(),
       z.object({ kind: z.literal("artifact"), artifactId: ArtifactIdSchema }).strict(),

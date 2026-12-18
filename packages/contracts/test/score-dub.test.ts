@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { DUB_PICTURE_SEC, DUB_PART_SEC, dubPictureTimeline, ModelWorldChatActionSchema, scoreDubPlan, sceneSoundBoard, seedStoryPictureTimeline, applyTimelineCommands, type ProductionBundle, type Scene, type SceneScore, type ScoreLine, type ScoreSpot } from "../src/index.js";
+import { DUB_PICTURE_SEC, DUB_PART_SEC, dubPictureTimeline, ModelWorldChatActionSchema, scoreDubPlan, sceneSoundBoard, seedStoryPictureTimeline, applyTimelineCommands, basePictureTrack, dubSplitPrompt, dubStemLane, layDubCommands, parseStemFileName, sceneDubSet, stemFileName, type ArtifactSidecar, type ProductionBundle, type Scene, type SceneScore, type ScoreLine, type ScoreSpot } from "../src/index.js";
 
 /**
  * The dub's prompt, made from the Score's cues by code (design turn 294, step 4): each line and each
@@ -160,5 +160,81 @@ describe("the dub's picture and its card", () => {
     const base = { kind: "production-audio-generation", productionId: "film", checkReceiptIds: ["check_01ARZ3NDEKTSV4RRFFQ69G5FAV"] };
     assert.ok(ModelWorldChatActionSchema.safeParse({ ...base, request: { operation: "dub", sceneId: "sc_creek" } }).success);
     assert.equal(ModelWorldChatActionSchema.safeParse({ ...base, request: { operation: "dub", sceneId: "sc_creek", prompt: "Mine." } }).success, false);
+  });
+});
+
+describe("Lay on Cut (design turn 294, step 5)", () => {
+  const dub = (id: string, part: number, parts: number, startFrame: number, endFrame: number, created: string, extra: Record<string, unknown> = {}) => ({
+    id, kind: "audio", file: `${id}.wav`, hash: "sha256:0", origin: "generated", links: [], production: "film", created, ...extra,
+    generation: { source: "dub", productionId: "film", sceneId: "sc_creek", name: "Dub · The creek", part, parts, fromSec: startFrame / 24, toSec: endFrame / 24,
+      startFrame, endFrame, voices: [], prompt: "p", provider: "fal", model: "seed-audio-1.5-dub", estimatedMicroUsd: 1, costMicroUsd: null },
+  }) as unknown as ArtifactSidecar;
+
+  it("lays the newest dub of the scene, each part the newest filed for it, and refuses one not all back or made against two cuts", () => {
+    const old = dub("ar_old", 1, 1, 0, 336, "2026-12-18T10:00:00Z");
+    const first = dub("ar_p1", 1, 2, 0, 168, "2026-12-18T11:00:00Z"), second = dub("ar_p2", 2, 2, 168, 336, "2026-12-18T11:01:00Z");
+    assert.equal(sceneDubSet([], "film", "sc_creek"), null, "no dub, nothing to lay");
+    assert.deepEqual(sceneDubSet([old, first, second], "film", "sc_creek"), { parts: [
+      { artifactId: "ar_p1", part: 1, parts: 2, fromSec: 0, toSec: 7, startFrame: 0, endFrame: 168 },
+      { artifactId: "ar_p2", part: 2, parts: 2, fromSec: 7, toSec: 14, startFrame: 168, endFrame: 336 },
+    ] });
+    assert.deepEqual(sceneDubSet([old, first], "film", "sc_creek"), { refusal: "Part 2 of the dub has not come back yet." });
+    const elsewhere = dub("ar_p2b", 2, 2, 170, 338, "2026-12-18T11:02:00Z");
+    assert.match((sceneDubSet([first, elsewhere], "film", "sc_creek") as { refusal: string }).refusal, /different cuts/);
+    assert.equal(sceneDubSet([dub("ar_gone", 1, 1, 0, 336, AT, { retiredAt: AT })], "film", "sc_creek"), null, "a dub taken off the shelf is not laid");
+  });
+
+  it("asks the split for the voices, the part's effects and its room in the cues' own words", () => {
+    const board = creek([
+      spot("sp_bottle", "effect", T2, 0.3, { what: "Water bottle lifted from the cup holder." }),
+      spot("sp_car", "effect", T3, 1, { what: "A car passes", endSec: 3 }),
+      spot("sp_room", "room", T1, 0, { what: "Creek at night, through glass" }),
+      spot("sp_dip", "room", T2, 2, { endSec: 5, dip: true }),
+    ], []);
+    const whole = dubSplitPrompt(board, { fromSec: 0, toSec: 14 });
+    assert.match(whole, /^Split this recording into separate tracks/);
+    assert.match(whole, /\nVoices: every spoken word, breath and laugh, as one track\.\n/);
+    assert.match(whole, /\nSound effects, each as a track of its own: Water bottle lifted from the cup holder; A car passes\.\n/);
+    assert.match(whole, /\nRoom tone: Creek at night, through glass\.\nKeep any music as a track of its own\.$/);
+    // The second part (10 to 14 s) has the car and the scene's bed, and not the bottle at 4.3 s.
+    assert.match(dubSplitPrompt(board, { fromSec: 10, toSec: 14 }), /\nSound effects, each as a track of its own: A car passes\.\n/);
+    assert.match(dubSplitPrompt(creek([], []), { fromSec: 0, toSec: 14 }), /\nSound effects: every sound that is not a voice, the room or music\.\nRoom tone: the place's steady background sound\./);
+  });
+
+  it("sorts what the split returns into voices, effects and room, as the film's toast and night splits came back", () => {
+    const lane = (type: string, description: string) => dubStemLane({ type, description });
+    assert.equal(lane("speaker", "Human voices: conversation, laughter, breathing of a man and a woman"), "voices");
+    assert.equal(lane("sfx", "Foreground sound effects: car doors, engine, paper, plastic bags, a bottle"), "effects");
+    assert.equal(lane("sfx", "Background ambience: night air, insects, water, distant traffic, room tone"), "room");
+    assert.equal(lane("sfx", "room tone (low air-conditioning hum in a large empty room)"), "room");
+    assert.equal(lane("sfx", "chair sound effect"), "effects");
+    assert.equal(lane("bgm", "All background music"), "music");
+    const name = stemFileName(2, "sfx", "Background ambience: night air, insects", "wav");
+    assert.equal(name, "stem-3-sfx-background-ambience-night-air-insects.wav");
+    assert.deepEqual(parseStemFileName(`.staging/lay-dub/film/x/${name}`), { index: 2, type: "sfx", description: "background ambience night air insects" });
+    assert.equal(dubStemLane(parseStemFileName(name)!), "room", "the lane read back from the landed file's name");
+    assert.equal(parseStemFileName("output-1.wav"), null);
+  });
+
+  it("lays each lane on a track of its kind at its part's frames, and mutes the scene's takes, as one set of edits", () => {
+    const made = production([{ id: "sh_1", durationSec: 4 }, { id: "sh_2", durationSec: 6 }, { id: "sh_3", durationSec: 4 }], [[T1, "sh_1"], [T2, "sh_2"], [T3, "sh_3"]]);
+    const timeline = seedStoryPictureTimeline(made);
+    let n = 0;
+    const commands = layDubCommands(timeline, { startFrame: 0, endFrame: 336 }, [
+      { startFrame: 0, endFrame: 240, lanes: { voices: { artifactId: "ar_01J8E00000000000000000V001", label: "voices 1" }, effects: { artifactId: "ar_01J8E00000000000000000E001", label: "effects 1" }, room: { artifactId: "ar_01J8E00000000000000000R001", label: "room 1" } } },
+      { startFrame: 240, endFrame: 336, lanes: { voices: { artifactId: "ar_01J8E00000000000000000V002", label: "voices 2" }, room: { artifactId: "ar_01J8E00000000000000000R002", label: "room 2" } } },
+    ], () => `cl_dub-${++n}` as const);
+    const laid = applyTimelineCommands(timeline, commands);
+    const track = (kind: string) => laid.tracks.find(candidate => candidate.kind === kind)!;
+    assert.deepEqual(track("dialogue").clips.map(clip => [clip.startFrame, clip.durationFrames, clip.source.kind === "artifact" ? clip.source.artifactId : null, clip.role]),
+      [[0, 240, "ar_01J8E00000000000000000V001", "dialogue"], [240, 96, "ar_01J8E00000000000000000V002", "dialogue"]]);
+    assert.deepEqual(laid.tracks.find(candidate => candidate.name.startsWith("Effects"))!.clips.map(clip => clip.source.kind === "artifact" ? clip.source.artifactId : null), ["ar_01J8E00000000000000000E001"]);
+    assert.deepEqual(track("ambience").clips.map(clip => [clip.startFrame, clip.role]), [[0, "ambience"], [240, "ambience"]]);
+    assert.ok(basePictureTrack(laid)!.clips.every(clip => clip.audio === "mute"), "the takes' own sound is muted, and kept");
+    assert.equal(basePictureTrack(laid)!.clips.length, 3);
+    // A free track of the kind is used; one already holding sound in the stretch is passed over.
+    const again = layDubCommands(laid, { startFrame: 0, endFrame: 336 }, [{ startFrame: 0, endFrame: 336, lanes: { voices: { artifactId: "ar_01J8E00000000000000000V003", label: "v" } } }], () => "cl_dub-9");
+    assert.equal(again.filter(command => command.kind === "add-track").length, 1, "the first Dialogue track is taken in that stretch, so another is added");
+    assert.equal(again.filter(command => command.kind === "set-clip-audio").length, 0, "takes already muted are left as they are");
   });
 });

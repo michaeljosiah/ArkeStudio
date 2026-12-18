@@ -131,7 +131,7 @@ export interface ProviderInfo {
 export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
   fal: {
     displayName: "FAL",
-    capabilities: ["image", "video", "music", "scene-audio", "scene-dub"],
+    capabilities: ["image", "video", "music", "scene-audio", "scene-dub", "sound-separation"],
     local: false,
     credential: "in-app",
     keyHint: "key id:secret",

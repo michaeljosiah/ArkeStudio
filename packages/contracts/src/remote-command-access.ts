@@ -129,6 +129,8 @@ export const REMOTE_COMMAND_ACCESS = {
   "restore-scene": "studio", "delete-scene": "studio", "scene-command": "studio",
   // A clip's music removed in the Cut (issue 3564): a production's sound, priced and run at the author's press.
   "remove-clip-music": "studio",
+  // A scene's dub split and laid on the Cut (design turn 294, step 5): priced and run at the author's press.
+  "lay-dub-on-cut": "studio",
   "create-chapter": "studio", "open-chapter": "studio", "read-chapter-version": "studio", "save-chapter": "studio", "set-comic-lettering": "studio", "place-comic-lettering": "studio", "finish-comic-page": "studio", "save-episode-script": "studio", "save-comic-script": "studio", "quote-comic-page": "studio", "make-comic-page": "studio", "check-comic-take": "studio", "accept-comic-take": "studio", "see-comic-warning": "studio", "export-comic": "studio", "set-comic-settings": "studio", "hear-drama-lines": "studio", "generate-drama-sound": "studio", "decide-drama-take": "studio", "set-drama-role": "studio", "set-drama-verdict": "studio", "read-drama-source": "studio", "publish-drama-edition": "studio", "list-drama-editions": "studio", "decide-drama-note": "studio",
   "retire-chapter": "studio", "restore-chapter-retired": "studio", "edit-chapter-plan": "studio",
   "restore-chapter": "studio", "save-bible": "studio", "restore-bible": "studio",

@@ -2589,6 +2589,23 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
     })
     .strict(),
   /**
+   * Lay a scene's dub on the Cut (design turn 294, step 5; SPEC-036 R-54): its split priced first
+   * (`quoteOnly`), then run against the token quoted. Each part's voices, effects and room are filed
+   * as the production's artifacts and laid on tracks of their own, the takes' sound muted, as one
+   * timeline revision. Answered as `dub.laid`.
+   */
+  z
+    .object({
+      kind: z.literal("lay-dub-on-cut"),
+      requestId: UlidSchema,
+      worldId: UlidSchema,
+      productionId: SlugSchema,
+      sceneId: SceneIdSchema,
+      quoteOnly: z.boolean().optional(),
+      quoteToken: z.string().min(1).max(200).optional(),
+    })
+    .strict(),
+  /**
    * A role as this production plays it (SPEC-057 R-55..R-60, R-85): its voice here, How they sound,
    * the narrator's version and a hidden identity. Kept in `audio-drama.json`; null clears the role.
    */

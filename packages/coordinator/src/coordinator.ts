@@ -600,6 +600,7 @@ import { inboxCommands } from "./commands/inbox.js";
 import { placePlanCommands } from "./commands/place-plan.js";
 import { acceptPositionPicture, positionPictureRequests } from "./references/position-picture.js";
 import { clipMusicCommands } from "./commands/clip-music.js";
+import { layDubCommands } from "./commands/lay-dub.js";
 import { locationViewCommands } from "./commands/location-views.js";
 import { characterLookCommands } from "./commands/character-looks.js";
 import { jobCommands } from "./commands/jobs.js";
@@ -2140,6 +2141,17 @@ export class Coordinator {
         ffmpeg: this.opts.ffmpeg ?? null,
         mediaProbe: this.opts.mediaProbe ?? null,
         enqueue: (requestId, input) => this.enqueueBatch(requestId, "remove-clip-music", [input]),
+        waitForJob: (jobId, signal) => this.waitForAudiobookJob(jobId, signal),
+        jobs: () => this.jobQueue?.listJobs() ?? [],
+        stillOpen: store => this.stillOpen(store),
+        stopping: this.runtimeStop.signal,
+      }),
+      layDubCommands(ctx, {
+        manifest: () => this.opts.manifest,
+        app: () => this.readModel.getState().app,
+        ffmpeg: this.opts.ffmpeg ?? null,
+        mediaProbe: this.opts.mediaProbe ?? null,
+        enqueue: (requestId, input) => this.enqueueBatch(requestId, "lay-dub-on-cut", [input]),
         waitForJob: (jobId, signal) => this.waitForAudiobookJob(jobId, signal),
         jobs: () => this.jobQueue?.listJobs() ?? [],
         stillOpen: store => this.stillOpen(store),
