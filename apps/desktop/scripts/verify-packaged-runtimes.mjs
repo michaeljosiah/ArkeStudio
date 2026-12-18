@@ -160,6 +160,9 @@ export function assertArkeCommand(resources, source = fileURLToPath(new URL("../
     throw new Error(`Packaged arke launcher names an executable this build does not hold: ${named ?? "none"}`);
   // Without it the app cannot put the launcher's folder on PATH, and `arke` is not found (agent-path.ts).
   if (!existsSync(join(resources, "bin", "arke-path.ps1"))) throw new Error("Packaged arke command lacks arke-path.ps1");
+  const worker = join(resources, "bin", "report-worker.cjs");
+  if (!existsSync(worker) || digest(worker) !== digest(join(source, "report-worker.cjs")))
+    throw new Error("Packaged report worker is missing or changed.");
 }
 
 /** The worker loader needs a real file, not an entry inside Electron asar. */

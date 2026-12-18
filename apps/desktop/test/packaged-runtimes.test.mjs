@@ -40,11 +40,13 @@ it("requires the arke command loose, with a launcher that names this build's exe
   try {
     mkdirSync(source);
     writeFileSync(join(source, "arke.cjs"), "the command");
+      writeFileSync(join(source, "report-worker.cjs"), "trusted entry");
     assert.throws(() => assertArkeCommand(dir, source), /missing or changed/);
     mkdirSync(bin);
     writeFileSync(join(bin, "arke.cjs"), "another build's command");
     assert.throws(() => assertArkeCommand(dir, source), /missing or changed/);
     writeFileSync(join(bin, "arke.cjs"), "the command");
+      writeFileSync(join(bin, "report-worker.cjs"), "trusted entry");
     assert.throws(() => assertArkeCommand(dir, source), /one launcher, found 0/);
     // Built for the dev channel, packed as production: the launcher would start an executable that is not there.
     writeFileSync(join(bin, "arke-dev.cmd"), launcher("Arke Studio Dev.exe"));
@@ -56,6 +58,8 @@ it("requires the arke command loose, with a launcher that names this build's exe
     assert.throws(() => assertArkeCommand(dir, source), /lacks arke-path\.ps1/);
     writeFileSync(join(bin, "arke-path.ps1"), "the PATH script");
     assert.doesNotThrow(() => assertArkeCommand(dir, source));
+    writeFileSync(join(bin, "report-worker.cjs"), "stale worker");
+    assert.throws(() => assertArkeCommand(dir, source), /report worker/);
   } finally { rmSync(join(dir, ".."), { recursive: true, force: true }); }
 });
 
