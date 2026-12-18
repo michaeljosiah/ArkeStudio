@@ -79,7 +79,7 @@ describe("a change to a shot beside a take needs a look at the cut first (design
 
   it("a look from another skill does not count", async () => {
     const problem = cutLookProblem(await world(), [scene({ kind: "edit-shot", shotId: "sh_06", change: { description: "x" } })],
-      [receipt("read-skill", "some-other-skill@v1"), receipt("sample-video")]);
+      [receipt("read-skill", "some-other-skill@v1"), receipt("read-skill", "continuity-across-cuts.fake/look@v1"), receipt("sample-video")]);
     assert.match(problem!, /read_skill/);
   });
 });

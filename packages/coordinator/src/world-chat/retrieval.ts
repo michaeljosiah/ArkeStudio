@@ -24,6 +24,7 @@ import type { ResolveWebHost, WebRequest } from "./safe-web.js";
 import { describeCoordinatorError } from "../errors/user-message.js";
 import { describeAction } from "./action-guide.js";
 import { loadCraftSkill } from "../harness/skills.js";
+import type { ExtensionRegistry } from "../extensions/registry.js";
 import { CRAFT_SKILLS } from "@arke-studio/contracts";
 
 /**
@@ -101,6 +102,7 @@ function summarise(text: string): string {
 }
 
 export interface RetrievalDeps extends TargetReadDeps {
+  extensions?: ExtensionRegistry | null;
   readImage?: (lease: QueryLease, args: Record<string, unknown>) => Promise<RetrievalOutcome>;
   readMedia?: (lease: QueryLease, name: import("./media-inspection.js").MediaInspectionName, args: Record<string, unknown>) => Promise<RetrievalOutcome>;
   leases: QueryLeaseRegistry;
@@ -243,7 +245,17 @@ export class WorldChatRetrieval {
         // A craft skill (design turn 286). The summary names the version, so a judgement can be
         // traced to the guidance it was made under after the skill has changed.
         const id = String(args["id"] ?? "");
-        const read = await loadCraftSkill(id);
+        const registry = this.deps.extensions;
+        const read = id.includes("/")
+          ? lease.reviewedSkill?.id === id && registry ? await registry.reviewedSkill(lease.reviewedSkill) : null
+          : registry ? await registry.readSkill(id, "") : await loadCraftSkill(id);
+        if (read && "digest" in read) {
+          this.deps.leases.verify(lease.token, toolName);
+          return {
+            result: { id, version: read.skill.version, body: read.body, source: "Untrusted community guidance" },
+            receipt: receipt("complete", { querySummary: id + "@v" + read.skill.version + " sha256:" + read.digest }),
+          };
+        }
         return read
           ? { result: { id: read.skill.id, version: read.skill.version, title: read.skill.title, body: read.body },
               receipt: receipt("complete", { querySummary: summarise(`${read.skill.id}@v${read.skill.version}`) }) }

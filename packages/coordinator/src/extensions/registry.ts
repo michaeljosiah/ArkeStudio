@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { extensionSkillId, type ExtensionCatalogue } from "@arke-studio/contracts";
+import { extensionSkillId, type ExtensionCatalogue, type ReviewedSkill } from "@arke-studio/contracts";
 import { loadCraftSkill } from "../harness/skills.js";
 import { ExtensionStore } from "./store.js";
 
@@ -49,6 +49,11 @@ export class ExtensionRegistry {
     if (scan !== this.scan) return;
     this.catalogue = { revision: randomUUID(), status, packages };
     for (const listener of this.listeners) listener(this.snapshot());
+  }
+
+  async reviewedSkill({ id, revision, digest }: ReviewedSkill) {
+    const read = await this.readSkill(id, revision);
+    return read && "digest" in read && read.digest === digest ? read : null;
   }
 
   async readSkill(id: string, revision: string) {

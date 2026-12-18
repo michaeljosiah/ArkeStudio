@@ -21302,6 +21302,7 @@ export class Coordinator {
   /** What a world's conversation reads and runs are assembled from: host policy, tools and sinks. */
   private conversationRunDeps(store: WorldStore): ConversationRunDependencies {
     return {
+      extensions: this.extensions,
       voiceTools: context => { const owner = this.backgroundVoice(); return owner ? voiceBackgroundTools(owner, context) : undefined; },
       shutdownSignal: this.runtimeStop.signal,
       audioStudio: (productionId, chapterFile) => audioStudioSnapshot(store, productionId, chapterFile, this.opts.ffmpeg ? { ffmpeg: this.opts.ffmpeg } : {}),

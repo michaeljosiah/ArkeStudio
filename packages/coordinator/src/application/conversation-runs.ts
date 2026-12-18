@@ -57,6 +57,7 @@ import type { VoiceBackgroundContext } from "../voice/background.js";
 import type { LeasedTools } from "../harness/world-query.js";
 
 export interface ConversationRunDependencies {
+  extensions?: RetrievalDeps["extensions"];
   voiceTools?: (context: VoiceBackgroundContext) => LeasedTools | undefined;
   shutdownSignal?: AbortSignal;
   audioStudio?: NonNullable<RetrievalDeps["getAudioStudio"]>;
@@ -126,6 +127,7 @@ export function conversationReads(store: WorldStore, deps: ConversationRunDepend
   const media = new ConversationMediaInspection(store, leases, { tools: deps.agentMediaTools, listener: deps.agentAudioListener, speech: deps.agentSpeechReader, speechText: deps.agentSpeechText, speechReady: deps.agentSpeechReady, images,
     publish: id => deps.publishImageDisclosure?.(id) ?? Promise.resolve(), });
   const retrieval = new WorldChatRetrieval({
+    extensions: deps.extensions,
     readMedia: (lease, name, args) => media.read(lease, name, args),
     getCutRepeatRows: (lease, productionId, revision, block, fingerprint) => media.cutRepeats(lease, productionId, revision, block, fingerprint),
     readImage: (lease, args) => images.read(lease, args),
@@ -317,7 +319,8 @@ export function conversationRunDependencies(store: WorldStore, deps: Conversatio
       }
     },
     ...(summarise ? { summarise } : {}),
-    prepare: async ({ conversationId, runId, attachmentIds, productionId }) => {
+    extensions: deps.extensions,
+    prepare: async ({ conversationId, runId, attachmentIds, productionId, reviewedSkill }) => {
       // The catalogue can now retain Bench-source cards. Raise before leased metadata reads,
       // so this host's own schema commit cannot stale the first approval in an older world.
       await store.ensureSchemaVersion(WORLD_RESULT_USE_SCHEMA_VERSION, "world-chat-result-use");
@@ -327,6 +330,7 @@ export function conversationRunDependencies(store: WorldStore, deps: Conversatio
         runId,
         ...(productionId !== undefined ? { productionId } : {}),
         allowedAttachmentIds: attachmentIds,
+        ...(reviewedSkill ? { reviewedSkill } : {}),
       });
       /*
        * Started, not merely asked for.

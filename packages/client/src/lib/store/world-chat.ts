@@ -41,7 +41,7 @@ export function sendWorldChat(
   subject?: WorldChatSubject,
   modelId?: string,
   /** A line that asks for a reply and nothing else (turn 128): no action the turn returns is staged. */
-  replyOnly = false,
+  replyOnly: boolean | { reviewedSkill: import("@arke-studio/contracts").ReviewedSkill } = false,
   /**
    * A line sent again after its answer was lost goes under its first request (PR 1232): the
    * coordinator takes one line per request, so the retry cannot buy a second turn.
@@ -62,6 +62,7 @@ export function sendWorldChat(
     ...(variant !== undefined ? { variant } : {}),
     ...(subject !== undefined ? { subject } : {}),
     ...(replyOnly ? { replyOnly: true } : {}),
+    ...(typeof replyOnly === "object" ? replyOnly : {}),
   });
   if (!sent) return null;
   // Held only while there is a thread on screen to watch move; with none there is nothing to wait on.

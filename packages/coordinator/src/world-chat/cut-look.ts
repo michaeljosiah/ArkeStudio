@@ -70,7 +70,7 @@ export function cutLookProblem(
     const photos = takeLookPhotosByKey(bundle, bundle.productions.find((production) => production.meta.id === action.productionId), action.looks);
     return action.looks.some((look) => !shownStrip(action.productionId, look.key, photos?.[look.key] ?? {}));
   })) return TAKE_LOOK_PROBLEM;
-  const read = receipts.some((r) => r.tool === "read-skill" && r.status === "complete" && (r.querySummary ?? "").startsWith(CUT_LOOK_SKILL));
+  const read = receipts.some((r) => r.tool === "read-skill" && r.status === "complete" && r.querySummary?.split("@")[0] === CUT_LOOK_SKILL);
   const looked = receipts.some((r) => r.tool === "sample-video" && r.status === "complete");
   if (read && looked) return null;
 

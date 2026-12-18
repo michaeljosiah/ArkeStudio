@@ -2,7 +2,7 @@
 
 An extension pack describes what it adds to Studio. Start with the [Fantasy toolkit](example/extension.json) and its [skill](example/skills/magic.md). Together they describe a way to check the cost of magic in a story.
 
-API 1 supports local Markdown skill packs. Follow [the extension roadmap](https://github.com/michaeljosiah/ArkeStudio/issues/3702) for the chat integration and upcoming formats.
+API 1 supports local Markdown skill packs. [Try a skill in World Chat](skills.md) or follow [the extension roadmap](https://github.com/michaeljosiah/ArkeStudio/issues/3702).
 
 ## Install a pack
 

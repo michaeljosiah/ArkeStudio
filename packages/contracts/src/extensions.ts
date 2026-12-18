@@ -22,8 +22,13 @@ export const ExtensionCatalogueSchema = z.object({
 
 export type ExtensionCatalogue = z.infer<typeof ExtensionCatalogueSchema>;
 
+const selection = z.object({ id: z.string().min(1).max(165), revision: z.string().uuid() });
+export const ReviewedSkillSchema = selection.extend({ digest: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
+export type ReviewedSkill = z.infer<typeof ReviewedSkillSchema>;
+
 // Desktop IPC only. File selection and the review decision stay in the host.
 export const ExtensionCommandSchema = z.union([
+  selection.extend({ kind: z.literal("preview-skill") }).strict(),
   z.object({ kind: z.literal("install") }).strict(),
   z.object({
     kind: z.enum(["enable", "disable", "rollback", "remove"]),
@@ -32,4 +37,5 @@ export const ExtensionCommandSchema = z.union([
   }).strict(),
 ]);
 export type ExtensionCommand = z.infer<typeof ExtensionCommandSchema>;
-export type ExtensionReply = { status: "changed" | "cancelled" } | { status: "failed"; reason: string };
+export type ExtensionReply = { status: "changed" | "cancelled" } | { status: "failed"; reason: string }
+  | { status: "preview"; selection: ReviewedSkill; when: string; version: number; body: string };

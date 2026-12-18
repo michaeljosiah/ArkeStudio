@@ -1,4 +1,4 @@
-import type { ConversationId, TurnId, WorldChatSubject } from "@arke-studio/contracts";
+import type { ConversationId, ReviewedSkill, TurnId, WorldChatSubject } from "@arke-studio/contracts";
 import type { WorldStore } from "../world/store.js";
 import type { WorldChatRunner, TurnOutcome } from "../world-chat/run.js";
 import { WorldChatService } from "../world-chat/service.js";
@@ -16,6 +16,7 @@ export interface ConversationAuthoringDependencies {
 }
 
 export interface ConversationSendInput {
+  reviewedSkill?: ReviewedSkill;
   conversationId: ConversationId;
   text: string;
   attachmentIds?: readonly string[];
@@ -82,7 +83,7 @@ export class ConversationAuthoringService {
     const title = first ? titleFrom(input.text) : null;
     if (title !== null) await service.rename(input.conversationId, title).catch(() => {});
     const completion = this.deps.runner(input.conversationId).send(log, input.conversationId,
-      input.text, input.attachmentIds, input.subject, input.modelId, input.replyOnly === true, onAdmitted, input.variant);
+      input.text, input.attachmentIds, input.subject, input.modelId, input.replyOnly === true, onAdmitted, input.variant, input.reviewedSkill);
     // Asked once the turn has ended, however it ended (issue 2801). Asked beside it, a local model
     // with one slot answered the namer first and the reply waited behind a title.
     const name = () => this.deps.name(input.conversationId, input.text, title!);
