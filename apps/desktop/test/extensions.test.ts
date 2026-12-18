@@ -56,6 +56,15 @@ it("the host owns selection and requires the reviewed archive and a live session
   assert.equal(result.body, files[1]!.data.toString());
   assert.equal(result.selection.id, preview.id);
   assert.match(result.selection.digest, /^[0-9a-f]{64}$/);
+  const manifest = JSON.parse(files[0]!.data.toString());
+  await writeFile(source, await writeZip([
+    { name: "extension.json", data: Buffer.from(JSON.stringify({ ...manifest, version: "2.0.0", permissions: ["chapter:read"] })) },
+    files[1]!,
+  ]));
+  const denied = await manageExtensions(registry, command, { ...dialogs, confirm: async () => assert.fail("Cannot approve additional access") });
+  assert(denied.status === "failed");
+  assert.match(denied.reason, /must request no permissions/);
+  assert.deepEqual(await manageExtensions(registry, preview, dialogs), result);
   const remove = { kind: "remove", id: row.id, revision: row.revision };
   approved = false;
   assert.equal((await manageExtensions(registry, remove, dialogs)).status, "cancelled");
