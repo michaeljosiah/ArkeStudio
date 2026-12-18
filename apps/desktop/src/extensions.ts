@@ -2,6 +2,7 @@ import { ExtensionCommandSchema, type ExtensionReply } from "@arke-studio/contra
 import type { ExtensionRegistry } from "@arke-studio/coordinator";
 
 interface ExtensionDialogs {
+  dependencies?(worldId: string): Promise<import("@arke-studio/contracts").WorldDependency[]>;
   pick(): Promise<string | undefined>;
   confirm(action: string, message: string, detail: string): Promise<boolean>;
   ready(): boolean;
@@ -11,10 +12,15 @@ interface ExtensionDialogs {
 // nor an approval token is sent to the renderer or the remote command channel.
 export async function manageExtensions(registry: ExtensionRegistry, input: unknown, dialogs: ExtensionDialogs): Promise<ExtensionReply> {
   const parsed = ExtensionCommandSchema.safeParse(input);
-  if (!parsed.success || !dialogs.ready() || registry.snapshot().status !== "ready") {
+  if (!parsed.success || !dialogs.ready() || (parsed.data.kind !== "world-dependencies" && registry.snapshot().status !== "ready")) {
     return { status: "failed", reason: "Open Extensions in a ready Studio desktop session." };
   }
   const command = parsed.data;
+  if (command.kind === "world-dependencies") {
+    const records = await dialogs.dependencies?.(command.worldId).catch(() => undefined);
+    return records && dialogs.ready() ? { status: "dependencies", records }
+      : { status: "failed", reason: "Could not read this world’s extension data. Check the file and reopen the world." };
+  }
   const cancelled = { status: "cancelled" } as const;
   let selecting = false;
   try {

@@ -68,6 +68,8 @@ Back up that folder with Studio closed. After an interrupted update, the last co
 
 ## How Studio finds skills
 
+See [moving a world between computers](portable-worlds.md) for dependency checks and recovery on a different PC.
+
 Desktop, development and standalone hosts read the catalogue for their own profile. Built-in skills keep short IDs such as `continuity-across-cuts`. Installed skills use the full `publisher.package/skill` name. A broken package appears as unreadable and other packages remain available.
 
 The coordinator sends display details to connected clients. It checks the catalogue revision and the installed version again when resolving a skill. After an update or removal, use the latest catalogue to choose a skill again.

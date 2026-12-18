@@ -318,6 +318,7 @@ import { buildDiagnosticsBundle } from "./diagnostics.js";
 import { DiagnosticsSnapshotHolder } from "./diagnostics-snapshot.js";
 import type { SystemResourceService } from "./system-resources.js";
 import type { ExtensionRegistry } from "./extensions/registry.js";
+import { worldDependencies } from "./world/extension-data.js";
 import type { AppStorageService } from "./storage/service.js";
 import { SetupFileStorage } from "./storage/setup-files.js";
 import { SetupArchiveStorage } from "./storage/setup-archive.js";
@@ -1310,6 +1311,14 @@ const restoredExport = (id: string) => id.startsWith("ms_") || id.startsWith("vb
 
 export class Coordinator {
   get extensions(): ExtensionRegistry | null { return this.opts.extensions ?? null; }
+
+  async extensionDependencies(worldId: string) {
+    const store = this.opts.provider.openStore?.();
+    if (!store || store.worldId !== worldId || !this.extensions) throw new Error("Open the world again.");
+    const report = await worldDependencies(store.dir, this.extensions);
+    if (store !== this.opts.provider.openStore?.()) throw new Error("The open world changed.");
+    return report;
+  }
   private readonly engine: ReturnType<typeof createEngine>;
   private readonly readModel: ReadModel;
   private readonly frameRunQuotes = new Map<string, FrameRunQuote>();

@@ -1,28 +1,34 @@
 import { useState } from "react";
-import type { ExtensionCatalogue, ExtensionCommand } from "@arke-studio/contracts";
+import type { ExtensionCatalogue, ExtensionCommand, WorldDependency } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { openDataFolder, useStoreSelector } from "../lib/store.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 
 export function SettingsExtensionsScreen() {
   const catalogue = useStoreSelector(store => store.state?.app.extensions);
+  const world = useStoreSelector(store => store.state?.world?.meta);
   const manage = typeof window !== "undefined" && !isRemoteSession() ? window.arke?.extensions : undefined;
-  return <ExtensionLibrary catalogue={catalogue} manage={manage} />;
+  return <ExtensionLibrary key={world?.worldId + "/" + catalogue?.revision}
+    catalogue={catalogue} manage={manage} world={world} />;
 }
 
-export function ExtensionLibrary({ catalogue, manage }: {
+export function ExtensionLibrary({ catalogue, manage, world }: {
+  world?: { worldId: string; name: string };
   catalogue?: ExtensionCatalogue;
   manage?: NonNullable<Window["arke"]>["extensions"];
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [report, setReport] = useState<WorldDependency[]>();
   async function run(command: ExtensionCommand) {
     if (!manage || busy) return;
     setError("");
     setBusy(true);
+    setReport(undefined);
     try {
       const result = await manage(command);
       if (result.status === "failed") setError(result.reason);
+      if (result.status === "dependencies") setReport(result.records);
     } catch {
       setError("Studio is unavailable. Reopen Extensions and try again.");
     } finally {
@@ -41,6 +47,11 @@ export function ExtensionLibrary({ catalogue, manage }: {
     {manage && recovery && <Button variant="secondary" onClick={() => openDataFolder()}>Open data folder</Button>}
     {busy && <p role="status">Waiting for Studio…</p>}
     {error && <p role="alert">{error}</p>}
+    {manage && world && <section>
+      <h2>{world.name}</h2>
+      <Button variant="secondary" disabled={busy} onClick={() => void run({ kind: "world-dependencies", worldId: world.worldId })}>Check world dependencies</Button>
+      {report && <DependencyReport records={report} />}
+    </section>}
     {ready && !catalogue.packages.length && <p>No skill packs installed.</p>}
     {catalogue?.packages.map(pack => {
       if ("problem" in pack) return <section key={pack.id}>
@@ -64,5 +75,26 @@ export function ExtensionLibrary({ catalogue, manage }: {
         </div>}
       </section>;
     })}
+  </div>;
+}
+
+const remedy = {
+  available: "Matching pack available.",
+  disabled: "Enable the pack or restart without safe mode.",
+  mismatched: "Restore the exact pack used for this record.",
+  missing: "Install the matching pack from a trusted copy.",
+  unsupported: "Open with a Studio version that supports this data.",
+};
+
+export function DependencyReport({ records }: { records: WorldDependency[] }) {
+  if (!records.length) return <p role="status">This world has no live extension dependencies.</p>;
+  return <div>
+    <p role="status">You can still read the text below and work on the rest of the world.</p>
+    {records.map(record => <details key={record.id}>
+      <summary>{record.fallback.title} · {record.status}</summary>
+      <p>{record.contribution} · Pack {record.packageVersion} · Data v{record.dataVersion}</p>
+      <p>{remedy[record.status]}</p>
+      <p style={{ whiteSpace: "pre-wrap" }}>{record.fallback.text}</p>
+    </details>)}
   </div>;
 }

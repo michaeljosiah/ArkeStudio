@@ -2,7 +2,17 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ExtensionCatalogue, ExtensionReply } from "@arke-studio/contracts";
-import { ExtensionLibrary } from "../src/screens/settings-extensions.js";
+import { DependencyReport, ExtensionLibrary } from "../src/screens/settings-extensions.js";
+
+it("gives a recovery path and renders fallback text without executing markup", () => {
+  const html = renderToStaticMarkup(<DependencyReport records={[{
+    id: "record", contribution: "example.fantasy/deity", packageVersion: "1.0.0",
+    status: "missing", dataVersion: 1, fallback: { title: "River Keeper", text: "<img src=outside>" },
+  }]} />);
+  assert.match(html, /River Keeper · missing/);
+  assert.match(html, /Install the matching pack/);
+  assert.match(html, /&lt;img src=outside&gt;/);
+});
 
 const catalogue: ExtensionCatalogue = {
   revision: "library", status: "ready",
