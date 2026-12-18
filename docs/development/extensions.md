@@ -45,7 +45,7 @@ Exercise the feature with two publishers using the same local name, a disabled p
 A check starts with a grant for Arke or for one pairing in an open world.
 Each new run or MCP session sees only the grants it started with. Removing
 a grant takes effect in an existing session. Restoring it requires a new
-session. The CLI opens a session for each command.
+session. The CLI uses a fresh session for an advisory check. Native actions keep their existing session and receipts.
 
 For a continuity check, Studio verifies the production scope and reads a
 saved chapter up to 1 MiB. It checks its hash against the current bundle.

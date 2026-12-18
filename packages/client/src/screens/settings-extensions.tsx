@@ -4,6 +4,7 @@ import { Button } from "../components/ui.js";
 import { openDataFolder, useStoreSelector } from "../lib/store.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { ReportShortcut, reportItems } from "./selection-reports.js";
+import { ToolAccessControl } from "./tool-access.js";
 import { ExtensionStarter } from "./extension-starter.js";
 
 export function SettingsExtensionsScreen() {
@@ -81,18 +82,24 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
         <p>{pack.id} · v{pack.version} · {pack.enabled ? "Enabled" : "Disabled"}</p>
         <details>
           <summary>{[pack.hasStarter && "World starter",
+            pack.tools && "Continuity checks",
             pack.formats && "File formats",
             pack.reports && "Selection reports",
             pack.skills.length > 0 && (pack.skills.length === 1 ? "1 skill" : pack.skills.length + " skills"),
             pack.models && (pack.models.length === 1 ? "1 model" : pack.models.length + " models"),
             pack.effects && (pack.effects.length === 1 ? "1 effect" : pack.effects.length + " effects")].filter(Boolean).join(" · ")}</summary>
           <ul>{pack.skills.map(skill => <li key={skill.id}>{skill.title}</li>)}
+            {pack.tools?.map(item => <li key={item.id}>{item.id} · Read-only check · Allow each assistant separately</li>)}
             {pack.formats?.map(item => <li key={item.id}>{item.title} · Chapters → File formats</li>)}
             {pack.reports?.map(item => <li key={item.id}>{item.title} · Local WebAssembly · Approve each selection</li>)}
             {pack.models?.map((name, index) => <li key={index}>{name} · {pack.enabled ? "AI models" : "Enable this pack to use its models."}</li>)}
             {pack.effects?.map(effect => <li key={effect.id}>{effect.label} · Effects library</li>)}</ul>
           <p>Unverified publisher · No additional permissions</p>
         </details>
+        {manage && world && pack.enabled && pack.tools?.map(tool => <ToolAccessControl
+          key={catalogue?.revision + "/" + tool.id} manage={manage}
+          command={{ kind: "tool-access", id: pack.id, revision: pack.revision, worldId: world.worldId, tool: tool.id }} />)}
+        {manage && !world && pack.tools && <p>Open a world to manage tool access.</p>}
         {pack.services?.map(service => {
           const act = (action: "connect" | "check" | "forget") =>
             run({ kind: "image-service", action, model: service.model, revision: pack.revision });

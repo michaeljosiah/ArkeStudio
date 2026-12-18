@@ -450,6 +450,9 @@ function registerHostIpc(): void {
       return result.response === 1;
     };
     return manageExtensions(registry, input, {
+      toolAccess: command => coordinator!.toolAccess(command, {
+        ready, confirm, clients: () => agentAccess?.status().clients ?? [],
+      }),
       format: command => coordinator!.format(command, {
         ready, confirm,
         pick: async extension => {

@@ -2,6 +2,7 @@ import { ExtensionCommandSchema, InvalidExtensionEffect, UnsupportedExtensionAcc
 import type { ExtensionRegistry } from "@arke-studio/coordinator";
 
 interface ExtensionDialogs {
+  toolAccess?(command: import("@arke-studio/contracts").ToolAccessCommand): Promise<ExtensionReply>;
   format?(command: import("@arke-studio/contracts").FormatCommand): Promise<ExtensionReply>;
   report?(command: Extract<import("@arke-studio/contracts").ExtensionCommand, { kind: "run-report" | "cancel-report" }>): Promise<ExtensionReply>;
   readToken?(): string;
@@ -20,6 +21,10 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
     return { status: "failed", reason: "Open Extensions in a ready Studio desktop session." };
   }
   const command = parsed.data;
+  if (command.kind === "tool-access") {
+    const failure = { status: "failed", reason: "Check the open world and pairing, then reopen access." } as const;
+    return await dialogs.toolAccess?.(command).catch(() => failure) ?? failure;
+  }
   if (command.kind === "preview-format" || command.kind === "accept-format" ||
       command.kind === "cancel-format" || command.kind === "format-progress") {
     return await dialogs.format?.(command) ?? { status: "failed", reason: "Open a writable world in Studio." };
@@ -76,6 +81,7 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
         manifest.id + " · Unverified publisher",
         plan.currentVersion ? "Version " + plan.currentVersion + " → " + manifest.version : "Version " + manifest.version,
         "No additional permissions on install.",
+        ...(manifest.contributes.tools ?? []).map(item => "Read-only continuity check · " + item.id + " · off until granted"),
         ...(manifest.contributes.formats ?? []).map(item => "File format · " + item.title + " · " + item.target),
         ...(manifest.contributes.reports ?? []).map(item => "WebAssembly report · " + item.title + " · requires approval for each selection."),
         ...(manifest.contributes.providers ?? []).map(p => "Image service · " + p.origin +

@@ -134,6 +134,12 @@ Include at least one contribution and one control per effect. The [format guide]
 | `contributes.providers[].protocol` | Yes | image-jobs-v1 |
 | `contributes.providers[].authentication` | Yes | bearer |
 | `contributes.providers[].origin` | Yes | Up to 255 characters |
+| `contributes.tools` | No | 1 to 4 items |
+| `contributes.tools[].id` | Yes | Up to 64 characters |
+| `contributes.tools[].access` | Yes | read |
+| `contributes.tools[].target` | Yes | continuity-pair-v1 |
+| `contributes.tools[].when` | Yes | Up to 48 characters |
+| `contributes.tools[].expect` | Yes | Up to 48 characters |
 | `contributes.formats` | No | 1 to 8 items |
 | `contributes.reports` | No | 1 to 4 items |
 | `contributes.reports[].id` | Yes | Up to 64 characters |

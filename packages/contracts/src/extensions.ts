@@ -15,6 +15,7 @@ export const ExtensionCatalogueSchema = z.object({
       version: z.string().max(80),
       previousVersion: z.string().max(80).optional(),
       enabled: z.boolean(),
+      tools: z.array(z.object({ id: SlugSchema }).strict()).max(4).optional(),
       formats: z.array(ExtensionFormatSchema).max(8).optional(),
       reports: z.array(z.object({ id: z.string().max(64), title: z.string().max(80),
         chapter: z.enum(["manual", "ask-after-save"]).optional() }).strict()).max(4).optional(),
@@ -41,6 +42,9 @@ export type ReviewedSkill = z.infer<typeof ReviewedSkillSchema>;
 function desktopCommands() {
   const starter = z.object({ id: ExtensionIdSchema, worldId: UlidSchema, revision: z.string().uuid() });
   return z.union([
+    starter.extend({ kind: z.literal("tool-access"), tool: SlugSchema,
+      change: z.object({ client: z.union([z.literal("arke"), z.string().uuid()]), allow: z.boolean() }).strict().optional(),
+    }).strict(),
     starter.extend({ kind: z.literal("preview-format"), request: z.string().uuid(),
       format: SlugSchema, productionId: SlugSchema,
       chapters: z.array(z.object({ id: SlugSchema, hash: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict()).max(32),
@@ -71,6 +75,13 @@ function desktopCommands() {
 }
 export const ExtensionCommandSchema = /* @__PURE__ */ desktopCommands();
 export type ExtensionCommand = z.infer<typeof ExtensionCommandSchema>;
+export type ToolAccessCommand = Extract<ExtensionCommand, { kind: "tool-access" }>;
+export interface ToolAccess {
+  status: "tool-access";
+  name: string;
+  rule: string;
+  clients: { id: string; label: string; allowed: boolean }[];
+}
 export type FormatCommand = Extract<ExtensionCommand, { kind: "preview-format" | "accept-format" | "cancel-format" | "format-progress" }>;
 export interface FormatPreview {
   status: "format-preview";
@@ -97,7 +108,7 @@ export interface WorldDependency {
   status: "available" | "missing" | "disabled" | "mismatched" | "unsupported";
 }
 export type ExtensionReply = { status: "changed" | "cancelled" } | { status: "failed"; reason: string }
-  | FormatPreview | { status: "format-progress"; bytes: number }
+  | ToolAccess | FormatPreview | { status: "format-progress"; bytes: number }
   | { status: "format-done"; message: string }
   | { status: "report"; text: string }
   | StarterPreview | { status: "staged"; proposalId: string }

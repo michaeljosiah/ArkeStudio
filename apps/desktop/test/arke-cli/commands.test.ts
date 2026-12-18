@@ -330,6 +330,17 @@ it("keeps one session across calls, so a read's receipt is there for the prepare
   assert.equal(kept.get("claude-code"), "s1");
 });
 
+it("checks advisory tools in a new session without touching native receipts", async () => {
+  const touches: string[] = [];
+  const c = cli({ stored: ["claude-code"], keptSession: {
+    read: async () => { touches.push("read"); return "native"; },
+    write: async () => { touches.push("write"); },
+  } });
+  assert.equal(await c.run("call", "ext_writer_rules_cost"), 1);
+  assert.deepEqual(c.calls, ["initialize", "call ext_writer_rules_cost", "end"]);
+  assert.deepEqual(touches, []);
+});
+
 it("registers the launcher by its full path when it runs from an installed Studio", async () => {
   const launcher = "C:\\Users\\maren\\AppData\\Local\\Programs\\Arke Studio\\resources\\bin\\arke.cmd";
   const c = cli({ stored: ["claude-code"], launcher });
