@@ -10,6 +10,7 @@ import { webWindowOpenHandler } from "./external-links.js";
 import { storyPublicationFileFilter } from "./story-publication-file.js";
 import { DesktopRemoteAccess, remoteGatewayPort } from "./remote-access.js";
 import { DesktopAgentAccess } from "./agent-access.js";
+import directoryKeys from "../../../catalogue/keys.json" with { type: "json" };
 import { manageExtensions } from "./extensions.js";
 import { SelectionReports } from "./selection-reports.js";
 import { runReport } from "./report-runner.js";
@@ -59,6 +60,7 @@ import {
   createNodeEffectAudioAnalysisHost,
   type StudioServer,
   AppSettingsFile,
+  ExtensionDirectory,
   ExtensionRegistry,
   ExtensionStore,
   defaultAppRoot,
@@ -437,6 +439,7 @@ function registerHostIpc(): void {
   const worker = join(app.isPackaged ? process.resourcesPath : __dirname, "bin", "report-worker.cjs");
   const reports = new SelectionReports(process.platform === "win32" && process.arch === "x64"
     ? (program, text, signal) => runReport(worker, program, text, signal) : null);
+  const directory = new ExtensionDirectory(appRoot, directoryKeys);
   ipcMain.handle("arke:extensions", async (event, input: unknown) => {
     const parent = window;
     const registry = coordinator?.extensions;
@@ -450,6 +453,7 @@ function registerHostIpc(): void {
       return result.response === 1;
     };
     return manageExtensions(registry, input, {
+      directory,
       toolAccess: command => coordinator!.toolAccess(command, {
         ready, confirm, clients: () => agentAccess?.status().clients ?? [],
       }),

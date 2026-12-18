@@ -27,7 +27,7 @@ API 1 examples, build revisions, platform coverage and remaining manual checks.
 
 For a Windows desktop with selection reports, try [Check repeated phrases](report-runtime.md)
 using the [example](repetition/). The 0.5.184 report above predates this addition.
-A marketplace is planned. Use the guide for your build.
+The [catalogue pilot](catalogue.md) explains signed releases, offline browsing and withdrawal. Public distribution is pending.
 Earlier readers can reject an unfamiliar contribution even within API 1.
 
 An extension pack describes what it adds to Studio. Start with the [Fantasy toolkit](example/extension.json) and its [skill](example/skills/magic.md). Together they describe a way to check the cost of magic in a story.

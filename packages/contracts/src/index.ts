@@ -9,6 +9,7 @@ export * from "./extension-model.js";
 export * from "./extension-recipe.js";
 export * from "./extension-provider.js";
 export * from "./extensions.js";
+export * from "./extension-directory.js";
 export * from "./remote-access.js";
 export * from "./agent-access.js";
 export { ReferenceMediaBindingsSchema, dubInputProblem, referenceInputProblem, separationPricedSeconds, type ReferenceMediaBindings } from "./media-reference.js";

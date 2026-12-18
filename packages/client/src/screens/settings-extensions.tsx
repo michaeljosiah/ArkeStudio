@@ -5,6 +5,7 @@ import { openDataFolder, useStoreSelector } from "../lib/store.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { ReportShortcut, reportItems } from "./selection-reports.js";
 import { InspectorSettings } from "./chapter-inspectors.js";
+import { ExtensionBrowser } from "./extension-browser.js";
 import { WritingSettings } from "./writing-bridge.js";
 import { ToolAccessControl } from "./tool-access.js";
 import { ExtensionStarter } from "./extension-starter.js";
@@ -63,6 +64,7 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
     {manage && catalogue && reportItems(catalogue).length > 0 && <ReportShortcut />}
     {!manage && <p>Install and manage packs in Studio on your PC.</p>}
     {manage && ready && <Button disabled={busy} onClick={() => void run({ kind: "install" })}>Install from file…</Button>}
+    {manage && ready && <ExtensionBrowser manage={manage} installed={catalogue.packages} />}
     {manage && recovery && <Button variant="secondary" onClick={() => openDataFolder()}>Open data folder</Button>}
     {busy && <p role="status">Waiting for Studio…</p>}
     {error && <p role="alert">{error}</p>}

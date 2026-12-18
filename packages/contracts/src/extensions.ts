@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DirectoryCommandSchema, type DirectoryReply } from "./extension-directory.js";
 import { WritingRuntimeSchema, WritingCommandSchema, type WritingProgress } from "./extension-writing.js";
 import { ExtensionWorkflowSchema, ListeningCommandSchema, type ListeningProgress } from "./extension-workflows.js";
 import { ExtensionSheetSchema, SheetEditSchema, type SheetLibrary } from "./extension-sheets.js";
@@ -50,6 +51,7 @@ export type ReviewedSkill = z.infer<typeof ReviewedSkillSchema>;
 function desktopCommands() {
   const starter = z.object({ id: ExtensionIdSchema, worldId: UlidSchema, revision: z.string().uuid() });
   return z.union([
+    DirectoryCommandSchema,
     WritingCommandSchema,
     ListeningCommandSchema,
     z.object({ kind: z.literal("sheet-library"), worldId: UlidSchema }).strict(),
@@ -121,7 +123,7 @@ export interface WorldDependency {
   status: "available" | "missing" | "disabled" | "mismatched" | "unsupported";
 }
 export type ExtensionReply = { status: "changed" | "cancelled" } | { status: "failed"; reason: string }
-  | ToolAccess | FormatPreview | { status: "format-progress"; bytes: number }
+  | DirectoryReply | ToolAccess | FormatPreview | { status: "format-progress"; bytes: number }
   | { status: "format-done"; message: string }
   | { status: "report"; text: string }
   | WritingProgress | ListeningProgress | SheetLibrary | StarterPreview | { status: "staged"; proposalId: string }
