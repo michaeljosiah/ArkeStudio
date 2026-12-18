@@ -1018,7 +1018,10 @@ function BenchWorkspace({
     setVoiceMarker(null);
     // Selection restores the immutable snapshot into the composer (issue 305 §3). A line read
     // before design turn 181 may hold a reader's tags in its words: they come back as markers.
-    const restoredParams = bindSubjectParams(take.request.params);
+    // A take saved without adapters ran without them: restored, it says None, or the adult
+    // default would fill an unchosen draft and the re-make would not be the take.
+    const bound = bindSubjectParams(take.request.params);
+    const restoredParams = bound.kind === "video" && bound.adapters === undefined ? { ...bound, adapters: [] } : bound;
     const restored = restoredParams.kind === "voice"
       ? (() => {
           const edited = editBenchBrief(take.request.brief, take.request.brief, benchDirectionOf(restoredParams));
@@ -2571,9 +2574,11 @@ function BenchWorkspace({
                       // reader cannot take is held, struck and named, never dropped.
                       params = withBenchDirection(rest, benchDirectionOf(params));
                     }
+                    params = bindSubjectParams(params);
                     // Adapters belong to the model they were chosen for, and H3's default bundle
                     // now rides most H3 drafts: carried to a model none of them pairs with, they
                     // would refuse the take. Cleared, the next model starts from its own default.
+                    // After binding, because a shot's binding hands back the session's own params.
                     if (params.kind === "video" && params.adapters !== undefined &&
                       !params.adapters.every((row) => state?.app.adapters?.entries.some((entry) => entry.release.id === row.releaseId &&
                         entry.release.compatibility.some((pair) => pair.recipeId === chosen.id && pair.state !== "incompatible")))) {
@@ -2584,7 +2589,7 @@ function BenchWorkspace({
                       ...draft,
                       provider: chosen.provider,
                       model: chosen.id,
-                      params: bindSubjectParams(params),
+                      params,
                     });
                   }}
                 >
