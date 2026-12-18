@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { lstat, mkdir, open, readdir, rename, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { SlugSchema } from "@arke-studio/contracts";
@@ -82,6 +83,12 @@ export async function writeTransfer(store: WorldStore, options: Transfer, chunks
         await file.sync();
       } finally { await file.close(); }
       const original = await lstat(stage, { bigint: true });
+      if (!original.isFile() || original.size !== BigInt(written)) throw new Error("The staged file changed.");
+      const expected = hash.digest("hex");
+      const actual = createHash("sha256");
+      for await (const block of createReadStream(stage, { signal, end: written - 1, highWaterMark: CHUNK_BYTES }))
+        actual.update(block);
+      if (actual.digest("hex") !== expected) throw new Error("The staged file changed.");
       await leases[0]?.consumed(written);
       return await store.ownedWrite(async () => {
         signal.throwIfAborted();
@@ -96,7 +103,7 @@ export async function writeTransfer(store: WorldStore, options: Transfer, chunks
         signal.throwIfAborted();
         await rename(stage, join(exports, name));
         staged = false;
-        return { output: "exports/" + name, bytes: written, sha256: hash.digest("hex") };
+        return { output: "exports/" + name, bytes: written, sha256: expected };
       });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOSPC") for (const lease of leases) lease.writeFailed();

@@ -85,6 +85,19 @@ it("refuses an invalid WAV, a changed file, bad names, excess output and stale a
   assert.deepEqual(await readdir(join(dir, "exports")), []);
 });
 
+it("checks bytes even if a same-length edit happened before the final stat", async () => {
+  const { store, dir, options } = await fixture();
+  async function* overwritten() {
+    yield Buffer.alloc(8);
+    const root = join(dir, ".cache/exports");
+    const [stage] = await readdir(root);
+    await writeFile(join(root, stage!), Buffer.alloc(8, 42));
+    yield Buffer.alloc(8);
+  }
+  await assert.rejects(writeTransfer(store, options, overwritten()), /staged file changed/);
+  assert.deepEqual(await readdir(join(dir, "exports")), []);
+});
+
 it("cleans up after cancellation and a full disk without publishing a partial", async () => {
   const { store, dir, options, controller } = await fixture();
   let failed = 0;
