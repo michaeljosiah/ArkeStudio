@@ -4,6 +4,10 @@ import { mingReferenceHash } from "../local-ai/ming-reference.js";
 import { dirname, extname, join } from "node:path";
 import {
   ARTIFACT_RETRIEVAL_HELD_MESSAGE,
+  isPackModelId,
+  missingPackModel,
+  packImagePayload,
+  type FrozenPackModel,
   ArtifactTransferSettingsSchema,
   type ArtifactTransferSettings,
   canDeleteJob,
@@ -135,6 +139,7 @@ export interface DispatchClient {
       idempotencyKey?: string;
       /** The recipe identity frozen at enqueue, so the client can refuse a moved catalogue (R-15). */
       recipe?: RecipeIdentity;
+      packModel?: FrozenPackModel;
     },
     context?: { jobId?: string; attempt?: number; model?: string },
   ): Promise<{ remoteId: string; artifacts?: DispatchArtifact[]; speechUsage?: SpeechUsage; costMicroUsd?: number; error?: string }>;
@@ -211,6 +216,7 @@ export interface JobQueueOptions {
   readDesignedVoice?: (worldId: string, target: string, params?: Record<string, unknown>) => Promise<{ target: string; remoteId: string }>;
   /** Resolve qualified speech pricing at admission and immediately before paid I/O. */
   speechModel?: (provider: string, model: string) => ManifestModel | undefined;
+  packModel?: (id: string) => FrozenPackModel | undefined;
   /**
    * A read on a key the author marked free was billed or refused for payment (design turn 182).
    * The host records it so later reads are priced; the switch itself is never turned off here.
@@ -868,6 +874,14 @@ export class JobQueue {
       ? speechQuote.authorisedMicroUsd : quoteSpeech(model, String(input.params.text ?? ""), { at: now }).expectedMicroUsd) > input.estimatedMicroUsd) {
       throw new Error("Speech pricing changed. Review the new quote before reading.");
     }
+    let packModel: FrozenPackModel | undefined;
+    if (isPackModelId(input.model)) {
+      packModel = this.opts.packModel?.(input.model);
+      if (!packModel || input.provider !== packModel.model.provider) throw new Error(missingPackModel);
+      packImagePayload(packModel, input);
+      if (input.estimatedMicroUsd !== packModel.model.pricing.microUsdPerImage)
+        throw new Error("Review this model's per-image price before submitting.");
+    }
     const job: Job = {
       id: `jb_${["performance-conversion", "performance-generation"].includes(input.target.kind) ? UlidSchema.parse(input.idempotencyKey) : ulid()}`,
       idempotencyKey: input.idempotencyKey ?? ulid(), // persisted before submission (R-2)
@@ -879,6 +893,7 @@ export class JobQueue {
       model: input.model,
       params: durableParams,
       estimatedMicroUsd: input.estimatedMicroUsd,
+      ...(packModel ? { packModel: structuredClone(packModel) } : {}),
       ...(speechQuote ? { speechQuote } : {}),
       // Identity frozen before the journal line exists (SPEC-021 §2.11): what this job IS can
       // never depend on what the catalogue or Settings hold by the time it runs.
@@ -1422,6 +1437,7 @@ export class JobQueue {
           capability: job.capability,
           signal: submitAbort.signal,
           params: providerParams(job.params),
+          ...(job.packModel ? { packModel: job.packModel } : {}),
           ...(designedVoice ? { designedVoice } : {}),
           ...(job.target.kind === "voice-design" ? { voiceDesign: true as const } : {}),
           ...(imageReferences ? { imageReferences } : {}),

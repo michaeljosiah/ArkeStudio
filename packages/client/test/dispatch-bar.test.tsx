@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import type { ClientState, ManifestModel, ProviderStatus } from "@arke-studio/contracts";
-import { MAX_IMAGE_PREVIEWS } from "@arke-studio/contracts";
+import { MAX_IMAGE_PREVIEWS, packModelId, readExtensionManifest, modelPriceCopy, packModelRefusal } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
 import {
   choiceForModel,
@@ -88,6 +89,28 @@ const bar = (props: Partial<Parameters<typeof DispatchBar>[0]> = {}) =>
       />
     </MemoryRouter>,
   );
+
+it("shows exact pack prices, shares readiness reasons and leaves a missing choice blocked", () => {
+  const pack = readExtensionManifest(readFileSync(new URL("../../../docs/extensions/ink/extension.json", import.meta.url)));
+  const source = { packageId: pack.id, version: pack.version, digest: "a".repeat(64), model: pack.contributes.models![0]! };
+  const id = packModelId(source);
+  const model: ManifestModel = { ...FAL_IMAGE, id, packModel: source, unverified: true, displayName: "Ink study · " + pack.id,
+    pricing: { kind: "perImage", microUsdPerImage: 25000 }, limits: { providerSelectedSize: true } };
+  assert.equal(modelPriceCopy(model), "$0.025 / image");
+  const state = stateWith({ routedImage: id });
+  __setStateForTest(state);
+  assert.match(bar(), /reinstall the original pack in Extensions/);
+  assert.match(bar(), /Choose another model/);
+  state.app.manifest!.models.push(model);
+  __setStateForTest(state);
+  assert.match(bar(), /\$0\.025/);
+  const disabled = [id];
+  const reason = packModelRefusal(model, { providers: state.app.providers, disabled, recipes: [], comfyUiLocality: undefined });
+  assert.ok(reason);
+  __setStateForTest({ ...state, app: { ...state.app, models: { disabled } } });
+  assert.ok(bar().includes(reason));
+  __setStateForTest(FIXTURE_STATE);
+});
 
 describe("a local row's time beside its price (issue 2401)", () => {
   const LOCAL: ManifestModel = {

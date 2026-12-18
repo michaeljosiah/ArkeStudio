@@ -1,14 +1,14 @@
 import { z } from "zod";
 import { SHEET_SHAPES } from "./sheet-shapes.js";
+import { PackModelSchema } from "./extension-model.js";
+import { contributionId, ExtensionIdSchema, label, slug } from "./extension-names.js";
+export { ExtensionIdSchema } from "./extension-names.js";
 import { EffectAppearanceSchema, EffectPresetSchema } from "./editor-effects.js";
 
 // SPEC-068 R-1..R-4. API 1 starts with Markdown. Every accepted contribution must
 // have a host implementation before it can appear in an installed catalogue.
 export const EXTENSION_API_VERSION = 1;
 export const EXTENSION_MANIFEST_BYTES = 64 * 1024;
-const slug = "[a-z][a-z0-9]*(?:-[a-z0-9]+)*";
-const packageId = new RegExp(`^(?!(?:arke|arke-studio|core)\\.)` + slug + "\\." + slug + "$");
-const skillId = new RegExp("^" + slug + "$");
 const bodyPath = new RegExp("^skills/(?!(?:aux|con|nul|prn|com[1-9]|lpt[1-9])\\.)" + slug + "\\.md$");
 
 // SemVer numeric identifiers forbid leading zeroes except in build metadata.
@@ -19,22 +19,18 @@ const semver = new RegExp(
   "(?:-" + pre + "(?:\\." + pre + ")*)?(?:\\+[0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*)?$",
 );
 
-function label(max: number) {
-  return z.string().max(max).regex(/^\S(?:[^\r\n]*\S)?$/, "Use one line without surrounding whitespace.");
+function skillSchema() {
+  return z.object({
+    id: contributionId,
+    title: label(100),
+    when: label(240),
+    version: z.number().int().min(1).max(2147483647),
+    bodyPath: z.string().max(100).regex(bodyPath, "Use skills/<slug>.md with a portable filename."),
+  }).strict();
 }
 
-const ExtensionSkillSchema = z.object({
-  id: z.string().max(64).regex(skillId, "Use a lowercase skill slug such as magic-rules."),
-  title: label(100),
-  when: label(240),
-  version: z.number().int().min(1).max(2147483647),
-  bodyPath: z.string().max(100).regex(bodyPath, "Use skills/<slug>.md with a portable filename."),
-}).strict();
-
-export const ExtensionIdSchema = z.string().max(100).regex(packageId, "Use publisher.package outside the arke, arke-studio and core namespaces.");
-
 export const ExtensionEffectSchema = z.object({
-  id: z.string().max(64).regex(skillId),
+  id: contributionId,
   label: label(100),
   base: EffectPresetSchema,
   controls: EffectAppearanceSchema.pick({ amount: true, size: true, opacity: true, colour: true })
@@ -44,7 +40,7 @@ export type ExtensionEffect = z.infer<typeof ExtensionEffectSchema>;
 
 // Only pack readers need the full validator. The client consumes the smaller catalogue.
 function manifestSchema() {
-  const id = z.string().max(48).regex(skillId).refine(value => !/^(aux|con|nul|prn|com[0-9]|lpt[0-9])$/.test(value));
+  const id = contributionId.max(48).refine(value => !/^(aux|con|nul|prn|com[0-9]|lpt[0-9])$/.test(value));
   const sheet = z.object({
     id, kind: z.enum(["character", "location", "faction"]), name: label(100),
     sections: z.array(z.object({
@@ -80,16 +76,19 @@ function manifestSchema() {
     permissions: z.array(z.string()).max(0),
     contributes: z.object({
       starter: starter.optional(),
-      skills: z.array(ExtensionSkillSchema).max(32).default([]),
+      skills: z.array(skillSchema()).max(32).default([]),
       effects: z.array(ExtensionEffectSchema).min(1).max(8).optional(),
-    }).strict().refine(c => c.starter || c.skills.length || c.effects, "Include at least one contribution."),
+      models: z.array(PackModelSchema).min(1).max(8).optional(),
+    }).strict().refine(c => c.starter || c.skills.length || c.effects || c.models, "Include at least one contribution."),
   }).strict().superRefine(({ contributes }, ctx) => {
     const ids = new Set(contributes.skills.map(skill => skill.id));
-    contributes.effects?.forEach((effect, index) => {
-      if (ids.has(effect.id)) ctx.addIssue({ code: "custom", path: ["contributes", "effects", index, "id"],
-        message: "Choose a unique contribution ID." });
-      ids.add(effect.id);
-    });
+    for (const kind of ["effects", "models"] as const) {
+      contributes[kind]?.forEach(({ id }, index) => {
+        if (ids.has(id)) ctx.addIssue({ code: "custom", path: ["contributes", kind, index, "id"],
+          message: "Choose a unique contribution ID." });
+        ids.add(id);
+      });
+    }
     for (const field of ["id", "bodyPath"] as const) {
       const seen = new Set<string>();
       contributes.skills.forEach((skill, index) => {

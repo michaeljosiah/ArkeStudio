@@ -1,4 +1,4 @@
-import { modelCapabilityCopy } from "@arke-studio/contracts";
+import { isPackModelId, missingPackModel, modelCapabilityCopy, packModelRefusal } from "@arke-studio/contracts";
 import { useState } from "react";
 import { useParams } from "react-router";
 import {
@@ -241,7 +241,7 @@ export function resolveModel(
     const known = all.find((m) => m.id === candidateId) ?? null;
     return { model: known, stranded: known };
   }
-  return { model: usable[0] ?? null, stranded: null };
+  return { model: usable.find(row => !row.packModel) ?? null, stranded: null };
 }
 
 /**
@@ -417,12 +417,20 @@ export function DispatchBar({
   // because vanishing would take Cancel and the explanation with it and leave a dialog with no
   // way out and no reason given.
   if (!model) {
+    const missing = isPackModelId(choice.modelId ?? remembered ?? routedId ?? "");
     return (
       <div className="fy-dispatchbar" data-testid="dispatch-bar">
         <div className="fy-dispatchbar__row">
           <span className="fy-dispatchbar__fixed">
-            No {capability} model is available — add a provider key in Settings.
+            {missing ? missingPackModel : models.length ? "Choose a model to continue." : <>No {capability} model is available — add a provider key in Settings.</>}
           </span>
+          {models.length > 0 && <select aria-label="Choose another model" value="" onChange={event => {
+            const selected = models.find(row => row.id === event.currentTarget.value);
+            if (selected) onChoice(choiceForModel(selected, choice));
+          }}>
+            <option value="" disabled>Choose model</option>
+            {models.map(row => <option key={row.id} value={row.id}>{row.displayName}{row.packModel && " · unverified price"}</option>)}
+          </select>}
           {/* Only where the host gave us actions to render. A controls-only surface passes none,
               and drawing a Cancel with no handler beside an unlabelled disabled button gave those
               screens two dead controls where the explanation was the whole point. */}
@@ -709,7 +717,7 @@ export function DispatchBar({
       </div>
       <div className="fy-dispatchbar__detail">
         {stranded
-          ? `${model.displayName} · unavailable, ${strandReason(state, stranded)}`
+          ? `${model.displayName} · unavailable, ${packModelRefusal(stranded, eligibilityInputs(state)) ?? strandReason(state, stranded)}`
           : modelDetail(model, tier, isDefault, chosenAspect)}
         {!stranded && recipeReadinessFor(state, model.id)?.state === "unknown" && (
           <span> · {recipeReadinessFor(state, model.id)?.reason ?? "Hardware not checked."} Generation is allowed.</span>

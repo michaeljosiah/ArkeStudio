@@ -80,8 +80,10 @@ export function ExtensionLibrary({ catalogue, manage, world }: {
         <details>
           <summary>{[pack.hasStarter && "World starter",
             pack.skills.length > 0 && (pack.skills.length === 1 ? "1 skill" : pack.skills.length + " skills"),
+            pack.models && (pack.models.length === 1 ? "1 model" : pack.models.length + " models"),
             pack.effects && (pack.effects.length === 1 ? "1 effect" : pack.effects.length + " effects")].filter(Boolean).join(" · ")}</summary>
           <ul>{pack.skills.map(skill => <li key={skill.id}>{skill.title}</li>)}
+            {pack.models?.map((name, index) => <li key={index}>{name} · {pack.enabled ? "AI models · unverified price" : "Enable this pack to use its models."}</li>)}
             {pack.effects?.map(effect => <li key={effect.id}>{effect.label} · Effects library</li>)}</ul>
           <p>Unverified publisher · No additional permissions</p>
         </details>

@@ -1,6 +1,7 @@
 import { ModelDialogueGuidanceSchema } from "./provider-guidance.js";
 import { CadenceCapabilitiesSchema } from "./cadence.js";
 import { quoteSpeech, SpeechTokenPricingSchema } from "./speech-pricing.js";
+import { FrozenPackModelSchema, isPackModelId } from "./extension-model.js";
 import { z } from "zod";
 import { IsoDateSchema } from "./ids.js";
 import { formatMicroUsd } from "./money.js";
@@ -384,6 +385,7 @@ export const ManifestModelSchema = z
     id: z.string().min(1),
     /** The provider or harness spelling when it differs from the stable manifest id. */
     providerModelId: z.string().min(1).optional(),
+    packModel: FrozenPackModelSchema.optional(),
     dispatchEndpoints: z.object({ text: z.string().min(1), reference: z.string().min(1).optional(), version: z.string().min(1) }).strict().optional(),
     cadence: CadenceCapabilitiesSchema.optional(),
     provider: ProviderIdSchema,
@@ -573,8 +575,9 @@ export function modelForCapability(
   if (routed !== undefined) {
     const model = manifest.models.find((candidate) => candidate.id === routed && candidate.capability === capability && candidate.upscale === undefined);
     if (model) return model;
+    if (isPackModelId(routed)) return null;
   }
-  return manifest.models.find((candidate) => candidate.capability === capability && candidate.upscale === undefined) ?? null;
+  return manifest.models.find((candidate) => candidate.capability === capability && candidate.upscale === undefined && !candidate.packModel) ?? null;
 }
 
 /**
@@ -1299,7 +1302,7 @@ export function modelPriceCopy(model: ManifestModel): string {
       if (model.capability === "scene-audio") return `${formatMicroUsd(pricing.microUsdPerSecond * 60)} / minute`;
       return `${formatMicroUsd(pricing.microUsdPerSecond)} / second`;
     case "perImage":
-      return formatMicroUsd(pricing.microUsdPerImage);
+      return model.packModel ? "$" + pricing.microUsdPerImage / 1e6 + " / image" : formatMicroUsd(pricing.microUsdPerImage);
     case "perMegapixel":
       return `${formatMicroUsd(pricing.microUsdPerMegapixel)} / megapixel`;
     case "perCharacter": {
@@ -1336,6 +1339,7 @@ export function usesCodexImagePlan(value: { provider: string; model: string }): 
 
 /** Shared by the image controls and their confirmation surfaces. */
 export function imagePriceCopy(model: ManifestModel, estimate: number): string {
+  if (model.packModel) return "~$" + estimate / 1e6 + " · unverified";
   return model.pricing.kind === "included-plan" ? CODEX_IMAGE_PLAN_LABEL : `~${formatMicroUsd(estimate)}`;
 }
 

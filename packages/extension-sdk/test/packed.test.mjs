@@ -33,6 +33,9 @@ it("installs outside the workspace, builds a repeatable pack and opens it in Stu
   assert.deepEqual(starter.sheets, ["river-keeper", "forgotten-ford"]);
   const summer = JSON.parse((await run("inspect", "summer.arke-extension")).stdout);
   assert.deepEqual(summer.effects, ["writer.summer/fireflies"]);
+  await run("init", "writer.ink", "--template", "model");
+  await run("pack", "writer.ink", "--out", "ink.arke-extension");
+  assert.deepEqual(JSON.parse((await run("inspect", "ink.arke-extension")).stdout).models, ["writer.ink/ink"]);
   for (const archive of ["first.arke-extension", "second.arke-extension"]) {
     await run("pack", "writer.fantasy", "--out", archive);
     assert.deepEqual(JSON.parse((await run("inspect", archive)).stdout), valid);

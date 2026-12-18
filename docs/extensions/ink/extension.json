@@ -1,0 +1,24 @@
+{
+  "id": "example.illustration",
+  "name": "Ink study demo",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "permissions": [],
+  "contributes": {
+    "models": [{
+      "id": "ink",
+      "displayName": "Ink study",
+      "provider": "fal",
+      "profile": "fal-image-v1",
+      "capability": "image",
+      "vendorModel": "example/ink-v1",
+      "limits": { "maxPromptChars": 1000, "referenceImages": 0 },
+      "pricing": {
+        "kind": "perImage",
+        "microUsdPerImage": 25000,
+        "source": "Synthetic test fixture",
+        "asOf": "2026-12-01"
+      }
+    }]
+  }
+}

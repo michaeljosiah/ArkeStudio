@@ -11,8 +11,9 @@
 | [Review a spell](skills.md) · [source](example/) | 1 | Magic consistency appears under Review with skill | Open an idle World Chat on the desktop and type a message |
 | [Create linked sheets](starters.md) · [source](starter/) | 1 | A proposal links River Keeper to Forgotten Ford | Open a world and check pending proposals for duplicate names |
 | [Add fireflies](effects.md) · [source](fireflies/) | 1 | An editable lights clip appears on the timeline | Check the pack is enabled and open a production timeline |
+| [Describe an image model](models.md) · [source](ink/) | 1 | Ink study appears under AI models with an unverified price | Enable the pack and check the provider status. The example is synthetic |
 
-Model catalogues, recipes, providers, commands, panels, exporters and a marketplace are planned. Use the guide for your build. Earlier readers can reject an unfamiliar contribution even within API 1.
+Recipes, new providers, commands, panels, exporters and a marketplace are planned. Use the guide for your build. Earlier readers can reject an unfamiliar contribution even within API 1.
 
 An extension pack describes what it adds to Studio. Start with the [Fantasy toolkit](example/extension.json) and its [skill](example/skills/magic.md). Together they describe a way to check the cost of magic in a story.
 
@@ -52,6 +53,7 @@ All top-level fields are required. Choose one or more entries under `contributes
 | `permissions` | Use `[]`. A skill supplies guidance and grants no access. |
 | `contributes.skills` | Up to 32 skills. Include at least one contribution in the pack. |
 | `contributes.effects` | Optional array of one to eight [native effect presets](effects.md). |
+| `contributes.models` | Optional array of one to eight [fal image descriptions](models.md). |
 | `contributes.starter` | Optional [set of native sheets and prose guidance](starters.md). |
 
 Each skill has five fields. Keep labels on one line and trim surrounding whitespace.

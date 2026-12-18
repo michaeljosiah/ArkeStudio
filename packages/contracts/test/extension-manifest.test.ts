@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { it } from "node:test";
 import { Ajv } from "ajv";
+import { z } from "zod";
 import { editorSchema } from "../scripts/extension-editor-schema.js";
 import { ExtensionManifestSchema, extensionSkillId, readExtensionManifest } from "../src/extension-manifest.js";
 
@@ -49,13 +50,14 @@ it("keeps the published API 1 example readable and its identity independent of v
 it("keeps the editor schema current and checks the same structural fixtures in Studio", () => {
   const schema = JSON.parse(readFileSync(new URL("extension.schema.json", docs), "utf8"));
   assert.deepEqual(schema, editorSchema());
-  const validate = new Ajv().compile(schema);
+  const validate = new Ajv().addFormat("date", value => z.string().date().safeParse(value).success).compile(schema);
   function check(change: object, expected: boolean) {
     const input = { ...manifest, ...change };
     assert.equal(validate(input), expected, JSON.stringify(change));
     assert.equal(ExtensionManifestSchema.safeParse(input).success, expected, JSON.stringify(change));
   }
   check({}, true);
+  check(JSON.parse(readFileSync(new URL("ink/extension.json", docs), "utf8")), true);
   check({ version: "1.2.3-beta.2+build.01" }, true);
   for (const version of ["01.2.3", "1.2", "v1.2.3", "1.2.3-01"]) check({ version }, false);
   for (const id of ["core.pack", "arke.pack", "arke-studio.pack", "Example.pack", "a..b"]) check({ id }, false);

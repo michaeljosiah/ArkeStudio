@@ -14,6 +14,7 @@ import {
   deriveCapabilityAvailability,
   engineOfProvider,
   modelPriceCopy,
+  packModelRefusal,
   modelEligible,
   modelCapabilityCopy,
   residencyNote,
@@ -241,7 +242,7 @@ function CloudSection({ provider, models, visual }: { provider: ProviderId; mode
             const enabled = reaches(model) && !disabled.has(model.id);
             return (
               <div key={model.id} className={cx("fy-mtile", !enabled && "fy-mtile--out")} data-testid="model-tile">
-                <TilePicture model={model} ghost={!enabled} />
+                {!model.packModel && <TilePicture model={model} ghost={!enabled} />}
                 <div className="fy-mtile__body">
                   <div className="fy-mtile__row">
                     <span className="fy-mtile__name">{model.displayName}</span>
@@ -251,6 +252,11 @@ function CloudSection({ provider, models, visual }: { provider: ProviderId; mode
                   <div className="fy-mtile__meta">
                     <span>{modelPriceCopy(model)}</span>
                   </div>
+                  {model.packModel && <div style={{ overflowWrap: "anywhere" }}>
+                    <div>{model.packModel.model.vendorModel} · v{model.packModel.version}</div>
+                    <div>{model.packModel.model.pricing.source} · {model.packModel.model.pricing.asOf}</div>
+                    <div>{packModelRefusal(model, eligibilityInputs(state))}</div>
+                  </div>}
                 </div>
               </div>
             );

@@ -80,7 +80,7 @@ export function SettingsLayout() {
     if (id === "general") return "defaults for new work";
     if (id === "remote-access") return isRemoteSession() ? "this device is paired" : "pairing and devices";
     if (id === "your-agents") return "pair your own agents";
-    if (id === "extensions") return "skill packs";
+    if (id === "extensions") return "local packs";
     if (id === "harness") return state?.app.health.harness.status === "healthy" ? "running" : "unavailable";
     if (id === "appearance") return theme;
     if (id === "notifications") return isRemoteSession() ? "on this device" : "background notifications";
