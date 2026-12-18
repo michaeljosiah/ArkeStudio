@@ -3222,6 +3222,34 @@ describe("World Chat authority adapters", () => {
     assert.equal(after.version, before.version + 1);
   });
 
+  it("offers Arke's spotting as Spot scene N, each lane counted, and lands every cue as Arke's (turn 294, step 3)", async () => {
+    const context = { kind: "scene" as const, productionId: PRODUCTION, sceneId: "sc_04" };
+    const w = await setup(context);
+    const scene = () => w.store.getBundle().productions.find((production) => production.meta.id === PRODUCTION)!.scenes.find((candidate) => candidate.id === context.sceneId)!;
+    const take = "tk_01J8E0000000000000000000T1";
+    const receipt = currentReceipt(w.store, "scenes", `${PRODUCTION}:${context.sceneId}`);
+    const oneTurn = turn(w.conversationId, context, { receipts: [receipt], actions: [{
+      kind: "production-scene-command", productionId: PRODUCTION, sceneId: context.sceneId, checkReceiptIds: [receipt.id],
+      command: { kind: "set-score", score: { spots: {
+        sp_bell: { lane: "effect", takeId: take, atSec: 2.5, what: "Bronze bell struck under water", loud: "soft", near: "far", offScreen: true },
+        sp_room: { lane: "room", takeId: take, atSec: 0, what: "Harbour wind against a stone wall" },
+        sp_music: { lane: "music", takeId: take, atSec: 0, none: true },
+      } } },
+    }] });
+    const prepared = prepareWorldChatActions(w.store, w.lifecycle, oneTurn);
+    await appendTurn(w.log, oneTurn, prepared);
+    await bindAll(w.lifecycle, prepared);
+    const card = (await loaded(w.log)).actions[0]!;
+    assert.equal(card.shown.title, `Spot scene ${scene().number}`);
+    if (card.shown.body.family !== "command") assert.fail("expected a command card");
+    assert.deepEqual(card.shown.body.commands, [{ label: "Effects", detail: "1" }, { label: "Room", detail: "1" }, { label: "Music", detail: "None" }]);
+    if (card.shown.productionPreview?.kind !== "scene") assert.fail("expected the scene as the card would leave it");
+    assert.deepEqual(card.shown.productionPreview.after.score?.spots?.map((spot) => spot.by), ["arke", "arke", "arke"], "the waiting card shows them as Arke's");
+    assert.equal(scene().score?.spots, undefined, "nothing is spotted before approval");
+    assert.equal((await decide(w.lifecycle, w.log, card)).status, "completed");
+    assert.deepEqual(scene().score?.spots?.map((spot) => [spot.id, spot.by]), [["sp_music", "arke"], ["sp_room", "arke"], ["sp_bell", "arke"]]);
+  });
+
   it("dresses a shot from its card with a look it read off get_production, and refuses one she cannot wear (issue 3178)", async () => {
     const context = { kind: "scene" as const, productionId: PRODUCTION, sceneId: "sc_04" };
     const w = await setup(context);

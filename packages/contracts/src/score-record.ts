@@ -315,21 +315,21 @@ const SetUpPatchSchema: z.ZodType<ScoreSetUpPatch, z.ZodTypeDef, ScoreSetUpPatch
   })
   .strict();
 
+const spotPatchFields = {
+  lane: z.enum(SCORE_SPOT_LANES).optional(),
+  takeId: z.string().min(1).optional(),
+  atSec: z.number().min(0).max(36000).optional(),
+  endSec: z.number().positive().max(36000).nullable().optional(),
+  what: settable,
+  blockId: z.string().min(1).nullable().optional(),
+  loud: z.enum(SCORE_SPOT_LOUD).nullable().optional(),
+  near: z.enum(SCORE_SPOT_NEAR).nullable().optional(),
+  offScreen: z.boolean().optional(),
+  dip: z.boolean().optional(),
+  none: z.boolean().optional(),
+};
 const SpotPatchSchema: z.ZodType<ScoreSpotPatch, z.ZodTypeDef, ScoreSpotPatch> = z
-  .object({
-    lane: z.enum(SCORE_SPOT_LANES).optional(),
-    takeId: z.string().min(1).optional(),
-    atSec: z.number().min(0).max(36000).optional(),
-    endSec: z.number().positive().max(36000).nullable().optional(),
-    what: settable,
-    blockId: z.string().min(1).nullable().optional(),
-    loud: z.enum(SCORE_SPOT_LOUD).nullable().optional(),
-    near: z.enum(SCORE_SPOT_NEAR).nullable().optional(),
-    offScreen: z.boolean().optional(),
-    dip: z.boolean().optional(),
-    none: z.boolean().optional(),
-    by: z.enum(["arke", "person"]).optional(),
-  })
+  .object({ ...spotPatchFields, by: z.enum(["arke", "person"]).optional() })
   .strict();
 
 const scorePatchFields = {
@@ -350,11 +350,56 @@ export const ScorePatchSchema: z.ZodType<ScorePatch, z.ZodTypeDef, ScorePatch> =
   .strict();
 
 /**
- * The Score patch a conversation may carry: everything but spots. A spot is placed by hand on the
- * Sound view until Arke's spotting card (design turn 294, step 3) offers it, with its own words.
+ * The Score patch an adaptation may carry: everything but spots, which need takes on the cut, and an
+ * adapted scene has none yet.
  */
 export type ChatScorePatch = Omit<ScorePatch, "spots">;
 export const ChatScorePatchSchema: z.ZodType<ChatScorePatch, z.ZodTypeDef, ChatScorePatch> = z.object(scorePatchFields).strict();
+
+/*
+ * Arke's set-score (design turn 294, step 3; SPEC-036 R-52): the Score with its spots, but never who
+ * placed them. A spot Arke sends is Arke's: the conversation's commands are read through
+ * `arkeSpotted`, so the card, its preview and its write all say so, and the Sound view can tell
+ * Arke's spotting from the person's hand.
+ */
+export type ChatScoreSpotPatch = Omit<ScoreSpotPatch, "by">;
+export interface ChatSetScorePatch extends ChatScorePatch {
+  spots?: Record<string, ChatScoreSpotPatch | null> | undefined;
+}
+const ChatSpotPatchSchema: z.ZodType<ChatScoreSpotPatch, z.ZodTypeDef, ChatScoreSpotPatch> = z.object(spotPatchFields).strict();
+export const ChatSetScorePatchSchema: z.ZodType<ChatSetScorePatch, z.ZodTypeDef, ChatSetScorePatch> = z
+  .object({ ...scorePatchFields, spots: z.record(ScoreSpotIdSchema, ChatSpotPatchSchema.nullable()).optional() })
+  .strict();
+
+/** A conversation's Score patch with each spot it places stamped as Arke's; one without spots is returned as it is. */
+export function arkeSpotted(patch: ChatSetScorePatch): ScorePatch {
+  if (patch.spots === undefined) return patch;
+  return { ...patch, spots: Object.fromEntries(Object.entries(patch.spots).map(([id, spot]) => [id, spot === null ? null : { ...spot, by: "arke" as const }])) };
+}
+
+/** Whether a patch places or removes spots and touches nothing else of the Score: a spotting card. */
+export function onlySpots(patch: ScorePatch): boolean {
+  return patch.spots !== undefined && Object.entries(patch).every(([key, value]) => key === "spots" || value === undefined);
+}
+
+/**
+ * The spotting card's lines (turn 294a): each lane's cues the card leaves, as they will stand. Room
+ * counts its bed and its dips; Music says None where all it holds is none.
+ */
+export function spottingLines(spots: readonly ScoreSpot[], removed = 0): Array<{ label: string; detail: string }> {
+  const of = (lane: ScoreSpotLane) => spots.filter((spot) => spot.lane === lane);
+  const lines: Array<{ label: string; detail: string }> = [];
+  const lineCount = of("line").length, effects = of("effect").length;
+  if (lineCount > 0) lines.push({ label: "Lines", detail: `${lineCount}` });
+  if (effects > 0) lines.push({ label: "Effects", detail: `${effects}` });
+  const beds = of("room").filter((spot) => spot.dip !== true).length, dips = of("room").filter((spot) => spot.dip === true).length;
+  const dipped = `${dips} dip${dips === 1 ? "" : "s"}`;
+  if (beds + dips > 0) lines.push({ label: "Room", detail: beds === 0 ? dipped : dips === 0 ? `${beds}` : `${beds} · ${dipped}` });
+  const music = of("music"), playing = music.filter((spot) => spot.none !== true).length;
+  if (music.length > 0) lines.push({ label: "Music", detail: playing === 0 ? "None" : `${playing}` });
+  if (removed > 0) lines.push({ label: "Removed", detail: `${removed}` });
+  return lines;
+}
 
 /** Why a patch cannot be applied, said the way the scene writer says a refusal. */
 export class ScorePatchRefused extends Error {

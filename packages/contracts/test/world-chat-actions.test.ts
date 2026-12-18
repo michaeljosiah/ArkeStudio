@@ -125,15 +125,18 @@ describe("World Chat authored action contracts", () => {
     }
   });
 
-  it("keeps a Score's spots on the person's Sound view until Arke's spotting card (turn 294, step 3)", () => {
+  it("lets Arke's set-score spot a scene, never say who placed a spot, and keeps spots off an adaptation (turn 294, step 3)", () => {
     const spot = { lane: "effect", takeId: "tk_01J8E0000000000000000000T1", atSec: 1, what: "A knock" };
     const command = { kind: "set-score", score: { goingIn: "Quiet.", spots: { sp_knock: spot } } };
     assert.ok(SceneCommandSchema.safeParse(command).success, "the person places spots by hand");
     const action = { kind: "production-scene-command", productionId: "saltlight", sceneId: "sc_04", command, checkReceiptIds: [CHECK] };
-    const checked = ModelWorldChatActionSchema.safeParse(action);
-    assert.equal(checked.success, false);
-    if (!checked.success) assert.ok(checked.error.issues.some((issue) => issue.code === "unrecognized_keys" && issue.keys.includes("spots")));
-    assert.ok(ModelWorldChatActionSchema.safeParse({ ...action, command: { kind: "set-score", score: { goingIn: "Quiet." } } }).success, "the rest of the Score is Arke's to propose");
+    assert.ok(ModelWorldChatActionSchema.safeParse(action).success, "Arke spots the scene");
+    const claimed = ModelWorldChatActionSchema.safeParse({ ...action, command: { kind: "set-score", score: { spots: { sp_knock: { ...spot, by: "person" } } } } });
+    assert.equal(claimed.success, false, "a spot a conversation places is Arke's, whatever it says");
+    if (!claimed.success) assert.ok(claimed.error.issues.some((issue) => issue.code === "unrecognized_keys" && issue.keys.includes("by")));
+    const adapted = ModelWorldChatActionSchema.safeParse({ kind: "production-scene", productionId: "saltlight", checkReceiptIds: [CHECK], change: {
+      operation: "replace-script", sceneId: "sc_04", blocks: [{ id: "blk_knock", kind: "action", text: "A knock." }], score: { spots: { sp_knock: spot } } } });
+    assert.equal(adapted.success, false, "an adapted scene has no takes on the cut to spot");
   });
 
   it("inherits every registered authored world field", () => {

@@ -187,5 +187,13 @@ describe("the Score's Sound view", () => {
       assert.equal(page.querySelector("[data-testid=sound-cue]"), null, "deleted elsewhere, it closes");
       assert.equal(written.length, 1, "and is not brought back");
     });
+
+    it("outlines the cues Arke's waiting card would place, and only those (294a)", async () => {
+      const page = await render(view0({ production: shot, scene: spotted(all), locked: true, proposed: new Set(["sp_wait", "sp_crack", "sp_dip"]) }));
+      const outlined = [...page.querySelectorAll("[data-proposed]")].map(mark => mark.className);
+      assert.deepEqual(outlined, ["fy-sound__line", "fy-sound__fx", "fy-sound__dip"], "its line, its effect and its dip; the room and none it leaves as they are");
+      const quiet = await render(view0({ production: shot, scene: spotted(all) }));
+      assert.equal(quiet.querySelectorAll("[data-proposed]").length, 0, "with no card waiting, nothing is outlined");
+    });
   });
 });

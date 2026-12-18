@@ -1,4 +1,4 @@
-import { ModelWorldChatActionSchema, nextShotIdIn, orderedShots, sceneCommandCandidate, sceneCommandBatchCandidate, shotDeleteBlockers,
+import { arkeSpotted, ModelWorldChatActionSchema, nextShotIdIn, onlySpots, orderedShots, spottingLines, type ChatSetScorePatch, type ScorePatch, sceneCommandCandidate, sceneCommandBatchCandidate, shotDeleteBlockers,
   ReviewDecisionSchema, SelectionsSchema, turnActionGroups, type ModelWorldChatAction, type NewShotId, type ReviewDecision, type SceneRecord,
   type Selections, type WorldBundle, type WorldChatDependencyPreview } from "@arke-studio/contracts";
 import { SceneCommandRefused, sceneCommandFrom } from "../productions/scene-commands.js";
@@ -10,6 +10,31 @@ export function sceneActionCommands<T>(action: { command?: T; commands?: readonl
   const commands = action.commands ? [...action.commands] : [action.command!];
   if (!commands.length || commands.length > 24) throw new Error("A scene action needs between one and 24 commands.");
   return commands;
+}
+
+/**
+ * One of a conversation's scene commands as the scene writer takes it. Every way a card is planned,
+ * shown, previewed and written makes its commands here, so this is where a set-score's spots become
+ * Arke's (design turn 294, step 3): the chat schema never lets Arke say who placed one, the card's
+ * action keeps the words Arke sent, and the person's own writes never pass this way.
+ */
+export function arkeSceneCommand(command: Parameters<typeof sceneCommandFrom>[0]): ReturnType<typeof sceneCommandFrom> {
+  return sceneCommandFrom(command.kind === "set-score" ? { ...command, score: arkeSpotted(command.score as ChatSetScorePatch) } : command);
+}
+
+/**
+ * Arke's spotting card (design turn 294a): commands that only place or remove the Score's spots are
+ * Spot scene N, with each lane's cues as the card leaves them. Anything else on the card, or no spot
+ * at all, is an ordinary scene card.
+ */
+export function spottingCard(commands: readonly { kind: string; score?: ScorePatch }[], before: SceneRecord, after: SceneRecord): { title: string; lines: Array<{ label: string; detail: string }> } | null {
+  const patches = commands.map((command) => (command.kind === "set-score" ? command.score : undefined));
+  if (patches.length === 0 || patches.some((patch) => patch === undefined || !onlySpots(patch))) return null;
+  const named = new Set(patches.flatMap((patch) => Object.keys(patch?.spots ?? {})));
+  const left = (after.score?.spots ?? []).filter((spot) => named.has(spot.id));
+  const removed = (before.score?.spots ?? []).filter((spot) => named.has(spot.id) && !left.some((kept) => kept.id === spot.id)).length;
+  const lines = spottingLines(left, removed);
+  return lines.length === 0 ? null : { title: `Spot scene ${before.number}`, lines };
 }
 
 type SceneAction = Extract<ModelWorldChatAction, { kind: "production-scene-command" }>;
@@ -95,14 +120,14 @@ export function sequenceTurnActions(bundle: WorldBundle, actions: readonly Model
       for (const raw of sceneActionCommands(member)) {
         const command = resolveShotRefs(raw, allowedRefs, created, action);
         const previous = new Set(orderedShots(record).map(shot => shot.id));
-        record = sceneCommandCandidate(working, action.productionId, record, sceneCommandFrom(command), newShotId);
+        record = sceneCommandCandidate(working, action.productionId, record, arkeSceneCommand(command), newShotId);
         inserted.push(...orderedShots(record).filter(shot => !previous.has(shot.id)).map(shot => shot.id));
         working = replaceScene(working, action.productionId, record);
         commands.push(command);
       }
       if (member.ref) { created.set(member.ref, { productionId: action.productionId, sceneId: action.sceneId, shotIds: inserted }); allowedRefs.add(member.ref); }
     }
-    const after = sceneCommandBatchCandidate(beforeBundle, action.productionId, before, commands.map(sceneCommandFrom), newShotId);
+    const after = sceneCommandBatchCandidate(beforeBundle, action.productionId, before, commands.map(arkeSceneCommand), newShotId);
     const blockers = shotDeletionBlockers(beforeBundle, action.productionId, before, commands);
     if (blockers.length > 0) throw new SceneCommandRefused(blockers);
     group.scene = { before, after, beforeBundle };
