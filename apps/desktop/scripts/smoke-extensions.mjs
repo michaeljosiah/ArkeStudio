@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { createStudioHost, FsWorldProvider } from "@arke-studio/coordinator";
 import { stereoWavHeader } from "../../../packages/coordinator/src/audio/stereo-wav.ts";
 import { writeZip } from "../../../packages/coordinator/src/productions/zip.ts";
+import { checkToolClients } from "./smoke-tool-clients.mjs";
 import { SelectionReports } from "../src/selection-reports.ts";
 import { runReport } from "../src/report-runner.ts";
 import { createChapter, createProduction, saveChapter } from "../../../packages/coordinator/src/productions/ops.ts";
@@ -62,13 +63,14 @@ try {
   const starter = process.argv.includes("--starter");
   const afterSave = process.argv.includes("--report-save");
   const report = afterSave || process.argv.includes("--report");
+  const tools = process.argv.includes("--tools");
   const formats = process.argv.includes("--formats");
   let chapterRoute;
   if (formats) {
     await writeFile(join(dir, "sample.json"), JSON.stringify({ chapters: [{ title: "海", body: "Café <img>" }] }));
     await writeFile(join(dir, "sample.wav"), Buffer.concat([Buffer.from(stereoWavHeader(48000)), Buffer.alloc(192000)]));
   }
-  if (report || formats) {
+  if (report || formats || tools) {
     const { worldId, slug } = await provider.createWorld({ name: "Selection reports" });
     const store = await WorldStore.open(join(dir, "worlds", slug));
     try {
@@ -78,7 +80,7 @@ try {
     } finally { await store.close(); }
     await coordinator.openWorld(worldId);
     chapterRoute = "/w/" + worldId + "/p/story/story/chapters/river?view=manuscript";
-    const data = await readFile(join(root, formats ? "docs/extensions/formats/extension.json" : "docs/extensions/repetition/extension.json"));
+    const data = await readFile(join(root, tools ? "docs/extensions/continuity/extension.json" : formats ? "docs/extensions/formats/extension.json" : "docs/extensions/repetition/extension.json"));
     await writeFile(source, await writeZip([{ name: "extension.json", data }]));
     selections.unshift(source);
   }
@@ -128,6 +130,7 @@ try {
     const reply = await manageExtensions(coordinator.extensions, command, {
       ready: () => true, pick: async () => selections.shift(), confirm: async () => true,
       readToken: () => service?.token,
+      toolAccess: input => coordinator.toolAccess(input, { ready: () => true, confirm: async () => true, clients: () => [] }),
       format: input => coordinator.format(input, {
         ready: () => true, pick: async ext => join(dir, "sample." + ext), confirm: async () => true,
       }),
@@ -139,7 +142,7 @@ try {
     if (child.connected) child.send({ sequence, reply });
   });
   const resources = process.argv.includes("--packaged") ? join(root, "apps/desktop/release/win-unpacked/resources") : undefined;
-  child.send({ root, dir, resources, starter, model, live, chapterRoute, formats, afterSave, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
+  child.send({ root, dir, resources, starter, model, live, chapterRoute, formats, tools, afterSave, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
   const [code] = await once(child, "exit");
   assert.equal(code, 0);
   if (live) {
@@ -172,6 +175,9 @@ try {
     assert.deepEqual(actions, ["install"]);
     assert.equal(coordinator.getState().app.manifest.models[0].providerModelId, "example/ink-v1");
     console.log("The synthetic fal model appears in Settings without credentials or a live call.");
+  } else if (tools) {
+    assert.deepEqual(actions, ["install", "tool-access", "tool-access", "tool-access"]);
+    await checkToolClients(dir, coordinator);
   } else if (formats) {
     assert.deepEqual(actions.filter(k => k !== "format-progress"), ["install", "preview-format", "accept-format",
       "preview-format", "accept-format", "preview-format", "accept-format"]);
@@ -261,6 +267,16 @@ async function electronMain() {
       await js(button + ".click()");
     }
     await click(install);
+    if (config.tools) {
+      await click("Manage access · cost");
+      await wait("document.body.innerText.includes('ext_writer_rules_cost')");
+      await click("Allow");
+      await wait("document.body.innerText.includes('Allowed for new sessions')");
+      await click("Revoke");
+      await wait("document.body.innerText.includes('Access removed')");
+      app.exit(0);
+      return;
+    }
     if (config.formats) {
       await wait(pane + "?.innerText.includes('Reading room')");
       await js("location.hash = " + JSON.stringify(config.chapterRoute.split("/river?")[0]));

@@ -17,6 +17,7 @@ API 1 examples, build revisions, platform coverage and remaining manual checks.
 | [Describe an image model](models.md) · [source](ink/) | 1 | Ink study appears under AI models with an unverified price | Enable the pack and check the provider status. The example is synthetic |
 | [Make a local recipe](recipes.md) · [source](sketchbook/) | 1 | Pencil study appears in the image picker | Check Draft Image and the local engine in Settings |
 | [Connect an image service](image-jobs.md) · [source](image-service/) | 1 | Paper sunrise draws a 256 × 256 image | Start the mock and check access in Extensions |
+| [Add a continuity check](../agents/README.md#add-a-continuity-check) · [source](continuity/) | 1 | Manage access appears in an open world | Allow each assistant and start a new session |
 | [Import outlines, export HTML and adjust WAV gain](transfers.md) · [source](formats/) | 1 | File formats appears in Chapters | Enable the pack and open a writable story on desktop |
 | [Report repeated phrases](report-runtime.md) · [source](repetition/) | 1 | Reports appears on saved text in Windows x64 | Select an unambiguous range or use Markdown source |
 
@@ -66,6 +67,7 @@ All top-level fields are required. Choose one or more entries under `contributes
 | `contributes.models` | Optional array of one to eight [fal image descriptions](models.md). |
 | `contributes.recipes` | Optional array of one to four [SDXL variations](recipes.md). |
 | `contributes.providers` | Optional array of one to four [image services](image-jobs.md). Each connection needs desktop approval. |
+| `contributes.tools` | One to four [continuity checks](../agents/README.md#add-a-continuity-check), off until granted. |
 | `contributes.formats` | One to eight [file formats](transfers.md) when supplied. Preview before saving. |
 | `contributes.reports` | One to four [local reports](report-runtime.md) when supplied. Approve one saved passage per run. |
 | `contributes.starter` | Optional [set of native sheets and prose guidance](starters.md). |

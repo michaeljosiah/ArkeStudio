@@ -324,6 +324,7 @@ import type { SystemResourceService } from "./system-resources.js";
 import type { ExtensionRegistry } from "./extensions/registry.js";
 import { worldDependencies } from "./world/extension-data.js";
 import { starterProposal } from "./extensions/starter.js";
+import { toolAccess, type ToolDialogs } from "./extensions/tool-access.js";
 import { FormatTransfers, type FormatDialogs } from "./extensions/formats.js";
 import { capturePassage } from "./extensions/report.js";
 import { recipeRefusal } from "./extensions/recipe-admission.js";
@@ -1320,6 +1321,14 @@ const restoredExport = (id: string) => id.startsWith("ms_") || id.startsWith("vb
 
 export class Coordinator {
   get extensions(): ExtensionRegistry | null { return this.opts.extensions ?? null; }
+
+  async toolAccess(command: import("@arke-studio/contracts").ToolAccessCommand, dialogs: ToolDialogs) {
+    const store = this.opts.provider.openStore?.();
+    if (!store || !this.extensions) return { status: "failed" as const, reason: "Open a world first." };
+    return toolAccess(store, this.extensions, command, {
+      ...dialogs, ready: () => dialogs.ready() && this.stillOpen(store),
+    });
+  }
 
   private readonly formatTransfers = new FormatTransfers();
   async format(command: import("@arke-studio/contracts").FormatCommand, dialogs: FormatDialogs) {

@@ -99,6 +99,7 @@ export class ExtensionRegistry {
               installed.set(row.model, source);
             }
             packages.push({ id, revision: record.revision, name: manifest.name, version: manifest.version,
+              ...(manifest.contributes.tools ? { tools: manifest.contributes.tools.map(({ id }) => ({ id })) } : {}),
               ...(manifest.contributes.formats ? { formats: manifest.contributes.formats } : {}),
               ...(manifest.contributes.reports ? { reports: manifest.contributes.reports.map(({ id, title, chapter }) =>
                 ({ id, title, ...(chapter ? { chapter } : {}) })) } : {}),
@@ -140,26 +141,26 @@ export class ExtensionRegistry {
     return row.skills.some(skill => skill.id === record.contribution) ? "available" : "unsupported";
   }
 
-  async readFormat(id: string, revision: string, format: string) {
+  async enabledPack(id: string, revision: string) {
     const row = this.catalogue.packages.find(entry => entry.id === id);
     if (this.catalogue.status !== "ready" || !row || "problem" in row || !row.enabled ||
-        row.revision !== revision || !row.formats?.some(item => item.id === format)) return null;
+        row.revision !== revision) return null;
     const record = await this.store.get(id);
     if (!record?.enabled || record.revision !== revision || !this.catalogue.packages.includes(row) ||
         record.pack.digest !== this.digests.get(id)) return null;
-    const item = record.pack.manifest.contributes.formats?.find(item => item.id === format);
-    return item ? { ...item, digest: record.pack.digest, version: row.version } : null;
+    return record.pack;
+  }
+
+  async readFormat(id: string, revision: string, format: string) {
+    const pack = await this.enabledPack(id, revision);
+    const item = pack?.manifest.contributes.formats?.find(item => item.id === format);
+    return pack && item ? { ...item, digest: pack.digest, version: pack.manifest.version } : null;
   }
 
   async readReport(id: string, revision: string, report: string) {
-    const row = this.catalogue.packages.find(entry => entry.id === id);
-    if (this.catalogue.status !== "ready" || !row || "problem" in row || !row.enabled ||
-        row.revision !== revision || !row.reports?.some(item => item.id === report)) return null;
-    const record = await this.store.get(id);
-    if (!record?.enabled || record.revision !== revision || !this.catalogue.packages.includes(row) ||
-        record.pack.digest !== this.digests.get(id)) return null;
-    const item = record.pack.manifest.contributes.reports?.find(item => item.id === report);
-    return item ? { ...item, digest: record.pack.digest, version: row.version } : null;
+    const pack = await this.enabledPack(id, revision);
+    const item = pack?.manifest.contributes.reports?.find(item => item.id === report);
+    return pack && item ? { ...item, digest: pack.digest, version: pack.manifest.version } : null;
   }
 
   async readStarter(id: string, revision: string) {

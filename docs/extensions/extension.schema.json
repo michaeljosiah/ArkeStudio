@@ -971,6 +971,49 @@
           "minItems": 1,
           "maxItems": 4
         },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+              },
+              "access": {
+                "type": "string",
+                "const": "read"
+              },
+              "target": {
+                "type": "string",
+                "const": "continuity-pair-v1"
+              },
+              "when": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 48,
+                "pattern": "^[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N} '-]*$"
+              },
+              "expect": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 48,
+                "pattern": "^[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N} '-]*$"
+              }
+            },
+            "required": [
+              "id",
+              "access",
+              "target",
+              "when",
+              "expect"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 4
+        },
         "formats": {
           "type": "array",
           "items": {

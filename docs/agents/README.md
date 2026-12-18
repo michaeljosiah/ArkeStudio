@@ -7,6 +7,63 @@ connect, what an agent can do, and the rules it works under.
 To share reusable instructions with writers, see the [extension workshop](../extensions/workshop.md).
 An installed pack does not pair an agent.
 
+## Add a continuity check
+
+Pairing a client and allowing a tool are separate choices. To try the
+[example rule](../extensions/continuity/extension.json), first follow the
+[SDK setup](../../packages/extension-sdk/README.md). Then run
+
+```sh
+npx arke-extension init writer.rules --template tool
+npx arke-extension validate writer.rules
+npx arke-extension pack writer.rules --out rules.arke-extension
+npx arke-extension inspect rules.arke-extension
+```
+
+Install the file under **Settings → Extensions**. Open a test world, return to
+Extensions and choose **Manage access · cost**. Read the rule. Choose **Allow**
+beside Arke or one paired client, check its name and ID and confirm. Choose
+**Refresh access** after pairing a new client. Allowing Arke does not allow
+a paired client. Each pairing needs its own decision.
+
+Start a new conversation run or reconnect the MCP client. Ask Arke to run
+`ext_writer_rules_cost` on a saved chapter in the open world. In PowerShell,
+try these commands with a paired client. Replace the two IDs with yours.
+
+```powershell
+arke tools --client codex
+'{"productionId":"story","chapterId":"river"}' | arke call ext_writer_rules_cost - --client codex
+```
+
+MCP uses `tools/list` and `tools/call` with the same name and arguments. Studio
+converts `writer.rules/cost` to `ext_writer_rules_cost`. The three parts use
+lowercase slugs and the whole name must fit 64 characters. Names with a
+different publisher stay distinct.
+
+The example looks for “magic” and “toll” in up to 1 MiB of saved chapter text.
+It matches substrings without regard to case. It cannot judge meaning.
+
+| Outcome | Meaning |
+| --- | --- |
+| `review` | The first phrase appears without the second. Read the passage before suggesting a change. |
+| `both-present` | Both phrases appear somewhere in the chapter. |
+| `not-triggered` | The first phrase is absent. |
+
+The host returns a short result without prose. The thread records the pack,
+version and outcome. To propose a change, make the required native reads and
+use the ordinary card flow below. A check gives no authority to write, approve
+a card, contact a service or spend. A generation still needs its normal quote.
+
+Choose **Revoke** to remove access immediately. Closing the world or refreshing
+the pack library also clears grants. An expired or disconnected session loses
+its lease. New sessions see the current grants. CLI checks use a separate
+session so existing action receipts stay available.
+
+- **Unknown tool** — Check the open world, enabled pack and selected pairing.
+  Reconnect after granting access.
+- **Check the granted tool, chapter and arguments** — Pass only the two IDs,
+  use a saved chapter within scope and refresh after disk changes.
+
 ## What Arke Studio is
 
 Arke Studio is a desktop app for building story worlds and making things from them: novels,
