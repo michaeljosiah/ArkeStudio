@@ -18,6 +18,15 @@ export async function manageExtensions(registry: ExtensionRegistry, input: unkno
   const cancelled = { status: "cancelled" } as const;
   let selecting = false;
   try {
+    if (command.kind === "preview-skill") {
+      const { id, revision } = command;
+      const read = await registry.readSkill(id, revision);
+      if (!read || !("digest" in read) || !dialogs.ready()) {
+        return { status: "failed", reason: "This skill is unavailable. Check Extensions and try again." };
+      }
+      return { status: "preview", selection: { id, revision, digest: read.digest },
+        when: read.skill.when, version: read.skill.version, body: read.body };
+    }
     if (command.kind === "install") {
       const source = await dialogs.pick();
       if (!source || !dialogs.ready()) return cancelled;

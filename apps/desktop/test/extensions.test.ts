@@ -50,10 +50,17 @@ it("the host owns selection and requires the reviewed archive and a live session
   assert.equal((await manageExtensions(registry, command, dialogs)).status, "changed");
   const row = registry.snapshot().packages[0]!;
   assert("revision" in row);
+  const preview = { kind: "preview-skill", id: "example.fantasy/magic", revision: registry.snapshot().revision };
+  const result = await manageExtensions(registry, preview, dialogs);
+  assert(result.status === "preview");
+  assert.equal(result.body, files[1]!.data.toString());
+  assert.equal(result.selection.id, preview.id);
+  assert.match(result.selection.digest, /^[0-9a-f]{64}$/);
   const remove = { kind: "remove", id: row.id, revision: row.revision };
   approved = false;
   assert.equal((await manageExtensions(registry, remove, dialogs)).status, "cancelled");
   assert.equal((await manageExtensions(registry, { ...remove, kind: "disable" }, dialogs)).status, "changed");
+  assert.equal((await manageExtensions(registry, preview, dialogs)).status, "failed");
   approved = true;
   assert.equal((await manageExtensions(registry, remove, dialogs)).status, "failed");
   assert.deepEqual(await registry.store.ids(), [row.id]);

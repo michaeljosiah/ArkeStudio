@@ -5,7 +5,7 @@ import { AGENT_GRANT_MS, AGENT_STANDING_MS, WORLD_CHAT_INPUT_BOUNDS, agentSettin
 import { chatSurfaceForPage } from "../lib/global-chat.js";
 import { useClientRender } from "../components/production-studio-context.js";
 import { useConversationPresentation, useConversationState, useGlobalChat, useConversationNavigationGuard } from "../components/global-chat-context.js";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import type { WorldBundle, WorldChatDeletionBlock, WorldChatLoaded, WorldChatSummary } from "@arke-studio/contracts";
 import { HeldBar } from "../components/held-bar.js";
@@ -483,6 +483,8 @@ export function WorldChatScreen() {
   if (global && client && worldId) return <GlobalWorldChatEntry worldId={worldId} conversationId={conversationId} />;
   return <WorldChatView />;
 }
+
+const SkillReview = lazy(() => import("../components/skill-review.js"));
 
 export function WorldChatView({ embedded }: { embedded?: { worldId: string; conversationId?: string; onConversationChange(id: string): void } }) {
   const route = useParams(), presentation = useConversationPresentation();
@@ -1048,6 +1050,18 @@ export function WorldChatView({ embedded }: { embedded?: { worldId: string; conv
                 ?? [...groups.map(group => group.subject), ...(openThreads.length ? [`${openThreads.length} still open`] : [])].join(" · ")}</span></span><ChevronUp size={18} />
             </button>}
             {inputs.panel}
+            {worldId && conversationId && !agentThread && !running && !starting && !wrappingUp && !voiceActive &&
+              !inputs.queueing && !line.sending && wait === null && state?.app.extensions?.status === "ready" &&
+              state.app.extensions.packages.some(pack => "enabled" in pack && pack.enabled && pack.skills.length) &&
+              typeof window !== "undefined" && window.arke?.extensions && <Suspense fallback={null}>
+                <SkillReview key={conversationId + state.app.extensions.revision} catalogue={state.app.extensions}
+                  preview={window.arke.extensions} draft={draft.trim()} onSend={reviewedSkill => {
+                    const text = draft.trim();
+                    if (!text || !checkText(text)) return;
+                    const id = sendWorldChat(worldId, conversationId, text, chips.map(c => c.id), undefined, undefined, { reviewedSkill });
+                    if (id !== null) line.went(id, draft, conversationId);
+                  }} />
+              </Suspense>}
             {worldId && conversationId && <VoiceBackgroundActivity worldId={worldId} conversationId={conversationId} operations={loaded?.voiceOperations ?? []} />}
             <Composer
               value={draft}
