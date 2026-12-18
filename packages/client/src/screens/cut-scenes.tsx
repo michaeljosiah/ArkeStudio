@@ -69,16 +69,19 @@ export function cutScenes(production: ProductionBundle, timeline: ProductionTime
    * placing it in one places nothing of the other (codex on PR 3533).
    */
   const ofScene = timeline === null ? new Map<string, string>() : clipSceneIds(production, timeline);
+  // The derived cut names each story shot's accepted take, so a scene not laid out still has its pictures.
+  const stills = new Map(deriveCut(production).entries.flatMap((entry) => (entry.media ? [[entry.shot.id, posterize(entry.media.path)] as const] : [])));
   const base = timeline === null ? null : basePictureTrack(timeline);
   const onTimeline = new Set((base?.clips ?? []).flatMap((clip) => {
     const sceneId = ofScene.get(clip.id), source = clip.source;
     if (sceneId === undefined) return [];
-    const shots = source.kind === "shot" || source.kind === "performance" ? [source.shotId]
+    // A shot clip with no accepted take is a gap the Cut draws dashed, not a placed shot: the
+    // whole film's count already says so, and a scene reading "6 of 6" over five gaps did not.
+    const shots = source.kind === "shot" ? (stills.has(source.shotId) ? [source.shotId] : [])
+      : source.kind === "performance" ? [source.shotId]
       : source.kind === "take" ? (takes.get(source.takeId)?.coversShots ?? []) : [];
     return shots.map((shotId) => `${sceneId}:${shotId}`);
   }));
-  // The derived cut names each story shot's accepted take, so a scene not laid out still has its pictures.
-  const stills = new Map(deriveCut(production).entries.flatMap((entry) => (entry.media ? [[entry.shot.id, posterize(entry.media.path)] as const] : [])));
   const stillOf = (shotId: string): string | null => stills.get(shotId) ?? null;
   return sortScenes(production.scenes).map((scene) => {
     let shots: Shot[] = [];

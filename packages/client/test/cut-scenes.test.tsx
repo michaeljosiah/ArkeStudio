@@ -367,3 +367,15 @@ it("plays a scene from its top to its own last frame, and reads its time from it
   assert.deepEqual(viewerClock(30, 100, range), { at: 12, of: 49 });
   assert.deepEqual(viewerClock(30, 100, null), { at: 30, of: 100 });
 });
+
+it("counts a shot clip with no accepted take as a gap, not a placed shot", () => {
+  const state = fixture();
+  const production = state.world!.productions[0]!;
+  if (production.timeline?.status !== "ready") assert.fail("the fixture saves a timeline");
+  const before = cutScenes(production, production.timeline.timeline, [], 24).find(scene => scene.sceneId === "sc_03")!.placed;
+  const harbour = production.scenes.find(scene => scene.id === "sc_03")!;
+  if (!("shots" in harbour)) throw new Error("Expected shot fixture");
+  delete production.selections[harbour.shots[0]!.id];
+  const after = cutScenes(production, production.timeline.timeline, [], 24).find(scene => scene.sceneId === "sc_03")!.placed;
+  assert.equal(after, before - 1, "the clip is still on the timeline, but it shows no picture");
+});
