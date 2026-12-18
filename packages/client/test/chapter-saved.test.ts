@@ -33,7 +33,7 @@ it("keeps the watch armed across a newer edit and waits for its saved revision",
   watch.accept(saved("next"), "next");
   watch.ready("revision-first");
   await wait(20);
-  assert.deepEqual(events, []);
+  assert.equal(events.length, 0);
   watch.ready("revision-next");
   assert.deepEqual(events.map(event => event.eventId), ["next"]);
 });
