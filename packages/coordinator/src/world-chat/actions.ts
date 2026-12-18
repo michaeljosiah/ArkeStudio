@@ -1448,6 +1448,8 @@ function scopedWorldAction(
         ...(action.change.to.kind === "sheet" ? [action.change.to.sheetId] : []),
         ...action.change.proseEdits.map((edit) => edit.sheetId),
       ];
+    } else if (action.change.operation === "create-extension") {
+      if (productionId) throw new Error("Propose custom sheets in World Chat.");
     } else if (action.change.operation !== "create") {
       sheetIds = [action.change.sheetId];
     }

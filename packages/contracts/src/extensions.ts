@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ExtensionSheetSchema, SheetEditSchema, type SheetLibrary } from "./extension-sheets.js";
 import { ExtensionPanelSchema } from "./extension-panels.js";
 import { ExtensionFormatSchema, ExtensionEffectSchema, ExtensionIdSchema, type ExtensionStarter } from "./extension-manifest.js";
 import { SlugSchema, UlidSchema } from "./ids.js";
@@ -16,6 +17,7 @@ export const ExtensionCatalogueSchema = z.object({
       version: z.string().max(80),
       previousVersion: z.string().max(80).optional(),
       enabled: z.boolean(),
+      sheets: z.array(ExtensionSheetSchema).max(4).optional(),
       panels: z.array(ExtensionPanelSchema).max(4).optional(),
       tools: z.array(z.object({ id: SlugSchema }).strict()).max(4).optional(),
       formats: z.array(ExtensionFormatSchema).max(8).optional(),
@@ -44,6 +46,8 @@ export type ReviewedSkill = z.infer<typeof ReviewedSkillSchema>;
 function desktopCommands() {
   const starter = z.object({ id: ExtensionIdSchema, worldId: UlidSchema, revision: z.string().uuid() });
   return z.union([
+    z.object({ kind: z.literal("sheet-library"), worldId: UlidSchema }).strict(),
+    z.object({ kind: z.literal("stage-sheet"), worldId: UlidSchema, edit: SheetEditSchema }).strict(),
     starter.extend({ kind: z.literal("tool-access"), tool: SlugSchema,
       change: z.object({ client: z.union([z.literal("arke"), z.string().uuid()]), allow: z.boolean() }).strict().optional(),
     }).strict(),
@@ -93,6 +97,7 @@ export interface FormatPreview {
   audio?: string;
 }
 export type ReportCommand = Extract<ExtensionCommand, { kind: "run-report" }>;
+export type ExtensionSheetCommand = Extract<ExtensionCommand, { kind: "sheet-library" | "stage-sheet" }>;
 export type StarterCommand = Extract<ExtensionCommand, { kind: "stage-starter" | "preview-starter" }>;
 export interface StarterPreview {
   status: "starter";
@@ -113,6 +118,6 @@ export type ExtensionReply = { status: "changed" | "cancelled" } | { status: "fa
   | ToolAccess | FormatPreview | { status: "format-progress"; bytes: number }
   | { status: "format-done"; message: string }
   | { status: "report"; text: string }
-  | StarterPreview | { status: "staged"; proposalId: string }
+  | SheetLibrary | StarterPreview | { status: "staged"; proposalId: string }
   | { status: "dependencies"; records: WorldDependency[] }
   | { status: "preview"; selection: ReviewedSkill; when: string; version: number; body: string };

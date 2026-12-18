@@ -14,6 +14,8 @@ import {
   type Proposal,
 } from "@arke-studio/contracts";
 import { MarkdownFile } from "../world/text-files.js";
+import { reviewSheet } from "../extensions/sheets.js";
+import { EXTENSION_DATA_FILE } from "../world/extension-data.js";
 import { undraftedSheetProblem } from "./sheet-seed.js";
 
 /**
@@ -407,6 +409,11 @@ export function projectReview(input: ReviewInput): ReviewProjection {
   for (const target of input.proposal.targets) {
     const proposedRaw = input.proposed(target.path);
     if (proposedRaw === null) continue;
+    if (target.path === EXTENSION_DATA_FILE) {
+      const sheet = reviewSheet(proposedRaw, input.base(target.path));
+      if (sheet) targets.push(sheet);
+      continue;
+    }
     const proposed = fieldsOf(target.path, proposedRaw, exactChapterProse);
     if (!proposed) continue;
 

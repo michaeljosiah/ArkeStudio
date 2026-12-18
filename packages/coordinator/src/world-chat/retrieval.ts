@@ -103,6 +103,7 @@ function summarise(text: string): string {
 
 export interface RetrievalDeps extends TargetReadDeps {
   extensions?: ExtensionRegistry | null;
+  searchCustomSheets?: (query: string) => ReturnType<typeof import("../extensions/sheets.js").searchCustomSheets>;
   readImage?: (lease: QueryLease, args: Record<string, unknown>) => Promise<RetrievalOutcome>;
   readMedia?: (lease: QueryLease, name: import("./media-inspection.js").MediaInspectionName, args: Record<string, unknown>) => Promise<RetrievalOutcome>;
   leases: QueryLeaseRegistry;
@@ -314,8 +315,11 @@ export class WorldChatRetrieval {
           .map((c) => bundle.sheets.find((s) => s.id === c.sheetId))
           .filter((s): s is Sheet => s !== undefined)
           .map(sheetObservation);
+        const custom = !kind && !lease.productionId && this.deps.searchCustomSheets
+          ? await this.deps.searchCustomSheets(query).catch(() => undefined) : undefined;
+        this.deps.leases.verify(lease.token, toolName);
         return {
-          result,
+          result: custom ? { ...result, custom } : result,
           receipt: receipt(result.floorCleared ? "complete" : "empty", {
             querySummary: summarise(kind ? `${query} (${kind})` : query),
             consulted,

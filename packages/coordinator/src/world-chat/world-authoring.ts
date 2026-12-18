@@ -15,6 +15,7 @@ import {
   type WorldChatSheetAction,
 } from "@arke-studio/contracts";
 import type { ProposalManager } from "../gate/proposals.js";
+import { proposeCustomSheet } from "../extensions/sheets.js";
 import { buildSheetContent, editSheetContent } from "../sheets/authoring.js";
 import { fromPortable, toExtendedLength } from "../world/paths.js";
 import { uniqueSlug } from "../world/slug.js";
@@ -225,6 +226,9 @@ export async function stageWorldChatSheetAction(
 ): Promise<Proposal> {
   const change = action.action.change;
   const source = sourceFor(intent.actionId);
+  if (change.operation === "create-extension") {
+    return proposeCustomSheet(store, gate, change, { source, ...attendedBy(intent) }, precondition);
+  }
   if (change.operation === "create") {
     assertSheetFields(change.sheetType, change);
     assertSections(change.sheetType, change.sections);

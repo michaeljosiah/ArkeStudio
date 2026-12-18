@@ -56,6 +56,10 @@ it("installs outside the workspace, builds a repeatable pack and opens it in Stu
   await run("pack", "writer.rules", "--out", "rules.arke-extension");
   assert.deepEqual(JSON.parse((await run("inspect", "rules.arke-extension")).stdout).tools,
     [{ id: "writer.rules/cost", name: "ext_writer_rules_cost", access: "read" }]);
+  await run("init", "writer.myths", "--template", "sheets");
+  await run("pack", "writer.myths", "--out", "myths.arke-extension");
+  assert.deepEqual(JSON.parse((await run("inspect", "myths.arke-extension")).stdout).sheets,
+    ["writer.myths/deity", "writer.myths/magic-system"]);
   await run("init", "writer.inspector", "--template", "panel");
   await run("pack", "writer.inspector", "--out", "inspector.arke-extension");
   assert.deepEqual(JSON.parse((await run("inspect", "inspector.arke-extension")).stdout).panels,
@@ -66,7 +70,7 @@ it("installs outside the workspace, builds a repeatable pack and opens it in Stu
     .map(line => line.split("  ").reverse()));
   assert.equal(sums.size, 3);
   const archives = {};
-  for (const name of ["fantasy", "river", "summer", "ink", "pencil", "sunrise", "repeat", "files", "rules", "inspector"]) {
+  for (const name of ["fantasy", "river", "summer", "ink", "pencil", "sunrise", "repeat", "files", "rules", "inspector", "myths"]) {
     const archive = name + ".arke-extension";
     const inspected = JSON.parse((await run("inspect", archive)).stdout);
     assert.equal(inspected.id, "writer." + name);

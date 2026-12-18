@@ -1,3 +1,4 @@
+import { ExtensionSheetSchema } from "./extension-sheets.js";
 import { ExtensionPanelSchema } from "./extension-panels.js";
 import { ExtensionToolSchema, wireToolName } from "./extension-tools.js";
 import { z } from "zod";
@@ -93,6 +94,7 @@ function manifestSchema() {
       models: z.array(PackModelSchema).min(1).max(8).optional(),
       recipes: z.array(PackRecipeSchema).min(1).max(4).optional(),
       providers: z.array(ImageProviderSchema).min(1).max(4).optional(),
+      sheets: z.array(ExtensionSheetSchema).min(1).max(4).optional(),
       panels: z.array(ExtensionPanelSchema).min(1).max(4).optional(),
       tools: z.array(ExtensionToolSchema).min(1).max(4).optional(),
       formats: z.array(ExtensionFormatSchema).min(1).max(8).optional(),
@@ -104,7 +106,7 @@ function manifestSchema() {
           /^AGFzbQEAAA[A-D]/.test(code) && (code.length < 21848 || code.endsWith("==")),
         "Expected a base64 WebAssembly 1 module."),
       }).strict()).min(1).max(4).optional(),
-    }).strict().refine(c => c.starter || c.skills.length || c.effects || c.models || c.recipes || c.providers || c.reports || c.formats || c.tools || c.panels, "Include at least one contribution."),
+    }).strict().refine(c => c.starter || c.skills.length || c.effects || c.models || c.recipes || c.providers || c.reports || c.formats || c.tools || c.panels || c.sheets, "Include at least one contribution."),
   }).strict().superRefine(({ id: pack, contributes }, ctx) => {
     contributes.tools?.forEach((tool, index) => {
       try { wireToolName(pack, tool.id); }
@@ -112,7 +114,7 @@ function manifestSchema() {
         message: "Choose a pack and tool ID that fit a 64-character wire name." }); }
     });
     const ids = new Set(contributes.skills.map(skill => skill.id));
-    for (const kind of ["effects", "models", "recipes", "providers", "reports", "formats", "tools", "panels"] as const) {
+    for (const kind of ["effects", "models", "recipes", "providers", "reports", "formats", "tools", "panels", "sheets"] as const) {
       contributes[kind]?.forEach(({ id }, index) => {
         if (ids.has(id)) ctx.addIssue({ code: "custom", path: ["contributes", kind, index, "id"],
           message: "Choose a unique contribution ID." });

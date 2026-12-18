@@ -323,6 +323,7 @@ import { DiagnosticsSnapshotHolder } from "./diagnostics-snapshot.js";
 import type { SystemResourceService } from "./system-resources.js";
 import type { ExtensionRegistry } from "./extensions/registry.js";
 import { worldDependencies } from "./world/extension-data.js";
+import { sheetLibrary, stageSheet } from "./extensions/sheets.js";
 import { starterProposal } from "./extensions/starter.js";
 import { toolAccess, type ToolDialogs } from "./extensions/tool-access.js";
 import { FormatTransfers, type FormatDialogs } from "./extensions/formats.js";
@@ -1353,6 +1354,19 @@ export class Coordinator {
     const store = this.opts.provider.openStore?.();
     if (!store || store.worldId !== command.worldId) return null;
     return capturePassage(store, command, () => this.stillOpen(store));
+  }
+
+  async customSheets(command: import("@arke-studio/contracts").ExtensionSheetCommand): Promise<import("@arke-studio/contracts").ExtensionReply> {
+    const store = this.opts.provider.openStore?.(), gate = this.opts.provider.gate?.();
+    if (!store || command.worldId !== store.worldId || !gate || !this.extensions) throw new Error("Open a world first.");
+    if (command.kind === "sheet-library") {
+      const library = await sheetLibrary(store.dir, this.extensions);
+      if (!this.stillOpen(store)) throw new Error("World changed.");
+      return library;
+    }
+    const proposal = await stageSheet(store, gate, command.edit, { source: "form" }, () => this.stillOpen(store) ? null : "World changed.");
+    await this.refreshWorldSnapshot(store.worldId);
+    return { status: "staged", proposalId: proposal.id };
   }
 
   async starter(command: import("@arke-studio/contracts").StarterCommand) {
@@ -4268,6 +4282,7 @@ export class Coordinator {
   private readonly storyPublications: StoryPublicationService;
   private readonly dramaEditions: DramaEditionService;
   constructor(private readonly opts: CoordinatorOptions) {
+    opts.provider.setExtensionRegistry?.(this.extensions);
     this.importFileSpace = opts.storageHealth?.supportsAdmission ? new ImportFileStorage(opts.storageHealth) : undefined;
     this.exportFileSpace = opts.storageHealth?.supportsAdmission ? new ImportFileStorage(opts.storageHealth, "export") : undefined;
     this.browserMediaImports = new BrowserMediaImports(this.importFileSpace);

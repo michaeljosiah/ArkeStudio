@@ -17,6 +17,7 @@ import {
   createSheetFromSentence,
 } from "../lib/store.js";
 import { Loading } from "../components/loading.js";
+import { CustomSheets } from "./custom-sheets.js";
 import { PageSheet } from "../components/page-sheet.js";
 import { ConnectedProposalPanel } from "../domain/connected.js";
 import { ChevronRight, Plus, Lock, Pencil, Message, Speaker, Copy, Users, Archive } from "../components/icons.js";
@@ -79,6 +80,7 @@ export function SheetKindNav({ active }: { active: Sheet["type"] | "prop" }) {
             </NavLink>
           ),
         )}
+        <CustomSheets key={worldId} />
       </div>
     </nav>
   );

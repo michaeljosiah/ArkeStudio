@@ -15,6 +15,10 @@ Edit `writer.fantasy/skills/magic.md` and `writer.fantasy/extension.json` before
 
 The last three commands print the same SHA-256 for identical inputs. Once installed, the tool runs offline. In Studio, open Settings → Extensions → Install from file and choose your archive.
 
+## Make custom sheets
+
+Run `npx arke-extension init writer.myths --template sheets` and follow [the Mythology guide](https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/sheets.md) to link a deity to a location.
+
 ## Make an inspector
 
 Run `npx arke-extension init writer.inspector --template panel` and follow the [component gallery](https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/panels.md) to pin a local report beside the manuscript.
