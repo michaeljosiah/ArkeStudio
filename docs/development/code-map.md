@@ -9,6 +9,34 @@ Use this map to locate a change, then follow imports and exact message/event nam
 
 ## Repository layout
 
+Extension API 1 (SPEC-068) starts in contracts `src/extension-manifest.ts`. Its
+[format guide](../extensions/README.md) includes the generated schema and skill fixture.
+Contracts `test/extension-manifest.test.ts` checks the published sample and schema against the reader.
+Coordinator `src/extensions/archive.ts` verifies a bounded ZIP and reads the skill bodies.
+`src/extensions/store.ts` owns local preview, install, rollback and removal (SPEC-068 R-5).
+See `test/extensions/store.test.ts` for interrupted writes and conflicting updates.
+The shared host in `application/studio-host.ts` supplies `extensions/registry.ts` to
+desktop, development and standalone servers. `extensions.changed` folds into
+`app.extensions` in contracts `client-state-events.ts` for both live clients and
+reconnects. Coordinator `test/extensions/registry.test.ts` exercises this over an
+authenticated socket (SPEC-068 R-6).
+Client `screens/settings-extensions.tsx` shows this projection. Only the desktop
+preload exposes the management command. Desktop `src/extensions.ts` handles
+selection and confirmation through the main process (SPEC-068 R-7). See desktop
+`test/extensions.test.ts` and `scripts/smoke-extensions.mjs`.
+Client `components/skill-review.tsx` previews a desktop skill and sends one
+reply-only choice. Coordinator `world-chat/run.ts` checks the selection and receipt.
+`world-chat/lease.ts` and `world-chat/retrieval.ts` scope reads to that run.
+See [the walkthrough](../extensions/skills.md) and `test/world-chat/run.test.ts`.
+Coordinator `world/extension-data.ts` owns the optional portable file and fallback
+projection. The registry matches exact releases. `world/commit.ts` applies the
+reader boundary in the same commit. See [portable worlds](../extensions/portable-worlds.md)
+and `test/world/extension-data.test.ts`.
+The [extension SDK](../../packages/extension-sdk/README.md) bundles the same
+manifest reader and archive verifier. Its `src/index.ts` defines the public API,
+`src/cli.ts` owns the commands and `test/packed.test.mjs` exercises the installed
+tarball outside the workspace (SPEC-068 R-8).
+
 The repository is an npm workspaces monorepo, `packages/*` and `apps/*`, shipped as an Electron
 desktop app. Worlds are portable folders; the app presents and operates on them. Where new code
 belongs, and which logic stays out of `coordinator.ts` and the client store, is set out in

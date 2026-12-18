@@ -1,4 +1,5 @@
 import { GUIDE_RECORD_FILE, PLACE_PLAN_SCHEMA_VERSION, SCREEN_ADAPTATION_RECORD_SCHEMA_VERSION, SCREEN_INVENT_QUOTE_SCHEMA_VERSION, ScreenAdaptationRecordSchema, hasScreenInventQuote } from "@arke-studio/contracts";
+import { EXTENSION_DATA_FILE, EXTENSION_DATA_SCHEMA_VERSION } from "./extension-data.js";
 import { mkdir, readdir, readFile, rm, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -1301,6 +1302,7 @@ export class Committer {
     const landsProseStyle = files.some((f) => classify(f.path).track === "prose-style" && f.newContent != null);
     const raiseSchemaVersion = Math.max(
       input.raiseSchemaVersion ?? 0,
+      files.some(file => file.path === EXTENSION_DATA_FILE && file.newContent != null) ? EXTENSION_DATA_SCHEMA_VERSION : 0,
       files.some((f) => classify(f.path).track === "episode-script" && f.newContent != null) ? EPISODE_SCRIPT_SCHEMA_VERSION : 0,
       files.some((f) => GRAPHIC_NOVEL_FILE.test(f.path) && f.newContent != null) ? GRAPHIC_NOVEL_SCHEMA_VERSION : 0,
       files.some((f) => /^productions\/[^/]+\/(comic\.json$|comic\/)/.test(f.path) && f.newContent != null && COMIC_ADAPTATION_KEYS.test(f.newContent)) ? COMIC_ADAPTATION_SCHEMA_VERSION : 0,

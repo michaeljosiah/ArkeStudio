@@ -10,6 +10,7 @@ import { webWindowOpenHandler } from "./external-links.js";
 import { storyPublicationFileFilter } from "./story-publication-file.js";
 import { DesktopRemoteAccess, remoteGatewayPort } from "./remote-access.js";
 import { DesktopAgentAccess } from "./agent-access.js";
+import { manageExtensions } from "./extensions.js";
 import { AgentAttention } from "./agent-attention.js";
 import { AgentApproval } from "./agent-approval.js";
 import { openApprovalWindow } from "./agent-approval-window.js";
@@ -56,6 +57,8 @@ import {
   createNodeEffectAudioAnalysisHost,
   type StudioServer,
   AppSettingsFile,
+  ExtensionRegistry,
+  ExtensionStore,
   defaultAppRoot,
   FsWorldProvider,
   ProviderCallStore,
@@ -429,6 +432,27 @@ function publishStartup(state: StartupState): void {
 }
 
 function registerHostIpc(): void {
+  ipcMain.handle("arke:extensions", async (event, input: unknown) => {
+    const parent = window;
+    const registry = coordinator?.extensions;
+    if (!parent || !registry || event.sender !== parent.webContents || event.senderFrame !== parent.webContents.mainFrame) {
+      throw new Error("Manage extensions in the Studio desktop window.");
+    }
+    return manageExtensions(registry, input, {
+      dependencies: id => coordinator!.extensionDependencies(id),
+      ready: () => !shuttingDown && window === parent && !parent.isDestroyed() && coordinator?.extensions === registry,
+      pick: async () => {
+        const result = await dialog.showOpenDialog(parent, { title: "Install extension", properties: ["openFile"],
+          filters: [{ name: "Arke extension", extensions: ["arke-extension"] }] });
+        return result.canceled ? undefined : result.filePaths[0];
+      },
+      confirm: async (action, message, detail) => {
+        const result = await dialog.showMessageBox(parent, { type: "question", message, detail,
+          buttons: ["Cancel", action], cancelId: 0, defaultId: 0 });
+        return result.response === 1;
+      },
+    });
+  });
   ipcMain.handle("arke:remote-access", async (event, input: unknown) => {
     if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || shuttingDown || !remoteAccess) {
       throw new Error("Remote access settings are available only in the ready desktop app.");
@@ -1386,6 +1410,7 @@ async function initialize(): Promise<{ port: number }> {
   const transportToken = randomBytes(32).toString("hex");
   const studioHost = createStudioHost({
     ...creatorCloud,
+    extensions: new ExtensionRegistry(new ExtensionStore(appRoot), process.argv.includes("--arke-safe-mode")),
     onShutdownWait: waitingForShutdown,
     transportAuth: { token: transportToken, allowedOrigins: desktopTransportOrigins(process.env.ARKE_DEV_SERVER_URL) },
     provider,

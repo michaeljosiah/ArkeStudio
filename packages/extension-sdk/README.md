@@ -1,0 +1,29 @@
+# Arke Studio extension SDK
+
+Create and check Markdown skill packs with Node.js 22.12 or newer. Install the SDK tarball in an empty project. Replace the path with the file you downloaded.
+
+```sh
+npm init -y
+npm install ./arke-studio-extension-sdk-0.1.0.tgz
+npx arke-extension init writer.fantasy
+npx arke-extension validate writer.fantasy
+npx arke-extension pack writer.fantasy --out fantasy.arke-extension
+npx arke-extension inspect fantasy.arke-extension
+```
+
+Edit `writer.fantasy/skills/magic.md` and `writer.fantasy/extension.json` before packaging. Keep project files outside the pack folder. The tool accepts only the manifest and its listed Markdown files. Choose a fresh output filename for each build.
+
+The last three commands print the same SHA-256 for identical inputs. Once installed, the tool runs offline. In Studio, open Settings → Extensions → Install from file and choose your archive.
+
+## Read a manifest from TypeScript
+
+```ts
+import { readExtensionManifest, extensionSkillId } from "@arke-studio/extension-sdk";
+
+export function skillNames(bytes: Uint8Array) {
+  const pack = readExtensionManifest(bytes);
+  return pack.contributes.skills.map(skill => extensionSkillId(pack, skill));
+}
+```
+
+Use `@arke-studio/extension-sdk/extension.schema.json` for editor hints. The [format guide](https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/README.md) covers limits, versioning and common errors. SDK 0.1 supports extension API 1 Markdown packs.

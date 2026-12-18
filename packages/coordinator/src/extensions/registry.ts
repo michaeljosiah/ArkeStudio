@@ -1,0 +1,87 @@
+import { randomUUID } from "node:crypto";
+import { extensionSkillId, type ExtensionCatalogue, type ReviewedSkill, type WorldDependency } from "@arke-studio/contracts";
+import { loadCraftSkill } from "../harness/skills.js";
+import { ExtensionStore } from "./store.js";
+
+type Row = ExtensionCatalogue["packages"][number];
+
+// SPEC-068 R-6. Bundled skills keep their short names. An installed skill always
+// uses publisher.package/skill and can never satisfy a bundled receipt by name.
+export class ExtensionRegistry {
+  private catalogue: ExtensionCatalogue = { revision: randomUUID(), status: "unavailable", packages: [] };
+  private readonly listeners = new Set<(value: ExtensionCatalogue) => void>();
+  private scan = 0;
+  private digests = new Map<string, string>();
+
+  constructor(readonly store: ExtensionStore, private readonly safeMode = false) {}
+
+  snapshot(): ExtensionCatalogue {
+    return structuredClone(this.catalogue);
+  }
+
+  subscribe(listener: (value: ExtensionCatalogue) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  async refresh(): Promise<void> {
+    const scan = ++this.scan;
+    const packages: Row[] = [];
+    const digests = new Map<string, string>();
+    let status: ExtensionCatalogue["status"] = this.safeMode ? "safe-mode" : "ready";
+    if (!this.safeMode) {
+      try {
+        for (const id of await this.store.ids()) {
+          if (scan !== this.scan) return;
+          try {
+            const record = await this.store.get(id);
+            if (!record) continue;
+            const { manifest } = record.pack;
+            digests.set(id, record.pack.digest);
+            packages.push({ id, revision: record.revision, name: manifest.name, version: manifest.version,
+              previousVersion: record.previousVersion, enabled: record.enabled,
+              skills: manifest.contributes.skills.map(skill => ({ id: extensionSkillId(manifest, skill), title: skill.title })) });
+          } catch {
+            packages.push({ id, problem: "unreadable" });
+          }
+        }
+      } catch {
+        status = "unavailable";
+      }
+    }
+    if (scan !== this.scan) return;
+    this.digests = digests;
+    this.catalogue = { revision: randomUUID(), status, packages };
+    for (const listener of this.listeners) listener(this.snapshot());
+  }
+
+  dependencyStatus(record: Pick<WorldDependency, "contribution" | "packageVersion" | "dataVersion"> & { digest: string }): WorldDependency["status"] {
+    if (record.dataVersion !== 1) return "unsupported";
+    const [id] = record.contribution.split("/");
+    const row = this.catalogue.packages.find(entry => entry.id === id);
+    if (this.catalogue.status === "safe-mode") return "disabled";
+    if (!row || "problem" in row) return "missing";
+    if (!row.enabled) return "disabled";
+    if (row.version !== record.packageVersion || this.digests.get(row.id) !== record.digest) return "mismatched";
+    return row.skills.some(skill => skill.id === record.contribution) ? "available" : "unsupported";
+  }
+
+  async reviewedSkill({ id, revision, digest }: ReviewedSkill) {
+    const read = await this.readSkill(id, revision);
+    return read && "digest" in read && read.digest === digest ? read : null;
+  }
+
+  async readSkill(id: string, revision: string) {
+    if (!id.includes("/")) return loadCraftSkill(id);
+    if (revision !== this.catalogue.revision) return null;
+    const [packageId] = id.split("/");
+    const row = this.catalogue.packages.find(entry => entry.id === packageId);
+    if (!row || "problem" in row || !row.enabled || !row.skills.some(skill => skill.id === id)) return null;
+    const record = await this.store.get(row.id);
+    if (revision !== this.catalogue.revision || !record?.enabled || record.revision !== row.revision) return null;
+    const { manifest, bodies, digest } = record.pack;
+    const skill = manifest.contributes.skills.find(candidate => extensionSkillId(manifest, candidate) === id);
+    if (!skill) return null;
+    return { skill: { ...skill, id }, body: bodies.get(skill.id)!, digest, packageVersion: manifest.version };
+  }
+}

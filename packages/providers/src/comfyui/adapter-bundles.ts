@@ -123,4 +123,25 @@ export const H3_ADAPTER_BUNDLES: readonly AdapterBundle[] = [AdapterBundleSchema
     "strength": 1
   }
 ],
+}), AdapterBundleSchema.parse({
+  // The publisher's recipe for its V4 motion adapter (README @ 4ef8eece): "For fully fixed anatomy,
+  // add HMPussy, HMBreasts and HMPenis underneath at 0.2 – 0.45", with V4 itself at 0.6 – 1.0.
+  // Untested in Arke; the starting values are the middle of those ranges, not measured (2026-12-18).
+  id: "minimax-h3-motion4-anatomy-v1", displayName: "Motion 4 + detail", recipeId: "comfyui-h3-video",
+  status: "experimental", description: "Detail B2, A2 and C underneath, then Motion 4 on top.",
+  selections: [
+  { releaseId: "hearmeman-hmpussyv2-7b9559077d8ac623d52b64b438d8ad60cb85b31b6fecf011aab238b70962a2ed", sha256: "7b9559077d8ac623d52b64b438d8ad60cb85b31b6fecf011aab238b70962a2ed", strength: 0.3 },
+  { releaseId: "hearmeman-hmbreastsv2-d260653bdf10775380a44c8f1486bcc4690bd57085cb034002a8fb878f1ad36f", sha256: "d260653bdf10775380a44c8f1486bcc4690bd57085cb034002a8fb878f1ad36f", strength: 0.3 },
+  { releaseId: "hearmeman-hmpenis-v2-e35-c6c58e9fee848b45e99f97d2520aba4ac63dfc354c07e13c29ac5d8a31a68060", sha256: "c6c58e9fee848b45e99f97d2520aba4ac63dfc354c07e13c29ac5d8a31a68060", strength: 0.3 },
+  { releaseId: "hearmeman-hmnsfw-v4-30c1195b6a7206a62da0cdd64e3ac683f58c99b6e3cff6bec0573b01dc03d9f8", sha256: "30c1195b6a7206a62da0cdd64e3ac683f58c99b6e3cff6bec0573b01dc03d9f8", strength: 0.8 },
+],
+}), AdapterBundleSchema.parse({
+  id: "minimax-h3-motion4-anatomy-768-v1", displayName: "Motion 4 + detail", recipeId: "comfyui-h3-video-768",
+  status: "experimental", description: "Detail B2, A2 and C underneath, then Motion 4 on top.",
+  selections: [
+  { releaseId: "hearmeman-hmpussyv2-7b9559077d8ac623d52b64b438d8ad60cb85b31b6fecf011aab238b70962a2ed", sha256: "7b9559077d8ac623d52b64b438d8ad60cb85b31b6fecf011aab238b70962a2ed", strength: 0.3 },
+  { releaseId: "hearmeman-hmbreastsv2-d260653bdf10775380a44c8f1486bcc4690bd57085cb034002a8fb878f1ad36f", sha256: "d260653bdf10775380a44c8f1486bcc4690bd57085cb034002a8fb878f1ad36f", strength: 0.3 },
+  { releaseId: "hearmeman-hmpenis-v2-e35-c6c58e9fee848b45e99f97d2520aba4ac63dfc354c07e13c29ac5d8a31a68060", sha256: "c6c58e9fee848b45e99f97d2520aba4ac63dfc354c07e13c29ac5d8a31a68060", strength: 0.3 },
+  { releaseId: "hearmeman-hmnsfw-v4-30c1195b6a7206a62da0cdd64e3ac683f58c99b6e3cff6bec0573b01dc03d9f8", sha256: "30c1195b6a7206a62da0cdd64e3ac683f58c99b6e3cff6bec0573b01dc03d9f8", strength: 0.8 },
+],
 })];

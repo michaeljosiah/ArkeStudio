@@ -1,7 +1,7 @@
 // Settings: its layout and the screens the shell held (issue 2816).
 import {
   Key, Sparkle, Shield, Sliders, Wifi, Cpu, Palette, Bell, User, Book, ChartLine, Info,
-  ChevronRight, X, ChevronDown, Pencil, RotateCcw, LinkMark,
+  ChevronRight, X, ChevronDown, Pencil, RotateCcw, LinkMark, Grid2x2,
 } from "../components/icons.js";
 import { useCompact, usePhone } from "../lib/media-query.js";
 import { Navigate, useNavigate, useLocation, Outlet, NavLink, useSearchParams } from "react-router";
@@ -52,6 +52,7 @@ export const SETTINGS_SECTIONS = [
   // then its route answers by address only, so nobody is shown a line their machine cannot run.
   ...(AGENT_CONNECT_READY ? [["your-agents", "Your agents", LinkMark] as const] : []),
   ["harness", "Harness", Cpu],
+  ["extensions", "Extensions", Grid2x2],
   ["appearance", "Appearance", Palette], ["notifications", "Notifications", Bell], ["sign-in", "Sign-in", User],
   ["sample-world", "Sample world", Book], ["diagnostics", "Diagnostics", ChartLine], ["about", "About", Info],
 ] as const;
@@ -79,6 +80,7 @@ export function SettingsLayout() {
     if (id === "general") return "defaults for new work";
     if (id === "remote-access") return isRemoteSession() ? "this device is paired" : "pairing and devices";
     if (id === "your-agents") return "pair your own agents";
+    if (id === "extensions") return "skill packs";
     if (id === "harness") return state?.app.health.harness.status === "healthy" ? "running" : "unavailable";
     if (id === "appearance") return theme;
     if (id === "notifications") return isRemoteSession() ? "on this device" : "background notifications";

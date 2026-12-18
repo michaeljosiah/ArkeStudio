@@ -1,5 +1,14 @@
 # Running and validating changes
 
+Run `npm test -w @arke-studio/extension-sdk` for the external TypeScript consumer,
+offline authoring commands and repeatable package check. See [SDK releases](maintenance.md#extension-sdk).
+
+For Extensions, run `npm run build` then `node --import tsx apps/desktop/scripts/smoke-extensions.mjs`
+from the repository root. This opens the built Settings page in a hidden sandboxed
+Electron window with the built preload and an authenticated coordinator. It supplies
+the file choice and dialog answers for the sample skill, checks installation, disable,
+enable and removal, and disposes of the temporary profile.
+
 This guide is the reading to do before a first change: the commands that make up the gate, how to
 choose the focused checks for a change, what CI runs, where Windows and Linux differ, how to bound
 memory and concurrency, and how fixtures are set up and cleaned up. The operational rules it relies

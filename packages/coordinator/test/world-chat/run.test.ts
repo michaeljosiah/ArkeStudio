@@ -22,6 +22,14 @@ import { conversationCandidateFence } from "../../src/world-chat/target-reads.js
 import { scanWorld } from "../../src/world/scan.js";
 import { FIXTURE_WORLD } from "../world/helpers.js";
 import { tempDir } from "../tmp.js";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { ExtensionRegistry } from "../../src/extensions/registry.js";
+import { ExtensionStore } from "../../src/extensions/store.js";
+import { writeZip } from "../../src/productions/zip.js";
+import { WorldChatAttachmentStore } from "../../src/world-chat/attachments.js";
+import { QueryLeaseRegistry } from "../../src/world-chat/lease.js";
+import { WorldChatRetrieval } from "../../src/world-chat/retrieval.js";
 
 /**
  * The turn (#70 §8).
@@ -114,6 +122,7 @@ async function setup(
     raiseSchemaBoundary?: RunDeps["raiseSchemaBoundary"];
     validateProductionPlan?: RunDeps["validateProductionPlan"];
     receiptsFor?: RunDeps["receiptsFor"];
+    extensions?: ExtensionRegistry;
     cutLookProblem?: RunDeps["cutLookProblem"];
     /** Narrates the entry context, which is where a reply-only turn is told to propose nothing. */
     describeEntry?: boolean;
@@ -134,6 +143,7 @@ async function setup(
   const released: RunId[] = [];
   const runner = new WorldChatRunner({
     adapter,
+    extensions: options.extensions,
     closingSignal: options.closingSignal,
     ...(options.describeEntry ? { describeEntry: (context: import("@arke-studio/contracts").WorldChatContext) => describeEntryContext(context, bundle) } : {}),
     ...(options.summarise ? { summarise: options.summarise } : {}),
@@ -183,6 +193,60 @@ async function setup(
     operationalWrite: async fn => fn(), raiseSchemaBoundary: async () => {} }, conversationId, NOW);
   return { runner, store, conversationId, view, released, journal };
 }
+
+it("uses only the reviewed pack for one reply and keeps the receipt after disable", async () => {
+  const root = await tempDir("arke-review-");
+  const source = join(root, "sample.arke-extension");
+  const sample = new URL("../../../../docs/extensions/example/", import.meta.url);
+  const files = await Promise.all(["extension.json", "skills/magic.md"].map(async name =>
+    ({ name, data: await readFile(new URL(name, sample)) })));
+  await writeFile(source, await writeZip(files));
+  const store = new ExtensionStore(root);
+  const extensions = new ExtensionRegistry(store);
+  const { pack, revision } = await store.preview(source);
+  await store.install(source, pack.digest, revision);
+  await extensions.refresh();
+  const catalogue = extensions.snapshot();
+  const row = catalogue.packages[0]!;
+  assert("enabled" in row && row.enabled);
+  const id = row.skills[0]!.id;
+  assert.equal(id, "example.fantasy/magic");
+  const selection = { id, revision: catalogue.revision, digest: pack.digest };
+  const { bundle } = await scanWorld(FIXTURE_WORLD);
+  const worldId = bundle.meta.worldId;
+  const leases = new QueryLeaseRegistry(() => worldId);
+  const retrieval = new WorldChatRetrieval({ leases, extensions, getBundle: () => bundle, getIndex: () => null,
+    attachments: new WorldChatAttachmentStore(root), findAttachment: async () => null });
+  const prepared: Array<Parameters<RunDeps["prepare"]>[0]> = [];
+  const receipts: import("@arke-studio/contracts").WorldChatCheckReceipt[] = [];
+  const prompts: string[] = [];
+  const h = await setup(fakeAdapter([async () => {
+    const input = prepared[0]!;
+    const lease = leases.mint({ ...input, worldId });
+    const read = await retrieval.call(lease.token, "read_skill", { id });
+    assert.equal((read.result as { body: string }).body, files[1]!.data.toString());
+    receipts.push(read.receipt);
+    await store.change(row.id, row.revision, "disable");
+    await extensions.refresh();
+    assert.equal((await retrieval.call(lease.token, "read_skill", { id })).receipt.status, "empty");
+    return JSON.stringify({ reply: "The caster pays no price. Is that intentional?", candidateOperations: [], groupOperations: [] });
+  }], { prompts }), { prepared, extensions, receiptsFor: () => receipts });
+  const plain = leases.mint({ worldId, conversationId: h.conversationId, runId: newId("run") as RunId });
+  assert.equal((await retrieval.call(plain.token, "read_skill", { id })).receipt.status, "empty");
+  const ask = (replyOnly: boolean, reviewed = selection) => h.runner.send(h.store, h.conversationId,
+    "Check the spell.", [], undefined, undefined, replyOnly, undefined, undefined, reviewed);
+  assert.equal((await ask(false)).status, "unavailable");
+  assert.equal((await ask(true, { ...selection, digest: "0".repeat(64) })).status, "unavailable");
+  assert.equal((await ask(true)).status, "completed");
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0]!, /read_skill with id example\.fantasy\/magic/);
+  assert.doesNotMatch(prompts[0]!, /Identify each spell/);
+  assert.equal((await ask(true)).status, "unavailable");
+  const completed = (await h.store.read()).events.find(e => e.event.type === "turn.completed")?.event;
+  assert(completed?.type === "turn.completed");
+  assert.equal(completed.receipts[0]!.querySummary, id + "@v1 sha256:" + pack.digest);
+  assert.match((await h.view()).messages.at(-1)!.text, /caster pays/);
+});
 
 for (const outcome of ["bound", "failed"] as const) {
   it(`publishes the durable reply before binding, then projects ${outcome} preparation (#2802)`, { timeout: 30_000 }, async () => {

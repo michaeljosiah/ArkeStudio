@@ -5,7 +5,7 @@ import { dirname, join, relative, resolve, isAbsolute } from "node:path";
 import { z } from "zod";
 import {
   ADULT_CONTENT_OFF, AdultAcknowledgementSchema, AdultContentSchema, AdapterDecisionSchema,
-  AdapterSelectionsSchema, adapterCombinationProblem, adapterCompatibilityProblem, adapterPolicyProblem,
+  AdapterSelectionsSchema, adapterCombinationProblem, adapterLabel, adapterCompatibilityProblem, adapterPolicyProblem,
   type AdapterAction, type AdapterBundle, type AdapterLibraryState, type AdapterRelease,
 } from "@arke-studio/contracts";
 import { appendFlushed } from "../flushed-append.js";
@@ -37,7 +37,8 @@ export interface AdapterLibraryOptions {
 export function adapterComponentId(release: AdapterRelease): string { return `adapter-${release.id}`; }
 export function adapterSetupEntries(releases: readonly AdapterRelease[]): CatalogueEntry[] {
   return releases.map(release => ({
-    id: adapterComponentId(release), engine: "comfyui", displayName: release.displayName,
+    // Downloads shows the pack and the plain label, not the publisher's file name (2026-12-18).
+    id: adapterComponentId(release), engine: "comfyui", displayName: `Adult video pack · ${adapterLabel(release)}`,
     purpose: "Optional H3 adapter", sizeMb: Math.ceil(release.source.bytes / 1_000_000), optional: true, preserveExistingFiles: true,
     spec: { kind: "files", dir: "loras/arke", externalRoot: "comfyui-models", files: [{
       file: `${release.source.sha256}.safetensors`, sizeMb: Math.ceil(release.source.bytes / 1_000_000),

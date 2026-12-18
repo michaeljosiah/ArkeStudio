@@ -317,6 +317,8 @@ import { CoalescedReads, ReadStalledError, type ReadTurn } from "./coalesced-rea
 import { buildDiagnosticsBundle } from "./diagnostics.js";
 import { DiagnosticsSnapshotHolder } from "./diagnostics-snapshot.js";
 import type { SystemResourceService } from "./system-resources.js";
+import type { ExtensionRegistry } from "./extensions/registry.js";
+import { worldDependencies } from "./world/extension-data.js";
 import type { AppStorageService } from "./storage/service.js";
 import { SetupFileStorage } from "./storage/setup-files.js";
 import { SetupArchiveStorage } from "./storage/setup-archive.js";
@@ -1019,6 +1021,7 @@ export interface CoordinatorOptions {
   storageHealth?: AppStorageService | null;
   /** Turn 240: on-demand, host-owned observations; never world or financial authority. */
   systemResources?: SystemResourceService | null;
+  extensions?: ExtensionRegistry | null;
   /** Persistent restart authority, separate from removable diagnostic history. */
   recoveryControl?: RecoveryControlService | null;
   recoveryHistory?: RecoveryHistoryService | null;
@@ -1307,6 +1310,15 @@ type SidecarStatus = Awaited<ReturnType<NonNullable<NonNullable<CoordinatorOptio
 const restoredExport = (id: string) => id.startsWith("ms_") || id.startsWith("vb_") || id.startsWith("ex_");
 
 export class Coordinator {
+  get extensions(): ExtensionRegistry | null { return this.opts.extensions ?? null; }
+
+  async extensionDependencies(worldId: string) {
+    const store = this.opts.provider.openStore?.();
+    if (!store || store.worldId !== worldId || !this.extensions) throw new Error("Open the world again.");
+    const report = await worldDependencies(store.dir, this.extensions);
+    if (store !== this.opts.provider.openStore?.()) throw new Error("The open world changed.");
+    return report;
+  }
   private readonly engine: ReturnType<typeof createEngine>;
   private readonly readModel: ReadModel;
   private readonly frameRunQuotes = new Map<string, FrameRunQuote>();
@@ -5539,6 +5551,7 @@ export class Coordinator {
       // Resource readings are replaceable observations, not a second durable operation journal.
       parsed.type !== "storage.health" &&
       parsed.type !== "system.resources" &&
+      parsed.type !== "extensions.changed" &&
       !parsed.type.startsWith("recovery.") &&
       // Several a second while a world opens, and over once it has (issue 1844).
       parsed.type !== "world.open-progress"
@@ -5864,6 +5877,12 @@ export class Coordinator {
     });
 
     await this.seed();
+    if (this.extensions) {
+      this.lifecycleDisposers.add(this.extensions.subscribe(catalogue => {
+        if (!this.stopping) this.emit({ type: "extensions.changed", at: this.nowIso(), catalogue });
+      }));
+      await this.extensions.refresh();
+    }
     await this.adapterLibrary?.refresh();
     if (this.opts.recoveryControl) {
       const control = this.opts.recoveryControl;
@@ -21299,6 +21318,7 @@ export class Coordinator {
   /** What a world's conversation reads and runs are assembled from: host policy, tools and sinks. */
   private conversationRunDeps(store: WorldStore): ConversationRunDependencies {
     return {
+      extensions: this.extensions,
       voiceTools: context => { const owner = this.backgroundVoice(); return owner ? voiceBackgroundTools(owner, context) : undefined; },
       shutdownSignal: this.runtimeStop.signal,
       audioStudio: (productionId, chapterFile) => audioStudioSnapshot(store, productionId, chapterFile, this.opts.ffmpeg ? { ffmpeg: this.opts.ffmpeg } : {}),

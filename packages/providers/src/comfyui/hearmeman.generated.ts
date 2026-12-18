@@ -52,10 +52,11 @@ export const HEARMEMAN_ADAPTERS = [
       },
       {
         "recipeId": "comfyui-h3-reference-video",
-        "state": "unverified",
-        "reason": "Adapter and recipe pairing has not completed Arke GPU validation."
+        "state": "incompatible",
+        "reason": "Trained on the FL2VA checkpoint; on the reference checkpoint it fused bodies (2026-10-01)."
       }
-    ]
+    ],
+    "label": "Detail A2"
   },
   {
     "id": "hearmeman-hmbreasts-085e0750-e40-039b6d5399def81c9a459d7cca8ccf749195fcb5f766f0899a387ba2fa6ad967",
@@ -99,10 +100,11 @@ export const HEARMEMAN_ADAPTERS = [
       },
       {
         "recipeId": "comfyui-h3-reference-video",
-        "state": "unverified",
-        "reason": "Adapter and recipe pairing has not completed Arke GPU validation."
+        "state": "incompatible",
+        "reason": "Trained on the FL2VA checkpoint; on the reference checkpoint it fused bodies (2026-10-01)."
       }
-    ]
+    ],
+    "label": "Detail A1"
   },
   {
     "id": "hearmeman-hmcumshot-v1.0-634c39cfcbfd9421a2d7b5adc62573fc232384c4c75e003c2e11d3408ad0765c",
@@ -146,10 +148,11 @@ export const HEARMEMAN_ADAPTERS = [
       },
       {
         "recipeId": "comfyui-h3-reference-video",
-        "state": "unverified",
-        "reason": "Adapter and recipe pairing has not completed Arke GPU validation."
+        "state": "incompatible",
+        "reason": "Trained on the FL2VA checkpoint; on the reference checkpoint it fused bodies (2026-10-01)."
       }
-    ]
+    ],
+    "label": "Finish 1"
   },
   {
     "id": "hearmeman-hmcumshot-v2-1a5b7948bb97f27737e62c3dd5497a3afb77517f230787f45e45c7d8fe3dc24d",
@@ -195,8 +198,101 @@ export const HEARMEMAN_ADAPTERS = [
       },
       {
         "recipeId": "comfyui-h3-reference-video",
+        "state": "incompatible",
+        "reason": "Trained on the FL2VA checkpoint; on the reference checkpoint it fused bodies (2026-10-01)."
+      }
+    ],
+    "label": "Finish 2"
+  },
+  {
+    "id": "hearmeman-hmcumshot-v3-e4bfedc148cfe14ce1a83e28158172fd6e8788218705c48c934591955443276b",
+    "adapterId": "hearmeman-hmcumshot",
+    "publisher": "Hearmeman",
+    "displayName": "HMCumshot_V3",
+    "label": "Finish 3",
+    "source": {
+      "repository": "Hearmeman/minimax-h3-loras",
+      "revision": "4ef8eece967323967eae096e17c916299e3d1fcb",
+      "file": "HMCumshot_V3.safetensors",
+      "bytes": 596449600,
+      "sha256": "e4bfedc148cfe14ce1a83e28158172fd6e8788218705c48c934591955443276b"
+    },
+    "license": {
+      "name": "minimax-h3-community-license",
+      "url": "https://huggingface.co/Hearmeman/minimax-h3-loras/blob/4ef8eece967323967eae096e17c916299e3d1fcb/README.md"
+    },
+    "classification": "adult",
+    "baseFamily": "minimax-h3",
+    "availability": "current",
+    "supersedes": [
+      "hearmeman-hmcumshot-v2-1a5b7948bb97f27737e62c3dd5497a3afb77517f230787f45e45c7d8fe3dc24d"
+    ],
+    "assessedAt": "2026-12-18T02:14:38.202Z",
+    "compatibility": [
+      {
+        "recipeId": "comfyui-h3-video",
         "state": "unverified",
-        "reason": "Adapter and recipe pairing has not completed Arke GPU validation."
+        "reason": "Adapter and recipe pairing has not completed Arke GPU validation.",
+        "minStrength": 0.9,
+        "maxStrength": 0.9
+      },
+      {
+        "recipeId": "comfyui-h3-video-768",
+        "state": "unverified",
+        "reason": "Adapter and recipe pairing has not completed Arke GPU validation.",
+        "minStrength": 0.9,
+        "maxStrength": 0.9
+      },
+      {
+        "recipeId": "comfyui-h3-reference-video",
+        "state": "incompatible",
+        "reason": "Trained on the FL2VA checkpoint; on the reference checkpoint it fused bodies (2026-10-01)."
+      }
+    ]
+  },
+  {
+    "id": "hearmeman-hmcumshot-v4-6e361eac131d5b5b9cb95c55e4750bde57827931b633c06f5747d1aa2aaa29b5",
+    "adapterId": "hearmeman-hmcumshot",
+    "publisher": "Hearmeman",
+    "displayName": "HMCumshot_V4",
+    "label": "Finish 4",
+    "source": {
+      "repository": "Hearmeman/minimax-h3-loras",
+      "revision": "4ef8eece967323967eae096e17c916299e3d1fcb",
+      "file": "HMCumshot_V4.safetensors",
+      "bytes": 596449600,
+      "sha256": "6e361eac131d5b5b9cb95c55e4750bde57827931b633c06f5747d1aa2aaa29b5"
+    },
+    "license": {
+      "name": "minimax-h3-community-license",
+      "url": "https://huggingface.co/Hearmeman/minimax-h3-loras/blob/4ef8eece967323967eae096e17c916299e3d1fcb/README.md"
+    },
+    "classification": "adult",
+    "baseFamily": "minimax-h3",
+    "availability": "current",
+    "supersedes": [
+      "hearmeman-hmcumshot-v3-e4bfedc148cfe14ce1a83e28158172fd6e8788218705c48c934591955443276b"
+    ],
+    "assessedAt": "2026-12-18T02:14:38.202Z",
+    "compatibility": [
+      {
+        "recipeId": "comfyui-h3-video",
+        "state": "unverified",
+        "reason": "Adapter and recipe pairing has not completed Arke GPU validation.",
+        "minStrength": 0.7,
+        "maxStrength": 0.95
+      },
+      {
+        "recipeId": "comfyui-h3-video-768",
+        "state": "unverified",
+        "reason": "Adapter and recipe pairing has not completed Arke GPU validation.",
+        "minStrength": 0.7,
+        "maxStrength": 0.95
+      },
+      {
+        "recipeId": "comfyui-h3-reference-video",
+        "state": "incompatible",
+        "reason": "Trained on the FL2VA checkpoint; on the reference checkpoint it fused bodies (2026-10-01)."
       }
     ]
   },
@@ -242,56 +338,11 @@ export const HEARMEMAN_ADAPTERS = [
       },
       {
         "recipeId": "comfyui-h3-reference-video",
-        "state": "unverified",
-        "reason": "Adapter and recipe pairing has not completed Arke GPU validation."
+        "state": "incompatible",
+        "reason": "Trained on the FL2VA checkpoint; on the reference checkpoint it fused bodies (2026-10-01)."
       }
-    ]
-  },
-  {
-    "id": "hearmeman-hmmisdogv2-48e2a82f6bf0049dd42af11085c90bf08c6e2478f22072bebc7666daac2e2113",
-    "adapterId": "hearmeman-hmmisdogv2",
-    "publisher": "Hearmeman",
-    "displayName": "HMMisDogV2",
-    "source": {
-      "repository": "Hearmeman/minimax-h3-loras",
-      "revision": "de4c3bc6122e68b88407c03dfecf521c803f098d",
-      "file": "HMMisDogV2.safetensors",
-      "bytes": 310168344,
-      "sha256": "48e2a82f6bf0049dd42af11085c90bf08c6e2478f22072bebc7666daac2e2113"
-    },
-    "license": {
-      "name": "minimax-h3-community-license",
-      "url": "https://huggingface.co/Hearmeman/minimax-h3-loras/blob/de4c3bc6122e68b88407c03dfecf521c803f098d/README.md"
-    },
-    "classification": "adult",
-    "baseFamily": "minimax-h3",
-    "availability": "current",
-    "supersedes": [],
-    "assessedAt": "2026-09-24T22:32:37.318Z",
-    "compatibility": [
-      {
-        "recipeId": "comfyui-h3-video",
-        "state": "owner-approved",
-        "reason": "Owner approved for 480p at strength 0.2–1 (owner widened the range from 1, 2026-09-30). Generation completed; output accepted by owner.",
-        "ownerApproval": {
-          "approvedAt": "2026-09-25T10:02:59.432Z",
-          "generation": "completed"
-        },
-        "evidence": "docs/development/h3-adapter-validation.md",
-        "minStrength": 0.2,
-        "maxStrength": 1
-      },
-      {
-        "recipeId": "comfyui-h3-video-768",
-        "state": "unverified",
-        "reason": "Adapter and recipe pairing has not completed Arke GPU validation."
-      },
-      {
-        "recipeId": "comfyui-h3-reference-video",
-        "state": "unverified",
-        "reason": "Adapter and recipe pairing has not completed Arke GPU validation."
-      }
-    ]
+    ],
+    "label": "Detail E"
   },
   {
     "id": "hearmeman-hmnsfw-aio-v2.5-a07732a84fd733085eb5d910f602f918fa7a3658117116927e4329f5951a9d2d",
@@ -345,8 +396,55 @@ export const HEARMEMAN_ADAPTERS = [
       },
       {
         "recipeId": "comfyui-h3-reference-video",
+        "state": "incompatible",
+        "reason": "Trained on the FL2VA checkpoint; on the reference checkpoint it fused bodies (2026-10-01)."
+      }
+    ],
+    "label": "Motion 2.5"
+  },
+  {
+    "id": "hearmeman-hmnsfw-extreme-realism-55aa39239ea4b408dee601cb0fa49157ec13fe2a54eccbb2fb725b124e43c1b5",
+    "adapterId": "hearmeman-hmnsfw-aio",
+    "publisher": "Hearmeman",
+    "displayName": "HMNSFW-Extreme-Realism",
+    "label": "Motion 3",
+    "source": {
+      "repository": "Hearmeman/minimax-h3-loras",
+      "revision": "4ef8eece967323967eae096e17c916299e3d1fcb",
+      "file": "HMNSFW-Extreme-Realism.safetensors",
+      "bytes": 620977128,
+      "sha256": "55aa39239ea4b408dee601cb0fa49157ec13fe2a54eccbb2fb725b124e43c1b5"
+    },
+    "license": {
+      "name": "minimax-h3-community-license",
+      "url": "https://huggingface.co/Hearmeman/minimax-h3-loras/blob/4ef8eece967323967eae096e17c916299e3d1fcb/README.md"
+    },
+    "classification": "adult",
+    "baseFamily": "minimax-h3",
+    "availability": "current",
+    "supersedes": [
+      "hearmeman-hmnsfw-aio-v2.5-a07732a84fd733085eb5d910f602f918fa7a3658117116927e4329f5951a9d2d"
+    ],
+    "assessedAt": "2026-12-18T02:14:38.202Z",
+    "compatibility": [
+      {
+        "recipeId": "comfyui-h3-video",
         "state": "unverified",
-        "reason": "Adapter and recipe pairing has not completed Arke GPU validation."
+        "reason": "Adapter and recipe pairing has not completed Arke GPU validation.",
+        "minStrength": 0.6,
+        "maxStrength": 1
+      },
+      {
+        "recipeId": "comfyui-h3-video-768",
+        "state": "unverified",
+        "reason": "Adapter and recipe pairing has not completed Arke GPU validation.",
+        "minStrength": 0.6,
+        "maxStrength": 1
+      },
+      {
+        "recipeId": "comfyui-h3-reference-video",
+        "state": "incompatible",
+        "reason": "Trained on the FL2VA checkpoint; on the reference checkpoint it fused bodies (2026-10-01)."
       }
     ]
   },
@@ -392,8 +490,55 @@ export const HEARMEMAN_ADAPTERS = [
       },
       {
         "recipeId": "comfyui-h3-reference-video",
+        "state": "incompatible",
+        "reason": "Trained on the FL2VA checkpoint; on the reference checkpoint it fused bodies (2026-10-01)."
+      }
+    ],
+    "label": "Motion 2"
+  },
+  {
+    "id": "hearmeman-hmnsfw-v4-30c1195b6a7206a62da0cdd64e3ac683f58c99b6e3cff6bec0573b01dc03d9f8",
+    "adapterId": "hearmeman-hmnsfw-aio",
+    "publisher": "Hearmeman",
+    "displayName": "HMNSFW_V4",
+    "label": "Motion 4",
+    "source": {
+      "repository": "Hearmeman/minimax-h3-loras",
+      "revision": "4ef8eece967323967eae096e17c916299e3d1fcb",
+      "file": "HMNSFW_V4.safetensors",
+      "bytes": 596449856,
+      "sha256": "30c1195b6a7206a62da0cdd64e3ac683f58c99b6e3cff6bec0573b01dc03d9f8"
+    },
+    "license": {
+      "name": "minimax-h3-community-license",
+      "url": "https://huggingface.co/Hearmeman/minimax-h3-loras/blob/4ef8eece967323967eae096e17c916299e3d1fcb/README.md"
+    },
+    "classification": "adult",
+    "baseFamily": "minimax-h3",
+    "availability": "current",
+    "supersedes": [
+      "hearmeman-hmnsfw-extreme-realism-55aa39239ea4b408dee601cb0fa49157ec13fe2a54eccbb2fb725b124e43c1b5"
+    ],
+    "assessedAt": "2026-12-18T02:14:38.202Z",
+    "compatibility": [
+      {
+        "recipeId": "comfyui-h3-video",
         "state": "unverified",
-        "reason": "Adapter and recipe pairing has not completed Arke GPU validation."
+        "reason": "Adapter and recipe pairing has not completed Arke GPU validation.",
+        "minStrength": 0.6,
+        "maxStrength": 1
+      },
+      {
+        "recipeId": "comfyui-h3-video-768",
+        "state": "unverified",
+        "reason": "Adapter and recipe pairing has not completed Arke GPU validation.",
+        "minStrength": 0.6,
+        "maxStrength": 1
+      },
+      {
+        "recipeId": "comfyui-h3-reference-video",
+        "state": "incompatible",
+        "reason": "Trained on the FL2VA checkpoint; on the reference checkpoint it fused bodies (2026-10-01)."
       }
     ]
   },
@@ -439,8 +584,51 @@ export const HEARMEMAN_ADAPTERS = [
       },
       {
         "recipeId": "comfyui-h3-reference-video",
+        "state": "incompatible",
+        "reason": "Trained on the FL2VA checkpoint; on the reference checkpoint it fused bodies (2026-10-01)."
+      }
+    ],
+    "label": "Detail C"
+  },
+  {
+    "id": "hearmeman-hmpussyv2-7b9559077d8ac623d52b64b438d8ad60cb85b31b6fecf011aab238b70962a2ed",
+    "adapterId": "hearmeman-hmpussy",
+    "publisher": "Hearmeman",
+    "displayName": "HMPussyV2",
+    "label": "Detail B2",
+    "source": {
+      "repository": "Hearmeman/minimax-h3-loras",
+      "revision": "4ef8eece967323967eae096e17c916299e3d1fcb",
+      "file": "HMPussyV2.safetensors",
+      "bytes": 77580016,
+      "sha256": "7b9559077d8ac623d52b64b438d8ad60cb85b31b6fecf011aab238b70962a2ed"
+    },
+    "license": {
+      "name": "minimax-h3-community-license",
+      "url": "https://huggingface.co/Hearmeman/minimax-h3-loras/blob/4ef8eece967323967eae096e17c916299e3d1fcb/README.md"
+    },
+    "classification": "adult",
+    "baseFamily": "minimax-h3",
+    "availability": "current",
+    "supersedes": [
+      "hearmeman-vagina-minimax-h3-epoch20-373c3cad3bf27047fdd754fe111443d97e70e3108a8829f2ec63c48832466eb3"
+    ],
+    "assessedAt": "2026-12-18T02:14:38.202Z",
+    "compatibility": [
+      {
+        "recipeId": "comfyui-h3-video",
         "state": "unverified",
         "reason": "Adapter and recipe pairing has not completed Arke GPU validation."
+      },
+      {
+        "recipeId": "comfyui-h3-video-768",
+        "state": "unverified",
+        "reason": "Adapter and recipe pairing has not completed Arke GPU validation."
+      },
+      {
+        "recipeId": "comfyui-h3-reference-video",
+        "state": "incompatible",
+        "reason": "Trained on the FL2VA checkpoint; on the reference checkpoint it fused bodies (2026-10-01)."
       }
     ]
   },
@@ -486,14 +674,15 @@ export const HEARMEMAN_ADAPTERS = [
       },
       {
         "recipeId": "comfyui-h3-reference-video",
-        "state": "unverified",
-        "reason": "Adapter and recipe pairing has not completed Arke GPU validation."
+        "state": "incompatible",
+        "reason": "Trained on the FL2VA checkpoint; on the reference checkpoint it fused bodies (2026-10-01)."
       }
-    ]
+    ],
+    "label": "Action A"
   },
   {
     "id": "hearmeman-vagina-minimax-h3-epoch20-373c3cad3bf27047fdd754fe111443d97e70e3108a8829f2ec63c48832466eb3",
-    "adapterId": "hearmeman-vagina-minimax-h3-epoch20",
+    "adapterId": "hearmeman-hmpussy",
     "publisher": "Hearmeman",
     "displayName": "Vagina_minimax-h3_epoch20",
     "source": {
@@ -533,10 +722,11 @@ export const HEARMEMAN_ADAPTERS = [
       },
       {
         "recipeId": "comfyui-h3-reference-video",
-        "state": "unverified",
-        "reason": "Adapter and recipe pairing has not completed Arke GPU validation."
+        "state": "incompatible",
+        "reason": "Trained on the FL2VA checkpoint; on the reference checkpoint it fused bodies (2026-10-01)."
       }
-    ]
+    ],
+    "label": "Detail B1"
   },
   {
     "id": "hearmeman-hmmasturbation-v2-f0e4bfbe5baebe972880d2250a227e2f475aa8c18d6d01ed897288d9741659d2",
@@ -579,10 +769,11 @@ export const HEARMEMAN_ADAPTERS = [
       },
       {
         "recipeId": "comfyui-h3-reference-video",
-        "state": "unverified",
-        "reason": "Adapter and recipe pairing has not completed Arke GPU validation."
+        "state": "incompatible",
+        "reason": "Trained on the FL2VA checkpoint; on the reference checkpoint it fused bodies (2026-10-01)."
       }
-    ]
+    ],
+    "label": "Action B"
   },
   {
     "id": "hearmeman-hmpussy-v6-epoch30-3080f4fbcbba4fc06bd09240c7eedb6a5128eb0e19feb001cdf97a7a0941a6ee",
@@ -634,10 +825,11 @@ export const HEARMEMAN_ADAPTERS = [
       },
       {
         "recipeId": "comfyui-h3-reference-video",
-        "state": "unverified",
-        "reason": "Adapter and recipe pairing has not completed Arke GPU validation."
+        "state": "incompatible",
+        "reason": "Trained on the FL2VA checkpoint; on the reference checkpoint it fused bodies (2026-10-01)."
       }
-    ]
+    ],
+    "label": "Detail B video"
   },
   {
     "id": "hearmeman-vagassist-e40-2c2fdb66bf558de1aabda504a81d4ada5f4cebc20e8f519dc6ed3bb6d4be8c9a",
@@ -680,9 +872,57 @@ export const HEARMEMAN_ADAPTERS = [
       },
       {
         "recipeId": "comfyui-h3-reference-video",
+        "state": "incompatible",
+        "reason": "Trained on the FL2VA checkpoint; on the reference checkpoint it fused bodies (2026-10-01)."
+      }
+    ],
+    "label": "Detail D"
+  },
+  {
+    "id": "hearmeman-hmmisdogv2-48e2a82f6bf0049dd42af11085c90bf08c6e2478f22072bebc7666daac2e2113",
+    "adapterId": "hearmeman-hmmisdogv2",
+    "publisher": "Hearmeman",
+    "displayName": "HMMisDogV2",
+    "source": {
+      "repository": "Hearmeman/minimax-h3-loras",
+      "revision": "de4c3bc6122e68b88407c03dfecf521c803f098d",
+      "file": "HMMisDogV2.safetensors",
+      "bytes": 310168344,
+      "sha256": "48e2a82f6bf0049dd42af11085c90bf08c6e2478f22072bebc7666daac2e2113"
+    },
+    "license": {
+      "name": "minimax-h3-community-license",
+      "url": "https://huggingface.co/Hearmeman/minimax-h3-loras/blob/de4c3bc6122e68b88407c03dfecf521c803f098d/README.md"
+    },
+    "classification": "adult",
+    "baseFamily": "minimax-h3",
+    "availability": "withdrawn",
+    "supersedes": [],
+    "assessedAt": "2026-09-24T22:32:37.318Z",
+    "compatibility": [
+      {
+        "recipeId": "comfyui-h3-video",
+        "state": "owner-approved",
+        "reason": "Owner approved for 480p at strength 0.2–1 (owner widened the range from 1, 2026-09-30). Generation completed; output accepted by owner.",
+        "ownerApproval": {
+          "approvedAt": "2026-09-25T10:02:59.432Z",
+          "generation": "completed"
+        },
+        "evidence": "docs/development/h3-adapter-validation.md",
+        "minStrength": 0.2,
+        "maxStrength": 1
+      },
+      {
+        "recipeId": "comfyui-h3-video-768",
         "state": "unverified",
         "reason": "Adapter and recipe pairing has not completed Arke GPU validation."
+      },
+      {
+        "recipeId": "comfyui-h3-reference-video",
+        "state": "incompatible",
+        "reason": "Trained on the FL2VA checkpoint; on the reference checkpoint it fused bodies (2026-10-01)."
       }
-    ]
+    ],
+    "label": "Action C"
   }
 ].map(row => AdapterReleaseSchema.parse(row));

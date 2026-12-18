@@ -1,0 +1,86 @@
+# Extension manifests
+
+An extension pack describes what it adds to Studio. Start with the [Fantasy toolkit](example/extension.json) and its [skill](example/skills/magic.md). Together they describe a way to check the cost of magic in a story.
+
+API 1 supports local Markdown skill packs. [Try a skill in World Chat](skills.md) or follow [the extension roadmap](https://github.com/michaeljosiah/ArkeStudio/issues/3702).
+
+## Install a pack
+
+On your PC, open **Settings → Extensions → Install from file**. Select a `.arke-extension` file. Check the name, publisher ID, version and skills, then choose **Install**. A local package's publisher name is self-declared. These packs carry text and request no additional permissions.
+
+To update, select the new file the same way. **Disable** keeps the pack installed. **Roll back** exchanges the installed version with the previous one. **Remove** deletes both copies. Connected browsers can see the list. Manage the files on the desktop.
+
+If Studio has trouble starting, close it and start its executable with `--arke-safe-mode`. Open **Settings → Extensions → Open data folder**. Close Studio, move the affected `pack-<id>.json` file out of the `extensions` folder, then start normally.
+
+## Make a skill pack
+
+The [extension SDK quickstart](../../packages/extension-sdk/README.md) walks through creating, checking and packing a folder from a released SDK tarball. To work directly from the example, follow these steps.
+
+1. Copy the [example folder](example). Give the pack your own publisher and package name in `extension.json`.
+2. Write the guidance in a UTF-8 Markdown file inside `skills/`. Give each skill its own file.
+3. Set `bodyPath` to that file and write a short `when` phrase explaining when the skill helps. For instance, “checking a timeline for impossible journeys”.
+4. Associate [the JSON Schema](extension.schema.json) with `extension.json` in your editor settings. The schema checks the fields. Studio's reader also checks file size, duplicate keys and repeated IDs and paths.
+
+The package format is a ZIP with the suffix `.arke-extension`. Put `extension.json` at the root and include exactly the listed files. Use ordinary files with forward slashes in their names. Omit directory entries and links. The archive limit is 3 MiB. Each file can use up to 64 KiB.
+
+## Fields
+
+All fields are required. A slug starts with a lowercase English letter. It can contain lowercase letters, digits and single hyphens between words.
+
+| Field | Value |
+| --- | --- |
+| `id` | Two slugs separated by a dot, up to 100 characters. Studio reserves `arke`, `arke-studio` and `core` as publishers. |
+| `name` | Display name, up to 100 characters. |
+| `version` | Package version in SemVer, up to 80 characters, for example `1.0.0`. |
+| `apiVersion` | The format major. Use the number `1`. |
+| `permissions` | Use `[]`. A skill supplies guidance and grants no access. |
+| `contributes.skills` | An array of 1 to 32 skills. |
+
+Each skill has five fields. Keep labels on one line and trim surrounding whitespace.
+
+| Field | Value |
+| --- | --- |
+| `id` | Unique slug within this pack, up to 64 characters. |
+| `title` | Display title, up to 100 characters. |
+| `when` | When to read the guidance, up to 240 characters. |
+| `version` | Whole number from 1 to 2147483647. Increase it when the guidance changes. |
+| `bodyPath` | Unique `skills/<slug>.md` path up to 100 characters. Avoid Windows device names such as `con` or `aux`. |
+
+## Updates and compatibility
+
+Keep the qualified name stable across updates. The example skill is `example.fantasy/magic`. Increase the package version whenever you distribute changed bytes. The archive's SHA-256 identifies the exact file.
+
+A compatible reader keeps accepting earlier examples for its API major. Older readers reject unfamiliar fields, contribution kinds or permissions. Use the last compatible package when downgrading. Breaking changes require a new API major, a migration guide and at least one release of advance notice.
+
+## Fix validation errors
+
+- **Invalid JSON or duplicate key** — save as UTF-8, remove comments and define each field once per object.
+- **Unsupported API or unknown field** — check the field names and use a package supported by the installed reader.
+- **Repeated skill or path** — give the indicated skill its own ID and Markdown file. Array positions start at zero.
+
+## Local package storage
+
+The host previews a selected file and checks its digest again on installation. If the file or installed version changed while you were reading, review the selection again.
+
+Each installed pack has one file in the profile's `extensions` folder. It holds the current package, one rollback copy and the digests of earlier releases. Updating a disabled pack keeps it disabled. Rollback exchanges the two copies. Removal deletes the installation and its history.
+
+Back up that folder with Studio closed. After an interrupted update, the last complete record is authoritative. An unfinished temporary file is ignored. If a pack is damaged, recover it from a known good backup or reinstall the original archive.
+
+## How Studio finds skills
+
+See [moving a world between computers](portable-worlds.md) for dependency checks and recovery on a different PC.
+
+Desktop, development and standalone hosts read the catalogue for their own profile. Built-in skills keep short IDs such as `continuity-across-cuts`. Installed skills use the full `publisher.package/skill` name. A broken package appears as unreadable and other packages remain available.
+
+The coordinator sends display details to connected clients. It checks the catalogue revision and the installed version again when resolving a skill. After an update or removal, use the latest catalogue to choose a skill again.
+
+## Maintain the contract
+
+Edit `packages/contracts/src/extension-manifest.ts`. From the repository root, regenerate the schema and run the compatibility checks.
+
+```sh
+node --import tsx packages/contracts/scripts/extension-schema.ts
+node --import tsx --test packages/contracts/test/extension-manifest.test.ts
+```
+
+Keep previous valid fixtures and add a migration note for changes to published behavior.

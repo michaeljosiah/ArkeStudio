@@ -18,7 +18,8 @@ export function recipeWithAdapters(base: ComfyUiRecipe, input: unknown, catalogu
     const pairing = catalogue.find(row => row.id === selection.releaseId)!.compatibility.find(row => row.recipeId === base.id)!;
     // An explicit catalogue-owner acceptance retains the base recipe's resource/version guards.
     // It is not measured pairing evidence and must never invent stricter or looser GPU floors.
-    if (pairing.state === "owner-approved") continue;
+    // An untested pairing carries no measured floors either, so it keeps the base guards too.
+    if (pairing.state === "owner-approved" || pairing.state === "unverified") continue;
     if (!pairing.hardware || !pairing.minEngineVersion || !pairing.exercisedThroughVersion) throw new Error("Adapter validation evidence is incomplete.");
     // The pairing's free-memory figures stay in its validation record; only the size floors
     // gate, because free memory is the engine's to judge at dispatch (2026-10-24).

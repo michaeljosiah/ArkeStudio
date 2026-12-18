@@ -123,6 +123,8 @@ export function applyClientStateEvent(state: ClientState, event: DomainEvent): C
       return { ...state, app: { ...state.app, storageHealth: event.health } };
     case "system.resources":
       return { ...state, app: { ...state.app, systemResources: event.resources } };
+    case "extensions.changed":
+      return { ...state, app: { ...state.app, extensions: event.catalogue } };
     case "recovery.history":
       return { ...state, app: { ...state.app, recoveryHistory: event.history } };
     case "recovery.policy": return { ...state, app: { ...state.app, recoveryPolicy: event.policy } };

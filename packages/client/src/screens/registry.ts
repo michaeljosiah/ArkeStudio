@@ -33,6 +33,7 @@ export const SCREENS: ScreenEntry[] = [
   { id: "settings-general", samplePath: "/settings/general" },
   { id: "settings-remote-access", samplePath: "/settings/remote-access" },
   { id: "settings-your-agents", samplePath: "/settings/your-agents" },
+  { id: "settings-extensions", samplePath: "/settings/extensions" },
   { id: "settings-sample-world", samplePath: "/settings/sample-world" },
   { id: "settings-diagnostics", samplePath: "/settings/diagnostics" },
   { id: "settings-about", samplePath: "/settings/about" },

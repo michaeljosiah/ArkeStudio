@@ -1,4 +1,6 @@
 export * from "./ids.js";
+export * from "./extension-manifest.js";
+export * from "./extensions.js";
 export * from "./remote-access.js";
 export * from "./agent-access.js";
 export { ReferenceMediaBindingsSchema, referenceInputProblem, separationPricedSeconds, type ReferenceMediaBindings } from "./media-reference.js";
