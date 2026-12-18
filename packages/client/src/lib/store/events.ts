@@ -400,6 +400,10 @@ export function subscribeDubChecked(listener: (result: DubChecked) => void): () 
 export type DubMoved = Extract<DomainEvent, { type: "dub.moved" }>;
 export function subscribeDubMoved(listener: (result: DubMoved) => void): () => void { return onEvent("dub.moved", listener); }
 
+/** A scene drawn to watch, with its dub or its takes' own sound (SPEC-036 R-57). */
+export type SceneWatch = Extract<DomainEvent, { type: "scene.watch" }>;
+export function subscribeSceneWatch(listener: (result: SceneWatch) => void): () => void { return onEvent("scene.watch", listener); }
+
 /** What became of one comic script save (SPEC-064 R-10): the new base, or a refusal by name. */
 export type ComicScriptSaveResult = Extract<DomainEvent, { type: "comic-script.save-result" }>;
 export function subscribeComicScriptSaveResults(listener: (result: ComicScriptSaveResult) => void): () => void { return onEvent("comic-script.save-result", listener); }

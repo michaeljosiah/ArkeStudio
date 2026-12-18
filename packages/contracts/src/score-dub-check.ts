@@ -50,7 +50,21 @@ export const DubCheckSchema = z.object({
   unasked: z.array(z.object({ lane: z.enum(["voices", "effects"]), atSec: z.number().min(0) }).strict()).max(40),
   /** Whether the words were checked at all: false where the Studio has no local transcriber. */
   wordsChecked: z.boolean(),
+  /**
+   * Each lane's sound as the board draws it under its cues (294d): a level every `stepSec` from the
+   * scene's first frame, 0 for silence (−60 dBFS and under) to 1 for full scale. The voices lane is one
+   * lane, drawn under each speaker where their lines are.
+   */
+  levels: z.object({ stepSec: z.number().positive(),
+    voices: z.array(z.number().min(0).max(1)).max(20_000).optional(),
+    effects: z.array(z.number().min(0).max(1)).max(20_000).optional(),
+    room: z.array(z.number().min(0).max(1)).max(20_000).optional() }).strict().optional(),
 }).strict();
+
+/** How finely a lane's sound is drawn: a level every tenth of a second, as 294d draws it. */
+export const DUB_LEVEL_STEP_SEC = 0.1;
+/** A level as the board draws it: silence at −60 dBFS and under, full scale at 0. */
+export const dubLevel = (dbfs: number) => Math.round(Math.min(1, Math.max(0, (dbfs + 60) / 60)) * 1000) / 1000;
 export type DubCheck = z.infer<typeof DubCheckSchema>;
 
 /** The cues checked and how many were heard as asked: a line in its voice with its words, an effect on its frame, the room. */

@@ -294,6 +294,19 @@ button.fy-score__still[data-empty] { cursor: pointer; }
 /* The checks after a dub (turn 294d): a heard cue ticked, an effect off its frame said by how much. */
 .fy-sound__ok { display: inline-flex; flex: none; margin-right: 3px; color: var(--success); }
 .fy-sound__off { flex: none; margin-right: 4px; padding: 0 5px; border-radius: 999px; background: var(--warning-bg); color: var(--warning); font: var(--type-meta); }
+/* Listening (turn 294d): Dub or Original, Watch, the scene playing above the board, and each lane's sound under its cues. */
+.fy-sound__ab { margin-left: auto; }
+.fy-sound__ab ~ .fy-sound__dub, .fy-sound__ab ~ .fy-sound__note { margin-left: 0; }
+.fy-sound__watchpress { gap: 6px; }
+.fy-sound__watch { display: block; width: 100%; max-height: 280px; margin: 0 0 12px; border-radius: 8px; background: var(--media-overlay-bg); }
+.fy-sound__wave { position: absolute; left: 0; right: 0; bottom: 2px; width: 100%; height: 18px; fill: color-mix(in srgb, var(--who, var(--foreground)) 40%, transparent); pointer-events: none; }
+/* With its sound drawn (294d), a lane is taller: its cues ride at the top and its sound shows under them. */
+.fy-sound__board[data-dubbed] .fy-sound__row:not(.fy-sound__row--ruler):not(.fy-sound__row--strip):not([data-lane="music"]) .fy-sound__track { height: 46px; }
+.fy-sound__board[data-dubbed] .fy-sound__line, .fy-sound__board[data-dubbed] .fy-sound__fx, .fy-sound__board[data-dubbed] .fy-sound__room, .fy-sound__board[data-dubbed] .fy-sound__dip { top: 3px; height: 20px; }
+.fy-sound__board[data-dubbed] .fy-sound__line { padding: 0 6px; gap: 2px; }
+.fy-sound__board[data-dubbed] .fy-sound__room { background: transparent; }
+.fy-sound__board[data-dubbed] .fy-sound__dip { background: color-mix(in srgb, var(--card) 70%, transparent); }
+.fy-sound__play--watch { background: var(--primary); }
 /* Moved onto its cue on the Cut: the frames it was off, now set right. */
 .fy-sound__moved { flex: none; margin-right: 4px; padding: 0 5px; border-radius: 999px; background: var(--success-bg); color: var(--success); font: var(--type-meta); }
 .fy-sound__sum { color: var(--muted-foreground); white-space: nowrap; }

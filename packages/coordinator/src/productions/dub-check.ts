@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import {
-  AGENT_MEDIA_LIMITS, DUB_CHECK_FRAMES, DUB_LANES, judgeEffect, migrateLegacyCut, moveDubPieceCommands, onsetsOf, sceneDubSet, storyTimelineFingerprint, ulid,
+  AGENT_MEDIA_LIMITS, DUB_CHECK_FRAMES, DUB_LANES, DUB_LEVEL_STEP_SEC, dubLevel, judgeEffect, migrateLegacyCut, moveDubPieceCommands, onsetsOf, sceneDubSet, storyTimelineFingerprint, ulid,
   voiceMatches, wordsMatch,
   type AgentMediaInventory, type ArtifactSidecar, type DubCheck, type DubLane, type ProductionTimeline, type TimelineClipId,
 } from "@arke-studio/contracts";
@@ -199,6 +199,14 @@ export async function checkSceneDub(store: WorldStore, productionId: string, sce
   }
 
   const check: DubCheck = { lines: [], effects: [], room: [], unasked: [], wordsChecked: deps.transcribe !== undefined };
+  // Each lane's sound on the scene's clock, as the board draws it under its cues (294d), part by part.
+  const steps = Math.ceil(board.sec / DUB_LEVEL_STEP_SEC - 1e-9);
+  const levels: Partial<Record<DubLane, number[]>> = {};
+  const drawn = (lane: DubLane, pcm: Float32Array, rate: number, fromSec: number) => {
+    const row = levels[lane] ??= Array.from({ length: steps }, () => 0);
+    const at = Math.round(fromSec / DUB_LEVEL_STEP_SEC);
+    stepLevels(pcm, rate, DUB_LEVEL_STEP_SEC).forEach((dbfs, index) => { if (at + index < steps) row[at + index] = dubLevel(dbfs); });
+  };
   const inPart = (sec: number, part: { fromSec: number; toSec: number }, last: boolean) => sec >= part.fromSec - 1e-6 && (sec < part.toSec - 1e-6 || (last && sec <= part.toSec + 1e-6));
   for (const [index, { part, lanes }] of parts.entries()) {
     const last = index === parts.length - 1;
@@ -212,6 +220,7 @@ export async function checkSceneDub(store: WorldStore, productionId: string, sce
       const file = await opened(store, deps.tools, lanes.voices, signal);
       const rate = SONG_MAP_PROFILE.rate;
       const pcm = await decodeLane(deps.tools, file, rate, signal), low = await decodeLane(deps.tools, file, VOICE_PITCH_RATE, signal);
+      drawn("voices", pcm, rate, part.fromSec);
       const runs = voiceRuns(pcm, rate, voicedStretches(pcm, rate).thresholdDbfs);
       // Each line's window reaches a little either side of it, but never into the lines beside it:
       // where lines abut, a missing one would otherwise be heard in its neighbours' voices.
@@ -261,7 +270,9 @@ export async function checkSceneDub(store: WorldStore, productionId: string, sce
       // on a click, every onset came a frame early without this.
       const lead = SONG_MAP_PROFILE.fftSize / 2 / rate;
       // Each sound where the Cut now plays it: a piece moved onto its cue is judged there, and says by how much it was moved.
-      const onsets = placedOnsets(onsetsOf(await onsetCurve(await decodeLane(deps.tools, file, rate, signal), signal), SONG_MAP_PROFILE.hop / rate)
+      const pcm = await decodeLane(deps.tools, file, rate, signal);
+      drawn("effects", pcm, rate, part.fromSec);
+      const onsets = placedOnsets(onsetsOf(await onsetCurve(pcm, signal), SONG_MAP_PROFILE.hop / rate)
         .map(onset => ({ ...onset, sec: onset.sec + lead })), lanePieces(timeline, lanes.effects.id, baseOf(part)), board.frameRate);
       const matched: number[] = [];
       for (const cue of effects) {
@@ -283,9 +294,10 @@ export async function checkSceneDub(store: WorldStore, productionId: string, sce
     }
 
     // The room: heard where its lane sounds through the bed's stretch of this part.
-    if (lanes.room !== undefined && beds.length > 0) {
+    if (lanes.room !== undefined) {
       const file = await opened(store, deps.tools, lanes.room, signal);
       const pcm = await decodeLane(deps.tools, file, SONG_MAP_PROFILE.rate, signal);
+      drawn("room", pcm, SONG_MAP_PROFILE.rate, part.fromSec);
       for (const bed of beds) {
         const from = Math.max(0, bed.atSec! - part.fromSec), to = Math.min(part.toSec, bed.endSec ?? board.sec) - part.fromSec;
         const heard = levelDbfs(slice(pcm, SONG_MAP_PROFILE.rate, from, to)) > ROOM_FLOOR_DBFS;
@@ -300,6 +312,7 @@ export async function checkSceneDub(store: WorldStore, productionId: string, sce
   for (const bed of check.room) room.set(bed.spotId, (room.get(bed.spotId) ?? true) && bed.heard);
   check.room = [...room].map(([spotId, heard]) => ({ spotId, heard }));
   check.unasked = check.unasked.slice(0, 40);
+  if (Object.keys(levels).length > 0) check.levels = { stepSec: DUB_LEVEL_STEP_SEC, ...levels };
   return check;
 }
 
