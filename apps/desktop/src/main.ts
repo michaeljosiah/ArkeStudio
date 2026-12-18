@@ -439,6 +439,7 @@ function registerHostIpc(): void {
       throw new Error("Manage extensions in the Studio desktop window.");
     }
     return manageExtensions(registry, input, {
+      dependencies: id => coordinator!.extensionDependencies(id),
       ready: () => !shuttingDown && window === parent && !parent.isDestroyed() && coordinator?.extensions === registry,
       pick: async () => {
         const result = await dialog.showOpenDialog(parent, { title: "Install extension", properties: ["openFile"],

@@ -28,6 +28,10 @@ Client `components/skill-review.tsx` previews a desktop skill and sends one
 reply-only choice. Coordinator `world-chat/run.ts` checks the selection and receipt.
 `world-chat/lease.ts` and `world-chat/retrieval.ts` scope reads to that run.
 See [the walkthrough](../extensions/skills.md) and `test/world-chat/run.test.ts`.
+Coordinator `world/extension-data.ts` owns the optional portable file and fallback
+projection. The registry matches exact releases. `world/commit.ts` applies the
+reader boundary in the same commit. See [portable worlds](../extensions/portable-worlds.md)
+and `test/world/extension-data.test.ts`.
 The [extension SDK](../../packages/extension-sdk/README.md) bundles the same
 manifest reader and archive verifier. Its `src/index.ts` defines the public API,
 `src/cli.ts` owns the commands and `test/packed.test.mjs` exercises the installed
