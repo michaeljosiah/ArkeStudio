@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { setTimeout as sleep } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,16 +13,29 @@ import { writeZip } from "../../../packages/coordinator/src/productions/zip.ts";
 import { manageExtensions } from "../src/extensions.ts";
 import { devCipher } from "../../../packages/coordinator/src/credentials/dev-cipher.ts";
 import { mockImageService } from "../../../docs/extensions/mock-image-service.mjs";
+import { createNodeComfyUiEngine } from "../../../packages/coordinator/src/comfyui/node-engine.ts";
+import { JobJournal } from "../../../packages/coordinator/src/queue/journal.ts";
+import { ComfyUiClient } from "@arke-studio/providers";
+import { estimateMicroUsd, isPackRecipe } from "@arke-studio/contracts";
 
-// Real built Settings, preload and authenticated host. Substitute only file selection
-// and the user's dialog answers. Everything is confined to a disposable profile.
+// Built Settings, preload and authenticated host with a disposable profile. Supply
+// file choices, dialog answers and the mock token. Only --recipe uses a live engine.
 const root = fileURLToPath(new URL("../../../", import.meta.url));
+const live = process.argv.includes("--recipe");
+if (live) {
+  assert.equal(process.env.ARKE_RECIPE_SMOKE, "1", "Explicitly enable the local SDXL test.");
+  assert.match(process.env.ARKE_RECIPE_URL ?? "", /^http:\/\/127\.0\.0\.1:\d+$/);
+  assert(process.env.ARKE_RECIPE_MODELS);
+}
 const dir = await mkdtemp(join(tmpdir(), "arke-extension-smoke-"));
 const provider = new FsWorldProvider(dir);
 const model = process.argv.includes("--model");
 const service = process.argv.includes("--service") ? mockImageService() : null;
+const engine = live ? createNodeComfyUiEngine(dir) : null;
+const local = engine && new ComfyUiClient(engine.client.fetch, engine.client.baseUrl, engine.client.preflight);
 const { server, coordinator } = createStudioHost({ provider, adapter: null, appRoot: dir, appVersion: "smoke",
-  ...(model || service ? { manifest: { manifestVersion: 1, generated: "2026-12-01", models: [] } } : {}),
+  ...(model || service || live ? { manifest: { manifestVersion: 1, generated: "2026-12-01", models: [] } } : {}),
+  ...(local ? { comfyui: { service: engine.service }, dispatchClients: { comfyui: local } } : {}),
   ...(service ? { cipher: devCipher(), dispatchClients: {} } : {}),
   transportAuth: { token: randomBytes(32).toString("hex"), allowedOrigins: ["file://", "null"] },
   changeLogPath: join(dir, "changes.jsonl"), storageHealth: null, systemResources: null,
@@ -41,6 +55,14 @@ try {
   const selections = [undefined, source, await update("excess", ["chapter:read"]), await update("upgrade", []), source];
   const session = await server.start();
   const starter = process.argv.includes("--starter");
+  if (live) {
+    await engine.service.applySettings({ enginePath: null, engineUrl: process.env.ARKE_RECIPE_URL, modelsDir: process.env.ARKE_RECIPE_MODELS });
+    const { worldId } = await provider.createWorld({ name: "Local recipe verification" });
+    await coordinator.openWorld(worldId);
+    const data = await readFile(join(root, "docs/extensions/sketchbook/extension.json"));
+    await writeFile(source, await writeZip([{ name: "extension.json", data }]));
+    selections.unshift(source);
+  }
   if (service) {
     service.server.listen(0, "127.0.0.1");
     await once(service.server, "listening");
@@ -77,10 +99,30 @@ try {
     if (child.connected) child.send(reply);
   });
   const resources = process.argv.includes("--packaged") ? join(root, "apps/desktop/release/win-unpacked/resources") : undefined;
-  child.send({ root, dir, resources, starter, model, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
+  child.send({ root, dir, resources, starter, model, live, service: !!service, screenshots: process.argv.includes("--screenshots"), ...session });
   const [code] = await once(child, "exit");
   assert.equal(code, 0);
-  if (service) {
+  if (live) {
+    assert.deepEqual(actions, ["install"]);
+    const selected = coordinator.getState().app.manifest.models.find(m => isPackRecipe(m.id));
+    assert(selected);
+    const world = provider.openStore();
+    const job = await coordinator.enqueueJob({ worldId: world.worldId, provider: selected.provider, model: selected.id,
+      target: { kind: "local-smoke" }, capability: "image", estimatedMicroUsd: estimateMicroUsd(selected, { images: 1 }),
+      params: { prompt: "Pencil sketch of a lighthouse with waves and rocks", output: { aspect: "1:1" } },
+      landing: { dir: "media/recipe" } });
+    const deadline = Date.now() + 480000;
+    const status = () => coordinator.getState().app.jobs.find(row => row.id === job.id)?.status;
+    while (Date.now() < deadline && ["queued", "submitting", "running"].includes(status())) await sleep(200);
+    assert.equal(status(), "succeeded");
+    const [result] = await new JobJournal(join(dir, "queue/jobs.jsonl")).readFolded();
+    assert.equal(result.landedFiles.length, 1);
+    const bytes = await readFile(join(world.dir, result.landedFiles[0]));
+    assert.equal(bytes.readUInt32BE(16), 1024);
+    assert.equal(bytes.readUInt32BE(20), 1024);
+    console.log(JSON.stringify({ engine: job.recipe.engineVersion, seed: result.params.seed,
+      template: job.recipe.templateDigest, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }));
+  } else if (service) {
     assert.deepEqual(actions, ["install", "image-service", "image-service", "image-service", "image-service"]);
     assert(coordinator.getState().app.manifest.models[0].imageService.ready);
     assert(!JSON.stringify(coordinator.getState()).includes(service.token));
@@ -103,6 +145,8 @@ try {
 } finally {
   service?.server.close();
   await server.stop();
+  await engine?.service.dispose();
+  local?.dispose();
   await provider.close();
   await rm(dir, { recursive: true, force: true, maxRetries: 5 });
 }
@@ -152,7 +196,7 @@ async function electronMain() {
     await require("node:fs/promises").writeFile(join(config.root, "docs/extensions/" + name + ".png"), bytes);
   }
   const install = "Install from file…";
-  if (config.starter || config.model || config.service) {
+  if (config.starter || config.model || config.service || config.live) {
     async function click(label) {
       const button = "Array.from(document.querySelectorAll('button')).find(b => b.textContent === " +
         JSON.stringify(label) + " && !b.disabled)";
@@ -160,6 +204,13 @@ async function electronMain() {
       await js(button + ".click()");
     }
     await click(install);
+    if (config.live) {
+      await wait(pane + "?.innerText.includes('Sketchbook')");
+      await js("document.querySelector('a[href$=\"/settings/models\"]').click()");
+      await wait("document.querySelector('[data-screen=settings-models]')?.innerText.includes('Pencil study')");
+      app.exit(0);
+      return;
+    }
     if (config.service) {
       await click("Connect service");
       await wait(pane + "?.innerText.includes('Connected')");

@@ -6,6 +6,9 @@
 
 ## What works in this build
 
+The [0.5.184 compatibility report](qualification-0.5.184.md) records the tested
+API 1 examples, build revisions, platform coverage and remaining manual checks.
+
 | Task and example | API | Expected result | If it doesn't appear |
 | --- | --- | --- | --- |
 | [Review a spell](skills.md) · [source](example/) | 1 | Magic consistency appears under Review with skill | Open an idle World Chat on the desktop and type a message |
