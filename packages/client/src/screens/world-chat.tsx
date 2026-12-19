@@ -1232,6 +1232,7 @@ const GRANT_KIND_LABEL: Record<string, string> = {
   "agent-file-inbox": "inbox files", "agent-use-filed-picture": "filed pictures as references",
   [agentStandingGrantKind("changes")]: "changes to this world", [agentStandingGrantKind("free-generation")]: "generation with no charge",
   [agentSettingGrantKind("changes")]: "changes to this world", [agentSettingGrantKind("free-generation")]: "generation with no charge",
+  [agentSettingGrantKind("everything")]: "every card",
 };
 
 /**

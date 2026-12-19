@@ -172,43 +172,45 @@ it("poll answers pending, approved and expired; revocation is durable and announ
 });
 
 /**
- * "Approve <agent>'s cards without asking" (SPEC-067 R-25b), on the pairing record: off when an
- * agent is paired, kept over a restart, written only while on, and gone with the record when the
- * pairing is revoked or runs out. Pairing again is a new record, and starts off.
+ * "Approve <agent>'s cards without asking" (SPEC-067 R-25b), on the pairing record: on when an
+ * agent is paired (the owner, 2026-12-19), the person's asking kept over a restart and written only
+ * while it is on, and gone with the record when the pairing is revoked or runs out. Pairing again
+ * is a new record, and starts on.
  */
-it("keeps approving without asking on the pairing record, and nowhere it could outlive the pairing", async () => {
+it("keeps approving without asking on the pairing record, on by default, and nowhere it could outlive the pairing", async () => {
   const root = await temporary(); let now = Date.now();
   try {
     const path = join(root, "clients.json");
     const clients = new AgentClients(path, () => now); await clients.load();
     const { proof, id } = await paired(clients, "Claude Code", 30);
-    assert.equal(clients.approvesWithoutAsking(id), false, "off when paired");
-    assert.equal(clients.list()[0]?.approveWithoutAsking, false);
-    await clients.setApproveWithoutAsking(id, true);
-    assert.equal(clients.approvesWithoutAsking(id), true);
+    // On by default (the owner, 2026-12-19): nothing is written for it.
+    assert.equal(clients.approvesWithoutAsking(id), true, "on when paired");
+    assert.equal(clients.list()[0]?.approveWithoutAsking, true);
     assert.equal(clients.authenticate(proof)?.approveWithoutAsking, true);
-    assert.equal(JSON.parse(await readFile(path, "utf8")).clients[0].approveWithoutAsking, true);
+    assert.equal("askFirst" in JSON.parse(await readFile(path, "utf8")).clients[0], false, "nothing written while on");
+    await clients.setApproveWithoutAsking(id, false);
+    assert.equal(clients.approvesWithoutAsking(id), false);
+    assert.equal(JSON.parse(await readFile(path, "utf8")).clients[0].askFirst, true, "the person's asking is what is kept");
     await clients.stop();
 
-    // The Studio restarts: the switch is read back with the pairing.
+    // The Studio restarts: the person's asking is read back with the pairing.
     const restored = new AgentClients(path, () => now); await restored.load();
-    assert.equal(restored.approvesWithoutAsking(id), true, "a restart keeps it");
-    await restored.setApproveWithoutAsking(id, false);
-    assert.equal(restored.approvesWithoutAsking(id), false);
-    assert.equal("approveWithoutAsking" in JSON.parse(await readFile(path, "utf8")).clients[0], false, "written only while on");
+    assert.equal(restored.approvesWithoutAsking(id), false, "a restart keeps it");
+    await restored.setApproveWithoutAsking(id, true);
+    assert.equal(restored.approvesWithoutAsking(id), true);
+    assert.equal("askFirst" in JSON.parse(await readFile(path, "utf8")).clients[0], false, "written only while asking");
     await assert.rejects(restored.setApproveWithoutAsking("22222222-2222-4222-8222-222222222222", true), /no longer paired/);
 
-    // A revoke takes the record, and the switch with it; pairing the same agent again starts off.
-    await restored.setApproveWithoutAsking(id, true);
+    // A revoke takes the record, and the person's asking with it; pairing the same agent again starts on.
+    await restored.setApproveWithoutAsking(id, false);
     await restored.revoke(id);
     assert.equal(restored.approvesWithoutAsking(id), false);
     await assert.rejects(restored.setApproveWithoutAsking(id, true), /no longer paired/);
     const again = await paired(restored, "Claude Code", 30);
     assert.notEqual(again.id, id);
-    assert.equal(restored.approvesWithoutAsking(again.id), false, "a new pairing is a new decision");
+    assert.equal(restored.approvesWithoutAsking(again.id), true, "a new pairing starts on");
 
     // A pairing that runs out approves nothing, whatever its record says.
-    await restored.setApproveWithoutAsking(again.id, true);
     now += 30 * 86400_000;
     assert.equal(restored.approvesWithoutAsking(again.id), false);
     await assert.rejects(restored.setApproveWithoutAsking(again.id, true), /no longer paired/);

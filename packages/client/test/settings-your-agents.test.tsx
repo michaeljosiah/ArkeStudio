@@ -149,7 +149,7 @@ it("connected: the explanation folds into the Guide row, paired agents list with
 
 // SPEC-067 R-25b (the owner, 2026-12-16): a switch on each paired agent's row, off until the person
 // turns it on, sent to the host by the agent's pairing id; what it never covers is said beside it.
-it("each paired agent has its own switch to approve its cards without asking, off until the person turns it on", async () => {
+it("each paired agent has its own switch to approve its cards without asking, on until the person turns it off", async () => {
   const now = Date.now();
   const paired: AgentAccessStatus = { ...empty, clients: [
     { id: CODE, name: "Claude Code", kind: "claude-code", user: "", createdAt: now, expiresAt: null, lastUsedAt: null, approveWithoutAsking: false },
@@ -169,7 +169,8 @@ it("each paired agent has its own switch to approve its cards without asking, of
     const section = [...page.element.querySelectorAll("section")].find(candidate => candidate.querySelector("h2")?.textContent === "Paired agents")!;
     assert.deepEqual([...section.querySelectorAll(".remote-access__row > span")].map(span => span.textContent),
       ["Claude Code · not used yet · never expires", "Codex · not used yet · never expires"], "the agent's own line is as it was");
-    assert.match(section.textContent ?? "", /spends, removes, exports, installs, opens a file chooser or clones a voice still asks/);
+    // Every card, by default (the owner, 2026-12-19): the note says so, and that spending is in it.
+    assert.match(section.textContent ?? "", /every card that agent prepares, in every world, including anything that spends, removes or exports\. On for every agent until you turn it off\./);
   } finally { await page.unmount(); }
 });
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import {
-  AGENT_DECISION_SCHEMA_VERSION, AGENT_GRANT_MS, AGENT_GRANT_SCHEMA_VERSION, AGENT_STANDING_MS, REMOTE_AGENT_ACTION_ACCESS, agentFreeGenerationEligible, agentGrantEligible,
+  AGENT_DECISION_SCHEMA_VERSION, AGENT_EVERY_CARD_SCHEMA_VERSION, AGENT_GRANT_MS, AGENT_GRANT_SCHEMA_VERSION, AGENT_STANDING_MS, REMOTE_AGENT_ACTION_ACCESS, agentFreeGenerationEligible, agentGrantEligible,
   agentSettingGrantKind, agentStandingGrantKind, newId, ulid,
   type AgentGrantScope, type ConversationActionCard, type ConversationActionShownProjection, type ConversationId, type TurnId,
 } from "@arke-studio/contracts";
@@ -837,27 +837,30 @@ it("with the setting on, a card it covers is approved as it is prepared, and the
   assert.equal((await h.prepare({ ...h.ref, client: codex, conversationId: theirs.id })).state, "pending");
 });
 
-it("the setting takes what a standing approval takes and no more: spending, removal, export, an install, a chooser and a voice clone still ask", async () => {
+it("the setting takes every card, spending, removal and what is decided only in Arke too; a standing approval and a grant still take only theirs", async () => {
   const h = await fixture();
   h.setting(true);
+  // The owner, 2026-12-19: "It's becoming a real pain having to approve cards. I want to get rid of
+  // that whole process." With the setting on, nothing an agent prepares waits for the person.
   h.use("world-chat-sheet-retire");
   const removal = await h.prepare();
-  assert.deepEqual([removal.state, removal.decision], ["pending", undefined], "a removal is asked");
+  assert.deepEqual([removal.state, removal.decision?.where], ["completed", "session-grant"], "a removal is approved");
   h.use("world-chat-bench-generation");
   h.quote(800_000);
   const paid = await h.prepare();
-  assert.deepEqual([paid.state, paid.decidedIn], ["pending", "arke-only"], "a card that spends is the person's, in Arke");
-  assert.deepEqual(await openGrants(h), [], "and neither opened a line");
+  assert.deepEqual([paid.state, paid.decision?.where], ["completed", "session-grant"], "a card that spends is approved, though it is decided only in Arke");
   h.quote(0);
   const free = await h.prepare();
-  assert.deepEqual([free.state, free.decision?.where], ["completed", "session-grant"], "generation quoted at nothing is a standing approval's, and so the setting's");
-  assert.deepEqual((await settingLines(h)).map(([kind]) => kind), [agentSettingGrantKind("free-generation")], "a line for the scope a card needed, and only that");
-  assert.equal(h.executed(), 1);
-  // The kinds no fixture card is drawn for, held to the one rule the setting approves by: contracts'
-  // `agentGrantCovers`, and nothing that is decided only in Arke. Neither scope takes any of them.
+  assert.deepEqual([free.state, free.decision?.where], ["completed", "session-grant"], "generation quoted at nothing too");
+  assert.equal(free.decision?.grantId, removal.decision?.grantId, "under the every-card line already open: one line, not one a scope");
+  assert.deepEqual((await settingLines(h)).map(([kind]) => kind), [agentSettingGrantKind("everything")], "every card's line, for what no narrower scope took");
+  assert.equal(h.executed(), 3);
+  assert.ok(h.store.schemaVersion >= AGENT_EVERY_CARD_SCHEMA_VERSION, "the every-card grant raises the world, which no earlier build reads");
+  // The kinds no fixture card is drawn for: every card takes each of them; the two narrow scopes, a
+  // standing approval's and "Approve all like this"'s, still take none.
   const card = (actionKind: string, cardFamily: string, permissionReason: string, body: Record<string, unknown> = {}) =>
     ({ actionKind, cardFamily, authority: { kind: "world-store", id: "w" }, shown: { permissionReason, body: { family: cardFamily, ...body } } }) as unknown as ConversationActionCard;
-  const stillAsk: Record<string, ConversationActionCard> = {
+  const narrowAsk: Record<string, ConversationActionCard> = {
     "an export": card("world-chat-world-export", "host-action", "export"),
     "an install": card(AGENT_SETUP_INSTALL_KIND, "setup", "external-network-action"),
     "a file chooser": card("world-chat-artifact-import", "host-action", "host-file-access"),
@@ -867,7 +870,10 @@ it("the setting takes what a standing approval takes and no more: spending, remo
     "a take whose cost has no figure": card("world-chat-production-take-generation", "generation", "spend-and-compute", { cost: "Included in your plan" }),
     "a standing approval": card(AGENT_STANDING_APPROVAL_KIND, "command", "world-administration"),
   };
-  for (const [what, one] of Object.entries(stillAsk)) for (const scope of ["changes", "free-generation"] as const) assert.equal(grantCovers(one, scope), false, `${what}, under ${scope}`);
+  for (const [what, one] of Object.entries(narrowAsk)) {
+    for (const scope of ["changes", "free-generation"] as const) assert.equal(grantCovers(one, scope), false, `${what}, under ${scope}`);
+    assert.equal(grantCovers(one, "everything"), true, `${what}, under every card`);
+  }
 });
 
 it("the setting outlives the agent's sessions, every day that passes, a world closed and opened, and a restarted Studio", async () => {

@@ -720,12 +720,16 @@ export const ConversationActionTombstoneSchema = z
 export type ConversationActionTombstone = z.infer<typeof ConversationActionTombstoneSchema>;
 
 /**
- * What a paired agent's grant reaches (SPEC-067 R-25, R-25a): authored changes, or generation
- * that has nothing to pay. Which cards each takes is `agentGrantCovers`, in
- * production-card-preview.ts beside Arke's own group rule.
+ * What a paired agent's grant reaches (SPEC-067 R-25, R-25a, R-25b): authored changes, generation
+ * that has nothing to pay, or every card. Which cards each takes is `agentGrantCovers`, in
+ * production-card-preview.ts beside Arke's own group rule. Every card is the person's setting's
+ * alone (the owner, 2026-12-19: "It's becoming a real pain having to approve cards. I want to get
+ * rid of that whole process"): an agent asks for the first two in a standing approval, never for it.
  */
-export const AgentGrantScopeSchema = z.enum(["changes", "free-generation"]);
+export const AgentGrantScopeSchema = z.enum(["changes", "free-generation", "everything"]);
 export type AgentGrantScope = z.infer<typeof AgentGrantScopeSchema>;
+/** What an agent may ask for in a standing approval: the two narrow scopes, never every card. */
+export const AgentStandingScopeSchema = z.enum(["changes", "free-generation"]);
 
 /** The one renderer frame that may cross the conversation permission boundary. */
 export const DecideConversationActionSchema = z

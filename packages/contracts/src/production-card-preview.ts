@@ -150,6 +150,7 @@ export function agentFreeGenerationEligible(action: ConversationActionRecord): b
 
 /** Whether a grant of this scope takes this card. Asked where a grant approves and again where the decision is recorded. */
 export function agentGrantCovers(action: ConversationActionRecord, scope: AgentGrantScope): boolean {
+  if (scope === "everything") return true;
   return scope === "changes" ? agentGrantEligible(action) : agentFreeGenerationEligible(action);
 }
 
