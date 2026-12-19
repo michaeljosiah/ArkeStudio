@@ -1573,12 +1573,13 @@ export function planBenchUpscale(
  */
 export function planBenchFix(
   session: BenchSession,
-  options: { requestId: string; takeId: string; marks: readonly BenchSpotMark[]; spots: number; at: string },
+  options: { requestId: string; takeId: string; marks: readonly BenchSpotMark[]; spots: number; frames?: { painted: number; total: number }; at: string },
 ): { ok: false; reason: string } | { ok: true; reserved: BenchReservedTake; sourceFile: string } {
   const source = session.takes.find((take) => take.id === options.takeId);
   if (source === undefined) return { ok: false, reason: "That take is no longer in this session" };
   if (!benchFixApplies(source) || source.media === undefined) return { ok: false, reason: "Only a finished picture can be fixed" };
-  const { referenceRoute: _route, sampling: _sampling, requestedSeed: _seed, fix: _fix, filing, ...kept } = source.request;
+  // A fix of an upscaled take is no upscale itself: its source says where it came from.
+  const { referenceRoute: _route, sampling: _sampling, requestedSeed: _seed, fix: _fix, upscale: _upscale, filing, ...kept } = source.request;
   const request: BenchRequestSnapshot = {
     ...kept,
     ...(filing?.kind === "shot" ? { filing: { ...filing, productionTakeId: newId("tk") as never, frameArtifactId: newId("ar") as never } } : {}),
@@ -1589,6 +1590,7 @@ export function planBenchFix(
       fill: "local",
       marks: [...options.marks],
       spots: Math.max(1, options.spots),
+      ...(options.frames !== undefined ? { frames: options.frames } : {}),
     },
   };
   return {

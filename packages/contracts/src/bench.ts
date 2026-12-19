@@ -366,6 +366,8 @@ export function unresolvedBenchMentions(text: string, attached: Iterable<string>
 // take restorable after the composer has moved on.
 // ---------------------------------------------------------------------------
 
+/** The longest take a spot is followed through (design turn 297c): four minutes at 24 frames a second. */
+export const BENCH_FOLLOW_FRAMES_MOST = 5760;
 /**
  * One press of Fix a spot's brush (design turn 297): where, as shares of the picture's width and
  * height, and how big, as a share of its width, so a mark means the same place whatever size the
@@ -376,11 +378,20 @@ export const BenchSpotMarkSchema = z
     x: z.number().min(0).max(1),
     y: z.number().min(0).max(1),
     r: z.number().positive().max(0.25),
+    /** On a take (design turn 297c), the frame it was pressed on, counted from 0. */
+    frame: z.number().int().min(0).max(BENCH_FOLLOW_FRAMES_MOST).optional(),
   })
   .strict();
 export type BenchSpotMark = z.infer<typeof BenchSpotMarkSchema>;
 /** The most marks one fix carries: a long drag is thinned to this many before it is sent. */
 export const BENCH_FIX_MARKS_MOST = 400;
+/** The most presses one take's fix carries: one to start, more on frames to check. */
+export const BENCH_FOLLOW_PRESSES_MOST = 12;
+/**
+ * A fix of a take (design turn 297c) carries the frame each press was on and how many frames it
+ * painted, strict fields a build before it refuses to parse; the world is raised first.
+ */
+export const BENCH_SPOT_FIX_TAKE_SCHEMA_VERSION = 200;
 /**
  * A take whose request says `fix` is a strict field a build before it refuses to parse, dropping
  * the session's log; the world is raised before the first one is written (design turn 297).
@@ -491,6 +502,8 @@ export const BenchRequestSnapshotSchema = z
         fill: z.literal("local"),
         marks: z.array(BenchSpotMarkSchema).min(1).max(BENCH_FIX_MARKS_MOST),
         spots: z.number().int().min(1).max(BENCH_FIX_MARKS_MOST),
+        /** On a take (design turn 297c): the frames painted, of all the take's frames. */
+        frames: z.object({ painted: z.number().int().min(0), total: z.number().int().min(1) }).strict().optional(),
       })
       .strict()
       .optional(),
@@ -585,8 +598,16 @@ export const BenchRequestSnapshotSchema = z
     if (request.upscale !== undefined && (request.mode !== "video" || request.filing !== undefined)) {
       ctx.addIssue({ code: "custom", message: "an upscale is a video take of the world bench" });
     }
-    if (request.fix !== undefined && (request.mode !== "image" || request.upscale !== undefined)) {
-      ctx.addIssue({ code: "custom", message: "a fix is a picture take" });
+    if (request.fix !== undefined && ((request.mode !== "image" && request.mode !== "video") || request.upscale !== undefined)) {
+      ctx.addIssue({ code: "custom", message: "a fix is a picture or a video take" });
+    }
+    // A take's fix (design turn 297c) says which frame each press was on and what it painted; a
+    // picture's says neither.
+    if (request.fix !== undefined && request.mode === "video" && (request.fix.frames === undefined || request.fix.marks.some((mark) => mark.frame === undefined))) {
+      ctx.addIssue({ code: "custom", message: "a take's fix names each press's frame and the frames it painted" });
+    }
+    if (request.fix !== undefined && request.mode === "image" && (request.fix.frames !== undefined || request.fix.marks.some((mark) => mark.frame !== undefined))) {
+      ctx.addIssue({ code: "custom", message: "a picture's fix has no frames" });
     }
   });
 export type BenchRequestSnapshot = z.infer<typeof BenchRequestSnapshotSchema>;
@@ -1435,12 +1456,37 @@ export function benchUpscalePlan(take: Pick<BenchTake, "status" | "request" | "m
  * answer the same.
  */
 export function benchFixApplies(take: Pick<BenchTake, "status" | "request" | "media" | "disposition">): boolean {
-  return take.request.mode === "image" && take.status === "succeeded" && take.media !== undefined && take.disposition !== "discarded";
+  return (take.request.mode === "image" || take.request.mode === "video") && take.status === "succeeded" && take.media !== undefined && take.disposition !== "discarded";
 }
 
-/** A fix said back in the wall's line (design 297b): `Local fill · 1 spot · from Take 3`. */
+/**
+ * A fix said back in the wall's line (design 297b): `Local fill · 1 spot · from Take 3`; a take's
+ * says how many of its frames were painted, `Local fill · 1 spot · 336 of 582 frames · from Take 1`.
+ */
 export function benchFixLine(fix: NonNullable<BenchRequestSnapshot["fix"]>, sourceGone = false): string {
-  return ["Local fill", `${fix.spots} ${fix.spots === 1 ? "spot" : "spots"}`, `from Take ${fix.sourceN}${sourceGone ? " · deleted" : ""}`].join(" · ");
+  return [
+    "Local fill",
+    `${fix.spots} ${fix.spots === 1 ? "spot" : "spots"}`,
+    ...(fix.frames !== undefined ? [`${fix.frames.painted} of ${fix.frames.total} frames`] : []),
+    `from Take ${fix.sourceN}${sourceGone ? " · deleted" : ""}`,
+  ].join(" · ");
+}
+
+/** What became of one stretch of a take's frames when its spot was followed (design turn 297c). */
+export const BenchFollowStateSchema = z.enum(["followed", "check", "off"]);
+export type BenchFollowState = z.infer<typeof BenchFollowStateSchema>;
+/** A stretch of frames, first to last, all the same. */
+export const BenchFollowRunSchema = z.object({ from: z.number().int().min(0), to: z.number().int().min(0), state: BenchFollowStateSchema }).strict();
+export type BenchFollowRun = z.infer<typeof BenchFollowRunSchema>;
+/** Each frame's state as stretches: the bar under the player draws one segment a stretch. */
+export function benchFollowRuns(states: readonly BenchFollowState[]): BenchFollowRun[] {
+  const runs: BenchFollowRun[] = [];
+  states.forEach((state, frame) => {
+    const last = runs.at(-1);
+    if (last !== undefined && last.state === state && last.to === frame - 1) last.to = frame;
+    else runs.push({ from: frame, to: frame, state });
+  });
+  return runs;
 }
 
 /** The one clause a filed take's Delete answers with (design turn 180). */

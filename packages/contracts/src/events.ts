@@ -47,7 +47,7 @@ import { WorldImageReferenceSchema } from "./world-image-references.js";
 import { ArtifactKindSchema } from "./artifact.js";
 import { BorrowableArtifactSchema } from "./editor-media.js";
 import { AskCandidateSchema, AskResultSchema } from "./ask.js";
-import { BenchPresetSchema } from "./bench.js";
+import { BENCH_FOLLOW_FRAMES_MOST, BenchFollowRunSchema, BenchFollowStateSchema, BenchPresetSchema } from "./bench.js";
 import { FilmDeliveryReviewSchema } from "./film-delivery.js";
 import { MusicHeardRowSchema, MusicTakeViewSchema, MusicWaveformSchema } from "./music.js";
 import { ChangeRecordSchema } from "./change.js";
@@ -2635,6 +2635,26 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
       takeId: TakeIdSchema,
       requestId: UlidSchema,
       files: z.array(z.object({ name: z.string().min(1), bytes: z.number().int().nonnegative() }).strict()),
+      reason: z.string().optional(),
+    })
+    .strict(),
+  /**
+   * Correlated result of following a take's spot (design turn 297c): the take's frames as
+   * stretches (followed, to check, not followed), eight frames up close as one picture (before on
+   * the top row, after below, each `crop` wide), and which frames they are; or why not.
+   */
+  z
+    .object({
+      ...base,
+      type: z.literal("bench.spot-followed"),
+      worldId: UlidSchema,
+      sessionId: SessionIdSchema,
+      requestId: UlidSchema,
+      takeId: TakeIdSchema,
+      frames: z.number().int().min(1).optional(),
+      runs: z.array(BenchFollowRunSchema).max(BENCH_FOLLOW_FRAMES_MOST).optional(),
+      crops: z.array(z.object({ frame: z.number().int().min(0), state: BenchFollowStateSchema }).strict()).max(8).optional(),
+      sprite: z.string().startsWith("data:image/jpeg;base64,").max(400_000).optional(),
       reason: z.string().optional(),
     })
     .strict(),

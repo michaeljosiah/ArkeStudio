@@ -195,6 +195,9 @@ export function subscribeBenchTakeFiles(listener: (answer: BenchTakeFiles) => vo
 /** The answer to Fix a spot (design turn 297), by requestId: the new take, or why not. */
 export type BenchSpotFixed = Extract<DomainEvent, { type: "bench.spot-fixed" }>;
 export function subscribeBenchSpotFixed(listener: (answer: BenchSpotFixed) => void): () => void { return onEvent("bench.spot-fixed", listener); }
+/** The answer to following a take's spot (design turn 297c), by requestId: where it was followed, or why not. */
+export type BenchSpotFollowed = Extract<DomainEvent, { type: "bench.spot-followed" }>;
+export function subscribeBenchSpotFollowed(listener: (answer: BenchSpotFollowed) => void): () => void { return onEvent("bench.spot-followed", listener); }
 export type BenchTakeDeleted = Extract<DomainEvent, { type: "bench.take-deleted" }>;
 export function subscribeBenchTakeDeleted(listener: (answer: BenchTakeDeleted) => void): () => void { return onEvent("bench.take-deleted", listener); }
 

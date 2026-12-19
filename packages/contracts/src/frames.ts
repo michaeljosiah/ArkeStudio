@@ -57,7 +57,7 @@ import { RecoveryHistoryCommandSchema, RecoveryHistoryQuerySchema } from "./reco
 import { RecoveryActionCommandSchema } from "./recovery-actions.js";
 import { CharacterAliasesInputSchema } from "./world.js";
 import { RoutingCommandSchema } from "./world-chat-actions.js";
-import { BENCH_FIX_MARKS_MOST, BenchModeSchema, BenchParamsSchema, BenchSpotMarkSchema, CutMusicSchema, WorldFilePathSchema } from "./bench.js";
+import { BENCH_FIX_MARKS_MOST, BENCH_FOLLOW_PRESSES_MOST, BenchModeSchema, BenchParamsSchema, BenchSpotMarkSchema, CutMusicSchema, WorldFilePathSchema } from "./bench.js";
 import { MusicSequenceSchema, MusicTrackEditSchema } from "./music.js";
 import { AudioSpineCommandSchema } from "./spine.js";
 import { ClientStateSchema, type ClientState } from "./client-state.js";
@@ -5018,6 +5018,21 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
       requestId: UlidSchema,
       takeId: TakeIdSchema,
       marks: z.array(BenchSpotMarkSchema).min(1).max(BENCH_FIX_MARKS_MOST),
+    })
+    .strict(),
+  /**
+   * Follow the spots pressed on a finished take through its frames (design turn 297c), and show
+   * where, without making anything: answered by `bench.spot-followed` under this requestId. Each
+   * press names its frame. A later follow of the same session stops an earlier one.
+   */
+  z
+    .object({
+      kind: z.literal("bench-follow-spot"),
+      worldId: UlidSchema,
+      sessionId: SessionIdSchema,
+      requestId: UlidSchema,
+      takeId: TakeIdSchema,
+      marks: z.array(BenchSpotMarkSchema.required({ frame: true })).min(1).max(BENCH_FOLLOW_PRESSES_MOST),
     })
     .strict(),
   /** Remove a take from the session and its files from disk. Answered by `bench.take-deleted`. */

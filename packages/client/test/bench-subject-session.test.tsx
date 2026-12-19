@@ -724,7 +724,8 @@ describe("the wall and the strip (R-24; design 142a)", () => {
       const label = node.getAttribute("aria-label") ?? "";
       return label.startsWith("Download") ? "Download" : label;
     });
-    assert.deepEqual(marks, ["Run it again", "Download", "What was sent", "Not this", "Delete"]);
+    // Fix a spot sits after Download on a finished take too (design 297c).
+    assert.deepEqual(marks, ["Run it again", "Download", "Fix a spot", "What was sent", "Not this", "Delete"]);
     assert.equal(bench.container.querySelector(".fy-bench__wallbar [aria-label^=\"Download\"]"), null, "download moved onto the take");
     // Each glyph's hint names it, and nothing sits beneath it.
     for (const node of all(bench, ".fy-bench__tools .fy-tip")) {

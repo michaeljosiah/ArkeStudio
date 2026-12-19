@@ -88,14 +88,58 @@ const median = (values: number[]): number => {
  */
 export const SPOT_STANDS_APART = 30;
 
+/** The distance between two colours, in red, green and blue together. */
+const between = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
+
+/**
+ * What surrounds a press: the colours of the ring just outside it, as one or two. A speck on the
+ * edge of a lip in profile has lip on one side and the dark room on the other; measured against
+ * one colour between them, the lip itself stood further apart than the speck and was outlined in
+ * its place (Episode 1's two-shot, 19 December 2026). Each colour that is a fair share of the ring
+ * is kept; a sliver of something crossing the ring is not the surround. Three were tried and lost
+ * the pepper in the close-up: the lip's own shadow was dark red enough to be its third colour.
+ */
+export function surroundColours(ring: ReadonlyArray<readonly number[]>): number[][] {
+  if (ring.length === 0) return [[0, 0, 0]];
+  const light = (c: readonly number[]) => 0.299 * c[0]! + 0.587 * c[1]! + 0.114 * c[2]!;
+  const sorted = [...ring].sort((a, b) => light(a) - light(b));
+  let centres = [[...sorted[Math.floor(sorted.length * 0.1)]!], [...sorted[Math.floor(sorted.length * 0.9)]!]];
+  let counts = [0, 0];
+  for (let pass = 0; pass < 8; pass++) {
+    const sums = centres.map(() => [0, 0, 0]);
+    counts = centres.map(() => 0);
+    for (const c of ring) {
+      const k = between(c, centres[0]!) <= between(c, centres[1]!) ? 0 : 1;
+      const sum = sums[k]!;
+      for (let i = 0; i < 3; i++) sum[i] = sum[i]! + c[i]!;
+      counts[k] = counts[k]! + 1;
+    }
+    centres = centres.map((centre, k) => (counts[k]! > 0 ? sums[k]!.map((v) => v / counts[k]!) : centre));
+  }
+  const kept: number[][] = [];
+  for (const k of centres.map((_, k) => k).sort((a, b) => counts[b]! - counts[a]!)) {
+    if (counts[k]! < ring.length * 0.15) continue;
+    if (kept.every((other) => between(other, centres[k]!) >= SPOT_STANDS_APART)) kept.push(centres[k]!);
+  }
+  if (kept.length > 0) return kept;
+  return [[0, 1, 2].map((i) => median(ring.map((c) => c[i]!)))];
+}
+
 /**
  * What was pressed, inside the brush: each mark looks for its spot where it was pressed (the inner
  * half of the mark), as the pixel there standing furthest from its painted region's surroundings.
  * A press large enough to reach an edge, the line of the lips, must not outline the edge because
- * it stands further apart than the speck: the person pressed on the speck. Each spot found is
- * outlined as the pixels nearer in colour to it than to the surroundings, joined to it, then grown
- * two pixels for the halo a compressed picture smears round a speck; the growth takes no pixel
- * standing further apart than the spot itself, which is another feature, not its halo.
+ * it stands further apart than the speck: the person pressed on the speck.
+ *
+ * The spot is what is nearer in colour to that pixel than to the surroundings, joined to it, with
+ * anything it encloses. A shiny speck's highlight stands further apart than the speck itself, and
+ * outlining only the highlight's colour painted out the highlight and left the pepper (Episode 1's
+ * close-up, 19 December 2026), so the press looks again: what stands apart beside the outline,
+ * under the same press, is the same spot, and its colour is outlined too. What stands apart and
+ * is joined to the seed through other pixels standing apart is not: through the speck's dark edge
+ * that reached the line of the lips. It is grown two pixels for the halo a compressed picture
+ * smears round a speck; the growth takes no pixel standing further apart than the spot itself,
+ * which is another feature, not its halo.
  *
  * Every mark finds its own spot, not one per painted region: two specks pressed close together
  * paint one joined region, and a single spot per region painted out the first and silently left
@@ -107,10 +151,6 @@ export function outlineSpots(picture: SpotPicture, brush: Uint8Array, marks: rea
   const mask = new Uint8Array(brush.length);
   const painted = regions(brush, width, height);
   const colour = (at: number) => [data[at * channels]!, data[at * channels + 1]!, data[at * channels + 2]!] as const;
-  const apart = (at: number, from: readonly number[]) => {
-    const [r, g, b] = colour(at);
-    return Math.hypot(r - from[0]!, g - from[1]!, b - from[2]!);
-  };
   const cores = marks.map((mark) => ({ x: mark.x * width, y: mark.y * height, r: Math.max(1.5, (mark.r * width) / 2) }));
   /** The region's pixels under one press's inner half. */
   const underCore = (core: (typeof cores)[number], inside: ReadonlySet<number>) => {
@@ -123,29 +163,87 @@ export function outlineSpots(picture: SpotPicture, brush: Uint8Array, marks: rea
     }
     return out;
   };
+  /** The pixels of `within` joined to `seed`, eight ways round. */
+  const joinedTo = (seed: number, within: Uint8Array) => {
+    const out: number[] = [], seen = new Uint8Array(within.length), stack = [seed];
+    seen[seed] = 1;
+    while (stack.length > 0) {
+      const at = stack.pop()!;
+      out.push(at);
+      const x = at % width, y = (at - x) / width;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+        const next = ny * width + nx;
+        if (within[next] === 1 && seen[next] === 0) { seen[next] = 1; stack.push(next); }
+      }
+    }
+    return out;
+  };
+  /** A set of pixels with every hole it encloses: a highlight inside a speck is the speck's. */
+  const withHoles = (spot: readonly number[]) => {
+    let x0 = width, y0 = height, x1 = -1, y1 = -1;
+    for (const at of spot) { const x = at % width, y = (at - x) / width; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    x0 = Math.max(0, x0 - 1); y0 = Math.max(0, y0 - 1); x1 = Math.min(width - 1, x1 + 1); y1 = Math.min(height - 1, y1 + 1);
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1, solid = new Uint8Array(bw * bh), outside = new Uint8Array(bw * bh);
+    for (const at of spot) { const x = at % width, y = (at - x) / width; solid[(y - y0) * bw + (x - x0)] = 1; }
+    const stack: number[] = [];
+    for (let i = 0; i < bw * bh; i++) {
+      const x = i % bw, y = (i - x) / bw;
+      if ((x === 0 || y === 0 || x === bw - 1 || y === bh - 1) && solid[i] === 0) { outside[i] = 1; stack.push(i); }
+    }
+    while (stack.length > 0) {
+      const i = stack.pop()!, x = i % bw, y = (i - x) / bw;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= bw || ny >= bh) continue;
+        const next = ny * bw + nx;
+        if (solid[next] === 0 && outside[next] === 0) { outside[next] = 1; stack.push(next); }
+      }
+    }
+    const out = [...spot];
+    for (let i = 0; i < bw * bh; i++) if (solid[i] === 0 && outside[i] === 0) { const x = i % bw, y = (i - x) / bw; out.push((y + y0) * width + x + x0); }
+    return out;
+  };
   let spots = 0;
   for (const region of painted) {
     const inside = new Set(region);
     const ring = [...grow(region, width, height, 3)].filter((at) => brush[at] !== 1);
     if (ring.length === 0) { for (const at of region) mask[at] = 1; spots += 1; continue; }
-    const surround = [0, 1, 2].map((c) => median(ring.map((at) => colour(at)[c]!)));
+    const surround = surroundColours(ring.map((at) => colour(at)));
+    const apart = (at: number) => Math.min(...surround.map((c) => between(colour(at), c)));
     const presses = cores.map((core) => underCore(core, inside)).filter((looked) => looked.length > 0);
     // A seed per press, the furthest-standing pixel under it; presses on one speck share a seed.
-    const seeds = new Map<number, number>();
+    const seeds = new Map<number, { furthest: number; looked: number[] }>();
     for (const looked of presses.length > 0 ? presses : [region]) {
       let seed = looked[0]!, furthest = -1;
-      for (const at of looked) { const d = apart(at, surround); if (d > furthest) { furthest = d; seed = at; } }
-      if (furthest >= SPOT_STANDS_APART) seeds.set(seed, furthest);
+      for (const at of looked) { const d = apart(at); if (d > furthest) { furthest = d; seed = at; } }
+      if (furthest >= SPOT_STANDS_APART && !seeds.has(seed)) seeds.set(seed, { furthest, looked });
     }
     if (seeds.size === 0) { for (const at of region) mask[at] = 1; spots += 1; continue; }
-    for (const [seed, furthest] of [...seeds].sort((a, b) => b[1] - a[1])) {
+    /** What is nearer in colour to the seed than to the surroundings, joined to it, with its holes. */
+    const outlineFrom = (seed: number) => {
+      const seedColour = colour(seed), near = new Uint8Array(brush.length);
+      for (const at of region) if (between(colour(at), seedColour) < apart(at)) near[at] = 1;
+      return withHoles(joinedTo(seed, near)).filter((at) => inside.has(at));
+    };
+    for (const [seed, { furthest, looked }] of [...seeds].sort((a, b) => b[1].furthest - a[1].furthest)) {
       if (mask[seed] === 1) continue;
-      const spotColour = colour(seed);
-      const near = new Uint8Array(brush.length);
-      for (const at of region) if (apart(at, spotColour) < apart(at, surround)) near[at] = 1;
-      const joined = regions(near, width, height).find((candidate) => candidate.includes(seed)) ?? [seed];
-      const joinedSet = new Set(joined);
-      for (const at of grow(joined, width, height, 2)) if (inside.has(at) && (joinedSet.has(at) || apart(at, surround) <= furthest)) mask[at] = 1;
+      const spot = new Set(outlineFrom(seed));
+      for (let again = 0; again < 3; again++) {
+        const beside = grow([...spot], width, height, 2);
+        let next = -1, nextApart = Math.max(SPOT_STANDS_APART, furthest * 0.4);
+        for (const at of looked) if (!spot.has(at) && beside.has(at)) { const d = apart(at); if (d >= nextApart) { nextApart = d; next = at; } }
+        if (next < 0) break;
+        // What fills most of the press is the surface the spot sits on, not the spot: a lip round
+        // a speck pressed with a brush larger than the speck (Episode 1's wide, 19 December).
+        const more = outlineFrom(next);
+        if (more.length > region.length * 0.5) break;
+        for (const at of more) spot.add(at);
+      }
+      const whole = withHoles([...spot]).filter((at) => inside.has(at));
+      const wholeSet = new Set(whole);
+      for (const at of grow(whole, width, height, 2)) if (inside.has(at) && (wholeSet.has(at) || apart(at) <= furthest)) mask[at] = 1;
       spots += 1;
     }
   }

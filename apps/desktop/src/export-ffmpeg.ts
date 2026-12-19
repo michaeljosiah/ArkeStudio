@@ -2,7 +2,7 @@ import { spawn as nodeSpawn } from "node:child_process";
 import { createReadStream, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { ffmpegFilterPath } from "@arke-studio/contracts";
-import { probeFfmpegGraphFileOption, runWithWindowsFfmpegArgs, type FfmpegRunner } from "@arke-studio/coordinator";
+import { ffmpegStream, probeFfmpegGraphFileOption, runWithWindowsFfmpegArgs, type FfmpegRunner } from "@arke-studio/coordinator";
 import { createMediaProcessRunner } from "./media-tools.js";
 
 type SpawnLike = typeof nodeSpawn;
@@ -211,5 +211,7 @@ export function createExportFfmpegRunner(
       }
       await runProcess(args, onProgress, signal, false, onSeconds);
     },
+    // Fix a spot on a take reads and writes raw frames (design turn 297c); never draws text.
+    stream: ffmpegStream(ffmpeg, spawn),
   };
 }

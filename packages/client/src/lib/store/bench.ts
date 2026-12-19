@@ -254,6 +254,15 @@ export function sendBenchFixSpot(worldId: string, sessionId: string, takeId: str
   return send({ kind: "bench-fix-spot", worldId, sessionId, requestId, takeId, marks: [...marks] } as ClientMessage) ? requestId : null;
 }
 
+/**
+ * Follow a take's spot (design turn 297c): the presses, each on its frame; answered by
+ * `bench.spot-followed`. Nothing is made; a later follow of the session stops this one.
+ */
+export function sendBenchFollowSpot(worldId: string, sessionId: string, takeId: string, marks: readonly BenchSpotMark[]): string | null {
+  const requestId = ulid();
+  return send({ kind: "bench-follow-spot", worldId, sessionId, requestId, takeId, marks: [...marks] } as ClientMessage) ? requestId : null;
+}
+
 export function sendBenchClearView(worldId: string, sessionId: string, takeId: string): void {
   send({ kind: "bench-clear-view", worldId, sessionId, requestId: ulid(), takeId } as ClientMessage);
 }

@@ -13,6 +13,7 @@ import { createNodeEffectRasterHost } from "./node-effect-renderer.js";
 import type { FfmpegRunner } from "../takes/export.js";
 import { probeFfmpegGraphFileOption } from "./ffmpeg-graph-probe.js";
 import { runWithWindowsFfmpegArgs } from "./windows-ffmpeg-args.js";
+import { ffmpegStream } from "./ffmpeg-stream.js";
 
 export function createNodeFfmpegRunner(ffmpeg: string, slateFont: string): FfmpegRunner {
   let fontVerified = false;
@@ -44,7 +45,7 @@ export function createNodeFfmpegRunner(ffmpeg: string, slateFont: string): Ffmpe
         if (code === 0 && !failure) resolve(); else reject(failure ?? new Error(stderr.trim() || `ffmpeg exited ${code}`)); });
       if (signal.aborted) abort();
     }));
-  } };
+  }, stream: ffmpegStream(ffmpeg) };
 }
 
 export function createNodeMediaHost(options: { ffmpeg: string; ffprobe: string; slateFont: string; workerPath: string }) {
