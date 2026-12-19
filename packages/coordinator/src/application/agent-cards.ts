@@ -466,8 +466,11 @@ export class AgentCards {
       // A grant's reach is its scope's rule, so the lifecycle checks it too, against the card it folds itself.
       ...(input.grantId || input.asGroup ? { agentGrant: input.scope ?? "changes" as const } : {}),
       // A client stands where a paired phone stands for host work: belt and braces beside the Arke-only
-      // rule. A setup card is the one host kind a client may answer (`decidedOnlyInArke`).
-      ...(card.actionKind === AGENT_SETUP_INSTALL_KIND || AGENT_FILE_KINDS.has(card.actionKind) ? {} : { hostActions: "refuse" as const }),
+      // rule. A setup card is the one host kind a client may answer (`decidedOnlyInArke`). The person's
+      // setting approving every card is the person's answer, given in advance (R-25b, 2026-12-19), so
+      // a take import or a file import it approves runs as it would from the Studio (Codex on PR 3805).
+      ...(card.actionKind === AGENT_SETUP_INSTALL_KIND || AGENT_FILE_KINDS.has(card.actionKind) || (input.grantId !== undefined && input.scope === "everything")
+        ? {} : { hostActions: "refuse" as const }),
     });
     if (result.disposition !== "recorded") {
       const now = await this.find(thread, card.actionId).catch(() => null);

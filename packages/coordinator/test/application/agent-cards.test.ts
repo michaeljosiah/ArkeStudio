@@ -52,8 +52,13 @@ const KINDS: Record<string, { authority: string; reads: readonly string[]; paylo
       composer: { mode: "video", provider: "comfyui", model: "comfyui-h3-reference-video", params: { kind: "video", durationSec: 5 }, brief: "A cell crosses the vessel." } } }),
     shown: price => ({ permissionReason: "spend-and-compute", body: { family: "generation", medium: "video", purpose: "A Bench take", prompt: "A cell crosses the vessel.", references: [],
       provider: "comfyui", model: "comfyui-h3-reference-video", quantity: 1, output: "One clip", cost: price ? "$0.80" : "No provider charge", estimatedMicroUsd: price } }) },
+  // A take import names a filed clip: host work, decided only in Arke, and refused to a client's answer.
+  "world-chat-production-take-import": { authority: "host", reads: ["scenes", "takes"],
+    payload: (worldId: string) => ({ kind: "world-chat-production-take-import", worldId, action: { kind: "production-take-import", productionId: "saltlight", sceneId: "sc_01",
+      shotId: "sh_001", media: "clip", artifactId: "ar_01JA0000000000000000000001", checkReceiptIds: [newId("check")] } }),
+    shown: () => ({ permissionReason: "host-file-access", body: { family: "host-action", action: "Import a take for shot 1", effect: "Files the clip as a take of shot 1." } }) },
 };
-type Kind = "world-chat-world-metadata" | "world-chat-bible-edit" | "rename-world" | "world-chat-sheet" | "world-chat-sheet-retire" | "world-chat-bench-generation";
+type Kind = "world-chat-world-metadata" | "world-chat-bible-edit" | "rename-world" | "world-chat-sheet" | "world-chat-sheet-retire" | "world-chat-bench-generation" | "world-chat-production-take-import";
 interface Prepared { cardId: string; state: string; decidedIn: string; grantable?: boolean; question: { title: string };
   decision?: { outcome: string; where: string; by: string; grantId?: string; answeredInMs?: number; fast?: boolean } }
 
@@ -90,6 +95,7 @@ async function fixture(options: { openGrants?: number } = {}) {
     prepareActions: async (_store, turn) => turn.actions.map(() => {
       const payload = KINDS[kind]!.payload(store.worldId);
       return { payload, intent: service.lifecycle.createIntent({ conversationId: turn.conversationId, turnId: turn.turnId as TurnId, worldId: store.worldId,
+        ...(kind === "world-chat-production-take-import" ? { productionId: "saltlight" } : {}),
         actionKind: kind, targets: [{ kind: "world", id: store.worldId }], payload,
         baseObservations: KINDS[kind]!.reads.map(requirement => ({ requirement, target: requirement === "world-metadata" ? store.worldId : requirement, revisionOrDigest: "v1", complete: true })) as never,
         createdAt: AT }) } as never;
@@ -854,7 +860,11 @@ it("the setting takes every card, spending, removal and what is decided only in 
   assert.deepEqual([free.state, free.decision?.where], ["completed", "session-grant"], "generation quoted at nothing too");
   assert.equal(free.decision?.grantId, removal.decision?.grantId, "under the every-card line already open: one line, not one a scope");
   assert.deepEqual((await settingLines(h)).map(([kind]) => kind), [agentSettingGrantKind("everything")], "every card's line, for what no narrower scope took");
-  assert.equal(h.executed(), 3);
+  // Host work, which a client's own answer may never give (Codex on PR 3805): the setting's is the person's.
+  h.use("world-chat-production-take-import");
+  const imported = await h.prepare();
+  assert.deepEqual([imported.state, imported.decision?.where], ["completed", "session-grant"], "a take import is approved and runs");
+  assert.equal(h.executed(), 4);
   assert.ok(h.store.schemaVersion >= AGENT_EVERY_CARD_SCHEMA_VERSION, "the every-card grant raises the world, which no earlier build reads");
   // The kinds no fixture card is drawn for: every card takes each of them; the two narrow scopes, a
   // standing approval's and "Approve all like this"'s, still take none.
