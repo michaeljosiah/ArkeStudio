@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as R
 import { BENCH_FIX_MARKS_MOST, type BenchSpotMark, type BenchTake } from "@arke-studio/contracts";
 import { Brush } from "./icons.js";
 import { Button } from "./ui.js";
-import { sendBenchFixSpot, subscribeBenchSpotFixed } from "../lib/store.js";
+import { sendBenchFixSpot, subscribeBenchSpotFixed, subscribeCommandFailures } from "../lib/store.js";
 
 /**
  * Fix a spot (design turn 297): a brush among a finished picture's tools. While it is on, a press
@@ -42,19 +42,26 @@ export function useFixSpot(worldId: string, sessionId: string, take: BenchTake |
     setOnFor(null);
     setMarks([]);
     setRefusal(null);
+    setPending(null);
   }, [takeId]);
-  useEffect(
-    () =>
-      subscribeBenchSpotFixed((answer) => {
-        if (answer.requestId !== pendingRef.current) return;
-        setPending(null);
-        if (answer.reason !== undefined) { setRefusal(answer.reason); return; }
-        // The fix is the next take and the wall moves to it; the brush is put away with it.
-        setOnFor(null);
-        setMarks([]);
-      }),
-    [],
-  );
+  useEffect(() => {
+    const fixed = subscribeBenchSpotFixed((answer) => {
+      if (answer.requestId !== pendingRef.current) return;
+      setPending(null);
+      if (answer.reason !== undefined) { setRefusal(answer.reason); return; }
+      // The fix is the next take and the wall moves to it; the brush is put away with it.
+      setOnFor(null);
+      setMarks([]);
+    });
+    // A press the coordinator could not carry out at all ends as a failed command, not an
+    // answer; without this the button would stay on "Fixing…" for good (codex on PR 3786).
+    const failed = subscribeCommandFailures((failure) => {
+      if (failure.command !== "bench-fix-spot" || failure.requestId === null || failure.requestId !== pendingRef.current) return;
+      setPending(null);
+      setRefusal(failure.reason);
+    });
+    return () => { fixed(); failed(); };
+  }, []);
   const on = applies && takeId !== null && onFor === takeId;
   return {
     on,
@@ -64,6 +71,7 @@ export function useFixSpot(worldId: string, sessionId: string, take: BenchTake |
     refusal: on ? refusal : null,
     toggle: () => {
       setRefusal(null);
+      setPending(null);
       setMarks([]);
       setOnFor(on ? null : takeId);
     },
@@ -82,6 +90,7 @@ export function useFixSpot(worldId: string, sessionId: string, take: BenchTake |
       setOnFor(null);
       setMarks([]);
       setRefusal(null);
+      setPending(null);
     },
     fix: () => {
       if (takeId === null || marks.length === 0 || pending !== null) return;

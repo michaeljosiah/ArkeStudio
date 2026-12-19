@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { BENCH_SPOT_FIX_SCHEMA_VERSION, ClientMessageSchema, newId, ulid, type ClientMessage, type DomainEvent, type SessionId } from "@arke-studio/contracts";
@@ -52,6 +52,25 @@ describe("the outline and the fill (design turn 297)", () => {
     assert.ok(Math.abs(r! - PINK[0]!) < 12 && Math.abs(g! - PINK[1]!) < 12 && Math.abs(b! - PINK[2]!) < 12, `the speck reads as lip: ${[r, g, b]}`);
     for (let at = 0; at < W * H; at++) if (mask[at] === 0) {
       assert.deepEqual([...fixed.data.subarray(at * 4, at * 4 + 4)], [...picture.data.subarray(at * 4, at * 4 + 4)], `pixel ${at} outside the outline is the source's`);
+    }
+  });
+
+  it("outlines each speck pressed, when two presses close together paint one joined region (codex on PR 3786)", () => {
+    const width = 100, height = 60, specks = [{ x: 40, y: 30 }, { x: 50, y: 30 }];
+    const data = new Uint8Array(width * height * 3);
+    for (let at = 0; at < width * height; at++) data.set(PINK, at * 3);
+    for (const speck of specks) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) data.set(RED, ((speck.y + dy) * width + speck.x + dx) * 3);
+    const picture: SpotPicture = { width, height, channels: 3, data };
+    const marks = specks.map((speck) => ({ x: (speck.x + 0.5) / width, y: (speck.y + 0.5) / height, r: 8 / width }));
+    const brush = brushMask(width, height, marks);
+    assert.equal(brush[30 * width + 45], 1, "the two presses paint one joined region");
+    const { mask, spots } = outlineSpots(picture, brush, marks);
+    assert.equal(spots, 2);
+    for (const speck of specks) assert.equal(mask[speck.y * width + speck.x], 1, `the speck at ${speck.x} is outlined`);
+    const fixed = fillSpots(picture, mask);
+    for (const speck of specks) {
+      const [r] = pixel(fixed, speck.x, speck.y);
+      assert.ok(Math.abs(r! - PINK[0]!) < 12, `the speck at ${speck.x} is painted out`);
     }
   });
 
@@ -151,6 +170,21 @@ describe("Fix a spot on the Bench (design turn 297)", () => {
       assert.equal((await w.bench.store.fold())!.takes.length, 1, "a refusal leaves no take behind");
     } finally { await w.close(); }
   });
+
+  it("writes nothing to a world closed while the spot was being painted, though the world was already raised (codex on PR 3786)", async () => {
+    const w = await fixture();
+    try {
+      // A first fix raises the world, so raising it again checks nothing.
+      await w.send({ kind: "bench-fix-spot", worldId: WORLD_ID, sessionId: w.sessionId, requestId: ulid(), takeId: w.takeId, marks: PRESS });
+      assert.equal(w.events.findLast((event) => event.type === "bench.spot-fixed")?.["reason" as never], undefined);
+      const before = await readFile(w.bench.store.eventsPath);
+      w.duringDecode.run = () => w.close();
+      await w.send({ kind: "bench-fix-spot", worldId: WORLD_ID, sessionId: w.sessionId, requestId: ulid(), takeId: w.takeId, marks: PRESS });
+      assert.equal(w.events.findLast((event) => event.type === "bench.spot-fixed")?.["reason" as never], "That world is no longer open");
+      assert.deepEqual(await readFile(w.bench.store.eventsPath), before, "the closed world's session log is as it was");
+      assert.equal((await readdir(join(w.worldDir, sessionMediaDir(w.sessionId, w.takeId), ".."))).length, 2, "no take folder was made");
+    } finally { await w.close(); }
+  });
 });
 
 /**
@@ -172,11 +206,12 @@ async function fixture({ ffmpeg = true }: { ffmpeg?: boolean } = {}) {
   await writeFile(source, sourceBytes);
   const hash = sha256(sourceBytes).slice(0, "sha256:".length + 16);
   await bench.store.append({ type: "take-completed", takeId, media: { file: "picture.png", hash: hash as never }, cost: { estimatedMicroUsd: 40000, actualMicroUsd: 40000 }, completedAt: CLOCK() });
+  const duringDecode: { run: (() => Promise<void>) | null } = { run: null };
   const runner: FfmpegRunner = {
     slateFont: "",
     async run(args) {
       const output = args.at(-1)!;
-      if (args.includes("pam")) await writeFile(output, writePam(lip()));
+      if (args.includes("pam")) { await duringDecode.run?.(); await writeFile(output, writePam(lip())); }
       else await copyFile(args[args.indexOf("-i") + 1]!, output);
     },
   };
@@ -184,5 +219,5 @@ async function fixture({ ffmpeg = true }: { ffmpeg?: boolean } = {}) {
   const coordinator = new Coordinator({ provider, adapter: null, changeLogPath: join(root, "changes.jsonl"), appVersion: "test", observeEvent: (event) => events.push(event), ...(ffmpeg ? { ffmpeg: runner } : {}) });
   const send = (message: ClientMessage) => coordinator.dispatch(ClientMessageSchema.parse(message));
   await coordinator["refreshWorldSnapshot"](WORLD_ID);
-  return { worldDir, sessionId, takeId, bench, source, sourceBytes, hash, events, send, close: () => provider.close() };
+  return { worldDir, sessionId, takeId, bench, source, sourceBytes, hash, events, send, duringDecode, close: () => provider.close() };
 }

@@ -7,7 +7,7 @@ import { MemoryRouter } from "react-router";
 import type { BenchSession, BenchTake, ClientMessage, ClientState } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
-import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
+import { __applyEventForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { FIXTURE_WORLD_ID } from "../src/screens/registry.js";
 import { benchTakeTools } from "../src/components/bench-take-tools.js";
 import { FIXTURE_STATE } from "./fixture-state.js";
@@ -151,6 +151,28 @@ describe("Fix a spot on the Bench (design turn 297)", () => {
     assert.equal(sent.takeId, SOURCE_ID);
     assert.deepEqual(sent.marks, [{ x: 0.5, y: 0.6, r: 12 / 800 }]);
     assert.equal(bench.container.querySelector('[data-testid="bench-fix"]')?.textContent, "Fixing…");
+  });
+
+  it("lets go of a press the coordinator could not carry out, and says why (codex on PR 3786)", async () => {
+    const bench = await openBench(session([picture(SOURCE_ID, 1)]));
+    await press(bench, '[data-testid="bench-fix-spot"]');
+    const box = bench.container.querySelector('[data-testid="bench-fix-picture"]')!;
+    await act(async () => {
+      const down = new dom.window.Event("pointerdown", { bubbles: true });
+      Object.assign(down, { clientX: 400, clientY: 270, pointerId: 1, button: 0 });
+      box.dispatchEvent(down);
+      box.dispatchEvent(Object.assign(new dom.window.Event("pointerup", { bubbles: true }), { pointerId: 1 }));
+    });
+    await press(bench, '[data-testid="bench-fix"]');
+    const sent = bench.sent.findLast((message) => message.kind === "bench-fix-spot") as Extract<ClientMessage, { kind: "bench-fix-spot" }>;
+    const reason = "This world has changes made outside Arke Studio waiting to be reviewed — resolve them before saving again.";
+    const at = "2026-12-18T10:02:00.000Z";
+    await act(async () => __applyEventForTest({ at, type: "command.failed", command: "bench-fix-spot", requestId: "another", reason }));
+    assert.equal(bench.container.querySelector('[data-testid="bench-fix"]')?.textContent, "Fixing…", "another press's failure is not this one's");
+    await act(async () => __applyEventForTest({ at, type: "command.failed", command: "bench-fix-spot", requestId: sent.requestId, reason }));
+    assert.equal(bench.container.querySelector('[data-testid="bench-fix"]')?.textContent, "Fix · free");
+    assert.equal((bench.container.querySelector('[data-testid="bench-fix"]') as HTMLButtonElement).disabled, false, "the marks are kept for another try");
+    assert.equal(bench.container.querySelector('[data-testid="bench-fix-refusal"]')?.textContent, reason);
   });
 
   it("Cancel puts the brush away and leaves the take as it was", async () => {

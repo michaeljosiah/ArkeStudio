@@ -89,14 +89,18 @@ const median = (values: number[]): number => {
 export const SPOT_STANDS_APART = 30;
 
 /**
- * What was pressed, inside the brush: for each painted region, the spot is looked for where the
- * brush was pressed (the inner half of each mark), as the pixel there standing furthest from the
- * region's surroundings. A press large enough to reach an edge, the line of the lips, must not
- * outline the edge because it stands further apart than the speck: the person pressed on the speck.
- * The outline is the pixels nearer in colour to that one than to the surroundings, joined to it,
- * then grown two pixels for the halo a compressed picture smears round a speck; the growth takes
- * no pixel standing further apart than the spot itself, which is another feature, not its halo.
- * A region where nothing stands apart is filled whole.
+ * What was pressed, inside the brush: each mark looks for its spot where it was pressed (the inner
+ * half of the mark), as the pixel there standing furthest from its painted region's surroundings.
+ * A press large enough to reach an edge, the line of the lips, must not outline the edge because
+ * it stands further apart than the speck: the person pressed on the speck. Each spot found is
+ * outlined as the pixels nearer in colour to it than to the surroundings, joined to it, then grown
+ * two pixels for the halo a compressed picture smears round a speck; the growth takes no pixel
+ * standing further apart than the spot itself, which is another feature, not its halo.
+ *
+ * Every mark finds its own spot, not one per painted region: two specks pressed close together
+ * paint one joined region, and a single spot per region painted out the first and silently left
+ * the second (codex on PR 3786). A region where no press finds anything standing apart is filled
+ * whole. `spots` counts what was painted out: each spot outlined, and each region filled whole.
  */
 export function outlineSpots(picture: SpotPicture, brush: Uint8Array, marks: readonly BenchSpotMark[] = []): { mask: Uint8Array; spots: number } {
   const { width, height, channels, data } = picture;
@@ -107,28 +111,45 @@ export function outlineSpots(picture: SpotPicture, brush: Uint8Array, marks: rea
     const [r, g, b] = colour(at);
     return Math.hypot(r - from[0]!, g - from[1]!, b - from[2]!);
   };
+  const cores = marks.map((mark) => ({ x: mark.x * width, y: mark.y * height, r: Math.max(1.5, (mark.r * width) / 2) }));
+  /** The region's pixels under one press's inner half. */
+  const underCore = (core: (typeof cores)[number], inside: ReadonlySet<number>) => {
+    const out: number[] = [];
+    for (let y = Math.max(0, Math.floor(core.y - core.r)); y <= Math.min(height - 1, Math.ceil(core.y + core.r)); y++) {
+      for (let x = Math.max(0, Math.floor(core.x - core.r)); x <= Math.min(width - 1, Math.ceil(core.x + core.r)); x++) {
+        const at = y * width + x;
+        if (inside.has(at) && (x + 0.5 - core.x) ** 2 + (y + 0.5 - core.y) ** 2 <= core.r ** 2) out.push(at);
+      }
+    }
+    return out;
+  };
+  let spots = 0;
   for (const region of painted) {
     const inside = new Set(region);
     const ring = [...grow(region, width, height, 3)].filter((at) => brush[at] !== 1);
-    if (ring.length === 0) { for (const at of region) mask[at] = 1; continue; }
+    if (ring.length === 0) { for (const at of region) mask[at] = 1; spots += 1; continue; }
     const surround = [0, 1, 2].map((c) => median(ring.map((at) => colour(at)[c]!)));
-    const cores = marks.map((mark) => ({ x: mark.x * width, y: mark.y * height, r: Math.max(1.5, (mark.r * width) / 2) }));
-    const pressed = (at: number) => {
-      const x = (at % width) + 0.5, y = Math.floor(at / width) + 0.5;
-      return cores.some((core) => (x - core.x) ** 2 + (y - core.y) ** 2 <= core.r ** 2);
-    };
-    const looked = cores.length > 0 ? region.filter(pressed) : region;
-    let seed = (looked[0] ?? region[0])!, furthest = -1;
-    for (const at of looked.length > 0 ? looked : region) { const d = apart(at, surround); if (d > furthest) { furthest = d; seed = at; } }
-    if (furthest < SPOT_STANDS_APART) { for (const at of region) mask[at] = 1; continue; }
-    const spotColour = colour(seed);
-    const near = new Uint8Array(brush.length);
-    for (const at of region) if (apart(at, spotColour) < apart(at, surround)) near[at] = 1;
-    const joined = regions(near, width, height).find((candidate) => candidate.includes(seed)) ?? [seed];
-    const joinedSet = new Set(joined);
-    for (const at of grow(joined, width, height, 2)) if (inside.has(at) && (joinedSet.has(at) || apart(at, surround) <= furthest)) mask[at] = 1;
+    const presses = cores.map((core) => underCore(core, inside)).filter((looked) => looked.length > 0);
+    // A seed per press, the furthest-standing pixel under it; presses on one speck share a seed.
+    const seeds = new Map<number, number>();
+    for (const looked of presses.length > 0 ? presses : [region]) {
+      let seed = looked[0]!, furthest = -1;
+      for (const at of looked) { const d = apart(at, surround); if (d > furthest) { furthest = d; seed = at; } }
+      if (furthest >= SPOT_STANDS_APART) seeds.set(seed, furthest);
+    }
+    if (seeds.size === 0) { for (const at of region) mask[at] = 1; spots += 1; continue; }
+    for (const [seed, furthest] of [...seeds].sort((a, b) => b[1] - a[1])) {
+      if (mask[seed] === 1) continue;
+      const spotColour = colour(seed);
+      const near = new Uint8Array(brush.length);
+      for (const at of region) if (apart(at, spotColour) < apart(at, surround)) near[at] = 1;
+      const joined = regions(near, width, height).find((candidate) => candidate.includes(seed)) ?? [seed];
+      const joinedSet = new Set(joined);
+      for (const at of grow(joined, width, height, 2)) if (inside.has(at) && (joinedSet.has(at) || apart(at, surround) <= furthest)) mask[at] = 1;
+      spots += 1;
+    }
   }
-  return { mask, spots: painted.length };
+  return { mask, spots };
 }
 
 /**
