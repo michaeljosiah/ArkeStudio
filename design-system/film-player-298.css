@@ -1,0 +1,29 @@
+/* Turn 298 · A film to Arke Player. What the turn adds to screens that are otherwise the app's own, which
+   film-player-298.app.css styles (the client's rules, scoped to .app298): an episode's chapters as stills
+   with their start, the cast's faces, the two covers, and the chapters strip in Arke's card. The rows,
+   the sheet, the made block and the card are the client's own (.fy-abv-*, .fy-actioncard). Type through
+   the tokens only (check-master's rule from turn 139). */
+
+/* ---------- The chapters: a still, its title, where it starts ---------- */
+.app298 .fp298-chs{display:flex;flex-direction:column;gap:6px;min-width:0}
+.app298 .fp298-ch{display:flex;align-items:center;gap:10px}
+.app298 .fp298-ch img{width:64px;height:36px;border-radius:4px;object-fit:cover;flex:none;background:var(--muted)}
+.app298 .fp298-ch .t{font:var(--type-ui);color:var(--foreground);min-width:150px}
+.app298 .fp298-at{font:var(--type-meta);font-family:var(--font-mono);color:var(--muted-foreground)}
+
+/* ---------- The cast: faces overlapping, then their names ---------- */
+.app298 .fp298-faces{display:inline-flex;margin-right:10px}
+.app298 .fp298-faces img{width:24px;height:24px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 2px var(--background)}
+.app298 .fp298-faces img+img{margin-left:-6px}
+
+/* ---------- The covers: Wide 16:9 and Tall 2:3, the same height ---------- */
+.app298 .fp298-covers{display:inline-flex;gap:8px;align-items:flex-end}
+.app298 .fp298-covers img{height:40px;border-radius:4px;object-fit:cover;background:var(--muted)}
+.app298 .fp298-covers .w{width:71px}
+.app298 .fp298-covers .t{width:27px}
+
+/* ---------- Arke's card: the chapters as a strip, each with its start ---------- */
+.app298 .fp298-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px}
+.app298 .fp298-strip span{display:flex;flex-direction:column;gap:3px}
+.app298 .fp298-strip img{width:100%;aspect-ratio:16/9;border-radius:4px;object-fit:cover;background:var(--muted)}
+.app298 .fp298-strip b{font:var(--type-meta);font-family:var(--font-mono);color:var(--muted-foreground)}
