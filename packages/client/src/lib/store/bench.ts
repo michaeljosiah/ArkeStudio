@@ -1,5 +1,5 @@
 import {
-  type BenchParams, type ClientMessage, type ClientState, type BenchMode, ulid, cutMusicComposer, type CutMusic,
+  type BenchParams, type BenchSpotMark, type ClientMessage, type ClientState, type BenchMode, ulid, cutMusicComposer, type CutMusic,
 } from "@arke-studio/contracts";
 import { send } from "./core.js";
 import { useStoreSelector } from "./hooks.js";
@@ -246,6 +246,12 @@ export function sendBenchTakeFiles(worldId: string, sessionId: string, takeId: s
 export function sendBenchDelete(worldId: string, sessionId: string, takeId: string): string | null {
   const requestId = ulid();
   return send({ kind: "bench-delete", worldId, sessionId, requestId, takeId } as ClientMessage) ? requestId : null;
+}
+
+/** Fix a spot (design turn 297): the marks pressed on a finished picture; answered by `bench.spot-fixed`. */
+export function sendBenchFixSpot(worldId: string, sessionId: string, takeId: string, marks: readonly BenchSpotMark[]): string | null {
+  const requestId = ulid();
+  return send({ kind: "bench-fix-spot", worldId, sessionId, requestId, takeId, marks: [...marks] } as ClientMessage) ? requestId : null;
 }
 
 export function sendBenchClearView(worldId: string, sessionId: string, takeId: string): void {

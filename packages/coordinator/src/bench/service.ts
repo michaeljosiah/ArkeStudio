@@ -16,6 +16,8 @@ import {
   benchDeleteRefusal,
   benchSessionSummary,
   benchUpscalePlan,
+  benchFixApplies,
+  type BenchSpotMark,
   UPSCALE_SIZE,
   benchSourceKey,
   benchTokenFor,
@@ -1559,6 +1561,40 @@ export function planBenchUpscale(
         landing: { dir: sessionMediaDir(session.id, takeId) },
       },
     ],
+  };
+}
+
+/**
+ * Plan one fix of a finished picture take (design turn 297): the reservation of the take it lands
+ * as, or why not in the clause the screen shows. The new take keeps the source's request (its
+ * model, brief and settings: what made the picture), less what only a generation sends, and adds
+ * `fix`, naming the source and the marks. In a shot's session it is filed as any take of the shot
+ * is, under identities of its own, so Accept files the fix and not its source.
+ */
+export function planBenchFix(
+  session: BenchSession,
+  options: { requestId: string; takeId: string; marks: readonly BenchSpotMark[]; spots: number; at: string },
+): { ok: false; reason: string } | { ok: true; reserved: BenchReservedTake; sourceFile: string } {
+  const source = session.takes.find((take) => take.id === options.takeId);
+  if (source === undefined) return { ok: false, reason: "That take is no longer in this session" };
+  if (!benchFixApplies(source) || source.media === undefined) return { ok: false, reason: "Only a finished picture can be fixed" };
+  const { referenceRoute: _route, sampling: _sampling, requestedSeed: _seed, fix: _fix, filing, ...kept } = source.request;
+  const request: BenchRequestSnapshot = {
+    ...kept,
+    ...(filing?.kind === "shot" ? { filing: { ...filing, productionTakeId: newId("tk") as never, frameArtifactId: newId("ar") as never } } : {}),
+    fix: {
+      sourceTakeId: source.id,
+      sourceN: source.n,
+      sourceHash: source.media.hash,
+      fill: "local",
+      marks: [...options.marks],
+      spots: Math.max(1, options.spots),
+    },
+  };
+  return {
+    ok: true,
+    reserved: { id: newId("tk") as BenchReservedTake["id"], n: session.nextTake, requestId: options.requestId, request, createdAt: options.at },
+    sourceFile: `${sessionMediaDir(session.id, source.id)}/${source.media.file}`,
   };
 }
 

@@ -831,6 +831,8 @@ const CLIENT_COMMAND_METADATA = {
   // can be restored from the session afterwards, so the confirm is the person's, not Arke's.
   "bench-delete": humanOnly("Deleting a take's files is confirmed by the person who sees the file list."),
   "bench-select-take": action("world", "command", "bench", "authored-change", ["bench", "takes"]),
+  // The brush is the person's: Arke's own fix, from a note, is its card (design turn 297d), a later step.
+  "bench-fix-spot": humanOnly("Fix a spot is marked on the picture by the person who sees it."),
   "stage-artifact-reference": action("world", "command", "world-store", "authored-change", ["artifacts", "references"]),
   "attach-files-correlated": action("world", "host-action", "host", "host-file-access", ["artifacts"]),
   "convert-performance": humanOnly("The audio panel owns explicit source audition, rights, review and spend decisions."),

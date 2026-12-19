@@ -57,7 +57,7 @@ import { RecoveryHistoryCommandSchema, RecoveryHistoryQuerySchema } from "./reco
 import { RecoveryActionCommandSchema } from "./recovery-actions.js";
 import { CharacterAliasesInputSchema } from "./world.js";
 import { RoutingCommandSchema } from "./world-chat-actions.js";
-import { BenchModeSchema, BenchParamsSchema, CutMusicSchema, WorldFilePathSchema } from "./bench.js";
+import { BENCH_FIX_MARKS_MOST, BenchModeSchema, BenchParamsSchema, BenchSpotMarkSchema, CutMusicSchema, WorldFilePathSchema } from "./bench.js";
 import { MusicSequenceSchema, MusicTrackEditSchema } from "./music.js";
 import { AudioSpineCommandSchema } from "./spine.js";
 import { ClientStateSchema, type ClientState } from "./client-state.js";
@@ -5004,6 +5004,20 @@ export const ClientMessageSchema = z.discriminatedUnion("kind", [
       sessionId: SessionIdSchema,
       requestId: UlidSchema,
       takeId: TakeIdSchema,
+    })
+    .strict(),
+  /**
+   * Paint marked spots out of a finished picture take (design turn 297): a new take beside its
+   * source, made on this computer and free. Answered by `bench.spot-fixed` under this requestId.
+   */
+  z
+    .object({
+      kind: z.literal("bench-fix-spot"),
+      worldId: UlidSchema,
+      sessionId: SessionIdSchema,
+      requestId: UlidSchema,
+      takeId: TakeIdSchema,
+      marks: z.array(BenchSpotMarkSchema).min(1).max(BENCH_FIX_MARKS_MOST),
     })
     .strict(),
   /** Remove a take from the session and its files from disk. Answered by `bench.take-deleted`. */

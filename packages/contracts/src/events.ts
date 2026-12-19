@@ -2638,6 +2638,18 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
       reason: z.string().optional(),
     })
     .strict(),
+  /** Correlated result of fixing a spot (design turn 297): the new take, or why not in one clause. */
+  z
+    .object({
+      ...base,
+      type: z.literal("bench.spot-fixed"),
+      worldId: UlidSchema,
+      sessionId: SessionIdSchema,
+      requestId: UlidSchema,
+      takeId: TakeIdSchema.optional(),
+      reason: z.string().optional(),
+    })
+    .strict(),
   /** Correlated result of deleting a take; a refusal carries its one clause. */
   z
     .object({
