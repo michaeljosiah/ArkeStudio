@@ -29,10 +29,10 @@ const TOKENS = "_ds/specone-design-system-b87656f3-7e74-4657-8cc8-d1409352969e/t
  */
 const SCREENS = [
   // BEGIN FILM PLAYER 298
-  { group: "A film to Arke Player · turn 298", screen: "Arke Player on a film’s Publish page", frame: "298a", route: "World / Production / Publish", status: "drawn", checked: "2026-12-19", controls: [], notes: ["Drawn 19 December 2026 for the owner’s approval. Not built."] },
-  { group: "A film to Arke Player · turn 298", screen: "The episode’s package, read from the production", frame: "298b", route: "World / Production / Publish · Arke Player", status: "drawn", checked: "2026-12-19", controls: [], notes: ["Drawn 19 December 2026 for the owner’s approval. Not built."] },
-  { group: "A film to Arke Player · turn 298", screen: "Made", frame: "298c", route: "World / Production / Publish · Arke Player", status: "drawn", checked: "2026-12-19", controls: [], notes: ["Drawn 19 December 2026 for the owner’s approval. Not built."] },
-  { group: "A film to Arke Player · turn 298", screen: "From a note", frame: "298d", route: "World / Production / Publish · Builder Chat", status: "drawn", checked: "2026-12-19", controls: [], notes: ["Drawn 19 December 2026 for the owner’s approval. Not built."] },
+  { group: "A film to Arke Player · turn 298", screen: "Arke Player on a film’s Publish page", frame: "298a", route: "World / Production / Publish", status: "drawn", checked: "2026-12-19", controls: [], notes: ["Drawn 19 December 2026. Approved by the owner the same day. Not built."] },
+  { group: "A film to Arke Player · turn 298", screen: "The episode’s package, read from the production", frame: "298b", route: "World / Production / Publish · Arke Player", status: "drawn", checked: "2026-12-19", controls: [], notes: ["Drawn 19 December 2026. Approved by the owner the same day. Not built."] },
+  { group: "A film to Arke Player · turn 298", screen: "Made", frame: "298c", route: "World / Production / Publish · Arke Player", status: "drawn", checked: "2026-12-19", controls: [], notes: ["Drawn 19 December 2026. Approved by the owner the same day. Not built."] },
+  { group: "A film to Arke Player · turn 298", screen: "From a note", frame: "298d", route: "World / Production / Publish · Builder Chat", status: "drawn", checked: "2026-12-19", controls: [], notes: ["Drawn 19 December 2026. Approved by the owner the same day. Not built."] },
   // END FILM PLAYER 298
 
   // BEGIN FIX SPOT 297
@@ -1281,7 +1281,7 @@ const SCREENS = [
 
 /** Standalone pages in this folder and where they stand. Listed here so it is findable at all. */
 const PAGES = [
-  { file: "film-player-298.review.html", what: "Turn 298: A film to Arke Player. An episode of a film made into its Arke Player package on Publish: the card, the sheet that reads its chapters, titles, series, cast and covers from the production, the package made, and Arke making it from a note.", state: "drawn 19 December 2026; for the owner’s approval" },
+  { file: "film-player-298.review.html", what: "Turn 298: A film to Arke Player. An episode of a film made into its Arke Player package on Publish: the card, the sheet that reads its chapters, titles, series, cast and covers from the production, the package made, and Arke making it from a note.", state: "approved 19 December 2026; not built" },
   { file: "fix-spot-297.review.html", what: "Turn 297: Fix a spot. A speck painted out of a picture or a take on the Bench without making it again: the spot marked, Local or Model, the fix landed as the next take with Before and After, a take’s spot followed through its frames, and Arke answering a note with the same fix.", state: "approved 18 December 2026; not built" },
   { file: "cut-sound-296.review.html", what: "Turn 296: sound in the Cut. A sound clip’s Loop and Anchor rows under Gate and Tame, LOOP and ANCHOR on its lane, and the film’s Master loudness in its mix.", state: "approved 17 December 2026" },
   { file: "cut-episodes-295.review.html", what: "Turn 295: an episode in the Cut. The Cut’s picker lists each episode above its scenes; an episode opens as its stretch of the one timeline, as a scene does, with its own panel, Watch episode and Export episode; a scene of an episode has its episode as a way back.", state: "approved 17 December 2026" },
