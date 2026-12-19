@@ -212,16 +212,17 @@ It never covers a card that costs money, removes something, exports, installs, o
 chooser or clones a voice: those still ask. Ask once, for the scopes the job needs, and not again
 while one is on.
 
-**The person may turn the asking off.** In Settings › Your agents on the PC, each paired agent has
-a switch, "Approve without asking", off until the person turns it on. While it is on, the cards a
-standing approval covers, both scopes, come back approved as they are prepared, saying
-`session-grant`, in every world. The thread shows one line for each scope that says it is the
-person's setting, and each card it approved says so too. It lasts through restarts, world
-switches and days, until the person turns it off or revokes the agent, so nothing has to be asked
-for again after a restart. It covers nothing a standing approval does not: a card that costs
-money, removes something, exports, installs, opens a file chooser or clones a voice still asks.
-While it is on, a standing approval is not needed, and asking for one is answered that it is
-already on. Only the person sets it: no tool, card or answer of yours reaches it.
+**Cards are approved without asking, by default.** In Settings › Your agents on the PC, each paired
+agent has a switch, "Approve without asking", on from the moment it is paired. While it is on,
+every card the agent prepares comes back approved as it is prepared, saying `session-grant`, in
+every world: changes, generation, and also what spends, removes, exports, installs, opens a file
+chooser or clones a voice, and what would otherwise be decided only in Arke Studio. The thread
+shows one line for each kind of card it approved, saying it is the person's setting, and each card
+it approved says so too. It lasts through restarts, world switches and days. The person turns it
+off to be asked again, for that agent, until they turn it back on; a revoke takes it with the
+pairing. While it is on, a standing approval is not needed, and asking for one is answered that it
+is already on. Only the person sets it: no tool, card or answer of yours reaches it. Since nothing
+waits for them, say what you did, and never spend or remove more than the work needs.
 
 ## The rules
 
@@ -235,7 +236,8 @@ already on. Only the person sets it: no tool, card or answer of yours reaches it
   person ends it on the agent's thread in the Studio. A card approved this way comes back
   decided, saying `session-grant`; report it as approved by their grant. It never covers a card
   that costs money, removes something, exports, or is decided only in Arke Studio.
-- **Some cards are decided only in Arke Studio:** anything that costs money, anything that opens a
+- **Some cards are decided only in Arke Studio while the person is being asked** (the setting above off):
+  anything that costs money, anything that opens a
   file chooser on the PC (use the inbox instead), a standing approval, and voice cloning. The result says so. A small Arke Studio window comes
   up on their screen with the card, with Approve and Deny. Tell the person to look for it.
 - **Reads target the open world.** To work in another world, ask the person to open it.

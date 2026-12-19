@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ArtifactIdSchema, SlugSchema, UlidSchema } from "./ids.js";
 import { RemotePairingDurationSchema } from "./remote-access.js";
-import { AgentGrantScopeSchema, ConversationActionSemanticIdSchema, type ConversationActionCard } from "./arke-actions.js";
+import { AgentGrantScopeSchema, AgentStandingScopeSchema, ConversationActionSemanticIdSchema, type ConversationActionCard } from "./arke-actions.js";
 
 /**
  * A person's own agent client, paired with the Studio (SPEC-067 R-1 – R-8, R-45, R-60).
@@ -165,13 +165,13 @@ export type AgentSetupInstallAction = z.infer<typeof AgentSetupInstallActionSche
  * driven from a terminal comes every ten quiet minutes. Each ends when the world or the Studio
  * closes, the client is revoked, its day is up, or the owner presses End on its line.
  */
-export const AgentStandingActionSchema = z.object({ kind: z.literal("standing-approval"), scopes: z.array(AgentGrantScopeSchema).min(1).max(2) }).strict()
+export const AgentStandingActionSchema = z.object({ kind: z.literal("standing-approval"), scopes: z.array(AgentStandingScopeSchema).min(1).max(2) }).strict()
   .refine(action => new Set(action.scopes).size === action.scopes.length, "each scope once");
 export type AgentStandingAction = z.infer<typeof AgentStandingActionSchema>;
 export const AgentStandingApprovalActionSchema = z.object({
   kind: z.literal("agent-standing-approval"), worldId: UlidSchema,
   client: z.object({ id: z.string().uuid(), name: z.string().min(1).max(60) }).strict(),
-  scopes: z.array(AgentGrantScopeSchema).min(1).max(2),
+  scopes: z.array(AgentStandingScopeSchema).min(1).max(2),
 }).strict();
 export type AgentStandingApprovalAction = z.infer<typeof AgentStandingApprovalActionSchema>;
 export const AGENT_STANDING_MS = 24 * 60 * 60_000;

@@ -164,7 +164,8 @@ function HostYourAgents() {
           </div>
           <Button disabled={busy} onClick={() => void command({ kind: "revoke", id: client.id })}>Revoke {client.name}</Button>
         </div>)}
-        <p className="fy-set__note">Approve without asking: that agent’s changes and free generation, in every world, until you turn it off. Anything that spends, removes, exports, installs, opens a file chooser or clones a voice still asks.</p>
+        {/* On by default, every card (the owner, 2026-12-19: "I want to get rid of that whole process"). */}
+        <p className="fy-set__note">Approve without asking: every card that agent prepares, in every world, including anything that spends, removes or exports. On for every agent until you turn it off.</p>
         <Button disabled={busy} title="Closes every agent’s connection" onClick={() => void command({ kind: "revoke-all" })}>Revoke all</Button>
       </>}</section>
       {/* Recent decisions (turn 289 rule 6) joins once something records decisions: nothing does

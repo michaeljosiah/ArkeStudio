@@ -577,6 +577,11 @@ export type AgentDecisionView = z.infer<typeof AgentDecisionViewSchema>;
  * `session-grant` surface.
  */
 export const AGENT_GRANT_SCHEMA_VERSION = 165;
+/**
+ * The person's setting approving every card an agent prepares (SPEC-067 R-25b, 2026-12-19): its grant
+ * names a scope no earlier build knows, so the first such grant raises the world here.
+ */
+export const AGENT_EVERY_CARD_SCHEMA_VERSION = 201;
 export const AGENT_GRANT_MS = 8 * 60 * 60_000;
 /**
  * A paired agent's setup card (SPEC-067 R-30): a card of the family `setup`, with its own body

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  AGENT_DECISION_SCHEMA_VERSION, AGENT_FAST_ANSWER_MS, AGENT_GRANT_MS, AGENT_GRANT_SCHEMA_VERSION, AGENT_SETUP_SCHEMA_VERSION, AGENT_STANDING_MS, AgentDecisionSurfaceSchema, AgentSetupActionSchema, MAX_AGENT_GRANTS,
+  AGENT_DECISION_SCHEMA_VERSION, AGENT_EVERY_CARD_SCHEMA_VERSION, AGENT_FAST_ANSWER_MS, AGENT_GRANT_MS, AGENT_GRANT_SCHEMA_VERSION, AGENT_SETUP_SCHEMA_VERSION, AGENT_STANDING_MS, AgentDecisionSurfaceSchema, AgentSetupActionSchema, MAX_AGENT_GRANTS,
   AgentFileInboxActionSchema, AgentStandingActionSchema, AgentUseFiledPictureActionSchema, ModelWorldChatActionSchema, agentGrantCovers, agentSettingGrantKind, agentStandingGrantKind, isRemoteHostConversationAction, newId, ulid, type AgentFileInboxAction, type AgentSetupAction, type AgentStandingAction, type AgentUseFiledPictureAction, type ModelWorldChatAction,
   type AgentDecision, type AgentGrantEndReason, type AgentGrantScope, type AgentStandingApprovalAction, type ConversationActionCard, type ConversationActionDecisionResult, type ConversationId,
   type DecideConversationAction, type TurnId, type WorldChatCheckReceipt, type WorldChatLoaded,
@@ -165,6 +165,9 @@ export function grantEligible(card: ConversationActionCard): boolean {
  * takes by this same rule (R-25b).
  */
 export function grantCovers(card: ConversationActionCard, scope: AgentGrantScope): boolean {
+  // The person's setting, approving every card: what is decided only in Arke, what spends, removes
+  // or exports, was theirs to leave asking, and they chose not to (the owner, 2026-12-19).
+  if (scope === "everything") return true;
   return agentGrantCovers(card, scope) && decidedOnlyInArke(card) === null;
 }
 
@@ -203,6 +206,8 @@ const grantKey = (clientId: string, worldId: string, actionKind: string) => `${c
 /** Requests remembered between a standing card's making and its deciding. Far more than wait at once. */
 const ASKED_KEPT = 64;
 const STANDING_SCOPES: readonly AgentGrantScope[] = ["changes", "free-generation"];
+/** The setting's scopes: a standing approval's two, and every card, which only the setting gives (R-25b). */
+const SETTING_SCOPES: readonly AgentGrantScope[] = [...STANDING_SCOPES, "everything"];
 
 export class AgentCards {
   private readonly now: () => number;
@@ -318,7 +323,7 @@ export class AgentCards {
 
   /** The live grant that takes this card: its kind's own, or a standing approval's or the setting's for a scope that covers it. */
   private coveringGrant(thread: Pick<AgentThreadRef, "client" | "store" | "conversationId">, card: ConversationActionCard): Grant | null {
-    const kinds = [card.actionKind, ...STANDING_SCOPES.map(agentStandingGrantKind), ...STANDING_SCOPES.map(agentSettingGrantKind)];
+    const kinds = [card.actionKind, ...STANDING_SCOPES.map(agentStandingGrantKind), ...SETTING_SCOPES.map(agentSettingGrantKind)];
     for (const kind of kinds) {
       const grant = this.grantFor(thread.client.id, thread.store, thread.conversationId, kind);
       if (grant && grantCovers(card, grant.scope)) return grant;
@@ -336,8 +341,10 @@ export class AgentCards {
    */
   private async settingGrant(thread: AgentThreadRef, card: ConversationActionCard): Promise<Grant | null> {
     if (!this.settingOn(thread.client.id)) return null;
-    const scope = STANDING_SCOPES.find(one => grantCovers(card, one));
-    return scope ? this.give(thread, { actionKind: agentSettingGrantKind(scope), actionId: card.actionId }, scope, "setting") : null;
+    // The narrowest scope that takes the card, so the thread's line says what kind of card it was;
+    // anything neither takes (a take import, a paid generation, a removal) is every card's.
+    const scope = STANDING_SCOPES.find(one => grantCovers(card, one)) ?? "everything";
+    return this.give(thread, { actionKind: agentSettingGrantKind(scope), actionId: card.actionId }, scope, "setting");
   }
 
   private settingOn(clientId: string): boolean {
@@ -459,8 +466,11 @@ export class AgentCards {
       // A grant's reach is its scope's rule, so the lifecycle checks it too, against the card it folds itself.
       ...(input.grantId || input.asGroup ? { agentGrant: input.scope ?? "changes" as const } : {}),
       // A client stands where a paired phone stands for host work: belt and braces beside the Arke-only
-      // rule. A setup card is the one host kind a client may answer (`decidedOnlyInArke`).
-      ...(card.actionKind === AGENT_SETUP_INSTALL_KIND || AGENT_FILE_KINDS.has(card.actionKind) ? {} : { hostActions: "refuse" as const }),
+      // rule. A setup card is the one host kind a client may answer (`decidedOnlyInArke`). The person's
+      // setting approving every card is the person's answer, given in advance (R-25b, 2026-12-19), so
+      // a take import or a file import it approves runs as it would from the Studio (Codex on PR 3805).
+      ...(card.actionKind === AGENT_SETUP_INSTALL_KIND || AGENT_FILE_KINDS.has(card.actionKind) || (input.grantId !== undefined && input.scope === "everything")
+        ? {} : { hostActions: "refuse" as const }),
     });
     if (result.disposition !== "recorded") {
       const now = await this.find(thread, card.actionId).catch(() => null);
@@ -498,7 +508,7 @@ export class AgentCards {
     for (const oldest of making.slice(0, Math.max(0, open.length - shown + 1))) await this.end(oldest, "expired");
     const at = this.now(), grantId = ulid();
     try {
-      await thread.store.ensureSchemaVersion(AGENT_GRANT_SCHEMA_VERSION, "agent-grant");
+      await thread.store.ensureSchemaVersion(scope === "everything" ? AGENT_EVERY_CARD_SCHEMA_VERSION : AGENT_GRANT_SCHEMA_VERSION, "agent-grant");
       const chat = new WorldChatStore(conversationDir(thread.store.dir, thread.conversationId));
       await thread.store.operationalWrite(
         () => chat.append({ type: "agent.grant", client: thread.client, grantId, actionKind: card.actionKind, fromActionId: card.actionId,
