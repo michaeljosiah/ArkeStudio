@@ -116,9 +116,26 @@ describe("planning a fix (design turn 297)", () => {
         assert.notEqual(filing.productionTakeId, shot.productionTakeId, "Accept files the fix, not its source");
         assert.notEqual(filing.frameArtifactId, shot.frameArtifactId);
       }
+      // A clip on a board keeps its board, members and bounds, under identities of its own (codex on PR 3801).
+      const board = { kind: "board" as const, productionId: "saltlight", sceneId: "sc_04", productionTakeId: newId("tk"), members: [{ shotId: "sh_12", number: 12, startSec: 0, endSec: 4, takeId: newId("tk") }, { shotId: "sh_13", number: 13, startSec: 4, endSec: 7.5, takeId: newId("tk") }] };
+      const clip = { ...session.takes[0]!, request: { ...session.takes[0]!.request, mode: "video" as const, params: { kind: "video" as const }, filing: board as never } };
+      const ofClip = planBenchFix({ ...session, takes: [clip] }, { requestId: "fix-5", takeId: w.takeId, marks: [{ ...PRESS[0]!, frame: 3 }], spots: 1, frames: { painted: 10, total: 20 }, at: CLOCK() });
+      assert.ok(ofClip.ok, ofClip.ok ? undefined : ofClip.reason);
+      const boardFiling = ofClip.ok ? ofClip.reserved.request.filing : undefined;
+      assert.equal(boardFiling?.kind, "board");
+      if (boardFiling?.kind === "board") {
+        assert.notEqual(boardFiling.productionTakeId, board.productionTakeId);
+        assert.deepEqual(boardFiling.members.map(({ shotId, number, startSec, endSec }) => ({ shotId, number, startSec, endSec })), board.members.map(({ shotId, number, startSec, endSec }) => ({ shotId, number, startSec, endSec })));
+        assert.ok(boardFiling.members.every((member, index) => member.takeId !== board.members[index]!.takeId));
+      }
       assert.deepEqual(planBenchFix(session, { requestId: "fix-2", takeId: newId("tk"), marks: PRESS, spots: 1, at: CLOCK() }), { ok: false, reason: "That take is no longer in this session" });
-      const video = { ...session, takes: [{ ...session.takes[0]!, request: { ...session.takes[0]!.request, mode: "video" as const } }] };
-      assert.deepEqual(planBenchFix(video, { requestId: "fix-3", takeId: w.takeId, marks: PRESS, spots: 1, at: CLOCK() }), { ok: false, reason: "Only a finished picture can be fixed" });
+      // A fix of an upscaled take is no upscale itself (design turn 297c).
+      const upscaled = { ...session, takes: [{ ...session.takes[0]!, request: { ...session.takes[0]!.request, mode: "video" as const, params: { kind: "video" as const }, upscale: { sourceTakeId: newId("tk"), sourceN: 1, to: { width: 1920, height: 1080 } } as never } }] };
+      const ofUpscale = planBenchFix(upscaled, { requestId: "fix-4", takeId: w.takeId, marks: [{ ...PRESS[0]!, frame: 3 }], spots: 1, frames: { painted: 10, total: 20 }, at: CLOCK() });
+      assert.ok(ofUpscale.ok && ofUpscale.reserved.request.upscale === undefined && ofUpscale.reserved.request.fix !== undefined);
+      // A take is fixed too now (design turn 297c); one still being made is not.
+      const making = { ...session, takes: [{ ...session.takes[0]!, status: "running" as const }] };
+      assert.deepEqual(planBenchFix(making as never, { requestId: "fix-3", takeId: w.takeId, marks: PRESS, spots: 1, at: CLOCK() }), { ok: false, reason: "Only a finished picture can be fixed" });
     } finally { await w.close(); }
   });
 });

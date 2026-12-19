@@ -31,7 +31,7 @@ export {
   subscribeStoryPublications, publishStory, listStoryPublications, subscribeAudiobookListening,
   subscribeAudioStudio, subscribeAudiobookMix,
   subscribeBenchSubjectOpened, subscribeBenchReferenceUsed, subscribeBenchSubjectAccepted,
-  subscribeBenchTakeFiles, subscribeBenchTakeDeleted, subscribeBenchSpotFixed, subscribeLookRename, renameSavedLook,
+  subscribeBenchTakeFiles, subscribeBenchTakeDeleted, subscribeBenchSpotFixed, subscribeBenchSpotFollowed, subscribeLookRename, renameSavedLook,
   subscribeReferenceImages, browseReferenceImages, subscribeWorldArtifacts, browseWorldArtifacts,
   borrowArtifacts, borrowTakes, subscribeWorldChatMediaOpened, subscribeConversationActionDecision,
   subscribeLyricsDrafted, subscribeMusicLyricsDrafted, subscribeMusicHeardIn,
@@ -243,7 +243,7 @@ export {
   sendBenchClose, sendBenchTitle, sendBenchCompose, sendBenchAddReference, sendBenchEnhanceBrief,
   sendBenchDraftLyrics, sendBenchPresetSave, sendBenchPresetDelete, sendBenchRemoveReference,
   sendBenchUploadReferences, sendBenchDispatch, sendBenchRerun, sendBenchUpscale, sendBenchKeep,
-  sendBenchUseReference, sendBenchAccept, sendBenchDiscard, sendBenchTakeFiles, sendBenchDelete, sendBenchFixSpot,
+  sendBenchUseReference, sendBenchAccept, sendBenchDiscard, sendBenchTakeFiles, sendBenchDelete, sendBenchFixSpot, sendBenchFollowSpot,
   sendBenchClearView, sendBenchSelectTake, sendStageArtifactReference, sendAttachFilesCorrelated,
 } from "./store/bench.js";
 

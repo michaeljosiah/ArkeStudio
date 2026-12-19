@@ -1,7 +1,7 @@
 import { copyFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BENCH_DELETE_FILED, BENCH_SPOT_FIX_SCHEMA_VERSION, benchDeleteRefusal, type BenchSession, type BenchTake, characterAudioRoute, type ClientState, type ClonedVoice, type ConversationId, directionSchemaVersion, engineFloorClause, type Job, type ModelManifest, needsExpressiveDirection, type QueueCommand, rebuildBenchPrefill, type RecipeIdentity, type SessionId, voiceSourceFor } from "@arke-studio/contracts";
+import { BENCH_DELETE_FILED, BENCH_SPOT_FIX_SCHEMA_VERSION, BENCH_SPOT_FIX_TAKE_SCHEMA_VERSION, benchDeleteRefusal, benchFixApplies, type BenchSession, type BenchTake, characterAudioRoute, type ClientState, type ClonedVoice, type ConversationId, directionSchemaVersion, engineFloorClause, type Job, type ModelManifest, needsExpressiveDirection, type QueueCommand, rebuildBenchPrefill, type RecipeIdentity, type SessionId, voiceSourceFor } from "@arke-studio/contracts";
 import type { AppSettingsFile } from "../app-settings.js";
 import { needsStartFrame } from "@arke-studio/contracts";
 import { openCutMusic } from "../bench/cut-music.js";
@@ -19,6 +19,7 @@ import { describeCoordinatorError } from "../errors/user-message.js";
 import { measureDurationSec, measureMediaInfo, type MediaProbe } from "../media/probe.js";
 import { artifactShortHash } from "../artifacts/short-hash.js";
 import { fixSpotsInPicture } from "../bench/spot-fill.js";
+import { followTake, paintTake, type TakeSize } from "../bench/spot-take.js";
 import { sessionMediaDir } from "../bench/store.js";
 import type { FfmpegRunner } from "../takes/export.js";
 import { MEDIA_HAS_VIDEO_SCHEMA_VERSION } from "../world/commit.js";
@@ -49,6 +50,15 @@ import type { CommandModule, CommandOf } from "./router.js";
  */
 /** A fix whose world closed, or was opened elsewhere, while it was being painted. */
 class WorldGone extends Error {}
+/** A fix or a follow refused for a reason the person is told as it is. */
+class FixRefusal extends Error {}
+
+/** A take's size for reading its frames: null where it was never measured. */
+function takeSize(take: BenchTake): TakeSize | null {
+  const info = take.media?.info;
+  if (info?.width === undefined || info.height === undefined) return null;
+  return { width: info.width, height: info.height, ...(info.frameRate !== undefined ? { frameRate: info.frameRate } : {}) };
+}
 const FIX_WORLD_GONE = "That world is no longer open";
 
 export function benchCommands(ctx: CommandContext, deps: {
@@ -56,6 +66,12 @@ export function benchCommands(ctx: CommandContext, deps: {
   mediaProbe: MediaProbe | undefined;
   /** The app's FFmpeg, which reads and writes a picture Fix a spot paints (design turn 297); absent on a host without one. */
   ffmpeg?: FfmpegRunner | undefined;
+  /**
+   * Aborted the moment the Studio begins to stop. Fix a spot's FFmpeg runs listen to it as well
+   * as to the world closing: shutdown waits for every command in flight before it closes the
+   * world, so a follow or a fix that heard only the world would hold the quit open to its end.
+   */
+  shutdown?: AbortSignal | undefined;
   pickFiles: ((input: { accept: readonly string[] }) => Promise<readonly string[]>) | undefined;
   boundaryFrameMaker: BoundaryFrameMaker | undefined;
   /** Where a board's picture cuts, so its segments are filed there (issue 3410); absent on a host without picture tools. */
@@ -875,6 +891,7 @@ export function benchCommands(ctx: CommandContext, deps: {
     if (!store || store.worldId !== msg.worldId || !bench) return answer(undefined, "That session is no longer available");
     // A lock found deposed on disk aborts the closing signal too, so `lost` covers both.
     const gone = () => !deps.stillOpen(store) || ctx.stopping() || store.closingSignal.aborted;
+    const ending = deps.shutdown !== undefined ? AbortSignal.any([store.closingSignal, deps.shutdown]) : store.closingSignal;
     const lost = (error: unknown) => error instanceof WorldGone || gone();
     const owned = async () => {
       if (gone()) throw new WorldGone();
@@ -885,35 +902,48 @@ export function benchCommands(ctx: CommandContext, deps: {
     if (already !== undefined) return answer(already.id);
     if (!deps.ffmpeg) return answer(undefined, "Needs FFmpeg");
     const source = bench.session.takes.find((take) => take.id === msg.takeId);
+    const video = source?.request.mode === "video";
+    if (video && deps.ffmpeg.stream === undefined) return answer(undefined, "Needs FFmpeg");
     if (source?.media !== undefined) {
       // The picture marked is the picture fixed: a file that changed since is refused, not painted.
       const bytes = await readFile(toExtendedLength(join(store.dir, sessionMediaDir(bench.session.id, source.id), source.media.file))).catch(() => null);
-      if (bytes === null || artifactShortHash(bytes) !== source.media.hash) return answer(undefined, "That picture changed since it was marked");
+      if (bytes === null || artifactShortHash(bytes) !== source.media.hash) return answer(undefined, video ? "That take changed since it was marked" : "That picture changed since it was marked");
     }
     const scratch = await mkdtemp(join(tmpdir(), "arke-fixed-"));
     try {
-      const fixed = join(scratch, "take.png");
-      let spots: number;
+      // A take's fix is the next take, its spot followed and painted out of every frame it was
+      // found on (design turn 297c); a picture's is the next picture.
+      const name = video ? "take.mp4" : "take.png";
+      const fixed = join(scratch, name);
+      let spots: number, frames: { painted: number; total: number } | undefined;
       try {
-        if (source?.media === undefined) throw new Error("Only a finished picture can be fixed");
-        ({ spots } = await fixSpotsInPicture(
-          deps.ffmpeg,
-          toExtendedLength(join(store.dir, sessionMediaDir(bench.session.id, source.id), source.media.file)),
-          fixed,
-          msg.marks,
-          store.closingSignal,
-        ));
+        if (source?.media === undefined || !benchFixApplies(source)) throw new FixRefusal("Only a finished picture can be fixed");
+        const file = toExtendedLength(join(store.dir, sessionMediaDir(bench.session.id, source.id), source.media.file));
+        if (video) {
+          if (msg.marks.some((mark) => mark.frame === undefined)) throw new FixRefusal("Press the spot on a paused frame");
+          const size = takeSize(source);
+          if (size === null) throw new FixRefusal("That take has not been measured yet");
+          const plan = await followTake(deps.ffmpeg, file, size, msg.marks, ending);
+          if (plan === null) throw new FixRefusal("Nothing stands apart where it was pressed");
+          const painted = await paintTake(deps.ffmpeg, file, size, plan, ending, { target: fixed });
+          if (painted.painted === 0) throw new FixRefusal("The spot could not be followed");
+          spots = plan.presses.length;
+          frames = { painted: painted.painted, total: plan.frames };
+        } else {
+          ({ spots } = await fixSpotsInPicture(deps.ffmpeg, file, fixed, msg.marks, ending));
+        }
       } catch (error) {
         deps.log({ kind: "bench.fix-spot-failed", worldId: msg.worldId, takeId: msg.takeId, reason: describeCoordinatorError(error) });
         if (gone()) return answer(undefined, FIX_WORLD_GONE);
-        return answer(undefined, source?.media === undefined ? "Only a finished picture can be fixed" : "The spot could not be painted out");
+        if (error instanceof FixRefusal) return answer(undefined, error.message);
+        return answer(undefined, "The spot could not be painted out");
       }
-      const plan = planBenchFix(bench.session, { requestId: msg.requestId, takeId: msg.takeId, marks: msg.marks, spots, at: ctx.nowIso() });
+      const plan = planBenchFix(bench.session, { requestId: msg.requestId, takeId: msg.takeId, marks: msg.marks, spots, ...(frames !== undefined ? { frames } : {}), at: ctx.nowIso() });
       if (!plan.ok) return answer(undefined, plan.reason);
       let reservation;
       try {
         await owned();
-        await store.ensureSchemaVersion(BENCH_SPOT_FIX_SCHEMA_VERSION, "bench");
+        await store.ensureSchemaVersion(video ? BENCH_SPOT_FIX_TAKE_SCHEMA_VERSION : BENCH_SPOT_FIX_SCHEMA_VERSION, "bench");
         await owned();
         reservation = await bench.store.append({ type: "takes-reserved", takes: [plan.reserved] }, { at: ctx.nowIso(), requestId: msg.requestId });
       } catch (error) {
@@ -929,20 +959,20 @@ export function benchCommands(ctx: CommandContext, deps: {
         const dir = sessionMediaDir(bench.session.id, takeId);
         await owned();
         await mkdir(toExtendedLength(join(store.dir, dir)), { recursive: true });
-        await copyFile(fixed, toExtendedLength(join(store.dir, dir, "take.png")));
-        const bytes = await readFile(toExtendedLength(join(store.dir, dir, "take.png")));
-        const info = deps.mediaProbe ? await measureMediaInfo(store, `${dir}/take.png`, deps.mediaProbe, { signal: store.closingSignal }).catch(() => null) : null;
+        await copyFile(fixed, toExtendedLength(join(store.dir, dir, name)));
+        const bytes = await readFile(toExtendedLength(join(store.dir, dir, name)));
+        const info = deps.mediaProbe ? await measureMediaInfo(store, `${dir}/${name}`, deps.mediaProbe, { signal: store.closingSignal }).catch(() => null) : null;
         if (info?.hasVideo !== undefined) await store.ensureSchemaVersion(MEDIA_HAS_VIDEO_SCHEMA_VERSION, "bench");
         await owned();
         await bench.store.append({
           type: "take-completed",
           takeId,
-          media: { file: "take.png", hash: artifactShortHash(bytes) as never, ...(info !== null ? { info } : {}) },
+          media: { file: name, hash: artifactShortHash(bytes) as never, ...(info !== null ? { info } : {}) },
           cost: { estimatedMicroUsd: 0, actualMicroUsd: 0 },
           completedAt: ctx.nowIso(),
         }, { at: ctx.nowIso() });
       } catch (error) {
-        const reason = "The fixed picture could not be saved";
+        const reason = video ? "The fixed take could not be saved" : "The fixed picture could not be saved";
         deps.log({ kind: "bench.fix-spot-failed", worldId: msg.worldId, takeId, reason: describeCoordinatorError(error) });
         // Only a world still ours hears of it; a lost one marks the take failed when reopened.
         const ours = await owned().then(() => true, () => false);
@@ -955,6 +985,45 @@ export function benchCommands(ctx: CommandContext, deps: {
       answer(takeId);
     } finally {
       await rm(scratch, { recursive: true, force: true }).catch(() => {});
+    }
+  };
+
+  /**
+   * Follow a take's spot (design turn 297c): where each press's spot is on every frame of the
+   * take, and eight of them up close as Local would leave them, before anything is made. Nothing
+   * is written. A later follow of the same session stops an earlier one, which goes unanswered:
+   * the page waits only on its latest. Always answered otherwise, by `bench.spot-followed`.
+   */
+  const follows = new Map<string, AbortController>();
+  const benchFollowSpot = async (msg: CommandOf<"bench-follow-spot">): Promise<void> => {
+    const answer = (fields: { frames: number; runs: import("@arke-studio/contracts").BenchFollowRun[]; crops: Array<{ frame: number; state: import("@arke-studio/contracts").BenchFollowState }>; sprite?: string } | { reason: string }) =>
+      ctx.emit({ at: ctx.nowIso(), type: "bench.spot-followed", worldId: msg.worldId, sessionId: msg.sessionId, requestId: msg.requestId, takeId: msg.takeId, ...fields });
+    const store = ctx.openStore();
+    const bench = await deps.benchFor(msg.worldId, msg.sessionId);
+    if (!store || store.worldId !== msg.worldId || !bench) return answer({ reason: "That session is no longer available" });
+    const source = bench.session.takes.find((take) => take.id === msg.takeId);
+    if (source === undefined || source.request.mode !== "video" || !benchFixApplies(source) || source.media === undefined) return answer({ reason: "Only a finished take can be followed" });
+    if (deps.ffmpeg?.stream === undefined) return answer({ reason: "Needs FFmpeg" });
+    const size = takeSize(source);
+    if (size === null) return answer({ reason: "That take has not been measured yet" });
+    if (ctx.stopping() || deps.shutdown?.aborted) return answer({ reason: FIX_WORLD_GONE });
+    follows.get(msg.sessionId)?.abort();
+    const stop = new AbortController();
+    follows.set(msg.sessionId, stop);
+    const signal = AbortSignal.any([stop.signal, store.closingSignal, ...(deps.shutdown !== undefined ? [deps.shutdown] : [])]);
+    try {
+      const file = toExtendedLength(join(store.dir, sessionMediaDir(bench.session.id, source.id), source.media.file));
+      const plan = await followTake(deps.ffmpeg, file, size, msg.marks, signal);
+      if (plan === null) return answer({ reason: "Nothing stands apart where it was pressed" });
+      const painted = await paintTake(deps.ffmpeg, file, size, plan, signal, { crops: true });
+      answer({ frames: plan.frames, runs: painted.runs, crops: painted.crops, ...(painted.sprite !== undefined ? { sprite: painted.sprite } : {}) });
+    } catch (error) {
+      if (stop.signal.aborted) return;
+      deps.log({ kind: "bench.follow-spot-failed", worldId: msg.worldId, takeId: msg.takeId, reason: describeCoordinatorError(error) });
+      const gone = !deps.stillOpen(store) || ctx.stopping() || store.closingSignal.aborted;
+      answer({ reason: gone ? FIX_WORLD_GONE : "The spot could not be followed" });
+    } finally {
+      if (follows.get(msg.sessionId) === stop) follows.delete(msg.sessionId);
     }
   };
 
@@ -1153,6 +1222,7 @@ export function benchCommands(ctx: CommandContext, deps: {
     "bench-take-files": { scope: "any-world", handle: takeFiles },
     "bench-delete": { scope: "any-world", handle: benchDelete },
     "bench-fix-spot": { scope: "any-world", handle: benchFixSpot },
+    "bench-follow-spot": { scope: "any-world", handle: benchFollowSpot },
     "bench-clear-view": { scope: "open-world", handle: benchClearView },
     "bench-enhance-brief": { scope: "any-world", handle: benchEnhanceBrief },
     "bench-draft-lyrics": { scope: "any-world", handle: benchDraftLyrics },

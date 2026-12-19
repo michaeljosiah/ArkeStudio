@@ -11,7 +11,7 @@ import { BodyLayer } from "../components/body-layer.js";
 import { AdapterPicker } from "../components/adapter-picker.js";
 import { SamplingChip, hasSampling } from "../components/local-sampling.js";
 import { benchFixApplies, benchFixLine, benchUpscalePlan, hasAdultAdapter, matchingAdapterBundle, upscaleFrameCopy } from "@arke-studio/contracts";
-import { FixSpotBar, FixSpotPicture, FixSpotTool, useFixSpot } from "../components/bench-fix-spot.js";
+import { FixSpotBar, FixSpotFollow, FixSpotPicture, FixSpotTake, FixSpotTool, useFixSpot } from "../components/bench-fix-spot.js";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import {
@@ -2886,7 +2886,17 @@ function BenchWorkspace({
                 ) : null
               ) : selected.request.mode === "video" ? (
                 worldSlug ? (
-                  showCompare && compareWith?.media !== undefined ? (
+                  fixSpot.on ? (
+                    // A take's spot is pressed on a paused frame and followed (design turn 297c).
+                    <FixSpotTake
+                      key={selected.id}
+                      src={mediaUrl(worldSlug, `.sessions/${session.id}/media/${selected.id}/${selected.media.file}`)}
+                      frameRate={selected.media.info?.frameRate ?? 24}
+                      marks={fixSpot.marks}
+                      seek={fixSpot.seek}
+                      onPress={fixSpot.mark}
+                    />
+                  ) : showCompare && compareWith?.media !== undefined ? (
                     <CompareWipe
                       key={selected.id}
                       before={{
@@ -3022,6 +3032,7 @@ function BenchWorkspace({
             </button>
           )}
 
+          {fixSpot.on && fixSpot.video && <FixSpotFollow fix={fixSpot} />}
           {fixSpot.on ? <FixSpotBar fix={fixSpot} /> : (
           <div className="fy-bench__wallactions">
             <span style={{ flex: 1 }} />

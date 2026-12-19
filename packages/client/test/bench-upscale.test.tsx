@@ -159,7 +159,7 @@ const marks = (bench: Bench) =>
 describe("Upscale on a take (design 178a, 180a)", () => {
   it("sits second among the tools on a finished video below 1080p", async () => {
     const bench = await openBench(session([videoTake(SOURCE_ID, 1, 1344, 768)]));
-    assert.deepEqual(marks(bench), ["Run it again", "Upscale to 1080p", "Download", "What was sent", "Not this", "Delete"]);
+    assert.deepEqual(marks(bench), ["Run it again", "Upscale to 1080p", "Download", "Fix a spot", "What was sent", "Not this", "Delete"]);
   });
 
   it("leaves the 4K filter off a session with no upscaled take (issue 3005)", async () => {
@@ -205,7 +205,7 @@ describe("Upscale on a take (design 178a, 180a)", () => {
     const both = await openBench(session([videoTake(SOURCE_ID, 1, 1344, 768), upscaled]));
     const line = () => both.container.querySelector(".fy-bench__briefline")?.textContent ?? "";
     assert.equal(line(), "Local · SeedVR2 · 1080p · from Take 1 · 1344×768 → 1920×1080");
-    assert.deepEqual(marks(both), ["Run it again", "Download", "Not this", "Delete"], "no Upscale on 1080p, no What was sent");
+    assert.deepEqual(marks(both), ["Run it again", "Download", "Fix a spot", "Not this", "Delete"], "no Upscale on 1080p, no What was sent; a spot can be fixed on it (297c)");
     const orphan = await openBench(session([upscaled]));
     assert.equal(orphan.container.querySelectorAll(".fy-bench__briefline")[0]?.textContent, "Local · SeedVR2 · 1080p · from Take 1 · deleted · 1344×768 → 1920×1080");
     assert.ok(!marks(orphan).includes("Run it again"), "nothing to make it again from");

@@ -1573,15 +1573,22 @@ export function planBenchUpscale(
  */
 export function planBenchFix(
   session: BenchSession,
-  options: { requestId: string; takeId: string; marks: readonly BenchSpotMark[]; spots: number; at: string },
+  options: { requestId: string; takeId: string; marks: readonly BenchSpotMark[]; spots: number; frames?: { painted: number; total: number }; at: string },
 ): { ok: false; reason: string } | { ok: true; reserved: BenchReservedTake; sourceFile: string } {
   const source = session.takes.find((take) => take.id === options.takeId);
   if (source === undefined) return { ok: false, reason: "That take is no longer in this session" };
   if (!benchFixApplies(source) || source.media === undefined) return { ok: false, reason: "Only a finished picture can be fixed" };
-  const { referenceRoute: _route, sampling: _sampling, requestedSeed: _seed, fix: _fix, filing, ...kept } = source.request;
+  // A fix of an upscaled take is no upscale itself: its source says where it came from.
+  const { referenceRoute: _route, sampling: _sampling, requestedSeed: _seed, fix: _fix, upscale: _upscale, filing, ...kept } = source.request;
   const request: BenchRequestSnapshot = {
     ...kept,
+    // The fix files where its source would, under identities of its own: a shot's still as a shot,
+    // a clip as the same board with the same members and bounds. Without its board a fixed clip
+    // could never be accepted into the production (codex on PR 3801).
     ...(filing?.kind === "shot" ? { filing: { ...filing, productionTakeId: newId("tk") as never, frameArtifactId: newId("ar") as never } } : {}),
+    ...(filing?.kind === "board"
+      ? { filing: { ...filing, productionTakeId: newId("tk") as never, members: filing.members.map((member) => ({ ...member, takeId: newId("tk") as never })) } }
+      : {}),
     fix: {
       sourceTakeId: source.id,
       sourceN: source.n,
@@ -1589,6 +1596,7 @@ export function planBenchFix(
       fill: "local",
       marks: [...options.marks],
       spots: Math.max(1, options.spots),
+      ...(options.frames !== undefined ? { frames: options.frames } : {}),
     },
   };
   return {

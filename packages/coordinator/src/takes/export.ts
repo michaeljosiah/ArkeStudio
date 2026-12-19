@@ -27,6 +27,13 @@ export interface FfmpegRunner {
    * into a true percent (design turn 197d).
    */
   run(args: string[], onProgress: (percent: number) => void, signal: AbortSignal, onSeconds?: (seconds: number) => void): Promise<void>;
+  /**
+   * One run with raw bytes through it (Fix a spot on a take, design turn 297c): what it writes to
+   * standard output, read as fast as the caller takes it, and `input`, where given, written to its
+   * standard input as fast as it reads. `done` settles when it exits. Absent where the host cannot
+   * pipe, and Fix a spot on a take says it needs FFmpeg.
+   */
+  stream?(args: string[], signal: AbortSignal, input?: AsyncIterable<Uint8Array>): { output: AsyncIterable<Uint8Array>; done: Promise<void> };
 }
 
 /**

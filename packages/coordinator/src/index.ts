@@ -24,6 +24,7 @@ export { createNodeEffectRasterHost, type EffectRasterHost, type EffectAlphaRequ
 export { createNodeMediaHost, createNodeMediaProcessRunner, createNodeFfmpegRunner } from "./media/node-media-host.js";
 export { runWithWindowsFfmpegArgs } from "./media/windows-ffmpeg-args.js";
 export { probeFfmpegGraphFileOption } from "./media/ffmpeg-graph-probe.js";
+export { ffmpegStream } from "./media/ffmpeg-stream.js";
 export { runEffectExport } from "./productions/editor-effect-export.js";
 export { createStudioStorage } from "./application/studio-composition.js";
 export {

@@ -51,6 +51,14 @@ function picture(id: string, n: number, extra: Partial<BenchTake> = {}): BenchTa
   } as BenchTake;
 }
 
+function clip(id: string, n: number, extra: Partial<BenchTake> = {}): BenchTake {
+  return picture(id, n, {
+    request: { mode: "video", brief: "Ife across the table.", references: [], keyframes: [], provider: "fal", model: "test-video", params: { kind: "video", aspect: "16:9" } },
+    media: { file: "take.mp4", hash: "sha256:00000000000000bb", info: { durationSec: 15, hasAudio: true, width: 1920, height: 1080, frameRate: 24 } },
+    ...extra,
+  } as Partial<BenchTake>);
+}
+
 const fixTake = picture(FIX_ID, 2, {
   request: {
     mode: "image", brief: "Ife across the table.", references: [], keyframes: [], provider: "fal", model: "test-image", params: { kind: "image", aspect: "16:9", count: 1 },
@@ -110,6 +118,81 @@ const tools = (bench: Bench) =>
     return label.startsWith("Download") ? "Download" : label;
   });
 const press = async (bench: Bench, selector: string) => act(async () => (bench.container.querySelector(selector) as HTMLElement).click());
+
+const pressAt = async (bench: Bench, selector: string, x: number, y: number) => act(async () => {
+  const box = bench.container.querySelector(selector)!;
+  const down = new dom.window.Event("pointerdown", { bubbles: true });
+  Object.assign(down, { clientX: x, clientY: y, pointerId: 1, button: 0 });
+  box.dispatchEvent(down);
+});
+
+describe("Fix a spot on a take (design turn 297c)", () => {
+  const SPRITE = "data:image/jpeg;base64,AAAA";
+  const followed = (requestId: string) => ({
+    at: "2026-12-19T10:02:00.000Z", type: "bench.spot-followed" as const, worldId: FIXTURE_WORLD_ID, sessionId: SESSION_ID, requestId, takeId: SOURCE_ID,
+    frames: 360,
+    runs: [{ from: 0, to: 140, state: "followed" as const }, { from: 141, to: 183, state: "off" as const }, { from: 184, to: 336, state: "followed" as const },
+      { from: 337, to: 339, state: "check" as const }, { from: 340, to: 359, state: "followed" as const }],
+    crops: [10, 60, 120, 200, 250, 300, 330, 338].map((frame) => ({ frame, state: frame === 338 ? "check" as const : "followed" as const })),
+    sprite: SPRITE,
+  });
+
+  it("is among a finished take's tools, and its bar has no brushes and holds Fix until the spot is followed", async () => {
+    const bench = await openBench(session([clip(SOURCE_ID, 1)], SOURCE_ID, "video"));
+    assert.ok(tools(bench).includes("Fix a spot"));
+    await press(bench, '[data-testid="bench-fix-spot"]');
+    assert.ok(bench.container.querySelector('[data-testid="bench-fix-take"]'), "the take is shown to be pressed");
+    const bar = bench.container.querySelector('[data-testid="bench-fix-bar"]')!;
+    assert.equal(bar.querySelectorAll('[aria-label="Brush"] button').length, 0, "a take's spot is pressed once, not painted");
+    assert.equal((bench.container.querySelector('[data-testid="bench-fix"]') as HTMLButtonElement).disabled, true);
+  });
+
+  it("follows the spot where the paused frame is pressed, shows where, and fixes it with each press's frame", async () => {
+    const bench = await openBench(session([clip(SOURCE_ID, 1)], SOURCE_ID, "video"));
+    await press(bench, '[data-testid="bench-fix-spot"]');
+    const video = bench.container.querySelector('[data-testid="bench-fix-take"] video') as HTMLVideoElement & { currentTime: number };
+    Object.defineProperty(video, "currentTime", { value: 9.02, writable: true, configurable: true });
+    await pressAt(bench, '[data-testid="bench-fix-take"]', 400, 270);
+    const follow = bench.sent.findLast((message) => message.kind === "bench-follow-spot") as Extract<ClientMessage, { kind: "bench-follow-spot" }>;
+    assert.ok(follow, "the press is followed at once");
+    assert.deepEqual(follow.marks, [{ x: 0.5, y: 0.6, r: 12 / 800, frame: 216 }]);
+    assert.ok(bench.container.textContent!.includes("Following…"));
+    assert.equal((bench.container.querySelector('[data-testid="bench-fix"]') as HTMLButtonElement).disabled, true, "Fix waits for the follow");
+
+    await act(async () => __applyEventForTest({ ...followed("another") }));
+    assert.ok(bench.container.textContent!.includes("Following…"), "another follow's answer is not this one's");
+    await act(async () => __applyEventForTest(followed(follow.requestId)));
+    const panel = bench.container.querySelector('[data-testid="bench-spot-follow"]')!;
+    assert.ok(panel.textContent!.includes("314 of 317 frames"));
+    assert.ok(panel.textContent!.includes("3 to check"));
+    assert.equal(panel.querySelectorAll(".fy-bench__cover > span").length, 5);
+    const crops = [...panel.querySelectorAll(".fy-bench__crop")] as HTMLElement[];
+    assert.equal(crops.length, 8);
+    assert.equal(crops.filter((crop) => crop.classList.contains("fy-bench__crop--check")).length, 1);
+    assert.equal(crops.at(-1)!.textContent, "?");
+    assert.match(crops[0]!.getAttribute("style") ?? "", /100%/, "After is shown first");
+    const before = [...panel.querySelectorAll('[aria-label="Show"] button')].find((button) => button.textContent === "Before") as HTMLElement;
+    await act(async () => before.click());
+    assert.match((panel.querySelector(".fy-bench__crop") as HTMLElement).getAttribute("style") ?? "", /0% 0%/, "Before shows the top row");
+
+    assert.equal((bench.container.querySelector('[data-testid="bench-fix"]') as HTMLButtonElement).disabled, false);
+    await press(bench, '[data-testid="bench-fix"]');
+    const fix = bench.sent.findLast((message) => message.kind === "bench-fix-spot") as Extract<ClientMessage, { kind: "bench-fix-spot" }>;
+    assert.deepEqual(fix.marks, follow.marks, "the fix carries the presses, each on its frame");
+    assert.equal(bench.container.querySelector('[data-testid="bench-fix"]')?.textContent, "Fixing…");
+  });
+
+  it("says why a press found nothing to follow, and keeps Fix held", async () => {
+    const bench = await openBench(session([clip(SOURCE_ID, 1)], SOURCE_ID, "video"));
+    await press(bench, '[data-testid="bench-fix-spot"]');
+    await pressAt(bench, '[data-testid="bench-fix-take"]', 100, 100);
+    const follow = bench.sent.findLast((message) => message.kind === "bench-follow-spot") as Extract<ClientMessage, { kind: "bench-follow-spot" }>;
+    await act(async () => __applyEventForTest({ at: "2026-12-19T10:02:00.000Z", type: "bench.spot-followed", worldId: FIXTURE_WORLD_ID, sessionId: SESSION_ID, requestId: follow.requestId, takeId: SOURCE_ID,
+      reason: "Nothing stands apart where it was pressed" }));
+    assert.equal(bench.container.querySelector('[data-testid="bench-fix-refusal"]')?.textContent, "Nothing stands apart where it was pressed");
+    assert.equal((bench.container.querySelector('[data-testid="bench-fix"]') as HTMLButtonElement).disabled, true);
+  });
+});
 
 describe("Fix a spot on the Bench (design turn 297)", () => {
   it("sits after Download on a finished picture, and nowhere else", async () => {
