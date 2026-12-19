@@ -361,7 +361,10 @@ export function findSpot(picture: SpotPicture, near: { x: number; y: number }, m
       if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
       const next = ny * width + nx;
       if (mask[next] === 1) continue;
-      if (solid[next] === 1 || outside[next] === 0 || apart(colourAt(next)) <= furthest * 1.1) mask[next] = 1;
+      // A hole is only a hole inside the spot's box: `outside` is marked there alone, so beyond it
+      // every pixel would read as enclosed and a highlight beside the spot would be taken whole.
+      const hole = nx >= x0 && nx <= x1 && ny >= y0 && ny <= y1 && outside[next] === 0;
+      if (solid[next] === 1 || hole || apart(colourAt(next)) <= furthest * 1.1) mask[next] = 1;
     }
   }
   const middle = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;

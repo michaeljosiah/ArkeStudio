@@ -66,6 +66,12 @@ export function benchCommands(ctx: CommandContext, deps: {
   mediaProbe: MediaProbe | undefined;
   /** The app's FFmpeg, which reads and writes a picture Fix a spot paints (design turn 297); absent on a host without one. */
   ffmpeg?: FfmpegRunner | undefined;
+  /**
+   * Aborted the moment the Studio begins to stop. Fix a spot's FFmpeg runs listen to it as well
+   * as to the world closing: shutdown waits for every command in flight before it closes the
+   * world, so a follow or a fix that heard only the world would hold the quit open to its end.
+   */
+  shutdown?: AbortSignal | undefined;
   pickFiles: ((input: { accept: readonly string[] }) => Promise<readonly string[]>) | undefined;
   boundaryFrameMaker: BoundaryFrameMaker | undefined;
   /** Where a board's picture cuts, so its segments are filed there (issue 3410); absent on a host without picture tools. */
@@ -885,6 +891,7 @@ export function benchCommands(ctx: CommandContext, deps: {
     if (!store || store.worldId !== msg.worldId || !bench) return answer(undefined, "That session is no longer available");
     // A lock found deposed on disk aborts the closing signal too, so `lost` covers both.
     const gone = () => !deps.stillOpen(store) || ctx.stopping() || store.closingSignal.aborted;
+    const ending = deps.shutdown !== undefined ? AbortSignal.any([store.closingSignal, deps.shutdown]) : store.closingSignal;
     const lost = (error: unknown) => error instanceof WorldGone || gone();
     const owned = async () => {
       if (gone()) throw new WorldGone();
@@ -916,14 +923,14 @@ export function benchCommands(ctx: CommandContext, deps: {
           if (msg.marks.some((mark) => mark.frame === undefined)) throw new FixRefusal("Press the spot on a paused frame");
           const size = takeSize(source);
           if (size === null) throw new FixRefusal("That take has not been measured yet");
-          const plan = await followTake(deps.ffmpeg, file, size, msg.marks, store.closingSignal);
+          const plan = await followTake(deps.ffmpeg, file, size, msg.marks, ending);
           if (plan === null) throw new FixRefusal("Nothing stands apart where it was pressed");
-          const painted = await paintTake(deps.ffmpeg, file, size, plan, store.closingSignal, { target: fixed });
+          const painted = await paintTake(deps.ffmpeg, file, size, plan, ending, { target: fixed });
           if (painted.painted === 0) throw new FixRefusal("The spot could not be followed");
           spots = plan.presses.length;
           frames = { painted: painted.painted, total: plan.frames };
         } else {
-          ({ spots } = await fixSpotsInPicture(deps.ffmpeg, file, fixed, msg.marks, store.closingSignal));
+          ({ spots } = await fixSpotsInPicture(deps.ffmpeg, file, fixed, msg.marks, ending));
         }
       } catch (error) {
         deps.log({ kind: "bench.fix-spot-failed", worldId: msg.worldId, takeId: msg.takeId, reason: describeCoordinatorError(error) });
@@ -999,10 +1006,11 @@ export function benchCommands(ctx: CommandContext, deps: {
     if (deps.ffmpeg?.stream === undefined) return answer({ reason: "Needs FFmpeg" });
     const size = takeSize(source);
     if (size === null) return answer({ reason: "That take has not been measured yet" });
+    if (ctx.stopping() || deps.shutdown?.aborted) return answer({ reason: FIX_WORLD_GONE });
     follows.get(msg.sessionId)?.abort();
     const stop = new AbortController();
     follows.set(msg.sessionId, stop);
-    const signal = AbortSignal.any([stop.signal, store.closingSignal]);
+    const signal = AbortSignal.any([stop.signal, store.closingSignal, ...(deps.shutdown !== undefined ? [deps.shutdown] : [])]);
     try {
       const file = toExtendedLength(join(store.dir, sessionMediaDir(bench.session.id, source.id), source.media.file));
       const plan = await followTake(deps.ffmpeg, file, size, msg.marks, signal);

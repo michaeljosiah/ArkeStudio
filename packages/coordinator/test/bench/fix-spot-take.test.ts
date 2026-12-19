@@ -9,7 +9,7 @@ import { Coordinator } from "../../src/coordinator.js";
 import { artifactShortHash } from "../../src/artifacts/short-hash.js";
 import { openBenchSession } from "../../src/bench/service.js";
 import { sessionMediaDir } from "../../src/bench/store.js";
-import { findCuts, followCoarse, SpotPainter, spotAtPress, type FollowPlan } from "../../src/bench/spot-follow.js";
+import { findCuts, findSpot, followCoarse, SpotPainter, spotAtPress, type FollowPlan } from "../../src/bench/spot-follow.js";
 import { followTake, paintTake, rawFrames } from "../../src/bench/spot-take.js";
 import { createNodeFfmpegRunner } from "../../src/media/node-media-host.js";
 import { FsWorldProvider } from "../../src/world/provider.js";
@@ -77,6 +77,17 @@ describe("following a take's spot (design turn 297c)", () => {
     assert.ok(found.place.r > 4 && found.place.r < 9, `the bead's size: ${found.place.r}`);
     assert.ok(Math.hypot(found.place.x - 80, found.place.y - 48) < 2, `the bead's centre: ${found.place.x},${found.place.y}`);
     assert.equal(spotAtPress({ width: W, height: H, channels: 3, data: new Uint8Array(W * H * 3).fill(128) }, { x: 0.5, y: 0.5, r: 0.05 }), null, "nothing stands apart on a plain frame");
+  });
+
+  it("takes no highlight beside the spot, outside its box, into the fill (codex on PR 3801)", () => {
+    const width = 40, height = 40, data = new Uint8Array(width * height * 3).fill(128);
+    const paint = (x: number, y: number, value: number) => data.fill(value, (y * width + x) * 3, (y * width + x) * 3 + 3);
+    for (let y = 17; y < 23; y++) for (let x = 17; x < 23; x++) paint(x, y, 20);
+    paint(24, 19, 255);
+    const found = findSpot({ width, height, channels: 3, data }, { x: 20, y: 20 }, { colour: [20, 20, 20], r: 3.4 });
+    assert.ok(found !== null);
+    assert.equal(found.mask[20 * width + 20], 1, "the spot is taken");
+    assert.equal(found.mask[19 * width + 24], 0, "the white pixel two to its right is left");
   });
 
   it("paints the dot out of every followed frame and leaves the other set-up as it was", () => {

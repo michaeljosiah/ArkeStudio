@@ -1582,7 +1582,13 @@ export function planBenchFix(
   const { referenceRoute: _route, sampling: _sampling, requestedSeed: _seed, fix: _fix, upscale: _upscale, filing, ...kept } = source.request;
   const request: BenchRequestSnapshot = {
     ...kept,
+    // The fix files where its source would, under identities of its own: a shot's still as a shot,
+    // a clip as the same board with the same members and bounds. Without its board a fixed clip
+    // could never be accepted into the production (codex on PR 3801).
     ...(filing?.kind === "shot" ? { filing: { ...filing, productionTakeId: newId("tk") as never, frameArtifactId: newId("ar") as never } } : {}),
+    ...(filing?.kind === "board"
+      ? { filing: { ...filing, productionTakeId: newId("tk") as never, members: filing.members.map((member) => ({ ...member, takeId: newId("tk") as never })) } }
+      : {}),
     fix: {
       sourceTakeId: source.id,
       sourceN: source.n,

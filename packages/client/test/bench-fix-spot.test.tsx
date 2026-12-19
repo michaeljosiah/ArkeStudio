@@ -162,7 +162,7 @@ describe("Fix a spot on a take (design turn 297c)", () => {
     await act(async () => __applyEventForTest({ ...followed("another") }));
     assert.ok(bench.container.textContent!.includes("Following…"), "another follow's answer is not this one's");
     await act(async () => __applyEventForTest(followed(follow.requestId)));
-    const panel = bench.container.querySelector('[data-testid="bench-follow"]')!;
+    const panel = bench.container.querySelector('[data-testid="bench-spot-follow"]')!;
     assert.ok(panel.textContent!.includes("314 of 317 frames"));
     assert.ok(panel.textContent!.includes("3 to check"));
     assert.equal(panel.querySelectorAll(".fy-bench__cover > span").length, 5);

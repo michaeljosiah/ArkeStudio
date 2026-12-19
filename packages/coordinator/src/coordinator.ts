@@ -2278,6 +2278,7 @@ export class Coordinator {
         manifest: this.opts.manifest,
         mediaProbe: this.opts.mediaProbe,
         ffmpeg: this.opts.ffmpeg,
+        shutdown: this.runtimeStop.signal,
         pickFiles: this.opts.pickFiles,
         boundaryFrameMaker: this.opts.boundaryFrameMaker,
         boardCuts: this.boardCutsMeasure(),

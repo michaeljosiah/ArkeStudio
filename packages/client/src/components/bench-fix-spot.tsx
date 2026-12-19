@@ -400,8 +400,8 @@ export function FixSpotFollow({ fix }: { fix: FixSpot }) {
   if (view === null && !fix.following) return null;
   const n = view?.crops.length ?? 0;
   return (
-    <div className="fy-bench__follow" data-testid="bench-follow">
-      <div className="fy-bench__followhead">
+    <div className="fy-bench__spotfollow" data-testid="bench-spot-follow">
+      <div className="fy-bench__spotfollowhead">
         {view !== null && <span className="fy-mono">{view.followed} of {view.followed + view.toCheck} frames</span>}
         {view !== null && view.toCheck > 0 && <span className="fy-mono fy-bench__tocheck">{view.toCheck} to check</span>}
         {fix.following && <span className="fy-mono">Following…</span>}

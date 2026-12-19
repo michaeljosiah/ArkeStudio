@@ -8591,11 +8591,11 @@ p.fy-ab__menu-eb { margin: 0; }
 .fy-bench__fixpic--take > video.fy-bench__image { object-fit: fill; }
 .fy-bench__fixpin { position: absolute; width: 34px; height: 34px; transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--media-overlay-fg) 95%, transparent), 0 0 0 3px color-mix(in srgb, var(--media-overlay-bg) 40%, transparent); }
 /* Where it was followed, under the player: counts, a bar the length of the take, eight close-ups. */
-.fy-bench__follow { flex: none; margin: 10px 14px 0; display: grid; gap: 7px; }
-.fy-bench__followhead { display: flex; align-items: center; gap: 10px; }
-.fy-bench__followhead .fy-mono { font: var(--type-meta); font-family: var(--font-mono); color: var(--muted-foreground); }
-.fy-bench__followhead .fy-bench__tocheck { color: var(--warning); }
-.fy-bench__followhead .fy-bench__mode button { padding: 4px 12px; }
+.fy-bench__spotfollow { flex: none; margin: 10px 14px 0; display: grid; gap: 7px; }
+.fy-bench__spotfollowhead { display: flex; align-items: center; gap: 10px; }
+.fy-bench__spotfollowhead .fy-mono { font: var(--type-meta); font-family: var(--font-mono); color: var(--muted-foreground); }
+.fy-bench__spotfollowhead .fy-bench__tocheck { color: var(--warning); }
+.fy-bench__spotfollowhead .fy-bench__mode button { padding: 4px 12px; }
 .fy-bench__cover { position: relative; height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; }
 .fy-bench__cover > span { position: absolute; top: 0; bottom: 0; }
 .fy-bench__cover--followed { background: var(--success); }
