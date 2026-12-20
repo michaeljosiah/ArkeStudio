@@ -18,32 +18,50 @@ export function renewalState(expires: string, now: number) {
   return left <= 7 * 86400000 ? "renew" : "current";
 }
 
-async function checkAsset(item: DirectoryRelease, request: typeof fetch) {
+// Cache only the fields we compare. A release can contain many assets.
+function metadataReader(request: typeof fetch, token?: string) {
+  const cache = new Map<string, { ownerId?: number; issues?: boolean; tag?: string; immutable?: boolean; draft?: boolean; sha?: string }>();
+  const api: typeof fetch = (url, options) => {
+    if (!String(url).startsWith("https://api.github.com/repos/")) throw new Error("Unexpected metadata host.");
+    return request(url, token ? { ...options, headers: { Authorization: "Bearer " + token } } : options);
+  };
+  return async (url: string) => {
+    const cached = cache.get(url);
+    if (cached) return cached;
+    const data = JSON.parse((await download(api, url, 2 * 1024 * 1024)).toString("utf8"));
+    const row = { ownerId: data.owner?.id, issues: data.has_issues, tag: data.tag_name,
+      immutable: data.immutable, draft: data.draft, sha: data.sha };
+    cache.set(url, row);
+    return row;
+  };
+}
+
+async function checkAsset(item: DirectoryRelease, request: typeof fetch, metadata: ReturnType<typeof metadataReader>) {
   const repo = "https://api.github.com/repos/" + item.publisher + "/" + item.repository;
   const name = item.asset.split("/").at(-2)!;
   const tag = encodeURIComponent(name);
-  const metadata = async (path: string) => JSON.parse((await download(request, repo + path, 2 * 1024 * 1024)).toString("utf8"));
-  const repository = await metadata("");
-  if (repository.owner?.id !== item.publisherId || repository.has_issues !== true) {
+  const repository = await metadata(repo);
+  if (repository.ownerId !== item.publisherId || repository.issues !== true) {
     throw new Error("Check GitHub ownership and enable publisher support.");
   }
-  const release = await metadata("/releases/tags/" + tag);
-  if (release.tag_name !== name || release.immutable !== true || release.draft !== false) {
+  const release = await metadata(repo + "/releases/tags/" + tag);
+  if (release.tag !== name || release.immutable !== true || release.draft !== false) {
     throw new Error("Publish an immutable GitHub release.");
   }
-  const ref = await metadata("/commits/refs/tags/" + tag);
+  const ref = await metadata(repo + "/commits/refs/tags/" + tag);
   if (ref.sha !== item.sourceCommit) throw new Error("Check the release tag against the reviewed source.");
   const pack = await inspectExtension(await fetchRelease(item, request));
   if (!matchesRelease(item, pack.manifest)) throw new Error("Check the manifest and contribution types.");
 }
 
 export async function checkCatalogue(bytes: Buffer, keys: readonly DirectoryKey[], registry: unknown,
-  previous?: DirectoryIndex, request = fetch, now = Date.now()) {
+  previous?: DirectoryIndex, request = fetch, now = Date.now(), token?: string) {
   const index = verifyDirectory(bytes, keys);
   const state = renewalState(index.expires, now);
   if (Date.parse(index.issued) > now || state === "expired") throw new Error("Check the clock or renew the expired catalogue.");
   if (previous && JSON.stringify(previous) !== JSON.stringify(index)) checkSuccessor(previous, index);
   const roster = publisherRoster.parse(registry);
+  const metadata = metadataReader(request, token);
   for (const item of index.releases) {
     if (item.review !== "approved") continue;
     try {
@@ -52,7 +70,7 @@ export async function checkCatalogue(bytes: Buffer, keys: readonly DirectoryKey[
         throw new Error("Check the verified publisher and namespace.");
       }
       if (!supportsRelease(item)) throw new Error("Check the approved platform and API.");
-      await checkAsset(item, request);
+      await checkAsset(item, request, metadata);
     } catch (error) {
       const message = error instanceof TypeError || (error instanceof Error && error.name === "TimeoutError")
         ? "Network request failed. Check GitHub availability and retry."
@@ -94,7 +112,7 @@ async function main() {
   }
   const previous = saved && verifyDirectory(saved, pins);
   const bytes = mode === "--live" ? await fetchDirectory() : await readPackFile(file!, directoryLimit);
-  const { index, state } = await checkCatalogue(bytes, pins, owners, previous);
+  const { index, state } = await checkCatalogue(bytes, pins, owners, previous, fetch, Date.now(), process.env.CATALOGUE_METADATA_TOKEN);
   if (mode === "--live" && !saved?.equals(bytes)) throw new Error("Public bytes differ from main. Check publication and refresh.");
   const summary = "Verified catalogue " + index.sequence + " at " + new Date().toISOString() +
     ". Expires " + index.expires + ". Renewal status: " + state;

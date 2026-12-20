@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { DirectoryIndex } from "@arke-studio/contracts";
-import { directoryFixture } from "./directory-fixture.js";
+import { directoryFixture, sampleRelease } from "./directory-fixture.js";
 import { checkCatalogue, renewalState } from "../../../scripts/check-extension-catalogue.mjs";
 
 const day = 86400000;
@@ -51,6 +51,23 @@ it("verifies the first index, identical repeats and renewals without re-fetching
   await assert.rejects(check({ ...next, sequence: 4 }, withdrawn), /withdrawals/);
   await assert.rejects(check(current, next), /newer/);
   assert.deepEqual(requests, []);
+});
+
+it("shares metadata across packs and keeps the read token off downloads", async () => {
+  const { first, current, responses, owner } = await fixture();
+  const second = await sampleRelease("fireflies");
+  responses.set(second.item.asset, () => new Response(new Uint8Array(second.bytes)));
+  let calls = 0;
+  const request: typeof fetch = async (url, options) => {
+    const api = String(url).startsWith("https://api.github.com/");
+    assert.equal(options?.redirect, "manual");
+    assert.equal(new Headers(options.headers).get("authorization"), api ? "Bearer fixture" : null);
+    calls++;
+    return responses.get(String(url))!();
+  };
+  const bytes = Buffer.from(first.sign({ ...current, releases: [...current.releases, second.item] }));
+  await checkCatalogue(bytes, [first.pin], [owner], undefined, request, Date.now(), "fixture");
+  assert.equal(calls, 5);
 });
 
 it("rejects stale, untrusted or incompatible listings before downloading", async () => {

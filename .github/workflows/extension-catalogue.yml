@@ -34,6 +34,8 @@ jobs:
           persist-credentials: false
       - name: Check the proposal against trusted keys and publishers
         if: github.event_name == 'pull_request'
+        env:
+          CATALOGUE_METADATA_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -52,6 +54,8 @@ jobs:
           fi
       - name: Check the live signed index and approved assets
         if: github.event_name != 'pull_request'
+        env:
+          CATALOGUE_METADATA_TOKEN: ${{ github.token }}
         run: node --import tsx scripts/check-extension-catalogue.mts --live
 
   # The reporter never checks out code, reads publisher text or receives signing material.

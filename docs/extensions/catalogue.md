@@ -62,9 +62,12 @@ must keep release history and advance the sequence for any payload change.
 An unchanged list can be checked again. Before the first publication, `--live` skips
 the network check. Afterwards it compares the public file byte for byte with main.
 
-For each approved pack the checker contacts GitHub anonymously, checks repository
-ownership, Issues, the immutable release tag and source commit, then verifies the
-archive and reads its manifest. It never launches the pack. Historical releases
+For each approved pack the checker verifies repository ownership, Issues, the
+immutable release tag and source commit, then reads the archive and manifest.
+Shared metadata is fetched once per run. Local checks default to anonymous requests.
+The workflow uses its read-only token only for GitHub API metadata to avoid exhausting
+the anonymous quota. Index and archive requests always remain anonymous.
+The checker never launches the pack. Historical releases
 can stay listed even when their assets are gone. A pass cannot grant approval.
 
 - **Network failure or rate limit** — check GitHub availability and retry later.
