@@ -55,10 +55,27 @@ function withLettering<T extends { id: string; limits?: object }>(models: T[]): 
 // The credit's price lives with the money type, where the card that shows credits can read it.
 export { HIGGSFIELD_MICRO_USD_PER_CREDIT };
 
+// Both Happy Wan routes carry the same pictures and character voices, with different bills.
+const happyWanInputs = {
+  accepts: { referenceImages: 50, referenceAudio: 10, referenceRoles: false, startFrame: false, endFrame: false },
+  limits: {
+    maxDurationSec: 45,
+    durations: Object.fromEntries(Array.from({ length: 44 }, (_, i) => [String(i + 2), String(i + 2)])),
+    soundChoice: true,
+    resolutions: ["720p", "1080p", "480p"],
+    aspects: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+    maxReferenceAudioSec: 45,
+    minReferenceAudioFileSec: 2,
+    maxReferenceAudioFileSec: 45,
+    maxCombinedReferences: 60,
+    referenceSyntax: "wan3" as const,
+  },
+};
+
 export const SHIPPED_MANIFEST: ModelManifest = ModelManifestSchema.parse({
-  manifestVersion: 34,
+  manifestVersion: 35,
   dialogueGuidance: [],
-  generated: "2026-12-02",
+  generated: "2026-12-20",
   /**
    * Which local model to reach for first, per capability (SPEC-033 R-33). Authored, and about
    * the models rather than about any machine: the gate filters this order by what was measured
@@ -219,19 +236,7 @@ export const SHIPPED_MANIFEST: ModelManifest = ModelManifestSchema.parse({
       provider: "higgsfield",
       capability: "video",
       displayName: "Happy Wan",
-      accepts: { referenceImages: 50, referenceAudio: 10, referenceRoles: false, startFrame: false, endFrame: false },
-      limits: {
-        maxDurationSec: 45,
-        durations: Object.fromEntries(Array.from({ length: 44 }, (_, i) => [String(i + 2), String(i + 2)])),
-        soundChoice: true,
-        resolutions: ["720p", "1080p", "480p"],
-        aspects: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
-        maxReferenceAudioSec: 45,
-        minReferenceAudioFileSec: 2,
-        maxReferenceAudioFileSec: 45,
-        maxCombinedReferences: 60,
-        referenceSyntax: "wan3",
-      },
+      ...happyWanInputs,
       pricing: {
         kind: "perSecond",
         microUsdPerSecond: 2.75 * HIGGSFIELD_MICRO_USD_PER_CREDIT,
@@ -243,6 +248,22 @@ export const SHIPPED_MANIFEST: ModelManifest = ModelManifestSchema.parse({
       },
       family: "wan",
       speechVideo: "verified",
+    },
+    // MartLLM's Happy Wan reference route, 2026-12-20. Round marketplace offers
+    // ($0.037769/$0.075538/$0.151077) up to stable ceilings. Submit enforces them.
+    {
+      id: "happy-wan-martllm",
+      provider: "martllm",
+      capability: "video",
+      displayName: "Happy Wan (MartLLM)",
+      ...happyWanInputs,
+      pricing: {
+        kind: "perSecond",
+        microUsdPerSecond: 80_000,
+        byResolution: { "480p": 40_000, "720p": 80_000, "1080p": 160_000 },
+      },
+      family: "wan",
+      speechVideo: "untested",
     },
     // ---- scene audio ------------------------------------------------------
     // Seed Audio 1.5 through Higgsfield (issue 3519): the same model fal serves as `seed-audio-1.5`,

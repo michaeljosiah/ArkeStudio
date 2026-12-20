@@ -345,7 +345,13 @@ it("a carried frame with a road in a window can drive a parked car away, so ever
     assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bTunde\b|\bJuju\b|\bcreek\b|\bthe film\b|\bthe owner\b/i);
   }
   assert.ok(craftSkill("continuity-across-cuts")!.version >= 22);
-  assert.equal(skillFor("scene-drafting", "wan")!.version, 7);
+});
+
+it("gives the MartLLM Happy Wan writer the picture and voice limits", async () => {
+  const wan = (await loadSkillBodies({ skillFamily: "wan", skillModelId: "happy-wan-martllm" }))["wan-scene-drafting"]!;
+  assert.match(wan, /Happy Wan on MartLLM or Higgsfield\s+takes up to fifty pictures and ten voice samples/);
+  assert.match(wan, /MartLLM include at least one picture/);
+  assert.equal(skillFor("scene-drafting", "wan")!.version, 8);
 });
 
 it("the craft skills hold general craft only, nothing of any one story (the owner, 2026-11-26)", async () => {

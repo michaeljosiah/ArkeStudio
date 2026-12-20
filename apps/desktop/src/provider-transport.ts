@@ -24,7 +24,7 @@ export const PROVIDER_HTTP_DEADLINES: ProviderHttpDeadlines = {
 export function providerHttpProfile(scope: ProviderTransportScope): ProviderHttpProfile {
   if (scope.operation === "validate") return "validation";
   if (scope.operation === "fetch-artifacts") return "artifact";
-  if (scope.operation === "submit") return scope.provider === "fal" ? "enqueue" : "synchronous";
+  if (scope.operation === "submit") return scope.provider === "fal" || scope.provider === "martllm" ? "enqueue" : "synchronous";
   // Saving a clip as a hosted voice is a generation in all but name: the vendor transcribes and
   // builds the voice before it answers (SPEC-046 R-13), on the deadline a read gets, not a poll's.
   if (scope.operation === "save-voice" || scope.operation === "design-voice") return "synchronous";

@@ -49,6 +49,7 @@ export { redactComfyUiBody } from "./comfyui/redact.js";
 export { BreezeBlueClient, BREEZE_MODEL } from "./clients/breezeblue.js";
 export { FishAudioClient, FISH_MODEL, FISH_PROVIDER_MODEL } from "./clients/fishaudio.js";
 export { ElevenLabsClient } from "./clients/elevenlabs.js";
+export { MartLlmClient } from "./clients/martllm.js";
 export { FalClient } from "./clients/fal.js";
 export { HiggsfieldClient, type HiggsfieldVoiceEncoder } from "./clients/higgsfield.js";
 export { KokoroClient, type KokoroSynthesize, type SidecarBaseUrl } from "./clients/kokoro.js";

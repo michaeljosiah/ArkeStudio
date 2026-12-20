@@ -65,6 +65,8 @@ export interface SubmitRequest {
   audioInputs?: PreparedAudioInput[];
   /** Attached when the provider honours it (declared via supportsIdempotencyKey). */
   idempotencyKey?: string;
+  /** Spend ceiling frozen with the job, independent of current catalogue rates. */
+  maxCostMicroUsd?: number;
   /**
    * The recipe identity frozen onto the job at enqueue (SPEC-021 R-15). Carried to the wire
    * because freezing it is only half the guarantee: the client must refuse when the shipped

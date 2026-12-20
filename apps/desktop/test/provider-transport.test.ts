@@ -74,6 +74,7 @@ describe("desktop cloud provider HTTP policy (issue 95)", () => {
     assert.equal(providerHttpProfile(scope({ operation: "validate" })), "validation");
     assert.equal(providerHttpProfile(scope({ operation: "poll" })), "control");
     assert.equal(providerHttpProfile(scope({ provider: "fal", operation: "submit" })), "enqueue");
+    assert.equal(providerHttpProfile(scope({ provider: "martllm", operation: "submit" })), "enqueue");
     assert.equal(providerHttpProfile(scope({ provider: "breezeblue", operation: "save-voice" })), "synchronous");
     assert.equal(providerHttpProfile(scope({ provider: "google", operation: "design-voice" })), "synchronous");
     assert.equal(providerHttpProfile(scope({ provider: "google", operation: "get-designed-voice" })), "control");

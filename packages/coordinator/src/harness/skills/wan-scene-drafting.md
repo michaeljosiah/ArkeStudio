@@ -1,13 +1,15 @@
 ## Writing a scene for Wan
 
-Wan makes a board: one clip of several shots from reference pictures, no first frame. Wan 3.0 on
-Higgsfield takes up to six shots and thirty seconds, nine pictures and each speaker's voice sample;
-Wan 2.7 on fal takes four pictures and no voices. The first chapter of a feature was made on Wan
+Wan makes a board of several shots from reference pictures. Happy Wan on MartLLM or Higgsfield
+takes up to fifty pictures and ten voice samples for a clip of two to forty-five seconds. On
+MartLLM include at least one picture. Wan 3.0 on Higgsfield takes up to six shots and thirty
+seconds, nine pictures and two voices. Wan 2.7 on fal takes four pictures and no voices.
+The first chapter of a feature was made on Wan
 3.0 this way, and everything below is a lesson one of its takes taught. Write each shot so the
 board it is packed into reads as a scene a crew shot, not a list of moments.
 
 **Cast and place.** Every character and location gets an @mention, every time it appears: the
-mention is what sends their pictures, and on Wan 3.0 a speaker's voice. Never write a picture or
+mention is what sends their pictures, and on Wan 3.0 or Happy Wan a speaker's voice. Never write a picture or
 voice number into a shot (`@Image2`, `@Audio1`): references are chosen and numbered when the board
 is sent, and a number written now names a slot that does not exist yet. Do not describe a
 character's look in the shot: their sheet's pictures carry it.

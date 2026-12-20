@@ -656,6 +656,14 @@ On reconnect, `transport.ts` authenticates hello and sends a fresh snapshot rega
 
 ### Generate media and receive a take
 
+Happy Wan has separate Higgsfield and MartLLM model IDs in providers `manifest-data.ts`.
+Settings lists MartLLM as an in-app key. Its `clients/martllm.ts` checks the live offer before
+enqueue and caps spend at the lower of the job estimate and the current manifest ceiling.
+Both providers use `clients/wan-voices.ts` for reviewed character samples. The dispatcher
+holds uncertain MartLLM submissions because its duplicate protection expires after 24 hours.
+See providers `test/martllm.test.ts` and `test/clients.test.ts`, coordinator `test/queue/dispatcher.test.ts`
+and client `test/providers.test.tsx`.
+
 Illustrate and Tall pictures publish once after filing and placement (`Coordinator.publishPicture`,
 issue #2281). `refreshBench` updates the changed session row in the world store and read model;
 authored rescans reuse those rows, while opening/reloading the world still discovers all sessions.

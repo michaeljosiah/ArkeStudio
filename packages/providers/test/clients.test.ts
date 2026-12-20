@@ -982,6 +982,35 @@ describe("higgsfield drives the CLI (issue #137)", () => {
       return { plan, clips: bytes.map((data, i) => ({ name: `audio-${i + 1}.mp3`, contentType: "audio/mpeg" as const, data })) };
     };
 
+    it("sends the same reviewed Wan pictures and voices through MartLLM under the approved cap", async () => {
+      const route = "alibaba/happy-wan/reference-to-video";
+      const { plan, clips } = voicePlan(10, route);
+      const take = board({ model: "happy-wan-martllm", audioReferences: clips, idempotencyKey: "job-key", maxCostMicroUsd: 930_000 });
+      take.params.audioReferences = plan;
+      const bodies: Record<string, unknown>[] = [];
+      const client = createProviderClients({ fetch: async (url, init) => {
+        assert.equal(url, "https://api.martllm.com/v1/video/generations");
+        assert.equal(new Headers(init?.headers).get("authorization"), "Bearer secret");
+        const body = JSON.parse(String(init?.body));
+        bodies.push(body);
+        if (body.validate) return Response.json({ valid: true, cost_usd: 0.91, within_max_cost: true });
+        assert.equal(new Headers(init?.headers).get("idempotency-key"), "job-key");
+        return Response.json({ id: "j-1", status: "queued" }, { status: 202 });
+      } }).martllm!;
+      const result = await client.submit("secret", take);
+      assert.equal(result.remoteId, "j-1");
+      assert.deepEqual(bodies[1], {
+        model: route, prompt: take.params.prompt, duration_seconds: 12, aspect_ratio: "16:9", resolution: "720p",
+        input_images: ["data:image/png;base64,AQ==", "data:image/png;base64,Ag=="],
+        audio_url: clips.map(clip => "data:audio/mpeg;base64," + Buffer.from(clip.data).toString("base64")),
+        audio: true, max_cost: 0.93,
+      });
+      assert.deepEqual(bodies[0], { ...bodies[1], validate: true });
+      take.audioReferences = clips.slice().reverse();
+      await assert.rejects(client.submit("secret", take), /reviewed binding/);
+      assert.equal(bodies.length, 2);
+    });
+
     it("sends a Happy Wan take with ten voices, at its own price", async () => {
       const { plan, clips } = voicePlan(10, "happy_wan");
       const { run, calls } = fakeExec([

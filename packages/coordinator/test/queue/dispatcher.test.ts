@@ -182,6 +182,22 @@ const INPUT: EnqueueInput = {
 // for seconds at a time — the settle tier from supervisor.test.ts's budget note.
 const FOLD_MS = 30_000;
 
+it("passes the frozen MartLLM ceiling and holds a lost response despite its time-limited key", async () => {
+  const martllm = new FakeProvider({ supportsIdempotencyKey: true, holdUncertainSubmit: true });
+  const seen: unknown[] = [];
+  martllm.submit = async (_key, request) => {
+    seen.push([request.idempotencyKey, (request as { maxCostMicroUsd?: number }).maxCostMicroUsd]);
+    throw new Error("ECONNRESET");
+  };
+  const h = await makeHarness({ martllm });
+  try {
+    await h.queue.start();
+    const job = await h.queue.enqueue({ ...INPUT, provider: "martllm", model: "happy-wan-martllm" });
+    await until(() => foldedJob(h, job.id)?.status === "needs-reconciliation", "hold lost submission", FOLD_MS);
+    assert.deepEqual(seen, [[job.idempotencyKey, INPUT.estimatedMicroUsd]]);
+  } finally { h.queue.dispose(); }
+});
+
 it("freezes Ming reference words with the recording and refuses an intervening edit before inference", async () => {
   const ming = new FakeProvider({});
   let reads = 0;

@@ -143,8 +143,13 @@ describe("what the wan document teaches", () => {
     const added = body.slice(body.indexOf("A cut comes"), body.search(/Give a\s+reverse angle/));
     assert.ok(added.length > 200 && added.length < 600, `${added.length} characters added`);
     assert.doesNotMatch(added, /\bAde\b|\bIfe\b|\bTunde\b|\bkitchen\b|\bthe film\b|\bthe owner\b/i);
-    // v6 since (issue 3498): the faces a run's first clip passes on; v7 (issue 3500): the street outside a window.
-    assert.equal(skillFor("scene-drafting", "wan")!.version, 7, "the body changed, so the version did");
+  });
+
+  it("gives the MartLLM scene writer the revised Happy Wan reference guidance", () => {
+    const skill = skillFor("scene-drafting", "wan", "happy-wan-martllm")!;
+    assert.equal(skill.id, "wan-scene-drafting");
+    assert.equal(skill.version, 8, "the body changed, so the version did");
+    assert.match(skill.body, /MartLLM include at least one picture/);
   });
 
   it("says a carried frame with a road in a window can drive a parked car, and how to keep it parked (issue 3500)", () => {
