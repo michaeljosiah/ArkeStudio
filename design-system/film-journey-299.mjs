@@ -16,27 +16,21 @@ const css = styles.map(name => {
   return '<style>'+sheet+'</style>';
 }).join('\n');
 
-// Reuse the captured client chrome. The Studio outside Overview is context only.
+// Retain Studio’s title bar. The proposed rail follows the production, episode and scene.
 const source = screens.publish.html;
-const boundary = source.indexOf('<div class="fy-prodwrap">');
+const boundary = source.indexOf('<div class="fy-prodrail">');
 if (boundary < 0) throw Error('The production rail has moved');
-const shell = source.slice(0,boundary)
-  .replace('aria-current="page" class="fy-prodrail__item fy-prodrail__item--active"', 'class="fy-prodrail__item"')
-  .replace(/<a class="fy-prodrail__item">(?=(?:(?!<\/a>).)*>Overview<)/, '<a aria-current="page" class="fy-prodrail__item fy-prodrail__item--active">')
-  .replace(/<div class="fy-prodrail__scenes [\s\S]*?<\/div>/, '<div class="fy-prodrail__scenes fy-prodrail__scenes--production"></div>')
-  .replace(/<span class="fy-prodrail__count">(?!chat)[^<]*<\/span>/g,'')
-  .replace('video · 4s cut','Film · 3 scenes')
-  .replace('class="fy-titlebar ', 'inert class="fy-titlebar ')
-  .replace('class="fy-prodrail"', 'inert class="fy-prodrail"');
-if (!shell.includes('aria-current="page"')) throw Error('Missing Overview');
+const shell = source.slice(0,boundary).replace('class="fy-titlebar ', 'inert class="fy-titlebar ')
+  + '<aside class="fy-prodrail" aria-label="Production navigation"></aside>';
 const js = read('film-journey-299.js');
-const script = portable ? '<script>'+js.replace(/assets\/[\w-]+\.jpg/g, file => data(file,'image/jpeg'))+'</script>'
+const script = portable ? '<script>'+js.replace(/assets\/[\w-]+\.(?:jpg|png)/g, file =>
+  data(file,file.endsWith('.png')?'image/png':'image/jpeg'))+'</script>'
   : '<script src="film-journey-299.js"></script>';
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Turn 299 · Ade &amp; Ife · Film overview</title>
+<title>Turn 299 · Na Love or Juju · Direct a scene</title>
 ${css}</head><body>
-<div class="app298 fj299">${shell}<div class="fy-prodwrap"><main id="journey"></main></div></div></div></div>
+<div class="app298 fj299">${shell}<div class="fy-prodwrap"><main id="journey" tabindex="-1"></main></div></div></div></div>
 <nav id="review" aria-label="Prototype controls">
   <strong>299 <span>· Design review</span></strong>
   <button id="prev" aria-label="Previous example">←</button><select id="example" aria-label="Review example"></select>

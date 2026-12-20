@@ -1,211 +1,276 @@
-// Turn 299. All decisions, prices, dialogue and counts are illustrative, in memory only.
+// All names, prices and editorial choices below are fixtures. No world or provider is connected.
 const $ = selector => document.querySelector(selector);
-const stages = ['Screenplay','Performances','Storyboard','Animatic','Score','Generate','Edit & Mix'];
+const film = 'Na Love or Juju';
+const boards = 'assets/film-journey-299-boards.png';
+const photos = ['assets/arke-score-292-c.jpg','assets/arke-score-292-f.jpg','assets/arke-score-292-d.jpg','assets/arke-score-292-e.jpg'];
 const scenes = [
-  ['Before the date','assets/cut-scenes-293-home.jpg',8,0,2,1],
-  ['Ofada for Two','assets/film-player-298-wide.jpg',14,4,4,2],
-  ['Suya at Midnight','assets/arke-score-292-c.jpg',10,2,4,2]
+  ['Prelude','1:20','assets/film-player-298-prelude.jpg','Finished','A silent opening. The score and room tone carry the scene.'],
+  ['Before the date','2:15','assets/cut-scenes-293-home.jpg','Finished','Ade checks his phone before leaving.'],
+  ['The journey','1:45','assets/cut-scenes-293-junction.jpg','Finished','A quiet drive through Lagos.'],
+  ['Ofada for Two','3:30','assets/film-player-298-wide.jpg','Finished','Ade and Ife sit opposite each other.'],
+  ['Suya at Midnight','0:16',photos[0],'Scene Score','Ife notices a fleck of pepper.'],
+  ['The drive home','2:54','assets/cut-scenes-293-bridge.jpg','Storyboard','The bridge comes into view. Two pictures still need review.']
 ];
-const faces = ['assets/arke-score-292-e.jpg','assets/arke-score-292-f.jpg'];
-// Each entry is a separate moment in the same film. The review controls sit outside the app.
+const shots = [
+  ['00–04s','Two-shot','Ade','What is it?','Ade catches her looking. He holds her gaze.','Curious, almost amused. No smile yet.','Locked, through the windscreen. Ife left, Ade right.'],
+  ['04–08s','Close on Ife','Ife','Let me.','Ife raises her hand. She looks at his lip for a moment.','Casual, as if the gesture means nothing.','Hold her profile. Keep Ade just outside frame right.'],
+  ['08–11s','Detail','Action','','She brushes the pepper from his lip and withdraws her hand.','A single light touch. Let the silence carry it.','Stay tight on the touch. Keep the light from the dashboard.'],
+  ['11–16s','Close on Ade','Ade','Thank you.','His eyes follow her hand, then meet hers.','A beat of surprise before the words. Keep it small.','Stay on Ade for a second after he speaks.']
+];
 const examples = [
-  ['The first edit',3,'$1.84','Would you watch the film now or check one scene first? Pick Suya at Midnight below, then return to the whole film.'],
-  ['A changed reading',1,'$2.06','Ife has a new reading after the first edit was approved. Only scene 3 needs attention. Inspect the changed line, then select the Animatic and Score rows.'],
-  ['Review the Score',4,'$2.06','Two Scores have been reviewed. Check where the next job goes and what it would cost. Opening the review never starts a job.'],
-  ['Footage returns',5,'$3.86','The first three takes are in the Cut. Compare the returned take in scene 3 before replacing any drawings.'],
-  ['Submission interrupted',5,'$4.46','The last job may have been charged. Its outcome must be checked before a retry. The amount shown as spent includes settled charges only.'],
-  ['Final review',6,'$5.06','All five takes have been accepted. The original dialogue stays on the Cut. The final decision is separate from publishing.'],
-  ['A new film',0,'$0.00','The script has been drafted. There are no approved pictures or performances yet. A reference still identifies the scene.'],
-  ['An existing cut',0,'$3.86','An older production keeps its hand edit. Preview what would carry over or keep the current workflow.']
+  ['Production','Eight episodes share one cast, look and budget. Open Episode 1 or inspect the production setup.'],
+  ['Episode 1','Select Suya at Midnight. The other scenes keep their own progress. Episode review can include drawings and footage.'],
+  ['Scene Score','Select any of the four drawings. Read the action, performance and camera together. Use the scene tabs to change tasks.'],
+  ['Screenplay','Check what happens and who is speaking. Each block opens its shot in the same Scene Score.'],
+  ['Performances','Choose Ife’s alternate reading to see what would change. Timing is illustrative. No audio files are loaded.'],
+  ['Storyboard','Each shot has a separate composition. Select a panel to direct that shot in the Score.'],
+  ['Animatic handoff','This is the entry point to the scene review. The player itself awaits a separate design. Try the example after approval.'],
+  ['Scene takes','The approved edit has two planned jobs. Each opens its own Take Score.'],
+  ['Take Score','Inspect the exact sample prompt, shot timing, references and estimate. Try the returned or interrupted example. Nothing is sent.'],
+  ['Returned take','Compare a drawing with a returned still. Try accepting it and see where it appears. Undo restores the drawings.'],
+  ['Uncertain charge','Check the status of a missing response. A possible charge stays separate from settled spend.'],
+  ['Changed reading','Only the first take uses Ife’s reading. Inspect the effect of the longer line, then keep or discard the change.'],
+  ['Production setup','Review the episodic format, source story, eight-part plan and shared production choices.'],
+  ['Existing edit','An existing edit stays intact until the director reviews the mapping and explicitly opts in.'],
+  ['Episode review','Look at a later example where all six scenes are finished. Watch and export use the same episode range.']
 ];
-const glyphs = {
-  done:'<path d="m5 12 4 4 10-10"/>',current:'<circle cx="12" cy="12" r="5" fill="currentColor" stroke="none"/>',
-  changed:'<path d="M12 6v7m0 4v.1"/>',arrow:'<path d="M5 12h14m-6-6 6 6-6 6"/>',
-  play:'<path fill="currentColor" d="m7 5 11 7-11 7z"/>',back:'<path d="m14 6-6 6 6 6"/>',
-  spend:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18m-14 5h3"/>',
-  down:'<path d="m6 9 6 6 6-6"/>',chev:'<path d="m9 6 6 6-6 6"/>'
-};
-const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${glyphs[name]||''}</svg>`;
-const labels = ['Whole film',...scenes.map(([name],i)=>`${i+1} · ${name}`)];
-const options = (list,index) => list.map((item,i)=>`<option value="${i}" ${i===index?'selected':''}>${item}</option>`).join('');
-const pair = n => String(n).padStart(2,'0');
-let moment = 0, scope = 0, selected = 3;
-const total = col => scope ? scenes[scope-1][col] : scenes.reduce((n,s)=>n+s[col],0);
-const local = () => scope===1 || scope===2;
-const current = () => {
-  if (moment===1 && local()) return 4;
-  if (moment===2 && scope===1) return 5;
-  if (moment===3 && local()) return 6;
-  if (moment===4 && local()) return 6;
-  return examples[moment][1];
-};
-function state(i) {
-  const count = [scope?1:3,total(3),total(4),scope?1:3,total(5),total(5),1][i];
-  const unit = ['scene','line','picture','scene','Score','take','cut'][i];
-  let kind = i<current()?'done':i===current()?'current':'later';
-  let note = ['Approved','Kept','Approved','Approved','Reviewed','Accepted','Reviewed'][i];
-  if (moment===1 && i===2) kind='done';
-  if (i===1 && !count) return ['done','Silent scene'];
-  if (kind==='later') note = ['Draft','To record','To draw','Waiting','To plan','Waiting','Waiting'][i];
-  if (kind==='current') note = ['Draft','Review','Review','Ready to watch','Review','Ready','Review cut'][i];
-  if (moment===7) return ['later',['Existing script','Check links','Existing frames','No baseline','Not planned',scope?'Check takes':'3 kept takes','Hand edit'][i]];
-  if (moment===1 && !local() && [1,3,4].includes(i)) return ['changed',i===1?'1 new read':i===3?'Timing changed':'1 affected'];
-  if (moment===2 && i===4 && ![1,3].includes(scope)) return [kind,scope===2?'1 of 2 reviewed':'2 of 5 reviewed'];
-  if (moment===1 && local() && i===4) return ['current','Ready to plan'];
-  if (moment===3 && i===5 && !local()) return ['current',scope?'1 to review':'3 of 5 accepted'];
-  if (moment===4 && i===5 && !local()) return ['changed','Check job'];
-  if (kind==='done') return [kind, i===3?'Approved':count+' '+unit+(count===1?'':'s')+' · '+note.toLowerCase()];
-  return [kind,note];
-}
-function detail(i) {
-  const [kind,note] = state(i);
-  const area = scope ? scenes[scope-1][0] : 'the whole film';
-  const time = '0:'+pair(total(2));
-  if(moment===7) return ['Keep your existing edit','Preview which shots, audio and decisions can carry over. Nothing changes when you open this production.','Preview adoption','Original Cut · 3 accepted takes','Your existing film'];
-  if(i===0) return [kind==='done'?'Read the approved script':'Review the screenplay',
-    scope===1?'In the quiet of his room, Ade checks his phone. This scene has no spoken lines.':'Read the words and action alongside the shots that cover them. Check who is speaking and who is listening.',
-    kind==='done'?'Read screenplay':'Review script',total(4)+' shots · '+total(3)+' spoken lines','Screenplay'];
-  if(i===1 && !total(3)) return ['A moment of silence','Ade is alone. The room and his phone carry this scene. No voice recording is needed.','View scene','No spoken lines','Performances'];
-  if(i===1 && kind==='changed') return ['Ife takes a little longer','“Let me.” Her new reading runs 0.6 seconds longer. Check the pause before Ade answers.','Compare readings','Scene 3 · Line 1 · 1.2s → 1.8s','One performance changed'];
-  if(i===1) return ['Listen to the performances','Audition each line with the lines around it. Keep a reading or redirect the speaker without changing the other voices.','Open performances',total(3)+' lines · Ade and Ife','Performances'];
-  if(i===2) return ['Check the coverage','Look at framing, eyelines and continuity from shot to shot. Keep a still or ask for a new drawing.','Open storyboard',total(4)+' pictures · '+area,'Storyboard'];
-  if(i===3 && kind==='changed') return ['Check the pause','Ife’s reading crosses the cut to Ade. Compare it with the approved edit. The other two scenes keep their timing.','Review timing','Scene 3 · 0.6s longer','Review needed'];
-  if(i===3) return [kind==='later'?'The first edit':kind==='done'?'Revisit the approved edit':scope?'Watch this scene':'Watch the first edit',
-    kind==='later'?'Keep the readings and choose the shot pictures to prepare a timed preview.':
-    scope===3?'Stay on Ife as she reaches across, or cut to Ade as he hears her? Watch the pause before he replies.':
-    scope===1?'Check how long to hold on Ade before the date begins. This scene plays with room tone alone.':
-    scope===2?'Listen to the pause between questions. Watch when the picture cuts from Ade to Ife.':
-    'Watch the storyboard with Ade and Ife’s voices and the music. Check the pacing before you pay for video.',
-    kind==='later'?'See what’s missing':'Watch animatic',time+' · '+total(4)+' shots · '+(scope===1?'Room tone':'Temp music'),'Animatic'];
-  if(i===4 && moment===1 && local()) return ['Plan this scene','The new reading belongs to another scene. The timing here is still approved.','Open Score',total(5)+' planned · '+area,'Score'];
-  if(i===4 && kind==='changed') return ['One Score needs review','The last cut in scene 3 depends on Ife’s new timing. Review the changed edit before approving the take.','See affected take','Scene 3 · Take 4','Score on hold'];
-  if(i===4) return [kind==='later'?'Plan the takes':kind==='done'?'Revisit the Scores':'Review the next Score',
-    kind==='later'?'Approve the covered edit before authorizing a video request. You can explore the proposed grouping now.':
-    'Check the prompt, pictures, voice guides and price for this take. You decide separately whether to send it.',
-    kind==='later'?'See plan':'Open Score',kind==='later'?total(5)+' suggested takes':kind==='done'?total(5)+' reviewed':(scope===3?'Take 4':'Take 3')+' · Happy Wan · Est. $0.60','Score'];
-  if(i===5 && kind==='changed') return ['Check the last submission','The connection dropped after sending take 5. Check whether the provider accepted it before spending again.','Check job','1 pending charge · up to $0.60','Status unknown'];
-  if(i===5 && moment===3 && !local()) return ['A take is ready','Compare Ade’s reaction with the approved cut. The drawings stay in place until you accept the footage.','Review take','Scene 3 · Take 4 · 2 shots','Footage returned'];
-  if(i===5) return [kind==='done'?'Review the footage':'Generation plan',
-    kind==='later'?'No request has been sent for the remaining takes. Review each Score and its price first.':'Open the take history to compare candidates, inspect the request or revisit your decision.',
-    kind==='later'?'See prerequisites':'View takes',total(5)+' takes · '+area,'Generate'];
-  return [kind==='current'?'Review the cut':'Open the working edit',kind==='current'?'Check lips against the original voices, listen for doubled dialogue and review the music tail before export.':'Your edit is available throughout production. As footage arrives, it replaces the drawings in place.','Open Cut',time+' · '+total(4)+' shots','Edit & Mix'];
-}
-function sceneNote(i){
-  if(moment===7) return 'Existing edit';
-  if(moment===6) return 'Draft';
-  if(moment===1) return i===2?'New reading':'Approved';
-  if(moment===2) return ['Score reviewed','1 Score left','2 Scores left'][i];
-  if(moment===3 || moment===4) return i<2?'Footage accepted':moment===3?'Take ready':'Check job';
-  return moment===5?'Ready to review':'Ready to watch';
-}
-function draw() {
-  const [title,body,action,meta,heading] = detail(selected);
-  const film = !scope;
-  const featured = scope || (moment===2 && selected===4 ? 2 : 3);
-  const hero = selected===1 && featured===3 ? faces[1] : (moment===3 && selected===5 && featured===3 ? faces[0] : scenes[featured-1][1]);
-  const changed = state(selected)[0]==='changed';
-  const charges = examples[moment][2];
-  $('#journey').dataset.screenLabel = '299'+String.fromCharCode(97+moment)+' '+examples[moment][0];
-  $('#journey').innerHTML = `
-    <header><h1>Overview</h1>
-    <div class="scope"><select aria-label="Film or scene">${options(labels,scope)}</select>${icon('down')}</div>
-    <button class="spend" data-act="spend">${icon('spend')} ${charges} spent ${icon('chev')}</button></header>
-    <div class="columns">
-      <section class="steps" aria-label="Production stages">
-        <div class="caption"><h2>Production</h2><span>${moment===7?'Existing film':moment===6?'Draft':pair(total(2))+'s · '+total(4)+' shots'}</span></div>
-        ${stages.map((name,i)=>{const [kind,note]=state(i);return `<button class="row ${kind}" data-stage="${i}" aria-pressed="${selected===i}">
-        <span class="status">${icon(kind)}</span><b>${name}</b><small>${note}</small>${icon('chev')}</button>`}).join('')}
-      </section>
-      <article class="focus">
-        <div class="still"><img src="${hero}" alt="${scope===1?'Ade at home':hero===faces[1]?'Ife looking towards Ade':hero===faces[0]?'Ade’s reaction':'Ade and Ife together'}"><span>${moment===5?'Cut still':'Scene reference'} · ${scenes[featured-1][0]}</span></div>
-        <div class="copy"><div class="eyebrow ${changed?'attention':''}">${heading}</div>
-        <h2>${title}</h2><p>${body}</p>
-        <div class="actions"><button class="primary" data-act="detail">${action.startsWith('Watch')?icon('play'):''}${action}${action.startsWith('Watch')?'':icon('arrow')}</button><span>${meta}</span></div>
-        </div>
-      </article>
-    </div>
-    <div class="caption lower"><h2>Scenes</h2>${film?'<span>3 scenes</span>':'<button data-act="all">'+icon('back')+' Whole film</button>'}</div>
-    <div class="scenes">${scenes.map(([name,img,sec],i)=>`<button class="scene" aria-pressed="${scope===i+1}" data-scene="${i+1}"><img src="${img}" alt=""><span><small>0${i+1} &nbsp;·&nbsp; 0:${pair(sec)}</small><b>${name}</b><small>${sceneNote(i)}</small></span></button>`).join('')}</div>`;
-  $('#example').value=moment;
-  $('#prev').disabled=moment===0;
-  $('#next').disabled=moment===examples.length-1;
-  $('#journey select').onchange=e=>choose(+e.target.value);
-}
-function choose(value) {
-  scope=value;
-  selected=current();
-  draw();
-  $('#journey select').focus({preventScroll:true});
-}
-function showExample(value) {
-  moment=value;
-  scope=0;
-  selected=current();
-  location.hash='299'+String.fromCharCode(97+moment);
-  draw();
-  $('.fy-prodwrap').scrollTop=0;
-}
+const tabs = [['d','Screenplay'],['e','Performances'],['f','Storyboard'],['c','Scene Score'],['g','Animatic'],['h','Takes']];
+const sequence='abcdefghijklmno';
+const n = i => String(i).padStart(2,'0');
+const icon = d => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const arrow=icon('M4 12h16m-6-6 6 6-6 6');
+const chev=icon('m9 6 6 6-6 6');
+const check=icon('m5 12 4 4 10-10');
+const pic=(url,alt='')=>`<img alt="${alt}" src="${url}">`;
+const panel=i=>`<span class="sketch p${i}" role="img" aria-label="Shot ${i+1} · ${shots[i][1]}" style="background-image:url('${boards}')"></span>`;
+const btn=(text,action,cls='')=>`<button class="${cls}" data-do="${action}">${text}</button>`;
+const primary=(text,action)=>btn(text+' '+arrow,action,'primary');
+const line=(left,right)=>`<div class="line"><span>${left}</span><b>${right}</b></div>`;
 const dialog=$('dialog');
-function panel(mode) {
-  const [title,,action] = detail(selected);
-  const guide = mode==='guide';
-  const spend = mode==='spend';
-  const change = moment===1 && !local() && [1,3,4].includes(selected);
-  const handoffs=[
-    'Screenplay opens at the first unreviewed block. The script and its coverage are reviewed together.',
-    'Performances opens at the selected line with its alternatives and the lines around it.',
-    'Storyboard opens with one reviewable picture for each shot in this selection.',
-    'The Cut opens with the storyboard and selected performances at the beginning of this range. The player and timing tools are outside this review.',
-    'The take page shows the precise request and quote. Nothing leaves the device from Overview.',
-    'The take review compares footage with the approved drawing at the same point in the Cut.',
-    'The Cut opens at this range with the kept performances on their own lanes. Export remains a separate decision.'
-  ];
-  let text=handoffs[selected];
-  if(state(selected)[0]==='later') text='You can open this workspace early. The next decision is in '+stages[current()]+'. Paid video waits for an approved edit and a reviewed request.';
-  if(selected===1 && scope===1) text='This scene has no dialogue. Open it to review the silent action in context.';
-  if(moment===4 && selected===5 && !local()) text='Activity checks for an existing provider job. A retry is unavailable while the outcome is uncertain. No new job is sent.';
-  if(moment===7) text='Three selected takes and the hand edit stay in place. Two voice clips need source links. No approval is inferred. Adoption would save a restore point first.';
-  const spent=examples[moment][2];
-  const video = [0,0,0,1.80,2.40,3,0,1.80][moment];
-  const amount = n=>'$'+n.toFixed(2);
-  const costs = [['Voices & pictures',amount(+spent.slice(1)-video)],['Video settled',amount(video)],['Spent on this film',spent]];
-  if(moment===4) costs.push(['Awaiting confirmation','Up to $0.60']);
-  if(moment===2) costs.push(['Next take · estimate','$0.60']);
-  dialog.innerHTML=`<div class="eyebrow">Turn 299 · ${guide?'Design review':spend?'Illustrative costs':'Prototype destination'}</div>
-    <h2 id="detail-title">${guide?'Follow Ade and Ife':spend?'Film spend':moment===7?'Adoption preview':action}</h2>
-    ${guide?`<p>Try a production stage or scene, then use the arrows below the app to step through eight examples. Only Overview is interactive.</p>
-      <div class="tip"><b>${examples[moment][0]}</b><p>${examples[moment][3]}</p></div>
-      <p>The stills identify scenes. All decisions, dialogue and prices are examples. No requests are sent or saved.</p>`:
-      spend?`<p>Whole production · all three scenes</p>${costs.map(([k,v])=>'<div class="line">'+k+'<b>'+v+'</b></div>').join('')}<p>Estimates and unsettled charges are separate from settled spend.</p>`:
-      change?`<p>Scene 3 · Suya at Midnight</p><div class="tip"><b>Ife &nbsp; “Let me.”</b><p>Kept · 1.2s &nbsp; → &nbsp; New · 1.8s</p></div><p>Review the reading, the cut to Ade and take 4. The first two scenes, the drawings and Ade’s performance stay unchanged.</p>`:
-      `<p>${labels[scope]} · ${title}</p><p>${text}</p>`}
-    <div class="actions"><button class="primary" data-close>${moment===7 && !guide && !spend?'Keep existing edit':'Back to overview'}</button>
-    ${change && selected===1 && !guide && !spend?'<button data-timing>See affected timing →</button>':''}</div>`;
-  dialog.querySelector('[data-close]').onclick=()=>dialog.close();
-  const timing=dialog.querySelector('[data-timing]');
-  if(timing) timing.onclick=()=>{dialog.close();selected=3;draw();};
+let page='a', shot=0, take=0, changed=false, approved=false, pending=false, finished=false;
+const kept=new Set(), settled=new Set();
+const isScene=()=> 'cdefghijkl'.includes(page);
+const active=()=>({i:'h',j:'h',k:'h',l:'e'}[page]||page);
+const takeStatus=i=>pending&&i===take?'Check job':i===0&&changed?'Timing changed':kept.has(i)?'Accepted':!approved?'Draft':'Score ready';
+const sceneStatus=()=>finished?'Finished':pending?'Check job':changed?'Reading changed':kept.size===2?'Ready to mix':kept.size?'1 take accepted':approved?'Takes':'Scene Score';
+const step=()=>pending?'k':changed?'l':approved?'h':'c';
+function rail() {
+  const item=(label,id)=>btn(label,id,'fy-prodrail__item'+(page===id?' fy-prodrail__item--active':''));
+  return `<div class="brand"><span>N</span><div><b>${film}</b><small>Episodic film · 8 episodes</small></div></div>
+  ${item('Overview','a')}${item('Production setup','m')}${item('Cast & places','cast')}${item('Look & sound','look')}
+  <div class="rule"></div><small class="railcap">Episodes</small>
+  ${Array.from({length:8},(_,i)=>item('Episode '+n(i+1),i?'ep'+i:'b')+(i===0&&isScene()?btn('05 &nbsp; Suya at Midnight','c','sub'):'')).join('')}
+  <div class="rule"></div>${item('Cut','cut')}${item('Spend','cost')}`;
+}
+function heading(title,meta,action=''){
+  const crumbs = [btn(film,'a')];
+  if(isScene()) crumbs.push(btn('Episode 1','b'));
+  if('ijk'.includes(page)) crumbs.push(btn('Suya at Midnight','h'));
+  if(page!=='a') crumbs.push('<span>'+ (isScene()?('ijk'.includes(page)?'Take '+(take+1):'Scene 5'):page==='m'?'Setup':page==='n'?'Existing edit':'Episode 1')+'</span>');
+  return `<header><div class="trail">${crumbs.join(chev)}${btn('$'+(18.40+settled.size*.60).toFixed(2)+' spent','cost','money')}</div>
+  <div class="head"><div><h1>${title}</h1><p>${meta}</p></div>${action}</div></header>`;
+}
+function overview(){
+  const status=pending?'Check job':changed?'Review timing':finished?'Final review':'In production';
+  return heading('Na Love or Juju <span>· The Film</span>','Episodic film &nbsp; / &nbsp; 8 episodes &nbsp; / &nbsp; 16:9',btn('Production setup '+chev,'m','outline'))+
+  `<section class="hero">${pic(scenes[3][2],'Ade and Ife at the table')}
+    <div><small>Continue directing &nbsp; / &nbsp; Episode 01</small><h2>Suya at Midnight</h2>
+    <p>Scene 05 &nbsp; · &nbsp; 4 shots &nbsp; · &nbsp; ${sceneStatus()}</p>
+    ${primary(pending?'Check job':changed?'Review changes':finished?'Review episode':'Open scene',finished?'o':step())}</div></section>
+    <div class="section"><h2>Episodes</h2>${btn('Adaptation plan '+chev,'plan')}</div>
+    <div class="episodes">${Array.from({length:8},(_,i)=>btn(`<b>Episode ${n(i+1)}</b>${chev}<small class="${i===0?'good':''}">${i===0?status:i===1?'Screenplay draft':'Outline approved'}</small>`,i?'ep'+i:'b','ep')).join('')}</div>
+    <div class="section"><h2>Shared across episodes</h2></div><div class="shared">${['Cast & places','Look & sound','Continuity','Film spend'].map((s,i)=>btn(s+chev,['cast','look','continuity','cost'][i],'outline')).join('')}</div>`;
+}
+function episode(){
+  return heading('Episode 1','6 scenes &nbsp; · &nbsp; 12:00 working cut &nbsp; · &nbsp; '+(finished?6:4)+' finished',primary(finished?'Review episode':'Watch rough cut','watch'))+
+    `<div class="section"><h2>Scenes</h2>${btn('Episode screenplay '+chev,'script')}</div>
+    <div class="sceneList">${scenes.map(([name,dur,image,status],i)=>btn(`
+      <span class="number">${n(i+1)}</span>${pic(image)}<div><b>${name}</b><small>${dur}</small></div>
+      <span class="tag ${i<4||finished?'good':''}">${finished?'Finished':i===4?sceneStatus():status}</span>${chev}`,i===4?step():'scene'+i,'scene'+(i===4&&!finished?' key':''))).join('')}</div>
+    <div class="bottom">${btn('Continuity','continuity','outline')}${btn('Open episode Cut','cut','outline')}${btn('Export episode','export',finished?'primary':'outline')}</div>`;
+}
+function setup(){
+  return heading('Production setup','Na Love or Juju · Shared across eight episodes',primary('Open Episode 1','b'))+
+    `<div class="split"><div class="block"><small>Production brief</small><h2>Episodic film</h2>
+    ${line('Adapt from','Na Love or Juju · Novel')}${line('Structure','8 episodes')}${line('Picture','16:9 · 24 fps')}${line('Dialogue','Nigerian English')}${line('Release','Weekly · proposed')}
+    <p>Review one adaptation plan. Develop and finish each episode at its own pace.</p>${btn('Review all eight episodes '+chev,'plan','outline')}</div>
+    <div class="block"><small>Production identity</small><h2>Cast, places and style</h2>
+    <div class="duo">${pic(photos[3],'Ade')}${pic(photos[1],'Ife')}</div>
+    ${btn('Ade & Ife · cast and references '+chev,'cast','link')}${btn('Look, voices and music '+chev,'look','link')}${btn('Continuity across episodes '+chev,'continuity','link')}</div></div>
+    <div class="bottom">${btn('Already have an edit? Preview adoption '+chev,'n')}</div>`;
+}
+function scene(){
+  return heading('Suya at Midnight','Scene 05 &nbsp; · &nbsp; 0:16 &nbsp; · &nbsp; 4 shots &nbsp; · &nbsp; 2 takes',btn('Episode 1 '+chev,'b','outline'))+
+    `<nav class="tabs" aria-label="Direct this scene">${tabs.map(([id,label])=>btn(label,id,id===active()?'selected':'')).join('')}</nav>
+    ${changed&&page!=='l'?btn('Ife’s reading changed · Check the cut and take 1 '+chev,'l','alert'):''}
+    ${pending?btn('Take '+(take+1)+' · Check the submission before retrying '+chev,'k','alert'):''}
+    ${({c:score,d:script,e:voices,f:storyboard,g:animatic,h:takes,l:change})[page]()}
+    <div class="bottom">${btn('← Ofada for Two','scene3')}${btn('Scene in Cut','cut')}${btn('The drive home →','scene5')}</div>`;
+}
+function score(){
+  const [time,camera,actor,words,body,playing,lens]=shots[shot];
+  return `<div class="section"><h2>The last fleck of pepper</h2><small>Parked car · Night</small></div>
+    <div class="score"><div>${panel(shot)}
+    <div class="strip">${shots.map((s,i)=>btn(panel(i)+'<small>'+n(i+1)+' · '+s[0]+'</small>','shot'+i,i===shot?'chosen':'')).join('')}</div></div>
+    <div class="direction"><small>Shot ${n(shot+1)} &nbsp; / &nbsp; ${time}</small>
+    <h2>${camera}</h2>${words?`<div class="quote"><small>${actor} · ${shot===1&&changed?'New reading':'Kept'}</small><q>${words}</q></div>`:''}
+    <p>${body}</p><b>Playing</b><p>${playing}</p><b>Camera</b><p>${lens}</p>
+    ${primary('Open take '+(shot<2?1:2),'take'+(shot<2?0:1))}</div></div>`;
+}
+function script(){
+  return `<div class="section"><h2>INT. ADE’S CAR · NIGHT</h2><small>Screenplay approved</small></div>
+    <div class="script">${shots.map(([time,camera,actor,words,body],i)=>btn(`<span class="number">${n(i+1)}</span><div><p>${body}</p>${words?'<b>'+actor+'</b> &nbsp; “'+words+'”':''}</div>${chev}`,'shot'+i,'blockrow')).join('')}</div>
+    <div class="section"><small>Each block opens its direction in the Scene Score.</small>${primary('Performances','e')}</div>`;
+}
+function voices(){
+  return `<div class="section"><h2>Performances</h2><small>Reading comparison · sample timings</small></div>
+  ${[0,1,3].map(i=>`<div class="voice">${pic(i===1?photos[1]:photos[3])}<div><b>${shots[i][2]}</b><p>“${shots[i][3]}”</p></div>
+  <small>${i===1&&changed?'1.8s · Review':['1.1s','1.2s','','1.4s'][i]+' · Kept'}</small>
+  ${i===1?btn('Compare reads','l','outline'):btn('Direction '+chev,'shot'+i)}</div>`).join('')}
+  <div class="section"><p>Bring Ife’s reply in quietly. Leave room for Ade to react.</p>${primary('Storyboard','f')}</div>`;
+}
+function change(){
+  return `<div class="section"><h2>Ife · “Let me.”</h2><small>${changed?'Timing review needed':'Compare before changing'}</small></div>
+  <div class="split"><div>${pic(photos[1],'Ife')}<p>Shot 02 · She raises her hand, looking at Ade’s lip.</p></div>
+  <div class="block">${line('Original · casual','1.2s')}${line('Alternate · hesitant','1.8s')}
+    <h2>0.6s longer</h2><p>Check the pause before the touch and the timing in take 1. Keep all four drawings, Ade’s lines and the other scenes.</p>
+    ${changed?primary('Check scene timing','g')+btn('Restore original','restore','link'):primary('Try the longer read','long')+btn('Keep original','e','link')}</div></div>`;
+}
+function storyboard(){
+  return `<div class="section"><h2>Storyboard</h2><small>4 drawings approved</small></div>
+    <div class="board">${shots.map((s,i)=>btn(panel(i)+`<span><b>${n(i+1)} &nbsp; ${s[1]}</b><small>${s[0]}</small></span>`,'shot'+i)).join('')}</div>`;
+}
+function animatic(){
+  return `<div class="section"><h2>Scene animatic</h2><small>${changed?'Timing changed':approved?'Approved':'Ready for review'}</small></div>
+  <div class="preview">${shots.map((_,i)=>panel(i)).join('')}</div>
+  <div class="block"><h2>${changed?'Review Ife’s longer reading':'Review the 16-second scene'}</h2>
+    <p>4 approved drawings · 3 lines · Night ambience · No music</p>
+    <p>Watch from the first look to Ade’s reply. Review this scene on its own or in the episode. The next scene can stay in development.</p>
+    <div class="actions">${primary('Review scene','watch')}${btn('Watch in episode','episodeWatch','outline')}
+    ${changed?btn('Review reading','l','outline'):approved?btn('Open takes','h','outline'):btn('Try approved example','approved','outline')}</div></div>`;
+}
+function takes(){
+  return `<div class="section"><h2>Scene takes</h2><small>${approved?'Approved edit':'Provisional edit'} · ${kept.size} of 2 accepted</small></div>
+    <div class="split">${[0,1].map(i=>btn(`<div class="duo">${[i*2,i*2+1].map(j=>kept.has(i)?pic(photos[j]):panel(j)).join('')}</div>
+      <div class="padded"><small>Shots ${n(i*2+1)}–${n(i*2+2)} · 8s</small><h2>Take ${i+1} ${chev}</h2>
+      <p>${i?'The touch and Ade’s reaction':'Ade looks across. Ife reaches out.'}</p><b>${takeStatus(i)}</b></div>`,'take'+i,'job')).join('')}</div>
+    <div class="section"><p>Each job draws its direction from the Scene Score.</p>${btn('Check animatic','g','outline')}</div>`;
+}
+function takePage(){
+  const pair=[take*2,take*2+1];
+  const head=heading('Take '+(take+1)+' · '+({i:'Take Score',j:'Review footage',k:'Check job'}[page]),'Shots '+pair.map(i=>n(i+1)).join('–')+' · 8s · Scene time '+(take?'08–16s':'00–08s'),btn('All takes '+chev,'h','outline'));
+  if(page==='k') return head+`<div class="block"><small>Submission interrupted</small><h2>Did the job go through?</h2>
+    <p>The connection dropped after sending. Check the existing job before paying again.</p>
+    ${line('Possible charge','Up to $0.60')}${line('Retry','On hold')}${primary('Check provider status','status')}</div>`;
+  if(page==='j') return head+`<div class="section"><h2>${shots[shot][1]}</h2>
+    <div class="actions">${pair.map(i=>btn('Shot '+n(i+1),'compare'+i,i===shot?'primary':'outline')).join('')}</div></div>
+    <div class="split compare"><div>${panel(shot)}<b>Approved drawing · ${shots[shot][0]}</b></div>
+    <div>${pic(photos[shot])}<b>Returned take · sample still</b></div></div>
+    <div class="block"><h2>${kept.has(take)?'Footage in place':'Compare with the Scene Score'}</h2><p>${shots[shot][4]} ${shots[shot][5]}</p>
+    <p>Accepting places both shots in their existing slots. The voices and the approved drawings stay available. Motion and lip sync require a separate check.</p>
+    <div class="actions">${kept.has(take)?btn('Undo acceptance','undo','outline'):primary('Try accepting take','accept')}${btn('Back to Take Score','i','outline')}</div></div>`;
+  const prompt='Parked car at night. Ife on the left, Ade on the right. Use images 1 and 2 for composition, 3 for the car, 4 for Ade, 5 for Ife. Keep faces, clothes and light consistent. '+
+    pair.map((i,j)=>{const [,camera,who,words,body,playing,lens]=shots[i];const cut=take?3:4;
+      return (j?cut+'–8':'0–'+cut)+'s. '+camera+'. '+lens+' '+body+' '+playing+(words?' '+who+' says “'+words+'” with voice '+(who==='Ade'?1:2)+'.':'');}).join(' ')+
+    ' No music, captions or extra voices.';
+  const held=changed && take===0;
+  return head+`<div class="section"><h2>${take?'The touch':'The invitation'}</h2><small>${takeStatus(take)} · Sample request</small></div>
+    <div class="split">${pair.map(i=>btn(`<div>${panel(i)}</div><div><small>Shot ${n(i+1)} · ${shots[i][0]}</small><b>${shots[i][1]}</b><p>${shots[i][3]?'“'+shots[i][3]+'” ':''}${shots[i][4]}</p></div>`,'shot'+i,'plan')).join('')}</div>
+    <div class="block request"><b>Topview · Happy Wan · 16:9 · 1080p</b>
+    <p>5 images · ${take?'Ade’s voice':'Ade and Ife’s voices'} · Guidance only</p>
+    <details><summary>Ordered references and exact prompt</summary><div class="refs">${[...pair.map(i=>panel(i)),pic(photos[0]),pic(photos[3]),pic(photos[1])].map((im,i)=>'<div>'+im+'<small>'+(i+1)+' · '+['Drawing','Drawing','Car','Ade','Ife'][i]+'</small></div>').join('')}</div>
+    <p>Voice 1 · Ade${take?'':' &nbsp; / &nbsp; Voice 2 · Ife'} · Kept lines</p><p>${prompt}</p></details>
+    <div class="actions">${!approved||held?primary('Review scene first','g'):kept.has(take)?primary('View accepted take','returned'):primary('Review $0.60 estimate','quote')}
+    ${approved&&!held&&!kept.has(take)?btn('Try returned example','returned','outline')+btn('Try interruption','interrupt','outline'):''}</div></div>`;
+}
+function adoption(){
+  return heading('Keep the existing edit','Review before adopting the scene workflow')+`<div class="block">
+    <h2>Episode 1</h2>${line('Hand edits','Preserved')}${line('Unmatched voice clips','2 to review')}${line('Existing footage','Selections retained')}
+    <p>Link the two recordings before using them as masters. Adoption would save a restore point and ask you to review the scene decisions.</p>
+    ${primary('Keep existing workflow','decline')}</div>`;
+}
+function modal(title,body,actions=''){
+  dialog.innerHTML=`<small>Turn 299 · Design review</small><h2 id="detail-title">${title}</h2>${body}<div class="actions">${actions}${btn('Close','close','outline')}</div>`;
   dialog.showModal();
 }
-$('#example').innerHTML=options(examples.map(([title],i)=>'299'+String.fromCharCode(97+i)+' · '+title),0);
-$('#example').onchange=e=>showExample(+e.target.value);
-$('#prev').onclick=()=>showExample(moment-1);
-$('#next').onclick=()=>showExample(moment+1);
-$('#guide').onclick=()=>panel('guide');
-$('#theme').onclick=e=>{e.target.textContent=document.documentElement.classList.toggle('dark')?'Light':'Dark';};
-$('#journey').onclick=e=>{
-  const button=e.target.closest('button');
-  if (!button) return;
-  const {act,stage,scene}=button.dataset;
-  if(act==='all') choose(0);
-  else if(act) panel(act);
-  else if(scene) choose(+scene);
-  else if(stage!==undefined) {
-    selected=+stage;
-    draw();
-    $('[data-stage="'+stage+'"]').focus({preventScroll:true});
-    if(innerWidth<=820) $('.focus').scrollIntoView({block:'nearest'});
+function info(action){
+  const [title,text]=examples[sequence.indexOf(page)];
+  const view=page==='a'||page==='m'?'Whole film':action==='episodeWatch'||!isScene()?'Episode 1':'Scene 5';
+  const panels={
+    guide:[title,'<p>'+text+'</p><p>Use the bottom bar to switch examples. Names, timings, prices and approvals are for review. No generation, playback or real edits occur.</p>'],
+    plan:['Eight-episode adaptation','<p>Novel → one episodic film. Preserve the same cast and story across eight episodes. Open an episode to inspect its progress.</p>'+Array.from({length:8},(_,i)=>btn('Episode '+n(i+1)+' · '+(i?'Outline approved':'In production')+chev,i?'ep'+i:'b','link')).join('')],
+    cast:['Cast & places','<div class="duo">'+pic(photos[3])+pic(photos[1])+'</div><p>Ade and Ife share approved identities and voices across all eight episodes. The parked car has a dashboard view. Review costume and angle for each scene.</p>'],
+    look:['Look & sound','<p>Natural light, warm interiors and restrained camera moves. Use the cast’s approved voices. Scene 5 keeps only the room tone and the two performances.</p>'],
+    continuity:['Across the cut','<p>Check the car interior, seating and clothes from Suya at Midnight into The drive home. Review the end of Episode 1 against the opening of Episode 2 before approving its coverage.</p>'],
+    cost:['Production spend',line('Voices & drawings','$3.40')+line('Settled footage','$'+(15+settled.size*.6).toFixed(2))+(pending?line('Uncertain charge','Up to $0.60'):'')+'<p>Illustrative amounts across all eight episodes. Only settled costs appear in the header.</p>'],
+    quote:['Approve & generate · $0.60','<p>The live decision would send five images, the permitted voice guides and the displayed prompt to Topview. Review the media and quote again if anything changes.</p><p>This example cannot send a request.</p>'],
+    status:['Still unconfirmed','<p>Keep the job on hold until the provider confirms the outcome. No second request or charge was made.</p>'],
+    script:['Episode screenplay','<p>Read the six scenes together and review their order. Open Scene 5 for its actual dialogue and coverage.</p>',primary('Read scene 5','d')],
+    cut:[view+' in the Cut','<p>Open the same production timeline focused on '+view+'. The episode and scene pickers change the visible range. Edits share one undo history.</p>'],
+    export:['Episode export',finished?'<p>The six scenes form one continuous range. Review voices, final mix and delivery settings before export. No file is rendered here.</p>':'<p>Suya at Midnight and The drive home still need final review. You can watch the rough cut now.</p>'],
+    watch:[view+' · Review',view==='Scene 5'?'<p>Open this scene’s drawings and selected voices together in the Cut. Approval covers this scene only. The player is outside this review.</p>':finished?'<p>Review all six finished scenes and check the sound tail before export.</p>':'<p>The episode plays finished footage, then the working edit of scene 5 and the unfinished storyboard of scene 6. Gaps remain labelled. Reviewing a rough cut approves nothing.</p>'],
+    decline:['Existing edit retained','<p>No production data or approval has changed.</p>']
+  };
+  panels.episodeWatch=panels.watch;
+  if(action.startsWith('ep')&&/^ep\d$/.test(action)){
+    const i=Number(action.slice(2));
+    return modal('Episode '+n(i+1),'<p>'+(i===1?'Screenplay draft · Review scene coverage next.':'Outline approved · Develop the screenplay next.')+'</p><p>This episode shares the production cast, locations and style. Episode 1 is the worked example.</p>',primary('Explore Episode 1','b'));
   }
-};
-const initial=()=>/^#299[a-h]$/.test(location.hash)?location.hash.charCodeAt(4)-97:0;
-window.onhashchange=()=>{if(moment!==initial())showExample(initial());};
-showExample(initial());
+  if(action.startsWith('scene')){
+    const [name,dur,image,status,desc]=scenes[+action.slice(5)];
+    return modal(name,pic(image)+'<p>'+dur+' · '+(finished?'Finished':status)+'</p><p>'+(finished?'Ready for final review.':desc)+'</p>',btn('Back to episode','b','outline'));
+  }
+  modal(...panels[action]);
+}
+function draw(){
+  $('.fy-prodrail').innerHTML=rail();
+  $('#journey').dataset.screenLabel='299'+page+' '+examples[sequence.indexOf(page)][0];
+  $('#journey').innerHTML=page==='a'?overview():page==='m'?setup():page==='n'?adoption():'bo'.includes(page)?episode():'ijk'.includes(page)?takePage():scene();
+  $('#example').value=page;
+  $('#prev').disabled=page==='a';
+  $('#next').disabled=page==='o';
+  $('.fy-prodwrap').scrollTop=0;
+  if(location.hash!=='#299'+page) history.replaceState(null,'','#299'+page);
+  $('#journey').focus({preventScroll:true});
+}
+function example(id){
+  page=id;shot=0;take=0;kept.clear();settled.clear();
+  changed=id==='l';approved='hijklo'.includes(id);pending=id==='k';finished=id==='o';
+  if(finished){kept.add(0);kept.add(1);settled.add(0);settled.add(1);}
+  if(id==='j'){take=1;shot=2;settled.add(1);}
+  draw();
+}
+function go(key){
+  if(dialog.open) dialog.close();
+  if(key==='close') return;
+  if(key.length===1 && sequence.includes(key)) page=key;
+  else if(key.startsWith('shot')){shot=+key.slice(-1);page='c';}
+  else if(key.startsWith('compare')) shot=+key.slice(-1);
+  else if(key.startsWith('take')){
+    const id=+key.slice(-1);
+    if(pending && take!==id) return info('status');
+    take=id;shot=id*2;page=pending?'k':'i';
+  }
+  else if(key==='approved'){approved=true;page='h';}
+  else if(key==='returned'){settled.add(take);shot=take*2;page='j';}
+  else if(key==='interrupt'){pending=true;page='k';}
+  else if(key==='accept'){kept.add(take);}
+  else if(key==='undo'){kept.delete(take);finished=false;}
+  else if(key==='long'){changed=true;finished=false;page='l';}
+  else if(key==='restore'){changed=false;page='e';}
+  else return info(key);
+  draw();
+}
+$('#example').innerHTML=examples.map(([label],i)=>`<option value="${sequence[i]}">299${sequence[i]} · ${label}</option>`).join('');
+$('#example').onchange=e=>example(e.target.value);
+$('#prev').onclick=()=>example(sequence[sequence.indexOf(page)-1]);
+$('#next').onclick=()=>example(sequence[sequence.indexOf(page)+1]);
+$('#guide').onclick=()=>info('guide');
+$('#theme').onclick=e=>{e.target.textContent=document.documentElement.classList.toggle('dark')?'Light':'Dark';};
+document.addEventListener('click',e=>{
+  const key=e.target.closest('[data-do]')?.dataset.do;
+  if(key)go(key);
+});
+const initial=()=>example(/^#299[a-o]$/.test(location.hash)?location.hash.at(-1):'a');
+window.onhashchange=initial;
+initial();

@@ -1,79 +1,96 @@
-# Turn 299 · A film on Overview
+# Turn 299 · Direct a scene in Na Love or Juju
 
-**Proposed for owner review · SPEC-069 · epic #3815**
-This turn covers the filmmaker’s route through a production. The current design master
-remains the approved record. Registration there waits for owner approval.
+**Second draw · proposed for owner review · SPEC-069 revision 2 · #3815 · draft PR #3831**
 
-[Open the interactive review](film-journey-299.review.html) from a checkout in a browser.
-The bar beneath Studio belongs to the review. Switch examples with its arrows or menu.
-Walkthrough explains what to try in each example. Switch appearance with Dark or Light.
-The surrounding title bar and rail are captured context from turn 298. The Overview controls
-work locally. Opening a specialist tool shows its intended destination and effect.
+[Interactive review](film-journey-299.review.html) opens locally from this checkout.
+The bottom bar belongs to the review. Its menu and arrows load independent examples, resetting
+the illustrative choices. Use the controls inside Studio to keep decisions while moving around.
+Walkthrough gives a task on each example. Light and dark appearances are available.
 
-## Decision to review
+## The decision
 
-When a director returns to a film, Overview should answer three questions within one screen.
-Where did I leave off? What needs my attention? What can I do without committing money?
-This draw keeps the familiar rail. One column holds seven stages, one shows the selected
-decision beside a scene reference, and the scenes below narrow the scope. The film's settled
-spend stays available at the top. A compact screen puts the current decision first.
+One production holds eight episodes and a shared Cut. The director can finish one scene while
+another in the same episode still needs drawings. Overview answers what is happening across
+episodes. Most creative work happens in a scene. A shot holds a composition. A take groups
+neighbouring shots for one generation decision. Finishing happens on the episode range.
 
-The example uses existing stills of Ade and Ife. Three short scenes, the readings, amounts,
-progress and timings form an illustrative rehearsal. The stills give the scenes an identity.
-They do not claim that any paid footage exists or that an image is an approved drawing.
+This draw replaces the first proposal's seven-stage Overview. The production, episode, scene and
+take pages are four views of one piece of work. The Scene Score develops alongside the drawings
+and readings. The Take Score compiles the selected shots after the relevant edit is approved.
 
-## Walkthrough
+## Walk through the example
 
-| Example | Try this | What to look for |
-| --- | --- | --- |
-| [299a · First edit](film-journey-299.review.html#299a) | Select Suya at Midnight, then Before the date and Whole film. Open the spend control. | The decision follows the scope. A silent scene needs no voice. Prior costs stay visible. |
-| [299b · Changed reading](film-journey-299.review.html#299b) | Compare readings, then see affected timing. Switch to Ofada for Two. | Ife takes 0.6 seconds longer. One reading, the timing and one Score need review. The pictures and the other scenes stay approved. |
-| [299c · Score](film-journey-299.review.html#299c) | Select the Score, then the amount spent. | The estimate and settled charges stay separate. A review press sends nothing. |
-| [299d · Returned footage](film-journey-299.review.html#299d) | Review the take and revisit the Animatic stage. | The candidate waits for acceptance. The approved edit is still reachable. |
-| [299e · Interrupted submission](film-journey-299.review.html#299e) | Check the job and open spend. | The outcome and possible charge are unresolved. Reconciliation comes before another attempt. |
-| [299f · Final review](film-journey-299.review.html#299f) | Open the Cut, then revisit the performance stage. | Review precedes export. The original recordings remain accessible. |
-| [299g · New film](film-journey-299.review.html#299g) | Start with the screenplay, then inspect Generate. | A later stage explains its prerequisites. It cannot send an unapproved job. |
-| [299h · Existing edit](film-journey-299.review.html#299h) | Preview adoption and keep the existing edit. | A previous edit is safe on open. The director sees unmatched audio and the restore option before deciding. |
+1. Start on **299a**. Inspect Production setup for the shared adaptation, cast and look. Choose
+   Episode 1. The first four scenes are finished. The last scene still needs drawings.
+2. In **299b**, open **05 · Suya at Midnight**. In the Scene Score select the second drawing,
+   then the fourth. Check what Ife intends and how long we stay with Ade. Each shot opens the
+   take that uses it. The screenplay, readings and pictures refer to the same four shots.
+3. Choose **Performances → Compare reads → Try the longer read**. Check the effect of 0.6 seconds
+   on the pause and the first take. Visit Storyboard to verify that the four pictures remain
+   approved. Return to Performances, compare and restore the original.
+4. In **Animatic**, inspect the review entry point. Use **Try approved example** to move to
+   the two planned jobs. Open take 2. Inspect the ordered references, timing and prompt.
+5. Choose **Try returned example**. Select shot 04 to compare Ade's reaction with the drawing.
+   Try accepting the take, open All takes and check which pictures changed. Reopen the accepted
+   take to undo. A selection change leaves settled spend alone.
+6. Jump to **299k** to inspect a lost response. **299n** shows safe adoption. **299o** shows
+   Episode 1 after all its scenes have passed final review. Watch and export use the same range.
 
-## Proposed interaction rules
+## Screen references
 
-1. **One Overview.** Open the existing production Overview for the journey. Preserve the other
-   production tools, chat and production metadata. An existing production opens in its original
-   mode until the director opts in. The preview in 299h is the proposed entry point for adoption.
-2. **Scope.** Whole film or the current episode is the initial scope. A scene tile and the scope
-   selector do the same thing. Return from a tool to the same scope and stage. A long production
-   needs a searchable scene picker and a scrollable scene list in story order.
-3. **One recommendation.** Surface uncertain spend or a blocked returned job first, then the first
-   affected decision, then the next outstanding review. Show the reason. Keep the selected row
-   visually separate from progress so reading another stage cannot advance the film.
-4. **Count decisions.** Show counts from authoritative records. A tick requires current evidence.
-   Mark intentional silence explicitly. Use words and symbols in both themes. Never infer readiness
-   from the mere presence of files.
-5. **Follow changes.** A revised reading marks affected timing and requests. An unrelated picture
-   stays approved. Show the affected scope and make the comparison reachable. Do not erase an
-   earlier baseline or a paid candidate.
-6. **Preserve context.** Show the relevant source picture and its role. A missing one gets an
-   honest placeholder. Opening a stage goes to the actual line, shot, interval or job.
-7. **No accidental spend.** A press on Overview opens a review. Consent to send, confirmation
-   of the quote and acceptance of returned footage stay with their own decisions. The spend
-   summary covers the entire film even while one scene is selected.
-8. **Keep the edit available.** Opening the Cut early is allowed. A finished take goes into
-   its approved slot after review. Return to the drawing baseline for comparison at any time.
-9. **Small screens.** Stack the selected decision, stages and scenes. Keep scope, spend and
-   stage navigation keyboard accessible. Restore focus after a comparison or status panel.
-10. **Shared state.** Chat, agents and the screen read the same decisions and blockers.
-    They must not offer a different spending route or skip a human approval.
+| Frame | Purpose |
+| --- | --- |
+| [299a](film-journey-299.review.html#299a) | Production, all eight episode decisions, resume work and shared context |
+| [299b](film-journey-299.review.html#299b) | Episode 1, progress by scene, screenplay, rough cut and continuity |
+| [299c](film-journey-299.review.html#299c) | Scene workspace with four selectable shots and direction |
+| [299d](film-journey-299.review.html#299d) | Screenplay coverage opens the corresponding shot |
+| [299e](film-journey-299.review.html#299e) | Performances and delivery choices for this scene |
+| [299f](film-journey-299.review.html#299f) | Individual storyboard drawings |
+| [299g](film-journey-299.review.html#299g) | Scene review handoff and optional episode context only |
+| [299h](film-journey-299.review.html#299h) | Draft and approved take groupings, selected footage |
+| [299i](film-journey-299.review.html#299i) | Take Score, ordered inputs, prompt and estimate |
+| [299j](film-journey-299.review.html#299j) | Returned still beside the drawing, selection and undo |
+| [299k](film-journey-299.review.html#299k) | An interrupted submission and its unresolved charge |
+| [299l](film-journey-299.review.html#299l) | A reading changes while the drawings stay approved |
+| [299m](film-journey-299.review.html#299m) | Episodic film brief, eight-part plan, cast, places and sound |
+| [299n](film-journey-299.review.html#299n) | Preserve an existing hand edit and review adoption |
+| [299o](film-journey-299.review.html#299o) | Final episode review and delivery entry point |
 
-## Boundaries and evidence
+## Interaction rules proposed for approval
 
-The timings in Direct, detailed animatic player, take review page, mix tools and chat cards are
-separate design decisions. Turn 299 only defines how to reach them. Turn 303 is on hold for
-the owner's decision on 299. No approval is implied by this draft.
+1. Create one episodic film, approve the whole adaptation and establish common references once.
+   Leave room for specific scenes to override wardrobe, place, sound or camera choices.
+2. Resume the relevant episode and scene from production. Open other episodes independently.
+   Keep the settled production spend separate from estimates and possible charges.
+3. Derive an episode's progress from its scenes. Its rough cut can mix footage, drawings and
+   clearly identified gaps. An episode preview never grants a scene approval.
+4. Keep all directing tasks within the selected scene. Preserve the current shot across tabs.
+   Give each shot a direct route to its take and back to its Scene Score.
+5. Scope the approval to the scene or reviewed range, including crossing dialogue. An optional
+   whole-episode review can cover many scenes. A later unfinished scene alone cannot block
+   generation of an approved earlier scene.
+6. The Scene Score owns direction through the existing script, staves and timings. Keep the
+   Take Score derived. Show exact inputs and price again after a relevant change.
+7. Review a new recording where it matters. Preserve unchanged pictures, readings, scenes
+   and paid results. Flag cross-scene effects only where shared references or timing change.
+8. Track authorization, provider outcome and selection separately. Returning footage never
+   selects it. A lost response needs reconciliation. Undoing a choice cannot undo a charge.
+9. Use the existing Cut, following turns 293 and 295. One timeline links production, episode
+   and scene. Final delivery follows review of the episode range and its mix.
+10. Give manual controls and Production Chat the same scope, current decisions and checks.
+    Preserve existing productions until explicit adoption. No automatic spend or migration.
 
-Primary issues are #3817 and #3829. #3830 verifies the journey. The other stage issues use
-the indicated examples for their entry and return behaviour only.
+## Boundaries and checks
 
-Regenerate and check from the repository root with Node 22.12 or later and Chrome available.
+The prototype uses the captured Studio title bar from 298. The worked route is Episode 1,
+scene 5. Other episodes and scenes are context summaries. Timings, short dialogue, sequence,
+settings, charges and decisions are illustrative. The four-drawing sheet is AI-generated
+from the existing turn 292 references and displayed as separate panels for this prototype.
+It is never sent as provider input. Returned images are existing stills. There is no playback,
+provider connection, actual adoption, world mutation or export. Turn 303 awaits owner approval
+of 299. Registration in the approved master also waits for that decision.
+
+Run from the root with Chrome available.
 
 ```sh
 node design-system/film-journey-299.mjs
@@ -83,6 +100,6 @@ node design-system/film-journey-299.shoot.mjs --portable
 node design-system/check-master.mjs
 ```
 
-The portable build in `.dev/film-journey-299.review.html` embeds the same local photos and fonts.
-The driver checks 1360, 1090 and 390 pixel widths, all scope and stage combinations, panel
-navigation and the changed-reading case. Review captures stay under `.dev/turn299/`.
+The portable file in `.dev/film-journey-299.review.html` embeds the fonts and art.
+The driver checks transitions and layout at 1360, 1090 and 390 pixels. Captures stay in
+`.dev/turn299-v2/`.
