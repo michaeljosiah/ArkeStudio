@@ -11,11 +11,11 @@ import { readPackFile } from "./archive.js";
 // SPEC-068 R-38. Only an explicit refresh visits the fixed public endpoint.
 // Trust anchors come from the host, never from a pack, a world or a listing.
 const endpoint = "https://raw.githubusercontent.com/michaeljosiah/ArkeStudio/main/catalogue/index.json";
-const limit = 512 * 1024;
+export const directoryLimit = 512 * 1024;
 const envelope = z.object({ payload: z.string(), signature: z.string().length(88).base64() }).strict();
 export interface DirectoryKey { from: number; spki: string }
 
-async function download(request: typeof fetch, url: string, max: number, asset = false): Promise<Buffer> {
+export async function download(request: typeof fetch, url: string, max: number, asset = false): Promise<Buffer> {
   const options = { signal: AbortSignal.timeout(30_000), redirect: "manual", credentials: "omit" } as const;
   let response = await request(url, options);
   if (asset && [301, 302, 303, 307, 308].includes(response.status)) {
@@ -28,7 +28,7 @@ async function download(request: typeof fetch, url: string, max: number, asset =
   }
   if (response.status !== 200 || !response.body || Number(response.headers.get("content-length")) > max) {
     await response.body?.cancel();
-    throw new Error("Release unavailable.");
+    throw new Error("Release unavailable. HTTP " + response.status + ". Check the URL and size limit.");
   }
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -68,6 +68,32 @@ export function matchesRelease(release: DirectoryRelease, manifest: ExtensionMan
     [...release.categories].sort().join() === contributionKinds(manifest).join();
 }
 
+export function verifyDirectory(bytes: Buffer, keys: readonly DirectoryKey[]): DirectoryIndex {
+  if (bytes.length > directoryLimit) throw new Error("Oversized directory.");
+  const { payload, signature } = envelope.parse(JSON.parse(bytes.toString("utf8")));
+  const index = ExtensionDirectorySchema.parse(JSON.parse(payload));
+  const key = keys.findLast(candidate => index.sequence >= candidate.from);
+  if (!key || JSON.stringify(index) !== payload) throw new Error("Unknown directory format or signing period.");
+  const publicKey = createPublicKey({ key: Buffer.from(key.spki, "base64"), format: "der", type: "spki" });
+  if (publicKey.asymmetricKeyType !== "ed25519" ||
+      !verify(null, Buffer.from(payload), publicKey, Buffer.from(signature, "base64"))) {
+    throw new Error("Check the directory signature.");
+  }
+  return index;
+}
+
+export function fetchDirectory(request = fetch) {
+  return download(request, endpoint, directoryLimit);
+}
+
+export async function fetchRelease(item: DirectoryRelease, request = fetch) {
+  const bytes = await download(request, item.asset, item.bytes, true);
+  if (bytes.length !== item.bytes || createHash("sha256").update(bytes).digest("hex") !== item.sha256) {
+    throw new Error("Release bytes changed.");
+  }
+  return bytes;
+}
+
 export class ExtensionDirectory {
   private readonly path: string;
 
@@ -75,38 +101,25 @@ export class ExtensionDirectory {
     this.path = join(root, "extensions", "directory.json");
   }
 
-  private verify(bytes: Buffer): DirectoryIndex {
-    const { payload, signature } = envelope.parse(JSON.parse(bytes.toString("utf8")));
-    const index = ExtensionDirectorySchema.parse(JSON.parse(payload));
-    const key = this.keys.findLast(candidate => index.sequence >= candidate.from);
-    if (!key || JSON.stringify(index) !== payload) throw new Error("Unknown directory format or signing period.");
-    const publicKey = createPublicKey({ key: Buffer.from(key.spki, "base64"), format: "der", type: "spki" });
-    if (publicKey.asymmetricKeyType !== "ed25519" ||
-        !verify(null, Buffer.from(payload), publicKey, Buffer.from(signature, "base64"))) {
-      throw new Error("Check the directory signature.");
-    }
-    return index;
-  }
-
   private async cached() {
-    const bytes = await readPackFile(this.path, limit).catch((error: NodeJS.ErrnoException) => {
+    const bytes = await readPackFile(this.path, directoryLimit).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "ENOENT") throw error;
       return undefined;
     });
-    return bytes && this.verify(bytes);
+    return bytes && verifyDirectory(bytes, this.keys);
   }
 
   async browse(refresh: boolean): Promise<DirectoryReply> {
     const status = "directory";
     if (!this.keys.length) return { status, state: "unconfigured" };
-    const bytes = refresh ? await download(this.request, endpoint, limit) : undefined;
+    const bytes = refresh ? await fetchDirectory(this.request) : undefined;
     return serializeFileMutation(this.path, async () => {
       const previous = await this.cached();
       if (!bytes) {
         if (!previous) return { status, state: "empty" };
         return { status, index: previous, state: fresh(previous) ? "current" : "stale" };
       }
-      const index = this.verify(bytes);
+      const index = verifyDirectory(bytes, this.keys);
       if (!fresh(index)) throw new Error("Check expiry and clock.");
       if (previous && JSON.stringify(previous) !== JSON.stringify(index)) checkSuccessor(previous, index);
       await atomicWriteFile(this.path, bytes);
@@ -124,11 +137,7 @@ export class ExtensionDirectory {
 
   async stage(command: DownloadExtension) {
     const item = await this.resolve(command);
-    const bytes = await download(this.request, item.asset, item.bytes, true);
-    if (bytes.length !== item.bytes || createHash("sha256").update(bytes).digest("hex") !== item.sha256) {
-      throw new Error("Release bytes changed.");
-    }
-    return { item, bytes };
+    return { item, bytes: await fetchRelease(item, this.request) };
   }
 
   // Recheck after the native dialog, serialized with publishing a refreshed cache.

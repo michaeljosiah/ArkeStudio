@@ -43,6 +43,58 @@ The `sourceCommit` field pins the reviewed source by Git commit. `testedStudio` 
 - [ ] Export [verified approval results](publishing.md#triage-and-review) for the approved releases. Sign offline using `node --import tsx scripts/extension-catalogue.mts draft.json approvals.json /secure/private.pem index.json` with a protected Ed25519 key outside the repository. The command creates a new file. It cannot publish. Keep the private key out of CI, logs and Studio.
 - [ ] Verify in staging. Publish only the reviewed envelope as `catalogue/index.json` on the main branch of `michaeljosiah/ArkeStudio`. Check the public file, expiry, offline refresh failure and an actual download before announcing availability.
 
+## Check a proposed list
+
+From a trusted checkout of main with dependencies installed, run these commands.
+Keep the candidate in a separate folder so it cannot supply its own keys or code.
+
+```sh
+node apps/desktop/scripts/catalogue-pins.mjs
+node --import tsx scripts/check-extension-catalogue.mts --owners ../proposal/owners.json
+node --import tsx scripts/check-extension-catalogue.mts --candidate ../proposal/index.json
+node --import tsx scripts/check-extension-catalogue.mts --live
+```
+
+Use the second command only for a roster change. Review keys and publisher changes
+separately and merge them before submitting a signed list. The **Extension catalogue**
+workflow reads proposed files as data. The first list needs a trusted key. Later lists
+must keep release history and advance the sequence for any payload change.
+An unchanged list can be checked again. Before the first publication, `--live` skips
+the network check. Afterwards it compares the public file byte for byte with main.
+
+For each approved pack the checker contacts GitHub anonymously, checks repository
+ownership, Issues, the immutable release tag and source commit, then verifies the
+archive and reads its manifest. It never launches the pack. Historical releases
+can stay listed even when their assets are gone. A pass cannot grant approval.
+
+- **Network failure or rate limit** — check GitHub availability and retry later.
+  For a missing asset, verify its direct URL while signed out.
+- **Wrong owner, tag, access or digest** — stop publication. Compare the named
+  version with its review record. Send changed bytes through review as a new version.
+  Refer licence and support concerns to the [reviewers](publishing.md#triage-and-review).
+- **Expired or invalid signature** — check UTC, sequence and the bundled key.
+  Follow [recovery](#trust-rotation-and-incident-recovery) if compromise is possible.
+
+## Renew and monitor
+
+1. Record a primary and backup operator, the latest successful run and the next
+   renewal date in the release record. The workflow runs daily at 07:17 UTC.
+   Use **Actions → Extension catalogue → Run workflow** on main for a manual check.
+   The backup checks the run history weekly and runs `--live` if a check was missed.
+2. After the first successful public check, set the repository variable
+   `CATALOGUE_ALERTS` to `enabled`. A separate scheduled job opens one tracking
+   issue on failure and closes it after recovery. Only that job can write issues.
+   Check the linked run for the affected version. Licence and safety concerns still
+   need a human decision even when the automated check recovers.
+3. For a 30-day list, renew by day 21. With seven days left the live check fails
+   with `renew`. With two days left it reports `escalate`. Bring in the backup
+   immediately. Expired cached lists remain readable. Use local files until recovery.
+4. Even when no pack changed, reconfirm approvals and ownership. Keep every row
+   and withdrawal, advance the sequence and set fresh UTC dates. Follow the
+   [release checklist](#release-checklist) to sign offline, check the candidate
+   and publish it. Run `--live`, refresh from the previous desktop cache and record
+   the new sequence, expiry and next renewal. Automation never signs or publishes.
+
 ## Before activating the feed
 
 The release custodian and backup need separate access to the recovery instructions.
