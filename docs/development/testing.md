@@ -73,7 +73,7 @@ Run `node --import tsx --test apps/desktop/test/check-catalogue.test.ts` for sim
 Run `node --import tsx --test apps/desktop/test/extension-gallery.test.ts` for gallery escaping, unavailable releases and old bookmarks.
 Use the [operator commands](../extensions/catalogue.md#check-a-proposed-list) to verify a signed candidate or the live file.
 Run `node --import tsx --test apps/desktop/test/catalogue-pins.test.mjs apps/desktop/test/extension-directory.test.ts apps/desktop/test/extension-publishing.test.ts` for key validation, rotation, intake and signing.
-Run `node --import tsx --test apps/desktop/test/extension-publishing.test.ts` for the [support exercise](../extensions/publishing.md#launch-checks).
+Run `node --import tsx --test apps/desktop/test/extension-publishing.test.ts` for [solo review](../extensions/publishing.md#run-the-catalogue-solo), human decisions and the [support exercise](../extensions/publishing.md#launch-checks).
 Run `node --import tsx --test apps/desktop/test/extension-directory.test.ts` for rotation, rollback protection and interrupted downloads.
 
 The writer check uses the [mock reviewer](../extensions/mock-writer.mjs) with simulated pairing and approval.

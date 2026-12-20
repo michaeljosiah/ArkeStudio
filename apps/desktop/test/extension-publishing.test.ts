@@ -53,6 +53,29 @@ it("requires a new review on resubmission, publisher transfer or replacement byt
   }
 });
 
+it("allows solo approval after a linked Codex review of the exact source", async () => {
+  const sample = await sampleRelease("mythology");
+  const request = form(sample);
+  const solo = { ...owner, maintainers: [owner.publisherId] };
+  const intake = (review?: unknown) => reviewExtension([solo], solo.publisherId, request, sample.bytes, review);
+  const pending = await intake();
+  assert.equal(pending.status, "awaiting-review");
+  const review = { ...approve(pending), reviewer: "codex", reviewedCommit: request.sourceCommit,
+    reviewUrl: "https://github.com/pilot/examples/pull/12#issuecomment-75" };
+  assert.equal((await intake({ ...review, outcome: "changes" })).release, undefined);
+  const approved = await intake(review);
+  assert.deepEqual(approvedRelease(approved, [solo]), approved.release);
+  for (const edit of [
+    { reviewUrl: undefined }, { reviewUrl: "https://github.com/pilot/examples/pull/12" },
+    { reviewUrl: "https://github.com/pilot/other/pull/12#issuecomment-75" },
+    { reviewedCommit: "b".repeat(40) }, { fingerprint: "a".repeat(64) }, { checks: [] },
+  ]) {
+    const changed = { ...review, ...edit };
+    await assert.rejects(intake(changed));
+    assert.throws(() => approvedRelease({ ...approved, review: changed }, [solo]));
+  }
+});
+
 it("rejects ambiguous, malformed and reserved ownership even before the first submission", () => {
   assert.deepEqual(publisherRoster.parse([]), []);
   assert.throws(() => publisherRoster.parse([owner, owner]), /Duplicate/);
@@ -81,6 +104,13 @@ it("requires independent specialist evidence at intake and again at signing", as
     });
     assert.deepEqual(approvedRelease(accepted, roster), accepted.release);
     assert.throws(() => approvedRelease({ ...accepted, review: approve(pending) }, roster), /specialist/);
+    const codex = { ...approve(pending), reviewer: "codex", reviewedCommit: sample.item.sourceCommit,
+      reviewUrl: "https://github.com/pilot/examples/pull/23#pullrequestreview-123" };
+    await assert.rejects(reviewExtension(roster, 11, form(sample), sample.bytes, codex), /test evidence/);
+    const solo = await reviewExtension(roster, 11, form(sample), sample.bytes,
+      { ...codex, riskEvidence: "Test profile results for " + check });
+    assert.deepEqual(approvedRelease(solo, roster), accepted.release);
+    assert.throws(() => approvedRelease({ ...solo, review: codex }, roster), /test evidence/);
   }
 });
 

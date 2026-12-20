@@ -37,9 +37,9 @@ The `sourceCommit` field pins the reviewed source by Git commit. `testedStudio` 
 
 ## Release checklist
 
-- [ ] Reviewers verify GitHub account and repository control, source tag, redistribution rights and support route. Rebuild or inspect the SDK archive and compare its inventory and digest to the published asset.
-- [ ] Test on a clean supported host. Check compatibility, accessibility, offline use, disable, rollback, missing packs and the absence of undeclared access. For code, inspect source and containment. For network or paid work, inspect destinations, credentials, price disclosure, cancellation and recovery. Record named reviewers, exact digest, evidence and reasons.
-- [ ] The release maintainer compares the draft with the last signed list and approvals. Keep historical records and mark an old release superseded. Never change its asset, bytes, digest or publisher. Increment the sequence. Confirm authority and dates independently.
+- [ ] Verify GitHub account and repository control, source tag, redistribution rights and support route. Rebuild or inspect the SDK archive and compare its inventory and digest to the published asset.
+- [ ] Test on a clean supported host. Check compatibility, accessibility, offline use, disable, rollback, missing packs and the absence of undeclared access. For code, inspect source and containment. For network or paid work, inspect destinations, credentials, price disclosure, cancellation and recovery. Record the [review link and your decision](publishing.md#run-the-catalogue-solo), exact digest, evidence and reasons.
+- [ ] Compare the draft with the last signed list and approvals. Keep historical records and mark an old release superseded. Never change its asset, bytes, digest or publisher. Increment the sequence. Confirm authority and dates independently.
 - [ ] Export [verified approval results](publishing.md#triage-and-review) for the approved releases. Sign offline using `node --import tsx scripts/extension-catalogue.mts draft.json approvals.json /secure/private.pem index.json` with a protected Ed25519 key outside the repository. The command creates a new file. It cannot publish. Keep the private key out of CI, logs and Studio.
 - [ ] Verify in staging. Publish only the reviewed envelope as `catalogue/index.json` on the main branch of `michaeljosiah/ArkeStudio`. Check the public file, expiry, offline refresh failure and an actual download before announcing availability.
 
@@ -114,18 +114,19 @@ investigate before replacing the site.
 
 ## Renew and monitor
 
-1. Record a primary and backup operator, the latest successful run and the next
+1. Record the maintainer, the latest successful run and the next
    renewal date in the release record. The workflow runs daily at 07:17 UTC.
    Use **Actions → Extension catalogue → Run workflow** on main for a manual check.
-   The backup checks the run history weekly and runs `--live` if a check was missed.
+   Check the run history weekly and run `--live` if a check was missed.
 2. After the first successful public check, set the repository variable
    `CATALOGUE_ALERTS` to `enabled`. A separate scheduled job opens one tracking
    issue on failure and closes it after recovery. Only that job can write issues.
    Check the linked run for the affected version. Licence and safety concerns still
    need a human decision even when the automated check recovers.
 3. For a 30-day list, renew by day 21. With seven days left the live check fails
-   with `renew`. With two days left it reports `escalate`. Bring in the backup
-   immediately. Expired cached lists remain readable. Use local files until recovery.
+   with `renew`. With two days left it reports `escalate`. Renew before taking time away.
+   If you cannot verify a renewal, let the list expire. Cached lists remain readable.
+   Use local files until recovery.
 4. Even when no pack changed, reconfirm approvals and ownership. Keep every row
    and withdrawal, advance the sequence and set fresh UTC dates. Follow the
    [release checklist](#release-checklist) to sign offline, check the candidate
@@ -134,9 +135,9 @@ investigate before replacing the site.
 
 ## Before activating the feed
 
-The release custodian and backup need separate access to the recovery instructions.
-Record the responsible people, who can authorise activation and the date of the last
-recovery drill in the launch issue. Keep backup locations and access instructions private.
+The solo maintainer authorises activation and signs offline. Keep a protected backup
+and recovery instructions separately from the working key. Record the maintainer and
+date of the recovery drill in the launch issue. Keep all backup details private.
 Use a dedicated offline Ed25519 key. The Windows installer certificate serves a different purpose.
 
 1. On the offline machine, export the **public** key in DER SubjectPublicKeyInfo format.
@@ -144,21 +145,22 @@ Use a dedicated offline Ed25519 key. The Windows installer certificate serves a 
    Run `openssl dgst -sha256 catalogue-public.der` and `openssl base64 -A -in catalogue-public.der`.
 2. Put the base64 public value and the first authorised sequence in a reviewed change to
    `catalogue/keys.json`. Run `node apps/desktop/scripts/catalogue-pins.mjs` from the repository root.
-   Two maintainers independently compare the printed SHA-256 with the offline fingerprint
-   using a separate channel. Record only the public fingerprint, sequence and confirmations.
+   Request a Codex review of the public pin PR. Compare the printed SHA-256 yourself
+   with the fingerprint from the offline machine. Stop on any mismatch. Record only
+   the public fingerprint, sequence and review link.
 3. The desktop build runs the same check. It rejects malformed or repeated keys and
    non-increasing activation sequences. An empty list keeps local file installs available
    and disables the feed. Passing this check alone does not establish who controls a key.
 4. Verify the packaged build and the signed list before announcement. A desktop without
    the new key needs an update. Users can still install a trusted local file.
 
-Rehearse a lost key with disposable keys and a temporary profile. Have the backup custodian
-verify the recovered public fingerprint and a test signature. If custody is uncertain,
+Rehearse a lost key with disposable keys and a temporary profile. Restore the test key from
+its backup, then verify the recovered public fingerprint and a test signature. If custody is uncertain,
 follow compromise recovery below. Never send a private key to a developer or a CI job.
 
 ## Trust, rotation and incident recovery
 
-The release team controls the offline key. Two maintainers compare its public fingerprint out of band. Ship [public pins](../../catalogue/keys.json) in a desktop update, ordered by increasing activation sequence. Each row looks like `{"from":1,"spki":"<base64 DER SubjectPublicKeyInfo>"}`. An empty list disables this feed. Never load keys from a world, downloaded list or publisher. Test keys stay in memory.
+Ship [public pins](../../catalogue/keys.json) in a desktop update, ordered by increasing activation sequence. Each row looks like `{"from":1,"spki":"<base64 DER SubjectPublicKeyInfo>"}`. An empty list disables this feed. Never load keys from a world, downloaded list or publisher. Test keys stay in memory.
 
 For planned rotation, ship both pins before the switch. If the new key starts at sequence 3, the old one can only validate sequences 1 and 2. Sign 3 with the new key. Older hosts without the new pin must upgrade. Keep the old public pin during migration so previous caches can still be checked.
 

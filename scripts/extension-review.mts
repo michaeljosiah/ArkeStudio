@@ -1,11 +1,11 @@
-// SPEC-068 R-39. Offline intake. The operator supplies verified GitHub identities
-// and an independent reviewer decision. Nothing from the submitted project runs.
+// SPEC-068 R-39, R-44. The operator verifies identities and records the decision.
+// Offline checks cannot authenticate a review. Nothing from the submitted project runs.
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import {
-  contributionKinds, DirectoryReleaseSchema, ExtensionIdSchema, ExtensionVersionSchema, supportsRelease,
+  contributionKinds, type DirectoryRelease, DirectoryReleaseSchema, ExtensionIdSchema, ExtensionVersionSchema, supportsRelease,
 } from "@arke-studio/contracts";
 import { inspectExtension, readPackFile } from "../packages/coordinator/src/extensions/archive.js";
 
@@ -27,11 +27,20 @@ const submission = z.object({
   host: z.literal("windows-x64"), apiVersion: z.literal(1), permissions: z.array(z.string()).max(0),
   free: z.literal(true),
 }).strict();
-const decision = z.object({
+const decisionFields = {
   outcome: z.enum(["changes", "rejected", "approved"]),
-  fingerprint: digest, reviewer: account, checks: z.array(text), reason: text,
-  specialist: z.object({ reviewer: account, evidence: text }).strict().optional(),
-}).strict();
+  fingerprint: digest, checks: z.array(text), reason: text,
+};
+const decision = z.union([
+  z.object({
+    ...decisionFields, reviewer: account,
+    specialist: z.object({ reviewer: account, evidence: text }).strict().optional(),
+  }).strict(),
+  z.object({
+    ...decisionFields, reviewer: z.literal("codex"), reviewUrl: text,
+    reviewedCommit: submission.shape.sourceCommit, riskEvidence: text.optional(),
+  }).strict(),
+]);
 
 function requiredChecks(categories: string[]) {
   const required = ["ownership", "source", "license", "example", "compatibility", "access", "support"];
@@ -40,12 +49,22 @@ function requiredChecks(categories: string[]) {
   return required;
 }
 
-function checkDecision(owner: z.infer<typeof ownerSchema>, review: z.infer<typeof decision>, required: string[]) {
+function checkDecision(owner: z.infer<typeof ownerSchema>, release: DirectoryRelease, review: z.infer<typeof decision>, required: string[]) {
+  const approved = review.outcome === "approved";
+  if (approved && required.some(check => !review.checks.includes(check))) throw new Error("Complete all required manual checks.");
+  const flagged = required.includes("execution") || required.includes("network-cost");
+  if (review.reviewer === "codex") {
+    const repo = "https://github.com/" + release.publisher + "/" + release.repository + "/";
+    if (review.reviewedCommit !== release.sourceCommit || !review.reviewUrl.startsWith(repo) ||
+        !/^pull\/[1-9]\d*#(?:issuecomment-|pullrequestreview-|discussion_r)[1-9]\d*$/.test(review.reviewUrl.slice(repo.length))) {
+      throw new Error("Link the Codex review in the pack repository for this exact source commit.");
+    }
+    if (approved && flagged && !review.riskEvidence) throw new Error("Record test evidence for the flagged checks.");
+    return;
+  }
   const involved = (id: number) => owner.maintainers.includes(id) || owner.publisherId === id;
   if (involved(review.reviewer)) throw new Error("Require an independent reviewer.");
-  if (review.outcome !== "approved") return;
-  if (required.some(check => !review.checks.includes(check))) throw new Error("Complete all required manual checks.");
-  if (required.includes("execution") || required.includes("network-cost")) {
+  if (approved && flagged) {
     const second = review.specialist?.reviewer;
     if (!second || involved(second) || second === review.reviewer) throw new Error("Require independent specialist evidence.");
   }
@@ -72,7 +91,7 @@ export function approvedRelease(input: unknown, roster: z.infer<typeof publisher
       !owner.maintainers.includes(author) || request.sha256 !== release.sha256) {
     throw new Error("Approval no longer matches the review.");
   }
-  checkDecision(owner, review, required);
+  checkDecision(owner, release, review, required);
   return release;
 }
 
@@ -100,7 +119,7 @@ export async function reviewExtension(registry: unknown, author: number, input: 
   if (!record) return { ...result, status: "awaiting-review" };
   const review = decision.parse(record);
   if (review.fingerprint !== fingerprint) throw new Error("Submission or ownership changed. Request a fresh review.");
-  checkDecision(owner, review, required);
+  checkDecision(owner, release, review, required);
   if (review.outcome !== "approved") return { ...result, status: review.outcome, review };
   return { ...result, status: review.outcome, review, release };
 }
