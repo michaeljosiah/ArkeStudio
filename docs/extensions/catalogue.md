@@ -78,6 +78,40 @@ can stay listed even when their assets are gone. A pass cannot grant approval.
 - **Expired or invalid signature** — check UTC, sequence and the bundled key.
   Follow [recovery](#trust-rotation-and-incident-recovery) if compromise is possible.
 
+## Preview the web gallery
+
+The gallery is in staging. Use **Settings → Extensions** to review a local file
+until the public list is available. The preview command checks a signed candidate
+and its published assets before it creates any pages.
+
+```sh
+node --import tsx scripts/check-extension-catalogue.mts --candidate ../proposal/index.json --gallery ../preview
+```
+
+Use a new folder each time. Open `../preview/index.html` in a browser. Check search,
+the contribution filter, keyboard focus and each pack at narrow and wide widths.
+Check the ID, publisher, version and SHA-256 against Studio. A direct file still
+needs local review. Refresh in Studio for the latest withdrawals.
+
+For an official pack, put a short example in `catalogue/gallery/pack-PUBLISHER.PACK.txt`.
+Replace `PUBLISHER.PACK` with the exact ID. Use the same stem with `.png` and
+`.alt.txt` for a reviewed screenshot and a sentence describing what it shows.
+Aim for 1200 pixels wide and less than 500 KB. Remove private data and metadata.
+Missing images or descriptions leave a text page. Never embed publisher HTML.
+
+On main, catalogue publication and successful live checks produce an
+`extension-gallery` artifact when a signed list exists. The workflow has no
+deployment permission. After launch approval, check the artifact against the
+live sequence and expiry. Replace the entire static site on the approved HTTPS
+host and revalidate cached HTML on each visit. Verify signed-out pages before
+linking them. If hosting is unavailable, use Studio directly.
+
+After a withdrawal, rebuild promptly, clear the host cache and open the old
+`pack-PUBLISHER.PACK.html` bookmark. Its history must show the advisory without
+the withdrawn download. Open pages cannot see a new withdrawal until refreshed.
+Downloads disappear on expiry. If the live check fails, pause publication and
+investigate before replacing the site.
+
 ## Renew and monitor
 
 1. Record a primary and backup operator, the latest successful run and the next

@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { it } from "node:test";
+import { ExtensionDirectorySchema } from "@arke-studio/contracts";
+import { writeGallery } from "../../../scripts/extension-gallery.mjs";
+import { directoryFixture } from "./directory-fixture.js";
+
+it("escapes gallery copy and keeps historical links while removing downloads", async t => {
+  const root = await mkdtemp(join(tmpdir(), "studio-gallery-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { draft, skill, panel } = await directoryFixture(root);
+  const pack = { ...skill.item, name: "<script>text</script>", changes: '"><img src=x>' };
+  const page = "pack-" + pack.id;
+  const dir = join(root, "site");
+  const detail = (folder: string) => readFile(join(folder, page + ".html"), "utf8");
+  await writeFile(join(root, page + ".txt"), "Try <this>.");
+  await writeFile(join(root, page + ".alt.txt"), 'A "test" screenshot.');
+  const index = ExtensionDirectorySchema.parse({ ...draft, releases: [pack, { ...panel.item, host: "other" }] });
+  await writeGallery(index, dir, root);
+  const home = await readFile(join(dir, "index.html"), "utf8");
+  assert.match(home, /&lt;script&gt;text/);
+  assert.ok(home.includes(page + ".html"));
+  assert.ok(!home.includes(panel.item.id));
+  assert.ok(!home.includes("<img src=x>"));
+  const html = await detail(dir);
+  assert.ok(html.includes('hidden data-asset="' + pack.asset + '"'));
+  assert.ok(!html.includes('href="' + pack.asset));
+  assert.ok(html.includes(pack.sha256) && html.includes("Try &lt;this&gt;."));
+  assert.doesNotMatch(html, /<img |<script>|onclick=/);
+  assert.ok(html.includes(index.expires));
+  assert.doesNotMatch(await readFile(join(dir, "pack-" + panel.item.id + ".html"), "utf8"), /data-asset/);
+  await assert.rejects(writeGallery(index, dir, root), /EEXIST/);
+
+  const withdrawn = join(root, "withdrawn");
+  await writeGallery({ ...index, releases: [{ ...pack, review: "withdrawn" }, { ...panel.item, review: "delisted" }] }, withdrawn, root);
+  const advisory = await readFile(join(withdrawn, "index.html"), "utf8");
+  assert.ok(advisory.includes(page + ".html#v1.0.0"));
+  assert.match(advisory, /delisted/);
+  const closed = await detail(withdrawn);
+  assert.match(closed, /withdrawn/);
+  assert.ok(!closed.includes(pack.asset));
+  assert.doesNotMatch(closed, /data-asset|Try &lt;this&gt;/);
+});

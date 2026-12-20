@@ -2,6 +2,9 @@ name: Extension catalogue
 on:
   pull_request:
     paths: ["catalogue/**"]
+  push:
+    branches: [main]
+    paths: ["catalogue/index.json", "catalogue/gallery/**", "scripts/extension-gallery.mts", "scripts/gallery/**"]
   schedule:
     - cron: "17 7 * * *"
   workflow_dispatch:
@@ -53,10 +56,21 @@ jobs:
             node --import tsx scripts/check-extension-catalogue.mts --candidate proposal/catalogue/index.json
           fi
       - name: Check the live signed index and approved assets
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         env:
           CATALOGUE_METADATA_TOKEN: ${{ github.token }}
-        run: node --import tsx scripts/check-extension-catalogue.mts --live
+        run: node --import tsx scripts/check-extension-catalogue.mts --live --gallery gallery-preview
+      - name: Build from the signed snapshot on main
+        if: github.event_name == 'push' && hashFiles('catalogue/index.json') != ''
+        env:
+          CATALOGUE_METADATA_TOKEN: ${{ github.token }}
+        run: node --import tsx scripts/check-extension-catalogue.mts --candidate catalogue/index.json --gallery gallery-preview
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request' && hashFiles('gallery-preview/index.html') != ''
+        with:
+          name: extension-gallery
+          path: gallery-preview/
+          retention-days: 7
 
   # The reporter never checks out code, reads publisher text or receives signing material.
   report:
