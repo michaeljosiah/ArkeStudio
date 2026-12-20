@@ -45,6 +45,15 @@ npx arke-extension inspect revision.arke-extension
 
 Compare the printed digest to the file you distribute. Share the archive, its checksum, licence and source, the Studio build you tested and any change notes. Keep keys and project files out of the pack. The SDK allows only the declared inventory. Studio rejects unsupported permissions. API 1 examples all use `[]`.
 
+## Share a tested pack
+
+Send the single `.arke-extension` file and its checksum to a tester who has Studio.
+Include a short example, expected result, separate provider fees and removal steps.
+Ask them to use a disposable world and check the result after reopening it.
+The [publisher guide](publishing.md#prepare-your-release) includes a sample submission
+for the catalogue pilot. Never reuse a sample identity, digest or review decision.
+Keep the previous safe archive. Changed bytes need a new version and another review.
+
 ## Update and diagnose
 
 - Raise the package version whenever the bytes change. Raise the integer skill version when the guidance changes. Retain older releases for readers that lack the new contribution. Test both a fresh install and an update from the last version.

@@ -50,6 +50,9 @@ The proposed pilot targets are acknowledgement within two business days and an i
 
 ## Find help or report a problem
 
+GitHub asks you to sign in to submit a report or a pack for review. Downloading
+the walkthrough kit and installing a local file require no account.
+
 In **Settings → Extensions**, browse the signed list. Filter by name, publisher, host or contribution. Clear **Compatible only** to inspect unavailable releases. The listing shows the tested Studio version, API, source, publisher, requested access, change summary and digest. Open **Publisher support** for help or [report a listing](https://github.com/michaeljosiah/ArkeStudio/issues/new?template=extension-report.yml) to Studio maintainers. Follow [private reporting](../../CONTRIBUTING.md#reporting-a-security-issue) for security concerns.
 
 Publishers maintain the support route, acknowledge reports, post known problems and offer a migration path for existing data. Before discontinuing a pack, document how users can keep reading their work, retain a safe copy and move to a supported version. Studio can [show portable records without the pack](portable-worlds.md).
@@ -123,6 +126,35 @@ from a submission. Keep the approvals export limited to the current approved ent
 2. For a support lapse, delist the entry and contact the verified publisher. For a harmful release, issue a withdrawal immediately. The release maintainer signs a higher sequence, posts an advisory and updates the report and release notes. Users see a warning after refresh even if search filters hide that version.
 3. Tell users to disable the affected pack, keep their world and restore only a known safe version. An offline installation receives no push notification. Explain recovery on the publisher tracker too.
 4. Review the correction as a new release, verify it against the original report and reopen an affected world. Record the fixed digest, decision and remaining migration limits. Close the report with links.
+
+### Rehearse an incident
+
+Use disposable profiles, test keys and simulated downloads. Keep drill reports
+off the public trackers. Record UTC times for intake, handover, decision, signing,
+refresh and correction. The on-call triager owns the report until the backup
+explicitly takes over. Aim to acknowledge routine reports within two business days.
+Escalate suspected harm immediately to the release custodian and specialist.
+If the primary is unavailable, contact the backup through the agreed private route.
+
+1. Install a test version and accept a sheet. Simulate a missing support route.
+   Delist the release in the next signed sequence. Refresh with a search that
+   would normally hide it. Check the warning and that new installs are blocked.
+2. Simulate confirmed harm. Withdraw that version in a higher sequence. Try to
+   confirm a download started before the withdrawal. Check that installation stops.
+   Rehearse the advice below on a second, offline profile. It receives no automatic
+   warning. Verify accepted work survives removal and a known safe rollback.
+3. Have a different reviewer check a corrected version. Verify the original digest
+   stays withdrawn after refresh. Reopen a copy of the affected world with the
+   correction, then record the result and any remaining limits.
+
+Use this advisory outline. Replace every bracketed field with verified public facts.
+If there is no safe version, tell users to leave the pack disabled.
+
+> **[Pack ID] [version] — [delisted or withdrawn]**
+> Catalogue [sequence] · SHA-256 [digest] · [UTC date]
+> [Affected action and symptoms.] Disable this version in Settings → Extensions.
+> Keep your world. [Offline steps and any access to revoke.]
+> [Known safe version and digest, or leave disabled.] [Support link and next update.]
 
 ### Launch checks
 

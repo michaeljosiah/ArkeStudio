@@ -25,7 +25,14 @@ If every spell costs a memory, give Arke a [writing skill](docs/extensions/skill
 check that the caster pays the price. Making a film? Add [fireflies](docs/extensions/effects.md)
 to a night scene. They stay in your cut even if you remove the pack.
 
-[Download the 13 example packs and SDK](https://github.com/michaeljosiah/ArkeStudio/releases/download/v0.5.185/ArkeStudio-Extensions-0.5.185.zip) · [Explore the examples](docs/extensions/README.md) · [Build your first pack](docs/extensions/workshop.md) · [Catalogue pilot](docs/extensions/publishing.md)
+**Try a starter.** [Download the 13 example packs and SDK](https://github.com/michaeljosiah/ArkeStudio/releases/download/v0.5.185/ArkeStudio-Extensions-0.5.185.zip),
+unzip the kit and install `samples/river.arke-extension`. [Preview The Forgotten Ford](docs/extensions/starters.md#copy-the-two-sheets)
+and accept two linked sheets. They stay in your world after you remove the pack.
+This example works offline and uses no paid services.
+
+[Explore the examples](docs/extensions/README.md) · [Build your first pack](docs/extensions/workshop.md) · [Catalogue pilot](docs/extensions/publishing.md)
+
+The public catalogue is still in testing. Use **Install from file…** in the [Windows release](#get-it).
 
 ## What's new
 

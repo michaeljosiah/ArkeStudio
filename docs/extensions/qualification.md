@@ -71,6 +71,44 @@ platforms, the later save trigger and interactive installation were excluded.
 | report-worker.cjs | `3d922ccb6c514690cb3dfa8023d977669669668a58f820e2b07d3fda2d916098` |
 | SDK tarball | `c93234ff23e962d1f393a40f27c2b94371d89c488926b478d7a19a9e0de5bd7a` |
 
+## Public catalogue launch record
+
+The catalogue is in staging. Keep one record on [the launch epic](https://github.com/michaeljosiah/ArkeStudio/issues/3787).
+Link the evidence for each row. Mark missing checks as pending. Keep private review
+material, credentials and world content out of the record.
+
+| Check | Evidence to record |
+| --- | --- |
+| Desktop | Windows x64 version, Studio tag, commit, installer SHA-256, clean and upgraded profiles, tested SDK and API |
+| Trust | Reviewed public fingerprint and activation sequence, packaged match, successful backup recovery drill |
+| Packs | Five verified IDs, versions, immutable source commits, direct asset links, digests, support links and independent review decisions |
+| People | [Two walkthroughs](https://github.com/michaeljosiah/ArkeStudio/issues/3712) and [authorised external submission](https://github.com/michaeljosiah/ArkeStudio/issues/3726), consent, fixes and retests |
+| Operations | [Incident rehearsal](publishing.md#rehearse-an-incident), renewal with a previous cache, primary and backup coverage |
+| Publication | Signed sequence, issue and expiry times, anonymous byte comparison, latest successful check, next renewal and owner |
+| Discovery | Signed-out gallery URL, matching desktop IDs and digests, narrow and wide previews, offline fallback and advisory check |
+| Decision | Release owner, UTC time, go or hold, outstanding blockers and next check |
+
+Keep the working [download and kit links](../../README.md#extend-studio) until the
+installer, updater, public list, gallery, support and report routes pass signed-out
+checks. For GitHub forms, expect a sign-in prompt. Check the fields while signed
+in without filing a test report. Confirm the form and handbook agree before opening intake.
+If validation fails, hold announcements and follow [recovery](catalogue.md#trust-rotation-and-incident-recovery).
+
+### Release copy for review
+
+Use these drafts only after qualification. Replace the version and link the
+verified installer, gallery and help in the release notes.
+
+**New visitors** — With Studio [version] on Windows x64, open **Settings → Extensions**
+and choose **Refresh catalogue**. Choose The Forgotten Ford, check its publisher
+and access, then select **Download and review**. Preview both sheets and accept
+the proposal to keep them. This starter is free. Other packs may use paid services.
+
+**Existing users** — Upgrade to [version] for public discovery. Studio contacts
+the catalogue when you request a refresh. Keep using **Install from file…** offline
+or on v0.5.185. If a listing disappears, check the [publisher and report routes](publishing.md#find-help-or-report-a-problem)
+before trying an older file. Disabling a pack keeps your accepted work.
+
 ## Who updates what
 
 | Owner | Keep current |

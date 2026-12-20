@@ -8,6 +8,10 @@
 
 ## What works in this build
 
+Local installation is available now. The [public catalogue](catalogue.md) and
+[submission process](publishing.md) are being tested. Free packs can use a paid
+provider when you run a task. Check the pack’s instructions before sending work.
+
 Use [Studio v0.5.185](https://github.com/michaeljosiah/ArkeStudio/releases/tag/v0.5.185)
 on Windows x64 with SDK 0.1.0 and API 1. The kit includes the 13 example packs,
 the SDK, a workshop and checksums. The [earlier preview checks](preview-checks.md)
