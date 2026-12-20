@@ -151,6 +151,7 @@ export class MartLlmClient implements ProviderClient {
     // Validation is free. A lost response here cannot mean a paid job was started.
     const quote = await this.json(key, VIDEO, { method: "POST", body: check, ...(request.signal ? { signal: request.signal } : {}) })
       .catch(error => {
+        request.signal?.throwIfAborted();
         if (error instanceof ProviderAuthError || error instanceof ProviderBusyError || error instanceof ProviderRequestRejectedError) throw error;
         return reject("Could not check the price. No generation was submitted.");
       });
