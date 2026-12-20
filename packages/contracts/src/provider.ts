@@ -67,6 +67,7 @@ export function scopedModelId(
 
 export const ProviderIdSchema = z.enum([
   "fal",
+  "martllm",
   "higgsfield",
   "codex",
   "openai",
@@ -140,6 +141,15 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     // mapping the kind here admits nothing a row has not declared.
     mapsReferenceKinds: ["image", "video", "audio"],
     // A request's status and result are read from fal's queue by its request id.
+    answersById: true,
+  },
+  martllm: {
+    displayName: "MartLLM",
+    capabilities: ["video"],
+    local: false,
+    credential: "in-app",
+    keyHint: "MartLLM API key",
+    mapsReferenceKinds: ["image", "audio"],
     answersById: true,
   },
   higgsfield: {
@@ -412,6 +422,8 @@ export type ProviderToolStatus = z.infer<typeof ProviderToolStatusSchema>;
 export const ClientDeclarationsSchema = z
   .object({
     supportsIdempotencyKey: z.boolean(),
+    /** A time-limited key cannot protect a retry after an unbounded offline pause. */
+    holdUncertainSubmit: z.literal(true).optional(),
     supportsLookupByKey: z.boolean(),
     supportsListRecent: z.boolean(),
     /** Whether a completed job reports a real charge; otherwise the ledger actual is derived (R-17). */

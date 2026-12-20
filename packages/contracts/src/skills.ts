@@ -114,7 +114,7 @@ export const SKILLS: readonly Skill[] = [
     // parked vehicle is a fresh clip from the pictures, framed tighter, and every take is checked for
     // a world that moves.
     id: "wan-scene-drafting",
-    version: 7,
+    version: 8,
     family: "wan",
     purpose: "scene-drafting",
     bodyPath: "wan-scene-drafting.md",

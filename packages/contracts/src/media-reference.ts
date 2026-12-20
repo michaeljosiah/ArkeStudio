@@ -130,6 +130,11 @@ export function referenceInputProblem(model: ManifestModel, params: Record<strin
   // are heard only beside the pictures they belong to. Each is named for itself: one syntax serves
   // both rows.
   if (model.limits.referenceSyntax === "wan3") {
+    if (model.provider === "martllm") {
+      if (params.taskMode !== undefined && params.taskMode !== "generate") return "Happy Wan on MartLLM uses reference pictures.";
+      if (images < 1 || images > model.accepts.referenceImages) return "Happy Wan on MartLLM needs 1 to 50 reference pictures.";
+      if (videos || media.data.length) return "Happy Wan on MartLLM takes pictures and character voices only.";
+    }
     if (videos > 0) return `${model.displayName} on Higgsfield takes no video references.`;
     if (audio.length && images === 0) return `${model.displayName} voice references need the speakers' pictures beside them.`;
     if (images + audio.length > (model.limits.maxCombinedReferences ?? Infinity)) return "Too many combined references.";

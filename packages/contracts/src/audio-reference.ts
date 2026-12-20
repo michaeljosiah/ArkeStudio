@@ -176,11 +176,13 @@ export function referenceAudioMediaPath(ref: CharacterAudioPlan["references"][nu
 export function characterAudioRoute(model: { provider: string; id: string }, taskMode = "generate") {
   if (!(["generate", "keyframe-sequence"].includes(taskMode))) return null;
   const local = model.provider === "comfyui" && model.id === "comfyui-h3-reference-video";
-  const happy = model.provider === "higgsfield" && model.id === "happy_wan";
+  const mart = model.provider === "martllm" && model.id === "happy-wan-martllm";
+  if (mart && taskMode !== "generate") return null;
+  const happy = mart || (model.provider === "higgsfield" && model.id === "happy_wan");
   const wan = (model.provider === "higgsfield" && model.id === "wan3_0") || happy;
   if (!local && !wan && (model.provider !== "fal" || !["seedance-2.0", "seedance-2.0-fast"].includes(model.id))) return null;
-  return { endpoint: local || wan ? model.id : model.id === "seedance-2.0-fast" ? "bytedance/seedance-2.0/fast/reference-to-video" : "bytedance/seedance-2.0/reference-to-video",
-    field: local ? "ref_audios" : wan ? "audio_references" : "audio_urls", maxFiles: happy ? 10 : wan ? 2 : 3,
+  return { endpoint: mart ? "alibaba/happy-wan/reference-to-video" : local || wan ? model.id : model.id === "seedance-2.0-fast" ? "bytedance/seedance-2.0/fast/reference-to-video" : "bytedance/seedance-2.0/reference-to-video",
+    field: mart ? "audio_url" : local ? "ref_audios" : wan ? "audio_references" : "audio_urls", maxFiles: happy ? 10 : wan ? 2 : 3,
     local, requiresImages: !local, supportsPerformanceSync: !local && !wan, maxFileDurationSec: happy ? 45 : 15,
     maxBytesPerFile: 15_000_000, maxTotalDurationSec: happy ? 45 : 15, maxImages: happy ? 50 : 9, maxVideos: wan ? 0 : 3,
     maxCombinedReferences: local ? 15 : happy ? 60 : wan ? 11 : 12,

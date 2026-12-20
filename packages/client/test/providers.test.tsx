@@ -211,6 +211,13 @@ describe("Providers holds the credential (SPEC-042 R-3, R-9, R-18)", () => {
     assert.match(column, /Higgsfield<\/span><span class="fy-src__note fy-src__note--idle">not signed in/);
   });
 
+  it("offers MartLLM separately and explains what is shared before a key is added", () => {
+    __setStateForTest(stateWith({}));
+    const html = providers("/settings/providers?provider=martllm");
+    assert.match(html, /MartLLM API key/);
+    assert.match(html, /third-party sellers.*90 days/);
+  });
+
   it("acts on a fact with a button that says its verb, never an icon alone", () => {
     __setStateForTest(stateWith({}));
     const html = providers("/settings/providers?provider=fal");

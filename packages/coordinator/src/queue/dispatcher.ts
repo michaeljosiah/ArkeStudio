@@ -142,6 +142,7 @@ export interface DispatchClient {
       /** Clips riding as motion references (issue 852), resolved at submit like the footage above. */
       videoReferences?: DispatchVideoSource[];
       idempotencyKey?: string;
+      maxCostMicroUsd?: number;
       /** The recipe identity frozen at enqueue, so the client can refuse a moved catalogue (R-15). */
       recipe?: RecipeIdentity;
       packModel?: FrozenPackModel;
@@ -1465,6 +1466,7 @@ export class JobQueue {
           ...(voiceReference ? { voiceReference } : {}),
           ...(videoSource ? { videoSource } : {}),
           ...(videoReferences ? { videoReferences } : {}),
+          ...(job.provider === "martllm" ? { maxCostMicroUsd: job.estimatedMicroUsd } : {}),
           ...(client.declarations.supportsIdempotencyKey ? { idempotencyKey: job.idempotencyKey } : {}),
           // What this job IS, frozen before it was journalled (R-15). Carried unconditionally:
           // a client that does not use it ignores it, and one that does can refuse a graph that
@@ -1639,7 +1641,7 @@ export class JobQueue {
     }
     // ACE persists songs outside the app. A lost POST response can already mean a
     // complete song in its library, even though another attempt would cost no money.
-    const noSafeRetry = (local === false || job.provider === "acemusic") && !client.declarations.supportsIdempotencyKey;
+    const noSafeRetry = (local === false || job.provider === "acemusic") && (!client.declarations.supportsIdempotencyKey || client.declarations.holdUncertainSubmit);
     if (!submissionRejected && (job.imageService || noSafeRetry)) {
       await this.holdForUser(job, klass);
       if (klass === "provider-fault") this.pauseLane(job.provider, "fault", message);
@@ -2594,7 +2596,7 @@ export class JobQueue {
         const local = (PROVIDERS as Record<string, { local: boolean } | undefined>)[job.provider]?.local === true;
         if (
           (!local || job.provider === "acemusic") &&
-          !client?.declarations.supportsIdempotencyKey &&
+          (!client?.declarations.supportsIdempotencyKey || client.declarations.holdUncertainSubmit) &&
           prior?.status === "submitting" &&
           job.submissionRejected !== true
         ) {
