@@ -6,7 +6,9 @@ import { build } from "esbuild";
 import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkBundledPins } from "./catalogue-pins.mjs";
 
+checkBundledPins();
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const channel = process.env.ARKE_BUILD_CHANNEL ?? "production";

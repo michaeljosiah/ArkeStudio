@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { ExtensionRegistry, ExtensionStore } from "@arke-studio/coordinator";
-import { reviewExtension } from "../../../scripts/extension-review.mjs";
+import { approvedRelease, publisherRoster, reviewExtension } from "../../../scripts/extension-review.mjs";
 import { checkApprovals } from "../../../scripts/extension-catalogue.mjs";
 import { makeTempRoot } from "../../../packages/coordinator/test/world/helpers.js";
 import { WorldStore } from "../../../packages/coordinator/src/world/store.js";
@@ -53,14 +53,34 @@ it("requires a new review on resubmission, publisher transfer or replacement byt
   }
 });
 
-it("flags executable and network contributions for specialist review", async () => {
+it("rejects ambiguous, malformed and reserved ownership even before the first submission", () => {
+  assert.deepEqual(publisherRoster.parse([]), []);
+  assert.throws(() => publisherRoster.parse([owner, owner]), /Duplicate/);
+  assert.throws(() => publisherRoster.parse([{ ...owner, maintainers: [11, 11] }]), /Repeated/);
+  for (const namespace of ["arke", "arke-studio", "core", "bad--slug", "bad.", "bad-"]) {
+    assert.throws(() => publisherRoster.parse([{ ...owner, namespace }]), /namespace/);
+  }
+});
+
+it("requires independent specialist evidence at intake and again at signing", async () => {
   for (const [folder, check] of [["repetition", "execution"], ["image-service", "network-cost"]] as const) {
     const sample = await sampleRelease(folder);
-    const roster = [{ ...owner, namespace: sample.item.id.split(".")[0] }];
+    const roster = publisherRoster.parse([{ ...owner, namespace: sample.item.id.split(".")[0] }]);
     const pending = await reviewExtension(roster, 11, form(sample), sample.bytes);
     assert(pending.required.includes(check));
     const decision = { ...approve(pending), checks: pending.required.filter(step => step !== check) };
     await assert.rejects(reviewExtension(roster, 11, form(sample), sample.bytes, decision), /manual checks/);
+    await assert.rejects(reviewExtension(roster, 11, form(sample), sample.bytes, approve(pending)), /specialist/);
+    for (const reviewer of [11, 22, 101]) {
+      const specialist = { reviewer, evidence: "Test report" };
+      await assert.rejects(reviewExtension(roster, 11, form(sample), sample.bytes,
+        { ...approve(pending), specialist }), /specialist/);
+    }
+    const accepted = await reviewExtension(roster, 11, form(sample), sample.bytes, {
+      ...approve(pending), specialist: { reviewer: 33, evidence: "Reviewed isolation and access" },
+    });
+    assert.deepEqual(approvedRelease(accepted, roster), accepted.release);
+    assert.throws(() => approvedRelease({ ...accepted, review: approve(pending) }, roster), /specialist/);
   }
 });
 
@@ -85,10 +105,13 @@ it("stages a report, withdrawal and corrected release while preserving a real ac
   const accepted = await reviewed(original);
   const release = accepted.release!;
   const initial = { ...draft, releases: [release] };
-  checkApprovals(initial, [accepted]);
-  assert.throws(() => checkApprovals(initial, [{ ...accepted, release: { ...release, changes: "Changed later" } }]), /no longer matches/);
-  assert.throws(() => checkApprovals(initial, []), /Missing exact approval/);
-  assert.throws(() => checkApprovals({ ...initial, releases: [{ ...release, sha256: "b".repeat(64) }] }, [accepted]));
+  checkApprovals(initial, [accepted], [owner]);
+  assert.throws(() => checkApprovals(initial, [accepted], []), /current publisher/);
+  assert.throws(() => checkApprovals(initial, [accepted], [{ ...owner, maintainers: [33] }]), /fresh review/);
+  assert.throws(() => checkApprovals(initial, [accepted], [{ ...owner, publisherId: 404 }]), /fresh review/);
+  assert.throws(() => checkApprovals(initial, [{ ...accepted, release: { ...release, changes: "Changed later" } }], [owner]), /no longer matches/);
+  assert.throws(() => checkApprovals(initial, [], [owner]), /Missing exact approval/);
+  assert.throws(() => checkApprovals({ ...initial, releases: [{ ...release, sha256: "b".repeat(64) }] }, [accepted], [owner]));
   remote.body = first.sign(initial);
   const index = await browse();
   const found = filterDirectory(index.releases, [], { ...filters, query: "PILOT", kind: "sheets", host: "windows-x64" });
@@ -124,8 +147,8 @@ it("stages a report, withdrawal and corrected release while preserving a real ac
   corrected.item.changes = "Corrected the example instructions.";
   const approval = await reviewed(corrected);
   const correction = { ...initial, sequence: 3, releases: [withdrawn, approval.release!] };
-  assert.throws(() => checkApprovals(correction, [accepted]));
-  checkApprovals(correction, [approval]);
+  assert.throws(() => checkApprovals(correction, [accepted], [owner]));
+  checkApprovals(correction, [approval], [owner]);
   remote.body = second.sign(correction);
   assert.equal((await browse()).sequence, 3);
   await install(corrected, 3);

@@ -2,6 +2,7 @@
 // and an independent reviewer decision. Nothing from the submitted project runs.
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import {
   contributionKinds, DirectoryReleaseSchema, ExtensionIdSchema, ExtensionVersionSchema, supportsRelease,
@@ -11,10 +12,14 @@ import { inspectExtension, readPackFile } from "../packages/coordinator/src/exte
 const account = z.number().int().positive().safe();
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const text = z.string().trim().min(1).max(500).regex(/^[^\p{Cc}\p{Cf}]+$/u);
-const owners = z.array(z.object({
-  namespace: z.string().regex(/^[a-z][a-z0-9-]*$/),
-  publisher: text, publisherId: account, maintainers: z.array(account).min(1),
-}).strict());
+const ownerSchema = z.object({
+  namespace: z.string().refine(value => ExtensionIdSchema.safeParse(value + ".a").success, "Invalid or reserved namespace."),
+  publisher: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$/),
+  publisherId: account,
+  maintainers: z.array(account).min(1).refine(ids => new Set(ids).size === ids.length, "Repeated maintainer."),
+}).strict();
+export const publisherRoster = z.array(ownerSchema).refine(rows =>
+  new Set(rows.map(row => row.namespace)).size === rows.length, "Duplicate publisher namespace.");
 const submission = z.object({
   id: ExtensionIdSchema, version: ExtensionVersionSchema, sha256: digest,
   asset: text, sourceCommit: z.string().regex(/^[0-9a-f]{40}$/), license: text,
@@ -25,42 +30,63 @@ const submission = z.object({
 const decision = z.object({
   outcome: z.enum(["changes", "rejected", "approved"]),
   fingerprint: digest, reviewer: account, checks: z.array(text), reason: text,
+  specialist: z.object({ reviewer: account, evidence: text }).strict().optional(),
 }).strict();
+
+function requiredChecks(categories: string[]) {
+  const required = ["ownership", "source", "license", "example", "compatibility", "access", "support"];
+  if (categories.some(kind => ["reports", "writing"].includes(kind))) required.push("execution");
+  if (categories.some(kind => ["models", "providers", "workflows", "writing"].includes(kind))) required.push("network-cost");
+  return required;
+}
+
+function checkDecision(owner: z.infer<typeof ownerSchema>, review: z.infer<typeof decision>, required: string[]) {
+  const involved = (id: number) => owner.maintainers.includes(id) || owner.publisherId === id;
+  if (involved(review.reviewer)) throw new Error("Require an independent reviewer.");
+  if (review.outcome !== "approved") return;
+  if (required.some(check => !review.checks.includes(check))) throw new Error("Complete all required manual checks.");
+  if (required.includes("execution") || required.includes("network-cost")) {
+    const second = review.specialist?.reviewer;
+    if (!second || involved(second) || second === review.reviewer) throw new Error("Require independent specialist evidence.");
+  }
+}
 
 function fingerprintOf(author: number, owner: unknown, request: unknown, release: unknown, required: string[]) {
   return createHash("sha256").update(JSON.stringify({ author, owner, request, release, required })).digest("hex");
 }
 
 // Detect accidental edits between the independent review and the signing ceremony.
-export function approvedRelease(input: unknown) {
+export function approvedRelease(input: unknown, roster: z.infer<typeof publisherRoster>) {
   const result = z.object({
     status: z.literal("approved"), review: decision, fingerprint: digest, author: account,
-    owner: owners.element, request: submission, release: DirectoryReleaseSchema, required: z.array(text),
+    owner: ownerSchema, request: submission, release: DirectoryReleaseSchema, required: z.array(text),
   }).parse(input);
   const { author, owner, request, release, required, review } = result;
+  const current = roster.find(row => row.namespace === release.id.split(".")[0]);
+  if (!isDeepStrictEqual(current, owner) || owner.publisher !== release.publisher || owner.publisherId !== release.publisherId) {
+    throw new Error("Check current publisher ownership and request a fresh review.");
+  }
   if (review.outcome !== "approved" || review.fingerprint !== result.fingerprint ||
       review.fingerprint !== fingerprintOf(author, owner, request, release, required) ||
-      required.some(check => !review.checks.includes(check)) || owner.maintainers.includes(review.reviewer) ||
-      review.reviewer === owner.publisherId || !owner.maintainers.includes(author) || request.sha256 !== release.sha256) {
+      !isDeepStrictEqual(required, requiredChecks(release.categories)) ||
+      !owner.maintainers.includes(author) || request.sha256 !== release.sha256) {
     throw new Error("Approval no longer matches the review.");
   }
+  checkDecision(owner, review, required);
   return release;
 }
 
 export async function reviewExtension(registry: unknown, author: number, input: unknown, bytes: Uint8Array, record?: unknown) {
   const request = submission.parse(input);
-  const matches = owners.parse(registry).filter(row => row.namespace === request.id.split(".")[0]);
-  const owner = matches[0];
-  if (!owner || matches.length !== 1 || !owner.maintainers.includes(author)) {
+  const owner = publisherRoster.parse(registry).find(row => row.namespace === request.id.split(".")[0]);
+  if (!owner || !owner.maintainers.includes(author)) {
     throw new Error("Check namespace ownership and the authenticated submitter.");
   }
   const { manifest, digest } = await inspectExtension(bytes);
   if (digest !== request.sha256 || manifest.id !== request.id || manifest.version !== request.version ||
       manifest.apiVersion !== request.apiVersion) throw new Error("Archive differs from the submission.");
   const categories = contributionKinds(manifest);
-  const required = ["ownership", "source", "license", "example", "compatibility", "access", "support"];
-  if (categories.some(kind => ["reports", "writing"].includes(kind))) required.push("execution");
-  if (categories.some(kind => ["models", "providers", "workflows", "writing"].includes(kind))) required.push("network-cost");
+  const required = requiredChecks(categories);
   const release = DirectoryReleaseSchema.parse({
     id: manifest.id, version: manifest.version, name: manifest.name, apiVersion: manifest.apiVersion,
     host: request.host, permissions: manifest.permissions, categories, publisher: owner.publisher,
@@ -74,11 +100,8 @@ export async function reviewExtension(registry: unknown, author: number, input: 
   if (!record) return { ...result, status: "awaiting-review" };
   const review = decision.parse(record);
   if (review.fingerprint !== fingerprint) throw new Error("Submission or ownership changed. Request a fresh review.");
-  if (owner.maintainers.includes(review.reviewer) || owner.publisherId === review.reviewer) {
-    throw new Error("Require an independent reviewer.");
-  }
+  checkDecision(owner, review, required);
   if (review.outcome !== "approved") return { ...result, status: review.outcome, review };
-  if (required.some(check => !review.checks.includes(check))) throw new Error("Complete all required manual checks.");
   return { ...result, status: review.outcome, review, release };
 }
 
