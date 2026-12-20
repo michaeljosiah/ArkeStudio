@@ -15,6 +15,8 @@ The [curated catalogue](../extensions/catalogue.md) uses contracts `src/extensio
 coordinator `src/extensions/directory.ts` and client `src/screens/extension-browser.tsx`.
 The [review workflow](../extensions/publishing.md) uses `scripts/extension-review.mts` for intake,
 `scripts/extension-catalogue.mts` for offline signing and client `src/lib/directory-filter.ts` for discovery.
+Desktop `scripts/catalogue-pins.mjs` checks public keys before bundling. The offline signer
+compares reviewed publisher identities with the trusted `catalogue/owners.json`.
 Desktop `src/extensions.ts` shares native installation review between local files and verified downloads.
 Desktop `src/report-runner.ts` supervises the [report worker](../extensions/report-runtime.md)
 in `src/report-worker.cjs`. The desktop build copies the trusted entry to `dist/bin`.

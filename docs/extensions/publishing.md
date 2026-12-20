@@ -64,6 +64,10 @@ On transfer, pause the queue, confirm the old and new maintainers independently 
 
 ### Triage and review
 
+Name the on-call triager, primary reviewer, specialist reviewers and backup before
+opening the queue. If a response target is at risk, the triager hands the issue to
+the backup and posts the next update date. Use the same submission thread for an appeal.
+
 Use the [open submission queue](https://github.com/michaeljosiah/ArkeStudio/issues?q=is%3Aissue%20is%3Aopen%20%22Extension%20submission%22%20in%3Atitle). Work from a trusted checkout. Copy only the JSON form and download the bounded release asset. Never execute scripts from the submission. Get the submitter ID from GitHub. Use the trusted owner list, never a roster attached to a submission.
 
 ```sh
@@ -91,6 +95,27 @@ node --import tsx scripts/extension-review.mts catalogue/owners.json 11 form.jso
 ```
 
 Only an approval for the current fingerprint and all required checks produces a `release`. Rerun against the final downloaded bytes. The release maintainer exports the verified results into a JSON array called `approvals.json` and copies each approved `release` into the draft. Pass that protected array to the [offline signer](catalogue.md#release-checklist). It compares every approved entry with the review output. The files are operator inputs, never proof of account identity. No intake command has publishing authority.
+
+For an approval with `execution` or `network-cost` in the required checks, include
+a `specialist` record in the decision alongside the normal reviewer and checks.
+The specialist must be independent of the publisher, maintainers and primary reviewer.
+Verify who wrote the evidence and that it covers **all** flagged checks. Example field
+using a staging account and a reference to the review record:
+
+```json
+{
+  "specialist": {
+    "reviewer": 33,
+    "evidence": "Submission comment 14 covers worker isolation, destinations and cost controls."
+  }
+}
+```
+
+Run signing from a trusted checkout with the latest reviewed `catalogue/owners.json`.
+The signer checks this file independently of the approvals export. Bring the reviewed
+roster to the offline machine before signing. A removed publisher or changed maintainer
+list requires a fresh review for any release you intend to approve. Never copy a roster
+from a submission. Keep the approvals export limited to the current approved entries.
 
 ### Handle a report
 

@@ -68,6 +68,8 @@ node --import tsx apps/desktop/scripts/smoke-extensions.mjs --packaged --catalog
 To keep the SDK and the 13 tested archives for independent walkthroughs, use the [qualification export](../extensions/qualification.md#automated-checks).
 
 The [catalogue check](../extensions/catalogue.md) uses temporary keys and simulated GitHub responses.
+Run `node apps/desktop/scripts/catalogue-pins.mjs` to print the bundled public fingerprints or the disabled state.
+Run `node --import tsx --test apps/desktop/test/catalogue-pins.test.mjs apps/desktop/test/extension-directory.test.ts apps/desktop/test/extension-publishing.test.ts` for key validation, rotation, intake and signing.
 Run `node --import tsx --test apps/desktop/test/extension-publishing.test.ts` for the [support exercise](../extensions/publishing.md#launch-checks).
 Run `node --import tsx --test apps/desktop/test/extension-directory.test.ts` for rotation, rollback protection and interrupted downloads.
 

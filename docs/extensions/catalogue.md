@@ -43,6 +43,30 @@ The `sourceCommit` field pins the reviewed source by Git commit. `testedStudio` 
 - [ ] Export [verified approval results](publishing.md#triage-and-review) for the approved releases. Sign offline using `node --import tsx scripts/extension-catalogue.mts draft.json approvals.json /secure/private.pem index.json` with a protected Ed25519 key outside the repository. The command creates a new file. It cannot publish. Keep the private key out of CI, logs and Studio.
 - [ ] Verify in staging. Publish only the reviewed envelope as `catalogue/index.json` on the main branch of `michaeljosiah/ArkeStudio`. Check the public file, expiry, offline refresh failure and an actual download before announcing availability.
 
+## Before activating the feed
+
+The release custodian and backup need separate access to the recovery instructions.
+Record the responsible people, who can authorise activation and the date of the last
+recovery drill in the launch issue. Keep backup locations and access instructions private.
+Use a dedicated offline Ed25519 key. The Windows installer certificate serves a different purpose.
+
+1. On the offline machine, export the **public** key in DER SubjectPublicKeyInfo format.
+   For a public PEM file, run `openssl pkey -pubin -in catalogue-public.pem -outform DER -out catalogue-public.der`.
+   Run `openssl dgst -sha256 catalogue-public.der` and `openssl base64 -A -in catalogue-public.der`.
+2. Put the base64 public value and the first authorised sequence in a reviewed change to
+   `catalogue/keys.json`. Run `node apps/desktop/scripts/catalogue-pins.mjs` from the repository root.
+   Two maintainers independently compare the printed SHA-256 with the offline fingerprint
+   using a separate channel. Record only the public fingerprint, sequence and confirmations.
+3. The desktop build runs the same check. It rejects malformed or repeated keys and
+   non-increasing activation sequences. An empty list keeps local file installs available
+   and disables the feed. Passing this check alone does not establish who controls a key.
+4. Verify the packaged build and the signed list before announcement. A desktop without
+   the new key needs an update. Users can still install a trusted local file.
+
+Rehearse a lost key with disposable keys and a temporary profile. Have the backup custodian
+verify the recovered public fingerprint and a test signature. If custody is uncertain,
+follow compromise recovery below. Never send a private key to a developer or a CI job.
+
 ## Trust, rotation and incident recovery
 
 The release team controls the offline key. Two maintainers compare its public fingerprint out of band. Ship [public pins](../../catalogue/keys.json) in a desktop update, ordered by increasing activation sequence. Each row looks like `{"from":1,"spki":"<base64 DER SubjectPublicKeyInfo>"}`. An empty list disables this feed. Never load keys from a world, downloaded list or publisher. Test keys stay in memory.
