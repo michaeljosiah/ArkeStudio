@@ -74,4 +74,12 @@ export function skillNames(bytes: Uint8Array) {
 }
 ```
 
-Use `@arke-studio/extension-sdk/extension.schema.json` for editor hints. The [format guide](https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/README.md) covers limits, versioning and common errors. SDK 0.1 supports extension API 1 skills, starters, effect presets, fal image descriptions, SDXL recipes and Image Jobs services.
+Use `@arke-studio/extension-sdk/extension.schema.json` for editor hints. The [format guide](https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/README.md) lists the API 1 examples, limits, versioning and common errors.
+
+## Share a pack
+
+The SDK builds local files. A recipient can install the archive without Node or a
+Studio checkout. Include its SHA-256, licence, a short example and any provider fees.
+For the catalogue pilot, follow the [publisher guide](https://github.com/michaeljosiah/ArkeStudio/blob/main/docs/extensions/publishing.md).
+Each new version needs its own review. Keep support and correction instructions available
+for people using older versions.

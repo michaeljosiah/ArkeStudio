@@ -7,6 +7,7 @@ Start with the root [AGENTS.md](../../AGENTS.md) and shared [operational rules](
 | How do I describe and test an extension pack? | [Extension guide](../extensions/README.md) · [Build three samples](../extensions/workshop.md) · [Release checks](../extensions/qualification.md) |
 | How do installed packages reach a writer? | [Registration and host support](extensions.md) |
 | How do I build an extension outside this repository? | [Extension SDK](../../packages/extension-sdk/README.md) |
+| How do we review and release a catalogue? | [Publisher handbook](../extensions/publishing.md) · [Launch record](../extensions/qualification.md#public-catalogue-launch-record) |
 | Where does this feature live, and what else changes with it? | [Code map and workflow traces](code-map.md) |
 | Should the remaining large production screens be split? | [Module boundary decisions](production-module-boundaries.md) |
 | How can another Node host use the engine? | [Engine services and host contracts](engine.md) |

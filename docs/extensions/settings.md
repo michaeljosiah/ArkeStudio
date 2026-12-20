@@ -2,7 +2,14 @@
 
 Open **Settings → Extensions** on the PC running Studio. A connected browser can display the list. Installations, updates and removal happen on the desktop.
 
-For signed releases on participating builds, see [Discover and review a pack](catalogue.md).
+The public catalogue is in testing. Use **Install from file…** with the
+[walkthrough kit](README.md) on v0.5.185. On a participating test build,
+[refresh the catalogue](catalogue.md#in-studio) to see a signed list. Compare the
+publisher, source, access, cost and version before choosing **Download and review**.
+Cancel at the confirmation to keep your existing installation unchanged.
+You can browse a cached list offline. If it has expired, use a trusted local file
+or reconnect and refresh. Check for [advisories](publishing.md#find-help-or-report-a-problem)
+before reinstalling an older version.
 
 ## Install and inspect
 
