@@ -22,10 +22,20 @@ const boundary = source.indexOf('<div class="fy-prodrail">');
 if (boundary < 0) throw Error('The production rail has moved');
 const shell = source.slice(0,boundary).replace('class="fy-titlebar ', 'inert class="fy-titlebar ')
   + '<aside class="fy-prodrail" aria-label="Production navigation"></aside>';
-const js = read('film-journey-299.js');
-const script = portable ? '<script>'+js.replace(/assets\/[\w-]+\.(?:jpg|png)/g, file =>
-  data(file,file.endsWith('.png')?'image/png':'image/jpeg'))+'</script>'
-  : '<script src="film-journey-299.js"></script>';
+const peaks = ['ade1','ife1','ife2','ade2'].map(name=>{
+  const wav=readFileSync(at('assets/film-journey-299-'+name+'.wav'));
+  const start=wav.indexOf('data')+8;
+  const samples=Math.floor((wav.length-start)/128);
+  return Array.from({length:64},(_,i)=>{
+    let high=0;
+    for(let j=0;j<samples;j++)high=Math.max(high,Math.abs(wav.readInt16LE(start+2*(samples*i+j))));
+    return Math.max(5,Math.round(100*Math.sqrt(high/32768)));
+  });
+});
+const js = read('film-journey-299.workspaces.js')+'\n'+read('film-journey-299.js');
+const script = portable ? '<script>'+js.replace(/assets\/[\w-]+\.(?:jpg|png|wav)/g, file =>
+  data(file,file.endsWith('.wav')?'audio/wav':file.endsWith('.png')?'image/png':'image/jpeg'))+'</script>'
+  : '<script src="film-journey-299.workspaces.js"></script><script src="film-journey-299.js"></script>';
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Turn 299 · Na Love or Juju · Direct a scene</title>
@@ -38,6 +48,7 @@ ${css}</head><body>
   <button id="guide">Walkthrough</button><button id="theme" aria-label="Switch light and dark appearance">Dark</button>
 </nav>
 <dialog aria-labelledby="detail-title"></dialog>
+<script>const peaks=${JSON.stringify(peaks)};</script>
 ${script}</body></html>`;
 if (portable) mkdirSync(at('../.dev/'),{recursive:true});
 writeFileSync(at((portable?'../.dev/':'')+'film-journey-299.review.html'),html);

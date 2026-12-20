@@ -1,11 +1,19 @@
 # Turn 299 · Direct a scene in Na Love or Juju
 
-**Second draw · proposed for owner review · SPEC-069 revision 2 · #3815 · draft PR #3831**
+**Third draw · proposed for owner review · SPEC-069 revision 3 · #3815 · draft PR #3831**
 
 [Interactive review](film-journey-299.review.html) opens locally from this checkout.
 The bottom bar belongs to the review. Its menu and arrows load independent examples, resetting
 the illustrative choices. Use the controls inside Studio to keep decisions while moving around.
 Walkthrough gives a task on each example. Light and dark appearances are available.
+
+## Review the scene tools
+
+The review opens at 299p. Use the scene tabs to move through the same example. The bottom
+selector resets it. In **Direction**, compare **Normal**, **HTML** and **JSON** for the same
+shot. Change Ife’s playing note, apply it and open HTML. Check the simplified report and
+choose Direct shot 02 to get back. In JSON, try a sample change, validate, compare and apply.
+Check the report again. Undo apply is available under JSON → Authored.
 
 ## The decision
 
@@ -15,17 +23,17 @@ episodes. Most creative work happens in a scene. A shot holds a composition. A t
 neighbouring shots for one generation decision. Finishing happens on the episode range.
 
 This draw replaces the first proposal's seven-stage Overview. The production, episode, scene and
-take pages are four views of one piece of work. The Scene Score develops alongside the drawings
+take pages are four views of one piece of work. Direction develops alongside the drawings
 and readings. The Take Score compiles the selected shots after the relevant edit is approved.
 
 ## Walk through the example
 
 1. Start on **299a**. Inspect Production setup for the shared adaptation, cast and look. Choose
    Episode 1. The first four scenes are finished. The last scene still needs drawings.
-2. In **299b**, open **05 · Suya at Midnight**. In the Scene Score select the second drawing,
+2. In **299b**, open **05 · Suya at Midnight**. In Direction select the second drawing,
    then the fourth. Check what Ife intends and how long we stay with Ade. Each shot opens the
    take that uses it. The screenplay, readings and pictures refer to the same four shots.
-3. Choose **Performances → Compare reads → Try the longer read**. Check the effect of 0.6 seconds
+3. Choose **Performances → Generate on Ife’s line → Try generation → Keep this read (hesitant)**. Check the effect of 0.6 seconds
    on the pause and the first take. Visit Storyboard to verify that the four pictures remain
    approved. Return to Performances, compare and restore the original.
 4. In **Animatic**, inspect the review entry point. Use **Try approved example** to move to
@@ -55,6 +63,21 @@ and readings. The Take Score compiles the selected shots after the relevant edit
 | [299m](film-journey-299.review.html#299m) | Episodic film brief, eight-part plan, cast, places and sound |
 | [299n](film-journey-299.review.html#299n) | Preserve an existing hand edit and review adoption |
 | [299o](film-journey-299.review.html#299o) | Final episode review and delivery entry point |
+| [299p](film-journey-299.review.html#299p) | Edit screenplay action and dialogue, type /, compare and restore |
+| [299q](film-journey-299.review.html#299q) | Play lines or solo a speaker, simulate Generate and compare two readings |
+| [299r](film-journey-299.review.html#299r) | Optional blockout in Plan and Stage, camera, pose, draft layout and movement preview |
+| [299s](film-journey-299.review.html#299s) | Storyboard grid, list, Flow and shot tools with a direct path to Blocking |
+| [299t](film-journey-299.review.html#299t) | Direction in Normal (Read, Direct, Sound), HTML (simplified printable report) and JSON |
+| [299u](film-journey-299.review.html#299u) | Arke Score authored JSON, validation, comparison and undo. Resolved and Request are read only |
+| [299v](film-journey-299.review.html#299v) | Scene tools, shot selection and return paths |
+
+## Capabilities to keep before switching defaults
+
+- **#3818 · 299p** Keep rich writing, source and revision tools, stable script blocks, shot coverage and assistant review.
+- **#3819 · 299q** Keep line generation, recording, import, voice controls, audition, table read, compare and keep. Maintain the previous read and its timing.
+- **#3821 · 299r–s** Keep quick and assisted blockouts with explicit keep/discard, full Plan and Stage, camera, poses, plates, playblast, animatic, render and export. Preserve individual picture tools and Flow.
+- **#3833 · 299t–u** Keep the existing directing and sound tools. One scene has one Arke Score. Normal preserves the current workspace. HTML presents a short report with framing, timings, words, action, playing, sound and review flags. JSON edits authored fields with validation and a reviewed diff. Keep resolved data, request and submission history protected.
+- **#3829, #3830 · 299v** Preserve shortcuts and direct entry to Shot, Direction, Stage, Preview, Play lines, Cut and chat. Test old films and selective invalidation before rollout.
 
 ## Interaction rules proposed for approval
 
@@ -65,11 +88,11 @@ and readings. The Take Score compiles the selected shots after the relevant edit
 3. Derive an episode's progress from its scenes. Its rough cut can mix footage, drawings and
    clearly identified gaps. An episode preview never grants a scene approval.
 4. Keep all directing tasks within the selected scene. Preserve the current shot across tabs.
-   Give each shot a direct route to its take and back to its Scene Score.
+   Give each shot a direct route to its take and back to Direction.
 5. Scope the approval to the scene or reviewed range, including crossing dialogue. An optional
    whole-episode review can cover many scenes. A later unfinished scene alone cannot block
    generation of an approved earlier scene.
-6. The Scene Score owns direction through the existing script, staves and timings. Keep the
+6. Direction uses Arke Score through the existing script, staves and timings. Keep the
    Take Score derived. Show exact inputs and price again after a relevant change.
 7. Review a new recording where it matters. Preserve unchanged pictures, readings, scenes
    and paid results. Flag cross-scene effects only where shared references or timing change.
@@ -86,8 +109,11 @@ The prototype uses the captured Studio title bar from 298. The worked route is E
 scene 5. Other episodes and scenes are context summaries. Timings, short dialogue, sequence,
 settings, charges and decisions are illustrative. The four-drawing sheet is AI-generated
 from the existing turn 292 references and displayed as separate panels for this prototype.
-It is never sent as provider input. Returned images are existing stills. There is no playback,
-provider connection, actual adoption, world mutation or export. Turn 303 awaits owner approval
+It is never sent as provider input. Returned images are existing stills. Four Windows speech samples stand in for the cast. Play scene is a sequential table read.
+Generation and assisted suggestions are simulations. Record, import, frame tools, full Stage,
+rendering, sound operations and the animatic player are illustrated handoffs. The editor covers
+existing blocks. The JSON example edits goingIn and playing only and exports the applied example.
+Printing uses the browser. No provider connection, actual adoption, world mutation or film export. Turn 303 awaits owner approval
 of 299. Registration in the approved master also waits for that decision.
 
 Run from the root with Chrome available.
@@ -100,6 +126,6 @@ node design-system/film-journey-299.shoot.mjs --portable
 node design-system/check-master.mjs
 ```
 
-The portable file in `.dev/film-journey-299.review.html` embeds the fonts and art.
+The portable file in `.dev/film-journey-299.review.html` embeds the fonts, audio and art.
 The driver checks transitions and layout at 1360, 1090 and 390 pixels. Captures stay in
-`.dev/turn299-v2/`.
+`.dev/turn299-v3/`.

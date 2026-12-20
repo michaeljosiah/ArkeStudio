@@ -8,7 +8,7 @@ const scenes = [
   ['Before the date','2:15','assets/cut-scenes-293-home.jpg','Finished','Ade checks his phone before leaving.'],
   ['The journey','1:45','assets/cut-scenes-293-junction.jpg','Finished','A quiet drive through Lagos.'],
   ['Ofada for Two','3:30','assets/film-player-298-wide.jpg','Finished','Ade and Ife sit opposite each other.'],
-  ['Suya at Midnight','0:16',photos[0],'Scene Score','Ife notices a fleck of pepper.'],
+  ['Suya at Midnight','0:16',photos[0],'Direction','Ife notices a fleck of pepper.'],
   ['The drive home','2:54','assets/cut-scenes-293-bridge.jpg','Storyboard','The bridge comes into view. Two pictures still need review.']
 ];
 const shots = [
@@ -20,8 +20,8 @@ const shots = [
 const examples = [
   ['Production','Eight episodes share one cast, look and budget. Open Episode 1 or inspect the production setup.'],
   ['Episode 1','Select Suya at Midnight. The other scenes keep their own progress. Episode review can include drawings and footage.'],
-  ['Scene Score','Select any of the four drawings. Read the action, performance and camera together. Use the scene tabs to change tasks.'],
-  ['Screenplay','Check what happens and who is speaking. Each block opens its shot in the same Scene Score.'],
+  ['Direction','Select any of the four drawings. Read the action, performance and camera together. Use the scene tabs to change tasks.'],
+  ['Screenplay','Check what happens and who is speaking. Each block opens its shot in Direction.'],
   ['Performances','Choose Ife’s alternate reading to see what would change. Timing is illustrative. No audio files are loaded.'],
   ['Storyboard','Each shot has a separate composition. Select a panel to direct that shot in the Score.'],
   ['Animatic handoff','This is the entry point to the scene review. The player itself awaits a separate design. Try the example after approval.'],
@@ -34,8 +34,9 @@ const examples = [
   ['Existing edit','An existing edit stays intact until the director reviews the mapping and explicitly opts in.'],
   ['Episode review','Look at a later example where all six scenes are finished. Watch and export use the same episode range.']
 ];
-const tabs = [['d','Screenplay'],['e','Performances'],['f','Storyboard'],['c','Scene Score'],['g','Animatic'],['h','Takes']];
-const sequence='abcdefghijklmno';
+examples.push(...additions);
+const tabs = [['p','Screenplay'],['q','Performances'],['r','Blocking'],['s','Storyboard'],['t','Direction'],['g','Animatic'],['h','Takes']];
+const sequence='abcdefghijklmnopqrstuv';
 const n = i => String(i).padStart(2,'0');
 const icon = d => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 const arrow=icon('M4 12h16m-6-6 6 6-6 6');
@@ -49,11 +50,12 @@ const line=(left,right)=>`<div class="line"><span>${left}</span><b>${right}</b><
 const dialog=$('dialog');
 let page='a', shot=0, take=0, changed=false, approved=false, pending=false, finished=false;
 const kept=new Set(), settled=new Set();
-const isScene=()=> 'cdefghijkl'.includes(page);
-const active=()=>({i:'h',j:'h',k:'h',l:'e'}[page]||page);
-const takeStatus=i=>pending&&i===take?'Check job':i===0&&changed?'Timing changed':kept.has(i)?'Accepted':!approved?'Draft':'Score ready';
-const sceneStatus=()=>finished?'Finished':pending?'Check job':changed?'Reading changed':kept.size===2?'Ready to mix':kept.size?'1 take accepted':approved?'Takes':'Scene Score';
-const step=()=>pending?'k':changed?'l':approved?'h':'c';
+const isScene=()=> 'cdefghijklpqrstuv'.includes(page);
+const active=()=>({i:'h',j:'h',k:'h',l:'q',c:'t',d:'p',e:'q',f:'s',u:'t'}[page]||page);
+const needsReview=i=>[...chosen].some(j=>Math.floor(j/2)===i);
+const takeStatus=i=>pending&&i===take?'Check job':needsReview(i)?'Review changes':i===0&&changed?'Timing changed':kept.has(i)?'Accepted':!approved?'Draft':'Score ready';
+const sceneStatus=()=>chosen.size?'Review changes':finished?'Finished':pending?'Check job':changed?'Reading changed':kept.size===2?'Ready to mix':kept.size?'1 take accepted':approved?'Takes':'Direction';
+const step=()=>pending?'k':changed?'l':approved?'h':'t';
 function rail() {
   const item=(label,id)=>btn(label,id,'fy-prodrail__item'+(page===id?' fy-prodrail__item--active':''));
   return `<div class="brand"><span>N</span><div><b>${film}</b><small>Episodic film · 8 episodes</small></div></div>
@@ -100,11 +102,11 @@ function setup(){
     <div class="bottom">${btn('Already have an edit? Preview adoption '+chev,'n')}</div>`;
 }
 function scene(){
-  return heading('Suya at Midnight','Scene 05 &nbsp; · &nbsp; 0:16 &nbsp; · &nbsp; 4 shots &nbsp; · &nbsp; 2 takes',btn('Episode 1 '+chev,'b','outline'))+
+  return heading('Suya at Midnight','Scene 05 &nbsp; · &nbsp; 0:16 &nbsp; · &nbsp; 4 shots &nbsp; · &nbsp; 2 takes',btn('Scene tools '+chev,'v','outline'))+
     `<nav class="tabs" aria-label="Direct this scene">${tabs.map(([id,label])=>btn(label,id,id===active()?'selected':'')).join('')}</nav>
-    ${changed&&page!=='l'?btn('Ife’s reading changed · Check the cut and take 1 '+chev,'l','alert'):''}
+    ${issueNote()}${changed&&page!=='l'?btn('Ife’s reading changed · Check the cut and take 1 '+chev,'l','alert'):''}
     ${pending?btn('Take '+(take+1)+' · Check the submission before retrying '+chev,'k','alert'):''}
-    ${({c:score,d:script,e:voices,f:storyboard,g:animatic,h:takes,l:change})[page]()}
+    ${({p:scriptPage,q:performancePage,r:blockPage,s:boardPage,t:directionPage,u:directionPage,v:navigationPage,c:directionPage,d:script,e:voices,f:storyboard,g:animatic,h:takes,l:change})[page]()}
     <div class="bottom">${btn('← Ofada for Two','scene3')}${btn('Scene in Cut','cut')}${btn('The drive home →','scene5')}</div>`;
 }
 function score(){
@@ -120,7 +122,7 @@ function score(){
 function script(){
   return `<div class="section"><h2>INT. ADE’S CAR · NIGHT</h2><small>Screenplay approved</small></div>
     <div class="script">${shots.map(([time,camera,actor,words,body],i)=>btn(`<span class="number">${n(i+1)}</span><div><p>${body}</p>${words?'<b>'+actor+'</b> &nbsp; “'+words+'”':''}</div>${chev}`,'shot'+i,'blockrow')).join('')}</div>
-    <div class="section"><small>Each block opens its direction in the Scene Score.</small>${primary('Performances','e')}</div>`;
+    <div class="section"><small>Each block opens its direction in Direction.</small>${primary('Performances','e')}</div>`;
 }
 function voices(){
   return `<div class="section"><h2>Performances</h2><small>Reading comparison · sample timings</small></div>
@@ -154,7 +156,14 @@ function takes(){
     <div class="split">${[0,1].map(i=>btn(`<div class="duo">${[i*2,i*2+1].map(j=>kept.has(i)?pic(photos[j]):panel(j)).join('')}</div>
       <div class="padded"><small>Shots ${n(i*2+1)}–${n(i*2+2)} · 8s</small><h2>Take ${i+1} ${chev}</h2>
       <p>${i?'The touch and Ade’s reaction':'Ade looks across. Ife reaches out.'}</p><b>${takeStatus(i)}</b></div>`,'take'+i,'job')).join('')}</div>
-    <div class="section"><p>Each job draws its direction from the Scene Score.</p>${btn('Check animatic','g','outline')}</div>`;
+    <div class="section"><p>Each job draws its direction from Direction.</p>${btn('Check animatic','g','outline')}</div>`;
+}
+function promptFor(take){
+  const pair=[take*2,take*2+1];
+  return 'Parked car at night. Ife on the left, Ade on the right. Use images 1 and 2 for composition, 3 for the car, 4 for Ade, 5 for Ife. Keep faces, clothes and light consistent. '+
+    pair.map((i,j)=>{const [,camera,who,words,body,playing,lens]=shots[i];const cut=take?3:4;
+      return (j?cut+'–8':'0–'+cut)+'s. '+camera+'. '+lens+' '+body+' '+playing+(words?' '+who+' says “'+words+'” with voice '+(who==='Ade'?1:2)+'.':'');}).join(' ')+
+    ' No music, captions or extra voices.';
 }
 function takePage(){
   const pair=[take*2,take*2+1];
@@ -166,14 +175,11 @@ function takePage(){
     <div class="actions">${pair.map(i=>btn('Shot '+n(i+1),'compare'+i,i===shot?'primary':'outline')).join('')}</div></div>
     <div class="split compare"><div>${panel(shot)}<b>Approved drawing · ${shots[shot][0]}</b></div>
     <div>${pic(photos[shot])}<b>Returned take · sample still</b></div></div>
-    <div class="block"><h2>${kept.has(take)?'Footage in place':'Compare with the Scene Score'}</h2><p>${shots[shot][4]} ${shots[shot][5]}</p>
+    <div class="block"><h2>${kept.has(take)?'Footage in place':'Compare with Direction'}</h2><p>${shots[shot][4]} ${shots[shot][5]}</p>
     <p>Accepting places both shots in their existing slots. The voices and the approved drawings stay available. Motion and lip sync require a separate check.</p>
     <div class="actions">${kept.has(take)?btn('Undo acceptance','undo','outline'):primary('Try accepting take','accept')}${btn('Back to Take Score','i','outline')}</div></div>`;
-  const prompt='Parked car at night. Ife on the left, Ade on the right. Use images 1 and 2 for composition, 3 for the car, 4 for Ade, 5 for Ife. Keep faces, clothes and light consistent. '+
-    pair.map((i,j)=>{const [,camera,who,words,body,playing,lens]=shots[i];const cut=take?3:4;
-      return (j?cut+'–8':'0–'+cut)+'s. '+camera+'. '+lens+' '+body+' '+playing+(words?' '+who+' says “'+words+'” with voice '+(who==='Ade'?1:2)+'.':'');}).join(' ')+
-    ' No music, captions or extra voices.';
-  const held=changed && take===0;
+  const prompt=promptFor(take);
+  const held=needsReview(take)||(changed && take===0);
   return head+`<div class="section"><h2>${take?'The touch':'The invitation'}</h2><small>${takeStatus(take)} · Sample request</small></div>
     <div class="split">${pair.map(i=>btn(`<div>${panel(i)}</div><div><small>Shot ${n(i+1)} · ${shots[i][0]}</small><b>${shots[i][1]}</b><p>${shots[i][3]?'“'+shots[i][3]+'” ':''}${shots[i][4]}</p></div>`,'shot'+i,'plan')).join('')}</div>
     <div class="block request"><b>Topview · Happy Wan · 16:9 · 1080p</b>
@@ -223,33 +229,35 @@ function info(action){
   modal(...panels[action]);
 }
 function draw(){
+  stopSamples();clearInterval(playTimer);
+  if(stage!==layouts[shot]){stage=layouts[shot];camera=layoutDrafts[shot];}
   $('.fy-prodrail').innerHTML=rail();
   $('#journey').dataset.screenLabel='299'+page+' '+examples[sequence.indexOf(page)][0];
   $('#journey').innerHTML=page==='a'?overview():page==='m'?setup():page==='n'?adoption():'bo'.includes(page)?episode():'ijk'.includes(page)?takePage():scene();
   $('#example').value=page;
   $('#prev').disabled=page==='a';
-  $('#next').disabled=page==='o';
+  $('#next').disabled=page==='v';
   $('.fy-prodwrap').scrollTop=0;
   if(location.hash!=='#299'+page) history.replaceState(null,'','#299'+page);
   $('#journey').focus({preventScroll:true});
 }
 function example(id){
-  page=id;shot=0;take=0;kept.clear();settled.clear();
+  resetStudio();page=id;if(id==='c')modes.t='Read';shot='pqrstuv'.includes(id)?1:0;take=0;kept.clear();settled.clear();
   changed=id==='l';approved='hijklo'.includes(id);pending=id==='k';finished=id==='o';
   if(finished){kept.add(0);kept.add(1);settled.add(0);settled.add(1);}
   if(id==='j'){take=1;shot=2;settled.add(1);}
   draw();
 }
 function go(key){
-  if(dialog.open) dialog.close();
-  if(key==='close') return;
+  if(dialog.open&&!key.startsWith('play:')&&key!=='stop'){stopSamples();dialog.close();}
+  if(key==='close'||studioAction(key)) return;
   if(key.length===1 && sequence.includes(key)) page=key;
-  else if(key.startsWith('shot')){shot=+key.slice(-1);page='c';}
+  else if(key.startsWith('shot')){shot=+key.slice(-1);if(page!=='t'){report=false;page='t';modes.t='Read';};}
   else if(key.startsWith('compare')) shot=+key.slice(-1);
   else if(key.startsWith('take')){
     const id=+key.slice(-1);
     if(pending && take!==id) return info('status');
-    take=id;shot=id*2;page=pending?'k':'i';
+    take=id;if(Math.floor(shot/2)!==id)shot=id*2;page=pending?'k':'i';
   }
   else if(key==='approved'){approved=true;page='h';}
   else if(key==='returned'){settled.add(take);shot=take*2;page='j';}
@@ -271,6 +279,6 @@ document.addEventListener('click',e=>{
   const key=e.target.closest('[data-do]')?.dataset.do;
   if(key)go(key);
 });
-const initial=()=>example(/^#299[a-o]$/.test(location.hash)?location.hash.at(-1):'a');
+const initial=()=>example(/^#299[a-v]$/.test(location.hash)?location.hash.at(-1):'p');
 window.onhashchange=initial;
 initial();

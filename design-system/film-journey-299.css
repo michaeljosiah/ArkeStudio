@@ -152,3 +152,100 @@ dialog h2 {margin:7px 0 16px}
   .voice {gap:12px}
   .bottom {justify-content:start}
 }
+/* Scene workspaces */
+.tools,.mini,.switch,.person,.wave,.ruler,.model>div:first-child {display:flex;align-items:center;gap:12px}
+.tools,.mini,.switch,.boardFoot {flex-wrap:wrap}
+.tools,.ruler,.model>div:first-child {justify-content:space-between}
+.tools {margin:0 0 20px}
+.switch {background:var(--muted);padding:3px;border-radius:9px;gap:2px}
+#journey .switch button {padding:6px 10px;color:var(--quiet);border-radius:6px}
+#journey .switch .on {background:var(--background);color:var(--foreground);box-shadow:0 1px 3px #0002}
+.areas {display:grid;grid-template-columns:minmax(0,1fr) minmax(248px,29%);gap:28px;align-items:start}
+.areas>* {min-width:0}
+.side {display:grid;gap:13px;padding-left:22px;border-left:1px solid var(--border)}
+.side .actions,.boardFoot .actions {margin:0}
+.side .link {justify-content:space-between}
+.side label {font:var(--type-ui)}
+.side select {padding:4px;background:var(--background);border:1px solid var(--border);border-radius:5px}
+.notice {margin:0 0 16px;padding:8px 12px;border-left:3px solid var(--amber);color:var(--amber);background:var(--muted)}
+#journey,dialog {overflow-wrap:anywhere}
+.paper {padding:28px 6% 30px 12%;border:1px solid var(--border);box-shadow:0 2px 9px #00000009;font:15px/1.42 'Courier New',monospace}
+.paragraph {position:relative;margin:18px 0}
+#journey .paragraph button {position:absolute;right:104%;top:0;white-space:nowrap;color:var(--quiet);padding:3px 6px;border-radius:5px;font:var(--type-label)}
+#journey .paragraph .chosenLine {background:var(--primary);color:var(--primary-foreground)}
+.speech {width:66%;margin:12px auto 0}
+.speech strong {display:block;text-align:center}
+.paperText {white-space:pre-wrap;min-height:1.42em}
+.paperText:hover,.paperText:focus {outline:1px solid var(--border);outline-offset:4px;background:var(--muted)}
+.reading {padding:14px 0;border-bottom:1px solid var(--border)}
+.reading:first-child {padding-top:0}
+.person img {width:42px;height:42px;object-fit:cover;border-radius:50%}
+.person small {margin-left:auto;flex-shrink:0}
+.wave {margin:7px 0 10px}
+.peaks {display:flex;flex:1;height:37px;align-items:center;gap:2px}
+.peaks i {flex:1;background:var(--quiet);border-radius:3px}
+.audible .peaks i {background:var(--voice-1)}
+#journey .reading button,dialog .reading button {padding:5px 9px}
+.model {background:#20252a;color:#dedede;border-radius:10px;overflow:hidden}
+.model>div:first-child {padding:13px 16px;font:var(--type-label)}
+.model svg {display:block;width:100%;font:var(--type-ui)}
+.slider output {float:right;color:var(--quiet)}
+.slider input {display:block;width:100%;margin:10px 0;accent-color:var(--foreground)}
+.sequence,.filmstrip,.destinations {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:24px}
+#journey :is(.sequence,.filmstrip) button {display:grid;width:100%;min-width:0;gap:9px;align-content:start}
+.sequence b,.filmstrip small,.destinations small {display:block;margin-top:3px}
+#journey :is(.highlight,:is(.filmstrip,.sequence) button:hover) .sketch {outline:2px solid currentColor;outline-offset:3px}
+.sequence:not(.asFlow),.destinations {grid-template-columns:1fr 1fr}
+.sequence:not(.asFlow,.asList) .sketch {aspect-ratio:2.6;background-size:201% auto}
+.sequence.asList {grid-template-columns:1fr}
+#journey .sequence.asList button {grid-template-columns:21% 1fr;gap:22px}
+.asFlow {gap:26px}
+.asFlow button {position:relative}
+.asFlow button+button::before {content:'→';position:absolute;left:-20px;top:30%}
+#journey .destinations button {padding:18px;justify-content:space-between}
+.clock {margin:10px 0 20px}
+.ruler {margin:0 0 5px 65px}
+.lane {display:grid;grid-template-columns:65px 1fr;font:var(--type-label);align-items:center;margin:5px 0}
+.lane>div {position:relative;background:var(--muted);border-radius:6px;height:38px}
+#journey .lane button {position:absolute;top:1px;bottom:1px;border-radius:5px;white-space:nowrap;justify-content:center;font:var(--type-label);border-right:1px solid var(--background);background:var(--border);overflow:hidden}
+#journey .lane .adeBar {background:#a2cae1;color:#152c3d}
+#journey .lane .ifeBar {background:#e7c698;color:#412819}
+#journey textarea {display:block;width:100%;resize:vertical;background:var(--background);color:var(--foreground);font:var(--type-body);padding:10px;border:1px solid var(--border);border-radius:7px;margin-top:7px}
+#journey #jsonText {font:14px/1.6 Consolas,monospace;padding:18px;height:445px;background:var(--muted);margin:0}
+#journey #jsonError {color:var(--amber)}
+@media(max-width:1160px){
+  .areas {gap:16px}
+  .mini {gap:7px}
+  #journey .lane .pictureBar {font-size:10px}
+}
+@media(max-width:950px){
+  .areas {grid-template-columns:minmax(0,1fr)}
+  .side {border:0;padding:0}
+  .side .sketch {max-width:260px}
+  .filmstrip,.sequence,.destinations,.sequence:not(.asFlow) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .asFlow button+button::before {content:none}
+  .person {flex-wrap:wrap}
+  .person small {margin:0}
+  .paper {font-size:14px;padding-left:15%}
+  .speech {width:85%}
+  #journey .lane .pictureBar {font-size:0}
+  #journey .lane .pictureBar::before {content:attr(data-number);font-size:11px}
+  #journey .lane button {font-size:10px}
+  #journey .switch button {padding:6px}
+}
+.sheet {max-width:860px;margin:auto;border:1px solid var(--border);padding:3% 4%}
+.sheet header {position:relative;padding-bottom:20px}
+.sheet header p {margin-top:6px!important}
+.sheet section {display:grid;grid-template-columns:minmax(120px,28%) 1fr;gap:22px;padding:20px 0;border-top:1px solid var(--border);break-inside:avoid}
+.sheet section>div {display:grid;gap:6px}
+.sheet footer {border-top:1px solid var(--border);padding-top:16px}
+@media(min-width:760px){.sheet header button {position:absolute;right:0;top:0}}
+@media(max-width:759px){.sheet section {grid-template-columns:1fr}}
+@media print {
+  body *:has(.sheet),#journey,.app298.fj299 {display:block!important;position:static!important;overflow:visible!important;height:auto!important;max-height:none!important;width:100%!important;padding:0!important;margin:0!important}
+  body *:has(.sheet)>:not(:has(.sheet),.sheet),#review,dialog,.sheet button {display:none!important}
+  html,body {overflow:visible!important;height:auto!important}
+  .sheet {color:#111;background:white;border:none;max-width:none;padding:0}
+  .sheet .sketch {print-color-adjust:exact}
+  #journey .sheet :is(p,small) {color:#333}
+}
