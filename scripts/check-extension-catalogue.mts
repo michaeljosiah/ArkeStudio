@@ -8,6 +8,7 @@ import {
   type DirectoryKey,
 } from "../packages/coordinator/src/extensions/directory.js";
 import { publisherRoster } from "./extension-review.mjs";
+import { writeGallery } from "./extension-gallery.mjs";
 import pins from "../catalogue/keys.json" with { type: "json" };
 import owners from "../catalogue/owners.json" with { type: "json" };
 
@@ -91,7 +92,12 @@ async function published() {
 }
 
 async function main() {
-  const [, , mode, file] = process.argv;
+  const [, , mode, ...args] = process.argv;
+  const file = mode === "--live" ? undefined : args.shift();
+  const gallery = args[0] === "--gallery" ? args[1] : undefined;
+  if (args.length && (!gallery || args.length !== 2 || mode === "--owners")) {
+    throw new Error("Use --gallery <new folder> after --live or --candidate <file>.");
+  }
   if (mode === "--owners" && file) {
     const roster = publisherRoster.parse(JSON.parse((await readPackFile(file, 65536)).toString("utf8")));
     for (const row of publisherRoster.parse(owners)) {
@@ -119,6 +125,7 @@ async function main() {
   console.log(summary);
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
   if (mode === "--live" && state !== "current") throw new Error("Renew the catalogue before it expires.");
+  if (gallery) await writeGallery(index, gallery);
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
