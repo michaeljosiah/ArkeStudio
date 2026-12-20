@@ -15,7 +15,7 @@ export function signDirectory(draft: unknown, key: KeyObject) {
   return body;
 }
 
-// The release operator supplies a trusted export of independent review results.
+// The operator supplies trusted decisions after checking the original review evidence.
 export function checkApprovals(draft: DirectoryIndex, results: unknown, registry: unknown) {
   if (!Array.isArray(results)) throw new Error("Supply a list of approval results.");
   const roster = publisherRoster.parse(registry);

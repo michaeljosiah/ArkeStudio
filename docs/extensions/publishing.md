@@ -34,12 +34,12 @@ Example for a **staging identity**. Replace the sample URLs, IDs, hashes and evi
 
 ## Review and updates
 
-The proposed pilot targets are acknowledgement within two business days and an initial decision within seven. If specialist review takes longer, the coordinator posts a new estimate on the issue. These are operating targets for the pilot.
+The proposed pilot targets are acknowledgement within two business days and an initial decision within seven. If review takes longer, the maintainer posts a new estimate on the issue. These are operating targets for the pilot.
 
 | Status | What happens next |
 | --- | --- |
-| Submitted | A triager checks identity and runs intake on the exact asset. |
-| Awaiting review | A reviewer checks source, licence, risks, support and reproduction evidence. |
+| Submitted | The maintainer checks identity and runs intake on the exact asset. |
+| Awaiting review | The maintainer checks the evidence and requests a separate technical review. |
 | Changes | Respond with corrected details and evidence. For changed bytes, use a new version. |
 | Rejected | The reviewer records why. Request reconsideration with new evidence. |
 | Approved | A release maintainer independently verifies the decision before signing. |
@@ -59,17 +59,33 @@ Publishers maintain the support route, acknowledge reports, post known problems 
 
 ## Maintainer runbook
 
+### Run the catalogue solo
+
+One maintainer handles submissions, support, decisions and offline signing. Use one
+GitHub thread per submission. Codex provides a separate automated technical review.
+You decide whether to publish. Never give Codex a signing key or recovery material.
+
+1. **Verify ownership.** Check the signed-in GitHub account, stable numeric ID,
+   repository control and support route. For organisations, confirm the request
+   with an administrator. Change the [owner list](../../catalogue/owners.json) by
+   PR, request `@codex review` and check the result against the exact change.
+2. **Review the pack.** Run [intake](#triage-and-review) on the final archive.
+   Request a separate Codex review in the pack repository. Compare the reviewed
+   commit and rebuilt bytes, test the example and record your decision.
+3. **Publish.** Recheck the approved versions, [sign offline](catalogue.md#release-checklist)
+   and record the next renewal. If a check is unresolved, leave the pack pending.
+
 ### Authorise a publisher
 
-The triager verifies control of the public repository and GitHub account. Check a signed-in request from an organisation administrator and an independently confirmed repository change. Record the evidence and a second maintainer's confirmation. Update the protected [owner list](../../catalogue/owners.json) by reviewed PR. The example row is `{"namespace":"example","publisher":"pilot","publisherId":101,"maintainers":[11]}`. Use GitHub's stable numeric IDs. The publisher owns the namespace. Only named maintainers may submit.
+The publisher owns the namespace. Only the listed GitHub account IDs can submit.
+A staging example is `{"namespace":"example","publisher":"pilot","publisherId":101,"maintainers":[11]}`.
 
-On transfer, pause the queue, confirm the old and new maintainers independently and replace the authorised IDs. Re-run pending reviews. For a lost account, require two maintainers to verify control through the organisation and prior release history. Leave disputed entries delisted. A different publisher account needs a new namespace and documented migration. Never reassign another publisher's installed identity.
+On transfer, pause intake, verify control with the old and new maintainers and
+replace authorised IDs. Re-run pending reviews. After account loss, check prior
+releases and repository control. Keep disputed entries delisted. A new publisher
+needs a new namespace and a migration plan.
 
 ### Triage and review
-
-Name the on-call triager, primary reviewer, specialist reviewers and backup before
-opening the queue. If a response target is at risk, the triager hands the issue to
-the backup and posts the next update date. Use the same submission thread for an appeal.
 
 Use the [open submission queue](https://github.com/michaeljosiah/ArkeStudio/issues?q=is%3Aissue%20is%3Aopen%20%22Extension%20submission%22%20in%3Atitle). Work from a trusted checkout. Copy only the JSON form and download the bounded release asset. Never execute scripts from the submission. Get the submitter ID from GitHub. Use the trusted owner list, never a roster attached to a submission.
 
@@ -79,19 +95,40 @@ node --import tsx scripts/extension-review.mts catalogue/owners.json 11 form.jso
 
 The command parses the SDK archive, checks identity, version, digest, host, declared licence, free distribution and evidence fields, and calculates contribution types. It reports the change summary, review fingerprint and required checks. Post the result or a redacted failure summary on the issue. Field validation cannot verify rights, accounts or the truth of evidence.
 
-An independent reviewer applies the [release rubric](catalogue.md#release-checklist) and records each required check. Compare the source commit and tagged asset, reproduce the example and review upgrades. Confirm that the publisher support link works. Require a second specialist to inspect executable code (`execution`) and external services or spending (`network-cost`) when flagged. Record findings and disposition on the issue.
+Request a separate review on the pack PR. One review can cover several packs in
+the same commit if it examines each one. Keep a decision for each archive.
 
-The release maintainer verifies the reviewer account and independence on GitHub and enters their decision in a trusted file. Use `changes`, `rejected` or `approved`. Include reasons. An example request for changes follows.
+> @codex review the full pack at this commit, including unchanged files. Check
+> the manifest, access, possible costs, archive inputs and rollback behaviour.
+> Report findings and anything you could not verify.
+
+Open the completed review and verify who posted it, the commit and what it covered.
+Resolve findings and review the updated source after changes. A routine PR review of an
+unrelated diff cannot cover a pack. Rebuild or inspect the archive, compare its
+digest and check the [release rubric](catalogue.md#release-checklist) yourself.
+Keep private evidence off public threads.
+
+Write your own `decision.json`. Choose `changes`, `rejected` or `approved`.
+Replace the sample fingerprint, source commit and review link below. Link the
+actual Codex response. The offline checker validates the URL format and the recorded
+commit. It cannot authenticate the comment, judge the findings or verify rights.
 
 ```json
 {
-  "outcome": "changes",
+  "reviewer": "codex",
+  "reviewUrl": "https://github.com/pilot/examples/pull/12#issuecomment-75",
+  "reviewedCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "outcome": "approved",
   "fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-  "reviewer": 22,
-  "checks": ["ownership", "source"],
-  "reason": "Add a clean-profile rollback test and link its result."
+  "checks": ["ownership", "source", "license", "example", "compatibility", "access", "support"],
+  "reason": "I checked the review, reproduced the archive and tested the starter offline."
 }
 ```
+
+For `execution` or `network-cost`, include every flagged check in `checks` and
+add `riskEvidence` describing your test results. Check isolation for executable
+code and destinations, consent, charges and cancellation for external services.
+Ask for help or defer approval if you cannot verify a risk.
 
 ```sh
 node --import tsx scripts/extension-review.mts catalogue/owners.json 11 form.json pack.arke-extension decision.json
@@ -99,20 +136,9 @@ node --import tsx scripts/extension-review.mts catalogue/owners.json 11 form.jso
 
 Only an approval for the current fingerprint and all required checks produces a `release`. Rerun against the final downloaded bytes. The release maintainer exports the verified results into a JSON array called `approvals.json` and copies each approved `release` into the draft. Pass that protected array to the [offline signer](catalogue.md#release-checklist). It compares every approved entry with the review output. The files are operator inputs, never proof of account identity. No intake command has publishing authority.
 
-For an approval with `execution` or `network-cost` in the required checks, include
-a `specialist` record in the decision alongside the normal reviewer and checks.
-The specialist must be independent of the publisher, maintainers and primary reviewer.
-Verify who wrote the evidence and that it covers **all** flagged checks. Example field
-using a staging account and a reference to the review record:
-
-```json
-{
-  "specialist": {
-    "reviewer": 33,
-    "evidence": "Submission comment 14 covers worker isolation, destinations and cost controls."
-  }
-}
-```
+An independent human review still works. Use the reviewer’s numeric account ID
+instead of the Codex fields. For flagged checks, that route still requires
+`specialist` with an independent numeric `reviewer` and written `evidence`.
 
 Run signing from a trusted checkout with the latest reviewed `catalogue/owners.json`.
 The signer checks this file independently of the approvals export. Bring the reviewed
@@ -130,11 +156,10 @@ from a submission. Keep the approvals export limited to the current approved ent
 ### Rehearse an incident
 
 Use disposable profiles, test keys and simulated downloads. Keep drill reports
-off the public trackers. Record UTC times for intake, handover, decision, signing,
-refresh and correction. The on-call triager owns the report until the backup
-explicitly takes over. Aim to acknowledge routine reports within two business days.
-Escalate suspected harm immediately to the release custodian and specialist.
-If the primary is unavailable, contact the backup through the agreed private route.
+off the public trackers. Record UTC times for intake, decision, signing, refresh
+and correction. Acknowledge routine reports within two business days when possible.
+Act on suspected harm immediately. You can withdraw a release before investigating
+a correction. If you are away, pause new submissions and post the next review date.
 
 1. Install a test version and accept a sheet. Simulate a missing support route.
    Delist the release in the next signed sequence. Refresh with a search that
@@ -143,7 +168,7 @@ If the primary is unavailable, contact the backup through the agreed private rou
    confirm a download started before the withdrawal. Check that installation stops.
    Rehearse the advice below on a second, offline profile. It receives no automatic
    warning. Verify accepted work survives removal and a known safe rollback.
-3. Have a different reviewer check a corrected version. Verify the original digest
+3. Get a fresh review of the corrected version. Verify the original digest
    stays withdrawn after refresh. Reopen a copy of the affected world with the
    correction, then record the result and any remaining limits.
 
@@ -161,4 +186,4 @@ If there is no safe version, tell users to leave the pack disabled.
 - [x] Run `node --import tsx --test apps/desktop/test/extension-publishing.test.ts` with staging identities. The exercise requests changes, rechecks ownership, verifies exact approval and rejects a substituted release.
 - [x] In a disposable profile, install Mythology 1.0.0, approve Luna and simulate a report of incorrect instructions. Withdraw the listing, remove the reader, reopen the world, confirm Tides remains readable and rename the world. Approve 1.0.1 separately and verify the original record is still readable.
 - [ ] Complete an independent creator submission and both usability walkthroughs. Record friction and fixes.
-- [ ] Name the on-call triager, specialist reviewers, release custodian and backup. Verify the public support route, production pins, immutable releases, renewal schedule and emergency recovery before launch.
+- [ ] Record the maintainer and test offline recovery. Verify the public support route, production pins, immutable releases, renewal schedule and emergency recovery before launch.

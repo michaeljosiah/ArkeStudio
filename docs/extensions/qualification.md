@@ -81,9 +81,9 @@ material, credentials and world content out of the record.
 | --- | --- |
 | Desktop | Windows x64 version, Studio tag, commit, installer SHA-256, clean and upgraded profiles, tested SDK and API |
 | Trust | Reviewed public fingerprint and activation sequence, packaged match, successful backup recovery drill |
-| Packs | Five verified IDs, versions, immutable source commits, direct asset links, digests, support links and independent review decisions |
+| Packs | Five verified IDs, versions, immutable source commits, direct asset links, digests, support links, review evidence and maintainer decisions |
 | People | [Two walkthroughs](https://github.com/michaeljosiah/ArkeStudio/issues/3712) and [authorised external submission](https://github.com/michaeljosiah/ArkeStudio/issues/3726), consent, fixes and retests |
-| Operations | [Incident rehearsal](publishing.md#rehearse-an-incident), renewal with a previous cache, primary and backup coverage |
+| Operations | [Incident rehearsal](publishing.md#rehearse-an-incident), renewal with a previous cache and [solo maintainer](publishing.md#run-the-catalogue-solo) recovery drill |
 | Publication | Signed sequence, issue and expiry times, anonymous byte comparison, latest successful check, next renewal and owner |
 | Discovery | Signed-out gallery URL, matching desktop IDs and digests, narrow and wide previews, offline fallback and advisory check |
 | Decision | Release owner, UTC time, go or hold, outstanding blockers and next check |

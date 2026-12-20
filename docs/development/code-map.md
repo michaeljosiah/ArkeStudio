@@ -17,6 +17,8 @@ The [review workflow](../extensions/publishing.md) uses `scripts/extension-revie
 `scripts/extension-catalogue.mts` for offline signing and client `src/lib/directory-filter.ts` for discovery.
 Desktop `scripts/catalogue-pins.mjs` checks public keys before bundling. The offline signer
 compares reviewed publisher identities with the trusted `catalogue/owners.json`.
+Intake and signing both check the [solo maintainer’s decision](../extensions/publishing.md#run-the-catalogue-solo)
+against the recorded source commit, pack repository and submission fingerprint.
 `scripts/check-extension-catalogue.mts` shares signature and download checks with the
 coordinator. `.github/workflows/extension-catalogue.yml` checks data proposals and live health.
 `scripts/extension-gallery.mts` renders the verified list with `scripts/gallery/` assets
