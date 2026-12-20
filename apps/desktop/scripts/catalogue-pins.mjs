@@ -26,10 +26,9 @@ export function checkPins(input) {
   });
 }
 
-export function checkBundledPins() {
-  const file = new URL("../../../catalogue/keys.json", import.meta.url);
+export function checkBundledPins(file = new URL("../../../catalogue/keys.json", import.meta.url)) {
   const fingerprints = checkPins(JSON.parse(readFileSync(file, "utf8")));
   console.log("[catalogue]", fingerprints.length ? fingerprints : "Disabled (no public keys)");
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) checkBundledPins();
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) checkBundledPins(process.argv[2]);

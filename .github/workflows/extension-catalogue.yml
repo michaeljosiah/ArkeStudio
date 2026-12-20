@@ -1,0 +1,84 @@
+name: Extension catalogue
+on:
+  pull_request:
+    paths: ["catalogue/**"]
+  schedule:
+    - cron: "17 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Only run the reviewed base branch's verifier and its locked dependencies.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node apps/desktop/scripts/catalogue-pins.mjs
+      - name: Read the proposed catalogue as data
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v5
+        with:
+          path: proposal
+          sparse-checkout: /catalogue/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Check the proposal against trusted keys and publishers
+        if: github.event_name == 'pull_request'
+        env:
+          CATALOGUE_METADATA_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -L proposal/catalogue
+          for file in keys.json owners.json index.json; do
+            test ! -L "proposal/catalogue/$file"
+          done
+          node apps/desktop/scripts/catalogue-pins.mjs proposal/catalogue/keys.json
+          node --import tsx scripts/check-extension-catalogue.mts --owners proposal/catalogue/owners.json
+          if [[ ! -f proposal/catalogue/index.json ]]; then
+            test ! -f catalogue/index.json || { echo "Withdraw listings with a higher sequence instead of deleting the feed."; exit 1; }
+          elif ! cmp -s catalogue/index.json proposal/catalogue/index.json; then
+            cmp catalogue/keys.json proposal/catalogue/keys.json
+            cmp catalogue/owners.json proposal/catalogue/owners.json
+            node --import tsx scripts/check-extension-catalogue.mts --candidate proposal/catalogue/index.json
+          fi
+      - name: Check the live signed index and approved assets
+        if: github.event_name != 'pull_request'
+        env:
+          CATALOGUE_METADATA_TOKEN: ${{ github.token }}
+        run: node --import tsx scripts/check-extension-catalogue.mts --live
+
+  # The reporter never checks out code, reads publisher text or receives signing material.
+  report:
+    if: always() && github.event_name == 'schedule' && needs.check.result != 'cancelled' && vars.CATALOGUE_ALERTS == 'enabled'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    concurrency: catalogue-health-report
+    steps:
+      - name: Open one incident or record recovery
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.check.result }}
+        run: |
+          set -euo pipefail
+          title="Extension catalogue health check needs attention"
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          issue=$(gh api "repos/$GITHUB_REPOSITORY/issues?creator=github-actions%5Bbot%5D&state=open&per_page=100" \
+            --jq '[.[] | select(.title=="Extension catalogue health check needs attention" and .user.login=="github-actions[bot]" and (.pull_request | not))][0].number // empty')
+          if [[ "$RESULT" == success && -n "$issue" ]]; then
+            gh issue close "$issue" --repo "$GITHUB_REPOSITORY" --comment "Recovered. Verify the latest check at $run"
+          elif [[ "$RESULT" == failure && -z "$issue" ]]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "Check the failing step, asset ID or renewal date at $run. Follow the catalogue runbook."
+          fi
