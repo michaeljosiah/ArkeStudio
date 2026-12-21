@@ -1,10 +1,15 @@
 // All edits in this example stay in this tab. Neither approval nor playback calls a provider.
 import {ScenePreview} from './screens/scene-workspace/preview';
 import {dismissPlayback,clearPlaylist} from './lib/audio';
+import {STAGE_CAMERA_EVALUATOR_VERSION} from '@arke-studio/contracts';
 const {useState,useRef,useLayoutEffect}=React;
 shots.forEach((s,i)=>{s.description=original[i][4];});
 const media=window.fixtureMedia;
-window.fixtureMedia=path=>path.endsWith('accepted-still.jpg')?demo.photos[3]:media(path);
+window.fixtureMedia=path=>path.endsWith('accepted-still.jpg')?demo.photos[3]:path.endsWith('blockout-01.mp4')?demo.blockout[0]:path.endsWith('blockout-01.jpg')?demo.blockout[1]:media(path);
+// Shot 01's recorded blockout, filed on the shot as the Stage files it: a clip and its opening frame.
+const blockoutFiles=[{id:'art_blockout_01',kind:'video',file:'blockout-01.mp4'},{id:'art_blockout_01_open',kind:'image',file:'blockout-01.jpg'}];
+const blockedScene={...scene,shots:scene.shots.map((s,i)=>i?s:{...s,staging:{...s.staging,playblast:{artifactId:'art_blockout_01',openingFrameArtifactId:'art_blockout_01_open',
+  version:s.staging.version,evaluatorVersion:STAGE_CAMERA_EVALUATOR_VERSION,look:'lit',blocking:{owner:'shot',sceneVersion:null}}}})};
 async function example303(){
   const image=new Image();image.src=demo.sheet;await image.decode();
   const panel=document.createElement('canvas');panel.width=image.width/2;panel.height=image.height/2;
@@ -20,7 +25,8 @@ async function example303(){
 window.exampleTableRead={items:production.performances.map(p=>({lineId:Object.keys(production.performanceReview.selections).find(id=>production.performanceReview.selections[id].performanceId===p.id),file:p.file,route:'kept'}))};
 const examples=[
   ['a','Watch the scene'],['b','Review & approve'],['c','A longer reading'],
-  ['d','Missing picture'],['e','Compare with the Cut'],['f','In the episode']
+  ['d','Missing picture'],['e','Compare with the Cut'],['f','In the episode'],
+  ['g','A blockout plays'],['h','Choose the picture']
 ];
 const frames=[0,96,192,264,384],fps=24;
 const pad=n=>String(n).padStart(2,'0');
@@ -29,6 +35,7 @@ const clamp=(n,a,b)=>Math.max(a,Math.min(n,b));
 const originalFrame=()=>({long:false,music:false});
 const quote=i=>original[i][2]+' · “'+original[i][3]+'”';
 const starts=[1,5,8,12.6];
+const noFiles=[];
 const timeOf=i=>starts[i];
 const currentShot=f=>clamp(frames.filter(n=>n<=f).length-1,0,3);
 let clock;
@@ -82,7 +89,7 @@ function schedule(time,end,edit){
     s.start(at+Math.max(0,start-time),offset,duration);scheduled.push(s);
   }
 }
-const initial=()=>/^#303[a-f]$/.test(location.hash)?location.hash.at(-1):'a';
+const initial=()=>/^#303[a-h]$/.test(location.hash)?location.hash.at(-1):'a';
 function Review({id}){
   const [edit,setEdit]=useState({long:id==='c',music:false});
   const [baseline,setBaseline]=useState('ce'.includes(id)?originalFrame():null);
@@ -90,6 +97,11 @@ function Review({id}){
   const [missing,setMissing]=useState(id==='d');
   const [compare,setCompare]=useState(false);
   const [mixed,setMixed]=useState(id==='e');
+  // In two examples shot 01 has a blockout on file as well as its drawing. Preview as shipped plays a current blockout
+  // ahead of a drawing; choosing the drawing is the proposal, shown here by leaving the blockout off the shot.
+  const blocked='gh'.includes(id);
+  const [source,setSource]=useState(blocked?'blockout':'drawing');
+  const [choosing,setChoosing]=useState(id==='h');
   const [panel,setPanel]=useState('bd'.includes(id)?'check':'ce'.includes(id)?'change':id==='f'?'episode':'watch');
   const [loop,setLoop]=useState(false),[range,setRange]=useState(false);
   const [frame,setFrame]=useState(0);
@@ -133,7 +145,7 @@ function Review({id}){
       raf=requestAnimationFrame(tick);
     };
     raf=requestAnimationFrame(tick);
-    const start={a:0,b:120,c:132,d:200,e:292,f:0}[id];
+    const start={a:0,b:120,c:132,d:200,e:292,f:0,g:30,h:30}[id];
     clock?.seek(start/fps);
     const gesture=()=>{try{initMix();}catch{setAudioError(true);}};
     document.addEventListener('click',gesture,true);
@@ -172,11 +184,19 @@ function Review({id}){
             if(e.target.closest('.fy-swpreview__lines-play'))pause();
             if(e.target.closest('.fy-swpreview__filmstrip,.fy-swpreview__restart'))setRange(false);
           }}>
-            <ScenePreview production={pictures} scene={scene} artifacts={[]} boards={[]} worldId={world.meta.worldId} worldSlug={film} sheets={world.sheets} aspect="16:9"/>
+            <ScenePreview production={pictures} scene={blocked&&source==='blockout'?blockedScene:scene} artifacts={blocked?blockoutFiles:noFiles} boards={[]} worldId={world.meta.worldId} worldSlug={film} sheets={world.sheets} aspect="16:9"/>
           </div>
           <div className="cue303" aria-live="off">
             <span>SHOT {pad(which+1)}</span>
             <b>{gap&&which===2?'Gap · Shot 03 needs a picture':lineIndex!==undefined?quote(lineIndex):mixed&&!compare&&which===3?'Stand-in still · dialogue unchanged':which===2?'Paper rustles · no dialogue':original[which][6]}</b>
+            {blocked&&which===0&&<span className="source303">
+              <button type="button" aria-haspopup="dialog" aria-expanded={choosing} onClick={()=>setChoosing(!choosing)}>{source==='blockout'?'Blockout':'Drawing'} ▾</button>
+              <a href="../design-system/film-journey-299.review.html#299r">Edit Stage</a>
+              {choosing&&<div className="choose303" role="dialog" aria-label="Shot 01 picture">
+                {[['drawing','Drawing',images[0]],['blockout','Blockout',demo.blockout[1]]].map(([key,name,src])=>
+                  <button type="button" key={key} aria-pressed={source===key} onClick={()=>{pause();setSource(key);setChoosing(false);}}><img alt="" src={src}/><b>{name}</b></button>)}
+              </div>}
+            </span>}
           </div>
           <div className="controls303">
             {button('−1 frame',()=>{pause();seek(frame-1);})}
@@ -189,7 +209,7 @@ function Review({id}){
             <div className="ticks303">{[0,4,8,12,16].map(i=><span key={i}>{pad(i)}s</span>)}</div>
             <div className="track303"><label>Picture</label><div>{original.map((s,i)=>
               <button key={i} aria-pressed={i===which} style={{flex:frames[i+1]-frames[i]}} title={s[1]} onClick={()=>{setRange(false);seek(frames[i]);}}>
-                {gap&&i===2?'Gap':mixed&&!compare&&i===3?'Still':pad(i+1)}</button>)}</div></div>
+                {gap&&i===2?'Gap':mixed&&!compare&&i===3?'Still':source==='blockout'&&i===0?'Blockout':pad(i+1)}</button>)}</div></div>
             {['Ade','Ife'].map((speaker,j)=><div key={j} className="track303"><label>{speaker}</label><div>
               {(j?[1]:[0,3]).map(i=><button key={i} title={quote(i)} aria-label={quote(i)} className={j?'ife303':'ade303'} onClick={()=>{setRange(false);seek(Math.ceil(starts[i]*fps));}}
                 style={{left:starts[i]*6.25+'%',width:(i===1&&active.long?1.8:host.durations[i])*6.25+'%'}}>▥</button>)}

@@ -1,6 +1,6 @@
 # Turn 299 · Direct a scene in Na Love or Juju
 
-**Fifth draw · proposed 21 December 2026 · awaiting the owner · SPEC-069 revision 7 · #3815**
+**Fifth draw · proposed 21 December 2026 · awaiting the owner · SPEC-069 revision 7, and revision 8 as proposed · #3815**
 
 The fourth draw was approved by the owner on 21 December 2026 (PR #3831). Revision 7 of the spec
 then followed the Episode 2 pilot, and named frames 299c and 299i superseded. This draw redraws
@@ -19,6 +19,17 @@ them and the frames around them. It changes nothing until the owner approves it.
 | 299w, new | A take spoke a line off its cue. The moved pause is shown before it applies | R-32 |
 | 299x, new | Script findings at their blocks, each with a repair. None blocks the scene | R-64 |
 | 299y, new | Three arrivals at one gate: one set-up, one take, three places in the cut | R-22 |
+| 299r | The Stage draws each person as a plain block with one mark for the way they face. No limbs, no stride. The frame opens on shot 01’s Stage | R-54, R-71 |
+| 299z, new | A shot’s blockout rides with its take as the camera. It stands in for that shot’s drawing | R-70 |
+| Shot 01 | Its camera pushes in slowly, so the example has a move to block. It was locked | — |
+
+The owner asked for the blockout frames on 21 December 2026, after a test on Happy Wan and on local H3: a
+blockout sent as a reference clip fixed the shot size, the camera’s path and where people stood, and the
+model also copied the jointed figure’s walk, stiffly. The ruling: a blockout’s people are plain blocks, and a
+blockout is there for the camera. The Stage as shipped still draws a jointed figure with a stride, and capsules
+in Greybox. `film-journey-299.client.mjs` draws the proposal in the review builds only, by rewriting those two
+figures at build time. Shot 01’s blockout clip in 303g, 303h and 299z was recorded from that Stage, through its
+own camera, a frame at a time.
 
 Build the [interactive review](film-journey-299.review.html) with `node design-system/film-journey-299.mjs` before opening it from this checkout.
 The generated client bundle lives in .dev. The portable version includes it in one file.
@@ -87,13 +98,14 @@ and readings. The Take Score compiles the selected shots after the relevant edit
 | [299o](film-journey-299.review.html#299o) | Final episode review and delivery entry point |
 | [299p](film-journey-299.review.html#299p) | Edit screenplay action and dialogue, use the novel editor, compare and restore |
 | [299q](film-journey-299.review.html#299q) | Play lines or solo a speaker, simulate Generate and compare two readings |
-| [299r](film-journey-299.review.html#299r) | Optional blockout in Plan and Stage, camera, pose, draft layout and movement preview |
+| [299r](film-journey-299.review.html#299r) | Optional blockout in Plan and Stage: people as plain blocks, camera, draft layout and movement preview |
 | [299s](film-journey-299.review.html#299s) | Storyboard grid, list, Flow and shot tools with a direct path to Blocking |
 | [299t](film-journey-299.review.html#299t) | Direction on one switch: Read, Direct, Sound and Sheet (simplified printable report) |
 | [299v](film-journey-299.review.html#299v) | Scene tools, shot selection and return paths |
 | [299w](film-journey-299.review.html#299w) | A take off its cue: the moved pause shown before it applies |
 | [299x](film-journey-299.review.html#299x) | Script findings at their blocks, each with a repair |
 | [299y](film-journey-299.review.html#299y) | A repeated set-up: one take, three places in the cut |
+| [299z](film-journey-299.review.html#299z) | A take that sends a shot’s blockout as its camera |
 
 ## Preservation contract · SPEC-069 R-61–R-63
 
@@ -143,7 +155,7 @@ Expand it to command level in the relevant issue before changing behaviour.
 
 ## Interaction rules
 
-Rules 5, 6 and 8 are amended in the fifth draw. The rest stand as approved.
+Rules 5, 6 and 8 are amended in the fifth draw, and rule 11 is new. The rest stand as approved.
 
 
 1. Create one episodic film, approve the whole adaptation and establish common references once.
@@ -169,6 +181,9 @@ Rules 5, 6 and 8 are amended in the fifth draw. The rest stand as approved.
    and scene. Final delivery follows review of the episode range and its mix.
 10. Give manual controls and Production Chat the same scope, current decisions and checks.
     Preserve existing productions until explicit adoption. No automatic spend or migration.
+11. A blockout fixes the camera: its path, its framing, its timing, and where each person is. It draws
+    a person as a plain block with one mark for the way they face. No limbs, no joints, no stride: a
+    video model copies whatever a blockout shows. Acting comes from the Score and the people’s own pictures.
 
 ## Boundaries and checks
 

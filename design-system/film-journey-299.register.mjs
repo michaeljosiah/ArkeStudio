@@ -4,14 +4,14 @@ import { readFileSync,writeFileSync } from 'node:fs';
 const read=name=>readFileSync(new URL(name,import.meta.url),'utf8');
 const write=(name,text)=>writeFileSync(new URL(name,import.meta.url),text);
 const notes=read('film-journey-299.notes.md');
-const frames=[...notes.matchAll(/^\| \[(299[a-y])\]\([^)]*\) \| (.+?) \|$/gm)].map(([,id,title])=>({id,title}));
-if(frames.length!==24||new Set(frames.map(f=>f.id)).size!==24)throw Error('Expected 299a–t and 299v–y');
+const frames=[...notes.matchAll(/^\| \[(299[a-z])\]\([^)]*\) \| (.+?) \|$/gm)].map(([,id,title])=>({id,title}));
+if(frames.length!==25||new Set(frames.map(f=>f.id)).size!==25)throw Error('Expected 299a–t and 299v–z');
 // The notes' status line says whether this draw is approved or still proposed, and the master says the same.
 const proposed=/proposed/i.test(notes.split(/\r?\n/)[2]);
 const state=proposed?'Fifth draw proposed 21 December 2026, awaiting the owner':'Approved by the owner';
 const rules=notes.split('## Interaction rules')[1].split('## Boundaries')[0].trim().split(/\n(?=\d+\. )/).slice(1).map(r=>r.replace(/\n +/g,' '));
-if(rules.length!==10)throw Error('Review the rule count');
-rules.push('11. Existing functionality takes precedence over omissions. Require specific owner approval for any reduction. Inventory commands and prove preservation before rollout.');
+if(rules.length!==11)throw Error('Review the rule count');
+rules.push('12. Existing functionality takes precedence over omissions. Require specific owner approval for any reduction. Inventory commands and prove preservation before rollout.');
 const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
 const file='film-journey-299.review.html';
 const turn=`<section class="dv-turn" id="t299"><div class="dv-thd"><a class="dv-tid" href="#t299">299</a><span class="dv-tname">Direct a scene in Na Love or Juju</span></div>

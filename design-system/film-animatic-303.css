@@ -108,3 +108,12 @@ html,body,#root {height:100%;margin:0;overflow:hidden}
 
 .picture303 .fy-swpreview__viewport:has(.fy-swpreview__empty) .fy-swpreview__stageplay {position:absolute;inset:50% 12px auto auto;margin:0;translate:none;transform:translateY(-50%);height:38px;width:38px}
 .picture303 .fy-swpreview__empty {color:#eee;opacity:1}
+/* A shot with more than one picture on file: which one plays, and the way to its Stage. */
+.cue303 .source303 {position:relative;margin-left:auto;display:flex;align-items:center;gap:10px}
+.review303 .source303>button {font:var(--type-label);padding:6px 10px}
+.source303>a {font:var(--type-label);color:var(--foreground);white-space:nowrap}
+.choose303 {position:absolute;right:0;bottom:calc(100% + 8px);z-index:3;display:flex;gap:8px;padding:8px;background:var(--background);border:1px solid var(--border);border-radius:12px;box-shadow:0 8px 28px #0003}
+.review303 .choose303 button {display:grid;gap:6px;padding:6px;width:168px;text-align:left;border:1px solid var(--border);border-radius:9px;background:var(--background);font:var(--type-label);color:var(--foreground)}
+.review303 .choose303 [aria-pressed=true] {border-color:var(--foreground);box-shadow:0 0 0 1px var(--foreground)}
+.choose303 img {width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;display:block}
+@media(max-width:920px){.cue303 {flex-wrap:wrap;position:relative} .cue303 .source303 {position:static} .choose303 {right:auto;left:0;max-width:100%} .review303 .choose303 button {width:132px;min-width:0;flex:1}}

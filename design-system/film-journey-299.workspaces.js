@@ -8,7 +8,8 @@ const additions = [
   ['Scene navigation','Pick a shot and move between workspaces. Use the breadcrumbs to return to Episode 1, then open scene 05 again.'],
   ['Off its cue','Take 1 keeps its sound and spoke a line six frames early. Compare the approved pause with the new one. Confirm it, or keep the approved timing and retake.'],
   ['Script findings','Two findings sit at their blocks, each with a repair. Leave one standing and the scene still goes on.'],
-  ['Repeated set-up','Three arrivals at one gate share a camera set-up and one take. See where each lands in the scene.']
+  ['Repeated set-up','Three arrivals at one gate share a camera set-up and one take. See where each lands in the scene.'],
+  ['Camera from a blockout','Shot 01 has a blockout on file. Take 1 sends it as the camera. Its people are plain blocks. Nothing is sent.']
 ];
 const soundFiles = ['assets/film-journey-299-ade1.wav','assets/film-journey-299-ife1.wav','assets/film-journey-299-ife2.wav','assets/film-journey-299-ade2.wav'];
 const lengths=[1.1,1.2,1.8,1.4];

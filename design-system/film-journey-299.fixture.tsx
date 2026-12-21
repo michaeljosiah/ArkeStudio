@@ -41,7 +41,8 @@ const shots=host.shots.map(({name,action,sec,camera},i)=>{
   const staging=stageShot(shot,{cast:people,sets:[],durationSec:sec,aspect:'16:9'});
   staging.cast=staging.cast.map((f,j)=>({...f,pose:'sit',x:j?.55:-.55,z:0}));
   const x=[0,-.55,0,.55][i];
-  staging.keys=staging.keys.map(key=>({t:key.t,p:[x+.18,1.24,2.9],l:[x,1.12,0],focalMm:i===0?35:62}));
+  // Shot 01 pushes in through the windscreen; the others hold. A blockout is there for the camera's move.
+  staging.keys=staging.keys.map((key,k)=>({t:key.t,p:[x+.18,1.24,i===0?(k?2.85:3.6):2.9],l:[x,1.12,0],focalMm:i===0?35:62}));
   staging.sets=[...[-.55,.55].flatMap((x,j)=>[
     {name:people[j]+' seat',x,z:0,w:.78,h:.42,d:.64},
     {name:people[j]+' back',x,z:-.33,w:.78,h:1.22,d:.12}
@@ -131,6 +132,20 @@ if(view==='s'&&!host.preview&&host.boardView!=='List'){
     if(!target)return;
     observer.disconnect();
     target.click();
+  });
+  observer.observe(document.body,{childList:true,subtree:true});
+}
+// Blocking opens on the Stage itself: the blocks and the camera's move are what the frame is for.
+if(view==='r'&&host.preview!=='shot'){
+  const observer=new MutationObserver(()=>{
+    const stage=document.querySelector('.fy-swstage');
+    if(!stage?.querySelector('canvas'))return;
+    observer.disconnect();
+    // Scroll this document only: scrollIntoView would also move the scene page that frames it.
+    let box=stage.parentElement;
+    while(box&&!(box.scrollHeight>box.clientHeight+1&&/auto|scroll/.test(getComputedStyle(box).overflowY)))box=box.parentElement;
+    box??=document.scrollingElement;
+    box.scrollTop+=stage.getBoundingClientRect().top-box.getBoundingClientRect().top-8;
   });
   observer.observe(document.body,{childList:true,subtree:true});
 }

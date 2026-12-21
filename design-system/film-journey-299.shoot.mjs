@@ -25,7 +25,7 @@ try {
   };
   for(const [width,height] of [[1360,900],[1090,785],[390,844]]){
     await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
-    for(const letter of 'abcdefghijklmnopqrstvwxy'){
+    for(const letter of 'abcdefghijklmnopqrstvwxyz'){
       await js(`example('${letter}');document.documentElement.classList.toggle('dark',${['e','f','j','l','r','q','w'].includes(letter)}); Promise.all([...document.images].map(im=>im.decode())).then(()=>true)`);
       if('cpqrst'.includes(letter)){
         const expected={p:'.fy-rme__doc',q:'.fy-chardialog__play',r:'.fy-swstage canvas',s:'.fy-swrow__frame',t:'.fy-score__stavetext',c:'.fy-score__words'};
@@ -106,6 +106,13 @@ try {
     assert.equal(await js("document.querySelectorAll('.finding').length===1&&!!document.querySelector('[data-do=e]')"),true);
     await js("example('y')");
     assert.equal(await js("document.querySelectorAll('.trio img').length===3&&document.querySelectorAll('.lands.long .on').length===3"),true);
+    // A blockout on file rides with its take as the camera, in place of that shot's drawing; and the Stage that made it draws blocks.
+    await js("example('z')");
+    assert.equal(await js("document.querySelector('#journey').innerText.includes('Blockout · Shot 01 · 4s')&&document.querySelector('#journey button.primary').textContent.includes('$0.92')&&document.querySelectorAll('.refs img[src*=blockout]').length===1&&document.querySelectorAll('.refs .sketch').length===1"),true);
+    await js("example('r')");await waitFor('.fy-swstage canvas');
+    assert.equal(await js("shot===0"),true);
+    // The Stage's own list names the move; below desktop width it sits beside the Stage, not inside it.
+    await until(()=>inside("d.body.textContent.includes('dolly · 35 mm')"),{what:'shot 01 on the Stage, its camera pushing in'});
     // Two states the examples reach by a press: a take held out by a finding, and a balance too short to send.
     await js("example('j')");await test('flag','j');
     assert.equal(await js("document.querySelectorAll('.tells .bad').length===1&&!kept.has(1)&&!!document.querySelector('[data-do=retake]')"),true);

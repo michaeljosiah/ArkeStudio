@@ -12,7 +12,7 @@ const scenes = [
   ['The drive home','2:54','assets/cut-scenes-293-bridge.jpg','Storyboard','The bridge comes into view. Two pictures still need review.']
 ];
 const shots = [
-  ['00–04s','Two-shot','Ade','What is it?','Ade catches her looking. He holds her gaze.','Curious, almost amused. No smile yet.','Locked, through the windscreen. Ife left, Ade right.'],
+  ['00–04s','Two-shot','Ade','What is it?','Ade catches her looking. He holds her gaze.','Curious, almost amused. No smile yet.','Slow push in through the windscreen. Ife left, Ade right.'],
   ['04–08s','Close on Ife','Ife','Let me.','Ife raises her hand. She looks at his lip for a moment.','Casual, as if the gesture means nothing.','Hold her profile. Keep Ade just outside frame right.'],
   ['08–11s','Detail','Action','','She brushes the pepper from his lip and withdraws her hand.','A single light touch. Let the silence carry it.','Stay tight on the touch. Keep the light from the dashboard.'],
   ['11–16s','Close on Ade','Ade','Thank you.','His eyes follow her hand, then meet hers.','A beat of surprise before the words. Keep it small.','Stay on Ade for a second after he speaks.']
@@ -36,8 +36,10 @@ const examples = [
 ];
 examples.push(...additions);
 const tabs = [['p','Screenplay'],['q','Performances'],['r','Blocking'],['s','Storyboard'],['t','Direction'],['g','Animatic'],['h','Takes']];
-const sequence='abcdefghijklmnopqrstvwxy';
+const sequence='abcdefghijklmnopqrstvwxyz';
 const gates=['assets/film-journey-299-gate-1.jpg','assets/film-journey-299-gate-2.jpg','assets/film-journey-299-gate-3.jpg'];
+// Shot 01's blockout as the Stage records it in this review: people are plain blocks, and the camera pushes in.
+const blockoutFrame='assets/film-journey-299-blockout.jpg';
 const n = i => String(i).padStart(2,'0');
 const icon = d => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 const arrow=icon('M4 12h16m-6-6 6 6-6 6');
@@ -51,7 +53,7 @@ const line=(left,right)=>`<div class="line"><span>${left}</span><b>${right}</b><
 const dialog=$('dialog');
 let page='a', shot=0, take=0, changed=false, approved=false, pending=false, finished=false, flagged=false, short=false, conformed=false;
 const kept=new Set(), settled=new Set(), left=new Set();
-const isScene=()=> 'cdefghijklpqrstvwx'.includes(page);
+const isScene=()=> 'cdefghijklpqrstvwxz'.includes(page);
 const active=()=>({i:'h',j:'h',k:'h',l:'q',c:'t',d:'p',e:'q',f:'s',w:'h',x:'p'}[page]||page);
 const needsReview=i=>[...chosen].some(j=>Math.floor(j/2)===i);
 const takeStatus=i=>pending&&i===take?'Check job':needsReview(i)?'Review changes':i===0&&changed?'Timing changed':kept.has(i)?'In the cut':!approved?'Draft':'Score ready';
@@ -71,8 +73,8 @@ function rail() {
 function heading(title,meta,action=''){
   const crumbs = [btn(film,'a')];
   if(isScene()) crumbs.push(btn('Episode 1','b'));
-  if('ijk'.includes(page)) crumbs.push(btn('Suya at Midnight','h'));
-  if(page!=='a') crumbs.push('<span>'+ (isScene()?('ijk'.includes(page)?'Take '+(take+1):'Scene 5'):page==='m'?'Setup':page==='n'?'Existing edit':'Episode 1')+'</span>');
+  if('ijkz'.includes(page)) crumbs.push(btn('Suya at Midnight','h'));
+  if(page!=='a') crumbs.push('<span>'+ (isScene()?('ijkz'.includes(page)?'Take '+(take+1):'Scene 5'):page==='m'?'Setup':page==='n'?'Existing edit':'Episode 1')+'</span>');
   return `<header><div class="trail">${crumbs.join(chev)}${btn('$'+(18.40+settled.size*.60).toFixed(2)+' spent','cost','money')}</div>
   <div class="head"><div><h1>${title}</h1><p>${meta}</p></div>${action}</div></header>`;
 }
@@ -162,16 +164,18 @@ function takes(){
       <p>${i?'The touch and Ade’s reaction':'Ade looks across. Ife reaches out.'}</p>${lands([i*2,i*2+1])}<b>${takeStatus(i)}</b></div>`,'take'+i,'job')).join('')}</div>
     <div class="section">${btn('Try a repeated set-up','y','outline')}${btn('Check animatic','g','outline')}</div>`;
 }
-function promptFor(take){
+function promptFor(take,blocked=false){
   const pair=[take*2,take*2+1];
-  return 'Parked car at night. Ife on the left, Ade on the right. Use images 1 and 2 for composition, 3 for the car, 4 for Ade, 5 for Ife. Keep faces, clothes and light consistent. '+
+  return 'Parked car at night. Ife on the left, Ade on the right. '+(blocked?'Follow video 1 for the camera’s move in shot 01 and for where the two people are. Its blocks are not in the film. Use image 1 for shot 02’s composition, 2 for the car, 3 for Ade, 4 for Ife.':'Use images 1 and 2 for composition, 3 for the car, 4 for Ade, 5 for Ife.')+' Keep faces, clothes and light consistent. '+
     pair.map((i,j)=>{const [,camera,who,words,body,playing,lens]=shots[i];const cut=take?3:4;
       return (j?cut+'–8':'0–'+cut)+'s. '+camera+'. '+lens+' '+body+' '+playing+(words?' '+who+' says “'+words+'” with voice '+(who==='Ade'?1:2)+'.':'');}).join(' ')+
     ' No music, captions or extra voices.';
 }
 function takePage(){
   const pair=[take*2,take*2+1];
-  const head=heading('Take '+(take+1)+' · '+({i:'Take Score',j:'Returned',k:'Check job'}[page]),'Shots '+pair.map(i=>n(i+1)).join('–')+' · 8s · Scene time '+(take?'08–16s':'00–08s'),btn('All takes '+chev,'h','outline'));
+  // 299z: the same Take Score when a shot of the take has a blockout on file. The blockout rides as the camera.
+  const blocked=page==='z'&&take===0, price=blocked?'$0.92':'$0.60';
+  const head=heading('Take '+(take+1)+' · '+({i:'Take Score',j:'Returned',k:'Check job',z:'Take Score'}[page]),'Shots '+pair.map(i=>n(i+1)).join('–')+' · 8s · Scene time '+(take?'08–16s':'00–08s'),btn('All takes '+chev,'h','outline'));
   if(page==='k') return head+`<div class="block"><small>Submission interrupted</small><h2>Did the job go through?</h2>
     <p>The connection dropped after sending. Check the existing job before paying again.</p>
     ${line('Possible charge','Up to $0.60')}${line('Retry','On hold')}${primary('Check provider status','status')}</div>`;
@@ -186,17 +190,19 @@ function takePage(){
     ${line('Words',take?'“Thank you.” · Said once':'“What is it?” “Let me.” · Said once')}${line('Sound','The take’s own')}
     <div class="actions">${flagged?primary('Retake · $0.60','retake')+btn('Pass with a reason','pass','outline'):kept.has(take)?primary('Watch in the cut','cut')+btn('Retake','retake','outline')+btn('Reject','reject','outline'):primary('Put back in the cut','keep')}
     ${btn(flagged?'Clear the finding':'Try a finding','flag','outline')}${btn('Take Score','i','outline')}</div></div>`;
-  const prompt=promptFor(take);
+  const prompt=promptFor(take,blocked);
+  const refs=blocked?[[pic(blockoutFrame),'Video 1 · Blockout'],[panel(1),'1 · Drawing'],[pic(photos[0]),'2 · Car'],[pic(photos[3]),'3 · Ade'],[pic(photos[1]),'4 · Ife']]:
+    [...pair.map(i=>panel(i)),pic(photos[0]),pic(photos[3]),pic(photos[1])].map((im,i)=>[im,(i+1)+' · '+['Drawing','Drawing','Car','Ade','Ife'][i]]);
   const held=needsReview(take)||(changed && take===0);
   return head+`<div class="section"><h2>${take?'The touch':'The invitation'}</h2><small>${takeStatus(take)} · Sample request</small></div>
-    <div class="split">${pair.map(i=>btn(`<div>${panel(i)}</div><div><small>Shot ${n(i+1)} · ${shots[i][0]}</small><b>${shots[i][1]}</b><p>${shots[i][3]?'“'+shots[i][3]+'” ':''}${shots[i][4]}</p></div>`,'shot'+i,'plan')).join('')}</div>
+    <div class="split">${pair.map(i=>btn(`<div>${blocked&&!i?pic(blockoutFrame,'Shot 01 · Blockout'):panel(i)}</div><div><small>Shot ${n(i+1)} · ${shots[i][0]}${blocked&&!i?' · Blockout':''}</small><b>${shots[i][1]}</b><p>${shots[i][3]?'“'+shots[i][3]+'” ':''}${shots[i][4]}</p></div>`,'shot'+i,'plan')).join('')}</div>
     ${lands(pair)}
     <div class="block request"><b>Topview · Happy Wan · 16:9 · 1080p</b>
-    <p>5 images · ${take?'Ade’s voice':'Ade and Ife’s voices'}</p>
-    ${line('Sound','The take’s own')}${line('Price','$0.60')}${line('Topview balance',short?'$0.40 · $0.20 short':'$7.40')}
-    <details><summary>Ordered references and exact prompt</summary><div class="refs">${[...pair.map(i=>panel(i)),pic(photos[0]),pic(photos[3]),pic(photos[1])].map((im,i)=>'<div>'+im+'<small>'+(i+1)+' · '+['Drawing','Drawing','Car','Ade','Ife'][i]+'</small></div>').join('')}</div>
+    <p>${blocked?'4 images · 1 clip':'5 images'} · ${take?'Ade’s voice':'Ade and Ife’s voices'}</p>
+    ${blocked?line('Camera','Blockout · Shot 01 · 4s'):''}${line('Sound','The take’s own')}${line('Price',price)}${line('Topview balance',short?'$0.40 · $0.20 short':'$7.40')}
+    <details${blocked?' open':''}><summary>Ordered references and exact prompt</summary><div class="refs">${refs.map(([im,name])=>'<div>'+im+'<small>'+name+'</small></div>').join('')}</div>
     <p>Voice 1 · Ade${take?'':' &nbsp; / &nbsp; Voice 2 · Ife'} · Kept lines</p><p>${prompt}</p></details>
-    <div class="actions">${!approved||held?primary('Review scene first','g'):kept.has(take)?primary('View returned take','returned'):short?'<button class="primary" disabled>Approve and generate · $0.60</button>':primary('Approve and generate · $0.60','quote')}
+    <div class="actions">${!approved||held?primary('Review scene first','g'):kept.has(take)?primary('View returned take','returned'):short?'<button class="primary" disabled>Approve and generate · '+price+'</button>':primary('Approve and generate · '+price,'quote')}
     ${approved&&!held&&!kept.has(take)?btn('Try returned example','returned','outline')+btn('Try interruption','interrupt','outline')+btn(short?'Restore the balance':'Try a short balance','short','outline'):''}</div></div>`;
 }
 // A take that keeps its sound spoke a line off its cue (R-32). The moved pause is shown before anything applies.
@@ -276,7 +282,7 @@ function draw(){
   stopSamples();
   $('.fy-prodrail').innerHTML=rail();
   $('#journey').dataset.screenLabel='299'+page+' '+examples[sequence.indexOf(page)][0];
-  $('#journey').innerHTML=page==='a'?overview():page==='m'?setup():page==='n'?adoption():page==='y'?repeated():'bo'.includes(page)?episode():'ijk'.includes(page)?takePage():scene();
+  $('#journey').innerHTML=page==='a'?overview():page==='m'?setup():page==='n'?adoption():page==='y'?repeated():'bo'.includes(page)?episode():'ijkz'.includes(page)?takePage():scene();
   mountClient();
   $('#example').value=page;
   $('#prev').disabled=page==='a';
@@ -286,8 +292,8 @@ function draw(){
   $('#journey').focus({preventScroll:true});
 }
 function example(id){
-  resetStudio();page=id;if(id==='c')modes.t='Read';shot='pqrstv'.includes(id)?1:0;take=0;kept.clear();settled.clear();left.clear();
-  changed=id==='l';approved='hijklow'.includes(id);pending=id==='k';finished=id==='o';flagged=short=conformed=false;
+  resetStudio();page=id;if(id==='c')modes.t='Read';shot='pqstv'.includes(id)?1:0;take=0;kept.clear();settled.clear();left.clear();
+  changed=id==='l';approved='hijklowz'.includes(id);pending=id==='k';finished=id==='o';flagged=short=conformed=false;
   syncVoice();
   if(finished){kept.add(0);kept.add(1);settled.add(0);settled.add(1);}
   if(id==='j'){take=1;shot=2;settled.add(1);kept.add(1);}
