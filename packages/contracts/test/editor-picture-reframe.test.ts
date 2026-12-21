@@ -167,7 +167,7 @@ test("the export cuts the window from the picture's own frames and turns it, bef
   assert.equal(pictureReframeFilters({ mirror: true }), "hflip,");
 
   const [close, car, plain] = graphOf([layer("cl_close", { reframe: CLOSE }), layer("cl_car", { reframe: CAR, mirror: true, startFrame: 24 }), layer("cl_plain", { startFrame: 36 })]);
-  assert.ok(close!.startsWith(`[1:v]format=gbrap,${CLOSE_CROP},scale=1280:720:flags=bilinear,setsar=1,setpts=PTS-STARTPTS-0/TB,`), close);
+  assert.ok(close!.startsWith(`[1:v]format=gbrap,${CLOSE_CROP},scale=1280:720:flags=bilinear,setsar=1,settb=expr=1/1000000,setpts=PTS-STARTPTS-0.0001/TB,`), close);
   assert.ok(car!.startsWith(`[2:v]format=gbrap,${CAR_CROP},hflip,scale=1280:720:flags=bilinear,setsar=1,`), car);
   assert.ok(plain!.startsWith("[3:v]format=gbrap,scale=1280:720:flags=bilinear,setsar=1,"), "a clip with neither is asked for as it was");
 

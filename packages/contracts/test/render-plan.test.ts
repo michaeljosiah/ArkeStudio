@@ -13,6 +13,7 @@ import {
   deriveCut,
   exportAudioClips,
   exportOverlays,
+  PICTURE_SAMPLE_TOLERANCE_SEC,
   pictureAtSec,
   pictureEdges,
   pictureStackAtFrame,
@@ -492,6 +493,12 @@ function ffmpegPictureAtSec(args: string[], sec: number): GraphPicture | null {
   }
   const graph = args[args.indexOf("-filter_complex") + 1] ?? "";
   const filters = graph.split(";");
+  // A clip on the base says its in-point on its own clock (issue 3808): from the file's first
+  // frame, or from a read that started a lead before it. Both carry the Viewer's tolerance.
+  for (const [input, source] of inputs.entries()) {
+    const clock = /setpts=PTS-(STARTPTS-)?([0-9.]+)\/TB,fps=fps=/.exec(filters.find((candidate) => candidate.startsWith(`[${input}:v]`)) ?? "");
+    if (clock) source.inSec = Math.round(((clock[1] ? 0 : source.inSec) + Number(clock[2]) - PICTURE_SAMPLE_TOLERANCE_SEC) * 1e6) / 1e6;
+  }
   const concat = filters.find((filter) => filter.includes("concat=n="));
   assert.ok(concat, "one concat");
   const order = [...concat.matchAll(/\[v(\d+)\]/g)].map((match) => Number(match[1]));
