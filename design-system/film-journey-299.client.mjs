@@ -17,7 +17,7 @@ export async function clientDocument({entry,plugins=[],standalone=false}={}){
     b.onLoad({filter:/[\\/]client[\\/]src[\\/]lib[\\/]media\.ts$/},args=>({
       loader:'ts',contents:readFileSync(args.path,'utf8').replace('const clean = relPath','return window.fixtureMedia(relPath); const clean = relPath')
     }));
-    // Proposed, not shipped (owner, 2026-12-21): on the Stage a person is a plain block, with no limbs and no
+    // Approved as design, not shipped (owner, 2026-12-21): on the Stage a person is a plain block, with no limbs and no
     // stride. A video model copies whatever a blockout shows — given a jointed figure it walked as stiffly as
     // the figure — and a blockout is there to fix the camera, never to act. The Stage ships the jointed figure
     // and Greybox's capsules; these two rewrites draw the proposal in the review builds only.

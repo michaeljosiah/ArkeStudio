@@ -1,10 +1,11 @@
 # Turn 299 · Direct a scene in Na Love or Juju
 
-**Fifth draw · proposed 21 December 2026 · awaiting the owner · SPEC-069 revision 7, and revision 8 as proposed · #3815**
+**Fifth draw · approved by the owner 21 December 2026 · SPEC-069 revisions 7 and 8 · #3815**
 
 The fourth draw was approved by the owner on 21 December 2026 (PR #3831). Revision 7 of the spec
 then followed the Episode 2 pilot, and named frames 299c and 299i superseded. This draw redraws
-them and the frames around them. It changes nothing until the owner approves it.
+them and the frames around them, and adds the blockout frames. The owner approved it on
+21 December 2026 (PR #3842).
 
 ## What the fifth draw changes
 

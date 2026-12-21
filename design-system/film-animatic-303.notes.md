@@ -1,6 +1,6 @@
 # Turn 303 · Review the animatic
 
-**Second draw · proposed 21 December 2026 · awaiting the owner** · Na Love or Juju · Episode 1 · Scene 05 · Suya at Midnight.
+**Second draw · approved by the owner 21 December 2026** · Na Love or Juju · Episode 1 · Scene 05 · Suya at Midnight.
 
 The first draw was approved by the owner on 21 December 2026. SPEC-069 revision 7 then named 303b
 and the drawings in 303a superseded. This draw changes four things and nothing else:
@@ -9,7 +9,7 @@ and the drawings in 303a superseded. This draw changes four things and nothing e
 - **303b** has nothing to tick. Pacing, shot coverage, continuity, and dialogue and mix are checks
   Arke computes. A check shows only where it fails. No line under the button (R-20, R-66).
 - **303d**’s missing picture is the Shot coverage check failing, named as the check, with its repair.
-- **303g and 303h** are new (SPEC-069 revision 8, proposed). A shot with a blockout on file can play it in
+- **303g and 303h** are new (SPEC-069 revision 8). A shot with a blockout on file can play it in
   place of its drawing, and the director chooses which. The blockout’s people are plain blocks: the
   owner’s ruling of 21 December 2026, drawn on the Stage in [299r](film-journey-299.notes.md).
 
