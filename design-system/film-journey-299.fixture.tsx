@@ -114,6 +114,8 @@ if(view==='t'){
     if(!items.length)return;
     observer.disconnect();
     items[blocks.findLastIndex(b=>b.i===selected)]?.click();
+    // The scene page's own switch chooses the Score's view; the Studio's copy of it is not shown.
+    Array.from(document.querySelectorAll('[aria-label="Score view"] button')).find(b=>b.textContent===host.scoreView)?.click();
   });
   observer.observe(document.body,{childList:true,subtree:true});
   document.addEventListener('click',e=>{
@@ -121,9 +123,23 @@ if(view==='t'){
     if(block)host.onShot(blocks[Array.from(document.querySelectorAll('.fy-score__block')).indexOf(block)]?.i);
   });
 }
+// The Storyboard tab's switch on the scene page chooses the layout, or Flow, in the Studio screen.
+if(view==='s'&&!host.preview&&host.boardView!=='List'){
+  const observer=new MutationObserver(()=>{
+    const pick=(selector,text)=>Array.from(document.querySelectorAll(selector)).find(el=>el.textContent.trim()===text);
+    const target=host.boardView==='Flow'?pick('.fy-sw__tab','Flow'):pick('[aria-label="Storyboard layout"] button','Grid');
+    if(!target)return;
+    observer.disconnect();
+    target.click();
+  });
+  observer.observe(document.body,{childList:true,subtree:true});
+}
 // Prototype-only reflow. Keep the shipped controls and order even on narrow screens.
 const reviewStyle=document.createElement('style');
+// One tab bar on the scene page (SPEC-069 R-46). The scene page already carries the scene's title, its tabs
+// and each tab's switch, so the Studio screen inside it is shown without its own copy of them.
 reviewStyle.textContent=`
+  ${view==='t'?'.fy-sw__head,.fy-sw__toolbar {display:none !important} .fy-prodwrap {padding-top:12px !important}':view==='s'&&!host.preview?'.fy-sw__head,.fy-sw__tabs {display:none !important} .fy-prodwrap {padding-top:12px !important}':''}
   @media(max-width:760px){
     .fy-chardialog__panel {flex-direction:column;width:calc(100vw - 20px);max-height:calc(100vh - 20px)}
     .fy-chardialog__picture {width:100%;min-height:0;height:clamp(74px,20vh,160px)}

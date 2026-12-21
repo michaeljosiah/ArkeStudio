@@ -4,9 +4,11 @@ const additions = [
   ['Performances','Open the existing character dialog, then Listen & compare. Open Generate for Ife and compare the two offline readings. This is a local recording sample, never a provider submission.'],
   ['Blocking','Use the existing Stage. Try the camera and inspector. Plan remains available on the scene. Network operations are disconnected.'],
   ['Storyboard tools','Switch between grid, list and Flow. Choose a shot and inspect its drawing, camera or blockout.'],
-  ['Direction','Switch between Normal, a printable HTML report and JSON. Change how a line is played. Read, Direct and Sound use the same Arke Score.'],
-  ['Arke Score JSON','Change a playing note or try the sample change. Validate it, compare the affected fields and apply. Resolved data and the outgoing request are read-only.'],
-  ['Scene navigation','Pick a shot and move between workspaces. Use the breadcrumbs to return to Episode 1, then open scene 05 again.']
+  ['Direction','Switch between Read, Direct, Sound and the printable Sheet. Change how a line is played. All four show the same Arke Score.'],
+  ['Scene navigation','Pick a shot and move between workspaces. Use the breadcrumbs to return to Episode 1, then open scene 05 again.'],
+  ['Off its cue','Take 1 keeps its sound and spoke a line six frames early. Compare the approved pause with the new one. Confirm it, or keep the approved timing and retake.'],
+  ['Script findings','Two findings sit at their blocks, each with a repair. Leave one standing and the scene still goes on.'],
+  ['Repeated set-up','Three arrivals at one gate share a camera set-up and one take. See where each lands in the scene.']
 ];
 const soundFiles = ['assets/film-journey-299-ade1.wav','assets/film-journey-299-ife1.wav','assets/film-journey-299-ife2.wav','assets/film-journey-299-ade2.wav'];
 const lengths=[1.1,1.2,1.8,1.4];
@@ -14,12 +16,12 @@ const safe = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;
 let baseline;
 const keys=['blk_ade_01','blk_ife_01','blk_touch','blk_ade_02'];
 const copy = value => JSON.parse(JSON.stringify(value));
-let original, draft, modes, direction, jsonDraft, jsonBase, chosen, previewPlayer, soundQueue;
+let original, draft, modes, direction, chosen, previewPlayer, soundQueue;
 const playingFor = i => direction.lines?.[keys[i]]?.playing??'';
 function resetStudio(){
   original ??= copy(shots);
   shots.splice(0,4,...copy(original));
-  modes={p:'Write',q:'Lines',r:'Stage',s:'Grid',t:'Direct',u:'Authored'};
+  modes={p:'Write',q:'Lines',r:'Stage',s:'List',t:'Direct'};
   draft=original.map(s=>[s[4],s[3]]);
   direction={goingIn:'Ife notices a fleck of pepper on Ade’s lip.',
     beats:[{id:'bt_pepper',name:'The last fleck of pepper',from:'blk_act_00',intent:'Let an ordinary gesture linger a moment too long.'}],
@@ -29,8 +31,7 @@ function resetStudio(){
     ]))};
   baseline=copy(direction);
   chosen=new Set();
-  jsonBase=jsonDraft=undefined;
-  dirtyLayouts=new Set();prior=candidate=null;report=false;
+  dirtyLayouts=new Set();report=false;
   actorOpen=true;stages={};preview=false;
 
 }
@@ -53,7 +54,6 @@ function markShot(i){
 function setDirection(next){
   direction=copy(next);
   shots.forEach((s,i)=>{s[5]=safe(playingFor(i));markShot(i);});
-  jsonDraft=jsonBase=undefined;
 }
 function scriptPage(){
   const mode=modes.p, writing=mode==='Write';
@@ -115,7 +115,6 @@ function performancePage(){
 }
 function syncVoice(){
   direction.lines[keys[1]].sec=lengths[liveId(1)];
-  prior=null;
 }
 function compareReads(){
   modal('Ife · “Let me.”',`<p>Listen to each example before choosing.</p>${[1,2].map(id=>`<div data-sample="${id}" class="reading"><b>${id===1?'Casual · 1.2s':'Hesitant · 1.8s'}</b><div class="wave">${sampleButton(id)}${wave(id)}</div>${btn('Keep this read',id===1?'keepOriginal':'keepAlternate','outline')}</div>`).join('')}<small>Local samples · No voice provider contacted.</small>`,btn('Stop','stop','outline'));
@@ -128,9 +127,8 @@ function studioFrame(view){
   const label={p:'Novel editor · Film blocks',q:'Character · Voice and lines',r:preview==='shot'?'Shot · Fields':'Shot · Stage',s:preview?'Scene · Preview':'Scene · Storyboard',t:'Scene · Arke Score'}[view];
   const names={p:'Screenplay',q:'Performances',r:preview==='shot'?'Shot':'Blocking',s:preview?'Preview':'Storyboard',t:'Direction'};
   return `<div class="native" data-native="${view}">
-    <div class="nativeHead"><span><b>Studio · ${names[view]}</b><small>${label} · Local example</small></span>
-    ${view==='t'?'<span class="switch">'+btn('Normal','normal','on')+btn('HTML','report')+btn('JSON','u')+'</span>':''}
-    ${btn('Expand','expand','outline')}</div>
+    ${view==='t'||view==='s'&&!preview?'':`<div class="nativeHead"><span><b>Studio · ${names[view]}</b><small>${label} · Local example</small></span>
+    ${btn('Expand','expand','outline')}</div>`}
     <iframe title="${names[view]} in Studio" allow="microphone 'none'; camera 'none'" id="studio"></iframe>
     <small id="clientStatus" role="status">No connected services. Keep draft changes before leaving the tool.</small></div>`;
 }
@@ -158,7 +156,7 @@ async function mountClient(){
   ]);
   const notice=value=>{if(frame.isConnected)$('#clientStatus').textContent=value;};
   window.studioReview={
-    view,preview,selected:shot,images,blocks,stages:copy(stages),score:copy(direction),
+    view,preview,selected:shot,scoreView:modes.t,boardView:modes.s,images,blocks,stages:copy(stages),score:copy(direction),
     faces:window.actorImages,audio:soundFiles.map((_,i)=>window.voiceData[liveId(i)]),
     durations:shots.map((_,i)=>lengths[liveId(i)]),stale:shots.map((_,i)=>draft[i][1]!==original[i][3]),
     dark:document.documentElement.classList.contains('dark'),
@@ -170,9 +168,8 @@ async function mountClient(){
       stages[i]=copy(value);dirtyLayouts.add(i);markShot(i);notice('Layout kept for shot '+n(i+1)+' in this review');
     },
     onScore:value=>{
-      const base=jsonBase, pending=jsonDraft;
-      prior=null;setDirection(value);jsonDraft=pending;jsonBase=base;
-      notice('Arke Score updated in this review · Check HTML and JSON');
+      setDirection(value);
+      notice('Arke Score updated in this review');
     },notice
   };
   preview=false;
@@ -181,8 +178,13 @@ async function mountClient(){
 function blockPage(){
   return studioFrame('r')+group([['Scene & Plan','s','outline'],['Direction','t','outline']]);
 }
+// Storyboard's layouts and Flow on one switch, as Direction's views are (R-46).
+function boardViews(){
+  return '<div class="tools"><h2>Storyboard</h2><div class="switch" aria-label="Storyboard view">'+
+    ['Grid','List','Flow'].map(label=>btn(label,'board:'+label,label===modes.s?'on':'')).join('')+'</div></div>';
+}
 function boardPage(){
-  return studioFrame('s')+'<div class="section"><h2>Continue with a shot</h2></div>'+focusStrip()+
+  return (preview?'':boardViews())+studioFrame('s')+'<div class="section"><h2>Continue with a shot</h2></div>'+focusStrip()+
     group([['Block out','r','outline'],['Direction','t','outline']]);
 }
 function clockRows(audio=false){
@@ -195,9 +197,11 @@ function clockRows(audio=false){
     </div>`;
 }
 let report=false;
+// One switch under the scene's one tab bar (R-46): the Score's three views and its printable Sheet.
 function directionViews(){
+  const on=report?'Sheet':modes.t;
   return '<div class="tools"><h2>Direction</h2><div class="switch" aria-label="Direction view">'+
-    [['Normal','normal'],['HTML','report'],['JSON','u']].map(([label,key])=>btn(label,key,key===(page==='u'?'u':report?'report':'normal')?'on':'')).join('')+'</div></div>';
+    ['Read','Direct','Sound','Sheet'].map(label=>btn(label,label==='Sheet'?'report':'subview:'+label,label===on?'on':'')).join('')+'</div></div>';
 }
 function reportPage(){
   return `<article class="sheet"><header><small>NA LOVE OR JUJU · EPISODE 1 · SCENE 05</small>
@@ -213,57 +217,21 @@ function reportPage(){
     <footer>Sound · Night ambience throughout. Paper rustles at 00:08. No music.</footer></article>`;
 }
 function directionPage(){
-  return directionViews()+(page==='u'?jsonPage():report?reportPage():directPage());
+  return directionViews()+(report?reportPage():directPage());
 }
 function directPage(){
-  return '<div class="mini">'+['Read','Direct','Sound'].map(k=>btn(k,'subview:'+k,'outline')).join('')+'</div>'+studioFrame('t')+group([['Shot '+n(shot+1)+' · Stage','r','outline'],['Take '+(shot<2?1:2),'take'+(shot<2?0:1),'outline']]);
+  return studioFrame('t')+group([['Shot '+n(shot+1)+' · Stage','r','outline'],['Take '+(shot<2?1:2),'take'+(shot<2?0:1),'outline']]);
 }
 function navigationPage(){
   return `<div class="section"><h2>Continue with shot ${n(shot+1)}</h2><small>Episode 1 · Scene 05</small></div>${focusStrip()}
-  <div class="destinations">${[['p','Screenplay','Write · Read · Source · Compare'],['q','Performances','Lines · Conversation · Voices'],['r','Blocking','Plan · Stage · Camera · Playblast'],['s','Storyboard','Grid · List · Flow'],['t','Direction','Normal · HTML · JSON'],['previewScene','Preview','Open Studio’s scene player'],['shotPage','Shot','Fields · Direction · Stage'],['g','Animatic','Scene or episode review'],['h','Takes','Plan · Generate · Review'],['cut','Cut','Episode and scene ranges']].map(([id,name,parts])=>btn(`<span><b>${name}</b><small>${parts}</small></span>${chev}`,id,'outline')).join('')}</div>`;
+  <div class="destinations">${[['p','Screenplay','Write · Read · Source · Compare'],['q','Performances','Lines · Conversation · Voices'],['r','Blocking','Plan · Stage · Camera · Playblast'],['s','Storyboard','Grid · List · Flow'],['t','Direction','Read · Direct · Sound · Sheet'],['previewScene','Preview','Open Studio’s scene player'],['shotPage','Shot','Fields · Direction · Stage'],['g','Animatic','Scene or episode review'],['h','Takes','Plan · Generate · Review'],['cut','Cut','Episode and scene ranges']].map(([id,name,parts])=>btn(`<span><b>${name}</b><small>${parts}</small></span>${chev}`,id,'outline')).join('')}</div>`;
 }
 
-let prior, candidate, dirtyLayouts;
+let dirtyLayouts;
 const pretty=value=>JSON.stringify(value,null,2);
-function jsonPage(){
-  const editable=modes.u==='Authored', k=Math.floor(shot/2);
-  const resolved={scene:'05',goingIn:direction.goingIn,beats:direction.beats,shots:shots.map((s,i)=>({id:i+1,time:s[0],camera:s[6],action:draft[i][0],words:draft[i][1],...direction.lines[keys[i]]}))};
-  const request={example:true,take:k+1,prompt:new DOMParser().parseFromString(promptFor(k),'text/html').body.textContent,references:['Board '+(2*k+1),'Board '+(2*k+2),'Car','Ade','Ife'],voiceGuides:k?['Ade']:['Ade','Ife']};
-  const initial=editable?jsonDraft??pretty(direction):pretty(modes.u==='Resolved'?resolved:request);
-  const controls=editable?group([['Validate & compare','validate','primary'],['Try sample change','tryEdit','outline'],['Reset draft','clearJson','outline'],['Export JSON','saveJson','outline'],...(prior?[['Undo apply','undoJson','outline']]:[])]):'';
-  return modeBar(['Authored','Resolved','Request'],'<small>Arke Score · JSON</small>')+
-    areas('<textarea id="jsonText" aria-label="Arke Score JSON" spellcheck="false" '+(editable?'':'readonly')+'>'+safe(initial)+'</textarea>',
-      section('Arke Score',editable?'<p>Edit or paste the authored JSON. This example supports goingIn and playing for four existing blocks.</p>'+controls+'<p id="jsonError" role="alert"></p>':
-      '<p>Read only · '+(modes.u==='Resolved'?'Scene timing, picture and line direction.':'Take '+(k+1)+' · Illustrative request. Credentials and media omitted.')+'</p>'));
-}
-function validate(){
-  const error=msg=>{$('#jsonError').textContent=msg;};
-  if(jsonBase!==undefined&&jsonBase!==pretty(direction))return error('Direction changed. Copy your work and reset the draft to compare against the latest version.');
-  let next;
-  try{next=JSON.parse($('#jsonText').value);}catch(e){return error(e.message);}
-  const exact=(obj,names)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).length===names.length&&names.every(name=>Object.hasOwn(obj,name));
-  const note=s=>typeof s==='string'&&s.trim()&&s.length<=2000;
-  if(!exact(next,Object.keys(direction))||Object.keys(direction).some(k=>!['goingIn','lines'].includes(k)&&pretty(next[k])!==pretty(direction[k]))||!note(next.goingIn)||!exact(next.lines,Object.keys(direction.lines))||Object.keys(direction.lines).some(k=>!keys.includes(k)&&pretty(next.lines[k])!==pretty(direction.lines[k])))return error('Keep all blocks and timing intact. Only goingIn and four playing notes can change in this example.');
-  const changes=[];
-  const compare=(label,before,after)=>{if(before!==after)changes.push('<b>'+label+'</b><p><del>'+safe(before)+'</del></p><p>'+safe(after)+'</p>');};
-  compare('Whole scene',direction.goingIn,next.goingIn);
-  for(const [i,key] of keys.entries()){
-    if(!exact(next.lines[key],Object.keys(direction.lines[key]))||Object.keys(direction.lines[key]).some(k=>k!=='playing'&&pretty(next.lines[key][k])!==pretty(direction.lines[key][k]))||!note(next.lines[key].playing))return error(key+' allows a playing note of 1–2000 characters. Keep the other fields unchanged.');
-    compare('Shot '+n(i+1)+' · Take '+(1+Math.floor(i/2)),playingFor(i),next.lines[key].playing);
-  }
-  if(!changes.length)return error('Valid · No changes');
-
-  candidate=next;
-  modal('Review changes',changes.join('')+'<small>Review affected shots before generation. Kept media stays available.</small>',primary('Apply to Direction','applyJson'));
-}
 function editCopy(i,k,value){
   draft[i][k]=value;shots[i][k?3:4]=safe(value);markShot(i);
 }
-document.addEventListener('input',e=>{
-  const el=e.target;
-  if(el.id==='jsonText'){jsonBase??=pretty(direction);jsonDraft=el.value;$('#jsonError').textContent='';}
-
-});
 function studioAction(key){
   const [op,arg]=key.split(':'), i=Number(arg);
   const handoffs={
@@ -294,11 +262,22 @@ function studioAction(key){
     case 'restoreScript':original.forEach((s,j)=>{editCopy(j,0,s[4]);editCopy(j,1,s[3]);});break;
     case 'fields':modal('Shot '+n(shot+1)+' · '+shots[shot][1],'<p>'+shots[shot][6]+'</p><p>'+shots[shot][4]+'</p><small>Example fields · Full shot inspector in Studio</small>',group([['Direction','t','outline'],['Stage','r','outline']]));return true;
     case 'subview':{
-      const frame=$('#studio').contentDocument;
-      const controls=[...frame.querySelectorAll('[aria-label="Score view"] button')];
+      modes.t=arg;
+      // Leaving the Sheet redraws the tab, and the Studio view opens on this one.
+      if(report){report=false;break;}
+      const controls=[...$('#studio').contentDocument.querySelectorAll('[aria-label="Score view"] button')];
       const target=controls.find(el=>el.textContent===arg);
       if(target)target.click();
-      else $('#clientStatus').textContent='Open Score in the scene to use this view. Sound needs a scene on the Cut.';
+      else $('#clientStatus').textContent='Sound needs a scene on the Cut.';
+      document.querySelectorAll('[aria-label="Direction view"] button').forEach(el=>el.classList.toggle('on',el.textContent.trim()===arg));
+      return true;
+    }
+    case 'board':{
+      modes.s=arg;
+      const inside=$('#studio').contentDocument, pick=(selector,text)=>[...inside.querySelectorAll(selector)].find(el=>el.textContent.trim()===text);
+      if(arg==='Flow')pick('.fy-sw__tab','Flow')?.click();
+      else{pick('.fy-sw__tab','Storyboard')?.click();setTimeout(()=>pick('[aria-label="Storyboard layout"] button',arg)?.click(),0);}
+      document.querySelectorAll('[aria-label="Storyboard view"] button').forEach(el=>el.classList.toggle('on',el.textContent.trim()===arg));
       return true;
     }
     case 'expand':{
@@ -309,18 +288,6 @@ function studioAction(key){
     case 'shotPage':preview='shot';page='r';break;
     case 'previewScene':preview=true;page='s';break;
     case 'audition':actorOpen=false;break;
-    case 'tryEdit':{
-      const next=copy(direction);next.lines[keys[shot]].playing='Wait a beat. Keep it almost private.';
-      jsonBase=pretty(direction);jsonDraft=pretty(next);break;
-    }
-    case 'clearJson':jsonDraft=jsonBase=undefined;break;
-    case 'validate':validate();return true;
-    case 'applyJson':if(candidate&&jsonBase===pretty(direction)){prior=copy(direction);setDirection(candidate);candidate=null;report=false;page='t';modes.t='Direct';}break;
-    case 'undoJson':setDirection(prior);prior=null;break;
-    case 'saveJson':{
-      const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([pretty(direction)],{type:'application/json'}));
-      a.download='Suya-at-Midnight.arke-score.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);return true;
-    }
     default:return false;
   }
   draw();return true;

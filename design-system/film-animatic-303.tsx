@@ -93,7 +93,6 @@ function Review({id}){
   const [panel,setPanel]=useState('bd'.includes(id)?'check':'ce'.includes(id)?'change':id==='f'?'episode':'watch');
   const [loop,setLoop]=useState(false),[range,setRange]=useState(false);
   const [frame,setFrame]=useState(0);
-  const [checks,setChecks]=useState([false,false,false,false]);
   const [open,setOpen]=useState(false),[audioError,setAudioError]=useState(false);
   const offset=panel==='episode'?530*fps:0;
   const which=currentShot(frame);
@@ -107,7 +106,7 @@ function Review({id}){
   const status=missing?'warn':changed?'warn':healthy?'good':'';
   function pause(){clock?.setPlaying(false);stopMix();}
   function seek(f){clock?.seek(clamp(f,0,384)/fps);}
-  function modify(patch){pause();setEdit({...edit,...patch});setCompare(false);setChecks([false,false,false,false]);}
+  function modify(patch){pause();setEdit({...edit,...patch});setCompare(false);}
   const info=useRef({});
   info.current={from,to,active,loop,range,compare};
   useLayoutEffect(()=>{
@@ -148,8 +147,10 @@ function Review({id}){
   },[gap,mixed,compare]);
   const changedNote=baseline&&baseline.long!==edit.long;
   const lineIndex=[0,1,3].find(i=>frame/fps>=starts[i]&&frame/fps<starts[i]+(i===1&&active.long?1.8:host.durations[i]));
-  const names=['Pacing','Shot coverage','Continuity','Dialogue & mix'];
-  const canApprove=!missing&&checks.every(Boolean)&&!audioError&&!compare;
+  // Pacing, shot coverage, continuity, and dialogue and mix are computed. A check shows only where it fails.
+  const findings=audioError?[{name:'Dialogue & mix',reason:'A reading did not load',at:0}]:[];
+  const failing=findings.length+(missing?1:0);
+  const canApprove=!failing&&!compare;
   const button=(title,action,cls='')=><button type="button" className={cls} onClick={action}>{title}</button>;
   const pick=(title,target)=><button type="button" aria-pressed={panel===target} onClick={()=>setPanel(target)}>{title}</button>;
   const sectionTitle=panel==='episode'?'Episode 1 · Scene 05':panel==='check'?'Review this edit':panel==='change'?'What changed?':'Scene mix';
@@ -201,7 +202,7 @@ function Review({id}){
           <nav className="switch303">{pick('Mix','watch')}{pick('Review','check')}{pick('Changes','change')}{pick('Episode','episode')}</nav>
           <h2>{sectionTitle}</h2>
           {audioError&&<p role="alert">Audio unavailable. Check playback before approval.</p>}
-          {missing&&<div className="warning303"><b>Shot 03 · 08–11s</b><p>The detail drawing is missing. Keep the three-second gap and its sound.</p>
+          {missing&&<div className="warning303" role="alert"><b>Shot coverage · Shot 03 · 08–11s</b><p>No picture</p>
             {button('Restore drawing',()=>{setMissing(false);setPanel('check');})}</div>}
           {panel==='episode'&&<>
             <p>The same 16 seconds on the episode clock. Only scene 05 plays in this example.</p>
@@ -234,18 +235,18 @@ function Review({id}){
           {panel==='check'&&<>
             <p>Scene 05 only · 00–16s</p>
             <div className="readiness303">
-              <span>Screenplay <b>Approved</b></span><span>Readings <b>3 of 3</b></span>
+              <span>Screenplay <b>Revision 3</b></span><span>Readings <b>3 of 3</b></span>
               <span>Pictures <b>{missing?3:4} of 4</b></span><span>Music <b>{edit.music?'Temporary':'None'}</b></span>
+              <span>Checks <b>{failing?failing+' to fix':'4 passed'}</b></span>
             </div>
-            {!healthy&&<>{names.map((name,i)=><label className="check303" key={name}><input type="checkbox" checked={checks[i]} disabled={missing||!!compare} onChange={()=>setChecks(checks.map((b,k)=>k===i?!b:b))}/>{name}</label>)}</>}
-            {compare&&!healthy&&<p>Return to the Working Cut to review changes.</p>}
-            {healthy&&<p>The approved animatic is pinned for comparison. Review each take separately before spending.</p>}
+            {findings.map(f=><div className="finding303" key={f.name} role="alert"><b>{f.name}</b><span>{f.reason}</span>
+              {button('Go to '+String(Math.floor(f.at/fps)).padStart(2,'0')+'s',()=>{setRange(false);seek(f.at);})}</div>)}
+            {healthy&&<p>Approved · Pinned for comparison</p>}
           </>}
           <div className="decision303">
             {panel!=='check'?button(healthy?'View approval':'Review scene',()=>setPanel('check'),'solid303'):
               healthy?button('Compare versions',()=>{setPanel('change');setCompare(true);},'solid303'):
               <button disabled={!canApprove} className="solid303" onClick={()=>{pause();setOpen(true);}}>Approve scene…</button>}
-            <small>Scene approval sends no video jobs.</small>
           </div>
         </aside>
       </div>

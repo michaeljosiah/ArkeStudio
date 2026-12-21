@@ -74,8 +74,8 @@ try{
   await clean();
   await select('b');
   const approve=async()=>{
-    assert(await js("document.querySelector('.decision303 button').disabled"));
-    for(const n of [1,2,3,4])await click(".check303:nth-of-type("+n+") input");
+    assert.equal(await js("document.querySelectorAll('aside .check303, .finding303').length"),0);
+    assert.equal(await js("document.querySelector('.decision303 button').disabled"),false);
     await press('Approve scene…');
     assert(await js("!!document.querySelector('dialog[open]')"));
     await press('Cancel');await press('Approve scene…');await press('Pin approved animatic');

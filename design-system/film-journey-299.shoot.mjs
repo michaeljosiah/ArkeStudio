@@ -3,7 +3,7 @@ import { openChrome, until } from '../scripts/lib/chrome.mjs';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-const dir = new URL('../.dev/turn299-v4/',import.meta.url);
+const dir = new URL('../.dev/turn299-v5/',import.meta.url);
 mkdirSync(dir,{recursive:true});
 const {cdp,evaluate:js,screenshot,close} = await openChrome({args:['--enable-unsafe-swiftshader']});
 const url = new URL((process.argv.includes('--portable')?'../.dev/':'')+'film-journey-299.review.html',import.meta.url);
@@ -25,10 +25,10 @@ try {
   };
   for(const [width,height] of [[1360,900],[1090,785],[390,844]]){
     await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
-    for(const letter of 'abcdefghijklmnopqrstuv'){
-      await js(`example('${letter}');document.documentElement.classList.toggle('dark',${['e','f','j','l','r','q','u'].includes(letter)}); Promise.all([...document.images].map(im=>im.decode())).then(()=>true)`);
+    for(const letter of 'abcdefghijklmnopqrstvwxy'){
+      await js(`example('${letter}');document.documentElement.classList.toggle('dark',${['e','f','j','l','r','q','w'].includes(letter)}); Promise.all([...document.images].map(im=>im.decode())).then(()=>true)`);
       if('cpqrst'.includes(letter)){
-        const expected={p:'.fy-rme__doc',q:'.fy-chardialog__play',r:'.fy-swstage canvas',s:'.fy-swrow__frame',t:'.fy-score__stavetext',c:'.fy-score__stavetext'};
+        const expected={p:'.fy-rme__doc',q:'.fy-chardialog__play',r:'.fy-swstage canvas',s:'.fy-swrow__frame',t:'.fy-score__stavetext',c:'.fy-score__words'};
         await waitFor(expected[letter]);
         if(letter==='s')assert.equal(await inside("d.body.innerText.includes('4 of 4 frames ready')"),true);
         if(letter==='t')assert.equal(await inside("d.body.innerText.includes('16 s')"),true);
@@ -49,8 +49,9 @@ try {
     for (const [key,page] of [
       ['m','m'],['plan','modal'],['b','b'],['t','t'],['q','q'],['audition','q'],['generate:1','modal'],['compareReads','modal'],['keepAlternate','l'],
       ['g','g'],['l','l'],['restore','e'],['s','s'],['select:2','s'],['g','g'],['approved','h'],
-      ['take1','i'],['quote','modal'],['close','i'],['returned','j'],['compare3','j'],['accept','j'],
-      ['h','h'],['take1','i'],['returned','j'],['undo','j'],['i','i'],['interrupt','k'],['status','modal'],['close','k'],
+      ['take1','i'],['quote','modal'],['close','i'],['short','i'],['short','i'],['returned','j'],['compare3','j'],
+      ['flag','j'],['flag','j'],['reject','j'],['keep','j'],
+      ['h','h'],['take1','i'],['returned','j'],['reject','j'],['i','i'],['interrupt','k'],['status','modal'],['close','k'],
       ['a','a'],['k','k']
     ]) await test(key,page);
     assert.equal(await js("pending && kept.size===0 && settled.size===1"),true);
@@ -68,27 +69,54 @@ try {
     await test('stop','q');await test('r','r');
     await waitFor('.fy-swstage canvas');
     assert.equal(await inside("d.body.innerText.includes('Quick layout')&&d.body.innerText.includes('Build with Arke')"),true);
-    await test('t','t');await test('u','u');
-    await js("document.querySelector('#jsonText').value='{'");await test('validate','u');
-    assert.equal(await js("!!document.querySelector('#jsonError').textContent"),true);
-    await test('tryEdit','u');await test('validate','modal');await test('applyJson','t');
-    await until(()=>inside("d.querySelector('.fy-score__stavetext')?.textContent.includes('Wait a beat')"),{what:'applied JSON in Direct'});
-    await test('report','t');
-    assert.equal(await js("document.querySelector('.sheet').innerText.includes('Wait a beat')"),true);
-    await screenshot(fileURLToPath(new URL(width+'-299t-report.png',dir)));
-    await cdp('Emulation.setEmulatedMedia',{media:'print'});
-    assert.equal(await js("document.querySelector('.sheet').offsetHeight>0&&document.querySelector('#review').offsetHeight===0&&document.querySelector('.tabs').offsetHeight===0"),true);
-    await cdp('Emulation.setEmulatedMedia',{media:'screen'});
-    await test('u','u');await test('mode:Request','u');
-    assert.equal(await js("document.querySelector('#jsonText').readOnly&&document.querySelector('#jsonText').value.includes('Wait a beat')"),true);
-    await test('mode:Authored','u');await test('undoJson','u');await test('tryEdit','u');await test('normal','t');
+    // Direction: one switch under the scene's tabs. The Sheet prints, and a change made in Direct shows on it.
+    await test('t','t');
+    assert.equal(await js("document.querySelectorAll('#journey .tools .switch').length===1&&!document.querySelector('#journey .mini')&&[...document.querySelectorAll('[aria-label=\"Direction view\"] button')].map(b=>b.textContent.trim()).join('/')==='Read/Direct/Sound/Sheet'"),true);
+    await waitFor('.fy-score__stavetext');
+    assert.equal(await inside("getComputedStyle(d.querySelector('.fy-sw__toolbar')).display==='none'&&getComputedStyle(d.querySelector('.fy-sw__head')).display==='none'"),true);
     await until(()=>inside("d.querySelector('.fy-score__stavetext')?.textContent.includes('Casual')"),{what:'original note'});
     await inside("d.querySelector('.fy-score__stavetext').click()");await waitFor('.fy-score__staveedit');
     await inside("(()=>{const el=d.querySelector('.fy-score__staveedit');el.value='Hold longer.';el.blur();return true})()");
     await until(()=>js("playingFor(1)==='Hold longer.'"),{what:'Direct change'});
-    await test('u','u');await test('validate','u');
-    assert.equal(await js("document.querySelector('#jsonError').textContent.includes('Direction changed')"),true);
-    await test('normal','t');await test('v','v');
+    await test('report','t');
+    assert.equal(await js("document.querySelector('.sheet').innerText.includes('Hold longer.')&&document.querySelector('[aria-label=\"Direction view\"] .on').textContent.trim()==='Sheet'"),true);
+    await screenshot(fileURLToPath(new URL(width+'-299t-sheet.png',dir)));
+    await cdp('Emulation.setEmulatedMedia',{media:'print'});
+    assert.equal(await js("document.querySelector('.sheet').offsetHeight>0&&document.querySelector('#review').offsetHeight===0&&document.querySelector('.tabs').offsetHeight===0"),true);
+    await cdp('Emulation.setEmulatedMedia',{media:'screen'});
+    await test('subview:Read','t');await waitFor('.fy-score__words');
+    assert.equal(await js("!document.querySelector('.sheet')&&document.querySelector('[aria-label=\"Direction view\"] .on').textContent.trim()==='Read'"),true);
+    // Storyboard: its layouts and Flow on the scene page's one switch. The Studio screen inside shows no tabs of its own.
+    await test('s','s');await waitFor('.fy-swrow__frame');
+    assert.equal(await inside("getComputedStyle(d.querySelector('.fy-sw__tabs')).display==='none'"),true);
+    assert.equal(await js("[...document.querySelectorAll('[aria-label=\"Storyboard view\"] button')].map(b=>b.textContent.trim()+(b.classList.contains('on')?'*':'')).join('/')"),'Grid/List*/Flow');
+    if(width>760){
+      await test('board:Flow','s');
+      await until(()=>inside("d.querySelector('.fy-sw__tab[data-on]')?.textContent==='Flow'"),{what:'Flow from the switch'});
+      await test('board:List','s');
+      await until(()=>inside("d.querySelector('.fy-sw__tab[data-on]')?.textContent==='Storyboard'&&!!d.querySelector('.fy-swrow__frame')"),{what:'List from the switch'});
+    }
+    // The frames revision 7 added: a conform shown before it applies, script findings that gate nothing, a repeated set-up.
+    await js("example('w')");await test('conformOk','w');
+    assert.equal(await js("conformed&&!!document.querySelector('[data-do=unconform]')"),true);
+    await test('unconform','w');
+    await js("example('x')");
+    assert.equal(await js("document.querySelectorAll('.finding').length"),2);
+    await test('leave0','x');
+    assert.equal(await js("document.querySelectorAll('.finding').length===1&&!!document.querySelector('[data-do=e]')"),true);
+    await js("example('y')");
+    assert.equal(await js("document.querySelectorAll('.trio img').length===3&&document.querySelectorAll('.lands.long .on').length===3"),true);
+    // Two states the examples reach by a press: a take held out by a finding, and a balance too short to send.
+    await js("example('j')");await test('flag','j');
+    assert.equal(await js("document.querySelectorAll('.tells .bad').length===1&&!kept.has(1)&&!!document.querySelector('[data-do=retake]')"),true);
+    if(width!==1090)await screenshot(fileURLToPath(new URL(width+'-299j-finding.png',dir)));
+    await test('flag','j');
+    await js("example('i')");await test('short','i');
+    assert.equal(await js("document.querySelector('#journey button.primary').disabled"),true);
+    if(width!==1090)await screenshot(fileURLToPath(new URL(width+'-299i-short.png',dir)));
+    await test('short','i');
+    await js("example('t')");
+    await test('v','v');
     await test('select:3','v');await test('shotPage','r');await waitFor('[data-testid="shot-page"]');
     await test('v','v');await test('previewScene','s');await waitFor('.fy-sw__tabs');
     assert.equal(await inside("d.querySelector('.fy-sw__tab[data-on]').textContent==='Preview'"),true);

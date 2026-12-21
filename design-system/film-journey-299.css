@@ -261,3 +261,28 @@ dialog h2 {margin:7px 0 16px}
   .native[data-native=q] iframe {height:770px}
   .native[data-native=p] iframe {height:1030px}
 }
+/* Fifth draw · SPEC-069 revision 7: where a take lands, its tells, script findings and a conform */
+.lands {position:relative;height:22px;margin:12px 0 10px;background:var(--muted);border-radius:6px;font:var(--type-label);overflow:hidden}
+.lands i {position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;font-style:normal;color:var(--quiet);border-right:1px solid var(--background)}
+.lands .on {background:var(--foreground);color:var(--background)}
+.split+.lands {margin-top:18px}
+.lands.long {height:28px;margin:18px 0}
+.trio {display:grid;gap:14px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.trio figure {margin:0}
+.trio img {display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:7px;border:1px solid var(--border)}
+.trio figcaption {display:flex;justify-content:space-between;gap:10px;padding:8px 2px;font:var(--type-ui)}
+.tells {display:grid;grid-template-columns:repeat(32,1fr);gap:2px;margin:0 0 14px}
+.tells i {height:12px;border-radius:2px;background:var(--border)}
+.tells .bad {background:var(--destructive)}
+.finding {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:10px 0 10px 46px;padding:8px 14px;border:1px solid var(--border);border-left:3px solid var(--foreground);border-radius:8px;font:var(--type-ui)}
+.conform .lane i {position:absolute;top:1px;bottom:1px;display:flex;align-items:center;justify-content:center;border-radius:5px;font:var(--type-label);font-style:normal;white-space:nowrap;border-right:1px solid var(--background);background:var(--border)}
+.conform .lane .ifeBar {background:#e7c698;color:#412819}
+.conform .lane .moved {outline:2px solid var(--foreground);outline-offset:1px}
+.conform .lane .off {opacity:.45}
+.conform .lane .touch {background:transparent;border:0;border-left:2px solid var(--foreground);border-radius:0;padding-left:6px;justify-content:flex-start}
+.conform .lane>span {white-space:nowrap}
+.conform .lane {grid-template-columns:96px 1fr}
+.conform .ruler {margin-left:96px}
+.repairs {display:flex;align-items:center;gap:14px}
+#journey button.primary:disabled {opacity:.45;cursor:default}
+@media(max-width:600px){.trio {grid-template-columns:1fr}.finding {margin-left:0}.conform .lane {grid-template-columns:82px 1fr}.conform .ruler {margin-left:82px}.conform .lane .ifeBar {font-size:0}}
