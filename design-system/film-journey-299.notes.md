@@ -1,6 +1,6 @@
 # Turn 299 · Direct a scene in Na Love or Juju
 
-**Fourth draw · proposed for owner review · SPEC-069 revision 4 · #3815 · draft PR #3831**
+**Fourth draw · approved by the owner on 21 December 2026 · SPEC-069 · #3815 · PR #3831**
 
 Build the [interactive review](film-journey-299.review.html) with `node design-system/film-journey-299.mjs` before opening it from this checkout.
 The generated client bundle lives in .dev. The portable version includes it in one file.
@@ -117,7 +117,7 @@ Expand it to command level in the relevant issue before changing behaviour.
 - **#3833 · 299t–u** Keep the existing directing and sound tools. One scene has one Arke Score. Normal preserves the current workspace. HTML presents a short report with framing, timings, words, action, playing, sound and review flags. JSON edits authored fields with validation and a reviewed diff. Keep resolved data, request and submission history protected.
 - **#3829, #3830 · 299v** Preserve shortcuts and direct entry to Shot, Direction, Stage, Preview, Play lines, Cut and chat. Test old films and selective invalidation before rollout.
 
-## Interaction rules proposed for approval
+## Approved interaction rules
 
 1. Create one episodic film, approve the whole adaptation and establish common references once.
    Leave room for specific scenes to override wardrobe, place, sound or camera choices.
@@ -160,8 +160,7 @@ score changes in memory. External operations, speech generation, recording, real
 assistant construction, persistence, history, render, spend and delivery require the application.
 Some controls remain visible without a connected service. A compact workspace can put layouts
 inside Scene tools. Check Flow at desktop width. The JSON example edits goingIn and playing
-and keeps other fields protected. Printing uses the browser. No provider connection, actual adoption, world mutation or film export. Turn 303 awaits owner approval
-of 299. Registration in the approved master also waits for that decision.
+and keeps other fields protected. Printing uses the browser. No provider connection, actual adoption, world mutation or film export. The owner approved 299a–v on 21 December 2026 at commit `5f380c8b5`. This approves the workflow design and preservation contract. Turn 303 covers the animatic player separately. No change to production behaviour or reduction of a capability was approved.
 
 Run from the root with Chrome available.
 
