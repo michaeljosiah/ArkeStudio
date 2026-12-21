@@ -826,17 +826,19 @@ function effectPictureGraph(plan: ExportPlan, worldDir: string, slateFont: strin
       } else {
         // Keep the last source frame at or before the production sample, including a non-aligned
         // in-point. Input seeking would discard that predecessor and pick the following frame.
-        // A film at another speed or backwards is read on a finer clock. `setpts` drops what is
-        // left of a tick, and in the source's own ticks (a millisecond in Matroska) that moved a
-        // frame which starts just after a sample onto it: a reversed film opened a frame late.
-        // So its stamps go to microseconds first, and a frame within the Viewer's own tolerance
+        // The stamps are read on a finer clock than the source's own. `setpts` drops what is
+        // left of a tick, and in the source's ticks (a millisecond in Matroska, a whole frame in
+        // a film whose time base is its frame rate) that moved a frame which starts just after a
+        // sample onto it: a reversed film opened a frame late, and so did a film of frame-long
+        // ticks trimmed anywhere its in-point was not a whole number of them (issue 3808).
+        // So the stamps go to microseconds first, and a frame within the Viewer's own tolerance
         // of the sample counts as on it. A frame that starts exactly on a sample (every other
         // one at 2x) then falls the same way in the Viewer and here (SPEC-037 R-40).
         // Its last frame is also held before the frames are counted, not only after. `fps` ends
         // its output where the source ends, rounded as every stamp is, and at 4x the last source
         // frames sit closer than the film's: the frame the film should end on was never let out,
         // and the hold after it held the frame before.
-        const retime = speed === 1 && !reverse ? `setpts=PTS-STARTPTS-${sourceAt}/TB`
+        const retime = speed === 1 && !reverse ? `settb=expr=1/1000000,setpts=PTS-STARTPTS-${sourceAt + PICTURE_SAMPLE_TOLERANCE_SEC}/TB`
           : `settb=expr=1/1000000,setpts=(PTS-STARTPTS-${sourceAt + PICTURE_SAMPLE_TOLERANCE_SEC}/TB)/${speed},tpad=stop_mode=clone:stop_duration=${seconds + 1}`;
         const conform = `${retime},fps=fps=${fps}:round=up:start_time=0,tpad=stop_mode=clone:stop_duration=${seconds},trim=end_frame=${count}`;
         const sized = `format=gbrap,${framed}scale=${rect.width}:${rect.height}:flags=bilinear,setsar=1`;
@@ -1158,13 +1160,15 @@ export function buildFfmpegArgs(plan: ExportPlan, worldDir: string, outFile: str
        * second of decoding and not the whole head of a long source, and the frames are chosen on
        * the clip's own clock below. A read from the file's start counts from its first frame, as
        * the compositor's does; a seek counts from where it landed, which FFmpeg measures from
-       * the file's start.
+       * the file's start. The clock is in microseconds before anything is taken from it, as the
+       * compositor's is: in a film whose ticks are a frame long, taking the Viewer's tolerance
+       * off a stamp moved it a whole frame, and every clip opened a frame late.
        */
       const inSec = item.inSec ?? 0, seekSec = inSec > PICTURE_SEEK_LEAD_SEC ? inSec - PICTURE_SEEK_LEAD_SEC : 0;
       if (seekSec > 0) args.push("-ss", seekSec.toFixed(6));
       if (item.outSec !== undefined) args.push("-to", String(item.outSec));
       args.push("-i", `${worldDir}/${item.path}`);
-      const clock = seekSec > 0 ? `setpts=PTS-${PICTURE_SEEK_LEAD_SEC + PICTURE_SAMPLE_TOLERANCE_SEC}/TB` : `setpts=PTS-STARTPTS-${inSec + PICTURE_SAMPLE_TOLERANCE_SEC}/TB`;
+      const clock = `settb=expr=1/1000000,${seekSec > 0 ? `setpts=PTS-${PICTURE_SEEK_LEAD_SEC + PICTURE_SAMPLE_TOLERANCE_SEC}/TB` : `setpts=PTS-STARTPTS-${inSec + PICTURE_SAMPLE_TOLERANCE_SEC}/TB`}`;
       /*
        * Conformed to the shot's slot, which is what makes the slot binding (issue 450).
        *

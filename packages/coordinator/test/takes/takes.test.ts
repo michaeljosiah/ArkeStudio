@@ -726,7 +726,7 @@ describe("the derived cut (R-14..R-16, D9, §3.2)", () => {
     // so its first frame is the one at or before 8s, as the Viewer shows it (issue 3808).
     const ss = args.indexOf("-ss");
     assert.equal(args[ss + 1], "7.000000");
-    assert.match(args[args.indexOf("-filter_complex") + 1]!, /setsar=1,setpts=PTS-1\.0001\/TB,fps=fps=\d+:round=up:start_time=0,/);
+    assert.match(args[args.indexOf("-filter_complex") + 1]!, /setsar=1,settb=expr=1\/1000000,setpts=PTS-1\.0001\/TB,fps=fps=\d+:round=up:start_time=0,/);
     assert.equal(args[args.indexOf("-to") + 1], "12");
     await store.close();
   });

@@ -41,13 +41,13 @@ async function run(args: string[], input?: Uint8Array): Promise<Buffer> {
  * bottom. H.264 with B-frames in MP4, as a generated take arrives, so a seek lands between
  * keyframes and the first frame's stamp is the container's to say.
  */
-async function numbered(dir: string, name: string, source: number, frames: number): Promise<void> {
+async function numbered(dir: string, name: string, source: number, frames: number, timescale?: number): Promise<void> {
   const pixels = new Uint8Array(frames * WIDTH * HEIGHT);
   for (let i = 0; i < frames; i++) for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) {
     pixels[i * WIDTH * HEIGHT + y * WIDTH + x] = y >= HEIGHT * 2 / 3 ? level(source) : level(x < WIDTH / 2 ? i % LEVELS : Math.floor(i / LEVELS) % LEVELS);
   }
   await run(["-y", "-f", "rawvideo", "-pixel_format", "gray", "-video_size", `${WIDTH}x${HEIGHT}`, "-framerate", String(RATE), "-i", "pipe:0",
-    "-c:v", "libx264", "-bf", "2", "-g", "12", "-crf", "6", "-pix_fmt", "yuv420p", join(dir, name)], pixels);
+    "-c:v", "libx264", "-bf", "2", "-g", "12", "-crf", "6", "-pix_fmt", "yuv420p", ...(timescale ? ["-video_track_timescale", String(timescale)] : []), join(dir, name)], pixels);
 }
 
 /** What each delivered frame shows, as `source:frame`. */
@@ -105,6 +105,12 @@ const CUTS: Array<{ name: string; clips: Placed[]; expected: string[] }> = [
     clips: [{ path: "a.mp4", source: 1, frames: 4 }, { path: "b.mp4", source: 2, frames: 5, inSec: 0.55 }, { path: "c.mp4", source: 3, frames: 5, inSec: 0.53 },
       { path: "a.mp4", source: 1, frames: 4, inSec: 1.72 }, { path: "b.mp4", source: 2, frames: 4, inSec: 1.7 }],
     expected: [...run_(1, 0, 4), ...run_(2, 13, 5), ...run_(3, 12, 5), ...run_(1, 41, 4), ...run_(2, 40, 4)] },
+  // A film whose clock ticks once a frame: a stamp cannot be moved by less than a frame there,
+  // so the sample's tolerance has to be taken on a finer clock or frame 1 lands on frame 0.
+  { name: "a film whose time base is one frame, whole, trimmed on a frame and between two",
+    clips: [{ path: "coarse.mp4", source: 5, frames: 6 }, { path: "coarse.mp4", source: 5, frames: 5, inFrames: 12 }, { path: "coarse.mp4", source: 5, frames: 5, inFrames: 40 },
+      { path: "coarse.mp4", source: 5, frames: 4, inSec: 0.55 }, { path: "coarse.mp4", source: 5, frames: 4, inSec: 1.72 }],
+    expected: [...run_(5, 0, 6), ...run_(5, 12, 5), ...run_(5, 40, 5), ...run_(5, 13, 4), ...run_(5, 41, 4)] },
   { name: "a frame held out of the middle of a film",
     clips: [{ path: "a.mp4", source: 1, frames: 6 }, { path: "b.mp4", source: 2, frames: 1, inFrames: 17 }, { path: "c.mp4", source: 3, frames: 6 }],
     expected: [...run_(1, 0, 6), ...run_(2, 17, 1), ...run_(3, 0, 6)] },
@@ -119,7 +125,7 @@ for (const [path, render] of [["plain", plain], ["compositor", composited]] as c
     test(`${path} export: ${cut.name} delivers every frame on its frame`, { skip: !available }, async () => {
       const dir = await mkdtemp(join(tmpdir(), "arke-frame-exact-"));
       try {
-        await numbered(dir, "a.mp4", 1, 60); await numbered(dir, "b.mp4", 2, 60); await numbered(dir, "c.mp4", 3, 60); await numbered(dir, "one.mp4", 4, 1);
+        await numbered(dir, "a.mp4", 1, 60); await numbered(dir, "b.mp4", 2, 60); await numbered(dir, "c.mp4", 3, 60); await numbered(dir, "one.mp4", 4, 1); await numbered(dir, "coarse.mp4", 5, 60, RATE);
         assert.deepEqual(await render(dir, cut.clips), cut.expected);
       } finally { await rm(dir, { recursive: true, force: true }); }
     });
