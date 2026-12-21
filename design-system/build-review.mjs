@@ -28,6 +28,14 @@ const TOKENS = "_ds/specone-design-system-b87656f3-7e74-4657-8cc8-d1409352969e/t
  * (drawn, not built). `checked` dates the notes — a note is as good as its date.
  */
 const SCREENS = [
+  // BEGIN ANIMATIC 303
+  {"group":"Review the animatic · turn 303","screen":"Watch","frame":"303a","route":"World / Production / Film","status":"drawn","checked":"2026-12-21","controls":[],"notes":["Approved 21 December 2026. Existing functionality takes precedence over prototype omissions."]},
+  {"group":"Review the animatic · turn 303","screen":"Review","frame":"303b","route":"World / Production / Film","status":"drawn","checked":"2026-12-21","controls":[],"notes":["Approved 21 December 2026. Existing functionality takes precedence over prototype omissions."]},
+  {"group":"Review the animatic · turn 303","screen":"A longer reading","frame":"303c","route":"World / Production / Film","status":"drawn","checked":"2026-12-21","controls":[],"notes":["Approved 21 December 2026. Existing functionality takes precedence over prototype omissions."]},
+  {"group":"Review the animatic · turn 303","screen":"Missing picture","frame":"303d","route":"World / Production / Film","status":"drawn","checked":"2026-12-21","controls":[],"notes":["Approved 21 December 2026. Existing functionality takes precedence over prototype omissions."]},
+  {"group":"Review the animatic · turn 303","screen":"Compare","frame":"303e","route":"World / Production / Film","status":"drawn","checked":"2026-12-21","controls":[],"notes":["Approved 21 December 2026. Existing functionality takes precedence over prototype omissions."]},
+  {"group":"Review the animatic · turn 303","screen":"Episode","frame":"303f","route":"World / Production / Film","status":"drawn","checked":"2026-12-21","controls":[],"notes":["Approved 21 December 2026. Existing functionality takes precedence over prototype omissions."]},
+  // END ANIMATIC 303
   // BEGIN JOURNEY 299
   {"group":"Direct a scene · turn 299","screen":"Production, all eight episode decisions, resume work and shared context","frame":"299a","route":"World / Production / Film","status":"drawn","checked":"2026-12-21","controls":[],"notes":["Approved 21 December 2026. Existing functionality takes precedence over prototype omissions."]},
   {"group":"Direct a scene · turn 299","screen":"Episode 1, progress by scene, screenplay, rough cut and continuity","frame":"299b","route":"World / Production / Film","status":"drawn","checked":"2026-12-21","controls":[],"notes":["Approved 21 December 2026. Existing functionality takes precedence over prototype omissions."]},
@@ -1305,6 +1313,7 @@ const SCREENS = [
 
 /** Standalone pages in this folder and where they stand. Listed here so it is findable at all. */
 const PAGES = [
+  { file: "film-animatic-303.review.html", what: "Turn 303 · Review the animatic in Na Love or Juju. Build the Studio panels with node design-system/film-animatic-303.mjs.", state: "approved 21 December 2026 · design only" },
   { file: "film-journey-299.review.html", what: "Turn 299 · Direct a scene in Na Love or Juju. Build the Studio panels with node design-system/film-journey-299.mjs.", state: "approved 21 December 2026 · design only" },
   { file: "film-player-298.review.html", what: "Turn 298: A film to Arke Player. An episode of a film made into its Arke Player package on Publish: the card, the sheet that reads its chapters, titles, series, cast and covers from the production, the package made, and Arke making it from a note.", state: "approved 19 December 2026; not built" },
   { file: "fix-spot-297.review.html", what: "Turn 297: Fix a spot. A speck painted out of a picture or a take on the Bench without making it again: the spot marked, Local or Model, the fix landed as the next take with Before and After, a take’s spot followed through its frames, and Arke answering a note with the same fix.", state: "approved 18 December 2026; not built" },

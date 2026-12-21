@@ -1,8 +1,8 @@
 # Turn 303 · Review the animatic
 
-**Proposed for owner review** · Na Love or Juju · Episode 1 · Scene 05 · Suya at Midnight.
+**Approved by the owner on 21 December 2026** · Na Love or Juju · Episode 1 · Scene 05 · Suya at Midnight.
 [Approved turn 299](film-journey-299.notes.md) establishes the scene as the working unit.
-This proposal expands 299g. It does not authorize implementation, spending or a change of default.
+This design expands 299g. It does not authorize implementation, spending or a change of default.
 
 Build with `node design-system/film-animatic-303.mjs` from the checkout root.
 Open [the local review](film-animatic-303.review.html#303a) after building, or copy the
@@ -25,6 +25,16 @@ The time display reads minutes, seconds and frames. The right edge at 16s is the
 | [303d · Missing picture](film-animatic-303.review.html#303d) | Shot 03 stays three seconds long with sound. Approval is blocked. Restore the drawing and recheck readiness. | R-18, R-20 · #3821–#3823 |
 | [303e · Compare](film-animatic-303.review.html#303e) | Toggle Working Cut and Approved animatic on Ade’s close-up. The photograph stands in for aligned footage. The same dialogue plays against both. | R-21, R-31–R-33 · #3823, #3827 |
 | [303f · Episode](film-animatic-303.review.html#303f) | The scene starts at 08:50 on the episode clock. Scene 06 can still need drawings if no dependency crosses the boundary. | R-46–R-51 · #3833, #3834 |
+
+## Approved interaction rules
+
+1. Play the scene on the same Cut as the episode. Keep Preview, Larger, Play lines, solo, rate, the filmstrip, selection and existing playback routes.
+2. Keep measured dialogue, effects, music and picture aligned during seek, range playback and looping. Preserve manual edits and the existing Stage fallback.
+3. Leave a missing picture’s time and sound in place, label the gap and block approval until resolved.
+4. Review pacing, shot coverage, continuity and mix before pinning the scene. Approval never queues or pays for a job.
+5. Compare the working Cut and pinned animatic at the same frame. Keep the prior approval playable after revision. Recheck only affected timing and dependencies.
+6. Show episode context on the same timeline. Independent scenes may advance while adjacent work is unfinished. Validate crossing dependencies.
+7. Preserve all existing functionality. Demonstration media, in-memory decisions and limited episode playback cannot narrow the implementation. Any reduction requires explicit owner approval.
 
 ## Preservation inventory · R-61–R-63
 
