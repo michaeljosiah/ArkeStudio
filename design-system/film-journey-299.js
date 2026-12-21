@@ -229,11 +229,11 @@ function info(action){
   modal(...panels[action]);
 }
 function draw(){
-  stopSamples();clearInterval(playTimer);
-  if(stage!==layouts[shot]){stage=layouts[shot];camera=layoutDrafts[shot];}
+  stopSamples();
   $('.fy-prodrail').innerHTML=rail();
   $('#journey').dataset.screenLabel='299'+page+' '+examples[sequence.indexOf(page)][0];
   $('#journey').innerHTML=page==='a'?overview():page==='m'?setup():page==='n'?adoption():'bo'.includes(page)?episode():'ijk'.includes(page)?takePage():scene();
+  mountClient();
   $('#example').value=page;
   $('#prev').disabled=page==='a';
   $('#next').disabled=page==='v';
@@ -244,6 +244,7 @@ function draw(){
 function example(id){
   resetStudio();page=id;if(id==='c')modes.t='Read';shot='pqrstuv'.includes(id)?1:0;take=0;kept.clear();settled.clear();
   changed=id==='l';approved='hijklo'.includes(id);pending=id==='k';finished=id==='o';
+  syncVoice();
   if(finished){kept.add(0);kept.add(1);settled.add(0);settled.add(1);}
   if(id==='j'){take=1;shot=2;settled.add(1);}
   draw();
@@ -264,8 +265,8 @@ function go(key){
   else if(key==='interrupt'){pending=true;page='k';}
   else if(key==='accept'){kept.add(take);}
   else if(key==='undo'){kept.delete(take);finished=false;}
-  else if(key==='long'){changed=true;finished=false;page='l';}
-  else if(key==='restore'){changed=false;page='e';}
+  else if(key==='long'){changed=true;syncVoice();finished=false;page='l';}
+  else if(key==='restore'){changed=false;syncVoice();page='e';}
   else return info(key);
   draw();
 }
@@ -274,7 +275,7 @@ $('#example').onchange=e=>example(e.target.value);
 $('#prev').onclick=()=>example(sequence[sequence.indexOf(page)-1]);
 $('#next').onclick=()=>example(sequence[sequence.indexOf(page)+1]);
 $('#guide').onclick=()=>info('guide');
-$('#theme').onclick=e=>{e.target.textContent=document.documentElement.classList.toggle('dark')?'Light':'Dark';};
+$('#theme').onclick=e=>{e.target.textContent=document.documentElement.classList.toggle('dark')?'Light':'Dark';$('#studio')?.contentDocument.documentElement.classList.toggle('dark',document.documentElement.classList.contains('dark'));};
 document.addEventListener('click',e=>{
   const key=e.target.closest('[data-do]')?.dataset.do;
   if(key)go(key);

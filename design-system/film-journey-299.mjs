@@ -1,6 +1,7 @@
 // Turn 299 is a review proposal. Registration in the design master awaits the owner's decision.
 // node design-system/film-journey-299.mjs [--portable]
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { clientDocument } from './film-journey-299.client.mjs';
 import { screens } from './film-player-298.app.mjs';
 const at = name => new URL(name, import.meta.url);
 const read = name => readFileSync(at(name), 'utf8');
@@ -36,6 +37,13 @@ const js = read('film-journey-299.workspaces.js')+'\n'+read('film-journey-299.js
 const script = portable ? '<script>'+js.replace(/assets\/[\w-]+\.(?:jpg|png|wav)/g, file =>
   data(file,file.endsWith('.wav')?'audio/wav':file.endsWith('.png')?'image/png':'image/jpeg'))+'</script>'
   : '<script src="film-journey-299.workspaces.js"></script><script src="film-journey-299.js"></script>';
+mkdirSync(at('../.dev/'),{recursive:true});
+const bridge = await clientDocument()+
+  'window.sheetData='+JSON.stringify(data('assets/film-journey-299-boards.png','image/png'))+';'+
+  'window.actorImages='+JSON.stringify(['ade','ife'].map(x=>data('assets/juju-'+x+'.jpg','image/jpeg')))+';'+
+  'window.voiceData='+JSON.stringify(['ade1','ife1','ife2','ade2'].map(x=>data('assets/film-journey-299-'+x+'.wav','audio/wav')))+';';
+if(!portable)writeFileSync(at('../.dev/film-journey-299.client.js'),bridge);
+const embed=portable?'<script>'+bridge+'</script>':'<script src="../.dev/film-journey-299.client.js"></script>';
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Turn 299 · Na Love or Juju · Direct a scene</title>
@@ -49,6 +57,6 @@ ${css}</head><body>
 </nav>
 <dialog aria-labelledby="detail-title"></dialog>
 <script>const peaks=${JSON.stringify(peaks)};</script>
-${script}</body></html>`;
+${embed}${script}</body></html>`;
 if (portable) mkdirSync(at('../.dev/'),{recursive:true});
 writeFileSync(at((portable?'../.dev/':'')+'film-journey-299.review.html'),html);

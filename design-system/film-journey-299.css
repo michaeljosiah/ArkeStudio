@@ -186,11 +186,6 @@ dialog h2 {margin:7px 0 16px}
 .peaks i {flex:1;background:var(--quiet);border-radius:3px}
 .audible .peaks i {background:var(--voice-1)}
 #journey .reading button,dialog .reading button {padding:5px 9px}
-.model {background:#20252a;color:#dedede;border-radius:10px;overflow:hidden}
-.model>div:first-child {padding:13px 16px;font:var(--type-label)}
-.model svg {display:block;width:100%;font:var(--type-ui)}
-.slider output {float:right;color:var(--quiet)}
-.slider input {display:block;width:100%;margin:10px 0;accent-color:var(--foreground)}
 .sequence,.filmstrip,.destinations {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:24px}
 #journey :is(.sequence,.filmstrip) button {display:grid;width:100%;min-width:0;gap:9px;align-content:start}
 .sequence b,.filmstrip small,.destinations small {display:block;margin-top:3px}
@@ -248,4 +243,21 @@ dialog h2 {margin:7px 0 16px}
   .sheet {color:#111;background:white;border:none;max-width:none;padding:0}
   .sheet .sketch {print-color-adjust:exact}
   #journey .sheet :is(p,small) {color:#333}
+}
+.native {margin:14px 0;background:var(--background);min-width:0}
+.nativeHead {display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px}
+.nativeHead small {display:block}
+.native iframe {display:block;width:100%;height:max(660px,76dvh);border:1px solid var(--border);border-radius:9px;background:var(--background)}
+.native.expanded {position:fixed;inset:0;z-index:1000;padding:12px;margin:0;display:flex;flex-direction:column}
+.native.expanded iframe {flex:1;min-height:0}
+#clientStatus {display:block;padding:6px 0}
+.native[data-native=q] iframe {height:650px}
+.native[data-native=p] iframe {height:840px}
+@media(max-width:600px){.native iframe {height:790px}}
+.native:not(.expanded) .nativeHead .switch {display:none}
+.nativeHead {flex-wrap:wrap}
+@media(max-width:600px){
+  .nativeHead .switch {order:3;width:100%;justify-content:center}
+  .native[data-native=q] iframe {height:770px}
+  .native[data-native=p] iframe {height:1030px}
 }
