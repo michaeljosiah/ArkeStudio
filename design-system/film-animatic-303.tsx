@@ -32,7 +32,7 @@ const frames=[0,96,192,264,384],fps=24;
 const pad=n=>String(n).padStart(2,'0');
 const stamp=f=>[Math.floor(f/1440),Math.floor(f/24)%60,Math.floor(f%24)].map(pad).join(':');
 const clamp=(n,a,b)=>Math.max(a,Math.min(n,b));
-const originalFrame=()=>({long:false,music:false});
+const originalFrame=()=>({long:false,music:false,source:'drawing'});
 const quote=i=>original[i][2]+' · “'+original[i][3]+'”';
 const starts=[1,5,8,12.6];
 const noFiles=[];
@@ -91,16 +91,17 @@ function schedule(time,end,edit){
 }
 const initial=()=>/^#303[a-h]$/.test(location.hash)?location.hash.at(-1):'a';
 function Review({id}){
-  const [edit,setEdit]=useState({long:id==='c',music:false});
+  // In two examples shot 01 has a blockout on file as well as its drawing. Preview as shipped plays a current blockout
+  // ahead of a drawing; choosing the drawing is the proposal, shown here by leaving the blockout off the shot. Which
+  // picture plays is part of the edit, like a reading or the music: an approval pins it, and changing it afterwards
+  // is a change to review.
+  const blocked='gh'.includes(id);
+  const [edit,setEdit]=useState({long:id==='c',music:false,source:blocked?'blockout':'drawing'});
   const [baseline,setBaseline]=useState('ce'.includes(id)?originalFrame():null);
   const [prior,setPrior]=useState(null);
   const [missing,setMissing]=useState(id==='d');
   const [compare,setCompare]=useState(false);
   const [mixed,setMixed]=useState(id==='e');
-  // In two examples shot 01 has a blockout on file as well as its drawing. Preview as shipped plays a current blockout
-  // ahead of a drawing; choosing the drawing is the proposal, shown here by leaving the blockout off the shot.
-  const blocked='gh'.includes(id);
-  const [source,setSource]=useState(blocked?'blockout':'drawing');
   const [choosing,setChoosing]=useState(id==='h');
   const [panel,setPanel]=useState('bd'.includes(id)?'check':'ce'.includes(id)?'change':id==='f'?'episode':'watch');
   const [loop,setLoop]=useState(false),[range,setRange]=useState(false);
@@ -108,8 +109,9 @@ function Review({id}){
   const [open,setOpen]=useState(false),[audioError,setAudioError]=useState(false);
   const offset=panel==='episode'?530*fps:0;
   const which=currentShot(frame);
-  const changed=baseline&&(baseline.long!==edit.long||baseline.music!==edit.music);
+  const changed=baseline&&(baseline.long!==edit.long||baseline.music!==edit.music||baseline.source!==edit.source);
   const active=compare==='prior'?prior:compare&&baseline?baseline:edit;
+  const source=active.source;
   useLayoutEffect(()=>{host.audio=demo.audio.slice();host.audio[1]=demo.audio[active.long?2:1];dismissPlayback();clearPlaylist();},[active]);
   const gap=missing&&!compare;
   const from=range?96:0,to=range?192:384;
@@ -190,11 +192,11 @@ function Review({id}){
             <span>SHOT {pad(which+1)}</span>
             <b>{gap&&which===2?'Gap · Shot 03 needs a picture':lineIndex!==undefined?quote(lineIndex):mixed&&!compare&&which===3?'Stand-in still · dialogue unchanged':which===2?'Paper rustles · no dialogue':original[which][6]}</b>
             {blocked&&which===0&&<span className="source303">
-              <button type="button" aria-haspopup="dialog" aria-expanded={choosing} onClick={()=>setChoosing(!choosing)}>{source==='blockout'?'Blockout':'Drawing'} ▾</button>
+              <button type="button" aria-haspopup="dialog" aria-expanded={choosing&&!compare} disabled={!!compare} onClick={()=>setChoosing(!choosing)}>{source==='blockout'?'Blockout':'Drawing'} ▾</button>
               <a href="../design-system/film-journey-299.review.html#299r">Edit Stage</a>
-              {choosing&&<div className="choose303" role="dialog" aria-label="Shot 01 picture">
+              {choosing&&!compare&&<div className="choose303" role="dialog" aria-label="Shot 01 picture">
                 {[['drawing','Drawing',images[0]],['blockout','Blockout',demo.blockout[1]]].map(([key,name,src])=>
-                  <button type="button" key={key} aria-pressed={source===key} onClick={()=>{pause();setSource(key);setChoosing(false);}}><img alt="" src={src}/><b>{name}</b></button>)}
+                  <button type="button" key={key} aria-pressed={source===key} onClick={()=>{modify({source:key});setChoosing(false);}}><img alt="" src={src}/><b>{name}</b></button>)}
               </div>}
             </span>}
           </div>
@@ -244,7 +246,8 @@ function Review({id}){
               <p>{changedNote?(edit.long?'Ife’s line now ends at 6.8s. The pause before the touch shrinks by 0.6s.':'Ife’s line now ends at 6.2s. The pause grows by 0.6s.'):'Dialogue timing matches the approved version.'}</p>
               {prior&&<button aria-pressed={compare==='prior'} onClick={()=>setCompare(compare==='prior'?false:'prior')}>{compare==='prior'?'Playing prior approval · Back to Cut':'Compare prior approval'}</button>}
               {changedNote&&<div className="diff303"><span>Approved · {baseline.long?'1.8':'1.2'}s</span><i style={{width:baseline.long?'90%':'60%'}}/><span>Working · {edit.long?'1.8':'1.2'}s</span><i style={{width:edit.long?'90%':'60%'}}/></div>}
-              {changed&&<p>{changedNote?'Review take 1 and listen to the changed pause.':'Review the scene mix.'} All four drawings remain approved.</p>}
+              {baseline.source!==edit.source&&<p>Shot 01 now plays its {edit.source}. The approved animatic plays its {baseline.source}.</p>}
+              {changed&&baseline.source===edit.source&&<p>{changedNote?'Review take 1 and listen to the changed pause.':'Review the scene mix.'} All four drawings remain approved.</p>}
               {baseline.music!==edit.music&&<p>Temporary music changed. Take prompts are unchanged.</p>}
               {button(changedNote?'Restore approved reading':'Try alternate reading',()=>{modify({long:!edit.long});seek(120);})}
               <hr/><label className="check303"><input type="checkbox" checked={mixed} onChange={()=>setMixed(!mixed)}/>Use a stand-in still for shot 04</label>
@@ -280,7 +283,7 @@ function Review({id}){
     </footer>
     {open&&<dialog aria-label="Confirm scene approval" ref={el=>{if(el&&!el.open)el.showModal();}} onCancel={()=>setOpen(false)}>
       <small>EPISODE 1 · SCENE 05</small><h2>Approve Suya at Midnight?</h2>
-      <p>Keep a read-only copy of these 384 frames, four drawings, three readings, cue placements and the mix{edit.music?' with temporary piano':''}.</p>
+      <p>Keep a read-only copy of these 384 frames, {edit.source==='blockout'?'three drawings, one blockout':'four drawings'}, three readings, cue placements and the mix{edit.music?' with temporary piano':''}.</p>
       <p>This offline example resets when you switch examples. No charge or submission.</p>
       {button('Cancel',()=>setOpen(false))} {button('Pin approved animatic',()=>{if(!canApprove)return;setPrior(baseline);setBaseline({...edit});setCompare(false);setOpen(false);setPanel('change');},'solid303')}
     </dialog>}

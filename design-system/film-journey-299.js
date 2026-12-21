@@ -51,7 +51,11 @@ const btn=(text,action,cls='')=>`<button class="${cls}" data-do="${action}">${te
 const primary=(text,action)=>btn(text+' '+arrow,action,'primary');
 const line=(left,right)=>`<div class="line"><span>${left}</span><b>${right}</b></div>`;
 const dialog=$('dialog');
-let page='a', shot=0, take=0, changed=false, approved=false, pending=false, finished=false, flagged=false, short=false, conformed=false;
+let page='a', shot=0, take=0, changed=false, approved=false, pending=false, finished=false, flagged=false, short=false, conformed=false, clip=false;
+// In the 299z example take 1 sends shot 01's blockout as its camera. Its price and its inputs follow the take through
+// every page and every confirmation, so no step quotes the request without the clip.
+const withClip=id=>clip&&id===0;
+const costOf=id=>withClip(id)?.92:.6, priceOf=id=>'$'+costOf(id).toFixed(2);
 const kept=new Set(), settled=new Set(), left=new Set();
 const isScene=()=> 'cdefghijklpqrstvwxz'.includes(page);
 const active=()=>({i:'h',j:'h',k:'h',l:'q',c:'t',d:'p',e:'q',f:'s',w:'h',x:'p'}[page]||page);
@@ -174,11 +178,11 @@ function promptFor(take,blocked=false){
 function takePage(){
   const pair=[take*2,take*2+1];
   // 299z: the same Take Score when a shot of the take has a blockout on file. The blockout rides as the camera.
-  const blocked=page==='z'&&take===0, price=blocked?'$0.92':'$0.60';
+  const blocked=withClip(take), price=priceOf(take);
   const head=heading('Take '+(take+1)+' · '+({i:'Take Score',j:'Returned',k:'Check job',z:'Take Score'}[page]),'Shots '+pair.map(i=>n(i+1)).join('–')+' · 8s · Scene time '+(take?'08–16s':'00–08s'),btn('All takes '+chev,'h','outline'));
   if(page==='k') return head+`<div class="block"><small>Submission interrupted</small><h2>Did the job go through?</h2>
     <p>The connection dropped after sending. Check the existing job before paying again.</p>
-    ${line('Possible charge','Up to $0.60')}${line('Retry','On hold')}${primary('Check provider status','status')}</div>`;
+    ${line('Possible charge','Up to '+price)}${line('Retry','On hold')}${primary('Check provider status','status')}</div>`;
   if(page==='j') return head+`<div class="section"><h2>${shots[shot][1]}</h2>
     <div class="actions">${pair.map(i=>btn('Shot '+n(i+1),'compare'+i,i===shot?'primary':'outline')).join('')}</div></div>
     <div class="split compare"><div>${panel(shot)}<b>Drawing · ${shots[shot][0]}</b></div>
@@ -188,7 +192,7 @@ function takePage(){
     <div class="tells" role="img" aria-label="32 samples across the take">${Array.from({length:32},(_,i)=>'<i'+(flagged&&i===9?' class="bad"':'')+'></i>').join('')}</div>
     ${flagged?line('Finding','A person appears beside the car'):''}
     ${line('Words',take?'“Thank you.” · Said once':'“What is it?” “Let me.” · Said once')}${line('Sound','The take’s own')}
-    <div class="actions">${flagged?primary('Retake · $0.60','retake')+btn('Pass with a reason','pass','outline'):kept.has(take)?primary('Watch in the cut','cut')+btn('Retake','retake','outline')+btn('Reject','reject','outline'):primary('Put back in the cut','keep')}
+    <div class="actions">${flagged?primary('Retake · '+price,'retake')+btn('Pass with a reason','pass','outline'):kept.has(take)?primary('Watch in the cut','cut')+btn('Retake','retake','outline')+btn('Reject','reject','outline'):primary('Put back in the cut','keep')}
     ${btn(flagged?'Clear the finding':'Try a finding','flag','outline')}${btn('Take Score','i','outline')}</div></div>`;
   const prompt=promptFor(take,blocked);
   const refs=blocked?[[pic(blockoutFrame),'Video 1 · Blockout'],[panel(1),'1 · Drawing'],[pic(photos[0]),'2 · Car'],[pic(photos[3]),'3 · Ade'],[pic(photos[1]),'4 · Ife']]:
@@ -199,7 +203,7 @@ function takePage(){
     ${lands(pair)}
     <div class="block request"><b>Topview · Happy Wan · 16:9 · 1080p</b>
     <p>${blocked?'4 images · 1 clip':'5 images'} · ${take?'Ade’s voice':'Ade and Ife’s voices'}</p>
-    ${blocked?line('Camera','Blockout · Shot 01 · 4s'):''}${line('Sound','The take’s own')}${line('Price',price)}${line('Topview balance',short?'$0.40 · $0.20 short':'$7.40')}
+    ${blocked?line('Camera','Blockout · Shot 01 · 4s'):''}${line('Sound','The take’s own')}${line('Price',price)}${line('Topview balance',short?'$0.40 · $'+(costOf(take)-.4).toFixed(2)+' short':'$7.40')}
     <details${blocked?' open':''}><summary>Ordered references and exact prompt</summary><div class="refs">${refs.map(([im,name])=>'<div>'+im+'<small>'+name+'</small></div>').join('')}</div>
     <p>Voice 1 · Ade${take?'':' &nbsp; / &nbsp; Voice 2 · Ife'} · Kept lines</p><p>${prompt}</p></details>
     <div class="actions">${!approved||held?primary('Review scene first','g'):kept.has(take)?primary('View returned take','returned'):short?'<button class="primary" disabled>Approve and generate · '+price+'</button>':primary('Approve and generate · '+price,'quote')}
@@ -254,14 +258,14 @@ function info(action){
     cast:['Cast & places','<div class="duo">'+pic(photos[3])+pic(photos[1])+'</div><p>Ade and Ife share approved identities and voices across all eight episodes. The parked car has a dashboard view. Review costume and angle for each scene.</p>'],
     look:['Look & sound','<p>Natural light, warm interiors and restrained camera moves. Use the cast’s approved voices. Scene 5 keeps only the room tone and the two performances.</p>'],
     continuity:['Across the cut','<p>Check the car interior, seating and clothes from Suya at Midnight into The drive home. Review the end of Episode 1 against the opening of Episode 2 before approving its coverage.</p>'],
-    cost:['Production spend',line('Voices & drawings','$3.40')+line('Settled footage','$'+(15+settled.size*.6).toFixed(2))+(pending?line('Uncertain charge','Up to $0.60'):'')+'<p>Illustrative amounts across all eight episodes. Only settled costs appear in the header.</p>'],
-    quote:['Approve and generate · $0.60','<p>The live decision would send five images, the permitted voice guides and the displayed prompt to Topview. Review the media and quote again if anything changes.</p><p>This example cannot send a request.</p>'],
+    cost:['Production spend',line('Voices & drawings','$3.40')+line('Settled footage','$'+(15+[...settled].reduce((sum,id)=>sum+costOf(id),0)).toFixed(2))+(pending?line('Uncertain charge','Up to '+priceOf(take)):'')+'<p>Illustrative amounts across all eight episodes. Only settled costs appear in the header.</p>'],
+    quote:['Approve and generate · '+priceOf(take),'<p>The live decision would send '+(withClip(take)?'four images, the blockout clip':'five images')+', the permitted voice guides and the displayed prompt to Topview. Review the media and quote again if anything changes.</p><p>This example cannot send a request.</p>'],
     status:['Still unconfirmed','<p>Keep the job on hold until the provider confirms the outcome. No second request or charge was made.</p>'],
     script:['Episode screenplay','<p>Read the six scenes together and review their order. Open Scene 5 for its actual dialogue and coverage.</p>',primary('Read scene 5','d')],
     cut:[view+' in the Cut','<p>Open the same production timeline focused on '+view+'. The episode and scene pickers change the visible range. Edits share one undo history.</p>'],
     export:['Episode export',finished?'<p>The six scenes form one continuous range. Review voices, final mix and delivery settings before export. No file is rendered here.</p>':'<p>Suya at Midnight and The drive home still need final review. You can watch the rough cut now.</p>'],
     watch:[view+' · Review',view==='Scene 5'?'<p>Open this scene’s drawings and selected voices together in the Cut. Approval covers this scene only. The player is outside this review.</p>':finished?'<p>Review all six finished scenes and check the sound tail before export.</p>':'<p>The episode plays finished footage, then the working edit of scene 5 and the unfinished storyboard of scene 6. Gaps remain labelled. Reviewing a rough cut approves nothing.</p>'],
-    retake:['Retake · $0.60','<p>A new Take Score for the same shots. A finding is named among its exclusions.</p>'],
+    retake:['Retake · '+priceOf(take),'<p>A new Take Score for the same shots. A finding is named among its exclusions.</p>'],
     pass:['Pass with a reason','<p>Watch the frames, then give the reason. The take goes into the cut with it.</p>'],
     addShot:['Add an establishing shot','<p>A new shot ahead of shot 01, drawn and timed like any other.</p>'],
     addLine:['Add a line','<p>A new dialogue block for Ade, marked as added.</p>'],
@@ -293,7 +297,7 @@ function draw(){
 }
 function example(id){
   resetStudio();page=id;if(id==='c')modes.t='Read';shot='pqstv'.includes(id)?1:0;take=0;kept.clear();settled.clear();left.clear();
-  changed=id==='l';approved='hijklowz'.includes(id);pending=id==='k';finished=id==='o';flagged=short=conformed=false;
+  changed=id==='l';approved='hijklowz'.includes(id);clip=id==='z';pending=id==='k';finished=id==='o';flagged=short=conformed=false;
   syncVoice();
   if(finished){kept.add(0);kept.add(1);settled.add(0);settled.add(1);}
   if(id==='j'){take=1;shot=2;settled.add(1);kept.add(1);}
@@ -336,6 +340,7 @@ document.addEventListener('click',e=>{
   const key=e.target.closest('[data-do]')?.dataset.do;
   if(key)go(key);
 });
-const initial=()=>example(/^#299[a-y]$/.test(location.hash)&&sequence.includes(location.hash.at(-1))?location.hash.at(-1):'p');
+// Any frame in the sequence opens from its own link, the newest included.
+const initial=()=>example(/^#299[a-z]$/.test(location.hash)&&sequence.includes(location.hash.at(-1))?location.hash.at(-1):'p');
 window.onhashchange=initial;
 initial();

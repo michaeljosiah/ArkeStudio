@@ -163,6 +163,13 @@ async function mountClient(){
     dark:document.documentElement.classList.contains('dark'),
     shots:original.map((s,i)=>({name:s[1],action:draft[i][0],sec:[4,4,3,5][i],camera:s[6]})),
     onShot:i=>{if(frame.isConnected&&i>=0)shot=i;},
+    // The Studio screen has no Flow at phone width. The scene page's switch offers what the screen inside it offers.
+    onFlow:offered=>{
+      if(!frame.isConnected)return;
+      const flow=document.querySelector('[data-do="board:Flow"]');
+      if(flow)flow.hidden=!offered;
+      if(!offered&&modes.s==='Flow'){modes.s='List';document.querySelectorAll('[aria-label="Storyboard view"] button').forEach(el=>el.classList.toggle('on',el.textContent.trim()==='List'));}
+    },
     onText:(i,k,value)=>{if(frame.isConnected){editCopy(i,k,value);$('#saved').textContent='Local draft · See Compare';}},
     closeActor:()=>{actorOpen=false;draw();},
     onKeep:(i,value)=>{
@@ -274,9 +281,10 @@ function studioAction(key){
       return true;
     }
     case 'board':{
-      modes.s=arg;
       const inside=$('#studio').contentDocument, pick=(selector,text)=>[...inside.querySelectorAll(selector)].find(el=>el.textContent.trim()===text);
-      if(arg==='Flow')pick('.fy-sw__tab','Flow')?.click();
+      if(arg==='Flow'&&!pick('.fy-sw__tab','Flow'))return true;
+      modes.s=arg;
+      if(arg==='Flow')pick('.fy-sw__tab','Flow').click();
       else{pick('.fy-sw__tab','Storyboard')?.click();setTimeout(()=>pick('[aria-label="Storyboard layout"] button',arg)?.click(),0);}
       document.querySelectorAll('[aria-label="Storyboard view"] button').forEach(el=>el.classList.toggle('on',el.textContent.trim()===arg));
       return true;

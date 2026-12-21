@@ -124,6 +124,17 @@ if(view==='t'){
     if(block)host.onShot(blocks[Array.from(document.querySelectorAll('.fy-score__block')).indexOf(block)]?.i);
   });
 }
+// Tell the scene page whether this screen offers Flow: it does not at phone width, and the page's switch follows.
+if(view==='s'&&!host.preview){
+  let offered;
+  const report=()=>{
+    const tabs=Array.from(document.querySelectorAll('.fy-sw__tab'),el=>el.textContent.trim());
+    if(!tabs.length)return;
+    const flow=tabs.includes('Flow');
+    if(flow!==offered){offered=flow;host.onFlow?.(flow);}
+  };
+  new MutationObserver(report).observe(document.body,{childList:true,subtree:true});
+}
 // The Storyboard tab's switch on the scene page chooses the layout, or Flow, in the Studio screen.
 if(view==='s'&&!host.preview&&host.boardView!=='List'){
   const observer=new MutationObserver(()=>{

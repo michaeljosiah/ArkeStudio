@@ -114,6 +114,16 @@ try{
   assert(await js("!document.querySelector('.choose303')&&[...document.querySelectorAll('.source303>button')][0].textContent.startsWith('Drawing')"));
   await select('h');
   assert.equal(await js("document.querySelector('.choose303 [aria-pressed=true]').textContent"),'Blockout');
+  // An approval pins the picture each shot plays. Choosing the drawing afterwards is a change to review, and the
+  // approved animatic still plays the blockout.
+  await select('g');await press('Review');await approve();
+  await press('Blockout ▾');await press('Drawing');await pause(300);
+  assert.equal(await state(),'Review changes');assert.equal(await kind(),'still · animatic');
+  await press('Approved animatic');await pause(300);
+  assert.equal(await lane(),'Blockout/02/03/04');assert.equal(await kind(),'motion · blockout');
+  assert(await js("document.querySelector('.source303>button').disabled"));
+  await press('Working Cut');await pause(300);
+  assert.equal(await lane(),'01/02/03/04');assert.equal(await kind(),'still · animatic');
   await clean();
   await press('Theme');await clean();
   console.log('Passed transport, approval, gap, comparison, episode and blockout checks');

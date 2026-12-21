@@ -52,7 +52,7 @@ Rule 4 is amended in the second draw, and rule 8 is new. The rest stand as appro
 5. Compare the working Cut and pinned animatic at the same frame. Keep the prior approval playable after revision. Recheck only affected timing and dependencies.
 6. Show episode context on the same timeline. Independent scenes may advance while adjacent work is unfinished. Validate crossing dependencies.
 7. Preserve all existing functionality. Demonstration media, in-memory decisions and limited episode playback cannot narrow the implementation. Any reduction requires explicit owner approval.
-8. A shot plays one picture: its take, else a blockout that is still current, else its drawing, as Preview does today. The Picture lane names a picture that is not a drawing. Where a shot has both a drawing and a blockout, the director chooses; that choice is new.
+8. A shot plays one picture: its take, else a blockout that is still current, else its drawing, as Preview does today. The Picture lane names a picture that is not a drawing. Where a shot has both a drawing and a blockout, the director chooses; that choice is new. It is part of the edit: an approval pins it, and changing it afterwards is a change to review.
 
 ## Preservation inventory · R-61–R-63
 

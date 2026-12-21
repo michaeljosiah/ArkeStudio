@@ -90,6 +90,8 @@ try {
     await test('s','s');await waitFor('.fy-swrow__frame');
     assert.equal(await inside("getComputedStyle(d.querySelector('.fy-sw__tabs')).display==='none'"),true);
     assert.equal(await js("[...document.querySelectorAll('[aria-label=\"Storyboard view\"] button')].map(b=>b.textContent.trim()+(b.classList.contains('on')?'*':'')).join('/')"),'Grid/List*/Flow');
+    // Flow is on the switch only where the Studio screen inside offers it: not at phone width.
+    await until(()=>js("document.querySelector('[data-do=\"board:Flow\"]').hidden==="+(width<=760)),{what:'Flow '+(width<=760?'hidden':'offered')+' at '+width});
     if(width>760){
       await test('board:Flow','s');
       await until(()=>inside("d.querySelector('.fy-sw__tab[data-on]')?.textContent==='Flow'"),{what:'Flow from the switch'});
@@ -109,6 +111,13 @@ try {
     // A blockout on file rides with its take as the camera, in place of that shot's drawing; and the Stage that made it draws blocks.
     await js("example('z')");
     assert.equal(await js("document.querySelector('#journey').innerText.includes('Blockout · Shot 01 · 4s')&&document.querySelector('#journey button.primary').textContent.includes('$0.92')&&document.querySelectorAll('.refs img[src*=blockout]').length===1&&document.querySelectorAll('.refs .sketch').length===1"),true);
+    // Its confirmation quotes the same request: the price with the clip, four images and the clip.
+    await test('quote','modal');
+    assert.equal(await js("dialog.innerText.includes('Approve and generate · $0.92')&&dialog.innerText.includes('four images, the blockout clip')&&!dialog.innerText.includes('$0.60')"),true);
+    await test('close','z');
+    // The frame opens from its own link, as the master and the notes link to it.
+    await js("example('a');location.hash='#299z';true");
+    await until(()=>js("page==='z'&&location.hash==='#299z'"),{what:'299z from its link'});
     await js("example('r')");await waitFor('.fy-swstage canvas');
     assert.equal(await js("shot===0"),true);
     // The Stage's own list names the move; below desktop width it sits beside the Stage, not inside it.
