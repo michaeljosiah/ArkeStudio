@@ -207,7 +207,9 @@ export function buildSpineFfmpegArgs(plan: SpineExportPlan, worldDir: string, ou
   args.push("-i", `${worldDir}/${plan.trackPath}`);
 
   const concat = plan.items.map((_, i) => `[v${i}]`).join("");
-  filters.push(`${concat}concat=n=${plan.items.length}:v=1:a=0[out]`);
+  // Counted from its frames after the join, as the cut's export is and for its reason (issue 3808):
+  // `concat` gives a one-frame segment no length, and every such shot after the first lost a frame.
+  filters.push(`${concat}concat=n=${plan.items.length}:v=1:a=0,settb=expr=1/${fps},setpts=N[out]`);
 
   // A copy's sound is the mix measured or raised on its way out (issue 3430); the master's is the mix.
   const mixed = copy === undefined ? "aout" : "mixed";
