@@ -43,7 +43,7 @@ try{
   await until(()=>js("!!document.querySelector('.fy-swpreview__toggle')"));
   await pause(350);
   for(const [width,kind] of [[1360,'desktop'],[1090,'compact'],[390,'phone']]){
-    for(const id of 'abcdef'){
+    for(const id of 'abcdefgh'){
       await size(width,1010);
       await select(id);
       if(width===390){
@@ -74,8 +74,8 @@ try{
   await clean();
   await select('b');
   const approve=async()=>{
-    assert(await js("document.querySelector('.decision303 button').disabled"));
-    for(const n of [1,2,3,4])await click(".check303:nth-of-type("+n+") input");
+    assert.equal(await js("document.querySelectorAll('aside .check303, .finding303').length"),0);
+    assert.equal(await js("document.querySelector('.decision303 button').disabled"),false);
     await press('Approve scene…');
     assert(await js("!!document.querySelector('dialog[open]')"));
     await press('Cancel');await press('Approve scene…');await press('Pin approved animatic');
@@ -101,6 +101,30 @@ try{
   assert.notDeepEqual(still,await source());
   assert.equal(await clock(),before);
   await select('f');assert.equal(await clock(),'08:50:00');
+  // A shot with a blockout on file plays it, through the same preview: the Stage's own record, its people plain blocks.
+  const lane=()=>js("[...document.querySelectorAll('.track303')[0].querySelectorAll('button')].map(b=>b.textContent.trim()).join('/')");
+  const kind=()=>js("document.querySelector('.fy-swpreview__kind').textContent");
+  await select('g');
+  assert.equal(await lane(),'Blockout/02/03/04');assert.equal(await kind(),'motion · blockout');
+  assert(await js("document.querySelector('.fy-swpreview__viewport video')?.videoWidth===960&&!document.querySelector('.choose303')"));
+  await press('Blockout ▾');
+  assert.equal(await js("document.querySelectorAll('.choose303 button').length"),2);
+  await press('Drawing');await pause(300);
+  assert.equal(await lane(),'01/02/03/04');assert.equal(await kind(),'still · animatic');
+  assert(await js("!document.querySelector('.choose303')&&[...document.querySelectorAll('.source303>button')][0].textContent.startsWith('Drawing')"));
+  await select('h');
+  assert.equal(await js("document.querySelector('.choose303 [aria-pressed=true]').textContent"),'Blockout');
+  // An approval pins the picture each shot plays. Choosing the drawing afterwards is a change to review, and the
+  // approved animatic still plays the blockout.
+  await select('g');await press('Review');await approve();
+  await press('Blockout ▾');await press('Drawing');await pause(300);
+  assert.equal(await state(),'Review changes');assert.equal(await kind(),'still · animatic');
+  await press('Approved animatic');await pause(300);
+  assert.equal(await lane(),'Blockout/02/03/04');assert.equal(await kind(),'motion · blockout');
+  assert(await js("document.querySelector('.source303>button').disabled"));
+  await press('Working Cut');await pause(300);
+  assert.equal(await lane(),'01/02/03/04');assert.equal(await kind(),'still · animatic');
+  await clean();
   await press('Theme');await clean();
-  console.log('Passed transport, approval, gap, comparison and episode checks');
+  console.log('Passed transport, approval, gap, comparison, episode and blockout checks');
 }finally{await close()}

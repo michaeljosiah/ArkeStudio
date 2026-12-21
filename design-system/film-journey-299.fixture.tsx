@@ -41,7 +41,8 @@ const shots=host.shots.map(({name,action,sec,camera},i)=>{
   const staging=stageShot(shot,{cast:people,sets:[],durationSec:sec,aspect:'16:9'});
   staging.cast=staging.cast.map((f,j)=>({...f,pose:'sit',x:j?.55:-.55,z:0}));
   const x=[0,-.55,0,.55][i];
-  staging.keys=staging.keys.map(key=>({t:key.t,p:[x+.18,1.24,2.9],l:[x,1.12,0],focalMm:i===0?35:62}));
+  // Shot 01 pushes in through the windscreen; the others hold. A blockout is there for the camera's move.
+  staging.keys=staging.keys.map((key,k)=>({t:key.t,p:[x+.18,1.24,i===0?(k?2.85:3.6):2.9],l:[x,1.12,0],focalMm:i===0?35:62}));
   staging.sets=[...[-.55,.55].flatMap((x,j)=>[
     {name:people[j]+' seat',x,z:0,w:.78,h:.42,d:.64},
     {name:people[j]+' back',x,z:-.33,w:.78,h:1.22,d:.12}
@@ -114,6 +115,8 @@ if(view==='t'){
     if(!items.length)return;
     observer.disconnect();
     items[blocks.findLastIndex(b=>b.i===selected)]?.click();
+    // The scene page's own switch chooses the Score's view; the Studio's copy of it is not shown.
+    Array.from(document.querySelectorAll('[aria-label="Score view"] button')).find(b=>b.textContent===host.scoreView)?.click();
   });
   observer.observe(document.body,{childList:true,subtree:true});
   document.addEventListener('click',e=>{
@@ -121,9 +124,48 @@ if(view==='t'){
     if(block)host.onShot(blocks[Array.from(document.querySelectorAll('.fy-score__block')).indexOf(block)]?.i);
   });
 }
+// Tell the scene page whether this screen offers Flow: it does not at phone width, and the page's switch follows.
+if(view==='s'&&!host.preview){
+  let offered;
+  const report=()=>{
+    const tabs=Array.from(document.querySelectorAll('.fy-sw__tab'),el=>el.textContent.trim());
+    if(!tabs.length)return;
+    const flow=tabs.includes('Flow');
+    if(flow!==offered){offered=flow;host.onFlow?.(flow);}
+  };
+  new MutationObserver(report).observe(document.body,{childList:true,subtree:true});
+}
+// The Storyboard tab's switch on the scene page chooses the layout, or Flow, in the Studio screen.
+if(view==='s'&&!host.preview&&host.boardView!=='List'){
+  const observer=new MutationObserver(()=>{
+    const pick=(selector,text)=>Array.from(document.querySelectorAll(selector)).find(el=>el.textContent.trim()===text);
+    const target=host.boardView==='Flow'?pick('.fy-sw__tab','Flow'):pick('[aria-label="Storyboard layout"] button','Grid');
+    if(!target)return;
+    observer.disconnect();
+    target.click();
+  });
+  observer.observe(document.body,{childList:true,subtree:true});
+}
+// Blocking opens on the Stage itself: the blocks and the camera's move are what the frame is for.
+if(view==='r'&&host.preview!=='shot'){
+  const observer=new MutationObserver(()=>{
+    const stage=document.querySelector('.fy-swstage');
+    if(!stage?.querySelector('canvas'))return;
+    observer.disconnect();
+    // Scroll this document only: scrollIntoView would also move the scene page that frames it.
+    let box=stage.parentElement;
+    while(box&&!(box.scrollHeight>box.clientHeight+1&&/auto|scroll/.test(getComputedStyle(box).overflowY)))box=box.parentElement;
+    box??=document.scrollingElement;
+    box.scrollTop+=stage.getBoundingClientRect().top-box.getBoundingClientRect().top-8;
+  });
+  observer.observe(document.body,{childList:true,subtree:true});
+}
 // Prototype-only reflow. Keep the shipped controls and order even on narrow screens.
 const reviewStyle=document.createElement('style');
+// One tab bar on the scene page (SPEC-069 R-46). The scene page already carries the scene's title, its tabs
+// and each tab's switch, so the Studio screen inside it is shown without its own copy of them.
 reviewStyle.textContent=`
+  ${view==='t'?'.fy-sw__head,.fy-sw__toolbar {display:none !important} .fy-prodwrap {padding-top:12px !important}':view==='s'&&!host.preview?'.fy-sw__head,.fy-sw__tabs {display:none !important} .fy-prodwrap {padding-top:12px !important}':''}
   @media(max-width:760px){
     .fy-chardialog__panel {flex-direction:column;width:calc(100vw - 20px);max-height:calc(100vh - 20px)}
     .fy-chardialog__picture {width:100%;min-height:0;height:clamp(74px,20vh,160px)}

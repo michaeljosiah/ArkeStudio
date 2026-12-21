@@ -17,6 +17,65 @@ export async function clientDocument({entry,plugins=[],standalone=false}={}){
     b.onLoad({filter:/[\\/]client[\\/]src[\\/]lib[\\/]media\.ts$/},args=>({
       loader:'ts',contents:readFileSync(args.path,'utf8').replace('const clean = relPath','return window.fixtureMedia(relPath); const clean = relPath')
     }));
+    // Approved as design, not shipped (owner, 2026-12-21): on the Stage a person is a plain block, with no limbs and no
+    // stride. A video model copies whatever a blockout shows — given a jointed figure it walked as stiffly as
+    // the figure — and a blockout is there to fix the camera, never to act. The Stage ships the jointed figure
+    // and Greybox's capsules; these two rewrites draw the proposal in the review builds only.
+    const once=(code,needle,replacement)=>{
+      if(code.split(needle).length!==2)throw Error('Recheck the Stage figure at '+needle);
+      return code.replace(needle,replacement);
+    };
+    b.onLoad({filter:/[\\/]scene-workspace[\\/]stage-mannequin\.ts$/},args=>{
+      let code=readFileSync(args.path,'utf8');
+      code=once(code,'export function mannequin(','function jointedFigure(');
+      code=once(code,'export function poseMannequin(','function poseJointed(');
+      return {loader:'ts',contents:code+`
+// Width, height, depth and centre height of the block each posture stands for; the joints stay, unseen,
+// so a look or a reach authored on the shot still resolves.
+const BLOCKS = { stand: [0.46, 1.74, 0.3, 0.87, 0], sit: [0.46, 0.84, 0.46, 0.87, 0], crouch: [0.46, 0.95, 0.46, 0.475, 0], lie: [0.46, 0.3, 1.74, 0.15, -0.8] };
+export function mannequin(colour: number, ghost: boolean): Mannequin {
+  const figure = jointedFigure(colour, ghost);
+  const drawn: Mesh[] = [];
+  figure.root.traverse((object) => { if ((object as Mesh).isMesh) drawn.push(object as Mesh); });
+  for (const mesh of drawn) mesh.removeFromParent();
+  const fade = ghost ? { transparent: true, opacity: 0.18 } : {};
+  const block = new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial({ color: colour, roughness: 0.55, metalness: 0.02, ...fade }));
+  // One mark along the top of the face it looks out of: a block has no front of its own, and the lens and a
+  // video model both need to see which way a person faces.
+  const front = new Mesh(new BoxGeometry(1, 0.035, 0.02), new MeshStandardMaterial({ color: new Color(colour).multiplyScalar(0.4), roughness: 0.5, ...fade }));
+  front.position.set(0, 0.4825, 0.505);
+  block.add(front);
+  block.castShadow = !ghost; block.receiveShadow = !ghost;
+  figure.root.add(block);
+  figure.root.userData["block"] = block;
+  return figure;
+}
+export function poseMannequin(figure: Mannequin, pose: StagePose, _walking: number | null): void {
+  poseJointed(figure, pose, null);
+  const [w, h, d, y, z] = BLOCKS[pose === "sit" ? "sit" : pose === "crouch" ? "crouch" : pose === "lie" || pose === "fall" ? "lie" : "stand"];
+  const block = figure.root.userData["block"] as Mesh;
+  block.scale.set(w, h, d);
+  block.position.set(0, y, z);
+}
+`};
+    });
+    b.onLoad({filter:/[\\/]scene-workspace[\\/]stage-viewport\.ts$/},args=>{
+      const code=once(readFileSync(args.path,'utf8'),'function figure(colour: number, ghost: boolean, pose: "sit" | "lie" | null): Group {','function capsuleFigure(colour: number, ghost: boolean, pose: "sit" | "lie" | null): Group {');
+      return {loader:'ts',contents:code+`
+function figure(colour: number, ghost: boolean, pose: "sit" | "lie" | null): Group {
+  const [w, h, d, y, z] = pose === "sit" ? [0.46, 0.84, 0.46, 0.87, 0] : pose === "lie" ? [0.46, 0.3, 1.74, 0.15, -0.8] : [0.46, 1.74, 0.3, 0.87, 0];
+  const fade = { transparent: ghost, opacity: ghost ? 0.18 : 1 };
+  const group = new Group();
+  const block = new Mesh(new BoxGeometry(w, h, d), new MeshStandardMaterial({ color: colour, roughness: 0.78, metalness: 0, ...fade }));
+  block.position.set(0, y, z);
+  const front = new Mesh(new BoxGeometry(w, 0.035 * h, 0.012), new MeshStandardMaterial({ color: new Color(colour).multiplyScalar(0.4), roughness: 0.5, ...fade }));
+  front.position.set(0, y + h / 2 - 0.0175 * h, z + d / 2 + 0.006);
+  group.add(block, front);
+  for (const mesh of [block, front]) { mesh.castShadow = !ghost; mesh.receiveShadow = !ghost; }
+  return group;
+}
+`};
+    });
   }};
   // Read one catalogue row at build time. Provider dependencies stay out of the browser.
   const catalog=await build({entryPoints:[join(root,'packages/providers/src/manifest-data.ts')],

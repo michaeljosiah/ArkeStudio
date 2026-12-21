@@ -11,7 +11,9 @@ const data={
   faces:['ade','ife'].map(n=>asset('juju-'+n+'.jpg')),
   photos:['c','f','d','e'].map(n=>asset('arke-score-292-'+n+'.jpg')),
   edges:[asset('film-player-298-wide.jpg'),asset('cut-scenes-293-bridge.jpg')],
-  audio:['ade1','ife1','ife2','ade2'].map(n=>asset('film-journey-299-'+n+'.wav','audio/wav'))
+  audio:['ade1','ife1','ife2','ade2'].map(n=>asset('film-journey-299-'+n+'.wav','audio/wav')),
+  // Shot 01's blockout, recorded from the Stage in the 299 review build: people are plain blocks.
+  blockout:[asset('film-journey-299-blockout.mp4','video/mp4'),asset('film-journey-299-blockout.jpg')]
 };
 // Use the same four shots as the approved example. Keep timing and identities in one fixture.
 const shots=read('film-journey-299.js').split('const shots = ')[1].split(';\nconst examples')[0];
