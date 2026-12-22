@@ -713,6 +713,9 @@ The Cut inspector and Lay out share contracts `sceneInsertionFrame` in `timeline
 The Cut’s Animatic toggle uses `editor-plan.ts` and contracts `buildAnimaticPreview` in
 `render-plan.ts` to hold selected drawings over unfilmed shots. It keeps the saved
 Cut’s sound and range boundaries. The ordinary render plan still owns export and coverage.
+`editor-selected-read.tsx` reviews a whole selected read from the Cut Library.
+It sends `place-selected-performance` to coordinator `audio/performance-placement.ts`
+with the saved Cut and selection hashes. The coordinator validates and places the media.
 Episode order and each episode's scene list precede unassigned scenes in story order.
 Production Chat's `world-chat/production-timeline.ts` uses the same position for one series
 scene. Explicit sequences append in the requested order. See contracts and client

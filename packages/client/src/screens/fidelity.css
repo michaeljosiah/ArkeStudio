@@ -5776,6 +5776,8 @@ span.fy-bench__who { border-bottom: 0; }
 .fy-artrow__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 0 6px 7px 61px; }
 .fy-artrow__actions .fy-mono { font-size: 9px; color: var(--neutral-400); }
 .fy-artrow__why { font: 400 9.5px var(--font-mono); color: var(--muted-foreground); }
+.fy-artrow__lead { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; font: var(--type-meta); }
+.fy-artrow__lead input { width: 7ch; padding: 4px; background: var(--background); color: var(--foreground); border: 1px solid var(--border); border-radius: 4px; }
 
 .fy-cutmain {
   min-width: 0;

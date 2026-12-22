@@ -89,7 +89,8 @@ it("keeps one immutable scratch through retries and reopen without selecting pic
   await assert.rejects(proposePerformanceDuration(store,{...durationRequest,expectedSceneVersion:scene.version+1}),/line changed/);
   await new ProposalManager(store).discard(durationProposal.id);
   await applyTimelineCommand(store, production.meta.id, { kind: "commands", baseRevision: null, sourceFingerprint: storyTimelineFingerprint(reviewed),
-    commands: [{ kind: "place", trackId: "tr_picture", clip: { id: "cl_dialogue_picture", startFrame: 0, durationFrames: 300, sourceInFrames: 0,
+    commands: [{ kind: "add-track", trackId: "tr_score", trackKind: "music", name: "Score" },
+      { kind: "place", trackId: "tr_picture", clip: { id: "cl_dialogue_picture", startFrame: 0, durationFrames: 300, sourceInFrames: 0,
       source: { kind: "shot", shotId: shot.id, sceneNumber: scene.number, shotNumber: shot.number, label: shot.title } } }] });
   const withTimeline = store.getBundle().productions.find(p => p.meta.id === production.meta.id)!;
   assert.equal(withTimeline.timeline?.status, "ready");
@@ -150,6 +151,8 @@ it("keeps one immutable scratch through retries and reopen without selecting pic
   // Ordinary imported sound can share a reviewed track. Repair must find room after a Picture edit.
   if (placed.timeline?.status !== "ready") throw new Error("timeline missing");
   const performanceTrack = placed.timeline.timeline.tracks.find(track => track.clips.some(clip => clip.source.kind === "performance"))!;
+  assert.equal(placed.timeline.timeline.tracks.find(track => track.id === "tr_score")!.clips.length, 0);
+  assert.ok(performanceTrack.kind === "audio" || performanceTrack.kind === "dialogue");
   const oldPlacement = performanceTrack.clips.find(clip => clip.source.kind === "performance")!;
   const ordinary = store.getBundle().artifacts.find(artifact => artifact.kind === "audio")!; assert.ok(ordinary);
   await applyTimelineCommand(store, production.meta.id, { kind: "commands", baseRevision: placed.timeline.timeline.revision, sourceFingerprint: "", commands: [

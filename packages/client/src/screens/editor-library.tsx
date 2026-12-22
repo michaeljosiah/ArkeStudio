@@ -13,6 +13,7 @@ import {
   pickableArtifacts,
   type ProductionBundle,
   type ProductionTimeline,
+  type PerformanceRecord,
   type TimelineClip,
   type Shot,
   type Take,
@@ -42,6 +43,7 @@ import {
   VideoMark,
 } from "../components/icons.js";
 import { CutDialog as EditorDialog, EditorSheetSlot, useCutLayout } from "./editor-responsive.js";
+import { SelectedReadPlacement } from "./editor-selected-read.js";
 import { isRemoteSession } from "../lib/remote-session.js";
 import { Portrait } from "../components/portrait.js";
 import { mediaUrl } from "../lib/media.js";
@@ -405,7 +407,7 @@ export function ArtifactPanel({
     /** The scenes this row belongs to: a shot's own, an artifact's links. */
     scenes: string[];
     /** A spoken line's shot, and what has been read of it. */
-    line?: { shotId: string; status: string; sceneId?: string };
+    line?: { shotId: string; status: string; sceneId?: string; placement?: PerformanceRecord };
     /** The file, when the name shown is a known name rather than the file's. */
     file?: string;
     /** Use as the song (issue 3088), offered on a sound file of a production cut to one. */
@@ -545,6 +547,8 @@ export function ArtifactPanel({
           : selection?.performanceId === performance.id ? "selected read" : "saved read"
           : read !== null ? "read" : reading ? "reading…" : "not generated";
         const uses = performance && !missingSelection ? usesOf(`performance:${performance.id}:${performance.provenance.outputHash}:${shot.id}`) : hasPerformance || read === null ? [] : usesOf(`take:${read.id}`);
+        const placement = performance && selection?.performanceId === performance.id && decision === "accept" &&
+          hash !== undefined && !earlier && !uses.length && onAddLine && !remote && worldId ? performance : undefined;
         return {
           key: `line:${shot.id}`,
           name: `“${shot.audio!.line!.trim()}”`,
@@ -555,7 +559,7 @@ export function ArtifactPanel({
           lane: "Dialogue",
           why: hasPerformance ? (missingSelection ? "The selected read is unavailable. Open the scene to review it."
             : earlier ? "This read belongs to an earlier line. Open the scene to review it."
-            : uses.length ? null : "Open the scene to review the saved read and its placement.") : read === null ? "read the line first" : null,
+            : uses.length || placement ? null : "Open the scene to review the saved read and its placement.") : read === null ? "read the line first" : null,
           used: uses.length > 0,
           uses,
           add: !hasPerformance && read !== null && read.completedAt !== undefined && onAddLine !== null ? () => onAddLine(read, shot, scene.number) : null,
@@ -564,7 +568,7 @@ export function ArtifactPanel({
           search: `${scene.number} ${scene.title} ${shot.number} ${shot.title} ${shot.id} ${shot.audio?.speaker ?? ""} ${shot.audio?.line ?? ""} line`,
           kind: "line" as const,
           scenes: [scene.id],
-          line: { shotId: shot.id, status, ...(hasPerformance ? { sceneId: scene.id } : {}) },
+          line: { shotId: shot.id, status, ...(hasPerformance ? { sceneId: scene.id } : {}), ...(placement ? { placement } : {}) },
         };
       }),
   );
@@ -894,6 +898,8 @@ export function ArtifactPanel({
                 )}
                 {selected && (
                   <div className="fy-artrow__actions" role="group" aria-label={`${item.name} actions`}>
+                    {item.line?.placement && production && worldId && <SelectedReadPlacement
+                      key={item.line.placement.id} worldId={worldId} production={production} performance={item.line.placement} />}
                     {item.placeAt && (
                       <button type="button" className="fy-tlbtn fy-tlbtn--text" onClick={item.placeAt}>
                         <Plus size={11} />
@@ -917,7 +923,7 @@ export function ArtifactPanel({
                     )}
                     {item.remove && <button type="button" className="fy-tlbtn fy-tlbtn--text" onClick={item.remove}>Remove from library</button>}
                     {item.why !== null && <span className="fy-artrow__why">{item.why}</span>}
-                    {item.add === null && item.why === null && item.uses.length === 0 && (
+                    {item.add === null && item.why === null && !item.line?.placement && item.uses.length === 0 && (
                       <span className="fy-artrow__why">{item.kind === "shot" ? "generate a take to place this shot" : "already in the cut"}</span>
                     )}
                   </div>

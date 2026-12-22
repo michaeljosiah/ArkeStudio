@@ -1,5 +1,5 @@
 import { ProposalManager } from "../gate/proposals.js";
-import { SceneRecordSchema, editShot, stagingRetimed, orderedShots, resolvedAuthoredDuration, newAudioTrack, applyTimelineCommands, AUDIO_TRACK_KINDS } from "@arke-studio/contracts";
+import { SceneRecordSchema, editShot, stagingRetimed, orderedShots, resolvedAuthoredDuration, newAudioTrack, applyTimelineCommands } from "@arke-studio/contracts";
 import { readFile } from "node:fs/promises";
 import { calculateDialogueTiming, dialogueSlots, dialogueTimingProblems, performanceLineKey, framesToSeconds, secondsToFrames,
   type PerformanceRecord, type DialogueTimingIntent, type ClientMessage, type DialogueTiming, type TimelineClipCommand, type ProductionBundle } from "@arke-studio/contracts";
@@ -39,8 +39,13 @@ export async function placeSelectedPerformance(store: WorldStore, request: Extra
     const free = (track: typeof timeline.tracks[number]) => !track.clips.some(clip =>
       clip.startFrame < startFrame + durationFrames && clip.startFrame + clip.durationFrames > startFrame);
     const previous = remaining.tracks.find(track => track.id === existingTrack?.id);
-    const destination = previous && free(previous) ? previous : remaining.tracks.find(track =>
-      AUDIO_TRACK_KINDS.has(track.kind) && !track.muted && track.solo !== true && free(track));
+    // Preserve an existing placement on repair. For a new read, a hole in a
+    // music or ambience lane is not permission to put dialogue through its mix.
+    const available = (track: typeof timeline.tracks[number]) => !track.muted && !track.solo && free(track);
+    const destination = previous && free(previous) ? previous :
+      remaining.tracks.find(track => track.kind === "dialogue" && available(track)) ??
+      remaining.tracks.find(track => track.kind === "audio" &&
+        (!track.defaultRole || track.defaultRole === "unspecified" || track.defaultRole === "dialogue") && available(track));
     const added = destination ? null : newAudioTrack(remaining);
     const trackId = destination?.id ?? added!.trackId;
     const placementCommands: TimelineClipCommand[] = [...(added ? [added] : []), { kind: "place", trackId, clip: {
