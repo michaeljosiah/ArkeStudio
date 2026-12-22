@@ -1223,14 +1223,18 @@ export function isAssemblyEntry(entry: TimelineHistoryEntry): entry is TimelineC
  * it starts. With neither, it goes after everything on the base track, as Arke's assembly always
  * placed one. `ripple` says whether what is already at that frame has to move later for it.
  */
-export function sceneInsertionFrame(production: Pick<ProductionBundle, "scenes" | "takes">, timeline: Pick<ProductionTimeline, "tracks">, sceneId: string): { frame: number; ripple: boolean } {
+export function sceneInsertionFrame(production: Pick<ProductionBundle, "scenes" | "takes" | "episodes">, timeline: Pick<ProductionTimeline, "tracks">, sceneId: string): { frame: number; ripple: boolean } {
   const stretches = sceneStretches(production, timeline);
-  const order = sortScenes(production.scenes);
-  const index = order.findIndex((scene) => scene.id === sceneId);
-  const before = order.slice(0, Math.max(0, index)).reverse().find((scene) => stretches.has(scene.id));
-  if (before !== undefined) return { frame: stretches.get(before.id)!.endFrame, ripple: true };
-  const after = order.slice(index + 1).find((scene) => stretches.has(scene.id));
-  if (after !== undefined) return { frame: stretches.get(after.id)!.startFrame, ripple: true };
+  // Match the Cut picker (SPEC-039 R-59). A teaser can precede lower-numbered credits.
+  // Append unassigned scenes once, in production order, without renumbering the story.
+  const order = new Set([...production.episodes].sort((a, b) => a.order - b.order).flatMap((episode) => episode.scenes));
+  for (const scene of sortScenes(production.scenes)) order.add(scene.id);
+  const ids = [...order];
+  const index = ids.indexOf(sceneId);
+  const before = ids.slice(0, Math.max(0, index)).reverse().find((id) => stretches.has(id));
+  if (before !== undefined) return { frame: stretches.get(before)!.endFrame, ripple: true };
+  const after = ids.slice(index + 1).find((id) => stretches.has(id));
+  if (after !== undefined) return { frame: stretches.get(after)!.startFrame, ripple: true };
   return endOfBase(timeline);
 }
 

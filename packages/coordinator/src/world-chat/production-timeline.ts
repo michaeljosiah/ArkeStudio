@@ -123,8 +123,9 @@ export function compileProductionTimelineRequest(store: WorldStore, action: Acti
     let timeline = base.timeline;
     const titles: string[] = [];
     for (const sceneId of request.sceneIds) {
-      // The card promises the person's order, so each scene goes after the last (SPEC-051 T-7).
-      const result = assembleSceneCommands({ production, timeline, sceneId, artifacts: store.getBundle().artifacts, place: "end" });
+      // A single series scene follows Lay out. A sequence still promises the person's order (SPEC-051 T-7).
+      const place = request.sceneIds.length === 1 && production.episodes.length > 0 ? "between" : "end";
+      const result = assembleSceneCommands({ production, timeline, sceneId, artifacts: store.getBundle().artifacts, place });
       if ("refused" in result) throw new Error(result.refused);
       commands.push(...result.commands);
       if (commands.length > 50) throw new Error("This assembly exceeds 50 editor commands. Ask for fewer scenes per card.");
