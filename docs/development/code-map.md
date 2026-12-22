@@ -710,6 +710,9 @@ versions, sticky human decisions, review grants, source revalidation and atomic 
 `world-chat/transition-proposals.ts` exposes preparation to Arke while refusing generic Accept.
 
 The Cut inspector and Lay out share contracts `sceneInsertionFrame` in `timeline.ts`.
+The Cut’s Animatic toggle uses `editor-plan.ts` and contracts `buildAnimaticPreview` in
+`render-plan.ts` to hold selected drawings over unfilmed shots. It keeps the saved
+Cut’s sound and range boundaries. The ordinary render plan still owns export and coverage.
 Episode order and each episode's scene list precede unassigned scenes in story order.
 Production Chat's `world-chat/production-timeline.ts` uses the same position for one series
 scene. Explicit sequences append in the requested order. See contracts and client

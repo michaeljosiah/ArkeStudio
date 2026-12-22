@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import {
+  buildAnimaticPreview,
   buildRenderPlan,
   defaultExportPreset,
   legacyArtifactScopeRefusal,
@@ -32,6 +33,8 @@ export interface RenderPlanInputs {
   subtitleView: TimelineTrackId | null;
   /** The viewed track is muted: not asked for, or the plan would refuse and take the preview with it. */
   subtitleHidden: boolean;
+  /** Monitor only. The ordinary Cut and export never fill a missing shot with a drawing. */
+  animatic?: boolean;
 }
 
 export interface EditorRenderPlan {
@@ -77,6 +80,7 @@ export function useRenderPlan({
   timelineError,
   subtitleView,
   subtitleHidden,
+  animatic = false,
 }: RenderPlanInputs): EditorRenderPlan {
   const previewState: TimelineState = useMemo(
     () => (timeline !== null ? { status: "ready", timeline } : timelineState),
@@ -86,7 +90,8 @@ export function useRenderPlan({
     if (!production || (production.spine && timelineState.status !== "ready") || timelineError !== null) return null;
     const legacyRefusal = legacyArtifactScopeRefusal(production, artifacts ?? [], timelineState);
     if (legacyRefusal !== null) return { ok: false, reason: legacyRefusal };
-    return buildRenderPlan({
+    const build = animatic ? buildAnimaticPreview : buildRenderPlan;
+    return build({
       production,
       artifacts: artifacts ?? [],
       timeline: previewState,
@@ -101,6 +106,6 @@ export function useRenderPlan({
       // preview with it (round nine). Hiding captions leaves the film.
       ...(subtitleView !== null && !subtitleHidden ? { subtitles: { trackId: subtitleView, mode: "none" as const } } : {}),
     });
-  }, [production, artifacts, previewState, timelineState, timelineError, subtitleView, subtitleHidden]);
+  }, [production, artifacts, previewState, timelineState, timelineError, subtitleView, subtitleHidden, animatic]);
   return { previewState, renderPlan };
 }
