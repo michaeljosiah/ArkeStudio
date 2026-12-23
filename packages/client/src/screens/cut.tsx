@@ -2462,6 +2462,8 @@ function CutEditorScreen() {
               ripple={openWindow !== null}
               {...(openScene !== null && production ? { scene: <ScenePanel scene={openScene}
                 timing={animatic && worldArtifacts && <TakeTimingPreview key={openScene.sceneId} sceneId={openScene.sceneId}
+                  worldId={worldId!} urlFor={urlFor} playheadFrame={playheadFrame}
+                  disabled={commandsDisabled || remote || draft !== null || !!timelineError}
                   production={production} artifacts={worldArtifacts} onSeek={seconds => transport.seek(seconds)} />}
                 facts={sceneFacts({ production, timeline: editableTimeline, scene: openScene, scenes, frameRate, artifacts: worldArtifacts ?? [] })}
                 disabled={commandsDisabled}

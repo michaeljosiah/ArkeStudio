@@ -107,6 +107,8 @@ import { recordDialogueFeedback } from "./takes/feedback.js";
 import { proposeShotVisualFacts } from "./productions/visual-facts.js";
 import { KeyArtPromptReviews, keyArtReviewContext } from "./references/prompt-review.js";
 import { reviewPrompt } from "@arke-studio/contracts";
+import { inspectTakeScore } from "./productions/take-request.js";
+import { approveAnimatic } from "./productions/animatic-approval.js";
 import { placeSelectedPerformance, validatePlacedPerformanceBytes, proposePerformanceDuration } from "./audio/performance-placement.js";
 import { planTableRead, prepareLocalTableRead, finalizeTableReadCache, type TableReadNarrator } from "./audio/table-read.js";
 import { saveRehearsalNote } from "./audio/rehearsal-notes.js";
@@ -8522,6 +8524,27 @@ export class Coordinator {
     }
     // A command a domain module owns is answered there, its world checked once (issue 2796).
     if (await this.commands.dispatch(msg)) return;
+    if (msg.kind === "inspect-take-score") {
+      const { worldId, requestId, productionId } = msg;
+      const result = await inspectTakeScore(this.opts.provider.openStore?.(), msg);
+      this.emit({ type: "take-score.result", at: this.nowIso(), worldId, requestId, productionId, result });
+      return;
+    }
+    if (msg.kind === "approve-animatic") {
+      const { worldId, requestId, productionId } = msg;
+      try {
+        const store = this.opts.provider.openStore?.();
+        if (!store || store.worldId !== worldId) throw new Error("Open the scene’s world before approving.");
+        await approveAnimatic(store, msg);
+        await this.refreshWorldSnapshot(worldId);
+        this.emit({ type: "animatic.result", at: this.nowIso(), worldId, requestId, productionId,
+          status: "approved", reason: "Animatic approved. No generation has been requested." });
+      } catch (error) {
+        this.emit({ type: "animatic.result", at: this.nowIso(), worldId, requestId, productionId,
+          status: "refused", reason: describeCoordinatorError(error) });
+      }
+      return;
+    }
     switch (msg.kind) {
       case "stage-sheet-edit": {
         const gate = this.opts.provider.gate?.();

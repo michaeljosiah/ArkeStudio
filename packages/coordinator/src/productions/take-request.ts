@@ -1,0 +1,65 @@
+import { readFile } from "node:fs/promises";
+import {
+  animaticDecision, captureAnimaticRange, directTake, latestAnimatic, retainedMediaPath, takeInputs,
+  TakeRequestSchema, takeRequestMaterial, type ClientMessage, type TakeBinding,
+} from "@arke-studio/contracts";
+import type { WorldStore } from "../world/store.js";
+import { containedWorldFilePath } from "../world/contained-file.js";
+import { sha256 } from "../world/text-files.js";
+
+type Inspection = Extract<ClientMessage, { kind: "inspect-take-score" }>;
+
+/** Local inspection only. No adapter, uploader, wallet, queue or dispatch capability. */
+export async function inspectTakeScore(store: WorldStore | null | undefined, inspection: Inspection) {
+  try {
+    if (!store || store.worldId !== inspection.worldId) throw new Error("Open this scene’s world.");
+    return await store.ownedRead(async () => {
+      const world = store.getBundle();
+      const { productionId, sceneId, clipIds, resolution } = inspection;
+      const production = world.productions.find(item => item.meta.id === productionId);
+      const approved = production && latestAnimatic(production, sceneId);
+      if (!production || !approved || approved.requestId !== inspection.approvalId) throw new Error("Review the latest scene approval.");
+      const capture = captureAnimaticRange(production, world.artifacts, sceneId);
+      if (!capture.ok) throw new Error(capture.reason);
+      const { range } = capture;
+      const decision = animaticDecision(production, range);
+      if (!decision.ok || approved.snapshot !== decision.snapshot || approved.digest !== sha256(decision.snapshot)) {
+        throw new Error("The scene changed. Compare it with the approved animatic first.");
+      }
+      const { bindings, guides, direction, ...timing } = directTake(world, production, range, clipIds, resolution);
+      const entries: Array<{ binding: TakeBinding; digest: string; durationSec?: number }> = [];
+      const hashes = new Map<string, string>();
+      for (const binding of bindings) {
+        const pinned = binding.role === "composition" || binding.role === "guide";
+        const path = pinned ? retainedMediaPath(approved, binding.path) : binding.path;
+        if (!path || (!pinned && !/^references\/[a-z0-9_-]+\//i.test(path))) throw new Error("Repair the missing " + binding.role + " reference.");
+        let digest = hashes.get(path);
+        if (!digest) {
+          const bytes = await readFile(await containedWorldFilePath(store.dir, path));
+          if (!bytes.length) throw new Error("Replace the empty " + binding.role + " reference.");
+          digest = sha256(bytes);
+          hashes.set(path, digest);
+        }
+        if (pinned && !approved.media.some(item => item.path === binding.path && item.hash === digest)) {
+          throw new Error("Approved media changed on disk. Restore it before planning.");
+        }
+        const durationSec = guides.get(binding.path);
+        entries.push({ binding: { ...binding, path }, digest, ...(durationSec ? { durationSec } : {}) });
+      }
+      const manifest = takeInputs(entries);
+      const references = [...manifest.inputImages, ...manifest.inputAudios].map(item =>
+        `<${item.name.toUpperCase()}> ${item.bindings.map(binding => binding.role + " for " + binding.subject + " (" + binding.shotId + ")").join(", ")}`);
+      const prompt = [...references, direction].join("\n");
+      if (prompt.length > 20000) throw new Error("Split the group or shorten the direction to fit 20,000 characters.");
+      const request = TakeRequestSchema.parse({ approvalId: approved.requestId, approvalDigest: approved.digest,
+        productionId, sceneId, provider: "Topview", model: "HappyWan", endpoint: "/v1/common_task/omni_reference/task/submit",
+        omniReferenceTaskType: "auto", generatingCount: 1, aspectRatio: range.aspect, frameRate: range.plan.frameRate,
+        resolution, ...timing, ...manifest, prompt, sound: "mute-return-keep-master" });
+      return { ok: true as const, request, digest: sha256(takeRequestMaterial(request)) };
+    });
+  } catch (error) {
+    const reason = error instanceof Error && !("code" in error) && error.name === "Error"
+      ? error.message : "Check that all the approved media and kit files are available locally.";
+    return { ok: false as const, reason };
+  }
+}

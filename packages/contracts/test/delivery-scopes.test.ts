@@ -5,6 +5,11 @@ import {
   ArtifactSidecarSchema,
   buildAnimaticPreview,
   captureAnimaticRange,
+  animaticDecision,
+  directTake,
+  happyWanEstimate,
+  takeInputs,
+  type WorldBundle,
   takeTiming,
   AudioQcReportSchema,
   audioAtSec,
@@ -383,6 +388,89 @@ describe("one timeline, three delivery scopes (#682)", () => {
       [[1, 0, 1, null], [3, 1, 2, null], [5, 2, 3, null]]);
     timeline.tracks[0]!.clips.at(-1)!.startFrame++;
     assert.equal(captureAnimaticRange(value, [board, sound], gate.id).ok, false);
+  });
+
+  it("prices whole seconds, checks guide limits and retains every role of one file (#3824, #3826)", () => {
+    const short = happyWanEstimate(12, 24, 480);
+    assert.equal(short.duration, 2);
+    assert.equal(short.tailFrames, 36);
+    assert.equal(short.estimate.totalHundredths, 60);
+    assert.equal(happyWanEstimate(228, 24, 720).estimate.totalHundredths, 500);
+    assert.equal(happyWanEstimate(1080, 24, 1080).estimate.totalHundredths, 4500);
+    assert.throws(() => happyWanEstimate(1081, 24, 720), /45/);
+    const binding = { role: "face" as const, subject: "Ade", shotId: "sh_1", path: "a.png" };
+    const pair = takeInputs([{ binding, digest: board.hash },
+      { binding: { ...binding, role: "wardrobe", path: "b.png" }, digest: board.hash }]);
+    assert.equal(pair.inputImages.length, 1);
+    assert.deepEqual(pair.inputImages[0]?.bindings.map(entry => entry.role), ["face", "wardrobe"]);
+    const voice = { binding: { ...binding, role: "guide" as const, path: "voice.wav" }, durationSec: 23, digest: board.hash };
+    assert.throws(() => takeInputs([voice, { ...voice, digest: "sha256:" + "e".repeat(64) }]), /45/);
+    assert.throws(() => takeInputs([{ ...voice, durationSec: 1 }]), /2–45/);
+    assert.throws(() => takeInputs(Array.from({ length: 51 }, (_, i) => ({ binding, digest: String(i) }))), /50/);
+  });
+
+  it("keeps reverse angles and two wardrobe choices tied to the right shot (#3824)", () => {
+    const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }, { id: "sh_2", durationSec: 2 }]);
+    page.inherits = { location: "gate" };
+    const value = production({ scenes: [page], selections: {}, takes: [] });
+    for (const [i, shot] of page.shots.entries()) {
+      value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+      shot.description = "@ade at the gate";
+      shot.view = { location: "gate", viewId: i ? "inside" : "street" };
+      shot.looks = [{ sheetId: "ade", lookId: i ? "shirt" : "coat" }];
+    }
+    const world = { sheets: [{ id: "gate", name: "Gate", type: "location" }, { id: "ade", name: "Ade", type: "character" }],
+      referenceKits: [
+        { sheetId: "gate", compilations: [], tiles: [], locationViews: ["street", "inside"].map(id => ({ id, name: id, status: "active", file: id + ".jpg" })) },
+        { sheetId: "ade", compilations: [], tiles: [], mainPhoto: { file: "face.jpg" }, bodyReference: "build",
+          looks: ["coat", "shirt", "build"].map(id => ({ id, kind: "costume", file: id + ".png" })) },
+      ], props: [] } as unknown as WorldBundle;
+    value.timeline = { status: "ready", timeline: seedStoryPictureTimeline(value) };
+    const range = ok(captureAnimaticRange(value, [board], page.id)).range;
+    const ids = range.slots.map(item => item.clipId);
+    const draft = directTake(world, value, range, ids, 720);
+    assert.deepEqual(draft.bindings.map(item => item.path.split("/").at(-1)), ["drawing.png", "drawing.png",
+      "street.jpg", "inside.jpg", "face.jpg", "face.jpg", "build.png", "build.png", "coat.png", "shirt.png"]);
+    page.shots[1]!.view!.viewId = "gone";
+    assert.throws(() => directTake(world, value, range, ids, 720), /unavailable camera view/);
+  });
+
+  it("requires a selected master, retains a crossing read and adds no face for off-screen speech (#3823, #3824)", () => {
+    const page = scene("sc_a", 1, [{ id: "sh_1", durationSec: 3 }, { id: "sh_2", durationSec: 2 }]);
+    page.shots[0]!.audio = { kind: "vo", line: "The gate is open.", speaker: "ade" };
+    const value = production({ scenes: [page], selections: {}, takes: [] });
+    value.meta.frameRate = 24;
+    for (const shot of page.shots) value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    const timeline = seedStoryPictureTimeline(value);
+    value.timeline = { status: "ready", timeline };
+    const original = ok(captureAnimaticRange(value, [board], page.id)).range;
+    assert.equal(animaticDecision(value, original).ok, false);
+    const id = "pf_01J8G0000000000000000000P1";
+    const target = { sceneId: page.id, productionId: value.meta.id, shotId: "sh_1", sceneVersion: 1,
+      speakerSheetId: "ade", authoredTextHash: board.hash };
+    value.performances.push({ id, target, kind: "scratch", file: "ade.wav",
+      provenance: { outputHash: board.hash, outputTechnical: { durationSec: 4, sampleRateHz: 48000 } } } as ProductionBundle["performances"][number]);
+    value.performanceReview.selections["sc_a/sh_1/legacy"] = { target, performanceId: id, selectedAt: AT, selectedBy: "user" };
+    const path = "productions/bell-watch/performances/" + id + "/ade.wav";
+    const range = { ...original, cues: { cl_ade: { label: "Ade", sourceId: id } },
+      sources: [...original.sources, { kind: "performance" as const, id, path, hash: board.hash, sampleRateHz: 48000 }],
+      plan: { ...original.plan, audio: [{ clipId: "cl_ade", role: "dialogue" as const, path, startSec: .5, endSec: 4.5, sourceInSec: 0, gainDb: 0 }] } };
+    assert.equal(animaticDecision(value, range).ok, true);
+    const world = { sheets: [], props: [], referenceKits: [] } as unknown as WorldBundle;
+    const draft = directTake(world, value, range, [range.slots[1]!.clipId], 720);
+    assert.deepEqual(draft.bindings.map(item => item.role), ["composition", "guide"]);
+    assert.match(draft.direction, /sample 120000/);
+    assert.match(draft.direction, /speaks off screen/);
+    assert.match(draft.direction, /The gate is open/);
+    page.shots[1]!.description = "A pause as @ade speaks from outside.";
+    page.shots[1]!.visualFacts = { composition: "other", confirmedAt: AT, onScreenCharacters: [] };
+    const castWorld = { ...world, sheets: [{ id: "ade", type: "character", name: "Ade" }] } as WorldBundle;
+    assert.deepEqual(directTake(castWorld, value, range, [range.slots[1]!.clipId], 720).bindings.map(item => item.role),
+      ["composition", "guide"]);
+    delete page.shots[1]!.visualFacts;
+    assert.throws(() => directTake(castWorld, value, range, [range.slots[1]!.clipId], 720), /face image.*body image.*wardrobe image/);
+    value.performanceReview.selections = {};
+    assert.equal(animaticDecision(value, range).ok, false);
   });
 
   it("holds drawings only for unfilmed shots, preserving media, silence, gaps and export (#3822)", () => {

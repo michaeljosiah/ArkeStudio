@@ -1,0 +1,91 @@
+import { z } from "zod";
+import { canonicalJson } from "./canonical-json.js";
+import { UlidSchema, SceneIdSchema, SlugSchema } from "./ids.js";
+
+const hash = z.string().regex(/^sha256:[a-f0-9]{64}$/);
+const resolution = z.union([z.literal(480), z.literal(720), z.literal(1080)]);
+export const InspectTakeSchema = z.object({
+  kind: z.literal("inspect-take-score"), requestId: UlidSchema, worldId: UlidSchema,
+  productionId: SlugSchema, sceneId: SceneIdSchema, approvalId: UlidSchema,
+  clipIds: z.array(z.string().min(1).max(200)).min(1).max(512), resolution,
+}).strict();
+
+const binding = z.object({
+  role: z.enum(["composition", "room", "face", "body", "wardrobe", "prop", "guide"]),
+  subject: z.string(), shotId: z.string(), path: z.string(),
+}).strict();
+export type TakeBinding = z.infer<typeof binding>;
+const input = z.object({
+  name: z.string(), digest: hash, bindings: z.array(binding).min(1),
+  durationSec: z.number().positive().optional(),
+}).strict();
+export type TakeInput = z.infer<typeof input>;
+
+export const TakeRequestSchema = z.object({
+  approvalId: UlidSchema, approvalDigest: hash, productionId: SlugSchema, sceneId: SceneIdSchema,
+  provider: z.literal("Topview"), endpoint: z.literal("/v1/common_task/omni_reference/task/submit"),
+  model: z.literal("HappyWan"), omniReferenceTaskType: z.literal("auto"), generatingCount: z.literal(1),
+  resolution, aspectRatio: z.string(), duration: z.number().int().min(2).max(45),
+  frameRate: z.number().positive(), durationFrames: z.number().int().positive(),
+  headFrames: z.literal(0), tailFrames: z.number().int().nonnegative(),
+  pieces: z.array(z.object({ clipId: z.string(), shotId: z.string(), startFrame: z.number(), endFrame: z.number(),
+    takeStart: z.number(), takeEnd: z.number(), sceneStart: z.number() }).strict()),
+  sound: z.literal("mute-return-keep-master"), prompt: z.string().min(1).max(20000),
+  inputImages: z.array(input).max(50), inputAudios: z.array(input).max(10),
+  estimate: z.object({ basis: z.literal("published-rate"), hundredthsPerSecond: z.number().int().positive(),
+    totalHundredths: z.number().int().positive(), balance: z.null(), bindingQuote: z.literal(false) }).strict(),
+}).strict();
+export type TakeRequest = z.infer<typeof TakeRequestSchema>;
+
+// Topview Omni Reference, HappyWan without input video. Integer hundredths of
+// provider credits. A local estimate is never a binding quote or wallet reading.
+export function happyWanEstimate(frames: number, rate: number, size: TakeRequest["resolution"]) {
+  const duration = Math.max(2, Math.ceil(frames / rate));
+  if (!Number.isSafeInteger(frames) || !Number.isSafeInteger(rate) || frames <= 0 || rate <= 0 || duration > 45) {
+    throw new Error("Choose a shorter group. HappyWan accepts 2 to 45 whole seconds.");
+  }
+  const hundredthsPerSecond = { 480: 30, 720: 50, 1080: 100 }[size];
+  return { duration, headFrames: 0 as const, tailFrames: duration * rate - frames,
+    estimate: { basis: "published-rate" as const, hundredthsPerSecond, totalHundredths: duration * hundredthsPerSecond,
+      balance: null, bindingQuote: false as const } };
+}
+
+export function takeInputs(entries: readonly { binding: TakeBinding; digest: string; durationSec?: number }[]) {
+  const inputImages: TakeInput[] = [], inputAudios: TakeInput[] = [];
+  for (const entry of entries) {
+    const audio = entry.binding.role === "guide";
+    const group = audio ? inputAudios : inputImages;
+    const existing = group.find(item => item.digest === entry.digest);
+    if (existing) {
+      if (existing.durationSec !== entry.durationSec) throw new Error("Conflicting measurements for one recording.");
+      existing.bindings.push(entry.binding);
+      continue;
+    }
+    if (audio && (!entry.durationSec || entry.durationSec < 2 || entry.durationSec > 45)) {
+      throw new Error("Each guide must be 2–45 seconds. Review a different recording or route.");
+    }
+    group.push({ name: (audio ? "Audio" : "Image") + (group.length + 1), digest: entry.digest,
+      bindings: [entry.binding], ...(audio ? { durationSec: entry.durationSec } : {}) });
+  }
+  if (inputImages.length > 50 || inputAudios.length > 10 || inputAudios.reduce((sum, item) => sum + item.durationSec!, 0) > 45) {
+    throw new Error("Split this group. HappyWan allows 50 pictures and 10 guides totalling at most 45 seconds.");
+  }
+  return { inputImages, inputAudios };
+}
+
+/** Transport can only substitute a handle for the very same bytes. No local paths,
+ * review metadata, credentials or pricing enter the provider body. */
+export function happyWanBody(request: TakeRequest, fileIdFor: (digest: string) => string) {
+  const bind = (item: TakeInput) => {
+    const fileId = fileIdFor(item.digest);
+    if (!fileId) throw new Error("Missing file handle for " + item.name);
+    return { name: item.name, fileId };
+  };
+  const { model, prompt, omniReferenceTaskType, generatingCount, duration, resolution, aspectRatio } = request;
+  return { model, prompt, omniReferenceTaskType, generatingCount, duration, resolution, aspectRatio,
+    inputImages: request.inputImages.map(bind), inputAudios: request.inputAudios.map(bind) };
+}
+
+export function takeRequestMaterial(request: TakeRequest): string {
+  return canonicalJson(TakeRequestSchema.parse(request));
+}

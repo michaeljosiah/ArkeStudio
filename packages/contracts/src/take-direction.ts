@@ -1,0 +1,123 @@
+import { sceneScore } from "./arke-score.js";
+import type { ProductionBundle, WorldBundle } from "./client-state.js";
+import { attachmentFor, parseMentions, propSlug, resolvePropStates, shotLookId, shotLookIn, shotPlaces, shotViewChoice } from "./planning.js";
+import { bodyReferenceLook, mainPhotoFor } from "./reference.js";
+import { orderedShots } from "./scene-flow.js";
+import { effectiveFraming } from "./scene.js";
+import { sceneUnderLook } from "./production-look.js";
+import { isWorldImagePath } from "./world-image-references.js";
+import { takeTiming, type AnimaticRange } from "./take-timing.js";
+import { happyWanEstimate, type TakeBinding, type TakeRequest } from "./take-request.js";
+
+const rank = ["composition", "room", "face", "body", "wardrobe", "prop", "guide"];
+
+/** Build from the existing direction and camera choices. Never estimate speech from word counts. */
+export function directTake(world: WorldBundle, production: ProductionBundle, range: AnimaticRange,
+  clipIds: readonly string[], resolution: TakeRequest["resolution"]) {
+  const scene = production.scenes.find(item => item.id === range.sceneId);
+  if (!scene) throw new Error("Reopen this scene.");
+  const timing = takeTiming(range, clipIds);
+  if (!timing.ok) throw new Error(timing.reason);
+  if (!["9:16", "3:4", "1:1", "4:3", "16:9", "21:9"].includes(range.aspect)) throw new Error("Choose a route supporting this aspect ratio.");
+  const fps = range.plan.frameRate;
+  const price = happyWanEstimate(timing.durationFrames, fps, resolution);
+  const shots = orderedShots(scene);
+  const nameOf = (id: string) => world.sheets.find(sheet => sheet.id === id)?.name;
+  const score = sceneScore({ scene, beats: shots.map(shot => [shot.id]), defaults: sceneUnderLook(scene, production.meta.look).defaults, nameOf });
+  const lines = score.beats.flatMap(beat => beat.lines);
+  const problems = new Set<string>();
+  const bindings: TakeBinding[] = [];
+  const guides = new Map<string, number>();
+  const visible = new Map<string, Set<string>>();
+  const directions: string[] = [];
+  const sec = (frames: number) => (frames / fps).toFixed(3);
+  const pieces = timing.pieces.map(piece => {
+    const { shotId, clipId, startFrame, endFrame, takeStart, takeEnd, sceneStart } = piece;
+    const shot = shots.find(item => item.id === shotId)!;
+    const add = (role: TakeBinding["role"], subject: string, path?: string | null) => {
+      if (!path || !isWorldImagePath(path)) problems.add(`Shot ${shot.number} needs a supported ${role} image for ${subject}.`);
+      else bindings.push({ role, subject, shotId, path });
+    };
+    add("composition", "shot " + shot.number, piece.still ? piece.path : null);
+    const view = shotViewChoice(scene, shot, world.sheets, world.referenceKits);
+    if (shot.view && !view?.view) problems.add(`Replace the unavailable camera view for shot ${shot.number}.`);
+    for (const id of shotPlaces(scene, shot, world.sheets)) {
+      const kit = world.referenceKits.find(item => item.sheetId === id);
+      const place = world.sheets.find(item => item.id === id && item.type === "location" && !item.retired);
+      const file = view?.location.id === id && view.view ? `references/${id}/${view.view.file}`
+        : place && attachmentFor(kit ?? null, place, "primary", { productionId: production.meta.id, sceneId: scene.id }, "video").file;
+      add("room", (place?.name ?? id) + (view?.location.id === id ? " · " + view.name : ""), place ? file : null);
+    }
+    const props = resolvePropStates(shot, world.props);
+    const people = new Set<string>();
+    for (const id of parseMentions(shot.description)) {
+      const sheet = world.sheets.find(item => item.id === id);
+      if (!shot.visualFacts && sheet?.type === "character") people.add(id);
+      if (!sheet && !props.some(item => propSlug(item.propName) === id)) problems.add("Resolve @" + id + " in the scene.");
+    }
+    if (shot.visualFacts) {
+      for (const person of shot.visualFacts.onScreenCharacters) people.add(person.characterId);
+    } else {
+      for (const figure of shot.staging?.cast ?? []) people.add(figure.sheetId);
+    }
+    visible.set(clipId, people);
+    for (const id of people) {
+      const kit = world.referenceKits.find(item => item.sheetId === id) ?? null;
+      const sheet = world.sheets.find(item => item.id === id && !item.retired);
+      const subject = sheet?.name ?? id;
+      if (!sheet) problems.add("Check the cast sheet for " + id + ".");
+      const photo = kit && mainPhotoFor(kit);
+      const body = bodyReferenceLook(kit);
+      const own = shotLookId(shot, id);
+      const attached = sheet && attachmentFor(kit, sheet, "primary", { productionId: production.meta.id, sceneId: scene.id }, "video");
+      const costume = own ? shotLookIn(kit, own) : kit?.looks?.find(look =>
+        look.kind === "costume" && attached?.file === `references/${id}/${look.file}`);
+      add("face", subject, photo && `references/${id}/${photo.file}`);
+      add("body", subject, body && `references/${id}/${body.file}`);
+      add("wardrobe", subject, costume && `references/${id}/${costume.file}`);
+    }
+    for (const prop of props) add("prop", prop.propName + " · " + (prop.stateName ?? "choose a state"), prop.referenceFile);
+    if (shot.propStates?.some(state => !props.some(prop => prop.propId === state.propId))) problems.add("Resolve the missing prop in shot " + shot.number + ".");
+    const setup = scene.score?.setUps?.find(entry => entry.letter === piece.setUp);
+    const beat = score.beats.find(entry => entry.shotIds.includes(shotId));
+    const framing = effectiveFraming(sceneUnderLook(scene, production.meta.look), shot);
+    const camera = [shot.camera ?? setup?.camera, framing.size, framing.angle, shot.framing?.lens ?? setup?.lens ?? framing.lens,
+      shot.framing?.focus ?? setup?.focus ?? framing.focus, shot.framing?.movement ?? setup?.movement ?? framing.movement,
+      framing.pace, framing.lighting, framing.grade].filter(Boolean).join(", ");
+    directions.push(`[${sec(takeStart)}–${sec(takeEnd)}s] Shot ${shot.number}, camera ${piece.setUp}. ${camera} ${shot.description}`,
+      ...[beat?.goingIn, beat?.turn, beat?.intent, beat?.feel, beat?.sound, shot.intent, shot.performance,
+        ...(shot.beats ?? []).map(action => action.span + " " + action.text),
+        ...(beat?.nots ?? []).map(exclusion => "Avoid " + exclusion),
+        ...lines.filter(line => line.shotId === shotId && line.kind === "action" && line.blockId)
+        .map(line => line.text)].filter((line): line is string => !!line));
+    return { shotId, clipId, startFrame, endFrame, takeStart, takeEnd, sceneStart };
+  });
+  for (const item of timing.audio.filter(cue => cue.role === "dialogue")) {
+    const read = production.performances.find(record => record.id === item.sourceId);
+    if (!read) throw new Error("Choose a current measured dialogue guide.");
+    const { blockId, shotId, speakerSheetId } = read.target;
+    const who = nameOf(speakerSheetId) ?? speakerSheetId;
+    const line = lines.find(entry => entry.kind === "dialogue" && (blockId ? entry.blockId === blockId : entry.shotId === shotId));
+    if (!line) throw new Error("Resolve the spoken words for " + who + ".");
+    const duration = read.provenance.outputTechnical.durationSec;
+    if (!duration || !/\.(mp3|wav)$/i.test(item.path)) throw new Error("Review the audio guide format and duration.");
+    guides.set(item.path, duration);
+    bindings.push({ role: "guide", subject: who, shotId, path: item.path });
+    const playing = line.staves;
+    directions.push(`[${item.startSec.toFixed(3)}–${item.endSec.toFixed(3)}s] ${who}, use only the portion from ${item.sourceInSec.toFixed(3)}s of the guide${item.sourceSample === null ? "" : " (sample " + item.sourceSample + ")"} of this line: “${line.text}”.`,
+      ...[playing?.playing, playing?.body, playing?.eyes, playing?.listener].filter((word): word is string => !!word));
+    for (const piece of pieces) {
+      if (piece.takeStart / fps >= item.endSec || piece.takeEnd / fps <= item.startSec) continue;
+      directions.push(`In shot ${shots.find(shot => shot.id === piece.shotId)!.number}, ${who} ${visible.get(piece.clipId)?.has(speakerSheetId) ? "is in frame" : "speaks off screen. Do not add a face"}.`);
+    }
+  }
+  if (problems.size) throw new Error([...problems].join(" "));
+  bindings.sort((a, b) => rank.indexOf(a.role) - rank.indexOf(b.role));
+  const direction = [
+    "Use composition frames only for blocking and framing. Do not copy drawn figures or lettering. Use cast references for likeness, build and clothing.",
+    "Preserve the shot changes below. Keep voices as guides only. Do not add speech, music, captions or logos.",
+    scene.score?.goingIn, ...(scene.score?.locks ?? []).map(lock => lock.text), ...directions,
+    ...(price.tailFrames ? [`Hold the last frame after ${sec(timing.durationFrames)}s for trimming.`] : []),
+  ].filter(Boolean).join("\n");
+  return { bindings, guides, direction, pieces, ...price, durationFrames: timing.durationFrames };
+}

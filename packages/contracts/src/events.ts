@@ -1,5 +1,6 @@
 import { PromptToolsResultSchema } from "./prompt-tools.js";
 import { WorldChatInputQueueViewSchema } from "./world-chat-input.js";
+import { TakeRequestSchema } from "./take-request.js";
 import { MediaMeasurementResultSchema } from "./media-measurement.js";
 import { SongSectionsResultSchema } from "./song-sections.js";
 import { GuideVoiceLineSchema } from "./world-guide.js";
@@ -1042,6 +1043,13 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("dialogue.result"), requestId: UlidSchema, worldId: UlidSchema, status: z.enum(["saved", "proposed", "refused"]), reason: z.string() }).strict(),
   z.object({ ...base, type: z.literal("rehearsal.result"), plan: TableReadPlanSchema.optional(), requestId: UlidSchema, worldId: UlidSchema,
     status: z.enum(["saved", "planned", "refused"]), reason: z.string() }).strict(),
+  z.object({ ...base, type: z.literal("take-score.result"), requestId: UlidSchema, worldId: UlidSchema, productionId: SlugSchema,
+    result: z.discriminatedUnion("ok", [
+      z.object({ ok: z.literal(true), request: TakeRequestSchema, digest: z.string() }).strict(),
+      z.object({ ok: z.literal(false), reason: z.string() }).strict(),
+    ]) }).strict(),
+  z.object({ ...base, type: z.literal("animatic.result"), requestId: UlidSchema, worldId: UlidSchema,
+    productionId: SlugSchema, status: z.enum(["approved", "refused"]), reason: z.string() }).strict(),
   z.object({ ...base, type: z.literal("performance.result"), audioReference: PreparedPerformanceAudioReviewSchema.optional(), masterAudioReference: MasterAudioReviewSchema.optional(), quote: PerformanceGenerationQuoteSchema.optional(), requestId: UlidSchema, worldId: UlidSchema,
     productionId: SlugSchema, status: z.enum(["kept", "purged", "reviewed", "prepared", "queued", "refused"]), performance: PerformanceRecordSchema.optional(), reason: z.string().optional() }).strict(),
   z.object({ ...base, type: z.literal("voice.sample-result"), requestId: UlidSchema, worldId: UlidSchema,

@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { MemoryRouter } from "react-router";
 import { applyTimelineCommands, cutChecks, type ClientMessage, type ClientState, type TimelineClipCommand } from "@arke-studio/contracts";
+import { animaticDecision, animaticDigest, captureAnimaticRange, ClientMessageSchema, ulid } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
 import { __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
@@ -182,6 +183,51 @@ it("lists each episode above its scenes in the picker (295)", async () => {
   assert.match(rows[3]!.querySelector(".fy-cutpick__meta")!.textContent!, /^\d+:\d\d · 2 scenes$/);
   await click(rows[3]!);
   assert.equal(find(".fy-cutpick h1").textContent, "Episode 2");
+});
+
+it("approves only a watched scene revision and inspects an approved group without queuing generation (#3823, #3826)", async () => {
+  await mount("/cut?scene=sc_04", state => {
+    season(state);
+    const production = state.world!.productions[0]!;
+    production.meta.kind = "series";
+    const page = production.scenes.find(item => item.id === "sc_04")!;
+    if (!("shots" in page) || production.timeline?.status !== "ready") throw new Error("Expected a saved scene.");
+    page.shots = page.shots.filter(shot => shot.number >= 12);
+    delete page.script;
+    for (const shot of page.shots) delete shot.audio;
+    for (const track of production.timeline.timeline.tracks) if (track.kind !== "picture") track.muted = true;
+  });
+  const world = mounted!.world!, production = world.productions[0]!;
+  const capture = captureAnimaticRange(production, world.artifacts, "sc_04");
+  if (!capture.ok) throw new Error(capture.reason);
+  const decision = animaticDecision(production, capture.range);
+  if (!decision.ok) throw new Error(decision.reason);
+  const digest = await animaticDigest(decision.snapshot);
+  await click(all(".fy-cuthead .ui-btn").find(item => item.textContent === "Animatic")!);
+  await click(find(".fy-taketiming button"));
+  const button = (text: string) => all(".fy-taketiming button").find(item => item.textContent === text)!;
+  assert.equal(button("Build Take Score"), undefined);
+  sent = [];
+  assert.equal(button("Approve animatic").hasAttribute("disabled"), false);
+  await act(async () => {
+    await props(button("Approve animatic")).onClick!({});
+  });
+  assert.equal(sent.length, 1);
+  const message = ClientMessageSchema.parse(sent[0]);
+  assert.ok(message.kind === "approve-animatic" && message.expectedDigest === digest && message.previousId === null);
+  const next = structuredClone(mounted!);
+  const requestId = ulid();
+  next.world!.productions[0]!.animaticApprovals = [{ format: 1, requestId, sceneId: "sc_04", productionId: production.meta.id,
+    sceneVersion: capture.range.sceneVersion, revision: capture.range.plan.revision!, approvedAt: new Date().toISOString(),
+    digest, snapshot: decision.snapshot, media: capture.range.slots.map(slot => ({
+      path: slot.path, hash: digest, file: digest.slice(7) + ".mp4",
+    })) }];
+  await act(async () => { __setStateForTest(next); });
+  assert.match(find(".fy-taketiming").textContent!, /Approved animatic/);
+  await click(button("Build Take Score"));
+  assert.deepEqual(sent.map(item => item.kind), ["approve-animatic", "inspect-take-score"]);
+  const command = ClientMessageSchema.parse(sent[1]);
+  assert.ok(command.kind === "inspect-take-score" && command.approvalId === requestId && command.clipIds.length === 2);
 });
 
 it("previews a take and seeks in film time without rewriting the saved scene (#3824)", async () => {
