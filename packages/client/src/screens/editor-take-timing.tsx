@@ -1,0 +1,70 @@
+import { useMemo, useState } from "react";
+import {
+  captureAnimaticRange, takeTiming, type AnimaticRange, type ArtifactSidecar, type ProductionBundle,
+} from "@arke-studio/contracts";
+import { Button } from "../components/ui.js";
+
+type Props = {
+  production: ProductionBundle;
+  sceneId: string;
+  artifacts: readonly ArtifactSidecar[];
+  onSeek: (seconds: number) => void;
+};
+
+/** Review only. Avoid building another plan for every transport tick or a closed inspector. */
+export function TakeTimingPreview({ production, sceneId, artifacts, onSeek }: Props) {
+  const [open, setOpen] = useState(false);
+  const capture = useMemo(() => open ? captureAnimaticRange(production, artifacts, sceneId) : null,
+    [open, production, sceneId, artifacts]);
+  return (
+    <div className="fy-taketiming">
+      <Button variant="secondary" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>Take Score timing</Button>
+      {capture && (capture.ok
+        ? <Group key={capture.range.slots.map(slot => slot.clipId).join("/")} range={capture.range} onSeek={onSeek} />
+        : <p role="status">{capture.reason}</p>)}
+    </div>
+  );
+}
+
+function Group({ range, onSeek }: { range: AnimaticRange; onSeek: Props["onSeek"] }) {
+  const { slots, plan } = range;
+  const [selection, setSelection] = useState(() => new Set(slots.slice(0, 2).map(slot => slot.clipId)));
+  const timing = useMemo(() => takeTiming(range, slots.filter(slot => selection.has(slot.clipId)).map(slot => slot.clipId)),
+    [range, selection, slots]);
+  return (
+    <>
+      <p>Preview from the saved Cut · {plan.frameRate} fps. Choose neighbouring shots or repeat one set-up.</p>
+      <div role="group" aria-label="Shots in this take">
+        {slots.map(slot => (
+          <label key={slot.clipId}>
+            <input type="checkbox" checked={selection.has(slot.clipId)} onChange={() => {
+              const next = new Set(selection);
+              if (next.has(slot.clipId)) next.delete(slot.clipId);
+              else next.add(slot.clipId);
+              setSelection(next);
+            }} />
+            {slot.number} · {slot.title} · Set-up {slot.setUp}
+          </label>
+        ))}
+      </div>
+      {!timing.ok ? <p role="status">{timing.reason}</p> : <>
+        <p role="status"><strong>{timing.durationFrames} frames · {(timing.durationFrames / plan.frameRate).toFixed(3)} s</strong></p>
+        {timing.pieces.map(piece => (
+          <div className="fy-taketiming__piece" key={piece.clipId}>
+            <Button size="sm" variant="ghost" onClick={() => onSeek(piece.startFrame / plan.frameRate)}>Shot {piece.number}</Button>
+            <span>Take {piece.takeStart}–{piece.takeEnd - 1}<br />Scene {piece.sceneStart}–{piece.sceneStart + piece.takeEnd - piece.takeStart - 1}</span>
+          </div>
+        ))}
+        <p className="fy-cutinspect__eyebrow">SOUND IN THIS TAKE</p>
+        {timing.audio.length === 0 && <p>No audio in the preview.</p>}
+        {timing.audio.map((cue, index) => (
+          <p key={index}>{cue.role} · {cue.startSec.toFixed(3)}–{cue.endSec.toFixed(3)} s<br />
+            {cue.label || cue.path.split("/").at(-1)} from {cue.sourceInSec.toFixed(3)} s
+            {cue.sourceSample !== null && <> · sample {cue.sourceSample}</>}
+          </p>
+        ))}
+        {!!plan.unmeasuredAudio?.length && <p>Some scene sound is unmeasured and excluded from playback.</p>}
+      </>}
+    </>
+  );
+}

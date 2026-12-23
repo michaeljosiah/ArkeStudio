@@ -713,6 +713,9 @@ The Cut inspector and Lay out share contracts `sceneInsertionFrame` in `timeline
 The Cut’s Animatic toggle uses `editor-plan.ts` and contracts `buildAnimaticPreview` in
 `render-plan.ts` to hold selected drawings over unfilmed shots. It keeps the saved
 Cut’s sound and range boundaries. The ordinary render plan still owns export and coverage.
+`editor-take-timing.tsx` previews shot groups in the scene inspector during Animatic playback.
+Contracts `take-timing.ts` reads the saved scene range and maps film frames and source offsets
+onto a take. The preview has no approval, pricing or dispatch authority.
 `editor-selected-read.tsx` reviews a whole selected read from the Cut Library.
 It sends `place-selected-performance` to coordinator `audio/performance-placement.ts`
 with the saved Cut and selection hashes. The coordinator validates and places the media.

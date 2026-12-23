@@ -4,6 +4,8 @@ import {
   applyTimelineCommands,
   ArtifactSidecarSchema,
   buildAnimaticPreview,
+  captureAnimaticRange,
+  takeTiming,
   AudioQcReportSchema,
   audioAtSec,
   buildFfmpegArgs,
@@ -309,7 +311,7 @@ describe("one timeline, three delivery scopes (#682)", () => {
     });
     const cues = [["ade", 12, 108], ["click", 144, 145], ["ife", 162, 222]] as const;
     const sources = cues.map(([name, start, end], i) => ({ ...board, id: PLATE.slice(0, -1) + (i + 5),
-      file: name + ".wav", kind: "audio" as const, mediaInfo: { durationSec: (end - start) / 24, hasAudio: true } }));
+      file: name + ".wav", kind: "audio" as const, mediaInfo: { durationSec: (end - start) / 24, hasAudio: true, audioSampleRateHz: 48000 } }));
     const timeline = seedStoryPictureTimeline(value);
     for (const [i, [name, start, end]] of cues.entries()) {
       timeline.tracks.push({ id: `tr_${name}`, name, kind: name === "click" ? "audio" : "dialogue", order: i + 1, muted: false,
@@ -333,11 +335,54 @@ describe("one timeline, three delivery scopes (#682)", () => {
     assert.equal(range.audio.length, 1);
     assert.equal(Math.round(range.audio[0]!.sourceInSec * 48000), cut === 72 ? 120000 : 108000);
     assert.equal(Math.round((range.audio[0]!.sourceInSec + range.audio[0]!.endSec) * 48000), 192000);
+    value.timeline = input.timeline;
+    const alias = { ...sources[0]!, id: PLATE.slice(0, -1) + "Z", mediaInfo: { ...sources[0]!.mediaInfo, audioSampleRateHz: 44100 } };
+    const pinned = ok(captureAnimaticRange(value, [alias, ...input.artifacts], "sc_a")).range;
+    assert.equal(pinned.slots[0]!.sourceId, drawings[0]!.id);
+    const ids = pinned.slots.map(slot => slot.clipId);
+    const pair = ok(takeTiming(pinned, ids.slice(0, 2)));
+    assert.equal(pair.durationFrames, 120);
+    assert.deepEqual(pair.pieces.map(piece => [piece.takeStart, piece.takeEnd]), [[0, cut], [cut, 120]]);
+    assert.equal(pair.audio.length, 1);
+    assert.equal(pair.audio[0]!.sourceSample, 0);
+    const reaction = ok(takeTiming(pinned, ids.slice(1, 2)));
+    assert.equal(reaction.audio[0]!.sourceId, sources[0]!.id);
+    assert.equal(reaction.audio[0]!.sourceSample, cut === 72 ? 120000 : 108000);
+    assert.equal(reaction.audio[0]!.startSec, 0);
+    assert.equal(Math.round(reaction.audio[0]!.endSec * 24), 108 - cut);
+    assert.equal(takeTiming(pinned, [ids[0]!, ids[2]!]).ok, false);
+    assert.equal(takeTiming(pinned, [ids[0]!, ids[0]!]).ok, false);
+    assert.equal(takeTiming(pinned, [...ids].reverse()).ok, false);
+    assert.equal(captureAnimaticRange(value, input.artifacts.slice(1), "sc_a").ok, false);
     value.selections.sh_1!.acceptedTakeId = TAKE_A;
     const mixed = ok(buildAnimaticPreview(input)).plan;
     assert.match(pictureAtSec(mixed, 0)!.path!, /clip\.mp4$/);
     assert.equal(pictureAtSec(mixed, cut / 24)?.path, "artifacts/board-1.png");
     assert.deepEqual(mixed.audio.filter(item => item.role !== "picture"), preview.audio);
+    assert.match(ok(captureAnimaticRange(value, input.artifacts, "sc_a")).range.slots[0]!.path, /clip\.mp4$/);
+    assert.equal(pictureAtSec(pinned.plan, 0)?.path, "artifacts/board-0.png");
+    assert.equal(pinned.sources.find(source => source.id === sources[0]!.id)?.hash, board.hash);
+    timeline.mix.speechFirst = !timeline.mix.speechFirst;
+    assert.notEqual(pinned.plan.mix.speechFirst, timeline.mix.speechFirst);
+  });
+
+  it("returns three nights at one gate to their own frames without the intervening sound (#3824)", () => {
+    const gate = scene("sc_b", 2, [1, 2, 3, 4, 5].map(number => ({ id: "sh_" + number, durationSec: 1 })));
+    gate.shots.forEach((shot, i) => { shot.camera = i % 2 === 0 ? "Wide at gate" : "Inside the house"; });
+    const value = production({ scenes: [scene("sc_a", 1, [{ id: "sh_9", durationSec: 2 }]), gate], selections: {} });
+    for (const shot of gate.shots) value.selections[shot.id] = { trimInSec: 0, startFrameArtifactId: PLATE };
+    const timeline = seedStoryPictureTimeline(value);
+    const sound = { ...board, id: PLATE.slice(0, -1) + "Z", kind: "audio" as const, file: "gate.wav" };
+    timeline.tracks.push({ id: "tr_gate", name: "Gate", kind: "audio", order: 1, muted: false, clips: [
+      { id: "cl_gate", startFrame: 25, durationFrames: 150, sourceInFrames: 0, source: { kind: "artifact", artifactId: sound.id, label: "Gate" } }] });
+    value.timeline = { status: "ready", timeline };
+    const range = ok(captureAnimaticRange(value, [board, sound], gate.id)).range;
+    const take = ok(takeTiming(range, range.slots.filter((_, i) => i % 2 === 0).map(slot => slot.clipId)));
+    assert.deepEqual(take.pieces.map(piece => [piece.startFrame, piece.sceneStart, piece.takeStart]), [[50, 0, 0], [100, 50, 25], [150, 100, 50]]);
+    assert.deepEqual(take.audio.map(item => [item.sourceInSec, item.startSec, item.endSec, item.sourceSample]),
+      [[1, 0, 1, null], [3, 1, 2, null], [5, 2, 3, null]]);
+    timeline.tracks[0]!.clips.at(-1)!.startFrame++;
+    assert.equal(captureAnimaticRange(value, [board, sound], gate.id).ok, false);
   });
 
   it("holds drawings only for unfilmed shots, preserving media, silence, gaps and export (#3822)", () => {
