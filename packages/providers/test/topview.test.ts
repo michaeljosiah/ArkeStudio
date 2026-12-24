@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { createHash } from "node:crypto";
-import { happyWanEstimate, takeInputs, takeRequestMaterial, TakeRequestSchema, TopviewDecisionSchema,
+import { happyWanBody, happyWanEstimate, happyWanReference, takeInputs, takeRequestMaterial, TakeRequestSchema, TopviewDecisionSchema,
   ulid, type TopviewSubmission } from "@arke-studio/contracts";
 import { createProviderClients } from "../src/registry.js";
 import type { SubmitRequest } from "../src/types.js";
@@ -15,14 +15,15 @@ const request = TakeRequestSchema.parse({
   model: "HappyWan", omniReferenceTaskType: "auto", generatingCount: 1, resolution: 720, aspectRatio: "16:9",
   frameRate: 24, durationFrames: 96, ...happyWanEstimate(96, 24, 720),
   pieces: [{ clipId: "one", shotId: "sh_12", startFrame: 0, endFrame: 96, takeStart: 0, takeEnd: 96, sceneStart: 0 }],
-  sound: "mute-return-keep-master", prompt: "Private direction",
+  sound: "mute-return-keep-master", prompt: "Private direction <<<Image1>>> <<<Audio1>>>",
   ...takeInputs([{ binding: { ...binding, role: "composition", path: "local/frame.png" }, digest: sha("frame") },
     { binding: { ...binding, role: "guide", path: "local/read.wav" }, digest: sha("read"), durationSec: 4 }]),
 });
 function setup() {
   const calls: string[] = [], captured: unknown[] = [], uploads: string[] = [], bodies: unknown[] = [];
   const mock = { price: "2.0000", balance: "10.12" as string | null, timeout: false, funds: false, status: "success",
-    billingMode: "estimated", benefit: false, storage: "bucket.s3.amazonaws.com" };
+    billingMode: "estimated", benefit: false, storage: "bucket.s3.amazonaws.com", signed: true,
+    errorCode: undefined as unknown, httpStatus: 200 };
   const client = createProviderClients({
     capture: { track() {}, async start(row) { captured.push(row); return "id"; },
       async respond(_, row) { captured.push(row); }, async finish(_, row) { captured.push(row); }, async fail(_, error) { captured.push(error); } },
@@ -32,6 +33,7 @@ function setup() {
       const reply = (result: unknown) => Response.json({ code: "200", result });
       if (parsed.host !== "api.topview.ai") {
         assert.equal(init?.headers, undefined);
+        assert.equal(init?.redirect, "error");
         if (init?.method === "PUT") uploads.push(Buffer.from(init.body as Uint8Array).toString());
         return new Response("video");
       }
@@ -44,12 +46,16 @@ function setup() {
         return reply({ estimatedCredits: mock.price, estimatedPayableCredits: mock.benefit ? 0 : mock.price, billingMode: mock.billingMode });
       }
       if (path === "/user/credit/detail") return reply({ uid: "account", remainCredit: mock.balance, apiKeyMap: { secret: "other-token" } });
-      if (path.endsWith("/credential")) return reply({ fileId: "file" + uploads.length, uploadUrl: "https://" + mock.storage + "/upload?signature=secret" });
+      if (path.endsWith("/credential")) return reply({ fileId: "file" + uploads.length,
+        uploadUrl: "https://" + mock.storage + "/upload" + (mock.signed ? "?X-Amz-Signature=secret" : "") });
       if (path.endsWith("/check")) return reply(true);
       if (path === request.endpoint) {
         bodies.push(JSON.parse(String(init?.body)));
         if (mock.timeout) throw new Error("lost response");
         if (mock.funds) return new Response(null, { status: 402 });
+        if (mock.errorCode !== undefined) return Response.json({ code: mock.errorCode,
+          message: "Private direction, not enough data, private-token, https://example.com/?signature=secret" },
+          { status: mock.httpStatus });
         return reply({ taskId: "task" });
       }
       if (path.endsWith("/query")) return reply({ taskId: "task", status: mock.status, costCredit: "2.1",
@@ -79,7 +85,7 @@ it("checks live terms without media, then uploads in order and submits only file
   assert.equal((await submit()).remoteId, "task");
   assert.deepEqual(uploads, ["frame", "read"]);
   assert.equal(calls.filter(call => call.endsWith("/detail")).length, 3);
-  assert.equal(calls.at(-2), "/user/credit/detail");
+  assert.equal(calls.at(-2), "/v1/agent/topview/generation/credit/estimate");
   assert.deepEqual(bodies, [{ model: "HappyWan", prompt: topview.decision.request.prompt, omniReferenceTaskType: "auto",
     generatingCount: 1, duration: 4, resolution: 720, aspectRatio: "16:9",
     inputImages: [{ name: "Image1", fileId: "file0" }], inputAudios: [{ name: "Audio1", fileId: "file1" }] }]);
@@ -126,6 +132,62 @@ it("distinguishes a witnessed refusal from a lost response after submission with
     mock.timeout = timeout;
     mock.funds = !timeout;
     await assert.rejects(submit(), (e: { submissionRejected?: boolean }) => !!e.submissionRejected !== timeout);
+    assert.equal(bodies.length, 1);
+  }
+});
+
+it("matches the six-second visual-only Omni Reference example without rewriting an approved prompt", () => {
+  const prompt = "Use <<<Image1>>> as the opening composition.";
+  const take = { ...request, duration: 6, inputAudios: [], prompt };
+  assert.equal(happyWanReference(request.inputImages[0]!), "<<<Image1>>>");
+  assert.equal(happyWanReference(request.inputAudios[0]!), "<<<Audio1>>>");
+  assert.deepEqual(happyWanBody(take, () => "file"), { model: "HappyWan", prompt, omniReferenceTaskType: "auto",
+    generatingCount: 1, duration: 6, resolution: 720, aspectRatio: "16:9", inputImages: [{ name: "Image1", fileId: "file" }] });
+  for (const token of ["<IMAGE1>", "<<<IMAGE1>>>", "<<<Image2>>>", "<<<Audio1>>>", "<<<Video1>>>"]) {
+    assert.throws(() => happyWanBody({ ...take, prompt: token }, () => "file"), /does not match/);
+  }
+});
+
+it("stops stale markers before any upload even if the old approval digest matches", async () => {
+  const { submit, topview, calls } = setup();
+  const { request, quote, approval } = topview.decision;
+  request.prompt = "<IMAGE1> <AUDIO1>";
+  quote.digest = approval.digest = sha(takeRequestMaterial(request));
+  await assert.rejects(submit());
+  assert.deepEqual(calls, []);
+});
+
+it("allows the signed Topview R2 bucket alone and sends no API headers to storage", async () => {
+  const host = "aigc.5b6c981ebeb77b3e3566ffc9ba8be751.r2.cloudflarestorage.com";
+  const good = setup();
+  good.mock.storage = host;
+  assert.equal((await good.submit()).remoteId, "task");
+  assert.deepEqual(good.uploads, ["frame", "read"]);
+  for (const storage of [host, host.replace("5b6c", "0000"), host + ".example.com", host + ":8000", "user@" + host]) {
+    const { submit, mock, uploads, bodies } = setup();
+    mock.storage = storage;
+    mock.signed = storage !== host;
+    await assert.rejects(submit(), /preflight/);
+    assert.deepEqual(uploads, []);
+    assert.deepEqual(bodies, []);
+  }
+});
+
+it("preserves safe business codes, holds uncertain outcomes and never retries", async () => {
+  for (const [code, httpStatus, rejected] of [
+    [4000, 200, true], ["4001", 400, true], ["4003", 200, true], [4007, 200, true], ["4100", 200, true],
+    [5000, 200, false], ["5001", 503, false], [4000, 500, false], [6001, 200, false], [7777, 200, false],
+    ["private-token", 200, false], [["200"], 200, false],
+  ] as const) {
+    const { submit, mock, bodies, captured } = setup();
+    mock.errorCode = code;
+    mock.httpStatus = httpStatus;
+    await assert.rejects(submit(), (e: Error & { submissionRejected?: boolean }) => {
+      assert.equal(!!e.submissionRejected, rejected, String(code));
+      if (/^\d{4}$/.test(String(code))) assert.match(e.message, new RegExp("Topview code " + code));
+      assert.doesNotMatch(e.message + JSON.stringify(captured), /signature|token|secret|Private direction|not enough data/);
+      return true;
+    });
     assert.equal(bodies.length, 1);
   }
 });

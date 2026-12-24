@@ -46,6 +46,25 @@ export function creditText(micros: number): string {
   return (micros / 1_000_000).toFixed(6).replace(/0{1,4}$/, "");
 }
 
+// Topview's JSON code is separate from its HTTP status. A provider message
+// can echo private prompts, credentials or signed URLs. Only show local text.
+// https://docs.topview.ai/reference/error-response
+const topviewProblems = new Map<string, string>([
+  ["4000", "Check the task parameters."], ["4001", "Check the request format."],
+  ["4002", "The request signature was refused."], ["4003", "A required parameter is missing."],
+  ["4004", "A requested resource was not found."], ["4005", "A name was used twice."],
+  ["4006", "The request was refused."], ["4007", "A previous task is unfinished."],
+  ["4100", "Insufficient Topview credit. Review the balance."],
+  ["5000", "Internal provider error."], ["5001", "An upstream call failed."],
+  ["5003", "The service is busy."], ["5004", "Provider I/O error."],
+  ["5005", "Unknown provider error."], ["6001", "Topview reported a security problem."],
+]);
+
+export function topviewProblem(code: unknown) {
+  if ((typeof code !== "string" && typeof code !== "number") || !/^\d{3,4}$/.test(String(code))) return undefined;
+  return `Topview code ${code}. ${topviewProblems.get(String(code)) ?? "Unexpected response."}`;
+}
+
 /** API credits are not a constant USD value. Apply the person's own plan rate only for the ledger. */
 export function topviewLedgerCost(micros: number, microUsdPerCredit: number): number {
   const result = Number((BigInt(micros) * BigInt(microUsdPerCredit) + 999999n) / 1000000n);

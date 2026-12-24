@@ -73,9 +73,23 @@ export function takeInputs(entries: readonly { binding: TakeBinding; digest: str
   return { inputImages, inputAudios };
 }
 
+// The rendered docs can collapse the angle brackets. The raw Omni Reference
+// examples use the exact case-sensitive name inside three brackets on each side.
+export function happyWanReference(item: Pick<TakeInput, "name">) {
+  return `<<<${item.name}>>>`;
+}
+
+export function checkHappyWanReferences(request: Pick<TakeRequest, "prompt" | "inputImages" | "inputAudios">) {
+  const references = new Set([...request.inputImages, ...request.inputAudios].map(happyWanReference));
+  for (const token of request.prompt.match(/<+(?:image|audio|video)\d+>+/gi) ?? []) {
+    if (!references.has(token)) throw new Error("Review the Take Score again. A Topview reference does not match its media.");
+  }
+}
+
 /** Transport can only substitute a handle for the very same bytes. No local paths,
  * review metadata, credentials or pricing enter the provider body. */
 export function happyWanBody(request: TakeRequest, fileIdFor: (digest: string) => string) {
+  checkHappyWanReferences(request);
   const bind = (item: TakeInput) => {
     const fileId = fileIdFor(item.digest);
     if (!fileId) throw new Error("Missing file handle for " + item.name);
@@ -83,7 +97,8 @@ export function happyWanBody(request: TakeRequest, fileIdFor: (digest: string) =
   };
   const { model, prompt, omniReferenceTaskType, generatingCount, duration, resolution, aspectRatio } = request;
   return { model, prompt, omniReferenceTaskType, generatingCount, duration, resolution, aspectRatio,
-    inputImages: request.inputImages.map(bind), inputAudios: request.inputAudios.map(bind) };
+    ...(request.inputImages.length ? { inputImages: request.inputImages.map(bind) } : {}),
+    ...(request.inputAudios.length ? { inputAudios: request.inputAudios.map(bind) } : {}) };
 }
 
 export function takeRequestMaterial(request: TakeRequest): string {

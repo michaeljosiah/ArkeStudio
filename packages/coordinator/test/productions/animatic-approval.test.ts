@@ -72,9 +72,10 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   assert.equal(plan.request.estimate.balance, null);
   assert.equal(plan.request.inputImages[0]?.digest, sha256(drawing));
   assert.equal(plan.request.inputImages[0]?.bindings[0]?.path, copy);
-  assert.match(plan.request.prompt, /<IMAGE1> composition for shot 12/);
+  assert.match(plan.request.prompt, /<<<Image1>>> composition for shot 12/);
   const body = happyWanBody(plan.request, digest => digest === sha256(drawing) ? "upload-id" : "");
   assert.deepEqual(body.inputImages, [{ name: "Image1", fileId: "upload-id" }]);
+  assert.ok(!("inputAudios" in body));
   assert.equal(body.prompt, plan.request.prompt);
   assert.ok(!JSON.stringify(body).includes(copy));
   assert.throws(() => happyWanBody(plan.request, () => ""), /Missing file/);
@@ -82,7 +83,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   assert.ok(hd.ok && hd.request.estimate.totalHundredths === 400 && hd.digest !== plan.digest);
   await t.test("only one current human decision journals, sends, settles and files a Topview candidate", async sub => {
     let price = 2000000, balance = 5000000, calls = 0, now = Date.now();
-    let loseResponse = false;
+    let issue: Error | undefined;
     const key = "account:test-credential";
     const ledger: LedgerEntry[] = [], arrived: Take[] = [], terminals: Job[] = [];
     const journalPath = join(dir, "jobs.jsonl");
@@ -98,7 +99,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
           assert.deepEqual(req.topview?.bytes.get(sha256(drawing)), drawing);
           await req.topview!.revalidate();
           calls++;
-          if (loseResponse) throw new Error("Lost response");
+          if (issue) throw issue;
           return { remoteId: "task", acceptedAt: new Date().toISOString() };
         },
         async poll() { return { state: "succeeded", costCreditMicros: 2050000 }; },
@@ -160,7 +161,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     assert.doesNotMatch(await readFile(journalPath, "utf8"), /test-credential/);
     await assert.rejects(service.prepare(terminals[0]!), /fresh/);
     await assert.rejects(new TopviewTakes(host).prepare(terminals[0]!), /fresh/);
-    loseResponse = true;
+    issue = new Error("Lost response");
     const retry = await service.run(await approve());
     if (retry.kind !== "queued") throw new Error(JSON.stringify(retry));
     await until(() => queue.get(retry.jobId)?.status === "needs-reconciliation", "uncertain charge held");
@@ -169,6 +170,14 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     assert.equal(calls, 2, "a held request cannot be sent again from Activity");
     await queue.resolveHeld(retry.jobId, "discard");
     assert.equal(ledger[1]!.actualMicroUsd, null, "abandoning an unknown charge is not free");
+    issue = Object.assign(new Error("private provider detail"), { topviewCode: "5001" });
+    const uncertain = await service.run(await approve());
+    if (uncertain.kind !== "queued") throw new Error(JSON.stringify(uncertain));
+    await until(() => queue.get(uncertain.jobId)?.status === "needs-reconciliation", "provider error held");
+    assert.match(queue.get(uncertain.jobId)!.error!, /Topview code 5001.*No automatic retry/);
+    assert.doesNotMatch(await readFile(journalPath, "utf8"), /private provider detail/);
+    assert.equal(calls, 3);
+    await queue.resolveHeld(uncertain.jobId, "discard");
   });
   await writeFile(join(dir, copy), "changed copy");
   assert.equal((await inspectTakeScore(store, inspection)).ok, false);

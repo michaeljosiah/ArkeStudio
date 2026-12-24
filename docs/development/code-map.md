@@ -727,9 +727,13 @@ For live review, `editor-topview.tsx` sends the two Studio-only commands in cont
 `topview.ts`. The separate `takeRoutes` manifest entry keeps Topview out of automatic
 model routing. Coordinator `productions/topview.ts` owns expiring quotes, permission checks
 and single-use queue grants. After the submitting journal entry, `queue/dispatcher.ts`
-passes verified bytes to providers `clients/topview.ts`. It rechecks credits before
-upload and immediately before the task POST. `capture.ts` retains only operation metadata
-for this provider. `takes/arrival.ts` files the returned candidate with its approved request.
+passes verified bytes to providers `clients/topview.ts`. Contracts `take-request.ts`
+builds case-sensitive Omni Reference markers before review and checks them again
+before upload. The client checks the wallet and then the estimate before upload and
+again immediately before the task POST. `capture.ts` retains only operation metadata.
+For uncertain responses the queue keeps the numeric Topview code and a local explanation
+when available and holds the job for reconciliation (SPEC-069 R-25–R-27). Raw provider
+messages stay out of the journal. `takes/arrival.ts` files the returned candidate with its approved request.
 `editor-selected-read.tsx` reviews a whole selected read from the Cut Library.
 It sends `place-selected-performance` to coordinator `audio/performance-placement.ts`
 with the saved Cut and selection hashes. The coordinator validates and places the media.

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ARTIFACT_RESULT_LIMITS, artifactResultReadLimit, happyWanBody, takeRequestMaterial, topviewRefusal,
+import { ARTIFACT_RESULT_LIMITS, artifactResultReadLimit, checkHappyWanReferences, happyWanBody, takeRequestMaterial, topviewProblem, topviewRefusal,
   type CapabilityProbe, type TopviewPricing } from "@arke-studio/contracts";
 import { ProviderAuthError, ProviderPaymentRequiredError, ProviderRequestRejectedError,
   type ArtifactFetchOptions, type FetchLike, type PollResult, type ProviderCallContext, type ProviderClient,
@@ -40,8 +40,11 @@ function mediaUrl(value: unknown) {
   if (typeof value !== "string") throw new Error("Missing Topview media.");
   let url: URL;
   try { url = new URL(value); } catch { throw new Error("Invalid Topview media address."); }
+  // Pin the signed bucket returned by Topview. Other tenants can also create an "aigc" bucket.
+  const r2 = url.hostname === "aigc.5b6c981ebeb77b3e3566ffc9ba8be751.r2.cloudflarestorage.com" &&
+    !!url.searchParams.get("X-Amz-Signature");
   if (url.protocol !== "https:" || url.username || url.password || url.port ||
-    !/(?:^|\.)(?:topview\.ai|amazonaws\.com|cloudfront\.net)$/.test(url.hostname)) throw new Error("Unrecognized Topview storage host.");
+    (!r2 && !/(?:^|\.)(?:topview\.ai|amazonaws\.com|cloudfront\.net)$/.test(url.hostname))) throw new Error("Unrecognized Topview storage host.");
   return url.href;
 }
 
@@ -57,26 +60,27 @@ export class TopviewClient implements ProviderClient {
       headers: { Authorization: "Bearer " + token, "Topview-Uid": uid, "Content-Type": "application/json" },
       ...(body ? { body: JSON.stringify(body) } : {}), ...(signal ? { signal } : {}) })
       .catch(() => { throw new Error("Topview did not acknowledge the request."); });
-    if (!res.ok) {
-      await res.body?.cancel().catch(() => {});
-      if (res.status === 402) throw new ProviderPaymentRequiredError("Insufficient Topview credit. Review the balance.");
-      if (res.status === 401 || res.status === 403) return reject("Check the Topview credential in Settings.");
-      if ([400, 404, 413, 422].includes(res.status)) return reject("Topview refused the task settings or media.");
-      throw new Error("Topview returned HTTP " + res.status + ".");
-    }
-    let response: Reply;
+    let response: Reply | undefined;
     try {
       const bytes = await readArtifactBody(res, ARTIFACT_RESULT_LIMITS.maxRemoteMetadataBytes, signal);
       response = object(JSON.parse(new TextDecoder().decode(bytes)));
-    } catch { throw new Error("Unreadable Topview response."); }
-    if (String(response.code) !== "200") {
-      if (/insufficient|not enough|credit.*low/i.test(String(response.message))) {
-        throw new ProviderPaymentRequiredError("Insufficient Topview credit. Review the balance.");
+    } catch { if (res.ok) throw new Error("Unreadable Topview response."); }
+    const code = response?.code;
+    if (res.ok && (code === "200" || code === 200)) return response!.result;
+    const detail = topviewProblem(code);
+    const reason = detail ?? `Topview returned HTTP ${res.status}.`;
+    // A server error can follow acceptance. Never infer a refusal from free text.
+    if (res.status < 500) {
+      if (res.status === 402 || code === "4100" || code === 4100) {
+        throw new ProviderPaymentRequiredError(detail ?? "Insufficient Topview credit. Review the balance.");
       }
-      if (/^4\d\d$/.test(String(response.code))) return reject("Topview refused this request.");
-      throw new Error("Topview could not confirm the request.");
+      if (res.status === 401 || res.status === 403) return reject(reason + " Check the Topview credential in Settings.");
+      if ([400, 404, 413, 422].includes(res.status) || (detail && /^4(\d\d|00[0-7])$/.test(String(code)))) {
+        return reject(detail ?? reason + " Check the task settings and media.");
+      }
     }
-    return response.result;
+    if (detail) throw Object.assign(new Error(detail), { topviewCode: String(code) });
+    throw new Error(res.ok ? "Topview returned an unrecognized response code." : reason);
   }
 
   private async balance(key: string, signal?: AbortSignal) {
@@ -98,12 +102,12 @@ export class TopviewClient implements ProviderClient {
   // No prompt, local path, file ID, media or user-supplied URL is sent for pricing.
   topviewPricing: TopviewPricing = async (key, request, signal) => {
     const { resolution, duration, aspectRatio, model } = request;
+    const balanceMicros = await this.balance(key, signal).catch(() => null);
     const data = object(await this.call(key, "/v1/agent/topview/generation/credit/estimate", signal,
       { taskType: "omni_reference", model, resolution, duration, aspectRatio, count: 1, hasReferenceVideo: false }));
     const listMicros = credits(data.estimatedCredits), payableMicros = credits(data.estimatedPayableCredits);
     if ((data.billingMode !== undefined && data.billingMode !== "estimated") ||
         (data.taskType !== undefined && data.taskType !== "omni_reference")) return reject("Topview returned incompatible pricing.");
-    const balanceMicros = await this.balance(key, signal).catch(() => null);
     return { listMicros, payableMicros, balanceMicros, account: sha(identity(key).uid) };
   };
 
@@ -134,6 +138,9 @@ export class TopviewClient implements ProviderClient {
         (request.inputAudios.length && !approval.guideBasis) || approval.productionId !== request.productionId ||
         approval.quoteId !== quote.id || approval.digest !== quote.digest || approval.payableMicros !== quote.payableMicros ||
         !approval.allowUploadAndSpend || !approval.reviewedRightsAndLikenesses || !approval.acceptsUnreservedPrice) return reject("Review this Take Score again.");
+      try { checkHappyWanReferences(request); } catch {
+        return reject("Review the Take Score again. A Topview reference does not match its media.");
+      }
       const entries = [...request.inputImages, ...request.inputAudios];
       for (const entry of entries) {
         const bytes = permit.bytes.get(entry.digest);
@@ -151,6 +158,9 @@ export class TopviewClient implements ProviderClient {
       input.signal?.throwIfAborted();
     } catch (error) {
       if (error instanceof ProviderRequestRejectedError) throw error;
+      if (error instanceof Error && "topviewCode" in error) {
+        return reject(topviewProblem(error.topviewCode) ?? "Topview preflight failed.");
+      }
       return reject("Topview preflight failed. No generation submitted. Check the references, price and balance.");
     }
     // From this point a lost response is uncertain. Never retry the POST.

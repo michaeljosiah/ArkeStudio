@@ -1,5 +1,5 @@
 import { mkdir, rename, rmdir } from "node:fs/promises";
-import { topviewLedgerCost, TopviewDecisionSchema, type TopviewPricing, type TopviewSubmission } from "@arke-studio/contracts";
+import { topviewLedgerCost, topviewProblem, TopviewDecisionSchema, type TopviewPricing, type TopviewSubmission } from "@arke-studio/contracts";
 import { createHash } from "node:crypto";
 import { mingReferenceHash } from "../local-ai/ming-reference.js";
 import { dirname, extname, join } from "node:path";
@@ -1666,7 +1666,9 @@ export class JobQueue {
     // complete song in its library, even though another attempt would cost no money.
     const noSafeRetry = (local === false || job.provider === "acemusic") && (!client.declarations.supportsIdempotencyKey || client.declarations.holdUncertainSubmit);
     if (!submissionRejected && (job.imageService || noSafeRetry)) {
-      await this.holdForUser(job, klass);
+      const detail = job.provider === "topview" && err instanceof Error && "topviewCode" in err
+        ? topviewProblem(err.topviewCode) : undefined;
+      await this.holdForUser(job, klass, detail);
       if (klass === "provider-fault") this.pauseLane(job.provider, "fault", message);
       return;
     }
@@ -2853,7 +2855,7 @@ export class JobQueue {
     return this.holdForUser(job);
   }
 
-  private async holdForUser(job: Job, failureClass?: FailureClass): Promise<ReconcileAction> {
+  private async holdForUser(job: Job, failureClass?: FailureClass, topviewDetail?: string): Promise<ReconcileAction> {
     const local = (PROVIDERS as Record<string, { local: boolean } | undefined>)[job.provider]?.local === true;
     // A duplicate on a local engine costs this machine's own GPU time and nothing else (R-12) —
     // wording that said "charge" here would be a hold nobody can price honestly.
@@ -2868,7 +2870,8 @@ export class JobQueue {
       status: "needs-reconciliation",
       ...(failureClass !== undefined ? { failureClass } : {}),
       error: job.provider === "topview"
-        ? "Topview may have accepted and charged this take. Check the account before approving a new Take Score. No automatic retry was made."
+        ? (topviewDetail ? topviewDetail + " " : "") +
+          "Topview may have accepted and charged this take. Check the account before approving a new Take Score. No automatic retry was made."
         : job.providerResultKind === "inline"
         ? `The provider accepted this request, but its inline result was not saved before restart. No automatic retry was made. Resubmitting ${duplicateCost}.`
         : usesCodexImagePlan(job)
