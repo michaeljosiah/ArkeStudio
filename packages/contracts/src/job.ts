@@ -199,6 +199,8 @@ export const JobSchema = z
     failureClass: JobFailureClassSchema.nullable().optional(),
     /** Exact provider-reported terminal charge, persisted across the terminal-row/ledger window. */
     providerCostMicroUsd: z.number().int().min(0).optional(),
+    /** Topview reports credits. Preserve that measurement independently of the user's USD rate. */
+    providerCostCreditMicros: z.number().int().nonnegative().safe().optional(),
     /**
      * The user removed this job from Activity's history. A deletion is a record like any other
      * transition — the journal stays append-only, and the fold drops the id rather than the file

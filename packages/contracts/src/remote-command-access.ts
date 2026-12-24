@@ -113,6 +113,7 @@ export const REMOTE_COMMAND_ACCESS = {
   "save-rehearsal-note": "studio", "designate-performance-bible": "studio", "clear-performance-bible": "studio",
   "prepare-performance-generation": "studio", "generate-performance": "studio", "cancel-performance-generation": "studio",
   "propose-performance-duration": "studio", "place-selected-performance": "studio", "clear-performance-selection": "studio",
+  "quote-topview": "studio", "approve-topview-take": "studio",
   "inspect-take-score": "studio",
   "approve-animatic": "studio",
   "review-performance": "studio", "purge-performance": "studio", "keep-performance-recording": "studio",

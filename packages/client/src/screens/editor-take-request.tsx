@@ -3,10 +3,11 @@ import { ulid, type AnimaticApproval, type DomainEvent, type TakeRequest } from 
 import { Button } from "../components/ui.js";
 import { send } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
+import { TopviewApproval } from "./editor-topview.js";
 
 type Inspection = Extract<DomainEvent, { type: "take-score.result" }>["result"];
 
-/** Changing a group, approval or resolution discards its inspection. No send-to-provider action lives here. */
+/** Changing a group, approval or resolution discards its inspection and quote. */
 export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled }: {
   record: AnimaticApproval; clipIds: string[]; worldId: string; urlFor: (path: string) => string | null; disabled: boolean;
 }) {
@@ -48,8 +49,11 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled }:
     {score && result?.ok && <>
       <p>{score.aspectRatio} · Omni Reference · {score.duration} s · one output</p>
       <p>Keep {score.durationFrames} frames. Trim {score.tailFrames} from the end. Mute the return and keep the Cut’s master sound. Voice matching is unverified.</p>
-      <strong>Estimated total · {(score.estimate.totalHundredths / 100).toFixed(2)} credits</strong>
-      <p>{(score.estimate.hundredthsPerSecond / 100).toFixed(2)} credits/s at the published rate. Live balance unavailable. No upload, charge or binding quote.</p>
+      <details><summary>Local estimate · {(score.estimate.totalHundredths / 100).toFixed(2)} credits</summary>
+        {(score.estimate.hundredthsPerSecond / 100).toFixed(2)} credits/s at the published rate. Check the live price before approval.
+      </details>
+      <p>Scene {score.sceneId} · {score.frameRate} fps</p>
+      {score.pieces.map(piece => <p key={piece.clipId}>{piece.shotId} · Take frames {piece.takeStart}–{piece.takeEnd - 1} · Scene frame {piece.sceneStart}</p>)}
       <p>Check every composition for likenesses. Use featureless figures for acting. Confirm rights to all pictures and voices before sending.</p>
       {[...score.inputImages, ...score.inputAudios].map(item => {
         const url = urlFor(item.bindings[0]!.path);
@@ -65,6 +69,7 @@ export function TakeRequestPanel({ record, clipIds, worldId, urlFor, disabled }:
       })}
       <details open><summary>Generation prompt</summary><pre>{score.prompt}</pre></details>
       <details><summary>Resolved request and digest</summary>{result.digest}<pre>{JSON.stringify(score, null, 2)}</pre></details>
+      <TopviewApproval key={result.digest} score={score} digest={result.digest} worldId={worldId} disabled={disabled} />
     </>}
   </section>;
 }

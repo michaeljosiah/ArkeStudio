@@ -18,6 +18,7 @@ import type {
  */
 
 export interface SubmitRequest {
+  topview?: import("@arke-studio/contracts").TopviewSubmission;
   packModel?: import("@arke-studio/contracts").FrozenPackModel;
   packRecipe?: import("@arke-studio/contracts").PackRecipeSource;
   voiceDesign?: true;
@@ -135,6 +136,7 @@ export interface SubmitResult {
 }
 
 export interface PollResult {
+  costCreditMicros?: number;
   speechUsage?: SpeechUsage;
   state: "queued" | "running" | "succeeded" | "failed" | "cancelled";
   /** 0..1 where the provider reports one. */
@@ -450,6 +452,7 @@ export interface VoiceSlotClient extends ProviderClient {
 }
 
 export interface ProviderClient {
+  topviewPricing?: import("@arke-studio/contracts").TopviewPricing;
   readonly id: ProviderId;
   readonly declarations: ClientDeclarations;
 

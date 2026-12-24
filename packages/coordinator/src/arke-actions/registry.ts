@@ -848,6 +848,8 @@ const CLIENT_COMMAND_METADATA = {
   "propose-performance-duration": action("production", "command", "scene-store", "authored-change", ["performances", "scenes"]),
   "place-selected-performance": action("production", "command", "timeline", "authored-change", ["performances", "scenes", "timeline"]),
   "clear-performance-selection": action("production", "command", "production-store", "authored-change", ["performances"]),
+  "quote-topview": humanOnly("Only the director requests a live price for this Take Score."),
+  "approve-topview-take": humanOnly("Sending the approved references and spending Topview credits require the director."),
   "inspect-take-score": humanOnly("The director inspects the approved scene and its local estimate."),
   "approve-animatic": humanOnly("The director approves the scene they watched."),
   "review-performance": humanOnly("Only the person can audition and review a performance.", "performance"),

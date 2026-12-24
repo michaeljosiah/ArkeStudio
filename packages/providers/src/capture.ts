@@ -333,6 +333,23 @@ export function captureProviderClient(
       operationSettled: false,
       settleResponses: new Set<(error?: unknown) => void>(),
     };
+    // Balance replies can contain an API key map. Storage requests carry signed URLs.
+    // Record only the operation and status, before reading or copying any body.
+    if (provider === "topview") {
+      const endpoint = url.startsWith("https://api.topview.ai/") ? new URL(url).pathname : "topview-media";
+      const id = await capture.start({ provider, operation: current.operation, context: current,
+        method: init?.method?.toUpperCase() ?? "GET", endpoint, headers: {}, body: null });
+      try {
+        const response = await request(url, init);
+        await capture.respond(id, { status: response.status, headers: {} });
+        await capture.finish(id, { status: response.status, headers: {}, body: null });
+        return response;
+      } catch {
+        const failure = new Error("Topview transport failed.");
+        await capture.fail(id, failure).catch(() => {});
+        throw failure;
+      }
+    }
     const endpoint = endpointOf(url);
     const id = await (async () => capture.start({
       provider,
@@ -496,6 +513,8 @@ export function captureProviderClient(
     id: client.id,
     declarations: client.declarations,
     validateKey: (key) => run("validate", undefined, () => client.validateKey(key)),
+    ...(client.topviewPricing ? { topviewPricing: ((key, request, signal) =>
+      run("provider", undefined, () => client.topviewPricing!(key, request, signal))) as import("@arke-studio/contracts").TopviewPricing } : {}),
     submit: async (key, request, context) => {
       if(request.params.promptProvenance!==undefined){
         const provenance=PromptDispatchProvenanceSchema.parse(request.params.promptProvenance);

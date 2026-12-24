@@ -539,11 +539,22 @@ export function providerModelId(model: Pick<ManifestModel, "id" | "providerModel
   return model.providerModelId ?? model.id;
 }
 
+/** Credit-priced routes require a reviewed Take Score. Keeping them out of generic
+ * model choices prevents automatic routing or treating a credit as a US dollar. */
+export const TopviewRouteSchema = z.object({
+  id: z.literal("topview-happywan"), provider: z.literal("topview"), model: z.literal("HappyWan"),
+  qualification: z.literal("preview"), pricing: z.literal("live-credits"), exactVoicePlayback: z.literal(false),
+  durationSeconds: z.tuple([z.literal(2), z.literal(45)]),
+  resolutions: z.tuple([z.literal(480), z.literal(720), z.literal(1080)]),
+  maxImages: z.literal(50), maxAudio: z.literal(10), maxAudioSeconds: z.literal(45), maxVideo: z.literal(0),
+}).strict();
+
 export const ModelManifestSchema = z
   .object({
     manifestVersion: z.number().int().min(1),
     generated: IsoDateSchema,
     models: z.array(ManifestModelSchema),
+    takeRoutes: z.array(TopviewRouteSchema).max(1).optional(),
     dialogueGuidance: z.array(ModelDialogueGuidanceSchema).optional(),
     /**
      * capability → local model ids, best first (SPEC-033 R-33). Authored, and expressing

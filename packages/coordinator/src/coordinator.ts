@@ -108,6 +108,7 @@ import { proposeShotVisualFacts } from "./productions/visual-facts.js";
 import { KeyArtPromptReviews, keyArtReviewContext } from "./references/prompt-review.js";
 import { reviewPrompt } from "@arke-studio/contracts";
 import { inspectTakeScore } from "./productions/take-request.js";
+import { TopviewTakes } from "./productions/topview.js";
 import { approveAnimatic } from "./productions/animatic-approval.js";
 import { placeSelectedPerformance, validatePlacedPerformanceBytes, proposePerformanceDuration } from "./audio/performance-placement.js";
 import { planTableRead, prepareLocalTableRead, finalizeTableReadCache, type TableReadNarrator } from "./audio/table-read.js";
@@ -4222,6 +4223,16 @@ export class Coordinator {
   /** SPEC-009: the dispatch engine. Null without an app root, clients and a ledger. */
   // Not readonly, as genesis: tests substitute it (issue 2795).
   private jobQueue: JobQueue | null;
+  private readonly topviewTakes = new TopviewTakes({
+    store: () => this.opts.provider.openStore?.(),
+    key: async () => this.credentials?.get("topview") ?? null,
+    pricing: () => this.opts.manifest?.takeRoutes?.some(route => route.id === "topview-happywan")
+      ? this.opts.dispatchClients?.topview?.topviewPricing : undefined,
+    enqueue: async input => {
+      if (!this.jobQueue) throw new Error("Generation is unavailable.");
+      return this.jobQueue.enqueue(input);
+    },
+  });
   private readonly adapterLibrary: AdapterLibrary | null;
   /** SPEC-011: catalogue, matching, previews and dictation. Null without voice wiring. */
   // Not readonly, as genesis: tests substitute it (issue 2795).
@@ -4488,6 +4499,7 @@ export class Coordinator {
         ? new JobQueue({
             journalPath: join(opts.appRoot, "queue", "jobs.jsonl"),
             clients: opts.dispatchClients,
+            prepareTopview: job => this.topviewTakes.prepare(job),
             speechModel: (provider, id) => this.opts.manifest?.models.find(model => model.provider === provider && model.id === id),
             packRecipe: id => this.extensions?.recipeSource(id),
             imageClient: job => this.extensions?.services?.clientFor(job),
@@ -4710,6 +4722,8 @@ export class Coordinator {
             // refused with the readiness reason before anything is journalled. `unknown`
             // dispatches (D15) — the floor could not be checked, which is not a refusal.
             admit: async (input) => {
+              if (input.provider === "topview" && !this.topviewTakes.admits(input))
+                return { ok: false, reason: "Approve a fresh Topview quote from the Take Score." };
               if (isPackRecipe(input.model) && input.provider !== "comfyui")
                 return { ok: false, reason: "Select the local ComfyUI recipe again." };
               try { await this.requireSpeechInputsAvailable([input], this.speechAdmissionChecks.get(input)); }
@@ -7286,6 +7300,7 @@ export class Coordinator {
    * surface sees it. Establish candidates just land; the client lists them off the job row.
    */
   private async onJobTerminal(job: Job): Promise<void> {
+    if (job.provider === "topview") this.topviewTakes.forget(job.idempotencyKey);
     if (job.worldId === VOICE_PREVIEW_SCOPE) { this.cataloguePreviews?.terminal(job); return; }
     if (job.params["purpose"] === "genesis-voice" && job.status === "succeeded") {
       if (!this.opts.provider.genesisDir) throw new Error("Founding voice storage is unavailable.");
@@ -8524,6 +8539,12 @@ export class Coordinator {
     }
     // A command a domain module owns is answered there, its world checked once (issue 2796).
     if (await this.commands.dispatch(msg)) return;
+    if (msg.kind === "quote-topview" || msg.kind === "approve-topview-take") {
+      const { requestId, worldId, productionId } = msg;
+      const result = await this.topviewTakes.run(msg);
+      this.emit({ type: "topview.result", at: this.nowIso(), requestId, worldId, productionId, result });
+      return;
+    }
     if (msg.kind === "inspect-take-score") {
       const { worldId, requestId, productionId } = msg;
       const result = await inspectTakeScore(this.opts.provider.openStore?.(), msg);

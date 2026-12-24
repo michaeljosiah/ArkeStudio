@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { createHash } from "node:crypto";
+import { happyWanEstimate, takeInputs, takeRequestMaterial, TakeRequestSchema, TopviewDecisionSchema,
+  ulid, type TopviewSubmission } from "@arke-studio/contracts";
+import { createProviderClients } from "../src/registry.js";
+import type { SubmitRequest } from "../src/types.js";
+
+const sha = (value: string) => "sha256:" + createHash("sha256").update(value).digest("hex");
+const key = "account:private-token";
+const binding = { subject: "cleared", shotId: "sh_12" };
+const request = TakeRequestSchema.parse({
+  productionId: "saltlight", sceneId: "sc_04", approvalId: ulid(), approvalDigest: sha("cut"),
+  provider: "Topview", endpoint: "/v1/common_task/omni_reference/task/submit",
+  model: "HappyWan", omniReferenceTaskType: "auto", generatingCount: 1, resolution: 720, aspectRatio: "16:9",
+  frameRate: 24, durationFrames: 96, ...happyWanEstimate(96, 24, 720),
+  pieces: [{ clipId: "one", shotId: "sh_12", startFrame: 0, endFrame: 96, takeStart: 0, takeEnd: 96, sceneStart: 0 }],
+  sound: "mute-return-keep-master", prompt: "Private direction",
+  ...takeInputs([{ binding: { ...binding, role: "composition", path: "local/frame.png" }, digest: sha("frame") },
+    { binding: { ...binding, role: "guide", path: "local/read.wav" }, digest: sha("read"), durationSec: 4 }]),
+});
+function setup() {
+  const calls: string[] = [], captured: unknown[] = [], uploads: string[] = [], bodies: unknown[] = [];
+  const mock = { price: "2.0000", balance: "10.12" as string | null, timeout: false, funds: false, status: "success",
+    billingMode: "estimated", benefit: false, storage: "bucket.s3.amazonaws.com" };
+  const client = createProviderClients({
+    capture: { track() {}, async start(row) { captured.push(row); return "id"; },
+      async respond(_, row) { captured.push(row); }, async finish(_, row) { captured.push(row); }, async fail(_, error) { captured.push(error); } },
+    fetch: async (url, init) => {
+      const parsed = new URL(url), path = parsed.pathname;
+      calls.push(path);
+      const reply = (result: unknown) => Response.json({ code: "200", result });
+      if (parsed.host !== "api.topview.ai") {
+        assert.equal(init?.headers, undefined);
+        if (init?.method === "PUT") uploads.push(Buffer.from(init.body as Uint8Array).toString());
+        return new Response("video");
+      }
+      const headers = new Headers(init?.headers);
+      assert.equal(headers.get("Authorization"), "Bearer private-token");
+      assert.equal(headers.get("Topview-Uid"), "account");
+      if (path.endsWith("/estimate")) {
+        assert.deepEqual(JSON.parse(String(init?.body)), { model: "HappyWan", taskType: "omni_reference", resolution: 720,
+          duration: 4, aspectRatio: "16:9", count: 1, hasReferenceVideo: false });
+        return reply({ estimatedCredits: mock.price, estimatedPayableCredits: mock.benefit ? 0 : mock.price, billingMode: mock.billingMode });
+      }
+      if (path === "/user/credit/detail") return reply({ uid: "account", remainCredit: mock.balance, apiKeyMap: { secret: "other-token" } });
+      if (path.endsWith("/credential")) return reply({ fileId: "file" + uploads.length, uploadUrl: "https://" + mock.storage + "/upload?signature=secret" });
+      if (path.endsWith("/check")) return reply(true);
+      if (path === request.endpoint) {
+        bodies.push(JSON.parse(String(init?.body)));
+        if (mock.timeout) throw new Error("lost response");
+        if (mock.funds) return new Response(null, { status: 402 });
+        return reply({ taskId: "task" });
+      }
+      if (path.endsWith("/query")) return reply({ taskId: "task", status: mock.status, costCredit: "2.1",
+        videos: [{ status: "success", filePath: "https://cdn.topview.ai/take.mp4?signature=secret" }] });
+      throw new Error("Unexpected request");
+    },
+  }).topview!;
+  const digest = sha(takeRequestMaterial(request)), id = ulid(), payableMicros = 2000000;
+  const topview: TopviewSubmission = {
+    decision: TopviewDecisionSchema.parse({ request,
+      quote: { id, digest, payableMicros, account: sha("account"), listMicros: payableMicros, balanceMicros: 10120000,
+        expiresAt: new Date(Date.now() + 120000).toISOString() },
+      approval: { kind: "approve-topview-take", requestId: ulid(), worldId: ulid(), productionId: "saltlight", quoteId: id, digest,
+        payableMicros, microUsdPerCredit: 50000, guideBasis: "authorized", allowUploadAndSpend: true,
+        reviewedRightsAndLikenesses: true, acceptsUnreservedPrice: true }, approvedAt: new Date().toISOString() }),
+    bytes: new Map(["frame", "read"].map(item => [sha(item), Buffer.from(item)])), revalidate: async () => {},
+  };
+  const input: SubmitRequest = { model: "topview-happywan", capability: "video", params: {}, topview };
+  return { mock, captured, calls, uploads, bodies, client, input, topview, submit: () => client.submit(key, input) };
+}
+
+it("checks live terms without media, then uploads in order and submits only file IDs, polls and retrieves once", async () => {
+  const { client, submit, mock, calls, uploads, captured, bodies, topview } = setup();
+  assert.deepEqual(await client.topviewPricing!(key, request), { payableMicros: 2000000, listMicros: 2000000, balanceMicros: 10120000, account: sha("account") });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(uploads, []);
+  assert.equal((await submit()).remoteId, "task");
+  assert.deepEqual(uploads, ["frame", "read"]);
+  assert.equal(calls.filter(call => call.endsWith("/detail")).length, 3);
+  assert.equal(calls.at(-2), "/user/credit/detail");
+  assert.deepEqual(bodies, [{ model: "HappyWan", prompt: topview.decision.request.prompt, omniReferenceTaskType: "auto",
+    generatingCount: 1, duration: 4, resolution: 720, aspectRatio: "16:9",
+    inputImages: [{ name: "Image1", fileId: "file0" }], inputAudios: [{ name: "Audio1", fileId: "file1" }] }]);
+  assert.deepEqual(await client.poll(key, "task"), { state: "succeeded", costCreditMicros: 2100000 });
+  assert.equal((await client.fetchArtifacts(key, "task"))[0]!.name, "take.mp4");
+  mock.status = "fail";
+  assert.equal((await client.poll(key, "task")).state, "failed");
+  await assert.rejects(client.cancel(key, "task"), /may still be billed/);
+  assert.ok(captured.length > 0);
+  assert.doesNotMatch(JSON.stringify(captured), /signature|token|secret|Private direction|fileId|apiKeyMap/);
+});
+
+it("refuses expired approvals, full, short or unavailable funds, altered inputs and post-upload price changes", async () => {
+  for (const balance of ["2", "1.99", null]) {
+    const { mock, submit, uploads } = setup();
+    mock.balance = balance;
+    await assert.rejects(submit(), /full balance|Short by 0.01|balance unavailable/);
+    assert.equal(uploads.length, 0);
+  }
+  for (const field of ["prompt", "expiry", "media", "grant", "postpaid", "benefit", "extra video"]) {
+    const { topview, submit, input, calls, mock } = setup();
+    if (field === "postpaid") mock.billingMode = field;
+    if (field === "benefit") mock.benefit = true;
+    if (field === "extra video") Object.assign(topview.decision.request, { inputVideos: [{ name: "blockout" }] });
+    if (field === "prompt") topview.decision.request.prompt += " rewrite";
+    if (field === "expiry") topview.decision.quote.expiresAt = new Date(0).toISOString();
+    if (field === "media") topview.bytes = new Map();
+    if (field === "grant") delete input.topview;
+    await assert.rejects(submit());
+    assert.ok(!calls.some(path => path.endsWith("/credential") || path.endsWith("/submit")));
+  }
+  const { mock, topview, submit, bodies } = setup();
+  mock.storage = "bucket.s3.amazonaws.com.invalid";
+  await assert.rejects(submit(), /preflight/);
+  mock.storage = "bucket.s3.amazonaws.com";
+  topview.revalidate = async () => { mock.price = "3"; };
+  await assert.rejects(submit(), /price changed/);
+  assert.equal(bodies.length, 0);
+});
+
+it("distinguishes a witnessed refusal from a lost response after submission without retry", async () => {
+  for (const timeout of [true, false]) {
+    const { mock, submit, bodies } = setup();
+    mock.timeout = timeout;
+    mock.funds = !timeout;
+    await assert.rejects(submit(), (e: { submissionRejected?: boolean }) => !!e.submissionRejected !== timeout);
+    assert.equal(bodies.length, 1);
+  }
+});

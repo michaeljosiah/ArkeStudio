@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import {
   ProvenanceSchema,
+  TopviewDecisionSchema,
   TakeIdSchema,
   TakeSchema,
   TAKE_MEDIA_IDENTITY_SCHEMA_VERSION,
@@ -348,7 +349,9 @@ export async function recordTakesFromJob(
           : typeof job.params["text"] === "string"
           ? { prompt: job.params["text"] as string }
           : {}),
-      references: (job.params["references"] as string[] | undefined) ?? [],
+      references: job.provider === "topview"
+        ? TopviewDecisionSchema.parse(job.params.topviewDecision).request.inputImages.map(image => image.bindings[0]!.path)
+        : (job.params["references"] as string[] | undefined) ?? [],
       // The seeding frame this clip opened on (§10.4, issue 154), when the dispatch carried one.
       // The schema declared this field long before anything wrote it; the strict frame dispatch
       // is its producer.

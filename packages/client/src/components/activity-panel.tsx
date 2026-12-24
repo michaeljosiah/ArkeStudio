@@ -10,6 +10,7 @@ import {
   computeNeedsYou,
   computeRunning,
   formatMicroUsd,
+  creditText,
   HEAR_ONE_PRESS_LIMIT_MICRO_USD,
   jobActions,
   jobOrigin,
@@ -539,9 +540,9 @@ function NeedsYouRow({ entry, isJob, navigate }: { entry: NeedsYouEntry; isJob: 
           )}
           {entry.actions.includes("resolve") && ref && (
             <>
-              <Button size="sm" onClick={() => resolveHeldJob(ref, "resubmit")}>
+              {heldProvider !== "topview" && <Button size="sm" onClick={() => resolveHeldJob(ref, "resubmit")}>
                 {local ? "Resubmit" : "Resubmit · may charge again"}
-              </Button>
+              </Button>}
               <Button size="sm" variant="ghost" onClick={() => resolveHeldJob(ref, "discard")}>
                 {local ? "Abandon" : "Abandon · prior cost unknown"}
               </Button>
@@ -672,7 +673,7 @@ function HistoryRow({
   const thumb =
     note.thumb && worldSlug && state.world?.meta.worldId === note.thumb.worldId ? mediaUrl(worldSlug, note.thumb.path) : null;
   const actions = jobActions(job);
-  const retry = actions.includes("retry");
+  const retry = job.provider !== "topview" && actions.includes("retry");
   const recover = actions.includes("recover");
   const origin = retry ? jobOrigin(job) : null;
   const diagnostic = [job.id, job.target.id, `${job.provider}/${job.model}`].filter(Boolean).join(" · ");
@@ -699,6 +700,10 @@ function HistoryRow({
           <span>{note.title}</span>
         </div>
         <div className="fy-ap__rowsub">{sub}</div>
+        {job.provider === "topview" && <div className="fy-ap__rowsub">
+          {job.providerCostCreditMicros === undefined ? "No confirmed credit charge yet" : creditText(job.providerCostCreditMicros) + " credits reported by Topview"}
+          {job.providerJobId && " · Task " + job.providerJobId}
+        </div>}
         {compact && <div className="fy-ap__diagnostic">{diagnostic}</div>}
         {job.storageWait ? <JobStorageWaitNotice wait={job.storageWait} connected={connection === "open"} /> : note.reason && <div className="fy-ap__reason">{activityReason(note.reason)}</div>}
         {/* Before the way to run it again (issue 3397): the provider may still hold what it made,

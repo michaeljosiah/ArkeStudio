@@ -150,6 +150,7 @@ export * from "./render-plan.js";
 export * from "./take-timing.js";
 export * from "./animatic-approval.js";
 export * from "./take-request.js";
+export * from "./topview.js";
 export * from "./take-direction.js";
 export * from "./timeline-migration.js";
 export * from "./subtitles.js";

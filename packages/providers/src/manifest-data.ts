@@ -73,9 +73,14 @@ const happyWanInputs = {
 };
 
 export const SHIPPED_MANIFEST: ModelManifest = ModelManifestSchema.parse({
-  manifestVersion: 35,
+  manifestVersion: 36,
+  takeRoutes: [{
+    id: "topview-happywan", provider: "topview", model: "HappyWan", qualification: "preview",
+    pricing: "live-credits", exactVoicePlayback: false, durationSeconds: [2, 45], resolutions: [480, 720, 1080],
+    maxImages: 50, maxAudio: 10, maxAudioSeconds: 45, maxVideo: 0,
+  }],
   dialogueGuidance: [],
-  generated: "2026-12-20",
+  generated: "2026-12-24",
   /**
    * Which local model to reach for first, per capability (SPEC-033 R-33). Authored, and about
    * the models rather than about any machine: the gate filters this order by what was measured

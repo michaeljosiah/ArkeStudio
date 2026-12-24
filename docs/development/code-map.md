@@ -723,6 +723,13 @@ media and decision together. `world/scan.ts` restores history on reopen.
 Contracts `take-direction.ts` reads Arke Score, shot and kit choices. Coordinator
 `productions/take-request.ts` resolves the bytes. Contracts `take-request.ts` binds roles,
 checks HappyWan limits and calculates a local credit estimate. Neither command dispatches.
+For live review, `editor-topview.tsx` sends the two Studio-only commands in contracts
+`topview.ts`. The separate `takeRoutes` manifest entry keeps Topview out of automatic
+model routing. Coordinator `productions/topview.ts` owns expiring quotes, permission checks
+and single-use queue grants. After the submitting journal entry, `queue/dispatcher.ts`
+passes verified bytes to providers `clients/topview.ts`. It rechecks credits before
+upload and immediately before the task POST. `capture.ts` retains only operation metadata
+for this provider. `takes/arrival.ts` files the returned candidate with its approved request.
 `editor-selected-read.tsx` reviews a whole selected read from the Cut Library.
 It sends `place-selected-performance` to coordinator `audio/performance-placement.ts`
 with the saved Cut and selection hashes. The coordinator validates and places the media.

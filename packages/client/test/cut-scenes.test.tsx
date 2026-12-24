@@ -7,6 +7,8 @@ import { MemoryRouter } from "react-router";
 import { applyTimelineCommands, cutChecks, type ClientMessage, type ClientState, type TimelineClipCommand } from "@arke-studio/contracts";
 import { animaticDecision, animaticDigest, captureAnimaticRange, ClientMessageSchema, ulid } from "@arke-studio/contracts";
 import { App } from "../src/App.js";
+import { emitEvent } from "../src/lib/store/events.js";
+import { happyWanEstimate, TakeRequestSchema } from "@arke-studio/contracts";
 import { __connectionStatusForTest, __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import type { ArkeBridge } from "../src/arke-bridge.js";
 import { playFrom, viewerClock } from "../src/lib/viewer-range.js";
@@ -228,6 +230,38 @@ it("approves only a watched scene revision and inspects an approved group withou
   assert.deepEqual(sent.map(item => item.kind), ["approve-animatic", "inspect-take-score"]);
   const command = ClientMessageSchema.parse(sent[1]);
   assert.ok(command.kind === "inspect-take-score" && command.approvalId === requestId && command.clipIds.length === 2);
+  const base = { at: new Date().toISOString(), worldId: command.worldId, productionId: command.productionId };
+  const request = TakeRequestSchema.parse({ productionId: command.productionId, sceneId: command.sceneId, approvalId: requestId,
+    approvalDigest: digest, provider: "Topview", endpoint: "/v1/common_task/omni_reference/task/submit", model: "HappyWan",
+    omniReferenceTaskType: "auto", generatingCount: 1, resolution: 720, aspectRatio: "16:9", frameRate: 24,
+    durationFrames: 96, ...happyWanEstimate(96, 24, 720), pieces: command.clipIds.map((clipId, i) => ({
+      clipId, shotId: "sh_12", startFrame: 0, endFrame: 48, takeStart: i * 48, takeEnd: (i + 1) * 48, sceneStart: i * 48 })),
+    prompt: "Approved", sound: "mute-return-keep-master", inputImages: [], inputAudios: [] });
+  await act(async () => emitEvent({ ...base, type: "take-score.result", requestId: command.requestId, result: { ok: true, request, digest } }));
+  assert.equal(sent.length, 2, "building a score never contacts Topview");
+  for (const balanceMicros of [2000000, 5000000]) {
+    await click(button(balanceMicros === 2000000 ? "Check live price and balance" : "Refresh price and balance"));
+    const check = ClientMessageSchema.parse(sent.at(-1));
+    assert.ok(check.kind === "quote-topview" && check.digest === digest);
+    await act(async () => emitEvent({ ...base, type: "topview.result", requestId: check.requestId,
+      result: { kind: "quote", quote: { id: ulid(), account: digest, digest, listMicros: 2000000, payableMicros: 2000000,
+        balanceMicros, expiresAt: new Date(Date.now() + 120000).toISOString() } } }));
+    if (balanceMicros === 2000000) assert.match(find(".fy-taketiming").textContent!, /full balance/);
+  }
+  const generate = button("Approve and generate · 2.00 credits");
+  assert.ok(generate.hasAttribute("disabled"));
+  const change = (selector: string, target: object) => act(async () => {
+    (props(find('[aria-label="Topview approval"] ' + selector)) as { onChange(e: unknown): void }).onChange({ target });
+  });
+  await change('input[type="text"]', { value: "0.05" });
+  assert.ok(generate.hasAttribute("disabled"));
+  await change('input[type="checkbox"]', { checked: true });
+  assert.ok(!generate.hasAttribute("disabled"));
+  await click(generate);
+  const approval = ClientMessageSchema.parse(sent.at(-1));
+  assert.ok(approval.kind === "approve-topview-take" && approval.microUsdPerCredit === 50000 && approval.payableMicros === 2000000);
+  assert.equal(sent.filter(item => item.kind === "approve-topview-take").length, 1);
+  assert.ok(generate.hasAttribute("disabled"));
 });
 
 it("previews a take and seeks in film time without rewriting the saved scene (#3824)", async () => {

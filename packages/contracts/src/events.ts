@@ -1,5 +1,6 @@
 import { PromptToolsResultSchema } from "./prompt-tools.js";
 import { WorldChatInputQueueViewSchema } from "./world-chat-input.js";
+import { TopviewResultSchema } from "./topview.js";
 import { TakeRequestSchema } from "./take-request.js";
 import { MediaMeasurementResultSchema } from "./media-measurement.js";
 import { SongSectionsResultSchema } from "./song-sections.js";
@@ -1043,6 +1044,7 @@ export const DomainEventSchema = valueSchema(z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("dialogue.result"), requestId: UlidSchema, worldId: UlidSchema, status: z.enum(["saved", "proposed", "refused"]), reason: z.string() }).strict(),
   z.object({ ...base, type: z.literal("rehearsal.result"), plan: TableReadPlanSchema.optional(), requestId: UlidSchema, worldId: UlidSchema,
     status: z.enum(["saved", "planned", "refused"]), reason: z.string() }).strict(),
+  TopviewResultSchema,
   z.object({ ...base, type: z.literal("take-score.result"), requestId: UlidSchema, worldId: UlidSchema, productionId: SlugSchema,
     result: z.discriminatedUnion("ok", [
       z.object({ ok: z.literal(true), request: TakeRequestSchema, digest: z.string() }).strict(),
