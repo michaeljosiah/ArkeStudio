@@ -3,16 +3,15 @@ import type { StoryDownload } from "./story-download.js";
 /** Release assets are immutable; updating the sample means reviewing a new digest. */
 export const UNDERSONG_RELEASE: StoryDownload = {
   parts: [
-    { url: "https://github.com/michaeljosiah/ArkeStudio/releases/download/undersong-2026-10-22-r1/undersong-2026-10-22-r1.zip.part-001", bytes: 1073741824, sha256: "fe393ae679dfbe150f1bf8837d90d0d8ce5ae2b7e59e6692d71a7f5dc84b5504" },
-    { url: "https://github.com/michaeljosiah/ArkeStudio/releases/download/undersong-2026-10-22-r1/undersong-2026-10-22-r1.zip.part-002", bytes: 1073741824, sha256: "0bd436a8f4e1c6ef35890e088ab855303254c8e9d7787fd75316155c32c6e50c" },
-    { url: "https://github.com/michaeljosiah/ArkeStudio/releases/download/undersong-2026-10-22-r1/undersong-2026-10-22-r1.zip.part-003", bytes: 1073741824, sha256: "23b617e98ed5b57c389376618a7f408967d6224685c4e18aa951f0fcdb5a119a" },
-    { url: "https://github.com/michaeljosiah/ArkeStudio/releases/download/undersong-2026-10-22-r1/undersong-2026-10-22-r1.zip.part-004", bytes: 1073741824, sha256: "05a5c023ddcd730271bdb9e738e100c3a36e90bcc779b02147fb996cef77c197" },
-    { url: "https://github.com/michaeljosiah/ArkeStudio/releases/download/undersong-2026-10-22-r1/undersong-2026-10-22-r1.zip.part-005", bytes: 862855586, sha256: "e92a198fd45cac1a3408cda408b782ab77940845621c4bc00527747f1f0e5a8a" },
+    { url: "https://github.com/michaeljosiah/ArkeStudio/releases/download/undersong-2026-12-25-lean-r2/undersong-2026-12-25-lean-r2.zip.part-001", bytes: 1073741824, sha256: "c81267d4a25204e871a75100149fcac8a2279182f64b5f87561ec6c164a5e5f7" },
+    { url: "https://github.com/michaeljosiah/ArkeStudio/releases/download/undersong-2026-12-25-lean-r2/undersong-2026-12-25-lean-r2.zip.part-002", bytes: 1073741824, sha256: "540138c1bef922df14151d86cb5e2f44dad9f8d23ea746c7c5346d8c6742360c" },
+    { url: "https://github.com/michaeljosiah/ArkeStudio/releases/download/undersong-2026-12-25-lean-r2/undersong-2026-12-25-lean-r2.zip.part-003", bytes: 1073741824, sha256: "e69e15bda2ae789cc2457d45811dab4fb4f83fe9463e45613b8a0d26f2412b34" },
+    { url: "https://github.com/michaeljosiah/ArkeStudio/releases/download/undersong-2026-12-25-lean-r2/undersong-2026-12-25-lean-r2.zip.part-004", bytes: 388800439, sha256: "070cd7319b857db8db0111bd94cda933a04a1def299eaa5fca045ddfa2bae1f7" },
   ],
-  sha256: "4c7d77e402825dc4fda536379d455977b43d9113b3835021584767c7f09d1d3a",
-  bytes: 5157822882,
-  unpackedBytes: 5483399755,
-  version: "2026-10-22-r1",
+  sha256: "b1d3bf0956f761e06f7cabca160d03b2422551878e531950fe5ee56b7c9e38f0",
+  bytes: 3610025911,
+  unpackedBytes: 3908844560,
+  version: "2026-12-25-lean-r2",
   // Read by the person installing it, so it says what they get and what is unfinished, in plain words.
   summary: "23 chapters · 290 pictures · a narrated audiobook. Comes with its player, EPUB and M4B, and the whole world to edit. The audiobook's listening check and its film are unfinished.",
 };
