@@ -1785,6 +1785,17 @@ async function initialize(): Promise<{ port: number }> {
 
   const { port } = await studioServer.start(0);
   transportSession = { port, token: transportToken };
+  // A Studio started again from the command line comes back at the world it had open (issue
+  // 3674): ARKE_REOPEN_WORLD names that world by its id. Without it a restart leaves the world
+  // shut until somebody sits down at the picker, so a queue that only a restart can clear stays
+  // stopped for as long as the person is away. It opens a world this Studio already knows, the
+  // way the picker does: it creates nothing, and whoever can set the Studio's environment can
+  // already read and write that world's folder.
+  const reopen = process.env["ARKE_REOPEN_WORLD"];
+  if (reopen) {
+    void coordinator.openWorld(reopen).then(() => traceDesktop("world.reopened"),
+      (error: unknown) => traceDesktop("world.reopen-failed", { error: error instanceof Error ? error.message : String(error) }));
+  }
   remoteAccess = new DesktopRemoteAccess({ root: appRoot, clientDirectory: dirname(clientIndex), session: transportSession,
     gatewayPort: remoteGatewayPort, writeClipboard: text => clipboard.writeText(text), trace: traceDesktop,
     startupSupported: app.isPackaged && (process.platform === "win32" || process.platform === "darwin"),
