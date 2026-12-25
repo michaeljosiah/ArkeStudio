@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { SlugSchema, UlidSchema } from "./ids.js";
-import { InspectTakeSchema, TakeRequestSchema, type TakeRequest } from "./take-request.js";
+import { happyWanPublishedMicros, InspectTakeSchema, TakeRequestSchema, type TakeRequest } from "./take-request.js";
 
 const amount = z.number().int().nonnegative().safe();
 const hash = z.string().regex(/^sha256:[a-f0-9]{64}$/);
@@ -9,7 +9,7 @@ export const TopviewCheckSchema = InspectTakeSchema.extend({
   kind: z.literal("quote-topview"), digest: hash,
 }).strict();
 export const TopviewApprovalSchema = z.object({ ...base, kind: z.literal("approve-topview-take"),
-  quoteId: UlidSchema, digest: hash, payableMicros: amount,
+  quoteId: UlidSchema, digest: hash, payableMicros: amount, budgetMicros: amount,
   microUsdPerCredit: z.number().int().positive().max(1_000_000_000),
   guideBasis: z.enum(["self", "authorized", "licensed"]).optional(),
   allowUploadAndSpend: z.literal(true), reviewedRightsAndLikenesses: z.literal(true),
@@ -22,7 +22,9 @@ export const TopviewQuoteSchema = z.object({
 }).strict();
 export type TopviewQuote = z.infer<typeof TopviewQuoteSchema>;
 export const TopviewDecisionSchema = z.object({
-  quote: TopviewQuoteSchema, request: TakeRequestSchema, approval: TopviewApprovalSchema, approvedAt: z.string().datetime(),
+  quote: TopviewQuoteSchema, request: TakeRequestSchema, approvedAt: z.string().datetime(),
+  // Historical jobs can still settle. A new approval must name the reviewed budget.
+  approval: TopviewApprovalSchema.partial({ budgetMicros: true }),
 }).strict();
 export type TopviewDecision = z.infer<typeof TopviewDecisionSchema>;
 export const TopviewResultSchema = z.object({ ...base, type: z.literal("topview.result"), at: z.string(),
@@ -72,15 +74,22 @@ export function topviewLedgerCost(micros: number, microUsdPerCredit: number): nu
   return result;
 }
 
-export function topviewRefusal(terms: TopviewTerms, quote?: TopviewQuote, now = Date.now()): string | null {
+// 720p returned 0.40 credits/s even immediately before billing 0.50. Keep
+// the raw estimate for change detection even when the published rate is higher.
+export function topviewBudget(request: Pick<TakeRequest, "resolution" | "duration">, terms: Pick<TopviewTerms, "payableMicros">) {
+  return Math.max(happyWanPublishedMicros(request), terms.payableMicros);
+}
+
+export function topviewRefusal(request: TakeRequest, terms: TopviewTerms, quote: TopviewQuote, now = Date.now()): string | null {
   if (quote && (quote.account !== terms.account || quote.payableMicros !== terms.payableMicros || quote.listMicros !== terms.listMicros)) {
     return "The Topview account or price changed. Review a new quote.";
   }
   if (quote && Date.parse(quote.expiresAt) <= now) return "The Arke quote expired. Refresh it before approval.";
   if (terms.listMicros !== terms.payableMicros) return "Topview applied a benefit. Arke cannot confirm that discounted price for this route.";
   if (terms.balanceMicros === null) return "Topview balance unavailable. Check the connection before generating.";
-  if (terms.balanceMicros <= terms.payableMicros) {
-    const gap = terms.payableMicros - terms.balanceMicros;
+  const budget = topviewBudget(request, terms);
+  if (terms.balanceMicros <= budget) {
+    const gap = budget - terms.balanceMicros;
     return gap ? `Short by ${creditText(gap)} credits. A positive balance must remain.` : "This would use the full balance. A positive balance must remain.";
   }
   return null;

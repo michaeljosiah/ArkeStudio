@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
-  canonicalJson, orderedShots, TopviewApprovalSchema, topviewLedgerCost, topviewRefusal, ulid,
+  canonicalJson, orderedShots, TopviewApprovalSchema, topviewBudget, topviewLedgerCost, topviewRefusal, ulid,
   type ClientMessage, type DomainEvent, type Job, type PerformanceAudioRequest,
   type TakeRequest, type TopviewDecision, type TopviewPricing, type TopviewQuote, type TopviewSubmission,
 } from "@arke-studio/contracts";
@@ -101,12 +101,14 @@ export class TopviewTakes {
         held.quote.digest !== approval.digest || held.quote.payableMicros !== approval.payableMicros) throw new Error(expired);
     this.quotes.delete(held.quote.id); // consume before any await, including a simultaneous second press
     const { quote, request, check } = held;
-    const problem = topviewRefusal(quote, quote, this.now());
+    const budget = topviewBudget(request, quote);
+    if (approval.budgetMicros !== budget) throw new Error(expired);
+    const problem = topviewRefusal(request, quote, quote, this.now());
     if (problem) throw new Error(problem);
     const { store } = await this.current(check);
     const decision = { quote, request, approval, approvedAt: new Date(this.now()).toISOString() };
     await this.rights(store, decision, "review");
-    const changed = topviewRefusal(await this.terms(request), quote, this.now());
+    const changed = topviewRefusal(request, await this.terms(request), quote, this.now());
     if (changed) throw new Error(changed);
     const world = store.getBundle();
     const production = world.productions.find(item => item.meta.id === request.productionId)!;
@@ -119,7 +121,7 @@ export class TopviewTakes {
       target: coversShots.length === 1 ? { kind: "shot", id: coversShots[0]!, coversShots }
         : { kind: "scene-pass", id: scene.id, coversShots },
       landing: { dir: `productions/${check.productionId}/incoming/${quote.id}`, name: "take.mp4" },
-      estimatedMicroUsd: topviewLedgerCost(quote.payableMicros, approval.microUsdPerCredit),
+      estimatedMicroUsd: topviewLedgerCost(budget, approval.microUsdPerCredit),
       params: { topviewDecision: decision, prompt: request.prompt, durationSec: request.duration, resolution: request.resolution,
         generationQuoteProduction: true,
         provenance: { canonRevision: world.meta.canonRevision, sceneId: scene.id, sceneVersion: scene.version, sheets: {} },

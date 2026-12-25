@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ARTIFACT_RESULT_LIMITS, artifactResultReadLimit, checkHappyWanReferences, happyWanBody, takeRequestMaterial, topviewProblem, topviewRefusal,
+import { ARTIFACT_RESULT_LIMITS, artifactResultReadLimit, checkHappyWanReferences, happyWanBody, takeRequestMaterial, topviewBudget, topviewProblem, topviewRefusal,
   type CapabilityProbe, type TopviewPricing } from "@arke-studio/contracts";
 import { ProviderAuthError, ProviderPaymentRequiredError, ProviderRequestRejectedError,
   type ArtifactFetchOptions, type FetchLike, type PollResult, type ProviderCallContext, type ProviderClient,
@@ -36,13 +36,16 @@ function handle(value: unknown): string {
   if (typeof value !== "string" || !/^[a-zA-Z0-9_.-]{1,256}$/.test(value)) throw new Error("Invalid Topview task or file ID.");
   return value;
 }
-function mediaUrl(value: unknown) {
+const r2Account = "5b6c981ebeb77b3e3566ffc9ba8be751.r2.cloudflarestorage.com";
+function mediaUrl(value: unknown, purpose: "upload" | "download") {
   if (typeof value !== "string") throw new Error("Missing Topview media.");
   let url: URL;
   try { url = new URL(value); } catch { throw new Error("Invalid Topview media address."); }
   // Pin the signed bucket returned by Topview. Other tenants can also create an "aigc" bucket.
-  const r2 = url.hostname === "aigc.5b6c981ebeb77b3e3566ffc9ba8be751.r2.cloudflarestorage.com" &&
-    !!url.searchParams.get("X-Amz-Signature");
+  // Result URLs can put the same bucket in the path instead of the host.
+  const r2 = !!url.searchParams.get("X-Amz-Signature") && (
+    url.hostname === "aigc." + r2Account ||
+    (purpose === "download" && url.hostname === r2Account && url.pathname.startsWith("/aigc/") && url.pathname.length > 6));
   if (url.protocol !== "https:" || url.username || url.password || url.port ||
     (!r2 && !/(?:^|\.)(?:topview\.ai|amazonaws\.com|cloudfront\.net)$/.test(url.hostname))) throw new Error("Unrecognized Topview storage host.");
   return url.href;
@@ -107,6 +110,8 @@ export class TopviewClient implements ProviderClient {
       { taskType: "omni_reference", model, resolution, duration, aspectRatio, count: 1, hasReferenceVideo: false }));
     const listMicros = credits(data.estimatedCredits), payableMicros = credits(data.estimatedPayableCredits);
     if ((data.billingMode !== undefined && data.billingMode !== "estimated") ||
+        (data.model !== undefined && data.model !== model) ||
+        (data.count !== undefined && data.count !== 1 && data.count !== "1") ||
         (data.taskType !== undefined && data.taskType !== "omni_reference")) return reject("Topview returned incompatible pricing.");
     return { listMicros, payableMicros, balanceMicros, account: sha(identity(key).uid) };
   };
@@ -116,7 +121,7 @@ export class TopviewClient implements ProviderClient {
     if (!format || !/^(png|jpg|jpeg|webp|wav|mp3)$/.test(format)) return reject("Unsupported Topview reference format.");
     const receipt = object(await this.call(key, "/v1/upload/credential?format=" + format, signal));
     const fileId = handle(receipt.fileId);
-    const res = await this.fetchImpl(mediaUrl(receipt.uploadUrl), { method: "PUT", redirect: "error",
+    const res = await this.fetchImpl(mediaUrl(receipt.uploadUrl, "upload"), { method: "PUT", redirect: "error",
       body: Uint8Array.from(bytes), ...(signal ? { signal } : {}) });
     await res.body?.cancel().catch(() => {});
     if (!res.ok || await this.call(key, "/v1/upload/check?fileId=" + fileId, signal) !== true) return reject("Topview could not verify a reference.");
@@ -130,11 +135,12 @@ export class TopviewClient implements ProviderClient {
     const files = new Map<string, string>();
     const check = async () => {
       const terms = await this.topviewPricing(key, request, input.signal);
-      const reason = topviewRefusal(terms, quote);
+      const reason = topviewRefusal(request, terms, quote);
       if (reason) return reject(reason);
     };
     try {
-      if (topviewRefusal(quote, quote) || sha(takeRequestMaterial(request)) !== quote.digest || quote.account !== sha(identity(key).uid) ||
+      if (topviewRefusal(request, quote, quote) || sha(takeRequestMaterial(request)) !== quote.digest || quote.account !== sha(identity(key).uid) ||
+        approval.budgetMicros !== topviewBudget(request, quote) ||
         (request.inputAudios.length && !approval.guideBasis) || approval.productionId !== request.productionId ||
         approval.quoteId !== quote.id || approval.digest !== quote.digest || approval.payableMicros !== quote.payableMicros ||
         !approval.allowUploadAndSpend || !approval.reviewedRightsAndLikenesses || !approval.acceptsUnreservedPrice) return reject("Review this Take Score again.");
@@ -195,7 +201,7 @@ export class TopviewClient implements ProviderClient {
       if (result.status !== "success" || !Array.isArray(result.videos) || result.videos.length !== 1) throw new Error("Expected one Topview result.");
       const video = object(result.videos[0]);
       if (video.status !== "success") throw new Error("Topview video unavailable.");
-      const response = await this.fetchImpl(mediaUrl(video.filePath), { redirect: "error", signal })
+      const response = await this.fetchImpl(mediaUrl(video.filePath, "download"), { redirect: "error", signal })
         .catch(() => { throw new Error("Topview result download failed."); });
       if (!response.ok) throw new Error("Topview result unavailable.");
       const data = await readArtifactBody(response, artifactResultReadLimit(0, limits), signal)

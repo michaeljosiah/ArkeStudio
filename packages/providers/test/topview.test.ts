@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { createHash } from "node:crypto";
 import { happyWanBody, happyWanEstimate, happyWanReference, takeInputs, takeRequestMaterial, TakeRequestSchema, TopviewDecisionSchema,
-  ulid, type TopviewSubmission } from "@arke-studio/contracts";
+  topviewBudget, topviewRefusal, ulid, type TopviewSubmission } from "@arke-studio/contracts";
 import { createProviderClients } from "../src/registry.js";
 import type { SubmitRequest } from "../src/types.js";
 
@@ -23,7 +23,7 @@ function setup() {
   const calls: string[] = [], captured: unknown[] = [], uploads: string[] = [], bodies: unknown[] = [];
   const mock = { price: "2.0000", balance: "10.12" as string | null, timeout: false, funds: false, status: "success",
     billingMode: "estimated", benefit: false, storage: "bucket.s3.amazonaws.com", signed: true,
-    errorCode: undefined as unknown, httpStatus: 200 };
+    filePath: "https://cdn.topview.ai/take.mp4?signature=secret", errorCode: undefined as unknown, httpStatus: 200 };
   const client = createProviderClients({
     capture: { track() {}, async start(row) { captured.push(row); return "id"; },
       async respond(_, row) { captured.push(row); }, async finish(_, row) { captured.push(row); }, async fail(_, error) { captured.push(error); } },
@@ -59,7 +59,7 @@ function setup() {
         return reply({ taskId: "task" });
       }
       if (path.endsWith("/query")) return reply({ taskId: "task", status: mock.status, costCredit: "2.1",
-        videos: [{ status: "success", filePath: "https://cdn.topview.ai/take.mp4?signature=secret" }] });
+        videos: [{ status: "success", filePath: mock.filePath }] });
       throw new Error("Unexpected request");
     },
   }).topview!;
@@ -69,7 +69,7 @@ function setup() {
       quote: { id, digest, payableMicros, account: sha("account"), listMicros: payableMicros, balanceMicros: 10120000,
         expiresAt: new Date(Date.now() + 120000).toISOString() },
       approval: { kind: "approve-topview-take", requestId: ulid(), worldId: ulid(), productionId: "saltlight", quoteId: id, digest,
-        payableMicros, microUsdPerCredit: 50000, guideBasis: "authorized", allowUploadAndSpend: true,
+        payableMicros, budgetMicros: payableMicros, microUsdPerCredit: 50000, guideBasis: "authorized", allowUploadAndSpend: true,
         reviewedRightsAndLikenesses: true, acceptsUnreservedPrice: true }, approvedAt: new Date().toISOString() }),
     bytes: new Map(["frame", "read"].map(item => [sha(item), Buffer.from(item)])), revalidate: async () => {},
   };
@@ -171,6 +171,63 @@ it("allows the signed Topview R2 bucket alone and sends no API headers to storag
     assert.deepEqual(uploads, []);
     assert.deepEqual(bodies, []);
   }
+});
+
+it("budgets six seconds against the larger of the published API rate and the live estimate", () => {
+  const take = { ...request, durationFrames: 133, ...happyWanEstimate(133, 24, 720) };
+  const quote = { ...setup().topview.decision.quote, listMicros: 2400000, payableMicros: 2400000 };
+  assert.equal(topviewBudget(take, quote), 3000000);
+  assert.equal(topviewBudget(take, { payableMicros: 3300000 }), 3300000);
+  assert.equal(topviewBudget({ ...take, resolution: 480 }, { payableMicros: 1800000 }), 1800000);
+  assert.equal(topviewBudget({ ...take, resolution: 1080 }, { payableMicros: 6000000 }), 6000000);
+  assert.match(topviewRefusal(take, { ...quote, balanceMicros: 2900000 }, quote)!, /Short by 0.10/);
+  assert.match(topviewRefusal(take, { ...quote, balanceMicros: 3000000 }, quote)!, /full balance/);
+  assert.equal(topviewRefusal(take, { ...quote, balanceMicros: 3000001 }, quote), null);
+});
+
+it("requires the reviewed budget and rechecks both raw price and funds after upload", async () => {
+  for (const scenario of ["legacy", "low approval", "low wallet", "price changed", "wallet changed", "valid"]) {
+    const { topview, mock, submit, uploads, bodies } = setup();
+    const { approval, quote } = topview.decision;
+    approval.payableMicros = quote.payableMicros = quote.listMicros = 1600000;
+    mock.price = "1.60";
+    if (scenario === "legacy") {
+      delete approval.budgetMicros;
+      assert.ok(TopviewDecisionSchema.safeParse(topview.decision).success, "old jobs can still settle");
+    }
+    if (scenario === "low approval") approval.budgetMicros = 1600000;
+    if (scenario === "low wallet") mock.balance = "1.90";
+    topview.revalidate = async () => {
+      if (scenario === "price changed") mock.price = "1.70";
+      if (scenario === "wallet changed") mock.balance = "2.00";
+    };
+    if (scenario === "valid") assert.equal((await submit()).remoteId, "task");
+    else await assert.rejects(submit());
+    assert.equal(bodies.length, scenario === "valid" ? 1 : 0, scenario);
+    assert.equal(uploads.length, ["legacy", "low approval", "low wallet"].includes(scenario) ? 0 : 2, scenario);
+  }
+});
+
+it("downloads the signed path-style result only from the verified account and bucket", async () => {
+  const account = "5b6c981ebeb77b3e3566ffc9ba8be751.r2.cloudflarestorage.com";
+  const path = "/aigc/returns/take.mp4";
+  const url = "https://" + account + path + "?X-Amz-Signature=secret";
+  const { client, mock, calls, captured, submit, uploads } = setup();
+  mock.filePath = url;
+  assert.equal((await client.fetchArtifacts(key, "task")).length, 1);
+  assert.equal(calls.at(-1), path);
+  assert.doesNotMatch(JSON.stringify(captured), /returns|Signature|secret|cloudflarestorage/);
+  for (const invalid of [url.split("?")[0]!, url.replace("aigc/", "aigc-other/"), url.replace("aigc/", "aigc/../"),
+    url.replace("5b6c", "0000"), url.replace(account, account + ".invalid"), url.replace("https:", "http:"),
+    url.replace(account, "user@" + account), url.replace(account, account + ":8080")]) {
+    mock.filePath = invalid;
+    const start = calls.length;
+    await assert.rejects(client.fetchArtifacts(key, "task"), /storage host/);
+    assert.equal(calls.length, start + 1, "only the task query may leave the client");
+  }
+  mock.storage = account + "/aigc";
+  await assert.rejects(submit(), /preflight/);
+  assert.equal(uploads.length, 0);
 });
 
 it("preserves safe business codes, holds uncertain outcomes and never retries", async () => {

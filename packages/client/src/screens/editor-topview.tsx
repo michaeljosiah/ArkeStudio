@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { creditText, topviewLedgerCost, topviewRefusal, ulid, type DomainEvent, type TakeRequest } from "@arke-studio/contracts";
+import { creditText, happyWanPublishedMicros, topviewBudget, topviewLedgerCost, topviewRefusal, ulid, type DomainEvent, type TakeRequest } from "@arke-studio/contracts";
 import { Button } from "../components/ui.js";
 import { send } from "../lib/store.js";
 import { onEvent } from "../lib/store/events.js";
@@ -20,7 +20,9 @@ export function TopviewApproval({ score, worldId, digest, disabled }: {
   const quote = result?.kind === "quote" ? result.quote : null;
   const { productionId, sceneId, approvalId, resolution } = score;
   const audio = score.inputAudios.length;
-  const blocked = quote && topviewRefusal(quote, quote, now);
+  const published = happyWanPublishedMicros(score);
+  const budgetMicros = quote ? topviewBudget(score, quote) : 0;
+  const blocked = quote && topviewRefusal(score, quote, quote, now);
   const rateMicros = /^(?:\d+|\d*\.\d{1,6})$/.test(rate) && Number(rate) <= 1000 ? Math.round(Number(rate) * 1e6) : 0;
   useEffect(() => onEvent("topview.result", event => {
     if (event.worldId !== worldId || event.productionId !== productionId || event.requestId !== pending.current) return;
@@ -39,13 +41,13 @@ export function TopviewApproval({ score, worldId, digest, disabled }: {
   const locked = busy || disabled;
   const ready = !!quote && !locked && !blocked && consent && rateMicros > 0 && (!audio || !!basis);
   const act = (approve: boolean) => {
-    if (pending.current || locked || (approve && (!ready || !quote || topviewRefusal(quote, quote)))) return;
+    if (pending.current || locked || (approve && (!ready || !quote || topviewRefusal(score, quote, quote)))) return;
     const requestId = ulid();
     pending.current = requestId;
     setBusy(true);
     const base = { requestId, worldId, productionId, digest };
     if (send(approve && quote ? {
-      ...base, kind: "approve-topview-take", quoteId: quote.id, payableMicros: quote.payableMicros,
+      ...base, kind: "approve-topview-take", quoteId: quote.id, payableMicros: quote.payableMicros, budgetMicros,
       microUsdPerCredit: rateMicros, ...(audio && basis ? { guideBasis: basis } : {}),
       allowUploadAndSpend: true, reviewedRightsAndLikenesses: true, acceptsUnreservedPrice: true,
     } : {
@@ -63,14 +65,16 @@ export function TopviewApproval({ score, worldId, digest, disabled }: {
     {busy && <p role="status">Waiting for confirmation…</p>}
     {result?.kind === "refused" && <p role="alert">{result.reason}</p>}
     {quote && <>
-      <p><strong>{creditText(quote.payableMicros)} credits total</strong> · API balance {quote.balanceMicros === null ? "unavailable" : creditText(quote.balanceMicros) + " credits"}</p>
+      <p><strong>Budget · {creditText(budgetMicros)} credits</strong> · API balance {quote.balanceMicros === null ? "unavailable" : creditText(quote.balanceMicros) + " credits"}</p>
+      <p>Topview estimate · {creditText(quote.payableMicros)} credits · Published API rate · {creditText(published)} credits for {score.duration} s</p>
+      {quote.payableMicros !== published && <p role="alert">The prices differ. Arke uses the higher amount for approval, balance checks and the ledger estimate. Topview may charge more.</p>}
       {blocked ? <p role="alert">{blocked}</p> : <>
         <p>Arke quote expires in {Math.ceil((Date.parse(quote.expiresAt) - now) / 1000)} s. Arke checks again before sending. Topview does not reserve the price and may charge a different amount. Remote cancellation is unavailable.</p>
         <label>Your USD cost per credit for the spend ledger
           <input type="text" inputMode="decimal" placeholder="USD per credit" disabled={locked} value={rate}
             onChange={event => { setRate(event.target.value); setConsent(false); }} />
         </label>
-        {rateMicros > 0 ? <p>Ledger estimate · ${(topviewLedgerCost(quote.payableMicros, rateMicros) / 1e6).toFixed(6)}</p>
+        {rateMicros > 0 ? <p>Ledger estimate · ${(topviewLedgerCost(budgetMicros, rateMicros) / 1e6).toFixed(6)}</p>
           : <p>Enter your plan’s positive unit cost in USD, up to six decimal places.</p>}
         {!!audio && <label>Permission for all voice guides
           <select value={basis} disabled={locked} onChange={event => { setBasis(event.target.value as Basis | ""); setConsent(false); }}>
@@ -81,7 +85,7 @@ export function TopviewApproval({ score, worldId, digest, disabled }: {
         <label><input type="checkbox" disabled={locked} checked={consent} onChange={event => setConsent(event.target.checked)} />
           I have permission to send the prompt, {score.inputImages.length} images, all likenesses{audio ? " and " + audio + " complete single-speaker recordings without music" : ""} to Topview. I accept that the final charge can change.
         </label>
-        <Button size="sm" disabled={!ready} onClick={() => act(true)}>Approve and generate · {creditText(quote.payableMicros)} credits</Button>
+        <Button size="sm" disabled={!ready} onClick={() => act(true)}>Approve and generate · {creditText(budgetMicros)} credits</Button>
       </>}
     </>}
   </section>;

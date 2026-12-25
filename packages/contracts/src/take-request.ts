@@ -39,12 +39,19 @@ export type TakeRequest = z.infer<typeof TakeRequestSchema>;
 
 // Topview Omni Reference, HappyWan without input video. Integer hundredths of
 // provider credits. A local estimate is never a binding quote or wallet reading.
+// https://docs.topview.ai/reference/image-to-video-v2-text-to-video-omni-reference-api-usage
+const happyWanRates = { 480: 30, 720: 50, 1080: 100 } as const;
+
+export function happyWanPublishedMicros({ resolution, duration }: Pick<TakeRequest, "resolution" | "duration">) {
+  return happyWanRates[resolution] * duration * 10_000;
+}
+
 export function happyWanEstimate(frames: number, rate: number, size: TakeRequest["resolution"]) {
   const duration = Math.max(2, Math.ceil(frames / rate));
   if (!Number.isSafeInteger(frames) || !Number.isSafeInteger(rate) || frames <= 0 || rate <= 0 || duration > 45) {
     throw new Error("Choose a shorter group. HappyWan accepts 2 to 45 whole seconds.");
   }
-  const hundredthsPerSecond = { 480: 30, 720: 50, 1080: 100 }[size];
+  const hundredthsPerSecond = happyWanRates[size];
   return { duration, headFrames: 0 as const, tailFrames: duration * rate - frames,
     estimate: { basis: "published-rate" as const, hundredthsPerSecond, totalHundredths: duration * hundredthsPerSecond,
       balance: null, bindingQuote: false as const } };

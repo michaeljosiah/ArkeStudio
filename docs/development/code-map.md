@@ -730,7 +730,13 @@ and single-use queue grants. After the submitting journal entry, `queue/dispatch
 passes verified bytes to providers `clients/topview.ts`. Contracts `take-request.ts`
 builds case-sensitive Omni Reference markers before review and checks them again
 before upload. The client checks the wallet and then the estimate before upload and
-again immediately before the task POST. `capture.ts` retains only operation metadata.
+again immediately before the task POST. Contracts `topviewBudget` takes the higher
+of the published API total and the live estimate for approval, wallet checks and the
+ledger estimate (SPEC-069 R-29, R-67). Keep both amounts. A changed live estimate
+invalidates approval even when the budget would stay the same. Settlement uses the
+task's reported credit cost. The signed R2 result can name the same pinned bucket
+in the hostname or the path. Only downloads allow the path form.
+`capture.ts` retains only operation metadata.
 For uncertain responses the queue keeps the numeric Topview code and a local explanation
 when available and holds the job for reconciliation (SPEC-069 R-25–R-27). Raw provider
 messages stay out of the journal. `takes/arrival.ts` files the returned candidate with its approved request.

@@ -244,10 +244,12 @@ it("approves only a watched scene revision and inspects an approved group withou
     const check = ClientMessageSchema.parse(sent.at(-1));
     assert.ok(check.kind === "quote-topview" && check.digest === digest);
     await act(async () => emitEvent({ ...base, type: "topview.result", requestId: check.requestId,
-      result: { kind: "quote", quote: { id: ulid(), account: digest, digest, listMicros: 2000000, payableMicros: 2000000,
+      result: { kind: "quote", quote: { id: ulid(), account: digest, digest, listMicros: 1600000, payableMicros: 1600000,
         balanceMicros, expiresAt: new Date(Date.now() + 120000).toISOString() } } }));
     if (balanceMicros === 2000000) assert.match(find(".fy-taketiming").textContent!, /full balance/);
   }
+  assert.match(find(".fy-taketiming").textContent!, /Topview estimate · 1.60 credits · Published API rate · 2.00 credits/);
+  assert.match(find(".fy-taketiming").textContent!, /The prices differ/);
   const generate = button("Approve and generate · 2.00 credits");
   assert.ok(generate.hasAttribute("disabled"));
   const change = (selector: string, target: object) => act(async () => {
@@ -259,7 +261,7 @@ it("approves only a watched scene revision and inspects an approved group withou
   assert.ok(!generate.hasAttribute("disabled"));
   await click(generate);
   const approval = ClientMessageSchema.parse(sent.at(-1));
-  assert.ok(approval.kind === "approve-topview-take" && approval.microUsdPerCredit === 50000 && approval.payableMicros === 2000000);
+  assert.ok(approval.kind === "approve-topview-take" && approval.microUsdPerCredit === 50000 && approval.payableMicros === 1600000 && approval.budgetMicros === 2000000);
   assert.equal(sent.filter(item => item.kind === "approve-topview-take").length, 1);
   assert.ok(generate.hasAttribute("disabled"));
 });

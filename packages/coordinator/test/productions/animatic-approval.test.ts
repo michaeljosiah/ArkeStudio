@@ -82,7 +82,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
   const hd = await inspectTakeScore(store, { ...inspection, resolution: 1080 });
   assert.ok(hd.ok && hd.request.estimate.totalHundredths === 400 && hd.digest !== plan.digest);
   await t.test("only one current human decision journals, sends, settles and files a Topview candidate", async sub => {
-    let price = 2000000, balance = 5000000, calls = 0, now = Date.now();
+    let price = 1600000, balance = 5000000, calls = 0, now = Date.now();
     let issue: Error | undefined;
     const key = "account:test-credential";
     const ledger: LedgerEntry[] = [], arrived: Take[] = [], terminals: Job[] = [];
@@ -125,19 +125,20 @@ it("persists silent scene approval with media, fences edits and keeps the previo
       const result = await service.run(check);
       if (result.kind !== "quote") throw new Error(JSON.stringify(result));
       return TopviewApprovalSchema.parse({ kind: "approve-topview-take", requestId: ulid(), worldId: store.worldId,
-        productionId: "saltlight", quoteId: result.quote.id, digest: plan.digest, payableMicros: result.quote.payableMicros,
+        productionId: "saltlight", quoteId: result.quote.id, digest: plan.digest, payableMicros: result.quote.payableMicros, budgetMicros: 2000000,
         microUsdPerCredit: 50000, allowUploadAndSpend: true, reviewedRightsAndLikenesses: true, acceptsUnreservedPrice: true });
     };
     const stale = await approve();
     assert.equal(TopviewApprovalSchema.safeParse({ ...stale, allowUploadAndSpend: false }).success, false);
     now += 120001;
     assert.equal((await service.run(stale)).kind, "refused");
+    assert.equal((await service.run({ ...await approve(), budgetMicros: price })).kind, "refused");
     const priceChange = await approve();
     price++;
     assert.equal((await service.run(priceChange)).kind, "refused");
     price--;
     const full = await approve();
-    balance = price;
+    balance = 2000000;
     assert.equal((await service.run(full)).kind, "refused");
     balance = 5000000;
     const edited = await approve();
@@ -156,6 +157,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     assert.equal(arrived[0]!.prompt, plan.request.prompt);
     assert.equal(arrived[0]!.references[0], copy);
     assert.equal(ledger.length, 1);
+    assert.equal(terminals[0]!.estimatedMicroUsd, 100000, "budget uses the published rate, settlement uses the actual charge");
     assert.equal(ledger[0]!.actualMicroUsd, 102500);
     assert.equal(terminals[0]!.providerCostCreditMicros, 2050000);
     assert.doesNotMatch(await readFile(journalPath, "utf8"), /test-credential/);
