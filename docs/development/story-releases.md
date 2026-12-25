@@ -46,6 +46,22 @@ four of 15 picture shots are accepted, covering 27 seconds. It needs the remaini
 coverage, dialogue/editorial qualification and reconciliation with revised chapter-one prose.
 The frozen archive says unfinished; its release notes additionally record the owner's pause.
 
+## Lean editable world (current source pin)
+
+The [2026-12-25-lean-r2 world release](https://github.com/michaeljosiah/ArkeStudio/releases/tag/undersong-2026-12-25-lean-r2)
+retains all 23 chapters, selected illustrations and narration, six bound prop references,
+two productions and the current complete delivery exports of the October world. It excludes
+24 superseded audiobook exports and 236 unused artifacts and unkept narration takes,
+without lowering the quality of selected media. The original October release, its Player
+packages and standalone reading editions remain unchanged.
+
+The logical ZIP is 3,610,025,911 bytes (about 30% smaller), SHA-256
+`b1d3bf0956f761e06f7cabca160d03b2422551878e531950fe5ee56b7c9e38f0`,
+expanding to 3,908,844,560 bytes across 2,524 files. Four ordered transport parts carry it:
+three 1 GiB parts and a 388,800,439-byte final part. The source descriptor pins these
+assets; previously distributed application builds retain the earlier pin. Full audiobook
+listening qualification remains pending and the film is paused unfinished.
+
 ## On-demand world installation
 
 Desktop and development composition use `UNDERSONG_RELEASE` from coordinator
