@@ -308,6 +308,77 @@ it("previews a manual source interval at the approved scene slot and restores th
   }
 });
 
+it("compares neighbouring cuts at the same approved scene frame, plays muted and cancels without edits", async () => {
+  const { world, production, review, first, segment, decision, scan, probe } = returnedPass();
+  const second = decision.request.pieces[1]!;
+  second.sceneStart = 50;
+  second.startFrame = 350;
+  second.endFrame = 433;
+  first.segment!.outSec = segment.segment!.inSec = 40 / 24;
+  scan.cuts = [40 / 24];
+  const before = structuredClone(production);
+  const current = review();
+  current.mapping = returnWindows(current.slots, scan, current.fps, probe.mediaInfo.durationSec);
+  current.dialogue = compareReturnWords([
+    { performanceId: "one", speaker: "Ife", text: "Wait.", startFrame: 12, endFrame: 22, wholeReading: true },
+    { performanceId: "two", speaker: "Ade", text: "Why?", startFrame: 90, endFrame: 100, wholeReading: true },
+  ], [
+    { frame: 17, endFrame: 21, text: "Wait", probability: .95 },
+    { frame: 95, endFrame: 102, text: "Why", probability: .97 },
+  ]);
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const sent: string[] = [];
+  __setBridgeForTest({ appVersion: "test", platform: "test", connect() {}, subscribe() {}, send(raw) { sent.push(raw); } });
+  const click = (label: string) => act(async () => {
+    Array.from(container.querySelectorAll("button")).find(button => button.textContent === label)!.click();
+  });
+  try {
+    await act(async () => root.render(<ReturnMonitor world={world} review={current} />));
+    const video = container.querySelector("video")!;
+    let paused = true;
+    Object.defineProperties(video, { readyState: { value: 1 }, paused: { get: () => paused } });
+    video.play = async () => { paused = false; video.dispatchEvent(new window.Event("play")); };
+    video.pause = () => { paused = true; video.dispatchEvent(new window.Event("pause")); };
+    assert.match(container.textContent!, /sh_13 would start 15 frames earlier/);
+    assert.match(container.textContent!, /Guide gap 68 frames · Word gap 74 frames · 6 frames longer/);
+    await click("Proposed cut · 35");
+    assert.equal(video.currentTime, 40 / 24);
+    assert.match(container.textContent!, /Source frame 40 · Approved sh_12 · Scene frame 35 · Proposed sh_13/);
+    await click("Previous frame");
+    assert.match(container.textContent!, /Scene frame 34 · Proposed sh_12/);
+    await click("Approved cut · 50");
+    assert.equal(video.currentTime, 55 / 24);
+    assert.match(container.textContent!, /Approved sh_13 · Scene frame 50 · Proposed sh_13/);
+    await click("Ade · first word 90");
+    assert.equal(video.currentTime, 95 / 24);
+    assert.match(container.textContent!, /In cue/);
+    await click("Previous frame");
+    assert.equal(video.currentTime, 94 / 24);
+    assert.doesNotMatch(container.textContent!, /In cue/, "scene frame 89 is before the approved cue despite source time 94");
+    await click("Play proposed cuts");
+    assert.equal(video.currentTime, 5 / 24);
+    assert.equal(video.muted, true);
+    assert.equal(paused, false);
+    await act(async () => { video.currentTime = 138 / 24; video.dispatchEvent(new window.Event("timeupdate")); });
+    assert.equal(paused, true);
+    assert.equal(video.currentTime, 137 / 24);
+    assert.match(container.textContent!, /Scene frame 132 · Proposed sh_13/);
+    await click("Return to approved plan");
+    assert.equal(video.currentTime, 0);
+    assert.doesNotMatch(container.textContent!, /Return to approved plan/);
+    await act(async () => root.render(<ReturnMonitor world={world} review={{ ...current, mapping: null }} />));
+    assert.doesNotMatch(container.textContent!, /Compare neighbouring cuts/);
+    assert.deepEqual(production, before);
+    assert.deepEqual(sent, []);
+  } finally {
+    await act(async () => root.unmount());
+    __setBridgeForTest(null);
+  }
+});
+
 it("requires continuous playback and a reason, including for silent footage, and can reopen a finding", async () => {
   const { world, production, review, take } = returnedPass(false);
   const { document, window } = parseHTML("<html><body><main></main></body></html>");

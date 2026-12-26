@@ -1,7 +1,7 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  compareReturnWords, previewReturnSlot, returnCueSlip, returnLineGaps, returnWindows, topviewFrame,
+  compareReturnWords, previewReturnSlot, returnConforms, returnCueSlip, returnLineGaps, returnWindows, topviewFrame,
   type ReturnSlot, type TakeDialogueCue,
 } from "../src/index.js";
 
@@ -17,6 +17,78 @@ const guide = (startFrame: number, text = "Wait"): TakeDialogueCue => ({
   performanceId: "reading", speaker: "Ife", text, startFrame, endFrame: startFrame + 12, wholeReading: true,
 });
 const word = (frame: number, text = "Wait") => ({ frame, endFrame: frame + 6, text, probability: .95 });
+
+it("moves only the interior cut for short picture and shows the residual first-word and gap changes", () => {
+  const pair = [slot("1", 0, 48, 100, 0, 24), slot("2", 48, 96, 148, 24, 96)];
+  const { windows } = returnWindows(pair, scan(96, 24), 24, 4);
+  const dialogue = compareReturnWords([guide(12), guide(60, "Now")], [word(12), word(68, "Now")]);
+  const before = structuredClone({ windows, dialogue });
+  const [plan] = returnConforms(windows, dialogue);
+  assert.ok(plan);
+  assert.deepEqual(plan.moves.map(move => [move.approvedStart, move.sceneStart]), [[148, 124]]);
+  assert.deepEqual(plan.slots.map(item => [item.clipId, item.takeStart, item.takeEnd]), [["1", 0, 24], ["2", 24, 96]]);
+  assert.equal(topviewFrame(plan.slots, 0)?.sceneFrame, 100);
+  assert.equal(topviewFrame(plan.slots, 95)?.sceneFrame, 195);
+  assert.equal(topviewFrame(plan.slots, 96), null);
+  assert.deepEqual(plan.lines?.map(line => [line.guideFrame, line.wordFrame, line.delta]), [[112, 112, 0], [160, 168, 8]]);
+  assert.deepEqual(plan.lines?.[1]!.gap, { guide: 36, words: 50 });
+  assert.deepEqual({ windows, dialogue }, before);
+  assert.equal(returnConforms(windows, compareReturnWords([guide(12)], [word(12, "Wrong")]))[0]!.lines, null);
+});
+
+it("can align an early line using a neighbour's spare head, never the omitted reaction", () => {
+  const slots = [slot("1", 0, 48, 0, 0, 24), slot("2", 48, 96, 120, 24, 96), slot("3", 96, 144, 168)];
+  const { windows } = returnWindows(slots, scan(144, 24, 96), 24, 6);
+  const early = compareReturnWords([guide(124)], [word(100)]);
+  const [plan] = returnConforms(windows, early);
+  assert.ok(plan);
+  assert.deepEqual(plan.slots.map(item => item.clipId), ["2", "3"]);
+  assert.equal(plan.sourceIn, 24);
+  assert.equal(plan.sourceEnd, 120);
+  assert.equal(plan.moves[0]!.sceneStart, 192);
+  assert.equal(plan.lines?.[0]!.delta, 0);
+  assert.equal(topviewFrame(plan.slots, 100)?.sceneFrame, 196);
+  assert.equal(topviewFrame(plan.slots, 119)?.sceneFrame, 215);
+  assert.deepEqual(returnConforms(windows), [], "no change when both original slots fit");
+  assert.deepEqual(returnConforms(windows, compareReturnWords([guide(124)], [{ ...word(100), probability: .1 }])), []);
+  assert.deepEqual(returnConforms([{ ...windows[1]!, sourceIn: 48 }, windows[2]!], early), [], "no head handles");
+});
+
+it("compares a late line only when all measured speech fits and a single slip is insufficient", () => {
+  const pair = [slot("1", 0, 48, 0), slot("2", 48, 96, 48)];
+  const { windows } = returnWindows(pair, scan(120, 48), 24, 5);
+  const late = compareReturnWords([guide(12)], [word(36)]);
+  const [plan] = returnConforms(windows, late);
+  assert.ok(plan);
+  assert.deepEqual([plan.sourceIn, plan.sourceEnd, plan.moves[0]!.sceneStart], [24, 120, 24]);
+  assert.deepEqual(returnConforms(windows, compareReturnWords([guide(60)], [word(84)])), [], "single-slot slip fits");
+  assert.deepEqual(returnConforms(windows, compareReturnWords([guide(12), guide(60, "Now")], [word(36), word(62, "Now")])), []);
+  assert.deepEqual(returnConforms(windows, compareReturnWords([guide(12, "Wait here")], [word(36), word(116, "here")])), []);
+});
+
+it("refuses a gap, an unplanned transition, fractional boundaries and a short group", () => {
+  const pair = (cut: number) => [slot("1", 0, 48, 0, 0, cut), slot("2", 48, 96, 48, cut, 96)];
+  const withReaction = pair(24);
+  withReaction[1]!.sceneStart = 120;
+  for (const { windows } of [
+    returnWindows(withReaction, scan(96, 24), 24, 4),
+    returnWindows(pair(24), scan(96, 17, 24), 24, 4),
+    returnWindows(pair(24.25), scan(96, 24.25), 24, 4),
+    returnWindows(pair(24), scan(95, 24), 24, 95 / 24),
+  ]) assert.deepEqual(returnConforms(windows), []);
+});
+
+it("keeps all three shots, shows both shifts and never picks a slip that clips the last word", () => {
+  const slots = [slot("1", 0, 48, 0, 0, 40), slot("2", 48, 96, 48, 40, 108), slot("3", 96, 144, 96, 108, 144)];
+  const { windows } = returnWindows(slots, scan(156, 40, 108), 24, 6.5);
+  const dialogue = compareReturnWords([guide(12, "Wait here")], [word(20), word(148, "here")]);
+  const [proposal] = returnConforms(windows, dialogue);
+  assert.ok(proposal);
+  assert.equal(proposal.sourceIn, 0);
+  assert.equal(proposal.lines, null);
+  assert.deepEqual(proposal.moves.map(move => move.sceneStart - move.approvedStart), [-8, 12]);
+  assert.deepEqual(proposal.slots.map(slot => slot.takeEnd - slot.takeStart), [40, 68, 36]);
+});
 
 it("maps a repeated setup to its own scene slot and holds a short neighbour without rippling it", () => {
   const slots = [slot("12", 0, 48, 0, 0, 24), slot("14", 48, 96, 120, 24, 96)];
