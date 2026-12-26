@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { happyWanBody, happyWanEstimate, TopviewDecisionSchema, topviewFrame, topviewReturnReview, ulid, type Take } from "@arke-studio/contracts";
 import { ReturnMonitor, TopviewReturn } from "../src/components/topview-return.js";
 import { ReturnPictureStrip } from "../src/components/return-picture-strip.js";
-import { ClientMessageSchema, type ClientMessage } from "@arke-studio/contracts";
+import { ClientMessageSchema, compareReturnWords, returnWindows, type ClientMessage } from "@arke-studio/contracts";
 import { __setBridgeForTest, __setStateForTest } from "../src/lib/store.js";
 import { emitEvent } from "../src/lib/store/events.js";
 import { cutLayoutFixture } from "./cut-layout-fixture.js";
@@ -240,6 +240,72 @@ it("steps across a scene gap and jumps to a finding on the muted source without 
     await act(async () => root.unmount());
   }
   assert.equal(paused, true);
+});
+
+it("previews a manual source interval at the approved scene slot and restores the plan without making an edit", async () => {
+  const { world, review, production, scan, probe } = returnedPass(false);
+  const before = structuredClone(production);
+  const current = review();
+  assert.equal(current.mapping, null, "a return without a current scene match offers no mapping");
+  current.mapping = returnWindows(current.slots, scan, current.fps, probe.mediaInfo.durationSec);
+  const { document, window } = parseHTML("<html><body><main></main></body></html>");
+  Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.querySelector("main")!;
+  const root = createRoot(container);
+  const sent: string[] = [];
+  __setBridgeForTest({ appVersion: "test", platform: "test", connect() {}, subscribe() {}, send(raw) { sent.push(raw); } });
+  const button = (label: string) => Array.from(container.querySelectorAll("button")).filter(item => item.textContent === label).at(-1);
+  const click = (label: string) => act(async () => button(label)!.click());
+  try {
+    await act(async () => root.render(<ReturnMonitor world={world} review={current} />));
+    const video = container.querySelector("video")!;
+    let paused = true;
+    Object.defineProperties(video, { readyState: { value: 1 }, paused: { get: () => paused } });
+    video.play = async () => { paused = false; video.dispatchEvent(new window.Event("play")); };
+    video.pause = () => { paused = true; video.dispatchEvent(new window.Event("pause")); };
+    assert.match(container.textContent!, /sh_13 · scene frames 120–202/);
+    await click("Preview slot");
+    assert.equal(button("Use earlier frame")!.disabled, true);
+    await click("Use later frame");
+    assert.match(container.textContent!, /Manual source frames 51–133/);
+    assert.match(container.textContent!, /Source frame 51 · sh_13 · Scene frame 120 · Slot preview/);
+    await click("Next frame");
+    assert.match(container.textContent!, /Scene frame 121 · Slot preview/);
+    await click("Show last frame");
+    assert.equal(video.currentTime, 133 / 24);
+    assert.match(container.textContent!, /Scene frame 202 · Slot preview/);
+    await click("Play slot muted");
+    assert.equal(video.currentTime, 51 / 24);
+    assert.equal(video.muted, true);
+    assert.equal(paused, false);
+    await act(async () => { video.currentTime = 134 / 24; video.dispatchEvent(new window.Event("timeupdate")); });
+    assert.equal(paused, true);
+    assert.equal(video.currentTime, 133 / 24);
+    await click("Restore plan");
+    assert.equal(video.currentTime, 50 / 24);
+    assert.equal(button("Use earlier frame"), undefined);
+    const dialogue = compareReturnWords([
+      { performanceId: "one", speaker: "Ife", text: "Wait.", startFrame: 60, endFrame: 70, wholeReading: true },
+      { performanceId: "two", speaker: "Ade", text: "Why?", startFrame: 90, endFrame: 100, wholeReading: true },
+    ], [
+      { frame: 65, endFrame: 69, text: "Wait", probability: .95 },
+      { frame: 95, endFrame: 102, text: "Why", probability: .97 },
+    ]);
+    const audible = { ...current, dialogue, info: { ...current.info!, hasAudio: true } };
+    await act(async () => root.render(<ReturnMonitor world={world} review={audible} />));
+    assert.match(container.textContent!, /Guide gap 20 frames · Words apart by 26 frames/);
+    await click("Compare first word at cue");
+    assert.equal(video.currentTime, 55 / 24);
+    assert.match(container.textContent!, /First word source frames 55–137/);
+    await click("Next line · 95");
+    assert.equal(video.currentTime, 95 / 24);
+    assert.equal(button("Restore plan"), undefined);
+    assert.deepEqual(production, before);
+    assert.deepEqual(sent, []);
+  } finally {
+    await act(async () => root.unmount());
+    __setBridgeForTest(null);
+  }
 });
 
 it("requires continuous playback and a reason, including for silent footage, and can reopen a finding", async () => {

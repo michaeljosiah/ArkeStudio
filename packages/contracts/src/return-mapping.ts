@@ -1,0 +1,126 @@
+import type { SegmentCut } from "./board-segments.js";
+import type { ReturnDialogue } from "./return-dialogue.js";
+import type { TakeRequest } from "./take-request.js";
+
+type Piece = TakeRequest["pieces"][number];
+export type ReturnSlot = Piece & {
+  picture: string | null;
+  segmentId: string | undefined;
+  filed: { inSec: number; outSec: number; cut: SegmentCut | null } | null;
+};
+type Scan = { cuts: readonly number[]; durationSec: number };
+
+export interface ReturnWindow {
+  clipId: string;
+  shotId: string;
+  sceneStart: number;
+  duration: number;
+  plannedIn: number;
+  picture: string | null;
+  sourceIn: number;
+  sourceEnd: number;
+  /** Nearest complete interval to the original plan. Never fill a shortage. */
+  suggestedIn: number | null;
+  missing: number;
+}
+
+const same = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+
+// SPEC-069 R-31–R-33. The same camera can be used on either side of a
+// reaction. Keep the clip destinations, never concatenate their scene times.
+export function returnWindows(slots: readonly ReturnSlot[], scan: Scan | null, fps: number, durationSec: number) {
+  const unavailable = (reason: string) => ({ reason, windows: [] as ReturnWindow[] });
+  if (!scan || ![fps, durationSec, scan.durationSec].every(value => Number.isFinite(value) && value > 0) ||
+    Math.abs(scan.durationSec - durationSec) > .025) return unavailable("Check the original cut scan and source duration.");
+  const limit = Math.min(durationSec, scan.durationSec);
+  if (scan.cuts.some((at, i) => !Number.isFinite(at) || at <= 0 || at >= scan.durationSec || (i > 0 && at <= scan.cuts[i - 1]!))) {
+    return unavailable("Check the order and range of the detected cuts.");
+  }
+  const windows: ReturnWindow[] = [];
+  const clips = new Set<string>();
+  const segments = new Set<string>();
+  for (const [i, slot] of slots.entries()) {
+    const { clipId, shotId, takeStart, takeEnd, sceneStart, filed, segmentId, picture } = slot;
+    const duration = takeEnd - takeStart;
+    const previous = slots[i - 1];
+    if (clips.has(clipId) || ![takeStart, takeEnd, sceneStart].every(Number.isSafeInteger) || duration <= 0 ||
+      takeStart !== (previous?.takeEnd ?? 0) || sceneStart < (previous ? previous.sceneStart + previous.takeEnd - previous.takeStart : 0)) {
+      return unavailable("Check the approved slot order and frame ranges.");
+    }
+    clips.add(clipId);
+    if (slots.length > 1) {
+      if (!segmentId || segments.has(segmentId) || !filed?.cut || filed.inSec < 0 || filed.outSec <= filed.inSec ||
+        !same(filed.cut.planned.inSec, takeStart / fps) || !same(filed.cut.planned.outSec, takeEnd / fps)) {
+        return unavailable("Resolve the filed segments for this group.");
+      }
+      segments.add(segmentId);
+      const verified = previous ? previous.filed && same(previous.filed.outSec, filed.inSec) &&
+        previous.filed.cut?.out === "cut" && filed.cut.in === "cut" && scan.cuts.some(at => same(at, filed.inSec))
+        : same(filed.inSec, 0);
+      if (!verified) return unavailable("Verify the boundaries between the filed shots.");
+    }
+    const start = slots.length === 1 ? 0 : filed!.inSec;
+    // The last segment is filed to plan. Only extend into the measured
+    // tail before the next transition. Never borrow across an extra cut.
+    const next = scan.cuts.find(at => at > start + 1e-6);
+    const end = Math.min(limit, next ?? limit, i === slots.length - 1 ? limit : filed!.outSec);
+    // Conservative inward rounding avoids granting a fractional frame as a handle.
+    const sourceIn = Math.ceil(start * fps - 1e-6);
+    const sourceEnd = Math.floor(end * fps + 1e-6);
+    const missing = Math.max(0, duration - Math.max(0, sourceEnd - sourceIn));
+    const suggestedIn = missing ? null : Math.min(Math.max(takeStart, sourceIn), sourceEnd - duration);
+    windows.push({ clipId, shotId, sceneStart, duration, plannedIn: takeStart, picture, sourceIn, sourceEnd, missing, suggestedIn });
+  }
+  return { reason: null, windows };
+}
+
+/** Half-open, normal-speed mapping. Accept only a whole-frame in point that
+ * fits the verified picture. The source, scene and Cut remain untouched. */
+export function previewReturnSlot(window: ReturnWindow, start: number) {
+  if (!Number.isSafeInteger(start) || start < window.sourceIn || start + window.duration > window.sourceEnd) return null;
+  return { ...window, takeStart: start, takeEnd: start + window.duration };
+}
+
+/** R-31. Compare the gap between complete guides to the corresponding
+ * transcript gap. A skipped reaction shot is not silence, and the margins
+ * of the approved audio are not word timestamps. */
+export function returnLineGaps(slots: readonly Pick<Piece, "takeStart" | "takeEnd" | "sceneStart">[], dialogue: ReturnDialogue) {
+  const gaps: { cue: number; guideFrames: number; wordFrames: number }[] = [];
+  if (dialogue.unavailable || dialogue.differences.length || dialogue.heard.some(word => word.probability < .5)) return gaps;
+  const breaks = slots.filter((slot, i) => {
+    const previous = slots[i - 1];
+    return previous && previous.sceneStart + previous.takeEnd - previous.takeStart !== slot.sceneStart;
+  });
+  for (const [i, cue] of dialogue.cues.entries()) {
+    const previous = dialogue.cues[i - 1];
+    if (!previous?.wholeReading || !cue.wholeReading || previous.lastWordEnd === undefined || cue.firstWordFrame === undefined) continue;
+    const left = Math.min(previous.endFrame, previous.lastWordEnd);
+    const right = Math.max(cue.startFrame, cue.firstWordFrame);
+    if (breaks.some(slot => slot.takeStart >= left && slot.takeStart <= right)) continue;
+    gaps.push({ cue: i, guideFrames: cue.startFrame - previous.endFrame, wordFrames: cue.firstWordFrame - previous.lastWordEnd });
+  }
+  return gaps;
+}
+
+/** A guide may contain leading silence. This is an optional picture
+ * comparison with the cue, never evidence that the master should move. */
+export function returnCueSlip(window: ReturnWindow, dialogue: ReturnDialogue) {
+  if (dialogue.unavailable || dialogue.differences.length || dialogue.heard.some(word => word.probability < .5)) return null;
+  const { plannedIn, duration, sourceIn, sourceEnd } = window;
+  const end = plannedIn + duration;
+  const cues = dialogue.cues.filter(cue => cue.startFrame < end && cue.endFrame > plannedIn);
+  if (!cues.length || cues.some(cue => !cue.wholeReading || cue.startFrame < plannedIn || cue.endFrame > end ||
+    cue.firstWordFrame === undefined || cue.lastWordEnd === undefined)) return null;
+  const shift = cues[0]!.firstWordFrame! - cues[0]!.startFrame;
+  if (cues.some(cue => cue.firstWordFrame! - cue.startFrame !== shift)) return { kind: "different" as const };
+  const start = plannedIn + shift;
+  const before = Math.max(0, sourceIn - start);
+  const after = Math.max(0, start + duration - sourceEnd);
+  if (before || after) return { kind: "short" as const, before, after };
+  if (cues.some(cue => cue.lastWordEnd! > start + duration) ||
+    dialogue.cues.some(cue => !cues.includes(cue) && cue.firstWordFrame !== undefined && cue.lastWordEnd !== undefined &&
+      cue.firstWordFrame < start + duration && cue.lastWordEnd > start) ||
+    dialogue.heard.some(word => word.frame < start + duration && word.endFrame > start &&
+    (word.frame < start || word.endFrame > start + duration))) return { kind: "split" as const };
+  return { kind: "fits" as const, start, shift };
+}

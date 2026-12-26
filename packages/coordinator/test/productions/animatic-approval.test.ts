@@ -173,6 +173,9 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     const returned = topviewReturnReview(production(), arrived[0]!, "sh_12", store.getBundle().artifacts)!;
     assert.deepEqual(returned.findings, [{ frame: plan.request.frameRate, message: "Unmatched cut" }]);
     assert.equal(returned.slots[0]!.picture, copy);
+    assert.equal(returned.mapping?.windows[0]?.suggestedIn, null);
+    assert.equal(returned.mapping?.windows[0]?.missing, 72, "the unexpected cut at one second limits uninterrupted picture");
+    assert.equal(returned.mapping?.windows[0]?.duration, 96);
     assert.ok(returned.picture);
     assert.equal(returned.picture.samples.find(sample => sample.finding === "flash")?.frame, 7);
     assert.equal(decodePng(await readFile(join(dir, returned.picture.path))).width, 320);
@@ -233,6 +236,7 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     if (changedCut.timeline?.status !== "ready") throw new Error("Missing saved timeline");
     changedCut.timeline.timeline.mix.speechFirst = !changedCut.timeline.timeline.mix.speechFirst;
     assert.equal(topviewReturnReview(changedCut, arrived[0]!, "sh_12", store.getBundle().artifacts)!.retake, null);
+    assert.equal(topviewReturnReview(changedCut, arrived[0]!, "sh_12", store.getBundle().artifacts)!.mapping, null);
     assert.match(topviewReturnReview(changedCut, arrived[0]!, "sh_12", store.getBundle().artifacts)!.issues.join(" "), /current scene/);
     assert.equal(ledger.length, 1);
     assert.equal(terminals[0]!.estimatedMicroUsd, 100000, "budget uses the published rate, settlement uses the actual charge");
