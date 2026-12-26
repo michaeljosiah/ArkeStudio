@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { creditText, topviewFrame, topviewReturnReview, type ProductionBundle, type Take, type WorldBundle } from "@arke-studio/contracts";
+import { creditText, findingWindow, topviewFrame, topviewReturnReview, type ProductionBundle, type Take, type WorldBundle } from "@arke-studio/contracts";
 import { mediaUrl } from "../lib/media.js";
 import { Button } from "./ui.js";
 import { ReturnPictureStrip } from "./return-picture-strip.js";
@@ -54,13 +54,16 @@ function ApprovedPicture({ src }: { src: string }) {
 
 type Playback = { onPlay?: ((video: HTMLVideoElement) => void) | undefined };
 
-function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | null | undefined; review: Review } & Playback) {
+export function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | null | undefined; review: Review } & Playback) {
   const slug = world?.meta.slug;
   const video = useRef<HTMLVideoElement>(null);
   const [cursor, setCursor] = useState(review.piece.takeStart);
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [blocked, setBlocked] = useState(false);
+  const watching = useRef<{ at: number; startSec: number; endSec: number } | null>(null);
+  const [watchedAt, watched] = useState<number | null>(null);
+  const [incomplete, setIncomplete] = useState(false);
   // A partial final frame is still reviewable. It does not supply a whole
   // frame of coverage to the placement checks.
   const length = review.info ? Math.ceil(review.info.durationSec * review.fps - 1e-6) : 0;
@@ -68,6 +71,7 @@ function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | null | 
   const planned = topviewFrame(review.slots, frame);
   const position = useRef(frame / review.fps);
   const seek = useCallback((at: number, seconds = at / review.fps) => {
+    watching.current = null;
     position.current = seconds;
     const player = video.current;
     if (player?.readyState) {
@@ -76,18 +80,48 @@ function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | null | 
     }
     setCursor(at);
   }, [review.fps]);
+  const play = useCallback((muted: boolean) => {
+    const player = video.current;
+    if (!player) return;
+    setBlocked(false);
+    player.muted = muted;
+    void player.play().catch((error: unknown) => {
+      if (error instanceof Error && error.name === "AbortError") return;
+      watching.current = null;
+      player.muted = true;
+      setBlocked(true);
+    });
+  }, []);
   const audition = () => {
     const player = video.current;
     if (!player) return;
     if (playing) { player.pause(); return; }
-    setBlocked(false);
+    if (watching.current) return;
     if (player.ended) seek(0);
-    player.muted = false;
-    void player.play().catch((error: unknown) => {
-      if (error instanceof Error && error.name === "AbortError") return;
-      player.muted = true;
-      setBlocked(true);
-    });
+    play(false);
+  };
+  const watch = useCallback((at: number) => {
+    if (!review.picture || !video.current?.paused || watching.current) return;
+    const interval = findingWindow(at, review.picture.durationSec);
+    seek(Math.floor(interval.startSec * review.fps), interval.startSec);
+    watching.current = { at, ...interval };
+    watched(null);
+    setIncomplete(false);
+    play(true);
+  }, [review.picture, review.fps, seek, play]);
+  const finishWatch = (player: HTMLVideoElement) => {
+    const interval = watching.current;
+    if (!interval || (!player.ended && player.currentTime < interval.endSec)) return;
+    watching.current = null;
+    if (!player.paused) player.pause();
+    const ranges = player.played;
+    for (let i = 0; i < ranges.length; i++) {
+      if (ranges.start(i) <= interval.startSec + .02 && ranges.end(i) >= interval.endSec - .02) {
+        watched(interval.at);
+        return;
+      }
+    }
+    setIncomplete(true);
   };
   // The diagnostics sheet stays mounted when closed. Stop the source as
   // soon as its monitor is dismissed or another candidate is selected.
@@ -119,10 +153,25 @@ function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | null | 
         {failed ? <p>Return preview unavailable.</p> : <video muted playsInline preload="metadata" ref={video}
           aria-label="Returned picture" style={{ width: "100%" }} src={mediaUrl(slug, review.sourcePath)}
           onPlay={event => { onPlay?.(event.currentTarget); setPlaying(true); }}
-          onPause={event => { event.currentTarget.muted = true; setPlaying(false); }}
+          onPause={event => {
+            const player = event.currentTarget;
+            if (player.ended) finishWatch(player);
+            watching.current = null;
+            player.muted = true;
+            setPlaying(false);
+          }}
+          onEnded={event => finishWatch(event.currentTarget)}
+          onSeeking={event => {
+            const interval = watching.current;
+            if (interval && Math.abs(event.currentTarget.currentTime - interval.startSec) > .02) {
+              watching.current = null;
+              setIncomplete(true);
+            }
+          }}
           onTimeUpdate={event => {
             const player = event.currentTarget;
             if (!player.paused && !("requestVideoFrameCallback" in player)) setCursor(Math.floor(event.currentTarget.currentTime * review.fps));
+            if (!player.seeking) finishWatch(player);
           }}
           onLoadedMetadata={event => { event.currentTarget.currentTime = position.current; }} onError={() => setFailed(true)} />}</div>
     </div>
@@ -131,7 +180,7 @@ function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | null | 
         aria-label="Return frame at Cut speed" onChange={event => seek(event.currentTarget.valueAsNumber)} />
     </label>
     <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-      {!failed && review.info.hasAudio && <Button size="sm" onClick={audition}>{playing ? "Pause return" : "Listen to return"}</Button>}
+      {!failed && (review.info.hasAudio || playing) && <Button size="sm" onClick={audition}>{playing ? "Pause return" : "Listen to return"}</Button>}
       <Button size="sm" disabled={frame === 0} onClick={() => seek(frame - 1)}>Previous frame</Button>
       <Button size="sm" disabled={frame >= length - 1} onClick={() => seek(frame + 1)}>Next frame</Button>
       {review.slots.map(slot => <Button key={slot.clipId} size="sm" variant="outline" disabled={slot.takeStart >= length}
@@ -141,8 +190,10 @@ function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | null | 
     </div>
     {review.findings.length > 0 && <ul>{review.findings.map(({ frame: at, message }, i) =>
       <li key={i}><Button size="sm" variant="ghost" disabled={at >= length} onClick={() => seek(at)}>Frame {at}</Button> {message}</li>)}</ul>}
-    {blocked && <p role="status">Could not play the returned sound.</p>}
-    <ReturnPictureStrip review={review} worldId={world.meta.worldId} slug={slug} seek={seek} />
+    {blocked && <p role="status">Could not play the return.</p>}
+    {incomplete && <p role="status">Watch the full change without skipping before allowing an exception.</p>}
+    <ReturnPictureStrip review={review} worldId={world.meta.worldId} slug={slug} seek={seek}
+      watch={failed || playing ? undefined : watch} watchedAt={failed ? null : watchedAt} />
     <ReturnSpeech review={review} frame={frame} seek={seek} />
   </section>;
 }
@@ -150,6 +201,10 @@ function ReturnMonitor({ world, review, onPlay }: { world: WorldBundle | null | 
 export function TopviewReturn({ production, take, shotId, world, onPlay }: { production: ProductionBundle; take: Take; shotId: string; world?: WorldBundle | null } & Playback) {
   const review = topviewReturnReview(production, take, shotId, world?.artifacts);
   if (!review) return <p>The original Topview request or shot mapping is unavailable.</p>;
+  // Playback evidence expires when the measured source, approval or decisions change.
+  const monitorKey = JSON.stringify([world?.meta.worldId, take.id, shotId, review.picture?.sourceHash, review.picture?.durationSec,
+    review.retake?.record.requestId, review.retake?.record.digest,
+    review.picture?.samples.filter(item => item.finding).map(item => [item.at, item.finding, item.records.at(-1)?.requestId])]);
   return <section aria-label="Topview return">
     <strong>Topview return · {review.fps} fps Cut</strong>
     <p>Scene frame {review.piece.sceneStart} · {review.wanted} frames needed</p>
@@ -164,7 +219,7 @@ export function TopviewReturn({ production, take, shotId, world, onPlay }: { pro
       {review.cost.actualMicroUsd === null ? " · Charge unconfirmed" : " · Recorded cost $" + (review.cost.actualMicroUsd / 1e6).toFixed(6)}</p>
     {review.issues.length > 0 && <ul>{review.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>}
     {review.cuts && <p>Planned cuts {review.slots.length - 1} · Detected in the file {review.cuts.length}</p>}
-    <ReturnMonitor key={take.id + shotId} world={world} review={review} onPlay={onPlay} />
+    <ReturnMonitor key={monitorKey} world={world} review={review} onPlay={onPlay} />
     <p>Check continuity and sync against the approved animatic. These measurements do not place footage.</p>
   </section>;
 }

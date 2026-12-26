@@ -300,6 +300,13 @@ space and belong with the world when it is moved or backed up. The coordinator c
 the new files and history together. Reapproval keeps earlier versions. An incomplete
 history requires repair before another decision.
 
+**Review a returned picture** appends a reasoned exception or a reopening
+to `productions/<id>/return-reviews.jsonl` through the world journal. Each
+decision identifies the approved scene, original take, file hash, timestamp,
+finding and previous decision. Keep the history with the production. Studio
+ignores a malformed history and requires repair before further decisions.
+Reviewing a finding leaves the media, selections, edit and ledger unchanged.
+
 **Build Take Score** reads the approved files and current local reference kits. It
 calculates a [published Topview estimate](https://docs.topview.ai/reference/image-to-video-v2-text-to-video-omni-reference-api-usage)
 for one HappyWan Omni Reference output without input video. Refresh after editing a

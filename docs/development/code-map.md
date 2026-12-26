@@ -752,9 +752,15 @@ reads native frame times and files a grayscale strip beside the source clip.
 Contracts `return-picture.ts` checks its source hash and duration. Client
 `components/return-picture-strip.tsx` seeks to quarter-second samples, endpoints
 and possible flashes, flares or abrupt changes. These checks do not establish
-who entered or left. A retake opens the existing Take Score panel. Only the
+who entered or left. `components/topview-return.tsx` plays the flagged moment
+muted, with up to one second on either side. A reviewer can record a reason
+after continuous playback or reopen an exception. Coordinator
+`productions/return-finding.ts` checks the source, scene approval, sample,
+interval and previous decision before journalling the review. The player
+checks playback locally. Only the reviewer can judge the picture.
+A retake opens the existing Take Score panel. Only the
 source take ID travels with inspection and quote commands. The coordinator
-rebuilds exclusions from matching evidence for the approved group and binds
+rebuilds exclusions from unresolved findings for the approved group and binds
 them to a new request digest, price check and explicit approval.
 For dialogue, `take-direction.ts` freezes each guide's words, speaker and interval
 in the local Take Score. `happyWanBody` omits that metadata. The existing local

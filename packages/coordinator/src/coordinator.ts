@@ -110,6 +110,7 @@ import { reviewPrompt } from "@arke-studio/contracts";
 import { inspectTakeScore } from "./productions/take-request.js";
 import { TopviewTakes } from "./productions/topview.js";
 import { approveAnimatic } from "./productions/animatic-approval.js";
+import { reviewReturnFinding } from "./productions/return-finding.js";
 import { placeSelectedPerformance, validatePlacedPerformanceBytes, proposePerformanceDuration } from "./audio/performance-placement.js";
 import { planTableRead, prepareLocalTableRead, finalizeTableReadCache, type TableReadNarrator } from "./audio/table-read.js";
 import { saveRehearsalNote } from "./audio/rehearsal-notes.js";
@@ -8550,6 +8551,21 @@ export class Coordinator {
       const { worldId, requestId, productionId } = msg;
       const result = await inspectTakeScore(this.opts.provider.openStore?.(), msg);
       this.emit({ type: "take-score.result", at: this.nowIso(), worldId, requestId, productionId, result });
+      return;
+    }
+    if (msg.kind === "review-return-finding") {
+      const { worldId, requestId, productionId } = msg;
+      try {
+        const store = this.opts.provider.openStore?.();
+        if (!store || store.worldId !== worldId) throw new Error("Open the return’s world first.");
+        await reviewReturnFinding(store, msg);
+        await this.refreshWorldSnapshot(worldId);
+        this.emit({ type: "return-finding.result", at: this.nowIso(), worldId, requestId, productionId,
+          status: "saved", reason: msg.decision.kind === "allow" ? "Exception recorded." : "Finding reopened." });
+      } catch (error) {
+        this.emit({ type: "return-finding.result", at: this.nowIso(), worldId, requestId, productionId,
+          status: "refused", reason: describeCoordinatorError(error) });
+      }
       return;
     }
     if (msg.kind === "approve-animatic") {

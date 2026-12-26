@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { animaticDecision, animaticDigest, captureAnimaticRange, latestAnimatic, retainedMediaPath,
   seedStoryPictureTimeline, ulid, type ClientMessage } from "@arke-studio/contracts";
 import { approveAnimatic } from "../../src/productions/animatic-approval.js";
+import { reviewReturnFinding } from "../../src/productions/return-finding.js";
+import { findingWindow, parseFindingReviews } from "@arke-studio/contracts";
 import { inspectTakeScore } from "../../src/productions/take-request.js";
 import { happyWanBody, TopviewApprovalSchema, topviewCutScan, topviewReturnReview, type Job, type LedgerEntry, type Take } from "@arke-studio/contracts";
 import { TopviewTakes } from "../../src/productions/topview.js";
@@ -186,6 +188,47 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     assert.equal(calls, 1, "a retake draft and fake quote cannot submit anything");
     assert.equal((await inspectTakeScore(store, { ...inspection, retakeFor: "tk_" + ulid() })).ok, false);
     assert.ok(!returned.issues.some(item => item.includes("current scene")));
+    await sub.test("a watched exception only changes the matching retake exclusion and can be reopened", async () => {
+      const at = returned.picture!.samples.find(sample => sample.finding === "flash")!.at;
+      const allow = { kind: "review-return-finding", requestId: ulid(), worldId: store.worldId, productionId: "saltlight",
+        sourceId: retakeFor, sourceHash: returned.picture!.sourceHash, approvalId: saved.requestId,
+        approvalDigest: saved.digest, previousId: null, finding: "flash", at,
+        decision: { kind: "allow", reason: "Lightning in the approved direction.", ...findingWindow(at, 4) },
+      } satisfies ClientMessage;
+      const before = structuredClone(production());
+      await assert.rejects(reviewReturnFinding(store, { ...allow, decision: { ...allow.decision, reason: "  " } }));
+      await assert.rejects(reviewReturnFinding(store, { ...allow, at: 0 }), /measured strip/);
+      await assert.rejects(reviewReturnFinding(store, { ...allow, finding: "flare" }), /measured strip/);
+      await assert.rejects(reviewReturnFinding(store, { ...allow, sourceHash: sha256("changed") }), /changed/);
+      await assert.rejects(reviewReturnFinding(store, { ...allow, approvalId: ulid() }), /changed/);
+      await assert.rejects(reviewReturnFinding(store, { ...allow, decision: { ...allow.decision, endSec: at } }), /Watch/);
+      await reviewReturnFinding(store, allow);
+      await reviewReturnFinding(store, allow);
+      const current = () => topviewReturnReview(production(), arrived[0]!, "sh_12", store.getBundle().artifacts)!
+        .picture!.samples.find(sample => sample.at === at)!;
+      assert.equal(current().excepted, true);
+      assert.equal(current().records.length, 1);
+      assert.deepEqual(current().records[0]!.decision, allow.decision);
+      await assert.rejects(reviewReturnFinding(store, { ...allow, decision: { kind: "reopen" } }), /already used/);
+      const stale = { ...allow, requestId: ulid(), decision: { kind: "reopen" } } as const;
+      await assert.rejects(reviewReturnFinding(store, stale), /Another decision/);
+      assert.equal((await inspectTakeScore(store, { ...inspection, retakeFor })).ok, false);
+      assert.equal((await service.run({ ...check, retakeFor, digest: retake.digest })).kind, "refused");
+      await reviewReturnFinding(store, { ...stale, previousId: allow.requestId });
+      await reviewReturnFinding(store, allow);
+      assert.equal(current().excepted, false);
+      assert.equal(current().records.length, 2);
+      const restored = await inspectTakeScore(store, { ...inspection, retakeFor });
+      assert.ok(restored.ok && restored.digest === retake.digest);
+      const history = await readFile(join(root, "return-reviews.jsonl"), "utf8");
+      assert.throws(() => parseFindingReviews(history.trimEnd(), "saltlight"), /Incomplete/);
+      assert.throws(() => parseFindingReviews(history + history, "saltlight"), /Invalid/);
+      assert.throws(() => parseFindingReviews(history.split("\n").slice(1).join("\n"), "saltlight"), /Invalid/);
+      assert.deepEqual(production().timeline, before.timeline);
+      assert.deepEqual(production().selections, before.selections);
+      assert.deepEqual(production().takes, before.takes);
+      assert.equal(calls, 1);
+    });
     const changedCut = structuredClone(production());
     if (changedCut.timeline?.status !== "ready") throw new Error("Missing saved timeline");
     changedCut.timeline.timeline.mix.speechFirst = !changedCut.timeline.timeline.mix.speechFirst;
@@ -246,12 +289,19 @@ it("persists silent scene approval with media, fences edits and keeps the previo
     assert.equal(calls, 3);
     await queue.resolveHeld(uncertain.jobId, "discard");
   });
+  await store.close();
+  store = await WorldStore.open(dir);
+  assert.deepEqual(production().findingReviews?.map(row => row.decision.kind), ["allow", "reopen"]);
   await writeFile(join(dir, copy), "changed copy");
   assert.equal((await inspectTakeScore(store, inspection)).ok, false);
   await writeFile(join(dir, copy), drawing);
   timeline.revision++;
   timeline.mix.speechFirst = !timeline.mix.speechFirst;
   await save();
+  const [allowed, reopened] = production().findingReviews!;
+  const { format: _format, by: _by, ts: _ts, ...decision } = allowed!;
+  await assert.rejects(reviewReturnFinding(store, { ...decision, kind: "review-return-finding", worldId: store.worldId,
+    requestId: ulid(), previousId: reopened!.requestId }), /changed/);
   const second = await request();
   assert.equal((await inspectTakeScore(store, inspection)).ok, false);
   await writeFile(file, "different bytes");

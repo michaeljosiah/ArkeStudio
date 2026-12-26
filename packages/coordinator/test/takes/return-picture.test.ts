@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { pictureExclusions, returnPicture, ReturnPictureSchema, type Take } from "@arke-studio/contracts";
+import { findingWindow, pictureExclusions, returnPicture, ReturnPictureSchema, ulid, type FindingReview } from "@arke-studio/contracts";
 import { decodePng } from "../../src/references/png.js";
 import { measureReturnPicture, scanReturnPicture } from "../../src/takes/return-picture.js";
 
@@ -26,7 +26,7 @@ it("compares endpoints and retains native flash and flare frames between quarter
   assert.equal(sheet.pixels[0], 60);
   assert.equal(sheet.pixels[40 * 4], 250);
   assert.equal(sheet.pixels[24 * 400 * 4], 60);
-  const source = { id: "source", mediaHash: hash, params: { topviewPicture: scan.evidence } } as unknown as Take;
+  const source = { id: "source", mediaHash: hash, params: { topviewPicture: scan.evidence } };
   const review = returnPicture(source, "film", 30, 2)!;
   assert.equal(review.samples[1]!.frame, 3, "display the Cut frame containing the event");
   assert.equal(review.samples[1]!.at, .125, "seek the native timestamp, not the start of the Cut frame");
@@ -48,6 +48,28 @@ it("flags a figure appearing beside a stationary shut door and disappearing agai
   assert.deepEqual(samples.flatMap(item => item.finding ? [[item.at, item.finding]] : []),
     [[10 / 24, "change"], [35 / 24, "change"]]);
   assert.equal(pictureExclusions(samples.map(item => ({ finding: item.finding }))).length, 1);
+});
+
+it("keeps a repeated fault excluded until both moments are reviewed on the matching approval", () => {
+  const picture = clip();
+  picture.frames[3]!.fill(255);
+  picture.frames[45]!.fill(255);
+  const topviewPicture = scanReturnPicture(picture, 2, hash)!.evidence;
+  const source = { id: "tk_" + ulid(), mediaHash: hash, params: { topviewPicture } };
+  const approval = { approvalId: ulid(), approvalDigest: hash };
+  const records: FindingReview[] = [3 / 24, 45 / 24].map(at => ({
+    format: 1, by: "user", ts: new Date().toISOString(), requestId: ulid(), productionId: "saltlight",
+    sourceId: source.id, sourceHash: hash, ...approval, previousId: null, at, finding: "flash",
+    decision: { kind: "allow", reason: "Lightning", ...findingWindow(at, 2) },
+  }));
+  const samples = (rows: FindingReview[], scene = approval) =>
+    returnPicture(source, "saltlight", 24, 2, rows, scene)!.samples.filter(item => item.finding);
+  assert.deepEqual(findingWindow(45 / 24, 2), { startSec: .875, endSec: 2 });
+  const partial = samples(records.slice(0, 1));
+  assert.deepEqual(partial.map(item => item.excepted), [true, false]);
+  assert.equal(pictureExclusions(partial).length, 1);
+  assert.deepEqual(pictureExclusions(samples(records)), []);
+  assert.deepEqual(samples(records, { ...approval, approvalId: ulid() }).map(item => item.excepted), [false, false]);
 });
 
 it("distinguishes a persistent lighting cut from a pulse and refuses truncated, malformed and unavailable scans", async () => {

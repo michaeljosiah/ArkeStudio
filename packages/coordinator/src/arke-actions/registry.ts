@@ -852,6 +852,7 @@ const CLIENT_COMMAND_METADATA = {
   "approve-topview-take": humanOnly("Sending the approved references and spending Topview credits require the director."),
   "inspect-take-score": humanOnly("The director inspects the approved scene and its local estimate."),
   "approve-animatic": humanOnly("The director approves the scene they watched."),
+  "review-return-finding": humanOnly("Only a reviewer can allow or reopen a watched picture exception."),
   "review-performance": humanOnly("Only the person can audition and review a performance.", "performance"),
   "purge-performance": humanOnly("Only the person can purge performance media.", "performance"),
   "keep-performance-recording": humanOnly("The audio panel owns explicit source audition, rights, review and spend decisions."),
